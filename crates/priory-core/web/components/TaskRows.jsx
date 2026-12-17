@@ -1,24 +1,15 @@
 // A task's row in a list or a table (DESIGN.md, Task row and run row), as Tasks and Queue draw it,
 // and a live run's row in Tasks' Running now.
-// Another runner's task has its hold for a state, and no page here: a tap opens its actions in place.
-// Tasks alone passes `query`, which marks the letters a search found, and `quiet`, set when it says
-// the rows' one runner above them.
-import { Fragment, memo, useEffect } from "react";
-import { acts, disarmTask, draft, writeTask } from "../acts.js";
+// Another runner's task has its hold for a state until it posts one. Tasks alone passes `query`,
+// which marks the letters a search found, and `runners`, set in a factory of several runners.
+import { Fragment, memo } from "react";
 import { role } from "../icons.js";
 import { runHref } from "../runs.js";
 import { prStack } from "../stack.js";
-import { store } from "../store.js";
-import { elsewhere, hits, remoteActs, remoteId, remoteSent, taskLabel } from "../tasks.js";
+import { elsewhere, hits, remoteSent, staleSeen, taskHref, taskLabel } from "../tasks.js";
 import { ago } from "../times.js";
-import { useStore } from "../hooks/useData.js";
 import { Icon, StateWord, Tile } from "./Icon.jsx";
-import { TaskActs } from "./TaskActs.jsx";
 import { Time } from "./Text.jsx";
-
-// The remote task row opened in place, by its id `runner:key`. A rotation swaps the List for the Page.
-export const remoteOpen = store(null);
-const toggleRemote = (id) => remoteOpen.set(remoteOpen.get() === id ? null : id);
 
 export const reasonShown = (task) => Boolean(task.reason) && ["blocked", "held", "failed", "dropped"].includes(task.state);
 
@@ -65,85 +56,37 @@ const Sent = ({ task }) => {
   return sent ? <span className={TONE[sent.tone]}>{sent.text}</span> : null;
 };
 
-const Toggle = ({ id, open, label }) => (
-  <button type="button" id={`remote-${id}`} className="chev" data-action="remote-open" data-task={id} aria-expanded={open ? "true" : "false"} aria-label={`${open ? "Close" : "Open"} the actions of ${label}`}>
-    <Icon name={open ? "chevron-up" : "chevron-down"} size="s15" />
-  </button>
-);
+// A Runner cell: the runner's name, and when it was last seen once that says something.
+const Runner = ({ task }) => {
+  const seen = staleSeen(task, ago);
+  return <>{task.runner ?? ""}{seen ? <span className="t-warn">{` ${seen}`}</span> : null}</>;
+};
 
-const RemoteSay = memo(function RemoteSay({ id, generation }) {
-  const { busy, drafts } = useStore(acts);
-  const text = drafts.get(id) ?? "";
-  const submit = (event) => {
-    event.preventDefault();
-    if (text.trim() && busy === null) writeTask(id, "say", { text: text.trim(), generation });
-  };
+// Another runner's task opens its own page, `/tasks/<runner>:<key>`, as a task here does.
+const RemoteListRow = memo(function RemoteListRow({ task, query }) {
+  const href = taskHref(null, task.key, task.runner);
+  const sent = remoteSent(task);
   return (
-    <form className="writeform" onSubmit={submit}>
-      <label className="sr" htmlFor="say">Say to the agent</label>
-      <textarea id="say" name="text" rows="2" placeholder="Say to the agent" value={text} onChange={(event) => draft(id, event.target.value)} />
-      <button type="submit" className="btn primary" aria-disabled={busy === id ? "true" : undefined}>Say</button>
-    </form>
+    <div className="row remote" data-href={href}><Tile state="elsewhere" />
+      <span className="l1"><a className="mono" href={href} title={`task on ${task.runner}`}><Hit text={taskLabel(task.key)} query={query} /></a><span><Hit text={task.workflow || ""} query={query} /></span><span>{task.state ?? task.hold}</span><span className="age"><Time iso={task.since} /></span></span>
+      <Title task={task} query={query} className="l2 r" />{sent ? <span className="l3"><Sent task={task} /></span> : null}<span className="l3"><span><Runner task={task} /></span><span><Hit text={task.lane || ""} query={query} /></span></span>
+      <span className="chev"><Icon name="chevron-right" size="s15" /></span></div>
   );
 });
 
-function RemoteActions({ task }) {
-  const id = remoteId(task);
-  const armed = useStore(acts).armed;
-  // A Cancel armed on another runner's task holds for the generation the list shows.
-  useEffect(() => {
-    if (armed?.task === id && armed.generation !== task.generation) disarmTask();
-  }, [armed, id, task.generation]);
-  return (
-    <>
-      <TaskActs task={id} only={remoteActs(task)} generation={task.generation} />
-      {task.hold === "kept" ? <RemoteSay id={id} generation={task.generation} /> : null}
-      <p className="note acts-note"><Icon name="corner-down-right" size="s15" /><span>{`This task runs on ${task.runner}. An action goes there through the log, and ${task.runner} applies it when it reads it.`}</span></p>
-    </>
-  );
-}
-
-/** A tap on a remote row opens its actions, but not one inside its actions or its Say. True: it was one. */
-export function remoteClick(event) {
-  const row = event.target.closest('[data-action="remote-open"]');
-  if (!row || event.target.closest("form, .task-acts")) return Boolean(row);
-  toggleRemote(row.dataset.task);
-  return true;
-}
-
-const RemoteListRow = memo(function RemoteListRow({ task, query, quiet }) {
-  const id = remoteId(task);
-  const open = useStore(remoteOpen) === id;
-  const label = taskLabel(task.key);
-  const sent = remoteSent(task);
-  const where = quiet ? <><span><Hit text={task.lane || ""} query={query} /></span><span>{task.band || ""}</span></> : <span>{elsewhere(task, ago)}</span>;
-  return (
-    <div className="row remote" data-action="remote-open" data-task={id}><Tile state="elsewhere" />
-      <span className="l1"><span className="mono"><Hit text={label} query={query} /></span><span><Hit text={task.workflow || ""} query={query} /></span><span>{task.state ?? task.hold}</span><span className="age"><Time iso={task.since} /></span></span>
-      <Title task={task} query={query} className="l2 r" />{sent ? <span className="l3"><Sent task={task} /></span> : null}<span className="l3">{where}</span>
-      <Toggle id={id} open={open} label={label} />{open ? <RemoteActions task={task} /> : null}</div>
-  );
-});
-
-const RemoteTableRow = memo(function RemoteTableRow({ task, query, quiet }) {
-  const id = remoteId(task);
-  const open = useStore(remoteOpen) === id;
-  const label = taskLabel(task.key);
+const RemoteTableRow = memo(function RemoteTableRow({ task, query }) {
+  const href = taskHref(null, task.key, task.runner);
   const sent = remoteSent(task);
   return (
-    <>
-      <tr className="remote" data-action="remote-open" data-task={id}><td><span className="sti"><Tile state="elsewhere" size="sm" />{task.state ?? task.hold}</span></td><td className="mono"><Hit text={label} query={query} /></td>
-        <td className="q full"><span className="line"><Title task={task} query={query} /></span>{sent ? <span className="why"><Sent task={task} /></span> : null}{quiet ? null : <span className="why t3">{elsewhere(task, ago)}</span>}</td>
-        <td><Hit text={task.workflow || ""} query={query} /></td><td><Hit text={task.lane || ""} query={query} /></td><td>{task.band || ""}</td><td className="r"><Time iso={task.since} /></td><td className="go"><Toggle id={id} open={open} label={label} /></td></tr>
-      {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the empty cells line the actions up under the title, as before React */}
-      {open ? <tr className="remote-acts"><td /><td /><td colSpan={6}><RemoteActions task={task} /></td></tr> : null}
-    </>
+    <tr className="remote" data-href={href}><td><span className="sti"><Tile state="elsewhere" size="sm" />{task.state ?? task.hold}</span></td><td className="mono"><a href={href} title={`task on ${task.runner}`}><Hit text={taskLabel(task.key)} query={query} /></a></td>
+      <td className="q full"><span className="line"><Title task={task} query={query} /></span>{sent ? <span className="why"><Sent task={task} /></span> : null}</td>
+      <td><Hit text={task.workflow || ""} query={query} /></td><td><Runner task={task} /></td><td><Hit text={task.lane || ""} query={query} /></td><td>{task.band || ""}</td><td className="r"><Time iso={task.since} /></td><td className="go"><Icon name="chevron-right" size="s15" /></td></tr>
   );
 });
 
 /** A task's row in a list. `stack` is its pull requests, from the tasks listing. */
-export const TaskListRow = memo(function TaskListRow({ task, stack = task.stack, query, quiet }) {
-  if (elsewhere(task, ago)) return <RemoteListRow task={task} query={query} quiet={quiet} />;
+export const TaskListRow = memo(function TaskListRow({ task, stack = task.stack, query }) {
+  if (elsewhere(task, ago)) return <RemoteListRow task={task} query={query} />;
   const line3 = reasonShown(task) ? <><span className={`t-${role(task.state)}`}>{task.reason}</span><BatchTag task={task} /></> : <><span><Hit text={task.lane || ""} query={query} /></span><span>{task.band || ""}</span><BatchTag task={task} /></>;
   return (
     <div className={task.changed ? "row changed" : "row"} data-href={`/tasks/${task.id}`}><Changed task={task} /><Tile state={task.state} />
@@ -153,12 +96,12 @@ export const TaskListRow = memo(function TaskListRow({ task, stack = task.stack,
 });
 
 /** A task's row in the Tasks table. */
-export const TaskTableRow = memo(function TaskTableRow({ task, query, quiet }) {
-  if (elsewhere(task, ago)) return <RemoteTableRow task={task} query={query} quiet={quiet} />;
+export const TaskTableRow = memo(function TaskTableRow({ task, query, runners }) {
+  if (elsewhere(task, ago)) return <RemoteTableRow task={task} query={query} />;
   return (
     <tr className={task.changed ? "changed" : undefined} data-href={`/tasks/${task.id}`}><td><Changed task={task} /><StateWord state={task.state} /></td><td className="mono"><KeyLink id={task.id} label={taskLabel(task.key)} cell query={query} /></td>
       <td className="q full"><span className="line"><Title task={task} query={query} /><BatchTag task={task} /></span>{reasonShown(task) ? <span className={`why t-${role(task.state)}`}>{task.reason}</span> : null}</td>
-      <td><Hit text={task.workflow ?? ""} query={query} />{" "}<span className="t3"><Hit text={task.step} query={query} /></span></td><td><Hit text={task.lane || ""} query={query} /></td><td>{task.band || ""}</td><td className="r"><Time iso={task.since} /></td>
+      <td><Hit text={task.workflow ?? ""} query={query} />{" "}<span className="t3"><Hit text={task.step} query={query} /></span></td>{runners ? <td>{task.runner ?? ""}</td> : null}<td><Hit text={task.lane || ""} query={query} /></td><td>{task.band || ""}</td><td className="r"><Time iso={task.since} /></td>
       <td className="go"><Icon name="chevron-right" size="s15" /></td></tr>
   );
 });

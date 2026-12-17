@@ -7,7 +7,13 @@ export const pathOf = (href) => href.split(/[?#]/)[0];
 export const searchOf = (href) => /\?[^#]*/.exec(href)?.[0] ?? "";
 export const parts = (href) => pathOf(href).split("/").filter(Boolean);
 
-/** Where `href` leads: the page, and the ask, task or batch it opens. */
+/** Another runner's task in an address, `<runner>:<key>` with the key percent-encoded. */
+export const remoteTask = (id) => (/^[^:/]+:[^/]+$/.test(id || "") ? id : null);
+
+/**
+ * Where `href` leads: the page, and the ask, task or batch it opens. A task here is its number,
+ * another runner's its `<runner>:<key>`.
+ */
 export function where(href) {
   const [first, id] = parts(href);
   const here = !first || first === "index.html" ? "desk" : first;
@@ -15,7 +21,7 @@ export function where(href) {
   return {
     here,
     ask: here === "asks" && id ? decoded(id) : null,
-    task: here === "tasks" && number ? Number(number) : null,
+    task: here === "tasks" ? (number ? Number(number) : remoteTask(id)) : null,
     batch: here === "batches" && number ? number : null,
   };
 }

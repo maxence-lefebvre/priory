@@ -81,7 +81,8 @@ test("another runner's task shows in Active with its hold and runner, and opens 
   const drawn = draw(view, cx);
   const shown = text(drawn);
   assert.match(shown, /Active 4 Changed 0 Blocked 1 Ended 2/);
-  assert.match(shown, /ENG-300 implement kept 1 h Move the queue On runner a, last seen 12 min ago$/);
+  // Newest change first: claimed an hour ago, it sits after the task that changed 18 min ago.
+  assert.match(shown, /running 18 min Rate-limit the checkout webhook payments · now ENG-300 implement kept 1 h Move the queue On runner a, last seen 12 min ago ENG-250/);
   assert.equal(find(drawn, "task-null"), null, "its page stays on its runner");
   assert.match(text(drawn), /State blocked 1 done 1 elsewhere 1/);
   assert.match(text(drawn), /Runner a 1 none 5 /, "this runner's tasks name no runner in this fixture");

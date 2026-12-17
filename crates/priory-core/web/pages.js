@@ -48,6 +48,7 @@ export function pageTitle(path, data) {
   const number = /^\d+$/.test(id || "");
   let name = "Page not found";
   if (first === "tasks" && number) name = taskLabel(data.tasks.find((task) => String(task.id) === id)?.key) || `Task ${id}`;
+  else if (first === "tasks" && id?.includes(":")) name = taskLabel(decoded(id.slice(id.indexOf(":") + 1)));
   else if (first === "asks" && id) name = `Ask #${decoded(id)}`;
   else if (first === "batches" && number) name = `Batch ${id}`;
   else if (first === "memories") name = "Memory candidates";

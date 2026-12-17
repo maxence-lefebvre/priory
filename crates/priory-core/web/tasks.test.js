@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TASK_FACETS, TASK_VIEWS, elsewhere, filtered, hits, olderPart, remoteActs, remoteId, remoteSent, rowKey, runKey, runnerLine, runningNow, searched, taskFacets, taskHref, taskLabel, taskViews, triageWords, workStep } from "./tasks.js";
+import { TASK_FACETS, TASK_VIEWS, elsewhere, filtered, hits, olderPart, remoteActs, remoteId, remoteSent, rowKey, runKey, runningNow, searched, staleSeen, taskFacets, taskHref, taskLabel, taskViews, triageWords, workStep } from "./tasks.js";
 
 // `/api/tasks` as the server sends it: in start order, ended tasks in it too.
 const tasks = [
@@ -13,10 +13,10 @@ const tasks = [
 ];
 const ids = (list) => list.map((task) => task.id);
 
-test("the saved views split the tasks into active in start order, blocked, and ended newest first", () => {
+test("the saved views split the tasks into active, blocked and ended, each newest change first", () => {
   assert.deepEqual(TASK_VIEWS, ["active", "changed", "blocked", "ended"]);
   const views = taskViews(tasks);
-  assert.deepEqual(ids(views.active), [3, 12, 7]);
+  assert.deepEqual(ids(views.active), [12, 3, 7]);
   assert.deepEqual(ids(views.changed), []);
   assert.deepEqual(ids(views.blocked), [3]);
   assert.deepEqual(ids(views.ended), [6, 5, 10]);
@@ -46,7 +46,7 @@ test("a list's older rows count only without a filter, yet still load in their v
 test("another runner's task shows in Active, under the state elsewhere, with its runner and last alive time", () => {
   const remote = { id: null, key: "ENG-250", workflow: "implement", step: null, state: null, lane: null, band: "now", since: "2026-11-21T08:00:00Z", runner: "a", hold: "kept", last_seen: "2026-11-21T09:48:00Z" };
   const all = [...tasks, remote];
-  assert.deepEqual(taskViews(all).active.map((task) => task.key), ["ENG-224", "ENG-244", "ENG-239", "ENG-250"]);
+  assert.deepEqual(taskViews(all).active.map((task) => task.key), ["ENG-244", "ENG-250", "ENG-224", "ENG-239"], "by when it changed, or was claimed");
   assert.deepEqual(filtered(all, new Map([["state", "elsewhere"]])), [remote]);
   assert.equal(elsewhere(remote, (iso) => (iso === remote.last_seen ? "12 min ago" : "?")), "On runner a, last seen 12 min ago");
   assert.equal(elsewhere({ ...remote, last_seen: null }, () => "?"), "On runner a, never seen alive");
@@ -82,9 +82,10 @@ test("another runner's task offers the actions its hold allows, sent to its key 
   assert.deepEqual(remoteActs({ ...remote, hold: "ended", state: "done" }), [], "an ended task takes no action");
 });
 
-test("a row of another runner's task or run opens the Tasks list on its key, and keys apart from this runner's", () => {
+test("a row of another runner's task opens its page by runner and key, and keys apart from this runner's", () => {
   assert.equal(taskHref(7, "linear:ENG-7"), "/tasks/7");
-  assert.equal(taskHref(null, "github:acme/shop#42"), "/tasks?q=acme%2Fshop%2342");
+  assert.equal(taskHref(null, "github:acme/shop#42", "a"), "/tasks/a:github%3Aacme%2Fshop%2342");
+  assert.equal(taskHref(null, "github:acme/shop#42"), "/tasks?q=acme%2Fshop%2342", "a request no runner took yet");
   assert.equal(rowKey({ id: 7, key: "linear:ENG-7" }), 7);
   assert.equal(rowKey({ id: null, key: "linear:ENG-7", runner: "a" }), "a:linear%3AENG-7");
   assert.equal(runKey({ run: 12, task: 7 }), 12);
@@ -140,19 +141,15 @@ test("a search keeps each view's order and matches key, title, lane, workflow or
   assert.equal(searched(titled, ""), titled);
 });
 
-test("one fresh runner of every remote row is said once, else each row says its own", () => {
+test("a Runner cell says when another runner was last seen only once it is quiet over 10 minutes", () => {
   const now = Date.parse("2026-12-02T12:00:00Z");
-  const ago = (iso) => (iso === "2026-12-02T11:59:30Z" ? "just now" : "a while ago");
-  const remote = (key, runner, last_seen) => ({ id: null, key, runner, hold: "kept", last_seen });
-  const fresh = [remote("a", "desktop", "2026-12-02T11:59:30Z"), remote("b", "desktop", "2026-12-02T11:59:30Z")];
-  assert.equal(runnerLine([tasks[0], ...fresh], ago, now), "2 run on desktop, last seen just now.");
-  assert.equal(runnerLine(fresh.slice(1), ago, now), "1 runs on desktop, last seen just now.");
-  assert.equal(runnerLine([...fresh, remote("c", "laptop", "2026-12-02T11:59:30Z")], ago, now), null, "two runners");
-  assert.equal(runnerLine([remote("a", "desktop", "2026-12-02T11:49:00Z")], ago, now), null, "seen 11 minutes ago");
-  assert.equal(runnerLine([remote("a", "desktop", "2026-12-02T11:50:00Z")], ago, now), "1 runs on desktop, last seen a while ago.", "seen 10 minutes ago");
-  assert.equal(runnerLine([remote("a", "desktop", null)], ago, now), null, "never seen alive");
-  assert.equal(runnerLine(tasks, ago, now), null, "local only");
-  assert.equal(runnerLine([], ago, now), null);
+  const ago = (iso) => (iso === "2026-12-02T11:49:00Z" ? "11 min ago" : "?");
+  const remote = (last_seen) => ({ id: null, key: "a", runner: "desktop", hold: "kept", last_seen });
+  assert.equal(staleSeen(remote("2026-12-02T11:59:30Z"), ago, now), null, "seen just now");
+  assert.equal(staleSeen(remote("2026-12-02T11:50:00Z"), ago, now), null, "seen 10 minutes ago");
+  assert.equal(staleSeen(remote("2026-12-02T11:49:00Z"), ago, now), "last seen 11 min ago");
+  assert.equal(staleSeen(remote(null), ago, now), "never seen alive");
+  assert.equal(staleSeen({ ...tasks[0], runner: "desktop" }, ago, now), null, "this runner's own task");
 });
 
 test("Running now pairs each live run with its task: this runner's by id, another runner's by runner and key", () => {

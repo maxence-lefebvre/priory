@@ -138,6 +138,7 @@ mod steps;
 mod subscriptions;
 mod sweep;
 mod takeover;
+mod task_pages;
 mod telemetry;
 mod triage;
 mod trust;

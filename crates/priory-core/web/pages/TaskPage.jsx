@@ -7,6 +7,7 @@ import { answeredAsks, askHeading, cardOptions, openAsksOf } from "../asks.js";
 import { Activity } from "../components/Activity.jsx";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
+import { RemoteActs } from "../components/RemoteActs.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
 import { IssueTitle, Section, TaskSections, sectionsOf } from "../components/TaskSections.jsx";
 import { Linked, Time } from "../components/Text.jsx";
@@ -63,10 +64,29 @@ const Queued = memo(function Queued({ task }) {
   );
 });
 
-const Terminal = memo(function Terminal({ task }) {
-  const run = terminalRun(task);
+// Where the terminal is when the page cannot show it: on another runner, or gone with the last run.
+const NoTerminal = memo(function NoTerminal({ task }) {
+  const last = (task.runs || []).at(-1);
+  if (task.id == null) {
+    const live = last && !last.ended;
+    return (
+      <Section id="terminal" icon="terminal" title="Terminal" meta={live ? <StateWord state="running" /> : ""}>
+        <p className="note"><span>{`This terminal runs on ${task.runner}. Its screen is not on the log, so this machine cannot show it. Open the task on ${task.runner}'s web view, or run `}<code>{"priory attach TASK --read-only"}</code>{` on ${task.runner}.`}</span></p>
+      </Section>
+    );
+  }
+  if (!last?.ended || !ENDED.includes(task.state)) return null;
+  return (
+    <Section id="terminal" icon="terminal" title="Terminal" meta="">
+      <p className="note">{`No live terminal: the task is ${task.state} and its last run, run ${last.id}, ended `}<Time iso={last.ended} />{"."}</p>
+    </Section>
+  );
+});
+
+export const Terminal = memo(function Terminal({ task }) {
+  const run = task.id == null ? null : terminalRun(task);
   const end = run?.ended ? run.end || "moved" : "";
-  if (!run) return null;
+  if (!run) return <NoTerminal task={task} />;
   return (
     <Section id="terminal" icon="terminal" title="Terminal" meta={<StateWord state={end || "running"} />}>
       <TerminalPane run={run.id} task={task.id} tmux={run.tmux} end={end} />
@@ -88,23 +108,24 @@ export function taskTabs(task, tasks, open, wide) {
   const activity = activityOf(task).length;
   return [
     ["task", "Task"],
-    task.brief?.description && ["issue", "Issue"],
+    (task.brief?.description || task.brief?.issue_state) && ["issue", "Issue"],
     (open || answeredAsks(task.asks || [], task.id).length) && ["asks", "Asks", open || null, "t-wait"],
     pr && ["pr", pr[1], ran.length ? `${passed}/${ran.length}` : null, sum && `t-${STATES[sum.state][0]}`, ran.length ? `${pr[1]}, ${passed} of ${ran.length} checks passed` : null],
     activity > 0 && ["activity", "Activity", activity, "t-dim"],
     task.runs?.length > 0 && [`run-${task.runs.at(-1).id}`, "Runs", task.runs.length, "t-dim"],
-    wide && terminalRun(task) && ["terminal", "Terminal"],
+    wide && (task.id == null || terminalRun(task)) && ["terminal", "Terminal"],
   ].filter(Boolean);
 }
 
-const taskHeading = (task) => task.tldr || task.brief?.title || task.brief?.request?.split("\n")[0] || taskLabel(task.key);
+// Another runner's task holds its claim's `title` until its runner posts its story.
+const taskHeading = (task) => task.tldr || task.brief?.title || task.brief?.request?.split("\n")[0] || task.title || taskLabel(task.key);
 
 // The pinned head: state, key, step and title, then the tabs, which are in-page links.
 export const TaskHead = memo(function TaskHead({ task, tabs, lit }) {
   return (
     <div className="pinned taskhead">
       <div className="ask task">
-        <p className="ctx"><Tile state={task.state} size="sm" /><span className="mono">{taskLabel(task.key)}</span><span>{task.state}</span><span>{workStep(task)}</span><span>{task.lane || ""}</span><span>{task.band || ""}</span>{task.batch == null ? null : <a href={`/batches/${task.batch}`}>{`batch ${task.batch}`}</a>}{task.auto_answer ? <span>Answers asks itself at <b>{task.auto_answer}</b></span> : null}</p>
+        <p className="ctx"><Tile state={task.state ?? "elsewhere"} size="sm" /><span className="mono">{taskLabel(task.key)}</span><span>{task.state ?? task.hold}</span>{task.id == null ? <span>{`on ${task.runner}`}</span> : null}<span>{workStep(task)}</span><span>{task.lane || ""}</span><span>{task.band || ""}</span>{task.batch == null ? null : <a href={`/batches/${task.batch}`}>{`batch ${task.batch}`}</a>}{task.auto_answer ? <span>Answers asks itself at <b>{task.auto_answer}</b></span> : null}</p>
         <h1 className="question"><Linked text={taskHeading(task)} repo={task.repo} /></h1>
         <IssueTitle title={task.brief?.title} heading={taskHeading(task)} />
       </div>
@@ -116,17 +137,24 @@ export const TaskHead = memo(function TaskHead({ task, tabs, lit }) {
 });
 
 // The task page draws its inbox and runs in the Activity timeline; the ask detail keeps them apart.
-const PARTS = ["issue", "brief", "progress", "plan", "pr"];
+const PARTS = ["issue", "brief", "progress", "plan", "steps", "pr"];
+
+/**
+ * The task's open asks: from the asks listing for a task here, from its post for another runner's,
+ * whose asks are named `<runner>:<ask>` and answered there through the log.
+ */
+const openOf = (asks, task) => (task.id == null ? (task.asks || []).filter((ask) => ask.state === "open") : openAsksOf(asks, task));
 
 export const TaskBody = memo(function TaskBody({ task, asks, tasks }) {
-  const open = openAsksOf(asks, task);
+  const open = openOf(asks, task);
   return (
     <>
       <div className="ask task" id="task">
         {task.reason ? <p className={`text t-${role(task.state)}`}><Linked text={task.reason} repo={task.repo} /></p> : null}
+        {task.id == null && task.posted ? <p className="note">{`As ${task.runner} last posted it, `}<Time iso={task.posted} />{task.dropped ? ". Its older results, asks and steps are only on its runner." : "."}</p> : null}
         <OpenAsks asks={open} />
-        <TaskActs task={task.id} state={task.state} revision={task.revision} />
-        {ENDED.includes(task.state) ? null : <><Say task={task.id} /><Queued task={task} /></>}
+        {task.id == null ? <RemoteActs task={task} /> : <TaskActs task={task.id} state={task.state} revision={task.revision} />}
+        {ENDED.includes(task.state) || task.id == null ? null : <><Say task={task.id} /><Queued task={task} /></>}
       </div>
       <TaskSections task={task} tasks={tasks} only={PARTS} />
       <Activity task={task} tasks={tasks} askAnchor={!open.length} />
@@ -154,7 +182,7 @@ export const TaskPage = memo(function TaskPage({ id }) {
   // Opening a task clears its changed mark, for this person on every device, once a read from after
   // the page opened or the tab came back lands. One try, as the Desk.
   const since = useMemo(() => visitSince(id, visible), [id, visible]);
-  const due = visitDue(since, dataUpdatedAt, visible);
+  const due = visitDue(since, dataUpdatedAt, visible) && typeof id === "number";
   useEffect(() => {
     if (due) post("/api/seen", { at: new Date().toISOString(), task: Number(id) }).catch(() => {});
   }, [due, id]);
@@ -162,7 +190,7 @@ export const TaskPage = memo(function TaskPage({ id }) {
   const lit = useLit(scroll);
   const top = <div className="top"><a className="back" href={back}><Icon name="chevron-left" size="s22" />{label}</a></div>;
   const body = task
-    ? <><TaskHead task={task} tabs={taskTabs(task, tasks, openAsksOf(asks, task).length, wide)} lit={lit} /><div className="scroll" id="task-scroll" ref={scroll}>{error ? <p className="note" role="status">{`Could not read task ${id} again: ${error.message}. This is its last read.`}</p> : null}<TaskBody task={task} asks={asks} tasks={tasks} /><Terminal task={task} /></div></>
+    ? <><TaskHead task={task} tabs={taskTabs(task, tasks, openOf(asks, task).length, wide)} lit={lit} /><div className="scroll" id="task-scroll" ref={scroll}>{error ? <p className="note" role="status">{`Could not read task ${id} again: ${error.message}. This is its last read.`}</p> : null}<TaskBody task={task} asks={asks} tasks={tasks} /><Terminal task={task} /></div></>
     : <><h1 className="sr">Task {id}</h1><PageState what={`task ${id}`} error={error} shape="detail" /></>;
   return <div className={listClass(size, "list page")}>{top}{body}</div>;
 });

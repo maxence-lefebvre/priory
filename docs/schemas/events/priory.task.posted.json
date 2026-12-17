@@ -1,0 +1,96 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.task.posted.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "TaskPosted": {
+      "additionalProperties": false,
+      "description": "A runner posts one of its tasks each time a part its page shows changes, while it is active and\nonce more when it ends. Every other machine keeps the post with the highest `version` and serves\nit as `/api/tasks/<runner>:<key>`.",
+      "properties": {
+        "key": {
+          "description": "The task's key.",
+          "type": "string"
+        },
+        "runner": {
+          "description": "The runner that holds the task.",
+          "type": "string"
+        },
+        "task": {
+          "description": "The task as the runner's own `/api/tasks/{id}` serves it, with only `key`, `workflow`,\n`step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`,\n`plan`, `results`, `asks`, `steps` and `pull_request`. Each text is cut at 4 KB and a brief's\nrequest and description at 20 KB, each list keeps its newest 40, and a result's attachments\nkeep only their `kind` and `caption`. The whole stays under 64 KB: past that, the oldest\nresults, then asks, then steps go, and `dropped` counts what each list lost. Then the\nplan's and the brief result's `data` go, then their texts are cut to 512 bytes, and\n`dropped` names what each lost, such as `{\"plan\": [\"data\"]}`."
+        },
+        "version": {
+          "description": "Raised by every task post of the runner, so a later post of the key wins.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "runner",
+        "key",
+        "version",
+        "task"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A runner posts one of its tasks each time a part its page shows changes, while it is active and\nonce more when it ends. Every other machine keeps the post with the highest `version` and serves\nit as `/api/tasks/<runner>:<key>`.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/TaskPosted"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.task.posted",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.task.posted",
+  "type": "object"
+}

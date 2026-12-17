@@ -11,7 +11,7 @@ use priory_intake::intake::{
     DIOCESE_ALIVE, JAM_POSTED, NOTIFY_POSTED, NOTIFY_READ, OUTPUT, POOL_RELEASED,
     REQUEST_SETTLED as SETTLED, RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED,
     TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED,
-    TASK_HELD as HELD,
+    TASK_HELD as HELD, TASK_POSTED,
 };
 use priory_intake::log::Log;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -22,6 +22,7 @@ use uuid::Uuid;
 mod costs;
 mod posts;
 mod settled;
+pub(crate) mod stories;
 
 pub(crate) use posts::{remote_runs, remote_tasks_in};
 
@@ -109,6 +110,10 @@ pub(crate) fn view(
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     if message.kind == intake::WATCH_POSTED {
         posted(&tx, message, trace)?;
+        return Ok(tx.commit()?);
+    }
+    if message.kind == TASK_POSTED {
+        stories::mirror(&tx, message, trace)?;
         return Ok(tx.commit()?);
     }
     let seen = tx
@@ -1665,6 +1670,7 @@ pub(crate) fn tick(
     costs::backfill(&tx, me)?;
     posts::runs(&tx, me)?;
     posts::merges(&tx, me)?;
+    stories::tasks(&tx, me, now)?;
     let minute = now.as_second().div_euclid(60);
     if *said != Some(minute) {
         let alive = stamped(
@@ -1936,22 +1942,32 @@ pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
 /// `leases` and `diocese` tables.
 const BEATS_KEPT: SignedDuration = SignedDuration::from_hours(24);
 
-/// Deletes the noted alive and diocese heartbeats older than `BEATS_KEPT` before the newest one
-/// the tables hold, so every machine deletes the same rows. Keeps a heartbeat that a foreign key
-/// references. Returns how many it deleted.
-pub(crate) fn prune(db: &Connection) -> rusqlite::Result<usize> {
-    db.execute(
-        "DELETE FROM inbox WHERE type IN (?1, ?2) AND outcome = 'noted'
-           AND julianday(time) < julianday(
-             max(coalesce((SELECT max(alive) FROM leases), 0), coalesce((SELECT last FROM diocese), 0))
-               - ?3, 'unixepoch')
-           AND NOT EXISTS (SELECT 1 FROM results WHERE results.inbox = inbox.seq)
+/// The inbox rows `prune` may delete: none that a foreign key references.
+const UNREFERENCED: &str = "NOT EXISTS (SELECT 1 FROM results WHERE results.inbox = inbox.seq)
            AND NOT EXISTS (SELECT 1 FROM actions WHERE actions.inbox = inbox.seq)
            AND NOT EXISTS (SELECT 1 FROM waits WHERE waits.inbox = inbox.seq)
            AND NOT EXISTS (
-             SELECT 1 FROM subscription_deliveries WHERE subscription_deliveries.seq = inbox.seq)",
+             SELECT 1 FROM subscription_deliveries WHERE subscription_deliveries.seq = inbox.seq)";
+
+/// Deletes the noted alive and diocese heartbeats older than `BEATS_KEPT` before the newest one
+/// the tables hold, so every machine deletes the same rows, and the task posts an older release
+/// noted. Keeps a row that a foreign key references. Returns how many it deleted.
+pub(crate) fn prune(db: &Connection) -> rusqlite::Result<usize> {
+    let beats = db.execute(
+        &format!(
+            "DELETE FROM inbox WHERE type IN (?1, ?2) AND outcome = 'noted'
+           AND julianday(time) < julianday(
+             max(coalesce((SELECT max(alive) FROM leases), 0), coalesce((SELECT last FROM diocese), 0))
+               - ?3, 'unixepoch')
+           AND {UNREFERENCED}"
+        ),
         params![ALIVE, DIOCESE_ALIVE, BEATS_KEPT.as_secs()],
-    )
+    )?;
+    let posts = db.execute(
+        &format!("DELETE FROM inbox WHERE type = ?1 AND {UNREFERENCED}"),
+        [TASK_POSTED],
+    )?;
+    Ok(beats + posts)
 }
 
 /// Another runner's ask `ask` as this runner's mirror holds it, listed as `asks` lists it.
@@ -2277,6 +2293,67 @@ fn request_title(request: &str) -> String {
 /// their runs, so `id` is null, and `state` is null from a build that sends none. A task that ended
 /// shows when its runner said so and it ended since `since`, or with no `since`.
 /// Every row lists the actions sent to it from any machine, with what became of each.
+/// Task `key` of `runner` as its page shows it: its newest post, else its claim alone, with its
+/// runner, hold, `last_seen` and submissions, the runs it posted, oldest first, and its asks named
+/// `<runner>:<ask>`. This runner's own task is its detail. None when no post or claim names it.
+pub(crate) fn remote_task(
+    db: &Connection,
+    runner: &str,
+    key: &str,
+) -> rusqlite::Result<Option<Value>> {
+    if me(db)?.as_deref() == Some(runner) {
+        let id = db.query_row("SELECT max(id) FROM tasks WHERE key = ?1", [key], |row| {
+            row.get::<_, Option<i64>>(0)
+        })?;
+        return id.map_or(Ok(None), |id| crate::listing::task(db, id));
+    }
+    let mut listed = json!([]);
+    with_remote_tasks(db, &mut listed, None)?;
+    let claim = listed.as_array().and_then(|rows| {
+        rows.iter()
+            .find(|row| row["runner"] == runner && row["key"] == key && row["id"].is_null())
+            .cloned()
+    });
+    let post = stories::posted(db, runner, key)?;
+    let (mut task, claim) = match (post, claim) {
+        (None, None) => return Ok(None),
+        (Some(post), claim) => (post, claim.unwrap_or_else(|| json!({}))),
+        (None, Some(claim)) => (claim.clone(), claim),
+    };
+    for field in [
+        "runner",
+        "hold",
+        "last_seen",
+        "generation",
+        "submissions",
+        "title",
+    ] {
+        if !claim[field].is_null() {
+            task[field] = claim[field].clone();
+        }
+    }
+    task["id"] = Value::Null;
+    task["runner"] = json!(runner);
+    let mut runs = posts::remote_runs(db, None, None)?
+        .into_iter()
+        .filter(|run| run["runner"] == runner && run["key"] == key)
+        .map(|mut run| {
+            run["id"] = run["run"].clone();
+            run
+        })
+        .collect::<Vec<_>>();
+    runs.reverse();
+    task["runs"] = json!(runs);
+    if let Some(asks) = task["asks"].as_array_mut() {
+        for ask in asks {
+            ask["id"] = json!(format!("{runner}:{}", ask["id"]));
+            // Its task's number is the owner's: on this page the task has none.
+            ask["task"] = Value::Null;
+        }
+    }
+    Ok(Some(task))
+}
+
 pub(crate) fn with_remote_tasks(
     db: &Connection,
     tasks: &mut Value,

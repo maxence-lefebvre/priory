@@ -2374,12 +2374,30 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
         "result": brief,
         "intent": intent,
         "noop": noop,
+        "issue_state": issue_state(db, task["key"].as_str().unwrap_or_default())?,
     });
     task["plan"] = plan;
     task["plan_file"] = plan_file(db, id)?;
     task["pull_request"] = pull_request(db, id)?.unwrap_or(Value::Null);
     parse_json(&mut task);
     Ok(Some(task))
+}
+
+/// The state the newest event of a Linear task's issue names, as `name` and `at`, or null.
+fn issue_state(db: &Connection, key: &str) -> rusqlite::Result<Value> {
+    if !key.starts_with("linear:") {
+        return Ok(Value::Null);
+    }
+    db.query_row(
+        "SELECT coalesce(json_extract(data, '$.to'), json_extract(data, '$.state')) AS name, time
+         FROM inbox WHERE 'linear:' || json_extract(data, '$.issue') = ?1
+           AND type LIKE 'linear.issue.%' AND name IS NOT NULL
+         ORDER BY seq DESC LIMIT 1",
+        [key],
+        |row| Ok(json!({ "name": row.get::<_, String>(0)?, "at": row.get::<_, String>(1)? })),
+    )
+    .optional()
+    .map(|state| state.unwrap_or(Value::Null))
 }
 
 /// The task's debates, oldest first, each with the positions stored so far, so a debate still

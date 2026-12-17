@@ -1,10 +1,10 @@
 // Tasks (DESIGN.md, Tasks panel): every task, by saved view, facets and search; each row opens its page.
 import { memo, useEffect, useRef } from "react";
-import { TASK_VIEWS, filtered, olderPart, remoteId, runKey, runnerLine, runningNow, searched, taskFacets, taskViews } from "../tasks.js";
+import { TASK_VIEWS, filtered, olderPart, remoteId, runKey, runningNow, searched, taskFacets, taskViews } from "../tasks.js";
 import { askFor, asked } from "../data.js";
 import { searchOf } from "../frame.js";
 import { replace } from "../router.js";
-import { ago, clock, date, today } from "../times.js";
+import { clock, date, today } from "../times.js";
 import { Facets, OlderRow, RowsList, RowsPage, facetPicks, facetQuery, listView } from "../components/Lists.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { Icon } from "../components/Icon.jsx";
@@ -126,12 +126,12 @@ function body({ data, runs, runsError, href, current }, wide) {
   }
   const list = views[current];
   if (!list.length && !unloaded) return { head, rows: <p className="empty">{query ? `No task matches “${query}”.` : EMPTY[current]}</p> };
-  const said = runnerLine(list, ago);
+  const runners = all.some((task) => task.runner);
   const visit = current === "changed" ? visitLine(data.last_visit) : null;
-  const line = <>{visit ? <p className="note runners">{visit}</p> : null}{said ? <p className="note runners">{said}</p> : null}</>;
+  const line = visit ? <p className="note runners">{visit}</p> : null;
   const rows = wide
-    ? <>{line}<table className="tbl tasks"><thead><tr><th>State</th><th>Task</th><th>Title</th><th>Workflow and step</th><th>Lane</th><th>Band</th><th className="r">Age</th><th className="go"><span className="sr">Open</span></th></tr></thead><tbody>{list.map((task) => <TaskTableRow key={keyOf(task)} task={task} query={query} quiet={Boolean(said)} />)}<OlderRow listing="tasks" count={unloaded} wide columns={8} /></tbody></table></>
-    : <>{line}{list.map((task) => <TaskListRow key={keyOf(task)} task={task} query={query} quiet={Boolean(said)} />)}<OlderRow listing="tasks" count={unloaded} /></>;
+    ? <>{line}<table className="tbl tasks"><thead><tr><th>State</th><th>Task</th><th>Title</th><th className="wf">Workflow and step</th>{runners ? <th className="runner">Runner</th> : null}<th className="lane">Lane</th><th className="band">Band</th><th className="r age" aria-sort="descending">Changed<span aria-hidden="true"> ↓</span></th><th className="go"><span className="sr">Open</span></th></tr></thead><tbody>{list.map((task) => <TaskTableRow key={keyOf(task)} task={task} query={query} runners={runners} />)}<OlderRow listing="tasks" count={unloaded} wide columns={runners ? 9 : 8} /></tbody></table></>
+    : <>{line}{list.map((task) => <TaskListRow key={keyOf(task)} task={task} query={query} />)}<OlderRow listing="tasks" count={unloaded} /></>;
   return { head, rows };
 }
 

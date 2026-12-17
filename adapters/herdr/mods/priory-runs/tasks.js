@@ -4,16 +4,19 @@ const ENDED = ["done", "failed", "dropped"];
 
 export const TASK_VIEWS = ["active", "changed", "blocked", "ended"];
 
+// Newest `since` first: when a task last changed state, or when another runner claimed it.
+const newest = (list) => list.sort((a, b) => String(b.since ?? "").localeCompare(String(a.since ?? "")));
+
 /**
- * `/api/tasks` in start order as each saved view lists it: changed tasks newest change first, ended
- * tasks newest first. @param {any[]} tasks
+ * `/api/tasks` as each saved view lists it, newest change first: Changed by when the task changed
+ * since the person looked, every other view by when it last changed state. @param {any[]} tasks
  */
 export function taskViews(tasks) {
   return {
-    active: tasks.filter((task) => !ENDED.includes(task.state)),
+    active: newest(tasks.filter((task) => !ENDED.includes(task.state))),
     changed: tasks.filter((task) => task.changed).sort((a, b) => Date.parse(b.changed) - Date.parse(a.changed)),
-    blocked: tasks.filter((task) => task.state === "blocked"),
-    ended: tasks.filter((task) => ENDED.includes(task.state)).sort((a, b) => b.since.localeCompare(a.since)),
+    blocked: newest(tasks.filter((task) => task.state === "blocked")),
+    ended: newest(tasks.filter((task) => ENDED.includes(task.state))),
   };
 }
 
@@ -79,16 +82,14 @@ const searchedText = (task) => [taskLabel(task.key), task.title || task.tldr, ta
 export const searched = (tasks, query) => (query ? tasks.filter((task) => searchedText(task).some((text) => hits(query, text))) : tasks);
 
 /**
- * The line said once over the rows when every one of `shown` that another runner holds has the same
- * runner, seen alive in the last 10 minutes: "54 run on desktop, last seen just now.". Else null, and
- * each such row says its own. @param {any[]} shown @param {(iso: string) => string} ago
+ * What a Runner cell adds to another runner's name when it says something: "last seen 2 h ago" for a
+ * runner quiet over 10 minutes, "never seen alive", else null. @param {any} task
+ * @param {(iso: string) => string} ago
  */
-export function runnerLine(shown, ago, now = Date.now()) {
-  const remote = shown.filter((task) => elsewhere(task, ago));
-  const [first] = remote;
-  if (!first?.last_seen || remote.some((task) => task.runner !== first.runner)) return null;
-  if (now - Date.parse(first.last_seen) > 10 * 60000) return null;
-  return `${remote.length} ${remote.length === 1 ? "runs" : "run"} on ${first.runner}, last seen ${ago(first.last_seen)}.`;
+export function staleSeen(task, ago, now = Date.now()) {
+  if (task.id != null || !task.runner) return null;
+  if (!task.last_seen) return "never seen alive";
+  return now - Date.parse(task.last_seen) > 10 * 60000 ? `last seen ${ago(task.last_seen)}` : null;
 }
 
 /**
@@ -104,10 +105,14 @@ export function remoteActs(task) {
 export const remoteId = (task) => `${task.runner}:${encodeURIComponent(task.key)}`;
 
 /**
- * Where a row of task `id` and `key` opens: its own page, or for another runner's task, which has no
- * id here, the Tasks list searched for its key. @param {number | null | undefined} id @param {string} key
+ * Where a row of task `id` and `key` opens: its own page, by its number here or by `runner` and key
+ * for another runner's task, else the Tasks list searched for its key.
+ * @param {number | null | undefined} id @param {string} key @param {string | null} [runner]
  */
-export const taskHref = (id, key) => (id != null ? `/tasks/${id}` : `/tasks?q=${encodeURIComponent(taskLabel(key))}`);
+export function taskHref(id, key, runner) {
+  if (id != null) return `/tasks/${id}`;
+  return runner ? `/tasks/${remoteId({ runner, key })}` : `/tasks?q=${encodeURIComponent(taskLabel(key))}`;
+}
 
 /** A React key for a task row of this runner or another. @param {any} task */
 export const rowKey = (task) => task.id ?? remoteId(task);

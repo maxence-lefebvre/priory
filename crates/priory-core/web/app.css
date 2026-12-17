@@ -102,10 +102,8 @@ option { background: var(--surface); color: var(--text); }
 a.facet[aria-current="true"] { background: var(--action-soft); color: var(--action-text); box-shadow: inset 0 0 0 1px var(--action-soft); }
 .facet .pick { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 160px; padding: 4px; border-radius: var(--radius-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--control-line); display: grid; }
 .facet .pick a { min-height: var(--chip); padding: 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: var(--radius-sm); font: 400 14px/1 var(--font-ui); color: var(--text); }
-/* A fourth facet sits near the edge, or wraps: its menu keeps to the row's right edge. */
-.facets { position: relative; }
-.facet:nth-child(n+4) { position: static; }
-.facet:nth-child(n+4) .pick { left: auto; right: var(--gutter); }
+/* A menu near the panel's right edge opens leftwards from its chip's right edge (facets.js). */
+.facet .pick[data-edge="end"] { left: auto; right: 0; }
 .facet .pick a:hover { background: var(--action-soft); }
 .facet .pick span { color: var(--text-3); }
 
@@ -550,9 +548,6 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .remote .chev { min-width: 24px; min-height: 24px; display: inline-grid; place-items: center; background: none; border: 0; padding: 0; color: var(--text-3); cursor: pointer; }
 .tbl tr.remote .chev { vertical-align: -3px; }
 .row.remote .writeform { grid-column: 2; padding-left: 0; margin-top: var(--space-1); }
-.tbl tr.remote-acts td { border-top: 0; height: auto; padding-bottom: var(--space-3); white-space: normal; overflow: visible; cursor: default; }
-.tbl tr.remote-acts .writeform { padding-left: 0; margin-top: var(--space-2); max-width: 560px; }
-.tbl tr.remote-acts .acts-note { margin-top: var(--space-2); }
 
 /* Add (DESIGN.md, Add): the + beside the capsule, the top bar's Add, and the sheet they open. */
 .dock { position: absolute; left: var(--gutter); right: var(--gutter); bottom: var(--capsule-gap); display: flex; justify-content: flex-end; gap: var(--space-2); z-index: 2; }
@@ -801,9 +796,12 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .row .l3 .tag .ico, .tbl .tag .ico { margin-right: 3px; vertical-align: -2px; }
 .tbl .t3 { color: var(--text-3); }
 .tbl td.q span.why { font-size: 13px; margin-top: 2px; }
-.tbl.tasks th:nth-child(3) { width: auto; } .tbl.tasks th:nth-child(4) { width: 190px; } .tbl.tasks th:nth-child(5) { width: 100px; }
-.tbl.tasks th:nth-child(6) { width: 70px; } .tbl.tasks th:nth-child(7) { width: 120px; } .tbl.tasks th:nth-child(8) { width: 32px; }
-/* Tasks: one line per row on wide screens; a reason, a Sent line or a runner line adds its own.
+/* Widths by column name: the Runner column comes and goes with a factory's runners. */
+.tbl.tasks th:nth-child(3) { width: auto; }
+.tbl.tasks th.wf { width: 190px; }
+.tbl.tasks th.runner { width: 120px; } .tbl.tasks th.lane { width: 100px; } .tbl.tasks th.band { width: 70px; }
+.tbl.tasks th.age { width: 120px; } .tbl.tasks th.go { width: 32px; }
+/* Tasks: one line per row on wide screens; a reason or a Sent line adds its own.
    The ellipsis cuts the title alone, so a batch tag after it stays whole. */
 .tbl.tasks td.q > span.line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .tbl.tasks td.q > .line > span { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

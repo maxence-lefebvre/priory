@@ -1655,6 +1655,46 @@ never posted. Subject: `<runner>:<ask>`.
 }
 ```
 
+### `priory.task.posted`
+
+A runner posts one of its tasks each time a part its page shows changes, while it is active and
+once more when it ends. Every other machine keeps the post with the highest `version` and serves it
+as [`/api/tasks/<runner>:<key>`](serve.md#another-runners-task-in-detail). Subject: the task's key.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that holds the task |
+| `key` | string | The task's key |
+| `version` | integer | Raised by every task post of the runner, so a later post of the key wins |
+| `task` | object | The task as the runner's [task detail](serve.md#task-in-detail) serves it, with only `key`, `workflow`, `step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`, `plan`, `results`, `asks`, `steps` and `pull_request`. Each text is cut at 4 KB, a request or issue description at 20 KB, each list keeps its newest 40, and a result's attachments keep only their `kind` and `caption`. The whole stays under 64 KB: past that, the oldest results, then asks, then steps go, and `dropped` counts what each list lost, such as `{"results": 3}`. Then the plan's and the brief result's `data` go, then their texts are cut to 512 bytes, and `dropped` names what each lost, such as `{"plan": ["data"]}` |
+
+```json
+{
+  "runner": "desktop",
+  "key": "linear:ENG-7",
+  "version": 12,
+  "task": {
+    "key": "linear:ENG-7",
+    "workflow": "implement",
+    "step": "build",
+    "state": "running",
+    "band": "now",
+    "lane": "web",
+    "reason": null,
+    "tldr": "Split the migration in two",
+    "since": "2026-11-21T10:00:00Z",
+    "generation": 1,
+    "progress": null,
+    "brief": { "title": "Split the migration", "request": "Split migration 41.", "description": null, "url": null, "result": null, "intent": null, "noop": [], "issue_state": { "name": "In Progress", "at": "2026-11-21T09:00:00Z" } },
+    "plan": null,
+    "results": [],
+    "asks": [],
+    "steps": [],
+    "pull_request": null
+  }
+}
+```
+
 ### `priory.notify.posted`
 
 A runner posts a note one of its tasks sent with the [`notify` tool](tools.md#notifytitle-text).

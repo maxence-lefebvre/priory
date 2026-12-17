@@ -394,7 +394,8 @@ Every list panel (desk, asks, tasks, runs, inbox) is the same explorer over one 
    moves to the view's menu, and the row never scrolls sideways.
 2. **Facet chips**: one chip per facet the panel offers (lane, band, risk, step, runner, age, task, command),
    `--chip` tall like the views, with `--radius-sm` and a `--control-line` edge. Tapping one
-   opens a menu under it with values and counts, at every width. A set chip takes `--action-soft` and `--action-text`, shows its value
+   opens a menu under it with values and counts, at every width. The menu starts at the chip's left edge,
+   or ends at its right edge when it would cross the panel's. A set chip takes `--action-soft` and `--action-text`, shows its value
    and an `x` that clears it. The facet row shows on a phone too.
 3. **Rows**, grouped by the view's sections, as described for each panel below.
 
@@ -981,14 +982,13 @@ open Priory window when there is one.
   wraps its own words. A row with tags on line 1, such as a runner or Command, wraps the tags and
   the age to a second line before it cuts the step.
 - **Wide**: a table, `--row-wide` (38 px) at least, with columns for state, key, title, workflow
-  and step, lane, band and age (tasks), or state, run id, key, step, agent and model, outcome,
+  and step, runner in a factory of several runners, lane, band and age (tasks), or state, run id, key, step, agent and model, outcome,
   duration, tokens and started (runs). A task's reason sits under its title. Numbers are right
   aligned in `tabular-nums`.
 - **One line**: on the Tasks table a row takes one line, its title cut with an ellipsis and its
   batch tag kept whole after it. A reason,
-  a Sent line, a runner line and an open remote row's actions keep their own lines. A narrow last
-  column holds the `chevron-right` of a task here, or the toggle of another runner's task, so Age
-  holds the time alone and shows a full date at 1440 px.
+  a Sent line keeps its own line. A narrow last column holds the `chevron-right`, so Age holds the
+  time alone and shows a full date at 1440 px.
 - **No title**: a task with no TL;DR and no request text reads "No title yet" in `--text-3`, never
   its key a second time.
 - A task that is a batch's entry or planning task carries a `.tag` with the `layers` icon, "batch
@@ -1017,10 +1017,8 @@ open Priory window when there is one.
 
 ### Another runner's task
 
-A remote task row has no page here, so a tap anywhere on it opens it in place, under its lines, and
-a second tap closes it. A `chevron-down` button, `chevron-up` while open, ends the row for the
-keyboard, with `aria-expanded`, in the table's last column on wide screens. There the open part is
-a row of its own under the task's, from the title column to the last.
+A remote task row opens its task's page, `/tasks/<runner>:<key>`, as a task here does, and that page
+holds the actions below, under its open asks.
 
 Its title is its request's TL;DR, else its source's title or first line of text, as a task here.
 
@@ -1030,25 +1028,26 @@ Its title is its request's TL;DR, else its source's title or first line of text,
   adds the Say box. There is no Revive, since an ended task leaves the list, and no Hold.
 - **Note**, under them, with the `corner-down-right` icon: "This task runs on laptop. An action goes
   there through the log, and laptop applies it when it reads it."
-- **Sent**: the newest submission takes a line of its own above "On runner", never sharing it, so
-  "last seen" is never cut. "Sent to laptop: cancel" in `--action-text` while pending; "laptop
+- **Sent**: the newest submission takes a line of its own under the row's title, and ends the
+  page's note. "Sent to laptop: cancel" in `--action-text` while pending; "laptop
   refused resume: task 2 is running, not blocked" in `--warn-text`; "laptop applied release" in
   `--text-3`. A say reads `say “text”`.
 - **Not sent**: a 409 says "Not sent: task laptop:ENG-262 is at generation 3, not 2. The list reads
   it again: check the task, then send again."; a 503 says "Could not send: why. Nothing was sent: try again.";
   both under the actions, as the task page's notes. The Say draft stays. A sent action leaves no note:
-  it shows as the Sent line once the list reads it again. A Cancel armed at one generation disarms
-  when the list shows another.
+  it shows as the Sent line once the page reads it again. A Cancel armed at one generation disarms
+  when the page shows another.
 
 It adds no token: it reuses `.task-acts`, `.acts-note`, `.writeform`, `--action-text` and
 `--warn-text`. The board is in `~/shared/priory-remote-task-actions/board/` on the author's machine.
 
 ### Tasks panel
 
-Every task. Saved views: Active (not `done`, `failed` or `dropped`, in start order), Running now
+Every task, newest change first: by when its state last changed, or for another runner's task when
+that runner claimed it. Saved views: Active (not `done`, `failed` or `dropped`), Running now
 (below), Changed (each
-task that changed since the person last looked at the Desk, ended ones too, newest change first),
-Blocked, and Ended (newest first), each with a count. Changed opens with one line in `--text-3`:
+task that changed since the person last looked at the Desk, ended ones too, newest change first by
+that change), Blocked, and Ended, each with a count. Changed opens with one line in `--text-3`:
 "Changed since you looked at 23:12, newest change first.", with the date when the visit was not
 today. Its empty text reads "No task changed since you looked." followed by what counts as a change. Facet chips: State, Lane and Workflow, each offering its
 values A to Z with counts; a task with no lane shows under `none`. Ended lists the last 7 days first
@@ -1057,7 +1056,8 @@ facet counts the loaded tasks only. The rows take the whole width, with no
 drawer: each opens the task's page. In a factory of several runners, Active also lists each task
 another runner holds, after this runner's, and the State facet counts them under `elsewhere`. A
 Runner facet then offers each runner with its count, as the Asks list's does: this runner reads
-"workstation (here)".
+"workstation (here)". Each facet's menu opens under its chip, from the chip's left edge, or from its
+right edge when it would cross the panel's.
 
 - **Search**: a box in the saved views' row, above it on a phone, with the `search` icon and
   "Search key, title, lane or step". It keeps the tasks whose key, title, lane, workflow or step
@@ -1076,10 +1076,10 @@ Runner facet then offers each runner with its count, as the Asks list's does: th
   opens its task's page at the run, `/tasks/<task>#run-<id>`. Empty: "No run is live. A run shows
   here while an agent works on a step." Before the runs are read it shows the page's loading
   state.
-- **Runner line**: when every shown row of another runner has one runner, seen alive in the last
-  10 minutes, one line over the rows in `--text-3` reads "54 run on desktop, last seen just now.",
-  counting those rows only, and the rows drop their own. Otherwise each row keeps its line. A list
-  of this runner's tasks only, or an empty one, shows no line.
+- **Runner column**: in a factory of several runners, the table names each row's runner after
+  workflow and step, and a phone row names it first on line 3. A runner seen alive in the last 10
+  minutes shows its name alone. A quieter one adds " last seen 2 h ago" in `--warn-text`, and one
+  never seen adds " never seen alive". A factory of one runner has no column.
 
 ### Runs panel
 
@@ -1200,6 +1200,22 @@ scrolls to it.
   history row with its link and its class in plain words: "trivial", "nothing to do" or "your call".
   On wide screens each check's result and each item's class sit beside its name, in one column,
   not at the row's right edge.
+- **Issue**, when the task came from an issue: a Linear task's state opens it, "In **In Review**
+  since 2 h ago", and the section's meta names the state. A state alone, with no description, still
+  shows the section and its tab.
+- **Brief**: a request over 1,200 characters shows its start, then the whole request behind a
+  `details` "Show the whole brief".
+- **Steps**, after the plan: each step's result, oldest first, as history rows: the outcome's state
+  tile, the step in 600 and its outcome, the summary's first line in `--text-3`, and its time.
+- **No live terminal**: an ended task whose last run ended shows a Terminal section with one note:
+  "No live terminal: the task is done and its last run, run 640, ended 2 days ago."
+- **Another runner's task** has the same page at `/tasks/<runner>:<key>`, read from the story its
+  runner posts on the log. The context line adds "on laptop", and the body opens with "As laptop
+  last posted it, 40 s ago.". Its open asks come from that post, named `<runner>:<ask>`. The remote
+  task actions above replace the actions and Say. Its Terminal section, and tab on a wide screen,
+  holds one note: "This terminal runs on laptop. Its screen is not on the log, so this machine
+  cannot show it. Open the task on laptop's web view, or run `priory attach TASK --read-only` on
+  laptop."
 - **Activity**, after the pull request: one timeline of the task's answered asks, the events
   routed to it and its runs, as history rows, newest first. The section's meta reads "newest
   first". More than 5 events in a row show their newest 3, then a ghost button with a

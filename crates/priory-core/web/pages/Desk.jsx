@@ -264,7 +264,7 @@ const TodoRow = memo(function TodoRow({ item }) {
 const AsleepRow = memo(function AsleepRow({ task, tasks }) {
   const waits = (task.waits || []).map((wait) => `${wait.kind} ${wait.on}, ${age(wait.since)}`).join("; ");
   return (
-    <a className="row" href={taskHref(task.id, task.key)}>
+    <a className="row" href={taskHref(task.id, task.key, task.runner)}>
       <Tile state="asleep" />
       <span className="l1"><span className="mono">{taskLabel(task.key)}</span><span>{workStep(task)}</span><span>asleep</span><PrsTag task={task} tasks={tasks} /><span className="age"><Time iso={task.since} /></span></span>
       <span className="l2 r">{task.title || task.lane || ""}</span>

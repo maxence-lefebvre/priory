@@ -12,7 +12,7 @@ Object.assign(globalThis, {
 });
 const { acts, draft, pressTask, disarmTask } = await import("../acts.js");
 const { client } = await import("../queries.js");
-const { TaskBody, TaskHead, taskTabs } = await import("./TaskPage.jsx");
+const { TaskBody, TaskHead, Terminal, taskTabs } = await import("./TaskPage.jsx");
 const { answers } = await import("./Asks.jsx");
 
 const TASK = { id: 7, revision: 281, key: "ENG-7", state: "blocked", lane: "web", band: "now", tldr: "Fix <b>it</b>", reason: "waits on #3", repo: "acme/shop", asks: [], runs: [], inbox: [] };
@@ -204,4 +204,55 @@ test("an open ask's row keeps Answer… for a command or more than 4 options, an
   assert.equal([...rows.matchAll(/<a class="btn primary" href="\/asks\/(\d)">Answer…<\/a>/g)].map(([, id]) => id).join(), "4,5");
   assert.doesNotMatch(rows, /card-opts/);
   assert.equal(askRows(draw(t, {}, { asks: [{ ...OPEN, state: "answered" }] })), null);
+});
+
+function terminal(t, task) {
+  const cache = client({ api: async () => ({}) });
+  t.after(() => cache.clear());
+  return renderToStaticMarkup(<QueryClientProvider client={cache}><Terminal task={{ ...TASK, ...task }} /></QueryClientProvider>);
+}
+
+test("a Linear task's Issue section names its state, and a Steps section lists each result oldest first", (t) => {
+  const brief = { issue_state: { name: "In Review", at: "2026-11-25T10:00:00Z" } };
+  const results = [
+    { run: 3, step: "plan", outcome: "passed", summary: "Measured it.\nThen planned.", created: "2026-11-25T10:00:00Z" },
+    { run: 5, step: "build", outcome: "failed", summary: "Tests <b>failed</b>.", created: "2026-11-25T11:00:00Z" },
+  ];
+  const body = draw(t, { brief, results });
+  assert.match(body, /<section class="sect" id="issue"><div class="sh">.*Issue<span class="meta">In Review<\/span><\/div><p class="text">In <b>In Review<\/b> since <time/);
+  assert.match(body, /<section class="sect" id="steps">.*<li><span class="tile ok sm"[^>]*>.*?<\/span><span><b>plan<\/b> passed<span class="meta">Measured it\.<\/span><\/span><time[^>]*>[^<]*<\/time><\/li><li><span class="tile danger sm"[^>]*>.*?<\/span><span><b>build<\/b> failed<span class="meta">Tests &lt;b&gt;failed&lt;\/b&gt;\.<\/span>/);
+  assert.deepEqual(tabsOf(head(t, { brief })).map(([key]) => key), ["task", "issue"], "a state alone gives the Issue tab");
+});
+
+test("a long brief shows its start, and the whole of it behind Show the whole brief", (t) => {
+  const request = `${"word ".repeat(300)}END`;
+  const body = draw(t, { brief: { request } });
+  assert.match(body, /<details class="whole"><summary>Show the whole brief<\/summary>.*END.*<\/details>/);
+  assert.equal(body.match(/END/g).length, 1, "the start is cut before the end");
+});
+
+test("an ended task says it has no live terminal and when its last run ended", (t) => {
+  const runs = [{ id: 3, step: "plan", started: "2026-11-25T10:00:00Z", ended: "2026-11-25T10:05:00Z", end: "exited" }];
+  assert.match(terminal(t, { state: "done", runs }), /<section class="sect" id="terminal">.*<p class="note">No live terminal: the task is done and its last run, run 3, ended <time[^>]*>[^<]*<\/time>\.<\/p>/);
+  assert.equal(terminal(t, { state: "done", runs: [] }), "", "a task that never ran has no terminal section");
+});
+
+const REMOTE = { id: null, revision: undefined, key: "linear:ENG-262", runner: "laptop", hold: "kept", generation: 2, state: "blocked", reason: null, posted: "2026-11-25T10:00:00Z", submissions: [], runs: [{ id: 31, step: "build", started: "2026-11-25T10:00:00Z", ended: null }] };
+
+test("another runner's task page acts through the log, answers its posted open asks there, and says where its terminal is", (t) => {
+  const asks = [{ ...OPEN, id: "laptop:4", task: null }];
+  const body = draw(t, { ...REMOTE, asks });
+  assert.match(body, /<p class="note">As laptop last posted it, <time/);
+  assert.deepEqual([...body.matchAll(/id="act-laptop:linear%3AENG-262-(\w+)"/g)].map(([, act]) => act), ["resume", "cancel", "release"]);
+  assert.match(body, /<span>This task runs on laptop\. An action goes there through the log, and laptop applies it when it reads it\.<\/span>/);
+  assert.match(askRows(body), /Which cluster\?/, "its open ask comes from its post");
+  assert.doesNotMatch(body, /act-7-/);
+  assert.match(terminal(t, REMOTE), /<section class="sect" id="terminal">.*This terminal runs on laptop\. Its screen is not on the log, so this machine cannot show it\./);
+  assert.deepEqual(tabsOf(head(t, REMOTE)).map(([key]) => key), ["task", "activity", "run-31", "terminal"]);
+  assert.match(head(t, REMOTE), /<span>blocked<\/span><span>on laptop<\/span>/);
+});
+
+test("another runner's task page says when its post dropped older results, asks or steps", (t) => {
+  assert.match(draw(t, { ...REMOTE, dropped: { results: 3 } }), /<p class="note">As laptop last posted it, <time[^>]*>[^<]*<\/time>\. Its older results, asks and steps are only on its runner\.<\/p>/);
+  assert.match(draw(t, REMOTE), /<p class="note">As laptop last posted it, <time[^>]*>[^<]*<\/time>\.<\/p>/);
 });
