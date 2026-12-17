@@ -75,6 +75,8 @@ pub const ASK_ANSWERED: &str = "priory.ask.answered";
 pub const ASK_DISMISSED: &str = "priory.ask.dismissed";
 /// A runner posts one of its asks, so every runner lists it.
 pub const ASK_POSTED: &str = "priory.ask.posted";
+/// A runner posts the story of one of its tasks, so every machine can show its page.
+pub const TASK_POSTED: &str = "priory.task.posted";
 /// A runner posts a note one of its tasks sent with `notify`, so the diocese can notify for it.
 pub const NOTIFY_POSTED: &str = "priory.notify.posted";
 /// A person read a note on some machine, so its runner and every view-only machine mark it read.
@@ -337,6 +339,7 @@ pub fn output() -> Output {
             ASK_ANSWERED,
             ASK_DISMISSED,
             ASK_POSTED,
+            TASK_POSTED,
             NOTIFY_POSTED,
             JAM_POSTED,
             ASK_APPLIED,

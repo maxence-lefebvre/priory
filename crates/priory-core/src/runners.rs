@@ -11,7 +11,7 @@ use priory_intake::intake::{
     DIOCESE_ALIVE, JAM_POSTED, NOTIFY_POSTED, NOTIFY_READ, OUTPUT, POOL_RELEASED,
     REQUEST_SETTLED as SETTLED, RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED,
     TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED,
-    TASK_HELD as HELD,
+    TASK_HELD as HELD, TASK_POSTED,
 };
 use priory_intake::log::Log;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -22,6 +22,7 @@ use uuid::Uuid;
 mod costs;
 mod posts;
 mod settled;
+mod stories;
 
 pub(crate) use posts::{remote_runs, remote_tasks_in};
 
@@ -146,8 +147,9 @@ pub(crate) fn view(
 }
 
 /// The messages that name the runner they come from or go to, refused for a runner without a file.
-const NAMED: [&str; 17] = [
+const NAMED: [&str; 18] = [
     intake::RUN_POSTED,
+    TASK_POSTED,
     intake::PR_MERGED,
     ALIVE,
     HELD,
@@ -280,6 +282,12 @@ pub(crate) fn handle(
         POSTED => {
             if text("runner") != me {
                 mirror(tx, message)?;
+            }
+            "noted"
+        }
+        TASK_POSTED => {
+            if text("runner") != me {
+                stories::mirror(tx, message)?;
             }
             "noted"
         }
@@ -1665,6 +1673,7 @@ pub(crate) fn tick(
     costs::backfill(&tx, me)?;
     posts::runs(&tx, me)?;
     posts::merges(&tx, me)?;
+    stories::tasks(&tx, me, now)?;
     let minute = now.as_second().div_euclid(60);
     if *said != Some(minute) {
         let alive = stamped(
@@ -2277,6 +2286,66 @@ fn request_title(request: &str) -> String {
 /// their runs, so `id` is null, and `state` is null from a build that sends none. A task that ended
 /// shows when its runner said so and it ended since `since`, or with no `since`.
 /// Every row lists the actions sent to it from any machine, with what became of each.
+/// Task `key` of `runner` as its page shows it: its newest post, else its claim alone, with its
+/// runner, hold, `last_seen` and submissions, the runs it posted, oldest first, and its asks named
+/// `<runner>:<ask>`. This runner's own task is its detail. None when no post or claim names it.
+pub(crate) fn remote_task(
+    db: &Connection,
+    runner: &str,
+    key: &str,
+) -> rusqlite::Result<Option<Value>> {
+    if me(db)?.as_deref() == Some(runner) {
+        let id = db.query_row("SELECT max(id) FROM tasks WHERE key = ?1", [key], |row| {
+            row.get::<_, Option<i64>>(0)
+        })?;
+        return id.map_or(Ok(None), |id| crate::listing::task(db, id));
+    }
+    let mut listed = json!([]);
+    with_remote_tasks(db, &mut listed, None)?;
+    let claim = listed.as_array().and_then(|rows| {
+        rows.iter()
+            .find(|row| row["runner"] == runner && row["key"] == key && row["id"].is_null())
+            .cloned()
+    });
+    let post = stories::posted(db, runner, key)?;
+    let (mut task, claim) = match (post, claim) {
+        (None, None) => return Ok(None),
+        (Some(post), claim) => (post, claim.unwrap_or_else(|| json!({}))),
+        (None, Some(claim)) => (claim.clone(), claim),
+    };
+    for field in [
+        "runner",
+        "hold",
+        "last_seen",
+        "generation",
+        "submissions",
+        "title",
+    ] {
+        if !claim[field].is_null() {
+            task[field] = claim[field].clone();
+        }
+    }
+    task["id"] = Value::Null;
+    task["runner"] = json!(runner);
+    let mut runs = posts::remote_runs(db, None, None)?
+        .into_iter()
+        .filter(|run| run["runner"] == runner && run["key"] == key)
+        .map(|mut run| {
+            run["id"] = run["run"].clone();
+            run
+        })
+        .collect::<Vec<_>>();
+    runs.reverse();
+    task["runs"] = json!(runs);
+    if let Some(asks) = task["asks"].as_array_mut() {
+        for ask in asks {
+            ask["id"] = json!(format!("{runner}:{}", ask["id"]));
+            ask["runner"] = json!(runner);
+        }
+    }
+    Ok(Some(task))
+}
+
 pub(crate) fn with_remote_tasks(
     db: &Connection,
     tasks: &mut Value,

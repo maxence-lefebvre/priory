@@ -125,6 +125,7 @@ fn generated() -> Vec<(String, Value)> {
         event::<AskCommented>("priory.ask.commented"),
         event::<AskUncommented>("priory.ask.uncommented"),
         event::<AskPosted>("priory.ask.posted"),
+        event::<TaskPosted>("priory.task.posted"),
         event::<NotifyPosted>("priory.notify.posted"),
         event::<NotifyRead>("priory.notify.read"),
         event::<JamPosted>("priory.jam.posted"),

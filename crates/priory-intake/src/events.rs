@@ -1631,6 +1631,25 @@ pub struct AskPosted {
     pub plan_file: Option<serde_json::Value>,
 }
 
+/// A runner posts one of its tasks each time a part its page shows changes, while it is active and
+/// once more when it ends. Every other machine keeps the post with the highest `version` and serves
+/// it as `/api/tasks/<runner>:<key>`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskPosted {
+    /// The runner that holds the task.
+    pub runner: String,
+    /// The task's key.
+    pub key: String,
+    /// Raised by every task post of the runner, so a later post of the key wins.
+    pub version: i64,
+    /// The task as the runner's own `/api/tasks/{id}` serves it, with only `key`, `workflow`,
+    /// `step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`,
+    /// `plan`, `results`, `asks`, `steps` and `pull_request`. Each text is cut at 4 KB and a brief's
+    /// request and description at 20 KB, and only the newest 40 results, steps and asks are kept.
+    pub task: serde_json::Value,
+}
+
 /// A runner posts a note one of its tasks sent with the `notify` tool. Only a view-only machine
 /// keeps it, as a report on its desk, and notifies for it as it does for another runner's ask.
 #[derive(JsonSchema)]

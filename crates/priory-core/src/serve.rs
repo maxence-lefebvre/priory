@@ -787,6 +787,12 @@ fn route(
         _ if path.starts_with("/api/batches/") => {
             return batches(db, path.strip_prefix("/api/batches/"));
         }
+        _ if path
+            .strip_prefix("/api/tasks/")
+            .is_some_and(|rest| rest.contains(':') && !rest.contains('/')) =>
+        {
+            return remote_task(db, &path["/api/tasks/".len()..]);
+        }
         _ => match (
             path.strip_prefix("/api/tasks/").map(str::parse),
             path.strip_prefix("/api/reports/").map(str::parse),
@@ -1504,6 +1510,21 @@ struct RemoteActBody {
 /// the key's owner and generation against this runner's claims, publishes the action on the log
 /// for that runner and answers `202` with the submission. `None` for a task of this machine, named
 /// by its number.
+/// `GET /api/tasks/<runner>:<key>`, with the key percent-encoded: that task as its page shows it.
+fn remote_task(db: &Connection, named: &str) -> Reply {
+    let Some(named) = decode(named) else {
+        return Reply::error(400, "the task is not percent-encoded UTF-8");
+    };
+    let Some((runner, key)) = named.split_once(':') else {
+        return Reply::error(404, &format!("there is no task {named}"));
+    };
+    match runners::remote_task(db, runner, key) {
+        Ok(Some(task)) => Reply::json(200, task.to_string()),
+        Ok(None) => Reply::error(404, &format!("there is no task {named}")),
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
 fn remote_act(
     db: &Connection,
     remote: &Remote,
