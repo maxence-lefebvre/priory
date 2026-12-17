@@ -885,6 +885,14 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .move .pick button[aria-disabled="true"] { color: var(--text-3); }
 .tbl td.act { overflow: visible; text-align: right; }
 .tbl.q th:nth-child(1) { width: 40px; } .tbl.q th:nth-child(2) { width: 96px; } .tbl.q th:nth-child(4) { width: auto; } .tbl.q th:nth-child(5) { width: 110px; }
+/* Queue: each section's header opens or closes it, with its count. */
+.qhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px var(--gutter) 0; border-bottom: 1px solid var(--line); font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.qhead button { display: flex; align-items: center; gap: 6px; min-height: 44px; font: 600 var(--type-small) var(--font-ui); color: var(--text); }
+.qhead button .num { color: var(--text-3); font-weight: 400; }
+.qsec .empty { padding: 10px var(--gutter) 12px; }
+.qsec > div > .row:first-child { border-top: 0; }
+.qsec .strip { margin-top: 10px; }
+.tbl.qrun th:nth-child(1) { width: 40px; } .tbl.qrun th:nth-child(2) { width: 120px; } .tbl.qrun th:nth-child(3) { width: auto; } .tbl.qrun th:nth-child(4) { width: 96px; } .tbl.qrun th:nth-child(5) { width: 110px; } .tbl.qrun th:nth-child(6) { width: 140px; } .tbl.qrun th:nth-child(7) { width: 110px; }
 @media (pointer: coarse) { .move > summary { height: var(--control); } .move .pick button { min-height: var(--control); } }
 /* An open Move menu on the last rows needs room below them to scroll into view. */
 .scroll:has(.move[open]) { padding-bottom: 280px; }

@@ -1371,23 +1371,44 @@ pub fn queue(
     let mut running = rows(
         db,
         &format!(
-            "SELECT runs.id AS run, runs.task, tasks.key, {TITLE}, runs.step, runs.agent,
-               runs.started
+            "SELECT runs.id AS run, runs.task, tasks.key, {TITLE}, tasks.band, runs.step,
+               runs.agent, ?1 AS runner, runs.started
              FROM runs JOIN tasks ON tasks.id = runs.task WHERE runs.ended IS NULL
              ORDER BY runs.id"
         ),
-        [],
+        [crate::runners::me(db)?],
     )?;
+    // Another runner's run takes its band from the task its held messages said runs.
+    let bands = crate::runners::remote_tasks_in(db, &["running"], None)?
+        .into_iter()
+        .map(|task| {
+            (
+                format!("{}:{}", task["runner"], task["key"]),
+                task["band"].clone(),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
     let live = crate::runners::remote_runs(db, None, runners)?
         .into_iter()
         .filter(|run| run["ended"].is_null())
         .map(|run| {
+            let band = bands.get(&format!("{}:{}", run["runner"], run["key"]));
             json!({ "run": run["run"], "runner": run["runner"], "task": null, "key": run["key"],
-                "title": run["title"], "step": run["step"], "agent": run["agent"],
+                "title": run["title"], "band": band, "step": run["step"], "agent": run["agent"],
                 "started": run["started"] })
         })
         .collect::<Vec<_>>();
     append(&mut running, Value::from(live));
+    // A task can run or block with no live run, at a script or gate step, so count tasks by state.
+    let busy = |state: &str| -> rusqlite::Result<usize> {
+        let own: i64 = db.query_row(
+            "SELECT count(*) FROM tasks WHERE state = ?1",
+            [state],
+            |row| row.get(0),
+        )?;
+        Ok(own as usize + crate::runners::remote_tasks_in(db, &[state], None)?.len())
+    };
+    let busy = json!({ "running": busy("running")?, "blocked": busy("blocked")? });
     let mut ended = rows(
         db,
         &format!(
@@ -1430,8 +1451,30 @@ pub fn queue(
         "waiting": waiting,
         "asleep": asleep,
         "running": running,
+        "busy": busy,
         "ended": ended,
+        "view_only": db.query_row("SELECT EXISTS (SELECT 1 FROM view_only)", [], |row| row.get::<_, bool>(0))?,
+        "unheard": unheard(db, runners, now)?,
     }))
+}
+
+/// The factory's other runners whose lease lapsed at `now`: this machine does not know their
+/// runs or queue. None without `runners` or without a name of its own.
+fn unheard(
+    db: &Connection,
+    runners: Option<&[String]>,
+    now: Timestamp,
+) -> rusqlite::Result<Vec<String>> {
+    let (Some(runners), Some(me)) = (runners, crate::runners::me(db)?) else {
+        return Ok(Vec::new());
+    };
+    let mut unheard = Vec::new();
+    for runner in runners.iter().filter(|runner| **runner != me) {
+        if crate::runners::lost(db, runner, now)? {
+            unheard.push(runner.clone());
+        }
+    }
+    Ok(unheard)
 }
 
 /// Adds the rows of `more` after those of `list`, both JSON arrays.
@@ -2597,6 +2640,113 @@ mod tests {
                     "io_read": null, "io_write": null, "disk": 9000 })
         );
         assert_eq!(runs["runs"][1]["usage"], task["runs"][1]["usage"]);
+    }
+
+    #[test]
+    fn the_queue_names_each_live_runs_band_and_runner() {
+        let db = state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source, band)
+               VALUES ('k', 'w', 'build', 'running', 't', 'e', 'today');
+             INSERT INTO runs (task, step, tmux, session) VALUES (1, 'build', 't', 's');",
+        )
+        .unwrap();
+        let running = |db: &Connection| {
+            queue(
+                db,
+                &[],
+                None,
+                None,
+                &BTreeMap::new(),
+                None,
+                Timestamp::now(),
+            )
+            .unwrap()["running"][0]
+                .clone()
+        };
+
+        assert_eq!(running(&db)["band"], "today");
+        assert_eq!(running(&db)["runner"], Value::Null);
+        db.execute("INSERT INTO runner (id, name) VALUES (1, 'desk')", [])
+            .unwrap();
+        assert_eq!(running(&db)["runner"], "desk");
+    }
+
+    /// A view-only machine `viewer` that heard runner `desk` claim task `k` in band `today`, say it
+    /// runs, and post its live run 4; `desk` was last alive `alive` seconds ago.
+    fn viewing_a_desk_run(alive: i64) -> Connection {
+        let db = state::memory();
+        let now = Timestamp::now().as_second();
+        db.execute_batch(&format!(
+            "INSERT INTO runner (id, name) VALUES (1, 'viewer');
+             INSERT INTO view_only (id) VALUES (1);
+             INSERT INTO inbox (id, type, time, data, links, outcome)
+               VALUES ('r1', 'priory.task.requested', '2026-12-16T10:00:00Z',
+                 '{{\"workflow\":\"w\",\"band\":\"today\",\"text\":\"Fix the queue\"}}', '[]', 'ok');
+             INSERT INTO claims (key, runner, request) VALUES ('k', 'desk', 'r1');
+             INSERT INTO held_states (key, runner, state, step, changed)
+               VALUES ('k', 'desk', 'running', 'build', '2026-12-16T10:00:00Z');
+             INSERT INTO remote_runs (runner, run, key, started, data) VALUES ('desk', 4, 'k',
+               '2026-12-16T10:00:00Z', '{{\"runner\":\"desk\",\"run\":4,\"key\":\"k\",
+               \"title\":\"Fix the queue\",\"step\":\"build\",\"agent\":\"claude\",
+               \"started\":\"2026-12-16T10:00:00Z\"}}');
+             INSERT INTO leases (runner, alive) VALUES ('desk', {});",
+            now - alive
+        ))
+        .unwrap();
+        db
+    }
+
+    fn queue_of(db: &Connection) -> Value {
+        let runners = ["desk".to_owned(), "viewer".to_owned()];
+        queue(
+            db,
+            &[],
+            None,
+            None,
+            &BTreeMap::new(),
+            Some(&runners),
+            Timestamp::now(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_view_only_machine_runs_list_another_runners_live_run_with_its_band() {
+        let queue = queue_of(&viewing_a_desk_run(10));
+
+        assert_eq!(queue["view_only"], true);
+        assert_eq!(queue["unheard"], json!([]));
+        assert_eq!(
+            queue["running"],
+            json!([{ "run": 4, "runner": "desk", "task": null, "key": "k", "title": "Fix the queue",
+                "band": "today", "step": "build", "agent": "claude",
+                "started": "2026-12-16T10:00:00Z" }])
+        );
+    }
+
+    #[test]
+    fn the_queue_counts_running_and_blocked_tasks_that_have_no_live_run() {
+        let db = viewing_a_desk_run(10);
+        db.execute_batch(
+            "DELETE FROM remote_runs;
+             INSERT INTO tasks (key, workflow, step, state, trigger, source)
+               VALUES ('gate', 'w', 'checks', 'running', 'manual', 'cli'),
+                      ('stuck', 'w', 'build', 'blocked', 'manual', 'cli');",
+        )
+        .unwrap();
+        let queue = queue_of(&db);
+
+        assert_eq!(queue["running"], json!([]));
+        assert_eq!(queue["busy"], json!({ "running": 2, "blocked": 1 }));
+    }
+
+    #[test]
+    fn a_view_only_machine_hides_a_lost_runners_run_and_names_the_runner_unheard() {
+        let queue = queue_of(&viewing_a_desk_run(3600));
+
+        assert_eq!(queue["running"], json!([]));
+        assert_eq!(queue["unheard"], json!(["desk"]));
     }
 
     #[test]
