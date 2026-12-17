@@ -251,3 +251,8 @@ test("another runner's task page acts through the log, answers its posted open a
   assert.deepEqual(tabsOf(head(t, REMOTE)).map(([key]) => key), ["task", "activity", "run-31", "terminal"]);
   assert.match(head(t, REMOTE), /<span>blocked<\/span><span>on laptop<\/span>/);
 });
+
+test("another runner's task page says when its post dropped older results, asks or steps", (t) => {
+  assert.match(draw(t, { ...REMOTE, dropped: { results: 3 } }), /<p class="note">As laptop last posted it, <time[^>]*>[^<]*<\/time>\. Its older results, asks and steps are only on its runner\.<\/p>/);
+  assert.match(draw(t, REMOTE), /<p class="note">As laptop last posted it, <time[^>]*>[^<]*<\/time>\.<\/p>/);
+});

@@ -151,7 +151,7 @@ export const TaskBody = memo(function TaskBody({ task, asks, tasks }) {
     <>
       <div className="ask task" id="task">
         {task.reason ? <p className={`text t-${role(task.state)}`}><Linked text={task.reason} repo={task.repo} /></p> : null}
-        {task.id == null && task.posted ? <p className="note">{`As ${task.runner} last posted it, `}<Time iso={task.posted} />{"."}</p> : null}
+        {task.id == null && task.posted ? <p className="note">{`As ${task.runner} last posted it, `}<Time iso={task.posted} />{task.dropped ? ". Its older results, asks and steps are only on its runner." : "."}</p> : null}
         <OpenAsks asks={open} />
         {task.id == null ? <RemoteActs task={task} /> : <TaskActs task={task.id} state={task.state} revision={task.revision} />}
         {ENDED.includes(task.state) || task.id == null ? null : <><Say task={task.id} /><Queued task={task} /></>}

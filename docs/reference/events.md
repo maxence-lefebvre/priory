@@ -1666,7 +1666,7 @@ as [`/api/tasks/<runner>:<key>`](serve.md#another-runners-task-in-detail). Subje
 | `runner` | string | The runner that holds the task |
 | `key` | string | The task's key |
 | `version` | integer | Raised by every task post of the runner, so a later post of the key wins |
-| `task` | object | The task as the runner's [task detail](serve.md#task-in-detail) serves it, with only `key`, `workflow`, `step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`, `plan`, `results`, `asks`, `steps` and `pull_request`. Each text is cut at 4 KB, a request or issue description at 20 KB, and each list keeps its newest 40 |
+| `task` | object | The task as the runner's [task detail](serve.md#task-in-detail) serves it, with only `key`, `workflow`, `step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`, `plan`, `results`, `asks`, `steps` and `pull_request`. Each text is cut at 4 KB, a request or issue description at 20 KB, each list keeps its newest 40, and a result's attachments keep only their `kind` and `caption`. The whole stays under 64 KB: past that, the oldest results, then asks, then steps go, and `dropped` counts what each list lost, such as `{"results": 3}` |
 
 ```json
 {

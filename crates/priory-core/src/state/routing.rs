@@ -51,6 +51,10 @@ pub(crate) fn handle_in(
         crate::runners::posted(tx, message, trace)?;
         return Ok(Vec::new());
     }
+    if message.kind == priory_intake::intake::TASK_POSTED {
+        crate::runners::stories::mirror(tx, message, trace)?;
+        return Ok(Vec::new());
+    }
     let seen = tx
         .query_row(
             "SELECT 1 FROM inbox WHERE id = ?1",

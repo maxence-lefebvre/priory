@@ -1646,7 +1646,9 @@ pub struct TaskPosted {
     /// The task as the runner's own `/api/tasks/{id}` serves it, with only `key`, `workflow`,
     /// `step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`,
     /// `plan`, `results`, `asks`, `steps` and `pull_request`. Each text is cut at 4 KB and a brief's
-    /// request and description at 20 KB, and only the newest 40 results, steps and asks are kept.
+    /// request and description at 20 KB, each list keeps its newest 40, and a result's attachments
+    /// keep only their `kind` and `caption`. The whole stays under 64 KB: past that, the oldest
+    /// results, then asks, then steps go, and `dropped` counts what each list lost.
     pub task: serde_json::Value,
 }
 

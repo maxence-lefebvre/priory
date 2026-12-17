@@ -2,6 +2,7 @@
 //! newest post, so a task's page opens on any machine (docs/daemon/runners.md).
 
 use super::{send, stamped};
+use crate::trace::Trace;
 use herdr_bus::Message;
 use jiff::Timestamp;
 use priory_intake::intake::TASK_POSTED;
@@ -13,8 +14,15 @@ const CHUNK: i64 = 20;
 /// The longest text a post keeps, and the longest request or issue description, in bytes.
 const TEXT: usize = 4 * 1024;
 const BRIEF: usize = 20 * 1024;
-/// How many results, steps and asks a post keeps, the newest.
+/// How many items of each list a post keeps, the newest.
 const NEWEST: usize = 40;
+/// The most bytes a post's task holds, and the room it keeps for the keys and `dropped`.
+const POST: usize = 64 * 1024;
+const MARGIN: usize = 1024;
+/// The lists a post drops its oldest items from, in this order, while it is over `POST`.
+const DROPS: [&str; 3] = ["results", "asks", "steps"];
+/// What a cut text ends with.
+const CUT: &str = "\n\n[cut: the rest is on its runner]";
 /// The task detail's parts a post carries. Runs cross as `priory.run.posted`.
 const PARTS: [&str; 17] = [
     "key",
@@ -36,15 +44,24 @@ const PARTS: [&str; 17] = [
     "pull_request",
 ];
 
-/// What a task's page shows changed when this changes: its state, step, reason and TL;DR, its
-/// results, its asks' versions and its issue's newest event.
+/// What a task's page shows changed when this changes: its state, step, band, lane, progress,
+/// reason and TL;DR, its results, its asks' versions, its issue's newest event and its pull
+/// requests' newest event.
 const SAID: &str = "tasks.state || '|' || tasks.step || '|' || coalesce(tasks.changed, '') || '|'
+  || coalesce(tasks.band, '') || '|' || coalesce(tasks.lane, '') || '|'
+  || coalesce(tasks.progress, '') || '|'
   || coalesce(tasks.reason, '') || '|' || coalesce(tasks.tldr, '') || '|'
   || (SELECT count(*) || '.' || coalesce(max(run), 0) FROM results WHERE results.task = tasks.id)
   || '|' || (SELECT coalesce(sum(version), 0) FROM ask_versions
      WHERE ask IN (SELECT id FROM asks WHERE asks.task = tasks.id))
   || '|' || coalesce((SELECT max(seq) FROM inbox
-     WHERE 'linear:' || json_extract(data, '$.issue') = tasks.key), 0)";
+     WHERE 'linear:' || json_extract(data, '$.issue') = tasks.key), 0)
+  || '|' || coalesce((SELECT max(seq) FROM inbox
+     WHERE inbox.subject IN (
+       SELECT substr(resource, 8) FROM pull_requests WHERE task = tasks.id
+       UNION SELECT substr(resource, 8) FROM owns
+         WHERE task = tasks.id AND resource LIKE 'github:%#%')
+       AND (inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%')), 0)";
 
 /// Posts each task runner `me` holds whose page changed since it last said it: an active task, or
 /// one it posted before, so a task that ends posts its end. A task that ended before this runner
@@ -90,27 +107,78 @@ pub(super) fn tasks(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Res
     Ok(())
 }
 
-/// The parts of a task detail a post carries, each text cut, and the newest of each list.
+/// The parts of a task detail a post carries: each text cut, the newest of each list, each
+/// result's attachments as their kind and caption, and at most `POST` bytes in all.
 fn story(task: &Value) -> Value {
     let mut story = Map::new();
+    let mut dropped = Map::new();
     for part in PARTS {
         let mut value = task[part].clone();
-        if let Value::Array(items) = &mut value {
-            let extra = items.len().saturating_sub(NEWEST);
-            items.drain(..extra);
+        if let Value::Array(items) = &value
+            && items.len() > NEWEST
+        {
+            dropped.insert(part.to_owned(), json!(items.len() - NEWEST));
         }
-        if part == "brief" {
+        let mut briefs = Vec::new();
+        if part == "brief"
+            && let Value::Object(fields) = &mut value
+        {
             for long in ["request", "description"] {
-                cut(&mut value[long], BRIEF);
+                if let Some(mut text) = fields.remove(long) {
+                    cut(&mut text, BRIEF);
+                    briefs.push((long, text));
+                }
             }
         }
+        if part == "results" {
+            value.as_array_mut().into_iter().flatten().for_each(named);
+        }
         cut(&mut value, TEXT);
+        for (long, text) in briefs {
+            value[long] = text;
+        }
         story.insert(part.to_owned(), value);
+    }
+    fit(&mut story, &mut dropped);
+    if !dropped.is_empty() {
+        story.insert("dropped".to_owned(), Value::Object(dropped));
     }
     Value::Object(story)
 }
 
-/// Cuts every text in `value` longer than `limit` bytes, at a character, and marks the cut.
+/// Keeps only the kind and caption of each of `result`'s attachments: their ids and hashes mean
+/// nothing on another machine.
+fn named(result: &mut Value) {
+    if let Some(Value::Array(items)) = result.get_mut("attachments") {
+        for item in items {
+            *item = json!({ "kind": item["kind"], "caption": item["caption"] });
+        }
+    }
+}
+
+/// Drops the oldest results, then asks, then steps, until `story` serializes to at most `POST`
+/// bytes with room for `dropped`, and counts each drop there.
+fn fit(story: &mut Map<String, Value>, dropped: &mut Map<String, Value>) {
+    let size = |value: &Value| serde_json::to_vec(value).map_or(0, |bytes| bytes.len());
+    let mut total: usize = story.values().map(size).sum::<usize>() + MARGIN;
+    for part in DROPS {
+        let Some(Value::Array(items)) = story.get_mut(part) else {
+            continue;
+        };
+        let mut gone = 0;
+        while total > POST && !items.is_empty() {
+            total -= size(&items.remove(0)) + 1;
+            gone += 1;
+        }
+        if gone > 0 {
+            let before = dropped.get(part).and_then(Value::as_u64).unwrap_or(0);
+            dropped.insert(part.to_owned(), json!(before + gone));
+        }
+    }
+}
+
+/// Cuts every text in `value` longer than `limit` bytes, at a character, and marks the cut. Keeps
+/// the newest `NEWEST` items of every list.
 fn cut(value: &mut Value, limit: usize) {
     match value {
         Value::String(text) if text.len() > limit => {
@@ -119,22 +187,28 @@ fn cut(value: &mut Value, limit: usize) {
                 end -= 1;
             }
             text.truncate(end);
-            text.push_str("\n\n[cut: the rest is on its runner]");
+            text.push_str(CUT);
         }
-        Value::Array(items) => items.iter_mut().for_each(|item| cut(item, limit)),
+        Value::Array(items) => {
+            let extra = items.len().saturating_sub(NEWEST);
+            items.drain(..extra);
+            items.iter_mut().for_each(|item| cut(item, limit));
+        }
         Value::Object(fields) => fields.values_mut().for_each(|field| cut(field, limit)),
         _ => {}
     }
 }
 
-/// Keeps another runner's task post, its newest over the older.
-pub(super) fn mirror(tx: &Transaction, message: &Message) -> rusqlite::Result<()> {
+/// Keeps another runner's task post, its newest over the older. The inbox keeps no task post:
+/// nothing reads one there, and the version makes a post read again change nothing.
+pub(crate) fn mirror(tx: &Transaction, message: &Message, trace: &Trace) -> rusqlite::Result<()> {
     let data = &message.data;
-    let (Some(runner), Some(key), Some(version)) = (
-        data["runner"].as_str(),
-        data["key"].as_str(),
-        data["version"].as_i64(),
-    ) else {
+    let runner = data["runner"].as_str().filter(|runner| {
+        trace.runner.as_deref() != Some(*runner) && trace.factory.runners.contains_key(*runner)
+    });
+    let (Some(runner), Some(key), Some(version)) =
+        (runner, data["key"].as_str(), data["version"].as_i64())
+    else {
         return Ok(());
     };
     if !data["task"].is_object() {
@@ -162,3 +236,6 @@ pub(super) fn posted(db: &Connection, runner: &str, key: &str) -> rusqlite::Resu
         .optional()?;
     Ok(data.and_then(|text| serde_json::from_str(&text).ok()))
 }
+
+#[cfg(test)]
+mod tests;

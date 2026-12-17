@@ -71,3 +71,35 @@ fn another_runners_task_page_serves_its_posted_story_runs_and_asks() {
     );
     assert_eq!(status, 404, "{missing}");
 }
+
+#[test]
+fn a_task_post_skips_every_inbox_and_follows_a_band_move_and_a_check_run() {
+    let (a, b, _ask, address) = asked_on_a("repost");
+    let named = "a:github%3Aowner%2Frepo%231";
+    until_page(&address, named, |page| page["brief"].is_object());
+
+    person(&a, "move", &["1", "--band", "blocker"]);
+    until_page(&address, named, |page| page["band"] == "blocker");
+
+    let check = Message::new(
+        "github.check_run.completed",
+        json!({ "repo": "owner/repo", "pull_request": 1, "name": "test", "conclusion": "success",
+                "head_sha": "abc", "github_id": 9, "pending": 0, "failing": 0 }),
+    )
+    .subject("owner/repo#1");
+    a.publish(&check);
+    let page = until_page(&address, named, |page| {
+        page["pull_request"]["checks"]
+            .as_array()
+            .is_some_and(|checks| !checks.is_empty())
+    });
+    assert_eq!(page["pull_request"]["checks"][0]["name"], "test", "{page}");
+
+    for setup in [&a, &b] {
+        let posts = setup.rows("inbox");
+        assert!(
+            posts.iter().all(|row| row[1] != "priory.task.posted"),
+            "{posts:?}"
+        );
+    }
+}

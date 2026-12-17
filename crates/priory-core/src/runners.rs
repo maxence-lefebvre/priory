@@ -22,7 +22,7 @@ use uuid::Uuid;
 mod costs;
 mod posts;
 mod settled;
-mod stories;
+pub(crate) mod stories;
 
 pub(crate) use posts::{remote_runs, remote_tasks_in};
 
@@ -112,6 +112,10 @@ pub(crate) fn view(
         posted(&tx, message, trace)?;
         return Ok(tx.commit()?);
     }
+    if message.kind == TASK_POSTED {
+        stories::mirror(&tx, message, trace)?;
+        return Ok(tx.commit()?);
+    }
     let seen = tx
         .query_row(
             "SELECT 1 FROM inbox WHERE id = ?1",
@@ -147,9 +151,8 @@ pub(crate) fn view(
 }
 
 /// The messages that name the runner they come from or go to, refused for a runner without a file.
-const NAMED: [&str; 18] = [
+const NAMED: [&str; 17] = [
     intake::RUN_POSTED,
-    TASK_POSTED,
     intake::PR_MERGED,
     ALIVE,
     HELD,
@@ -282,12 +285,6 @@ pub(crate) fn handle(
         POSTED => {
             if text("runner") != me {
                 mirror(tx, message)?;
-            }
-            "noted"
-        }
-        TASK_POSTED => {
-            if text("runner") != me {
-                stories::mirror(tx, message)?;
             }
             "noted"
         }
@@ -1945,22 +1942,32 @@ pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
 /// `leases` and `diocese` tables.
 const BEATS_KEPT: SignedDuration = SignedDuration::from_hours(24);
 
-/// Deletes the noted alive and diocese heartbeats older than `BEATS_KEPT` before the newest one
-/// the tables hold, so every machine deletes the same rows. Keeps a heartbeat that a foreign key
-/// references. Returns how many it deleted.
-pub(crate) fn prune(db: &Connection) -> rusqlite::Result<usize> {
-    db.execute(
-        "DELETE FROM inbox WHERE type IN (?1, ?2) AND outcome = 'noted'
-           AND julianday(time) < julianday(
-             max(coalesce((SELECT max(alive) FROM leases), 0), coalesce((SELECT last FROM diocese), 0))
-               - ?3, 'unixepoch')
-           AND NOT EXISTS (SELECT 1 FROM results WHERE results.inbox = inbox.seq)
+/// The inbox rows `prune` may delete: none that a foreign key references.
+const UNREFERENCED: &str = "NOT EXISTS (SELECT 1 FROM results WHERE results.inbox = inbox.seq)
            AND NOT EXISTS (SELECT 1 FROM actions WHERE actions.inbox = inbox.seq)
            AND NOT EXISTS (SELECT 1 FROM waits WHERE waits.inbox = inbox.seq)
            AND NOT EXISTS (
-             SELECT 1 FROM subscription_deliveries WHERE subscription_deliveries.seq = inbox.seq)",
+             SELECT 1 FROM subscription_deliveries WHERE subscription_deliveries.seq = inbox.seq)";
+
+/// Deletes the noted alive and diocese heartbeats older than `BEATS_KEPT` before the newest one
+/// the tables hold, so every machine deletes the same rows, and the task posts an older release
+/// noted. Keeps a row that a foreign key references. Returns how many it deleted.
+pub(crate) fn prune(db: &Connection) -> rusqlite::Result<usize> {
+    let beats = db.execute(
+        &format!(
+            "DELETE FROM inbox WHERE type IN (?1, ?2) AND outcome = 'noted'
+           AND julianday(time) < julianday(
+             max(coalesce((SELECT max(alive) FROM leases), 0), coalesce((SELECT last FROM diocese), 0))
+               - ?3, 'unixepoch')
+           AND {UNREFERENCED}"
+        ),
         params![ALIVE, DIOCESE_ALIVE, BEATS_KEPT.as_secs()],
-    )
+    )?;
+    let posts = db.execute(
+        &format!("DELETE FROM inbox WHERE type = ?1 AND {UNREFERENCED}"),
+        [TASK_POSTED],
+    )?;
+    Ok(beats + posts)
 }
 
 /// Another runner's ask `ask` as this runner's mirror holds it, listed as `asks` lists it.

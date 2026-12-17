@@ -772,7 +772,8 @@ And these objects:
 newest [`priory.task.posted`](events.md#priorytaskposted) of that key: its `key`, `workflow`,
 `step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`,
 `plan`, `results`, `asks`, `steps` and `pull_request`, as in [Task in detail](#task-in-detail),
-and `posted`, when that runner posted it. Then:
+and `posted`, when that runner posted it, and `dropped` when the post lost its oldest items. The
+post's [limits](events.md#priorytaskposted) apply. Then:
 
 | Field | Meaning |
 | ----- | ------- |
