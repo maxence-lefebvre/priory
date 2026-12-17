@@ -1684,6 +1684,7 @@
           "description": "The percent of the window at which new runs wait, 1 to 100: one number, or one per weekday\nsuch as `{ tue = 20, fri = 80 }`."
         },
         "day_starts": {
+          "default": null,
           "description": "When a budget day starts, `HH:MM` local time; `00:00` when unset.",
           "pattern": "^([01]?[0-9]|2[0-3]):[0-5][0-9]$",
           "type": "string"
@@ -1828,6 +1829,7 @@
           "type": "array"
         },
         "hours": {
+          "default": null,
           "description": "The hours it applies, `HH:MM-HH:MM`, which may pass midnight; the whole day when unset.",
           "pattern": "^([01]?[0-9]|2[0-3]):[0-5][0-9]-([01]?[0-9]|2[0-3]):[0-5][0-9]$",
           "type": "string"
