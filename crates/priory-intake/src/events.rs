@@ -1648,7 +1648,9 @@ pub struct TaskPosted {
     /// `plan`, `results`, `asks`, `steps` and `pull_request`. Each text is cut at 4 KB and a brief's
     /// request and description at 20 KB, each list keeps its newest 40, and a result's attachments
     /// keep only their `kind` and `caption`. The whole stays under 64 KB: past that, the oldest
-    /// results, then asks, then steps go, and `dropped` counts what each list lost.
+    /// results, then asks, then steps go, and `dropped` counts what each list lost. Then the
+    /// plan's and the brief result's `data` go, then their texts are cut to 512 bytes, and
+    /// `dropped` names what each lost, such as `{"plan": ["data"]}`.
     pub task: serde_json::Value,
 }
 

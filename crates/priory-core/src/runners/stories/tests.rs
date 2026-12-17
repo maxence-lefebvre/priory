@@ -55,15 +55,76 @@ fn a_result_text_is_cut_at_4_kb_and_an_asks_revisions_keep_the_newest_40() {
 }
 
 #[test]
-fn a_results_attachments_keep_only_their_kind_and_caption() {
-    let task = json!({ "results": [{ "run": 1, "attachments": [{
+fn every_attachment_keeps_only_its_kind_and_caption() {
+    let result = json!({ "run": 1, "attachments": [{
         "id": 7, "run": 1, "kind": "image", "caption": "The Tasks table",
         "commit_sha": "abc", "bytes": 10, "sha256": "def", "created": "2026-12-17T00:00:00Z",
-    }]}]});
-    assert_eq!(
-        story(&task)["results"][0]["attachments"],
-        json!([{ "kind": "image", "caption": "The Tasks table" }])
+    }]});
+    let task = json!({
+        "brief": { "result": result },
+        "plan": result,
+        "results": [result],
+    });
+    let story = story(&task);
+    let named = json!([{ "kind": "image", "caption": "The Tasks table" }]);
+    assert_eq!(story["results"][0]["attachments"], named);
+    assert_eq!(story["brief"]["result"]["attachments"], named);
+    assert_eq!(story["plan"]["attachments"], named);
+    let text = story.to_string();
+    assert!(
+        !text.contains("\"id\"") && !text.contains("\"sha256\""),
+        "{text}"
     );
+}
+
+#[test]
+fn a_large_brief_and_plan_still_fit_in_64_kb() {
+    let data: Map<String, Value> = (0..20)
+        .map(|n| (format!("field{n}"), json!(text(4 * 1024))))
+        .collect();
+    let plan = json!({ "step": "plan", "run": 2, "summary": "The plan", "data": data });
+    let task = json!({
+        "key": "linear:ENG-1",
+        "brief": {
+            "request": text(30 * 1024),
+            "description": text(30 * 1024),
+            "result": { "step": "brief", "run": 1, "summary": "The brief", "data": data },
+        },
+        "plan": plan,
+        "results": [plan],
+    });
+    let story = story(&task);
+    assert!(size(&story) <= POST, "{} bytes", size(&story));
+    assert!(story["plan"].get("data").is_none(), "the plan's data goes");
+    assert_eq!(story["plan"]["summary"], "The plan", "its texts stay");
+    assert_eq!(story["dropped"]["plan"], json!(["data"]));
+    assert_eq!(story["dropped"]["brief.result"], json!(["data"]));
+    assert_eq!(story["dropped"]["results"], 1);
+    assert_eq!(
+        story["brief"]["description"],
+        format!("{}{CUT}", text(BRIEF)),
+        "the brief keeps its description"
+    );
+}
+
+#[test]
+fn a_plan_too_long_without_its_data_cuts_its_texts() {
+    let mut plan: Map<String, Value> = (0..30)
+        .map(|n| (format!("part{n}"), json!(text(4 * 1024))))
+        .collect();
+    plan.insert("data".to_owned(), json!({ "files": ["a.rs"] }));
+    let story = story(&json!({ "plan": plan }));
+    assert!(size(&story) <= POST, "{} bytes", size(&story));
+    assert_eq!(story["plan"]["part0"], format!("{}{CUT}", text(SHORT)));
+    assert_eq!(story["dropped"]["plan"], json!(["data", "texts"]));
+}
+
+#[test]
+fn a_plan_that_fits_keeps_its_data() {
+    let task = json!({ "plan": { "step": "plan", "data": { "files": ["a.rs"] } } });
+    let story = story(&task);
+    assert_eq!(story["plan"]["data"], json!({ "files": ["a.rs"] }));
+    assert!(story.get("dropped").is_none());
 }
 
 #[test]

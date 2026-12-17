@@ -301,6 +301,8 @@ The task's `id` stays null here, since its number is its runner's. Its row opens
   items, and each result's attachments keep only their kind and caption.
 - A post stays under 64 KB. Past that, it drops the oldest results, then asks, then steps, and
   counts each drop under `dropped`. The page then says the older ones are only on the runner.
+  If the post is still too big, it drops the plan's and the brief result's `data`, then cuts
+  their texts to 512 bytes, and names each loss under `dropped`.
 - Every other machine keeps the post with the highest `version` per runner and key. No machine
   records a task post in its inbox: the version alone decides, so a post read again changes
   nothing.

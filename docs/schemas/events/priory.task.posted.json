@@ -34,7 +34,7 @@
           "type": "string"
         },
         "task": {
-          "description": "The task as the runner's own `/api/tasks/{id}` serves it, with only `key`, `workflow`,\n`step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`,\n`plan`, `results`, `asks`, `steps` and `pull_request`. Each text is cut at 4 KB and a brief's\nrequest and description at 20 KB, each list keeps its newest 40, and a result's attachments\nkeep only their `kind` and `caption`. The whole stays under 64 KB: past that, the oldest\nresults, then asks, then steps go, and `dropped` counts what each list lost."
+          "description": "The task as the runner's own `/api/tasks/{id}` serves it, with only `key`, `workflow`,\n`step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`,\n`plan`, `results`, `asks`, `steps` and `pull_request`. Each text is cut at 4 KB and a brief's\nrequest and description at 20 KB, each list keeps its newest 40, and a result's attachments\nkeep only their `kind` and `caption`. The whole stays under 64 KB: past that, the oldest\nresults, then asks, then steps go, and `dropped` counts what each list lost. Then the\nplan's and the brief result's `data` go, then their texts are cut to 512 bytes, and\n`dropped` names what each lost, such as `{\"plan\": [\"data\"]}`."
         },
         "version": {
           "description": "Raised by every task post of the runner, so a later post of the key wins.",

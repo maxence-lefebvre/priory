@@ -21,6 +21,10 @@ const POST: usize = 64 * 1024;
 const MARGIN: usize = 1024;
 /// The lists a post drops its oldest items from, in this order, while it is over `POST`.
 const DROPS: [&str; 3] = ["results", "asks", "steps"];
+/// The results a post then shrinks, in this order, as their place in the post and their name
+/// under `dropped`: first their `data` goes, then their texts are cut to `SHORT` bytes.
+const SHRINKS: [(&str, &str); 2] = [("/plan", "plan"), ("/brief/result", "brief.result")];
+const SHORT: usize = 512;
 /// What a cut text ends with.
 const CUT: &str = "\n\n[cut: the rest is on its runner]";
 /// The task detail's parts a post carries. Runs cross as `priory.run.posted`.
@@ -130,8 +134,11 @@ fn story(task: &Value) -> Value {
                 }
             }
         }
-        if part == "results" {
-            value.as_array_mut().into_iter().flatten().for_each(named);
+        match part {
+            "results" => value.as_array_mut().into_iter().flatten().for_each(named),
+            "plan" => named(&mut value),
+            "brief" => value.get_mut("result").into_iter().for_each(named),
+            _ => {}
         }
         cut(&mut value, TEXT);
         for (long, text) in briefs {
@@ -139,11 +146,12 @@ fn story(task: &Value) -> Value {
         }
         story.insert(part.to_owned(), value);
     }
+    let mut story = Value::Object(story);
     fit(&mut story, &mut dropped);
     if !dropped.is_empty() {
-        story.insert("dropped".to_owned(), Value::Object(dropped));
+        story["dropped"] = Value::Object(dropped);
     }
-    Value::Object(story)
+    story
 }
 
 /// Keeps only the kind and caption of each of `result`'s attachments: their ids and hashes mean
@@ -156,11 +164,12 @@ fn named(result: &mut Value) {
     }
 }
 
-/// Drops the oldest results, then asks, then steps, until `story` serializes to at most `POST`
-/// bytes with room for `dropped`, and counts each drop there.
-fn fit(story: &mut Map<String, Value>, dropped: &mut Map<String, Value>) {
+/// Drops the oldest results, then asks, then steps, then the plan's and the brief result's
+/// `data`, then cuts their texts, until `story` serializes to at most `POST` bytes with room for
+/// `dropped`. Counts each list's drops there, and names what each result lost.
+fn fit(story: &mut Value, dropped: &mut Map<String, Value>) {
     let size = |value: &Value| serde_json::to_vec(value).map_or(0, |bytes| bytes.len());
-    let mut total: usize = story.values().map(size).sum::<usize>() + MARGIN;
+    let mut total = size(story) + MARGIN;
     for part in DROPS {
         let Some(Value::Array(items)) = story.get_mut(part) else {
             continue;
@@ -173,6 +182,31 @@ fn fit(story: &mut Map<String, Value>, dropped: &mut Map<String, Value>) {
         if gone > 0 {
             let before = dropped.get(part).and_then(Value::as_u64).unwrap_or(0);
             dropped.insert(part.to_owned(), json!(before + gone));
+        }
+    }
+    for lost in ["data", "texts"] {
+        for (place, name) in SHRINKS {
+            if size(story) + MARGIN <= POST {
+                return;
+            }
+            let Some(result) = story.pointer_mut(place).filter(|result| result.is_object()) else {
+                continue;
+            };
+            let before = size(result);
+            if lost == "data" {
+                result
+                    .as_object_mut()
+                    .and_then(|fields| fields.remove("data"));
+            } else {
+                cut(result, SHORT);
+            }
+            if size(result) < before {
+                let losses = dropped.entry(name).or_insert_with(|| json!([]));
+                losses
+                    .as_array_mut()
+                    .into_iter()
+                    .for_each(|losses| losses.push(json!(lost)));
+            }
         }
     }
 }
