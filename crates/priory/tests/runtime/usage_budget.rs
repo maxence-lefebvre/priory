@@ -171,18 +171,34 @@ fn budget_hold_outlasts_a_persons_unpause() {
 }
 
 #[test]
-fn budget_on_a_stale_reading_holds_nothing() {
+fn budget_on_a_stale_reading_above_the_ceiling_keeps_holding() {
     let cap = format!("{}stale = \"start\"\nmax_age = \"10m\"\n", table(40));
-    let setup = budgeted("budget-stale", &cap, &plan(90.0, 3600));
+    let setup = budgeted("budget-stale", &cap, &plan(41.0, 30));
+    waits_for(&setup, HELD);
+    let file = setup.dir.join("home/.cache/over9k/usage/claude.json");
+    fs::write(&file, plan(41.0, 3600)).unwrap();
 
-    done(&setup);
+    still_waits(&setup, HELD);
 
     let (_, shown) = budget(&setup, &[]);
     assert!(
         shown.starts_with("seven_day: no fresh reading (no seven_day reading since ")
-            && shown.ends_with("of today's ceiling of 40%; new runs start\n"),
+            && shown.ends_with("of today's ceiling of 40%; new runs wait\n"),
         "{shown}"
     );
+}
+
+#[test]
+fn budget_on_a_stale_reading_past_its_reset_holds_nothing() {
+    let cap = format!("{}stale = \"start\"\nmax_age = \"10m\"\n", table(40));
+    let reset = format!(
+        r#"{{"at": {}, "seven_day": {{"used_percentage": 90, "resets_at": {}}}}}"#,
+        now() - 3600,
+        now() - 60
+    );
+    let setup = budgeted("budget-reset", &cap, &reset);
+
+    done(&setup);
 }
 
 #[test]

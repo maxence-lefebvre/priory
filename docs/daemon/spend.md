@@ -148,9 +148,11 @@ runner's clock, past the window's `resets_at`, `null`, or missing.
 
 By default a usage cap fails closed: with no fresh reading, new runs wait. A cap exists to keep
 part of the plan for the person, and an open failure would spend it. A cap with `stale = "start"`
-fails open instead: a missing, unreadable, malformed or stale reading holds nothing, and the probe
-does not run for it. A stale file then means nothing is being spent. A `null` window is no
-reading, never 0%.
+fails open instead: a missing, unreadable or malformed reading holds nothing. A stale reading still
+holds at the ceiling or above until its window's `resets_at` passes or the ceiling rises above it,
+since usage only grows until the reset. One with no `resets_at` holds until a fresh reading below
+the ceiling. While a stale reading holds, the probe may run for it. A `null` window is no reading,
+never 0%.
 Outside its `when`, a cap holds nothing. A running task always carries on, and a Codex run never
 waits for a usage cap: it uses another plan. A snapshot of an account billed by use,
 `{"at": ..., "api": "API"}`, has no plan windows, so the cap holds nothing, and a browser subscribed

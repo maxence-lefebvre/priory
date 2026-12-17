@@ -11,7 +11,7 @@ use jiff::tz::TimeZone;
 use overrides::Overrides;
 use priory_factory::factory::{Factory, Harness};
 use priory_factory::filters;
-use priory_factory::usage::{Ceiling, PlanWindow, Source, Stale, UsageCap};
+use priory_factory::usage::{Ceiling, Field, PlanWindow, Source, Stale, UsageCap};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -19,6 +19,9 @@ use std::time::Duration;
 
 /// How far ahead of this machine's clock a reading's time may be before it is not trusted.
 const SKEW: Duration = Duration::from_secs(60);
+
+/// A time above this many seconds, past the year 5000, is read as milliseconds.
+const MILLIS: f64 = 1e11;
 
 /// The snapshot file under `$HOME` that a Claude Code status line command writes.
 pub const SNAPSHOT: &str = ".cache/over9k/usage/claude.json";
@@ -59,7 +62,7 @@ pub fn parse(text: &str) -> Result<Snapshot, String> {
         .into_iter()
         .filter_map(|window| {
             let reading = object.get(window.name())?;
-            let used = reading.get("used_percentage")?.as_f64()?;
+            let used = number(reading.get("used_percentage")?)?;
             let resets_at = reading.get("resets_at").and_then(seconds);
             Some((window, Reading { used, resets_at }))
         })
@@ -67,12 +70,43 @@ pub fn parse(text: &str) -> Result<Snapshot, String> {
     Ok(Snapshot::Plan { at, windows })
 }
 
+/// A finite JSON number, or a string that holds one.
+fn number(value: &Value) -> Option<f64> {
+    let number = match value {
+        Value::Number(number) => number.as_f64()?,
+        Value::String(text) => text.trim().parse().ok()?,
+        _ => return None,
+    };
+    number.is_finite().then_some(number)
+}
+
+/// A time in Unix seconds, or in milliseconds when it is above `MILLIS`.
 fn seconds(value: &Value) -> Option<Timestamp> {
-    let seconds = value.as_f64()?;
-    if !seconds.is_finite() || seconds.abs() > i64::MAX as f64 {
+    let mut seconds = number(value)?;
+    if seconds.abs() > MILLIS {
+        seconds /= 1000.0;
+    }
+    if seconds.abs() > i64::MAX as f64 {
         return None;
     }
     Timestamp::from_second(seconds as i64).ok()
+}
+
+/// `field` of `document` read by `read`: none when it is absent or null, an error that names
+/// `file` and the field when it holds something else than `what`.
+fn field<T>(
+    document: &Value,
+    file: &str,
+    field: &Field,
+    what: &str,
+    read: impl Fn(&Value) -> Option<T>,
+) -> Result<Option<T>, String> {
+    match field.read(document) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => read(value)
+            .map(Some)
+            .ok_or_else(|| format!("{file}: {field} is not {what}: {value}")),
+    }
 }
 
 /// The text of `path`, shown as `shown`, or why there is none.
@@ -103,20 +137,14 @@ fn read_source(source: &Source, window: PlanWindow) -> Result<Snapshot, String> 
     };
     let document: Value = serde_json::from_str(&text(&path, shown)?)
         .map_err(|error| format!("{shown} is not JSON: {error}"))?;
-    let at = source
-        .at
-        .read(&document)
-        .and_then(seconds)
+    const TIME: &str = "a time in Unix seconds or milliseconds";
+    let at = field(&document, shown, &source.at, TIME, seconds)?
         .ok_or_else(|| format!("{shown} has no {} time in Unix seconds", source.at))?;
-    let resets_at = source
-        .resets
-        .as_ref()
-        .and_then(|field| field.read(&document))
-        .and_then(seconds);
-    let windows = source
-        .used
-        .read(&document)
-        .and_then(Value::as_f64)
+    let resets_at = match &source.resets {
+        Some(resets) => field(&document, shown, resets, TIME, seconds)?,
+        None => None,
+    };
+    let windows = field(&document, shown, &source.used, "a percent", number)?
         .map(|used| (window, Reading { used, resets_at }))
         .into_iter()
         .collect();
@@ -258,6 +286,7 @@ fn verdict(
     now: Timestamp,
     zone: &TimeZone,
 ) -> Verdict {
+    let fresh = reading.is_ok();
     if !cap.applies(now) {
         return Verdict::Open;
     }
@@ -269,8 +298,11 @@ fn verdict(
         };
     }
     let reading = match (reading, cap.stale) {
-        (Ok((_, reading)), _) => reading,
-        (Err(_), Stale::Start) => return Verdict::Open,
+        (Ok((_, reading)), _) => *reading,
+        (Err(_), Stale::Start) => match last(window, snapshot, now) {
+            Some(reading) => reading,
+            None => return Verdict::Open,
+        },
         (Err(reason), Stale::Wait) => {
             return Verdict::Holds {
                 desk: format!("{reason}; new runs wait for a new one"),
@@ -304,7 +336,23 @@ fn verdict(
     Verdict::Holds {
         desk: format!("{reason}; new runs wait for {until}"),
         reason,
-        stale: false,
+        stale: !fresh,
+    }
+}
+
+/// `window`'s last reading in `snapshot`, however old, unless its window reset since. Usage only
+/// grows until the reset, so a stale reading still bounds it from below.
+fn last(
+    window: PlanWindow,
+    snapshot: &Result<Snapshot, String>,
+    now: Timestamp,
+) -> Option<Reading> {
+    match snapshot {
+        Ok(Snapshot::Plan { windows, .. }) => windows
+            .get(&window)
+            .filter(|reading| reading.resets_at.is_some_and(|reset| reset > now))
+            .copied(),
+        _ => None,
     }
 }
 
@@ -369,12 +417,28 @@ pub fn statuses(
                 .source
                 .as_ref()
                 .map(|source| read_source(source, *window));
-            let file = own.as_ref().unwrap_or(&snapshot);
-            let source = readings::newest(*window, stored.as_ref(), file, now);
+            let source = pick(*window, stored.as_ref(), own.as_ref(), &snapshot, now);
             let today = today(*window, cap, &overrides, now, zone);
             status(*window, cap, today, source, now, zone)
         })
         .collect()
+}
+
+/// The newer of `stored` and the cap's file: its `own` source, else `snapshot`. When neither has
+/// a reading of `window`, a cap's `own` source gives its own error.
+fn pick<'s>(
+    window: PlanWindow,
+    stored: Option<&'s Result<Snapshot, String>>,
+    own: Option<&'s Result<Snapshot, String>>,
+    snapshot: &'s Result<Snapshot, String>,
+    now: Timestamp,
+) -> &'s Result<Snapshot, String> {
+    let newest = readings::newest(window, stored, own.unwrap_or(snapshot), now);
+    match (newest, own) {
+        (Ok(Snapshot::Plan { windows, .. }), _) if windows.contains_key(&window) => newest,
+        (_, Some(own)) => own,
+        _ => newest,
+    }
 }
 
 /// Each usage cap of the factory with its verdict now.
@@ -591,14 +655,123 @@ mod tests {
     }
 
     #[test]
-    fn plan_usage_with_stale_start_holds_nothing_without_a_fresh_reading() {
+    fn plan_usage_with_stale_start_holds_on_its_last_reading_until_the_reset() {
         let cap = cap(r#"{"ceiling": 40, "stale": "start", "max_age": "5m"}"#);
-        assert_eq!(of(&cap, &snapshot(90.0, 301, 3600)), Verdict::Open);
+        assert_eq!(
+            of(&cap, &snapshot(41.0, 3600, 3600)),
+            Verdict::Holds {
+                reason: "usage cap: seven_day at 41% of its ceiling of 40%".into(),
+                desk: "usage cap: seven_day at 41% of its ceiling of 40%; new runs wait for the reset on Fri 11:00".into(),
+                stale: true,
+            }
+        );
+        assert_eq!(of(&cap, &snapshot(39.0, 3600, 3600)), Verdict::Open);
+        assert_eq!(of(&cap, &snapshot(41.0, 3600, -60)), Verdict::Open);
         assert_eq!(of(&cap, &Err("it is missing".into())), Verdict::Open);
         assert!(matches!(
             of(&cap, &snapshot(90.0, 60, 3600)),
             Verdict::Holds { stale: false, .. }
         ));
+        let raised = Overrides::from([(
+            PlanWindow::SevenDay,
+            overrides::Override {
+                ceiling: 60.0,
+                until: "2026-12-05T00:00:00Z".parse().unwrap(),
+            },
+        )]);
+        let stale = snapshot(41.0, 3600, 3600);
+        assert_eq!(
+            on_with(PlanWindow::SevenDay, &cap, &raised, &stale),
+            Verdict::Open
+        );
+    }
+
+    /// A source in a new folder named `name` whose file holds `text`, with `.week.pct` used,
+    /// `.meta.time` at and `.week.resets` resets.
+    fn source(name: &str, text: &str) -> (Source, std::path::PathBuf) {
+        let folder = std::env::temp_dir().join(format!("plan-usage-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("usage.json");
+        std::fs::write(&file, text).unwrap();
+        let source = serde_json::from_value(serde_json::json!({
+            "file": file.to_str().unwrap(), "used": ".week.pct", "at": ".meta.time",
+            "resets": ".week.resets"
+        }))
+        .unwrap();
+        (source, folder)
+    }
+
+    #[test]
+    fn plan_usage_reads_numeric_strings_and_milliseconds_from_a_source() {
+        let (source, folder) = source(
+            "strings",
+            r#"{"meta": {"time": "1796224222"}, "week": {"pct": " 41 ", "resets": 1796706000000}}"#,
+        );
+        let read = read_source(&source, PlanWindow::SevenDay);
+        std::fs::remove_dir_all(&folder).unwrap();
+        let Ok(Snapshot::Plan { at, windows }) = read else {
+            panic!("{read:?}");
+        };
+        assert_eq!(at.as_second(), 1796224222);
+        let reading = windows[&PlanWindow::SevenDay];
+        assert_eq!(reading.used, 41.0);
+        assert_eq!(reading.resets_at.unwrap().as_second(), 1796706000);
+    }
+
+    #[test]
+    fn plan_usage_names_the_file_and_field_it_cannot_read() {
+        for (text, error) in [
+            (
+                r#"{"meta": {"time": 1796224222}, "week": {"pct": "forty"}}"#,
+                r#": .week.pct is not a percent: "forty""#,
+            ),
+            (
+                r#"{"meta": {"time": 1796224222}, "week": {"pct": 41, "resets": "soon"}}"#,
+                r#": .week.resets is not a time in Unix seconds or milliseconds: "soon""#,
+            ),
+            (
+                r#"{"meta": {"time": 1e300}, "week": {"pct": 41}}"#,
+                ": .meta.time is not a time in Unix seconds or milliseconds: 1e+300",
+            ),
+        ] {
+            let (source, folder) = source("unreadable", text);
+            let read = read_source(&source, PlanWindow::SevenDay);
+            std::fs::remove_dir_all(&folder).unwrap();
+            let shown = read.unwrap_err();
+            assert!(
+                shown.starts_with(&source.file) && shown.ends_with(error),
+                "{shown}"
+            );
+        }
+    }
+
+    #[test]
+    fn plan_usage_shows_a_sources_error_over_a_stored_billed_by_use() {
+        let api: Result<Snapshot, String> = Ok(Snapshot::Api);
+        let own: Result<Snapshot, String> =
+            Err("/u.json: .week.pct is not a percent: \"x\"".into());
+        let none = Err("~/snapshot is missing".to_owned());
+        let picked = pick(PlanWindow::SevenDay, Some(&api), Some(&own), &none, now());
+        assert_eq!(picked, &own);
+        assert_eq!(
+            reason(of(&cap(r#"{"ceiling": 40}"#), picked)),
+            "usage cap: no seven_day reading: /u.json: .week.pct is not a percent: \"x\""
+        );
+        let reading = snapshot(12.0, 60, 3600);
+        assert_eq!(
+            pick(
+                PlanWindow::SevenDay,
+                Some(&api),
+                Some(&reading),
+                &none,
+                now()
+            ),
+            &reading
+        );
+        assert_eq!(
+            pick(PlanWindow::SevenDay, Some(&api), None, &none, now()),
+            &api
+        );
     }
 
     #[test]
@@ -630,6 +803,24 @@ mod tests {
     }
 
     proptest! {
+        #[test]
+        fn plan_usage_reads_any_json_value_as_a_number_or_time_without_panicking(
+            text in prop_oneof![
+                any::<f64>().prop_map(|n| n.to_string()),
+                any::<i64>().prop_map(|n| format!("\"{n}\"")),
+                ".{0,20}".prop_map(|t| serde_json::Value::String(t).to_string()),
+                Just("[1]".to_owned()),
+                Just("{}".to_owned()),
+            ],
+        ) {
+            if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                if let Some(number) = number(&value) {
+                    prop_assert!(number.is_finite());
+                }
+                let _ = seconds(&value);
+            }
+        }
+
         #[test]
         fn plan_usage_parse_never_panics(text in ".{0,200}") {
             let _ = parse(&text);
