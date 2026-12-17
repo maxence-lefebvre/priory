@@ -67,12 +67,12 @@ test("Running lists each live run with its band, step, runner and age, opening i
   assert.match(phone, /title="run 32">ENG-4<\/a><span>plan<\/span><span>band later<\/span><span class="age"><time [^>]*>[^<]+<\/time><\/span><\/span><span class="l2 r"><\/span><\/div>/);
 });
 
-test("another runner's live run opens a search for its key, and a run id two runners share draws twice", (t) => {
+test("another runner's live run opens its task's page there, and a run id two runners share draws twice", (t) => {
   const theirs = (runner) => ({ run: 31, task: null, key: "linear:ENG-9", title: "Ship the docs", band: null, step: "build", agent: "claude", runner, started: SINCE });
   const queue = { ...QUEUE, view_only: true, unheard: [], running: [theirs("laptop"), theirs("server")] };
   const wide = draw(t, QueueList, { href: "/queue", data: { [K("queue")]: queue } });
   assert.match(wide, new RegExp(`${head("running", "Running", 2)}</h2>`));
-  assert.match(wide, /<tr data-href="\/tasks\?q=ENG-9"><td>.*?<\/td><td class="mono"><a href="\/tasks\?q=ENG-9" title="run 31 on laptop">ENG-9<\/a><\/td><td>Ship the docs<\/td><td><\/td><td>build<\/td><td class="mono">laptop<\/td>/);
+  assert.match(wide, /<tr data-href="\/tasks\/laptop:linear%3AENG-9"><td>.*?<\/td><td class="mono"><a href="\/tasks\/laptop:linear%3AENG-9" title="run 31 on laptop">ENG-9<\/a><\/td><td>Ship the docs<\/td><td><\/td><td>build<\/td><td class="mono">laptop<\/td>/);
   assert.match(wide, /title="run 31 on server">ENG-9<\/a><\/td><td>Ship the docs<\/td><td><\/td><td>build<\/td><td class="mono">server<\/td>/);
 });
 

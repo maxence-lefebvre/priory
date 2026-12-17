@@ -77,7 +77,7 @@ const MoveNote = memo(function MoveNote({ task }) {
 });
 
 // A table's cell is the mono one, a list's link.
-const KeyLink = ({ task, cell }) => <a className={cell ? undefined : "mono"} href={taskHref(task.id, task.key)} title={task.id == null ? `task on ${task.runner}` : `task ${task.id}`}>{taskLabel(task.key)}</a>;
+const KeyLink = ({ task, cell }) => <a className={cell ? undefined : "mono"} href={taskHref(task.id, task.key, task.runner)} title={task.id == null ? `task on ${task.runner}` : `task ${task.id}`}>{taskLabel(task.key)}</a>;
 
 // Another runner's waiting task has no place or Move here: its row says where it runs.
 const place = (task) => (task.band_position == null ? "" : `#${task.band_position}`);
@@ -86,7 +86,7 @@ const Move = ({ task, bands, queue }) => (task.id == null ? null : <MoveMenu tas
 
 const QueueListRow = memo(function QueueListRow({ task, bands, queue }) {
   return (
-    <div className="row qrow" data-href={taskHref(task.id, task.key)}><Tile state={task.state} />
+    <div className="row qrow" data-href={taskHref(task.id, task.key, task.runner)}><Tile state={task.state} />
       <span className="l1"><span className="num">{place(task)}</span><KeyLink task={task} /><span>{task.state}</span><span className="age"><Time iso={task.since} /></span></span>
       <span className="l2 r">{task.title || ""}</span><span className="l3 wrap">{why(task, bands)}</span><Move task={task} bands={bands} queue={queue} /><MoveNote task={task} /></div>
   );
@@ -94,7 +94,7 @@ const QueueListRow = memo(function QueueListRow({ task, bands, queue }) {
 
 const QueueTableRow = memo(function QueueTableRow({ task, bands, queue }) {
   return (
-    <tr data-href={taskHref(task.id, task.key)}><td className="r">{place(task)}</td><td><StateWord state={task.state} /></td><td className="mono"><KeyLink task={task} cell /></td>
+    <tr data-href={taskHref(task.id, task.key, task.runner)}><td className="r">{place(task)}</td><td><StateWord state={task.state} /></td><td className="mono"><KeyLink task={task} cell /></td>
       <td className="q full"><span>{task.title || ""}</span><span className="why t3">{why(task, bands)}</span><MoveNote task={task} /></td><td className="act"><Move task={task} bands={bands} queue={queue} /></td></tr>
   );
 });

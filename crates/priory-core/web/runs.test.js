@@ -49,7 +49,7 @@ test("a run's tokens add up its four counts in thousands or millions, and none s
 
 test("a run opens its task's page at the run, and /runs/<id> names it", () => {
   assert.equal(runHref(runs[1]), "/tasks/12#run-30");
-  // Another runner's run has no task page here: it opens the Tasks list searched for its key.
-  assert.equal(runHref({ run: 4, task: null, runner: "laptop", key: "linear:ENG-262" }), "/tasks?q=ENG-262");
+  // Another runner's run opens that task's page here, by its runner and key.
+  assert.equal(runHref({ run: 4, task: null, runner: "laptop", key: "linear:ENG-262" }), "/tasks/laptop:linear%3AENG-262");
   assert.deepEqual(["/runs/30", "/runs/30?view=live", "/runs", "/runs/x", "/tasks/30"].map(linkedRun), [30, 30, null, null, null]);
 });

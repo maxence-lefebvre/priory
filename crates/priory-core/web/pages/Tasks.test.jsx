@@ -13,7 +13,6 @@ Object.assign(globalThis, {
 });
 const { client, keyOf } = await import("../queries.js");
 const { TasksList, TasksPage, boxSync } = await import("./Tasks.jsx");
-const { remoteOpen } = await import("../components/TaskRows.jsx");
 const { session } = await import("../session.js");
 const { Place } = await import("./place.js");
 
@@ -44,17 +43,18 @@ const K = (name, all) => JSON.stringify(keyOf(name, { all: { asks: false, tasks:
 test("Tasks draws its views, facets and table rows as before React", (t) => {
   const html = draw(t, TasksList, { data: { [K("tasks")]: TASKS } });
   assert.match(html, /^<div class="list" role="region" aria-label="Tasks"><div class="lhead"><h1>Tasks<\/h1><\/div><nav class="views" aria-label="Saved views"><a href="\/tasks\?view=active" aria-current="true">Active<span class="num">3<\/span><\/a><a href="\/tasks\?view=running" aria-current="false">Running now<\/a><a href="\/tasks\?view=changed" aria-current="false">Changed<span class="num">0<\/span><\/a><a href="\/tasks\?view=blocked" aria-current="false">Blocked<span class="num">1<\/span><\/a><a href="\/tasks\?view=ended" aria-current="false">Ended<span class="num">4<\/span><\/a><label class="find"><svg[^>]*>.*?<\/svg><span class="sr">Search tasks<\/span><input type="search" data-search=""[^>]* placeholder="Search key, title, lane or step"[^>]*\/><kbd aria-hidden="true">\/<\/kbd><\/label><\/nav><div class="facets" aria-label="Facets"><details class="facet"><summary aria-label="Filter by state">State<svg/);
-  assert.match(html, /<div class="scroll"><table class="tbl tasks"><thead><tr><th>State<\/th><th>Task<\/th><th>Title<\/th><th>Workflow and step<\/th><th>Lane<\/th><th>Band<\/th><th class="r">Age<\/th><th class="go"><span class="sr">Open<\/span><\/th><\/tr><\/thead><tbody><tr data-href="\/tasks\/1"><td><span class="sti t-/);
-  assert.match(html, /<td class="mono"><a href="\/tasks\/1" title="task 1">ENG-1<\/a><\/td><td class="q full"><span class="line"><span>Ship &lt;it&gt;<\/span><\/span><\/td><td>build <span class="t3">implement<\/span><\/td><td>web<\/td><td>now<\/td><td class="r"><time[^>]*>[^<]*<\/time><\/td><td class="go"><svg/);
+  assert.match(html, /<div class="scroll"><table class="tbl tasks"><thead><tr><th>State<\/th><th>Task<\/th><th>Title<\/th><th>Workflow and step<\/th><th>Runner<\/th><th>Lane<\/th><th>Band<\/th><th class="r">Age<\/th><th class="go"><span class="sr">Open<\/span><\/th><\/tr><\/thead><tbody><tr data-href="\/tasks\/1"><td><span class="sti t-/);
+  assert.match(html, /<td class="mono"><a href="\/tasks\/1" title="task 1">ENG-1<\/a><\/td><td class="q full"><span class="line"><span>Ship &lt;it&gt;<\/span><\/span><\/td><td>build <span class="t3">implement<\/span><\/td><td><\/td><td>web<\/td><td>now<\/td><td class="r"><time[^>]*>[^<]*<\/time><\/td><td class="go"><svg/);
   // A task with no title says so, never its key twice. Its batch tag follows the title, outside the text the ellipsis cuts.
   assert.match(html, /<td class="q full"><span class="line"><span class="t3">No title yet<\/span><a class="tag" href="\/batches\/4"><svg[^>]*>.*?<\/svg>batch 4<\/a><\/span><span class="why t-[a-z]+">needs a key<\/span><\/td>/);
   // A runner facet shows in a factory of several runners, and names no runner here.
   assert.match(html, /<summary aria-label="Filter by runner">Runner/);
-  assert.match(html, /<tr class="remote" data-action="remote-open" data-task="laptop:linear%3AENG-262"><td><span class="sti"><span class="tile [a-z]+ sm" role="img" aria-label="elsewhere">/);
-  assert.match(html, /<span class="why"><span class="t-action">Sent to laptop: cancel<\/span><\/span><span class="why t3">On runner laptop, last seen [^<]+<\/span>/);
-  // Age holds the time alone: the toggle ends the row in a column of its own.
-  assert.match(html, /<td class="r"><time [^>]*>[^<]*<\/time><\/td><td class="go"><button type="button" id="remote-laptop:linear%3AENG-262" class="chev" data-action="remote-open" data-task="laptop:linear%3AENG-262" aria-expanded="false" aria-label="Open the actions of ENG-262">/);
-  assert.ok(!html.includes("remote-acts"));
+  // Another runner's task opens its own page, and names its runner in the Runner column.
+  assert.match(html, /<tr class="remote" data-href="\/tasks\/laptop:linear%3AENG-262"><td><span class="sti"><span class="tile [a-z]+ sm" role="img" aria-label="elsewhere">/);
+  assert.match(html, /<td class="mono"><a href="\/tasks\/laptop:linear%3AENG-262" title="task on laptop">ENG-262<\/a><\/td>/);
+  assert.match(html, /<span class="why"><span class="t-action">Sent to laptop: cancel<\/span><\/span><\/td><td>build<\/td><td>laptop<span class="t-warn"> last seen [^<]+<\/span><\/td>/);
+  assert.match(html, /<td class="r"><time [^>]*>[^<]*<\/time><\/td><td class="go"><svg/);
+  assert.ok(!html.includes("On runner") && !html.includes("remote-open"));
 });
 
 test("Running now lists each live run's task, step, agent, runner and age, and opens the task at the run", (t) => {
@@ -79,7 +79,7 @@ test("Running now lists another runner's live run with its task, linked by key, 
   const runs = { runs: [{ run: 4, task: null, runner: "laptop", key: "linear:ENG-262", step: "implement", agent: "coder", started: SINCE }] };
   const wide = draw(t, TasksList, { href: "/tasks?view=running", data: { [K("tasks")]: TASKS, [LIVE]: runs } });
   assert.match(wide, /Running now<span class="num">1<\/span>/);
-  assert.match(wide, /<tr data-href="\/tasks\?q=ENG-262"><td>.*?<a href="\/tasks\?q=ENG-262" title="task on laptop, run 4">ENG-262<\/a><\/td><td class="q full"><span class="line"><span>Remote work<\/span>/);
+  assert.match(wide, /<tr data-href="\/tasks\/laptop:linear%3AENG-262"><td>.*?<a href="\/tasks\/laptop:linear%3AENG-262" title="task on laptop, run 4">ENG-262<\/a><\/td><td class="q full"><span class="line"><span>Remote work<\/span>/);
   assert.match(wide, /<td>laptop<\/td>/);
   assert.ok(!wide.includes("/tasks/null"));
 });
@@ -118,16 +118,7 @@ test("Tasks list rows tag a stack, and a blocked task shows why", (t) => {
   const html = draw(t, TasksList, { size: "medium", data: { [K("tasks")]: TASKS } });
   assert.match(html, /<span>running<\/span><span class="tag">2 PRs<\/span><span class="age">/);
   assert.match(html, /<span class="l3"><span class="t-[a-z]+">needs a key<\/span><a class="tag" href="\/batches\/4">/);
-  assert.match(html, /<div class="row remote" data-action="remote-open" data-task="laptop:linear%3AENG-262"><span class="tile [a-z]+ " role="img" aria-label="elsewhere">/);
-});
-
-test("an open remote row shows its actions, its Say and where they go", (t) => {
-  t.after(() => remoteOpen.set(null));
-  remoteOpen.set("laptop:linear%3AENG-262");
-  const html = draw(t, TasksList, { data: { [K("tasks")]: TASKS } });
-  assert.match(html, /aria-expanded="true" aria-label="Close the actions of ENG-262">/);
-  assert.match(html, /<tr class="remote-acts"><td><\/td><td><\/td><td colSpan="6"><span class="task-acts"><button type="button" id="act-laptop:linear%3AENG-262-resume" class="btn secondary act " aria-disabled="false">Resume<\/button>.*Cancel.*Release<\/button><\/span>/);
-  assert.match(html, /<form class="writeform"><label class="sr" for="say">Say to the agent<\/label><textarea id="say" name="text" rows="2" placeholder="Say to the agent"><\/textarea><button type="submit" class="btn primary">Say<\/button><\/form><p class="note acts-note"><svg[^>]*>.*?<\/svg><span>This task runs on laptop. An action goes there through the log, and laptop applies it when it reads it.<\/span><\/p>/);
+  assert.match(html, /<div class="row remote" data-href="\/tasks\/laptop:linear%3AENG-262"><span class="tile [a-z]+ " role="img" aria-label="elsewhere">/);
 });
 
 test("Tasks draws its title, then why its own read failed, and keeps its rows through a failed re-read", (t) => {
@@ -147,12 +138,12 @@ const rowsOf = (html) => [...html.matchAll(/<tr (?:class="remote" )?data-(?:href
 test("a search filters each view in its order, counts the loaded tasks only and marks what it found", (t) => {
   const all = draw(t, TasksList, { href: "/tasks?q=eng", data: { [K("tasks")]: TASKS } });
   assert.deepEqual(chipsOf(all), ["Active 3", "Blocked 1", "Ended 1"], "the 3 older tasks count only without a search");
-  assert.deepEqual(rowsOf(all), ["/tasks/1", "/tasks/2", "laptop:linear%3AENG-262"]);
+  assert.deepEqual(rowsOf(all), ["/tasks/1", "/tasks/2", "/tasks/laptop:linear%3AENG-262"]);
   const blocked = draw(t, TasksList, { href: "/tasks?view=blocked&q=eng", data: { [K("tasks")]: TASKS } });
   assert.deepEqual(rowsOf(blocked), ["/tasks/2"]);
   const ended = draw(t, TasksList, { href: "/tasks?view=ended&q=eng", data: { [K("tasks")]: TASKS } });
   assert.deepEqual(rowsOf(ended), ["/tasks/3"]);
-  assert.match(ended, /<tr class="grp" data-older="tasks"><td colSpan="8">Loading older tasks…<\/td><\/tr>/, "Ended still loads its older tasks to match them");
+  assert.match(ended, /<tr class="grp" data-older="tasks"><td colSpan="9">Loading older tasks…<\/td><\/tr>/, "Ended still loads its older tasks to match them");
 
   const title = draw(t, TasksList, { href: "/tasks?q=wrk", data: { [K("tasks")]: TASKS } });
   assert.deepEqual(chipsOf(title), ["Active 1", "Blocked 0", "Ended 0"]);
@@ -187,24 +178,23 @@ const remote = (key, runner, more = {}) => ({ key, runner, hold: "kept", workflo
 
 test("another runner's task with no title says so, never its key twice", (t) => {
   const html = draw(t, TasksList, { data: { [K("tasks")]: { ...TASKS, tasks: [remote("cli:ENG-2110", "desktop")] } } });
-  assert.match(html, /<td class="mono">ENG-2110<\/td><td class="q full"><span class="line"><span class="t3">No title yet<\/span><\/span>/);
+  assert.match(html, /<td class="mono"><a href="\/tasks\/desktop:cli%3AENG-2110" title="task on desktop">ENG-2110<\/a><\/td><td class="q full"><span class="line"><span class="t3">No title yet<\/span><\/span>/);
   assert.ok(!html.includes(">ENG-2110</span>"), html);
 });
 
-test("the rows' one runner, seen just now, is said once above them, on a phone too", (t) => {
-  const tasks = [task(1, "running"), remote("cli:A-1", "desktop", { title: "One" }), remote("cli:A-2", "desktop", { title: "Two" })];
+test("the Runner column names each row's runner, and when it was last seen only once that runner is quiet", (t) => {
+  const quiet = new Date(Date.now() - 2 * 3600000).toISOString();
+  const tasks = [task(1, "running", { runner: "laptop" }), remote("cli:A-1", "desktop", { title: "One" }), remote("cli:B-1", "server", { title: "Two", last_seen: quiet })];
   const wide = draw(t, TasksList, { data: { [K("tasks")]: { revision: 1, older: 0, tasks } } });
-  assert.match(wide, /<div class="scroll"><p class="note runners">2 run on desktop, last seen just now.<\/p><table class="tbl tasks">/);
-  assert.ok(!wide.includes("On runner"));
+  assert.match(wide, /<th>Runner<\/th>/);
+  assert.match(wide, /<td>laptop<\/td>/, "this runner's own row");
+  assert.match(wide, /<td>desktop<\/td>/, "a runner seen just now");
+  assert.match(wide, /<td>server<span class="t-warn"> last seen 2 h ago<\/span><\/td>/);
+  assert.ok(!wide.includes("note runners") && !wide.includes("On runner"));
   const phone = draw(t, TasksPage, { size: "compact", data: { [K("tasks")]: { revision: 1, older: 0, tasks } } });
-  assert.match(phone, /<\/div><p class="note runners">2 run on desktop, last seen just now.<\/p><div class="row" data-href="\/tasks\/1">/);
-  assert.match(phone, /<span class="l2 r">One<\/span><span class="l3"><span>web<\/span><span><\/span><\/span>/);
-
-  const two = draw(t, TasksList, { data: { [K("tasks")]: { revision: 1, older: 0, tasks: [...tasks, remote("cli:B-1", "laptop")] } } });
-  assert.ok(!two.includes("note runners"));
-  assert.equal(two.match(/On runner/g).length, 3);
+  assert.match(phone, /<span class="l2 r">One<\/span><span class="l3"><span>desktop<\/span><span>web<\/span><\/span>/);
   const local = draw(t, TasksList, { data: { [K("tasks")]: { revision: 1, older: 0, tasks: [task(1, "running")] } } });
-  assert.ok(!local.includes("note runners"));
+  assert.ok(!local.includes("<th>Runner</th>"), "a factory of one runner has no Runner column");
 });
 
 test("the search box follows Back and Forward while focused, and keeps the letters being typed", () => {

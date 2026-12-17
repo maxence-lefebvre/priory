@@ -31,7 +31,7 @@ export function duration(run, now) {
  * A run's place: its task's page, at the run in its Activity timeline. Another runner's run has no
  * task page here, so it opens the Tasks list searched for its key. @param {any} run
  */
-export const runHref = (run) => (run.task == null ? taskHref(null, run.key) : `/tasks/${run.task}#run-${run.run}`);
+export const runHref = (run) => (run.task == null ? taskHref(null, run.key, run.runner) : `/tasks/${run.task}#run-${run.run}`);
 
 /** The run id `/runs/<id>` names, else null. @param {string} href */
 export function linkedRun(href) {

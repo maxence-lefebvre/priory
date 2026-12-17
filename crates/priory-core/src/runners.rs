@@ -2340,7 +2340,8 @@ pub(crate) fn remote_task(
     if let Some(asks) = task["asks"].as_array_mut() {
         for ask in asks {
             ask["id"] = json!(format!("{runner}:{}", ask["id"]));
-            ask["runner"] = json!(runner);
+            // Its task's number is the owner's: on this page the task has none.
+            ask["task"] = Value::Null;
         }
     }
     Ok(Some(task))

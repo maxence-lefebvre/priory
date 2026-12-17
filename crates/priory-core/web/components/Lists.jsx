@@ -6,7 +6,6 @@ import { go } from "../router.js";
 import { loadOlder } from "../data.js";
 import { Icon } from "./Icon.jsx";
 import { PageTop, Panel } from "./PhonePage.jsx";
-import { remoteClick } from "./TaskRows.jsx";
 
 /** The saved view `href` names, else the list's first. */
 export const listView = (href, views) => {
@@ -57,7 +56,6 @@ export function OlderRow({ listing, count, wide, columns = 6 }) {
 // A row's click opens its address; a link or control inside it, such as its key or Move menu, acts on
 // its own. One listener on the list, as the rows have no role a handler of their own would need.
 function clicked(event) {
-  if (remoteClick(event)) return;
   const row = event.target.closest("[data-href]");
   if (row && !event.target.closest("a, button, details")) go(row.dataset.href);
 }
