@@ -2160,6 +2160,24 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
     }))
 }
 
+/// The events of task `?1`, newest first: its own, those its subscriptions delivered, and those
+/// that fired its waits. Each source is an index lookup, so a task does not read the whole inbox.
+pub(crate) const TASK_INBOX: &str = "WITH own AS (SELECT seq FROM inbox WHERE task = ?1
+     UNION SELECT seq FROM inbox WHERE id = (SELECT source FROM tasks WHERE id = ?1)),
+   listed AS (SELECT seq FROM own
+     UNION SELECT seq FROM subscription_deliveries WHERE task = ?1
+     UNION SELECT inbox FROM waits WHERE task = ?1 AND inbox IS NOT NULL)
+   SELECT inbox.seq, inbox.type, inbox.subject, inbox.time, inbox.task,
+     CASE WHEN inbox.seq IN own THEN inbox.outcome
+       ELSE coalesce(heard.outcome, inbox.outcome) END AS outcome,
+     CASE WHEN inbox.seq IN own THEN outbox.state ELSE prompt.state END AS prompt,
+     (SELECT min(id) FROM waits WHERE task = ?1 AND waits.inbox = inbox.seq) AS wait
+   FROM listed JOIN inbox ON inbox.seq = listed.seq
+   LEFT JOIN outbox ON outbox.id = inbox.outbox
+   LEFT JOIN subscription_deliveries AS heard ON heard.seq = inbox.seq AND heard.task = ?1
+   LEFT JOIN outbox AS prompt ON prompt.id = heard.outbox
+   ORDER BY inbox.seq DESC";
+
 /// One task with its runs, code steps, asks, waits and results; none when it does not exist.
 /// `plan_file` is the plan its latest approval ask shows.
 pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
@@ -2225,22 +2243,7 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
              WHERE task = ?1 AND (SELECT state FROM tasks WHERE id = ?1) NOT IN ('failed', 'dropped')
              ORDER BY created, resource",
         ),
-        (
-            "inbox",
-            "WITH own AS (SELECT seq FROM inbox
-               WHERE task = ?1 OR id = (SELECT source FROM tasks WHERE id = ?1))
-             SELECT inbox.seq, inbox.type, inbox.subject, inbox.time, inbox.task,
-               CASE WHEN inbox.seq IN own THEN inbox.outcome
-                 ELSE coalesce(heard.outcome, inbox.outcome) END AS outcome,
-               CASE WHEN inbox.seq IN own THEN outbox.state ELSE prompt.state END AS prompt,
-               (SELECT min(id) FROM waits WHERE task = ?1 AND waits.inbox = inbox.seq) AS wait
-             FROM inbox LEFT JOIN outbox ON outbox.id = inbox.outbox
-             LEFT JOIN subscription_deliveries AS heard ON heard.seq = inbox.seq AND heard.task = ?1
-             LEFT JOIN outbox AS prompt ON prompt.id = heard.outbox
-             WHERE inbox.seq IN own OR heard.task IS NOT NULL
-               OR inbox.seq IN (SELECT inbox FROM waits WHERE task = ?1 AND inbox IS NOT NULL)
-             ORDER BY inbox.seq DESC",
-        ),
+        ("inbox", TASK_INBOX),
         (
             "prompts",
             "SELECT outbox.id, outbox.state, outbox.created, says.said, outbox.text

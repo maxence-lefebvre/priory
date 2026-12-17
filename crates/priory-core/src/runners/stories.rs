@@ -51,6 +51,7 @@ const PARTS: [&str; 17] = [
 /// What a task's page shows changed when this changes: its state, step, band, lane, progress,
 /// reason and TL;DR, its results, its asks' versions, its issue's newest event and its pull
 /// requests' newest event.
+/// The `+` drops the key's text affinity, which would keep `inbox_by_issue` from serving the issue.
 const SAID: &str = "tasks.state || '|' || tasks.step || '|' || coalesce(tasks.changed, '') || '|'
   || coalesce(tasks.band, '') || '|' || coalesce(tasks.lane, '') || '|'
   || coalesce(tasks.progress, '') || '|'
@@ -59,7 +60,7 @@ const SAID: &str = "tasks.state || '|' || tasks.step || '|' || coalesce(tasks.ch
   || '|' || (SELECT coalesce(sum(version), 0) FROM ask_versions
      WHERE ask IN (SELECT id FROM asks WHERE asks.task = tasks.id))
   || '|' || coalesce((SELECT max(seq) FROM inbox
-     WHERE 'linear:' || json_extract(data, '$.issue') = tasks.key), 0)
+     WHERE 'linear:' || json_extract(data, '$.issue') = +tasks.key), 0)
   || '|' || coalesce((SELECT max(seq) FROM inbox
      WHERE inbox.subject IN (
        SELECT substr(resource, 8) FROM pull_requests WHERE task = tasks.id
@@ -72,17 +73,7 @@ const SAID: &str = "tasks.state || '|' || tasks.step || '|' || coalesce(tasks.ch
 /// first posted stays unposted.
 pub(super) fn tasks(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Result<()> {
     let changed = tx
-        .prepare(&format!(
-            "SELECT id, said FROM (
-               SELECT tasks.id, tasks.state, {SAID} AS said, task_posts.said AS posted
-               FROM claims JOIN tasks ON tasks.id =
-                 (SELECT max(id) FROM tasks WHERE tasks.key = claims.key)
-               LEFT JOIN task_posts ON task_posts.task = tasks.id
-               WHERE claims.runner = ?1)
-             WHERE said IS NOT posted
-               AND (posted IS NOT NULL OR state NOT IN ('done', 'failed', 'dropped'))
-             ORDER BY id LIMIT ?2"
-        ))?
+        .prepare(&changed())?
         .query_map(params![me, CHUNK], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
         })?
@@ -109,6 +100,22 @@ pub(super) fn tasks(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Res
         )?;
     }
     Ok(())
+}
+
+/// The tasks of runner `?1` whose page changed since it last said it, at most `?2`, with what it
+/// says now.
+fn changed() -> String {
+    format!(
+        "SELECT id, said FROM (
+           SELECT tasks.id, tasks.state, {SAID} AS said, task_posts.said AS posted
+           FROM claims JOIN tasks ON tasks.id =
+             (SELECT max(id) FROM tasks WHERE tasks.key = claims.key)
+           LEFT JOIN task_posts ON task_posts.task = tasks.id
+           WHERE claims.runner = ?1)
+         WHERE said IS NOT posted
+           AND (posted IS NOT NULL OR state NOT IN ('done', 'failed', 'dropped'))
+         ORDER BY id LIMIT ?2"
+    )
 }
 
 /// The parts of a task detail a post carries: each text cut, the newest of each list, each
