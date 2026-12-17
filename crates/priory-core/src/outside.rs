@@ -97,9 +97,7 @@ pub fn apply(
     match tool {
         OutsideTool::Desk => {
             let now = jiff::Timestamp::now();
-            Ok(Ok(
-                listing::desk(db, home, false, listing::ME, now)?.to_string()
-            ))
+            Ok(Ok(listing::desk(db, home, false, now)?.to_string()))
         }
         OutsideTool::Asks => {
             let all = match &arguments["all"] {

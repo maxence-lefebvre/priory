@@ -1,0 +1,11 @@
+{
+  "id": "0f3e7a52-9d1b-5c64-b8e2-d4c5b6a7f809",
+  "type": "priory.notify.read",
+  "subject": "desktop",
+  "time": "2026-11-21T10:20:00Z",
+  "data": {
+    "runner": "desktop",
+    "seq": 812
+  },
+  "links": []
+}

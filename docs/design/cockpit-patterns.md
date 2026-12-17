@@ -395,7 +395,7 @@ reviews the boards. Smallest first within each change; change 1 first.
 12. Built ([DESIGN.md, Task detail](../../DESIGN.md#task-detail-and-workflow-grid)). Task page, change 2:
     the same options on each open ask's row.
 13. Built. Desk, change 4: the desk listing carries each task's latest progress change and wait, as
-    `since_tasks` ([serve.md](../reference/serve.md#desk), [desk.md](../daemon/desk.md#since-you-looked)).
+    `since_tasks` ([serve.md](../reference/serve.md#desk), [desk.md](../daemon/desk.md#visits-and-changed-marks)).
 14. Not built. Desk, change 4: the group head and the folded events in Since you looked.
 15. Not built. Frame, change 5: the Needs you column on wide screens.
 16. Not built. Keyboard, change 6: the palette over tasks, asks, runbooks and panels, on `Ctrl+P`.

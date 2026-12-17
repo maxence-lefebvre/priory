@@ -210,7 +210,7 @@ mod tests {
 
     fn desk(db: &Connection) -> Value {
         let home = std::env::temp_dir().join(format!("priory-log-fold-{}", std::process::id()));
-        crate::listing::desk(db, &home, true, "me", NOW.parse().unwrap()).unwrap()
+        crate::listing::desk(db, &home, true, NOW.parse().unwrap()).unwrap()
     }
 
     /// Each of `items` as its kind and its `what`.

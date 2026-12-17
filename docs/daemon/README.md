@@ -104,7 +104,7 @@ and every command is in [the command reference](../reference/cli.md).
 - [health.md](health.md): run verdicts, failed or blocked tasks, a step's budget, repair, and the
   stall handler.
 - [desk.md](desk.md): the desk and its items, `priory post`, resume, say, pause, revive, snooze, and
-  Since you looked.
+  visits.
 - [sweep.md](sweep.md): worktree removal, reclaiming build output, retiring asleep tasks, and sweep
   scripts.
 - [tools.md](tools.md): how a run uses the MCP tools: ending a turn, subscriptions, proofs, moving

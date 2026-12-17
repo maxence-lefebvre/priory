@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { deskModel, dueText, mergeSince, tomorrowAt } from "../mods/priory-desk/view.js";
+import { deskModel, dueText, tomorrowAt } from "../mods/priory-desk/view.js";
 
 process.env.TZ = "UTC";
 
@@ -88,27 +88,46 @@ test("an empty desk has no next thing and says what appears here", () => {
   assert.equal(model.empty, "No open asks. Agents ask here when they need you.");
 });
 
-test("Needs me lists the asks oldest first, then the stopped tasks, then what needs no action", () => {
+test("a desk with only a note or only a to-do lists it in Needs me and says nothing is empty", () => {
+  const note = data.desk.items.find((/** @type {any} */ item) => item.kind === "report");
+  const todo = { since: "2026-11-20T11:30:00Z", kind: "todo", id: 2, task: null, key: null, step: null, lane: null, what: "Renew the TLS cert", generation: null, snoozed_until: null, snoozed_at: null, back_early: null };
+  for (const [item, title] of [[note, "Notes"], [todo, "To-dos"]]) {
+    const desk = { ...fixture("desk-empty"), items: [item] };
+    const model = deskModel({ desk, asks: { asks: [] }, tasks: { tasks: [] }, queue: { up_next: [] } }, { now });
+    assert.equal(model.empty, null, title);
+    assert.deepEqual(model.sections("needs").map((section) => section.title), [title]);
+  }
+});
+
+test("Needs me lists the asks oldest first, then the notes, then the stopped tasks, then what needs no action", () => {
   const model = deskModel(data, { now });
   assert.deepEqual(model.views.map(({ id, label, count }) => [id, label, count]), [
-    ["needs", "Needs me", 4], ["running", "Running", 1], ["asleep", "Asleep", 4], ["snoozed", "Snoozed", 2], ["all", "All tasks", 9],
+    ["needs", "Needs me", 5], ["running", "Running", 1], ["asleep", "Asleep", 4], ["snoozed", "Snoozed", 2], ["all", "All tasks", 9],
   ]);
   const sections = model.sections("needs");
-  assert.deepEqual(sections.map(({ title, note }) => [title, note]), [["Asks", "3, oldest first"], ["Stopped", "1"], ["Later", "no action needed"]]);
+  assert.deepEqual(sections.map(({ title, note }) => [title, note]), [["Asks", "3, oldest first"], ["Notes", "1"], ["Stopped", "1"], ["Later", "no action needed"]]);
   assert.deepEqual(sections[0].rows.map((row) => [row.kind, row.key, row.age, row.text, row.recommends, row.note]), [
     ["ask", "cli:PRI-61", "42 min", "Merge #212 into main? Checks are green at a1f3c9e.", "merge", null],
     ["ask", "app-desk", "20 min", "Ship the <b>release</b> notes?", "Ship", null],
     ["ask", "cli:PRI-62", "6 min", "Use the backoff crate for retries, or keep the 20-line loop?", "Use backoff", "Back early: new revision 2"],
   ]);
-  assert.deepEqual(sections[1].rows.map((row) => [row.kind, row.key, row.text, row.recommends, row.snooze]), [
+  assert.deepEqual(sections[1].rows.map((row) => [row.kind, row.text, row.report]), [["report", "ci: 1 report to read: merges this week", 11]]);
+  assert.deepEqual(sections[2].rows.map((row) => [row.kind, row.key, row.text, row.recommends, row.snooze]), [
     ["blocked", "cli:PRI-55", "Permission prompt denied: write to ~/.ssh/config, outside the worktree.", "Resume", { kind: "blocked", id: 4 }],
   ]);
-  assert.deepEqual(sections[2].rows.map((row) => [row.kind, row.text]), [
+  assert.deepEqual(sections[3].rows.map((row) => [row.kind, row.text]), [
     ["asleep", "4 tasks asleep on waits"],
-    ["report", "ci: 1 report to read: merges this week"],
     ["held", "held: waits for the release on Monday"],
     ["stall", "short of disk by 4.1 GB; task 7 waits for room"],
   ]);
+});
+
+test("on a diocese, Needs me lists another runner's ask, then its notes, and counts both", () => {
+  const ask = { kind: "ask", id: "a:1", task: null, key: "github:acme/shop#1", step: "approve", since: new Date(now - 60_000).toISOString(), what: "Ship it?", runner: "a", last_seen: null, snoozed_until: null };
+  const notes = [9, 10].map((id) => ({ kind: "report", id, task: null, key: null, step: null, since: new Date(now - 120_000).toISOString(), what: `notify: task cli:x on a: note ${id}`, snoozed_until: null }));
+  const model = deskModel({ ...data, desk: { ...data.desk, items: [ask, ...notes], counts: { asleep: 0 }, next: null }, asks: { asks: [] } }, { now });
+  assert.equal(model.views[0].count, 3);
+  assert.deepEqual(model.sections("needs").map((section) => [section.title, section.rows.map((row) => row.report ?? row.ask)]), [["Asks", ["a:1"]], ["Notes", [9, 10]]]);
 });
 
 test("a report row carries its sequence number, so its Read button marks it read", () => {
@@ -121,11 +140,11 @@ test("Needs me lists the to-dos after the stopped tasks, each with Done", () => 
   const desk = { ...data.desk, items: [...data.desk.items, todo] };
   const model = deskModel({ ...data, desk }, { now });
   const sections = model.sections("needs");
-  assert.deepEqual(sections.map(({ title }) => title), ["Asks", "Stopped", "To-dos", "Later"]);
-  assert.deepEqual(sections[2].rows.map((row) => [row.kind, row.age, row.text, row.recommends, row.todo, row.snooze]), [
+  assert.deepEqual(sections.map(({ title }) => title), ["Asks", "Notes", "Stopped", "To-dos", "Later"]);
+  assert.deepEqual(sections[3].rows.map((row) => [row.kind, row.age, row.text, row.recommends, row.todo, row.snooze]), [
     ["todo", "30 min", "Renew the TLS cert, due Dec 1, 09:00 (in 11 days)", "Done", 2, null],
   ]);
-  assert.equal(model.views[0].count, 5);
+  assert.equal(model.views[0].count, 6);
 });
 
 test("a to-do's due time reads in the panel's local time with a relative hint", () => {
@@ -142,15 +161,10 @@ test("a to-do's due time reads in the panel's local time with a relative hint", 
   }
 });
 
-test("the intake banner, Since you looked and Up next come from the desk and the queue", () => {
+test("the intake banner and Up next come from the desk and the queue", () => {
   const model = deskModel(data, { now });
   assert.deepEqual(model.banners, [
     "the intake fails to poll github since 2026-11-20T10:58:00Z: gh api repos/owner/repo/issues/events?per_page=100&page=1 failed: HTTP 401: Bad credentials",
-  ]);
-  assert.equal(model.since.from, "09:12");
-  assert.deepEqual(model.since.rows.slice(0, 2), [
-    { key: "cli:PRI-66", task: 6, what: "run started triage", whatSpans: [{ text: "run started triage" }], time: "58 min" },
-    { key: "cli:PRI-63", task: 3, what: "step ended approve: merged #210", whatSpans: [{ text: "step ended approve: merged #210" }], time: "1 h" },
   ]);
   assert.deepEqual(model.upNext, [
     { when: "now", key: "cli:PRI-72", task: 7, why: "first in the queue" },
@@ -183,7 +197,6 @@ test("a stalled queue shows once on the Desk, as its stall row in Later, with no
 test("an empty desk says nothing is queued or scheduled to run next", () => {
   const model = deskModel({ desk: fixture("desk-empty"), asks: { asks: [] }, tasks: { tasks: [] }, queue: { up_next: [] } }, { now });
   assert.deepEqual(model.banners, []);
-  assert.equal(model.since.from, null);
   assert.deepEqual(model.upNext, []);
   assert.equal(model.upNextEmpty, "Nothing is queued or scheduled to run next.");
 });
@@ -200,15 +213,6 @@ test("Snoozed lists each snoozed item with when it comes back, and Running shows
   ]);
 });
 
-
-test("Since you looked keeps the events the panel opened on after its own priory seen", () => {
-  const opened = fixture("desk").since_you_looked;
-  const later = [{ time: "2026-11-20T12:10:00Z", task: 1, key: "cli:PRI-61", what: "factory.step.ended approve: merge" }];
-  const kept = mergeSince(mergeSince([], opened), later);
-  assert.equal(kept.length, opened.length + 1);
-  assert.deepEqual(kept[0], later[0]);
-  assert.deepEqual(mergeSince(kept, later), kept);
-});
 
 test("a prompt or delivery row keeps the desk's own text; blocked and failed show the task's reason", () => {
   const items = [
@@ -247,7 +251,7 @@ test("a task row with a stack of two or more says how many PRs; one PR or none s
   const tasks = data.tasks.tasks.map((/** @type {any} */ task) => ({ ...task, stack: task.id === 6 ? stack : task.id === 4 ? [pull(60, "pri-55", "main", "open")] : [] }));
   const model = deskModel({ ...data, tasks: { tasks } }, { now });
   assert.deepEqual(model.sections("running")[0].rows.map((row) => [row.key, row.prs]), [["cli:PRI-66", "3 PRs"]]);
-  assert.deepEqual(model.sections("needs")[1].rows.map((row) => [row.key, row.prs]), [["cli:PRI-55", null]]);
+  assert.deepEqual(model.sections("needs")[2].rows.map((row) => [row.key, row.prs]), [["cli:PRI-55", null]]);
   assert.deepEqual(model.sections("all")[0].rows.map((row) => row.prs).filter(Boolean), ["3 PRs"]);
 });
 
@@ -369,7 +373,7 @@ test("a going batch is one Later row with its whole line, which no action or sno
     generation: 1, snoozed_until: null, snoozed_at: null, back_early: null,
   };
   const desk = { ...data.desk, items: [...data.desk.items, batch] };
-  const later = deskModel({ ...data, desk }, { now }).sections("needs")[2].rows;
+  const later = deskModel({ ...data, desk }, { now }).sections("needs")[3].rows;
   const row = later.find((/** @type {any} */ row) => row.kind === "batch");
   assert.deepEqual([row.key, row.text, row.recommends, row.snooze], [
     "batch:2026-11-21-1", "Invoice exports: 1 merged, 3 started, 2 planned. Next: tasks 36 and 37 start when task 34 merges.", null, null,
@@ -417,12 +421,20 @@ test("a report's bare URL and owner/repo#N draw as links, and a press on the row
   assert.equal(panel.selected, "report:12");
 });
 
-test("the next thing's why and Since you looked draw their URLs as links", () => {
+test("a narrow row clamps its line at two lines until it is selected, so a long note reads whole", async () => {
+  const { draw, all, text } = await import("./kit.js");
+  const long = `notify: Found it: ${"word ".repeat(80)}So the fix lands next.`;
+  const { panel, cx } = await deskPanel([], { ...data.desk, items: [...data.desk.items, { ...data.desk.items[0], id: 12, what: long }] });
+  const clamp = () => all(draw(panel, cx), "div").find((node) => node.calls.whitespace_normal && node.kids.length === 1 && text(node).includes("So the fix"));
+  assert.ok(clamp().calls.max_h, "a row not selected shows two lines");
+  panel.selected = "report:12";
+  assert.equal(clamp().calls.max_h, undefined, "the selected row shows the whole line");
+});
+
+test("the next thing's why draws its URLs as links", () => {
   const next = { ...data.desk.next, why: "see https://ci.example.com/r/7" };
-  const since = [{ ...data.desk.since_you_looked[0], what: "report https://ci.example.com/r/8" }];
-  const model = deskModel({ ...data, desk: { ...data.desk, next, since_you_looked: since } }, { now });
+  const model = deskModel({ ...data, desk: { ...data.desk, next } }, { now });
   assert.deepEqual(model.next.whySpans.filter((span) => span.url), [{ text: "https://ci.example.com/r/7", url: "https://ci.example.com/r/7" }]);
-  assert.deepEqual(model.since.rows[0].whatSpans.filter((span) => span.url), [{ text: "https://ci.example.com/r/8", url: "https://ci.example.com/r/8" }]);
 });
 
 test("the selected row's text selects and copies, and so does the next thing's question", async () => {

@@ -1,10 +1,12 @@
-// A task's row in a list or a table (DESIGN.md, Task row and run row), as Tasks and Queue draw it.
+// A task's row in a list or a table (DESIGN.md, Task row and run row), as Tasks and Queue draw it,
+// and a live run's row in Tasks' Running now.
 // Another runner's task has its hold for a state, and no page here: a tap opens its actions in place.
 // Tasks alone passes `query`, which marks the letters a search found, and `quiet`, set when it says
 // the rows' one runner above them.
 import { Fragment, memo, useEffect } from "react";
 import { acts, disarmTask, draft, writeTask } from "../acts.js";
 import { role } from "../icons.js";
+import { runHref } from "../runs.js";
 import { prStack } from "../stack.js";
 import { store } from "../store.js";
 import { elsewhere, hits, remoteActs, remoteId, remoteSent, taskLabel } from "../tasks.js";
@@ -158,5 +160,24 @@ export const TaskTableRow = memo(function TaskTableRow({ task, query, quiet }) {
       <td className="q full"><span className="line"><Title task={task} query={query} /><BatchTag task={task} /></span>{reasonShown(task) ? <span className={`why t-${role(task.state)}`}>{task.reason}</span> : null}</td>
       <td><Hit text={task.workflow ?? ""} query={query} />{" "}<span className="t3"><Hit text={task.step} query={query} /></span></td><td><Hit text={task.lane || ""} query={query} /></td><td>{task.band || ""}</td><td className="r"><Time iso={task.since} /></td>
       <td className="go"><Icon name="chevron-right" size="s15" /></td></tr>
+  );
+});
+
+const agentModel = (run) => [run.agent, run.model].filter(Boolean).join(", ") || "no agent";
+
+/** A live run in Running now: its task, step, agent and model, runner and age. `runners` shows the runner. */
+export const RunningListRow = memo(function RunningListRow({ run, task, query, runners }) {
+  return (
+    <div className="row" data-href={runHref(run)}><Tile state="running" />
+      <span className="l1"><a className="mono" href={runHref(run)} title={task.id == null ? `task on ${task.runner}, run ${run.run}` : `task ${task.id}, run ${run.run}`}><Hit text={taskLabel(task.key)} query={query} /></a><span><Hit text={run.step} query={query} /></span><span>running</span><span className="age"><Time iso={run.started} /></span></span>
+      <Title task={task} query={query} className="l2 r" /><span className="l3"><span>{agentModel(run)}</span>{runners && task.runner ? <span>{task.runner}</span> : null}<span>{`run ${run.run}`}</span></span><span className="chev"><Icon name="chevron-right" size="s15" /></span></div>
+  );
+});
+
+export const RunningTableRow = memo(function RunningTableRow({ run, task, query, runners }) {
+  return (
+    <tr data-href={runHref(run)}><td><StateWord state="running" /></td><td className="mono"><a href={runHref(run)} title={task.id == null ? `task on ${task.runner}, run ${run.run}` : `task ${task.id}, run ${run.run}`}><Hit text={taskLabel(task.key)} query={query} /></a></td>
+      <td className="q full"><span className="line"><Title task={task} query={query} /></span></td><td><Hit text={run.step} query={query} /></td><td>{`${run.agent || "no agent"} `}<span className="t3">{run.model || ""}</span></td>
+      {runners ? <td>{task.runner ?? ""}</td> : null}<td className="r"><Time iso={run.started} /></td><td className="go"><Icon name="chevron-right" size="s15" /></td></tr>
   );
 });

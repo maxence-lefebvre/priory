@@ -279,7 +279,7 @@ mod tests {
 
     fn reviews(db: &Connection, now: Timestamp) -> Vec<Value> {
         let home = std::env::temp_dir().join(format!("priory-review-desk-{}", std::process::id()));
-        let desk = crate::listing::desk(db, &home, true, "me", now).unwrap();
+        let desk = crate::listing::desk(db, &home, true, now).unwrap();
         desk["items"]
             .as_array()
             .unwrap()
@@ -415,7 +415,7 @@ mod tests {
              their pull requests wait for a person and their new tasks wait to start"
         );
         let home = std::env::temp_dir().join(format!("priory-review-next-{}", std::process::id()));
-        let desk = crate::listing::desk(&db, &home, true, "me", at(24)).unwrap();
+        let desk = crate::listing::desk(&db, &home, true, at(24)).unwrap();
         assert_eq!(
             desk["next"]["title"],
             "the tasks with no lane stay at their review limit"

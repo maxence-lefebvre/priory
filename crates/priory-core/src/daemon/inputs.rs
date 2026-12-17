@@ -101,7 +101,7 @@ impl Person {
             ),
             Person::Seen(line) => (Ok(state::seen(db, &line.seen)?), None),
             Person::Read(line) => (
-                crate::post::read(db, line.read).map(|()| format!("{} read", line.read)),
+                crate::notes::read(db, line.read, trace.runner.as_deref())?,
                 None,
             ),
             Person::Snooze(snooze) => (snooze::snooze(db, &snooze, trace)?, None),

@@ -245,26 +245,6 @@ fn the_outside_add_tool_creates_the_task_priory_add_does_and_names_the_session_t
     let tasks: serde_json::Value =
         serde_json::from_slice(&setup.priory(&["tasks", "--json"]).stdout).unwrap();
     assert_eq!(tasks["tasks"][1]["added_by"], "t9 8f3c2a10", "{tasks}");
-    let desk: serde_json::Value =
-        serde_json::from_slice(&setup.priory(&["desk", "--json"]).stdout).unwrap();
-    let added: Vec<&str> = desk["since_you_looked"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|item| item["what"].as_str())
-        .filter(|what| what.starts_with("factory.task.requested"))
-        .collect();
-    assert_eq!(added.len(), 2, "{desk}");
-    assert!(
-        added
-            .iter()
-            .any(|what| what.ends_with(": created, added by session t9 8f3c2a10")),
-        "{added:?}"
-    );
-    assert!(
-        added.iter().any(|what| what.ends_with(": created")),
-        "{added:?}"
-    );
 }
 
 #[test]

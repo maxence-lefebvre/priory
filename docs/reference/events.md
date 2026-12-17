@@ -1666,14 +1666,34 @@ for another runner's ask. Subject: `<runner>`.
 | `runner` | string | The runner whose task sent the note |
 | `key` | string | The key of the task that sent it |
 | `title` | string | The note's title, at most 120 characters: the notification shows only this |
-| `text` | string or null | The note's detail, for the desk only |
+| `text` | string or null | The note's detail, for the desk only: at most 4,000 characters |
+| `seq` | integer | The note's inbox seq on its runner, which [`priory.notify.read`](#priorynotifyread) names. An older runner leaves it out |
 
 ```json
 {
   "runner": "desktop",
   "key": "github:acme/widgets#42",
   "title": "Pull request #43 is green and ready for review",
-  "text": null
+  "text": null,
+  "seq": 812
+}
+```
+
+### `priory.notify.read`
+
+A person read a note: on a view-only machine, with the web Desk's Read, or on its runner, with Read
+or `priory inbox read`. The runner marks its own note read, and each view-only machine marks its
+copy read, so the note leaves every desk. The outcome is `noted`. Subject: `<runner>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner whose task sent the note |
+| `seq` | integer | The note's inbox seq on that runner |
+
+```json
+{
+  "runner": "desktop",
+  "seq": 812
 }
 ```
 

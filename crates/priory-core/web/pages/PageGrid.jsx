@@ -13,15 +13,18 @@ const Slot = memo(function Slot({ kind, name, id, panels }) {
 });
 
 // The view file's tree, for a layout that is not a plain set of tabs. Its first
-// panel is the main slot's, which a smaller screen draws alone.
+// panel is the main slot's, which a smaller screen draws alone. A view file's Runs tab, which the
+// Herdr layout keeps, draws no tab here.
 const Tree = memo(function Tree({ node, list }) {
   if (node.panel) return <Slot kind="list" name={node.panel} />;
   const [kind, children] = Object.entries(node)[0];
   if (kind !== "tabs") return <div className={`tree tree-${kind}`}>{children.map((child, i) => <Tree key={i} node={child} list={list} />)}</div>;
-  const open = shownTab(children, list);
+  // A run opens from its task's page, so the tab bar offers no Runs tab, as the nav offers no Runs.
+  const offered = children.filter((child) => leaves(child)[0] !== "runs");
+  const open = shownTab(offered.length ? offered : children, list);
   return (
     <div className="tree-tabs">
-      <nav className="tabbar" aria-label="Tabs">{children.map((child) => <TreeTab key={leaves(child)[0]} panel={leaves(child)[0]} open={child === open} />)}</nav>
+      <nav className="tabbar" aria-label="Tabs">{offered.map((child) => <TreeTab key={leaves(child)[0]} panel={leaves(child)[0]} open={child === open} />)}</nav>
       <Tree node={open} list={list} />
     </div>
   );
