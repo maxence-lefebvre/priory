@@ -128,12 +128,7 @@ fn main() -> ExitCode {
         Some("trigger") if std::env::args_os().nth(2).is_some_and(|arg| arg == "try") => {
             trigger_try(args.skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect())
         }
-        Some("post") => match (args.next(), args.next(), args.next()) {
-            (Some(source), Some(line), None) => {
-                post(&source.to_string_lossy(), &line.to_string_lossy())
-            }
-            _ => usage(),
-        },
+        Some("post") => post(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some(verb @ ("inbox" | "tasks" | "asks" | "desk" | "queue")) => {
             listed(verb, args.map(|arg| arg.to_string_lossy().into_owned()).collect())
         }
@@ -3285,10 +3280,18 @@ fn wait(args: Vec<String>) -> ExitCode {
     exit("wait", waited)
 }
 
-/// Stores one report line on the inbox and prints its sequence number: `priory post SOURCE LINE`.
-fn post(source: &str, line: &str) -> ExitCode {
+/// Stores one report line on the inbox and prints its sequence number:
+/// `priory post [--title TITLE] SOURCE LINE`.
+fn post(args: Vec<String>) -> ExitCode {
+    let (title, rest) = match &args[..] {
+        [flag, title, rest @ ..] if flag == "--title" => (Some(title.as_str()), rest),
+        rest => (None, rest),
+    };
+    let [source, line] = rest else {
+        return usage();
+    };
     let posted = state::open()
-        .and_then(|db| post::post(&db, source, line))
+        .and_then(|db| post::post(&db, source, line, title))
         .map(|seq| state::emit(&seq.to_string()));
     exit("post", posted)
 }

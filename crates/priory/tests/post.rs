@@ -207,3 +207,51 @@ fn the_daemon_routes_no_report_and_only_a_report_can_be_read() {
         "priory inbox read: 2 is not a report"
     );
 }
+
+#[test]
+fn a_posted_title_heads_its_desk_note_and_a_line_without_one_shows_its_first_sentence() {
+    let setup = Setup::new("titles");
+    let line = "3 issues moved to In review. ENG-12 lost its assignee.";
+
+    setup.stdout(&[
+        "post",
+        "--title",
+        "Linear moved 3 issues",
+        "linear-sync",
+        line,
+    ]);
+    setup.post("linear-sync", line);
+
+    let desk = setup.json(&["desk", "--json"]);
+    let notes: Vec<_> = desk["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["kind"] == "report")
+        .map(|item| {
+            (
+                item["note"]["title"].as_str(),
+                item["note"]["text"].as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            (Some("Linear moved 3 issues"), Some(line)),
+            (Some("3 issues moved to In review."), Some(line)),
+        ]
+    );
+    let long = "x".repeat(81);
+    let refused = setup.priory(&["post", "--title", &long, "linear-sync", line]);
+    assert_eq!(
+        String::from_utf8_lossy(&refused.stderr).trim(),
+        "priory post: the title has 81 characters, past the 80 a desk row shows"
+    );
+    assert!(
+        !setup
+            .priory(&["post", "--title", "only a title"])
+            .status
+            .success()
+    );
+}

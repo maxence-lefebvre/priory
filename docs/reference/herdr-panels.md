@@ -68,8 +68,9 @@ banners, the saved views, then the rows.
   so its line opens nothing.
 - **The banners** are the daemon's sentences. The pause banner says when it began in relative
   words, such as "paused 12 min ago", as the web Desk does.
-- **Needs me** lists the asks, then Notes, every unread report with Read, then the stopped tasks,
-  the to-dos and Later. Its count is every row it lists.
+- **Needs me** lists the asks, then Notes, every unread report with its title and Read, then the
+  stopped tasks, the to-dos and Later. `Enter` or a click on a note opens its whole text in a
+  popup. Its count is every row it lists.
 - **The visit.** Each time the panel takes the focus while it draws the list, from 1024 px, it runs
   `priory seen --at` once, with the time its last read started. A panel Herdr opens without the
   focus, or one that stays narrower, records no visit. `herdr-app check` runs no `priory` command

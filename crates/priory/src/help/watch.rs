@@ -82,9 +82,12 @@ pub const COMMANDS: &[Command] = &[
     Command {
         verb: "post",
         summary: "Stores a report line on the inbox",
-        usage: &["priory post SOURCE LINE"],
-        about: "Stores one report line on the inbox for a person to read.",
-        flags: &[],
+        usage: &["priory post [--title TITLE] SOURCE LINE"],
+        about: "Stores one report line on the inbox for a person to read. The desk row shows its title, or the line's first sentence without one.",
+        flags: &[(
+            "--title TITLE",
+            "the line's title, one line of at most 80 characters",
+        )],
     },
     Command {
         verb: "attach",

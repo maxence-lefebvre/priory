@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Button, TextView } from "gpui-base";
-import { appHome, checking, exec, focused, home as herdrHome, layout as shown, nextCommand, panes, readTextFile, run, setShared, settings } from "herdr";
+import { appHome, checking, closeOverlay, exec, focused, home as herdrHome, layout as shown, nextCommand, openOverlay, panes, props, readTextFile, run, setShared, settings, shared } from "herdr";
 import { showAsks } from "./layout.js";
 import { follow, priory, spansHtml } from "./priory.js";
 import { selectable, stateTile } from "./ui.js";
@@ -122,6 +122,14 @@ export default class PrioryDesk extends View {
       this.addedKey = key;
     });
     this.focus = cx.focus_handle();
+    // A note's popup is this mod again, with `overlay`: it draws the note the desk shared, and reads nothing.
+    this.overlay = props()?.overlay ?? null;
+    /** @type {any} */
+    this.opened = this.overlay ? shared("priory.note.open") : null;
+    if (this.overlay) {
+      this.theme = this.opened?.theme ?? "graphite";
+      return;
+    }
     // herdr-app check runs init for real: no priory call, and above all no `priory seen`.
     if (checking()) return;
     // With "focusable" in mod.json, pane.go moves onto the panel and sends "focus".
@@ -274,6 +282,46 @@ export default class PrioryDesk extends View {
     setShared("priory.task.open", { task, at: Date.now() });
   }
 
+  // A note opens in a popup over the pane, with its whole text (DESIGN.md, Herdr adapter, Desk).
+  /** @param {Row} row */
+  openNote(row) {
+    setShared("priory.note.open", { ...row.opened, theme: this.theme, at: Date.now() });
+    openOverlay({ mod: "priory-desk", kind: "popup", width: 420, height: 480 });
+  }
+
+  /** The popup of the note the desk shared: its title, task, age, paragraphs, Open task and Read. @param {Ui} ui */
+  notePopup(ui) {
+    const { t } = ui;
+    const note = this.opened;
+    const close = () => closeOverlay(/** @type {string} */ (this.overlay));
+    const root = v_flex().id("note-popup").size_full().min_h_0().bg(t.surface).text_color(t.text).font_family(ui.fonts.ui).text_size(S["type-small"][0])
+      .track_focus(this.focus)
+      .on_key_down((/** @type {import("gpui-kit").KeyEvent} */ event, /** @type {import("gpui-kit").Context} */ cx) => {
+        if (event.keystroke !== "escape") return;
+        close();
+        cx.stop_propagation();
+      });
+    if (!note) return root.p(S["space-3"]).child(ui.note("This note is no longer open. Open it again from the Desk."));
+    return root
+      .child(div().px(S["space-3"]).pt(S["space-3"]).whitespace_normal().font_family(ui.fonts.display).font_weight(600)
+        .text_size(S["type-pane-question"][0]).child(copyable("note-title", String(note.title))))
+      .child(h_flex().px(S["space-3"]).py(S["space-2"]).gap(S["space-2"]).items_center().text_size(S["type-caption"][0]).text_color(t["text-3"])
+        .when(Boolean(note.key), (el) => el.child(ui.mono(String(note.key))))
+        .children([note.runner && `on ${note.runner}`, note.from, note.age].filter(Boolean).map((/** @type {string} */ part) => div().child(part))))
+      .child(v_flex().id("note-body").flex_1().min_h_0().overflow_y_scrollbar().px(S["space-3"]).gap(S["space-3"])
+        .children(note.paragraphs.map((/** @type {string} */ part, /** @type {number} */ i) => div().whitespace_normal().child(copyable(`note-part-${i}`, note.spans?.[i] ?? part)))))
+      .when(Boolean(this.actionError), (el) => el.child(div().px(S["space-3"]).whitespace_normal().text_color(t["warn-text"]).child(String(this.actionError))))
+      .child(h_flex().flex_none().justify_end().gap(S["space-2"]).p(S["space-3"]).border_t(1).border_color(t.line)
+        .when(note.task != null, (el) => el.child(ui.button("note-task", "Open task", () => {
+          this.openTask(note.task);
+          close();
+        })))
+        .child(ui.button("note-read", "Read", (_e, cx) => this.act(cx, "mark it read", async (client) => {
+          await client.read(note.seq);
+          close();
+        }), { primary: true, disabled: this.busy })));
+  }
+
   /** @param {Model} model */
   rows(model) {
     return model.sections(this.view).flatMap((section) => section.rows);
@@ -297,6 +345,10 @@ export default class PrioryDesk extends View {
     const step = STEPS[event.keystroke];
     if (step && rows.length) {
       this.selected = rows[Math.min(rows.length - 1, Math.max(0, index + step))].id;
+    } else if (event.keystroke === "enter" && row?.opened) {
+      this.openNote(row);
+    } else if (event.keystroke === "r" && row?.report != null) {
+      this.read(cx, row.report);
     } else if (event.keystroke === "enter" && row?.ask != null && !row.snoozed) {
       this.answer(row.ask);
     } else if (event.keystroke === "enter" && row?.id === "asleep") {
@@ -317,6 +369,7 @@ export default class PrioryDesk extends View {
     // Every token but --scrim is a hex color.
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (palette(this.theme, window.appearance()));
     const ui = new Ui(t, FONTS[/** @type {keyof typeof FONTS} */ (this.theme)] ?? FONTS.graphite);
+    if (this.overlay) return this.notePopup(ui);
     const root = v_flex().id("priory-desk").size_full().min_h_0().bg(t.bg).text_color(t.text).font_family(ui.fonts.ui).text_size(S["type-body"][0])
       .track_focus(this.focus)
       .on_size_change((/** @type {{ width: number }} */ size, /** @type {import("gpui-kit").Context} */ cx) => {
@@ -446,8 +499,11 @@ export default class PrioryDesk extends View {
     const reasonColor = t[(TILES[row.kind] ?? MUTED_TILE)[2]];
     const meta = row.recommends ? `Recommends ${row.recommends}` : null;
     const snoozed = row.snoozed;
-    // The selected row's text selects and copies; another row's is a label, so a press selects the row.
-    const text = selected ? copyable(`text-${row.id}`, row.textSpans) : linked(`text-${row.id}`, row.textSpans);
+    // A note's row shows its title on one line, and opens the note. Another selected row's text
+    // selects and copies; another row's is a label, so a press selects the row.
+    const one = row.opened != null;
+    const text = selected && !one ? copyable(`text-${row.id}`, row.textSpans) : linked(`text-${row.id}`, row.textSpans);
+    const read = one && ui.button(`row-read-${row.id}`, "Read", (_e, cx) => this.read(cx, /** @type {number} */ (row.report)), { disabled: this.busy });
     const note = row.note
       ? h_flex().gap(S["space-1"]).items_center().text_size(S["type-caption"][0]).text_color(snoozed ? t["text-3"] : t["action-text"])
         .child(svg(`${ICONS}/${snoozed ? "clock" : "rotate-ccw"}.svg`).size(13).flex_none().text_color(snoozed ? t["text-3"] : t["action-text"])).child(row.note)
@@ -459,13 +515,13 @@ export default class PrioryDesk extends View {
         .child(div().w(96).flex_none().truncate().child(ui.mono(row.key ?? "")))
         .child(div().w(80).flex_none().truncate().text_size(S["type-caption"][0]).text_color(t["text-2"]).child(row.step ?? ""))
         .child(v_flex().flex_1().min_w_0().gap(S["space-1"])
-          .child(div().whitespace_normal().text_size(S["type-small"][0]).text_color(row.kind === "ask" ? t.text : reasonColor).child(text))
+          .child(div().when(one, (el) => el.truncate()).when(!one, (el) => el.whitespace_normal()).text_size(S["type-small"][0]).text_color(row.kind === "ask" ? t.text : reasonColor).child(text))
           .when(Boolean(note), (el) => el.child(note))
           .when(Boolean(row.routed), (el) => el.child(routed(ui, row.routed)))
           .when(Boolean(row.runner), (el) => el.child(div().text_size(S["type-caption"][0]).text_color(row.away ? t["warn-text"] : t["text-2"]).child([row.runner, row.away].filter(Boolean).join(", "))))
           .when(Boolean(row.sent), (el) => el.child(div().text_size(S["type-caption"][0]).text_color(row.sent?.refused ? t["warn-text"] : t["action-text"]).child(row.sent?.text ?? "")))
           .when(Boolean(row.prs), (el) => el.child(div().text_size(S["type-caption"][0]).text_color(t["text-2"]).child(String(row.prs)))))
-        .child(div().w(104).flex_none().truncate().text_size(S["type-caption"][0]).text_color(t["text-2"]).child(row.recommends ?? ""))
+        .child(div().w(104).flex_none().truncate().text_size(S["type-caption"][0]).text_color(t["text-2"]).child(read || (row.recommends ?? "")))
         .child(div().w(48).flex_none().text_right().text_size(S["type-caption"][0]).text_color(t["text-3"]).child(row.count != null ? String(row.count) : row.age ?? ""))
       : h_flex().gap(S["space-3"]).items_start()
         .child(ui.tile(row.id, row.kind, "tile"))
@@ -477,9 +533,10 @@ export default class PrioryDesk extends View {
             .when(Boolean(row.runner), (el) => el.child(div().flex_none().px(S["space-1"]).rounded(S["radius-sm"]).bg(t.raised).font_weight(600).text_color(row.away ? t["warn-text"] : t["text-2"]).child(String(row.runner))))
             .when(Boolean(row.prs), (el) => el.child(div().flex_none().text_color(t["text-2"]).child(String(row.prs))))
             .child(div().flex_1())
-            .child(div().flex_none().text_color(t["text-3"]).child(row.count != null ? String(row.count) : row.age ?? "")))
-          // A selected row shows its whole line, such as a note's text past two lines.
-          .child(div().whitespace_normal().when(!selected, (el) => el.max_h(2 * S["type-body"][1]).overflow_hidden()).text_size(S["type-body"][0])
+            .child(div().flex_none().text_color(t["text-3"]).child(row.count != null ? String(row.count) : row.age ?? ""))
+            .when(one, (el) => el.child(read)))
+          // A selected row shows its whole line; a note's title stays one line.
+          .child(div().when(one, (el) => el.truncate()).when(!one, (el) => el.whitespace_normal()).when(!selected && !one, (el) => el.max_h(2 * S["type-body"][1]).overflow_hidden()).text_size(S["type-body"][0])
             .text_color(row.kind === "ask" ? t.text : reasonColor).child(text))
           .when(Boolean(row.sent), (el) => el.child(div().text_size(S["type-caption"][0]).text_color(row.sent?.refused ? t["warn-text"] : t["action-text"]).child(row.sent?.text ?? "")))
           .when(Boolean(row.away) && !row.sent, (el) => el.child(div().text_size(S["type-caption"][0]).text_color(t["warn-text"]).child(`${row.runner} ${row.away}`)))
@@ -493,6 +550,7 @@ export default class PrioryDesk extends View {
         // The asleep summary row opens the Asleep view.
         if (row.id === "asleep") this.view = "asleep";
         else this.selected = row.id;
+        if (row.opened) this.openNote(row);
         this.focus.focus();
         cx.notify();
       })
@@ -510,7 +568,7 @@ export default class PrioryDesk extends View {
     const actions = h_flex().gap(S["space-2"]).flex_wrap()
       .when(ask != null && !row.snoozed, (el) => el.child(ui.button(`answer-${row.id}`, "Answer…", () => this.answer(/** @type {number | string} */ (ask)), { primary: true })))
       .when(row.todo != null, (el) => el.child(ui.button(`done-${row.id}`, "Done", (_e, cx) => this.done(cx, /** @type {number} */ (row.todo)), { disabled: this.busy })))
-      .when(row.report != null, (el) => el.child(ui.button(`read-${row.id}`, "Read", (_e, cx) => this.read(cx, /** @type {number} */ (row.report)), { disabled: this.busy })))
+      .when(row.report != null && !row.opened, (el) => el.child(ui.button(`read-${row.id}`, "Read", (_e, cx) => this.read(cx, /** @type {number} */ (row.report)), { disabled: this.busy })))
       .when(Boolean(restart) && row.task != null, (el) => el.child(ui.button(`restart-${row.id}`, restart, (_e, cx) => this.restart(cx, row), { disabled: this.busy })))
       .when(row.task != null, (el) => el.child(ui.button(`open-${row.id}`, "Open task", () => this.openTask(/** @type {number} */ (row.task))))
         .child(ui.button(`attach-${row.id}`, "Attach", () => this.attach(/** @type {number} */ (row.task)))))

@@ -30,8 +30,8 @@ The panels are `desk`, `asks`, `inbox`, `queue`, `tasks`, `runs`, `terminal`, `w
 The web view's Desk shows the same desk. It opens on the next thing: the alarm or ask that ranks
 first, with why it ranks there. An ask of up to 4 options, with no command and no plan to read,
 shows its options on that card: the first tap arms one and the second sends it. A task page's open
-asks show their options the same way. Any other ask keeps Answer…, which opens it. Under Asks, Notes lists each unread report with its whole text and Read, before Up
-next. Opening the Desk records the visit as `priory seen` does, which the changed marks count from.
+asks show their options the same way. Any other ask keeps Answer…, which opens it. Under Asks, Notes lists each unread report with its title on one line and Read, before Up
+next. A click or `Enter` on a note opens its whole text in a modal. Opening the Desk records the visit as `priory seen` does, which the changed marks count from.
 
 ![The same desk in dark mode.](../images/web-view-desk-ask-1440-dark.png)
 

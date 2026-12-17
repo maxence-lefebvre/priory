@@ -1705,7 +1705,7 @@ for another runner's ask. Subject: `<runner>`.
 | ----- | ---- | ------- |
 | `runner` | string | The runner whose task sent the note |
 | `key` | string | The key of the task that sent it |
-| `title` | string | The note's title, at most 120 characters: the notification shows only this |
+| `title` | string | The note's title, at most 80 characters: the desk row and the notification show only this. A view-only machine cuts a longer title from an older runner at a word |
 | `text` | string or null | The note's detail, for the desk only: at most 4,000 characters |
 | `seq` | integer | The note's inbox seq on its runner, which [`priory.notify.read`](#priorynotifyread) names. An older runner leaves it out |
 
