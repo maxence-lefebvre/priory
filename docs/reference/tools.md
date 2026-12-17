@@ -810,18 +810,23 @@ instead. A task run gets it; an investigator's run, `priory mcp --outside` and t
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `title` | string | The news in one line of at most 120 characters. The notification shows only this |
-| `text` | string | Detail for the desk, at most 4,000 characters. The desk shows it whole |
+| `title` | string | The news in one line of at most 80 characters. The desk row and the notification show only this |
+| `text` | string | The whole note, at most 4,000 characters, in short paragraphs with a blank line between them. A click on the desk row opens it |
 
 The daemon stores the note as a report on the inbox, with `notify` as its source and the task's id
-in its data, so the desk lists it as a `report` row with the title, the whole text and the task.
+in its data, so the desk lists it as a `report` row with the title and the task. A click or
+`Enter` on the row opens the whole text, one paragraph per blank-line-separated block.
 `priory inbox read SEQ` clears it, and a read on any machine clears it on every desk
 ([events.md](events.md#priorynotifyread)). The note sends one notification with the title, never the text, under the browser's
 `ask` choice ([serve.md](../daemon/serve.md#notifications)). The notification opens the task's
 page when the task's own machine sends it, and the desk when a diocese sends it for a runner. It never repeats, and
 `priory quiet` drops it unsent.
 
-The daemon refuses a title that is empty, longer than 120 characters or on two lines, a text
+The tool's description asks the agent to write for a phone: start with the answer or the state,
+write no preamble, and use short paragraphs of one idea each, at most three sentences, with a blank
+line between paragraphs.
+
+The daemon refuses a title that is empty, longer than 80 characters or on two lines, a text
 longer than 4,000 characters, and a second note from the same task within 10 minutes. The refusal says when the next note may go out, and
 nothing is stored. The reply names the note's inbox seq:
 

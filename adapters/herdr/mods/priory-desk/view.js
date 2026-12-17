@@ -35,7 +35,18 @@ export function dueText(what, now) {
 }
 
 /** @param {any} item @param {number} now */
-const itemText = (item, now) => (item.kind === "todo" ? dueText(item.what, now) : item.what);
+const itemText = (item, now) => (item.kind === "todo" ? dueText(item.what, now) : item.kind === "report" ? noteText(item).title : item.what);
+
+/**
+ * The web view's `noteView`: a note's one-line title and the paragraphs its popup shows, split on
+ * blank lines. A report from an older daemon has no `note`: its line is both.
+ * @param {any} item
+ */
+function noteText(item) {
+  const note = item.note ?? {};
+  const text = String((item.note ? note.text : item.what) ?? "");
+  return { title: note.title ?? text, paragraphs: text.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean) };
+}
 
 /** The web view's `memoryTag`: whether a candidate replaces or forgets a memory runs get now. @param {any} candidate */
 function memoryTag(candidate) {
@@ -84,6 +95,9 @@ export function deskModel({ desk, asks: asksListing, tasks: tasksListing, queue,
   const taskById = new Map(tasks.map((task) => [task.id, task]));
 
   /** @param {any} item a desk item */
+  /** A note's paragraphs with their autolinks, for its popup. @param {any} item @param {any} task */
+  const noteSpans = (item, task) => noteText(item).paragraphs.map((part) => autolink(part, links, task?.repo ?? null));
+
   function itemRow(item) {
     const ask = item.kind === "ask" ? askById.get(item.id) : null;
     const task = taskById.get(item.task);
@@ -96,7 +110,7 @@ export function deskModel({ desk, asks: asksListing, tasks: tasksListing, queue,
       id: `${item.kind}:${item.id}`,
       kind: item.kind,
       // The desk lists an outside ask without its key; `priory asks` carries the one it sent.
-      key: item.key ?? ask?.key ?? null,
+      key: item.key ?? ask?.key ?? item.note?.key ?? null,
       step: item.step,
       age: item.since ? age(item.since, now) : null,
       // The desk's `what` for a failed task ends with its revive command; the task's reason does not.
@@ -111,6 +125,11 @@ export function deskModel({ desk, asks: asksListing, tasks: tasksListing, queue,
       snoozed: isSnoozed(item),
       todo: item.kind === "todo" ? item.id : null,
       report: item.kind === "report" ? item.id : null,
+      // What a note's popup shows: its title, paragraphs, task, runner and source.
+      ...(item.kind === "report" && { opened: {
+        ...noteText(item), spans: noteSpans(item, task), seq: item.id, task: item.task, key: item.key ?? item.note?.key ?? null, runner: item.note?.runner ?? null,
+        from: item.note?.source && item.note.source !== "notify" ? `from ${item.note.source}` : null, age: item.since ? age(item.since, now) : null,
+      } }),
       task: item.task,
       prs: prStack(task?.stack).label,
       revision: ask?.revision ?? null,

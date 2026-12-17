@@ -421,14 +421,75 @@ test("a report's bare URL and owner/repo#N draw as links, and a press on the row
   assert.equal(panel.selected, "report:12");
 });
 
-test("a narrow row clamps its line at two lines until it is selected, so a long note reads whole", async () => {
-  const { draw, all, text } = await import("./kit.js");
-  const long = `notify: Found it: ${"word ".repeat(80)}So the fix lands next.`;
-  const { panel, cx } = await deskPanel([], { ...data.desk, items: [...data.desk.items, { ...data.desk.items[0], id: 12, what: long }] });
-  const clamp = () => all(draw(panel, cx), "div").find((node) => node.calls.whitespace_normal && node.kids.length === 1 && text(node).includes("So the fix"));
-  assert.ok(clamp().calls.max_h, "a row not selected shows two lines");
+test("a note's row shows its title on one line with Read, and Enter opens its paragraphs in a popup with Read", async () => {
+  const { all, draw, find, keydown, press, text, context, settle } = await import("./kit.js");
+  const body = "PR 7 passed every check.\n\nIt waits for a review.\n\nNo answer is needed.";
+  const note = { ...data.desk.items[0], id: 12, task: 7, key: "cli:PRI-7", what: `notify: PR 7 is green: ${body}`, note: { title: "PR 7 is green", text: body, source: "notify", key: null, runner: null } };
+  const { panel, cx, herdr } = await deskPanel([], { ...data.desk, items: [...data.desk.items, note] });
+  const row = () => find(draw(panel, cx), "row-report:12");
+  assert.equal(text(row()).includes("waits for a review"), false, "the row holds the title only");
+  assert.ok(find(row(), "row-read-report:12"), "the row has Read");
+  assert.ok(all(row(), "div").some((node) => node.calls.truncate && text(node) === "PR 7 is green"), "the title stays on one line");
+
   panel.selected = "report:12";
-  assert.equal(clamp().calls.max_h, undefined, "the selected row shows the whole line");
+  keydown(draw(panel, cx), "priory-desk", "enter");
+  assert.deepEqual(herdr.overlays, [{ mod: "priory-desk", kind: "popup", width: 420, height: 480 }]);
+  const opened = herdr.shared.get("priory.note.open");
+  assert.deepEqual([opened.title, opened.paragraphs, opened.seq, opened.task, opened.key], ["PR 7 is green", ["PR 7 passed every check.", "It waits for a review.", "No answer is needed."], 12, 7, "cli:PRI-7"]);
+
+  const { default: Desk } = await import("../mods/priory-desk/main.js");
+  herdr.props = { overlay: "overlay-1" };
+  herdr.replies.inbox = { read: "12 read" };
+  const popup = new Desk();
+  const pcx = context();
+  popup.init({}, pcx);
+  const drawn = draw(popup, pcx);
+  assert.equal(text(find(drawn, "note-title")), "PR 7 is green");
+  assert.deepEqual([0, 1, 2].map((i) => text(find(drawn, `note-part-${i}`))), opened.paragraphs);
+  press(drawn, "note-read");
+  await settle();
+  assert.deepEqual(herdr.argv.at(-1), ["inbox", "read", "12"]);
+  assert.deepEqual(herdr.overlays, [], "Read closes the popup");
+});
+
+test("a note's popup takes the focus, and Escape closes it", async () => {
+  const { draw, keydown, context } = await import("./kit.js");
+  const note = { ...data.desk.items[0], id: 12, what: "notify: PR 7 is green", note: { title: "PR 7 is green", text: "It waits.", source: "notify" } };
+  const { panel, cx, herdr } = await deskPanel([], { ...data.desk, items: [...data.desk.items, note] });
+  panel.selected = "report:12";
+  keydown(draw(panel, cx), "priory-desk", "enter");
+  assert.equal(herdr.overlays.length, 1, "Enter opens the popup");
+
+  const { default: Desk } = await import("../mods/priory-desk/main.js");
+  herdr.props = { overlay: "overlay-1" };
+  const popup = new Desk();
+  const pcx = context();
+  popup.init({}, pcx);
+  assert.equal(herdr.focused, popup.focus, "the popup holds the focus");
+  keydown(draw(popup, pcx), "note-popup", "escape");
+  assert.deepEqual(herdr.overlays, [], "Escape closes the popup");
+});
+
+test("a note read elsewhere closes its open popup at the desk's next read", async () => {
+  const { draw, keydown, settle } = await import("./kit.js");
+  const note = { ...data.desk.items[0], id: 12, what: "notify: PR 7 is green", note: { title: "PR 7 is green", text: "It waits.", source: "notify" } };
+  const { panel, cx, herdr } = await deskPanel([], { ...data.desk, items: [...data.desk.items, note] });
+  panel.selected = "report:12";
+  keydown(draw(panel, cx), "priory-desk", "enter");
+  herdr.wake();
+  await settle();
+  assert.equal(herdr.overlays.length, 1, "a read that still lists the note keeps its popup");
+
+  herdr.replies.desk = { ...data.desk, revision: data.desk.revision + 5 };
+  herdr.wake();
+  await settle();
+  assert.deepEqual(herdr.overlays, [], "the popup closes once its note leaves the desk");
+});
+
+test("a report from an older daemon has no note: its row shows its line, and the popup shows it as one paragraph", () => {
+  const row = deskModel(data, { now }).sections("needs")[1].rows[0];
+  assert.equal(row.text, "ci: 1 report to read: merges this week");
+  assert.deepEqual(row.opened.paragraphs, ["ci: 1 report to read: merges this week"]);
 });
 
 test("the next thing's why draws its URLs as links", () => {

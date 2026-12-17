@@ -153,19 +153,23 @@ ID`, and the row leaves once none waits. See [skills.md](skills.md#memories-agen
 
 ## Reports
 
-`priory post SOURCE LINE` stores one report line on the inbox for a person to read, and prints its
-sequence number. The daemon routes it to no task. `SOURCE` matches `[a-z0-9-]{1,32}`, and the
+`priory post [--title TITLE] SOURCE LINE` stores one report line on the inbox for a person to
+read, and prints its sequence number. The daemon routes it to no task. `SOURCE` matches `[a-z0-9-]{1,32}`, and the
 sources the intake and the daemon publish under, such as `github`, `intake`, `stall` or `attention`
 ([attention notices](trace.md#attention-notices)), are refused,
 so a script cannot pass for an event. `LINE` is one line of at most 4,000 characters: a longer
-one is refused. A report Priory posts itself, such as an intake error, is cut at 4,000 characters,
+one is refused. `TITLE` is one line of at most 80 characters. A report Priory posts itself, such as an intake error, is cut at 4,000 characters,
 ending in `…`.
 
 An unread report shows on the desk as a `report` row, under **Notes** with the notes agents send
 with [`notify`](../reference/tools.md#notifytitle-text). The desk calls them notes, so they differ from
 the structured reports of the Reports page. In Needs me, on the web and in Herdr, Notes come right
-after Asks, so the Needs me count is every row the view lists. A row shows its whole line: on a phone, a line past two
-lines folds, and More opens it. `priory inbox read SEQ`, or the Desk's Read button, marks it read,
+after Asks, so the Needs me count is every row the view lists. A row shows one line: the title,
+which is the note's or the report's own, or else the first sentence of its text, cut at a word to
+80 characters. The desk listing gives each report row a `note` with that `title`, the whole `text`
+with its line breaks, its `source`, and the `key` and `runner` of another runner's note. A click or
+`Enter` on the row opens the whole text in a modal, one paragraph per block between blank lines,
+with Read and Open task. `priory inbox read SEQ`, or the Desk's Read button, marks it read,
 and it leaves the desk. A note's read goes to every machine that holds a copy (see
 [runners.md](runners.md#a-machine-that-only-views)). The intake marks a `landed wrong` report of a
 red merge read once the base branch recovers (see

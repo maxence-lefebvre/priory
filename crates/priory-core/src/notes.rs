@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 /// The inbox subject of a note, which `priory post` refuses.
 pub(crate) const SOURCE: &str = "notify";
 
-/// The longest title, in characters, as a notification carries it.
-const TITLE_MAX: usize = 120;
+/// The longest title, in characters: one line on a phone's desk row, and a notification's.
+pub(crate) const TITLE_MAX: usize = 80;
 
 /// The shortest gap between two notes of one task.
 const EVERY: SignedDuration = SignedDuration::from_mins(10);
@@ -76,6 +76,8 @@ pub(crate) fn post(
     runner: Option<&str>,
     at: &str,
 ) -> rusqlite::Result<i64> {
+    let title = cut_title(title);
+    let title = title.as_str();
     let data = json!({ "line": line(title, text), "title": title, "text": text, "task": task });
     let seq = store(tx, at, &data, true)?;
     if let Some(me) = runner {
@@ -113,7 +115,7 @@ fn parse(arguments: &Value) -> Result<(String, Option<String>), String> {
     let count = title.chars().count();
     if count > TITLE_MAX {
         return Err(format!(
-            "title has {count} characters, past the {TITLE_MAX} a notification shows: shorten it and put the rest in text"
+            "title has {count} characters, past the {TITLE_MAX} a desk row shows: shorten it and put the rest in text"
         ));
     }
     let text = match &arguments["text"] {
@@ -139,6 +141,74 @@ fn line(title: &str, text: Option<&str>) -> String {
         ),
         None => title.to_owned(),
     }
+}
+
+/// `text` on one line, cut at a word to at most `TITLE_MAX` characters, ending in "…" when it
+/// was longer.
+pub(crate) fn cut_title(text: &str) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= TITLE_MAX {
+        return text;
+    }
+    let head: String = text.chars().take(TITLE_MAX - 1).collect();
+    let head = match head.rfind(' ') {
+        _ if text[head.len()..].starts_with(' ') => head.as_str(),
+        Some(at) if at > 0 => &head[..at],
+        _ => head.as_str(),
+    };
+    format!("{}…", head.trim_end_matches([',', ';', ':', ' ']))
+}
+
+/// The title of a note or report stored without one: its first sentence or line, cut as
+/// `cut_title` cuts.
+pub(crate) fn first_sentence(text: &str) -> String {
+    let text = text.trim();
+    let mut chars = text.char_indices().peekable();
+    let mut end = text.len();
+    while let Some((at, c)) = chars.next() {
+        let next = chars.peek().map(|&(_, next)| next);
+        if c == '\n' {
+            end = at;
+            break;
+        }
+        if matches!(c, '.' | '?' | '!') && next.is_none_or(char::is_whitespace) {
+            end = at + c.len_utf8();
+            break;
+        }
+    }
+    cut_title(&text[..end])
+}
+
+/// Gives each report on the desk `note`: the title its row shows, the whole text its modal shows
+/// with its line breaks, its source, and the task key and runner of another runner's note.
+pub(crate) fn attach(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
+    let mut read = db.prepare("SELECT subject, data FROM inbox WHERE seq = ?1")?;
+    for item in items.iter_mut().filter(|item| item["kind"] == "report") {
+        let Some(seq) = item["id"].as_i64() else {
+            continue;
+        };
+        let stored: Option<(String, String)> = read
+            .query_row([seq], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        let Some((source, data)) = stored else {
+            continue;
+        };
+        let data: Value = serde_json::from_str(&data).unwrap_or(Value::Null);
+        let text = if source == SOURCE {
+            data["text"].as_str()
+        } else {
+            data["line"].as_str()
+        };
+        let title = match data["title"].as_str() {
+            Some(title) => cut_title(title),
+            None => first_sentence(text.unwrap_or_default()),
+        };
+        item["note"] = json!({
+            "title": title, "text": text, "source": source,
+            "key": data["key"], "runner": data["runner"],
+        });
+    }
+    Ok(())
 }
 
 /// Stores a note and, when `push`, queues its notification while a browser subscribes.
@@ -171,7 +241,7 @@ pub(crate) fn mirror(tx: &Transaction, message: &Message, now: Timestamp) -> rus
     ) else {
         return Ok(());
     };
-    let title: String = title.chars().take(TITLE_MAX).collect();
+    let title = cut_title(title);
     let text = data["text"]
         .as_str()
         .map(|text| text.chars().take(TEXT_MAX).collect::<String>());
@@ -426,15 +496,106 @@ mod tests {
     }
 
     #[test]
-    fn a_title_past_120_characters_or_on_two_lines_is_refused() {
+    fn a_title_past_80_characters_or_on_two_lines_is_refused() {
         let mut db = setup();
 
-        for title in ["x".repeat(121), "one\ntwo".to_owned()] {
+        for title in ["x".repeat(81), "one\ntwo".to_owned()] {
             assert!(notify(&mut db, json!({ "title": title }), NOW).is_err());
         }
 
         assert!(queued(&db).is_empty());
-        notify(&mut db, json!({ "title": "x".repeat(120) }), NOW).unwrap();
+        let refused = notify(&mut db, json!({ "title": "x".repeat(81) }), NOW).unwrap_err();
+        assert!(refused.contains("put the rest in text"), "{refused}");
+        notify(&mut db, json!({ "title": "x".repeat(80) }), NOW).unwrap();
+    }
+
+    /// The desk's reports with their `note`, as the desk listing gives them.
+    fn desk_notes(db: &Connection) -> Vec<Value> {
+        let mut reports = desk_reports(db);
+        attach(db, &mut reports).unwrap();
+        reports
+            .into_iter()
+            .map(|item| item["note"].clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_notes_desk_row_carries_its_title_and_its_text_with_its_paragraphs() {
+        let mut db = setup();
+        let text = "PR 7 passed every check.\n\nIt waits for a review.";
+
+        notify(
+            &mut db,
+            json!({ "title": "PR 7 is green", "text": text }),
+            NOW,
+        )
+        .unwrap();
+
+        assert_eq!(
+            desk_notes(&db),
+            [
+                json!({ "title": "PR 7 is green", "text": text, "source": "notify",
+                     "key": null, "runner": null })
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mirrored_title_past_80_characters_is_cut_at_a_word_not_refused() {
+        let title = format!("{} tail", "word ".repeat(20).trim());
+        let message = crate::runners::stamped(
+            NOTIFY_POSTED,
+            json!({ "runner": "runner-b", "key": "cli:b", "title": title, "seq": 4 }),
+            "notify/runner-b/4",
+        );
+        let mut db = crate::state::memory();
+        let tx = db.transaction().unwrap();
+
+        mirror(&tx, &message, message.time).unwrap();
+        tx.commit().unwrap();
+
+        let note = &desk_notes(&db)[0];
+        let cut = note["title"].as_str().unwrap();
+        assert_eq!(cut, format!("{}…", "word ".repeat(16).trim()));
+        assert_eq!(
+            (note["key"].as_str(), note["runner"].as_str()),
+            (Some("cli:b"), Some("runner-b"))
+        );
+    }
+
+    #[test]
+    fn a_report_with_no_title_shows_its_first_sentence_cut_at_a_word() {
+        for (text, title) in [
+            (
+                "3 issues moved. ENG-12 lost its assignee.",
+                "3 issues moved.",
+            ),
+            (
+                "Release 1.3.75 is out? Yes, today.",
+                "Release 1.3.75 is out?",
+            ),
+            ("One line\nand the next", "One line"),
+            ("no stop at all", "no stop at all"),
+            ("", ""),
+        ] {
+            assert_eq!(first_sentence(text), title, "{text}");
+        }
+        let long = format!("{}and more.", "ünïcode word ".repeat(10));
+        let cut = first_sentence(&long);
+        assert!(
+            cut.ends_with("word…") && cut.chars().count() <= TITLE_MAX,
+            "{cut}"
+        );
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn a_derived_title_is_one_line_of_at_most_80_characters(text in "\\PC{0,300}") {
+            let title = first_sentence(&text);
+            proptest::prop_assert!(title.chars().count() <= TITLE_MAX, "{title}");
+            proptest::prop_assert!(!title.contains(['\n', '\r']), "{title}");
+            proptest::prop_assert_eq!(cut_title(&title), title.clone());
+        }
     }
 
     #[test]

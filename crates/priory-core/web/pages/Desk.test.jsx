@@ -13,7 +13,7 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { DeskList, DeskPage, DeskPreview, watchLooks } = await import("./Desk.jsx");
+const { DeskList, DeskPage, DeskPreview, noteFocus, openNote, watchLooks } = await import("./Desk.jsx");
 const { cache: liveCache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { answers, leaveCard, pressOption } = await import("./Asks.jsx");
@@ -74,20 +74,41 @@ test("on a diocese, Needs me lists its ask, then its notes with Read, before Up 
   assert.doesNotMatch(html, /Since you looked/);
 });
 
-test("a phone Desk lists notes under Notes, and a long one offers More to read it whole", (t) => {
-  const text = `notify: Found it: ${"word ".repeat(40)}So the fix lands next.`;
-  const items = [{ kind: "report", id: 9, what: text, since: "2026-11-25T07:00:00Z" }, { kind: "report", id: 10, what: "backup: done", since: "2026-11-25T07:00:00Z" }];
-  const html = draw(t, DeskPage, { size: "compact", desk: { ...DESK, items } });
+test("a phone Desk lists each note as its title on one line, and an open note shows its paragraphs with Read", (t) => {
+  const text = "PR 7 passed every check.\n\nIt waits for a review.\n\nNo answer is needed.";
+  const note = { kind: "report", id: 9, task: 9, key: "ENG-9", what: `notify: PR 7 is green: ${text}`, since: "2026-11-25T07:00:00Z", note: { title: "PR 7 is green", text, source: "notify", key: null, runner: null } };
+  const older = { kind: "report", id: 10, what: "backup: done", since: "2026-11-25T07:00:00Z" };
+  const desk = { ...DESK, items: [note, older] };
+  const html = draw(t, DeskPage, { size: "compact", desk });
   assert.match(html, /<div class="sec">Notes<span>2<\/span><\/div>/);
-  assert.match(html, /So the fix lands next\./, "the row holds the whole text");
-  assert.equal(html.match(/<button type="button" class="ghost line-more" aria-expanded="false">More<\/button>/g).length, 1, "only the long note folds");
+  assert.match(html, /<span class="l2"><button type="button" class="note-open" aria-haspopup="dialog">PR 7 is green<\/button><\/span>/);
+  assert.match(html, /<button type="button" class="note-open" aria-haspopup="dialog">backup: done<\/button>/, "a report with no note shows its line");
+  assert.doesNotMatch(html, /waits for a review|More</, "the row holds the title only");
+  assert.match(html, /<dialog class="sheet note-sheet" aria-labelledby="note-title"><\/dialog>/, "the modal stays empty until a note opens");
+
+  openNote(note, { currentTarget: null });
+  const open = draw(t, DeskPage, { size: "compact", desk });
+  const sheet = open.slice(open.indexOf("<dialog"), open.indexOf("</dialog>"));
+  assert.match(sheet, /<h2 id="note-title">PR 7 is green<\/h2>/);
+  assert.deepEqual([...sheet.matchAll(/<p>(.*?)<\/p>/g)].map((match) => match[1]), ["PR 7 passed every check.", "It waits for a review.", "No answer is needed."]);
+  assert.match(sheet, /<a class="btn secondary" href="\/tasks\/9">Open task<\/a>.*<button type="button" id="note-row-report-9" class="btn secondary act" aria-disabled="false">Read<\/button>/);
+  openNote({ id: null }, { currentTarget: null });
+});
+
+test("a closed note gives the focus back to its row, else to the note now in its place, else to the Desk heading", () => {
+  const opener = { isConnected: true }, gone = { isConnected: false }, heading = { name: "Desk" };
+  const rows = [{ name: "note 1" }, { name: "note 3" }];
+  assert.equal(noteFocus(opener, 1, rows, heading), opener, "Close or Esc returns to the row that opened it");
+  assert.equal(noteFocus(gone, 1, rows, heading), rows[1], "Read moves to the note after the one read");
+  assert.equal(noteFocus(gone, 2, rows, heading), rows[1], "Read of the last note moves to the note before it");
+  assert.equal(noteFocus(gone, 0, [], heading), heading, "Read of the only note moves to the Desk heading");
 });
 
 test("a wide Desk lists each report its count names as a row of its table", (t) => {
   const report = { kind: "report", id: 9, key: "schedule:weekly", what: "Weekly report", since: "2026-11-25T07:00:00Z" };
   const html = draw(t, DeskList, { desk: { ...DESK, items: [DESK.items[0], report] } });
   assert.match(html, /Also 1 note\./);
-  assert.match(html, /<tr class="grp"><td colSpan="6">Notes<span>1<\/span><\/td><\/tr><tr><td>.*report.*<\/td><td class="mono">schedule:weekly<\/td>/);
+  assert.match(html, /<tr class="grp"><td colSpan="6">Notes<span>1<\/span><\/td><\/tr><tr><td>.*report.*<\/td><td class="mono"><span class="mono">schedule:weekly<\/span><\/td>/);
   assert.equal(html.match(/Weekly report/g).length, 1, "the report shows once, in the table");
 });
 

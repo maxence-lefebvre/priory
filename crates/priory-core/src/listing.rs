@@ -2039,6 +2039,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
         item["what"] = json!(crate::batch::desk_line(db, id)?);
     }
     list.retain(|item| item["kind"] != "batch" || !item["what"].is_null());
+    crate::notes::attach(db, list)?;
     let snoozed = list
         .iter()
         .filter(|item| !item["snoozed_until"].is_null())

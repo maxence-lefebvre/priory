@@ -216,7 +216,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [`priory.runbook.*` message](events.md#runbooks), and every runner applies it as it reads the log.
   `--by` names who wrote it, `$USER` by default. A stack step's id is its bottom entry's, such as
   `e1`: it can move and take gates, but its pull requests say when it is done.
-- `priory post SOURCE LINE`: stores one report line on the inbox for a person to read. Only
+- `priory post [--title TITLE] SOURCE LINE`: stores one report line on the inbox for a person to
+  read. The desk row shows `TITLE`, one line of at most 80 characters, or the line's first sentence
+  without one, cut at a word. Only
   Priory itself posts as `autopilot`, `cli`, `factory`, `github`, `intake`, `keep-busy`, `linear`,
   `notify`, `priory`, `schedule`, `slack`, `stall` or `upgrade`, so the command refuses those sources.
   `SOURCE` is 1 to 32 lowercase letters, digits or hyphens, and `LINE` is one line of at most 4,000
