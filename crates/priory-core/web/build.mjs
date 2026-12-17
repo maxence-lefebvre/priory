@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const OUT = here("./dist/app.js");
-// The bundle once the port ended, 590,978 bytes, plus 10%, then the task page's story sections.
-const BUDGET = 665 * 1024;
+// The bundle once the port ended, 590,978 bytes, plus 10%, then 5 KB for the task page's story sections.
+const BUDGET = 640 * 1024;
 
 const result = await build({
   entryPoints: [here("./main.jsx")],
