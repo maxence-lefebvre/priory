@@ -171,13 +171,14 @@ impl JsonSchema for Ceiling {
 
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
+            // Keys in sorted order, so the schema reads the same with or without `preserve_order`.
             "oneOf": [
-                { "type": "number", "minimum": 1, "maximum": 100 },
+                { "maximum": 100, "minimum": 1, "type": "number" },
                 {
-                    "type": "object",
+                    "additionalProperties": { "maximum": 100, "minimum": 1, "type": "number" },
                     "minProperties": 1,
                     "propertyNames": { "enum": WEEKDAYS },
-                    "additionalProperties": { "type": "number", "minimum": 1, "maximum": 100 }
+                    "type": "object"
                 }
             ]
         })
