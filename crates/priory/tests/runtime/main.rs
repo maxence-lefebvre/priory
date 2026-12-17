@@ -142,6 +142,7 @@ mod task_pages;
 mod telemetry;
 mod triage;
 mod trust;
+mod usage_budget;
 mod usage_caps;
 mod waits;
 

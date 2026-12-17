@@ -55,6 +55,52 @@ fn the_usage_endpoint_shows_each_accounts_reading_against_the_usage_cap() {
 }
 
 #[test]
+fn the_queue_endpoint_gives_each_usage_cap_with_its_numbers() {
+    let mut setup = Setup::new(
+        "usage-queue",
+        &CAPPED.replace("ceiling = 60", "ceiling = 50"),
+    );
+    let home = setup.dir.join("home");
+    fs::create_dir_all(home.join("usage")).unwrap();
+    fs::create_dir_all(setup.dir.join("user")).unwrap();
+    fs::write(
+        setup.dir.join("user/.claude.json"),
+        r#"{"oauthAccount": {"accountUuid": "acct-1"}}"#,
+    )
+    .unwrap();
+    // Two minutes before PRIORY_NOW, a Tuesday at noon in UTC.
+    fs::write(
+        home.join("usage/acct-1.json"),
+        r#"{"at": 1794916680, "five_hour": null, "seven_day": {"used_percentage": 51, "resets_at": 1795089600}}"#,
+    )
+    .unwrap();
+    let user = setup.dir.join("user");
+    let mut command = setup.command();
+    command
+        .env("HOME", user)
+        .env("TZ", "UTC")
+        .args(["serve", &setup.factory()]);
+    let address = setup.listen(command);
+
+    let queue = api(&address, "/api/queue");
+
+    assert_eq!(
+        queue["usage_caps"],
+        json!([{
+            "window": "seven_day",
+            "ceiling": 50.0,
+            "set_until": null,
+            "next_day": "2026-11-18T00:00:00Z",
+            "used": 51.0,
+            "at": "2026-11-17T11:58:00Z",
+            "fresh": true,
+            "holds": true,
+            "line": "usage cap: seven_day at 51% of its ceiling of 50%; new runs wait for the reset on Thu 12:00",
+        }])
+    );
+}
+
+#[test]
 fn the_usage_endpoint_lists_no_account_with_no_reading_and_no_cap() {
     let mut setup = Setup::new("usage-empty", SERVE);
     let address = serve(&mut setup);

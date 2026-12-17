@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
+mod budget;
 mod bulk;
 mod claim;
 mod follow;
@@ -183,6 +184,9 @@ fn main() -> ExitCode {
             false,
         ),
         Some("quiet") => quiet(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
+        Some("budget") => {
+            budget::budget(args.map(|arg| arg.to_string_lossy().into_owned()).collect())
+        }
         Some("pause") => pause(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("autopilot") => {
             autopilot(args.map(|arg| arg.to_string_lossy().into_owned()).collect())
@@ -2803,6 +2807,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
     let mut default_workflow = None;
     let mut lanes = std::collections::BTreeMap::new();
     let mut runners: Option<Vec<String>> = None;
+    let mut usage_caps = std::collections::BTreeMap::new();
     if ["queue", "desk"].contains(&verb) || unrouted {
         now = match intake::now() {
             Ok(now) => now,
@@ -2824,6 +2829,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
             offered = Some((factory.requestable(), factory.not_requestable()));
             lanes = factory.lanes().lane.clone();
             runners = Some(factory.runners.keys().cloned().collect());
+            usage_caps = priory_core::plan_usage::caps(&factory);
         }
         args.clear();
     }
@@ -2879,6 +2885,11 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                     let runners = runners.as_deref();
                     let default_workflow = default_workflow.as_deref();
                     listing::queue(db, &schedules, offered, default_workflow, &lanes, runners, now)
+                        .map(|mut queue| {
+                            queue["usage_caps"] =
+                                priory_core::plan_usage::shown(&usage_caps, &home, now);
+                            queue
+                        })
                 }
             }
             .map(Some)

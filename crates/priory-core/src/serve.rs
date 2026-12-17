@@ -764,7 +764,10 @@ fn route(
                     Some(&served.runners),
                     now,
                 )
-                .map(Some)
+                .map(|mut queue| {
+                    queue["usage_caps"] = crate::plan_usage::shown(&served.usage, home, now);
+                    Some(queue)
+                })
             }),
             Err(error) => return Reply::error(500, &error),
         },

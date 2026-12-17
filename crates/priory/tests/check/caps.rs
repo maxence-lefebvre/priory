@@ -46,6 +46,37 @@ fn usage_cap_passes_without_prices_and_a_bad_window_ceiling_or_max_age_is_refuse
 }
 
 #[test]
+fn usage_cap_with_a_weekday_ceiling_passes_and_a_bad_day_or_field_is_refused() {
+    let caps = |cap: &str| format!("name = \"demo\"\n\n[caps.usage.seven_day]\n{cap}");
+    let good = caps(concat!(
+        "ceiling = { tue = 20, wed = 40, thu = 60, fri = 80, mon = 97 }\n",
+        "day_starts = \"06:00\"\nstale = \"start\"\nmax_age = \"30m\"\n",
+        "source = { file = \"~/.cache/over9k/usage/claude.json\", used = \".seven_day.used_percentage\", at = \".at\" }\n",
+    ));
+    let ok = check(&factory("usage-weekdays-ok", &with("factory.toml", &good)));
+    assert_eq!((ok.code, ok.stderr.as_str()), (0, ""));
+
+    for (name, text, error) in [
+        (
+            "usage-weekdays-day",
+            caps("ceiling = { tues = 20 }\n"),
+            "\"tues\" is not a day: use mon, tue, wed, thu, fri, sat or sun",
+        ),
+        (
+            "usage-weekdays-field",
+            caps(
+                "ceiling = 40\nsource = { file = \"/u.json\", used = \"seven_day\", at = \".at\" }\n",
+            ),
+            "\"seven_day\" is not a field",
+        ),
+    ] {
+        let refused = check(&factory(name, &with("factory.toml", &text)));
+        assert_eq!(refused.code, 1, "{name}");
+        assert!(refused.stderr.contains(error), "{name}: {}", refused.stderr);
+    }
+}
+
+#[test]
 fn spend_caps_pass_and_a_cap_not_above_zero_or_a_malformed_lane_is_refused() {
     let good = "name = \"demo\"\n\n[caps]\ntask = 5.0\nday = 50\n\n[caps.lanes.\"core/intake\"]\nweek = 100.0\n";
     let trigger = format!("{TRIGGER}caps = {{ task = 2.5, day = 10 }}\n");

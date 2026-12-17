@@ -146,8 +146,13 @@ shows why, such as `waits: usage cap: seven_day at 41% of its ceiling of 40%`. A
 reading is at the ceiling or above, older than `max_age`, stamped more than a minute ahead of the
 runner's clock, past the window's `resets_at`, `null`, or missing.
 
-A usage cap fails closed: with no fresh reading, new runs wait. A cap exists to keep part of the
-plan for the person, and an open failure would spend it. A `null` window is no reading, never 0%.
+By default a usage cap fails closed: with no fresh reading, new runs wait. A cap exists to keep
+part of the plan for the person, and an open failure would spend it. A cap with `stale = "start"`
+fails open instead: a missing, unreadable or malformed reading holds nothing. A stale reading still
+holds at the ceiling or above until its window's `resets_at` passes or the ceiling rises above it,
+since usage only grows until the reset. One with no `resets_at` holds until a fresh reading below
+the ceiling. While a stale reading holds, the probe may run for it. A `null` window is no reading,
+never 0%.
 Outside its `when`, a cap holds nothing. A running task always carries on, and a Codex run never
 waits for a usage cap: it uses another plan. A snapshot of an account billed by use,
 `{"at": ..., "api": "API"}`, has no plan windows, so the cap holds nothing, and a browser subscribed
@@ -155,6 +160,25 @@ to notifications gets one notification that says so.
 A task starts only while every cap that covers it, dollar or usage, allows it. The
 [keep-busy picker](runs.md#keep-busy) requests no task while any usage cap holds, whatever the
 picked task's agent.
+
+### Today's ceiling
+
+A `ceiling` table gives one ceiling per weekday, such as `{ tue = 20, wed = 40, thu = 60, fri = 80,
+mon = 97 }` for a week that resets on Tuesday. A budget day starts at the cap's `day_starts`, in
+the runner's time zone, so with `day_starts = "06:00"` Wednesday 05:00 still takes Tuesday's 20%.
+A day the table leaves out takes the nearest earlier day's ceiling: Saturday and Sunday above keep
+Friday's 80%.
+
+`priory budget set PERCENT` sets today's ceiling until the next budget day starts. It writes
+`usage/set.ceilings.json` in [Priory home](home.md), which every admission pass reads, so the
+daemon needs no restart and held tasks start once the new ceiling is above the reading. At the next
+budget day, the table applies again. `priory budget` shows each cap's ceiling today, its reading
+and whether it holds new runs.
+
+Nothing lifts a usage cap's hold but a higher ceiling, a lower reading, the end of its `when` or,
+with `stale = "start"`, the loss of a fresh reading. The hold and a person's
+[`priory pause`](desk.md#pause) are separate: a budget that lets runs start leaves a pause in
+place, and `priory unpause` leaves the budget hold in place.
 
 ## What a person sees
 

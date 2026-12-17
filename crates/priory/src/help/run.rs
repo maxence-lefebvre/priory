@@ -230,6 +230,22 @@ pub const COMMANDS: &[Command] = &[
         ],
     },
     Command {
+        verb: "budget",
+        summary: "Shows or sets today's usage cap ceiling",
+        usage: &[
+            "priory budget [DIR] [--json]",
+            "priory budget set [DIR] PERCENT [--window five_hour|seven_day]",
+        ],
+        about: "Shows each usage cap's ceiling today, its reading and whether it holds new runs. budget set sets today's ceiling until the next budget day starts, then the cap's own ceiling applies again.",
+        flags: &[
+            ("--json", "prints each cap as JSON, with its numbers"),
+            (
+                "--window five_hour|seven_day",
+                "the cap whose ceiling budget set sets; seven_day when unset",
+            ),
+        ],
+    },
+    Command {
         verb: "unpause",
         summary: "Lets tasks start again",
         usage: &["priory unpause"],

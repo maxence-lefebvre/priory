@@ -1,7 +1,7 @@
 //! `GET /api/usage`: each account's plan windows against the factory's usage caps, for the web
 //! view's rail meters. See `docs/reference/serve.md#usage`.
 
-use super::{Reading, Snapshot, readings, too_old};
+use super::{Reading, Snapshot, overrides, readings, today, too_old};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use priory_factory::usage::{MAX_AGE, PlanWindow, UsageCap};
@@ -29,7 +29,7 @@ pub fn read(home: &Path, caps: &BTreeMap<PlanWindow, UsageCap>, now: Timestamp) 
         snapshot: super::read(),
         id,
     };
-    meters(&[account], caps, now)
+    meters(&[account], caps, &overrides::read(home), now)
 }
 
 /// Each account that has a reading, is billed by use, or has a cap to show, with one entry per
@@ -37,6 +37,7 @@ pub fn read(home: &Path, caps: &BTreeMap<PlanWindow, UsageCap>, now: Timestamp) 
 pub fn meters(
     accounts: &[Account],
     caps: &BTreeMap<PlanWindow, UsageCap>,
+    overrides: &overrides::Overrides,
     now: Timestamp,
 ) -> Value {
     let shown: Vec<Value> = accounts
@@ -57,7 +58,13 @@ pub fn meters(
             } else {
                 sources
                     .into_iter()
-                    .filter_map(|(window, source)| meter(window, source, caps.get(&window), now))
+                    .filter_map(|(window, source)| {
+                        let cap = caps.get(&window);
+                        let ceiling = cap.map(|cap| {
+                            today(window, cap, overrides, now, &TimeZone::system()).ceiling
+                        });
+                        meter(window, source, cap.zip(ceiling), now)
+                    })
                     .collect()
             };
             (api || !windows.is_empty()).then(|| {
@@ -76,7 +83,7 @@ pub fn meters(
 fn meter(
     window: PlanWindow,
     source: &Result<Snapshot, String>,
-    cap: Option<&UsageCap>,
+    cap: Option<(&UsageCap, f64)>,
     now: Timestamp,
 ) -> Option<Value> {
     let reading = match source {
@@ -86,7 +93,7 @@ fn meter(
     if reading.is_none() && cap.is_none() {
         return None;
     }
-    let max_age = cap.map_or(MAX_AGE, UsageCap::max_age);
+    let max_age = cap.map_or(MAX_AGE, |(cap, _)| cap.max_age());
     let state = match reading {
         None => "none",
         Some((at, reading))
@@ -103,8 +110,8 @@ fn meter(
         "at": reading.map(|(at, _)| at.to_string()),
         "resets_at": resets_at.map(|reset| reset.to_string()),
         "pace": reading.and_then(|(_, reading)| pace(window, reading, now)),
-        "cap": cap.map(|cap| json!({
-            "ceiling": cap.ceiling,
+        "cap": cap.map(|(cap, ceiling)| json!({
+            "ceiling": ceiling,
             "when": cap.when.as_ref().map(ToString::to_string),
             "applies": cap.applies(now),
         })),
@@ -157,7 +164,8 @@ mod tests {
     }
 
     fn windows(stored: Result<Snapshot, String>, caps: &BTreeMap<PlanWindow, UsageCap>) -> Value {
-        meters(&[account(Some(stored))], caps, now())["accounts"][0]["windows"].clone()
+        meters(&[account(Some(stored))], caps, &Default::default(), now())["accounts"][0]["windows"]
+            .clone()
     }
 
     #[test]
@@ -165,7 +173,12 @@ mod tests {
         // Three and a half days left of seven: half the window is gone.
         let caps = caps(r#"{"seven_day": {"ceiling": 60}}"#);
         assert_eq!(
-            meters(&[account(Some(seven_day(51.0, 60, 302_400)))], &caps, now()),
+            meters(
+                &[account(Some(seven_day(51.0, 60, 302_400)))],
+                &caps,
+                &Default::default(),
+                now()
+            ),
             json!({"accounts": [{
                 "account": "a1",
                 "api": false,
@@ -229,7 +242,7 @@ mod tests {
         let api = parse(r#"{"at": 1796224222, "api": "API"}"#);
         let caps = caps(r#"{"seven_day": {"ceiling": 60}}"#);
         assert_eq!(
-            meters(&[account(Some(api))], &caps, now()),
+            meters(&[account(Some(api))], &caps, &Default::default(), now()),
             json!({"accounts": [{"account": "a1", "api": true, "windows": []}]})
         );
     }
@@ -242,7 +255,7 @@ mod tests {
             snapshot: parse(r#"{"at": 1796224222, "api": "API"}"#),
         };
         let caps = caps(r#"{"seven_day": {"ceiling": 60}}"#);
-        let shown = &meters(&[mixed], &caps, now())["accounts"][0];
+        let shown = &meters(&[mixed], &caps, &Default::default(), now())["accounts"][0];
         assert_eq!(shown["api"], false);
         assert_eq!(shown["windows"][0]["used"], 51.0);
         assert_eq!(shown["windows"][0]["state"], "fresh");
@@ -263,11 +276,16 @@ mod tests {
     #[test]
     fn plan_usage_meters_are_empty_with_no_reading_and_no_cap() {
         assert_eq!(
-            meters(&[account(None)], &BTreeMap::new(), now()),
+            meters(
+                &[account(None)],
+                &BTreeMap::new(),
+                &Default::default(),
+                now()
+            ),
             json!({"accounts": []})
         );
         assert_eq!(
-            meters(&[], &BTreeMap::new(), now()),
+            meters(&[], &BTreeMap::new(), &Default::default(), now()),
             json!({"accounts": []})
         );
     }
@@ -279,7 +297,7 @@ mod tests {
             stored: Some(seven_day(20.0, 300, 3600)),
             snapshot: seven_day(30.0, 60, 3600),
         };
-        let shown = meters(&[both], &BTreeMap::new(), now());
+        let shown = meters(&[both], &BTreeMap::new(), &Default::default(), now());
         assert_eq!(shown["accounts"][0]["windows"][0]["used"], 30.0);
     }
 }

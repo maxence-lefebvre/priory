@@ -6,8 +6,9 @@ the source of the reading, what several factories on one account can enforce, an
 
 Status: partly built. Later slices 1 to 3 are built: a fixed ceiling, read from the newest of the
 snapshot file, Priory's own runs and a probe. [Usage caps](../daemon/spend.md#usage-caps) explains
-them. Slices 4 to 7 are not built, so `by`, `timezone`, `pace`, `burst` and `bands` are not keys
-yet.
+them. A ceiling per weekday, `day_starts`, `stale`, `source` and `priory budget set`, a part of
+slice 7 on one runner, are built too. Slices 4 to 6 and the rest of 7 are not built, so `by`,
+`timezone`, `pace`, `burst` and `bands` are not keys yet.
 
 A Claude subscription has no dollar bill per run. It has windows that fill up: a five-hour window
 and a seven-day window. Several factories on one Claude account, the person's own interactive
@@ -314,7 +315,9 @@ turned off by clearing the target with slice 7's command, or by a revert of slic
    and a runner starts one run per reading.
 6. **Codex.** Not built. Read `rate_limits` from Codex session files and accept `codex.primary`.
    Tests: a Codex session file fixture.
-7. **A one-off target.** Not built. A command that records a ceiling and a deadline on the log, its
+7. **A one-off target.** Partly built: `priory budget set` sets today's ceiling until the next
+   budget day, in a file of one runner's Priory home, with no deadline and no pace. Not built: a
+   command that records a ceiling and a deadline on the log, its
    desk line. The same command clears a target: it records the target's end on the log. Tests: CLI
    tests for setting, replacing, clearing and expiry, and a cleared target that no runner reads
    after its next tick.
