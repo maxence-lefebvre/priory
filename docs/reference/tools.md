@@ -811,22 +811,60 @@ instead. A task run gets it; an investigator's run, `priory mcp --outside` and t
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `title` | string | The news in one line of at most 120 characters. The notification shows only this |
-| `text` | string | Detail for the desk |
+| `text` | string | Detail for the desk, at most 4,000 characters. The desk shows it whole |
 
 The daemon stores the note as a report on the inbox, with `notify` as its source and the task's id
-in its data, so the desk lists it as a `report` row with the title and the task. `priory inbox read
-SEQ` clears it. The note sends one notification with the title, never the text, under the browser's
+in its data, so the desk lists it as a `report` row with the title, the whole text and the task.
+`priory inbox read SEQ` clears it, and a read on any machine clears it on every desk
+([events.md](events.md#priorynotifyread)). The note sends one notification with the title, never the text, under the browser's
 `ask` choice ([serve.md](../daemon/serve.md#notifications)). The notification opens the task's
 page when the task's own machine sends it, and the desk when a diocese sends it for a runner. It never repeats, and
 `priory quiet` drops it unsent.
 
-The daemon refuses a title that is empty, longer than 120 characters or on two lines, and a second
-note from the same task within 10 minutes. The refusal says when the next note may go out, and
+The daemon refuses a title that is empty, longer than 120 characters or on two lines, a text
+longer than 4,000 characters, and a second note from the same task within 10 minutes. The refusal says when the next note may go out, and
 nothing is stored. The reply names the note's inbox seq:
 
 ```text
 noted as inbox 41; a person gets one notification. It does not end your turn.
 ```
+
+## `queue_move(task, why, band?, top?, before?, after?)` and `ask_release(task, text)`
+
+Only the run of a [jam agent](../daemon/room.md#jams), whose task has the trigger `priory/jam`, gets
+these two tools. The daemon refuses them to every other run with `unknown tool <name>: only a jam
+agent's run has it`. It reads the session of the process that sends the call from its run's pane, and
+refuses a call whose session differs, such as a worker's that names the jam agent's session:
+`<name>: the process that sent it is not session <session>'s run (<why>). Priory changed nothing.` Neither ends the turn, and each posts a note, as [`notify`](#notifytitle-text)
+does, without its 10 minute gap.
+
+`queue_move` moves a queued task as `priory move` does:
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `task` | integer | The queued task's id |
+| `why` | string | Why it moves, the note's text |
+| `band` | string | The band to move it to |
+| `top` | boolean | Put it first in its band's order |
+| `before` | integer | Put it just before this task, in that task's band |
+| `after` | integer | Put it just after this task, in that task's band |
+
+It needs a band, a place or both, and at most one of `top`, `before` and `after`. It refuses a task
+that is not `queued`, and every move `priory move` refuses. The note's title is `The jam agent moved
+task <id> to <band>, at <place>`. The reply is `task 4 moved to the top; a person gets a note`.
+
+`ask_release` asks the live run of a task that holds a [memory grant](../daemon/memory-gate.md) to
+finish or release it:
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `task` | integer | The id of the task whose live run holds the grant |
+| `text` | string | Why the queue needs the room, and what the run should do |
+
+The run reads the text, quoted as another agent's data, as a person's `say`: after its turn, or on
+its next tool call. The tool refuses a task without a live run that holds a grant, the caller's own
+task, and a seventh ask of one task within an hour. The note's title is `The jam agent asked task
+<id> to release its <memory> grant`. The reply is `task 1 has your message; a person gets a note`.
 
 ## `report(date, since, greeting, sections)`
 

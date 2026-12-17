@@ -7,7 +7,7 @@
 // press in ms.
 
 /** G then one of these letters opens its panel: [address, name]. */
-export const GO = { d: ["/", "Desk"], a: ["/asks", "Asks"], t: ["/tasks", "Tasks"], r: ["/runs", "Runs"], i: ["/inbox", "Inbox"], q: ["/queue", "Queue"] };
+export const GO = { d: ["/", "Desk"], a: ["/asks", "Asks"], t: ["/tasks", "Tasks"], q: ["/queue", "Queue"] };
 /** How long G waits for its letter, in ms. */
 export const CHORD_MS = 1500;
 let chordAt = -Infinity;

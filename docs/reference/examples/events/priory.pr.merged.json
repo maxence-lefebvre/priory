@@ -1,0 +1,13 @@
+{
+  "id": "8d3f2e5b-6c71-4a09-9d32-4e5f6a7b8c9d",
+  "type": "priory.pr.merged",
+  "subject": "owner/name#43",
+  "time": "2026-12-15T10:02:01Z",
+  "data": {
+    "runner": "server",
+    "key": "github:owner/name#42",
+    "pull_request": "owner/name#43",
+    "time": "2026-12-15T10:02:00.000Z"
+  },
+  "links": []
+}

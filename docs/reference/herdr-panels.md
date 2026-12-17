@@ -65,14 +65,15 @@ banners, the saved views, then the rows.
   actions.
 - **Up next** shows `queue`'s `up_next`, under the list below 1024 px and in the left column from
   1024 px. A line opens its task in the Task panel. A schedule that starts a new task names no task,
-  so its line opens nothing. **Since you looked** shows from 1024 px.
+  so its line opens nothing.
 - **The banners** are the daemon's sentences. The pause banner says when it began in relative
   words, such as "paused 12 min ago", as the web Desk does.
-- **Since you looked** names each event's type in plain words, such as "run started", with its
-  time relative, as the web Desk does. It keeps the events the panel opened on, and adds each newer event to the top.
-  The first time the panel draws the list, from 1024 px, it runs `priory seen --at` once, with
-  the time it started its first read. A panel that stays narrower records no visit. `herdr-app check` runs no
-  `priory` command at all.
+- **Needs me** lists the asks, then Notes, every unread report with Read, then the stopped tasks,
+  the to-dos and Later. Its count is every row it lists.
+- **The visit.** Each time the panel takes the focus while it draws the list, from 1024 px, it runs
+  `priory seen --at` once, with the time its last read started. A panel Herdr opens without the
+  focus, or one that stays narrower, records no visit. `herdr-app check` runs no `priory` command
+  at all.
 - **Acting.** Snooze 1 h, Snooze until tomorrow 09:00 and Unsnooze run `priory snooze KIND ID`
   with `--for 1h`, `--until` or `--clear`. Resume runs `priory resume TASK` for a blocked task or an
   uncertain prompt, and Revive runs `priory revive TASK` for a failed one. Done runs
@@ -252,7 +253,7 @@ has one, else in its row. A row drawn as a button that truncates to one line kee
 
 | Panel | Linked text |
 | ----- | ----------- |
-| Desk | The next thing's heading and reason, each row's text: an ask's heading, a task's title or reason, a report's text, and each Since you looked line |
+| Desk | The next thing's heading and reason, each row's text: an ask's heading, a task's title or reason, and a report's text |
 | Asks | The opened ask's heading, and its full question and text under Why |
 | Queue | The opened row's title |
 | Bonjour | Each report row's text, and each pick card's text |
@@ -556,8 +557,7 @@ waiting: snoozing changes what a person sees, never what the daemon does. `prior
 - Counts: asleep tasks, reports waiting for review, snoozed items.
 - Each task's `progress` from `priory tasks --json`: its goal, acceptance criteria, latest change
   and next action, as its agent last published them.
-- Since you looked: the events since the person's last visit, each with task, what happened and
-  when, from `last_visit` and `since_you_looked`. `priory seen` stores the visit.
+- The visit: `priory seen` stores it, and each task's and ask's `changed` counts from it.
 
 ### Asks
 

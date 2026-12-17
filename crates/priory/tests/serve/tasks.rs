@@ -112,7 +112,8 @@ fn a_task_endpoint_names_the_batch_of_a_batch_entry() {
 }
 
 #[test]
-fn the_runs_endpoint_lists_the_runs_of_the_last_week_newest_first_with_outcome_model_and_tokens() {
+fn the_runs_endpoint_lists_the_runs_of_the_last_week_newest_first_with_outcome_model_and_tokens_and_the_live_ones_alone()
+ {
     let mut setup = Setup::new("runs", SERVE);
     setup.seed();
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
@@ -158,6 +159,25 @@ fn the_runs_endpoint_lists_the_runs_of_the_last_week_newest_first_with_outcome_m
     );
     assert_eq!(runs["older"], 1);
     assert!(runs["revision"].is_i64());
+    // Running now's read: the live runs alone, with no trace read and no count of older runs.
+    let live = api(&address, "/api/runs?live=1");
+    assert_eq!(
+        live["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|run| json!([
+                run["run"],
+                run["task"],
+                run["key"],
+                run["step"],
+                run["model"]
+            ]))
+            .collect::<Vec<_>>(),
+        [json!([93, 2, "cli:docs-2", "implement", null])]
+    );
+    assert_eq!(live["older"], Value::Null);
+    assert!(live["revision"].is_i64());
     let all = api(&address, "/api/runs?all=1");
     assert_eq!(all["runs"].as_array().unwrap().len(), 3);
     let output = setup.priory(&["runs", "--json"]);
@@ -374,7 +394,7 @@ fn task_json_prints_the_task_endpoints_body() {
 }
 
 #[test]
-fn a_task_endpoint_shows_its_brief_plan_pull_request_and_each_runs_tokens() {
+fn a_task_endpoint_shows_its_brief_plan_pull_request_and_each_runs_model_and_tokens() {
     let mut setup = Setup::new("task-detail", SERVE);
     setup.seed();
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
@@ -398,7 +418,7 @@ fn a_task_endpoint_shows_its_brief_plan_pull_request_and_each_runs_tokens() {
         .unwrap();
     }
     let ended = json!({ "type": "factory.step.ended",
-        "data": { "task": "1", "run": "3", "step": "plan", "tokens": serde_json::from_str::<Value>(tokens).unwrap() } });
+        "data": { "task": "1", "run": "3", "step": "plan", "model": "claude-opus-5-5", "tokens": serde_json::from_str::<Value>(tokens).unwrap() } });
     db.execute(
         "INSERT INTO trace (id, type, time, event) VALUES ('e1', 'factory.step.ended', '2026-11-17T10:30:00Z', ?1)",
         [ended.to_string()],
@@ -491,7 +511,9 @@ fn a_task_endpoint_shows_its_brief_plan_pull_request_and_each_runs_tokens() {
         run["tokens"],
         serde_json::from_str::<Value>(tokens).unwrap()
     );
+    assert_eq!(run["model"], "claude-opus-5-5");
     assert_eq!(task["runs"][0]["tokens"], Value::Null);
+    assert_eq!(task["runs"][0]["model"], Value::Null);
 }
 
 /// The plan a task endpoint returns once task 1 has a passed result for each of `steps`, in order.

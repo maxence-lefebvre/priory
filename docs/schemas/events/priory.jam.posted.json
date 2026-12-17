@@ -1,0 +1,126 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.jam.posted.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "JamPosted": {
+      "additionalProperties": false,
+      "description": "A runner posts its queue's jam when the jam turns an alarm, and again when it ends. Only a\nview-only machine keeps it, on its desk, and notifies for a fresh one.",
+      "properties": {
+        "key": {
+          "description": "The key of the task at the head of the queue.",
+          "type": "string"
+        },
+        "line": {
+          "description": "The runner's desk line for the jam: the head, what it lacks and what holds the room.",
+          "type": "string"
+        },
+        "missing": {
+          "description": "How much of it the head lacks, such as `3.2 GB`, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resource": {
+          "description": "The resource the head lacks, or `unmeasured`.",
+          "type": "string"
+        },
+        "runner": {
+          "description": "The runner whose queue jammed.",
+          "type": "string"
+        },
+        "since": {
+          "description": "When the head started to wait.",
+          "type": "string"
+        },
+        "state": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/JamState"
+            }
+          ],
+          "description": "`opened` when the jam turned an alarm, `ended` when no head waits for room any more."
+        }
+      },
+      "required": [
+        "runner",
+        "state",
+        "key",
+        "resource",
+        "missing",
+        "line",
+        "since"
+      ],
+      "type": "object"
+    },
+    "JamState": {
+      "description": "Whether a posted jam opened or ended.",
+      "enum": [
+        "opened",
+        "ended"
+      ],
+      "type": "string"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A runner posts its queue's jam when the jam turns an alarm, and again when it ends. Only a\nview-only machine keeps it, on its desk, and notifies for a fresh one.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/JamPosted"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.jam.posted",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.jam.posted",
+  "type": "object"
+}

@@ -50,9 +50,16 @@ fn alarm_since(now: Timestamp) -> String {
         .to_string()
 }
 
-/// Turns each unacknowledged `stall` desk item that lasted `ALARM_AFTER` at `now` into an alarm.
-/// An acknowledged stall stays a warning.
+/// Turns each unacknowledged `stall` desk item that lasted `ALARM_AFTER` at `now`, and each
+/// unacknowledged `jam` item, which the desk lists only once it is an alarm, into an alarm. An
+/// acknowledged stall or jam stays a warning.
 pub(crate) fn escalate(items: &mut [Value], now: Timestamp) {
+    for item in items
+        .iter_mut()
+        .filter(|item| item["kind"] == "jam" && item["acknowledged_by"].is_null())
+    {
+        item["priority"] = json!("alarm");
+    }
     let since = alarm_since(now);
     for item in items
         .iter_mut()
@@ -316,7 +323,7 @@ mod tests {
 
     fn row(db: &Connection, now: Timestamp) -> Option<Value> {
         let home = std::env::temp_dir().join(format!("priory-stall-row-{}", std::process::id()));
-        let desk = crate::listing::desk(db, &home, true, "me", now).unwrap();
+        let desk = crate::listing::desk(db, &home, true, now).unwrap();
         desk["items"]
             .as_array()
             .unwrap()

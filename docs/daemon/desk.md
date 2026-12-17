@@ -29,6 +29,7 @@ first: since, [priority](#the-next-thing), kind, id, task, lane, what and the ta
 | `memory` | the memory grant | `waits for <N> GB: <command>`, then `; grant <id> of task <task> holds <N> GB for <time>` for the longest held grant. A grant held past an hour while others wait has its own row: `holds <N> GB for <time> while <n> grants wait: <command>` (see [memory-gate.md](memory-gate.md)) | it was requested, or granted for the held row |
 | `memories` | `memories` | `` <n> memory candidates wait for a person: <name>, <name>; see them with `priory memories` ``. One row while any candidate waits (see [Memory candidates](#memory-candidates)) | the oldest candidate was written |
 | `stall` | the stall | `short of <resource> by <missing>; task <task> waits for room`, while the [queue is stalled](room.md). A `warning` for its first 5 minutes, then an `alarm` unless a person [acknowledged](#acknowledge) it | the queue stalled |
+| `jam` | the jam | `task <task> waits for <resource>, short <missing>; held by <holders>`, each holder a live run's promise or a held memory grant with its task and start, once the [queue is jammed](room.md#jams). An `alarm` unless a person [acknowledged](#acknowledge) it | the head began to wait |
 | `review` | the record's id | `<lane or batch> stayed at its review limit since <time>: its pull requests wait for a person and its new tasks wait to start`, without the new tasks for a batch whose every entry ended, once the count stayed at the limit for `[queue] review_limit_notice` (see [runs.md](runs.md#a-limit-held-too-long)) | the count reached the limit |
 | `pattern` | the failure pattern's id | `` <workflow>/<step>: <n> tasks stopped for one reason: <text>; see it with `priory patterns show <id>` ``, for an open pattern of at least `[patterns] least` tasks, 2 by default (see [patterns.md](patterns.md)) | its latest task stopped |
 | `base` | the repository and branch, such as `owner/repo@main` | `main of owner/repo is red: lint, test (test a::b panicked); 2 tasks wait on it: 12, 14`, each red check of the base's newest snapshot followed by its error line in parentheses when the intake read one, one row per base branch that the checks gates of active tasks wait on (see [waits.md](waits.md#a-red-base-branch)) | the first gate began to wait |
@@ -111,7 +112,7 @@ group lists its items oldest first.
 
 | Priority | Items, in order | Can be `next` | `why` |
 | -------- | --------------- | ------------- | ----- |
-| `alarm` | `blocked`, `failed`, an `uncertain` `prompt` or `command`, a `delivery`: an answer that did not reach its session, a `base` row: a red base branch that tasks wait on, an unread `intake` report: a source that fails to poll, an unread `landed wrong` report: a task's merge that is red on its base branch or was reverted, an unread `stall` report: a run that stalled or sat behind a Claude Code panel (see [health.md](health.md#stalls-and-the-handler)), and an unacknowledged `stall` row that lasted 5 minutes: a queue that waits for room it lacks | yes | `work stopped and waits on a person` |
+| `alarm` | `blocked`, `failed`, an `uncertain` `prompt` or `command`, a `delivery`: an answer that did not reach its session, a `base` row: a red base branch that tasks wait on, an unread `intake` report: a source that fails to poll, an unread `landed wrong` report: a task's merge that is red on its base branch or was reverted, an unread `stall` report: a run that stalled or sat behind a Claude Code panel (see [health.md](health.md#stalls-and-the-handler)), an unacknowledged `stall` row that lasted 5 minutes: a queue that waits for room it lacks, and an unacknowledged `jam` row: a queue whose head waited for room past `[queue] jam_after` | yes | `work stopped and waits on a person` |
 | `warning` | 1. Asks that open a door: an ask whose answer lets an irreversible step run (its risk is `irreversible`), and an ask of a task that reviews a pull request, whose key ends in `:review:<login>`. 2. Plans: another ask at a human step, such as `approve-plan`. 3. Every other ask, such as an agent's or an outside one. 4. A `pattern`, a `review` row, a `memory` row for a grant held past an hour while others wait, and a `stall` row in its first 5 minutes or acknowledged | yes | ``it runs `<argv[0]>` in <target>`` for an ask that runs a command (see [tools.md](../reference/tools.md#commands-an-answer-runs)), ``it lets step `<step>` run`` for another ask that approves an irreversible step, `it reviews a pull request`, `it approves a plan`, or `it waits on a person` |
 | `caution` | `held`, `retired`, and a `memory` row for a grant that waits for room | no | `it waits on a person` |
 | `info` | `todo`, `memories`, every other `report`, and `sweep` | only a `todo` | `a to-do of yours` for a to-do, else `it waits on a person` |
@@ -156,10 +157,17 @@ ID`, and the row leaves once none waits. See [skills.md](skills.md#memories-agen
 sequence number. The daemon routes it to no task. `SOURCE` matches `[a-z0-9-]{1,32}`, and the
 sources the intake and the daemon publish under, such as `github`, `intake`, `stall` or `attention`
 ([attention notices](trace.md#attention-notices)), are refused,
-so a script cannot pass for an event. `LINE` is one line, cut at 500 characters.
+so a script cannot pass for an event. `LINE` is one line of at most 4,000 characters: a longer
+one is refused. A report Priory posts itself, such as an intake error, is cut at 4,000 characters,
+ending in `…`.
 
-An unread report shows on the desk as a `report` row. `priory inbox read SEQ`, or the web Desk's
-Read button, marks it read, and it leaves the desk. The intake marks a `landed wrong` report of a
+An unread report shows on the desk as a `report` row, under **Notes** with the notes agents send
+with [`notify`](../reference/tools.md#notifytitle-text). The desk calls them notes, so they differ from
+the structured reports of the Reports page. In Needs me, on the web and in Herdr, Notes come right
+after Asks, so the Needs me count is every row the view lists. A row shows its whole line: on a phone, a line past two
+lines folds, and More opens it. `priory inbox read SEQ`, or the Desk's Read button, marks it read,
+and it leaves the desk. A note's read goes to every machine that holds a copy (see
+[runners.md](runners.md#a-machine-that-only-views)). The intake marks a `landed wrong` report of a
 red merge read once the base branch recovers (see
 [pull-requests.md](../intake/pull-requests.md#when-the-base-branch-recovers)). A revert's report
 stays until a person marks it read.
@@ -454,36 +462,21 @@ the desk.
 When the quiet ends, each alarm still unacknowledged notifies again once, so an alarm raised in the
 night is not lost.
 
-## Since you looked
+## Visits and changed marks
 
 `priory seen` records a person's visit to the desk, now or at `--at TIME`, for `--person NAME`, `me`
-by default. A name is free text: Priory has no accounts. Each person keeps one visit, and a later
-`seen` replaces it. It writes the state file, so it works while the daemon is stopped.
-
-`priory desk --json` carries the visit as `last_visit` and the events from its second on as
-`since_you_looked`, newest first, at most 50; without a visit, the latest 50. An event in the same
-second as the visit shows again rather than never. An event is a trace record or an inbox entry:
-each step that ended, repair, snooze or label, and each message and report the inbox took. A message
-routed to no task is left out, so a busy repository does not fill the list. Each event's `what`
-names the record's type, step and outcome, the message's type, subject and outcome, or a report's
-line. An ask answered without a person says by whom: `by auto (<confidence>): <rationale>` (see
-[waits.md](waits.md#answered-by-auto)), or `by session <session>` (see
-[tools.md](tools.md#answers-from-the-session)). A task request an outside session added ends with
-`, added by session <session>` (see [tools.md](tools.md#the-outside-server)).
-
-Beside the events, `since_tasks` holds one entry per task they name, the task with the newest event
-first. Each carries the task's state, the latest change its agent published with the
-[`progress`](../reference/tools.md#progressgoal-acceptancecriteria-latestchange-nextaction) tool,
-and what it waits on: its oldest open ask, else its oldest open wait, else null. An open ask comes
-first, since it waits on a person. The latest change is the agent's own words: Priory generates no
-summary.
+by default. A name is free text: Priory has no accounts. Each person keeps one visit, the latest:
+a `seen` with an earlier or equal time changes nothing, so a client that slept cannot move it back.
+It writes the state file, so it works while the daemon is stopped.
 
 Reading the desk records no visit, so a client calls `priory seen`, or `POST /api/seen`, once the
-person has read the events. The web Desk sends it once per page load, after it draws Since you
-looked, with the time its first read began, so an event that arrived during that read shows again
-on the next load.
+person has looked. Each sends the time its last desk read began, so a change that arrived during
+that read still marks its task next time. The web Desk sends it while Up next is on screen in a
+visible page: when it comes on screen, when the page turns visible, and after each desk read. The
+Herdr Desk sends it each time its pane takes the focus, so a Desk that Herdr opens unfocused records
+no visit.
 
-### Changed since you looked
+### Changed marks
 
 `priory tasks --json`, `priory asks --json`, `/api/tasks` and `/api/asks` read the visit of `me`
 too. Each task, and each ask by its task, carries `changed`: the time of the task's newest change

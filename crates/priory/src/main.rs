@@ -2775,10 +2775,18 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
         let Ok(seq) = seq.parse() else {
             return usage();
         };
-        return exit(
-            "inbox read",
-            state::open().and_then(|db| post::read(&db, seq)),
-        );
+        let mut db = match state::open() {
+            Ok(db) => db,
+            Err(error) => return exit("inbox read", Err(error)),
+        };
+        return match post::view_only(&db) {
+            Ok(true) => send(
+                "inbox read",
+                &serde_json::to_string(&post::ReadLine { read: seq }).expect("a read serializes"),
+            ),
+            Ok(false) => exit("inbox read", post::read_by_person(&mut db, seq).map(drop)),
+            Err(error) => exit("inbox read", Err(error)),
+        };
     }
     let json = args
         .iter()
@@ -2799,6 +2807,7 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
     let (mut schedules, mut offered, mut now) = (Vec::new(), None, jiff::Timestamp::now());
     let mut default_workflow = None;
     let mut lanes = std::collections::BTreeMap::new();
+    let mut runners: Option<Vec<String>> = None;
     if ["queue", "desk"].contains(&verb) || unrouted {
         now = match intake::now() {
             Ok(now) => now,
@@ -2819,18 +2828,16 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
             default_workflow = factory.request().map(|defaults| defaults.workflow.clone());
             offered = Some((factory.requestable(), factory.not_requestable()));
             lanes = factory.lanes().lane.clone();
+            runners = Some(factory.runners.keys().cloned().collect());
         }
         args.clear();
     }
-    let (mut lane, mut grade, mut since, mut person) = (None, None, None, None);
+    let (mut lane, mut grade, mut since) = (None, None, None);
     let (mut bands, mut risks, mut labels) = (Vec::new(), Vec::new(), Vec::new());
     for pair in args.chunks(2) {
         match (verb, pair) {
             ("asks", [flag, value]) if flag == "--band" => bands.extend(value.split(',')),
             ("asks", [flag, value]) if flag == "--risk" => risks.extend(value.split(',')),
-            ("desk", [flag, value]) if flag == "--person" && person.is_none() => {
-                person = Some(value.as_str())
-            }
             ("inbox", [flag, value]) if flag == "--since" && since.is_none() => {
                 let Ok(value) = value.parse() else {
                     return usage();
@@ -2871,10 +2878,12 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                 "inbox" => listing::inbox(db, since.unwrap_or(0)),
                 "tasks" => listing::tasks(db, lane, grade, &labels, all),
                 "asks" => listing::asks(db, &bands, &risks),
-                "desk" => listing::desk(db, &home, all, person.unwrap_or(listing::ME), now),
+                "desk" => listing::desk(db, &home, all, now),
                 _ => {
                     let offered = offered.as_ref().map(|(yes, no)| (&yes[..], &no[..]));
-                    listing::queue(db, &schedules, offered, default_workflow.as_deref(), &lanes, now)
+                    let runners = runners.as_deref();
+                    let default_workflow = default_workflow.as_deref();
+                    listing::queue(db, &schedules, offered, default_workflow, &lanes, runners, now)
                 }
             }
             .map(Some)
@@ -3045,7 +3054,6 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                     ],
                     &priory_core::aggregate::desk_rows(&value),
                 );
-                print_since_you_looked(&value["since_you_looked"]);
             }
             _ => {
                 listing::print(
@@ -3071,24 +3079,6 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
         Ok(())
     });
     exit(verb, shown)
-}
-
-/// After a blank line, what happened since the person last looked, newest first, when anything did.
-fn print_since_you_looked(events: &Value) {
-    let Some(events) = events.as_array().filter(|events| !events.is_empty()) else {
-        return;
-    };
-    state::emit("");
-    state::emit("since you looked\ttask\twhat");
-    for event in events {
-        let cell = |field: &str| event[field].as_str().unwrap_or("-");
-        state::emit(&format!(
-            "{}\t{}\t{}",
-            cell("time"),
-            cell("key"),
-            cell("what")
-        ));
-    }
 }
 
 /// After a blank line, each capped lane's live runs against its cap, then the cap and its window.
@@ -5538,9 +5528,11 @@ fn task_json(task: &str) -> ExitCode {
 /// `priory runs --json`: every run with its task, outcome, model and tokens, as `/api/runs?all=1`.
 fn runs_json() -> ExitCode {
     let shown = state::open().and_then(|db| {
-        let runs = listing::revised(&db, "runs", |db| listing::recent_runs(db, None).map(Some))
-            .map_err(|error| error.to_string())?
-            .expect("a listing always reads");
+        let runs = listing::revised(&db, "runs", |db| {
+            listing::recent_runs(db, None, None).map(Some)
+        })
+        .map_err(|error| error.to_string())?
+        .expect("a listing always reads");
         state::emit(&runs.to_string());
         Ok(())
     });

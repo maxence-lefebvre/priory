@@ -59,6 +59,10 @@ pub const POOL_RELEASED: &str = "priory.pool.released";
 pub const REQUEST_SETTLED: &str = "priory.request.settled";
 /// A runner says what one priced record of its trace spent, so every machine counts it.
 pub const STEP_COST: &str = "priory.step.cost";
+/// A runner posts one of its runs as it starts and as it ends, so every machine lists it.
+pub const RUN_POSTED: &str = "priory.run.posted";
+/// A runner says a pull request one of its tasks owned merged, so every machine counts it.
+pub const PR_MERGED: &str = "priory.pr.merged";
 /// A runner renews its lease.
 pub const RUNNER_ALIVE: &str = "priory.runner.alive";
 /// A runner lists the waits, holds, subscriptions and task branches its intake would watch.
@@ -73,6 +77,10 @@ pub const ASK_DISMISSED: &str = "priory.ask.dismissed";
 pub const ASK_POSTED: &str = "priory.ask.posted";
 /// A runner posts a note one of its tasks sent with `notify`, so the diocese can notify for it.
 pub const NOTIFY_POSTED: &str = "priory.notify.posted";
+/// A person read a note on some machine, so its runner and every view-only machine mark it read.
+pub const NOTIFY_READ: &str = "priory.notify.read";
+/// A runner posts its queue's jam when it turns an alarm and when it ends, so the diocese shows it.
+pub const JAM_POSTED: &str = "priory.jam.posted";
 /// A runner applied or refused an answer, dismiss or comment another machine sent.
 pub const ASK_APPLIED: &str = "priory.ask.applied";
 /// A person on one runner comments on lines of the plan an ask of another shows.
@@ -321,6 +329,8 @@ pub fn output() -> Output {
             POOL_RELEASED,
             REQUEST_SETTLED,
             STEP_COST,
+            RUN_POSTED,
+            PR_MERGED,
             RUNNER_ALIVE,
             WATCH_POSTED,
             DIOCESE_ALIVE,
@@ -328,6 +338,7 @@ pub fn output() -> Output {
             ASK_DISMISSED,
             ASK_POSTED,
             NOTIFY_POSTED,
+            JAM_POSTED,
             ASK_APPLIED,
             ASK_COMMENTED,
             ASK_UNCOMMENTED,

@@ -1224,6 +1224,16 @@ pub struct TaskHeld {
     /// The task's open hold, null when it has none. A runner given the task holds it so. A build
     /// before it sends none, and the runner given its task then holds it as its request says.
     pub spec: Option<HeldSpec>,
+    /// The task's state, such as `running`, `asleep` or `done`. A build before it sends none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    /// The task's step. Left out before its first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    /// When the task's state last changed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "date-time"))]
+    pub changed: Option<String>,
 }
 
 /// A task's open hold, as the runner it moves to takes it.
@@ -1391,6 +1401,53 @@ pub struct StepCost {
     pub tokens: Option<CostTokens>,
 }
 
+/// A runner posts one of its runs as it starts and again as it ends, so every machine lists it.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunPosted {
+    /// The runner that started the run.
+    pub runner: String,
+    /// The run's id on that runner.
+    pub run: i64,
+    /// The task's key.
+    pub key: String,
+    /// The task's title.
+    pub title: Option<String>,
+    /// The step the run works on.
+    pub step: String,
+    /// The run's agent.
+    pub agent: Option<String>,
+    /// When the run started.
+    #[schemars(extend("format" = "date-time"))]
+    pub started: String,
+    /// When the run ended, null while it is live.
+    pub ended: Option<String>,
+    /// How the run ended, such as `exited`, null while it is live.
+    pub end: Option<String>,
+    /// Its result's outcome.
+    pub outcome: Option<String>,
+    /// The model its step's end recorded.
+    pub model: Option<String>,
+    /// The tokens its step's end recorded.
+    pub tokens: Option<CostTokens>,
+}
+
+/// A runner says a pull request that one of its tasks owned merged, so every machine counts the
+/// merge.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PrMerged {
+    /// The runner whose task owned the pull request.
+    pub runner: String,
+    /// The task's key.
+    pub key: Option<String>,
+    /// The pull request, such as `owner/name#7`.
+    pub pull_request: String,
+    /// When it merged.
+    #[schemars(extend("format" = "date-time"))]
+    pub time: String,
+}
+
 /// The tokens of a priced record.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1438,6 +1495,10 @@ pub struct KeyReleased {
 pub struct RunnerAlive {
     /// The runner, named by its hostname.
     pub runner: String,
+    /// Whether the runner's queue is jammed, with its jam an alarm. A diocese ends its copy of the
+    /// runner's jam when it is false. Absent means unknown: an older runner sends none.
+    #[serde(default)]
+    pub jam: Option<bool>,
 }
 
 /// A runner lists what its intake would watch: its open waits, holds, subscriptions and task
@@ -1482,6 +1543,10 @@ pub struct DioceseAlive {
     /// its own notes while it is heard. Absent means false: an older diocese sends none.
     #[serde(default)]
     pub pushes_notes: bool,
+    /// The diocese also sends the notifications of runners' queue jams, so a runner sends none for
+    /// its own jam while it is heard. Absent means false: an older diocese sends none.
+    #[serde(default)]
+    pub pushes_jams: bool,
 }
 
 /// A person answers an ask of another runner, with `priory answer RUNNER:ASK`. Only that runner
@@ -1577,8 +1642,52 @@ pub struct NotifyPosted {
     pub key: String,
     /// The note's one-line title, at most 120 characters: the notification shows only this.
     pub title: String,
-    /// The note's detail, for the desk only, or null.
+    /// The note's detail, for the desk only, or null: at most 4,000 characters.
     pub text: Option<String>,
+    /// The note's inbox sequence number on its runner, which a read names. An older runner leaves
+    /// it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seq: Option<i64>,
+}
+
+/// A person read a note on some machine. The note's runner marks its own copy read, and every
+/// view-only machine marks its copy read, so each desk drops it.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NotifyRead {
+    /// The runner whose task sent the note.
+    pub runner: String,
+    /// The note's inbox sequence number on that runner.
+    pub seq: i64,
+}
+
+/// A runner posts its queue's jam when the jam turns an alarm, and again when it ends. Only a
+/// view-only machine keeps it, on its desk, and notifies for a fresh one.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JamPosted {
+    /// The runner whose queue jammed.
+    pub runner: String,
+    /// `opened` when the jam turned an alarm, `ended` when no head waits for room any more.
+    pub state: JamState,
+    /// The key of the task at the head of the queue.
+    pub key: String,
+    /// The resource the head lacks, or `unmeasured`.
+    pub resource: String,
+    /// How much of it the head lacks, such as `3.2 GB`, or null.
+    pub missing: Option<String>,
+    /// The runner's desk line for the jam: the head, what it lacks and what holds the room.
+    pub line: String,
+    /// When the head started to wait.
+    pub since: String,
+}
+
+/// Whether a posted jam opened or ended.
+#[derive(JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum JamState {
+    Opened,
+    Ended,
 }
 
 /// A person comments on lines of the plan an ask of another runner shows, with

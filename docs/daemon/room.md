@@ -41,7 +41,8 @@ for a [shared session](sessions.md#shared-sessions); the sweeper; and a cloud ru
 room here.
 
 While the head of the queue waits for room it would lack even with no live run, the queue is
-stalled. A head that waits only for live runs' promises to end is ordinary backpressure. The stall
+stalled. A head that waits only for live runs' promises to end is ordinary backpressure, which
+becomes a [jam](#jams) when it lasts. The stall
 is stored, so its start survives a restart, and `priory desk` lists it as a `stall` row:
 `short of disk by 10.0 GB; task 3 waits for room`. The row is a warning, and an alarm once the
 stall lasted 5 minutes ([desk.md](desk.md#the-next-thing)). Another head waiting for the same resource keeps
@@ -126,6 +127,51 @@ turn end`, or why none can, such as `; stops no run: task 3 is at irreversible s
 runs it may stop free too little`. A marked task reads `stops at its next turn end for task 12
 (blocker)`, and a stopped one `stopped for task 12 (blocker); resumes when there is room`. Each
 stop appends a [`factory.run.preempted`](../trace-schema.md#factoryrunpreempted) record.
+
+## Jams
+
+While any task heads the queue and waits for room, for any cause, the queue is jammed. Backpressure
+counts: a head that waits only for live runs' promises and held grants opens no stall, but it opens a
+jam. The jam keeps its start while some head waits, even when another task becomes the head, so a
+`priory move` does not reset it. It ends on the first tick where no head waits for room. Its start is
+stored, so it survives a restart.
+
+Once the head waited [`[queue] jam_after`](../reference/factory.md#queue), 30 minutes by default,
+`priory desk` lists a `jam` row as an alarm:
+`task 3 waits for memory, short 6.0 GB; held by task 7's run promises 4.0 GB since 07:50, task 7
+holds a 10.0 GB grant since 08:12`. Each holder is a live run with its agent's declared `memory`, a
+held [memory grant](memory-gate.md), or a person's grant, with the time it started. A run marked for
+an urgent wake ends with `, stops at its next turn end`. The sweeper's and the jam agent's own runs
+take room too, so the line names them with `(sweeper)` or `(jam agent)` after their task, and the
+holders add up to what the head lacks. One Web Push goes out, under the browser's `jam` choice, which
+is on by default. `priory ack jam <id>` turns the row into a warning.
+
+With several runners, each runner keeps its own jam. A runner posts its jam on the log when it turns
+an alarm and when it ends, and a diocese shows it as `the queue on <runner> is jammed` and sends its
+push ([serve.md](serve.md#several-runners)). The diocese also ends its copy when the runner's
+`priory.runner.alive` says `jam: false`, when the runner leaves the factory, and when its lease ends.
+
+While a stall is open, the jam shows no row, sends no push and starts no agent: the stall has its
+own alarm and sweeper. A stall that ends into backpressure shows the jam at once when it is past
+`jam_after`.
+
+When `[queue] jam_agent` names an agent, the alarmed jam creates one task with the key
+`priory:jam:<runner>`, or `priory:jam` on a factory of one runner, and the trigger `priory/jam` on the
+built-in `jam` workflow, in the highest band and the lane `priory/jam`. A key has at most one active
+task, so a new jam waits for an earlier jam agent of its runner to end.
+Each jam starts its agent once. Like the sweeper, the jam agent skips the room check, works in the
+`[sweep] repo`, and is never stopped by an urgent wake. Give it a small `memory`, since it takes room
+from the queue it unjams. Its source event, `priory.queue.jammed`, carries the head task, the
+resource, the missing amount, the start, the seconds waited, the desk line and each holder.
+
+Unless the factory defines its own `jam` workflow, the agent runs one model step, `decide`. It is
+`reversible` and `autonomous`. Its run gets two tools that no other run gets: `queue_move` moves a
+queued task to a band or a place in its band, with the rules of `priory move`, and `ask_release`
+asks the live run of a task that holds a grant to finish or release it, as a person's `say` does.
+Each action posts a [note](../reference/tools.md#notifytitle-text), so a person sees it. It never
+cancels, holds or kills a run. It ends `acted` or `waited` with a summary that lists each action and
+its reason. The daemon refuses both tools to every other run, and to a process outside the jam agent's pane that
+names its session. It offers no tool that cancels.
 
 ## Known limits
 

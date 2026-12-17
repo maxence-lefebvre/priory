@@ -1,0 +1,26 @@
+{
+  "id": "7c2e1d4a-5b60-4f98-8c21-3d4e5f6a7b8c",
+  "type": "priory.run.posted",
+  "subject": "github:owner/name#42",
+  "time": "2026-12-15T10:02:01Z",
+  "data": {
+    "runner": "server",
+    "run": 1276,
+    "key": "github:owner/name#42",
+    "title": "Fix the login redirect",
+    "step": "build",
+    "agent": "implementer",
+    "started": "2026-12-15T09:00:00Z",
+    "ended": "2026-12-15T09:12:00Z",
+    "end": "exited",
+    "outcome": "passed",
+    "model": "m1",
+    "tokens": {
+      "input": 1200,
+      "output": 300,
+      "cache_read": 40000,
+      "cache_write": 2000
+    }
+  },
+  "links": []
+}

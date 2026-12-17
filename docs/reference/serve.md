@@ -21,7 +21,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 
 | Endpoint | CLI | Returns |
 | -------- | --- | ------- |
-| `/api/desk?person=NAME` | `priory desk --json --person NAME` | an object: [Desk](#desk) |
+| `/api/desk` | `priory desk --json` | an object: [Desk](#desk) |
 | `/api/inbox` | `priory inbox --json` | `inbox`: an array of [inbox messages](#inbox) |
 | `/api/inbox?unrouted=1` | `priory inbox --unrouted --json` | `unrouted`: the [unrouted groups](#unrouted), and `outsider`: the comments from outside the repository |
 | `/api/asks?band=BAND&risk=RISK&all=1` | `priory asks --json --band BAND --risk RISK` | an object: `asks`, an array of [asks](#asks), `bands` and `older` |
@@ -29,6 +29,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/tasks?pr=RESOURCE` | | `tasks`: the active tasks that hold a pull request, else the done tasks `say` reopens on it. See [Tasks that hold a pull request](#tasks-that-hold-a-pull-request) |
 | `/api/tasks/{id}` | `priory task ID --json` | one [task in detail](#task-in-detail) |
 | `/api/runs?all=1` | `priory runs --json` | `runs`: an array of [runs](#runs), newest first, and `older` |
+| `/api/runs?live=1` | | `runs`: the live [runs](#runs) only, newest first, with no `older`. It reads no trace, so each run's `outcome`, `model`, `tokens` and `usage` are null |
 | `/api/queue` | `priory queue --json` | an object: [Queue](#queue) |
 | `/api/batches` | `priory batch show --json` | `batches`: every batch, newest first, without its entries and closes. See [batches.md](../daemon/batches.md#priory-batch-show) |
 | `/api/batches/{id}` | `priory batch show ID --json` | one batch with its entries, closes and splits. `ID` is the batch's id or its key |
@@ -430,19 +431,15 @@ conversation that lacks its `id` or `created_at`, gets `400`.
 | `aggregates` | array | One entry per human step where two or more open asks wait, oldest first: `kind` (`aggregate`), `priority` (`warning`), `workflow`, `step`, `count`, `title` (such as `2 plans wait at approve-plan`, the title a new member's push carries before `; task <key>`), `since` (its oldest member's), `members`, the asks' ids oldest first, and `questions`, each member's question cut to its first line and 60 characters, in the same order. An ask only a person answers joins none. Each member stays in `items` and `ranked`. See [desk.md](../daemon/desk.md#aggregates) |
 | `next` | object or null | The first item of `ranked` that is an alarm, a warning or a to-do; null when there is none |
 | `ranked` | array | What waits on a person, best first, without the snoozed items: each a desk item with `why`, why it ranks there, and `title`, the line a notification carries. See [desk.md](../daemon/desk.md#the-next-thing) |
-| `last_visit` | string or null | The person's last visit, which `priory seen` and `POST /api/seen` record |
-| `since_you_looked` | array | The events from the second of `last_visit` on, newest first, at most 50: each with `time`, `task`, `key` and `what`. See [desk.md](../daemon/desk.md#since-you-looked) |
-| `since_tasks` | array | One entry per task `since_you_looked` names, the task with the newest event first: `task`, `key`, `state`, `latest_change`, the `latestChange` of the task's [`progress`](#tasks) or null, and `waits`, what the task waits on or null. `waits` is the task's oldest open ask, as `kind` `ask`, `ask` its id, `on` its title or question cut to 120 characters, and `since`; else its oldest open wait, as `kind`, `on` and `since`, as the Asleep view shows it. See [desk.md](../daemon/desk.md#since-you-looked) |
 
-`/api/desk?person=NAME` reads the visit of `NAME`, percent-encoded, as `priory desk --json --person
-NAME` does. Without it, the person is `me`. Any other parameter, or a broken escape, gets `400`.
+`/api/desk` takes no parameter: one gets `400`.
 
 Each item:
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `priority` | string | `alarm`, `warning`, `caution` or `info`, from the item's kind, and for a `stall`, from its age at the time of the request. See [desk.md](../daemon/desk.md#the-next-thing) |
-| `kind` | string | `ask`, `delivery`, `blocked`, `failed`, `prompt`, `command`, `held`, `batch`, `sweep`, `memory`, `memories`, `pattern`, `stall`, `report`, `retired`, `todo`, `base`, `queue` or `worktree`. See [desk.md](../daemon/desk.md) |
+| `kind` | string | `ask`, `delivery`, `blocked`, `failed`, `prompt`, `command`, `held`, `batch`, `sweep`, `memory`, `memories`, `pattern`, `stall`, `jam`, `report`, `retired`, `todo`, `base`, `queue` or `worktree`. See [desk.md](../daemon/desk.md) |
 | `id` | integer or string | The ask, task, prompt, answer's action, hold, batch, sweep, grant, report's inbox sequence number, to-do or queue place; `memories`; a failure pattern's id; a worktree's path; the key of a `queue` item that no runner accepts |
 | `task` | integer or null | The task; for a `batch`, its planning task |
 | `key` | string or null | The task's key |
@@ -554,7 +551,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `risk_estimate` | object or null | Null when the trace cannot be read. Only on a step's ask whose answer lets an irreversible step run: that step's own row in [`priory report risk`](../daemon/trace.md#risk), over its default window. `workflow`, `step`, `trials`, `shown` (false under 20 trials), `judged_wrong` and `landed_wrong` (each `k`, `p05`, `median` and `p95`), and `line`, the History line the ask shows, such as `History: 17 of 53 tasks through this step were judged wrong within 30 days, 3 after the merge. 95 % posterior upper bounds: 43.4 % and 13.7 %.` A non-breaking space joins each number to its `%`. Under 20 trials, `line` ends `Too few to estimate.` It changes no value of `risk`. `/api/desk` items of kind `ask` carry it too |
 | `merge_risk` | object or null | The task's latest [merge risk](tools.md#merge-risk): `verdict`, then the lines `ask`, `blast_radius`, `verification`, `rollback` and `detection`. Null before a risk step ends |
 | `run` | integer or null | The run that asked |
-| `changed` | string or null | When the ask's task last [changed since `me` looked](../daemon/desk.md#changed-since-you-looked), as in [Tasks](#tasks). Null for an outside ask and for another runner's ask, which get no mark yet |
+| `changed` | string or null | When the ask's task last [changed since `me` looked](../daemon/desk.md#changed-marks), as in [Tasks](#tasks). Null for an outside ask and for another runner's ask, which get no mark yet |
 | `state` | string | `open`, `answered` or `withdrawn` |
 | `withdrawn_reason` | string or null | Why a withdrawn ask closed, one of the [withdrawal reasons](../daemon/waits.md#why-an-ask-or-wait-was-withdrawn): `dismissed`, `sibling-fired`, `moved-on`, `task-ended`, `revived` or `predecessor-revived` |
 | `withdrawn_at` | string or null | When the ask was withdrawn, in UTC. Null for an ask withdrawn before Priory kept the time, with no withdrawal on record |
@@ -620,7 +617,7 @@ the first line of its request, cut to 120 characters), `batch` (the id of the ba
 or the planning task of, or null), `labels` (its labels as an object, which
 [runner filters](runners.md#filters) match), `added_by` (the outside session that added it through
 [`priory mcp --outside`](../daemon/tools.md#the-outside-server), or null), `stack`, `relations`
-and `changed`, when the task last [changed since `me` looked](../daemon/desk.md#changed-since-you-looked),
+and `changed`, when the task last [changed since `me` looked](../daemon/desk.md#changed-marks),
 or null. The listing also carries `last_visit`, the time of that visit, or null. See Grades in
 [tools.md](tools.md#grades).
 
@@ -741,7 +738,7 @@ and these arrays, oldest first unless the table says otherwise:
 
 | Field | Each entry |
 | ----- | ---------- |
-| `runs` | `id`, `step`, `agent`, `tmux`, `session`, `thread`, `cloud_head` (the commit a cloud run's session started from, or null), `started`, `ended`, `end`, `outcome` (its result's, or null), `tokens` (the tokens its step used, as the `factory.step.ended` trace record holds them, or null), `usage` (its `cpu_usec`, `user_usec`, `system_usec`, `memory_peak`, `io_read`, `io_write` and `disk`, each null when unmeasured) |
+| `runs` | `id`, `step`, `agent`, `tmux`, `session`, `thread`, `cloud_head` (the commit a cloud run's session started from, or null), `started`, `ended`, `end`, `outcome` (its result's, or null), `model` (the model its step ran, as the `factory.step.ended` trace record names it, or null), `tokens` (the tokens its step used, as the `factory.step.ended` trace record holds them, or null), `usage` (its `cpu_usec`, `user_usec`, `system_usec`, `memory_peak`, `io_read`, `io_write` and `disk`, each null when unmeasured) |
 | `steps` | A code step's action: `id`, `step`, `action`, `status`, `pull_request`, `commit_sha`, `error`, `stdout`, `stderr`, `created` |
 | `asks` | An ask, as in [Asks](#asks): the task's own, and the open ask of another task that a gate holds this task's result on |
 | `waits` | `id`, `run`, `kind`, `resource`, `until`, `target`, `created`, `fired`, `withdrawn` (1 once withdrawn, else null), `withdrawn_reason` (see [withdrawal reasons](../daemon/waits.md#why-an-ask-or-wait-was-withdrawn)), `withdrawn_at` (when, in UTC; null for a wait withdrawn before Priory kept the time) |
@@ -800,8 +797,11 @@ image or a video `Content-Disposition: inline`. See [evidence.md](../daemon/evid
 | `lanes` | A lane with a [`max_running`](lanes.md#lane-keys), by name: `lane`, `running` (its tasks' live runs), `cap` (the cap in force now, null for none), `max_running`, `window` (such as `mon-fri 08:00-18:00`, null when the cap holds at every hour) and `max_running_outside`. `priory queue --json` without `DIR` lists none |
 | `waiting` | A queued or ready task in start order, then each held task by when it was held: `position` and `band_position` (its place in the queue and in its band, null for a held task), `id`, `key`, `title`, `workflow`, `step`, `state`, `band`, `aged` (the band [`[queue] age`](../daemon/runs.md#aging) moved it up to in start order, null when it starts in its own band or is held), `lane`, `reason`, `since`, `conditions` (see [Conditions](#conditions)), null for a task that is not held, `stops`, the tasks whose runs stop at their next turn end to make room for it, and `protected`, each live run's task that it may not stop, as `{task, reason}` (see [room.md](../daemon/room.md#urgent-wakes)); both are `[]` for any other task |
 | `asleep` | An asleep task, longest asleep first: `id`, `key`, `title`, `workflow`, `step`, `band`, `lane`, `since` (when it fell asleep), `retired`, and `waits`, each open wait as `kind`, `on` (what it waits on, as `priory waits` shows it) and `since` (when it was stored). A task asleep only on an ask has no waits |
-| `running` | A live run: `run`, `task`, `key`, `title`, `step`, `agent`, `started` |
+| `running` | A live run, this runner's oldest first, then each other runner's run its posts say is live, while that runner is in the factory and its lease holds: `run`, `task` (null for another runner's run), `key`, `title`, `band` (its task's, null when unknown), `step`, `agent`, `runner` (the runner's name, null when this runner has none) and `started` |
+| `busy` | The tasks in state `running`, as `running`, and in state `blocked`, as `blocked`: this runner's, plus each other runner's its held messages name. A task runs with no live run at a script or gate step |
 | `ended` | A task done, failed or dropped in the last day, latest first: `id`, `key`, `title`, `workflow`, `step`, `state`, `reason`, `ended` |
+| `view_only` | `true` on a view-only machine |
+| `unheard` | The factory's other runners whose lease lapsed, by name: this machine does not know their runs or queue. `[]` without runners |
 
 A row's `title` is its task's TL;DR when one is set, else the first line of its request text, cut
 to 120 characters. It is null for a schedule firing that starts a new task.
@@ -1167,6 +1167,7 @@ gets it:
 | `cap` | on | a `day` or `week` spend cap reached |
 | `landed` | off | a merge that landed wrong |
 | `stall` | off | a queue stall whose desk row turned an alarm, after 5 minutes |
+| `jam` | on | a queue jam, once its head waited `[queue] jam_after`; on a diocese, another runner's jam too |
 
 Each notification is a Web Push message encrypted as RFC 8291 says (`Content-Encoding:
 aes128gcm`), signed with VAPID (RFC 8292), with `TTL: 86400` and `Urgency: high`. Its plaintext is
@@ -1175,8 +1176,8 @@ JSON with three fields and nothing else:
 | Field | For a new ask | For an alarm |
 | ----- | ------------- | ------------ |
 | `id` | `<queued>/<row>`: when the daemon queued the notification and its row, so a service worker drops a copy | as for an ask |
-| `title` | the ask's title, cut to 120 characters; without one, `task <key> asks at <step>`, or `ask <name>` for an outside ask | `task <key> <state>`, such as `task gh:o/r#42 blocked`; for a spend cap reached, the desk's line for it, cut to 120 characters; for a stall, `the queue is stalled: short of <resource>`; for a failed delivery, `an answer did not reach its session` |
-| `url` | `/asks/<id>`, with the ask's `id` as `/api/asks` lists it: an outside ask's or the daemon's ask's name, else its number | `/tasks/<id>`, with the task's `id` as `/api/tasks` lists it, `/` for a spend cap or a report, `/queue` for a stall, or `/asks/<name>` for a failed delivery |
+| `title` | the ask's title, cut to 120 characters; without one, `task <key> asks at <step>`, or `ask <name>` for an outside ask | `task <key> <state>`, such as `task gh:o/r#42 blocked`; for a spend cap reached, the desk's line for it, cut to 120 characters; for a stall, `the queue is stalled: short of <resource>`; for a jam, `the queue is jammed: task <id> waits for <resource>`, with `on <runner>` after `queue` for another runner's jam; for a failed delivery, `an answer did not reach its session` |
+| `url` | `/asks/<id>`, with the ask's `id` as `/api/asks` lists it: an outside ask's or the daemon's ask's name, else its number | `/tasks/<id>`, with the task's `id` as `/api/tasks` lists it, `/` for a spend cap or a report, `/queue` for a stall or a jam, or `/asks/<name>` for a failed delivery |
 
 ## Report
 

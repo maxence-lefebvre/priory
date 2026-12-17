@@ -1,0 +1,204 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.run.posted.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "CostTokens": {
+      "additionalProperties": false,
+      "description": "The tokens of a priced record.",
+      "properties": {
+        "cache_read": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cache_write": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "input": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "output": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "input",
+        "output",
+        "cache_read",
+        "cache_write"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "RunPosted": {
+      "additionalProperties": false,
+      "description": "A runner posts one of its runs as it starts and again as it ends, so every machine lists it.",
+      "properties": {
+        "agent": {
+          "description": "The run's agent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end": {
+          "description": "How the run ended, such as `exited`, null while it is live.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ended": {
+          "description": "When the run ended, null while it is live.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "description": "The task's key.",
+          "type": "string"
+        },
+        "model": {
+          "description": "The model its step's end recorded.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "description": "Its result's outcome.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run": {
+          "description": "The run's id on that runner.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "runner": {
+          "description": "The runner that started the run.",
+          "type": "string"
+        },
+        "started": {
+          "description": "When the run started.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "step": {
+          "description": "The step the run works on.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The task's title.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tokens": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CostTokens"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The tokens its step's end recorded."
+        }
+      },
+      "required": [
+        "runner",
+        "run",
+        "key",
+        "title",
+        "step",
+        "agent",
+        "started",
+        "ended",
+        "end",
+        "outcome",
+        "model",
+        "tokens"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A runner posts one of its runs as it starts and again as it ends, so every machine lists it.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/RunPosted"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.run.posted",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.run.posted",
+  "type": "object"
+}

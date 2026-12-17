@@ -6,7 +6,8 @@ use crate::post::REPORT;
 use crate::tools::Call;
 use herdr_bus::Message;
 use jiff::{SignedDuration, Timestamp};
-use priory_intake::intake::NOTIFY_POSTED;
+use priory_factory::factory::EventLog;
+use priory_intake::intake::{NOTIFY_POSTED, NOTIFY_READ};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
 
@@ -19,8 +20,8 @@ const TITLE_MAX: usize = 120;
 /// The shortest gap between two notes of one task.
 const EVERY: SignedDuration = SignedDuration::from_mins(10);
 
-/// The longest desk line, as a posted report's.
-const LINE_MAX: usize = 500;
+/// The longest text, in characters, as long as a posted report line.
+const TEXT_MAX: usize = crate::post::LINE_MAX;
 
 const AT: &str = "%Y-%m-%dT%H:%M:%SZ";
 
@@ -32,7 +33,7 @@ pub(crate) fn tool(
     runner: Option<&str>,
     now: Timestamp,
 ) -> rusqlite::Result<Result<String, String>> {
-    let (title, text) = match read(&call.arguments) {
+    let (title, text) = match parse(&call.arguments) {
         Ok(note) => note,
         Err(refused) => return Ok(Err(refused)),
     };
@@ -58,29 +59,42 @@ pub(crate) fn tool(
             )));
         }
     }
-    let data = json!({ "line": line(&title, text.as_deref()), "title": title, "text": text, "task": run.task });
-    let seq = store(&tx, &at, &data, true)?;
-    if let Some(me) = runner {
-        let key: String =
-            tx.query_row("SELECT key FROM tasks WHERE id = ?1", [run.task], |row| {
-                row.get(0)
-            })?;
-        let posted = crate::runners::stamped(
-            NOTIFY_POSTED,
-            json!({ "runner": me, "key": key, "title": title, "text": text }),
-            &format!("notify/{me}/{seq}"),
-        )
-        .subject(me);
-        crate::runners::send(&tx, &posted)?;
-    }
+    let seq = post(&tx, run.task, &title, text.as_deref(), runner, &at)?;
     tx.commit()?;
     Ok(Ok(format!(
         "noted as inbox {seq}; a person gets one notification. It does not end your turn."
     )))
 }
 
+/// Stores a note of `task` at `at`, which queues its notification, and sends it on the log when
+/// this daemon is `runner`. It returns the note's inbox `seq`. The caller checks the title.
+pub(crate) fn post(
+    tx: &Transaction,
+    task: i64,
+    title: &str,
+    text: Option<&str>,
+    runner: Option<&str>,
+    at: &str,
+) -> rusqlite::Result<i64> {
+    let data = json!({ "line": line(title, text), "title": title, "text": text, "task": task });
+    let seq = store(tx, at, &data, true)?;
+    if let Some(me) = runner {
+        let key: String = tx.query_row("SELECT key FROM tasks WHERE id = ?1", [task], |row| {
+            row.get(0)
+        })?;
+        let posted = crate::runners::stamped(
+            NOTIFY_POSTED,
+            json!({ "runner": me, "key": key, "title": title, "text": text, "seq": seq }),
+            &format!("notify/{me}/{seq}"),
+        )
+        .subject(me);
+        crate::runners::send(tx, &posted)?;
+    }
+    Ok(seq)
+}
+
 /// The title and text of a call's arguments: a title of one line, at most `TITLE_MAX` characters.
-fn read(arguments: &Value) -> Result<(String, Option<String>), String> {
+fn parse(arguments: &Value) -> Result<(String, Option<String>), String> {
     if let Some(name) = arguments.as_object().and_then(|fields| {
         fields
             .keys()
@@ -107,19 +121,24 @@ fn read(arguments: &Value) -> Result<(String, Option<String>), String> {
         Value::String(text) => Some(text.trim().to_owned()).filter(|text| !text.is_empty()),
         _ => return Err("text must be a string".into()),
     };
+    let count = text.as_deref().map_or(0, |text| text.chars().count());
+    if count > TEXT_MAX {
+        return Err(format!(
+            "text has {count} characters, past the {TEXT_MAX} the desk keeps: shorten it, or name a file that holds the rest"
+        ));
+    }
     Ok((title.to_owned(), text))
 }
 
-/// The desk line of a note: its title, then its text on the same line.
+/// The desk line of a note: its title, then its whole text on the same line.
 fn line(title: &str, text: Option<&str>) -> String {
-    let line = match text {
+    match text {
         Some(text) => format!(
             "{title}: {}",
             text.split_whitespace().collect::<Vec<_>>().join(" ")
         ),
         None => title.to_owned(),
-    };
-    line.chars().take(LINE_MAX).collect()
+    }
 }
 
 /// Stores a note and, when `push`, queues its notification while a browser subscribes.
@@ -153,12 +172,121 @@ pub(crate) fn mirror(tx: &Transaction, message: &Message, now: Timestamp) -> rus
         return Ok(());
     };
     let title: String = title.chars().take(TITLE_MAX).collect();
-    let text = data["text"].as_str();
+    let text = data["text"]
+        .as_str()
+        .map(|text| text.chars().take(TEXT_MAX).collect::<String>());
+    let text = text.as_deref();
     let line = line(&format!("task {key} on {runner}: {title}"), text);
     let at = message.time.strftime(AT).to_string();
-    let data = json!({ "line": line, "title": title, "text": text, "runner": runner, "key": key });
+    let seq = data["seq"].as_i64();
+    let data = json!({
+        "line": line, "title": title, "text": text, "runner": runner, "key": key, "seq": seq,
+    });
     let fresh = now.duration_since(message.time) <= crate::runners::GAP;
     store(tx, &at, &data, fresh)?;
+    Ok(())
+}
+
+/// Marks report `seq` read for a person. On `runner`, a note of its own also goes on the log, so
+/// every view-only machine's copy leaves its desk.
+pub(crate) fn read(
+    db: &mut Connection,
+    seq: i64,
+    runner: Option<&str>,
+) -> rusqlite::Result<Result<String, String>> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let read = match marked(&tx, seq, runner)? {
+        Ok(read) => read,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    if let (Some(message), Some(_)) = (read, runner) {
+        crate::runners::send(&tx, &message)?;
+    }
+    tx.commit()?;
+    Ok(Ok(format!("{seq} read")))
+}
+
+/// Marks report `seq` read on a view-only machine, then sends the read of a copy of another
+/// runner's note on `log`, to that runner and every other view-only machine. When `log` refuses
+/// it, the read stays here, and reading it again keeps its first time and sends it again.
+pub(crate) fn read_viewed(
+    db: &mut Connection,
+    log: &EventLog,
+    seq: i64,
+) -> rusqlite::Result<Result<String, String>> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let read = match marked(&tx, seq, None)? {
+        Ok(read) => read,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    tx.commit()?;
+    if let Some(message) = read
+        && let Err(unsent) = crate::runners::publish(log, &message)
+    {
+        let why = unsent.said("the desk");
+        return Ok(Err(format!(
+            "{seq} is read here only, and its runner was not told: {why}. Read it again to retry"
+        )));
+    }
+    Ok(Ok(format!("{seq} read")))
+}
+
+/// Marks report `seq` read in `tx`, and returns the log message that reads the same note on every
+/// machine: for a copy of another runner's note, or for a note of `runner`'s own.
+fn marked(
+    tx: &Transaction,
+    seq: i64,
+    runner: Option<&str>,
+) -> rusqlite::Result<Result<Option<Message>, String>> {
+    if let Err(refused) = crate::post::read(tx, seq) {
+        return Ok(Err(refused));
+    }
+    let note: Option<(Option<String>, Option<i64>)> = tx
+        .query_row(
+            "SELECT data ->> '$.runner', data ->> '$.seq' FROM inbox
+             WHERE seq = ?1 AND type = ?2 AND subject = ?3",
+            params![seq, REPORT, SOURCE],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let owner = match note {
+        Some((Some(owner), Some(theirs))) => Some((owner, theirs)),
+        Some((None, _)) => runner.map(|me| (me.to_owned(), seq)),
+        _ => None,
+    };
+    Ok(Ok(owner.map(|(owner, seq)| {
+        crate::runners::stamped(
+            NOTIFY_READ,
+            json!({ "runner": owner, "seq": seq }),
+            &format!("notify-read/{owner}/{seq}"),
+        )
+        .subject(&owner)
+    })))
+}
+
+/// Marks read the note a read on the log names: `me`'s own, or this machine's copy of another
+/// runner's. Reading it again keeps the first time.
+pub(crate) fn read_logged(tx: &Transaction, message: &Message, me: &str) -> rusqlite::Result<()> {
+    let (Some(runner), Some(seq)) = (
+        message.data["runner"].as_str(),
+        message.data["seq"].as_i64(),
+    ) else {
+        return Ok(());
+    };
+    tx.execute(
+        "UPDATE inbox SET read = coalesce(read, ?5)
+         WHERE type = ?1 AND subject = ?2 AND (
+           ?3 = ?6 AND seq = ?4 AND data ->> '$.runner' IS NULL
+           OR data ->> '$.runner' = ?3 AND data ->> '$.seq' = ?4)",
+        params![
+            REPORT,
+            SOURCE,
+            runner,
+            seq,
+            message.time.strftime(AT).to_string(),
+            me
+        ],
+    )?;
     Ok(())
 }
 
@@ -310,6 +438,60 @@ mod tests {
     }
 
     #[test]
+    fn a_long_note_shows_whole_on_its_runners_desk_and_a_dioceses_and_one_past_4000_is_refused() {
+        let mut db = setup();
+        let text = format!("{} So the fix lands next.", "word ".repeat(700));
+        let call = Call {
+            tool: "notify".into(),
+            session: "s".into(),
+            arguments: json!({ "title": "Found it", "text": text }),
+        };
+
+        tool(&mut db, &call, Some("desktop"), NOW.parse().unwrap())
+            .unwrap()
+            .unwrap();
+
+        let what = desk_reports(&db)[0]["what"].as_str().unwrap().to_owned();
+        assert!(what.ends_with("So the fix lands next."), "{what}");
+        let sent: String = db
+            .query_row("SELECT message FROM sends", [], |row| row.get(0))
+            .unwrap();
+        let message: Message = serde_json::from_str(&sent).unwrap();
+        let mut diocese = crate::state::memory();
+        let tx = diocese.transaction().unwrap();
+        mirror(&tx, &message, message.time).unwrap();
+        tx.commit().unwrap();
+        let mirrored = desk_reports(&diocese)[0]["what"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(mirrored.starts_with("notify: task cli:a on desktop: Found it: word"));
+        assert!(mirrored.ends_with("So the fix lands next."), "{mirrored}");
+        let long = json!({ "title": "long", "text": "x".repeat(TEXT_MAX + 1) });
+        let refused = notify(&mut db, long, "2026-12-16T11:00:00Z").unwrap_err();
+        assert!(refused.contains("4001 characters"), "{refused}");
+    }
+
+    #[test]
+    fn a_note_stored_with_a_cut_line_shows_its_whole_text() {
+        let db = setup();
+        db.execute(
+            "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+             VALUES ('n', 'priory.report', 'notify', ?1, json_object('line', 'Found it: So the',
+               'title', 'Found it', 'text', 'So the fix lands next.', 'task', 1), '[]', 'report')",
+            [NOW],
+        )
+        .unwrap();
+
+        let reports = desk_reports(&db);
+
+        assert_eq!(
+            reports[0]["what"],
+            "notify: Found it: So the fix lands next."
+        );
+    }
+
+    #[test]
     fn quiet_drops_a_notes_notification_unsent() {
         let mut db = setup();
         crate::quiet::set(&db, "2999-01-01T00:00:00Z").unwrap();
@@ -448,5 +630,48 @@ mod tests {
         assert_eq!(reports.len(), 1, "{reports:?}");
         assert_eq!(reports[0]["title"], "backup done");
         assert_eq!(notice(&db, seq, || Ok(false)).unwrap(), None);
+    }
+
+    #[test]
+    fn a_view_only_read_the_log_refuses_stays_read_here_and_keeps_its_first_time() {
+        let mut viewer = setup();
+        let copy = crate::runners::stamped(
+            NOTIFY_POSTED,
+            json!({ "runner": "desktop", "key": "cli:a", "title": "PR 7 is green", "seq": 4 }),
+            "notify/desktop/4",
+        );
+        let tx = viewer.transaction().unwrap();
+        mirror(&tx, &copy, Timestamp::now()).unwrap();
+        tx.commit().unwrap();
+        let seq: i64 = viewer
+            .query_row("SELECT max(seq) FROM inbox", [], |row| row.get(0))
+            .unwrap();
+        let down = EventLog {
+            backend: priory_factory::factory::Backend::Postgres,
+            url_env: Some("PRIORY_NOTES_TEST_UNSET_LOG_URL".into()),
+            timeout: None,
+        };
+        let read_at = |db: &Connection| -> Option<String> {
+            db.query_row("SELECT read FROM inbox WHERE seq = ?1", [seq], |row| {
+                row.get(0)
+            })
+            .unwrap()
+        };
+
+        let first = read_viewed(&mut viewer, &down, seq).unwrap();
+        let at = read_at(&viewer);
+        viewer
+            .execute(
+                "UPDATE inbox SET read = '2026-12-16T09:00:00Z' WHERE seq = ?1",
+                [seq],
+            )
+            .unwrap();
+        let again = read_viewed(&mut viewer, &down, seq).unwrap();
+
+        assert!(first.unwrap_err().contains("read here only"));
+        assert!(at.is_some(), "the local read stays");
+        assert!(again.is_err(), "a replay sends it again");
+        assert_eq!(read_at(&viewer).as_deref(), Some("2026-12-16T09:00:00Z"));
+        assert!(desk_reports(&viewer).is_empty());
     }
 }

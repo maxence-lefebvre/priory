@@ -25,13 +25,22 @@
       "additionalProperties": false,
       "description": "A runner renews its lease, once a minute while its daemon runs. Its lease ends 30 minutes after\nthis message's `time`.",
       "properties": {
+        "jam": {
+          "default": null,
+          "description": "Whether the runner's queue is jammed, with its jam an alarm. A diocese ends its copy of the\nrunner's jam when it is false. Absent means unknown: an older runner sends none.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "runner": {
           "description": "The runner, named by its hostname.",
           "type": "string"
         }
       },
       "required": [
-        "runner"
+        "runner",
+        "jam"
       ],
       "type": "object"
     }

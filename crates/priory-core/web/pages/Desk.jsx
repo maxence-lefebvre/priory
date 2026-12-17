@@ -1,17 +1,17 @@
-// The Desk (DESIGN.md, Desk): what needs a person, the one next thing, Up next and Since you looked,
+// The Desk (DESIGN.md, Desk): what needs a person, the one next thing and Up next,
 // by saved view. A wide Desk draws a table; a phone's ends with the Answer capsule.
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { askHeading, cardOptions, routedMark, runnerOf } from "../asks.js";
-import { asked, cache, deskReadAt, refresh } from "../data.js";
-import { actionNote, autopilotView, batchParts, capsuleWords, countHead, countWords, deskModel, dueParts, mergeSince, nextLink, onRoom, plural, rowAction, sinceGroups, taskRepo } from "../desk.js";
+import { asked, cache, deskShownAt, refresh } from "../data.js";
+import { actionNote, autopilotView, batchParts, capsuleWords, countHead, countWords, deskModel, dueParts, folds, nextLink, onRoom, plural, rowAction, taskRepo } from "../desk.js";
 import { DESK_VIEWS } from "../frame.js";
 import { role } from "../icons.js";
-import { droppedNote, sinceWords, unheardNote, unroutedNote } from "../inbox.js";
+import { droppedNote, unheardNote, unroutedNote } from "../inbox.js";
 import { post, refuse, session, writeRefusal } from "../session.js";
 import { prStack } from "../stack.js";
 import { store } from "../store.js";
-import { taskLabel, workStep } from "../tasks.js";
-import { age, ago, clock, date, today } from "../times.js";
+import { rowKey, runKey, taskHref, taskLabel, workStep } from "../tasks.js";
+import { age, ago, clock, today } from "../times.js";
 import { openAdd } from "../components/AddSheet.jsx";
 import { Connection } from "../components/Frame.jsx";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
@@ -33,27 +33,36 @@ import { usePlace } from "./place.js";
 const acts = store({ rowBusy: null, rowNotices: new Map(), todoBusy: null, todoNotices: new Map() });
 const set = (part) => acts.set({ ...acts.get(), ...part });
 
-// Since you looked: the events the Desk opened on and each newer one, the visit they start from, when
-// the first live read began, and whether POST /api/seen went.
-const since = store({ events: [], from: null, opened: null, sent: false });
-// The visit opens on the first live read of the desk. A desk kept on this device names no revision.
-cache.getQueryCache().subscribe((event) => {
-  if (event.type !== "updated" || event.action.type !== "success" || event.query.queryKey[0] !== "desk") return;
-  const desk = event.query.state.data;
-  if (desk?.revision === undefined) return;
-  const held = since.get();
-  const opened = held.opened ? {} : { opened: deskReadAt(), from: desk.last_visit };
-  since.set({ ...held, ...opened, events: mergeSince(held.events, desk.since_you_looked) });
-});
-
-// Records the visit once, after Since you looked is drawn, at the time the first live read began.
+// Records a visit as of the last desk read, which each task's and ask's changed mark counts from. A visit
+// bumps the revision, so the read it starts must not send it again.
+let sent = null;
 async function seen() {
-  const held = since.get();
-  if (held.sent || !held.opened || session.get().failed) return;
-  since.set({ ...held, sent: true });
-  // As the Herdr Desk: one try. A visit not recorded shows the same events again next time.
-  const { status, body } = await post("/api/seen", { at: held.opened }).catch((error) => ({ status: 0, body: { error: error.message } }));
+  const at = deskShownAt();
+  if (!at || at === sent || session.get().failed) return;
+  sent = at;
+  // One try. A visit not recorded keeps the changed marks until the next one.
+  const { status, body } = await post("/api/seen", { at }).catch((error) => ({ status: 0, body: { error: error.message } }));
   if (status !== 200) console.warn(`priory: could not record the visit: ${body.error || status}`);
+}
+
+/**
+ * Calls `look` while `node` is on screen in a visible page: when it comes on screen, when the page turns
+ * visible, and after each desk read that succeeds. Returns the cleanup.
+ */
+export function watchLooks(node, look) {
+  let onScreen = false;
+  const check = () => { if (onScreen && document.visibilityState === "visible") look(); };
+  const observer = new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; check(); });
+  observer.observe(node);
+  document.addEventListener("visibilitychange", check);
+  const unsubscribe = cache.getQueryCache().subscribe((event) => {
+    if (event.type === "updated" && event.action.type === "success" && event.query.queryKey[0] === "desk") check();
+  });
+  return () => {
+    observer.disconnect();
+    document.removeEventListener("visibilitychange", check);
+    unsubscribe();
+  };
 }
 
 /** The saved view of the Desk on screen. */
@@ -212,6 +221,7 @@ function itemActs(item, revision, prefix) {
 }
 
 const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
+  const [whole, setWhole] = useState(false);
   if (item.kind === "memories") return <MemoriesRow item={item} />;
   // An uncertain command, like an uncertain prompt, waits on a person to check what happened.
   const kind = ["prompt", "command"].includes(item.kind) ? "prompt" : ["blocked", "failed", "held", "batch"].includes(item.kind) ? item.kind : "queued";
@@ -223,7 +233,8 @@ const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
     <div className="row">
       <Tile state={kind} />
       <span className="l1">{key}<span>{item.step || ""}</span><span>{item.kind}</span>{item.task && item.kind !== "batch" ? <PrsTag task={{}} id={item.task} tasks={tasks} /> : null}<span className="age"><Time iso={item.since} /></span></span>
-      <span className={`l2 r t-${role(kind)}`}><Linked text={line} repo={repo} /></span>{next ? <span className="l3"><Linked text={next} repo={repo} /></span> : null}{itemActs(item, revision, "")}</div>
+      <span className={`l2 r t-${role(kind)}${whole ? " whole" : ""}`}><Linked text={line} repo={repo} /></span>{next ? <span className="l3"><Linked text={next} repo={repo} /></span> : null}
+      {item.kind === "report" && folds(line) ? <button type="button" className="ghost line-more" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? "Less" : "More"}</button> : null}{itemActs(item, revision, "")}</div>
   );
 });
 
@@ -253,7 +264,7 @@ const TodoRow = memo(function TodoRow({ item }) {
 const AsleepRow = memo(function AsleepRow({ task, tasks }) {
   const waits = (task.waits || []).map((wait) => `${wait.kind} ${wait.on}, ${age(wait.since)}`).join("; ");
   return (
-    <a className="row" href={`/tasks/${task.id}`}>
+    <a className="row" href={taskHref(task.id, task.key)}>
       <Tile state="asleep" />
       <span className="l1"><span className="mono">{taskLabel(task.key)}</span><span>{workStep(task)}</span><span>asleep</span><PrsTag task={task} tasks={tasks} /><span className="age"><Time iso={task.since} /></span></span>
       <span className="l2 r">{task.title || task.lane || ""}</span>
@@ -276,15 +287,23 @@ const RunRow = memo(function RunRow({ run }) {
     <div className="row">
       <Tile state="running" />
       <span className="l1"><span className="mono">{taskLabel(run.key)}</span><span>{run.step}</span><span>running</span><span className="age"><Time iso={run.started} /></span></span>
-      <span className="l2 r">{`${run.agent}, run ${run.run}`}</span></div>
+      <span className="l2 r">{`${run.agent}, run ${run.run}${run.runner && run.task == null ? ` on ${run.runner}` : ""}`}</span></div>
   );
 });
 
 const Empty = ({ children }) => <p className="empty">{children}</p>;
 
 // Up next: the next three runs, and the queue that holds them.
-const UpNext = memo(function UpNext({ upNext }) {
+// A person who sees it on a live desk has looked at the desk: that records the visit.
+const UpNext = memo(function UpNext({ upNext, live }) {
   const next = (upNext || []).slice(0, 3);
+  const heading = useRef(null);
+  const failed = useStore(session).failed;
+  useEffect(() => {
+    const node = heading.current;
+    if (!node || !live || failed || typeof IntersectionObserver === "undefined") return;
+    return watchLooks(node, seen);
+  }, [live, failed]);
   const when = (run) => {
     if (run.kind === "queued") return onRoom(run) ? "now, when a runner has room" : "now";
     const time = clock(run.at);
@@ -294,33 +313,10 @@ const UpNext = memo(function UpNext({ upNext }) {
   const link = <a className="open" href="/queue">Open the queue</a>;
   return (
     <>
-      <div className="sec">Up next<span>next 3 runs</span></div>
+      <div className="sec" ref={heading}>Up next<span>next 3 runs</span></div>
       {next.length
         ? <div className="strip"><ol>{next.map((run, at) => <li key={at}><Time iso={run.at} text={when(run)} />{run.task ? <a href={`/tasks/${run.task}`} title={`task ${run.task}`}>{what(run)}</a> : <span>{what(run)}</span>}</li>)}</ol>{link}</div>
         : <><p className="empty">Nothing is queued or scheduled to run next.</p>{link}</>}
-    </>
-  );
-});
-
-// Since you looked (DESIGN.md, Desk): what happened since the last visit, one group per task.
-const SinceYouLooked = memo(function SinceYouLooked({ desk, tasks }) {
-  const held = useStore(since);
-  const failed = useStore(session).failed;
-  // Until the first live read, the desk kept on this device: an offline start shows its events.
-  const [events, from] = held.opened ? [held.events, held.from] : [desk.since_you_looked || [], desk.last_visit];
-  const groups = sinceGroups(events);
-  useEffect(() => {
-    seen();
-  }, [held.opened, failed]);
-  return (
-    <>
-      <div className="sec">Since you looked<span>{from ? `since ${today(from) ? clock(from) : date(from)}` : "latest 50"}</span></div>
-      {groups.length
-        ? <div className="strip since" data-since>{groups.map((group, at) => (
-            <div key={group.task ?? `f${at}`} className="sgroup">{group.task ? <a className="mono" href={`/tasks/${group.task}`} title={`task ${group.task}`}>{taskLabel(group.key)}</a> : <span className="mono">factory</span>}
-              <ol>{group.events.map((event, n) => <li key={n}><Time iso={event.time} /><span><Linked text={sinceWords(event.what)} repo={taskRepo(tasks, event.task ?? group.task)} /></span></li>)}</ol></div>
-          ))}</div>
-        : <p className="empty" data-since>Nothing happened since you looked.</p>}
     </>
   );
 });
@@ -329,7 +325,7 @@ const SinceYouLooked = memo(function SinceYouLooked({ desk, tasks }) {
 const review = <span className="task-acts"><a className="btn secondary act" href="/memories">Review</a></span>;
 
 const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) {
-  if (!model.open.length && !model.stopped.length && !model.todos.length && !model.other.length) return null;
+  if (!model.open.length && !model.stopped.length && !model.todos.length && !model.other.length && !model.reports.length) return null;
   const itemLine = (item) => {
     if (item.kind === "memories") {
       return (
@@ -354,6 +350,7 @@ const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) 
     <table className="tbl">
       <thead><tr><th>State</th><th>Task</th><th>Step</th><th>Waits on you</th><th>Recommends</th><th className="r">Age</th></tr></thead>
       <tbody>{model.open.map((ask) => <AskTableRow key={ask.id} ask={ask} selected={selected} />)}
+        {model.reports.length ? [group("Notes", model.reports.length), ...model.reports.map(itemLine)] : null}
         {model.stopped.length ? [group("Stopped", model.stopped.length), ...model.stopped.map(itemLine)] : null}
         {model.todos.length ? [group("To-dos", model.todos.length), ...model.todos.map(todoLine)] : null}
         {model.other.length ? [group("Also waiting", model.other.length), ...model.other.map(itemLine)] : null}
@@ -375,17 +372,17 @@ function NeedsMe({ model, data, wide, selected }) {
       {wide ? <DeskTable model={model} tasks={tasks} revision={desk.revision} selected={selected} /> : (
         <>
           {model.open.length ? <><div className="sec">Asks<span>oldest first</span></div>{model.open.map((ask) => <AskRow key={ask.id} ask={ask} current={String(ask.id) === selected} />)}</> : null}
+          {model.reports.length ? <><div className="sec">Notes<span>{model.reports.length}</span></div>{model.reports.map((item) => <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />)}</> : null}
           {model.stopped.length ? <><div className="sec">Stopped<span>{model.stopped.length}</span></div>{model.stopped.map((item) => <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />)}</> : null}
           {model.todos.length ? <><div className="sec">To-dos<span>{model.todos.length}</span></div>{model.todos.map((item) => <TodoRow key={item.id} item={item} />)}</> : null}
           {model.other.length ? <><div className="sec">Also waiting<span>{model.other.length}</span></div>{model.other.map((item) => <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />)}</> : null}
         </>
       )}
-      <UpNext upNext={model.upNext} /><SinceYouLooked desk={desk} tasks={tasks} />
+      <UpNext upNext={model.upNext} live={desk.revision !== undefined} />
       {model.asleep ? <><div className="sec" /><a className="row one" href="/?view=asleep"><Tile state="asleep" /><span>{`${plural(model.asleep, "task")} asleep on waits`}</span><span className="num">{model.asleep}</span><span className="chev"><Icon name="chevron-right" size="s15" /></span></a></> : null}
       {unrouted ? <CountRow href="/inbox?view=unrouted" state="queued" text={unrouted} n={counts.unrouted} /> : null}
       {unheard ? <CountRow href="/inbox?view=unrouted#unheard" state="asleep" text={unheard} n={counts.unheard} /> : null}
       {dropped ? <CountRow href="/inbox?view=unrouted#dropped" state="dropped" text={dropped} n={counts.dropped} /> : null}
-      {model.reports.length ? <><div className="sec">Reports<span>{model.reports.length}</span></div>{model.reports.map((item) => <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />)}</> : null}
     </>
   );
 }
@@ -410,10 +407,10 @@ function useDeskBody({ model, data, olderTasks }, wide) {
   const banner = [<Autopilot key="autopilot" autopilot={data.desk.autopilot} />, ...model.banners.map(({ text, icon, intake }) => <div key={text} className="banner" role="status" id={intake ? "intake" : undefined}><Icon name={icon} size="s20" /><span>{text}</span></div>)];
   const { tasks } = data;
   let rows;
-  if (current === "running") rows = model.running.length ? model.running.map((run) => <RunRow key={run.run} run={run} />) : <Empty>No run is live. Runs show here while an agent works.</Empty>;
-  else if (current === "queue") rows = model.queue.length ? model.queue.map((task) => <TaskRow key={task.id} task={task} tasks={tasks} />) : <Empty>The queue is empty. A task waits here for its turn; see <code>priory queue</code>.</Empty>;
-  else if (current === "asleep") rows = model.asleepTasks.length ? model.asleepTasks.map((task) => <AsleepRow key={task.id} task={task} tasks={tasks} />) : <Empty>No task is asleep. A task sleeps here while it waits on an event.</Empty>;
-  else if (current === "all") rows = model.tasks.length || olderTasks ? [...model.tasks.map((task) => <TaskRow key={task.id} task={task} tasks={tasks} />), <OlderRow key="older" listing="tasks" count={olderTasks} wide={false} />] : <Empty>No tasks yet. Add one with the + button, or run <code>priory add</code>.</Empty>;
+  if (current === "running") rows = model.running.length ? model.running.map((run) => <RunRow key={runKey(run)} run={run} />) : <Empty>No run is live. Runs show here while an agent works.</Empty>;
+  else if (current === "queue") rows = model.queue.length ? model.queue.map((task) => <TaskRow key={rowKey(task)} task={task} tasks={tasks} />) : <Empty>The queue is empty. A task waits here for its turn; see <code>priory queue</code>.</Empty>;
+  else if (current === "asleep") rows = model.asleepTasks.length ? model.asleepTasks.map((task) => <AsleepRow key={rowKey(task)} task={task} tasks={tasks} />) : <Empty>No task is asleep. A task sleeps here while it waits on an event.</Empty>;
+  else if (current === "all") rows = model.tasks.length || olderTasks ? [...model.tasks.map((task) => <TaskRow key={rowKey(task)} task={task} tasks={tasks} />), <OlderRow key="older" listing="tasks" count={olderTasks} wide={false} />] : <Empty>No tasks yet. Add one with the + button, or run <code>priory add</code>.</Empty>;
   else rows = <NeedsMe model={model} data={data} wide={wide} selected={at.ask} />;
   return { views, banner, rows, current, search };
 }

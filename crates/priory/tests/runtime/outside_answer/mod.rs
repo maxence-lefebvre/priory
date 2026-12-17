@@ -30,18 +30,6 @@ fn only_ask(setup: &Setup) -> serde_json::Value {
     asks["asks"][0].clone()
 }
 
-/// The lines of Since you looked on the desk.
-fn since_you_looked(setup: &Setup) -> Vec<String> {
-    let desk: serde_json::Value =
-        serde_json::from_slice(&setup.priory(&["desk", "--json"]).stdout).unwrap();
-    desk["since_you_looked"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|event| event["what"].as_str().map(str::to_owned))
-        .collect()
-}
-
 /// Asserts the ask is still open, decided by nobody, with no session record in the trace.
 fn still_open(setup: &Setup) {
     let ask = only_ask(setup);
@@ -111,11 +99,6 @@ fn an_outside_session_answers_an_agents_reversible_ask_and_is_recorded_as_the_de
         ],
         "{data}"
     );
-    let lines = since_you_looked(&setup);
-    assert!(
-        lines.contains(&"ask 1 answered \"sqlite\" by session t9 8f3c2a10".to_owned()),
-        "{lines:?}"
-    );
 }
 
 #[test]
@@ -156,11 +139,6 @@ fn an_outside_session_dismisses_an_agents_reversible_ask_and_is_recorded_as_the_
     assert_eq!(
         [&records[0]["data"]["ask"], &records[0]["data"]["option"]],
         [&json!("1"), &json!(null)]
-    );
-    let lines = since_you_looked(&setup);
-    assert!(
-        lines.contains(&"ask 1 dismissed by session t9 8f3c2a10".to_owned()),
-        "{lines:?}"
     );
 }
 

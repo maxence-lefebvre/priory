@@ -222,8 +222,11 @@ and the rubric red `--count`.
 
 - A view file (R8.2) describes the wide layout. On compact screens, each leaf panel becomes a tab
   in the tree's order. The bottom bar shows the first four and a "More" tab for the rest.
-- The default view puts the desk first, then asks, tasks and runs, then the inbox, the queue,
-  reports, flows and costs. On a phone, these last five sit under "More". The queue is also a
+- The default view puts the desk first, then asks and tasks, then the queue, reports, flows and
+  costs. On a phone, these last three sit under "More". The nav never offers the `runs` panel,
+  even when a view file names it: a run opens from its task's page, and the Tasks panel's Running
+  now view lists the live ones. See [Runs panel](#runs-panel). Nor does it offer the `inbox`
+  panel: the Desk's Unrouted rows open its page, [Unrouted events](#unrouted-events). The queue is also a
   saved view of the desk on wide screens, and the Desk's Up next strip links to its panel.
   A view file that names the `terminal` panel adds Terminal, which lists the running tasks, each a
   link to its task page's terminal. The default view leaves it out.
@@ -243,7 +246,7 @@ and the rubric red `--count`.
   Add lives beside the Answer capsule instead, in the thumb's reach (see [Add](#add)).
   It stays sticky below the safe-area inset.
 - **Tab bar**, `--tab-bar` (60 px plus the bottom safe area), on `--bar`: Desk, Asks, Tasks,
-  Runs, More, each an icon and a label. The active tab sits on `--raised` in `--text`, with
+  Inbox, More, each an icon and a label. The active tab sits on `--raised` in `--text`, with
   `--radius-md`. The Desk tab carries the open-ask count as an 11 px mono numeral in `--count`,
   with no fill.
 - The page never scrolls sideways. Only tables, diagrams and the terminal scroll inside their own
@@ -253,21 +256,21 @@ and the rubric red `--count`.
 
 - **Top bar**: the factory name, the connection state while it is lost, and the [Add](#add)
   button on the right.
-- **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Asks, Tasks, Runs,
-  Inbox, Queue, Reports, Flows and Costs), each an icon over a label, then Runbooks, Journals and
+- **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Asks, Tasks,
+  Queue, Reports, Flows and Costs), each an icon over a label, then Runbooks, Journals and
   Settings at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
   count as on the tab bar.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
-  holds no facet column and no histogram: facets are chips, and the histogram lives in Runs.
+  holds no facet column and no histogram: facets are chips.
 - **Drawer**, `--drawer` (640 px) on `--surface`: the selected ask, task or run. It opens beside
   the list and never covers it. A person who arrives on the Desk's Needs me view finds its oldest
   ask open in the drawer, its row marked; once they close it, the drawer stays empty until they
-  leave the Desk. Tasks, Runs and Queue have no drawer, nor has the Inbox in a plain tabs
-  layout: the list takes the width.
-- **Page width**: the task, batch and memories pages, and the Inbox's groups, are at most 960 px
+  leave the Desk. Tasks, Runs and Queue have no drawer, nor has Unrouted events in a plain
+  tabs layout: the list takes the width.
+- **Page width**: the task, batch and memories pages, and the groups of Unrouted events, are at most 960 px
   wide, against the rail. The Tasks, Runs and Queue tables keep the full width.
 - **Back link**: its chevron lines up with the context line under it.
-- **Key hint bar** at the bottom of the Desk, Asks and Inbox lists, 40 px: `J` `K` move, `Enter`
+- **Key hint bar** at the bottom of the Desk, Asks and Unrouted events lists, 40 px: `J` `K` move, `Enter`
   open, `Esc` close, `N` add, `?` all keys. It sits at `--gutter`, as the list's rows do. "? all
   keys" is a button that opens the shortcuts sheet, so the sheet's setting stays reachable while
   single-key shortcuts are off. The Appearance screen holds the same setting for every other
@@ -405,7 +408,7 @@ The desk is the "Needs me" view. It lists, top to bottom:
 
 1. **Count**: the number of open asks in `--type-count` and `--count`, beside "asks need you" in
    `--type-hero` and a line in `--text-3`: "Oldest waits 42 min. Also 2 stopped and 1 waiting."
-   The line names every other item the Needs me view counts, stopped, to-dos, reports and also
+   The line names every other item the Needs me view counts, stopped, to-dos, notes and also
    waiting, so the count and the Needs me chip add up. On wide screens the count sits at the
    right of the list header in `--type-count-wide`. With no open ask the desk stays quiet: no
    number, and "No asks need you" in `--type-body` and `--text-2`, over the same line, which
@@ -438,7 +441,13 @@ The desk is the "Needs me" view. It lists, top to bottom:
    <why>.", over Tell them again. A refused off keeps the banner, with why in its note. Offline it
    says "Autopilot was on 4 min ago, until 08:00 (high, every lane)." and its button is disabled.
 5. **Asks**: the open asks, oldest first, as ask rows. An ask routed to a lead carries the
-   [routed mark](#routed-ask) in its row and in the next thing's card.
+   [routed mark](#routed-ask) in its row and in the next thing's card. Then **Notes**: every
+   unread report, a worker's `notify` note or a posted line, with its whole text and a Read
+   button in `.btn secondary` (`POST /api/inbox/{seq}/read`). The section is Notes, not Reports,
+   so it is not taken for the Reports page. On the phone list, a note whose line runs past two
+   lines ends in a "More" ghost button that opens the whole line in place, and reads "Less" while
+   it is open; the wide table and a selected Herdr row show the line whole. The Needs me chip
+   counts every row the view lists, asks and notes included, so its count matches its rows.
 6. **Stopped**: blocked tasks, uncertain prompts (R5.4) and failed tasks, each with its reason in
    the role's text color. A blocked row carries Resume and Cancel buttons, a failed row Revive, in
    `.btn secondary` under its reason; its key opens the task page. On wide screens the Recommends
@@ -455,8 +464,8 @@ The desk is the "Needs me" view. It lists, top to bottom:
    batch row stands for its entries' held rows. On the phone list, its title and counts are the
    main line and the `Next: ...` sentence a caption below; the wide table and the Herdr Desk keep the
    line whole, as board 3 shows. Its key opens the [batch page](#batch-page-and-lane-graph). A held task's row carries a
-   Release button in `.btn secondary`, and a report row under **Reports** a Read button. Release
-   sends the revision the page drew (`POST /api/tasks/{id}/release`), Read sends `POST /api/inbox/{seq}/read`.
+   Release button in `.btn secondary`, which sends the revision the page drew
+   (`POST /api/tasks/{id}/release`).
    A refused action keeps the row and shows why under it, in the row's note.
 7. **Up next**: a strip with the next 3 runs, queued or scheduled, as in the Herdr Queue panel.
    Each line shows when, the task and why, and opens the task. A queued task waiting for its place
@@ -464,26 +473,17 @@ The desk is the "Needs me" view. It lists, top to bottom:
    plain sentence with no strip says "Nothing is queued or scheduled to run next." An "Open the
    queue" link ends the strip, or follows that sentence, and opens the Queue panel, where Move
    and Held live.
-8. **Since you looked**: a strip with the events since the person's last visit, one group per
-   task, the task with the newest event first. Each group opens with the task's key, which opens
-   the task page, then each event's time and what: the event type in plain words, as the Inbox
-   panel says it, then its subject ("GitHub pull request review submitted acme/shop#245: kept").
-   Repeats do not fold: each event keeps its own line. The heading's note says "since 09:12", or
-   "latest 50" before a first visit. With none, the strip says "Nothing happened since you
-   looked." Once the strip is drawn, the page records the visit (`POST /api/seen`) and keeps the
-   events it opened on until it reloads.
-9. **Asleep**: one row, "9 tasks asleep on waits", that opens the Asleep view. Each of its rows
+8. **Asleep**: one row, "9 tasks asleep on waits", that opens the Asleep view. Each of its rows
    says what the task waits on and since when: "Waits on review github:o/r#7, 2 h", and opens
    the task page.
-10. **Unrouted**: when events reached no task in the last 24 hours, one calm row under Asleep,
+9. **Unrouted**: when events reached no task in the last 24 hours, one calm row under Asleep,
    "3 events reached no task in the last 24 hours", with the `queued` tile and the count, that
-   opens the [Inbox](#inbox) panel's Unrouted view. It never ranks and never takes an alarm color.
+   opens [Unrouted events](#unrouted-events). It never ranks and never takes an alarm color.
    Under it, when a task kept events no agent read (`counts.unheard`), one more calm row, "2 events
    kept by a sleeping task reached no agent", with the `asleep` tile and the count, that opens the
    same view at its Unheard section. Under that, when a pre script dropped requests
    (`counts.dropped`), one more calm row, "1 request a pre script dropped in the last 24 hours",
    with the `dropped` tile and the count, that opens the same view at its Dropped section.
-11. Reports waiting for review, when there are any.
 On a phone, the **Answer capsule** floats above the tab bar: a full-width `--action` button,
 `--capsule` (54 px) tall, `--capsule-gap` above the tab bar, with `--radius-card`, no shadow and
 a 1 px ring in `--bg`, labelled "Answer 3 asks". It opens the detail of the ask that ranks first (see `docs/daemon/desk.md`, The next thing). A fade from
@@ -524,9 +524,11 @@ the page shows everything a person needs before they tap:
 - With none waiting: "No memory candidate waits. Agents write them with the remember and forget
   tools."
 
-### Inbox
+### Unrouted events
 
-The Inbox panel, in the rail and under More on a phone, is an [explorer list](#explorer-list) with
+Unrouted events, the `inbox` panel, opens from the Desk's Unrouted, Unheard and Dropped rows.
+The nav does not offer it. Its header and page title read "Unrouted events", and a tabs node of a
+view file labels it "Unrouted". It is an [explorer list](#explorer-list) with
 one saved view, **Unrouted**, which counts the events of a task's resources it lists. It lists the
 `owned` groups of `/api/inbox?unrouted=1`, one per resource, newest first. A group shows the
 resource in mono with its event count, then its task as a caption line: state tile, "task 12"
@@ -1005,7 +1007,7 @@ open Priory window when there is one.
   person on every device, which clears its dot until its next change. Another runner's task has
   none. The Asks list marks an ask the same way, by its task.
 - A live run shows its duration counting up once per minute, not per second. Tapping a run opens
-  its task's page, which holds the runs table and the terminal.
+  its task's page at that run, which holds its Activity timeline and the terminal.
 - Tokens add up input, output and cache tokens: "640", "1.5k", "312k", "3.3M". The task page's
   trace and the Costs panel use the same format.
 - Another runner's task row shows its hold's tile and word in place of the state, and its workflow
@@ -1044,7 +1046,8 @@ It adds no token: it reuses `.task-acts`, `.acts-note`, `.writeform`, `--action-
 
 ### Tasks panel
 
-Every task. Saved views: Active (not `done`, `failed` or `dropped`, in start order), Changed (each
+Every task. Saved views: Active (not `done`, `failed` or `dropped`, in start order), Running now
+(below), Changed (each
 task that changed since the person last looked at the Desk, ended ones too, newest change first),
 Blocked, and Ended (newest first), each with a count. Changed opens with one line in `--text-3`:
 "Changed since you looked at 23:12, newest change first.", with the date when the visit was not
@@ -1066,12 +1069,26 @@ Runner facet then offers each runner with its count, as the Asks list's does: th
   matches them. `/` focuses the box, unless the person types in a field such as the Say box, and
   `Esc` in the box clears it; a `kbd` hint shows which, hidden on touch screens. No match reads
   "No task matches “q”." in place of the view's empty text.
+- **Running now**: one row per live run of `/api/runs`, newest first, whose task the view's facets
+  and search keep. Its chip counts them once the runs are read. The wide table's columns are
+  State (`running`), Task, Title, Step, Agent and model, then Runner in a factory of several
+  runners, and Age, the time since the run started. A phone row puts the key, step, `running` and
+  age on line 1, the title on line 2, and the agent and model, runner and run id on line 3. A row
+  opens its task's page at the run, `/tasks/<task>#run-<id>`. Empty: "No run is live. A run shows
+  here while an agent works on a step." Before the runs are read it shows the page's loading
+  state.
 - **Runner line**: when every shown row of another runner has one runner, seen alive in the last
   10 minutes, one line over the rows in `--text-3` reads "54 run on desktop, last seen just now.",
   counting those rows only, and the rows drop their own. Otherwise each row keeps its line. A list
   of this runner's tasks only, or an empty one, shows no line.
 
 ### Runs panel
+
+No nav item, key or More row opens it. It answers `/runs`, so old links and a view file's tree
+still draw it, and its rows open their task's page at the run, `/tasks/<task>#run-<id>`.
+`/runs/<id>` moves on to that address once the runs listing holds the run, reading the runs older
+than 7 days when it has to. For a run the listing does not hold, a note over the rows reads "No
+run 7. These are the runs Priory still lists."
 
 The runs of the last 7 days, newest first. Saved views: Recent and Live. Facet chips: Outcome, Agent and
 Step. A run's outcome is both its state from the [State tile](#state-tile) table (`running` while
@@ -1084,15 +1101,25 @@ and each opens its task's page.
 
 ### Queue panel
 
-What starts next and why. Saved views: Waiting, Held and Last day, each with a count.
+What runs now, what starts next and why. One page of sections, in this order: Running, Waiting, Up
+next, Held and Last day. Each section's header is a button with a chevron, its name and its count. It
+opens or closes the section, and the browser keeps which sections are closed. Last day starts
+closed. A `?view=` link (`running`, `waiting`, `up_next`, `held` or `ended`) opens that section and
+scrolls to it.
 
-- **Waiting** opens with the Up next strip, as on the desk, then one section per band in the
-  factory's band order, leaving out empty bands. Each band lists its queued and ready tasks in
+- **Running** lists each live run, oldest first: a `running` tile, the key in mono, the title, the
+  task's band, the step, the runner and how long it has run. A row opens its task at its runs. With
+  no live run it says "No task runs now. The first waiting task starts when a runner has room.", or
+  "The factory is idle: no task runs or waits. Add a task, or wait for the next schedule below."
+  when nothing waits either. The Lane caps strip ends the section.
+- **Waiting** has one group per band in the
+  factory's band order, leaving out empty bands. With none it says "Nothing waits. A new task
+  starts as soon as a runner has room." Each band lists its queued and ready tasks in
   admission order. A row shows its place in the band (`#2`), key, state and age, its title, and why
   it waits in `--text-3`, as a row's third line: the daemon's reason when it has one ("waits: priory is paused"), else
   "Ready: starts when a runner has room.", "Waits behind ENG-240 in band later.", "Waits behind
   band today." or "Waits for its turn: first in band today.".
-- **Lane caps**, a strip under Up next, has one line per lane with a `max_running`: the lane in
+- **Lane caps**, a strip under the running runs, has one line per lane with a `max_running`: the lane in
   mono, then its live runs against the cap in force ("2 of 2 running", in `--warn-text` at the cap,
   or "3 running, no cap now"). Under them, in `--text-3`, the cap and its window: "max_running 2
   mon-fri 08:00-18:00, no cap outside". With no capped lane, the strip is left out.
@@ -1102,10 +1129,11 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
   factory's other bands, by name. A tap sends `POST /api/tasks/{id}/move` with the revision the
   page drew, as `priory move --expected` does. A refused move keeps the row and shows why under
   it, with the `circle-x` icon in `--warn-text`; a stale revision says to read again.
+- **Up next** is the strip of the next 3 runs, as on the desk.
 - **Held** lists each held task with its hold's reason. **Last day** lists the tasks that ended in
   the last day. Both use task rows that open the task page.
-- On wide screens Waiting is a table: place, state, key, title with why it waits, and the Move
-  menu, grouped by band.
+- On wide screens Running is a table: state, key, title, band, step, runner and running for. Waiting
+  is a table too: place, state, key, title with why it waits, and the Move menu, grouped by band.
 
 ### Task detail and workflow grid
 
@@ -1121,7 +1149,8 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
 - **Section tabs**: the ask detail's section chips, as in-page links: Task, Issue, Asks, PR,
   Activity, Runs and Terminal. A tab jumps to its section and marks the one in view. The task keeps one address,
   `/tasks/<id>`. Task always shows. Each other tab shows only when its section does, and Terminal
-  only on a wide screen. Runs jumps to the newest run in the Activity timeline. With no open ask,
+  only on a wide screen. Runs jumps to the newest run in the Activity timeline. Each run row there
+  has the id `run-<id>`, so `/tasks/<task>#run-<id>` opens the page at that run. With no open ask,
   Asks jumps to the newest answered ask there.
 - A tab's counter follows its label in 400 weight. Asks counts open asks in `--count`, with no
   counter at 0. PR reads passed of the checks that ran, "2/2", in the checks' sum state color, and a
@@ -1181,9 +1210,9 @@ What starts next and why. Saved views: Waiting, Held and Last day, each with a c
 - An **event** row shows a tile for its prompt (`done` delivered, `queued` still queued, `running`
   being typed, `prompt` unconfirmed, `dropped` withdrawn, `asleep` kept for the next run, `ready`
   otherwise), the type
-  in plain words in bold, as in the Inbox panel, and the subject, then what it did under them in `--text-2`, worded as `priory task ID`
+  in plain words in bold, as in Unrouted events, and the subject, then what it did under them in `--text-2`, worded as `priory task ID`
   prints it: "kept, still queued" or "woke, delivered as prompt, fired wait 3".
-- A **run** row shows its step in bold, its id in mono, its minutes, outcome and tokens. Under it, one row per scorer
+- A **run** row shows its step in bold, its id in mono, its agent and model, its minutes, outcome and tokens. Under it, one row per scorer
   with the run's latest score: its verdict tile, the scorer in mono, the verdict word in its role's
   text color, and the reason under them in `--text-2`. A run with no score shows no row.
   After them, one plain text row per context record, with no tile and its time in mono: "Context
@@ -1636,7 +1665,7 @@ run.
   `9` pick an option of the open ask (twice for a command), `n` adds a task, `Esc` closes. `s`
   snoozes the open ask for 1 h when it is open, not snoozed, belongs to a task on this runner, and
   the page is online with no answer sending. `t` opens the open ask's task. `/` searches the list. `g` then a letter opens a
-  panel: `d` Desk, `a` Asks, `t` Tasks, `r` Runs, `i` Inbox, `q` Queue. `g` then `n` opens the
+  panel: `d` Desk, `a` Asks, `t` Tasks, `q` Queue. `g` then `n` opens the
   next ask: the open ask that ranks first, the one the Answer capsule opens. With no open ask it
   opens Asks, which says so. The chord waits 1.5 s for its letter. Any other key ends the chord and acts as itself, so `g` then `Esc` still closes. Single-key shortcuts never fire inside an input or an open sheet.
 - **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:
@@ -1676,7 +1705,7 @@ run.
   Confirmations reuse the verb: "Answered", "Resumed".
 - Errors say what failed, why, and what to do. No apologies, no "Oops", no exclamation marks.
 - Times: "just now" under a minute, relative under 24 h ("12 min", "3 h"), then a date ("Nov
-  18, 14:02"). Since you looked, a task's inbox and its trace follow it too. The full
+  18, 14:02"). A task's inbox and its trace follow it too. The full
   timestamp is in the element's `title` and in `<time datetime>`.
 - Sentence case for everything. No uppercase labels.
 - Plain English, short sentences, active voice, no em dashes.
@@ -1759,7 +1788,7 @@ waiting, and the daemon does nothing different.
   icon. Its detail offers Unsnooze and the other snooze.
 - A meaningful change brings the item back early: a new ask revision, a change of task state or a
   new failure. The row then shows the `rotate-ccw` icon and "Back early: new revision 2" in
-  `--action-text`, and Since you looked lists it.
+  `--action-text`.
 
 ### Desk
 
@@ -1767,23 +1796,21 @@ The calm count, then the one next thing, then the explorer list.
 
 1. **Count** in `--type-pane-count`, as the web desk's: "2 asks need you. Oldest waits 42 min. 1
    stopped. 2 snoozed. 3 events reached no task in 24 h. 2 events no agent read. 1 request a script
-   dropped in 24 h." Each of the last three sentences shows only when its count is above zero. The Unrouted view is the [Inbox](#inbox-1) panel.
+   dropped in 24 h." Each of the last three sentences shows only when its count is above zero. The Unrouted view is the [Inbox](#inbox) panel.
 2. **The next thing**: a card on `--surface` with the desk's `next`: an alarm or the ask that ranks
    first, why it ranks first, its recommendation, and the buttons Answer… (primary, for an ask),
    Open task, Attach and Snooze 1 h. Answer… opens the
    ask in the Asks panel, so a person answers in one place. Open task opens the [Task](#task)
    panel; Attach opens the live run's terminal.
 3. **Saved views**: Needs me, Running, Asleep, Snoozed and All.
-4. The pause, intake and spend cap banners, then Asks, Stopped, To-dos and Later, as on the
-   web desk. The memories row's detail
+4. The pause, intake and spend cap banners, then Asks, Notes, Stopped, To-dos and Later, as on
+   the web desk. The memories row's detail
    lists each candidate as on the web's [memory candidates](#memory-candidates) page, with a Current
    text button instead of the disclosure, and an armed Accept that reads "Press again to accept".
    A routed ask shows the
    [routed mark](#routed-ask) under its question, and in the next thing's card. A selected
    to-do's detail offers Done.
-5. **Since you looked**, from 1024 px: the events since the person's last visit.
-
-From 1024 px the count, next thing, banner and Since you looked form a 440 px column; the rest is
+From 1024 px the count, next thing, banner and Up next form a 440 px column; the rest is
 the wide table with Recommends and the key hint bar (`J` `K`, `Enter`, `S`, `R`, `?`).
 
 ### Asks
@@ -1928,7 +1955,7 @@ open it.
 
 ### Inbox
 
-The web's [Inbox](#inbox) panel, as a tab in the center stack.
+The web's [Unrouted events](#unrouted-events) page, as a tab in the center stack.
 
 - A 44 px header with "Inbox" and the Unrouted chip with its count, selected, since it is the one
   saved view.

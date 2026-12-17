@@ -13,13 +13,14 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { DeskList, DeskPage, DeskPreview } = await import("./Desk.jsx");
+const { DeskList, DeskPage, DeskPreview, watchLooks } = await import("./Desk.jsx");
+const { cache: liveCache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { answers, leaveCard, pressOption } = await import("./Asks.jsx");
 
 const LINKS = [{ pattern: String.raw`\B#(\d+)\b`, url: "https://github.com/{repo}/issues/$1" }];
 const DESK = {
-  revision: 4, counts: { asleep: 1, unrouted: 2 }, since_you_looked: [], last_visit: null,
+  revision: 4, counts: { asleep: 1, unrouted: 2 },
   items: [
     { kind: "ask", id: 3, task: 3, key: "ENG-3", what: "Which cluster?", since: "2026-11-25T10:00:00Z" },
     { kind: "blocked", id: 7, task: 7, key: "ENG-7", step: "implement", what: "Fix #12 first", since: "2026-11-25T09:00:00Z" },
@@ -58,6 +59,36 @@ test("a wide Desk draws a table whose keys link their task or batch, and each ac
   assert.match(html, /Call &lt;the&gt; bank/, "a to-do's text stays escaped");
   assert.match(html, /<a href="\/tasks\/8" title="task 8"><span class="mono">ENG-8<\/span> first in the queue<\/a>/);
   assert.match(html, /<a class="row one calm" href="\/inbox\?view=unrouted">/);
+});
+
+test("on a diocese, Needs me lists its ask, then its notes with Read, before Up next, and counts both", (t) => {
+  const ask = { kind: "ask", id: "a:1", task: null, key: "github:acme/shop#1", runner: "a", what: "Ship it?", since: "2026-11-25T10:00:00Z" };
+  const notes = [9, 10].map((id) => ({ kind: "report", id, task: null, what: `notify: task cli:x on a: note ${id}`, since: "2026-11-25T07:00:00Z" }));
+  const asks = [{ id: "a:1", key: "github:acme/shop#1", runner: "a", step: "approve", state: "open", revision: 1, since: "2026-11-25T10:00:00Z", question: "Ship it?", options: ["yes", "no"] }];
+  const html = draw(t, DeskPage, { size: "compact", desk: { ...DESK, items: [ask, ...notes], next: null }, asks });
+  assert.match(html, /Needs me<span[^>]*>3<\/span>/, "the tab counts the ask and the two notes");
+  const at = (text) => html.indexOf(text);
+  assert.ok(at(">Asks<") < at(">Notes<") && at(">Notes<") < at(">Up next<"), "Notes sit right after Asks, before Up next");
+  assert.equal(html.match(/>Notes</g).length, 1, "no second section further down");
+  assert.equal(html.match(/>Read</g).length, 2, "each note has Read");
+  assert.doesNotMatch(html, /Since you looked/);
+});
+
+test("a phone Desk lists notes under Notes, and a long one offers More to read it whole", (t) => {
+  const text = `notify: Found it: ${"word ".repeat(40)}So the fix lands next.`;
+  const items = [{ kind: "report", id: 9, what: text, since: "2026-11-25T07:00:00Z" }, { kind: "report", id: 10, what: "backup: done", since: "2026-11-25T07:00:00Z" }];
+  const html = draw(t, DeskPage, { size: "compact", desk: { ...DESK, items } });
+  assert.match(html, /<div class="sec">Notes<span>2<\/span><\/div>/);
+  assert.match(html, /So the fix lands next\./, "the row holds the whole text");
+  assert.equal(html.match(/<button type="button" class="ghost line-more" aria-expanded="false">More<\/button>/g).length, 1, "only the long note folds");
+});
+
+test("a wide Desk lists each report its count names as a row of its table", (t) => {
+  const report = { kind: "report", id: 9, key: "schedule:weekly", what: "Weekly report", since: "2026-11-25T07:00:00Z" };
+  const html = draw(t, DeskList, { desk: { ...DESK, items: [DESK.items[0], report] } });
+  assert.match(html, /Also 1 note\./);
+  assert.match(html, /<tr class="grp"><td colSpan="6">Notes<span>1<\/span><\/td><\/tr><tr><td>.*report.*<\/td><td class="mono">schedule:weekly<\/td>/);
+  assert.equal(html.match(/Weekly report/g).length, 1, "the report shows once, in the table");
 });
 
 test("a phone's Desk lists its rows and ends with the Answer capsule beside Add", (t) => {
@@ -150,4 +181,45 @@ test("the card's option disarms after 4 s, and leaving the card disarms its ask 
   assert.equal(answers.get().armed, null, "leaving the card disarms, so opening the ask finds nothing armed");
   pressOption(ASKS[0], 0, true);
   assert.equal(answers.get().armed, null, "an option that is off does not arm");
+});
+
+test("Up next counts as a look at the desk on screen in a visible page, and after each desk read while it stays there", (t) => {
+  let observed = null;
+  const listeners = new Map();
+  globalThis.IntersectionObserver = class {
+    constructor(callback) { observed = callback; }
+    observe() {}
+    disconnect() { observed = null; }
+  };
+  const page = { visibilityState: "visible", addEventListener: (name, listener) => listeners.set(name, listener), removeEventListener: (name) => listeners.delete(name) };
+  const kept = globalThis.document;
+  globalThis.document = { ...kept, ...page };
+  t.after(() => {
+    globalThis.document = kept;
+    delete globalThis.IntersectionObserver;
+  });
+  let looks = 0;
+  const read = () => liveCache.setQueryData(keyOf("desk"), { ...DESK, revision: DESK.revision + looks + 10 });
+  const stop = watchLooks({}, () => { looks += 1; });
+
+  read();
+  assert.equal(looks, 0, "a read before Up next is on screen counts no look");
+  observed([{ isIntersecting: true }]);
+  assert.equal(looks, 1);
+  read();
+  assert.equal(looks, 2, "a read while Up next is on screen counts a look");
+  globalThis.document.visibilityState = "hidden";
+  listeners.get("visibilitychange")();
+  read();
+  assert.equal(looks, 2, "a hidden page counts no look");
+  globalThis.document.visibilityState = "visible";
+  listeners.get("visibilitychange")();
+  assert.equal(looks, 3);
+  observed([{ isIntersecting: false }]);
+  read();
+  assert.equal(looks, 3, "Up next off screen counts no look");
+
+  stop();
+  assert.equal(listeners.size, 0);
+  assert.equal(observed, null);
 });

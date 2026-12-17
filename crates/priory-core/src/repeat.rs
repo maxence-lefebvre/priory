@@ -142,6 +142,7 @@ fn push_kind(item: &Value) -> &'static str {
         "ask" => "ask",
         "prompt" | "command" => "uncertain",
         "stall" => "stall",
+        "jam" => "jam",
         "report" if what.starts_with("intake: ") => "intake",
         "report" if what.starts_with("priory: landed wrong: ") => "landed",
         _ => "stopped",

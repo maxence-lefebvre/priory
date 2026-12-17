@@ -39,7 +39,7 @@ test("every panel of a view has an entry with a list and a page", () => {
   assert.equal(new Set(all.map((entry) => entry.name)).size, all.length);
 });
 
-const TREE = { row: [{ panel: "desk" }, { column: [{ panel: "queue" }, { tabs: [{ panel: "runs" }, { panel: "inbox" }] }] }] };
+const TREE = { row: [{ panel: "desk" }, { column: [{ panel: "queue" }, { tabs: [{ panel: "runs" }, { panel: "tasks" }] }] }] };
 // A part not read yet draws its head and, for 300 ms, nothing under it. A drawer with no ask needs no read.
 const loading = (label) => `<div class="list" role="region" aria-label="${label}"><div class="lhead"><h1>${label}</h1></div><div class="scroll"></div></div>`;
 const DESK = '<div class="list" role="region" aria-label="Desk"><div class="lhead"><h1 tabindex="-1">Desk</h1></div></div>';
@@ -56,7 +56,15 @@ test("a panel with only a page says it comes later, and a list says it loads bes
 
 test("a tree draws its wrappers, its tab strip and one element per panel", () => {
   const html = draw("/", { layout: TREE }).replace(/<svg.*?<\/svg>/g, "");
-  assert.equal(html, `<div class="tree tree-row">${DESK}<div class="tree tree-column">${loading("Queue")}<div class="tree-tabs"><nav class="tabbar" aria-label="Tabs"><a href="/runs" aria-current="page">Runs</a><a href="/inbox" aria-current="false">Inbox</a></nav>${loading("Runs")}</div></div></div>${DRAWER}`);
+  assert.equal(html, `<div class="tree tree-row">${DESK}<div class="tree tree-column">${loading("Queue")}<div class="tree-tabs"><nav class="tabbar" aria-label="Tabs"><a href="/tasks" aria-current="page">Tasks</a></nav>${loading("Tasks")}</div></div></div>${DRAWER}`);
+});
+
+test("a tree's tab strip offers no Runs tab, as the nav offers none, and opens the next tab", () => {
+  const layout = { column: [{ panel: "desk" }, { tabs: [{ panel: "runs" }, { panel: "queue" }, { panel: "tasks" }] }] };
+  const html = draw("/", { layout }).replace(/<svg.*?<\/svg>/g, "");
+  assert.match(html, /<nav class="tabbar" aria-label="Tabs"><a href="\/queue" aria-current="page">Queue<\/a><a href="\/tasks" aria-current="false">Tasks<\/a><\/nav>/);
+  assert.ok(!html.includes('href="/runs"'));
+  assert.ok(!html.includes('aria-label="Runs"'), "the Runs panel never opens in the tree");
 });
 
 test("a list sits in its place in the tree", (t) => {

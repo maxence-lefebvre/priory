@@ -137,6 +137,8 @@ pub(crate) fn plan(
             Some(format!("task {task} holds after its turn"))
         } else if trigger == crate::stall::TRIGGER {
             Some(format!("task {task} is the sweeper"))
+        } else if trigger == crate::jam::TRIGGER {
+            Some(format!("task {task} is the jam agent"))
         } else if own_rank <= head_rank {
             Some(format!("task {task} is in band {own_band}"))
         } else if stopped {
