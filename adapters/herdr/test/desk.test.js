@@ -452,6 +452,40 @@ test("a note's row shows its title on one line with Read, and Enter opens its pa
   assert.deepEqual(herdr.overlays, [], "Read closes the popup");
 });
 
+test("a note's popup takes the focus, and Escape closes it", async () => {
+  const { draw, keydown, context } = await import("./kit.js");
+  const note = { ...data.desk.items[0], id: 12, what: "notify: PR 7 is green", note: { title: "PR 7 is green", text: "It waits.", source: "notify" } };
+  const { panel, cx, herdr } = await deskPanel([], { ...data.desk, items: [...data.desk.items, note] });
+  panel.selected = "report:12";
+  keydown(draw(panel, cx), "priory-desk", "enter");
+  assert.equal(herdr.overlays.length, 1, "Enter opens the popup");
+
+  const { default: Desk } = await import("../mods/priory-desk/main.js");
+  herdr.props = { overlay: "overlay-1" };
+  const popup = new Desk();
+  const pcx = context();
+  popup.init({}, pcx);
+  assert.equal(herdr.focused, popup.focus, "the popup holds the focus");
+  keydown(draw(popup, pcx), "note-popup", "escape");
+  assert.deepEqual(herdr.overlays, [], "Escape closes the popup");
+});
+
+test("a note read elsewhere closes its open popup at the desk's next read", async () => {
+  const { draw, keydown, settle } = await import("./kit.js");
+  const note = { ...data.desk.items[0], id: 12, what: "notify: PR 7 is green", note: { title: "PR 7 is green", text: "It waits.", source: "notify" } };
+  const { panel, cx, herdr } = await deskPanel([], { ...data.desk, items: [...data.desk.items, note] });
+  panel.selected = "report:12";
+  keydown(draw(panel, cx), "priory-desk", "enter");
+  herdr.wake();
+  await settle();
+  assert.equal(herdr.overlays.length, 1, "a read that still lists the note keeps its popup");
+
+  herdr.replies.desk = { ...data.desk, revision: data.desk.revision + 5 };
+  herdr.wake();
+  await settle();
+  assert.deepEqual(herdr.overlays, [], "the popup closes once its note leaves the desk");
+});
+
 test("a report from an older daemon has no note: its row shows its line, and the popup shows it as one paragraph", () => {
   const row = deskModel(data, { now }).sections("needs")[1].rows[0];
   assert.equal(row.text, "ci: 1 report to read: merges this week");

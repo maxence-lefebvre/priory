@@ -223,9 +223,11 @@ function itemActs(item, revision, prefix) {
 // The note a Notes row opens, by inbox seq, and the control that opened it, which takes the focus back.
 const opened = store(null);
 export const openNote = (item, event) => opened.set({ id: item.id, from: event.currentTarget });
+// Where the focus goes once a note closes: its opener, else the note now in its place, else the Desk heading.
+export const noteFocus = (from, at, rows, heading) => (from?.isConnected ? from : rows[Math.min(at, rows.length - 1)] ?? heading);
 
 // A note's task key, or its source, and its runner, for its row and its modal.
-const NoteFrom = ({ item, note }) => <>{note.key ? (item.task ? <a className="mono" href={`/tasks/${item.task}`}>{taskLabel(note.key)}</a> : <span className="mono">{taskLabel(note.key)}</span>) : null}
+const NoteFrom = ({ item, note, Key = item.task ? "a" : "span" }) => <>{note.key ? <Key className="mono" href={item.task && `/tasks/${item.task}`}>{taskLabel(note.key)}</Key> : null}
   {note.runner ? <span>{`on ${note.runner}`}</span> : null}{note.from ? <span>{note.from}</span> : null}</>;
 
 // The title a note's row shows on one line; a click or Enter opens the note.
@@ -246,16 +248,20 @@ const NoteRow = memo(function NoteRow({ item, revision }) {
 const NoteSheet = memo(function NoteSheet({ reports, revision, tasks }) {
   const open = useStore(opened);
   const dialog = useRef(null);
-  const item = open && reports.find((report) => report.id === open.id);
+  const found = reports.findIndex((report) => report.id === open?.id);
+  const item = reports[found];
+  // The open note's place, kept once it leaves, so the note after it takes the focus.
+  const at = useRef(0);
   useEffect(() => {
     const sheet = dialog.current;
+    if (item) at.current = found;
     if (item && !sheet.open) sheet.showModal();
     if (!item && sheet.open) sheet.close();
   });
   // A tap on the scrim, outside the sheet's box, closes it; closing hands focus back to the row.
   const closed = () => {
     opened.set(null);
-    open?.from?.focus();
+    noteFocus(open?.from, at.current, document.querySelectorAll(".note-open"), document.querySelector("[aria-label=Desk] h1"))?.focus();
   };
   const note = item ? noteView(item) : null;
   return (

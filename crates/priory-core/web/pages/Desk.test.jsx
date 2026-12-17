@@ -13,7 +13,7 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { DeskList, DeskPage, DeskPreview, openNote, watchLooks } = await import("./Desk.jsx");
+const { DeskList, DeskPage, DeskPreview, noteFocus, openNote, watchLooks } = await import("./Desk.jsx");
 const { cache: liveCache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { answers, leaveCard, pressOption } = await import("./Asks.jsx");
@@ -93,6 +93,15 @@ test("a phone Desk lists each note as its title on one line, and an open note sh
   assert.deepEqual([...sheet.matchAll(/<p>(.*?)<\/p>/g)].map((match) => match[1]), ["PR 7 passed every check.", "It waits for a review.", "No answer is needed."]);
   assert.match(sheet, /<a class="btn secondary" href="\/tasks\/9">Open task<\/a>.*<button type="button" id="note-row-report-9" class="btn secondary act" aria-disabled="false">Read<\/button>/);
   openNote({ id: null }, { currentTarget: null });
+});
+
+test("a closed note gives the focus back to its row, else to the note now in its place, else to the Desk heading", () => {
+  const opener = { isConnected: true }, gone = { isConnected: false }, heading = { name: "Desk" };
+  const rows = [{ name: "note 1" }, { name: "note 3" }];
+  assert.equal(noteFocus(opener, 1, rows, heading), opener, "Close or Esc returns to the row that opened it");
+  assert.equal(noteFocus(gone, 1, rows, heading), rows[1], "Read moves to the note after the one read");
+  assert.equal(noteFocus(gone, 2, rows, heading), rows[1], "Read of the last note moves to the note before it");
+  assert.equal(noteFocus(gone, 0, [], heading), heading, "Read of the only note moves to the Desk heading");
 });
 
 test("a wide Desk lists each report its count names as a row of its table", (t) => {

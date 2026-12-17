@@ -88,6 +88,8 @@ export default class PrioryDesk extends View {
   init(_props, cx) {
     /** @type {{ desk: any, asks: any, tasks: any, queue: any, memories: any } | null} */
     this.data = null;
+    /** @type {{ id: string, seq: number } | null} the note popup this desk opened, which closes once its note is read */
+    this.popup = null;
     /** @type {{ pattern: string, url: string }[]} */
     this.links = [];
     this.error = /** @type {string | null} */ (null);
@@ -128,6 +130,8 @@ export default class PrioryDesk extends View {
     this.opened = this.overlay ? shared("priory.note.open") : null;
     if (this.overlay) {
       this.theme = this.opened?.theme ?? "graphite";
+      // An overlay gets no "focus" command: it takes the focus itself, so Escape reaches on_key_down.
+      this.focus.focus();
       return;
     }
     // herdr-app check runs init for real: no priory call, and above all no `priory seen`.
@@ -165,6 +169,11 @@ export default class PrioryDesk extends View {
         if (chain !== this.chain) return null;
         this.shown = read;
         this.data = { desk, asks, tasks, queue, memories };
+        // A popup whose note left the desk, read here or anywhere else, closes.
+        if (this.popup && !desk.items.some((/** @type {any} */ item) => item.kind === "report" && item.id === this.popup?.seq)) {
+          closeOverlay(this.popup.id);
+          this.popup = null;
+        }
         this.adding.offer(addChoices(queue, tasks.tasks));
         this.error = null;
         cx.notify();
@@ -286,7 +295,7 @@ export default class PrioryDesk extends View {
   /** @param {Row} row */
   openNote(row) {
     setShared("priory.note.open", { ...row.opened, theme: this.theme, at: Date.now() });
-    openOverlay({ mod: "priory-desk", kind: "popup", width: 420, height: 480 });
+    this.popup = { id: openOverlay({ mod: "priory-desk", kind: "popup", width: 420, height: 480 }), seq: row.report };
   }
 
   /** The popup of the note the desk shared: its title, task, age, paragraphs, Open task and Read. @param {Ui} ui */
