@@ -60,10 +60,10 @@ test("Running lists each live run with its band, step, runner and age, opening i
   const queue = { ...QUEUE, running: RUNNING };
   const wide = draw(t, QueueList, { href: "/queue", data: { [K("queue")]: queue } });
   assert.match(wide, new RegExp(`${head("running", "Running", 2)}</h2><div id="queue-running-body"><table class="tbl qrun"><thead><tr><th><span class="sr">State</span></th><th>Task</th><th>Title</th><th>Band</th><th>Step</th><th>Runner</th><th class="r">Running for</th></tr></thead>`));
-  assert.match(wide, /<tr data-href="\/tasks\/3#runs"><td><span class="tile [^"]*" role="img" aria-label="running">.*?<\/span><\/td><td class="mono"><a href="\/tasks\/3#runs" title="run 31">ENG-3<\/a><\/td><td>Fix the flaky checkout test<\/td><td>today<\/td><td>build<\/td><td class="mono">desk<\/td><td class="r"><time dateTime="2026-11-25T10:00:00Z"/);
+  assert.match(wide, /<tr data-href="\/tasks\/3#run-31"><td><span class="tile [^"]*" role="img" aria-label="running">.*?<\/span><\/td><td class="mono"><a href="\/tasks\/3#run-31" title="run 31">ENG-3<\/a><\/td><td>Fix the flaky checkout test<\/td><td>today<\/td><td>build<\/td><td class="mono">desk<\/td><td class="r"><time dateTime="2026-11-25T10:00:00Z"/);
   assert.match(wide, /<td>later<\/td><td>plan<\/td><td class="mono"><\/td>/);
   const phone = draw(t, QueuePage, { href: "/queue", size: "compact", data: { [K("queue")]: queue } });
-  assert.match(phone, /<div class="row" data-href="\/tasks\/3#runs"><span class="tile [^"]*" role="img" aria-label="running">.*?<span class="l1"><a class="mono" href="\/tasks\/3#runs" title="run 31">ENG-3<\/a><span>build<\/span><span>band today<\/span><span class="age"><time [^>]*>[^<]+<\/time><\/span><\/span><span class="l2 r">Fix the flaky checkout test<\/span><span class="l3">on desk<\/span><\/div>/);
+  assert.match(phone, /<div class="row" data-href="\/tasks\/3#run-31"><span class="tile [^"]*" role="img" aria-label="running">.*?<span class="l1"><a class="mono" href="\/tasks\/3#run-31" title="run 31">ENG-3<\/a><span>build<\/span><span>band today<\/span><span class="age"><time [^>]*>[^<]+<\/time><\/span><\/span><span class="l2 r">Fix the flaky checkout test<\/span><span class="l3">on desk<\/span><\/div>/);
   assert.match(phone, /title="run 32">ENG-4<\/a><span>plan<\/span><span>band later<\/span><span class="age"><time [^>]*>[^<]+<\/time><\/span><\/span><span class="l2 r"><\/span><\/div>/);
 });
 
@@ -91,6 +91,8 @@ test("each empty section says what it waits for, and the factory reads idle only
   assert.match(busy, /<div id="queue-waiting-body"><p class="empty">Nothing waits. A new task starts as soon as a runner has room.<\/p><\/div>/);
   assert.match(busy, /<div id="queue-up_next-body"><p class="empty">Nothing is queued or scheduled to run next.<\/p><\/div>/);
   const idle = draw(t, QueueList, { href: "/queue", data: { [K("queue")]: empty } });
+  const midStep = draw(t, QueueList, { href: "/queue", data: { [K("queue")]: { ...empty, busy: { running: 1, blocked: 0 } } } });
+  assert.match(midStep, /<div id="queue-running-body"><p class="empty">No agent runs on this runner now, but the factory is not idle: 1 running at a step with no agent, 0 blocked.<\/p>/);
   assert.match(idle, /<div id="queue-running-body"><p class="empty">The factory is idle: no task runs or waits. Add a task, or wait for the next schedule below.<\/p><\/div>/);
   assert.match(draw(t, QueueList, { href: "/queue", data: { [K("queue")]: QUEUE } }), /<div id="queue-running-body"><p class="empty">No task runs on this runner now. The first waiting task starts when a runner has room.<\/p>/);
   assert.match(idle, /<div id="queue-held-body"><p class="empty">No task is held. A task waits here while a person or a condition holds it.<\/p><\/div>/);

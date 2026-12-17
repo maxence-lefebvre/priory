@@ -80,8 +80,10 @@ order they start, with why each one waits. Its Move menu moves a task to the top
 one, or to another band, as `priory move` does. `priory queue` prints the same queue.
 
 Running lists every runner's live runs: another runner's run opens a search for its task's key. When
-none runs, Running says so for this runner, or for every runner on a view-only machine. It says the
-factory is idle only when no task runs, waits, is held or is asleep, and every runner was heard from.
+none runs, Running says so for this runner, or for every runner on a view-only machine. It counts the
+tasks in state `running` with no live run, such as at a script or gate step, and the `blocked` ones. It
+says the factory is idle only when no task is running or blocked, none waits, is held or is asleep, and
+every runner was heard from.
 
 ![The queue on a 1440 px screen in light mode: the Running section with the live run's task, band, step, runner and age, then Waiting with the bands today and later, each task with its place, state, key, title, why it waits and a Move button, then Up next, Held and a closed Last day.](../images/web-view-queue-1440-light.png)
 

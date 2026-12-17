@@ -1399,6 +1399,16 @@ pub fn queue(
         })
         .collect::<Vec<_>>();
     append(&mut running, Value::from(live));
+    // A task can run or block with no live run, at a script or gate step, so count tasks by state.
+    let busy = |state: &str| -> rusqlite::Result<usize> {
+        let own: i64 = db.query_row(
+            "SELECT count(*) FROM tasks WHERE state = ?1",
+            [state],
+            |row| row.get(0),
+        )?;
+        Ok(own as usize + crate::runners::remote_tasks_in(db, &[state], None)?.len())
+    };
+    let busy = json!({ "running": busy("running")?, "blocked": busy("blocked")? });
     let mut ended = rows(
         db,
         &format!(
@@ -1441,6 +1451,7 @@ pub fn queue(
         "waiting": waiting,
         "asleep": asleep,
         "running": running,
+        "busy": busy,
         "ended": ended,
         "view_only": db.query_row("SELECT EXISTS (SELECT 1 FROM view_only)", [], |row| row.get::<_, bool>(0))?,
         "unheard": unheard(db, runners, now)?,
@@ -2712,6 +2723,22 @@ mod tests {
                 "band": "today", "step": "build", "agent": "claude",
                 "started": "2026-12-16T10:00:00Z" }])
         );
+    }
+
+    #[test]
+    fn the_queue_counts_running_and_blocked_tasks_that_have_no_live_run() {
+        let db = viewing_a_desk_run(10);
+        db.execute_batch(
+            "DELETE FROM remote_runs;
+             INSERT INTO tasks (key, workflow, step, state, trigger, source)
+               VALUES ('gate', 'w', 'checks', 'running', 'manual', 'cli'),
+                      ('stuck', 'w', 'build', 'blocked', 'manual', 'cli');",
+        )
+        .unwrap();
+        let queue = queue_of(&db);
+
+        assert_eq!(queue["running"], json!([]));
+        assert_eq!(queue["busy"], json!({ "running": 2, "blocked": 1 }));
     }
 
     #[test]

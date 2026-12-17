@@ -45,14 +45,17 @@ function parked(queue) {
 
 /**
  * The Running section's text when no run is live. A runner speaks for itself, a view-only machine
- * for the runners it hears from. Only when every runner is heard from and none runs or holds a task
- * is the factory idle. A daemon from before `view_only` and `unheard` reads as a runner. @param {any} queue
+ * for the runners it hears from. Only when every runner is heard from and no task runs, is blocked,
+ * waits or is held is the factory idle. A daemon from before `view_only` and `unheard` reads as a runner. @param {any} queue
  */
 export function idleText(queue) {
   const where = queue.view_only ? "on any runner" : "on this runner";
   const unheard = queue.unheard ?? [];
   if (queueBands(queue).length) return `No task runs ${where} now. The first waiting task starts when a runner has room.`;
   if (unheard.length) return `No task runs ${where} now. This machine has not heard from ${names(unheard)} lately, so ${unheard.length === 1 ? "it" : "they"} may still run tasks.`;
+  // A task runs with no live run at a script or gate step, and a blocked task waits for its answer.
+  const { running = 0, blocked = 0 } = queue.busy ?? {};
+  if (running || blocked) return `No agent runs ${where} now, but the factory is not idle: ${running} running at a step with no agent, ${blocked} blocked.`;
   const waits = parked(queue);
   if (waits) return `No task runs ${where} now. ${waits}`;
   return "The factory is idle: no task runs or waits. Add a task, or wait for the next schedule below.";

@@ -70,13 +70,16 @@ test("a capped lane reads its live runs against the cap in force, then the cap a
   assert.equal(laneCap({ ...lane, window: null }).cap, "max_running 2");
 });
 
-test("the factory reads idle only when every runner is heard from and none runs, waits or holds a task", () => {
+test("the factory reads idle only when every runner is heard from and no task runs, is blocked, waits or is held", () => {
   const none = { bands: ["now"], waiting: [], asleep: [], running: [] };
   const idle = "The factory is idle: no task runs or waits. Add a task, or wait for the next schedule below.";
   assert.equal(idleText(none), idle);
   assert.equal(idleText({ ...none, view_only: true, unheard: [] }), idle);
   assert.equal(idleText({ ...none, unheard: ["laptop", "server", "desk"] }), "No task runs on this runner now. This machine has not heard from laptop, server and desk lately, so they may still run tasks.");
   assert.equal(idleText({ ...none, view_only: true, waiting: [{ state: "queued", band: "now" }] }), "No task runs on any runner now. The first waiting task starts when a runner has room.");
+  assert.equal(idleText({ ...none, busy: { running: 1, blocked: 0 } }), "No agent runs on this runner now, but the factory is not idle: 1 running at a step with no agent, 0 blocked.");
+  assert.equal(idleText({ ...none, view_only: true, busy: { running: 2, blocked: 1 }, asleep: [{}] }), "No agent runs on any runner now, but the factory is not idle: 2 running at a step with no agent, 1 blocked.");
+  assert.equal(idleText({ ...none, busy: { running: 0, blocked: 0 } }), idle);
   assert.equal(idleText({ ...none, asleep: [{}] }), "No task runs on this runner now. 1 task waits for a person or a condition: 1 asleep.");
   assert.equal(noneWaitText({ ...none, waiting: [{ state: "held" }, { state: "held" }] }), "No task waits for room. 2 tasks wait for a person or a condition: 2 held.");
   assert.equal(noneWaitText(none), "Nothing waits. A new task starts as soon as a runner has room.");

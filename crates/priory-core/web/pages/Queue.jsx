@@ -6,6 +6,7 @@ import { actionNote, onRoom } from "../desk.js";
 import { searchOf } from "../frame.js";
 import { QUEUE_SECTIONS, closedSections, idleText, keepClosed, laneCap, moveOptions, noneWaitText, queueBands, waitReason } from "../queue.js";
 import { go } from "../router.js";
+import { runHref } from "../runs.js";
 import { post, refuse } from "../session.js";
 import { store } from "../store.js";
 import { elsewhere, rowKey, runKey, taskHref, taskLabel } from "../tasks.js";
@@ -136,7 +137,6 @@ const TasksOr = ({ tasks, empty }) => (tasks.length ? <TaskRows tasks={tasks} />
 
 // A live run opens its task at the newest run, which is this one: a run has no page of its own.
 // Another runner's run has no task id here, so it opens a search for its key.
-export const runHref = (run) => (run.task == null ? taskHref(null, run.key) : `/tasks/${run.task}#runs`);
 const RunKey = ({ run, cell }) => <a className={cell ? undefined : "mono"} href={runHref(run)} title={run.task == null ? `run ${run.run} on ${run.runner}` : `run ${run.run}`}>{taskLabel(run.key)}</a>;
 
 const RunningRows = memo(function RunningRows({ running, wide }) {
