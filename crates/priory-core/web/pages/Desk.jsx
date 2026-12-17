@@ -1,9 +1,9 @@
 // The Desk (DESIGN.md, Desk): what needs a person, the one next thing and Up next,
 // by saved view. A wide Desk draws a table; a phone's ends with the Answer capsule.
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef } from "react";
 import { askHeading, cardOptions, routedMark, runnerOf } from "../asks.js";
 import { asked, cache, deskShownAt, refresh } from "../data.js";
-import { actionNote, autopilotView, batchParts, capsuleWords, countHead, countWords, deskModel, dueParts, folds, nextLink, onRoom, plural, rowAction, taskRepo } from "../desk.js";
+import { actionNote, autopilotView, batchParts, capsuleWords, countHead, countWords, deskModel, dueParts, nextLink, noteView, onRoom, plural, rowAction, taskRepo } from "../desk.js";
 import { DESK_VIEWS } from "../frame.js";
 import { role } from "../icons.js";
 import { droppedNote, unheardNote, unroutedNote } from "../inbox.js";
@@ -220,8 +220,61 @@ function itemActs(item, revision, prefix) {
   return rowAction(item, revision) ? <RowActs item={item} revision={revision} prefix={prefix} /> : null;
 }
 
+// The note a Notes row opens, by inbox seq, and the control that opened it, which takes the focus back.
+const opened = store(null);
+export const openNote = (item, event) => opened.set({ id: item.id, from: event.currentTarget });
+// Where the focus goes once a note closes: its opener, else the note now in its place, else the Desk heading.
+export const noteFocus = (from, at, rows, heading) => (from?.isConnected ? from : rows[Math.min(at, rows.length - 1)] ?? heading);
+
+// A note's task key, or its source, and its runner, for its row and its modal.
+const NoteFrom = ({ item, note, Key = item.task ? "a" : "span" }) => <>{note.key ? <Key className="mono" href={item.task && `/tasks/${item.task}`}>{taskLabel(note.key)}</Key> : null}
+  {note.runner ? <span>{`on ${note.runner}`}</span> : null}{note.from ? <span>{note.from}</span> : null}</>;
+
+// The title a note's row shows on one line; a click or Enter opens the note.
+const NoteTitle = ({ item, note }) => <button type="button" className="note-open" aria-haspopup="dialog" onClick={(event) => openNote(item, event)}>{note.title}</button>;
+
+const NoteRow = memo(function NoteRow({ item, revision }) {
+  const note = noteView(item);
+  return (
+    <div className="row note-row">
+      <Tile state="queued" />
+      <span className="l1"><NoteFrom item={item} note={note} /><span>note</span><span className="age"><Time iso={item.since} /></span></span>
+      <span className="l2"><NoteTitle item={item} note={note} /></span>{itemActs(item, revision, "")}</div>
+  );
+});
+
+// The note open (DESIGN.md, Desk): its whole text in paragraphs, Open task and Read. It closes once
+// the note leaves the desk, so a Read here or anywhere else closes it.
+const NoteSheet = memo(function NoteSheet({ reports, revision, tasks }) {
+  const open = useStore(opened);
+  const dialog = useRef(null);
+  const found = reports.findIndex((report) => report.id === open?.id);
+  const item = reports[found];
+  // The open note's place, kept once it leaves, so the note after it takes the focus.
+  const at = useRef(0);
+  useEffect(() => {
+    const sheet = dialog.current;
+    if (item) at.current = found;
+    if (item && !sheet.open) sheet.showModal();
+    if (!item && sheet.open) sheet.close();
+  });
+  // A tap on the scrim, outside the sheet's box, closes it; closing hands focus back to the row.
+  const closed = () => {
+    opened.set(null);
+    noteFocus(open?.from, at.current, document.querySelectorAll(".note-open"), document.querySelector("[aria-label=Desk] h1"))?.focus();
+  };
+  const note = item ? noteView(item) : null;
+  return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- Esc and Close do the same by keyboard
+    <dialog ref={dialog} className="sheet note-sheet" aria-labelledby="note-title" onClose={closed} onClick={(event) => { if (event.target === dialog.current) dialog.current.close(); }}>{note ? <>
+      <div className="shead"><h2 id="note-title">{note.title}</h2><button type="button" className="ghost" aria-label="Close" onClick={() => dialog.current.close()}><Icon name="x" size="s20" /></button></div>
+      <p className="l1"><NoteFrom item={item} note={note} /><Time iso={item.since} /></p>
+      <div className="note-body">{note.paragraphs.map((text, at) => <p key={at}><Linked text={text} repo={taskRepo(tasks, item.task)} /></p>)}</div>
+      <div className="acts">{item.task ? <a className="btn secondary" href={`/tasks/${item.task}`}>Open task</a> : null}<RowActs item={item} revision={revision} prefix="note-" /></div></> : null}</dialog>
+  );
+});
+
 const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
-  const [whole, setWhole] = useState(false);
   if (item.kind === "memories") return <MemoriesRow item={item} />;
   // An uncertain command, like an uncertain prompt, waits on a person to check what happened.
   const kind = ["prompt", "command"].includes(item.kind) ? "prompt" : ["blocked", "failed", "held", "batch"].includes(item.kind) ? item.kind : "queued";
@@ -233,8 +286,8 @@ const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
     <div className="row">
       <Tile state={kind} />
       <span className="l1">{key}<span>{item.step || ""}</span><span>{item.kind}</span>{item.task && item.kind !== "batch" ? <PrsTag task={{}} id={item.task} tasks={tasks} /> : null}<span className="age"><Time iso={item.since} /></span></span>
-      <span className={`l2 r t-${role(kind)}${whole ? " whole" : ""}`}><Linked text={line} repo={repo} /></span>{next ? <span className="l3"><Linked text={next} repo={repo} /></span> : null}
-      {item.kind === "report" && folds(line) ? <button type="button" className="ghost line-more" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? "Less" : "More"}</button> : null}{itemActs(item, revision, "")}</div>
+      <span className={`l2 r t-${role(kind)}`}><Linked text={line} repo={repo} /></span>{next ? <span className="l3"><Linked text={next} repo={repo} /></span> : null}
+      {itemActs(item, revision, "")}</div>
   );
 });
 
@@ -335,10 +388,11 @@ const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) 
       );
     }
     const repo = taskRepo(tasks, item.task);
+    const note = item.kind === "report" && noteView(item);
     return (
       <tr key={`${item.kind}-${item.id}`}>
-        <td><StateWord state={item.kind} /></td><td className="mono">{item.kind === "batch" ? <a href={`/batches/${item.id}`}>{taskLabel(item.key)}</a> : stoppedKind(item) ? <a href={`/tasks/${item.task}`} title={`task ${item.task}`}>{taskLabel(item.key)}</a> : taskLabel(item.key)}</td><td>{item.step || ""}</td>
-        <td className={`q full t-${role(item.kind)}`}>{item.task ? <PrsTag task={{}} id={item.task} tasks={tasks} /> : null}<span><Linked text={item.what} repo={repo} /></span><Fold>{itemActs(item, revision, "fold-")}</Fold></td><td className="recw">{itemActs(item, revision, "")}</td><td className="r"><Time iso={item.since} /></td></tr>
+        <td><StateWord state={item.kind} /></td><td className="mono">{note ? <NoteFrom item={item} note={note} /> : item.kind === "batch" ? <a href={`/batches/${item.id}`}>{taskLabel(item.key)}</a> : stoppedKind(item) ? <a href={`/tasks/${item.task}`} title={`task ${item.task}`}>{taskLabel(item.key)}</a> : taskLabel(item.key)}</td><td>{item.step || ""}</td>
+        <td className={`q full t-${role(item.kind)}`}>{note ? <NoteTitle item={item} note={note} /> : <>{item.task ? <PrsTag task={{}} id={item.task} tasks={tasks} /> : null}<span><Linked text={item.what} repo={repo} /></span></>}<Fold>{itemActs(item, revision, "fold-")}</Fold></td><td className="recw">{itemActs(item, revision, "")}</td><td className="r"><Time iso={item.since} /></td></tr>
     );
   };
   const todoLine = (item) => (
@@ -372,12 +426,13 @@ function NeedsMe({ model, data, wide, selected }) {
       {wide ? <DeskTable model={model} tasks={tasks} revision={desk.revision} selected={selected} /> : (
         <>
           {model.open.length ? <><div className="sec">Asks<span>oldest first</span></div>{model.open.map((ask) => <AskRow key={ask.id} ask={ask} current={String(ask.id) === selected} />)}</> : null}
-          {model.reports.length ? <><div className="sec">Notes<span>{model.reports.length}</span></div>{model.reports.map((item) => <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />)}</> : null}
+          {model.reports.length ? <><div className="sec">Notes<span>{model.reports.length}</span></div>{model.reports.map((item) => <NoteRow key={`${item.kind}-${item.id}`} item={item} revision={desk.revision} />)}</> : null}
           {model.stopped.length ? <><div className="sec">Stopped<span>{model.stopped.length}</span></div>{model.stopped.map((item) => <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />)}</> : null}
           {model.todos.length ? <><div className="sec">To-dos<span>{model.todos.length}</span></div>{model.todos.map((item) => <TodoRow key={item.id} item={item} />)}</> : null}
           {model.other.length ? <><div className="sec">Also waiting<span>{model.other.length}</span></div>{model.other.map((item) => <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />)}</> : null}
         </>
       )}
+      <NoteSheet reports={model.reports} revision={desk.revision} tasks={tasks} />
       <UpNext upNext={model.upNext} live={desk.revision !== undefined} />
       {model.asleep ? <><div className="sec" /><a className="row one" href="/?view=asleep"><Tile state="asleep" /><span>{`${plural(model.asleep, "task")} asleep on waits`}</span><span className="num">{model.asleep}</span><span className="chev"><Icon name="chevron-right" size="s15" /></span></a></> : null}
       {unrouted ? <CountRow href="/inbox?view=unrouted" state="queued" text={unrouted} n={counts.unrouted} /> : null}

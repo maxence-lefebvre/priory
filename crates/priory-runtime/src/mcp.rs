@@ -837,12 +837,12 @@ pub(crate) fn tools() -> Value {
         },
         {
             "name": "notify",
-            "description": "Tell a person news they should see soon and that needs no decision, such as a pull request that turned green. It puts the note on the desk and sends one notification with the title, never the text. Use ask instead when you need an answer. One note per task each 10 minutes. It does not end your turn.",
+            "description": "Tell a person news they should see soon and that needs no decision, such as a pull request that turned green. It puts the note on the desk and sends one notification with the title, never the text. The desk shows the title on one line; a click opens the text. Write the text for a phone: start with the answer or the state, write no preamble, and use short paragraphs of one idea each, at most three sentences, with a blank line between paragraphs. Use ask instead when you need an answer. One note per task each 10 minutes. It does not end your turn.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "title": text("The news in one line of at most 120 characters. The notification shows only this."),
-                    "text": text("Detail for the desk, in a few sentences."),
+                    "title": text("The news in one line of at most 80 characters. The desk row and the notification show only this."),
+                    "text": text("The whole note, in short paragraphs with a blank line between them."),
                 },
                 "required": ["title"],
                 "additionalProperties": false,

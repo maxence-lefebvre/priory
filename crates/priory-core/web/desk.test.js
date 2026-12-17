@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, countWords, memoryNote, memoryTag, capsuleWords, countHead, deskBanners, autopilotView, arrivalAsk, plural, taskRepo } from "./desk.js";
+import { noteView, nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, countWords, memoryNote, memoryTag, capsuleWords, countHead, deskBanners, autopilotView, arrivalAsk, plural, taskRepo } from "./desk.js";
 import { linked } from "./links.js";
 
 const why = "work stopped and waits on a person";
@@ -286,4 +286,10 @@ test("offline, the autopilot banner says what the last read showed and how old i
   assert.deepEqual(autopilotView(PILOT, IDLE, "2026-11-26T07:00:00Z", TIMES), {
     words: "Autopilot was on 4 min ago, until 08:00 (high, every lane).", label: "Turn off", busy: true, error: false,
   });
+});
+
+test("noteView gives a note's title and its paragraphs, and an older report's line as both", () => {
+  const note = { kind: "report", id: 4, key: null, what: "linear-sync: x", note: { title: "3 issues moved.", text: "3 issues moved.\n\n  ENG-12 lost its assignee.\n\n\n", source: "linear-sync", key: "cli:b", runner: "runner-b" } };
+  assert.deepEqual(noteView(note), { title: "3 issues moved.", paragraphs: ["3 issues moved.", "ENG-12 lost its assignee."], key: "cli:b", runner: "runner-b", from: "from linear-sync" });
+  assert.deepEqual(noteView({ kind: "report", id: 5, key: "ENG-5", what: "backup: done" }), { title: "backup: done", paragraphs: ["backup: done"], key: "ENG-5", runner: null, from: null });
 });

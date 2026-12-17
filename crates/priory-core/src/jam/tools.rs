@@ -265,8 +265,7 @@ fn note(
     runner: Option<&str>,
     now: Timestamp,
 ) -> rusqlite::Result<()> {
-    let title: String = title.chars().take(120).collect();
     let at = now.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
-    crate::notes::post(tx, task, &title, Some(why), runner, &at)?;
+    crate::notes::post(tx, task, title, Some(why), runner, &at)?;
     Ok(())
 }

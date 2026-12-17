@@ -72,8 +72,22 @@ export function rowAction(item, revision) {
   return null;
 }
 
-/** Whether a desk row's line runs past the two lines a phone row shows, so the row offers More. @param {string} line */
-export const folds = (line) => String(line ?? "").length > 90;
+/**
+ * A note's one-line title, the paragraphs its modal shows, split on blank lines, and where it
+ * came from (DESIGN.md, Desk). A report from an older daemon has no `note`: its line is both.
+ * @param {any} item
+ */
+export function noteView(item) {
+  const note = item.note ?? {};
+  const text = String((item.note ? note.text : item.what) ?? "");
+  return {
+    title: note.title ?? text,
+    paragraphs: text.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean),
+    key: item.key ?? note.key ?? null,
+    runner: note.runner ?? null,
+    from: note.source && note.source !== "notify" ? `from ${note.source}` : null,
+  };
+}
 
 /** Why a row action did not apply, for the note under the row. @param {string} label @param {number} status @param {any} body */
 export function actionNote(label, status, body) {

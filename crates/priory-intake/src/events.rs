@@ -1663,7 +1663,7 @@ pub struct NotifyPosted {
     pub runner: String,
     /// The key of the task that sent it.
     pub key: String,
-    /// The note's one-line title, at most 120 characters: the notification shows only this.
+    /// The note's one-line title, at most 80 characters: the desk row and the notification show only this.
     pub title: String,
     /// The note's detail, for the desk only, or null: at most 4,000 characters.
     pub text: Option<String>,

@@ -34,9 +34,10 @@ const INTAKE: &str = "intake";
 /// The longest report line, and the longest text of a note, in characters.
 pub(crate) const LINE_MAX: usize = 4_000;
 
-/// Stores one report line from `source` and returns its inbox sequence number. Refuses a line
-/// past `LINE_MAX` characters, so a person never reads a cut one.
-pub fn post(db: &Connection, source: &str, line: &str) -> Result<i64, String> {
+/// Stores one report line from `source`, with the one-line `title` its desk row shows, and returns
+/// its inbox sequence number. Refuses a line past `LINE_MAX` characters, so a person never reads a
+/// cut one, and a title past `TITLE_MAX`.
+pub fn post(db: &Connection, source: &str, line: &str, title: Option<&str>) -> Result<i64, String> {
     let valid = !source.is_empty()
         && source.len() <= 32
         && source
@@ -57,18 +58,39 @@ pub fn post(db: &Connection, source: &str, line: &str) -> Result<i64, String> {
             "the line has {count} characters, past the {LINE_MAX} a report keeps"
         ));
     }
-    report(db, source, line)?;
+    let title = title.map(str::trim);
+    if let Some(title) = title {
+        let count = title.chars().count();
+        if title.is_empty() || title.contains(['\n', '\r']) {
+            return Err("the title must be one line of text".into());
+        }
+        if count > crate::notes::TITLE_MAX {
+            return Err(format!(
+                "the title has {count} characters, past the {} a desk row shows",
+                crate::notes::TITLE_MAX
+            ));
+        }
+    }
+    insert(db, source, line, title)?;
     Ok(db.last_insert_rowid())
 }
 
 /// Stores one report line from `source`, which may be one of Priory's own sources, cut as `cut`.
 pub(crate) fn report(db: &Connection, source: &str, line: &str) -> Result<(), String> {
-    let line = cut(line);
+    insert(db, source, &cut(line), None)
+}
+
+/// Stores one report line from `source`, with its title when it has one.
+fn insert(db: &Connection, source: &str, line: &str, title: Option<&str>) -> Result<(), String> {
+    let data = match title {
+        Some(title) => serde_json::json!({ "line": line, "title": title }),
+        None => serde_json::json!({ "line": line }),
+    };
     db.execute(
         "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
          VALUES (lower(hex(randomblob(16))), ?1, ?2, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
-           json_object('line', ?3), '[]', 'report')",
-        params![REPORT, source, line],
+           ?3, '[]', 'report')",
+        params![REPORT, source, data.to_string()],
     )
     .map_err(|error| error.to_string())?;
     Ok(())
@@ -394,8 +416,8 @@ mod tests {
         let db = crate::state::memory();
         let full = "a".repeat(LINE_MAX);
 
-        post(&db, "backup", &full).unwrap();
-        let refused = post(&db, "backup", &format!("{full}b")).unwrap_err();
+        post(&db, "backup", &full, None).unwrap();
+        let refused = post(&db, "backup", &format!("{full}b"), None).unwrap_err();
 
         assert_eq!(unread(&db), [full]);
         assert!(refused.contains("4001 characters"), "{refused}");

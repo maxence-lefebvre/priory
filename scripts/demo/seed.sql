@@ -219,6 +219,11 @@ INSERT INTO inbox (id,type,subject,time,data,links,outcome) VALUES
 -- a report with a bare URL, as the daemon writes one when a landed change goes red
 INSERT INTO inbox (id,type,subject,time,data,links,outcome) VALUES
 ('landed-1','priory.report','priory',strftime('%Y-%m-%dT%H:%M:%SZ','now','-12 minutes'),'{"line":"landed wrong: acme/shop#198 of task 20 is red on main: deploy cancelled https://github.com/acme/shop/actions/runs/1001"}','[]','stored');
+-- a note an agent sent with notify, in short paragraphs: its row shows the title, and a click opens the rest
+INSERT INTO inbox (id,type,subject,time,data,links,outcome) VALUES
+('note-1','priory.report','notify',strftime('%Y-%m-%dT%H:%M:%SZ','now','-4 minutes'),json_object('task',4,'title','The order history endpoint pages by order id now',
+  'text','The order history endpoint pages by order id, as you chose. Pull request acme/shop#231 is open.'||char(10)||char(10)||'Two orders that share a second keep their order across pages. A test covers it.'||char(10)||char(10)||'The checks run now. I notify you again only if one fails.',
+  'line','The order history endpoint pages by order id now: The order history endpoint pages by order id, as you chose.'),'[]','report');
 -- two reports for the Reports page: an older one, and the newest with an open, an agreed and an applied pick and a thread
 INSERT INTO reports (task,revision,report,put) VALUES
 (20,1,json_object('date',date('now','-1 day'),'since',strftime('%Y-%m-%dT%H:%M:%SZ','now','-39 hours'),'greeting','Good morning','sections',json_array(
