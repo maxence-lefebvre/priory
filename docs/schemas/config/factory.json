@@ -195,6 +195,35 @@
       },
       "type": "object"
     },
+    "Ceiling": {
+      "oneOf": [
+        {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "number"
+        },
+        {
+          "additionalProperties": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "number"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri",
+              "sat",
+              "sun"
+            ]
+          },
+          "type": "object"
+        }
+      ]
+    },
     "Channel": {
       "description": "The releases the daemon installs.",
       "enum": [
@@ -1388,6 +1417,41 @@
       ],
       "type": "object"
     },
+    "Source": {
+      "additionalProperties": false,
+      "description": "A JSON file that holds the reading, and the fields that hold its parts.",
+      "properties": {
+        "at": {
+          "description": "The field of the reading's time in Unix seconds, such as `.at`.",
+          "pattern": "^(\\.[^.]+)+$",
+          "type": "string"
+        },
+        "file": {
+          "description": "The file, absolute or under `~/`.",
+          "pattern": "^(/|~/)",
+          "type": "string"
+        },
+        "resets": {
+          "description": "The field of the window's reset time in Unix seconds, if the file has one.",
+          "pattern": "^(\\.[^.]+)+$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "used": {
+          "description": "The field of the used percent, such as `.seven_day.used_percentage`.",
+          "pattern": "^(\\.[^.]+)+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "used",
+        "at"
+      ],
+      "type": "object"
+    },
     "Staged": {
       "additionalProperties": false,
       "description": "`[staged]`: the secrets a staged task's irreversible run gets in place of its agent's own, so\nthat run can hold a token that only reads.",
@@ -1404,6 +1468,14 @@
         "secrets"
       ],
       "type": "object"
+    },
+    "Stale": {
+      "description": "What a cap does without a fresh reading.",
+      "enum": [
+        "wait",
+        "start"
+      ],
+      "type": "string"
     },
     "Sweep": {
       "additionalProperties": false,
@@ -1601,20 +1673,45 @@
     },
     "UsageCap": {
       "additionalProperties": false,
-      "description": "One usage cap: new runs wait while the window's reading is at its ceiling or above, or stale.",
+      "description": "One usage cap: new runs wait while the window's reading is at today's ceiling or above, or\nstale unless `stale = \"start\"`.",
       "properties": {
         "ceiling": {
-          "description": "The percent of the window at which new runs wait, 1 to 100.",
-          "format": "double",
-          "maximum": 100,
-          "minimum": 1,
-          "type": "number"
+          "allOf": [
+            {
+              "$ref": "#/definitions/Ceiling"
+            }
+          ],
+          "description": "The percent of the window at which new runs wait, 1 to 100: one number, or one per weekday\nsuch as `{ tue = 20, fri = 80 }`."
+        },
+        "day_starts": {
+          "description": "When a budget day starts, `HH:MM` local time; `00:00` when unset.",
+          "pattern": "^([01]?[0-9]|2[0-3]):[0-5][0-9]$",
+          "type": "string"
         },
         "max_age": {
           "default": null,
-          "description": "How old a reading may be before new runs wait for a new one; 10m when unset, 1m at least.",
+          "description": "How old a reading may be before it is stale; 10m when unset, 1m at least.",
           "pattern": "^0*[1-9][0-9]*[smhd]$",
           "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Source"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the reading comes from instead of the Claude Code snapshot file."
+        },
+        "stale": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Stale"
+            }
+          ],
+          "description": "What a missing, unreadable or stale reading does: `wait` holds new runs, `start` holds\nnothing. `wait` when unset."
         },
         "when": {
           "anyOf": [
@@ -1731,7 +1828,6 @@
           "type": "array"
         },
         "hours": {
-          "default": null,
           "description": "The hours it applies, `HH:MM-HH:MM`, which may pass midnight; the whole day when unset.",
           "pattern": "^([01]?[0-9]|2[0-3]):[0-5][0-9]-([01]?[0-9]|2[0-3]):[0-5][0-9]$",
           "type": "string"
