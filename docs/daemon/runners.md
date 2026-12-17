@@ -289,11 +289,24 @@ the Tasks panels list each task another runner holds, from its claim: its key, i
 `last_seen`, and the workflow, band, lane and title of its request. A task whose hold is `ended`
 leaves the list.
 
-Only the owner and hold cross. The task's state, steps, runs and terminal stay on its runner, so its
-`id` is null and the row opens no page here. Priory does not know where the owner's view is: a
-runner file names no address, and each `priory serve` listens on loopback by default. The panels
-offer the actions of [Acting on another runner's task](#acting-on-another-runners-task) that the
-hold allows, and show the row's newest submission.
+The task's `id` stays null here, since its number is its runner's. Its row opens its page at
+`/tasks/<runner>:<key>`, which `/api/tasks/<runner>:<key>` serves from what crosses the log:
+
+- Each runner posts each of its tasks as `priory.task.posted` when a part its page shows changes:
+  its state, step, reason, TL;DR, results, asks or its Linear issue's newest event. It posts an
+  active task, and a task it posted before once more when it ends. A task that ended before the
+  runner first posted is never posted. Each post carries the task's brief, plan, results, asks,
+  steps, progress and pull request, with each text cut at 4 KB, a request or issue description at
+  20 KB, and only the newest 40 results, steps and asks.
+- Every other machine keeps the post with the highest `version` per runner and key.
+- The page adds the claim's hold, `last_seen`, generation and submissions, and the runs that runner
+  posted as `priory.run.posted`.
+
+The terminal stays on its runner: its screen never crosses the log. Priory does not know where the
+owner's view is: a runner file names no address, and each `priory serve` listens on loopback by
+default. So the page says where the terminal runs. The page and the panels offer the actions of
+[Acting on another runner's task](#acting-on-another-runners-task) that the hold allows, and show
+the newest submission.
 
 ## A machine that only views
 

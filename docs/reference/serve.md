@@ -28,6 +28,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/tasks?all=1` | `priory tasks --json` | `tasks`: an array of [tasks](#tasks), and `older` |
 | `/api/tasks?pr=RESOURCE` | | `tasks`: the active tasks that hold a pull request, else the done tasks `say` reopens on it. See [Tasks that hold a pull request](#tasks-that-hold-a-pull-request) |
 | `/api/tasks/{id}` | `priory task ID --json` | one [task in detail](#task-in-detail) |
+| `/api/tasks/{runner}:{key}` | | another runner's task, as [its page reads it](#another-runners-task-in-detail). `404` when no post or claim names it |
 | `/api/runs?all=1` | `priory runs --json` | `runs`: an array of [runs](#runs), newest first, and `older` |
 | `/api/runs?live=1` | | `runs`: the live [runs](#runs) only, newest first, with no `older`. It reads no trace, so each run's `outcome`, `model`, `tokens` and `usage` are null |
 | `/api/queue` | `priory queue --json` | an object: [Queue](#queue) |
@@ -759,10 +760,29 @@ And these objects:
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `brief` | object | `title` and `request`, the request's title and text, each null when it has none, `description`, the description of the issue the task came from, in Markdown and cut at 20,000 characters, or null, `url`, that issue's page, null without a description, `result`, the latest result of a step named `groom`, or null, `intent`, its trigger's [`intent`](triggers.md#intent-and-noop) or null, and `noop`, its trigger's no-op cases, `[]` with none |
+| `brief` | object | `title` and `request`, the request's title and text, each null when it has none, `description`, the description of the issue the task came from, in Markdown and cut at 20,000 characters, or null, `url`, that issue's page, null without a description, `result`, the latest result of a step named `groom`, or null, `intent`, its trigger's [`intent`](triggers.md#intent-and-noop) or null, and `noop`, its trigger's no-op cases, `[]` with none, and `issue_state`, the state the newest event of a `linear:` task's issue names, as `name` and `at`, or null |
 | `plan` | object or null | The latest result of a step named `plan`, or else of a step whose name starts with `plan-`, such as `plan-implementation`. A result has `run`, `step`, `outcome`, `summary`, `evidence`, `commit_sha` and `created`. When it is null, `progress` holds the plan the agent published |
 | `plan_file` | object or null | The plan the task's latest approval ask shows, as Priory stored it when that ask's revision was raised. It has `ask`, `revision`, `step`, `run` and `files`, one entry per document shown, each with `path`, `text` and `truncated`. `path` is the file it was read from, or null when `text` is the summary of `run`'s result. `text` holds at most the first 64 KB, and `truncated` is true when the file is longer. `comments` lists every [comment](../daemon/asks.md#comments-on-a-plan) on the ask, oldest revision first: `id`, `revision`, `file`, `first`, `last`, `quote`, `body`, `at` and `reply`, the agent's reply or null. `earlier_comments` lists the comments on the task's earlier asks the same way, each with its `ask`. Null when no ask approved a plan, when a later `plan` result replaced an answered ask's plan, and when another runner holds the task. That runner's open ask then carries its plan in [`asks`](#asks) |
 | `pull_request` | object or null | The latest pull request the task owns that has stored GitHub events: `repo`, `number`, `title`, `url`, `branch`, `base`, `head_sha` (each from the newest event that carries it), `state` (`open`, `closed` or `merged`; a reopened pull request stays `closed`, since the intake publishes no reopen event), `review` (the latest review's state, or null) and `checks`, the latest conclusion of each check run on the head: `name`, `conclusion` and `at` |
+
+## Another runner's task in detail
+
+`/api/tasks/{runner}:{key}` serves a task another runner holds, with `{key}` percent-encoded, as
+`/api/tasks/a:github%3Aowner%2Frepo%2342` for `github:owner/repo#42` on runner `a`. It reads the
+newest [`priory.task.posted`](events.md#priorytaskposted) of that key: its `key`, `workflow`,
+`step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`,
+`plan`, `results`, `asks`, `steps` and `pull_request`, as in [Task in detail](#task-in-detail),
+and `posted`, when that runner posted it. Then:
+
+| Field | Meaning |
+| ----- | ------- |
+| `id` | Null: the task's number is its runner's |
+| `runner`, `hold`, `last_seen`, `submissions` | From the claim, as [Tasks](#tasks) lists another runner's task |
+| `runs` | The runs that runner posted for the key, oldest first, as [Runs](#runs) lists them, each with `id`, its run number there |
+| `asks` | Each ask's `id` is `<runner>:<ask>`, which the ask writes take, and its `task` is null |
+
+Before the first post it serves the claim alone, as Tasks lists it. With `{runner}` this runner, it
+serves the task's own detail. See [runners.md](../daemon/runners.md#every-runners-tasks).
 
 ## Evidence
 
