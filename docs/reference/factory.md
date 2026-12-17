@@ -667,13 +667,16 @@ cache_write = 1.25
 ### `[caps.usage.<window>]`
 
 A ceiling on the Claude plan's usage, in percent of one window: `five_hour` or `seven_day`. New
-Claude runs wait while the reading is at the ceiling or above, or stale. See
+Claude runs wait while the reading is at today's ceiling or above, or stale. See
 [Usage caps](../daemon/spend.md#usage-caps).
 
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
-| `ceiling` | number | yes | | The percent of the window at which new runs wait, 1 to 100 | `40` |
-| `max_age` | duration | no | `"10m"` | How old a reading may be. Past it, new runs wait for a new one. `1m` at least | `"15m"` |
+| `ceiling` | number or table | yes | | The percent of the window at which new runs wait, 1 to 100. A table gives one percent per weekday, keyed `mon` to `sun`. A day the table leaves out takes the nearest earlier day's percent. `priory budget set` overrides it for one budget day | `40`, `{ tue = 20, fri = 80 }` |
+| `day_starts` | string | no | `"00:00"` | When a budget day starts, `HH:MM` in the runner's time zone. It picks the weekday of a `ceiling` table and ends a `priory budget set` | `"06:00"` |
+| `stale` | string | no | `"wait"` | What a missing, unreadable, malformed or stale reading does: `"wait"` holds new runs, `"start"` holds nothing | `"start"` |
+| `source` | table | no | the snapshot file | A JSON file to read instead of `~/.cache/over9k/usage/claude.json`: `file`, absolute or under `~/`; `used`, the field of the used percent; `at`, the field of the reading's time in Unix seconds; and optionally `resets`, the field of the window's reset time. A field is written `.seven_day.used_percentage` | `{ file = "~/usage.json", used = ".week.pct", at = ".at" }` |
+| `max_age` | duration | no | `"10m"` | How old a reading may be. Past it, the reading is stale. `1m` at least | `"15m"` |
 | `when` | table | no | always | When the cap holds. It takes the `days`, `hours` and `timezone` of a runner filter's [`when`](runners.md), in the runner's own time zone without `timezone`. Outside it, the cap holds nothing | `{ days = ["mon", "tue", "wed", "thu", "fri"], hours = "08:00-18:00" }` |
 
 ```toml
@@ -681,6 +684,17 @@ Claude runs wait while the reading is at the ceiling or above, or stale. See
 ceiling = 40
 max_age = "10m"
 when = { days = ["mon", "tue", "wed", "thu", "fri"], hours = "08:00-18:00" }
+```
+
+A weekly budget that grows each day of a week that resets on Tuesday at 06:00, and lets work start
+when no fresh reading exists:
+
+```toml
+[caps.usage.seven_day]
+ceiling = { tue = 20, wed = 40, thu = 60, fri = 80, mon = 97 }
+day_starts = "06:00"
+stale = "start"
+max_age = "30m"
 ```
 
 A usage cap needs no `prices.toml`.

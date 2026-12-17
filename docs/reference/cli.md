@@ -381,6 +381,16 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   `--for`, the pause also ends by itself. `TIME` is the next `HH:MM` on this machine's clock or an
   RFC 3339 instant, and `DURATION` a span such as `2h`. The end must be in the future and at most
   7 days away, and `pause` refuses both flags together. See [desk.md](../daemon/desk.md#pause).
+- `priory budget [DIR] [--json]`: prints one line per [usage cap](factory.md#capsusagewindow): its
+  reading, today's ceiling, and whether new runs wait, such as `seven_day: 41% used of today's
+  ceiling of 40%; new runs wait`. `--json` prints each cap as an object, with the fields of
+  `/api/queue`'s [`usage_caps`](serve.md#queue). It fails for a factory with no usage cap.
+- `priory budget set [DIR] PERCENT [--window five_hour|seven_day]`: sets today's ceiling of the
+  window's usage cap, `seven_day` without `--window`, until the next budget day starts at the cap's
+  `day_starts`. Then the cap's own `ceiling` applies again. `PERCENT` is 1 to 100. It works while
+  the daemon is stopped, and the daemon reads it at its next admission pass, so held tasks start
+  with no other command. A budget hold and [`priory pause`](../daemon/desk.md#pause) are apart: neither lifts the
+  other. See [spend.md](../daemon/spend.md#usage-caps).
 - `priory autopilot on [DIR] [--until TIME | --for DURATION] [--level high|medium] [--lane LANE]...`:
   lets the daemon answer eligible asks with their recommendation until it ends by itself. `TIME` is
   the next `HH:MM` in [`[autopilot] timezone`](factory.md#autopilot), or an RFC 3339 instant. Without

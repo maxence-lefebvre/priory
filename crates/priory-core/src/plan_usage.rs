@@ -2,17 +2,19 @@
 //! stale. See `docs/daemon/spend.md#usage-caps`.
 
 pub mod meters;
+pub mod overrides;
 pub(crate) mod probe;
 pub mod readings;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use overrides::Overrides;
 use priory_factory::factory::{Factory, Harness};
 use priory_factory::filters;
-use priory_factory::usage::{PlanWindow, UsageCap};
+use priory_factory::usage::{Ceiling, PlanWindow, Source, Stale, UsageCap};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// How far ahead of this machine's clock a reading's time may be before it is not trusted.
@@ -73,19 +75,52 @@ fn seconds(value: &Value) -> Option<Timestamp> {
     Timestamp::from_second(seconds as i64).ok()
 }
 
+/// The text of `path`, shown as `shown`, or why there is none.
+fn text(path: &Path, shown: &str) -> Result<String, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err(format!("{shown} is missing"))
+        }
+        Err(error) => Err(format!("{shown} cannot be read: {error}")),
+    }
+}
+
 /// The snapshot in `$HOME`, or why there is none.
 fn read() -> Result<Snapshot, String> {
     let home = std::env::var_os("HOME").ok_or("HOME is not set")?;
-    let path = PathBuf::from(home).join(SNAPSHOT);
     let shown = format!("~/{SNAPSHOT}");
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(format!("{shown} is missing"));
-        }
-        Err(error) => return Err(format!("{shown} cannot be read: {error}")),
-    };
+    let text = text(&PathBuf::from(home).join(SNAPSHOT), &shown)?;
     parse(&text).map_err(|error| format!("{shown} is not a usage snapshot: {error}"))
+}
+
+/// `window`'s reading from a cap's own `source` file, or why there is none.
+fn read_source(source: &Source, window: PlanWindow) -> Result<Snapshot, String> {
+    let shown = &source.file;
+    let path = match shown.strip_prefix("~/") {
+        Some(rest) => PathBuf::from(std::env::var_os("HOME").ok_or("HOME is not set")?).join(rest),
+        None => PathBuf::from(shown),
+    };
+    let document: Value = serde_json::from_str(&text(&path, shown)?)
+        .map_err(|error| format!("{shown} is not JSON: {error}"))?;
+    let at = source
+        .at
+        .read(&document)
+        .and_then(seconds)
+        .ok_or_else(|| format!("{shown} has no {} time in Unix seconds", source.at))?;
+    let resets_at = source
+        .resets
+        .as_ref()
+        .and_then(|field| field.read(&document))
+        .and_then(seconds);
+    let windows = source
+        .used
+        .read(&document)
+        .and_then(Value::as_f64)
+        .map(|used| (window, Reading { used, resets_at }))
+        .into_iter()
+        .collect();
+    Ok(Snapshot::Plan { at, windows })
 }
 
 /// What one cap says about new runs.
@@ -104,51 +139,166 @@ pub enum Verdict {
     Unbilled { notice: String },
 }
 
-/// The verdict of the cap on `window` at `now`, with times shown in `zone`.
-pub fn verdict(
+/// A cap's ceiling for the budget day of a moment.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Today {
+    pub ceiling: f64,
+    /// The end of the `priory budget set` override that gave the ceiling, if one did.
+    pub set_until: Option<Timestamp>,
+    /// When the next budget day starts.
+    pub next_day: Timestamp,
+}
+
+/// `cap`'s ceiling on `window` at `now`: an override that has not ended, else the cap's own for
+/// the budget day, read in `zone`.
+pub fn today(
+    window: PlanWindow,
+    cap: &UsageCap,
+    overrides: &Overrides,
+    now: Timestamp,
+    zone: &TimeZone,
+) -> Today {
+    let (day, next_day) = cap.day(now, zone);
+    match overrides.get(&window).filter(|set| set.until > now) {
+        Some(set) => Today {
+            ceiling: set.ceiling,
+            set_until: Some(set.until),
+            next_day,
+        },
+        None => Today {
+            ceiling: cap.ceiling.on(day),
+            set_until: None,
+            next_day,
+        },
+    }
+}
+
+/// One cap at one moment: today's ceiling, the fresh reading or why there is none, and the verdict.
+#[derive(Debug, PartialEq)]
+pub struct Status {
+    pub window: PlanWindow,
+    pub today: Today,
+    /// The fresh reading and its time, or why there is none.
+    pub reading: Result<(Timestamp, Reading), String>,
+    pub verdict: Verdict,
+}
+
+impl Status {
+    /// The status as `priory budget --json` and `/api/queue`'s `usage_caps` give it.
+    pub fn json(&self) -> Value {
+        let reading = self.reading.as_ref().ok();
+        let line = match (&self.verdict, &self.reading) {
+            (Verdict::Holds { desk, .. }, _) => Some(desk.clone()),
+            (Verdict::Unbilled { notice }, _) => Some(notice.clone()),
+            (Verdict::Open, Err(why)) => Some(format!("{why}; new runs start")),
+            (Verdict::Open, Ok(_)) => None,
+        };
+        serde_json::json!({
+            "window": self.window.name(),
+            "ceiling": self.today.ceiling,
+            "set_until": self.today.set_until.map(|until| until.to_string()),
+            "next_day": self.today.next_day.to_string(),
+            "used": reading.map(|(_, reading)| reading.used),
+            "at": reading.map(|(at, _)| at.to_string()),
+            "fresh": reading.is_some(),
+            "holds": matches!(self.verdict, Verdict::Holds { .. }),
+            "line": line,
+        })
+    }
+}
+
+/// The status of the cap on `window` at `now`, with today's ceiling `today` and times shown in
+/// `zone`.
+pub fn status(
+    window: PlanWindow,
+    cap: &UsageCap,
+    today: Today,
+    snapshot: &Result<Snapshot, String>,
+    now: Timestamp,
+    zone: &TimeZone,
+) -> Status {
+    let reading = fresh(window, cap, snapshot, now, zone);
+    let verdict = verdict(window, cap, &today, snapshot, &reading, now, zone);
+    Status {
+        window,
+        today,
+        reading,
+        verdict,
+    }
+}
+
+/// `window`'s reading in `snapshot` when it is fresh at `now`, else why it is not.
+fn fresh(
     window: PlanWindow,
     cap: &UsageCap,
     snapshot: &Result<Snapshot, String>,
+    now: Timestamp,
+    zone: &TimeZone,
+) -> Result<(Timestamp, Reading), String> {
+    let (at, windows) = match snapshot {
+        Err(cause) => return Err(format!("usage cap: no {window} reading: {cause}")),
+        Ok(Snapshot::Api) => return Err(format!("usage cap: no {window} reading: billed by use")),
+        Ok(Snapshot::Plan { at, windows }) => (*at, windows),
+    };
+    let Some(reading) = windows.get(&window) else {
+        return Err(format!("usage cap: no {window} reading"));
+    };
+    match too_old(window, reading, at, now, cap.max_age(), zone) {
+        Some(why) => Err(why),
+        None => Ok((at, *reading)),
+    }
+}
+
+fn verdict(
+    window: PlanWindow,
+    cap: &UsageCap,
+    today: &Today,
+    snapshot: &Result<Snapshot, String>,
+    reading: &Result<(Timestamp, Reading), String>,
     now: Timestamp,
     zone: &TimeZone,
 ) -> Verdict {
     if !cap.applies(now) {
         return Verdict::Open;
     }
-    let stale = |reason: String| Verdict::Holds {
-        desk: format!("{reason}; new runs wait for a new one"),
-        reason,
-        stale: true,
-    };
-    let (at, windows) = match snapshot {
-        Err(cause) => return stale(format!("usage cap: no {window} reading: {cause}")),
-        Ok(Snapshot::Api) => {
-            return Verdict::Unbilled {
-                notice: format!(
-                    "usage cap: {window} holds nothing: the account is billed by use, with no plan windows"
-                ),
+    if let Ok(Snapshot::Api) = snapshot {
+        return Verdict::Unbilled {
+            notice: format!(
+                "usage cap: {window} holds nothing: the account is billed by use, with no plan windows"
+            ),
+        };
+    }
+    let reading = match (reading, cap.stale) {
+        (Ok((_, reading)), _) => reading,
+        (Err(_), Stale::Start) => return Verdict::Open,
+        (Err(reason), Stale::Wait) => {
+            return Verdict::Holds {
+                desk: format!("{reason}; new runs wait for a new one"),
+                reason: reason.clone(),
+                stale: true,
             };
         }
-        Ok(Snapshot::Plan { at, windows }) => (*at, windows),
     };
-    let Some(reading) = windows.get(&window) else {
-        return stale(format!("usage cap: no {window} reading"));
-    };
-    if let Some(why) = too_old(window, reading, at, now, cap.max_age(), zone) {
-        return stale(why);
-    }
-    if reading.used < cap.ceiling {
+    if reading.used < today.ceiling {
         return Verdict::Open;
     }
+    let of = match (&cap.ceiling, today.set_until) {
+        (Ceiling::Fixed(_), None) => "its ceiling",
+        _ => "today's ceiling",
+    };
     let reason = format!(
-        "usage cap: {window} at {}% of its ceiling of {}%",
-        reading.used, cap.ceiling
+        "usage cap: {window} at {}% of {of} of {}%",
+        reading.used, today.ceiling
     );
+    let shown = |at: Timestamp| at.to_zoned(zone.clone()).strftime("%a %H:%M").to_string();
+    let next = cap.ceiling.on(cap.day(today.next_day, zone).0);
+    let rises = next > reading.used && reading.resets_at.is_none_or(|reset| today.next_day < reset);
     let until = match reading.resets_at {
-        Some(reset) => format!(
-            "the reset on {}",
-            reset.to_zoned(zone.clone()).strftime("%a %H:%M")
+        _ if rises => format!(
+            "{}, when the ceiling rises to {next}%",
+            shown(today.next_day)
         ),
+        Some(reset) => format!("the reset on {}", shown(reset)),
         None => "a reading below it".to_owned(),
     };
     Verdict::Holds {
@@ -198,22 +348,49 @@ pub fn caps(factory: &Factory) -> BTreeMap<PlanWindow, UsageCap> {
         .unwrap_or_default()
 }
 
-/// Each usage cap of the factory with its verdict now, from the newer of the reading Priory's runs
-/// or probe gave this machine's account and the snapshot in `$HOME`.
-pub fn verdicts(factory: &Factory) -> Vec<(PlanWindow, Verdict)> {
-    let caps = caps(factory);
+/// Each of `caps` with its status at `now`, from the newer of the reading Priory's runs or probe
+/// gave this machine's account and the cap's source: its `source` file, else the snapshot in
+/// `$HOME`. Today's ceilings read the overrides in Priory's `home`.
+pub fn statuses(
+    caps: &BTreeMap<PlanWindow, UsageCap>,
+    home: &Path,
+    now: Timestamp,
+    zone: &TimeZone,
+) -> Vec<Status> {
     if caps.is_empty() {
         return Vec::new();
     }
     let snapshot = read();
-    let stored = readings::stored(&priory_runtime::runtime::home(), &readings::account()).map(Ok);
-    let now = Timestamp::now();
-    let zone = TimeZone::system();
+    let stored = readings::stored(home, &readings::account()).map(Ok);
+    let overrides = overrides::read(home);
     caps.iter()
         .map(|(window, cap)| {
-            let source = readings::newest(*window, stored.as_ref(), &snapshot, now);
-            (*window, verdict(*window, cap, source, now, &zone))
+            let own = cap
+                .source
+                .as_ref()
+                .map(|source| read_source(source, *window));
+            let file = own.as_ref().unwrap_or(&snapshot);
+            let source = readings::newest(*window, stored.as_ref(), file, now);
+            let today = today(*window, cap, &overrides, now, zone);
+            status(*window, cap, today, source, now, zone)
         })
+        .collect()
+}
+
+/// Each usage cap of the factory with its verdict now.
+pub fn verdicts(factory: &Factory) -> Vec<(PlanWindow, Verdict)> {
+    let home = priory_runtime::runtime::home();
+    statuses(&caps(factory), &home, Timestamp::now(), &TimeZone::system())
+        .into_iter()
+        .map(|status| (status.window, status.verdict))
+        .collect()
+}
+
+/// Each usage cap of the factory as `/api/queue`'s `usage_caps` gives it, at `now`.
+pub fn shown(caps: &BTreeMap<PlanWindow, UsageCap>, home: &Path, now: Timestamp) -> Value {
+    statuses(caps, home, now, &TimeZone::system())
+        .iter()
+        .map(Status::json)
         .collect()
 }
 
@@ -252,8 +429,22 @@ mod tests {
         ))
     }
 
+    fn on(window: PlanWindow, cap: &UsageCap, snapshot: &Result<Snapshot, String>) -> Verdict {
+        on_with(window, cap, &Overrides::new(), snapshot)
+    }
+
+    fn on_with(
+        window: PlanWindow,
+        cap: &UsageCap,
+        overrides: &Overrides,
+        snapshot: &Result<Snapshot, String>,
+    ) -> Verdict {
+        let today = today(window, cap, overrides, now(), &TimeZone::UTC);
+        status(window, cap, today, snapshot, now(), &TimeZone::UTC).verdict
+    }
+
     fn of(cap: &UsageCap, snapshot: &Result<Snapshot, String>) -> Verdict {
-        verdict(PlanWindow::SevenDay, cap, snapshot, now(), &TimeZone::UTC)
+        on(PlanWindow::SevenDay, cap, snapshot)
     }
 
     fn reason(verdict: Verdict) -> String {
@@ -289,13 +480,7 @@ mod tests {
             reason(of(&cap, &snapshot(12.0, 60, -60))),
             "usage cap: no seven_day reading since its reset at 09:59"
         );
-        let five_hour = verdict(
-            PlanWindow::FiveHour,
-            &cap,
-            &snapshot(12.0, 60, 3600),
-            now(),
-            &TimeZone::UTC,
-        );
+        let five_hour = on(PlanWindow::FiveHour, &cap, &snapshot(12.0, 60, 3600));
         assert_eq!(reason(five_hour), "usage cap: no five_hour reading");
         let malformed = Err(parse("{").unwrap_err());
         assert!(reason(of(&cap, &malformed)).starts_with("usage cap: no seven_day reading: "));
@@ -343,6 +528,105 @@ mod tests {
         )];
         assert!(waits(&verdicts, Some(&Harness::ClaudeCode)).is_some());
         assert!(waits(&verdicts, Some(&Harness::Codex)).is_none());
+    }
+
+    #[test]
+    fn plan_usage_holds_at_the_ceiling_of_the_budget_day() {
+        // 2026-12-04 10:00 UTC is a Friday; Saturday and Sunday keep Friday's 80%.
+        let cap = cap(r#"{"ceiling": {"thu": 60, "fri": 40, "mon": 97}, "day_starts": "06:00"}"#);
+        assert_eq!(of(&cap, &snapshot(39.0, 60, 7 * 86400)), Verdict::Open);
+        assert_eq!(
+            of(&cap, &snapshot(41.0, 60, 7 * 86400)),
+            Verdict::Holds {
+                reason: "usage cap: seven_day at 41% of today's ceiling of 40%".into(),
+                desk: "usage cap: seven_day at 41% of today's ceiling of 40%; new runs wait for the reset on Fri 10:00".into(),
+                stale: false,
+            }
+        );
+    }
+
+    #[test]
+    fn plan_usage_says_when_the_next_budget_day_raises_the_ceiling() {
+        let cap = cap(r#"{"ceiling": {"fri": 40, "sat": 60}, "day_starts": "06:00"}"#);
+        let Verdict::Holds { desk, .. } = of(&cap, &snapshot(41.0, 60, 7 * 86400)) else {
+            panic!("the cap holds");
+        };
+        assert_eq!(
+            desk,
+            "usage cap: seven_day at 41% of today's ceiling of 40%; new runs wait for Sat 06:00, when the ceiling rises to 60%"
+        );
+    }
+
+    #[test]
+    fn plan_usage_takes_a_set_ceiling_until_it_ends() {
+        let cap = cap(r#"{"ceiling": 40}"#);
+        let set = |until: &str| {
+            Overrides::from([(
+                PlanWindow::SevenDay,
+                overrides::Override {
+                    ceiling: 60.0,
+                    until: until.parse().unwrap(),
+                },
+            )])
+        };
+        let reading = snapshot(41.0, 60, 3600);
+        let held = on_with(
+            PlanWindow::SevenDay,
+            &cap,
+            &set("2026-12-04T09:59:00Z"),
+            &reading,
+        );
+        assert!(matches!(held, Verdict::Holds { .. }));
+        let raised = set("2026-12-05T00:00:00Z");
+        assert_eq!(
+            on_with(PlanWindow::SevenDay, &cap, &raised, &reading),
+            Verdict::Open
+        );
+        let today = today(PlanWindow::SevenDay, &cap, &raised, now(), &TimeZone::UTC);
+        assert_eq!(today.ceiling, 60.0);
+        assert_eq!(
+            today.set_until,
+            Some("2026-12-05T00:00:00Z".parse().unwrap())
+        );
+    }
+
+    #[test]
+    fn plan_usage_with_stale_start_holds_nothing_without_a_fresh_reading() {
+        let cap = cap(r#"{"ceiling": 40, "stale": "start", "max_age": "5m"}"#);
+        assert_eq!(of(&cap, &snapshot(90.0, 301, 3600)), Verdict::Open);
+        assert_eq!(of(&cap, &Err("it is missing".into())), Verdict::Open);
+        assert!(matches!(
+            of(&cap, &snapshot(90.0, 60, 3600)),
+            Verdict::Holds { stale: false, .. }
+        ));
+    }
+
+    #[test]
+    fn plan_usage_reads_a_source_file_by_its_fields() {
+        let folder = std::env::temp_dir().join(format!("plan-usage-source-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("usage.json");
+        std::fs::write(
+            &file,
+            r#"{"meta": {"time": 1796224222}, "week": {"pct": 33.5}}"#,
+        )
+        .unwrap();
+        let source: Source = serde_json::from_value(serde_json::json!({
+            "file": file.to_str().unwrap(), "used": ".week.pct", "at": ".meta.time"
+        }))
+        .unwrap();
+        let read = read_source(&source, PlanWindow::SevenDay).unwrap();
+        let Snapshot::Plan { at, windows } = read else {
+            panic!("a plan snapshot");
+        };
+        assert_eq!(at.as_second(), 1796224222);
+        assert_eq!(windows[&PlanWindow::SevenDay].used, 33.5);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(
+            read_source(&source, PlanWindow::SevenDay)
+                .unwrap_err()
+                .ends_with("is missing")
+        );
     }
 
     proptest! {

@@ -821,6 +821,7 @@ image or a video `Content-Disposition: inline`. See [evidence.md](../daemon/evid
 | `running` | A live run, this runner's oldest first, then each other runner's run its posts say is live, while that runner is in the factory and its lease holds: `run`, `task` (null for another runner's run), `key`, `title`, `band` (its task's, null when unknown), `step`, `agent`, `runner` (the runner's name, null when this runner has none) and `started` |
 | `busy` | The tasks in state `running`, as `running`, and in state `blocked`, as `blocked`: this runner's, plus each other runner's its held messages name. A task runs with no live run at a script or gate step |
 | `ended` | A task done, failed or dropped in the last day, latest first: `id`, `key`, `title`, `workflow`, `step`, `state`, `reason`, `ended` |
+| `usage_caps` | Not a list of rows: one object per [usage cap](factory.md#capsusagewindow) of the factory, as `priory budget --json` prints it: `window`; `ceiling`, today's; `set_until`, the end of a `priory budget set`, else null; `next_day`, when the next budget day starts; `used` and `at`, the fresh reading and its time, both null without one; `fresh`; `holds`, whether new runs wait; and `line`, the desk line while it holds, why there is no fresh reading, or null. `[]` from `priory queue --json` without `DIR`. See [spend.md](../daemon/spend.md#usage-caps) |
 | `view_only` | `true` on a view-only machine |
 | `unheard` | The factory's other runners whose lease lapsed, by name: this machine does not know their runs or queue. `[]` without runners |
 
