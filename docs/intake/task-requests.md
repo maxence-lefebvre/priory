@@ -87,6 +87,32 @@ with `"triggers": ["agent-label"]`, then this request:
 The message id is the UUIDv5 of `factory.task.requested:{trigger}:{source}`, where `source` is the
 source event's id.
 
+## One task per issue
+
+A request about a Linear issue joins the active task that already owns the issue, whatever the
+request's key and source. So `priory request --key OPS-12 --issue ENG-7` and the Linear trigger
+that fires for ENG-7 give one task, in either order.
+
+A request is about the issue its `issue` field names, else the issue its key names, `linear:ENG-7`.
+A free-text key such as `cli:ENG-7` names no issue, and neither does a batch part's key, such as
+`linear:ENG-7.1`.
+
+A task owns an issue while it is active, that is not `done`, `failed` or `dropped`, and either of
+these holds:
+
+- Its key is `linear:ENG-7`, or a batch part of it, `linear:ENG-7.<part>`.
+- `priory request --issue ENG-7` created it.
+
+The request joins the oldest such task as a request of its own key would: the task hears the
+request, and the inbox records the request as `kept` (or `said` for the CLI's source event) with the
+reason `joined task <id>, which owns linear:ENG-7`. A request for another issue starts its own task.
+Once the owning task ends, the next request about the issue starts a new task. A batch's go still
+creates one task per part of an issue, since it creates them without requests (see
+[batches.md](../daemon/batches.md#split-issues)).
+
+In a factory of several runners, the claim of the request carries the issue, so the request joins
+the task on whichever runner holds it (see [runners.md](../daemon/runners.md#claims)).
+
 ## Fields the trigger sets
 
 | Field | From |
@@ -95,7 +121,7 @@ source event's id.
 | `team`, `project` | the Linear issue, for a Linear source only |
 | `repo` | `priory request --repo`, or a review request's pull request; otherwise the daemon uses the trigger's `repo`. A GitHub `owner/name`: the intake drops a review request whose repository is not, and a task whose `repo` is not blocks before its first run |
 | `hold` | the trigger's `hold`, or `priory request --hold` |
-| `issue` | `priory request --issue`. The daemon ties the task to that Linear issue (see [linear.md](linear.md#closed-issues)) |
+| `issue` | `priory request --issue`, or the source event's issue for a Linear source. A CLI request ties its task to that Linear issue (see [linear.md](linear.md#closed-issues)) |
 | `tldr` | `priory request --tldr`. The summarizer then skips the task (see [search.md](../daemon/search.md)) |
 | `relates` | `priory request` or `priory add --relates`. The daemon records each relation when it creates the task (see [relations.md](../daemon/relations.md)) |
 | `title`, `text`, `context`, `pre` | the trigger's `pre` script (see [pre.md](pre.md)) |

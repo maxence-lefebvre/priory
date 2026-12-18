@@ -73,6 +73,14 @@ A claim of a request that came before the key's last winning claim never wins, s
 reads the log late does not start a finished task over. Another request of the key that arrived
 while the claim was pending goes to the winner's task.
 
+A claim also names the Linear issue its request is about, such as `linear:ENG-7` (see
+[task-requests.md](../intake/task-requests.md#one-task-per-issue)). A claim loses while a claim of
+another key that has not ended holds the same issue, even when it is the first claim of its own
+key. Its request then joins the task of the runner that holds the issue, and is `elsewhere` on the
+other runners. A request whose issue another runner holds goes to that runner at once, with no
+claim. So `cli:OPS-12` about ENG-7 and `linear:ENG-7` give one task even when two runners claim
+them at the same time: every runner reads the claims in the same log order.
+
 A keep-busy pick names the runner that picked it, and only that runner claims its key.
 [runs.md](runs.md#several-runners-and-one-pool) explains how runners share a pool.
 

@@ -1,13 +1,10 @@
 use super::*;
 
-/// Reads the issue of `task`, when keep-busy picked it, again before its next step starts, and ends
-/// the task as a duplicate when someone else took the issue: an open pull request that is no work
-/// of a task of its key is linked to it, or, before the task holds a pull request, a person moved
-/// it to a started state. A pull request a task of its key opened, from the branch of such a task
-/// or a branch stacked on it, or based on one, is that task's own even before its GitHub event
-/// arrives. A pull request the task only waits on is not its own. True when it ended the task. A failed read lets the step start.
+/// Reads the issue of `task` again before its step starts: a keep-busy pick before each step, and a
+/// task that a tracker trigger started before its first run. True when it ended the task. A failed
+/// read lets the step start.
 pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> {
-    let key: Option<String> = db
+    let picked: Option<String> = db
         .query_row(
             "SELECT key FROM tasks WHERE id = ?1 AND key GLOB 'linear:*'
                AND EXISTS (SELECT 1 FROM picked_tasks WHERE picked_tasks.task = tasks.id)",
@@ -15,28 +12,25 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
             |row| row.get(0),
         )
         .optional()?;
-    let Some(issue) = key.as_deref().and_then(|key| key.strip_prefix("linear:")) else {
+    match picked {
+        Some(key) => duplicate(db, task, &key),
+        None => prestart(db, task),
+    }
+}
+
+/// Ends the picked `task` as a duplicate when someone else took its issue: an open pull request
+/// that is no work of a task of its `key` is linked to it, or, before the task holds a pull
+/// request, a person moved it to a started state. A pull request a task of its key opened, from
+/// the branch of such a task or a branch stacked on it, or based on one, is that task's own even
+/// before its GitHub event arrives. A pull request the task only waits on is not its own.
+fn duplicate(db: &mut Connection, task: i64, key: &str) -> rusqlite::Result<bool> {
+    let Some(issue) = key.strip_prefix("linear:") else {
         return Ok(false);
     };
-    let claims = match priory_intake::intake::linear_claims(issue) {
-        None => return Ok(false),
-        Some(Err(error)) => {
-            eprintln!("priory daemon: keep busy: re-reading {issue} for task {task}: {error}");
-            return Ok(false);
-        }
-        Some(Ok(claims)) => claims,
+    let Some(claims) = read(issue, task) else {
+        return Ok(false);
     };
-    let own: Vec<String> = db
-        .prepare(
-            "SELECT lower(pull_requests.resource) FROM pull_requests
-             JOIN tasks ON tasks.id = pull_requests.task WHERE tasks.key = ?1",
-        )?
-        .query_map([key.as_deref()], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    let branches: Vec<String> = db
-        .prepare("SELECT branch FROM tasks WHERE key = ?1 AND branch IS NOT NULL")?
-        .query_map([key.as_deref()], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
+    let (own, branches) = own_work(db, key)?;
     let holds_one: bool = db.query_row(
         "SELECT EXISTS (SELECT 1 FROM pull_requests WHERE task = ?1)",
         [task],
@@ -46,9 +40,7 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
     // A person moves the issue to review once the task's own pull request is up.
     let started = match claims.started {
         Some(_) if holds_one => None,
-        Some(started) if !during_a_run(db, key.as_deref().unwrap_or_default(), &started)? => {
-            Some(started.state)
-        }
+        Some(started) if !during_a_run(db, key, &started)? => Some(started.state),
         _ => None,
     };
     let reason = match (started, foreign) {
@@ -61,8 +53,88 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
         }
         (None, None) => return Ok(false),
     };
+    end(db, task, &reason, false)
+}
+
+/// Skips the task that a tracker trigger started on a Linear issue, before its first run, when the
+/// issue is closed or a pull request that is no work of a task of its key, open or merged, is linked
+/// to it. A close or comment trigger's task is never skipped: its event is about a closed issue.
+fn prestart(db: &mut Connection, task: i64) -> rusqlite::Result<bool> {
+    let key: Option<String> = db
+        .query_row(
+            "SELECT tasks.key FROM tasks JOIN inbox ON inbox.id = tasks.source
+             WHERE tasks.id = ?1 AND tasks.key GLOB 'linear:*' AND tasks.trigger != ?2
+               AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id)
+               AND (inbox.type IN ('linear.issue.created', 'linear.issue.entered',
+                   'linear.issue.blockers')
+                 OR inbox.type = 'linear.issue.state_changed'
+                   AND coalesce(json_extract(inbox.data, '$.to_type'), '')
+                     NOT IN ('completed', 'canceled'))",
+            params![task, priory_intake::request::TRIGGER],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(issue) = key.as_deref().and_then(|key| key.strip_prefix("linear:")) else {
+        return Ok(false);
+    };
+    let Some(claims) = read(issue, task) else {
+        return Ok(false);
+    };
+    let reason = match claims.state.filter(|state| state.closes()) {
+        Some(state) => format!("skipped: its issue {issue} is already {}", state.name),
+        None => {
+            let (own, branches) = own_work(db, key.as_deref().unwrap_or_default())?;
+            let mut linked = claims.pull_requests;
+            linked.extend(claims.merged);
+            match foreign(db, &linked, &own, &branches)? {
+                Some(pull) => format!(
+                    "skipped: pull request {} is linked to {issue}",
+                    pull.resource
+                ),
+                None => return Ok(false),
+            }
+        }
+    };
+    end(db, task, &reason, true)
+}
+
+/// What Linear says of `issue`, the issue of `task`: none without a key, or when the read failed.
+fn read(issue: &str, task: i64) -> Option<priory_intake::intake::LinearClaims> {
+    match priory_intake::intake::linear_claims(issue)? {
+        Ok(claims) => Some(claims),
+        Err(error) => {
+            eprintln!("priory daemon: re-reading {issue} for task {task}: {error}");
+            None
+        }
+    }
+}
+
+/// The pull requests that tasks with `key` opened, and those tasks' branches.
+fn own_work(db: &Connection, key: &str) -> rusqlite::Result<(Vec<String>, Vec<String>)> {
+    let own = db
+        .prepare(
+            "SELECT lower(pull_requests.resource) FROM pull_requests
+             JOIN tasks ON tasks.id = pull_requests.task WHERE tasks.key = ?1",
+        )?
+        .query_map([key], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let branches = db
+        .prepare("SELECT branch FROM tasks WHERE key = ?1 AND branch IS NOT NULL")?
+        .query_map([key], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok((own, branches))
+}
+
+/// Drops `task` with `reason`, marked as skipped when its agent never ran. Always true.
+fn end(db: &mut Connection, task: i64, reason: &str, skipped: bool) -> rusqlite::Result<bool> {
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let tmux = crate::tools::cancel(&tx, task, &reason)?;
+    let tmux = crate::tools::cancel(&tx, task, reason)?;
+    if skipped {
+        tx.execute(
+            "INSERT OR IGNORE INTO skipped_tasks (task) VALUES (?1)",
+            [task],
+        )?;
+    }
     tx.commit()?;
     if let Some(tmux) = tmux {
         priory_runtime::runtime::kill(&tmux);

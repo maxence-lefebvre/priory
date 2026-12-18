@@ -1020,6 +1020,7 @@ One message per `priory request`, and one per report pick whose option requests 
 | `person` | string or null | `$USER`, or for the Slack shortcut the user who sent the form, as `<username> (<user id>)` |
 | `time` | RFC 3339 | When the command ran |
 | `repo` | string or null | `--repo` |
+| `issue` | string, optional | `--issue`, the Linear issue the request is about, such as `ENG-7` |
 
 ```json
 { "text": "Fix the docs", "person": "sam", "time": "2026-11-17T18:00:00Z", "repo": "acme/widgets" }
@@ -1045,6 +1046,7 @@ keep-busy picker takes from a pool. Only this message creates a task. Subject: t
 | `repo` | string or null, optional | `priory request --repo` for a CLI request; the pull request's repository for a review request. Those sources only |
 | `hold` | object, optional | The trigger's `hold` or `priory request --hold`. See [triggers.md](triggers.md#hold) |
 | `tldr` | string, optional | `priory request --tldr` |
+| `issue` | string, optional | The Linear issue the task is about, such as `ENG-7`: `priory request --issue`, or the source event's issue for a Linear source. A request about an issue joins the active task that owns it (see [task-requests.md](../intake/task-requests.md#one-task-per-issue)) |
 | `relates` | array, optional | `priory request` or `priory add --relates`: each `{ "kind", "task" }`, the relation's kind and the other task's id. See [relations.md](../daemon/relations.md) |
 | `intervention` | `plan` or `hands-off`, optional | `priory request` or `priory add --intervention`; the task takes its trigger's when absent |
 | `session` | string, optional | The outside session that added the task through [`priory mcp --outside`](../daemon/tools.md#the-outside-server): its hc terminal, then a space and its Claude session id, or `outside` without an hc terminal. The task keeps it as `added_by` |
@@ -1209,6 +1211,7 @@ order that wins a key makes its runner the owner. Subject: the key.
 | `from` | string, optional | The runner it takes the key from, for a takeover or a gift |
 | `given` | boolean, optional | True when a person gave the task with `priory give` |
 | `ended` | boolean, optional | True when the runner's task of the key ended before the factory had runners, so the claim only marks its request as handled |
+| `issue` | string, optional | The Linear issue the request is about, as `linear:ENG-7`. The claim loses while a claim of another key that has not ended holds the same issue (see [runners.md](../daemon/runners.md#claims)) |
 
 ```json
 {

@@ -141,6 +141,30 @@ pub(crate) fn resources(message: &Message) -> Vec<String> {
         .collect()
 }
 
+/// The Linear issue a request is about, as `linear:ENG-7`: its `issue`, else its key when the key
+/// names an issue. A free-text key such as `cli:ENG-7`, or a batch part's `linear:ENG-7.1`, names none.
+pub(crate) fn identity(message: &Message) -> Option<String> {
+    if ![TASK_REQUESTED, priory_intake::request::REQUESTED].contains(&message.kind.as_str()) {
+        return None;
+    }
+    identity_of(
+        resources(message).first().map(String::as_str),
+        &message.data,
+    )
+}
+
+/// `identity` of a request with `key` and `data`.
+pub(crate) fn identity_of(key: Option<&str>, data: &serde_json::Value) -> Option<String> {
+    if let Some(issue) = data["issue"].as_str() {
+        return Some(format!("linear:{issue}"));
+    }
+    key.filter(|key| {
+        key.strip_prefix("linear:")
+            .is_some_and(priory_intake::request::linear_issue)
+    })
+    .map(str::to_owned)
+}
+
 /// Whether `message` is a GitHub comment or review by someone without write access to the
 /// repository: its `association` names neither the owner, a member nor a collaborator. Such text
 /// wakes, reopens and reaches no task. An event without `association`, as `priory publish` sends

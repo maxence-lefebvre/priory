@@ -32,7 +32,7 @@ priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane
 | `--auto-answer` | The lowest confidence at which the daemon answers the task's asks with their recommendation, `high` or `medium`; `auto_answer` in `triggers/cli.toml` when unset (see [triggers.md](../reference/triggers.md#auto_answer)). Another value is a usage error |
 | `--relates` | How the new task relates to an existing one, such as `builds-on:7`. The kind is `builds-on`, `fixes`, `takes-up` or `relates`. It repeats (see [relations.md](../daemon/relations.md)) |
 | `--label` | A label of the task, such as `project=oss`, which [runner filters](../reference/runners.md#filters) match. It repeats. A key is lower case letters, digits, `_`, `.` and `-`. A value is letters, digits, `_`, `.`, `:`, `/` and `-` |
-| `--issue` | The Linear issue the task is about, such as `ENG-7`; `eng-7` reads as `ENG-7`. The task hears the issue's comments and state changes as a task keyed `linear:ENG-7` does, and drops when the issue closes (see [linear.md](linear.md#closed-issues)). The key does not name the issue: the daemon reads no issue from `--key OPS-12` |
+| `--issue` | The Linear issue the task is about, such as `ENG-7`; `eng-7` reads as `ENG-7`. The task hears the issue's comments and state changes as a task keyed `linear:ENG-7` does, and drops when the issue closes (see [linear.md](linear.md#closed-issues)). While another task owns the issue, such as the one a Linear trigger started for it, the request joins that task instead of starting one (see [task-requests.md](task-requests.md#one-task-per-issue)). The key does not name the issue: the daemon reads no issue from `--key OPS-12` |
 | `--hold` | Files the task held, with the conditions that follow it (see [`hold`](task-requests.md#hold)). `--after` and `--merge` repeat |
 | `text` | The request |
 
@@ -133,7 +133,7 @@ priory add [DIR] [--workflow <name>] [--band <band>] [--lane <lane>] [--repo <ow
 A GitHub URL counts when it names an issue or pull request, such as
 `https://github.com/owner/name/issues/42`. A Linear URL counts when it names an issue, such as
 `https://linear.app/acme/issue/ENG-7/title`. An issue key joins the task that already has it, if
-one is active. That task hears the text as [`priory say`](../daemon/tools.md) sends it: an asleep
+one is active, including a task that `priory request --issue` started for that issue. That task hears the text as [`priory say`](../daemon/tools.md) sends it: an asleep
 task at a model step wakes, and a running one reads it after its turn. A task that waits on a
 step's ask shows the text on that ask, and its next agent run reads it. A task whose agent has not
 started yet keeps the text, and reads it in its first prompt. The joined task keeps its own
