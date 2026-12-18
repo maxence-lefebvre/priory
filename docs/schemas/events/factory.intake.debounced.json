@@ -5,7 +5,7 @@
   "definitions": {
     "IntakeDebounced": {
       "additionalProperties": false,
-      "description": "A debounced trigger's `pre` script kept an event, and the trigger took it into a group. Its id\ncomes from the trigger and the source event's, so an event joins one group once. A `carried`\nrecord copies a whole group instead, so the group outlives its first records.",
+      "description": "A debounced trigger's `pre` script kept an event, and the trigger took it into a group. Its id\ncomes from the trigger and the source event's, so an event joins one group once. Each record\ncopies the group's `first`, `last` and `folded`, so the group outlives its first records. A\n`carried` record copies a whole group, so a quiet group outlives every record of its events.",
       "properties": {
         "edge": {
           "description": "`leading` when the event opened the group and started a task, `folded` when it joined an\nopen group or opened one without a leading task, `carried` for a copy of the group.",
@@ -13,7 +13,7 @@
           "type": "string"
         },
         "first": {
-          "description": "When the group's first event arrived. Carried records only.",
+          "description": "When the group's first event arrived. Absent on a leading or folded record from an older\nversion.",
           "format": "date-time",
           "type": [
             "string",
@@ -21,7 +21,7 @@
           ]
         },
         "folded": {
-          "description": "How many events the group's trailing task folds so far. Carried records only.",
+          "description": "How many events the group's trailing task folds so far. Absent on a leading or folded\nrecord from an older version.",
           "format": "uint32",
           "minimum": 0,
           "type": [
@@ -39,7 +39,7 @@
           "type": "string"
         },
         "last": {
-          "description": "When the group's latest event arrived. Carried records only.",
+          "description": "When the group's latest event arrived. Absent on a leading or folded record from an older\nversion.",
           "format": "date-time",
           "type": [
             "string",
@@ -86,7 +86,7 @@
       "type": "object"
     }
   },
-  "description": "A debounced trigger's `pre` script kept an event, and the trigger took it into a group. Its id\ncomes from the trigger and the source event's, so an event joins one group once. A `carried`\nrecord copies a whole group instead, so the group outlives its first records.",
+  "description": "A debounced trigger's `pre` script kept an event, and the trigger took it into a group. Its id\ncomes from the trigger and the source event's, so an event joins one group once. Each record\ncopies the group's `first`, `last` and `folded`, so the group outlives its first records. A\n`carried` record copies a whole group, so a quiet group outlives every record of its events.",
   "properties": {
     "data": {
       "$ref": "#/definitions/IntakeDebounced"

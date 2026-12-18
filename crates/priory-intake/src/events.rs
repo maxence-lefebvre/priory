@@ -2174,8 +2174,9 @@ pub struct RequestDebounce {
 }
 
 /// A debounced trigger's `pre` script kept an event, and the trigger took it into a group. Its id
-/// comes from the trigger and the source event's, so an event joins one group once. A `carried`
-/// record copies a whole group instead, so the group outlives its first records.
+/// comes from the trigger and the source event's, so an event joins one group once. Each record
+/// copies the group's `first`, `last` and `folded`, so the group outlives its first records. A
+/// `carried` record copies a whole group, so a quiet group outlives every record of its events.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IntakeDebounced {
@@ -2195,15 +2196,18 @@ pub struct IntakeDebounced {
     /// The task request the trigger and its `pre` script decided for `source`, whole. A leading
     /// record's is the leading task's request; a trailing task starts from the latest one's.
     pub request: serde_json::Value,
-    /// When the group's first event arrived. Carried records only.
+    /// When the group's first event arrived. Absent on a leading or folded record from an older
+    /// version.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(extend("format" = "date-time"))]
     pub first: Option<String>,
-    /// When the group's latest event arrived. Carried records only.
+    /// When the group's latest event arrived. Absent on a leading or folded record from an older
+    /// version.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(extend("format" = "date-time"))]
     pub last: Option<String>,
-    /// How many events the group's trailing task folds so far. Carried records only.
+    /// How many events the group's trailing task folds so far. Absent on a leading or folded
+    /// record from an older version.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folded: Option<u32>,
 }

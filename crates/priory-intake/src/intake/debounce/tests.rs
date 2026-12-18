@@ -1,9 +1,10 @@
 use super::*;
-use crate::intake::id;
+use crate::intake::{TASK_REQUESTED, id};
 use crate::log::{Delivery, Result as LogResult};
 use herdr_bus::{Output, Seq, Stored};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 const TRIGGER: &str = "alarms";
 
@@ -11,10 +12,39 @@ fn at(minute: i64) -> Timestamp {
     Timestamp::from_second(1_800_000_000 + minute * 60).unwrap()
 }
 
-/// A log in memory that stamps each message with its own clock.
+/// A log in memory that stamps each message with its own clock. Each handle is one process,
+/// with an identity of its own, and counts the rows it read.
 struct Memory {
-    clock: Cell<Timestamp>,
-    messages: RefCell<Vec<Stored>>,
+    clock: Rc<Cell<Timestamp>>,
+    messages: Rc<RefCell<Vec<Stored>>>,
+    identity: String,
+    read: Cell<usize>,
+}
+
+impl Memory {
+    fn new() -> Memory {
+        Memory {
+            clock: Rc::new(Cell::new(at(0))),
+            messages: Rc::default(),
+            identity: Uuid::now_v7().to_string(),
+            read: Cell::new(0),
+        }
+    }
+
+    /// A handle on the same log for another process.
+    fn beside(&self) -> Memory {
+        Memory {
+            clock: Rc::clone(&self.clock),
+            messages: Rc::clone(&self.messages),
+            identity: Uuid::now_v7().to_string(),
+            read: Cell::new(0),
+        }
+    }
+
+    /// The rows it read since the last call.
+    fn reads(&self) -> usize {
+        self.read.replace(0)
+    }
 }
 
 impl Log for Memory {
@@ -47,13 +77,19 @@ impl Log for Memory {
 
     fn messages(&self, _output: &str, before: Option<Seq>, limit: usize) -> LogResult<Vec<Stored>> {
         let messages = self.messages.borrow();
-        Ok(messages
+        let page: Vec<Stored> = messages
             .iter()
             .rev()
             .filter(|stored| before.is_none_or(|before| stored.seq.0 < before.0))
             .take(limit)
             .cloned()
-            .collect())
+            .collect();
+        self.read.set(self.read.get() + page.len());
+        Ok(page)
+    }
+
+    fn identity(&self) -> Option<String> {
+        Some(self.identity.clone())
     }
 
     fn read(&self, _consumer: &str, _output: &str, _limit: usize) -> LogResult<Vec<Delivery>> {
@@ -80,12 +116,27 @@ impl Intake {
     fn new(debounce: Value) -> Intake {
         let trigger = json!({ "source": "cloudwatch", "workflow": "triage", "debounce": debounce });
         Intake {
-            log: Memory {
-                clock: Cell::new(at(0)),
-                messages: RefCell::default(),
-            },
+            log: Memory::new(),
             trigger: serde_json::from_value(trigger).unwrap(),
             events: 0,
+        }
+    }
+
+    /// Another process on the same log, such as the server beside the intake.
+    fn beside(&self) -> Intake {
+        Intake {
+            log: self.log.beside(),
+            trigger: self.trigger.clone(),
+            events: self.events + 1000,
+        }
+    }
+
+    /// Publishes `count` messages of another kind, numbered from `from`.
+    fn noise(&self, from: usize, count: usize) {
+        for n in from..from + count {
+            let message = Message::new("slack.message.posted", json!({ "n": n }))
+                .id(id(&format!("noise-{n}")));
+            self.log.publish(OUTPUT, &message).unwrap();
         }
     }
 
@@ -338,7 +389,12 @@ fn a_stop_between_a_leading_record_and_its_request_starts_the_leading_task_at_th
     let (source, request) = intake.next("disk");
     let mut groups = Groups::default();
     let debounce = intake.debounce().clone();
-    let record = groups.take(&debounce, TRIGGER, "disk", source, request, at(0));
+    let place = Place {
+        published: at(0),
+        ordinal: 1,
+        seq: Seq(1),
+    };
+    let record = groups.take(&debounce, TRIGGER, "disk", source, request, at(0), place);
     intake.log.publish(OUTPUT, &record.message()).unwrap();
     assert!(intake.started().is_empty());
 
@@ -368,18 +424,11 @@ fn a_live_group_older_than_half_the_window_is_carried_and_still_starts_its_trail
 fn a_live_group_past_half_the_messages_read_back_is_carried_and_still_starts_its_trailing_task() {
     let mut intake = Intake::edges("trailing");
     intake.event("disk", 0);
-    let noise = |intake: &Intake, from: usize, count: usize| {
-        for n in from..from + count {
-            let message = Message::new("slack.message.posted", json!({ "n": n }))
-                .id(id(&format!("noise-{n}")));
-            intake.log.publish(OUTPUT, &message).unwrap();
-        }
-    };
-    noise(&intake, 0, LOOKBACK_MESSAGES / 2 + 100);
+    intake.noise(0, LOOKBACK_MESSAGES / 2 + 100);
     intake.tick(1);
     assert_eq!(intake.of(DEBOUNCED).len(), 2, "carried");
 
-    noise(&intake, LOOKBACK_MESSAGES, LOOKBACK_MESSAGES / 2 + 100);
+    intake.noise(LOOKBACK_MESSAGES, LOOKBACK_MESSAGES / 2 + 100);
     intake.tick(20);
     assert_eq!(intake.started(), [start("trailing", "disk", "e1", 1)]);
 }
@@ -400,6 +449,16 @@ fn a_record_reads_back_as_written() {
     };
     let read = Record::read(&record.message()).unwrap();
     assert_eq!(read.message(), record.message());
+    record.carry = Some(Carry {
+        first: at(0),
+        last: at(3),
+        folded: 2,
+    });
+    let read = Record::read(&record.message()).unwrap();
+    assert_eq!(
+        read.carry, record.carry,
+        "a folded record copies its group too"
+    );
     record.edge = Edge::Carried;
     record.carry = Some(Carry {
         first: at(0),
@@ -409,4 +468,116 @@ fn a_record_reads_back_as_written() {
     let read = Record::read(&record.message()).unwrap();
     assert_eq!(read.carry, record.carry);
     assert_eq!(read.message(), record.message());
+}
+
+#[test]
+fn after_its_first_read_a_process_reads_only_the_messages_past_its_cursor() {
+    let mut intake = Intake::edges("both");
+    intake.noise(0, LOOKBACK_MESSAGES);
+    intake.event("disk", 0);
+    assert!(
+        intake.log.reads() >= LOOKBACK_MESSAGES,
+        "the first call reads the window"
+    );
+
+    intake.tick(1);
+    assert!(
+        intake.log.reads() < 20,
+        "a tick reads back its own 2 messages"
+    );
+    intake.tick(1);
+    assert_eq!(
+        intake.log.reads(),
+        1,
+        "a tick with nothing new reads one row"
+    );
+    intake.noise(LOOKBACK_MESSAGES, 10);
+    intake.event("disk", 2);
+    let reads = intake.log.reads();
+    assert!(
+        reads <= 2 * 10 + 2,
+        "a decision reads what is new, not the window: {reads}"
+    );
+    intake.tick(20);
+    assert_eq!(
+        intake.started(),
+        [
+            start("leading", "disk", "e1", 0),
+            start("trailing", "disk", "e2", 1)
+        ]
+    );
+}
+
+#[test]
+fn a_factory_without_a_debounced_trigger_reads_nothing_and_takes_no_lock() {
+    let intake = Intake::edges("both");
+    intake.noise(0, 10);
+    let (held, release) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
+    let holder = std::thread::spawn(move || {
+        let _lock = lock().unwrap();
+        held.0.send(()).unwrap();
+        release.1.recv().ok();
+    });
+    held.1.recv().unwrap();
+    fire_at(&intake.log, &[], at(1), at(1)).unwrap();
+    release.0.send(()).unwrap();
+    holder.join().unwrap();
+    assert_eq!(intake.log.reads(), 0);
+}
+
+#[test]
+fn a_process_sees_the_records_another_process_wrote_since_its_last_read() {
+    let mut intake = Intake::edges("both");
+    let mut server = intake.beside();
+    intake.event("disk", 0);
+    server.event("disk", 1);
+    intake.tick(2);
+    server.event("disk", 3);
+    intake.tick(20);
+    server.tick(21);
+    let started = intake.started();
+    assert_eq!(
+        started.len(),
+        2,
+        "one leading and one trailing task: {started:?}"
+    );
+    assert_eq!(started[0], start("leading", "disk", "e1", 0));
+    assert_eq!(started[1].0, "trailing");
+    assert_eq!(
+        started[1].3, 2,
+        "the trailing task counts both events the server took"
+    );
+}
+
+#[test]
+fn a_busy_group_whose_first_record_left_the_window_still_closes_at_max_wait_counting_every_event() {
+    let mut intake = Intake::edges("both");
+    for (n, minute) in (0..60).step_by(5).enumerate() {
+        intake.event("disk", minute);
+        intake.noise(n * 600, 600);
+    }
+    let first = &intake.of(DEBOUNCED)[0];
+    let newer = intake
+        .log
+        .messages
+        .borrow()
+        .iter()
+        .filter(|stored| stored.message.id != first.id)
+        .count();
+    assert!(
+        newer > LOOKBACK_MESSAGES,
+        "the leading record left the window"
+    );
+    assert_eq!(intake.of(DEBOUNCED).len(), 12, "no record was carried");
+
+    // A restart reads the group back from the records still in the window.
+    let restarted = intake.beside();
+    restarted.tick(60);
+    assert_eq!(
+        intake.started(),
+        [
+            start("leading", "disk", "e1", 0),
+            start("trailing", "disk", "e12", 11)
+        ]
+    );
 }

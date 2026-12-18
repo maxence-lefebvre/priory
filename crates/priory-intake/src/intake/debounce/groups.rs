@@ -2,10 +2,10 @@
 
 use super::super::{TASK_REQUESTED, id};
 use super::DEBOUNCED;
-use herdr_bus::{Message, Timestamp, Uuid};
+use herdr_bus::{Message, Seq, Timestamp, Uuid};
 use priory_factory::debounce::Debounce;
 use serde_json::json;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 /// How a group took an event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,7 +28,7 @@ impl Edge {
     }
 }
 
-/// What a carried record copies of its group.
+/// The state of its group a record copies: every record a version with this field writes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Carry {
     pub first: Timestamp,
@@ -48,7 +48,8 @@ pub struct Record {
     pub source: Message,
     /// The task request the trigger and its `pre` script decided for `source`.
     pub request: Message,
-    /// Set on a carried record only.
+    /// The group as this record leaves it. A record from an older version has none, except a
+    /// carried one.
     pub carry: Option<Carry>,
 }
 
@@ -59,16 +60,16 @@ impl Record {
         id(&format!("{DEBOUNCED}:{trigger}:{source}"))
     }
 
-    fn own_id(&self) -> Uuid {
-        match &self.carry {
-            Some(carry) => id(&format!(
+    pub fn own_id(&self) -> Uuid {
+        match (self.edge, &self.carry) {
+            (Edge::Carried, Some(carry)) => id(&format!(
                 "{DEBOUNCED}:{}:{}:carried:{}:{}",
                 self.trigger,
                 self.group,
                 self.source.id,
                 self.time.as_second() - carry.first.as_second()
             )),
-            None => Record::id(&self.trigger, self.source.id),
+            _ => Record::id(&self.trigger, self.source.id),
         }
     }
 
@@ -100,13 +101,16 @@ impl Record {
             "carried" => Edge::Carried,
             _ => return None,
         };
-        let carry = match edge {
-            Edge::Carried => Some(Carry {
+        let carry = || {
+            Some(Carry {
                 first: data["first"].as_str()?.parse().ok()?,
                 last: data["last"].as_str()?.parse().ok()?,
                 folded: u32::try_from(data["folded"].as_u64()?).ok()?,
-            }),
-            _ => None,
+            })
+        };
+        let carry = match edge {
+            Edge::Carried => Some(carry()?),
+            _ => carry(),
         };
         Some(Record {
             trigger: data["trigger"].as_str()?.to_owned(),
@@ -121,13 +125,15 @@ impl Record {
     }
 }
 
-/// Where a group's newest record sits on the output.
+/// Where a record sits on the output.
 #[derive(Clone, Copy, Debug)]
 pub struct Place {
     /// When the log stored it.
     pub published: Timestamp,
-    /// How many messages of the output are newer.
-    pub depth: usize,
+    /// Its rank among the output's messages this process passed: the newer messages are the
+    /// difference to the newest rank.
+    pub ordinal: u64,
+    pub seq: Seq,
 }
 
 /// The events one key of one trigger took since its group opened.
@@ -146,7 +152,11 @@ pub struct Group {
     pub request: Message,
     /// The leading task's request, while the group's leading record is in the window.
     pub leading: Option<Message>,
-    pub newest: Place,
+    /// Whether the output holds its leading request, and its trailing one.
+    pub leading_fired: bool,
+    pub trailing_fired: bool,
+    /// The id and place of its newest record.
+    pub newest: (Uuid, Place),
 }
 
 impl Group {
@@ -158,9 +168,17 @@ impl Group {
             && since(self.first) < debounce.max_wait().as_secs() as i64
     }
 
-    /// Whether it still owes its trailing start, by `fired`, the ids decided on the output.
-    pub fn owes(&self, debounce: &Debounce, fired: &HashSet<Uuid>) -> bool {
-        debounce.edges.trailing() && self.folded > 0 && !fired.contains(&self.trailing_id())
+    /// Whether it still owes its trailing start.
+    pub fn owes(&self, debounce: &Debounce) -> bool {
+        debounce.edges.trailing() && self.folded > 0 && !self.trailing_fired
+    }
+
+    fn state(&self) -> Carry {
+        Carry {
+            first: self.first,
+            last: self.last,
+            folded: self.folded,
+        }
     }
 
     /// The id of its trailing task request, so a restart that fires it again publishes nothing.
@@ -194,11 +212,7 @@ impl Group {
             time: now,
             source: self.latest.clone(),
             request: self.request.clone(),
-            carry: Some(Carry {
-                first: self.first,
-                last: self.last,
-                folded: self.folded,
-            }),
+            carry: Some(self.state()),
         }
     }
 }
@@ -208,20 +222,15 @@ impl Group {
 pub struct Groups(BTreeMap<Uuid, Group>);
 
 impl Groups {
-    /// The groups `records`, oldest first, leave.
-    pub fn replay(records: impl IntoIterator<Item = (Record, Place)>) -> Groups {
-        let mut groups = Groups::default();
-        for (record, place) in records {
-            groups.join(record, place);
-        }
-        groups
-    }
-
     /// Every group, oldest first.
     pub fn all(&self) -> Vec<&Group> {
         let mut all: Vec<&Group> = self.0.values().collect();
         all.sort_by_key(|group| (group.first, group.id));
         all
+    }
+
+    pub fn get_mut(&mut self, group: Uuid) -> Option<&mut Group> {
+        self.0.get_mut(&group)
     }
 
     /// The newest group of `trigger` and `key`.
@@ -233,8 +242,9 @@ impl Groups {
     }
 
     /// Adds `source`, whose decided request is `request`, which trigger `trigger` matched with
-    /// `key` at `now`, to its open group, or opens one; returns the record to publish. A leading
-    /// record's request carries the group.
+    /// `key` at `now`, to its open group, or opens one; returns the record to publish at `place`.
+    /// A leading record's request carries the group.
+    #[allow(clippy::too_many_arguments)]
     pub fn take(
         &mut self,
         debounce: &Debounce,
@@ -243,6 +253,7 @@ impl Groups {
         source: Message,
         mut request: Message,
         now: Timestamp,
+        place: Place,
     ) -> Record {
         let open = self
             .newest(trigger, key)
@@ -259,7 +270,7 @@ impl Groups {
                 "trailing": debounce.edges.trailing(),
             });
         }
-        let record = Record {
+        let mut record = Record {
             trigger: trigger.to_owned(),
             key: key.to_owned(),
             group,
@@ -269,60 +280,58 @@ impl Groups {
             request,
             carry: None,
         };
-        let place = Place {
-            published: now,
-            depth: 0,
-        };
         self.join(record.clone(), place);
+        record.carry = self.0.get(&group).map(Group::state);
         record
     }
 
-    fn join(&mut self, record: Record, place: Place) {
+    /// Adds `record`, which sits at `place`, to its group. A record that copies its group's
+    /// state sets it, so a group outlives the loss of any of its older records.
+    pub fn join(&mut self, record: Record, place: Place) {
+        let id = record.own_id();
         let leading = (record.edge == Edge::Leading).then(|| record.request.clone());
-        if let Some(carry) = record.carry {
-            let group = Group {
-                trigger: record.trigger,
-                key: record.key,
-                id: record.group,
-                first: carry.first,
-                last: carry.last,
-                folded: carry.folded,
-                latest: record.source,
-                request: record.request,
-                leading: self
-                    .0
-                    .get(&record.group)
-                    .and_then(|old| old.leading.clone()),
-                newest: place,
-            };
-            self.0.insert(group.id, group);
-            return;
-        }
-        let folded = u32::from(record.edge == Edge::Folded);
-        match self.0.get_mut(&record.group) {
-            Some(group) => {
-                group.last = group.last.max(record.time);
-                group.folded += folded;
-                group.latest = record.source;
-                group.request = record.request;
-                group.leading = group.leading.take().or(leading);
-                group.newest = place;
+        let group = self.0.entry(record.group).or_insert_with(|| Group {
+            trigger: record.trigger.clone(),
+            key: record.key.clone(),
+            id: record.group,
+            first: record.time,
+            last: record.time,
+            folded: 0,
+            latest: record.source.clone(),
+            request: record.request.clone(),
+            leading: None,
+            leading_fired: false,
+            trailing_fired: false,
+            newest: (id, place),
+        });
+        match record.carry {
+            Some(carry) => {
+                group.first = group.first.min(carry.first);
+                group.last = group.last.max(carry.last);
+                group.folded = group.folded.max(carry.folded);
             }
             None => {
-                let group = Group {
-                    trigger: record.trigger,
-                    key: record.key,
-                    id: record.group,
-                    first: record.time,
-                    last: record.time,
-                    folded,
-                    latest: record.source,
-                    request: record.request,
-                    leading,
-                    newest: place,
-                };
-                self.0.insert(group.id, group);
+                group.last = group.last.max(record.time);
+                group.folded += u32::from(record.edge == Edge::Folded);
             }
         }
+        group.latest = record.source;
+        group.request = record.request;
+        group.leading = group.leading.take().or(leading);
+        group.newest = (id, place);
+    }
+
+    /// Moves the group whose newest record is `id` to `place`, as the log placed it.
+    pub fn place(&mut self, id: Uuid, place: Place) {
+        for group in self.0.values_mut() {
+            if group.newest.0 == id {
+                group.newest.1 = place;
+            }
+        }
+    }
+
+    /// Drops every group whose newest record `gone` says left the window.
+    pub fn prune(&mut self, gone: impl Fn(&Place) -> bool) {
+        self.0.retain(|_, group| !gone(&group.newest.1));
     }
 }

@@ -54,10 +54,17 @@ file, or the Postgres database the runners share. The records survive a restart 
 - A leading record holds its task request, so a stop between the record and the request publishes
   the request at the next check.
 
-The intake reads the records of the last 7 days, at most 5,000 messages back, so `max_wait` is at
-most `7d`. A group that is still open, or still owes its trailing task, outlives that window: once
-its newest record is more than 3.5 days or 2,500 messages back, the next check publishes a
-`carried` record that copies the whole group.
+Each process reads the records of the last 7 days, at most 5,000 messages back, once, when it first
+decides. It keeps the groups in memory, and before each later decision or check it reads only the
+records past its cursor: those the other process wrote. On Postgres the query filters on the
+record type, so only `factory.intake.debounced` rows cross the link. A factory without a debounced
+trigger reads none of them and takes no lock.
+
+So `max_wait` is at most `7d`. Each record copies the group's first time, last time and folded
+count, so a busy group keeps them when its oldest records leave the window. A group that is still
+open, or still owes its trailing task, outlives that window: once its newest record is more than
+3.5 days or 2,500 messages back, the next check publishes a `carried` record that copies the whole
+group.
 
 On a Postgres log whose intake connects as a role of its own, rerun the SQL that
 [`priory log intake-role ROLE`](../reference/factory.md#the-intakes-role) prints after an upgrade
