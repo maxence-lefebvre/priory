@@ -64,4 +64,5 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 - [Desk alerts](desk-alerts.md)
 - [Kept runs](kept-sessions.md)
 - [One factory record, pulled by every machine](factory-sync.md)
+- [Priory v2: what we would build again, and how](v2.md)
 - [Self-improving workflows](self-improving-workflows.md)
