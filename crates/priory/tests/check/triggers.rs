@@ -713,3 +713,54 @@ fn a_review_request_trigger_names_its_teams_as_org_slash_team() {
          triggers/wrong.toml:4: team `acme/a+b` is not `org/team`, a GitHub organization and team slug\n"
     );
 }
+
+#[test]
+fn check_passes_a_debounce_and_refuses_a_bad_one_with_its_line() {
+    let schedule =
+        "source = \"schedule\"\nrepo = \"owner/repo\"\nat = \"09:00\"\nworkflow = \"implement\"\n";
+    let cases = [
+        (
+            "debounce-valid",
+            TRIGGER,
+            "key = \"{repo}#{issue}\"\nquiet = \"5m\"\nedges = \"trailing\"\nmax_wait = \"2h\"\n",
+            "",
+        ),
+        (
+            "debounce-short-max-wait",
+            TRIGGER,
+            "quiet = \"30m\"\nmax_wait = \"10m\"\n",
+            "triggers/agent-label.toml:9: `debounce.max_wait` is 600s, shorter than its `quiet` of 1800s\n",
+        ),
+        (
+            "debounce-long-max-wait",
+            TRIGGER,
+            "max_wait = \"8d\"\n",
+            "triggers/agent-label.toml:9: `debounce.max_wait` is 691200s: the intake reads back a group at most 7 days\n",
+        ),
+        (
+            "debounce-schedule",
+            schedule,
+            "quiet = \"5m\"\n",
+            "triggers/agent-label.toml:6: a schedule or `priory request` has no burst to fold, so it takes no `debounce`\n",
+        ),
+        (
+            "debounce-brace",
+            TRIGGER,
+            "key = \"{channel:{thread}\"\n",
+            "triggers/agent-label.toml:10:7: \"{channel:{thread}\": \"channel:{thread\" is not a field path such as `name` or `alarm.name`\n",
+        ),
+        (
+            "debounce-edges",
+            TRIGGER,
+            "edges = \"middle\"\n",
+            "triggers/agent-label.toml:10:9: unknown variant `middle`, expected one of `leading`, `trailing`, `both`\n",
+        ),
+    ];
+    for (name, trigger, debounce, expected) in cases {
+        let trigger = format!("{trigger}\n[debounce]\n{debounce}");
+        let outcome = check(&factory(name, &with("triggers/agent-label.toml", &trigger)));
+
+        assert_eq!(outcome.stderr, expected, "{name}");
+        assert_eq!(outcome.code, i32::from(!expected.is_empty()), "{name}");
+    }
+}

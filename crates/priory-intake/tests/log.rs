@@ -265,6 +265,68 @@ fn read_back_newest_first(store: &dyn Store) {
     assert_eq!(page(Some(seqs[1])), [1]);
 }
 
+/// Each message of `kind`'s `n`, and how many messages are newer, in the order `recent` read them.
+fn found(recent: &log::Recent) -> Vec<(u64, usize)> {
+    let found = recent.messages.iter();
+    found
+        .map(|(stored, newer)| (stored.message.data["n"].as_u64().unwrap(), *newer))
+        .collect()
+}
+
+fn recent_reads_one_kind_past_a_cursor(store: &dyn Store) {
+    let log = declared(store);
+    let since = Timestamp::now() - std::time::Duration::from_secs(3600);
+    let marked = |n: u32| Message::new("test.marked", serde_json::json!({ "n": n }));
+    for n in 1..=6 {
+        let message = if n % 3 == 0 { marked(n) } else { event(n) };
+        log.publish(OUTPUT, &message).unwrap();
+    }
+    let all = log.recent(OUTPUT, "test.marked", None, 100, since).unwrap();
+    assert_eq!(found(&all), [(3, 3), (6, 0)]);
+    assert_eq!(all.passed, 6);
+    let window = log.recent(OUTPUT, "test.marked", None, 2, since).unwrap();
+    assert_eq!(
+        (found(&window), window.passed),
+        (vec![(6, 0)], 2),
+        "the newest 2 only"
+    );
+
+    let cursor = all.newest;
+    let idle = log
+        .recent(OUTPUT, "test.marked", cursor, 100, since)
+        .unwrap();
+    assert_eq!(
+        (found(&idle), idle.passed, idle.newest),
+        (vec![], 0, cursor)
+    );
+    log.publish(OUTPUT, &event(7)).unwrap();
+    log.publish(OUTPUT, &marked(8)).unwrap();
+    let new = log
+        .recent(OUTPUT, "test.marked", cursor, 100, since)
+        .unwrap();
+    assert_eq!((found(&new), new.passed), (vec![(8, 0)], 2));
+    assert!(new.newest > cursor);
+    let later = Timestamp::now() + std::time::Duration::from_secs(3600);
+    let none = log.recent(OUTPUT, "test.marked", None, 100, later).unwrap();
+    assert!(none.messages.is_empty(), "nothing is that recent");
+}
+
+fn holds_the_ids_past_a_seq(store: &dyn Store) {
+    let log = declared(store);
+    let messages: Vec<Message> = (1..=3).map(event).collect();
+    let seqs: Vec<Seq> = messages
+        .iter()
+        .map(|message| log.publish(OUTPUT, message).unwrap())
+        .collect();
+    let ids: Vec<_> = messages.iter().map(|message| message.id).collect();
+    let other = Message::new("test.happened", serde_json::json!({})).id;
+    let asked = [ids[0], ids[2], other];
+    let held = log.holds(OUTPUT, &asked, Seq(0)).unwrap();
+    assert_eq!(held, [ids[0], ids[2]].into_iter().collect());
+    let held = log.holds(OUTPUT, &asked, seqs[0]).unwrap();
+    assert_eq!(held, [ids[2]].into_iter().collect());
+}
+
 fn ack_and_redelivery(store: &dyn Store) {
     let log = declared(store);
     for n in [1, 2, 3] {
@@ -409,7 +471,9 @@ macro_rules! contract {
             crash_between_read_and_ack_redelivers_once,
             undeclared_output_holds_nothing,
             outputs_keep_separate_cursors,
-            backlog_counts_each_consumer_past_its_cursor
+            backlog_counts_each_consumer_past_its_cursor,
+            recent_reads_one_kind_past_a_cursor,
+            holds_the_ids_past_a_seq
         );
     };
     (@ $adapter:ident, $store:expr; $($case:ident),*) => {
@@ -808,6 +872,33 @@ fn postgres_intake_role_publishes_only_the_intakes_types_and_moves_only_its_curs
     runner.publish(OUTPUT, &answer).unwrap();
     runner.ack("priory.runner", &second[0]).unwrap();
     assert_eq!(numbers(&*runner, "priory.runner"), [3]);
+}
+
+#[cfg(feature = "postgres")]
+#[test]
+fn postgres_an_intake_role_from_before_debounce_refuses_its_records_and_names_the_sql_to_rerun() {
+    use priory_intake::log::postgres::Postgres as Log;
+    let Some(store) = Postgres::new("intake_role_old") else {
+        return;
+    };
+    let _runner = declared(&store);
+    let (role, as_role) = store.intake_role("old");
+    let older = log::sql::intake_role(&role.name)
+        .unwrap()
+        .replace("'factory.intake.debounced', ", "");
+    let mut admin = ::postgres::Client::connect(&store.url(&store.url), ::postgres::NoTls).unwrap();
+    admin.batch_execute(&older).unwrap();
+
+    let intake = Log::connect(&as_role, TIMEOUT, true).unwrap();
+    let record = Message::new("factory.intake.debounced", serde_json::json!({ "n": 1 }));
+    let error = intake.publish(OUTPUT, &record).unwrap_err();
+    let said = priory_intake::intake::publish_error(&record.kind, &*error);
+    assert!(said.contains("priory log intake-role ROLE"), "{said}");
+
+    admin
+        .batch_execute(&log::sql::intake_role(&role.name).unwrap())
+        .unwrap();
+    intake.publish(OUTPUT, &record).unwrap();
 }
 
 #[cfg(feature = "postgres")]
