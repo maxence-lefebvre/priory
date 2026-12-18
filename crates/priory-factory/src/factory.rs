@@ -2204,6 +2204,8 @@ pub struct Trigger {
     pub pool: Option<String>,
     /// The decision point that may drop its requests as noise or set their band: `intake`.
     pub decision: Option<Point>,
+    /// Folds a burst of its matching events into a leading start, a trailing start, or both.
+    pub debounce: Option<crate::debounce::Debounce>,
 }
 
 impl Trigger {

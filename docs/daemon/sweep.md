@@ -11,7 +11,8 @@ sweep starts only once the last one, and the retirement after it, ended.
 It removes a folder and its branch `priory/<id>` only when all checks hold:
 
 - Task `<id>` is `done`, `failed` or `dropped`, and its recorded `worktree` is this folder.
-- It is a worktree of Priory's clone `repos/<owner>/<name>`, on branch `priory/<id>`.
+- It is a worktree of Priory's clone `repos/<owner>/<name>`. It may be on branch `priory/<id>`,
+  on another branch, or on a detached `HEAD` (see [Off its branch](#off-its-branch)).
 - Nothing is uncommitted or untracked, whatever `status.showUntrackedFiles` says.
 - No process has its working directory inside it, read from `/proc`. Priory's own git commands do
   not count: each carries `PRIORY_GIT=<pid>`, and a process counts as Priory's only when that pid
@@ -69,6 +70,22 @@ adds the worktree back from its branch.
 runs no git: it reads `sweep/sizes.json`, which each sweep writes once it has judged every worktree
 and once it ends. A thread measures the sizes after each periodic sweep.
 
+## Off its branch
+
+A task that works on an existing pull request checks out that pull request's branch, or ends on a
+detached `HEAD`. The sweep removes such a worktree when the checks above hold and its `HEAD` is in
+`origin/HEAD`, is the head commit of any merged pull request of the repository, or, for a `done`
+task, is on a remote branch. Here only a commit on a remote branch itself counts. The patch
+comparison above runs only on `priory/<id>`. A `failed` or `dropped` task whose `HEAD` did not merge
+keeps its worktree as `not merged`.
+
+Only the worktree goes. The sweep deletes no branch other than `priory/<id>`, and keeps
+`priory/<id>` too when the worktree was off it. A review round that reopens the task adds the
+worktree back from `priory/<id>`, so its agent checks the pull request's branch out again.
+
+A retirement and the build-output reclaim still keep a worktree off its branch, as
+`not on branch priory/<id>`.
+
 ## Which reason wins
 
 The sweep checks a worktree in this order, and the first check that fails gives the reason the desk
@@ -79,12 +96,13 @@ commits shows `untracked files` until the file goes, then `unpushed commits`.
    `kept while task <id> is <state>`. A worktree of a task that has not ended gets no git check.
 2. The thread's turn: `its checks wait for the next sweep` when the thread did not reach the
    worktree, such as after a check that ran past its limit.
-3. The clone and the branch: `not a worktree of <clone>`, then `not on branch priory/<id>`. A git
-   command that fails to name the clone gives `not a worktree of <clone>` too, unless it timed out.
+3. The clone: `not a worktree of <clone>`. A git command that fails to name the clone gives it too,
+   unless it timed out. The sweep checks no branch here (see [Off its branch](#off-its-branch)).
 4. The files: `uncommitted changes`, then `untracked files`. A worktree with both shows
    `uncommitted changes`.
 5. The processes: `a process runs in it`.
-6. The merge: a branch in `origin/HEAD`, or the head of its merged pull request, passes. Otherwise
+6. The merge: a branch in `origin/HEAD`, or the head of its merged pull request, passes. Off its
+   branch, the head of any merged pull request of the repository passes too. Otherwise
    a `done` task waits with `its patch check waits for the next sweep` when it has no patch answer
    yet, then the worktree stays as `unpushed commits`, else as `not merged`. A task revived and
    dropped since the check gets `its checks wait for the next sweep`.
@@ -165,7 +183,10 @@ check, after any teardown:
 - No ignored file or folder is part of a repository: a `.git` entry, or a `HEAD` beside `objects`
   and `refs`. Nor is a `.git` in a folder of tracked files. Its commits can be nowhere else. A
   repository in the `tmp` folder of a cargo target does not count, nor does a tracked folder that
-  looks like a repository, since the branch holds it.
+  looks like a repository, since the branch holds it. A cargo target is a folder with cargo's
+  `CACHEDIR.TAG`, or the ignored `target` beside the worktree's own `Cargo.toml`. That second
+  form covers a `target` whose tag went in a delete that failed on read-only files. A repository
+  in any other ignored folder, such as `vendor/`, and a submodule still keep the worktree.
 - Every folder in it can be read, since git lists no file in a folder it cannot read. The daemon
   first adds the owner's read, write and search bits to each folder of its own user it cannot
   read, after it checks that no process runs in the worktree and no mount is there. On Linux it

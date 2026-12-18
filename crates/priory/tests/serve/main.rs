@@ -153,6 +153,8 @@ impl Setup {
     /// Starts `command` and returns the address it prints once it listens.
     fn listen(&mut self, mut command: Command) -> String {
         let args: Vec<_> = command.get_args().map(|arg| arg.to_owned()).collect();
+        // A server it replaced would outlive the test.
+        self.stop();
         let mut child = command.stderr(Stdio::piped()).spawn().unwrap();
         let mut stderr = BufReader::new(child.stderr.take().unwrap());
         self.server = Some(child);
@@ -180,10 +182,7 @@ impl Setup {
     /// Everything the server wrote to stderr. It stops the server, which writes nothing after a
     /// reply, and waits for the copy thread to reach the end of its stderr.
     fn server_log(&mut self) -> String {
-        if let Some(mut server) = self.server.take() {
-            let _ = server.kill();
-            let _ = server.wait();
-        }
+        self.stop();
         if let Some(copy) = self.copy.take() {
             copy.join().unwrap().unwrap();
         }
@@ -191,12 +190,19 @@ impl Setup {
     }
 }
 
-impl Drop for Setup {
-    fn drop(&mut self) {
+impl Setup {
+    /// Kills the server, if one runs.
+    fn stop(&mut self) {
         if let Some(mut server) = self.server.take() {
             let _ = server.kill();
             let _ = server.wait();
         }
+    }
+}
+
+impl Drop for Setup {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 
@@ -484,6 +490,11 @@ impl Setup {
 
     /// Polls once with a fake `gh` that answers each `gh api <path>...` from `answers`.
     fn poll_answering(&self, answers: &[(&str, Value)]) {
+        self.poll_at(answers, "2026-11-17T12:00:00Z");
+    }
+
+    /// Polls once as `poll_answering` does, with the intake's clock at `now`.
+    fn poll_at(&self, answers: &[(&str, Value)], now: &str) {
         let mut script = String::from("#!/bin/sh\ncase \"$*\" in\n");
         for (at, (path, answer)) in answers.iter().enumerate() {
             let file = self.dir.join(format!("answer-{at}.json"));
@@ -503,7 +514,8 @@ impl Setup {
         let mut command = self.command();
         command
             .args(["intake", "--once", &self.factory()])
-            .env("PATH", path);
+            .env("PATH", path)
+            .env("PRIORY_NOW", now);
         succeeded(&command.output().unwrap());
     }
 

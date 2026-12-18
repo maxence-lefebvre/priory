@@ -797,6 +797,7 @@ would turn the overlap hold off: set `overlap = false` instead"
         check_lead(factory, trigger, &mut problems);
         check_auto_answer(trigger, &mut problems);
         check_pre(factory, trigger, &mut problems);
+        check_debounce(trigger, &mut problems);
         check_intent(trigger, &mut problems);
         if trigger.value.decision.is_some() && factory.intake().is_none() {
             problems.push(problem(
@@ -3078,6 +3079,35 @@ fn check_pre(factory: &Factory, trigger: &Loaded<Trigger>, problems: &mut Vec<Pr
     }
     for name in pre.env.iter().filter(|name| !variable(name)) {
         report(format!("`[pre] env`: `{name}` is not a variable name"));
+    }
+}
+
+/// A `debounce` table needs events to fold, and a `max_wait` from `quiet` to 7 days.
+fn check_debounce(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) {
+    let Some(debounce) = &trigger.value.debounce else {
+        return;
+    };
+    let mut report = |message: String| {
+        problems.push(problem(trigger, trigger.lines.field("debounce"), message));
+    };
+    if ["schedule", "cli"].contains(&trigger.value.source.as_str()) {
+        report(
+            "a schedule or `priory request` has no burst to fold, so it takes no `debounce`".into(),
+        );
+    }
+    let (quiet, max_wait) = (debounce.quiet(), debounce.max_wait());
+    if max_wait < quiet {
+        report(format!(
+            "`debounce.max_wait` is {}s, shorter than its `quiet` of {}s",
+            max_wait.as_secs(),
+            quiet.as_secs()
+        ));
+    }
+    if max_wait > crate::debounce::Debounce::MAX_WAIT_LIMIT {
+        report(format!(
+            "`debounce.max_wait` is {}s: the intake reads back a group at most 7 days",
+            max_wait.as_secs()
+        ));
     }
 }
 

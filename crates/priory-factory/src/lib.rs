@@ -1,5 +1,6 @@
 pub mod abbots;
 pub mod case;
+pub mod debounce;
 pub mod draw;
 pub mod explain;
 pub mod factory;
