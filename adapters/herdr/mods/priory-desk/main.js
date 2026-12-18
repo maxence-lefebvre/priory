@@ -331,7 +331,9 @@ export default class PrioryDesk extends View {
           this.openTask(note.task);
           close();
         })))
-        .child(ui.button("note-read", "Read", (_e, cx) => this.act(cx, "mark it read", async (client) => {
+        // Read says Reading… until priory answers, and closes the popup on its success, not once the
+        // row leaves: on a view-only machine the read goes through the log and the row leaves a tick later.
+        .child(ui.button("note-read", this.busy ? "Reading…" : "Read", (_e, cx) => this.act(cx, "mark it read", async (client) => {
           await client.read(note.seq);
           close();
         }), { primary: true, disabled: this.busy })));
@@ -514,10 +516,11 @@ export default class PrioryDesk extends View {
     const reasonColor = t[(TILES[row.kind] ?? MUTED_TILE)[2]];
     const meta = row.recommends ? `Recommends ${row.recommends}` : null;
     const snoozed = row.snoozed;
-    // A note's row shows its title on one line, and opens the note. Another selected row's text
-    // selects and copies; another row's is a label, so a press selects the row.
+    // A note's row shows its title on one line as plain text, so a press anywhere but Read opens the
+    // note, whose popup keeps the links. Another selected row's text selects and copies; another row's
+    // is a label, so a press selects the row.
     const one = row.opened != null;
-    const text = selected && !one ? copyable(`text-${row.id}`, row.textSpans) : linked(`text-${row.id}`, row.textSpans);
+    const text = one ? row.textSpans.map((/** @type {{ text: string }} */ span) => span.text).join("") : selected ? copyable(`text-${row.id}`, row.textSpans) : linked(`text-${row.id}`, row.textSpans);
     const read = one && ui.button(`row-read-${row.id}`, "Read", (_e, cx) => this.read(cx, /** @type {number} */ (row.report)), { disabled: this.busy });
     const note = row.note
       ? h_flex().gap(S["space-1"]).items_center().text_size(S["type-caption"][0]).text_color(snoozed ? t["text-3"] : t["action-text"])
@@ -563,6 +566,7 @@ export default class PrioryDesk extends View {
     return v_flex().id(`row-${row.id}`).transition("opacity", { duration: MOTION["dur-2"], easing: "ease-in" }).when(leaving, (el) => el.opacity(0.55)).px(S["space-2"]).py(S["space-2"]).gap(S["space-2"]).min_h(S["pane-row"]).rounded(S["radius-md"])
       .border_t(1).border_color(selected ? t["action-soft"] : t.line)
       .bg(selected ? t["action-soft"] : t.bg).hover((s) => s.bg(selected ? t["action-soft"] : t.surface))
+      .when(one, (el) => el.cursor_pointer())
       .on_click((/** @type {unknown} */ _e, /** @type {import("gpui-kit").Context} */ cx) => {
         // The asleep summary row opens the Asleep view.
         if (row.id === "asleep") this.view = "asleep";

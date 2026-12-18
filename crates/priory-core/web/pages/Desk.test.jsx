@@ -13,7 +13,7 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { DeskList, DeskPage, DeskPreview, noteFocus, openNote, watchLooks } = await import("./Desk.jsx");
+const { DeskList, DeskPage, DeskPreview, noteClick, noteFocus, openNote, rowAct, watchLooks } = await import("./Desk.jsx");
 const { cache: liveCache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { answers, leaveCard, pressOption } = await import("./Asks.jsx");
@@ -86,13 +86,70 @@ test("a phone Desk lists each note as its title on one line, and an open note sh
   assert.doesNotMatch(html, /waits for a review|More</, "the row holds the title only");
   assert.match(html, /<dialog class="sheet note-sheet" aria-labelledby="note-title"><\/dialog>/, "the modal stays empty until a note opens");
 
-  openNote(note, { currentTarget: null });
+  openNote(note, null);
   const open = draw(t, DeskPage, { size: "compact", desk });
   const sheet = open.slice(open.indexOf("<dialog"), open.indexOf("</dialog>"));
   assert.match(sheet, /<h2 id="note-title">PR 7 is green<\/h2>/);
   assert.deepEqual([...sheet.matchAll(/<p>(.*?)<\/p>/g)].map((match) => match[1]), ["PR 7 passed every check.", "It waits for a review.", "No answer is needed."]);
   assert.match(sheet, /<a class="btn secondary" href="\/tasks\/9">Open task<\/a>.*<button type="button" id="note-row-report-9" class="btn secondary act" aria-disabled="false">Read<\/button>/);
-  openNote({ id: null }, { currentTarget: null });
+  openNote({ id: null }, null);
+});
+
+// An element as far as noteClick reads it: its tag, its class, and its parent.
+const element = (tag, className, parent = null) => ({ tag, className, parent, closest(selector) {
+  const tags = selector.split(", ");
+  for (let at = this; at; at = at.parent) if (tags.includes(at.tag)) return at;
+  return null;
+}, querySelector: () => null });
+const NOTE = { kind: "report", id: 9, task: 9, key: "ENG-9", what: "notify: PR 7 is green: It waits.", since: "2026-11-25T07:00:00Z", note: { title: "PR 7 is green", text: "It waits.", source: "notify", key: null, runner: null } };
+const opens = (t, size) => draw(t, DeskPage, { size, desk: { ...DESK, items: [NOTE] } }).includes('<h2 id="note-title">PR 7 is green</h2>');
+
+test("a click on a note row's title, age or empty space opens the note, and one on Read or its key does not", (t) => {
+  for (const size of ["compact", "wide"]) {
+    const row = element(size === "wide" ? "tr" : "div", "row note-row");
+    const title = element("button", "note-open", element("span", "l2", row));
+    row.querySelector = (selector) => (selector === ".note-open" ? title : null);
+    const age = element("span", "age", element("span", "l1", row));
+    const read = element("button", "btn secondary act", element("span", "task-acts", row));
+    const key = element("a", "mono", element("span", "l1", row));
+    for (const [what, target] of [["title", title], ["age", age], ["empty space", row]]) {
+      noteClick(NOTE)({ target, currentTarget: row });
+      assert.ok(opens(t, size), `a click on the ${what} opens the note (${size})`);
+      openNote({ id: null }, null);
+    }
+    for (const [what, target] of [["Read", read], ["key", key]]) {
+      noteClick(NOTE)({ target, currentTarget: row });
+      assert.equal(opens(t, size), false, `a click on ${what} leaves the note closed (${size})`);
+    }
+  }
+  const phone = draw(t, DeskPage, { size: "compact", desk: { ...DESK, items: [NOTE] } });
+  assert.match(phone, /<div class="row note-row"><span class="tile/, "the phone row is the clickable row");
+});
+
+test("Read in an open note reads Reading while it runs, closes the note once it succeeds, and keeps it open with the error when it fails", async (t) => {
+  const desk = { ...DESK, items: [NOTE] };
+  const sheet = () => { const html = draw(t, DeskPage, { size: "compact", desk }); return html.slice(html.indexOf("<dialog"), html.indexOf("</dialog>")); };
+  const fetched = globalThis.fetch;
+  t.after(() => { globalThis.fetch = fetched; openNote({ id: null }, null); });
+  let answer;
+  globalThis.fetch = () => new Promise((resolve) => { answer = resolve; });
+  const reply = (status, body) => answer({ status, json: async () => body });
+
+  // The note stays on the desk after the read, as on a view-only machine, whose read goes through the log.
+  openNote(NOTE, null);
+  let read = rowAct(NOTE, 4);
+  // Its row folds away as the person presses (data-left), and comes back once the read fails.
+  assert.match(sheet(), /<button type="button" id="note-row-report-9" class="btn secondary act" aria-disabled="true" aria-busy="true" data-left="">Reading…<\/button>/);
+  reply(500, { error: "the log refused it" });
+  await read;
+  assert.match(sheet(), /<h2 id="note-title">PR 7 is green<\/h2>/, "a failed read keeps the note open");
+  assert.match(sheet(), /<p class="note acts-note" role="status">Could not read it: the log refused it\.<\/p>/);
+  assert.match(sheet(), /aria-disabled="false">Read<\/button>/);
+
+  read = rowAct(NOTE, 4);
+  reply(200, { read: "9 read" });
+  await read;
+  assert.equal(sheet(), '<dialog class="sheet note-sheet" aria-labelledby="note-title">', "a read that succeeds closes the note while its row is still listed");
 });
 
 test("a closed note gives the focus back to its row, else to the note now in its place, else to the Desk heading", () => {

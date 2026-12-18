@@ -398,27 +398,26 @@ const LANDED = "priory: landed wrong: acme/shop#212 of task 7 is red on dev: dep
 const REPO_RULE = [{ pattern: String.raw`\b([\w.-]+)/([\w.-]+)#(\d+)\b`, url: "https://github.com/$1/$2/issues/$3" }];
 const landedDesk = () => ({ ...data.desk, items: [...data.desk.items, { ...data.desk.items[0], id: 12, what: LANDED }] });
 
-test("a report's bare URL and owner/repo#N draw as links, and a press on the row outside them selects it", async () => {
-  const { draw, find, press } = await import("./kit.js");
+test("a report's bare URL and owner/repo#N draw as links in its popup, and a press on its row's text opens it", async () => {
+  const { draw, find, press, text } = await import("./kit.js");
   const row = deskModel({ ...data, desk: landedDesk() }, { now, links: REPO_RULE }).sections("needs").flatMap((section) => section.rows).find((each) => each.id === "report:12");
-  assert.deepEqual(row.textSpans, [
+  const spans = [
     { text: "priory: landed wrong: " },
     { text: "acme/shop#212", url: "https://github.com/acme/shop/issues/212" },
     { text: " of task 7 is red on dev: deploy cancelled " },
     { text: "https://github.com/acme/shop/actions/runs/1001", url: "https://github.com/acme/shop/actions/runs/1001" },
     { text: "." },
-  ]);
+  ];
+  assert.deepEqual(row.textSpans, spans);
+  assert.deepEqual(row.opened.spans, [spans], "the popup draws the links");
 
-  const { panel, cx } = await deskPanel(REPO_RULE, landedDesk());
+  const { panel, cx, herdr } = await deskPanel(REPO_RULE, landedDesk());
   const tree = draw(panel, cx);
-  const html = find(tree, "text-report:12")?.html ?? "";
-  assert.match(html, /<a href="https:\/\/github.com\/acme\/shop\/actions\/runs\/1001">/);
-  assert.match(html, /<a href="https:\/\/github.com\/acme\/shop\/issues\/212">acme\/shop#212<\/a>/);
-  const before = panel.selected;
-  press(tree, "text-report:12");
-  assert.equal(panel.selected, before, "a press on the link leaves the selection");
-  press(draw(panel, cx), "row-report:12");
+  assert.equal(find(tree, "text-report:12"), null, "the row's one line holds no link to take the press");
+  assert.ok(text(find(tree, "row-report:12")).includes(LANDED));
+  press(tree, "row-report:12");
   assert.equal(panel.selected, "report:12");
+  assert.equal(herdr.overlays.length, 1, "the press opens the note");
 });
 
 test("a note's row shows its title on one line with Read, and Enter opens its paragraphs in a popup with Read", async () => {
@@ -473,6 +472,74 @@ test("a pressed Read turns a ring on itself and fades its row until the next rea
   herdr.wake();
   await settle();
   assert.equal(opacity("row-report:12"), undefined, "the next read draws what it holds");
+});
+
+test("a press on a note row's title, age or empty space opens the note, and one on Read reads it without opening", async () => {
+  const { all, draw, find, nodeOf, press, settle, text } = await import("./kit.js");
+  const title = "PR 7 is green: https://example.com/pr/7";
+  const note = { ...data.desk.items[0], id: 12, what: `notify: ${title}`, note: { title, text: title, source: "notify" } };
+  // The deepest node that shows `words`, given an id so `press` can reach it as a mouse would.
+  const at = (/** @type {any} */ root, /** @type {string} */ words, /** @type {string} */ id) => {
+    const node = [...all(root, "div"), ...all(root, "text")].filter((each) => text(each).includes(words)).at(-1);
+    nodeOf(node).id = id;
+    return id;
+  };
+  for (const [what, place] of /** @type {[string, (root: any) => string][]} */ ([
+    ["title", (root) => at(root, "PR 7 is green", "the-title")],
+    // The phone row reads "report <age> Read <title>".
+    ["age", (root) => at(find(root, "row-report:12"), text(find(root, "row-report:12")).split(" Read ")[0].slice("report ".length), "the-age")],
+    ["empty space", () => "row-report:12"],
+  ])) {
+    const { panel, cx, herdr } = await deskPanel([], { ...data.desk, items: [...data.desk.items, note] });
+    const drawn = draw(panel, cx);
+    press(drawn, place(drawn));
+    assert.equal(herdr.overlays.length, 1, `a press on the ${what} opens the note`);
+    assert.equal(herdr.shared.get("priory.note.open").seq, 12);
+  }
+  const { panel, cx, herdr } = await deskPanel([], { ...data.desk, items: [...data.desk.items, note] });
+  herdr.replies.inbox = { read: "12 read" };
+  const drawn = draw(panel, cx);
+  assert.ok(nodeOf(find(drawn, "row-report:12")).calls.cursor_pointer, "the row shows a pointer");
+  press(drawn, "row-read-report:12");
+  await settle();
+  assert.deepEqual(herdr.overlays, [], "Read opens nothing");
+  assert.ok(herdr.argv.some((args) => args.join(" ") === "inbox read 12"), "Read reads the note");
+});
+
+test("Read in a note's popup says Reading until priory answers, closes on its success, and keeps the popup with the error on a failure", async () => {
+  const { draw, find, press, settle, text, context } = await import("./kit.js");
+  const note = { ...data.desk.items[0], id: 12, what: "notify: PR 7 is green", note: { title: "PR 7 is green", text: "It waits.", source: "notify" } };
+  const { panel, cx, herdr } = await deskPanel([], { ...data.desk, items: [...data.desk.items, note] });
+  panel.selected = "report:12";
+  press(draw(panel, cx), "row-report:12");
+  assert.equal(herdr.overlays.length, 1);
+
+  const { default: Desk } = await import("../mods/priory-desk/main.js");
+  herdr.props = { overlay: "overlay-1" };
+  const popup = new Desk();
+  const pcx = context();
+  popup.init({}, pcx);
+  // The read's answer waits on the test, as a view-only machine's waits on the log.
+  /** @type {(error?: Error) => void} */
+  let answer = () => {};
+  const reads = /** @type {number[]} */ ([]);
+  popup.client = Promise.resolve({ theme: "graphite", client: { read: (/** @type {number} */ seq) => { reads.push(seq); return new Promise((resolve, reject) => { answer = (error) => (error ? reject(error) : resolve("12 read")); }); } } });
+
+  press(draw(popup, pcx), "note-read");
+  await settle();
+  assert.equal(text(find(draw(popup, pcx), "note-read")), "Reading…");
+  answer(new Error("the log refused it"));
+  await settle();
+  assert.equal(herdr.overlays.length, 1, "a failed read keeps the popup");
+  assert.match(text(draw(popup, pcx)), /Could not mark it read: the log refused it/);
+  assert.equal(text(find(draw(popup, pcx), "note-read")), "Read");
+
+  // The note is still on the desk, as on a view-only machine, and the popup closes on the read's success.
+  popup.client = Promise.resolve({ theme: "graphite", client: { read: () => Promise.resolve("12 read") } });
+  press(draw(popup, pcx), "note-read");
+  await settle();
+  assert.deepEqual(reads, [12]);
+  assert.deepEqual(herdr.overlays, [], "a read that succeeds closes the popup");
 });
 
 test("a note's popup takes the focus, and Escape closes it", async () => {

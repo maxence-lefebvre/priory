@@ -67,8 +67,8 @@ export function dueText(what, now) {
  * @param {any} item @param {number} revision
  */
 export function rowAction(item, revision) {
-  if (item.kind === "report") return { label: "Read", path: `/api/inbox/${item.id}/read`, body: {} };
-  if (item.kind === "held") return { label: "Release", path: `/api/tasks/${item.task}/release`, body: { revision } };
+  if (item.kind === "report") return { label: "Read", pending: "Reading…", path: `/api/inbox/${item.id}/read`, body: {} };
+  if (item.kind === "held") return { label: "Release", pending: "Releasing…", path: `/api/tasks/${item.task}/release`, body: { revision } };
   return null;
 }
 

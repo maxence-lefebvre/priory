@@ -448,14 +448,18 @@ The desk is the "Needs me" view. It lists, top to bottom:
    and its source, its age, its title on one line ending in an ellipsis, and a Read button in
    `.btn secondary` (`POST /api/inbox/{seq}/read`). The title is the note's own, at most 80
    characters, or else the first sentence of its text cut at a word. The section is Notes, not
-   Reports, so it is not taken for the Reports page. The whole row, or `Enter` on a focused title,
-   opens the **note sheet**, a modal `dialog` over `--scrim` like [Add](#add)'s: the title in the
+   Reports, so it is not taken for the Reports page. A click anywhere on the row, phone row or
+   table row, or `Enter` on its focused title, opens the **note sheet**; Read and the task key act
+   on their own. The row has the pointer cursor and `.row:active`, as an ask's row. The sheet is a
+   modal `dialog` over `--scrim` like [Add](#add)'s: the title in the
    display role and Close, the key and age in `--type-caption`, then the whole text in
    `--type-read`, one paragraph per block between blank lines, and Open task (`.btn secondary`)
    and Read (`--action`) at the bottom right. It slides up on a phone and sits centered, 560 px
    wide, from 600 px. `Esc`, Close and a tap on the scrim close it, and focus returns to the row.
-   Read closes it once the note leaves the desk, and focus moves to the next note's title, or to
-   the Desk heading when no note is left. The Needs me chip
+   Read reads "Reading…" while its request runs, and closes the sheet once the request succeeds,
+   even while the row waits to leave, as on a view-only machine. Focus then moves to the next
+   note's title, or to the Desk heading when no note is left. A refused Read keeps the sheet open
+   with why under Read. A note read anywhere else closes the sheet once it leaves the desk. The Needs me chip
    counts every row the view lists, asks and notes included, so its count matches its rows.
 6. **Stopped**: blocked tasks, uncertain prompts (R5.4) and failed tasks, each with its reason in
    the role's text color. A blocked row carries Resume and Cancel buttons, a failed row Revive, in
@@ -1846,10 +1850,12 @@ The calm count, then the one next thing, then the explorer list.
    panel; Attach opens the live run's terminal.
 3. **Saved views**: Needs me, Running, Asleep, Snoozed and All.
 4. The pause, intake and spend cap banners, then Asks, Notes, Stopped, To-dos and Later, as on
-   the web desk. A note's row shows its title on one line and Read. A click or `Enter` opens the
-   note in a popup overlay, 420 by 480 px, with its title, key and age, its paragraphs, Open task
-   and Read. The popup takes the focus, so `Esc` closes it, and it closes once its note leaves the
-   desk, read here or anywhere else. `R` reads the selected note. The memories row's detail
+   the web desk. A note's row shows its title on one line, as plain text, and Read. It has the
+   pointer cursor. A click anywhere on the row but Read, or `Enter`, opens the note in a popup
+   overlay, 420 by 480 px, with its title, key and age, its paragraphs, Open task and Read. The
+   popup takes the focus, so `Esc` closes it. Its Read reads "Reading…" until priory answers and
+   closes the popup on success, or keeps it open with why. A note read anywhere else closes the
+   popup once it leaves the desk. `R` reads the selected note. The memories row's detail
    lists each candidate as on the web's [memory candidates](#memory-candidates) page, with a Current
    text button instead of the disclosure, and an armed Accept that reads "Press again to accept".
    A routed ask shows the
