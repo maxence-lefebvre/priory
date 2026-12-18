@@ -224,3 +224,42 @@ fn a_trigger_lane_goes_into_its_task_request() {
     let published = setup.published();
     assert_eq!(published[2].message.data["lane"], "3D/mobile");
 }
+
+const BONJOUR: &str =
+    "name = \"Bonjour\"\nagent = \"bonjour\"\nlane = \"me/standup\"\ntriggers = [\"standup\"]\n";
+
+const SHARED: &str = "+++\ndescription = \"Speaks for Bonjour.\"\nharness = \"claude-code\"\nsession = \"shared\"\n+++\nYou keep the person's day.\n";
+
+#[test]
+fn an_abbots_schedule_starts_a_task_with_its_lane_and_label() {
+    let setup = scheduled("schedule-abbot");
+    write(&setup.dir.join("factory/agents/bonjour/agent.md"), SHARED);
+    write(&setup.dir.join("factory/abbots/bonjour.toml"), BONJOUR);
+
+    succeeded(&setup.intake_at("2026-11-19T08:30:00Z"));
+    let output = harness::priory()
+        .args([
+            "daemon",
+            setup.dir.join("factory").to_str().unwrap(),
+            "--once",
+        ])
+        .env("HERDR_BUS_DB", setup.dir.join("bus.db"))
+        .env("PRIORY_DB", setup.dir.join("priory.db"))
+        .output()
+        .unwrap();
+    succeeded(&output);
+
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let (lane, labels): (String, String) = db
+        .query_row(
+            "SELECT lane, labels FROM tasks WHERE key = 'schedule:standup@2026-11-19T08:00:00Z'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(lane, "me/standup");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&labels).unwrap(),
+        json!({ "abbot": "bonjour" })
+    );
+}

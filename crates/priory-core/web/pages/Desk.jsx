@@ -337,7 +337,7 @@ const NoteSheet = memo(function NoteSheet({ reports, revision, tasks }) {
   );
 });
 
-const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
+export const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
   const left = useLeft(`${item.kind}-${item.id}`);
   if (item.kind === "memories") return <MemoriesRow item={item} />;
   // An uncertain command, like an uncertain prompt, waits on a person to check what happened.

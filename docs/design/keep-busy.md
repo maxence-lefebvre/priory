@@ -68,7 +68,7 @@ The picker composes these. Each one keeps its current meaning.
   ([batches.md](batches.md)).
 - **The risk estimate.** It describes past tasks of a kind. It must never set queue order, room or
   routing ([risk-estimate.md](risk-estimate.md#what-it-must-never-be-used-for)).
-- **Abbots.** Partly built: a named agent that works one lane and shows what it will do next
+- **Abbots.** Partly built: an unattended assistant that Priory wakes on its intakes
   ([abbots.md](abbots.md)).
 
 ## The model
@@ -397,7 +397,7 @@ before writing.
   picker with everything else.
 - A picked task carries `pool` and `zone` labels, so `priory tasks --label pool=backlog` lists them,
   and the person moves, holds or drops it as any task.
-- An abbot that owns a pool's trigger shows the pool's next item under "what it will do next" in
+- An abbot that owns a pool's trigger shows the pool's next item under Watching in
   its panel ([abbots.md](abbots.md)).
 
 ## Open questions

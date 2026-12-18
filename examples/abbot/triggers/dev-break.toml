@@ -1,0 +1,9 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/trigger.json
+# Bonjour owns this trigger: its tasks get the lane me/standup and the label abbot=bonjour.
+source = "schedule"
+repo = "owner/repo"            # the repository its runs work in
+at = "10:30"
+days = ["mon", "tue", "wed", "thu", "fri"]
+workflow = "day"
+key = "dev-break"
+prompt = "Check whether I took a break since 09:00. Post one line only when I did not."

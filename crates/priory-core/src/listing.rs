@@ -1533,7 +1533,19 @@ fn asleep(db: &Connection) -> rusqlite::Result<Value> {
 
 /// The factory's resolved views, as `serve` and `priory views --json` show them.
 pub fn views(factory: &Factory) -> Value {
-    json!({ "factory": factory.name, "views": factory.views() })
+    let abbots: Vec<Value> = factory
+        .abbots
+        .iter()
+        .map(|(id, abbot)| {
+            let avatar = abbot
+                .value
+                .avatar
+                .as_ref()
+                .map(|_| format!("/api/abbots/{id}/avatar"));
+            json!({ "id": id, "name": abbot.value.name, "avatar": avatar })
+        })
+        .collect();
+    json!({ "factory": factory.name, "views": factory.views(), "abbots": abbots })
 }
 
 /// The factory's links, as `serve` and `priory links --json` show them.

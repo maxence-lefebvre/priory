@@ -911,6 +911,7 @@ impl Setup {
     }
 }
 
+mod abbots;
 mod answers;
 mod asks;
 mod cloudwatch;

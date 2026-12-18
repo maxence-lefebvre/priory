@@ -60,6 +60,8 @@ does and the page that describes it.
   [serve.md](serve.md#flows).
 - `priory views [DIR] --json`: prints the resolved views. See [views.md](views.md).
 - `priory links [DIR] [--json]`: prints the factory's link rules. See [factory.md](factory.md#links).
+- `priory abbots [DIR] [--json]`: prints each abbot with what needs you, what it closed in the last
+  7 days and its automations. See [abbots.md](abbots.md) and [serve.md](serve.md#abbots).
 - `priory schedules [DIR] [--json]`: prints each schedule trigger with its next firing. See
   [schedule.md](../intake/schedule.md#next-firing).
 - `priory cloud setup-script [DIR] [--agent NAME]`: prints a bash script for a Claude cloud
@@ -665,6 +667,9 @@ and since when, or `an ask`. `priory queue DIR` reads the factory in `DIR` too, 
 includes schedule firings. After a blank line, it prints one line for each lane with a
 `max_running`, such as `lane OSS/priory: 2 of 2 running; max_running 2 mon-fri 08:00-18:00, no
 cap outside`. Outside the window, the line reads `3 running, no cap now` or `3 of 6 running`.
+
+`priory abbots [DIR]` prints each abbot: its id, name, lane, how many of its items need you, how
+many it closed in the last 7 days, and its triggers, a schedule's with its next firing.
 
 `priory schedules [DIR]` prints each schedule trigger: its name, next firing, key, task and
 workflow.

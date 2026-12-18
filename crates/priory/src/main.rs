@@ -134,6 +134,7 @@ fn main() -> ExitCode {
             listed(verb, args.map(|arg| arg.to_string_lossy().into_owned()).collect())
         }
         Some("wait") => wait(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
+        Some("abbots") => abbots(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("schedules") => {
             schedules(args.map(|arg| arg.to_string_lossy().into_owned()).collect())
         }
@@ -3142,6 +3143,61 @@ fn print_asleep(asleep: &Value) {
             }
         ));
     }
+}
+
+/// Lists each abbot with its items and automations: `priory abbots [DIR] [--json]`.
+fn abbots(mut args: Vec<String>) -> ExitCode {
+    let json = args
+        .iter()
+        .position(|arg| arg == "--json")
+        .map(|at| args.remove(at));
+    let dir = match &args[..] {
+        [] => factory::folder(None),
+        [dir] if !dir.starts_with("--") => PathBuf::from(dir),
+        _ => return usage(),
+    };
+    let Some(factory) = load(&dir) else {
+        return ExitCode::FAILURE;
+    };
+    let shown = intake::now().and_then(|now| {
+        let db = state::open()?;
+        let home = runtime::home();
+        let abbots = priory_core::abbots::Abbots::of(&factory);
+        let value = abbots
+            .list(&db, &home, now)
+            .map_err(|error| error.to_string())?;
+        match json {
+            Some(_) => state::emit(&value.to_string()),
+            None => {
+                let mut rows = value["abbots"].clone();
+                for row in rows.as_array_mut().into_iter().flatten() {
+                    let triggers: Vec<String> = row["automations"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|automation| match automation["next"].as_str() {
+                            Some(next) => format!(
+                                "{} ({next})",
+                                automation["trigger"].as_str().unwrap_or_default()
+                            ),
+                            None => automation["trigger"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .to_owned(),
+                        })
+                        .collect();
+                    row["automations"] = serde_json::json!(triggers.join(", "));
+                    row["closed"] = row["closed_count"].clone();
+                }
+                listing::print(
+                    &["id", "name", "lane", "needs", "closed", "automations"],
+                    &rows,
+                )
+            }
+        }
+        Ok(())
+    });
+    exit("abbots", shown)
 }
 
 /// Lists each schedule trigger with its next firing: `priory schedules [DIR] [--json]`.
