@@ -98,7 +98,7 @@ The Warp column comes from Warp's public page and is blank where that page says 
 | Runner filter | A runner's rule on labels, with optional days and hours, for the tasks it takes |       |                  |
 | Diocese    | The always-on VM that holds the log, intake and traces every runner shares |              |                  |
 | Journal    | The entries and documents one trigger keeps between its runs, on the log |              |                  |
-| Abbot      | A named agent with an avatar that works one lane, owns its triggers and talks to a person through `say` and asks |              |                  |
+| Abbot      | An unattended assistant that Priory wakes on its intakes, that acts on reversible work and asks before the rest, within its own spend caps |              |                  |
 
 ## Configuration
 
@@ -114,7 +114,7 @@ prices.toml                  # or prices.yaml: dollars per million tokens, by mo
 skills/<name>/SKILL.md
 instructions.md              # text before every agent's own prompt
 memories/<name>.md           # one fact per file, which every run gets in an index
-abbots/<name>.toml           # a named agent with a face, its lane and its triggers
+abbots/<name>.toml           # an unattended assistant: its face, lane, triggers and caps
 webhooks/  scorers/  benchmarks/
 ```
 
@@ -670,8 +670,8 @@ MIT.
 - Kubernetes.
 - Merging pull requests by default. A factory can allow it per workflow, with a reason.
 - Replacing CI.
-- A general chat assistant. A person talks to an abbot about its factory's work through `say` and
-  asks. Every trigger it adds or changes still waits on a person's answer.
+- A general chat assistant. A person messages an abbot about its factory's work, and it answers
+  through notes and asks. Every external or irreversible act it proposes waits on a person.
 
 ## Open questions
 
