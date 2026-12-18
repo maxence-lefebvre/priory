@@ -155,6 +155,11 @@ fn an_avatar_swapped_after_load_is_checked_again_on_each_read() {
     fs::remove_file(&avatar).unwrap();
     fs::write(&avatar, format!("<svg>{}</svg>", " ".repeat(65 * 1024))).unwrap();
     let big = get(&address, path, Some(TOKEN));
+    let elsewhere = setup.dir.join("elsewhere");
+    fs::rename(setup.dir.join("factory/abbots"), &elsewhere).unwrap();
+    fs::write(elsewhere.join("bonjour.svg"), SVG).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, setup.dir.join("factory/abbots")).unwrap();
+    let parent = get(&address, path, Some(TOKEN));
 
     assert_eq!(served.0, 200, "{}", served.1);
     assert_eq!(linked.0, 404, "{}", linked.1);
@@ -167,4 +172,6 @@ fn an_avatar_swapped_after_load_is_checked_again_on_each_read() {
     assert!(fifo.1.contains("not a regular file"), "{}", fifo.1);
     assert_eq!(big.0, 404, "{}", big.1);
     assert!(big.1.contains("over the 64 KB limit"), "{}", big.1);
+    assert_eq!(parent.0, 404, "{}", parent.1);
+    assert!(!parent.1.contains("<svg"), "{}", parent.1);
 }

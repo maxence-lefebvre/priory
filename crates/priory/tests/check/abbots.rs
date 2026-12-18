@@ -182,3 +182,27 @@ fn a_fifo_avatar_fails_without_waiting_for_a_writer() {
         "{stderr}"
     );
 }
+
+#[test]
+fn an_avatar_under_a_symlinked_folder_is_outside_the_factory() {
+    let outside = abbot_dir("abbot-linked-valid", &[]);
+    let dir = abbot_dir(
+        "abbot-linked-folder",
+        &[(
+            "abbots/bonjour.toml",
+            ABBOT.replace("abbots/bonjour.svg", "faces/bonjour.svg"),
+        )],
+    );
+    std::os::unix::fs::symlink(outside.join("abbots"), dir.join("faces")).unwrap();
+
+    let outcome = check(&dir);
+
+    assert_ne!(outcome.code, 0, "{}", outcome.stderr);
+    assert!(
+        outcome.stderr.contains(
+            "abbots/bonjour.toml:2: `avatar` is faces/bonjour.svg, which is outside the factory folder"
+        ),
+        "{}",
+        outcome.stderr
+    );
+}

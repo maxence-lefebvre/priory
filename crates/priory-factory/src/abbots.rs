@@ -191,8 +191,11 @@ fn check_agent(factory: &Factory, abbot: &Loaded<Abbot>, problems: &mut Vec<Prob
     problems.push(problem(abbot, at, why));
 }
 
-/// The avatar's bytes and content type, once it is a regular PNG or SVG file of at most 64 KB
-/// inside `dir`, or why not. Serve calls it on every read, so a file swapped since load is checked.
+/// The avatar's bytes and content type, or why not. The path must be relative, its last part must
+/// not be a symlink, and the file it opened must sit under `dir`'s canonical path, read back from
+/// the open handle so a folder swapped for a symlink after the path check is caught. The file must
+/// be regular, at most 64 KB, and a PNG or SVG. Serve calls it on every read, so a file swapped
+/// since load is checked. Off Linux and macOS, where the handle's path cannot be read, it refuses.
 pub fn read_avatar(dir: &Path, avatar: &Path) -> Result<(Vec<u8>, &'static str), String> {
     use std::io::Read;
     let shown = avatar.display();
@@ -208,7 +211,9 @@ pub fn read_avatar(dir: &Path, avatar: &Path) -> Result<(Vec<u8>, &'static str),
     if !path.starts_with(&root) {
         return Err(outside());
     }
-    let file = open_plain(&path).map_err(|error| format!("`avatar` is {shown}: {error}"))?;
+    let file = open_inside(&root, &path)
+        .map_err(|error| format!("`avatar` is {shown}: {error}"))?
+        .ok_or_else(outside)?;
     if !file.metadata().is_ok_and(|meta| meta.is_file()) {
         return Err(format!("`avatar` is {shown}, which is not a regular file"));
     }
@@ -231,6 +236,40 @@ pub fn read_avatar(dir: &Path, avatar: &Path) -> Result<(Vec<u8>, &'static str),
     }
 }
 
+/// Opens `path` as `open_plain` does, or none when the opened file is not under `root`.
+fn open_inside(root: &Path, path: &Path) -> std::io::Result<Option<std::fs::File>> {
+    let file = open_plain(path)?;
+    Ok(opened_path(&file)?.starts_with(root).then_some(file))
+}
+
+/// Where the open `file` is, from the handle rather than the path it was opened by.
+#[cfg(target_os = "linux")]
+fn opened_path(file: &std::fs::File) -> std::io::Result<PathBuf> {
+    use std::os::fd::AsRawFd;
+    std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))
+}
+
+#[cfg(target_os = "macos")]
+fn opened_path(file: &std::fs::File) -> std::io::Result<PathBuf> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStringExt;
+    let mut buf = vec![0u8; libc::PATH_MAX as usize];
+    // SAFETY: F_GETPATH writes at most PATH_MAX bytes, NUL included, into `buf`.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, buf.as_mut_ptr()) } == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    buf.truncate(buf.iter().position(|byte| *byte == 0).unwrap_or(buf.len()));
+    Ok(PathBuf::from(std::ffi::OsString::from_vec(buf)))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn opened_path(_: &std::fs::File) -> std::io::Result<PathBuf> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "this platform cannot tell where an opened file is, so the avatar is refused",
+    ))
+}
+
 /// Opens `path` for reading without following a final symlink, and without waiting on a FIFO.
 #[cfg(unix)]
 fn open_plain(path: &Path) -> std::io::Result<std::fs::File> {
@@ -244,4 +283,31 @@ fn open_plain(path: &Path) -> std::io::Result<std::fs::File> {
 #[cfg(not(unix))]
 fn open_plain(path: &Path) -> std::io::Result<std::fs::File> {
     std::fs::File::open(path)
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_swapped_for_a_symlink_after_the_path_check_is_refused() {
+        let base = std::env::temp_dir().join(format!("priory-avatar-{}", std::process::id()));
+        let (factory, outside) = (base.join("factory"), base.join("outside"));
+        std::fs::create_dir_all(factory.join("abbots")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("face.svg"), "<svg/>").unwrap();
+        let root = factory.canonicalize().unwrap();
+        // The path `read_avatar` checked: inside, until `abbots/` becomes a symlink.
+        let checked = root.join("abbots/face.svg");
+        std::fs::write(&checked, "<svg/>").unwrap();
+        let inside = open_inside(&root, &checked).unwrap();
+
+        std::fs::remove_dir_all(factory.join("abbots")).unwrap();
+        std::os::unix::fs::symlink(&outside, factory.join("abbots")).unwrap();
+        let swapped = open_inside(&root, &checked).unwrap();
+
+        std::fs::remove_dir_all(&base).unwrap();
+        assert!(inside.is_some());
+        assert!(swapped.is_none());
+    }
 }

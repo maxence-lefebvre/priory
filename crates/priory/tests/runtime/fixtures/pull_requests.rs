@@ -277,12 +277,23 @@ pub(crate) fn bonjour(requests: serde_json::Value) -> serde_json::Value {
 
 /// A task whose agent wrote `report` with the report tool, then slept on a wait.
 pub(crate) fn asleep_on_a_report(name: &str, report: &serde_json::Value) -> Setup {
+    asleep_on_a_labelled_report(name, report, json!({}))
+}
+
+/// As `asleep_on_a_report`, for a task that carries `labels`.
+pub(crate) fn asleep_on_a_labelled_report(
+    name: &str,
+    report: &serde_json::Value,
+    labels: serde_json::Value,
+) -> Setup {
     let mut setup = Setup::with_workflow(name, STEPS);
     setup.calls(&[
         json!({ "name": "report", "arguments": report }),
         wait(json!({ "type": "time", "until": "2 hours" })),
     ]);
-    setup.publish(&requested(42));
+    let mut request = requested(42);
+    request.data["labels"] = labels;
+    setup.publish(&request);
     setup.start();
     setup.until("tasks", |rows| {
         rows.first().is_some_and(|row| row[4] == "asleep")

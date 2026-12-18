@@ -1042,7 +1042,7 @@ mod tests {
     fn only_a_persons_labels_refuse_the_abbot_key() {
         let flags = ["abbot=bonjour".to_owned()];
 
-        // `adopt` and report picks carry a trigger's labels through `labels`, so its stamp stays.
+        // `adopt` carries a trigger's labels through `labels`, so its stamp stays.
         assert_eq!(labels(&flags).unwrap()["abbot"], "bonjour");
         assert_eq!(
             person_labels(&flags).unwrap_err(),

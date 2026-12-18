@@ -26,8 +26,13 @@ Schema: [`config/abbot.json`](../schemas/config/abbot.json).
 - A task with no `abbot` label shows in no abbot's lists.
 - Only an abbot's own triggers set the `abbot` label. `priory check` refuses it on any other
   trigger, and `priory request`, `priory add` and the web view's add refuse `--label abbot=...`.
+- A report's pick may request a task with `abbot=<id>` only when the report's own task carries
+  `abbot=<id>`. `priory report pick` refuses any other value, and requests nothing.
 - `GET /api/abbots/{id}/avatar` checks the file again on every read, as `priory check` does. A
   file that turned into a link out of the factory, a FIFO, or grew past 64 KB gets a 404.
+- The avatar check reads where the opened file is from the open handle, so a folder on the path
+  swapped for a link after the check is caught. Only Linux and macOS can read that, so on other
+  systems every avatar is refused.
 
 `priory abbots` prints each abbot ([cli.md](cli.md)), and `GET /api/abbots/{id}` serves its panel
 ([serve.md](serve.md#abbots)).

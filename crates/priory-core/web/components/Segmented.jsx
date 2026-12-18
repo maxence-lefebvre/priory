@@ -21,7 +21,8 @@ export function roved(key, at, count) {
   }
 }
 
-export const Segmented = memo(function Segmented({ options, value, onPick, label, className = "seg" }) {
+/** `label` names the group, or `labelledBy` names the id of the heading that does. */
+export const Segmented = memo(function Segmented({ options, value, onPick, label, labelledBy, className = "seg" }) {
   const group = useRef(null);
   const onKeyDown = (event) => {
     const next = roved(event.key, options.findIndex(([name]) => name === value), options.length);
@@ -31,7 +32,7 @@ export const Segmented = memo(function Segmented({ options, value, onPick, label
     group.current?.querySelectorAll('[role="radio"]')[next]?.focus();
   };
   return (
-    <div ref={group} className={className} role="radiogroup" aria-label={label}>
+    <div ref={group} className={className} role="radiogroup" aria-label={label} aria-labelledby={labelledBy}>
       {options.map(([name, text]) => (
         <button key={name} type="button" role="radio" aria-checked={value === name} tabIndex={value === name ? 0 : -1} onClick={() => onPick(name)} onKeyDown={onKeyDown}>{text}</button>
       ))}
