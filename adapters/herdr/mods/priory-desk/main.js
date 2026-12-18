@@ -14,6 +14,8 @@ const WIDE = 1024;
 const COLUMN = 440;
 const RETRY_MS = 5000;
 const SKELETON_MS = 300;
+// How long a row whose Read or Done answered stays faded while a read still lists it, as on the web Desk.
+const LEAVE_MS = 10_000;
 const ICONS = "mods/priory-desk/icons";
 const STEPS = /** @type {Record<string, number>} */ ({ j: 1, down: 1, k: -1, up: -1 });
 // Each kind's state tile (DESIGN.md, State tile): its fill token, its icon, and its reason's text color.
@@ -100,10 +102,12 @@ export default class PrioryDesk extends View {
     this.width = 0;
     this.slow = false;
     this.busy = false;
-    // The button whose action runs or ran last, and the one whose row left, which stays faded until
-    // the next read drops it (DESIGN.md, Motion).
+    // The button pressed last, the one whose action runs or ran last, and the one whose row left, which
+    // stays faded until a read drops its row or LEAVE_MS passes (DESIGN.md, Motion).
+    this.asked = /** @type {string | null} */ (null);
     this.pressed = /** @type {string | null} */ (null);
-    this.left = /** @type {string | null} */ (null);
+    /** @type {{ id: string, row: string, at: number } | null} */
+    this.left = null;
     // A memory candidate's Accept armed by its first press, and the candidates whose current text shows.
     /** @type {{ id: string, at: number } | null} */
     this.memoryArmed = null;
@@ -173,7 +177,7 @@ export default class PrioryDesk extends View {
         if (chain !== this.chain) return null;
         this.shown = read;
         this.data = { desk, asks, tasks, queue, memories };
-        this.left = null;
+        if (this.left && (Date.now() - this.left.at >= LEAVE_MS || !listed(desk, this.left.row))) this.left = null;
         // A popup whose note left the desk, read here or anywhere else, closes.
         if (this.popup && !desk.items.some((/** @type {any} */ item) => item.kind === "report" && item.id === this.popup?.seq)) {
           closeOverlay(this.popup.id);
@@ -221,12 +225,19 @@ export default class PrioryDesk extends View {
   act(cx, verb, act) {
     if (this.busy) return;
     this.busy = true;
+    this.pressed = this.asked;
     this.actionError = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
         await act((await (this.client ??= connect())).client);
-        this.left = this.pressed;
+        const id = String(this.pressed);
+        const left = (this.left = { id, row: id.replace(/^(row-)?read-|^done-/, ""), at: Date.now() });
+        cx.timer.after(LEAVE_MS, (cx) => {
+          if (this.left !== left) return;
+          this.left = null;
+          cx.notify();
+        });
       } catch (error) {
         this.client = null;
         this.actionError = `Could not ${verb}: ${message(error)}`;
@@ -366,17 +377,17 @@ export default class PrioryDesk extends View {
       this.openNote(row);
     } else if (event.keystroke === "r" && row?.report != null) {
       // A key acts on the selected row as its button would, so the ring and the fade land on that row.
-      this.pressed = readButton(row);
+      this.asked = readButton(row);
       this.read(cx, row.report);
     } else if (event.keystroke === "enter" && row?.ask != null && !row.snoozed) {
       this.answer(row.ask);
     } else if (event.keystroke === "enter" && row?.id === "asleep") {
       this.view = "asleep";
     } else if (event.keystroke === "s" && row?.snooze) {
-      this.pressed = `snooze-${row.id}`;
+      this.asked = `snooze-${row.id}`;
       this.snooze(cx, row.snooze, row.snoozed ? null : HOUR);
     } else if (event.keystroke === "r" && row && RESTART[row.kind]) {
-      this.pressed = `restart-${row.id}`;
+      this.asked = `restart-${row.id}`;
       this.restart(cx, row);
     } else {
       return;
@@ -389,7 +400,7 @@ export default class PrioryDesk extends View {
   render(cx) {
     // Every token but --scrim is a hex color.
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (palette(this.theme, window.appearance()));
-    const ui = new Ui(t, FONTS[/** @type {keyof typeof FONTS} */ (this.theme)] ?? FONTS.graphite, this.busy ? this.pressed : null, (id) => { this.pressed = id; });
+    const ui = new Ui(t, FONTS[/** @type {keyof typeof FONTS} */ (this.theme)] ?? FONTS.graphite, this.busy ? this.pressed : null, (id) => { this.asked = id; });
     if (this.overlay) return this.notePopup(ui);
     const root = v_flex().id("priory-desk").size_full().min_h_0().bg(t.bg).text_color(t.text).font_family(ui.fonts.ui).text_size(S["type-body"][0])
       .track_focus(this.focus)
@@ -566,7 +577,7 @@ export default class PrioryDesk extends View {
           .when(Boolean(note), (el) => el.child(note))
           .when(Boolean(row.routed), (el) => el.child(routed(ui, row.routed))));
     // A row whose Read or Done the person pressed fades to half while it runs and until it leaves.
-    const leaving = [this.busy && this.pressed, this.left].some((id) => [`row-read-${row.id}`, `read-${row.id}`, `done-${row.id}`].includes(String(id)));
+    const leaving = [this.busy && this.pressed, this.left?.id].some((id) => [`row-read-${row.id}`, `read-${row.id}`, `done-${row.id}`].includes(String(id)));
     return v_flex().id(`row-${row.id}`).transition("opacity", { duration: MOTION["dur-2"], easing: "ease-in" }).when(leaving, (el) => el.opacity(0.55)).px(S["space-2"]).py(S["space-2"]).gap(S["space-2"]).min_h(S["pane-row"]).rounded(S["radius-md"])
       .border_t(1).border_color(selected ? t["action-soft"] : t.line)
       .bg(selected ? t["action-soft"] : t.bg).hover((s) => s.bg(selected ? t["action-soft"] : t.surface))
@@ -653,6 +664,8 @@ export default class PrioryDesk extends View {
 
 }
 
+/** @param {{ items: { kind: string, id: number | string }[] }} desk @param {string} row */
+const listed = (desk, row) => desk.items.some((item) => `${item.kind}:${item.id}` === row);
 // A note's Read: on its one-line row, or among the actions of another report's row.
 /** @param {Row} row */
 const readButton = (row) => `${row.opened != null ? "row-" : ""}read-${row.id}`;

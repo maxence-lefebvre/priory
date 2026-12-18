@@ -53,14 +53,17 @@ function leaveOnRead(key, stuck) {
 }
 const STUCK = "The desk still lists it. Refresh, or try again.";
 
-// Before a row folds, the focus moves to the next row's first control, else the previous row's, else
-// the Desk heading.
+// Before a row folds, the focus moves to the next row that is not leaving, to the row itself when it is a
+// link, else to its first control; else to the previous row's, else to the Desk heading.
+const control = (row) => (row.matches("a, button") ? row : row.querySelector(".note-open, a, button"));
 export function focusPast(row, heading) {
   if (!row) return null;
-  const rows = [...row.parentElement.children].filter((each) => each === row || each.querySelector(".note-open, a, button"));
+  const rows = [...row.parentElement.children].filter((each) => each === row || (!each.querySelector("[data-left]") && control(each)));
   const at = rows.indexOf(row);
-  return noteFocus(null, at, rows.filter((each) => each !== row).map((each) => each.querySelector(".note-open, a, button")), heading);
+  return noteFocus(null, at, rows.filter((each) => each !== row).map(control), heading);
 }
+// A leaving row leaves the Tab order too.
+const useLeft = (key) => useStore(acts).leaving.has(key);
 const handFocus = () => focusPast(document.activeElement?.closest(".row, tr"), document.querySelector("[aria-label=Desk] h1"))?.focus();
 
 // Records a visit as of the last desk read, which each task's and ask's changed mark counts from. A visit
@@ -292,7 +295,7 @@ const NoteRow = memo(function NoteRow({ item, revision }) {
   const note = noteView(item);
   return (
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Enter on the title opens it
-    <div className="row note-row" onClick={noteClick(item)}>
+    <div className="row note-row" inert={useLeft(`report-${item.id}`)} onClick={noteClick(item)}>
       <Tile state="queued" />
       <span className="l1"><NoteFrom item={item} note={note} /><span>note</span><span className="age"><Time iso={item.since} /></span></span>
       <span className="l2"><NoteTitle note={note} /></span>{itemActs(item, revision, "")}</div>
@@ -335,6 +338,7 @@ const NoteSheet = memo(function NoteSheet({ reports, revision, tasks }) {
 });
 
 const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
+  const left = useLeft(`${item.kind}-${item.id}`);
   if (item.kind === "memories") return <MemoriesRow item={item} />;
   // An uncertain command, like an uncertain prompt, waits on a person to check what happened.
   const kind = ["prompt", "command"].includes(item.kind) ? "prompt" : ["blocked", "failed", "held", "batch"].includes(item.kind) ? item.kind : "queued";
@@ -343,7 +347,7 @@ const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
   const { line, next } = item.kind === "batch" ? batchParts(item.what) : { line: item.what, next: null };
   const repo = taskRepo(tasks, item.task);
   return (
-    <div className="row">
+    <div className="row" inert={left}>
       <Tile state={kind} />
       <span className="l1">{key}<span>{item.step || ""}</span><span>{item.kind}</span>{item.task && item.kind !== "batch" ? <PrsTag task={{}} id={item.task} tasks={tasks} /> : null}<span className="age"><Time iso={item.since} /></span></span>
       <span className={`l2 r t-${role(kind)}`}><Linked text={line} repo={repo} /></span>{next ? <span className="l3"><Linked text={next} repo={repo} /></span> : null}
@@ -366,7 +370,7 @@ const MemoriesRow = memo(function MemoriesRow({ item }) {
 
 const TodoRow = memo(function TodoRow({ item }) {
   return (
-    <div className="row">
+    <div className="row" inert={useLeft(`todo-${item.id}`)}>
       <Tile state="todo" />
       <span className="l1"><span>to-do</span><span className="age"><Time iso={item.since} /></span></span>
       <span className="l2 r"><TodoText item={item} /></span><TodoDone id={item.id} /></div>
@@ -438,6 +442,7 @@ const UpNext = memo(function UpNext({ upNext, live }) {
 const review = <span className="task-acts"><a className="btn secondary act" href="/memories">Review</a></span>;
 
 const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) {
+  const { leaving } = useStore(acts);
   if (!model.open.length && !model.stopped.length && !model.todos.length && !model.other.length && !model.reports.length) return null;
   const itemLine = (item) => {
     if (item.kind === "memories") {
@@ -450,13 +455,13 @@ const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) 
     const repo = taskRepo(tasks, item.task);
     const note = item.kind === "report" && noteView(item);
     return (
-      <tr key={`${item.kind}-${item.id}`} className={note ? "note-row" : undefined} onClick={note ? noteClick(item) : undefined}>
+      <tr key={`${item.kind}-${item.id}`} className={note ? "note-row" : undefined} inert={leaving.has(`${item.kind}-${item.id}`)} onClick={note ? noteClick(item) : undefined}>
         <td><StateWord state={item.kind} /></td><td className="mono">{note ? <NoteFrom item={item} note={note} /> : item.kind === "batch" ? <a href={`/batches/${item.id}`}>{taskLabel(item.key)}</a> : stoppedKind(item) ? <a href={`/tasks/${item.task}`} title={`task ${item.task}`}>{taskLabel(item.key)}</a> : taskLabel(item.key)}</td><td>{item.step || ""}</td>
         <td className={`q full t-${role(item.kind)}`}>{note ? <NoteTitle note={note} /> : <>{item.task ? <PrsTag task={{}} id={item.task} tasks={tasks} /> : null}<span><Linked text={item.what} repo={repo} /></span></>}<Fold>{itemActs(item, revision, "fold-")}</Fold></td><td className="recw">{itemActs(item, revision, "")}</td><td className="r"><Time iso={item.since} /></td></tr>
     );
   };
   const todoLine = (item) => (
-    <tr key={`todo-${item.id}`}>
+    <tr key={`todo-${item.id}`} inert={leaving.has(`todo-${item.id}`)}>
       <td><StateWord state="todo" /></td><td className="mono">{""}</td><td>{""}</td><td className="q full"><span><TodoText item={item} /></span><Fold><TodoDone id={item.id} prefix="fold-" /></Fold></td><td className="recw"><TodoDone id={item.id} /></td><td className="r"><Time iso={item.since} /></td></tr>
   );
   const group = (title, count) => <tr key={title} className="grp"><td colSpan="6">{title}<span>{count}</span></td></tr>;

@@ -451,7 +451,7 @@ test("a note's row shows its title on one line with Read, and Enter opens its pa
   assert.deepEqual(herdr.overlays, [], "Read closes the popup");
 });
 
-test("a pressed Read turns a ring on itself and fades its row until the next read drops it", async () => {
+test("a pressed Read turns a ring on itself and fades its row until a read drops it", async () => {
   const { draw, find, nodeOf, press, settle } = await import("./kit.js");
   const note = { ...data.desk.items[0], id: 12, task: 7, key: "cli:PRI-7", what: "notify: PR 7 is green", note: { title: "PR 7 is green", text: "PR 7 is green", source: "notify", key: null, runner: null } };
   const { panel, cx, herdr } = await deskPanel([], { ...data.desk, items: [...data.desk.items, note] });
@@ -471,7 +471,41 @@ test("a pressed Read turns a ring on itself and fades its row until the next rea
   assert.equal(opacity("row-report:12"), 0.55, "the row stays faded until the next read");
   herdr.wake();
   await settle();
-  assert.equal(opacity("row-report:12"), undefined, "the next read draws what it holds");
+  assert.equal(opacity("row-report:12"), 0.55, "a read that still lists the row keeps it faded");
+  herdr.replies.desk = data.desk;
+  herdr.wake();
+  await settle();
+  assert.equal(opacity("row-report:12"), undefined, "a read that drops the row ends the fade");
+});
+
+test("a read row a read still lists unfades after 10 s", async () => {
+  const { draw, find, press, settle } = await import("./kit.js");
+  const note = { ...data.desk.items[0], id: 12, task: 7, key: "cli:PRI-7", what: "notify: PR 7 is green", note: { title: "PR 7 is green", text: "PR 7 is green", source: "notify", key: null, runner: null } };
+  const { panel, cx, herdr } = await deskPanel([], { ...data.desk, items: [...data.desk.items, note] });
+  herdr.replies.inbox = { read: "12 read" };
+  const opacity = (id) => find(draw(panel, cx), id)?.calls.opacity?.[0];
+  const before = herdr.timers.length;
+  press(draw(panel, cx), "row-read-report:12");
+  await settle();
+  assert.equal(opacity("row-report:12"), 0.55);
+  herdr.timers.slice(before).forEach((timer) => timer.fire());
+  assert.equal(opacity("row-report:12"), undefined, "the fade ends with the row still listed");
+});
+
+test("a key pressed while another row's Read runs leaves the ring and the fade on that row", async () => {
+  const { draw, find, keydown, press, settle } = await import("./kit.js");
+  const note = (id) => ({ ...data.desk.items[0], id, task: 7, key: "cli:PRI-7", what: `notify: note ${id}`, note: { title: `note ${id}`, text: `note ${id}`, source: "notify", key: null, runner: null } });
+  const { panel, cx, herdr } = await deskPanel([], { ...data.desk, items: [...data.desk.items, note(12), note(13)] });
+  herdr.replies.inbox = { read: "read" };
+  const opacity = (id) => find(draw(panel, cx), id)?.calls.opacity?.[0];
+  press(draw(panel, cx), "row-read-report:12");
+  for (let at = 0; at < 20 && panel.selected !== "report:13"; at += 1) keydown(draw(panel, cx), "priory-desk", "j");
+  keydown(draw(panel, cx), "priory-desk", "r");
+  const drawn = draw(panel, cx);
+  assert.deepEqual([Boolean(find(drawn, "row-read-report:12-ring")), Boolean(find(drawn, "row-read-report:13-ring"))], [true, false], "the ring stays on the row whose Read runs");
+  await settle();
+  assert.deepEqual([opacity("row-report:12"), opacity("row-report:13")], [0.55, undefined], "its answer fades its own row");
+  assert.deepEqual(herdr.argv.filter((argv) => argv[0] === "inbox"), [["inbox", "read", "12"]], "the key read nothing");
 });
 
 test("a key's Read turns the ring and fades the row it reads, not the row whose Read was clicked last", async () => {
@@ -482,6 +516,7 @@ test("a key's Read turns the ring and fades the row it reads, not the row whose 
   const opacity = (id) => find(draw(panel, cx), id)?.calls.opacity?.[0];
   press(draw(panel, cx), "row-read-report:12");
   await settle();
+  herdr.replies.desk = { ...data.desk, items: [...data.desk.items, note(13)] };
   herdr.wake();
   await settle();
   for (let at = 0; at < 20 && panel.selected !== "report:13"; at += 1) keydown(draw(panel, cx), "priory-desk", "j");

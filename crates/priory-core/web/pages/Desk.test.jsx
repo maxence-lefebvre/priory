@@ -237,21 +237,33 @@ test("a Read and a Done pressed together each keep their row folded until its ow
   await done;
   let html = draw(t, DeskList, { desk });
   assert.deepEqual([leftOf(html, "row-report-9"), leftOf(html, "todo-row-5")], [true, true], "the first to finish keeps both folded");
+  const inert = (html) => [...html.matchAll(/<(div|tr) [^>]*?inert=""[^>]*>/g)].length;
+  assert.equal(inert(html), 2, "and out of the Tab order");
   reply("/api/inbox/9/read", 200, { read: "9 read" });
   await read;
   liveCache.setQueryData(["desk"], { ...desk, items: [NOTE] });
   html = draw(t, DeskList, { desk });
   assert.deepEqual([leftOf(html, "row-report-9"), leftOf(html, "todo-row-5")], [true, false], "a read without the to-do ends its fold only");
+  assert.equal(inert(html), 1, "and gives the to-do back to the Tab order");
   liveCache.setQueryData(["desk"], { ...desk, items: [] });
 });
 
+// Rows as focusPast sees them: a name for a row with a control, `left` for one that holds [data-left],
+// `link` for a row that is itself a link.
+const fakeRows = (...specs) => {
+  const parent = { children: [] };
+  parent.children = specs.map((spec) => {
+    const { name = spec, left = false, link = false } = spec && typeof spec === "object" ? spec : {};
+    const row = { parentElement: parent, name: link ? name : undefined, matches: () => link };
+    row.querySelector = (selector) => (selector === "[data-left]" ? (left ? {} : null) : name && !link ? { name } : null);
+    return row;
+  });
+  return parent.children;
+};
+
 test("before a row folds, the focus moves to the next row's control, else the previous row's, else the heading", () => {
   const heading = { name: "Desk" };
-  const rows = (...names) => {
-    const parent = { children: [] };
-    parent.children = names.map((name) => ({ parentElement: parent, querySelector: () => (name ? { name } : null) }));
-    return parent.children;
-  };
+  const rows = fakeRows;
   const [group, first, second, third] = rows(null, "note 1", "note 2", "note 3");
   assert.deepEqual(focusPast(second, heading), { name: "note 3" }, "the next row");
   assert.deepEqual(focusPast(third, heading), { name: "note 2" }, "the last row hands it to the one before");
@@ -260,6 +272,16 @@ test("before a row folds, the focus moves to the next row's control, else the pr
   const [only] = rows("note 1");
   assert.equal(focusPast(only, heading), heading, "the only row hands it to the Desk heading");
   assert.equal(focusPast(null, heading), null, "focus outside a row stays");
+});
+
+test("the focus passes over a row that is leaving too, and lands on a row that is itself a link", () => {
+  const heading = { name: "Desk" };
+  const [first, leaving, last] = fakeRows("note 1", { name: "note 2", left: true }, "note 3");
+  assert.deepEqual(focusPast(first, heading), { name: "note 3" }, "a leaving row is no place for the focus");
+  assert.deepEqual(focusPast(last, heading), { name: "note 1" });
+  assert.equal(focusPast(leaving, heading).name, "note 3", "the leaving row itself still hands the focus on");
+  const [todo, task] = fakeRows("Done", { name: "task 7", link: true });
+  assert.equal(focusPast(todo, heading), task, "a task row that is a link takes the focus itself");
 });
 
 test("a closed note gives the focus back to its row, else to the note now in its place, else to the Desk heading", () => {
