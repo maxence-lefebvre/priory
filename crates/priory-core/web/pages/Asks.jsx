@@ -11,7 +11,7 @@ import { deskModel, plural } from "../desk.js";
 import { searchOf, where } from "../frame.js";
 import { emptyDetail } from "../inbox.js";
 import { keyOf } from "../queries.js";
-import { go, history, hrefOf } from "../router.js";
+import { go, history, hrefOf, selecting } from "../router.js";
 import { onSignOut, post, refuse, session } from "../session.js";
 import { store } from "../store.js";
 import { filtered, taskLabel } from "../tasks.js";
@@ -129,8 +129,8 @@ export const AskRow = memo(function AskRow({ ask, current }) {
 export const Fold = ({ children }) => (children ? <div className="fifth">{children}</div> : null);
 
 const openRow = (event) => {
-  // A link or control inside a row, such as its key or batch, acts on its own.
-  if (!event.target.closest("a, button, details")) go(event.currentTarget.dataset.href);
+  // A link or control inside a row, such as its key or batch, acts on its own; a selection opens nothing.
+  if (!selecting() && !event.target.closest("a, button, details")) go(event.currentTarget.dataset.href);
 };
 
 export const AskTableRow = memo(function AskTableRow({ ask, selected }) {
