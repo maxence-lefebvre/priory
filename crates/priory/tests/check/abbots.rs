@@ -8,6 +8,9 @@ const ABBOT: &str = "name = \"Bonjour\"\navatar = \"abbots/bonjour.svg\"\ndescri
 
 const SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><rect width=\"1\" height=\"1\"/></svg>\n";
 
+/// A case: its folder name, its changes over the valid factory, and the error it expects.
+type Case<'a> = (&'a str, Vec<(&'a str, String)>, &'a str);
+
 /// The valid factory with the abbot Bonjour, and `changes` over its files.
 fn abbot(name: &str, changes: &[(&str, String)]) -> Outcome {
     let mut files: Vec<(&str, String)> = valid()
@@ -38,7 +41,7 @@ fn each_abbot_rule_fails_with_its_file_and_line() {
     let abbot_file = |from: &str, to: &str| ("abbots/bonjour.toml", ABBOT.replace(from, to));
     let second =
         "name = \"Wren\"\nagent = \"secretary\"\nlane = \"me/standup\"\ntriggers = [\"standup\"]\n";
-    let cases: Vec<(&str, Vec<(&str, String)>, &str)> = vec![
+    let cases: Vec<Case> = vec![
         (
             "abbot-unknown-agent",
             vec![abbot_file("\"secretary\"", "\"nobody\"")],
