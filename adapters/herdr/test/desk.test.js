@@ -452,6 +452,29 @@ test("a note's row shows its title on one line with Read, and Enter opens its pa
   assert.deepEqual(herdr.overlays, [], "Read closes the popup");
 });
 
+test("a pressed Read turns a ring on itself and fades its row until the next read drops it", async () => {
+  const { draw, find, nodeOf, press, settle } = await import("./kit.js");
+  const note = { ...data.desk.items[0], id: 12, task: 7, key: "cli:PRI-7", what: "notify: PR 7 is green", note: { title: "PR 7 is green", text: "PR 7 is green", source: "notify", key: null, runner: null } };
+  const { panel, cx, herdr } = await deskPanel([], { ...data.desk, items: [...data.desk.items, note] });
+  herdr.replies.inbox = { read: "12 read" };
+  const opacity = (id) => find(draw(panel, cx), id)?.calls.opacity?.[0];
+  assert.deepEqual(find(draw(panel, cx), "row-report:12").calls.transition, ["opacity", { duration: 160, easing: "ease-in" }]);
+  assert.equal(opacity("row-report:12"), undefined, "the row is whole before the press");
+
+  press(draw(panel, cx), "row-read-report:12");
+  const drawn = draw(panel, cx);
+  const ring = find(drawn, "row-read-report:12-ring");
+  assert.deepEqual([ring?.calls.spin?.[0], nodeOf(find(drawn, "row-read-report:12")).calls.opacity], [900, undefined], "the pressed Read turns a ring at full strength");
+  assert.equal(opacity("row-report:12"), 0.55, "its row fades while the read runs");
+
+  await settle();
+  assert.equal(find(draw(panel, cx), "row-read-report:12-ring"), null, "the ring stops once the read answers");
+  assert.equal(opacity("row-report:12"), 0.55, "the row stays faded until the next read");
+  herdr.wake();
+  await settle();
+  assert.equal(opacity("row-report:12"), undefined, "the next read draws what it holds");
+});
+
 test("a note's popup takes the focus, and Escape closes it", async () => {
   const { draw, keydown, context } = await import("./kit.js");
   const note = { ...data.desk.items[0], id: 12, what: "notify: PR 7 is green", note: { title: "PR 7 is green", text: "It waits.", source: "notify" } };

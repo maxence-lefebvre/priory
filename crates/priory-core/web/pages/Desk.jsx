@@ -1,6 +1,6 @@
 // The Desk (DESIGN.md, Desk): what needs a person, the one next thing and Up next,
 // by saved view. A wide Desk draws a table; a phone's ends with the Answer capsule.
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { askHeading, cardOptions, routedMark, runnerOf } from "../asks.js";
 import { asked, cache, deskShownAt, refresh } from "../data.js";
 import { actionNote, autopilotView, batchParts, capsuleWords, countHead, countWords, deskModel, dueParts, nextLink, noteView, onRoom, plural, rowAction, taskRepo } from "../desk.js";
@@ -28,9 +28,10 @@ import { useMinute } from "../hooks/useScreen.js";
 import { AskRow, AskTableRow, CardOptions, Fold, KeyHints, OlderRow, RunnerTag, SentLine, useListSearch } from "./Asks.jsx";
 import { usePlace } from "./place.js";
 
-// What the page holds beyond the reads: the row or to-do whose action is in flight, and each one's
-// last refusal.
-const acts = store({ rowBusy: null, rowNotices: new Map(), todoBusy: null, todoNotices: new Map() });
+// What the page holds beyond the reads: the row or to-do whose action is in flight, each one's last
+// refusal, and the one leaving. It folds away as the person presses, since the live read can drop it
+// before the answer lands, and comes back with its refusal (DESIGN.md, Motion).
+const acts = store({ rowBusy: null, rowNotices: new Map(), todoBusy: null, todoNotices: new Map(), left: null });
 const set = (part) => acts.set({ ...acts.get(), ...part });
 
 // Records a visit as of the last desk read, which each task's and ask's changed mark counts from. A visit
@@ -94,7 +95,7 @@ const PrsTag = ({ task, id = task.id, tasks }) => {
 async function rowAct(item, revision) {
   const action = rowAction(item, revision);
   const id = `${item.kind}-${item.id}`;
-  set({ rowBusy: id });
+  set({ rowBusy: id, left: id });
   let reply;
   try {
     reply = await post(action.path, action.body);
@@ -103,18 +104,19 @@ async function rowAct(item, revision) {
   }
   const { status, body } = reply;
   if (status === 401) {
-    set({ rowBusy: null });
+    set({ rowBusy: null, left: null });
     return refuse();
   }
   const rowNotices = new Map(acts.get().rowNotices);
   if (status === 200) rowNotices.delete(id);
   else rowNotices.set(id, actionNote(action.label, status, body));
-  set({ rowBusy: null, rowNotices });
-  refresh();
+  set({ rowBusy: null, rowNotices, left: status === 200 ? id : null });
+  await refresh();
+  set({ left: null });
 }
 
 const RowActs = memo(function RowActs({ item, revision, prefix = "" }) {
-  const { rowBusy, rowNotices } = useStore(acts);
+  const { rowBusy, rowNotices, left } = useStore(acts);
   const { failed } = useStore(session);
   const action = rowAction(item, revision);
   const id = `${item.kind}-${item.id}`;
@@ -123,14 +125,14 @@ const RowActs = memo(function RowActs({ item, revision, prefix = "" }) {
   const notice = rowNotices.get(id);
   return (
     <>
-      <span className="task-acts"><button type="button" id={`${prefix}row-${id}`} className="btn secondary act" aria-disabled={busy ? "true" : "false"} onClick={() => { if (!busy) rowAct(item, revision); }}>{action.label}</button></span>
+      <span className="task-acts"><button type="button" id={`${prefix}row-${id}`} className="btn secondary act" aria-disabled={busy ? "true" : "false"} aria-busy={rowBusy === id ? "true" : undefined} data-left={left === id ? "" : undefined} onClick={() => { if (!busy) rowAct(item, revision); }}>{action.label}</button></span>
       {notice ? <p className="note acts-note" role="status">{notice}</p> : null}
     </>
   );
 });
 
 async function markDone(id) {
-  set({ todoBusy: id });
+  set({ todoBusy: id, left: id });
   let reply;
   try {
     reply = await post(`/api/todos/${id}/done`, {});
@@ -139,7 +141,7 @@ async function markDone(id) {
   }
   const { status, body } = reply;
   if (status === 401) {
-    set({ todoBusy: null });
+    set({ todoBusy: null, left: null });
     return refuse();
   }
   const todoNotices = new Map(acts.get().todoNotices);
@@ -147,19 +149,20 @@ async function markDone(id) {
   else todoNotices.set(id, status === 503 ? "Could not send: no priory daemon runs beside this server. Start priory daemon, then send again."
     : status === 504 || status === 0 ? "The daemon may have applied this but did not confirm it. Check the desk before you send again."
       : `Could not mark it done: ${body.error || `the server answered ${status}`}.`);
-  set({ todoBusy: null, todoNotices });
-  refresh();
+  set({ todoBusy: null, todoNotices, left: status === 200 ? id : null });
+  await refresh();
+  set({ left: null });
 }
 
 // `place` keeps the next thing card's button apart from the row's, so focus returns to the one tapped.
 const TodoDone = memo(function TodoDone({ id, place = "row", prefix = "" }) {
-  const { todoBusy, todoNotices } = useStore(acts);
+  const { todoBusy, todoNotices, left } = useStore(acts);
   const { failed } = useStore(session);
   const busy = todoBusy !== null || Boolean(failed);
   const notice = todoNotices.get(id);
   return (
     <>
-      <span className="task-acts"><button type="button" id={`${prefix}todo-${place}-${id}`} className="btn secondary act" aria-disabled={busy ? "true" : "false"} onClick={() => { if (!busy) markDone(id); }}>Done</button></span>
+      <span className="task-acts"><button type="button" id={`${prefix}todo-${place}-${id}`} className="btn secondary act" aria-disabled={busy ? "true" : "false"} aria-busy={todoBusy === id ? "true" : undefined} data-left={left === id ? "" : undefined} onClick={() => { if (!busy) markDone(id); }}>Done</button></span>
       {notice ? <p className="note acts-note" role="status">{notice}</p> : null}
     </>
   );
@@ -249,14 +252,18 @@ const NoteSheet = memo(function NoteSheet({ reports, revision, tasks }) {
   const open = useStore(opened);
   const dialog = useRef(null);
   const found = reports.findIndex((report) => report.id === open?.id);
-  const item = reports[found];
-  // The open note's place, kept once it leaves, so the note after it takes the focus.
+  const live = reports[found];
+  // The open note's place, kept once it leaves, so the note after it takes the focus. The note itself
+  // stays drawn while the sheet closes, so it does not empty as it goes down.
   const at = useRef(0);
+  const [kept, keep] = useState(null);
+  if (live && live !== kept) keep(live);
+  const item = live ?? kept;
   useEffect(() => {
     const sheet = dialog.current;
-    if (item) at.current = found;
-    if (item && !sheet.open) sheet.showModal();
-    if (!item && sheet.open) sheet.close();
+    if (live) at.current = found;
+    if (live && !sheet.open) sheet.showModal();
+    if (!live && sheet.open) sheet.close();
   });
   // A tap on the scrim, outside the sheet's box, closes it; closing hands focus back to the row.
   const closed = () => {
@@ -442,6 +449,17 @@ function NeedsMe({ model, data, wide, selected }) {
   );
 }
 
+// " settled" once a view has drawn for a second: a row it draws after that is new and washes in
+// (DESIGN.md, Motion). A first draw, a page change or another view washes nothing.
+function useSettled(view) {
+  const [settled, settle] = useState(null);
+  useEffect(() => {
+    const timer = setTimeout(settle, 1000, view);
+    return () => clearTimeout(timer);
+  }, [view]);
+  return settled === view ? " settled" : "";
+}
+
 // The Desk's parts above and in its scroll: the views, the banners and the rows of the view on screen.
 function useDeskBody({ model, data, olderTasks }, wide) {
   useMinute();
@@ -467,7 +485,7 @@ function useDeskBody({ model, data, olderTasks }, wide) {
   else if (current === "asleep") rows = model.asleepTasks.length ? model.asleepTasks.map((task) => <AsleepRow key={rowKey(task)} task={task} tasks={tasks} />) : <Empty>No task is asleep. A task sleeps here while it waits on an event.</Empty>;
   else if (current === "all") rows = model.tasks.length || olderTasks ? [...model.tasks.map((task) => <TaskRow key={rowKey(task)} task={task} tasks={tasks} />), <OlderRow key="older" listing="tasks" count={olderTasks} wide={false} />] : <Empty>No tasks yet. Add one with the + button, or run <code>priory add</code>.</Empty>;
   else rows = <NeedsMe model={model} data={data} wide={wide} selected={at.ask} />;
-  return { views, banner, rows, current, search };
+  return { views, banner, rows, current, search, settled: useSettled(search) };
 }
 
 const CountWords = ({ model }) => countWords({ oldest: model.open[0] ? age(model.open[0].since) : null, stopped: model.stopped.length, todos: model.todos.length, reports: model.reports.length, other: model.other.length });
@@ -510,13 +528,13 @@ const Head = ({ model }) => {
 // The Desk on a phone, and in each theme's preview, which has no capsule.
 const DeskPhone = memo(function DeskPhone({ read, preview }) {
   const factory = useViews().data?.factory;
-  const { views, banner, rows, current, search } = useDeskBody(read, false);
+  const { views, banner, rows, current, search, settled } = useDeskBody(read, false);
   const scroll = useKeptScroll(`desk phone ${preview} ${search}`);
   const { model } = read;
   return (
     <>
       <div className="top"><span className="fac">{factory}</span><Connection /></div>
-      <div className="panel" role="region" aria-label="Desk"><h1 className="sr" tabIndex={-1}>Desk</h1><div className={`scroll ${preview ? "" : "desk-end"}`} ref={scroll}>
+      <div className="panel" role="region" aria-label="Desk"><h1 className="sr" tabIndex={-1}>Desk</h1><div className={`scroll${preview ? "" : " desk-end"}${settled}`} ref={scroll}>
         <div className={`count ${countHead(model.open.length).n ? "" : "quiet"}`}><Head model={model} /></div>
         <NextCard model={model} data={read.data} />{views}{banner}{rows}</div>{preview ? null : <Capsule model={model} current={current} />}</div>
     </>
@@ -540,7 +558,7 @@ const DeskListBody = memo(function DeskListBody({ read }) {
   return (
     <div className="list" role="region" aria-label="Desk" ref={part}><div className="lhead"><h1 tabIndex={-1}>Desk</h1>
       <span className="cnt"><Head model={model} /></span></div>
-      <NextCard model={model} data={read.data} />{body.views}{body.banner}<div className="scroll" ref={scroll}>{body.rows}</div>{wide ? <KeyHints /> : null}</div>
+      <NextCard model={model} data={read.data} />{body.views}{body.banner}<div className={`scroll${body.settled}`} ref={scroll}>{body.rows}</div>{wide ? <KeyHints /> : null}</div>
   );
 });
 
