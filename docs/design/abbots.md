@@ -236,9 +236,11 @@ and no command ask.
 ### Its panel
 
 One panel, `abbot`, at `/abbots/<id>`, with a rail item per abbot that shows its avatar and its
-needs-you count. Two directions were drawn for this model: a control room and a conversation. The
-recommendation is the control room, since an unattended abbot is read more often than it is talked
-to. A person approves the design before code. From top to bottom:
+needs-you count. Two directions were drawn for this model: a control room and a conversation. A
+person approved the control room, with a Control room | Conversation switch in its header, since an
+unattended abbot is read more often than it is talked to. The Conversation view shows the abbot's
+`note` replies and the person's messages in time order, beside its budget, workers and sources.
+The Control room shows, from top to bottom:
 
 1. **Header**: avatar, name, state ("Asleep since 04:31", "Paused by its breaker"), and a meter of
    today's spend against `day`, with the last hour against `burn`.
@@ -279,7 +281,7 @@ The first version's standing task, shared session and per-trigger journals are d
    ask; `resume` releases it.
 4. **Messages and states.** The `abbot-<id>` trigger, `priory abbot say`, `retire` and `resume`.
    Tests: a message to a retired abbot starts a wake; a retired abbot's schedule fires nothing.
-5. **The panel**, from the approved design, and the Herdr sidebar's Abbots list.
+5. **The panel**, the control room and its conversation view, and the Herdr sidebar's Abbots list.
 6. **Projects.** `[projects]`, the project label and journal, the plan document and its daily wake.
 7. **The lead as an abbot.**
 
@@ -303,5 +305,4 @@ The first version's standing task, shared session and per-trigger journals are d
    person's use to show its shape.
 7. **Should the lead become an abbot now?** Recommendation: last, after a watcher has run unattended
    for a week, since the lead's mistakes cost the most.
-8. **Two directions for the panel.** Recommendation: the control room, with the conversation as the
-   message box's thread later.
+8. **Two directions for the panel.** Decided: the control room, with a switch to the conversation.
