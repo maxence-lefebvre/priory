@@ -244,3 +244,31 @@ fn a_tick_over_200000_inbox_rows_and_1000_claims_takes_under_15_seconds() {
     );
     assert!(took.as_secs() < 15, "a tick took {took:?}");
 }
+
+#[test]
+fn a_tick_says_a_tasks_hold_before_it_posts_the_page_that_reflects_it() {
+    let mut db = crate::state::memory();
+    db.execute_batch(
+        "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+           VALUES (1, 'cli:a', 'approve', 'approve', 'asleep', 'cli', 'e1');
+         INSERT INTO claims (key, runner, request, published) VALUES ('cli:a', 'desktop', '{}', 'waiting');",
+    )
+    .unwrap();
+    let now = "2026-12-17T08:00:00Z".parse().unwrap();
+
+    crate::runners::tick(&mut db, "desktop", &Default::default(), now, &mut Some(0)).unwrap();
+
+    let sent: Vec<String> = db
+        .prepare("SELECT json_extract(message, '$.type') FROM sends ORDER BY id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let held = sent.iter().position(|kind| kind == "priory.task.held");
+    let posted = sent.iter().position(|kind| kind == "priory.task.posted");
+    assert!(
+        held.is_some() && posted.is_some() && held < posted,
+        "a reader of the post would see the old hold: {sent:?}"
+    );
+}

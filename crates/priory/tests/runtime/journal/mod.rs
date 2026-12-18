@@ -148,6 +148,9 @@ fn a_triggers_journal_written_on_one_runner_reaches_its_next_run_on_another_and_
         [json!({ "items": 14 })],
         "nightly wrote its own"
     );
+    // b sends its note on its own time, so the log must hold it before the marker follows it.
+    let note = json!({ "trigger": "nightly", "body": "nightly", "runner": "b" });
+    logged(&b, "priory.journal.appended", note);
 
     // Task 2 came from agent-label, so a message that files it under nightly is forged.
     let entry = |task: &str, body: &str| {
