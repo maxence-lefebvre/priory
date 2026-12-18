@@ -64,7 +64,7 @@ const MoveMenu = memo(function MoveMenu({ task, bands, queue }) {
     else if (moving.get().open === task.id) change({ open: null });
   };
   return (
-    <details className="move" data-move={task.id} open={open === task.id} onToggle={toggle}><summary id={`move-${task.id}`} className="btn secondary" aria-label={`Move ${taskLabel(task.key)}`}>Move<Icon name="chevron-down" size="s13" /></summary>
+    <details className="move" data-move={task.id} open={open === task.id} onToggle={toggle}><summary id={`move-${task.id}`} className="btn secondary" aria-label={`Move ${taskLabel(task.key)}`} aria-busy={busy === task.id ? "true" : undefined}>Move<Icon name="chevron-down" size="s13" /></summary>
       <div className="pick">{options.map((option, at) => (
         <button key={option.label} type="button" id={`move-${task.id}-${at}`} data-action="move" data-task={task.id} data-option={at} aria-disabled={busy === task.id ? "true" : undefined} onClick={() => moveTask(task, option)}>{option.label}</button>
       ))}</div></details>
@@ -178,7 +178,7 @@ function toggle(name, open, named) {
 const Section = memo(function Section({ name, label, count, side, open, named, children }) {
   return (
     <section className="qsec" id={`queue-${name}`}>
-      <h2 className="qhead"><button type="button" aria-expanded={open} aria-controls={`queue-${name}-body`} onClick={() => toggle(name, open, named)}><Icon name={open ? "chevron-down" : "chevron-right"} size="s15" />{label}<span className="num">{count}</span></button>{side ? <span>{side}</span> : null}</h2>
+      <h2 className="qhead"><button type="button" aria-expanded={open} aria-controls={`queue-${name}-body`} onClick={() => toggle(name, open, named)}><Icon name="chevron-right" size="s15" />{label}<span className="num">{count}</span></button>{side ? <span>{side}</span> : null}</h2>
       <div id={`queue-${name}-body`} hidden={!open}>{open ? children : null}</div>
     </section>
   );

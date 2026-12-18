@@ -1,12 +1,13 @@
 // The Desk (DESIGN.md, Desk): what needs a person, the one next thing and Up next,
 // by saved view. A wide Desk draws a table; a phone's ends with the Answer capsule.
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { askHeading, cardOptions, routedMark, runnerOf } from "../asks.js";
 import { asked, cache, deskShownAt, refresh } from "../data.js";
 import { actionNote, autopilotView, batchParts, capsuleWords, countHead, countWords, deskModel, dueParts, nextLink, noteView, onRoom, plural, rowAction, taskRepo } from "../desk.js";
 import { DESK_VIEWS } from "../frame.js";
 import { role } from "../icons.js";
 import { droppedNote, unheardNote, unroutedNote } from "../inbox.js";
+import { selecting } from "../router.js";
 import { post, refuse, session, writeRefusal } from "../session.js";
 import { prStack } from "../stack.js";
 import { store } from "../store.js";
@@ -28,10 +29,42 @@ import { useMinute } from "../hooks/useScreen.js";
 import { AskRow, AskTableRow, CardOptions, Fold, KeyHints, OlderRow, RunnerTag, SentLine, useListSearch } from "./Asks.jsx";
 import { usePlace } from "./place.js";
 
-// What the page holds beyond the reads: the row or to-do whose action is in flight, and each one's
-// last refusal.
-const acts = store({ rowBusy: null, rowNotices: new Map(), todoBusy: null, todoNotices: new Map() });
+// What the page holds beyond the reads: the row or to-do whose action is in flight, each one's last
+// refusal, and the rows leaving, as `report-9` or `todo-5`. A row folds away as the person presses,
+// since the live read can drop it before the answer lands, and comes back with its refusal (DESIGN.md, Motion).
+const acts = store({ rowBusy: null, rowNotices: new Map(), todoBusy: null, todoNotices: new Map(), leaving: new Set() });
 const set = (part) => acts.set({ ...acts.get(), ...part });
+const leaves = (key, on) => {
+  const leaving = new Set(acts.get().leaving);
+  if (on) leaving.add(key);
+  else leaving.delete(key);
+  set({ leaving });
+};
+// How long a row the server took stays folded while a read still lists it.
+export const LEAVE_MS = 10_000;
+// A row the server took stays folded until a desk read no longer lists it, or until LEAVE_MS, when it
+// unfolds with `stuck`.
+function leaveOnRead(key, stuck) {
+  const listed = () => cache.getQueryData(["desk"])?.items.some((item) => `${item.kind}-${item.id}` === key);
+  const done = () => { clearTimeout(timer); stop(); leaves(key, false); };
+  const timer = setTimeout(() => { done(); stuck(); }, LEAVE_MS);
+  const stop = cache.getQueryCache().subscribe(() => { if (!listed()) done(); });
+  if (!listed()) done();
+}
+const STUCK = "The desk still lists it. Refresh, or try again.";
+
+// Before a row folds, the focus moves to the next row that is not leaving, to the row itself when it is a
+// link, else to its first control; else to the previous row's, else to the Desk heading.
+const control = (row) => (row.matches("a, button") ? row : row.querySelector(".note-open, a, button"));
+export function focusPast(row, heading) {
+  if (!row) return null;
+  const rows = [...row.parentElement.children].filter((each) => each === row || (!each.querySelector("[data-left]") && control(each)));
+  const at = rows.indexOf(row);
+  return noteFocus(null, at, rows.filter((each) => each !== row).map(control), heading);
+}
+// A leaving row leaves the Tab order too.
+const useLeft = (key) => useStore(acts).leaving.has(key);
+const handFocus = () => focusPast(document.activeElement?.closest(".row, tr"), document.querySelector("[aria-label=Desk] h1"))?.focus();
 
 // Records a visit as of the last desk read, which each task's and ask's changed mark counts from. A visit
 // bumps the revision, so the read it starts must not send it again.
@@ -94,7 +127,9 @@ const PrsTag = ({ task, id = task.id, tasks }) => {
 export async function rowAct(item, revision) {
   const action = rowAction(item, revision);
   const id = `${item.kind}-${item.id}`;
+  handFocus();
   set({ rowBusy: id });
+  leaves(id, true);
   let reply;
   try {
     reply = await post(action.path, action.body);
@@ -104,37 +139,43 @@ export async function rowAct(item, revision) {
   const { status, body } = reply;
   if (status === 401) {
     set({ rowBusy: null });
+    leaves(id, false);
     return refuse();
   }
   const rowNotices = new Map(acts.get().rowNotices);
   if (status === 200) rowNotices.delete(id);
   else rowNotices.set(id, actionNote(action.label, status, body));
   set({ rowBusy: null, rowNotices });
+  if (status === 200) leaveOnRead(id, () => set({ rowNotices: new Map(acts.get().rowNotices).set(id, STUCK) }));
+  else leaves(id, false);
   // A Read that succeeds closes its note's modal at once: on a view-only machine the row leaves a tick later.
   const open = opened.get();
   if (status === 200 && item.kind === "report" && open?.id === item.id) opened.set({ gone: open.from });
-  refresh();
+  await refresh();
 }
 
 const RowActs = memo(function RowActs({ item, revision, prefix = "" }) {
-  const { rowBusy, rowNotices } = useStore(acts);
+  const { rowBusy, rowNotices, leaving } = useStore(acts);
   const { failed } = useStore(session);
   const action = rowAction(item, revision);
   const id = `${item.kind}-${item.id}`;
   // A cached desk has no revision yet: Release waits for the live read, or it would skip the 409 check.
-  const busy = rowBusy !== null || Boolean(failed) || Object.values(action.body).includes(undefined);
+  const left = leaving.has(id);
+  const busy = rowBusy !== null || left || Boolean(failed) || Object.values(action.body).includes(undefined);
   const pending = rowBusy === id;
   const notice = rowNotices.get(id);
   return (
     <>
-      <span className="task-acts"><button type="button" id={`${prefix}row-${id}`} className="btn secondary act" aria-disabled={busy ? "true" : "false"} aria-busy={pending ? "true" : undefined} onClick={() => { if (!busy) rowAct(item, revision); }}>{pending ? action.pending : action.label}</button></span>
+      <span className="task-acts"><button type="button" id={`${prefix}row-${id}`} className="btn secondary act" aria-disabled={busy ? "true" : "false"} aria-busy={pending ? "true" : undefined} data-left={left ? "" : undefined} onClick={() => { if (!busy) rowAct(item, revision); }}>{pending ? action.pending : action.label}</button></span>
       {notice ? <p className="note acts-note" role="status">{notice}</p> : null}
     </>
   );
 });
 
-async function markDone(id) {
+export async function markDone(id) {
+  handFocus();
   set({ todoBusy: id });
+  leaves(`todo-${id}`, true);
   let reply;
   try {
     reply = await post(`/api/todos/${id}/done`, {});
@@ -144,6 +185,7 @@ async function markDone(id) {
   const { status, body } = reply;
   if (status === 401) {
     set({ todoBusy: null });
+    leaves(`todo-${id}`, false);
     return refuse();
   }
   const todoNotices = new Map(acts.get().todoNotices);
@@ -152,18 +194,21 @@ async function markDone(id) {
     : status === 504 || status === 0 ? "The daemon may have applied this but did not confirm it. Check the desk before you send again."
       : `Could not mark it done: ${body.error || `the server answered ${status}`}.`);
   set({ todoBusy: null, todoNotices });
-  refresh();
+  if (status === 200) leaveOnRead(`todo-${id}`, () => set({ todoNotices: new Map(acts.get().todoNotices).set(id, STUCK) }));
+  else leaves(`todo-${id}`, false);
+  await refresh();
 }
 
 // `place` keeps the next thing card's button apart from the row's, so focus returns to the one tapped.
 const TodoDone = memo(function TodoDone({ id, place = "row", prefix = "" }) {
-  const { todoBusy, todoNotices } = useStore(acts);
+  const { todoBusy, todoNotices, leaving } = useStore(acts);
   const { failed } = useStore(session);
-  const busy = todoBusy !== null || Boolean(failed);
+  const left = leaving.has(`todo-${id}`);
+  const busy = todoBusy !== null || left || Boolean(failed);
   const notice = todoNotices.get(id);
   return (
     <>
-      <span className="task-acts"><button type="button" id={`${prefix}todo-${place}-${id}`} className="btn secondary act" aria-disabled={busy ? "true" : "false"} onClick={() => { if (!busy) markDone(id); }}>Done</button></span>
+      <span className="task-acts"><button type="button" id={`${prefix}todo-${place}-${id}`} className="btn secondary act" aria-disabled={busy ? "true" : "false"} aria-busy={todoBusy === id ? "true" : undefined} data-left={left ? "" : undefined} onClick={() => { if (!busy) markDone(id); }}>Done</button></span>
       {notice ? <p className="note acts-note" role="status">{notice}</p> : null}
     </>
   );
@@ -228,8 +273,10 @@ function itemActs(item, revision, prefix) {
 // Once read, `gone` is that title, which the focus skips.
 const opened = store(null);
 export const openNote = (item, from) => opened.set({ id: item.id, from });
-// A click anywhere on a note's row opens it, as on an ask's row; Read and the key's link act on their own.
+// A click anywhere on a note's row opens it, as on an ask's row; Read and the key's link act on their own,
+// and a click that ends a text selection opens nothing.
 export const noteClick = (item) => (event) => {
+  if (selecting() || event.currentTarget.querySelector("[data-left]")) return;
   const title = event.currentTarget.querySelector(".note-open");
   const on = event.target.closest("a, button, details");
   if (!on || on === title) openNote(item, title);
@@ -248,7 +295,7 @@ const NoteRow = memo(function NoteRow({ item, revision }) {
   const note = noteView(item);
   return (
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Enter on the title opens it
-    <div className="row note-row" onClick={noteClick(item)}>
+    <div className="row note-row" inert={useLeft(`report-${item.id}`)} onClick={noteClick(item)}>
       <Tile state="queued" />
       <span className="l1"><NoteFrom item={item} note={note} /><span>note</span><span className="age"><Time iso={item.since} /></span></span>
       <span className="l2"><NoteTitle note={note} /></span>{itemActs(item, revision, "")}</div>
@@ -261,14 +308,18 @@ const NoteSheet = memo(function NoteSheet({ reports, revision, tasks }) {
   const open = useStore(opened);
   const dialog = useRef(null);
   const found = reports.findIndex((report) => report.id === open?.id);
-  const item = reports[found];
-  // The open note's place, kept once it leaves, so the note after it takes the focus.
+  const live = reports[found];
+  // The open note's place, kept once it leaves, so the note after it takes the focus. The note itself
+  // stays drawn while the sheet closes, so it does not empty as it goes down.
   const at = useRef(0);
+  const [kept, keep] = useState(null);
+  if (live && live !== kept) keep(live);
+  const item = live ?? kept;
   useEffect(() => {
     const sheet = dialog.current;
-    if (item) at.current = found;
-    if (item && !sheet.open) sheet.showModal();
-    if (!item && sheet.open) sheet.close();
+    if (live) at.current = found;
+    if (live && !sheet.open) sheet.showModal();
+    if (!live && sheet.open) sheet.close();
   });
   // A tap on the scrim, outside the sheet's box, closes it; closing hands focus back to the row.
   const closed = () => {
@@ -287,6 +338,7 @@ const NoteSheet = memo(function NoteSheet({ reports, revision, tasks }) {
 });
 
 const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
+  const left = useLeft(`${item.kind}-${item.id}`);
   if (item.kind === "memories") return <MemoriesRow item={item} />;
   // An uncertain command, like an uncertain prompt, waits on a person to check what happened.
   const kind = ["prompt", "command"].includes(item.kind) ? "prompt" : ["blocked", "failed", "held", "batch"].includes(item.kind) ? item.kind : "queued";
@@ -295,7 +347,7 @@ const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
   const { line, next } = item.kind === "batch" ? batchParts(item.what) : { line: item.what, next: null };
   const repo = taskRepo(tasks, item.task);
   return (
-    <div className="row">
+    <div className="row" inert={left}>
       <Tile state={kind} />
       <span className="l1">{key}<span>{item.step || ""}</span><span>{item.kind}</span>{item.task && item.kind !== "batch" ? <PrsTag task={{}} id={item.task} tasks={tasks} /> : null}<span className="age"><Time iso={item.since} /></span></span>
       <span className={`l2 r t-${role(kind)}`}><Linked text={line} repo={repo} /></span>{next ? <span className="l3"><Linked text={next} repo={repo} /></span> : null}
@@ -318,7 +370,7 @@ const MemoriesRow = memo(function MemoriesRow({ item }) {
 
 const TodoRow = memo(function TodoRow({ item }) {
   return (
-    <div className="row">
+    <div className="row" inert={useLeft(`todo-${item.id}`)}>
       <Tile state="todo" />
       <span className="l1"><span>to-do</span><span className="age"><Time iso={item.since} /></span></span>
       <span className="l2 r"><TodoText item={item} /></span><TodoDone id={item.id} /></div>
@@ -390,6 +442,7 @@ const UpNext = memo(function UpNext({ upNext, live }) {
 const review = <span className="task-acts"><a className="btn secondary act" href="/memories">Review</a></span>;
 
 const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) {
+  const { leaving } = useStore(acts);
   if (!model.open.length && !model.stopped.length && !model.todos.length && !model.other.length && !model.reports.length) return null;
   const itemLine = (item) => {
     if (item.kind === "memories") {
@@ -402,13 +455,13 @@ const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) 
     const repo = taskRepo(tasks, item.task);
     const note = item.kind === "report" && noteView(item);
     return (
-      <tr key={`${item.kind}-${item.id}`} onClick={note ? noteClick(item) : undefined}>
+      <tr key={`${item.kind}-${item.id}`} className={note ? "note-row" : undefined} inert={leaving.has(`${item.kind}-${item.id}`)} onClick={note ? noteClick(item) : undefined}>
         <td><StateWord state={item.kind} /></td><td className="mono">{note ? <NoteFrom item={item} note={note} /> : item.kind === "batch" ? <a href={`/batches/${item.id}`}>{taskLabel(item.key)}</a> : stoppedKind(item) ? <a href={`/tasks/${item.task}`} title={`task ${item.task}`}>{taskLabel(item.key)}</a> : taskLabel(item.key)}</td><td>{item.step || ""}</td>
         <td className={`q full t-${role(item.kind)}`}>{note ? <NoteTitle note={note} /> : <>{item.task ? <PrsTag task={{}} id={item.task} tasks={tasks} /> : null}<span><Linked text={item.what} repo={repo} /></span></>}<Fold>{itemActs(item, revision, "fold-")}</Fold></td><td className="recw">{itemActs(item, revision, "")}</td><td className="r"><Time iso={item.since} /></td></tr>
     );
   };
   const todoLine = (item) => (
-    <tr key={`todo-${item.id}`}>
+    <tr key={`todo-${item.id}`} inert={leaving.has(`todo-${item.id}`)}>
       <td><StateWord state="todo" /></td><td className="mono">{""}</td><td>{""}</td><td className="q full"><span><TodoText item={item} /></span><Fold><TodoDone id={item.id} prefix="fold-" /></Fold></td><td className="recw"><TodoDone id={item.id} /></td><td className="r"><Time iso={item.since} /></td></tr>
   );
   const group = (title, count) => <tr key={title} className="grp"><td colSpan="6">{title}<span>{count}</span></td></tr>;
@@ -454,6 +507,17 @@ function NeedsMe({ model, data, wide, selected }) {
   );
 }
 
+// " settled" once a view has drawn for a second: a row it draws after that is new and washes in
+// (DESIGN.md, Motion). A first draw, a page change or another view washes nothing.
+function useSettled(view) {
+  const [settled, settle] = useState(null);
+  useEffect(() => {
+    const timer = setTimeout(settle, 1000, view);
+    return () => clearTimeout(timer);
+  }, [view]);
+  return settled === view ? " settled" : "";
+}
+
 // The Desk's parts above and in its scroll: the views, the banners and the rows of the view on screen.
 function useDeskBody({ model, data, olderTasks }, wide) {
   useMinute();
@@ -479,7 +543,7 @@ function useDeskBody({ model, data, olderTasks }, wide) {
   else if (current === "asleep") rows = model.asleepTasks.length ? model.asleepTasks.map((task) => <AsleepRow key={rowKey(task)} task={task} tasks={tasks} />) : <Empty>No task is asleep. A task sleeps here while it waits on an event.</Empty>;
   else if (current === "all") rows = model.tasks.length || olderTasks ? [...model.tasks.map((task) => <TaskRow key={rowKey(task)} task={task} tasks={tasks} />), <OlderRow key="older" listing="tasks" count={olderTasks} wide={false} />] : <Empty>No tasks yet. Add one with the + button, or run <code>priory add</code>.</Empty>;
   else rows = <NeedsMe model={model} data={data} wide={wide} selected={at.ask} />;
-  return { views, banner, rows, current, search };
+  return { views, banner, rows, current, search, settled: useSettled(search) };
 }
 
 const CountWords = ({ model }) => countWords({ oldest: model.open[0] ? age(model.open[0].since) : null, stopped: model.stopped.length, todos: model.todos.length, reports: model.reports.length, other: model.other.length });
@@ -522,13 +586,13 @@ const Head = ({ model }) => {
 // The Desk on a phone, and in each theme's preview, which has no capsule.
 const DeskPhone = memo(function DeskPhone({ read, preview }) {
   const factory = useViews().data?.factory;
-  const { views, banner, rows, current, search } = useDeskBody(read, false);
+  const { views, banner, rows, current, search, settled } = useDeskBody(read, false);
   const scroll = useKeptScroll(`desk phone ${preview} ${search}`);
   const { model } = read;
   return (
     <>
       <div className="top"><span className="fac">{factory}</span><Connection /></div>
-      <div className="panel" role="region" aria-label="Desk"><h1 className="sr" tabIndex={-1}>Desk</h1><div className={`scroll ${preview ? "" : "desk-end"}`} ref={scroll}>
+      <div className="panel" role="region" aria-label="Desk"><h1 className="sr" tabIndex={-1}>Desk</h1><div className={`scroll${preview ? "" : " desk-end"}${settled}`} ref={scroll}>
         <div className={`count ${countHead(model.open.length).n ? "" : "quiet"}`}><Head model={model} /></div>
         <NextCard model={model} data={read.data} />{views}{banner}{rows}</div>{preview ? null : <Capsule model={model} current={current} />}</div>
     </>
@@ -552,7 +616,7 @@ const DeskListBody = memo(function DeskListBody({ read }) {
   return (
     <div className="list" role="region" aria-label="Desk" ref={part}><div className="lhead"><h1 tabIndex={-1}>Desk</h1>
       <span className="cnt"><Head model={model} /></span></div>
-      <NextCard model={model} data={read.data} />{body.views}{body.banner}<div className="scroll" ref={scroll}>{body.rows}</div>{wide ? <KeyHints /> : null}</div>
+      <NextCard model={model} data={read.data} />{body.views}{body.banner}<div className={`scroll${body.settled}`} ref={scroll}>{body.rows}</div>{wide ? <KeyHints /> : null}</div>
   );
 });
 

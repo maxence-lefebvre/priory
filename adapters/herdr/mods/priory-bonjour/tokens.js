@@ -257,3 +257,7 @@ export const STRUCTURE = {
   "type-pane-count": [40, 1], "type-hero": [20, 24], "type-pane-question": [18, 24], "type-body": [15, 20],
   "type-small": [14, 20], "type-caption": [13, 18], "type-mono": [12.5, 19],
 };
+
+// The motion durations from design/tokens/structure.css, in milliseconds. Herdr names its easings, so
+// a pane eases with "ease-out" and "ease-in" in place of the curves. A test keeps this in step.
+export const MOTION = { "dur-1": 100, "dur-2": 160 };

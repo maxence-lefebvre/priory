@@ -16,7 +16,7 @@ export const Drain = memo(function Drain({ at }) {
  * `prefix` keeps a second copy's ids apart.
  */
 export const TaskActs = memo(function TaskActs({ task, state, only, revision, generation, prefix = "" }) {
-  const { armed, busy, notices } = useStore(acts);
+  const { armed, busy, doing, notices } = useStore(acts);
   const { failed } = useStore(session);
   const remote = typeof task === "string";
   const off = busy !== null || Boolean(failed) || (!remote && revision === undefined);
@@ -26,7 +26,7 @@ export const TaskActs = memo(function TaskActs({ task, state, only, revision, ge
       <span className="task-acts">{(only ?? actsOf(state)).map((act) => {
         const on = armed?.task === task && armed.act === act;
         return (
-          <button key={act} type="button" id={`${prefix}act-${task}-${act}`} className={`btn secondary act ${on ? "armed" : ""}`} aria-disabled={off ? "true" : "false"} onClick={() => { if (!off) pressTask(task, act, remote ? { generation, body: { generation } } : { revision }); }}>
+          <button key={act} type="button" id={`${prefix}act-${task}-${act}`} className={`btn secondary act ${on ? "armed" : ""}`} aria-disabled={off ? "true" : "false"} aria-busy={busy === task && doing === act ? "true" : undefined} onClick={() => { if (!off) pressTask(task, act, remote ? { generation, body: { generation } } : { revision }); }}>
             {on ? <><span><small>{`Tap again to ${act}`}</small>{ACTS[act]}</span><Drain at={armed.at} /></> : ACTS[act]}
           </button>
         );

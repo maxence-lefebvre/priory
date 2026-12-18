@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { followLink, go, history, parseSearch, placeAt, replace, stringifySearch, wellFormed } from "./router.js";
+import { followLink, go, history, parseSearch, placeAt, replace, selecting, stringifySearch, wellFormed } from "./router.js";
 
 test("a search string goes round as its own text, never as JSON", () => {
   for (const search of ["?view=needs", "?view=all&band=now", "?view=42", "?q=true", "?risk=high&runner=desk-1", ""]) {
@@ -95,4 +95,15 @@ test("an address that does not decode becomes one that decodes to its own text",
   assert.equal(history.location.href, "/asks/100%25");
   replace("/asks/%E0%A4%A");
   assert.equal(history.location.href, "/asks/%25E0%25A4%25A");
+});
+
+test("a click that ends a text selection counts as selecting, so a list row opens nothing", (t) => {
+  const selection = globalThis.getSelection;
+  t.after(() => { globalThis.getSelection = selection; });
+  globalThis.getSelection = () => ({ isCollapsed: false });
+  assert.equal(selecting(), true);
+  globalThis.getSelection = () => ({ isCollapsed: true });
+  assert.equal(selecting(), false, "a plain click opens the row");
+  globalThis.getSelection = () => null;
+  assert.equal(selecting(), false, "a document with no selection opens the row");
 });

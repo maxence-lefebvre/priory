@@ -7,13 +7,15 @@ import { selectable, stateTile } from "./ui.js";
 import { addChoices } from "./add.js";
 import { AddForm } from "./add-form.js";
 import { deskModel, tomorrowAt } from "./view.js";
-import { FONTS, palette, STRUCTURE as S } from "./tokens.js";
+import { FONTS, MOTION, palette, STRUCTURE as S } from "./tokens.js";
 
 // DESIGN.md, Herdr adapter, Desk: from 1024 px the count column sits beside the wide table.
 const WIDE = 1024;
 const COLUMN = 440;
 const RETRY_MS = 5000;
 const SKELETON_MS = 300;
+// How long a row whose Read or Done answered stays faded while a read still lists it, as on the web Desk.
+const LEAVE_MS = 10_000;
 const ICONS = "mods/priory-desk/icons";
 const STEPS = /** @type {Record<string, number>} */ ({ j: 1, down: 1, k: -1, up: -1 });
 // Each kind's state tile (DESIGN.md, State tile): its fill token, its icon, and its reason's text color.
@@ -100,6 +102,12 @@ export default class PrioryDesk extends View {
     this.width = 0;
     this.slow = false;
     this.busy = false;
+    // The button pressed last, the one whose action runs or ran last, and the one whose row left, which
+    // stays faded until a read drops its row or LEAVE_MS passes (DESIGN.md, Motion).
+    this.asked = /** @type {string | null} */ (null);
+    this.pressed = /** @type {string | null} */ (null);
+    /** @type {{ id: string, row: string, at: number } | null} */
+    this.left = null;
     // A memory candidate's Accept armed by its first press, and the candidates whose current text shows.
     /** @type {{ id: string, at: number } | null} */
     this.memoryArmed = null;
@@ -169,6 +177,7 @@ export default class PrioryDesk extends View {
         if (chain !== this.chain) return null;
         this.shown = read;
         this.data = { desk, asks, tasks, queue, memories };
+        if (this.left && (Date.now() - this.left.at >= LEAVE_MS || !listed(desk, this.left.row))) this.left = null;
         // A popup whose note left the desk, read here or anywhere else, closes.
         if (this.popup && !desk.items.some((/** @type {any} */ item) => item.kind === "report" && item.id === this.popup?.seq)) {
           closeOverlay(this.popup.id);
@@ -216,11 +225,19 @@ export default class PrioryDesk extends View {
   act(cx, verb, act) {
     if (this.busy) return;
     this.busy = true;
+    this.pressed = this.asked;
     this.actionError = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
         await act((await (this.client ??= connect())).client);
+        const id = String(this.pressed);
+        const left = (this.left = { id, row: id.replace(/^(row-)?read-|^done-/, ""), at: Date.now() });
+        cx.timer.after(LEAVE_MS, (cx) => {
+          if (this.left !== left) return;
+          this.left = null;
+          cx.notify();
+        });
       } catch (error) {
         this.client = null;
         this.actionError = `Could not ${verb}: ${message(error)}`;
@@ -359,14 +376,18 @@ export default class PrioryDesk extends View {
     } else if (event.keystroke === "enter" && row?.opened) {
       this.openNote(row);
     } else if (event.keystroke === "r" && row?.report != null) {
+      // A key acts on the selected row as its button would, so the ring and the fade land on that row.
+      this.asked = readButton(row);
       this.read(cx, row.report);
     } else if (event.keystroke === "enter" && row?.ask != null && !row.snoozed) {
       this.answer(row.ask);
     } else if (event.keystroke === "enter" && row?.id === "asleep") {
       this.view = "asleep";
     } else if (event.keystroke === "s" && row?.snooze) {
+      this.asked = `snooze-${row.id}`;
       this.snooze(cx, row.snooze, row.snoozed ? null : HOUR);
     } else if (event.keystroke === "r" && row && RESTART[row.kind]) {
+      this.asked = `restart-${row.id}`;
       this.restart(cx, row);
     } else {
       return;
@@ -379,7 +400,7 @@ export default class PrioryDesk extends View {
   render(cx) {
     // Every token but --scrim is a hex color.
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (palette(this.theme, window.appearance()));
-    const ui = new Ui(t, FONTS[/** @type {keyof typeof FONTS} */ (this.theme)] ?? FONTS.graphite);
+    const ui = new Ui(t, FONTS[/** @type {keyof typeof FONTS} */ (this.theme)] ?? FONTS.graphite, this.busy ? this.pressed : null, (id) => { this.asked = id; });
     if (this.overlay) return this.notePopup(ui);
     const root = v_flex().id("priory-desk").size_full().min_h_0().bg(t.bg).text_color(t.text).font_family(ui.fonts.ui).text_size(S["type-body"][0])
       .track_focus(this.focus)
@@ -515,7 +536,7 @@ export default class PrioryDesk extends View {
     // is a label, so a press selects the row.
     const one = row.opened != null;
     const text = one ? row.textSpans.map((/** @type {{ text: string }} */ span) => span.text).join("") : selected ? copyable(`text-${row.id}`, row.textSpans) : linked(`text-${row.id}`, row.textSpans);
-    const read = one && ui.button(`row-read-${row.id}`, "Read", (_e, cx) => this.read(cx, /** @type {number} */ (row.report)), { disabled: this.busy });
+    const read = one && ui.button(readButton(row), "Read", (_e, cx) => this.read(cx, /** @type {number} */ (row.report)), { disabled: this.busy });
     const note = row.note
       ? h_flex().gap(S["space-1"]).items_center().text_size(S["type-caption"][0]).text_color(snoozed ? t["text-3"] : t["action-text"])
         .child(svg(`${ICONS}/${snoozed ? "clock" : "rotate-ccw"}.svg`).size(13).flex_none().text_color(snoozed ? t["text-3"] : t["action-text"])).child(row.note)
@@ -555,7 +576,9 @@ export default class PrioryDesk extends View {
           .when(Boolean(meta) && !row.sent, (el) => el.child(div().text_size(S["type-caption"][0]).text_color(t["text-3"]).child(String(meta))))
           .when(Boolean(note), (el) => el.child(note))
           .when(Boolean(row.routed), (el) => el.child(routed(ui, row.routed))));
-    return v_flex().id(`row-${row.id}`).px(S["space-2"]).py(S["space-2"]).gap(S["space-2"]).min_h(S["pane-row"]).rounded(S["radius-md"])
+    // A row whose Read or Done the person pressed fades to half while it runs and until it leaves.
+    const leaving = [this.busy && this.pressed, this.left?.id].some((id) => [`row-read-${row.id}`, `read-${row.id}`, `done-${row.id}`].includes(String(id)));
+    return v_flex().id(`row-${row.id}`).transition("opacity", { duration: MOTION["dur-2"], easing: "ease-in" }).when(leaving, (el) => el.opacity(0.55)).px(S["space-2"]).py(S["space-2"]).gap(S["space-2"]).min_h(S["pane-row"]).rounded(S["radius-md"])
       .border_t(1).border_color(selected ? t["action-soft"] : t.line)
       .bg(selected ? t["action-soft"] : t.bg).hover((s) => s.bg(selected ? t["action-soft"] : t.surface))
       .when(one, (el) => el.cursor_pointer())
@@ -581,7 +604,7 @@ export default class PrioryDesk extends View {
     const actions = h_flex().gap(S["space-2"]).flex_wrap()
       .when(ask != null && !row.snoozed, (el) => el.child(ui.button(`answer-${row.id}`, "Answer…", () => this.answer(/** @type {number | string} */ (ask)), { primary: true })))
       .when(row.todo != null, (el) => el.child(ui.button(`done-${row.id}`, "Done", (_e, cx) => this.done(cx, /** @type {number} */ (row.todo)), { disabled: this.busy })))
-      .when(row.report != null && !row.opened, (el) => el.child(ui.button(`read-${row.id}`, "Read", (_e, cx) => this.read(cx, /** @type {number} */ (row.report)), { disabled: this.busy })))
+      .when(row.report != null && !row.opened, (el) => el.child(ui.button(readButton(row), "Read", (_e, cx) => this.read(cx, /** @type {number} */ (row.report)), { disabled: this.busy })))
       .when(Boolean(restart) && row.task != null, (el) => el.child(ui.button(`restart-${row.id}`, restart, (_e, cx) => this.restart(cx, row), { disabled: this.busy })))
       .when(row.task != null, (el) => el.child(ui.button(`open-${row.id}`, "Open task", () => this.openTask(/** @type {number} */ (row.task))))
         .child(ui.button(`attach-${row.id}`, "Attach", () => this.attach(/** @type {number} */ (row.task)))))
@@ -641,12 +664,23 @@ export default class PrioryDesk extends View {
 
 }
 
+/** @param {{ items: { kind: string, id: number | string }[] }} desk @param {string} row */
+const listed = (desk, row) => desk.items.some((item) => `${item.kind}:${item.id}` === row);
+// A note's Read: on its one-line row, or among the actions of another report's row.
+/** @param {Row} row */
+const readButton = (row) => `${row.opened != null ? "row-" : ""}read-${row.id}`;
+
 // The Desk's small parts, drawn with Priory's tokens resolved for Herdr's appearance.
 class Ui {
-  /** @param {Record<string, import("gpui-kit").Color>} t @param {{ display: string, ui: string, mono: string }} fonts */
-  constructor(t, fonts) {
+  /**
+   * @param {Record<string, import("gpui-kit").Color>} t @param {{ display: string, ui: string, mono: string }} fonts
+   * @param {string | null} [pending] the button whose action runs @param {(id: string) => void} [press] records a press
+   */
+  constructor(t, fonts, pending = null, press = () => {}) {
     this.t = t;
     this.fonts = fonts;
+    this.pending = pending;
+    this.press = press;
   }
 
   /** @param {string} id @param {string} kind @param {"tile" | "small"} size */
@@ -690,15 +724,21 @@ class Ui {
    */
   button(id, label, onClick, { primary = false, icon, disabled = false } = {}) {
     const t = this.t;
-    return Button.new(id).disabled(disabled).h(S["control-fine"]).px(S["space-3"]).gap(S["space-1"]).flex_none().items_center().rounded(S["radius-md"])
+    // The pressed button keeps its strength and turns a ring while its action runs; the others dim.
+    const pending = id === this.pending;
+    return Button.new(id).disabled(disabled).transition("opacity", { duration: MOTION["dur-1"], easing: "ease-out" }).h(S["control-fine"]).px(S["space-3"]).gap(S["space-1"]).flex_none().items_center().rounded(S["radius-md"])
       .text_size(S["type-caption"][0]).font_weight(600).border(1)
       .border_color(primary ? t.action : t["control-line"]).bg(primary ? t.action : t.surface).text_color(primary ? t["on-action"] : t.text)
-      .when(disabled, (el) => el.opacity(0.5))
+      .when(disabled && !pending, (el) => el.opacity(0.5))
       .when(!disabled, (el) => el.hover((s) => s.opacity(0.88)).active((s) => s.opacity(0.72)))
       .focus((s) => s.border_color(primary ? t["on-action"] : t.action))
       .on_mouse_down("left", (/** @type {unknown} */ _e, /** @type {import("gpui-kit").Context} */ cx) => cx.stop_propagation())
-      .on_click(onClick)
+      .on_click((/** @type {unknown} */ event, /** @type {import("gpui-kit").Context} */ cx) => {
+        this.press(id);
+        onClick(event, cx);
+      })
       .when(Boolean(icon), (el) => el.child(svg(`${ICONS}/${icon}.svg`).size(14).text_color(primary ? t["on-action"] : t.text)))
-      .child(label);
+      .child(label)
+      .when(pending, (el) => el.child(svg(`${ICONS}/loader.svg`).id(`${id}-ring`).size(14).flex_none().text_color(primary ? t["on-action"] : t.text).spin(900)));
   }
 }

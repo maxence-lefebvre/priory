@@ -108,8 +108,10 @@ The view sets two attributes on `<html>`:
   over `--scrim`, which dims and disables everything behind it.
 - **Sizes:** `--rail` (72 px) and `--drawer` (640 px) on wide screens, `--chip` (34 px) for views
   and chips, `--answer-bar` (64 px) for the sticky answer bar, `--measure` (68ch) for Markdown.
-- **Motion:** `--dur-1` to `--dur-3` with `--ease-out` and `--ease-in`, all zero under
-  `prefers-reduced-motion`.
+- **Motion:** `--dur-1` (100 ms), `--dur-2` (160 ms) and `--dur-3` (200 ms), with `--ease-out` for
+  what enters and `--ease-in` for what leaves. `--dur-wash` (1.2 s) fades a new row, and
+  `--busy-delay` (300 ms) passes before a pending button shows its ring. The durations and the
+  wash are zero under `prefers-reduced-motion`. [Motion](#motion) says which change takes which.
 
 ### Type scale
 
@@ -1656,14 +1658,26 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
 
 ### Motion
 
-Motion shows what changed after a person acts. Nothing moves on its own except the dot of a live
-run.
+Motion shows what the person's own act changed, in 200 ms or less. Nothing moves on its own
+except the dot of a live run and the ring of a request that runs. Under `prefers-reduced-motion`
+every duration is zero, so each change below happens in place.
 
-- A new row gets an `--action-soft` background that fades out over 1.2 s. With reduced motion it
-  keeps a small dot until the person scrolls past it.
-- Sheets slide up with `--dur-3`. With reduced motion they appear in place.
-- Never animate the height of a list that updates live. Insert rows without moving the row under
-  the person's thumb: if they scrolled, keep their position and show "3 new" at the top instead.
+| Change | Motion |
+| --- | --- |
+| A sheet opens on a phone | It rises from the bottom edge with `--dur-3` and `--ease-out`, and its scrim fades in with it. |
+| A sheet closes on a phone | It goes back down with `--dur-2` and `--ease-in`, and still shows what it held. |
+| A sheet opens from 600 px | It fades in and rises 8 px with `--dur-2`. It fades out with `--dur-1`. |
+| A button's request runs | The pressed button keeps its label at full strength, and the others turn `--text-3` with `--dur-1`. After `--busy-delay` the pressed button shows a turning ring, so a quick request shows none. The other cells of its row dim to 55%. |
+| The person reads, releases or marks done a Desk row | The focus moves to the next row, else the previous row, else the Desk heading. The row folds away with `--dur-2` and `--ease-in` as they press, since the live read can drop it before the answer lands. It stays folded and takes no press until a read no longer lists it, and comes back with its note if the request fails. A row a read still lists after 10 s comes back with a note that says so. A table row fades instead. |
+| A refresh adds a row to the Desk | The row's background fades from `--action-soft` over `--dur-wash`. Only a view drawn for a second washes its new rows, so a first draw, a page change or a switch of views washes nothing. |
+| A Queue section opens | Its chevron turns 90° with `--dur-1`, and its body fades in and drops 4 px with `--dur-2`. It closes at once. |
+| A count changes, the page changes, or a row leaves because someone else acted | No motion. |
+
+- A new journal entry takes the same wash. With reduced motion it keeps a small dot until the
+  person scrolls past it.
+- Never animate the height of a list that updates live. Only a row the person removed folds away.
+  Insert rows without moving the row under the person's thumb: if they scrolled, keep their
+  position and show "3 new" at the top instead.
 
 ## Touch and gestures
 
@@ -1761,6 +1775,12 @@ the adapter lives and how it reads and acts, and [`docs/reference/herdr-panels.m
   `--pane-split`, the list and the detail sit side by side.
 - **Selection.** A selected row takes the `--action-soft` fill on its own rounded surface. It has
   no 3 px leading bar: gpui-kit's design guide forbids leading-edge selection bars.
+- **Motion.** Herdr animates opacity, size and position with its own `.transition()` and named
+  easings, and follows the system's reduce-motion setting. It cannot animate a popup opening or
+  closing, a color, or an element that leaves. So a pressed button turns its ring at once, with no
+  `--busy-delay`, while the other buttons dim with `--dur-1`. A row whose Read or Done the person
+  pressed fades to 55% with `--dur-2` until the next read drops it. `MOTION` in
+  `adapters/herdr/lib/tokens.js` holds the durations.
 - **Placement.** Each view gets its own layout, and the default layout follows the `default`
   view. Narrow panels open as asides and wide ones as tabs in the center, and the Priory bar shows
   one button per aside and per center tab. When the view files change, the bar posts one notice,
