@@ -119,7 +119,31 @@ The daemon drops a new task when it creates it only for `priory request --issue`
 the issue's newest recorded state change, by `time`, moved it to a `completed` or `canceled` type
 before the request was made. A recorded change whose `time` is not a time drops nothing. The reason then reads `dropped: its issue ENG-7 was already Done`. A
 task that a trigger requests, such as a comment on a Done issue, is never dropped when created, and
-neither is a task that a runner re-creates after the issue closed.
+neither is a task that a runner re-creates after the issue closed. A trigger's task gets the
+pre-start check below instead.
+
+### Pre-start check
+
+Before the first run of a task that a Linear trigger started, the daemon reads the issue from
+Linear again. It skips the task when either holds:
+
+- The issue's state has the type `completed` or `canceled`. The reason reads
+  `skipped: its issue ENG-7 is already Done`.
+- A GitHub pull request linked to the issue is open or merged, and no task with the task's key
+  opened it, as the [keep-busy re-check](../daemon/runs.md#keep-busy) decides. The reason reads
+  `skipped: pull request github:owner/repo#12 is linked to ENG-7`.
+
+A skipped task ends `dropped`, with no run and no agent session, and the daemon also records it in
+`skipped_tasks`. So a count of dropped runs can leave it out.
+
+The check runs only for triggers that start new work: on `issue.created`, `issue.entered`,
+`issue.blockers`, or `issue.state_changed` to a type other than `completed` or `canceled`. A trigger
+on a close, such as `state = "Done"`, and a comment trigger never run it, so they still start work on
+a Done issue. Neither does a task from `priory request` or `priory add`, nor a keep-busy pick, which
+the keep-busy re-check covers.
+
+The read is the one the keep-busy re-check makes, and it takes at most 5 seconds. Without
+`LINEAR_API_KEY`, or when the read fails, the task starts as before, and the daemon logs why.
 
 ### Descriptions
 

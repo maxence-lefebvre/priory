@@ -949,6 +949,9 @@ pub struct CliRequested {
     pub time: String,
     /// `--repo`, a GitHub `owner/name`: `priory request` refuses any other shape.
     pub repo: Option<String>,
+    /// The Linear issue the request is about, such as `ENG-7`, from `priory request --issue`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issue: Option<String>,
 }
 
 /// A request for a task. Only this message creates a task.
@@ -989,6 +992,10 @@ pub struct TaskRequested {
     /// The task's TL;DR, from `priory request --tldr`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tldr: Option<String>,
+    /// The Linear issue the task is about, such as `ENG-7`: `priory request --issue`, or the
+    /// source event's issue for a Linear source. Requests about one issue join one active task.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issue: Option<String>,
     /// How the new task relates to existing ones, from `priory request --relates`. The daemon skips
     /// a relation to a task that does not exist.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1203,6 +1210,10 @@ pub struct TaskClaimed {
     /// only marks its request as handled.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended: Option<bool>,
+    /// The Linear issue the request is about, as `linear:ENG-7`. A claim loses while another key's
+    /// claim that did not end holds the same issue.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issue: Option<String>,
 }
 
 /// What another runner may do with a task, as its owner says it each time it changes: `waiting`

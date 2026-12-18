@@ -46,6 +46,13 @@
             "null"
           ]
         },
+        "issue": {
+          "description": "The Linear issue the request is about, as `linear:ENG-7`. A claim loses while another key's\nclaim that did not end holds the same issue.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "key": {
           "description": "The task's key, such as `github:owner/name#42`.",
           "type": "string"

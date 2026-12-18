@@ -269,7 +269,13 @@ pub(crate) fn route_in(
         true => with_closed(tx, owners, &resources)?,
         false => owners,
     };
-    let owner = keyed.as_ref().or(owners.first());
+    // A request about an issue that an active task of another key owns joins that task.
+    let identity = route::identity(message);
+    let by_issue = match keyed.is_none() && owners.is_empty() {
+        true => identified(tx, identity.as_deref())?,
+        false => None,
+    };
+    let owner = keyed.as_ref().or(owners.first()).or(by_issue.as_ref());
     // A failed or dropped task keeps its pull request: `priory revive` brings it back.
     let ended = feedback && owner.is_none() && key_ended(tx, resources.first())?;
     // A comment whose trigger runs a `pre` script reopens nothing itself: its request does, with
@@ -363,7 +369,11 @@ pub(crate) fn route_in(
             if let Some(batch) = &new.batch {
                 crate::batch::created(tx, id, &new.key, batch)?;
             }
-            crate::closed_issue::created(tx, id, new.issue.as_deref(), message.time)?;
+            // A tracker's task is keyed on its issue, and the pre-start check reads the issue itself.
+            let tied = (new.trigger == priory_intake::request::TRIGGER)
+                .then_some(new.issue.as_deref())
+                .flatten();
+            crate::closed_issue::created(tx, id, tied, message.time)?;
             (Some(id), "created")
         }
         // A parked task's release starts its first run, which reads the events it kept.
@@ -429,6 +439,15 @@ pub(crate) fn route_in(
         None
     };
     let seq = record(tx, message, task, outcome, outbox)?;
+    if let (Some(owner), Some(identity)) = (&by_issue, &identity)
+        && task == Some(owner.id)
+    {
+        let why = format!("joined task {}, which owns {identity}", owner.id);
+        tx.execute(
+            "UPDATE inbox SET reason = ?2 WHERE seq = ?1",
+            params![seq, why],
+        )?;
+    }
     if outcome == "ignored"
         && let Some(line) = crate::tools::unheard(tx, message)?
     {

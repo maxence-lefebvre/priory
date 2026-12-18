@@ -548,7 +548,7 @@ fn team_upper(issue: String) -> String {
 }
 
 /// Whether `issue` is a Linear identifier, such as `ENG-7`.
-fn linear_issue(issue: &str) -> bool {
+pub fn linear_issue(issue: &str) -> bool {
     issue.split_once('-').is_some_and(|(team, number)| {
         !team.is_empty()
             && team.chars().all(|c| c.is_ascii_alphanumeric())
@@ -929,12 +929,15 @@ fn requested(
 fn source(request: &Request, key: &str, name: &str) -> Message {
     let person = std::env::var("USER").ok();
     let time = Timestamp::now();
-    let data = json!({
+    let mut data = json!({
         "text": request.text,
         "person": person,
         "time": time.to_string(),
         "repo": request.repo,
     });
+    if let Some(issue) = &request.issue {
+        data["issue"] = json!(issue);
+    }
     Message::new(REQUESTED, data)
         .id(intake::id(name))
         .subject(key)

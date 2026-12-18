@@ -7,6 +7,13 @@
       "additionalProperties": false,
       "description": "A task asked for by hand with `priory request`.",
       "properties": {
+        "issue": {
+          "description": "The Linear issue the request is about, such as `ENG-7`, from `priory request --issue`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "person": {
           "description": "`$USER`, or the Slack user who sent the shortcut's form as `<username> (<user id>)`; null when\n`$USER` is unset.",
           "type": [

@@ -1,5 +1,6 @@
-//! Who else works on an issue a keep-busy task holds: a person who started it, and the open pull
-//! requests linked to it. See `docs/daemon/runs.md#keep-busy`.
+//! Who else works on an issue a task holds: a person who started it, the pull requests linked to
+//! it, and whether it is closed. See `docs/daemon/runs.md#keep-busy` and
+//! `docs/intake/linear.md#pre-start-check`.
 
 use super::linear::{KEY, graphql_within};
 use serde_json::{Value, json};
@@ -23,6 +24,26 @@ pub struct Claims {
     pub started: Option<Started>,
     /// The GitHub pull requests linked to it that Linear says are open.
     pub pull_requests: Vec<Linked>,
+    /// The GitHub pull requests linked to it that Linear says merged.
+    pub merged: Vec<Linked>,
+    /// Its state, when Linear sent one.
+    pub state: Option<State>,
+}
+
+/// A Linear workflow state.
+#[derive(Debug, PartialEq)]
+pub struct State {
+    /// Its name, such as Done.
+    pub name: String,
+    /// Its type, such as `completed` or `canceled`.
+    pub kind: String,
+}
+
+impl State {
+    /// Whether the state closes the issue: Linear's `completed` and `canceled` types.
+    pub fn closes(&self) -> bool {
+        ["completed", "canceled"].contains(&self.kind.as_str())
+    }
 }
 
 /// An open GitHub pull request linked to an issue.
@@ -51,18 +72,29 @@ pub fn claims(issue: &str) -> Option<Result<Claims, String>> {
 
 fn read(data: &Value) -> Claims {
     let issue = &data["issue"];
-    let pull_requests = nodes(&issue["attachments"])
-        .filter(|node| open(&node["metadata"]))
-        .filter_map(|node| {
-            Some(Linked {
-                resource: pull_request(node["url"].as_str()?)?,
-                branch: node["metadata"]["branch"].as_str().map(str::to_owned),
+    let linked = |keep: fn(&Value) -> bool| {
+        nodes(&issue["attachments"])
+            .filter(|node| keep(&node["metadata"]))
+            .filter_map(|node| {
+                Some(Linked {
+                    resource: pull_request(node["url"].as_str()?)?,
+                    branch: node["metadata"]["branch"].as_str().map(str::to_owned),
+                })
             })
-        })
-        .collect();
+            .collect()
+    };
+    let state = &issue["state"];
     Claims {
         started: started_by_a_person(data),
-        pull_requests,
+        pull_requests: linked(open),
+        merged: linked(merged),
+        state: state["name"]
+            .as_str()
+            .zip(state["type"].as_str())
+            .map(|(name, kind)| State {
+                name: name.to_owned(),
+                kind: kind.to_owned(),
+            }),
     }
 }
 
@@ -106,6 +138,11 @@ fn open(metadata: &Value) -> bool {
         .is_some_and(|status| !["closed", "merged"].contains(&status))
         && !metadata["closedAt"].is_string()
         && !metadata["mergedAt"].is_string()
+}
+
+/// Whether the metadata Linear keeps of a linked pull request says it merged.
+fn merged(metadata: &Value) -> bool {
+    metadata["status"] == "merged" || metadata["mergedAt"].is_string()
 }
 
 /// `github:owner/name#number` for a GitHub pull request URL.
@@ -213,6 +250,11 @@ mod tests {
             claims,
             Claims {
                 started: None,
+                merged: Vec::new(),
+                state: Some(State {
+                    name: "In Progress".into(),
+                    kind: "unstarted".into(),
+                }),
                 pull_requests: vec![
                     Linked {
                         resource: "github:acme/app#12".into(),
@@ -251,6 +293,27 @@ mod tests {
             .map(|pull| pull.resource.as_str())
             .collect();
         assert_eq!(open, ["github:acme/app#5", "github:acme/app#6"]);
+        let merged: Vec<&str> = claims
+            .merged
+            .iter()
+            .map(|pull| pull.resource.as_str())
+            .collect();
+        assert_eq!(merged, ["github:acme/app#2", "github:acme/app#4"]);
+    }
+
+    #[test]
+    fn only_a_completed_or_canceled_state_closes_the_issue() {
+        for (kind, closes) in [
+            ("completed", true),
+            ("canceled", true),
+            ("started", false),
+            ("unstarted", false),
+            ("backlog", false),
+        ] {
+            let state = read(&answer(kind, json!([]), json!([]))).state;
+            assert_eq!(state.map(|state| state.closes()), Some(closes), "{kind}");
+        }
+        assert_eq!(read(&json!({ "issue": { "state": null } })).state, None);
     }
 
     proptest! {

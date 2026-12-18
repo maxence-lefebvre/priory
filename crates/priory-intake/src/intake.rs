@@ -33,7 +33,8 @@ pub use honeycomb::HoneycombWebhook;
 pub use intercom::IntercomWebhook;
 pub use linear::state as linear_state;
 pub use linear_claims::{
-    Linked as LinearLinked, Started as LinearStarted, claims as linear_claims,
+    Claims as LinearClaims, Linked as LinearLinked, Started as LinearStarted,
+    claims as linear_claims,
 };
 pub use linear_webhook::LinearWebhook;
 pub use linear_zone::set_by_a_person as linear_zone_set_by_a_person;
@@ -1535,6 +1536,12 @@ fn task_requested(name: &str, trigger: &Trigger, source: &Message, key: String) 
         if let Some(value) = source.data.get(field) {
             data[field] = value.clone();
         }
+    }
+    // The issue is the work's identity, which every request about it shares whatever its key.
+    if source.kind.starts_with("linear.")
+        && let Some(issue) = source.data["issue"].as_str()
+    {
+        data["issue"] = json!(issue);
     }
     // A review request names no repository in its trigger: its task works in the pull request's.
     if source.kind == reviews::REQUESTED {

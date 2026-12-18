@@ -484,6 +484,13 @@
           ],
           "description": "Who answers the task's asks, from `priory request` or `priory add --intervention`; the\ntrigger's when unset."
         },
+        "issue": {
+          "description": "The Linear issue the task is about, such as `ENG-7`: `priory request --issue`, or the\nsource event's issue for a Linear source. Requests about one issue join one active task.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "key": {
           "description": "Which events are the same work, such as `github:owner/name#42` or `linear:ENG-7`.",
           "type": "string"

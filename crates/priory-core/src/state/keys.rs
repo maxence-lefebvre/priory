@@ -411,6 +411,27 @@ pub(crate) fn keyed(tx: &Transaction, key: Option<&String>) -> rusqlite::Result<
     .optional()
 }
 
+/// The active task that owns the issue `identity`, `linear:ENG-7`: keyed on it or a batch part of
+/// it, else the oldest that `priory request --issue` tied to it. Ended tasks own no issue.
+pub(crate) fn identified(
+    tx: &Transaction,
+    identity: Option<&str>,
+) -> rusqlite::Result<Option<Task>> {
+    let Some(identity) = identity else {
+        return Ok(None);
+    };
+    if let Some(task) = keyed(tx, Some(&identity.to_owned()))? {
+        return Ok(Some(task));
+    }
+    tx.query_row(
+        "SELECT id FROM tasks WHERE state NOT IN ('done', 'failed', 'dropped')
+           AND id IN (SELECT task FROM issue_links WHERE resource = ?1) ORDER BY id LIMIT 1",
+        [identity],
+        |row| Ok(Task { id: row.get(0)? }),
+    )
+    .optional()
+}
+
 /// The tasks a comment trigger's task request joins: the one its source event reached, kept or
 /// reopened, then every active task that owns its pull request.
 pub(super) fn joined(
