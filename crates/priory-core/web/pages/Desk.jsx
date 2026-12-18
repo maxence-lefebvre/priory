@@ -7,6 +7,7 @@ import { actionNote, autopilotView, batchParts, capsuleWords, countHead, countWo
 import { DESK_VIEWS } from "../frame.js";
 import { role } from "../icons.js";
 import { droppedNote, unheardNote, unroutedNote } from "../inbox.js";
+import { selecting } from "../router.js";
 import { post, refuse, session, writeRefusal } from "../session.js";
 import { prStack } from "../stack.js";
 import { store } from "../store.js";
@@ -231,8 +232,10 @@ function itemActs(item, revision, prefix) {
 // Once read, `gone` is that title, which the focus skips.
 const opened = store(null);
 export const openNote = (item, from) => opened.set({ id: item.id, from });
-// A click anywhere on a note's row opens it, as on an ask's row; Read and the key's link act on their own.
+// A click anywhere on a note's row opens it, as on an ask's row; Read and the key's link act on their own,
+// and a click that ends a text selection opens nothing.
 export const noteClick = (item) => (event) => {
+  if (selecting()) return;
   const title = event.currentTarget.querySelector(".note-open");
   const on = event.target.closest("a, button, details");
   if (!on || on === title) openNote(item, title);
@@ -409,7 +412,7 @@ const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) 
     const repo = taskRepo(tasks, item.task);
     const note = item.kind === "report" && noteView(item);
     return (
-      <tr key={`${item.kind}-${item.id}`} onClick={note ? noteClick(item) : undefined}>
+      <tr key={`${item.kind}-${item.id}`} className={note ? "note-row" : undefined} onClick={note ? noteClick(item) : undefined}>
         <td><StateWord state={item.kind} /></td><td className="mono">{note ? <NoteFrom item={item} note={note} /> : item.kind === "batch" ? <a href={`/batches/${item.id}`}>{taskLabel(item.key)}</a> : stoppedKind(item) ? <a href={`/tasks/${item.task}`} title={`task ${item.task}`}>{taskLabel(item.key)}</a> : taskLabel(item.key)}</td><td>{item.step || ""}</td>
         <td className={`q full t-${role(item.kind)}`}>{note ? <NoteTitle note={note} /> : <>{item.task ? <PrsTag task={{}} id={item.task} tasks={tasks} /> : null}<span><Linked text={item.what} repo={repo} /></span></>}<Fold>{itemActs(item, revision, "fold-")}</Fold></td><td className="recw">{itemActs(item, revision, "")}</td><td className="r"><Time iso={item.since} /></td></tr>
     );

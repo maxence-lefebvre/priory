@@ -124,6 +124,22 @@ test("a click on a note row's title, age or empty space opens the note, and one 
   }
   const phone = draw(t, DeskPage, { size: "compact", desk: { ...DESK, items: [NOTE] } });
   assert.match(phone, /<div class="row note-row"><span class="tile/, "the phone row is the clickable row");
+  const wide = draw(t, DeskList, { desk: { ...DESK, items: [NOTE] } });
+  assert.match(wide, /<tr class="note-row"><td>/, "the wide row takes the note row's pointer and pressed state too");
+});
+
+test("a click that ends a text selection in a note row opens nothing", (t) => {
+  const selection = globalThis.getSelection;
+  t.after(() => { globalThis.getSelection = selection; openNote({ id: null }, null); });
+  const row = element("div", "row note-row");
+  const title = element("button", "note-open", element("span", "l2", row));
+  row.querySelector = () => title;
+  globalThis.getSelection = () => ({ isCollapsed: false });
+  noteClick(NOTE)({ target: title, currentTarget: row });
+  assert.equal(opens(t, "compact"), false, "a selection made by dragging over the title opens nothing");
+  globalThis.getSelection = () => ({ isCollapsed: true });
+  noteClick(NOTE)({ target: title, currentTarget: row });
+  assert.ok(opens(t, "compact"), "a plain click still opens the note");
 });
 
 test("Read in an open note reads Reading while it runs, closes the note once it succeeds, and keeps it open with the error when it fails", async (t) => {
@@ -165,7 +181,7 @@ test("a wide Desk lists each report its count names as a row of its table", (t) 
   const report = { kind: "report", id: 9, key: "schedule:weekly", what: "Weekly report", since: "2026-11-25T07:00:00Z" };
   const html = draw(t, DeskList, { desk: { ...DESK, items: [DESK.items[0], report] } });
   assert.match(html, /Also 1 note\./);
-  assert.match(html, /<tr class="grp"><td colSpan="6">Notes<span>1<\/span><\/td><\/tr><tr><td>.*report.*<\/td><td class="mono"><span class="mono">schedule:weekly<\/span><\/td>/);
+  assert.match(html, /<tr class="grp"><td colSpan="6">Notes<span>1<\/span><\/td><\/tr><tr class="note-row"><td>.*report.*<\/td><td class="mono"><span class="mono">schedule:weekly<\/span><\/td>/);
   assert.equal(html.match(/Weekly report/g).length, 1, "the report shows once, in the table");
 });
 

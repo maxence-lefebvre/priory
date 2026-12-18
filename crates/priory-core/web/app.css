@@ -133,6 +133,7 @@ a.facet[aria-current="true"] { background: var(--action-soft); color: var(--acti
 .row .l2.r { font-size: 14px; }
 /* A note's row shows its title on one line, and the whole row opens the note (DESIGN.md, Desk). */
 .note-row { cursor: pointer; }
+.tbl tr.note-row:active td { background: var(--raised); }
 .note-row .l2 { display: block; -webkit-line-clamp: none; }
 .note-open { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .tbl .note-open { font-weight: 500; }
