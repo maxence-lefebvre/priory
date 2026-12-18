@@ -24,6 +24,7 @@ pub const SCHEMA: &str = "
 pub const INTAKE_TYPES: &[&str] = &[
     "cloudwatch.alarm.state_changed",
     "factory.intake.baseline",
+    "factory.intake.debounced",
     "factory.intake.dropped",
     "factory.intake.polled",
     "factory.task.requested",

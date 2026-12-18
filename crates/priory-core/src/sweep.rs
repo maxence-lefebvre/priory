@@ -40,6 +40,8 @@ struct Job {
     found: Found,
     /// The head commit of the task's merged pull request.
     merged: Option<String>,
+    /// The head commits of the repository's merged pull requests, for a worktree on another branch.
+    heads: Arc<HashSet<String>>,
     done: bool,
     /// No teardown is left to run, so the walk of its files is the last one before the removal.
     torn: bool,
@@ -161,7 +163,7 @@ fn judged(answer: &Answer, entry: &mut Entry) -> Option<String> {
         Verdict::Retire { .. } if entry.state != "done" => {
             return Some("its checks wait for the next sweep".to_owned());
         }
-        Verdict::Retire { tip } => {
+        Verdict::Retire { tip } | Verdict::Detach { tip } => {
             entry.retire = true;
             tip
         }
@@ -179,6 +181,7 @@ fn judged(answer: &Answer, entry: &mut Entry) -> Option<String> {
 /// request out of the default branch, so the inbox names it.
 fn jobs(db: &Connection, factory: &Factory, all: Vec<Found>) -> rusqlite::Result<Vec<Job>> {
     let mut jobs = Vec::new();
+    let mut heads: HashMap<String, Arc<HashSet<String>>> = HashMap::new();
     for found in all {
         let (Ok(state), Some(task)) = (ended(db, &found)?, task_of(&found)) else {
             continue;
@@ -194,8 +197,16 @@ fn jobs(db: &Connection, factory: &Factory, all: Vec<Found>) -> rusqlite::Result
             )
             .optional()?
             .flatten();
+        let heads = match heads.get(&found.repo) {
+            Some(heads) => heads.clone(),
+            None => {
+                let merged = merged_heads(db, &found.repo)?;
+                heads.entry(found.repo.clone()).or_insert(merged).clone()
+            }
+        };
         jobs.push(Job {
             merged,
+            heads,
             done: state == "done",
             torn: recipe::torn(db, factory, task, &found.repo)?,
             fresh: recipe::teardown_of(db, task)?.is_none(),
@@ -203,6 +214,17 @@ fn jobs(db: &Connection, factory: &Factory, all: Vec<Found>) -> rusqlite::Result
         });
     }
     Ok(jobs)
+}
+
+/// The head commits of the merged pull requests of `repo` the inbox saw.
+fn merged_heads(db: &Connection, repo: &str) -> rusqlite::Result<Arc<HashSet<String>>> {
+    let mut heads = db.prepare(
+        "SELECT DISTINCT json_extract(data, '$.head_sha') FROM inbox
+         WHERE type = 'github.pull_request.closed' AND json_extract(data, '$.merged') = 1
+         AND json_extract(data, '$.repo') = ?1 AND json_extract(data, '$.head_sha') IS NOT NULL",
+    )?;
+    let heads = heads.query_map([repo], |row| row.get(0))?;
+    Ok(Arc::new(heads.collect::<rusqlite::Result<_>>()?))
 }
 
 /// Fetches the clone of each of `repos`, then judges the worktree of each job, the one checked
@@ -221,6 +243,7 @@ fn judge(home: &Path, repos: &[String], mut jobs: Vec<Job>) -> Judged {
             home,
             &job.found,
             job.merged.as_deref(),
+            &job.heads,
             job.done,
             &mut scans,
         );
@@ -234,7 +257,7 @@ fn judge(home: &Path, repos: &[String], mut jobs: Vec<Job>) -> Judged {
             && !unfetched.contains(&job.found.repo);
         // shortcut: one walk at a time, so a huge worktree delays the others; walk several at once when it shows.
         let walked = goes.then(|| match job.torn {
-            true => worktrees::removable(home, &job.found),
+            true => worktrees::removable(home, &job.found, true),
             // The teardown may remove what the walk could not learn, such as a mount or a container's folder.
             false => match worktrees::held(&job.found) {
                 Ok(held) => held.map_or(Ok(()), Err),
@@ -699,7 +722,7 @@ impl Sweeping {
                 task,
                 torn: recipe::torn(db, factory, task, &found.repo)?,
                 walk: Off::new(format!("the walk of {worktree}"), move || {
-                    worktrees::removable(&home, &walked)
+                    worktrees::removable(&home, &walked, false)
                 }),
                 found,
             });

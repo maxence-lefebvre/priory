@@ -422,6 +422,51 @@
       ],
       "type": "object"
     },
+    "RequestDebounce": {
+      "additionalProperties": false,
+      "description": "How a debounced trigger's group started a task: on its first event, or once it closed.",
+      "properties": {
+        "edge": {
+          "description": "`leading` for the first event, `trailing` once the group closed.",
+          "pattern": "^(leading|trailing)$",
+          "type": "string"
+        },
+        "folded": {
+          "description": "How many events the trailing task folds: every event of the group but a leading one.\nTrailing requests only.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "group": {
+          "description": "The id of the group's first source event.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "latest": {
+          "description": "The `id` of the group's latest source event, which the trailing task starts from.\nTrailing requests only.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trailing": {
+          "description": "Whether the group may still start a trailing task. Leading requests only.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "group",
+        "edge"
+      ],
+      "type": "object"
+    },
     "TaskRequested": {
       "additionalProperties": false,
       "description": "A request for a task. Only this message creates a task.",
@@ -461,6 +506,17 @@
             "string",
             "null"
           ]
+        },
+        "debounce": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RequestDebounce"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The group of a debounced trigger that started the task. Debounced triggers only."
         },
         "hold": {
           "anyOf": [
