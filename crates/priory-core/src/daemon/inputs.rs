@@ -581,11 +581,21 @@ mod tests {
                  '{"sections":[{"id":"s","title":"t","rows":[{"id":"r","text":"x"}]}]}', 'now');"#,
         )
         .unwrap();
-        let mut sender = std::process::Command::new("sleep")
-            .arg("30")
+        let mut sender = std::process::Command::new("sh")
+            .args(["-c", "echo started; read _"])
             .env("PRIORY_SESSION", "s")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
+        // Spawn returns before exec fills in /proc/<pid>/environ, so wait until the sender runs.
+        let mut started = String::new();
+        std::io::BufRead::read_line(
+            &mut std::io::BufReader::new(sender.stdout.take().unwrap()),
+            &mut started,
+        )
+        .unwrap();
+        assert_eq!(started, "started\n");
         let peer = Peer::Process(sender.id());
         let line = r#"{"comment":"comment","on":"r","text":"Done","session":"s"}"#;
 
