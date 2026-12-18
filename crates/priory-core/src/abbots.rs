@@ -3,7 +3,7 @@
 
 use jiff::civil::Weekday;
 use jiff::{SignedDuration, Timestamp};
-use priory_factory::abbots::{LABEL, avatar_file};
+use priory_factory::abbots::{LABEL, read_avatar};
 use priory_factory::factory::{Factory, Trigger};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -25,14 +25,14 @@ pub struct Abbot {
     description: Option<String>,
     lane: String,
     agent: String,
-    /// The avatar's file on disk and its content type, when it is set and valid.
-    avatar: Option<(PathBuf, &'static str)>,
+    /// The avatar's path in the factory folder, when it is set and was valid at load.
+    avatar: Option<PathBuf>,
     triggers: Vec<(String, Trigger)>,
 }
 
-/// Every abbot of a factory, by id.
+/// Every abbot of a factory, by id, and the factory folder their avatars sit in.
 #[derive(Default)]
-pub struct Abbots(BTreeMap<String, Abbot>);
+pub struct Abbots(BTreeMap<String, Abbot>, PathBuf);
 
 impl Abbots {
     pub fn of(factory: &Factory) -> Abbots {
@@ -49,7 +49,8 @@ impl Abbots {
             let avatar = abbot
                 .avatar
                 .as_ref()
-                .and_then(|avatar| avatar_file(&factory.dir, avatar).ok());
+                .filter(|avatar| read_avatar(&factory.dir, avatar).is_ok())
+                .cloned();
             let shown = Abbot {
                 name: abbot.name.clone(),
                 description: abbot.description.clone(),
@@ -60,7 +61,7 @@ impl Abbots {
             };
             (id.clone(), shown)
         });
-        Abbots(abbots.collect())
+        Abbots(abbots.collect(), factory.dir.clone())
     }
 
     /// Each abbot with its counts and automations, as `priory abbots --json` prints them.
@@ -90,9 +91,11 @@ impl Abbots {
         self.read(db, &desk, id, now)
     }
 
-    /// The abbot `id`'s avatar file and content type, if it has a valid one.
-    pub fn avatar(&self, id: &str) -> Option<&(PathBuf, &'static str)> {
-        self.0.get(id)?.avatar.as_ref()
+    /// The abbot `id`'s avatar bytes and content type, checked again on this read, or none without
+    /// an avatar, or why the file no longer passes.
+    pub fn avatar(&self, id: &str) -> Option<Result<(Vec<u8>, &'static str), String>> {
+        let avatar = self.0.get(id)?.avatar.as_ref()?;
+        Some(read_avatar(&self.1, avatar))
     }
 
     fn read(

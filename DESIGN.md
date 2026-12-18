@@ -1575,6 +1575,8 @@ the task page.
   you" in `--text-2`, and the description in `--text-2`.
 - **Switch**: a Control room and Conversation segmented control under the header. The browser
   keeps the last pick in local storage. A browser that refuses storage keeps it for the page.
+  It is a `radiogroup` with one tab stop, the checked option. The arrow keys move the choice and
+  the focus, wrapping at the ends, and Home and End go to the first and last option.
 - **Control room**: three sections, each a caption head in `--text-2`.
   **Needs you** draws the Desk's rows for the abbot's open asks and stopped items, with their acts.
   **Closed this week** lists its items done or dropped in the last 7 days, newest first, at most 5,

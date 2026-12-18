@@ -13,6 +13,11 @@ type Case<'a> = (&'a str, Vec<(&'a str, String)>, &'a str);
 
 /// The valid factory with the abbot Bonjour, and `changes` over its files.
 fn abbot(name: &str, changes: &[(&str, String)]) -> Outcome {
+    check(&abbot_dir(name, changes))
+}
+
+/// The folder of the valid factory with the abbot Bonjour, and `changes` over its files.
+fn abbot_dir(name: &str, changes: &[(&str, String)]) -> PathBuf {
     let mut files: Vec<(&str, String)> = valid()
         .into_iter()
         .map(|(path, content)| (path, content.to_owned()))
@@ -26,7 +31,7 @@ fn abbot(name: &str, changes: &[(&str, String)]) -> Outcome {
         files.push((path, content.clone()));
     }
     let files: Vec<(&str, &str)> = files.iter().map(|(p, c)| (*p, c.as_str())).collect();
-    check(&factory(name, &files))
+    factory(name, &files)
 }
 
 #[test]
@@ -67,6 +72,22 @@ fn each_abbot_rule_fails_with_its_file_and_line() {
             "abbot-unknown-trigger",
             vec![abbot_file("[\"standup\"]", "[\"standup\", \"wrap-up\"]")],
             "abbots/bonjour.toml:6: `triggers` names `wrap-up`, which does not exist",
+        ),
+        (
+            "abbot-repeated-trigger",
+            vec![abbot_file("[\"standup\"]", "[\"standup\", \"standup\"]")],
+            "abbots/bonjour.toml:6: `triggers` lists `standup` twice",
+        ),
+        (
+            "abbot-label-on-unowned-trigger",
+            vec![
+                abbot_file("[\"standup\"]", "[]"),
+                (
+                    "triggers/standup.toml",
+                    format!("{STANDUP}labels = {{ abbot = \"bonjour\" }}\n"),
+                ),
+            ],
+            "triggers/standup.toml:6: the trigger sets the label `abbot`, which only an abbot's own triggers carry: list it in the abbot's `triggers` instead",
         ),
         (
             "abbot-shared-trigger",
@@ -115,4 +136,49 @@ fn each_abbot_rule_fails_with_its_file_and_line() {
             outcome.stderr
         );
     }
+}
+
+#[test]
+fn a_repeated_trigger_is_not_reported_as_another_abbots() {
+    let changes = [(
+        "abbots/bonjour.toml",
+        ABBOT.replace("[\"standup\"]", "[\"standup\", \"standup\"]"),
+    )];
+
+    let outcome = abbot("abbot-repeated-only", &changes);
+
+    assert!(!outcome.stderr.contains("belongs to"), "{}", outcome.stderr);
+}
+
+#[test]
+fn a_fifo_avatar_fails_without_waiting_for_a_writer() {
+    let dir = abbot_dir("abbot-fifo-avatar", &[]);
+    let avatar = dir.join("abbots/bonjour.svg");
+    fs::remove_file(&avatar).unwrap();
+    let made = harness::command("mkfifo").arg(&avatar).status().unwrap();
+    assert!(made.success());
+    let nowhere = Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-herdr");
+    let mut child = harness::priory()
+        .arg("check")
+        .arg(&dir)
+        .env("HERDR_APP_HOME", nowhere)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while child.try_wait().unwrap().is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let hung = child.try_wait().unwrap().is_none();
+    let _ = child.kill();
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(!hung, "priory check still waits on the FIFO");
+    assert_ne!(output.status.code(), Some(0), "{stderr}");
+    assert!(
+        stderr.contains("`avatar` is abbots/bonjour.svg, which is not a regular file"),
+        "{stderr}"
+    );
 }

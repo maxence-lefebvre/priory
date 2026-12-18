@@ -852,18 +852,15 @@ const AVATAR: &str = "X-Content-Type-Options: nosniff\r\nContent-Security-Policy
 /// `GET /api/abbots/{id}`, the abbot's panel, and `GET /api/abbots/{id}/avatar`, its image.
 fn abbot(db: &Connection, home: &Path, served: &Served, rest: &str) -> Reply {
     if let Some(id) = rest.strip_suffix("/avatar") {
-        let Some((file, kind)) = served.abbots.avatar(id) else {
-            return Reply::error(404, "no such avatar");
-        };
-        return match std::fs::read(file) {
-            Ok(body) if body.len() as u64 <= priory_factory::abbots::AVATAR_LIMIT => Reply {
+        return match served.abbots.avatar(id) {
+            None => Reply::error(404, "no such avatar"),
+            Some(Ok((body, kind))) => Reply {
                 status: 200,
                 kind,
                 headers: Cow::Borrowed(AVATAR),
                 body: body.into(),
             },
-            Ok(_) => Reply::error(404, "the avatar grew past 64 KB"),
-            Err(error) => Reply::error(404, &error.to_string()),
+            Some(Err(why)) => Reply::error(404, &why),
         };
     }
     let now = match intake::now() {
