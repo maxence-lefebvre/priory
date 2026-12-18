@@ -1,0 +1,14 @@
+// One abbot's panel, and its avatar as an object URL, since an image request carries no token.
+import { session } from "../session.js";
+
+export const abbot = (id) => ({ queryKey: ["abbot", id], meta: { read: (api, signal) => api(`/api/abbots/${encodeURIComponent(id)}`, signal) } });
+
+export const avatar = (path) => ({
+  queryKey: ["avatar", path],
+  staleTime: Infinity,
+  queryFn: async ({ signal }) => {
+    const response = await fetch(path, { headers: { Authorization: `Bearer ${session.get().token}` }, signal });
+    if (!response.ok) throw new Error(`${path} answered ${response.status}`);
+    return URL.createObjectURL(await response.blob());
+  },
+});

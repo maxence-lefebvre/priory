@@ -13,9 +13,10 @@ plans, starts workers and verifiers, and asks for decisions. The factory's lead 
 
 Status: partly built. The first slice is on main: the abbot file and its `priory check` rules
 ([abbots.md](../reference/abbots.md)), the lane and label on its triggers' tasks, `priory abbots`,
-and `GET /api/abbots/{id}` with its avatar. The panel is not built: its design changed with the
-model, see [Its panel](#its-panel). [What changes in what is built](#what-changes-in-what-is-built)
-lists what the first slice keeps and what later slices change. The other slices are not built.
+`GET /api/abbots/{id}` with its avatar, and the panel's Control room and Conversation at
+`/abbots/<id>` with the sections those reads fill ([DESIGN.md](../../DESIGN.md#abbot-panel)).
+[What changes in what is built](#what-changes-in-what-is-built) lists what the first slice keeps
+and what later slices change. The other slices are not built.
 
 ## Why the model changed
 
@@ -281,7 +282,9 @@ The first version's standing task, shared session and per-trigger journals are d
    ask; `resume` releases it.
 4. **Messages and states.** The `abbot-<id>` trigger, `priory abbot say`, `retire` and `resume`.
    Tests: a message to a retired abbot starts a wake; a retired abbot's schedule fires nothing.
-5. **The panel**, the control room and its conversation view, and the Herdr sidebar's Abbots list.
+5. **The panel.** Partly built: the Control room's Needs you, Closed and Watching, and the
+   Conversation from its items. The budget meter, state, workers, wakes, the message box and the
+   Herdr sidebar's Abbots list wait for the slices that serve them.
 6. **Projects.** `[projects]`, the project label and journal, the plan document and its daily wake.
 7. **The lead as an abbot.**
 

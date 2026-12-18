@@ -286,7 +286,7 @@ const NoteSheet = memo(function NoteSheet({ reports, revision, tasks }) {
   );
 });
 
-const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
+export const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
   if (item.kind === "memories") return <MemoriesRow item={item} />;
   // An uncertain command, like an uncertain prompt, waits on a person to check what happened.
   const kind = ["prompt", "command"].includes(item.kind) ? "prompt" : ["blocked", "failed", "held", "batch"].includes(item.kind) ? item.kind : "queued";

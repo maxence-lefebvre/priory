@@ -1559,6 +1559,41 @@ like the task page.
 ![The Journals list on a phone.](docs/images/web-view-journals-390-light.png)
 ![A trigger's entries on a phone in dark mode.](docs/images/web-view-journal-390-dark.png)
 
+### Abbot panel
+
+An [abbot](docs/design/abbots.md) gets a page at `/abbots/ID`. It only reads: a row opens the ask
+or the task, as the Desk's rows do. Each abbot has an item on the rail under the view's panels,
+its face and its name, and a row under More on a phone. Its pages are at most 960 px wide, like
+the task page.
+
+- **Face**: the avatar, 40 px on the page and 24 px on the rail, in a square with `--radius-md`.
+  The image comes through the token's fetch, since an `img` request carries no token. A missing
+  or unread avatar draws the name's first letter on `--raised`.
+- **Header**: the face, the name at `--type-page`, "1 needs you" in `--count`, or "Nothing needs
+  you" in `--text-2`, and the description in `--text-2`.
+- **Switch**: a Control room and Conversation segmented control under the header. The browser
+  keeps the last pick in local storage. A browser that refuses storage keeps it for the page.
+- **Control room**: three sections, each a caption head in `--text-2`.
+  **Needs you** draws the Desk's rows for the abbot's open asks and stopped items, with their acts.
+  **Closed this week** lists its items done or dropped in the last 7 days, newest first, at most 5,
+  with "N more" in `--text-3`. **Watching** lists the triggers it owns: an icon for the source, the
+  name in mono, a link to its journal when it has one, the source, the next firing at the right,
+  and when it fires.
+- **Conversation**: the same items as messages, oldest first: the face, then a bubble on
+  `--surface` with a `--line` edge, "NAME · time · task N" in `--text-3`, and the text. An open
+  item's bubble has a `--count` edge and an Answer button that opens the task. Its text is a text
+  child, never HTML or Markdown.
+
+| State | What it shows |
+| ----- | ------------- |
+| Empty section | "Nothing needs you. Its asks and stopped items land here.", "Nothing closed in the last 7 days." or "It owns no trigger yet." |
+| Empty conversation | "NAME has said nothing this week." |
+| Unknown abbot | "No abbot named ID. An abbot is a file under abbots/ in the factory." |
+| Loading, offline, error | As on every page, with "this abbot". |
+
+The budget meter, the state, the workers and the wakes of the design note's panel come with its
+slices 2 and 3, and the message box with slice 4.
+
 ### Runbooks page
 
 The Runbooks page walks a person through shipping each going [batch](#batch-page-and-lane-graph):
