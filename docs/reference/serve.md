@@ -50,6 +50,8 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/journals/{trigger}?before=SEQ&kind=KIND` | `priory journal read --trigger NAME --json` | a page of the trigger's entries, newest first. See [Journals](#journals) |
 | `/api/journals/{trigger}/documents` | `priory journal get --trigger NAME --json` | the trigger's documents, without their bodies. See [Journals](#journals) |
 | `/api/journals/{trigger}/documents/{name}` | `priory journal get NAME --trigger NAME --json` | one document with its body. See [Journals](#journals) |
+| `/api/abbots/{id}` | `priory abbots --json` | one abbot with what needs you, what it closed and its automations. See [Abbots](#abbots) |
+| `/api/abbots/{id}/avatar` | | the abbot's avatar, a PNG or an SVG. See [Abbots](#abbots) |
 | `/api/evidence/{id}` | | the evidence item's file. See [Evidence](#evidence) |
 | `/api/runs/{id}/screen?have=HASH&history=N` | `priory screen [DIR] --run ID --history N --json` | the run's screen in colour, after up to 2,000 rows of scrollback, with secrets hidden. See [Run screen](#run-screen) |
 | `/api/events?since=REV` | `priory wait --since REV` | `{"revision": N}` once it differs from `REV`. See [below](#apievents) |
@@ -110,7 +112,7 @@ or a reason, is untrusted: render it as text.
 | `400` | The request does not parse, or its target does not start with `/`; `/api/events` lacks `since` or has a parameter out of range; `/api/desk` has a parameter other than `person`, or a broken escape; `/api/asks` has a parameter other than `band`, `risk` and `all=1`, a band the factory does not have, or a risk other than the eight [below](#asks); `/api/tasks` has a parameter other than `all=1`, or a `pr` that is not a pull request such as `github:owner/repo#7`; `/api/runs` has a parameter other than `all=1`; a run screen's `history` is not a whole number; `/api/costs` has a parameter other than `since` and `by`, a broken escape, a `since` that cannot form a window (see [trace.md](../daemon/trace.md#costs)), or a `by` other than the six [below](#costs); `/api/grades` has a parameter other than `since`, a broken escape, or a `since` that does not parse; `/api/attention` has the same faults, with a `by` other than the three [below](#attention); `/api/journals/{trigger}` has a parameter other than `before` and `kind`, a `before` that is not a whole number, or a broken escape; a journal's documents path has any parameter; a write's body is not the shape [below](#writes); a keys body whose text or key the [Keyboard](#keyboard) section refuses; for a webhook, it sends two `Content-Length`, or its payload lacks a field its event needs |
 | `401` | The token is missing or wrong on a path under `/api`; for a webhook, the signature is |
 | `403` | A `POST` carries an `Origin` whose host and port differ from its `Host`, such as a page on another site, and that is not one of [`[serve] extension_origins`](factory.md#serve). Or a keys or keyboard return request whose secret matches no open grant of the run |
-| `404` | No such path, task, report, ask, batch, memory candidate, evidence item or web view file; a run screen whose run ended or does not exist; any run screen with `[serve] terminal = "off"`; any [keyboard](#keyboard) path, for any method, unless `[serve] terminal = "type"` |
+| `404` | No such path, task, report, ask, batch, memory candidate, evidence item, abbot, avatar or web view file; a run screen whose run ended or does not exist; any run screen with `[serve] terminal = "off"`; any [keyboard](#keyboard) path, for any method, unless `[serve] terminal = "type"` |
 | `405` | `POST` on a path that reads, or `GET` on a write. The `Allow` header names the method |
 | `408` | The request sent no byte within 1 second, or took over 5 seconds in all |
 | `409` | A write names an ask whose revision moved or that closed. The body adds the ask as `/api/asks` lists it. Or `/api/request` repeats a text already sent for the same linked issue. Or a cancel's, release's, move's or subscribe's `revision` is no longer the state's. Or a pick's report moved past its `revision`, or the pick already holds that choice or an applied one. Or a batch edit's `revision` is no longer the plan's revision. Or a memory candidate is not on the log yet, or a person already decided it |
@@ -1054,12 +1056,45 @@ entries.
 returns `trigger`, `name` and `body`, or `404` when the journal has no such document. Percent-encode
 a `/` in a trigger or document name.
 
+## Abbots
+
+The web view's abbot panel reads `/api/abbots/{id}`, where `id` is the abbot's file name
+([abbots.md](abbots.md)). It returns `404` for an id the factory has no abbot for. Its fields:
+
+| Field | Meaning |
+| ----- | ------- |
+| `id`, `name`, `description`, `lane`, `agent` | As the abbot's file sets them |
+| `avatar` | `/api/abbots/{id}/avatar` when the abbot has a valid avatar, else `null` |
+| `needs` | The open asks and stopped tasks of its items, oldest first, as [Desk](#desk) items of kind `ask`, `blocked`, `failed` or `prompt` |
+| `closed` | Its items done or dropped in the last 7 days, newest first, at most 5, as [Tasks](#tasks) rows |
+| `closed_count` | How many items it closed in the last 7 days |
+| `automations` | Each trigger it owns, in the file's order |
+
+An item of an abbot is a task with the label `abbot=<id>`. Each automation has:
+
+| Field | Meaning |
+| ----- | ------- |
+| `trigger`, `source`, `on`, `workflow` | As the trigger's file sets them |
+| `when` | When it fires, in words: `Weekdays at 07:00` for a schedule, `on github issues.labeled` for another source |
+| `next` | A schedule's next firing, as `priory schedules` prints it, else `null` |
+| `held` | Whether the trigger's `hold` holds each task it starts |
+| `paused` | Whether the factory is paused |
+| `journal` | Whether the trigger's journal holds an entry or a document |
+
+`priory abbots --json` prints `abbots`, a list of these objects, with `needs` as a count.
+
+`/api/abbots/{id}/avatar` returns the avatar's bytes with `Content-Type: image/png` or
+`image/svg+xml`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src
+'none'; style-src 'unsafe-inline'; sandbox`, so an SVG runs no script, even opened alone. It
+returns `404` when the abbot has no avatar, or when the file grew past 64 KB after `priory check`.
+
 ## Views
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `factory` | string | The factory's name |
 | `views` | object | Each view by name: the views Priory ships, each replaced by the factory's view of the same name, then the factory's other views. Each is the file's tree as JSON, such as `{ "layout": { "tabs": [{ "panel": "desk" }] } }`. See [views.md](views.md) |
+| `abbots` | list | Each abbot as `id`, `name` and `avatar`, the path of its avatar or `null`, by id. The rail and More list one item each. See [Abbots](#abbots) |
 
 The server reads the views when it starts and on each [reload](../daemon/reload.md). `priory views [DIR] --json` prints the same object from
 the factory's files, with no server running.

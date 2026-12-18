@@ -58,6 +58,7 @@ fn generated() -> Vec<(String, Value)> {
         config::<IntakeCases>("intake-cases"),
         config::<AsksCases>("asks-cases"),
         config::<Benchmark>("benchmark"),
+        config::<priory_factory::abbots::Abbot>("abbot"),
         config::<MemoryFrontmatter>("memory"),
         config::<Case>("case"),
         config::<GhAnswer>("case-gh"),

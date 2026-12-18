@@ -3130,6 +3130,8 @@ pub struct Factory {
     pub instructions: Option<String>,
     /// `memories/<name>.md`: each fact every run gets in its index, by the file's name.
     pub memories: BTreeMap<String, Loaded<Memory>>,
+    /// `abbots/<name>.toml`: each abbot, by its file's name.
+    pub abbots: BTreeMap<String, Loaded<crate::abbots::Abbot>>,
 }
 
 /// A memory: `memories/<name>.md`, one fact with a description that tells an agent when to read it.
@@ -4152,6 +4154,12 @@ pub fn load(dir: &Path) -> (Factory, Vec<Problem>) {
             found.define(&mut factory.benchmarks, stem(&file), &file, value, lines);
         }
     }
+    for file in found.config_files("abbots") {
+        if let Some((value, lines)) = found.parse::<crate::abbots::Abbot>(&file) {
+            found.define(&mut factory.abbots, stem(&file), &file, value, lines);
+        }
+    }
+    crate::abbots::tag(&mut factory);
     for file in found.config_files("runners") {
         if let Some((value, lines)) = found.parse::<Runner>(&file) {
             found.define(&mut factory.runners, stem(&file), &file, value, lines);

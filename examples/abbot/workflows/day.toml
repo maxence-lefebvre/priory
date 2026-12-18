@@ -1,0 +1,13 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/workflow.json
+start = "post"
+band = "later"
+
+# It only posts lines to your own desk, which you mark read.
+[[steps]]
+id = "post"
+decides = "model"
+agent = "bonjour"
+prompt = "Do what the firing asks, and post each line with priory post bonjour."
+effect = "reversible"
+timeout = "15m"
+next = { posted = "done", failed = "stop" }

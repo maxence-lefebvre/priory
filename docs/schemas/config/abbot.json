@@ -1,0 +1,50 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/abbot.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "`abbots/<name>.toml` or `.yaml`: an abbot. The file name is its id.",
+  "properties": {
+    "agent": {
+      "description": "The `claude-code` agent with `session = \"shared\"` that speaks for the abbot.",
+      "type": "string"
+    },
+    "avatar": {
+      "description": "A square PNG or SVG in the factory folder, at most 64 KB, relative to the factory folder.\nUnset, views draw the name's first letter.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "description": {
+      "description": "What the abbot does, in one line.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "lane": {
+      "description": "The lane of every task its triggers start, `<team>/<theme>`.",
+      "type": "string"
+    },
+    "name": {
+      "description": "The name views show, such as `Wren`.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "triggers": {
+      "default": [],
+      "description": "The triggers it owns, by file name. A trigger belongs to one abbot at most.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "name",
+    "agent",
+    "lane"
+  ],
+  "title": "abbot",
+  "type": "object"
+}

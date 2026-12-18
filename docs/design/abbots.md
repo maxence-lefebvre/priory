@@ -6,10 +6,12 @@ person one panel: what needs them, what it closed, and what it will do next. A p
 in plain words. It builds nothing. It holds the model, the first code slice with its tests, the
 slices after it, and the open questions with a recommendation for each.
 
-Status: partly built. Only one part of later slice 1 is on main: the task page draws its answered
-asks, events and runs as one Activity timeline
-([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)). No abbot file, command, endpoint or
-panel exists, and the other slices are not built.
+Status: partly built. The first slice is on main: the abbot file and its `priory check` rules
+([abbots.md](../reference/abbots.md)), the lane and label on its triggers' tasks, `priory abbots`,
+`GET /api/abbots/{id}` with its avatar, and the read-only panel at `/abbots/<id>`
+([DESIGN.md](../../DESIGN.md#abbot-panel)). One part of later slice 1 is on main too: the task page
+draws its answered asks, events and runs as one Activity timeline
+([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)). The other slices are not built.
 
 The idea comes from another tool's secretary agent, a named bot with an avatar whose panel lists
 what needs you, what it closed and its automations, and whose items each carry an activity thread.
@@ -65,7 +67,8 @@ Almost every part of that already exists in Priory under other names. An abbot g
   other triggers' journals its runs may read
   ([triggers.md](../reference/triggers.md#journal)). The web view's Journals panel shows each
   trigger's journal at `/journals/NAME`, read-only ([DESIGN.md](../../DESIGN.md#journals-panel)).
-- The PRD lists "A chat interface." among its non-goals ([prd.md](../prd.md#non-goals)).
+- The PRD listed "A chat interface." among its non-goals. It now names "A general chat assistant"
+  instead, as open question 3 recommends ([prd.md](../prd.md#non-goals)).
 - No file, view, command or doc names an abbot.
 
 So the parts exist: asks with options, labels, lanes, schedules, shared sessions, `say`,
@@ -93,11 +96,9 @@ caps = { day = 5.0 }           # spend caps for every task with its label
 
 `priory check` reads it with these rules:
 
-- `agent` names a `claude-code` agent, `per-task` or `shared`. The standing task's own session
-  already keeps the abbot's conversation across its runs. A `shared` agent also carries it into the
-  items it runs, but it runs one item at a time, so a long item blocks chat (see
-  [sessions.md](../daemon/sessions.md#shared-sessions)). Make it `shared` only when the items need
-  the chat's context.
+- `agent` names a `claude-code` agent with `session = "shared"`, as open question 1 recommends.
+  Items run the agents their own workflows name (open question 2), so the shared session serves
+  only the abbot's own steps and, from [slice 2](#later-slices), its chat.
 - Each trigger in `triggers` exists and belongs to at most one abbot. A trigger that names its own
   `lane` must name the abbot's.
 - `avatar` is a file under the factory, PNG or SVG, at most 64 KB. An SVG is served as an image,
@@ -221,7 +222,10 @@ session, compacted by `compactAt` as any lead's is. Its facts, such as "the pers
 
 ## The first slice: an abbot file and its panel, read-only
 
-Not built.
+Built. The file takes `name`, `avatar`, `description`, `agent`, `lane` and `triggers`. `workflows`
+and `caps` serve the abbot's `priory add`, so they wait for [slice 3](#later-slices), and the loader
+refuses them until then. The note's own `factory.md` is the page of `factory.toml`, so the file's
+keys went to their own reference page, [abbots.md](../reference/abbots.md).
 
 1. `abbots/<name>.toml` in `priory-factory`, with the rules of [An abbot is a file](#an-abbot-is-a-file).
 2. The daemon sets the abbot's lane and the `abbot=<id>` label on a task its triggers start.

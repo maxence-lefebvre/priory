@@ -492,6 +492,8 @@ struct Served {
     memories: BTreeMap<String, String>,
     /// Each trigger's journal `keep` and `reads`, for `GET /api/journals`.
     journals: BTreeMap<String, serde_json::Value>,
+    /// The factory's abbots, for `GET /api/abbots/{id}`.
+    abbots: crate::abbots::Abbots,
 }
 
 impl Served {
@@ -538,6 +540,7 @@ impl Served {
                     (name.clone(), journal)
                 })
                 .collect(),
+            abbots: crate::abbots::Abbots::of(factory),
         }
     }
 }
@@ -647,6 +650,9 @@ fn route(
     }
     if let Some(id) = path.strip_prefix("/api/evidence/") {
         return evidence(db, home, id);
+    }
+    if let Some(id) = path.strip_prefix("/api/abbots/") {
+        return abbot(db, home, served, id);
     }
     let read = match path {
         "/api/batches" => return batches(db, None),
@@ -836,6 +842,38 @@ fn evidence(db: &Connection, home: &Path, id: &str) -> Reply {
             body: body.into(),
         },
         Ok(None) => Reply::error(404, "no such evidence"),
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
+/// An avatar is an image, never a page: it runs no script, even opened alone.
+const AVATAR: &str = "X-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox\r\n";
+
+/// `GET /api/abbots/{id}`, the abbot's panel, and `GET /api/abbots/{id}/avatar`, its image.
+fn abbot(db: &Connection, home: &Path, served: &Served, rest: &str) -> Reply {
+    if let Some(id) = rest.strip_suffix("/avatar") {
+        let Some((file, kind)) = served.abbots.avatar(id) else {
+            return Reply::error(404, "no such avatar");
+        };
+        return match std::fs::read(file) {
+            Ok(body) if body.len() as u64 <= priory_factory::abbots::AVATAR_LIMIT => Reply {
+                status: 200,
+                kind,
+                headers: Cow::Borrowed(AVATAR),
+                body: body.into(),
+            },
+            Ok(_) => Reply::error(404, "the avatar grew past 64 KB"),
+            Err(error) => Reply::error(404, &error.to_string()),
+        };
+    }
+    let now = match intake::now() {
+        Ok(now) => now,
+        Err(error) => return Reply::error(500, &error),
+    };
+    let read = listing::revised(db, "abbot", |db| served.abbots.show(db, home, rest, now));
+    match read {
+        Ok(Some(body)) => crate::shared::tagged(body),
+        Ok(None) => Reply::error(404, "no such abbot"),
         Err(error) => Reply::error(500, &error.to_string()),
     }
 }
