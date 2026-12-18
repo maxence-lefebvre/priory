@@ -369,11 +369,9 @@ pub(crate) fn route_in(
             if let Some(batch) = &new.batch {
                 crate::batch::created(tx, id, &new.key, batch)?;
             }
-            // A tracker's task is keyed on its issue, and the pre-start check reads the issue itself.
-            let tied = (new.trigger == priory_intake::request::TRIGGER)
-                .then_some(new.issue.as_deref())
-                .flatten();
-            crate::closed_issue::created(tx, id, tied, message.time)?;
+            // A tracker's task gets the pre-start check, which reads the issue itself, instead.
+            let asked = new.trigger == priory_intake::request::TRIGGER;
+            crate::closed_issue::created(tx, id, new.issue.as_deref(), asked, message.time)?;
             (Some(id), "created")
         }
         // A parked task's release starts its first run, which reads the events it kept.

@@ -6,14 +6,15 @@ const STATE_CHANGED: &str = "linear.issue.state_changed";
 /// The Linear state types that close an issue.
 const CLOSING: [&str; 2] = ["completed", "canceled"];
 
-/// Ties the new task `id` to the Linear issue its request's `issue` names, which only a CLI request
-/// with `--issue` sets. Drops it when the issue's newest recorded state change, by Linear time,
+/// Ties the new task `id` to the Linear issue its request's `issue` names. When a person `asked`
+/// for it from the CLI, drops it when the issue's newest recorded state change, by Linear time,
 /// closed it before `time`, the request's: the person asked about an issue already closed. A close
 /// after the request, as a runner that re-creates a moved task sees, is left to `closed`.
 pub(crate) fn created(
     tx: &Transaction,
     id: i64,
     issue: Option<&str>,
+    asked: bool,
     time: jiff::Timestamp,
 ) -> rusqlite::Result<()> {
     let Some(issue) = issue else {
@@ -30,6 +31,9 @@ pub(crate) fn created(
            min(strftime('%Y-%m-%dT%H:%M:%SZ', ?3, 'unixepoch'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now')))",
         params![id, resource, time.as_second()],
     )?;
+    if !asked {
+        return Ok(());
+    }
     // An unreadable time compares as NULL, which neither drops nor fails the request.
     let newest: Option<(Option<String>, Option<String>, Option<bool>)> = tx
         .query_row(

@@ -49,6 +49,7 @@ fn an_issue_entering_a_view_publishes_the_event_and_one_task_request() {
             "team": "ENG",
             "project": null,
             "order": null,
+            "issue": "ENG-7",
             "trigger": "agent-ready",
             "source": source.id.to_string()
         })

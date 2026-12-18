@@ -35,8 +35,12 @@ fn query(setup: &Setup, sql: &str) -> Vec<Vec<String>> {
         .query_map([], |row| {
             (0..columns)
                 .map(|at| {
-                    row.get::<_, Option<String>>(at)
-                        .map(Option::unwrap_or_default)
+                    row.get::<_, rusqlite::types::Value>(at)
+                        .map(|value| match value {
+                            rusqlite::types::Value::Integer(number) => number.to_string(),
+                            rusqlite::types::Value::Text(text) => text,
+                            _ => String::new(),
+                        })
                 })
                 .collect()
         })

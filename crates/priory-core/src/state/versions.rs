@@ -204,7 +204,7 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 198 only adds `task_posts` and `remote_task_posts`: a release before it posts no task and
     // serves no page for another runner's task, as before.
     Kind::Additive,
-    // 199 only adds `claims.issue` and `skipped_tasks`: a release before it lets a claim of another
+    // 199 only adds `claim_issues` and `skipped_tasks`: a release before it lets a claim of another
     // key for a claimed issue win, and shows a skipped task as dropped, as before.
     Kind::Additive,
 ];

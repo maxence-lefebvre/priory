@@ -1328,10 +1328,10 @@ fn claimed(
     tx.execute("DELETE FROM claim_holds WHERE key = ?1", [key])?;
     tx.execute("DELETE FROM held_states WHERE key = ?1", [key])?;
     tx.execute(
-        "INSERT INTO claims (key, runner, request, won, hold, issue) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        "INSERT INTO claims (key, runner, request, won, hold) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (key) DO UPDATE SET runner = excluded.runner, request = excluded.request,
            hold = excluded.hold, published = NULL, won = excluded.won, generation = NULL,
-           published_generation = NULL, issue = coalesce(excluded.issue, claims.issue)",
+           published_generation = NULL",
         params![
             key,
             runner,
@@ -1343,10 +1343,16 @@ fn claimed(
                 (true, _) => "ended",
                 (false, true) => "kept",
                 (false, false) => "waiting",
-            },
-            issue,
+            }
         ],
     )?;
+    // A takeover or a gift names no issue: the key keeps the one its first claim named.
+    if let Some(issue) = issue {
+        tx.execute(
+            "INSERT OR REPLACE INTO claim_issues (key, issue) VALUES (?1, ?2)",
+            params![key, issue],
+        )?;
+    }
     // The request, then each later one of the key that no task here took, and each one no filter
     // let this runner claim, are this task's.
     let mut pending: Vec<String> = tx
@@ -1691,8 +1697,8 @@ fn issue_holder(
     key: &str,
 ) -> rusqlite::Result<Option<String>> {
     tx.query_row(
-        "SELECT runner FROM claims WHERE issue = ?1 AND key != ?2 AND hold != 'ended'
-         ORDER BY won LIMIT 1",
+        "SELECT runner FROM claims JOIN claim_issues USING (key)
+         WHERE claim_issues.issue = ?1 AND key != ?2 AND hold != 'ended' ORDER BY won LIMIT 1",
         params![issue, key],
         |row| row.get(0),
     )

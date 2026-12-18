@@ -532,7 +532,7 @@ fn a_project_linear_refuses_stops_only_its_own_stream() {
             .iter()
             .map(|stored| {
                 let data = &stored.message.data;
-                let issue = data["issue"].as_str().or(data["key"].as_str()).unwrap();
+                let issue = data["key"].as_str().or(data["issue"].as_str()).unwrap();
                 (stored.message.kind.clone(), issue.to_owned())
             })
             .collect();
