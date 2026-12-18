@@ -20,7 +20,23 @@
         "previous_state": "OK",
         "delivery": "d81e5a7b-2c94-4f03-b6e1-9a7c3d5f8b20",
         "baseline": false,
-        "triggers": ["cloudwatch-alarms"]
+        "triggers": [
+          "cloudwatch-alarms"
+        ]
+      },
+      "links": []
+    },
+    "request": {
+      "id": "3c9b2e71-5d0a-5f86-b4c2-8e1f6a7d9b30",
+      "type": "factory.task.requested",
+      "subject": "ServerCpuTooHigh",
+      "time": "2026-11-17T17:09:11Z",
+      "data": {
+        "workflow": "triage",
+        "key": "cloudwatch:ServerCpuTooHigh",
+        "band": "today",
+        "trigger": "cloudwatch-alarms",
+        "source": "7a1d3c5e-9b2f-5e48-8c60-2f4a6b8d0e19"
       },
       "links": []
     }

@@ -552,7 +552,8 @@ env = ["AMPLITUDE_READ_TOKEN"]
 ## `debounce`
 
 `[debounce]` groups the trigger's matching events by a key, and starts tasks on a group's edges
-instead of on each event. Every source but `schedule` and `cli` takes it. A group closes once no
+instead of on each event. Every source but `schedule` and `cli` takes it. Only an event the
+trigger's `pre` script keeps joins a group. A group closes once no
 event arrived for `quiet`, or `max_wait` after its first event. [debounce.md](../intake/debounce.md)
 explains how groups open, fold, close and survive a restart.
 

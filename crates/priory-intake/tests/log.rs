@@ -812,6 +812,33 @@ fn postgres_intake_role_publishes_only_the_intakes_types_and_moves_only_its_curs
 
 #[cfg(feature = "postgres")]
 #[test]
+fn postgres_an_intake_role_from_before_debounce_refuses_its_records_and_names_the_sql_to_rerun() {
+    use priory_intake::log::postgres::Postgres as Log;
+    let Some(store) = Postgres::new("intake_role_old") else {
+        return;
+    };
+    let _runner = declared(&store);
+    let (role, as_role) = store.intake_role("old");
+    let older = log::sql::intake_role(&role.name)
+        .unwrap()
+        .replace("'factory.intake.debounced', ", "");
+    let mut admin = ::postgres::Client::connect(&store.url(&store.url), ::postgres::NoTls).unwrap();
+    admin.batch_execute(&older).unwrap();
+
+    let intake = Log::connect(&as_role, TIMEOUT, true).unwrap();
+    let record = Message::new("factory.intake.debounced", serde_json::json!({ "n": 1 }));
+    let error = intake.publish(OUTPUT, &record).unwrap_err();
+    let said = priory_intake::intake::publish_error(&record.kind, &*error);
+    assert!(said.contains("priory log intake-role ROLE"), "{said}");
+
+    admin
+        .batch_execute(&log::sql::intake_role(&role.name).unwrap())
+        .unwrap();
+    intake.publish(OUTPUT, &record).unwrap();
+}
+
+#[cfg(feature = "postgres")]
+#[test]
 fn postgres_restricted_role_upgrades_to_never_pick_a_seq_and_cap_its_connections() {
     let Some(store) = Postgres::new("role_seq") else {
         return;

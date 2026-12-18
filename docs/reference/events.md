@@ -1099,8 +1099,10 @@ Otherwise it adds:
 
 ### `factory.intake.debounced`
 
-A [debounced trigger](triggers.md#debounce) took a source event into a group. Its id comes from the
-trigger and the source event's id, so an event joins one group once. Its `time` is when the group
+A [debounced trigger](triggers.md#debounce) took a source event that its `pre` script kept into a
+group. Its id comes from the trigger and the source event's id, so an event joins one group once.
+A `carried` record copies a whole group instead, so a group that is still open, or still owes its
+trailing task, outlives its first records in the window the intake reads back. Its `time` is when the group
 took the event, which the group's `quiet` and `max_wait` count from. Subject: the group's key. See
 [debounce.md](../intake/debounce.md).
 
@@ -1109,8 +1111,11 @@ took the event, which the group's `quiet` and `max_wait` count from. Subject: th
 | `trigger` | string | The trigger's name |
 | `key` | string | The group's key: the trigger's `debounce.key`, else the task key |
 | `group` | UUID string | The `id` of the group's first source event |
-| `edge` | `leading` or `folded` | `leading` when the event opened the group and started a task at once, else `folded` |
-| `source` | object | The source event's whole message, which a trailing task starts from |
+| `edge` | `leading`, `folded` or `carried` | `leading` when the event opened the group and started a task at once, `folded` when it joined an open group or opened one without a leading task, `carried` for a copy of the group |
+| `source` | object | The source event's whole message. On a `carried` record, the group's latest event |
+| `request` | object | The task request the trigger and its `pre` script decided for `source`, whole. A leading record's is the leading task's request, which a restart publishes if a stop lost it. A trailing task starts from the latest record's |
+| `first`, `last` | timestamp string, optional | When the group's first and latest events arrived. Carried records only |
+| `folded` | integer, optional | How many events the group's trailing task folds so far. Carried records only |
 
 ```json
 {
@@ -1135,7 +1140,23 @@ took the event, which the group's `quiet` and `max_wait` count from. Subject: th
         "previous_state": "OK",
         "delivery": "d81e5a7b-2c94-4f03-b6e1-9a7c3d5f8b20",
         "baseline": false,
-        "triggers": ["cloudwatch-alarms"]
+        "triggers": [
+          "cloudwatch-alarms"
+        ]
+      },
+      "links": []
+    },
+    "request": {
+      "id": "3c9b2e71-5d0a-5f86-b4c2-8e1f6a7d9b30",
+      "type": "factory.task.requested",
+      "subject": "ServerCpuTooHigh",
+      "time": "2026-11-17T17:09:11Z",
+      "data": {
+        "workflow": "triage",
+        "key": "cloudwatch:ServerCpuTooHigh",
+        "band": "today",
+        "trigger": "cloudwatch-alarms",
+        "source": "7a1d3c5e-9b2f-5e48-8c60-2f4a6b8d0e19"
       },
       "links": []
     }

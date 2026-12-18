@@ -1202,8 +1202,9 @@ fn resume_pre(bus: &dyn Log, factory: &Factory) -> Result<(), String> {
     if scripted.is_empty() {
         return Ok(());
     }
-    let decision =
-        |message: &Message| [TASK_REQUESTED, crate::pre::DROPPED].contains(&message.kind.as_str());
+    let decision = |message: &Message| {
+        [TASK_REQUESTED, crate::pre::DROPPED, debounce::DEBOUNCED].contains(&message.kind.as_str())
+    };
     let source = |message: &Message| {
         message.data["triggers"].is_array()
             && message.data["baseline"] != true
@@ -1214,7 +1215,15 @@ fn resume_pre(bus: &dyn Log, factory: &Factory) -> Result<(), String> {
         lately(bus, |message| decision(message) || source(message))?
             .into_iter()
             .partition(decision);
-    crate::pre::decided(decided.into_iter().map(|message| message.id));
+    // A debounced event's decision is the record of the group it joined.
+    crate::pre::decided(
+        decided
+            .iter()
+            .filter_map(|message| match message.kind.as_str() {
+                debounce::DEBOUNCED => debounce::decided(message),
+                _ => Some(message.id),
+            }),
+    );
     for source in sources.iter().rev() {
         dispatch(bus, &scripted, source)?;
     }
@@ -1228,10 +1237,7 @@ fn dispatch(bus: &dyn Log, triggers: &[(&str, &Trigger)], source: &Message) -> R
     for name in named.filter_map(|name| name.as_str()) {
         if let Some((name, trigger)) = triggers.iter().find(|(other, _)| *other == name) {
             let request = request_for(name, trigger, source);
-            match &trigger.debounce {
-                Some(debounce) => debounce::arrive(bus, name, trigger, debounce, source, request)?,
-                None => start(bus, name, trigger, source, request)?,
-            }
+            start(bus, name, trigger, source, request)?;
         }
     }
     Ok(())
@@ -1246,10 +1252,27 @@ fn start(
     source: &Message,
     request: Message,
 ) -> Result<(), String> {
-    if let Some(decided) = crate::pre::apply(name, trigger, source, request)? {
-        publish(bus, &decided)?;
+    match crate::pre::apply(name, trigger, source, request)? {
+        Some(decision) => decided(bus, name, Some(trigger), source, decision),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+/// Publishes `decision`, what trigger `name` and its `pre` script decided for `source`. A request
+/// of a debounced trigger joins its group instead; a removed trigger's is published as it is.
+pub fn decided(
+    bus: &dyn Log,
+    name: &str,
+    trigger: Option<&Trigger>,
+    source: &Message,
+    decision: Message,
+) -> Result<(), String> {
+    match trigger.and_then(|trigger| trigger.debounce.as_ref()) {
+        Some(debounce) if decision.kind == TASK_REQUESTED => {
+            debounce::arrive(bus, name, debounce, source, decision)
+        }
+        _ => publish(bus, &decision),
+    }
 }
 
 /// The task request trigger `name` builds from `source`, before its `pre` script.
@@ -1458,7 +1481,21 @@ fn announce(
 fn publish(bus: &dyn Log, message: &Message) -> Result<(), String> {
     bus.publish(OUTPUT, message)
         .map(drop)
-        .map_err(|error| format!("publish on {OUTPUT}: {error}"))
+        .map_err(|error| publish_error(&message.kind, &*error))
+}
+
+/// What a failed publish of a `kind` message says: on a Postgres role made by an older version,
+/// which may not publish that type yet, the SQL to rerun.
+pub fn publish_error(kind: &str, error: &(dyn std::error::Error + 'static)) -> String {
+    // Display says only "db error": Debug carries the server's message.
+    if format!("{error:?}").contains("row-level security") {
+        return format!(
+            "publish {kind} on {OUTPUT}: the log's Postgres role may not publish it, as a role \
+             made by an older version: rerun the SQL `priory log intake-role ROLE` prints, as an \
+             admin of the log's database ({error})"
+        );
+    }
+    format!("publish on {OUTPUT}: {error}")
 }
 
 /// One GitHub event the intake publishes, oldest first within its stream.

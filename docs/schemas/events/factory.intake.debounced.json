@@ -5,12 +5,29 @@
   "definitions": {
     "IntakeDebounced": {
       "additionalProperties": false,
-      "description": "A debounced trigger matched an event and took it into a group. Its id comes from the trigger\nand the source event's, so an event joins one group once.",
+      "description": "A debounced trigger's `pre` script kept an event, and the trigger took it into a group. Its id\ncomes from the trigger and the source event's, so an event joins one group once. A `carried`\nrecord copies a whole group instead, so the group outlives its first records.",
       "properties": {
         "edge": {
-          "description": "`leading` when the event opened the group and started a task, else `folded`.",
-          "pattern": "^(leading|folded)$",
+          "description": "`leading` when the event opened the group and started a task, `folded` when it joined an\nopen group or opened one without a leading task, `carried` for a copy of the group.",
+          "pattern": "^(leading|folded|carried)$",
           "type": "string"
+        },
+        "first": {
+          "description": "When the group's first event arrived. Carried records only.",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "folded": {
+          "description": "How many events the group's trailing task folds so far. Carried records only.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "group": {
           "description": "The id of the group's first source event.",
@@ -21,8 +38,19 @@
           "description": "The group's key, from the trigger's `debounce.key`, else the task key.",
           "type": "string"
         },
+        "last": {
+          "description": "When the group's latest event arrived. Carried records only.",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "request": {
+          "description": "The task request the trigger and its `pre` script decided for `source`, whole. A leading\nrecord's is the leading task's request; a trailing task starts from the latest one's."
+        },
         "source": {
-          "description": "The source event's whole message, which a trailing task starts from."
+          "description": "The source event's whole message: the group's latest event, on a `carried` record."
         },
         "trigger": {
           "description": "The trigger's name.",
@@ -34,7 +62,8 @@
         "key",
         "group",
         "edge",
-        "source"
+        "source",
+        "request"
       ],
       "type": "object"
     },
@@ -57,7 +86,7 @@
       "type": "object"
     }
   },
-  "description": "A debounced trigger matched an event and took it into a group. Its id comes from the trigger\nand the source event's, so an event joins one group once.",
+  "description": "A debounced trigger's `pre` script kept an event, and the trigger took it into a group. Its id\ncomes from the trigger and the source event's, so an event joins one group once. A `carried`\nrecord copies a whole group instead, so the group outlives its first records.",
   "properties": {
     "data": {
       "$ref": "#/definitions/IntakeDebounced"

@@ -8,9 +8,10 @@ or delivered by a webhook, except schedules and `priory request`.
 
 ## How a group opens, folds and closes
 
-The intake builds the task request as it would without `debounce`, then reads the group key from
-the event: the trigger's `debounce.key`, else the request's task key. An event whose key is missing
-starts its task at once.
+The intake builds the task request as it would without `debounce`, and runs the trigger's
+[`pre` script](pre.md) on it first. Only a request the script keeps joins a group: a dropped event
+neither opens nor extends one. The intake then reads the group key from the event: the trigger's
+`debounce.key`, else the request's task key. An event whose key is missing starts its task at once.
 
 | The event | With `leading` | With `trailing` | With `both` |
 | --------- | -------------- | --------------- | ----------- |
@@ -26,12 +27,13 @@ alarm starts 1. An alarm that keeps firing every 5 minutes starts a trailing tas
 
 The leading request carries `debounce = { group, edge = "leading", trailing }`, where `trailing`
 says whether later events may fold into a trailing task. The trailing request is the one the
-trigger builds from the group's latest event, with `debounce = { group, edge = "trailing", folded,
-latest }`. [events.md](../reference/events.md#factorytaskrequested) lists the fields.
+trigger and its script decided for the group's latest event, with `debounce = { group, edge =
+"trailing", folded, latest }`. [events.md](../reference/events.md#factorytaskrequested) lists the fields.
 
 The intake checks the groups once per poll, every 60 seconds. So a trailing task starts up to a
 minute after its group closes, and the intake must run for it to start, even when only webhooks
-deliver the trigger's events.
+deliver the trigger's events. An event that arrives after a group closed, and before that check,
+first starts the closed group's trailing task, then opens a new group.
 
 ## Where the groups live
 
@@ -49,13 +51,24 @@ file, or the Postgres database the runners share. The records survive a restart 
   restart or from a later poll, adds nothing to the log.
 - A record's id comes from the trigger and the source event, so an event the intake dispatches
   again after a restart joins no group twice.
+- A leading record holds its task request, so a stop between the record and the request publishes
+  the request at the next check.
 
 The intake reads the records of the last 7 days, at most 5,000 messages back, so `max_wait` is at
-most `7d`.
+most `7d`. A group that is still open, or still owes its trailing task, outlives that window: once
+its newest record is more than 3.5 days or 2,500 messages back, the next check publishes a
+`carried` record that copies the whole group.
+
+On a Postgres log whose intake connects as a role of its own, rerun the SQL that
+[`priory log intake-role ROLE`](../reference/factory.md#the-intakes-role) prints after an upgrade
+that adds debounced triggers. A role made by an older version may not publish
+`factory.intake.debounced`, and the intake stops with an error that names that command.
 
 ## With a `pre` script
 
-The [`pre` script](pre.md) runs on each request a group starts: the leading one when its event
-arrives, and the trailing one when the group closes. It does not run on a folded event. A script
-that drops a leading request does not close its group, so the later events still fold into a
-trailing request, which the script decides again.
+The [`pre` script](pre.md) runs once on each event's request, before the event joins a group. A
+dropped event joins no group, so noise neither swallows the real event that follows nor becomes
+the trailing task's latest event. The record of each kept event holds the request the script
+decided, and the trailing task starts from the latest one, so the script does not run again when
+the group closes. A request the script holds on an ask joins its group as a kept one, and a
+trailing task from it stays held on that ask.

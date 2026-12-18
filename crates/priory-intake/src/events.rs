@@ -2173,8 +2173,9 @@ pub struct RequestDebounce {
     pub latest: Option<String>,
 }
 
-/// A debounced trigger matched an event and took it into a group. Its id comes from the trigger
-/// and the source event's, so an event joins one group once.
+/// A debounced trigger's `pre` script kept an event, and the trigger took it into a group. Its id
+/// comes from the trigger and the source event's, so an event joins one group once. A `carried`
+/// record copies a whole group instead, so the group outlives its first records.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IntakeDebounced {
@@ -2185,11 +2186,26 @@ pub struct IntakeDebounced {
     /// The id of the group's first source event.
     #[schemars(extend("format" = "uuid"))]
     pub group: String,
-    /// `leading` when the event opened the group and started a task, else `folded`.
-    #[schemars(regex(pattern = "^(leading|folded)$"))]
+    /// `leading` when the event opened the group and started a task, `folded` when it joined an
+    /// open group or opened one without a leading task, `carried` for a copy of the group.
+    #[schemars(regex(pattern = "^(leading|folded|carried)$"))]
     pub edge: String,
-    /// The source event's whole message, which a trailing task starts from.
+    /// The source event's whole message: the group's latest event, on a `carried` record.
     pub source: serde_json::Value,
+    /// The task request the trigger and its `pre` script decided for `source`, whole. A leading
+    /// record's is the leading task's request; a trailing task starts from the latest one's.
+    pub request: serde_json::Value,
+    /// When the group's first event arrived. Carried records only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "date-time"))]
+    pub first: Option<String>,
+    /// When the group's latest event arrived. Carried records only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "date-time"))]
+    pub last: Option<String>,
+    /// How many events the group's trailing task folds so far. Carried records only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folded: Option<u32>,
 }
 
 /// The issues a batch's planning task plans, as task keys, and the workflow of its entries' tasks.

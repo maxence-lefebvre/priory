@@ -268,7 +268,10 @@ the diocese, where the intake runs apart from the runners.
 
 The SQL turns on row security on both tables, adds a policy that leaves every other role's access
 as it was, and adds restrictive policies for `ROLE`. The tables' owner skips row security. Running it again
-on a role an older version made takes away its table-wide `INSERT`.
+on a role an older version made takes away its table-wide `INSERT`, and lets it publish the message
+types added since, such as `factory.intake.debounced`. Rerun it after each upgrade: a role made by
+an older version refuses a newer type, and the intake stops with an error that names this command.
+The processes that connect as the tables' owner, such as a hub's, need no change.
 
 On Postgres, `timeout` bounds the connect, sets the server's `statement_timeout` and
 `idle_in_transaction_session_timeout`, and sets `tcp_user_timeout` on the socket. A session whose
