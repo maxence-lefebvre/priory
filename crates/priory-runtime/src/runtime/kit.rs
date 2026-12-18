@@ -123,7 +123,7 @@ pub fn remove_sealed(dir: &Path) {
 }
 
 /// Makes `dir` and every folder under it writable by its owner, so their files can be removed.
-pub(crate) fn unseal(dir: &Path) {
+pub fn unseal(dir: &Path) {
     let mut folders = vec![dir.to_path_buf()];
     while let Some(folder) = folders.pop() {
         if !fs::symlink_metadata(&folder).is_ok_and(|meta| meta.is_dir()) {
