@@ -1138,9 +1138,10 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .btn[aria-busy="true"]:not(:has(.busy))::after { content: ""; flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; opacity: 0; animation: busy 0.8s linear infinite, shown 0s var(--busy-delay) forwards; }
 @keyframes shown { to { opacity: 1; } }
 .row:has([aria-busy="true"]) > :not(.task-acts, .move), .tbl tr:has([aria-busy="true"]) > td:not(:has([aria-busy="true"])) { opacity: 0.55; transition: opacity var(--dur-1) var(--ease-out); }
-/* A row the person read, released or marked done folds away until the refresh drops it. A table
-   row cannot fold, so it fades. Without interpolate-size the row fades, then goes. */
+/* A row the person read, released or marked done folds away until a read drops it, and takes no
+   press. A table row cannot fold, so it fades. Without interpolate-size the row fades, then goes. */
 .row { interpolate-size: allow-keywords; }
+.row:has([data-left]), .tbl tr:has([data-left]) { pointer-events: none; }
 .row:has([data-left]) { height: 0; min-height: 0; padding-block: 0; border-top-color: transparent; opacity: 0; overflow: hidden; transition: height var(--dur-2) var(--ease-in), padding var(--dur-2) var(--ease-in), opacity var(--dur-2) var(--ease-in), border-color var(--dur-2) var(--ease-in); }
 .tbl tr:has([data-left]) { opacity: 0; transition: opacity var(--dur-2) var(--ease-in); }
 /* A row a refresh adds to a settled view washes in from --action-soft. */

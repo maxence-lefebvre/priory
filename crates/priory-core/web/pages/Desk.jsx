@@ -30,10 +30,38 @@ import { AskRow, AskTableRow, CardOptions, Fold, KeyHints, OlderRow, RunnerTag, 
 import { usePlace } from "./place.js";
 
 // What the page holds beyond the reads: the row or to-do whose action is in flight, each one's last
-// refusal, and the one leaving. It folds away as the person presses, since the live read can drop it
-// before the answer lands, and comes back with its refusal (DESIGN.md, Motion).
-const acts = store({ rowBusy: null, rowNotices: new Map(), todoBusy: null, todoNotices: new Map(), left: null });
+// refusal, and the rows leaving, as `report-9` or `todo-5`. A row folds away as the person presses,
+// since the live read can drop it before the answer lands, and comes back with its refusal (DESIGN.md, Motion).
+const acts = store({ rowBusy: null, rowNotices: new Map(), todoBusy: null, todoNotices: new Map(), leaving: new Set() });
 const set = (part) => acts.set({ ...acts.get(), ...part });
+const leaves = (key, on) => {
+  const leaving = new Set(acts.get().leaving);
+  if (on) leaving.add(key);
+  else leaving.delete(key);
+  set({ leaving });
+};
+// How long a row the server took stays folded while a read still lists it.
+export const LEAVE_MS = 10_000;
+// A row the server took stays folded until a desk read no longer lists it, or until LEAVE_MS, when it
+// unfolds with `stuck`.
+function leaveOnRead(key, stuck) {
+  const listed = () => cache.getQueryData(["desk"])?.items.some((item) => `${item.kind}-${item.id}` === key);
+  const done = () => { clearTimeout(timer); stop(); leaves(key, false); };
+  const timer = setTimeout(() => { done(); stuck(); }, LEAVE_MS);
+  const stop = cache.getQueryCache().subscribe(() => { if (!listed()) done(); });
+  if (!listed()) done();
+}
+const STUCK = "The desk still lists it. Refresh, or try again.";
+
+// Before a row folds, the focus moves to the next row's first control, else the previous row's, else
+// the Desk heading.
+export function focusPast(row, heading) {
+  if (!row) return null;
+  const rows = [...row.parentElement.children].filter((each) => each === row || each.querySelector(".note-open, a, button"));
+  const at = rows.indexOf(row);
+  return noteFocus(null, at, rows.filter((each) => each !== row).map((each) => each.querySelector(".note-open, a, button")), heading);
+}
+const handFocus = () => focusPast(document.activeElement?.closest(".row, tr"), document.querySelector("[aria-label=Desk] h1"))?.focus();
 
 // Records a visit as of the last desk read, which each task's and ask's changed mark counts from. A visit
 // bumps the revision, so the read it starts must not send it again.
@@ -96,7 +124,9 @@ const PrsTag = ({ task, id = task.id, tasks }) => {
 export async function rowAct(item, revision) {
   const action = rowAction(item, revision);
   const id = `${item.kind}-${item.id}`;
-  set({ rowBusy: id, left: id });
+  handFocus();
+  set({ rowBusy: id });
+  leaves(id, true);
   let reply;
   try {
     reply = await post(action.path, action.body);
@@ -105,39 +135,44 @@ export async function rowAct(item, revision) {
   }
   const { status, body } = reply;
   if (status === 401) {
-    set({ rowBusy: null, left: null });
+    set({ rowBusy: null });
+    leaves(id, false);
     return refuse();
   }
   const rowNotices = new Map(acts.get().rowNotices);
   if (status === 200) rowNotices.delete(id);
   else rowNotices.set(id, actionNote(action.label, status, body));
-  set({ rowBusy: null, rowNotices, left: status === 200 ? id : null });
+  set({ rowBusy: null, rowNotices });
+  if (status === 200) leaveOnRead(id, () => set({ rowNotices: new Map(acts.get().rowNotices).set(id, STUCK) }));
+  else leaves(id, false);
   // A Read that succeeds closes its note's modal at once: on a view-only machine the row leaves a tick later.
   const open = opened.get();
   if (status === 200 && item.kind === "report" && open?.id === item.id) opened.set({ gone: open.from });
   await refresh();
-  set({ left: null });
 }
 
 const RowActs = memo(function RowActs({ item, revision, prefix = "" }) {
-  const { rowBusy, rowNotices, left } = useStore(acts);
+  const { rowBusy, rowNotices, leaving } = useStore(acts);
   const { failed } = useStore(session);
   const action = rowAction(item, revision);
   const id = `${item.kind}-${item.id}`;
   // A cached desk has no revision yet: Release waits for the live read, or it would skip the 409 check.
-  const busy = rowBusy !== null || Boolean(failed) || Object.values(action.body).includes(undefined);
+  const left = leaving.has(id);
+  const busy = rowBusy !== null || left || Boolean(failed) || Object.values(action.body).includes(undefined);
   const pending = rowBusy === id;
   const notice = rowNotices.get(id);
   return (
     <>
-      <span className="task-acts"><button type="button" id={`${prefix}row-${id}`} className="btn secondary act" aria-disabled={busy ? "true" : "false"} aria-busy={pending ? "true" : undefined} data-left={left === id ? "" : undefined} onClick={() => { if (!busy) rowAct(item, revision); }}>{pending ? action.pending : action.label}</button></span>
+      <span className="task-acts"><button type="button" id={`${prefix}row-${id}`} className="btn secondary act" aria-disabled={busy ? "true" : "false"} aria-busy={pending ? "true" : undefined} data-left={left ? "" : undefined} onClick={() => { if (!busy) rowAct(item, revision); }}>{pending ? action.pending : action.label}</button></span>
       {notice ? <p className="note acts-note" role="status">{notice}</p> : null}
     </>
   );
 });
 
-async function markDone(id) {
-  set({ todoBusy: id, left: id });
+export async function markDone(id) {
+  handFocus();
+  set({ todoBusy: id });
+  leaves(`todo-${id}`, true);
   let reply;
   try {
     reply = await post(`/api/todos/${id}/done`, {});
@@ -146,7 +181,8 @@ async function markDone(id) {
   }
   const { status, body } = reply;
   if (status === 401) {
-    set({ todoBusy: null, left: null });
+    set({ todoBusy: null });
+    leaves(`todo-${id}`, false);
     return refuse();
   }
   const todoNotices = new Map(acts.get().todoNotices);
@@ -154,20 +190,22 @@ async function markDone(id) {
   else todoNotices.set(id, status === 503 ? "Could not send: no priory daemon runs beside this server. Start priory daemon, then send again."
     : status === 504 || status === 0 ? "The daemon may have applied this but did not confirm it. Check the desk before you send again."
       : `Could not mark it done: ${body.error || `the server answered ${status}`}.`);
-  set({ todoBusy: null, todoNotices, left: status === 200 ? id : null });
+  set({ todoBusy: null, todoNotices });
+  if (status === 200) leaveOnRead(`todo-${id}`, () => set({ todoNotices: new Map(acts.get().todoNotices).set(id, STUCK) }));
+  else leaves(`todo-${id}`, false);
   await refresh();
-  set({ left: null });
 }
 
 // `place` keeps the next thing card's button apart from the row's, so focus returns to the one tapped.
 const TodoDone = memo(function TodoDone({ id, place = "row", prefix = "" }) {
-  const { todoBusy, todoNotices, left } = useStore(acts);
+  const { todoBusy, todoNotices, leaving } = useStore(acts);
   const { failed } = useStore(session);
-  const busy = todoBusy !== null || Boolean(failed);
+  const left = leaving.has(`todo-${id}`);
+  const busy = todoBusy !== null || left || Boolean(failed);
   const notice = todoNotices.get(id);
   return (
     <>
-      <span className="task-acts"><button type="button" id={`${prefix}todo-${place}-${id}`} className="btn secondary act" aria-disabled={busy ? "true" : "false"} aria-busy={todoBusy === id ? "true" : undefined} data-left={left === id ? "" : undefined} onClick={() => { if (!busy) markDone(id); }}>Done</button></span>
+      <span className="task-acts"><button type="button" id={`${prefix}todo-${place}-${id}`} className="btn secondary act" aria-disabled={busy ? "true" : "false"} aria-busy={todoBusy === id ? "true" : undefined} data-left={left ? "" : undefined} onClick={() => { if (!busy) markDone(id); }}>Done</button></span>
       {notice ? <p className="note acts-note" role="status">{notice}</p> : null}
     </>
   );
@@ -235,7 +273,7 @@ export const openNote = (item, from) => opened.set({ id: item.id, from });
 // A click anywhere on a note's row opens it, as on an ask's row; Read and the key's link act on their own,
 // and a click that ends a text selection opens nothing.
 export const noteClick = (item) => (event) => {
-  if (selecting()) return;
+  if (selecting() || event.currentTarget.querySelector("[data-left]")) return;
   const title = event.currentTarget.querySelector(".note-open");
   const on = event.target.closest("a, button, details");
   if (!on || on === title) openNote(item, title);

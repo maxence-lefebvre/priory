@@ -13,7 +13,7 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { DeskList, DeskPage, DeskPreview, noteClick, noteFocus, openNote, rowAct, watchLooks } = await import("./Desk.jsx");
+const { DeskList, DeskPage, DeskPreview, LEAVE_MS, focusPast, markDone, noteClick, noteFocus, openNote, rowAct, watchLooks } = await import("./Desk.jsx");
 const { cache: liveCache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { answers, leaveCard, pressOption } = await import("./Asks.jsx");
@@ -133,7 +133,7 @@ test("a click that ends a text selection in a note row opens nothing", (t) => {
   t.after(() => { globalThis.getSelection = selection; openNote({ id: null }, null); });
   const row = element("div", "row note-row");
   const title = element("button", "note-open", element("span", "l2", row));
-  row.querySelector = () => title;
+  row.querySelector = (selector) => (selector === ".note-open" ? title : null);
   globalThis.getSelection = () => ({ isCollapsed: false });
   noteClick(NOTE)({ target: title, currentTarget: row });
   assert.equal(opens(t, "compact"), false, "a selection made by dragging over the title opens nothing");
@@ -166,6 +166,100 @@ test("Read in an open note reads Reading while it runs, closes the note once it 
   reply(200, { read: "9 read" });
   await read;
   assert.equal(sheet(), '<dialog class="sheet note-sheet" aria-labelledby="note-title">', "a read that succeeds closes the note while its row is still listed");
+});
+
+// Answers each POST in the order the test calls `reply`, by its path.
+function serve(t) {
+  const fetched = globalThis.fetch;
+  const waiting = new Map();
+  t.after(() => { globalThis.fetch = fetched; liveCache.removeQueries({ queryKey: ["desk"] }); });
+  globalThis.fetch = (path) => new Promise((resolve) => { waiting.set(path, resolve); });
+  return (path, status, body = {}) => waiting.get(path)({ status, json: async () => body });
+}
+const TODO = DESK.items[3];
+const leftOf = (html, id) => new RegExp(`id="${id}"[^>]*data-left=""`).test(html);
+
+test("a read row stays folded while a later read still lists it, and leaves once a read drops it", async (t) => {
+  const reply = serve(t);
+  const desk = { ...DESK, items: [NOTE] };
+  liveCache.setQueryData(["desk"], desk);
+  const read = rowAct(NOTE, 4);
+  reply("/api/inbox/9/read", 200, { read: "9 read" });
+  await read;
+  // As on a view-only machine, whose read goes through the log and drops the row a tick later.
+  assert.ok(leftOf(draw(t, DeskList, { desk }), "row-report-9"), "the row stays folded while the desk lists it");
+  liveCache.setQueryData(["desk"], { ...desk });
+  assert.ok(leftOf(draw(t, DeskList, { desk }), "row-report-9"), "a read that still lists it keeps it folded");
+  liveCache.setQueryData(["desk"], { ...desk, items: [] });
+  assert.equal(leftOf(draw(t, DeskList, { desk }), "row-report-9"), false, "a read without it ends the fold");
+});
+
+test("a read row that a read still lists after 10 s unfolds again with a notice", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const reply = serve(t);
+  const desk = { ...DESK, items: [NOTE] };
+  liveCache.setQueryData(["desk"], desk);
+  const read = rowAct(NOTE, 4);
+  reply("/api/inbox/9/read", 200, { read: "9 read" });
+  await read;
+  t.mock.timers.tick(LEAVE_MS - 1);
+  assert.ok(leftOf(draw(t, DeskList, { desk }), "row-report-9"));
+  t.mock.timers.tick(1);
+  const html = draw(t, DeskList, { desk });
+  assert.equal(leftOf(html, "row-report-9"), false, "the row comes back");
+  assert.match(html, /<p class="note acts-note" role="status">The desk still lists it\. Refresh, or try again\.<\/p>/);
+  assert.match(html, /id="row-report-9" class="btn secondary act" aria-disabled="false">Read</, "and takes a press again");
+});
+
+test("a leaving row takes no press: its action is disabled and a click on the row opens nothing", async (t) => {
+  const reply = serve(t);
+  const desk = { ...DESK, items: [NOTE] };
+  liveCache.setQueryData(["desk"], desk);
+  const read = rowAct(NOTE, 4);
+  reply("/api/inbox/9/read", 200, { read: "9 read" });
+  await read;
+  assert.match(draw(t, DeskList, { desk }), /id="row-report-9" class="btn secondary act" aria-disabled="true" data-left="">Read</);
+  const row = element("tr", "note-row");
+  const title = element("button", "note-open", row);
+  row.querySelector = (selector) => (selector === ".note-open" ? title : selector === "[data-left]" ? {} : null);
+  noteClick(NOTE)({ target: title, currentTarget: row });
+  assert.equal(opens(t, "wide"), false, "the faded row does not reopen its note");
+  liveCache.setQueryData(["desk"], { ...desk, items: [] });
+});
+
+test("a Read and a Done pressed together each keep their row folded until its own read drops it", async (t) => {
+  const reply = serve(t);
+  const desk = { ...DESK, items: [NOTE, TODO] };
+  liveCache.setQueryData(["desk"], desk);
+  const read = rowAct(NOTE, 4);
+  const done = markDone(TODO.id);
+  reply("/api/todos/5/done", 200);
+  await done;
+  let html = draw(t, DeskList, { desk });
+  assert.deepEqual([leftOf(html, "row-report-9"), leftOf(html, "todo-row-5")], [true, true], "the first to finish keeps both folded");
+  reply("/api/inbox/9/read", 200, { read: "9 read" });
+  await read;
+  liveCache.setQueryData(["desk"], { ...desk, items: [NOTE] });
+  html = draw(t, DeskList, { desk });
+  assert.deepEqual([leftOf(html, "row-report-9"), leftOf(html, "todo-row-5")], [true, false], "a read without the to-do ends its fold only");
+  liveCache.setQueryData(["desk"], { ...desk, items: [] });
+});
+
+test("before a row folds, the focus moves to the next row's control, else the previous row's, else the heading", () => {
+  const heading = { name: "Desk" };
+  const rows = (...names) => {
+    const parent = { children: [] };
+    parent.children = names.map((name) => ({ parentElement: parent, querySelector: () => (name ? { name } : null) }));
+    return parent.children;
+  };
+  const [group, first, second, third] = rows(null, "note 1", "note 2", "note 3");
+  assert.deepEqual(focusPast(second, heading), { name: "note 3" }, "the next row");
+  assert.deepEqual(focusPast(third, heading), { name: "note 2" }, "the last row hands it to the one before");
+  assert.deepEqual(focusPast(first, heading), { name: "note 2" });
+  assert.equal(group.querySelector(), null, "a group heading row has no control");
+  const [only] = rows("note 1");
+  assert.equal(focusPast(only, heading), heading, "the only row hands it to the Desk heading");
+  assert.equal(focusPast(null, heading), null, "focus outside a row stays");
 });
 
 test("a closed note gives the focus back to its row, else to the note now in its place, else to the Desk heading", () => {

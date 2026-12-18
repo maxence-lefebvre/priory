@@ -474,6 +474,26 @@ test("a pressed Read turns a ring on itself and fades its row until the next rea
   assert.equal(opacity("row-report:12"), undefined, "the next read draws what it holds");
 });
 
+test("a key's Read turns the ring and fades the row it reads, not the row whose Read was clicked last", async () => {
+  const { draw, find, keydown, press, settle } = await import("./kit.js");
+  const note = (id) => ({ ...data.desk.items[0], id, task: 7, key: "cli:PRI-7", what: `notify: note ${id}`, note: { title: `note ${id}`, text: `note ${id}`, source: "notify", key: null, runner: null } });
+  const { panel, cx, herdr } = await deskPanel([], { ...data.desk, items: [...data.desk.items, note(12), note(13)] });
+  herdr.replies.inbox = { read: "read" };
+  const opacity = (id) => find(draw(panel, cx), id)?.calls.opacity?.[0];
+  press(draw(panel, cx), "row-read-report:12");
+  await settle();
+  herdr.wake();
+  await settle();
+  for (let at = 0; at < 20 && panel.selected !== "report:13"; at += 1) keydown(draw(panel, cx), "priory-desk", "j");
+  assert.equal(panel.selected, "report:13");
+
+  keydown(draw(panel, cx), "priory-desk", "r");
+  const drawn = draw(panel, cx);
+  assert.deepEqual([Boolean(find(drawn, "row-read-report:13-ring")), Boolean(find(drawn, "row-read-report:12-ring"))], [true, false], "the ring turns on the row the key read");
+  assert.deepEqual([opacity("row-report:13"), opacity("row-report:12")], [0.55, undefined], "and only that row fades");
+  await settle();
+});
+
 test("a press on a note row's title, age or empty space opens the note, and one on Read reads it without opening", async () => {
   const { all, draw, find, nodeOf, press, settle, text } = await import("./kit.js");
   const title = "PR 7 is green: https://example.com/pr/7";

@@ -365,14 +365,18 @@ export default class PrioryDesk extends View {
     } else if (event.keystroke === "enter" && row?.opened) {
       this.openNote(row);
     } else if (event.keystroke === "r" && row?.report != null) {
+      // A key acts on the selected row as its button would, so the ring and the fade land on that row.
+      this.pressed = readButton(row);
       this.read(cx, row.report);
     } else if (event.keystroke === "enter" && row?.ask != null && !row.snoozed) {
       this.answer(row.ask);
     } else if (event.keystroke === "enter" && row?.id === "asleep") {
       this.view = "asleep";
     } else if (event.keystroke === "s" && row?.snooze) {
+      this.pressed = `snooze-${row.id}`;
       this.snooze(cx, row.snooze, row.snoozed ? null : HOUR);
     } else if (event.keystroke === "r" && row && RESTART[row.kind]) {
+      this.pressed = `restart-${row.id}`;
       this.restart(cx, row);
     } else {
       return;
@@ -521,7 +525,7 @@ export default class PrioryDesk extends View {
     // is a label, so a press selects the row.
     const one = row.opened != null;
     const text = one ? row.textSpans.map((/** @type {{ text: string }} */ span) => span.text).join("") : selected ? copyable(`text-${row.id}`, row.textSpans) : linked(`text-${row.id}`, row.textSpans);
-    const read = one && ui.button(`row-read-${row.id}`, "Read", (_e, cx) => this.read(cx, /** @type {number} */ (row.report)), { disabled: this.busy });
+    const read = one && ui.button(readButton(row), "Read", (_e, cx) => this.read(cx, /** @type {number} */ (row.report)), { disabled: this.busy });
     const note = row.note
       ? h_flex().gap(S["space-1"]).items_center().text_size(S["type-caption"][0]).text_color(snoozed ? t["text-3"] : t["action-text"])
         .child(svg(`${ICONS}/${snoozed ? "clock" : "rotate-ccw"}.svg`).size(13).flex_none().text_color(snoozed ? t["text-3"] : t["action-text"])).child(row.note)
@@ -589,7 +593,7 @@ export default class PrioryDesk extends View {
     const actions = h_flex().gap(S["space-2"]).flex_wrap()
       .when(ask != null && !row.snoozed, (el) => el.child(ui.button(`answer-${row.id}`, "Answer…", () => this.answer(/** @type {number | string} */ (ask)), { primary: true })))
       .when(row.todo != null, (el) => el.child(ui.button(`done-${row.id}`, "Done", (_e, cx) => this.done(cx, /** @type {number} */ (row.todo)), { disabled: this.busy })))
-      .when(row.report != null && !row.opened, (el) => el.child(ui.button(`read-${row.id}`, "Read", (_e, cx) => this.read(cx, /** @type {number} */ (row.report)), { disabled: this.busy })))
+      .when(row.report != null && !row.opened, (el) => el.child(ui.button(readButton(row), "Read", (_e, cx) => this.read(cx, /** @type {number} */ (row.report)), { disabled: this.busy })))
       .when(Boolean(restart) && row.task != null, (el) => el.child(ui.button(`restart-${row.id}`, restart, (_e, cx) => this.restart(cx, row), { disabled: this.busy })))
       .when(row.task != null, (el) => el.child(ui.button(`open-${row.id}`, "Open task", () => this.openTask(/** @type {number} */ (row.task))))
         .child(ui.button(`attach-${row.id}`, "Attach", () => this.attach(/** @type {number} */ (row.task)))))
@@ -648,6 +652,10 @@ export default class PrioryDesk extends View {
   }
 
 }
+
+// A note's Read: on its one-line row, or among the actions of another report's row.
+/** @param {Row} row */
+const readButton = (row) => `${row.opened != null ? "row-" : ""}read-${row.id}`;
 
 // The Desk's small parts, drawn with Priory's tokens resolved for Herdr's appearance.
 class Ui {
