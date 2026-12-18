@@ -1190,7 +1190,7 @@ pub fn detach(
     tip: Option<&str>,
     branch: bool,
 ) -> Result<(), String> {
-    if let Err(reason) = drop_entry(home, taken, tip) {
+    if let Err(reason) = drop_entry(home, taken, tip, branch) {
         return Err(put_back(home, taken, reason));
     }
     if branch {
@@ -1277,7 +1277,13 @@ fn trashed(home: &Path, path: &Path, aside: &Path, reason: String) -> String {
 
 /// Checks the moved folder, which no later change reaches by the old path, and drops its entry in
 /// the clone.
-fn drop_entry(home: &Path, taken: &mut Taken, tip: Option<&str>) -> Result<(), String> {
+/// `branch` says the branch goes too, which the sweep judged on `priory/<id>` only.
+fn drop_entry(
+    home: &Path,
+    taken: &mut Taken,
+    tip: Option<&str>,
+    branch: bool,
+) -> Result<(), String> {
     let failed = |error| format!("cannot move {}: {error}", taken.aside.display());
     unmounted(&taken.aside, &mountinfo)?;
     let link = taken.aside.join(".git");
@@ -1292,7 +1298,7 @@ fn drop_entry(home: &Path, taken: &mut Taken, tip: Option<&str>) -> Result<(), S
         entry: Some(entry.clone()),
         ..taken.found.clone()
     };
-    taken.files = as_one(|| checked(home, &moved, tip))?;
+    taken.files = as_one(|| checked(home, &moved, tip, branch))?;
     if !whole(&entry) {
         return Err(format!("{} is not whole", entry.display()));
     }
@@ -1417,7 +1423,7 @@ fn entry_of(home: &Path, found: &Found, link: &Path) -> Option<PathBuf> {
 }
 
 /// The files of the worktree, when nothing but its walk would keep it.
-fn checked(home: &Path, found: &Found, tip: Option<&str>) -> Result<Files, String> {
+fn checked(home: &Path, found: &Found, tip: Option<&str>, branch: bool) -> Result<Files, String> {
     let files = files(found)?;
     if let Some(reason) = refused_by_git(found, &files)? {
         return Err(reason);
@@ -1426,8 +1432,8 @@ fn checked(home: &Path, found: &Found, tip: Option<&str>) -> Result<Files, Strin
     if tip.is_some_and(|tip| tip != head.trim()) {
         return Err("its HEAD moved during the sweep".to_owned());
     }
-    // The sweep judged that HEAD, on any branch; a retirement judged none.
-    unsettled(home, found, &[], tip.is_some())?.map_or(Ok(files), Err)
+    // A sweep that keeps the branch judged that HEAD on any branch; a retirement judged none.
+    unsettled(home, found, &[], tip.is_some() && !branch)?.map_or(Ok(files), Err)
 }
 
 /// Moves a worktree back that a stopped daemon left at `aside` before its entry in the clone went,
@@ -2053,14 +2059,14 @@ mod tests {
         let mut taken = take(&home.0, &found).unwrap();
         let aside = taken.aside.clone();
         fs::write(aside.join("new"), "x").unwrap();
-        let refused = drop_entry(&home.0, &mut taken, None).unwrap_err();
+        let refused = drop_entry(&home.0, &mut taken, None, false).unwrap_err();
         assert_eq!(refused, "untracked files");
         assert!(home.0.join("repos/o/n/.git/worktrees/1").exists());
 
         // A repository in an ignored folder that the first check did not list.
         fs::remove_file(aside.join("new")).unwrap();
         sh(&aside, &["init", "-q", "target/n"]);
-        drop_entry(&home.0, &mut taken, None).unwrap();
+        drop_entry(&home.0, &mut taken, None, false).unwrap();
         let refused = dispose(&home.0, &taken).unwrap_err();
         assert!(
             refused.contains("target/n holds a git repository"),
