@@ -6,6 +6,7 @@ mod branch_checks;
 mod check_errors;
 mod cloudwatch;
 mod curl;
+pub mod debounce;
 mod description;
 mod figma;
 mod gh;
@@ -324,6 +325,7 @@ pub fn output() -> Output {
             slack::REPLIED,
             TASK_REQUESTED,
             crate::pre::DROPPED,
+            debounce::DEBOUNCED,
             BASELINE,
             POLLED,
             TASK_CLAIMED,
@@ -490,6 +492,12 @@ pub fn run(
             .collect()
     };
     let (triggers, schedules) = (from("github"), from("schedule"));
+    let debounced: Vec<(&str, &Trigger)> = factory
+        .triggers
+        .iter()
+        .filter(|(_, trigger)| trigger.value.debounce.is_some())
+        .map(|(name, trigger)| (name.as_str(), &trigger.value))
+        .collect();
     gh::configure(factory);
     // Any trigger's task can open a pull request whose checks and reviews its waits need.
     let repos: BTreeSet<&str> = factory
@@ -679,6 +687,8 @@ pub fn run(
         if let Some(Err(error)) = slack.as_mut().map(|slack| slack.poll(bus, &watching)) {
             failed.entry("slack").or_default().push(error);
         }
+        // A publish error ends the intake, and its restart fires the groups still due.
+        debounce::fire(bus, &debounced, now()?)?;
         let sources = [
             ("github", true),
             ("linear", linear.is_some()),
@@ -1218,10 +1228,26 @@ fn dispatch(bus: &dyn Log, triggers: &[(&str, &Trigger)], source: &Message) -> R
     for name in named.filter_map(|name| name.as_str()) {
         if let Some((name, trigger)) = triggers.iter().find(|(other, _)| *other == name) {
             let request = request_for(name, trigger, source);
-            if let Some(decided) = crate::pre::apply(name, trigger, source, request)? {
-                publish(bus, &decided)?;
+            match &trigger.debounce {
+                Some(debounce) => debounce::arrive(bus, name, trigger, debounce, source, request)?,
+                None => start(bus, name, trigger, source, request)?,
             }
         }
+    }
+    Ok(())
+}
+
+/// Publishes `request`, which trigger `name` built from `source`, or what its `pre` script decided
+/// instead.
+fn start(
+    bus: &dyn Log,
+    name: &str,
+    trigger: &Trigger,
+    source: &Message,
+    request: Message,
+) -> Result<(), String> {
+    if let Some(decided) = crate::pre::apply(name, trigger, source, request)? {
+        publish(bus, &decided)?;
     }
     Ok(())
 }

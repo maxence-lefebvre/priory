@@ -46,6 +46,7 @@ cannot tell which keys a source refuses; `priory check` does.
 | `max_running` | integer | no | no cap | The most of its tasks that may have a live run at once, 1 or more. New starts past it wait, in every band. See [runs.md](../daemon/runs.md#at-most-so-many-running) | `3` |
 | `caps` | table | no | no cap | Spend caps in dollars for its tasks: `task`, `day` and `week`, each above zero. See [spend.md](../daemon/spend.md) | `{ task = 2.0, day = 10.0 }` |
 | `pre` | table | no | | A script that runs on each matching event before its task request, and can drop or change it. See [`pre`](#pre) | `{ argv = ["scripts/sentry-pre"] }` |
+| `debounce` | table | no | every event starts a task | Folds a burst of matching events into a leading start, a trailing start, or both. Not on a `schedule` or `cli` trigger. See [`debounce`](#debounce) | `{ key = "name", quiet = "10m" }` |
 | `staged` | boolean | no | `false` | Whether its tasks are a trial: model steps run, and each task blocks at its first irreversible step with what that step would have done. An irreversible model step runs, and the guard records its writes instead of making them. See [Staged tasks](../daemon/tools.md#staged-tasks) | `true` |
 | `intent` | string | no | | One sentence, on one line, on the outcome the trigger exists for. See [`intent` and `noop`](#intent-and-noop) | `"Fix each labeled bug with a reviewed pull request."` |
 | `noop` | list of strings | no | `[]` | The cases that must create no ask and no write. See [`intent` and `noop`](#intent-and-noop) | `["The issue is a question, not a bug."]` |
@@ -546,6 +547,39 @@ key = "issue.id"
 argv = ["scripts/sentry-pre", "--min-level", "error"]
 timeout = "10s"
 env = ["AMPLITUDE_READ_TOKEN"]
+```
+
+## `debounce`
+
+`[debounce]` groups the trigger's matching events by a key, and starts tasks on a group's edges
+instead of on each event. Every source but `schedule` and `cli` takes it. A group closes once no
+event arrived for `quiet`, or `max_wait` after its first event. [debounce.md](../intake/debounce.md)
+explains how groups open, fold, close and survive a restart.
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `key` | string | no | the task key | Which events are one group: a dotted field path of the event's `data`, or a template of paths in braces. An event whose path is missing or null starts its task at once | `"name"`, `"{channel}:{thread}"` |
+| `quiet` | duration | no | `10m` | How long a group waits with no new event before it closes | `"10m"` |
+| `edges` | `leading`, `trailing` or `both` | no | `both` | `leading`: the first event starts a task, the rest start none. `trailing`: the group starts one task when it closes. `both`: the first event starts a task, and the group starts one more when it closes if another event arrived | `"both"` |
+| `max_wait` | duration | no | `1h` | The longest a group stays open from its first event, so a group that never goes quiet still starts its trailing task. At least `quiet`, at most `7d` | `"1h"` |
+
+The field paths are those of the source's type in [events.md](events.md), such as `name` for
+`cloudwatch.alarm.state_changed`, `trigger` for `honeycomb.trigger.fired`, `channel` and `thread`
+for a Slack event, or `issue` for a Linear one.
+
+```toml
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/trigger.json
+source = "cloudwatch"
+on = "alarm.state_changed"
+filter = { state = "ALARM" }
+repo = "owner/name"
+workflow = "ops-watch"
+
+[debounce]
+key = "name"
+quiet = "10m"
+edges = "both"
+max_wait = "1h"
 ```
 
 ## `intent` and `noop`

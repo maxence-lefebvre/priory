@@ -1024,6 +1024,9 @@ pub struct TaskRequested {
     /// The trigger's `prompt`, or null without one. Schedule sources only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt: Option<Option<String>>,
+    /// The group of a debounced trigger that started the task. Debounced triggers only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub debounce: Option<RequestDebounce>,
     /// The task's title, in place of the source event's, from the trigger's `pre` script.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 200))]
@@ -2143,6 +2146,50 @@ pub enum Members {
 pub enum Position {
     Number(u64),
     Text(String),
+}
+
+/// How a debounced trigger's group started a task: on its first event, or once it closed.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RequestDebounce {
+    /// The id of the group's first source event.
+    #[schemars(extend("format" = "uuid"))]
+    pub group: String,
+    /// `leading` for the first event, `trailing` once the group closed.
+    #[schemars(regex(pattern = "^(leading|trailing)$"))]
+    pub edge: String,
+    /// Whether the group may still start a trailing task. Leading requests only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trailing: Option<bool>,
+    /// How many events the trailing task folds: every event of the group but a leading one.
+    /// Trailing requests only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    pub folded: Option<u32>,
+    /// The `id` of the group's latest source event, which the trailing task starts from.
+    /// Trailing requests only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "uuid"))]
+    pub latest: Option<String>,
+}
+
+/// A debounced trigger matched an event and took it into a group. Its id comes from the trigger
+/// and the source event's, so an event joins one group once.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IntakeDebounced {
+    /// The trigger's name.
+    pub trigger: String,
+    /// The group's key, from the trigger's `debounce.key`, else the task key.
+    pub key: String,
+    /// The id of the group's first source event.
+    #[schemars(extend("format" = "uuid"))]
+    pub group: String,
+    /// `leading` when the event opened the group and started a task, else `folded`.
+    #[schemars(regex(pattern = "^(leading|folded)$"))]
+    pub edge: String,
+    /// The source event's whole message, which a trailing task starts from.
+    pub source: serde_json::Value,
 }
 
 /// The issues a batch's planning task plans, as task keys, and the workflow of its entries' tasks.

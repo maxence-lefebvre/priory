@@ -1,0 +1,102 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/factory.intake.debounced.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "IntakeDebounced": {
+      "additionalProperties": false,
+      "description": "A debounced trigger matched an event and took it into a group. Its id comes from the trigger\nand the source event's, so an event joins one group once.",
+      "properties": {
+        "edge": {
+          "description": "`leading` when the event opened the group and started a task, else `folded`.",
+          "pattern": "^(leading|folded)$",
+          "type": "string"
+        },
+        "group": {
+          "description": "The id of the group's first source event.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "key": {
+          "description": "The group's key, from the trigger's `debounce.key`, else the task key.",
+          "type": "string"
+        },
+        "source": {
+          "description": "The source event's whole message, which a trailing task starts from."
+        },
+        "trigger": {
+          "description": "The trigger's name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "trigger",
+        "key",
+        "group",
+        "edge",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A debounced trigger matched an event and took it into a group. Its id comes from the trigger\nand the source event's, so an event joins one group once.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/IntakeDebounced"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "factory.intake.debounced",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "factory.intake.debounced",
+  "type": "object"
+}

@@ -1060,6 +1060,7 @@ keep-busy picker takes from a pool. Only this message creates a task. Subject: t
 | `staged` | boolean, optional | True from [`priory trigger try`](cli.md#asking-for-work): no irreversible step of the task runs, whatever its trigger says. See [tools.md](../daemon/tools.md#staged-tasks) |
 | `picked` | boolean, optional | True when the keep-busy picker requests the task for an item of a pool: the daemon creates the task instead of keeping the request in the pool again |
 | `runner` | string, optional | The runner whose pool the picker took the item from, in a factory of several runners. Only that runner claims the task. Picked requests only |
+| `debounce` | object, optional | How a [debounced trigger](triggers.md#debounce)'s group started the task, below. Debounced triggers only |
 | `pool_item` | UUID string, optional | The `id` of the trigger's request that put the item in its pool. Every runner of a shared pool takes the item out when it reads the pick, and puts it back from this request when a [`priory.pool.released`](#priorypoolreleased) releases the pick. Picked requests only |
 
 `pre` holds `script`, the trigger's `argv[0]`, and nothing else when the script changed nothing and
@@ -1075,6 +1076,16 @@ Otherwise it adds:
 | `failed` | string | How the script failed, such as `exit 2: <stderr tail>` or `timed out`. The request is then the one the trigger built, held on an ask when the script exited 3 |
 | `asked` | string | The question the script asks a person, when it exited 3. The task is created held on an ask with `release` and `drop`. See [pre.md](../intake/pre.md#asking-a-person) |
 
+`debounce` holds:
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `group` | UUID string | The `id` of the group's first source event |
+| `edge` | `leading` or `trailing` | `leading` for the group's first event, `trailing` once the group closed |
+| `trailing` | boolean, optional | Whether later events of the group may fold into a trailing task. Leading requests only |
+| `folded` | integer, optional | How many events the trailing task folds: every event of the group but a leading one. Trailing requests only |
+| `latest` | UUID string, optional | The `id` of the group's latest source event, which is the trailing request's `source`. Trailing requests only |
+
 ```json
 {
   "workflow": "implement",
@@ -1083,6 +1094,53 @@ Otherwise it adds:
   "lane": "core/intake",
   "trigger": "agent-label",
   "source": "98c30eca-6e69-591d-b9ab-d4731abf371a"
+}
+```
+
+### `factory.intake.debounced`
+
+A [debounced trigger](triggers.md#debounce) took a source event into a group. Its id comes from the
+trigger and the source event's id, so an event joins one group once. Its `time` is when the group
+took the event, which the group's `quiet` and `max_wait` count from. Subject: the group's key. See
+[debounce.md](../intake/debounce.md).
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `trigger` | string | The trigger's name |
+| `key` | string | The group's key: the trigger's `debounce.key`, else the task key |
+| `group` | UUID string | The `id` of the group's first source event |
+| `edge` | `leading` or `folded` | `leading` when the event opened the group and started a task at once, else `folded` |
+| `source` | object | The source event's whole message, which a trailing task starts from |
+
+```json
+{
+  "id": "0b6f7e2d-8c4a-5d19-a3e7-41c2f9b8d605",
+  "type": "factory.intake.debounced",
+  "subject": "ServerCpuTooHigh",
+  "time": "2026-11-17T17:09:12Z",
+  "data": {
+    "trigger": "cloudwatch-alarms",
+    "key": "ServerCpuTooHigh",
+    "group": "5f0e8c1a-3b7d-5c2e-9a41-6d8b0f2e7c13",
+    "edge": "folded",
+    "source": {
+      "id": "7a1d3c5e-9b2f-5e48-8c60-2f4a6b8d0e19",
+      "type": "cloudwatch.alarm.state_changed",
+      "subject": "ServerCpuTooHigh",
+      "time": "2026-11-17T17:09:10Z",
+      "data": {
+        "alarm": "arn:aws:cloudwatch:us-east-1:123456789012:alarm:ServerCpuTooHigh",
+        "name": "ServerCpuTooHigh",
+        "state": "ALARM",
+        "previous_state": "OK",
+        "delivery": "d81e5a7b-2c94-4f03-b6e1-9a7c3d5f8b20",
+        "baseline": false,
+        "triggers": ["cloudwatch-alarms"]
+      },
+      "links": []
+    }
+  },
+  "links": []
 }
 ```
 

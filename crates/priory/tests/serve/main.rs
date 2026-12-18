@@ -484,6 +484,11 @@ impl Setup {
 
     /// Polls once with a fake `gh` that answers each `gh api <path>...` from `answers`.
     fn poll_answering(&self, answers: &[(&str, Value)]) {
+        self.poll_at(answers, "2026-11-17T12:00:00Z");
+    }
+
+    /// Polls once as `poll_answering` does, with the intake's clock at `now`.
+    fn poll_at(&self, answers: &[(&str, Value)], now: &str) {
         let mut script = String::from("#!/bin/sh\ncase \"$*\" in\n");
         for (at, (path, answer)) in answers.iter().enumerate() {
             let file = self.dir.join(format!("answer-{at}.json"));
@@ -503,7 +508,8 @@ impl Setup {
         let mut command = self.command();
         command
             .args(["intake", "--once", &self.factory()])
-            .env("PATH", path);
+            .env("PATH", path)
+            .env("PRIORY_NOW", now);
         succeeded(&command.output().unwrap());
     }
 
