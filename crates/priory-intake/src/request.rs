@@ -748,6 +748,11 @@ impl Request {
         &self.relates
     }
 
+    /// The task's labels, each `key=value`.
+    pub fn labels(&self) -> &[String] {
+        &self.labels
+    }
+
     pub fn key(&self) -> &str {
         &self.key
     }

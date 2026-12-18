@@ -743,7 +743,7 @@ fn abbot_label(
     request: &priory_intake::request::Request,
     owner: Option<&str>,
 ) -> Result<(), String> {
-    let labels = priory_intake::request::labels(&request.labels)?;
+    let labels = priory_intake::request::labels(request.labels())?;
     let Some(asked) = labels.get(priory_factory::abbots::LABEL) else {
         return Ok(());
     };
