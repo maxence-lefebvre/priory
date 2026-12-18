@@ -84,7 +84,7 @@ Priory never records the decision as a person's. The ask's `answered_by` is `ses
 `session:outside` without an hc terminal. The daemon appends `factory.ask.session_answered` or
 `factory.ask.session_dismissed` to the trace
 ([trace-schema.md](../trace-schema.md#factoryasksession_answered-and-factoryasksession_dismissed)),
-and the desk, the web view and the Herdr panels show "by session t9 8f3c2a10". The [outside
+and the desk and the web view show "by session t9 8f3c2a10". The [outside
 hook](#the-outside-hook) still denies `priory answer` typed by the model.
 
 ### The outside hook

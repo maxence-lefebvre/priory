@@ -110,7 +110,7 @@ it. The label is the one fact every view reads. An item of an abbot is a task wi
 ### Its panel
 
 One panel, `abbot`, with the abbot's id as its argument. The web view serves it at
-`/abbots/<id>`, and a Herdr mod draws the same data. It lists, top to bottom:
+`/abbots/<id>`. It lists, top to bottom:
 
 1. **Header**: the avatar, 40 px, in a square with `--radius-md`, the name in the display role,
    and "1 needs you" in `--count`, or "Nothing needs you" in `--text-2`.
@@ -126,8 +126,8 @@ One panel, `abbot`, with the abbot's id as its argument. The web view serves it 
    has no foot.
 
 `GET /api/abbots/{id}` returns `{id, name, avatar, description, lane, agent, needs, closed,
-automations}`, each list in the row shape the Desk and the Queue already use, so the Herdr mod and
-the web view read one endpoint.
+automations}`, each list in the row shape the Desk and the Queue already use, so the web view
+reads one endpoint.
 
 The panel answers nothing itself: a row opens the ask detail or the task page, as the Desk's rows
 do. The Desk keeps every item. An abbot's panel is a filtered window on it, never a second inbox.
@@ -233,7 +233,7 @@ Not built.
    `priory abbots` in [cli.md](../reference/cli.md), the endpoints in
    [serve.md](../reference/serve.md), the panel in [views.md](../reference/views.md) and DESIGN.md.
 
-No chat, no thread, no memory and no Herdr mod in this slice. It shows whether one panel per abbot
+No chat, no thread and no memory in this slice. It shows whether one panel per abbot
 earns its place before anything writes.
 
 Tests, through the CLI and the web view's tests:
@@ -255,13 +255,10 @@ Tests, through the CLI and the web view's tests:
 
 ## Later slices
 
-1. **The thread.** Partly built. The `said` array, its `reply_to` and the Herdr mod are missing.
+1. **The thread.** Partly built. The `said` array and its `reply_to` are missing.
    The Activity section on the task page, from the arrays the endpoint returns,
-   the endpoint's `said` array with its `reply_to`, and the Herdr `priory-abbot` mod with the panel
-   and the thread. Tests: a person's `say` that answers an entry is in `said` after a reload, and
-   the page draws it under that entry. The mod waits for this slice
-   because it reads the endpoint of slice 1 and should draw the reviewed panel once, with the
-   thread, instead of twice. The task page's Activity timeline is built
+   and the endpoint's `said` array with its `reply_to`. Tests: a person's `say` that answers an
+   entry is in `said` after a reload, and the page draws it under that entry. The task page's Activity timeline is built
    ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)).
 2. **The standing task.** Not built. `abbot:<id>` and its built-in workflow, woken by `say`.
 3. **Chat.** Not built. The `note` tool, the panel's Say box, and the plugin's `/priory:abbot`

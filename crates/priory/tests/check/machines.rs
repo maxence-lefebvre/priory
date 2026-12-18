@@ -127,10 +127,6 @@ fn an_unset_github_token_variable_is_a_warning() {
     let set = harness::priory()
         .arg("check")
         .arg(&dir)
-        .env(
-            "HERDR_APP_HOME",
-            Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-herdr"),
-        )
         .env("GH_TOKEN_TEST_UNSET", "x")
         .output()
         .unwrap();

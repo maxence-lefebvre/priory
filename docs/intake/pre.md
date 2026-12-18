@@ -189,7 +189,7 @@ and let a step wait for the fact.
 `priory inbox` lists a dropped request after its source event, with `dropped by <script>: <reason>`
 in its `line` column. `priory inbox --unrouted` lists each drop whose key no task has, with its
 trigger, script, reason and key, apart from the events no trigger wanted (see
-[serve.md](../reference/serve.md#unrouted)). The web and Herdr Inboxes show them under Dropped, and
+[serve.md](../reference/serve.md#unrouted)). The web Inbox shows them under Dropped, and
 the Desk counts those of the last 24 hours (see [desk.md](../daemon/desk.md#unrouted-events)).
 
 `priory report intake` counts, per trigger, the events matched and how many of their requests the
@@ -205,7 +205,7 @@ script dropped, changed or failed on, each beside its share (see
 | Webhook deliveries: GitHub, Linear, Sentry, CloudWatch, Honeycomb, Figma, Intercom | the server that took the delivery |
 | `priory request` and `priory add`, through `triggers/cli.toml` | the command itself, before it publishes anything (see [cli.md](cli.md#the-pre-script)) |
 
-`POST /api/request`, the MCP `add` tool, the web and Herdr Add controls, report picks, the Slack
+`POST /api/request`, the MCP `add` tool, the web Add control, report picks, the Slack
 shortcut and `priory batch add` publish a `cli` request without running the script.
 
 Each runs the script from its own machine's checkout of the factory. Every request is published

@@ -321,8 +321,8 @@ This is a later `DESIGN.md` change, not part of the model above. It would add `d
 values of `data-mode` beside `system`, `light` and `dark`, so every theme gains them and no theme
 changes its layout. `system` keeps following the device's light or dark setting. Night lowers the
 luminance of every surface and keeps alarm color apart from wait color. It starts from a Claude
-Design artifact that a person reviews, as AGENTS.md asks for any web view work. The palettes, the
-web view's Appearance screen and Herdr each come in their own slice.
+Design artifact that a person reviews, as AGENTS.md asks for any web view work. The palettes and the
+web view's Appearance screen each come in their own slice.
 
 ## What stays as it is
 
@@ -354,7 +354,7 @@ web view's Appearance screen and Herdr each come in their own slice.
 
 ## Later slices
 
-Each slice is one pull request. Every slice that changes the web view or Herdr starts from a
+Each slice is one pull request. Every slice that changes the web view starts from a
 Claude Design artifact that a person reviewed, before any code.
 
 1. Built. The priority field: `priority` on every item of `priory desk --json` and
@@ -383,8 +383,8 @@ Claude Design artifact that a person reviewed, before any code.
    Now a `stall` row stands on the desk while the queue is stalled, ranked as a warning. After 5
    minutes the row ranks as an alarm, and that alarm's push replaces the separate stall push,
    recorded so that a restart sends no second one. `priory desk` no longer prints the stall line.
-   The web Desk and the Herdr Desk no longer draw `desk.banner` either, so a stall shows once.
-   The field stays in the JSON for the Herdr Queue, which says why the waiting task waits.
+   The web Desk no longer draws `desk.banner` either, so a stall shows once. The field stays in
+   the JSON.
 8. Built. Suppression by the pause: tasks whose reason is `waits: priory is paused` fold under
    the pause line, with a test that they return when the pause ends.
 9. Built. Suppression by a spend cap: tasks that wait on a reached cap fold under it, with a
@@ -416,14 +416,12 @@ Claude Design artifact that a person reviewed, before any code.
 19. Not built. The web Desk's folded items under their cause, after slice 8. Needs a reviewed
     design first.
 20. Not built. The web Desk's Hand to lead action, after slice 14. Needs a reviewed design first.
-21. Not built. The Herdr Desk panel: slices 15 to 20 fitted to a pane, as one pull request per
-    feature. Needs a reviewed design first.
+21. Dropped. The Herdr Desk panel: Priory no longer ships Herdr panels.
 22. Not built. Dusk and night palettes in `DESIGN.md` and `design/tokens/themes.css`, as values
     of `data-mode`. Needs a reviewed design first.
 23. Not built. The web view's Appearance screen offers dusk and night, after slice 22. Needs a
     reviewed design first.
-24. Not built. Herdr uses the dusk and night palettes, after slice 22. Needs a reviewed design
-    first.
+24. Dropped. Herdr uses the dusk and night palettes: Priory no longer ships Herdr panels.
 
 ## Open questions
 

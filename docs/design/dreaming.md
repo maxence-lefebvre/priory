@@ -22,7 +22,7 @@ dream ([memories.md](../reference/memories.md#priory-recap)). Later slice 6 is n
 - A candidate reaches its own task's later runs at once, and other tasks' runs only once a person
   accepts it ([skills.md](../daemon/skills.md#which-run-gets-which-candidate)).
 - A person accepts or drops a candidate with `priory memories accept` and `drop`
-  (`decide`, `memories.rs:404`), or on the web's `/memories` page and the Herdr Desk, which show
+  (`decide`, `memories.rs:404`), or on the web's `/memories` page, which shows
   each candidate's full text, the text it replaces and who wrote it (#272). The desk shows one
   `memories` row while any candidate waits ([desk.md](../daemon/desk.md#memory-candidates)).
 - `remember` refuses a bad name, a file over 4096 bytes, and a name, description or text that

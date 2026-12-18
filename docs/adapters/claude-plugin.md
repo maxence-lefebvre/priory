@@ -49,7 +49,7 @@ The model may answer or dismiss an ask with the `answer` and `dismiss` tools, wh
 it to. The daemon accepts only an ask a [`hands-off` lead](../daemon/tools.md#hands-off) could
 answer: no command, no step that `approves`, and no irreversible step its answer lets run before a
 person decides again. Priory's own asks, such as a hold's or a spend cap's, stay the person's too.
-The ask, the trace, the web view and the Herdr panels name the session as the
+The ask, the trace and the web view name the session as the
 decider, never a person, as they name `auto` for an auto answer (see
 [tools.md](../daemon/tools.md#answers-from-the-session)).
 
@@ -106,7 +106,7 @@ to start in a run, where `PRIORY_SESSION` is set: a run has its own server.
 ## What the plugin is not
 
 - Not a way to run a task. A session that wants work done calls `add`, and a run does it.
-- Not a second desk. The web view and the Herdr panels stay the place to answer.
+- Not a second desk. The web view stays the place to answer.
 - Not a way for a run to gain tools. `--outside` and `--session` never mix.
 
 The design note [priory-plugin.md](../design/priory-plugin.md) lists the slices after this one:

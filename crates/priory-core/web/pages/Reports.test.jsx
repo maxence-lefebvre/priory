@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClientProvider } from "@tanstack/react-query";
-import fixture from "../../../../adapters/herdr/test/fixtures/report.json";
+import fixture from "../fixtures/report.json";
 
 // The data modules, whose store of what to read this page shares, read these as they load.
 const element = { addEventListener() {}, open: false };

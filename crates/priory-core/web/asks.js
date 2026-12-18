@@ -149,7 +149,7 @@ export const cardOptions = (ask) =>
 /** An agent's command runs on the options in its `runs`; an outside ask's string command never runs. */
 export const runsCommand = (ask, option) => Array.isArray(ask.command?.runs) && ask.command.runs.includes(option);
 
-/** Whether `armed` still arms `option` of this revision of the ask, as the Herdr panel's `press` does. */
+/** Whether `armed` still arms `option` of this revision of the ask */
 export const stillArmed = (armed, ask, option, now) =>
   armed != null && armed.id === ask.id && armed.revision === ask.revision && armed.text === option && now - armed.at < ARM_MS;
 

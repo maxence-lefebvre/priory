@@ -264,8 +264,8 @@ as wrote (`own`), nor checks, pushes or an item triage settled (see
 
 Each group names a command: `priory say ID` for an asleep or blocked task, or the owned group's
 command for an ended one. A task that waits on a step's ask gets none, since the ask shows the
-events (see [What a kept message does](#what-a-kept-message-does)). The web and Herdr Inbox panels
-list these groups first, under Unheard. On the web, a blocked task's group also offers Resume,
+events (see [What a kept message does](#what-a-kept-message-does)). The web Inbox panel
+lists these groups first, under Unheard. On the web, a blocked task's group also offers Resume,
 since a say does not run it.
 
 ## What a kept message does

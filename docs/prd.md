@@ -88,7 +88,7 @@ The Warp column comes from Warp's public page and is blank where that page says 
 | Autopilot  | A window in which the daemon answers eligible asks in a person's place    |              |                  |
 | Result     | The immutable record of a run's outcome and its evidence                  |              | result           |
 | Trace      | One record per step: decider, effect, outcome, tokens and time; exported as OpenTelemetry spans | |                  |
-| View       | A layout of panels that shows the factory and acts on it                  |              | Herdr mods       |
+| View       | A layout of panels that shows the factory and acts on it                  |              | web view         |
 | Queue      | The tasks waiting for a run, in band order, then a person's order, then age |              | queue            |
 | Lane       | A `<team>/<theme>` label that groups tasks in views and reports           |              | lane             |
 | Relation   | How one task relates to another: builds on, fixes, takes up or relates to |              |                  |
@@ -552,7 +552,7 @@ Priory serves these as MCP tools.
   reports. A panel reads the factory's state and acts through the same commands as the CLI. M2
 - R8.4 Views render in a browser and work on a phone. M2
 - R8.5 Any machine of the factory can serve the views and act on the factory's state. M3
-- R8.6 A second view host, such as a Herdr layout, renders the same view files as an adapter. M3
+- R8.6 A second view host renders the same view files as an adapter. M3
 
 ### R9. Several machines
 

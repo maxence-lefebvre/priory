@@ -523,7 +523,7 @@ auto_answer = "high"
 request is published. Its exit passes the request (0), drops it (1) or files it held on an ask to a
 person (3), as [pre.md](../intake/pre.md#what-its-exit-decides) describes. Every source takes it. On `triggers/cli.toml`, `priory request` and
 `priory add` run it, as [cli.md](../intake/cli.md#the-pre-script) describes. `POST /api/request`,
-the MCP `add` tool, the web and Herdr Add controls, report picks, the Slack shortcut and
+the MCP `add` tool, the web Add control, report picks, the Slack shortcut and
 `priory batch add` publish a `cli` request without it.
 
 | Key | Type | Required | Default | Meaning | Example |
