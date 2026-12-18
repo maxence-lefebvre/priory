@@ -221,6 +221,13 @@ fn a_server_whose_triggers_lost_their_pre_still_publishes_stored_requests_past_a
         reports[0].starts_with("dropped a stored webhook request that does not parse: "),
         "{reports:?}"
     );
+    let dir = setup.dir.clone();
+    drop(setup);
+    let left = tmux_dir::within(&dir);
+    assert!(
+        left.is_empty(),
+        "the killed server's script still runs: {left:?}"
+    );
 }
 
 #[test]
