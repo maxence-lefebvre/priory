@@ -115,10 +115,6 @@ fn priory(args: &[&str], dir: &Path) -> Outcome {
         .args(args)
         .arg(dir)
         .env_remove("PRIORY_DB")
-        .env(
-            "HERDR_APP_HOME",
-            Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-herdr"),
-        )
         .output()
         .unwrap();
     Outcome {

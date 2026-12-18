@@ -75,7 +75,7 @@ row already stands for the entry.
 Each member stays an ask of its own. `priory asks` lists it, `priory answer` answers it, and a
 person acknowledges, snoozes or hands it to the lead alone. `priory desk --json` keeps every member
 in `items` and `ranked`, and adds `aggregates`, so a view that does not draw aggregates lists the
-asks as before. The web Desk and the Herdr Desk do not draw them yet.
+asks as before. The web Desk does not draw them yet.
 
 A new member sends one push, as every new ask does, with the aggregate's title, its new count and
 the member's task, such as `3 plans wait at approve-plan; task cli:42`, and opens that ask's page. The aggregate itself sends
@@ -130,7 +130,7 @@ A to-do is an item a person owns on the desk, with no task or agent attached. `p
 adds one, with an optional band and due time, and `priory todo done` marks it done, so it leaves the
 desk ([cli.md](../reference/cli.md)). Both go to the daemon over its socket, as `priory answer`
 does. An open to-do ranks with the info items and sends no notification, but it can be the next
-thing. The CLI and the JSON keep the due time in UTC; the web and Herdr Desks show it in the
+thing. The CLI and the JSON keep the due time in UTC; the web Desk shows it in the
 viewer's local time, such as `due tomorrow 09:00`.
 
 ## Sign-in to-dos
@@ -163,7 +163,7 @@ ending in `…`.
 
 An unread report shows on the desk as a `report` row, under **Notes** with the notes agents send
 with [`notify`](../reference/tools.md#notifytitle-text). The desk calls them notes, so they differ from
-the structured reports of the Reports page. In Needs me, on the web and in Herdr, Notes come right
+the structured reports of the Reports page. In Needs me on the web, Notes come right
 after Asks, so the Needs me count is every row the view lists. A row shows one line: the title,
 which is the note's or the report's own, or else the first sentence of its text, cut at a word to
 80 characters. The desk listing gives each report row a `note` with that `title`, the whole `text`
@@ -476,9 +476,7 @@ It writes the state file, so it works while the daemon is stopped.
 Reading the desk records no visit, so a client calls `priory seen`, or `POST /api/seen`, once the
 person has looked. Each sends the time its last desk read began, so a change that arrived during
 that read still marks its task next time. The web Desk sends it while Up next is on screen in a
-visible page: when it comes on screen, when the page turns visible, and after each desk read. The
-Herdr Desk sends it each time its pane takes the focus, so a Desk that Herdr opens unfocused records
-no visit.
+visible page: when it comes on screen, when the page turns visible, and after each desk read.
 
 ### Changed marks
 

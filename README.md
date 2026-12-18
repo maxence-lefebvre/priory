@@ -26,7 +26,7 @@ Priory does that work in deterministic code, not in a coordinator agent that spe
 
 - An agent that waits holds no process. The daemon resumes its session when the event arrives.
 - Every question lands on one list, the desk, with options and a recommendation. Answer it in the
-  web view, the command line, Herdr or on a pull request's page.
+  web view, the command line or on a pull request's page.
 - `priory check` refuses a workflow that, say, pushes code with no person's approval.
 - Every step's outcome, tokens and time are recorded, and spend caps stop a factory that overspends.
 
@@ -106,7 +106,7 @@ building from a clone with `cargo install --path crates/priory`. Then follow
 - How-to guides: one task per file in [docs/](docs/), listed on the site.
 - Reference: [docs/reference/](docs/reference/README.md), every command, file key, endpoint and message.
 - How it works: [concepts](docs/concepts.md), [the daemon](docs/daemon/README.md), [the intake](docs/intake/README.md).
-- Adapters: [Herdr](docs/adapters/herdr.md), [GitHub](docs/adapters/github.md), [Claude Code plugin](docs/adapters/claude-plugin.md).
+- Adapters: [Herdr commands](docs/adapters/herdr.md), [GitHub](docs/adapters/github.md), [Claude Code plugin](docs/adapters/claude-plugin.md).
 - Project: [requirements and milestones](docs/prd.md), [CONTRIBUTING.md](CONTRIBUTING.md), [DESIGN.md](DESIGN.md).
 
 ## License

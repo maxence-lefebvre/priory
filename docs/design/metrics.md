@@ -363,7 +363,7 @@ export's tests do, and a `PRIORY_PROC` folder for `/proc/self`:
   tagged with the task and run ids through `OTEL_RESOURCE_ATTRIBUTES` as now. Priory sets nothing
   more of it.
 - **Logs** as an OpenTelemetry signal. The daemon's stderr stays its log.
-- **A metrics panel** in the web view or Herdr. The desk's banners say what needs a person now. A
+- **A metrics panel** in the web view. The desk's banners say what needs a person now. A
   backend draws the history.
 - **Per-task attributes** on any metric, for the cardinality reason above.
 

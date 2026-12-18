@@ -41,7 +41,7 @@ Built. See [Staged tasks in tools.md](../daemon/tools.md#staged-tasks).
    the cap. A step's `max_per_run` and `max_per_day` cap the calls its own `guard.allow` grants,
    and `[guard.caps]` caps one guard's calls per task and per day, across steps
    ([guard.md](../daemon/guard.md#write-caps)).
-5. Not built. The preview on the web and Herdr Desks, from a design a person reviewed.
+5. Not built. The preview on the web Desk, from a design a person reviewed.
 
 ## Open questions
 

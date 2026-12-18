@@ -10,7 +10,7 @@ its agent fixes what the checks find before the task ends.
 The drawing follows one ask, from the agent's `ask` call to the prompt that carries the answer.
 [Snoozing](desk.md#snooze) the ask is optional.
 
-![The life of an ask, between the agent, the daemon and a person. The agent calls ask with a question, options and a recommendation, and the task sleeps with no process. The desk lists the ask in the web view, Herdr and priory desk. The person can snooze it, say for an hour, and it comes back when the time is up. The person answers with an option or a text at the ask's revision. The first answer stands, and the next run resumes the agent's session and types the answer as a prompt.](../images/diagrams/ask.svg)
+![The life of an ask, between the agent, the daemon and a person. The agent calls ask with a question, options and a recommendation, and the task sleeps with no process. The desk lists the ask in the web view and priory desk. The person can snooze it, say for an hour, and it comes back when the time is up. The person answers with an option or a text at the ask's revision. The first answer stands, and the next run resumes the agent's session and types the answer as a prompt.](../images/diagrams/ask.svg)
 
 `priory asks`, `priory answer` and `priory dismiss` list, answer and close asks
 ([cli.md](../reference/cli.md)). An answer names the ask's revision, and the first answer to that
@@ -43,7 +43,7 @@ What an answer does depends on who asked:
   that step's prompt, and its next run resumes that agent's session. The step's trace record has
   the outcome `written`. With no such step, the answer is refused:
   `ask 12 takes one of: approved, rejected; no earlier model step reads a written answer`.
-  `priory asks --json` lists such an ask with `takes_text` false, so the web view, Herdr and the
+  `priory asks --json` lists such an ask with `takes_text` false, so the web view and the
   GitHub extension disable Write an answer on it and say "This ask takes only a choice." The
   listing finds the model step with the same query the answer path runs. Its checks for a hold's
   ask and a plan gate restate the answer path's rules in SQL. The refusal stays for a view that
