@@ -61,8 +61,8 @@ test("a to-do's due time reads in local time with a relative hint, and other tex
 });
 
 test("a report row reads and a held task's row releases at the revision the page drew, other rows have no action", () => {
-  assert.deepEqual(rowAction({ kind: "report", id: 12, task: null, what: "backup: done" }, 40), { label: "Read", path: "/api/inbox/12/read", body: {} });
-  assert.deepEqual(rowAction({ kind: "held", id: 3, task: 7, what: "held until 2026-11-21T09:00:00Z" }, 40), { label: "Release", path: "/api/tasks/7/release", body: { revision: 40 } });
+  assert.deepEqual(rowAction({ kind: "report", id: 12, task: null, what: "backup: done" }, 40), { label: "Read", pending: "Reading…", path: "/api/inbox/12/read", body: {} });
+  assert.deepEqual(rowAction({ kind: "held", id: 3, task: 7, what: "held until 2026-11-21T09:00:00Z" }, 40), { label: "Release", pending: "Releasing…", path: "/api/tasks/7/release", body: { revision: 40 } });
   for (const kind of ["blocked", "failed", "ask", "todo", "sweep"]) assert.equal(rowAction({ kind, id: 1, task: 7 }, 40), null);
 });
 

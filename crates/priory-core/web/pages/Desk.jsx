@@ -91,7 +91,7 @@ const PrsTag = ({ task, id = task.id, tasks }) => {
 };
 
 // Read on a report and Release on a held task, the twins of `priory inbox read` and `priory release`.
-async function rowAct(item, revision) {
+export async function rowAct(item, revision) {
   const action = rowAction(item, revision);
   const id = `${item.kind}-${item.id}`;
   set({ rowBusy: id });
@@ -110,6 +110,9 @@ async function rowAct(item, revision) {
   if (status === 200) rowNotices.delete(id);
   else rowNotices.set(id, actionNote(action.label, status, body));
   set({ rowBusy: null, rowNotices });
+  // A Read that succeeds closes its note's modal at once: on a view-only machine the row leaves a tick later.
+  const open = opened.get();
+  if (status === 200 && item.kind === "report" && open?.id === item.id) opened.set({ gone: open.from });
   refresh();
 }
 
@@ -120,10 +123,11 @@ const RowActs = memo(function RowActs({ item, revision, prefix = "" }) {
   const id = `${item.kind}-${item.id}`;
   // A cached desk has no revision yet: Release waits for the live read, or it would skip the 409 check.
   const busy = rowBusy !== null || Boolean(failed) || Object.values(action.body).includes(undefined);
+  const pending = rowBusy === id;
   const notice = rowNotices.get(id);
   return (
     <>
-      <span className="task-acts"><button type="button" id={`${prefix}row-${id}`} className="btn secondary act" aria-disabled={busy ? "true" : "false"} onClick={() => { if (!busy) rowAct(item, revision); }}>{action.label}</button></span>
+      <span className="task-acts"><button type="button" id={`${prefix}row-${id}`} className="btn secondary act" aria-disabled={busy ? "true" : "false"} aria-busy={pending ? "true" : undefined} onClick={() => { if (!busy) rowAct(item, revision); }}>{pending ? action.pending : action.label}</button></span>
       {notice ? <p className="note acts-note" role="status">{notice}</p> : null}
     </>
   );
@@ -220,9 +224,16 @@ function itemActs(item, revision, prefix) {
   return rowAction(item, revision) ? <RowActs item={item} revision={revision} prefix={prefix} /> : null;
 }
 
-// The note a Notes row opens, by inbox seq, and the control that opened it, which takes the focus back.
+// The note a Notes row opens, by inbox seq, and the title that opened it, which takes the focus back.
+// Once read, `gone` is that title, which the focus skips.
 const opened = store(null);
-export const openNote = (item, event) => opened.set({ id: item.id, from: event.currentTarget });
+export const openNote = (item, from) => opened.set({ id: item.id, from });
+// A click anywhere on a note's row opens it, as on an ask's row; Read and the key's link act on their own.
+export const noteClick = (item) => (event) => {
+  const title = event.currentTarget.querySelector(".note-open");
+  const on = event.target.closest("a, button, details");
+  if (!on || on === title) openNote(item, title);
+};
 // Where the focus goes once a note closes: its opener, else the note now in its place, else the Desk heading.
 export const noteFocus = (from, at, rows, heading) => (from?.isConnected ? from : rows[Math.min(at, rows.length - 1)] ?? heading);
 
@@ -230,21 +241,22 @@ export const noteFocus = (from, at, rows, heading) => (from?.isConnected ? from 
 const NoteFrom = ({ item, note, Key = item.task ? "a" : "span" }) => <>{note.key ? <Key className="mono" href={item.task && `/tasks/${item.task}`}>{taskLabel(note.key)}</Key> : null}
   {note.runner ? <span>{`on ${note.runner}`}</span> : null}{note.from ? <span>{note.from}</span> : null}</>;
 
-// The title a note's row shows on one line; a click or Enter opens the note.
-const NoteTitle = ({ item, note }) => <button type="button" className="note-open" aria-haspopup="dialog" onClick={(event) => openNote(item, event)}>{note.title}</button>;
+// The title a note's row shows on one line; its click, or Enter on it, reaches the row's noteClick.
+const NoteTitle = ({ note }) => <button type="button" className="note-open" aria-haspopup="dialog">{note.title}</button>;
 
 const NoteRow = memo(function NoteRow({ item, revision }) {
   const note = noteView(item);
   return (
-    <div className="row note-row">
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Enter on the title opens it
+    <div className="row note-row" onClick={noteClick(item)}>
       <Tile state="queued" />
       <span className="l1"><NoteFrom item={item} note={note} /><span>note</span><span className="age"><Time iso={item.since} /></span></span>
-      <span className="l2"><NoteTitle item={item} note={note} /></span>{itemActs(item, revision, "")}</div>
+      <span className="l2"><NoteTitle note={note} /></span>{itemActs(item, revision, "")}</div>
   );
 });
 
-// The note open (DESIGN.md, Desk): its whole text in paragraphs, Open task and Read. It closes once
-// the note leaves the desk, so a Read here or anywhere else closes it.
+// The note open (DESIGN.md, Desk): its whole text in paragraphs, Open task and Read. It closes once its
+// Read succeeds, or once the note leaves the desk, read anywhere else.
 const NoteSheet = memo(function NoteSheet({ reports, revision, tasks }) {
   const open = useStore(opened);
   const dialog = useRef(null);
@@ -261,7 +273,7 @@ const NoteSheet = memo(function NoteSheet({ reports, revision, tasks }) {
   // A tap on the scrim, outside the sheet's box, closes it; closing hands focus back to the row.
   const closed = () => {
     opened.set(null);
-    noteFocus(open?.from, at.current, document.querySelectorAll(".note-open"), document.querySelector("[aria-label=Desk] h1"))?.focus();
+    noteFocus(open?.from, at.current, [...document.querySelectorAll(".note-open")].filter((title) => title !== open?.gone), document.querySelector("[aria-label=Desk] h1"))?.focus();
   };
   const note = item ? noteView(item) : null;
   return (
@@ -390,9 +402,9 @@ const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) 
     const repo = taskRepo(tasks, item.task);
     const note = item.kind === "report" && noteView(item);
     return (
-      <tr key={`${item.kind}-${item.id}`}>
+      <tr key={`${item.kind}-${item.id}`} onClick={note ? noteClick(item) : undefined}>
         <td><StateWord state={item.kind} /></td><td className="mono">{note ? <NoteFrom item={item} note={note} /> : item.kind === "batch" ? <a href={`/batches/${item.id}`}>{taskLabel(item.key)}</a> : stoppedKind(item) ? <a href={`/tasks/${item.task}`} title={`task ${item.task}`}>{taskLabel(item.key)}</a> : taskLabel(item.key)}</td><td>{item.step || ""}</td>
-        <td className={`q full t-${role(item.kind)}`}>{note ? <NoteTitle item={item} note={note} /> : <>{item.task ? <PrsTag task={{}} id={item.task} tasks={tasks} /> : null}<span><Linked text={item.what} repo={repo} /></span></>}<Fold>{itemActs(item, revision, "fold-")}</Fold></td><td className="recw">{itemActs(item, revision, "")}</td><td className="r"><Time iso={item.since} /></td></tr>
+        <td className={`q full t-${role(item.kind)}`}>{note ? <NoteTitle note={note} /> : <>{item.task ? <PrsTag task={{}} id={item.task} tasks={tasks} /> : null}<span><Linked text={item.what} repo={repo} /></span></>}<Fold>{itemActs(item, revision, "fold-")}</Fold></td><td className="recw">{itemActs(item, revision, "")}</td><td className="r"><Time iso={item.since} /></td></tr>
     );
   };
   const todoLine = (item) => (
