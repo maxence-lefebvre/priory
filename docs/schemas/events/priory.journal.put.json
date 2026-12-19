@@ -24,6 +24,21 @@
         "body": {
           "description": "The document: a JSON value, or a string of Markdown."
         },
+        "covers": {
+          "description": "For the `digest` of an abbot's journal: the log position of the newest entry its writer had\nread, or -1 for none. A wake reads the entries after it. Absent, the digest covers every\nentry before its own position.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "journal": {
+          "description": "The journal that holds it, `abbot-<id>` for an abbot's wake; the trigger's own when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "keep": {
           "anyOf": [
             {
@@ -61,7 +76,7 @@
           ]
         },
         "trigger": {
-          "description": "The trigger whose journal holds the document.",
+          "description": "The trigger that requested the task whose run wrote it.",
           "type": "string"
         }
       },

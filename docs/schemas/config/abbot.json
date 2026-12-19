@@ -5,7 +5,7 @@
   "description": "`abbots/<name>.toml` or `.yaml`: an abbot. The file name is its id.",
   "properties": {
     "agent": {
-      "description": "The `claude-code` agent with `session = \"shared\"` that speaks for the abbot.",
+      "description": "The `claude-code` agent with `session = \"per-task\"` that speaks for the abbot.",
       "type": "string"
     },
     "avatar": {
@@ -14,6 +14,18 @@
         "string",
         "null"
       ]
+    },
+    "compact_at": {
+      "default": null,
+      "description": "The local time of day its journal is compacted into a new digest, `HH:MM`; 05:00 when unset.",
+      "pattern": "^([01]?[0-9]|2[0-3]):[0-5][0-9]$",
+      "type": "string"
+    },
+    "dedupe_for": {
+      "default": null,
+      "description": "How long an alert its journal holds, whose act or worker is still open, ends a new wake\nwith no triage, such as `30m` or `6h`; 6 hours when unset.",
+      "pattern": "^0*[1-9][0-9]*[smhd]$",
+      "type": "string"
     },
     "description": {
       "description": "What the abbot does, in one line.",
@@ -34,6 +46,14 @@
     "triggers": {
       "default": [],
       "description": "The triggers it owns, by file name. A trigger belongs to one abbot at most.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "workflows": {
+      "default": [],
+      "description": "The workflows its wakes may start workers with, by file name.",
       "items": {
         "type": "string"
       },

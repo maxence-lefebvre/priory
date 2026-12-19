@@ -223,6 +223,22 @@ pub(super) fn stopped(
         .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
 }
 
+/// Ends `task`, which no run started, at `done`, with `reason`.
+pub(crate) fn end_unstarted(
+    tx: &Transaction,
+    task: i64,
+    workflow: &str,
+    reason: &str,
+    factory: &Factory,
+) -> rusqlite::Result<()> {
+    enter(tx, task, workflow, "done", None, "", factory)?;
+    tx.execute(
+        "UPDATE tasks SET reason = ?2 WHERE id = ?1",
+        params![task, reason],
+    )
+    .map(drop)
+}
+
 /// Moves `task` to `target`: a step id, `done` or `stop`. `from` is the run whose result moved it,
 /// still live; an answer moves an asleep task with none. Returns the tmux session to kill.
 pub(super) fn enter(
@@ -380,7 +396,11 @@ pub(super) fn step_in(
             finish("moved")
         }
         Decider::Model => {
-            queue_first(tx, task, &entry_prompt(tx, task, step)?)?;
+            let mut prompt = entry_prompt(tx, task, step)?;
+            if let Some(tail) = crate::abbots::wakes::tail(tx, task, true)? {
+                prompt = format!("{prompt}\n{tail}");
+            }
+            queue_first(tx, task, &prompt)?;
             // An irreversible step starts a new run, whose start checks its approval. A debater's
             // process never carries into the next step, nor a process into or out of a detached
             // checkout, which runs elsewhere, nor into a step with other skills.

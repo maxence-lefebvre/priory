@@ -319,12 +319,21 @@ fn take_line(
             None,
         )),
         Ok(Input::Deliver(line)) => Ok((replied(deliver::act(db, &line)?), None)),
-        Ok(Input::Add(line)) => Ok((replied(add(db, &line.add, trace, counter)?), None)),
+        Ok(Input::Add(line)) => {
+            let added = match adder(db, peer, line.run.as_deref())? {
+                Ok(adder) => add(db, &line.add, adder, trace, counter)?,
+                Err(refused) => Err(refused),
+            };
+            Ok((replied(added), None))
+        }
         Ok(Input::Outside(line)) => {
             let call = &line.outside;
             let reply = match OutsideTool::parse(&call.tool) {
                 Some(OutsideTool::Add) => match crate::outside::request(call) {
-                    Ok(request) => add(db, &request, trace, counter)?,
+                    Ok(request) => match adder(db, peer, None)? {
+                        Ok(adder) => add(db, &request, adder, trace, counter)?,
+                        Err(refused) => Err(refused),
+                    },
                     Err(refused) => Err(refused),
                 },
                 Some(OutsideTool::Answer | OutsideTool::Dismiss) => {
@@ -407,7 +416,12 @@ fn take_line(
             replied(crate::memories::write(db, &call, trace, kit)?),
             None,
         )),
-        Ok(Input::Call(call)) if matches!(call.tool.as_str(), "journal_append" | "journal_put") => {
+        Ok(Input::Call(call))
+            if matches!(
+                call.tool.as_str(),
+                "journal_append" | "journal_put" | "note"
+            ) =>
+        {
             Ok((replied(crate::journals::write(db, &call, trace)?), None))
         }
         Ok(Input::Call(call)) if matches!(call.tool.as_str(), "journal_read" | "journal_get") => {

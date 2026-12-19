@@ -275,7 +275,12 @@ fn an_answers_command_gets_its_agents_secret_and_no_other_secret() {
     );
     let ops = setup.dir.join("factory/ops");
     fs::create_dir_all(&ops).unwrap();
-    fs::write(ops.join("go"), "#!/bin/sh\nenv > env.log\n").unwrap();
+    // The rename makes `env.log` appear only once `env` finished writing it.
+    fs::write(
+        ops.join("go"),
+        "#!/bin/sh\nenv > env.part && mv env.part env.log\n",
+    )
+    .unwrap();
     fs::set_permissions(ops.join("go"), fs::Permissions::from_mode(0o755)).unwrap();
     setup.calls(&[command_ask(json!({ "argv": ["./go"], "target": "ops" }))]);
     setup.publish(&requested(42));

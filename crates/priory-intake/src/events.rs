@@ -1899,8 +1899,11 @@ pub struct MemoryDropped {
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JournalAppended {
-    /// The trigger whose journal holds the entry.
+    /// The trigger that requested the task whose run wrote it.
     pub trigger: String,
+    /// The journal that holds it, `abbot-<id>` for an abbot's wake; the trigger's own when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal: Option<String>,
     /// What the entry is, such as `run`, `note` or `handover`.
     pub kind: String,
     /// The entry: a JSON value, or a string of Markdown.
@@ -1925,8 +1928,11 @@ pub struct JournalAppended {
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JournalPut {
-    /// The trigger whose journal holds the document.
+    /// The trigger that requested the task whose run wrote it.
     pub trigger: String,
+    /// The journal that holds it, `abbot-<id>` for an abbot's wake; the trigger's own when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal: Option<String>,
     /// The document's name.
     pub name: String,
     /// The document: a JSON value, or a string of Markdown.
@@ -1943,6 +1949,27 @@ pub struct JournalPut {
     /// Absent from a message older than retention.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keep: Option<JournalKeep>,
+    /// For the `digest` of an abbot's journal: the log position of the newest entry its writer had
+    /// read, or -1 for none. A wake reads the entries after it. Absent, the digest covers every
+    /// entry before its own position.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub covers: Option<i64>,
+}
+
+/// An abbot's wake saw again an alert its journal holds, so it adds one to that entry's count and
+/// starts no triage. Every runner applies it when a task the trigger requested sent it and the
+/// entry is in the task's journal.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JournalCounted {
+    /// The trigger that requested the wake.
+    pub trigger: String,
+    /// The abbot's journal, `abbot-<id>`.
+    pub journal: String,
+    /// The wake's task key.
+    pub task: String,
+    /// The id of the entry whose count goes up by one.
+    pub entry: String,
 }
 
 /// A person applies a trigger's `keep` at once with `priory journal prune`. Every runner applies it

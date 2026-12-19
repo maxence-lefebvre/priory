@@ -21,12 +21,16 @@ mkdir -p "$dir/factory/memories"
 printf -- '---\nname: release-day\ndescription: When releases go out. Read it before you plan or merge a change near a release.\n---\nReleases go out on Tuesdays. Merge nothing risky on a Monday afternoon.\n' > "$dir/factory/memories/release-day.md"
 # the triggers whose journals seed.sql fills
 schedule='source = "schedule"\nrepo = "acme/shop"\nworkflow = "implement"\n'
-printf "$schedule"'at = "07:00"\n\n[journal]\nkeep = "60d"\nreads = ["weekly-retro"]\n' > "$dir/factory/triggers/daily-report.toml"
+# the abbot's triggers start its wake, whose first step is a triage
+wake='source = "schedule"\nrepo = "acme/shop"\nworkflow = "wake"\n'
+printf "$wake"'at = "07:00"\n\n[journal]\nkeep = "60d"\nreads = ["weekly-retro"]\n' > "$dir/factory/triggers/daily-report.toml"
 printf "$schedule"'at = "16:00"\n' > "$dir/factory/triggers/weekly-retro.toml"
-printf "$schedule"'at = "06:00"\n\n[journal]\nkeep = 200\n' > "$dir/factory/triggers/deps-upgrade.toml"
+printf "$wake"'at = "06:00"\n\n[journal]\nkeep = 200\n' > "$dir/factory/triggers/deps-upgrade.toml"
 # the abbot whose page seed.sql's labels fill
-mkdir -p "$dir/factory/agents/lookout" "$dir/factory/abbots"
-printf '+++\ndescription = "Watches the reports."\nharness = "claude-code"\nsession = "shared"\n+++\nYou watch the reports.\n' > "$dir/factory/agents/lookout/agent.md"
+mkdir -p "$dir/factory/agents/lookout" "$dir/factory/agents/lookout-triage" "$dir/factory/abbots"
+printf '+++\ndescription = "Watches the reports."\nharness = "claude-code"\n+++\nYou watch the reports.\n' > "$dir/factory/agents/lookout/agent.md"
+printf '+++\ndescription = "Sorts the reports."\nharness = "claude-code"\nmodel = "haiku"\n+++\nYou sort one report.\n' > "$dir/factory/agents/lookout-triage/agent.md"
+printf 'start = "triage"\n\n[[steps]]\nid = "triage"\ndecides = "model"\nagent = "lookout-triage"\nprompt = "Sort the report."\neffect = "read"\nnext = { ignore = "done", note = "done", act = "act", ask = "act" }\n\n[[steps]]\nid = "act"\ndecides = "model"\nagent = "lookout"\nprompt = "Act on the report."\neffect = "reversible"\nnext = { acted = "done", failed = "stop" }\n' > "$dir/factory/workflows/wake.toml"
 printf 'name = "Lookout"\ndescription = "Watches the daily report and the deps upgrade."\nagent = "lookout"\nlane = "ops/reports"\ntriggers = ["daily-report", "deps-upgrade"]\n' > "$dir/factory/abbots/lookout.toml"
 printf '\n[serve]\nlisten = "127.0.0.1:7391"\ntoken_env = "PRIORY_TOKEN"\n' >> "$dir/factory/factory.toml"
 export PRIORY_DB="$dir/state.db" PRIORY_HOME="$dir/home" PRIORY_TOKEN=demo-token

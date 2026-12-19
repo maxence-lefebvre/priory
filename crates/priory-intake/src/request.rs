@@ -3,7 +3,7 @@ use crate::log::{self, Log};
 use crate::pre;
 use herdr_bus::{Message, Timestamp};
 use priory_factory::factory::{
-    self, Confidence, Factory, FilterValue, Hold, Intervention, Trigger,
+    self, Confidence, EventLog, Factory, FilterValue, Hold, Intervention, Pre, Trigger,
 };
 use priory_factory::filters;
 use serde_json::json;
@@ -203,7 +203,7 @@ fn dir_and_text(positional: Vec<String>) -> Option<(PathBuf, String)> {
 
 /// A quick request: `priory add`'s flags, or `POST /api/request`'s body. What it leaves unset
 /// comes from the factory's `[request]` table.
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Add {
     pub text: String,
@@ -308,12 +308,37 @@ impl std::fmt::Display for Refused {
 /// Publishes `add` as a request, with the factory's defaults for what it leaves unset, under the
 /// next free key of the day, `cli:<YYYY-MM-DD>-<n>`, and returns that key.
 pub fn add(factory: &Factory, add: &Add) -> Result<String, Refused> {
-    added(factory, add, false).map(|published| published.key)
+    added(factory, add, false, None).map(|published| published.key)
 }
 
 /// As `add`, once the `pre` script of `triggers/cli.toml`, if any, let the request through.
 pub fn add_screened(factory: &Factory, add: &Add) -> Result<Published, Refused> {
-    added(factory, add, true)
+    added(factory, add, true, None)
+}
+
+/// Why the abbot `id` may not start `request` as its worker, if it may not.
+fn worker(factory: &Factory, add: &Add, request: &Request, id: &str) -> Result<(), String> {
+    let Some(abbot) = factory.abbots.get(id) else {
+        return Err(format!(
+            "this run's task belongs to the abbot {id}, which the factory no longer has"
+        ));
+    };
+    if add.intervention.is_some() || add.auto_answer.is_some() {
+        return Err(format!(
+            "a worker of the abbot {id} takes no --intervention or --auto-answer: its asks reach the person"
+        ));
+    }
+    if !abbot.value.workflows.contains(&request.workflow) {
+        let listed = match abbot.value.workflows.as_slice() {
+            [] => "none".to_owned(),
+            names => names.join(", "),
+        };
+        return Err(format!(
+            "the abbot {id} starts workers only with its `workflows` ({listed}), not {}",
+            request.workflow
+        ));
+    }
+    Ok(())
 }
 
 /// What a screened request published: its key, how its `pre` script failed when the request went
@@ -334,47 +359,111 @@ fn held(task: &Message) -> Option<String> {
     ))
 }
 
-fn added(factory: &Factory, add: &Add, screened: bool) -> Result<Published, Refused> {
+fn added(
+    factory: &Factory,
+    add: &Add,
+    screened: bool,
+    abbot: Option<&str>,
+) -> Result<Published, Refused> {
+    prepare(factory, add, screened, abbot)?.publish()
+}
+
+/// A quick request that passed every check of `add`, with the `pre` script that still screens it.
+/// It holds no factory, so another thread can publish it.
+pub struct Prepared {
+    keys: Vec<String>,
+    request: Request,
+    text: String,
+    screen: Option<Screen>,
+    log: EventLog,
+}
+
+/// Checks `add` as `add_screened` does when `screened`, and runs no script: `Prepared::publish`
+/// runs the `pre` script and publishes. A worker that a wake of the abbot `abbot` starts carries
+/// the label `abbot=<abbot>`, and takes only a workflow of the abbot's `workflows`, with no
+/// `--intervention` or `--auto-answer`.
+pub fn prepare(
+    factory: &Factory,
+    add: &Add,
+    screened: bool,
+    abbot: Option<&str>,
+) -> Result<Prepared, Refused> {
     let (keys, repos) = linked(factory, &add.text);
     let repo = match &repos[..] {
         [first, rest @ ..] if rest.iter().all(|repo| repo == first) => Some(first.clone()),
         _ => None,
     };
     person_labels(&add.labels)?;
-    let request = quick(factory, add, repo)?;
-    let bus = open(factory)?;
-    if let [key] = &keys[..] {
-        let source = source(
-            &request,
-            key,
-            &format!("{REQUESTED}:{}:{key}:{}", key.len(), add.text),
-        );
-        let (task, failed) = screen(factory, screened, &source, task(&request, key, &source))?;
-        // Both ids derive from the text, so the bus keeps the first of each. A task request that
-        // takes this call's time is new: an earlier add stopped before it, and this one completes it.
-        publish(&*bus, &source)?;
-        let seq = bus
-            .publish(OUTPUT, &task)
-            .map_err(|error| format!("publish on {OUTPUT}: {error}"))?;
-        let stored = bus.message(seq).map_err(|error| error.to_string())?;
-        let key = task.subject.clone().unwrap_or_else(|| key.clone());
-        if stored.message.time != task.time {
-            return Err(Refused::Repeated(key));
-        }
-        let held = held(&task);
-        return Ok(Published { key, failed, held });
+    let mut request = quick(factory, add, repo)?;
+    if let Some(abbot) = abbot {
+        worker(factory, add, &request, abbot)?;
+        request
+            .labels
+            .push(format!("{}={abbot}", priory_factory::abbots::LABEL));
     }
-    claim_daily(factory, &*bus, &request, "cli", screened)
+    Ok(Prepared {
+        keys,
+        request,
+        text: add.text.clone(),
+        screen: Screen::of(factory, screened),
+        log: factory.log().clone(),
+    })
+}
+
+impl Prepared {
+    /// Runs the `pre` script, if any, then publishes the request.
+    pub fn publish(self) -> Result<Published, Refused> {
+        let Prepared {
+            keys,
+            request,
+            text,
+            screen,
+            log,
+        } = self;
+        let bus = open_log(&log)?;
+        if let [key] = &keys[..] {
+            return published_as(&*bus, &request, key, &text, screen.as_ref());
+        }
+        claim_daily(&*bus, &request, "cli", screen.as_ref())
+    }
+}
+
+/// Publishes `request` under `key`, the one task its text links.
+fn published_as(
+    bus: &dyn Log,
+    request: &Request,
+    key: &str,
+    text: &str,
+    screen: Option<&Screen>,
+) -> Result<Published, Refused> {
+    let source = source(
+        request,
+        key,
+        &format!("{REQUESTED}:{}:{key}:{text}", key.len()),
+    );
+    let (task, failed) = screened_by(screen, &source, task(request, key, &source))?;
+    // Both ids derive from the text, so the bus keeps the first of each. A task request that
+    // takes this call's time is new: an earlier add stopped before it, and this one completes it.
+    publish(bus, &source)?;
+    let seq = bus
+        .publish(OUTPUT, &task)
+        .map_err(|error| format!("publish on {OUTPUT}: {error}"))?;
+    let stored = bus.message(seq).map_err(|error| error.to_string())?;
+    let key = task.subject.clone().unwrap_or_else(|| key.to_owned());
+    if stored.message.time != task.time {
+        return Err(Refused::Repeated(key));
+    }
+    let held = held(&task);
+    Ok(Published { key, failed, held })
 }
 
 /// Publishes `request` under the next free key of the day, `<prefix>:<YYYY-MM-DD>-<n>`, or under
 /// the key its `pre` script printed, once.
 fn claim_daily(
-    factory: &Factory,
     bus: &dyn Log,
     request: &Request,
     prefix: &str,
-    screened: bool,
+    screen: Option<&Screen>,
 ) -> Result<Published, Refused> {
     let today = intake::now()?.to_zoned(jiff::tz::TimeZone::system()).date();
     let first = format!("{prefix}:{today}-1");
@@ -386,7 +475,7 @@ fn claim_daily(
         "{REQUESTED}:add:{prefix}:{}:{}",
         probe.time, request.text
     )));
-    let (decided, failed) = screen(factory, screened, &probe, task(request, &first, &probe))?;
+    let (decided, failed) = screened_by(screen, &probe, task(request, &first, &probe))?;
     if let Some(printed) = decided.subject.clone().filter(|key| *key != first) {
         if !claim(bus, request, &printed, &decided)? {
             return Err(format!("{printed} is taken, so nothing was added").into());
@@ -516,7 +605,7 @@ pub fn add_batch(factory: &Factory, batch: &Batch) -> Result<String, Refused> {
         issues: keys,
         entries,
     });
-    claim_daily(factory, &*open(factory)?, &request, "batch", false).map(|published| published.key)
+    claim_daily(&*open(factory)?, &request, "batch", None).map(|published| published.key)
 }
 
 /// The task key of `issue`, `ENG-7`, `owner/name#42` or a GitHub or Linear URL, and the
@@ -662,16 +751,43 @@ fn screen(
     source: &Message,
     task: Message,
 ) -> Result<(Message, Option<String>), String> {
-    let pre = factory
-        .triggers
-        .get(TRIGGER)
-        .and_then(|trigger| trigger.value.pre.as_ref())
-        .filter(|_| screened);
-    let Some(pre) = pre else {
+    screened_by(Screen::of(factory, screened).as_ref(), source, task)
+}
+
+/// The `pre` script of `triggers/cli.toml`, with the factory's folder it runs in and its bands.
+struct Screen {
+    dir: PathBuf,
+    bands: Vec<String>,
+    pre: Pre,
+}
+
+impl Screen {
+    /// The factory's `pre` script for a quick request, when `screened` and the factory has one.
+    fn of(factory: &Factory, screened: bool) -> Option<Screen> {
+        let pre = factory
+            .triggers
+            .get(TRIGGER)
+            .and_then(|trigger| trigger.value.pre.clone())
+            .filter(|_| screened)?;
+        Some(Screen {
+            dir: factory.dir.clone(),
+            bands: factory.bands().into_iter().map(str::to_owned).collect(),
+            pre,
+        })
+    }
+}
+
+/// `task` once `screen`'s script let it through, and how the script failed when it went through
+/// anyway. `Err` says why the script dropped it.
+fn screened_by(
+    screen: Option<&Screen>,
+    source: &Message,
+    task: Message,
+) -> Result<(Message, Option<String>), String> {
+    let Some(Screen { dir, bands, pre }) = screen else {
         return Ok((task, None));
     };
-    let bands: Vec<String> = factory.bands().into_iter().map(str::to_owned).collect();
-    let decided = pre::decide(&factory.dir, &bands, TRIGGER, pre, source, task);
+    let decided = pre::decide(dir, bands, TRIGGER, pre, source, task);
     if !decided.dropped() {
         return Ok((decided.message, decided.failure));
     }
@@ -1026,7 +1142,11 @@ pub fn person_labels(flags: &[String]) -> Result<filters::Labels, String> {
 }
 
 fn open(factory: &Factory) -> Result<Box<dyn Log>, String> {
-    let bus = log::open(factory.log()).map_err(|error| error.to_string())?;
+    open_log(factory.log())
+}
+
+fn open_log(log: &EventLog) -> Result<Box<dyn Log>, String> {
+    let bus = log::open(log).map_err(|error| error.to_string())?;
     bus.declare(&intake::output())
         .map_err(|error| error.to_string())?;
     Ok(bus)

@@ -1,6 +1,8 @@
 //! What `priory abbots` prints and `GET /api/abbots/{id}` serves: each abbot's items that need a
 //! person, its items closed in the last 7 days, and its automations.
 
+pub(crate) mod wakes;
+
 use jiff::civil::Weekday;
 use jiff::{SignedDuration, Timestamp};
 use priory_factory::abbots::{LABEL, read_avatar};
@@ -155,7 +157,7 @@ impl Abbots {
                     .map(|next| next.to_string()),
                 "held": trigger.hold.is_some(),
                 "paused": paused,
-                "journal": journal(db, name)?,
+                "journal": journal(db, &priory_factory::abbots::journal(id))?,
             }));
         }
         Ok(Some(json!({
@@ -173,7 +175,7 @@ impl Abbots {
     }
 }
 
-/// Whether the trigger `name` keeps a journal entry or document.
+/// Whether the journal `name` keeps an entry or a document.
 fn journal(db: &Connection, name: &str) -> rusqlite::Result<bool> {
     db.query_row(
         "SELECT EXISTS (SELECT 1 FROM journal_entries WHERE trigger = ?1)

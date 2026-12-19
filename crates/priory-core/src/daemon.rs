@@ -35,6 +35,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 mod actions;
+mod adds;
 mod chores;
 mod draining;
 mod inputs;
@@ -49,6 +50,7 @@ mod test_support;
 mod views;
 
 use actions::*;
+use adds::*;
 use chores::*;
 use draining::*;
 use inputs::*;

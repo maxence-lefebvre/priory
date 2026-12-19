@@ -318,15 +318,19 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         socket: &listening.lines,
         waiting: VecDeque::new(),
     };
+    let mut adds = Adds::default();
     loop {
         if runtime::stopping() {
             let trace = live.trace(&trace);
+            adds.finish(&mut db, &trace, counting.get(&home), true)?;
             let waiting = std::mem::take(&mut lines.waiting);
             let mut answer = |line: Line| match holds_lines {
                 true => not_applied(line),
                 false => {
                     let counter = counting.get(&home);
-                    apply(&mut db, line, &trace, counter, kit.current(), &searching)
+                    let kit = kit.current();
+                    apply(&mut db, line, &trace, counter, kit, &searching, &mut adds)?;
+                    adds.finish(&mut db, &trace, counter, true)
                 }
             };
             for line in waiting {
@@ -415,6 +419,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             continue;
         }
         ticks::phase("signals");
+        adds.finish(&mut db, &trace, counting.get(&home), false)?;
         lines.people(&mut db, &trace)?;
         while let Some(line) = lines.waiting.pop_front() {
             apply(
@@ -424,6 +429,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                 counting.get(&home),
                 kit.current(),
                 &searching,
+                &mut adds,
             )?;
             lines.people(&mut db, &trace)?;
         }
@@ -638,6 +644,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                     counting.get(&home),
                     kit.current(),
                     &searching,
+                    &mut adds,
                 );
                 crate::watchdog::ended(&home);
                 applied?;

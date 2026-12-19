@@ -3651,6 +3651,10 @@ fn add(args: Vec<String>) -> ExitCode {
     let Some((dir, add)) = request::parse_add(args) else {
         return usage();
     };
+    // The daemon reads which run sent it from the process, so an abbot's worker carries its label.
+    if let Some(marker) = priory_runtime::peer::run_marker() {
+        return add_from_run(&add, &marker);
+    }
     let Some(factory) = load(&dir) else {
         return ExitCode::FAILURE;
     };
@@ -3674,6 +3678,40 @@ fn add(args: Vec<String>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `priory add` inside a run: the daemon publishes it, and refuses it when it cannot tell the run.
+/// The line names `marker`, which off Linux is all the daemon can know of the run.
+fn add_from_run(add: &request::Add, marker: &str) -> ExitCode {
+    let line = serde_json::json!({ "add": add, "run": marker }).to_string();
+    let replied =
+        runtime::call_for_run(&runtime::home(), &runtime::envelope(&line), runtime::REPLY)
+            .and_then(|reply| {
+                serde_json::from_str::<Result<String, String>>(&reply)
+                    .map_err(|_| format!("the daemon answered {reply}"))?
+            })
+            .and_then(|reply| {
+                serde_json::from_str::<serde_json::Value>(&reply)
+                    .map_err(|_| format!("the daemon answered {reply}"))
+            });
+    let reply = match replied {
+        Ok(reply) => reply,
+        Err(error) => {
+            eprintln!("priory add: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    for (field, prefix) in [("warning", "warning: "), ("held", "")] {
+        if let Some(text) = reply[field].as_str() {
+            eprintln!("priory add: {prefix}{text}");
+        }
+    }
+    if let Some(error) = reply["error"].as_str() {
+        eprintln!("priory add: {error}");
+        return ExitCode::FAILURE;
+    }
+    println!("{}", reply["key"].as_str().unwrap_or_default());
+    ExitCode::SUCCESS
 }
 
 /// Refuses `--relates` to a task the state file does not hold, before anything is published.

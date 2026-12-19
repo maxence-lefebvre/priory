@@ -261,6 +261,9 @@ pub(super) fn tend(
             // Its pane died while it slept: the task resumes its session in a new process.
             crate::kept::stop(db, trace, admission.task, crate::kept::Stop::Pane, None)?;
         }
+        if crate::abbots::wakes::repeated(db, trace, &admission)? {
+            continue;
+        }
         if let Err(reason) = start(
             db,
             trace,
