@@ -1,0 +1,26 @@
+// What the app mounts a page in: #app, the frame at the screen's size, and its Place.
+import { useMemo } from "react";
+import { Frame } from "../components/Frame.jsx";
+import { SHIPPED_LAYOUT, shellOf, where } from "../frame.js";
+import { useSize } from "../hooks/useScreen.js";
+import { Place } from "../pages/place.js";
+import { avatar } from "../reads/abbots.js";
+
+export const Framed = ({ href, abbots, children }) => {
+  const size = useSize();
+  const at = useMemo(() => where(href), [href]);
+  const shell = shellOf(at, { size, list: "desk", layout: SHIPPED_LAYOUT });
+  const here = href.split("/")[2];
+  const place = { href, at, size, shell, section: here, layout: SHIPPED_LAYOUT, abbots, trail: { list: "desk", listUrl: "/" } };
+  return (
+    <div id="app">
+      <Place.Provider value={place}>
+        <Frame shell={shell} size={size} factory="shop" abbots={abbots} here={here} layout={SHIPPED_LAYOUT} open={1} onRetry={() => {}} onAdd={() => {}}>{children}</Frame>
+      </Place.Provider>
+    </div>
+  );
+};
+
+/** Fills `path`'s avatar read with `body` as the server would answer it, through an object URL. */
+export const seedAvatar = (cache, path, body, type = "image/svg+xml") =>
+  cache.setQueryData(avatar(path).queryKey, URL.createObjectURL(new Blob([body], { type })));

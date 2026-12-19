@@ -67,6 +67,17 @@ pub const COMMANDS: &[Command] = &[
         flags: &[("--json", "prints them as JSON, with every item")],
     },
     Command {
+        verb: "abbot",
+        summary: "Says a message to an abbot, or retires or resumes it",
+        usage: &[
+            "priory abbot [DIR] say ID TEXT",
+            "priory abbot [DIR] retire ID",
+            "priory abbot [DIR] resume ID",
+        ],
+        about: "say publishes TEXT as a message to the abbot ID: a wake of its message already running hears it, else it starts a wake, through the abbot's triage. retire turns off every trigger of the abbot but its messages, and keeps its journal. resume turns them back on. Every runner applies a retire or resume as it reads the log.",
+        flags: &[],
+    },
+    Command {
         verb: "schedules",
         summary: "Prints each schedule trigger with its next firing",
         usage: &["priory schedules [DIR] [--json]"],

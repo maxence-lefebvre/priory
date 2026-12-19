@@ -7,8 +7,11 @@
     "check": "node build.mjs --check && oxlint --deny-warnings . && node test.mjs"
   },
   "devDependencies": {
+    "@storybook/react-vite": "11.0.7",
     "esbuild": "0.28.2",
-    "oxlint": "1.94.0"
+    "oxlint": "1.94.0",
+    "storybook": "11.0.7",
+    "vite": "8.4.4"
   },
   "dependencies": {
     "@tanstack/react-query": "5.107.1",

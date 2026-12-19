@@ -112,6 +112,8 @@ pub const JOURNAL_PRUNED: &str = "priory.journal.pruned";
 pub const JOURNAL_COUNTED: &str = "priory.journal.counted";
 /// A person turns autopilot on or off, for every runner.
 pub const AUTOPILOT_SET: &str = "priory.autopilot.set";
+/// A person retires or resumes an abbot, for every runner.
+pub const ABBOT_SET: &str = "priory.abbot.set";
 /// A person adds, edits or removes an operational step of a batch's runbook.
 pub const RUNBOOK_STEP: &str = "priory.runbook.step";
 /// A person adds or removes a gate between two steps of a batch's runbook.
@@ -1588,7 +1590,12 @@ impl Observed {
     }
 }
 
-fn task_requested(name: &str, trigger: &Trigger, source: &Message, key: String) -> Message {
+pub(crate) fn task_requested(
+    name: &str,
+    trigger: &Trigger,
+    source: &Message,
+    key: String,
+) -> Message {
     let mut data = json!({
         "workflow": trigger.workflow,
         "key": key,

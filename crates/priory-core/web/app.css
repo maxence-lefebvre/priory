@@ -1132,12 +1132,12 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 /* Abbot panel (DESIGN.md, Abbot panel) */
 .face { width: 24px; height: 24px; flex: none; border-radius: var(--radius-md); background: var(--raised); display: inline-flex; align-items: center; justify-content: center; font: 600 13px/1 var(--font-ui); color: var(--text-2); object-fit: cover; }
 .face.l { width: 40px; height: 40px; font-size: 20px; }
-.ahead { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; align-items: start; padding: var(--space-4) var(--gutter); }
-.ahead h1 { margin: 0; font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
+.abhead { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; align-items: start; padding: var(--space-4) var(--gutter); }
+.abhead h1 { margin: 0; font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
 .aname { display: flex; flex-direction: column; gap: 2px; font: 400 var(--type-small) var(--font-ui); }
 .aname p { margin: 0; }
 .acount { color: var(--count); font-weight: 600; }
-.ahead .seg.two { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; max-width: 320px; }
+.abhead .seg.two { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; max-width: 320px; }
 .ah { display: flex; justify-content: space-between; align-items: baseline; margin: 0; padding: var(--space-6) var(--gutter) 8px; font: 600 var(--type-caption) var(--font-ui); color: var(--text-2); }
 .abbot .rows > .row:last-child { border-bottom: 1px solid var(--line); }
 .abbot .row > .ico:first-child { grid-row: 1 / 3; margin-top: 2px; color: var(--text-2); }

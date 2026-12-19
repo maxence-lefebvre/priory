@@ -1964,6 +1964,22 @@ while its own is unread. Subject: `autopilot`.
 { "until": "2026-11-25T07:00:00Z", "level": "high", "lanes": [] }
 ```
 
+### `priory.abbot.set`
+
+A person retires or resumes an abbot with `priory abbot retire` or `resume`. Each runner applies
+it in log order, and the last one wins. It is recorded as `refused` when `abbot` is missing or
+empty, or `retired` is not a boolean. Subject: `abbot:<id>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `abbot` | string | The abbot's id |
+| `retired` | boolean | `true` to retire it, `false` to resume it |
+| `person` | string or null | Who ran the command |
+
+```json
+{ "abbot": "lookout", "retired": true, "person": null }
+```
+
 ## Run grants
 
 A runner publishes a grant once a cloud run's session starts with `[cloud] gateway = true`, and

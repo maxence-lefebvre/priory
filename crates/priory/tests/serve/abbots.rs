@@ -193,3 +193,61 @@ fn an_avatar_swapped_after_load_is_checked_again_on_each_read() {
     assert_eq!(parent.0, 404, "{}", parent.1);
     assert!(!parent.1.contains("<svg"), "{}", parent.1);
 }
+
+#[test]
+fn a_message_posted_or_said_to_an_abbot_starts_one_wake_that_hears_each_one() {
+    let mut setup = with_abbot("abbot-say");
+    let address = setup.start(&["serve", &setup.factory()]);
+    let say = |abbot: &str| setup.priory(&["abbot", &setup.factory(), "say", abbot, "Ready?"]);
+
+    let posted = post(
+        &address,
+        "/api/abbots/bonjour/say",
+        "",
+        r#"{"text":"Ready?"}"#,
+    );
+    let unknown = post(&address, "/api/abbots/wren/say", "", r#"{"text":"Ready?"}"#);
+    let blank = post(&address, "/api/abbots/bonjour/say", "", r#"{"text":" "}"#);
+    let again = say("bonjour");
+    let usage = setup.priory(&["abbot", &setup.factory(), "say", "bonjour"]);
+    let nobody = say("wren");
+    succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+
+    assert_eq!(posted.0, 200, "{}", posted.1);
+    assert_eq!(
+        serde_json::from_str::<Value>(&posted.1).unwrap()["ok"],
+        "said to abbot bonjour, on task key abbot:bonjour"
+    );
+    assert_eq!(unknown.0, 404, "{}", unknown.1);
+    assert_eq!(
+        (blank.0, blank.1.contains("the message is empty")),
+        (400, true)
+    );
+    succeeded(&again);
+    assert!(!usage.status.success());
+    assert!(
+        String::from_utf8_lossy(&nobody.stderr).contains("no abbot wren"),
+        "{nobody:?}"
+    );
+    let db = setup.db();
+    let wakes: Vec<(String, String)> = db
+        .prepare("SELECT key, trigger FROM tasks")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        wakes,
+        [("abbot:bonjour".to_owned(), "abbot-bonjour".to_owned())]
+    );
+    let heard: i64 = db
+        .query_row(
+            "SELECT count(*) FROM journal_entries WHERE trigger = 'abbot-bonjour' AND kind = 'heard'
+               AND body = '\"Ready?\"'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(heard, 2);
+}

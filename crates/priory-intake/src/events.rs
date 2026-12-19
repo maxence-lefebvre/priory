@@ -2037,6 +2037,19 @@ pub struct AutopilotSet {
     pub lanes: Option<Vec<String>>,
 }
 
+/// A person retires or resumes an abbot with `priory abbot retire` or `resume`. Every runner
+/// applies it in log order, and the last one wins.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AbbotSet {
+    /// The abbot's id.
+    pub abbot: String,
+    /// `true` to retire it, `false` to resume it.
+    pub retired: bool,
+    /// Who ran the command, from `USER`.
+    pub person: Option<String>,
+}
+
 /// A person adds, edits or removes an operational step of a batch's runbook, with `priory runbook`.
 /// An add names no `step`: its id is `s` and the last 6 hex digits of the message's id. An edit names
 /// `step` and no `after`. A removal names `step` with `remove` true, and removes its gates too.

@@ -86,9 +86,19 @@ CREATE TABLE IF NOT EXISTS abbot_notices (
 PRAGMA user_version = 202;
 ";
 
+// Each abbot a person retired, as the newest `priory.abbot.set` on the log left it.
+pub(super) const SCHEMA_203: &str = "CREATE TABLE IF NOT EXISTS abbot_states (
+  abbot   TEXT PRIMARY KEY,
+  retired INTEGER NOT NULL,
+  at      TEXT NOT NULL,
+  message TEXT NOT NULL
+);
+PRAGMA user_version = 203;
+";
+
 // The tracker items each task here and each runner's claim is about, and how and when each
 // claim's task ended, so a second request of one subject joins or settles under any key.
-pub(super) const SCHEMA_203: &str = "CREATE TABLE IF NOT EXISTS task_subjects (
+pub(super) const SCHEMA_204: &str = "CREATE TABLE IF NOT EXISTS task_subjects (
   task    INTEGER NOT NULL,
   subject TEXT NOT NULL,
   PRIMARY KEY (task, subject)
@@ -106,5 +116,5 @@ CREATE TABLE IF NOT EXISTS claim_ends (
   decided_by TEXT,
   ended      TEXT
 );
-PRAGMA user_version = 203;
+PRAGMA user_version = 204;
 ";
