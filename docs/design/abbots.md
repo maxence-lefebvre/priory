@@ -297,7 +297,7 @@ The first version's standing task, shared session and per-trigger journals are d
    a message is never deduped or ignored; resume turns the triggers back on.
    Later: the 30-minute window a message wake stays asleep after its reply.
 5. **The panel.** Partly built: the Control room's Needs you, Closed and Watching, and the
-   Conversation from its items. The budget meter, state, workers, wakes, the message box and the
+   Conversation from its `note` replies and open asks. The budget meter, state, workers, wakes, the message box and the
    Herdr sidebar's Abbots list wait for the slices that serve them.
 6. **Projects.** `[projects]`, the project label and journal, the plan document and its daily wake.
 7. **The lead as an abbot.**
