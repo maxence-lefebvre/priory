@@ -120,7 +120,7 @@ fn an_abbots_panel_lists_only_its_labelled_items_and_its_svg_avatar_runs_no_scri
     assert_eq!(panel["state"], "asleep");
     assert_eq!(
         panel["spend"],
-        json!({ "today": 0.0, "day": null, "hour": 0.0, "burn": null, "rate": null, "workers": 0 })
+        json!({ "today": 0.0, "day": null, "hour": 0.0, "burn": null, "rate": null, "workers": 0, "unpriced": false })
     );
     assert_eq!(unknown.0, 404, "{}", unknown.1);
     let (head, body) = avatar;
