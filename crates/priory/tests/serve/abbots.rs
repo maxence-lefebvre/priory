@@ -133,3 +133,45 @@ fn head_and_body(address: &str, path: &str) -> (String, String) {
     let (head, body) = response.split_once("\r\n\r\n").unwrap();
     (head.to_owned(), body.to_owned())
 }
+
+#[test]
+fn an_avatar_swapped_after_load_is_checked_again_on_each_read() {
+    let mut setup = with_abbot("abbots-avatar-swap");
+    setup.seed();
+    let avatar = setup.dir.join("factory/abbots/bonjour.svg");
+    let secret = setup.dir.join("secret.svg");
+    fs::write(&secret, SVG).unwrap();
+    let address = setup.start(&["serve", &setup.factory()]);
+    let path = "/api/abbots/bonjour/avatar";
+
+    let served = get(&address, path, Some(TOKEN));
+    fs::remove_file(&avatar).unwrap();
+    std::os::unix::fs::symlink(&secret, &avatar).unwrap();
+    let linked = get(&address, path, Some(TOKEN));
+    fs::remove_file(&avatar).unwrap();
+    let made = harness::command("mkfifo").arg(&avatar).status().unwrap();
+    assert!(made.success());
+    let fifo = get(&address, path, Some(TOKEN));
+    fs::remove_file(&avatar).unwrap();
+    fs::write(&avatar, format!("<svg>{}</svg>", " ".repeat(65 * 1024))).unwrap();
+    let big = get(&address, path, Some(TOKEN));
+    let elsewhere = setup.dir.join("elsewhere");
+    fs::rename(setup.dir.join("factory/abbots"), &elsewhere).unwrap();
+    fs::write(elsewhere.join("bonjour.svg"), SVG).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, setup.dir.join("factory/abbots")).unwrap();
+    let parent = get(&address, path, Some(TOKEN));
+
+    assert_eq!(served.0, 200, "{}", served.1);
+    assert_eq!(linked.0, 404, "{}", linked.1);
+    assert!(
+        linked.1.contains("outside the factory folder"),
+        "{}",
+        linked.1
+    );
+    assert_eq!(fifo.0, 404, "{}", fifo.1);
+    assert!(fifo.1.contains("not a regular file"), "{}", fifo.1);
+    assert_eq!(big.0, 404, "{}", big.1);
+    assert!(big.1.contains("over the 64 KB limit"), "{}", big.1);
+    assert_eq!(parent.0, 404, "{}", parent.1);
+    assert!(!parent.1.contains("<svg"), "{}", parent.1);
+}

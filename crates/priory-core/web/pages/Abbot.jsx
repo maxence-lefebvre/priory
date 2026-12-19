@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Face } from "../components/Face.jsx";
 import { Icon, Tile } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
+import { Segmented } from "../components/Segmented.jsx";
 import { Time } from "../components/Text.jsx";
 import { useDesk, useKeptTasks, usePageReads } from "../hooks/useData.js";
 import { VIEWS, automationLine, conversation, keepView, keptView, needsLine, nextLabel } from "../abbots.js";
@@ -47,9 +48,7 @@ const Header = memo(function Header({ panel, view, onPick }) {
         <span className={count ? "acount" : "t-muted"}>{needsLine(count)}</span>
         {panel.description ? <p className="t-muted">{panel.description}</p> : null}
       </div>
-      <div className="seg two" role="radiogroup" aria-label="View">
-        {VIEWS.map(([name, label]) => <button key={name} type="button" role="radio" aria-checked={view === name} onClick={() => onPick(name)}>{label}</button>)}
-      </div>
+      <Segmented className="seg two" label="View" options={VIEWS} value={view} onPick={onPick} />
     </div>
   );
 });

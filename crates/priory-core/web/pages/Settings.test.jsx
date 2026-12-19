@@ -46,6 +46,14 @@ test("Appearance checks the document's mode and theme, and draws two previews of
   assert.match(html, /<div class="previews" aria-hidden="true" inert="">/);
 });
 
+test("Appearance's Mode is one tab stop, on the checked mode, named by its heading", () => {
+  const html = renderToStaticMarkup(<Appearance />);
+  const group = html.match(/<div class="seg" role="radiogroup"[^>]*>(.*?)<\/div>/);
+  assert.ok(group[0].includes('aria-labelledby="mode-label"'), group[0]);
+  const stops = [...group[1].matchAll(/tabindex="(-?\d)"[^>]*>(\w+)</g)].map(([, index, name]) => [name, index]);
+  assert.deepEqual(stops, [["System", "-1"], ["Light", "-1"], ["Dark", "0"]]);
+});
+
 test("a pick sets the document's mode or theme and keeps both", (t) => {
   t.after(() => Object.assign(root.dataset, { mode: "dark", theme: "ink" }));
   pick("theme", "abbey");

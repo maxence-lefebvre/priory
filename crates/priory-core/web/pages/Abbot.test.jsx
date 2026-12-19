@@ -17,6 +17,7 @@ const { cache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { abbot } = await import("../reads/abbots.js");
 const { conversation, keepView, keptView } = await import("../abbots.js");
+const { roved } = await import("../components/Segmented.jsx");
 
 const HOSTILE = '<img src=x onerror="alert(1)">';
 const ASK = { kind: "ask", id: 4, task: 1, key: "schedule:standup@2026-12-18T06:00:00Z", step: "implement", what: "Post the summary to the team channel?", since: "2026-12-18T06:05:00Z" };
@@ -41,7 +42,7 @@ test("the control room shows the count, the ask, what closed with how many more,
   assert.match(html, /href="\/tasks\/3"/);
   assert.match(html, /<a class="mono" href="\/journals\/standup">standup<\/a>/);
   assert.match(html, /Weekdays at 07:00/);
-  assert.match(html, /role="radio" aria-checked="true">Control room</);
+  assert.match(html, /role="radio" aria-checked="true" tabindex="0">Control room</);
   assert.doesNotMatch(html, /<img src=x/, "an agent's text renders as text");
 });
 
@@ -59,7 +60,7 @@ test("the conversation, kept by this browser, lists its items oldest first with 
   keepView("conversation");
   assert.equal(keptView(), "conversation");
   const html = draw(t, FULL);
-  assert.match(html, /role="radio" aria-checked="true">Conversation</);
+  assert.match(html, /role="radio" aria-checked="true" tabindex="0">Conversation</);
   const closed = html.indexOf("&lt;img src=x");
   const open = html.indexOf("Post the summary");
   assert.ok(closed > 0 && open > closed, "the closed item, older, comes first");
@@ -86,4 +87,18 @@ test("More lists each abbot with its face before Runbooks", (t) => {
   t.after(() => cache.clear());
   const html = renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size: "compact", layout: { tabs: [] }, abbots: [{ id: "bonjour", name: "Bonjour", avatar: null }] }}><More /></Place.Provider></QueryClientProvider>);
   assert.match(html, /<a href="\/abbots\/bonjour"><span class="face " aria-hidden="true">B<\/span>Bonjour<span class="chev">.*<a href="\/runbooks">/);
+});
+
+test("the view switch is one tab stop, and the arrow keys, Home and End move the choice", (t) => {
+  kept.clear();
+  const html = draw(t, FULL);
+  assert.equal(html.match(/role="radio"[^>]*tabindex="0"/g).length, 1, "only the checked option is a tab stop");
+  assert.match(html, /aria-checked="false" tabindex="-1">Conversation</);
+  assert.equal(roved("ArrowRight", 0, 2), 1);
+  assert.equal(roved("ArrowDown", 1, 2), 0, "it wraps past the last option");
+  assert.equal(roved("ArrowLeft", 0, 2), 1, "it wraps past the first option");
+  assert.equal(roved("ArrowUp", 1, 2), 0);
+  assert.equal(roved("Home", 1, 2), 0);
+  assert.equal(roved("End", 0, 2), 1);
+  assert.equal(roved("Enter", 0, 2), null, "another key moves nothing");
 });

@@ -2,6 +2,7 @@
 import { memo, useEffect, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
 import { KeysBox } from "../components/KeysSheet.jsx";
+import { Segmented } from "../components/Segmented.jsx";
 import { useStore } from "../hooks/useData.js";
 import { PUSH_KINDS, confirmPush, saveKinds } from "../push.js";
 import { KEPT_KINDS, api, post } from "../session.js";
@@ -42,7 +43,7 @@ const THEMES = [
   ["parchment", "Parchment", "Parchment and iron-gall ink, rubric red and lapis."],
   ["abbey", "Abbey", "Vellum, lapis and gold, rubric red."],
 ];
-const MODES = ["system", "light", "dark"];
+const MODES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
 
 /** Sets the mode or the theme of the whole document, and keeps both on this device. */
 export function pick(name, value) {
@@ -70,8 +71,7 @@ export const Appearance = memo(function Appearance() {
     <div className="scroll"><div className="screen">
       <h1>Appearance</h1>
       <h2 id="mode-label">Mode</h2>
-      <div className="seg" role="radiogroup" aria-labelledby="mode-label">{MODES.map((value) =>
-        <button type="button" key={value} role="radio" aria-checked={mode === value ? "true" : "false"} onClick={() => choose("mode", value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div>
+      <Segmented options={MODES} value={mode} onPick={(value) => choose("mode", value)} labelledBy="mode-label" />
       <h2 id="theme-label">Theme</h2>
       <div className="themes" role="radiogroup" aria-labelledby="theme-label">{THEMES.map(([key, name, line]) =>
         <div key={key} className="theme" role="radio" tabIndex={0} aria-checked={theme === key ? "true" : "false"} aria-label={name} onClick={() => choose("theme", key)} onKeyDown={(event) => pickKey(event, () => choose("theme", key))}>

@@ -340,6 +340,7 @@ fn added(factory: &Factory, add: &Add, screened: bool) -> Result<Published, Refu
         [first, rest @ ..] if rest.iter().all(|repo| repo == first) => Some(first.clone()),
         _ => None,
     };
+    person_labels(&add.labels)?;
     let request = quick(factory, add, repo)?;
     let bus = open(factory)?;
     if let [key] = &keys[..] {
@@ -747,6 +748,11 @@ impl Request {
         &self.relates
     }
 
+    /// The task's labels, each `key=value`.
+    pub fn labels(&self) -> &[String] {
+        &self.labels
+    }
+
     pub fn key(&self) -> &str {
         &self.key
     }
@@ -894,6 +900,7 @@ pub fn run(factory: &Factory, request: &Request, nonce: Option<&str>) -> Result<
 
 /// As `run`, once the `pre` script of `triggers/cli.toml`, if any, let the request through.
 pub fn run_screened(factory: &Factory, request: &Request) -> Result<Published, String> {
+    person_labels(&request.labels)?;
     requested(factory, request, None, true)
 }
 
@@ -1005,6 +1012,19 @@ pub fn labels(flags: &[String]) -> Result<filters::Labels, String> {
     Ok(labels)
 }
 
+/// As `labels`, for flags a person typed: it refuses the `abbot` key, which only an abbot's own
+/// triggers set, so no other task lands on an abbot's page.
+pub fn person_labels(flags: &[String]) -> Result<filters::Labels, String> {
+    let labels = labels(flags)?;
+    if labels.contains_key(priory_factory::abbots::LABEL) {
+        return Err(format!(
+            "--label {} is reserved: only an abbot's own triggers set it",
+            priory_factory::abbots::LABEL
+        ));
+    }
+    Ok(labels)
+}
+
 fn open(factory: &Factory) -> Result<Box<dyn Log>, String> {
     let bus = log::open(factory.log()).map_err(|error| error.to_string())?;
     bus.declare(&intake::output())
@@ -1022,6 +1042,18 @@ fn publish(bus: &dyn Log, message: &Message) -> Result<(), String> {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn only_a_persons_labels_refuse_the_abbot_key() {
+        let flags = ["abbot=bonjour".to_owned()];
+
+        // `adopt` carries a trigger's labels through `labels`, so its stamp stays.
+        assert_eq!(labels(&flags).unwrap()["abbot"], "bonjour");
+        assert_eq!(
+            person_labels(&flags).unwrap_err(),
+            "--label abbot is reserved: only an abbot's own triggers set it"
+        );
+    }
 
     fn arguments() -> impl Strategy<Value = Vec<String>> {
         let word = prop_oneof![

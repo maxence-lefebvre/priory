@@ -240,6 +240,73 @@ fn a_pick_whose_request_names_a_repo_outside_owner_slash_name_is_refused_and_cha
     );
 }
 
+/// A pick that requests a task labelled `abbot=bonjour`.
+fn stamped() -> serde_json::Value {
+    bonjour(json!({ "Take": {
+        "workflow": "implement", "key": "eng-2409", "text": "Fix it", "repo": "owner/repo",
+        "labels": ["abbot=bonjour"]
+    } }))
+}
+
+#[test]
+fn a_pick_on_an_abbots_report_requests_a_task_with_that_abbots_label() {
+    let setup = asleep_on_a_labelled_report(
+        "report-own-abbot",
+        &stamped(),
+        json!({ "abbot": "bonjour" }),
+    );
+
+    let picked = setup.priory(&["report", "pick", PICK, "Take", "--expected", "1"]);
+
+    assert!(picked.status.success(), "{picked:?}");
+    setup.until("tasks", |rows| rows.len() == 2);
+    let tasks: serde_json::Value =
+        serde_json::from_slice(&setup.priory(&["tasks", "--json"]).stdout).unwrap();
+    let made = tasks["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|task| task["key"] == "cli:eng-2409")
+        .expect("the pick requested its task");
+    assert_eq!(made["labels"]["abbot"], "bonjour");
+}
+
+#[test]
+fn a_pick_that_sets_another_abbots_label_is_refused_and_requests_nothing() {
+    let cases = [
+        ("report-no-abbot", json!({}), "belongs to no abbot"),
+        (
+            "report-other-abbot",
+            json!({ "abbot": "wren" }),
+            "belongs to the abbot wren",
+        ),
+    ];
+    for (name, labels, reason) in cases {
+        let setup = asleep_on_a_labelled_report(name, &stamped(), labels);
+
+        let picked = setup.priory(&["report", "pick", PICK, "Take", "--expected", "1"]);
+
+        let said = String::from_utf8_lossy(&picked.stderr);
+        assert!(!picked.status.success(), "{name}: {picked:?}");
+        assert!(
+            said.contains(&format!(
+                "its request sets abbot=bonjour, but this report's task {reason}"
+            )),
+            "{name}: {said}"
+        );
+        assert!(
+            requested_tasks(&setup)
+                .iter()
+                .all(|key| key != "cli:eng-2409")
+        );
+        let pick = &shown(&setup)["sections"][0]["rows"][0]["pick"];
+        assert_eq!(
+            [&pick["chosen"], &pick["applied"]],
+            [&json!(null), &json!(null)]
+        );
+    }
+}
+
 /// A pick that requests a task, both under `PICK` and under a second pick id in another section.
 fn twice_requested() -> serde_json::Value {
     let mut report = bonjour(json!({ "Take": {

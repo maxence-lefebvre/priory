@@ -103,7 +103,7 @@ fn view_add(
     if let Some(missing) = crate::relate::missing(db, &add.relates)? {
         return Ok(Err(missing));
     }
-    let labels = match priory_intake::request::labels(&add.labels) {
+    let labels = match priory_intake::request::person_labels(&add.labels) {
         Ok(labels) => labels,
         Err(refused) => return Ok(Err(refused)),
     };
