@@ -116,7 +116,18 @@ pub(crate) fn renamed(
         return Ok(());
     }
     // Every runner and view reads the move, so each renames its own copy of who owns the key.
-    for table in ["tasks", "claims", "remote_task_submissions"] {
+    for table in ["task_subjects", "claim_subjects"] {
+        tx.execute(
+            &format!("UPDATE OR IGNORE {table} SET subject = ?2 WHERE subject = ?1"),
+            params![from, to],
+        )?;
+    }
+    for table in [
+        "tasks",
+        "claims",
+        "claim_subjects",
+        "remote_task_submissions",
+    ] {
         tx.execute(
             &format!(
                 "UPDATE OR IGNORE {table} SET key = ?2 || substr(key, length(?1) + 1)
@@ -255,12 +266,25 @@ pub(crate) fn route_in(
     // A review event goes to its review task first, even when an older task is keyed by its PR.
     // A comment's task request joins the task its comment reached, or one that owns its pull request.
     let feedback = route::feedback(message, factory);
+    let subjects = crate::subjects::of(message);
+    let mut joining = None;
     let (keyed, owners) = match (route::requests(message), route::review(message)) {
         (true, _) if feedback => (
             keyed(tx, resources.first())?,
             joined(tx, message, &resources)?,
         ),
-        (true, _) => (keyed(tx, resources.first())?, Vec::new()),
+        (true, _) => {
+            let by_key = keyed(tx, resources.first())?;
+            let by_subject = match by_key {
+                Some(_) => None,
+                None => crate::subjects::active(tx, &subjects)?,
+            };
+            let by_subject = by_subject.map(|(task, subject, key)| {
+                joining = Some(format!("joined: {subject} is active as {key}"));
+                task
+            });
+            (by_key.or(by_subject), Vec::new())
+        }
         (false, Some(review)) => (keyed(tx, Some(&review))?, owners(tx, &resources)?),
         (false, None) => (None, owners(tx, &resources)?),
     };
@@ -289,6 +313,10 @@ pub(crate) fn route_in(
             (keyed.as_ref().map(|task| task.id), "withdrew")
         }
         Decision::Create(new) => {
+            let repeat = match new.again {
+                true => None,
+                false => crate::subjects::settles(tx, &new.subjects)?,
+            };
             tx.execute(
                 "INSERT INTO tasks
                    (key, workflow, step, state, band, lane, team, project, lane_derived, trigger, source, repo, entered, tldr, intervention, lead,
@@ -327,6 +355,21 @@ pub(crate) fn route_in(
                 ],
             )?;
             let id = tx.last_insert_rowid();
+            crate::subjects::created(tx, id, &new.subjects)?;
+            // A repeat of a subject that ended done runs nothing: its task ends as it is created.
+            if let Some(reason) = repeat {
+                tx.execute(
+                    "UPDATE tasks SET state = 'done', reason = ?2 WHERE id = ?1",
+                    params![id, reason],
+                )?;
+                tx.execute(
+                    "INSERT INTO owns (task, resource) VALUES (?1, ?2)",
+                    params![id, new.key],
+                )?;
+                record(tx, message, Some(id), "settled", None)?;
+                crate::keep_busy::routed(tx, message, Some(id))?;
+                return Ok(settled);
+            }
             if new.staged {
                 tx.execute("INSERT INTO staged_tasks (task) VALUES (?1)", [id])?;
             }
@@ -429,6 +472,12 @@ pub(crate) fn route_in(
         None
     };
     let seq = record(tx, message, task, outcome, outbox)?;
+    if let Some(line) = joining.filter(|_| outcome == "kept") {
+        tx.execute(
+            "UPDATE inbox SET reason = ?2 WHERE seq = ?1",
+            params![seq, line],
+        )?;
+    }
     if outcome == "ignored"
         && let Some(line) = crate::tools::unheard(tx, message)?
     {

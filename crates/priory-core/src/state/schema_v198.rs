@@ -85,3 +85,23 @@ CREATE TABLE IF NOT EXISTS abbot_notices (
 );
 PRAGMA user_version = 202;
 ";
+
+// The tracker items each task here and each runner's claim is about, and how and when each
+// claim's task ended, so a second request of one subject joins or settles under any key.
+pub(super) const SCHEMA_203: &str = "CREATE TABLE IF NOT EXISTS task_subjects (
+  task    INTEGER NOT NULL,
+  subject TEXT NOT NULL,
+  PRIMARY KEY (task, subject)
+);
+CREATE INDEX IF NOT EXISTS task_subjects_by_subject ON task_subjects (subject);
+CREATE TABLE IF NOT EXISTS claim_subjects (
+  key     TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  PRIMARY KEY (key, subject)
+);
+CREATE INDEX IF NOT EXISTS claim_subjects_by_subject ON claim_subjects (subject);
+ALTER TABLE claims ADD COLUMN outcome TEXT;
+ALTER TABLE claims ADD COLUMN decided_by TEXT;
+ALTER TABLE claims ADD COLUMN ended TEXT;
+PRAGMA user_version = 203;
+";

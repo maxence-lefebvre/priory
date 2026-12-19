@@ -471,6 +471,13 @@
       "additionalProperties": false,
       "description": "A request for a task. Only this message creates a task.",
       "properties": {
+        "again": {
+          "description": "True from `priory request --again`: the request starts a task even when its subject's last\ntask ended done. Absent otherwise.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "auto_answer": {
           "anyOf": [
             {
@@ -664,6 +671,16 @@
           "description": "True from `priory trigger try`: no irreversible step of the task runs, whatever its\ntrigger says. Absent otherwise.",
           "type": [
             "boolean",
+            "null"
+          ]
+        },
+        "subjects": {
+          "description": "The tracker items the task is about, such as `linear:ENG-7`: a second request that shares\none joins the active task or settles against the last one. Absent from older binaries, and\nfor a key that names no tracker item.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
             "null"
           ]
         },

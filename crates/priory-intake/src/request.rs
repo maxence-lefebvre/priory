@@ -88,6 +88,12 @@ pub struct Request {
     /// The outside session that added the task.
     #[serde(skip)]
     session: Option<String>,
+    /// Starts a fresh task even when the last task of its subject ended done.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    again: bool,
+    /// The tracker items its key or `issue` names, once resolved against the factory.
+    #[serde(skip)]
+    subjects: Vec<String>,
 }
 
 pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
@@ -96,7 +102,7 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
     let (mut reason, mut until, mut if_closed) = (None, None, None);
     let (mut after, mut merge, mut relates) = (vec![], vec![], vec![]);
     let mut labels = vec![];
-    let mut blockers = false;
+    let (mut blockers, mut again) = (false, false);
     let mut positional = vec![];
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -137,6 +143,10 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
                 blockers = true;
                 continue;
             }
+            "--again" => {
+                again = true;
+                continue;
+            }
             _ => {
                 positional.push(arg);
                 continue;
@@ -175,6 +185,8 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
         text,
         batch: None,
         session: None,
+        again,
+        subjects: Vec::new(),
     };
     Some((dir, request))
 }
@@ -728,6 +740,8 @@ fn quick(factory: &Factory, add: &Add, repo: Option<String>) -> Result<Request, 
         text: add.text.clone(),
         batch: None,
         session: add.session.clone(),
+        again: false,
+        subjects: Vec::new(),
     };
     check(factory, &request)?;
     Ok(request)
@@ -895,6 +909,21 @@ impl Request {
         &self.key
     }
 
+    /// The request with the tracker items its key and `issue` name, such as `linear:ENG-7` for
+    /// `--key ENG-7` in a factory that watches team `ENG`.
+    fn resolved(&self, factory: &Factory) -> Request {
+        let issue = self.issue.as_ref().map(|issue| format!("linear:{issue}"));
+        let subjects = [Some(self.key.as_str()), issue.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter_map(|key| crate::subjects::resolve(factory, key))
+            .collect();
+        Request {
+            subjects,
+            ..self.clone()
+        }
+    }
+
     /// The new task's key: the given key when it names a GitHub issue or pull request, so the task
     /// subscribes to it, else `cli:` and the given key.
     pub fn task_key(&self) -> String {
@@ -1025,6 +1054,8 @@ pub fn adopt(
         text: format!("Adopted {repo}#{number}: {title} {url}"),
         batch: None,
         session: None,
+        again: false,
+        subjects: Vec::new(),
     };
     run(factory, &request, None)?;
     Ok(request.key)
@@ -1049,6 +1080,7 @@ fn requested(
     screened: bool,
 ) -> Result<Published, String> {
     check(factory, request)?;
+    let request = &request.resolved(factory);
     let key = request.task_key();
     let name = match nonce {
         None => format!("{REQUESTED}:{}:{key}:{}", key.len(), request.text),
@@ -1126,6 +1158,16 @@ fn task(request: &Request, key: &str, source: &Message) -> Message {
     }
     if let Some(session) = &request.session {
         data["session"] = json!(session);
+    }
+    let mut subjects = request.subjects.clone();
+    subjects.extend(crate::subjects::of_key(key));
+    subjects.sort();
+    subjects.dedup();
+    if !subjects.is_empty() {
+        data["subjects"] = json!(subjects);
+    }
+    if request.again {
+        data["again"] = json!(true);
     }
     Message::new(TASK_REQUESTED, data)
         .id(task_id(source))

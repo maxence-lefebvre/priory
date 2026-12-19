@@ -174,8 +174,10 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   the process tree, and runs the script on a thread of its own. Off Linux, where the daemon cannot
   read the process, it refuses an add from inside a run. In the pane of an abbot's wake, it starts the abbot's worker, labelled
   `abbot=<id>` ([abbots.md](abbots.md#wakes)). See [cli.md](../intake/cli.md).
-- `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--hold <reason> [CONDITION]...] <text>`:
-  asks for a task with a key of your own, and every field as a flag. Runs the `pre` script of
+- `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--hold <reason> [CONDITION]...] <text>`:
+  asks for a task with a key of your own, and every field as a flag. A request about an issue
+  whose active task has another key joins that task, and `--again` runs one whose last task ended
+  done. Runs the `pre` script of
   `triggers/cli.toml` first, if it has one. See [cli.md](../intake/cli.md).
 - `priory adopt [DIR] TRIGGER [PR...]`: parks a task on each open pull request of a comment or
   review trigger's `author` that no task owns in any state and whose head branch no active

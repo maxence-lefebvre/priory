@@ -65,7 +65,8 @@ with `"triggers": ["agent-label"]`, then this request:
     "band": "today",
     "lane": null,
     "trigger": "agent-label",
-    "source": "2674a560-8df6-5f05-b644-5ac1b1df8158"
+    "source": "2674a560-8df6-5f05-b644-5ac1b1df8158",
+    "subjects": ["github:cli/cli#15066"]
   },
   "links": []
 }
@@ -86,6 +87,36 @@ with `"triggers": ["agent-label"]`, then this request:
 
 The message id is the UUIDv5 of `factory.task.requested:{trigger}:{source}`, where `source` is the
 source event's id.
+
+## Subjects
+
+A request's `subjects` name the tracker items its task is about, such as `linear:ENG-7`. The key
+says which events are the same work; the subjects say which issue that work is for. So
+`cli:ENG-7` and `linear:ENG-7` stay two keys, and their one subject joins them.
+[ADR 0007](../adr/0007-a-tasks-subjects-join-its-requests-under-any-key.md) says why.
+
+| Source | `subjects` |
+| ------ | ---------- |
+| GitHub or Linear trigger | the key, when it names an issue or pull request: `github:owner/name#42`, `linear:ENG-7` |
+| `priory request` | the tracker item `--key` names: `github:owner/name#42`, `linear:ENG-7`, or a bare `ENG-7` or `cli:ENG-7` when a Linear trigger watches team `ENG`, or names no team. And `linear:<id>` for `--issue <id>` |
+| `priory add` | the issue its text links |
+| keep-busy pick | its item's request's, else the item's key |
+| any other | none |
+
+The daemon reads them in three places:
+
+1. **Routing.** A request whose key no active task has joins the active task about one of its
+   subjects, as a second request of a key does. Its inbox row reads
+   `joined: linear:ENG-7 is active as cli:ENG-7`. In a factory of several runners, the runner that
+   holds the subject joins it (see [runners.md](../daemon/runners.md#claims)).
+2. **Settling.** A new task whose subject's last task ended done, or was dropped by its workflow,
+   ends `done` as it is created, with no run, no ask and the reason
+   `settled: linear:ENG-7 ended done as cli:ENG-7 on 2026-12-18`. A last task that failed, or that a
+   person dropped, settles nothing. `priory request --again` skips the settle.
+3. **The keep-busy picker** passes over an item whose subject an active task has (see
+   [runs.md](../daemon/runs.md#keep-busy)).
+
+A request without `subjects`, such as one from a build before them, joins and settles nothing.
 
 ## Fields the trigger sets
 

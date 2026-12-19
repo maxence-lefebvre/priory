@@ -229,6 +229,7 @@ pub(crate) fn handle(
                     message.data["generation"].as_i64()
                 ],
             )?;
+            crate::subjects::held(tx, &message.data)?;
             renew(tx, text("runner"), message.time)?;
             // A build before held states sends none: another runner's task then shows no state.
             if text("runner") != me && message.data.get("state").is_some() {
@@ -804,7 +805,9 @@ fn requested(
             owner.hold != Hold::Ended && Some(owner.runner.as_str()) == trace.runner.as_deref()
         })
     };
-    if crate::state::keyed(tx, Some(&key))?.is_some() {
+    let subjects = crate::subjects::of(message);
+    let joins_here = crate::subjects::active(tx, &subjects)?.is_some();
+    if joins_here || crate::state::keyed(tx, Some(&key))?.is_some() {
         // A key this runner holds needs no settle: its claim tells the others.
         if let Some(me) = trace.runner.as_deref()
             && !held_here(owner(tx, &key)?)
@@ -818,6 +821,10 @@ fn requested(
         && let Some(picker) = message.data["runner"].as_str()
         && Some(picker) != trace.runner.as_deref()
     {
+        return Ok(Some("elsewhere"));
+    }
+    // Another key's active claim of one of its subjects owns it: its runner joins it there.
+    if crate::subjects::claimed(tx, &key, &subjects)?.is_some() {
         return Ok(Some("elsewhere"));
     }
     match owner(tx, &key)? {
@@ -851,7 +858,13 @@ fn requested(
             else {
                 return Ok(Some(UNACCEPTED));
             };
-            claim(tx, me, &key, &message.id.to_string())?;
+            claim(
+                tx,
+                me,
+                &key,
+                &message.id.to_string(),
+                &message.data["subjects"],
+            )?;
             Ok(Some("claiming"))
         }
     }
@@ -899,9 +912,22 @@ fn watched_elsewhere(tx: &Transaction, message: &Message, key: &str) -> rusqlite
     )
 }
 
-/// Publishes this runner's claim of `key` for its request `request`.
-fn claim(tx: &Transaction, me: &str, key: &str, request: &str) -> rusqlite::Result<()> {
-    let claim = json!({ "key": key, "runner": me, "request": request });
+/// Publishes this runner's claim of `key` for its request `request`, about the request's
+/// `subjects` when it names any.
+fn claim(
+    tx: &Transaction,
+    me: &str,
+    key: &str,
+    request: &str,
+    subjects: &Value,
+) -> rusqlite::Result<()> {
+    let mut claim = json!({ "key": key, "runner": me, "request": request });
+    if subjects
+        .as_array()
+        .is_some_and(|subjects| !subjects.is_empty())
+    {
+        claim["subjects"] = subjects.clone();
+    }
     let id = format!("claim/{request}/{me}");
     send(tx, &stamped(CLAIMED, claim, &id).subject(key))
 }
@@ -1076,27 +1102,30 @@ fn offer(
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut keys: BTreeMap<String, Vec<(String, Labels)>> = BTreeMap::new();
+    let mut keys: BTreeMap<String, Vec<(String, Labels, Value)>> = BTreeMap::new();
     for (id, key, data) in waiting {
-        let labels = labels(&serde_json::from_str(&data).unwrap_or_default());
-        keys.entry(key).or_default().push((id, labels));
+        let data: Value = serde_json::from_str(&data).unwrap_or_default();
+        let labels = labels(&data);
+        keys.entry(key)
+            .or_default()
+            .push((id, labels, data["subjects"].clone()));
     }
     for (key, requests) in keys {
         let accepted = me.and_then(|me| {
-            let (id, _) = requests
+            let (id, _, subjects) = requests
                 .iter()
-                .find(|(_, labels)| refusal(factory, me, labels, at).is_none())?;
-            Some((me, id))
+                .find(|(_, labels, _)| refusal(factory, me, labels, at).is_none())?;
+            Some((me, id, subjects))
         });
-        if let Some((me, id)) = accepted {
-            claim(tx, me, &key, id)?;
+        if let Some((me, id, subjects)) = accepted {
+            claim(tx, me, &key, id, subjects)?;
             tx.execute(
                 "UPDATE inbox SET outcome = 'claiming', reason = NULL WHERE id = ?1",
                 [id],
             )?;
             continue;
         }
-        let labels: Vec<_> = requests.into_iter().map(|(_, labels)| labels).collect();
+        let labels: Vec<_> = requests.into_iter().map(|(_, labels, _)| labels).collect();
         tx.execute(
             "UPDATE inbox SET reason = ?2
              WHERE subject = ?1 AND outcome = 'unaccepted' AND reason IS NOT ?2",
@@ -1275,6 +1304,10 @@ fn claimed(
         crate::state::record(tx, message, None, "refused", None)?;
         return Ok(Vec::new());
     }
+    if claim.from.is_none() && claim.fresh && crate::subjects::loses(tx, key, request, data)? {
+        crate::state::record(tx, message, None, "refused", None)?;
+        return Ok(Vec::new());
+    }
     if !trace.factory.runners.contains_key(runner) || !wins(&claim, held.as_ref()) {
         crate::state::record(tx, message, None, "refused", None)?;
         // A copy here whose own claim lost can never run: the log gives its key to another runner.
@@ -1324,6 +1357,7 @@ fn claimed(
             }
         ],
     )?;
+    crate::subjects::won(tx, key, data)?;
     // The request, then each later one of the key that no task here took, and each one no filter
     // let this runner claim, are this task's.
     let mut pending: Vec<String> = tx
@@ -1765,10 +1799,15 @@ pub(crate) fn tick(
             continue;
         }
         let spec = spec.unwrap_or(Value::Null);
-        let held = json!({
+        let mut held = json!({
             "key": key, "runner": me, "hold": hold.as_str(), "generation": generation, "spec": spec,
             "state": said.state, "step": said.step, "changed": said.changed,
         });
+        if hold == Hold::Ended {
+            let (outcome, by) = crate::subjects::ended(&tx, task)?;
+            held["outcome"] = json!(outcome);
+            held["by"] = json!(by);
+        }
         send(&tx, &Message::new(HELD, held).subject(&key).time(now))?;
         tx.execute(
             "UPDATE claims SET published = ?2, published_generation = ?3 WHERE key = ?1",

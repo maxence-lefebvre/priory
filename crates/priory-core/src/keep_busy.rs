@@ -464,6 +464,18 @@ fn skipped(
     if let Some(task) = active {
         return Ok(Some(Skip::Other(format!("task {task} has its key"))));
     }
+    let subjects = subjects(item);
+    if let Some((task, subject, key)) = crate::subjects::active(db, &subjects)? {
+        return Ok(Some(Skip::Other(format!(
+            "task {} has its subject: {subject} is active as {key}",
+            task.id
+        ))));
+    }
+    if let Some((key, runner, subject)) = crate::subjects::claimed(db, &item.key, &subjects)? {
+        return Ok(Some(Skip::Other(format!(
+            "{subject} is active as {key} on runner {runner}"
+        ))));
+    }
     let open: Option<String> = db
         .query_row(
             "SELECT pull_requests.resource FROM pull_requests
@@ -623,7 +635,22 @@ fn request(factory: &Factory, item: &Item, band: &str, zone: Zone, run: Run) -> 
         data["workflow"] = json!(workflow);
     }
     data["picked"] = json!(true);
+    let subjects = subjects(item);
+    if !subjects.is_empty() {
+        data["subjects"] = json!(subjects);
+    }
     data
+}
+
+/// The tracker items an item is about: its request's, else the item's own key, for an item a
+/// build before subjects filled.
+fn subjects(item: &Item) -> Vec<String> {
+    let given = item.request["subjects"].as_array().into_iter().flatten();
+    let mut subjects: Vec<String> = given.filter_map(Value::as_str).map(str::to_owned).collect();
+    if subjects.is_empty() {
+        subjects.extend(priory_intake::subjects::of_key(&item.key));
+    }
+    subjects
 }
 
 /// The agent a request's workflow starts with.
