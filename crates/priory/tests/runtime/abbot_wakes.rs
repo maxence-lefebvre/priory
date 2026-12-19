@@ -482,13 +482,23 @@ fn a_worker_a_wake_adds_carries_the_abbots_label_and_only_its_workflows() {
 #[test]
 fn a_runs_add_whose_pre_script_is_slow_and_calls_the_daemon_holds_up_no_tick() {
     let mut setup = lookout("abbot-slow-pre");
-    let cli = "source = \"cli\"\nrepo = \"owner/repo\"\nworkflow = \"implement\"\n\n[pre]\nargv = [\"scripts/pre\"]\ntimeout = \"10s\"\n";
+    let env = [
+        "PRIORY_HOME",
+        "PRIORY_DB",
+        "PRIORY_PROC",
+        "PRIORY_CGROUP",
+        "HERDR_BUS_DB",
+    ];
+    let cli = format!(
+        "source = \"cli\"\nrepo = \"owner/repo\"\nworkflow = \"implement\"\n\n[pre]\nargv = [\"scripts/pre\"]\ntimeout = \"10s\"\nenv = {env:?}\n"
+    );
     fs::write(setup.dir.join("factory/triggers/cli.toml"), cli).unwrap();
     // A loop that ran the script would answer its `todo add` only once the timeout killed it.
+    let called = setup.dir.join("pre-called");
     let script = format!(
-        "#!/bin/sh\ncat >/dev/null\nPRIORY_HOME='{}' '{}' todo add 'asked from pre' || exit 1\nsleep 4\n",
-        setup.dir.join("home").display(),
+        "#!/bin/sh\ncat >/dev/null\n'{}' todo add 'asked from pre' >'{}' 2>&1 || exit 1\nsleep 4\n",
         env!("CARGO_BIN_EXE_priory"),
+        called.display(),
     );
     let pre = setup.dir.join("factory/scripts/pre");
     fs::create_dir_all(pre.parent().unwrap()).unwrap();
@@ -516,7 +526,11 @@ fn a_runs_add_whose_pre_script_is_slow_and_calls_the_daemon_holds_up_no_tick() {
 
     assert!(todo.status.success(), "{todo:?}");
     assert!(answered < Duration::from_secs(2), "{answered:?}");
-    assert!(added.status.success(), "{added:?}");
+    let said = fs::read_to_string(&called).unwrap_or_default();
+    assert!(
+        added.status.success(),
+        "{added:?}, and the script's call said {said:?}"
+    );
     assert!(
         !String::from_utf8_lossy(&added.stderr).contains("warning"),
         "{added:?}"
