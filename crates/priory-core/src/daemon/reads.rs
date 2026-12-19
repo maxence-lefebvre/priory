@@ -320,7 +320,7 @@ fn take_line(
         )),
         Ok(Input::Deliver(line)) => Ok((replied(deliver::act(db, &line)?), None)),
         Ok(Input::Add(line)) => {
-            let added = match adder(db, peer)? {
+            let added = match adder(db, peer, line.run.as_deref())? {
                 Ok(adder) => add(db, &line.add, adder, trace, counter)?,
                 Err(refused) => Err(refused),
             };
@@ -330,7 +330,7 @@ fn take_line(
             let call = &line.outside;
             let reply = match OutsideTool::parse(&call.tool) {
                 Some(OutsideTool::Add) => match crate::outside::request(call) {
-                    Ok(request) => match adder(db, peer)? {
+                    Ok(request) => match adder(db, peer, None)? {
                         Ok(adder) => add(db, &request, adder, trace, counter)?,
                         Err(refused) => Err(refused),
                     },

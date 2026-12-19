@@ -188,8 +188,8 @@ pub(crate) fn tail(tx: &Transaction, task: i64, event: bool) -> rusqlite::Result
 }
 
 /// The newest triage entry of journal `journal` since its digest, newer than `since` (Unix ms), for
-/// alert `alert`, a task key, that is still open: it led to `act` or `ask`, the newest earlier wake
-/// of the alert did not fail or stop, and a worker that wake started is still active. A closed one
+/// alert `alert`, a task key, that is still open: it led to `act` or `ask`, the wake of this runner
+/// that wrote it did not fail or stop, and a worker that wake started is still active. A closed one
 /// is for the triage to read in the journal.
 fn open_alert(
     db: &Connection,
@@ -197,6 +197,7 @@ fn open_alert(
     alert: &str,
     task: i64,
     since: i64,
+    runner: Option<&str>,
 ) -> rusqlite::Result<Option<String>> {
     let after = digest(db, journal)?.map_or(-1, |digest| digest.covers);
     db.query_row(
@@ -208,11 +209,12 @@ fn open_alert(
              SELECT 1 FROM tasks AS wake
                JOIN relations ON relations.other = wake.id AND relations.kind = 'relates'
                JOIN tasks AS worker ON worker.id = relations.task
-             WHERE wake.id = (SELECT max(id) FROM tasks WHERE key = ?2 AND id != ?3)
+             WHERE wake.id = json_extract(body, '$.wake') AND wake.key = ?2 AND wake.id != ?3
+               AND journal_entries.runner IS ?6
                AND wake.state NOT IN ('failed', 'dropped')
                AND worker.state NOT IN ('done', 'failed', 'dropped'))
          ORDER BY seq IS NULL DESC, seq DESC, rowid DESC LIMIT 1",
-        params![journal, alert, task, since, after],
+        params![journal, alert, task, since, after, runner],
         |row| row.get(0),
     )
     .optional()
@@ -253,7 +255,15 @@ pub(crate) fn repeated(
     let Ok(caller) = journals::caller_of(&tx, admission.task, factory)? else {
         return Ok(false);
     };
-    let Some(entry) = open_alert(&tx, &journal, &caller.key, admission.task, since)? else {
+    let Some(entry) = open_alert(
+        &tx,
+        &journal,
+        &caller.key,
+        admission.task,
+        since,
+        trace.runner.as_deref(),
+    )?
+    else {
         return Ok(false);
     };
     journals::count(&tx, &caller, &entry)?;
@@ -292,6 +302,7 @@ pub(crate) fn triaged(
         "summary": arguments["summary"],
         "alert": caller.key,
         "trigger": caller.trigger,
+        "wake": task,
     });
     if let Err(why) = journals::queue(tx, trace, &caller, true, "triage", &body)? {
         eprintln!(
@@ -350,7 +361,7 @@ mod tests {
         let text = tail(&tx, 1, false).unwrap().unwrap();
         let read = started.elapsed();
         let started = Instant::now();
-        let open = open_alert(&tx, "abbot-lookout", "slack:1", 1, 0).unwrap();
+        let open = open_alert(&tx, "abbot-lookout", "slack:1", 1, 0, None).unwrap();
         let deduped = started.elapsed();
 
         eprintln!("tail of {ENTRIES} entries: {read:?}; open alert lookup: {deduped:?}");

@@ -3652,8 +3652,8 @@ fn add(args: Vec<String>) -> ExitCode {
         return usage();
     };
     // The daemon reads which run sent it from the process, so an abbot's worker carries its label.
-    if priory_runtime::peer::run_marker().is_some() {
-        return add_from_run(&add);
+    if let Some(marker) = priory_runtime::peer::run_marker() {
+        return add_from_run(&add, &marker);
     }
     let Some(factory) = load(&dir) else {
         return ExitCode::FAILURE;
@@ -3681,8 +3681,9 @@ fn add(args: Vec<String>) -> ExitCode {
 }
 
 /// `priory add` inside a run: the daemon publishes it, and refuses it when it cannot tell the run.
-fn add_from_run(add: &request::Add) -> ExitCode {
-    let line = serde_json::json!({ "add": add }).to_string();
+/// The line names `marker`, which off Linux is all the daemon can know of the run.
+fn add_from_run(add: &request::Add, marker: &str) -> ExitCode {
+    let line = serde_json::json!({ "add": add, "run": marker }).to_string();
     let replied =
         runtime::call_for_run(&runtime::home(), &runtime::envelope(&line), runtime::REPLY)
             .and_then(|reply| {

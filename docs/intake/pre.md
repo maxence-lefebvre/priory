@@ -204,6 +204,7 @@ script dropped, changed or failed on, each beside its share (see
 | Schedules | the intake, once per firing |
 | Webhook deliveries: GitHub, Linear, Sentry, CloudWatch, Honeycomb, Figma, Intercom | the server that took the delivery |
 | `priory request` and `priory add`, through `triggers/cli.toml` | the command itself, before it publishes anything (see [cli.md](cli.md#the-pre-script)) |
+| `priory add` inside a run, through `triggers/cli.toml` | the daemon, on a thread of its own, so no tick waits on the script |
 
 `POST /api/request`, the MCP `add` tool, the web and Herdr Add controls, report picks, the Slack
 shortcut and `priory batch add` publish a `cli` request without running the script.

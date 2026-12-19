@@ -64,6 +64,7 @@ fn sorted(outcome: &str) -> serde_json::Value {
 }
 
 /// The entries of Lookout's journal that every runner applied, oldest first: kind, body and count.
+/// A body leaves out `wake`, the id of the task that wrote it, which `wakes_of` reads.
 fn entries(setup: &Setup) -> Vec<(String, serde_json::Value, i64)> {
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
     db.prepare(
@@ -73,11 +74,11 @@ fn entries(setup: &Setup) -> Vec<(String, serde_json::Value, i64)> {
     .unwrap()
     .query_map([], |row| {
         let body: String = row.get(1)?;
-        Ok((
-            row.get(0)?,
-            serde_json::from_str(&body).unwrap(),
-            row.get(2)?,
-        ))
+        let mut body: serde_json::Value = serde_json::from_str(&body).unwrap();
+        if let Some(body) = body.as_object_mut() {
+            body.remove("wake");
+        }
+        Ok((row.get(0)?, body, row.get(2)?))
     })
     .unwrap()
     .collect::<Result<_, _>>()
@@ -273,6 +274,55 @@ fn an_alert_whose_worker_is_still_on_it_starts_no_second_triage() {
 }
 
 #[test]
+fn three_repeats_of_an_alert_whose_worker_is_still_on_it_start_no_second_triage() {
+    let setup = acted_with_a_worker("abbot-repeat-thrice", LOOKOUT);
+
+    for count in 2..=4 {
+        setup.publish(&woken(1));
+        settled(&setup, |entries| {
+            entries.first().is_some_and(|entry| entry.2 == count)
+        });
+    }
+
+    let journal = entries(&setup);
+    let triages = journal.iter().filter(|entry| entry.0 == "triage").count();
+    assert_eq!((triages, journal[0].2), (1, 4), "{journal:?}");
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let wakes: Vec<(String, i64)> = db
+        .prepare(
+            "SELECT state, (SELECT count(*) FROM runs WHERE task = tasks.id) FROM tasks
+             WHERE key = 'github:owner/repo#1' ORDER BY id",
+        )
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(wakes.len(), 4, "{wakes:?}");
+    assert!(
+        wakes[1..]
+            .iter()
+            .all(|wake| *wake == ("done".to_owned(), 0)),
+        "{wakes:?}"
+    );
+    let wrote: i64 = db
+        .query_row(
+            "SELECT json_extract(body, '$.wake') FROM journal_entries WHERE kind = 'triage'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let first: i64 = db
+        .query_row(
+            "SELECT min(id) FROM tasks WHERE key = 'github:owner/repo#1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(wrote, first);
+}
+
+#[test]
 fn an_open_alert_older_than_dedupe_for_starts_a_second_triage() {
     let lookout = format!("{LOOKOUT}dedupe_for = \"1s\"\n");
     let setup = acted_with_a_worker("abbot-repeat-expired", &lookout);
@@ -427,6 +477,56 @@ fn a_worker_a_wake_adds_carries_the_abbots_label_and_only_its_workflows() {
         )
         .unwrap();
     assert_eq!(abbot.as_deref(), Some("lookout"));
+}
+
+#[test]
+fn a_runs_add_whose_pre_script_is_slow_and_calls_the_daemon_holds_up_no_tick() {
+    let mut setup = lookout("abbot-slow-pre");
+    let cli = "source = \"cli\"\nrepo = \"owner/repo\"\nworkflow = \"implement\"\n\n[pre]\nargv = [\"scripts/pre\"]\ntimeout = \"10s\"\n";
+    fs::write(setup.dir.join("factory/triggers/cli.toml"), cli).unwrap();
+    // A loop that ran the script would answer its `todo add` only once the timeout killed it.
+    let script = format!(
+        "#!/bin/sh\ncat >/dev/null\nPRIORY_HOME='{}' '{}' todo add 'asked from pre' || exit 1\nsleep 4\n",
+        setup.dir.join("home").display(),
+        env!("CARGO_BIN_EXE_priory"),
+    );
+    let pre = setup.dir.join("factory/scripts/pre");
+    fs::create_dir_all(pre.parent().unwrap()).unwrap();
+    fs::write(&pre, script).unwrap();
+    fs::set_permissions(&pre, fs::Permissions::from_mode(0o755)).unwrap();
+    setup.calls(&[sorted("act"), ask(), ask()]);
+    setup.publish(&woken(1));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+    let session = setup.rows("runs")[1][4].clone();
+    let mut add = setup.command(env!("CARGO_BIN_EXE_priory"));
+    add.args(["add", "--workflow", "implement", "--repo", "owner/repo"])
+        .arg(setup.dir.join("factory"))
+        .arg("Find out why checkout fails.");
+
+    let started = Instant::now();
+    let pane = setup.in_pane(&session, &add);
+    let adding = std::thread::spawn(move || pane.output());
+    std::thread::sleep(Duration::from_secs(1));
+    let asked = Instant::now();
+    let todo = setup.priory(&["todo", "add", "asked from the test"]);
+    let answered = asked.elapsed();
+    let added = adding.join().unwrap();
+    let took = started.elapsed();
+
+    assert!(todo.status.success(), "{todo:?}");
+    assert!(answered < Duration::from_secs(2), "{answered:?}");
+    assert!(added.status.success(), "{added:?}");
+    assert!(
+        !String::from_utf8_lossy(&added.stderr).contains("warning"),
+        "{added:?}"
+    );
+    assert!(took < Duration::from_secs(9), "{took:?}");
+    let listed = setup.priory(&["todo", "list"]);
+    assert!(
+        String::from_utf8_lossy(&listed.stdout).contains("asked from pre"),
+        "{listed:?}"
+    );
 }
 
 #[test]

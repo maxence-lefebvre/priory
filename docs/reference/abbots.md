@@ -38,11 +38,13 @@ Schema: [`config/abbot.json`](../schemas/config/abbot.json).
 - **Triage.** The first step of each wake's workflow is a triage step: a model step with exactly
   the outcomes `ignore`, `note`, `act` and `ask`, run by an agent that sets its own `model` and is
   not the abbot's. `ignore` and `note` lead to `done`. Priory appends one entry of kind `triage`
-  for the result, with the `outcome`, the `summary`, the `alert` (the task's key) and the `trigger`.
+  for the result, with the `outcome`, the `summary`, the `alert` (the task's key), the `trigger`
+  and the `wake` (the task's id on the runner that wrote it).
 - **A repeated alert.** Before a wake of a trigger other than a schedule starts its triage, Priory
   looks for a `triage` entry since the digest and within `dedupe_for` whose `alert` is the wake's
-  key and whose outcome is `act` or `ask`. The alert counts as open while a worker of the earlier
-  wake is still active, and that wake did not fail or stop. Then the wake ends `done` with no run,
+  key and whose outcome is `act` or `ask`. The alert counts as open while a worker of the entry's
+  `wake` is still active, and that wake did not fail or stop. A wake that ended this way writes no
+  entry, so every later repeat finds the same one. Then the wake ends `done` with no run,
   and that entry's `count` goes up by one. Any other repeat runs its triage, which reads the
   closed alert in the journal.
 - **Daily compaction.** Priory adds a schedule trigger `abbot-<id>-compact` at `compact_at`, every
@@ -56,7 +58,8 @@ Schema: [`config/abbot.json`](../schemas/config/abbot.json).
   `abbot=<id>` and relates to the wake. It takes only a workflow of `workflows`, and refuses
   `--intervention` and `--auto-answer`. Inside any run, `priory add` goes through the daemon,
   which reads the run from the process tree, so unsetting `PRIORY_SESSION` changes nothing. The
-  daemon refuses an add from a run's process whose run it cannot find.
+  daemon refuses an add from a run's process whose run it cannot find. Off Linux, where the daemon
+  cannot read the process, it refuses every add from inside a run.
 - **Reserved names.** `priory check` refuses a trigger or workflow file named `abbot-...`, and the
   factory loads without it: the prefix names abbots' journals and compactions.
 

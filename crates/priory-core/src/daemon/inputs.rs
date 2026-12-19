@@ -9,6 +9,7 @@ pub(super) fn apply(
     counter: Option<&embed::Counter>,
     kit: crate::kit::Current<'_>,
     searching: &Sender<search::Asked>,
+    adds: &mut Adds,
 ) -> Result<(), Error> {
     // A search writes nothing, so it needs no call id.
     if let Ok(call) = serde_json::from_str::<Call>(&calls::inner(&line.text))
@@ -17,6 +18,9 @@ pub(super) fn apply(
         let _ = searching.send((call, line.applied));
         return Ok(());
     }
+    let Some(line) = adds.start(db, line, trace)? else {
+        return Ok(());
+    };
     let (reply, kill) = take(db, &line.text, line.peer, trace, counter, kit)?;
     let _ = line.applied.send(reply);
     kill.inspect(|tmux| runtime::kill(tmux));
@@ -390,174 +394,6 @@ pub(super) fn hold(
         }
     }
     Ok(listening)
-}
-
-/// `POST /api/request`'s line: `{"add": {...}}`.
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct AddLine {
-    pub(super) add: priory_intake::request::Add,
-}
-
-/// Who sent an add line: a person, or a run of task `task`, with the abbot whose label it carries.
-pub(super) enum Adder {
-    Person,
-    Run { task: i64, abbot: Option<String> },
-}
-
-/// Who sent an add line from `peer`, read from its process, which the agent cannot change. `Err`
-/// refuses a line from a run's process whose run the daemon cannot find, which is never a person's.
-pub(super) fn adder(db: &Connection, peer: Peer) -> Result<Result<Adder, String>, Error> {
-    let Some(marker) = peer::refusal(peer) else {
-        return Ok(Ok(Adder::Person));
-    };
-    let session = match peer::session_of(peer) {
-        Ok(Some(session)) => session,
-        Ok(None) => {
-            return Ok(Err(format!(
-                "add refused: it comes from inside a run ({marker}), and the daemon cannot tell which run"
-            )));
-        }
-        Err(why) => return Ok(Err(format!("add refused: {why}"))),
-    };
-    let run = db
-        .query_row(
-            "SELECT runs.task, json_extract(tasks.labels, '$.abbot') FROM runs
-             JOIN tasks ON tasks.id = runs.task
-             WHERE runs.session = ?1 ORDER BY runs.id DESC LIMIT 1",
-            [&session],
-            |row| {
-                Ok(Adder::Run {
-                    task: row.get(0)?,
-                    abbot: row.get(1)?,
-                })
-            },
-        )
-        .optional()?;
-    Ok(run.ok_or_else(|| {
-        format!("add refused: it comes from the pane of session {session}, which no run has")
-    }))
-}
-
-/// Publishes `add` as `priory add` does, then takes in one pass of the log, so the reply names the
-/// task and what the request did once the pass reached it: `{"key": ..., "id": ..., "outcome": ...}`,
-/// with no id when no active task has the key. A repeated text adds `error`, which says nothing was
-/// added, in place of `outcome`. A run's add is screened as `priory add` is, and an abbot's wake
-/// adds a worker of the abbot; `warning` and `held` say what its `pre` script did.
-pub(super) fn add(
-    db: &mut Connection,
-    add: &priory_intake::request::Add,
-    adder: Adder,
-    trace: &Trace,
-    counter: Option<&embed::Counter>,
-) -> Result<Result<String, String>, Error> {
-    use priory_intake::request::{self, Published, Refused};
-    if let Some(missing) = crate::relate::missing(db, &add.relates)? {
-        return Ok(Err(missing));
-    }
-    let published = match adder {
-        Adder::Person => request::add(trace.factory, add).map(|key| Published {
-            key,
-            failed: None,
-            held: None,
-        }),
-        Adder::Run { abbot: None, .. } => request::add_screened(trace.factory, add),
-        // The relation tells the wake's later alerts that this worker is still on it.
-        Adder::Run {
-            task,
-            abbot: Some(abbot),
-        } => {
-            let mut worker = add.clone();
-            worker.relates.push(request::Relation {
-                kind: "relates".to_owned(),
-                task,
-            });
-            request::add_worker(trace.factory, &worker, &abbot)
-        }
-    };
-    let (key, error, failed, held) = match published {
-        Ok(published) => (published.key, None, published.failed, published.held),
-        Err(Refused::Invalid(refused)) => return Ok(Err(refused)),
-        Err(Refused::Repeated(key)) => {
-            let error = Refused::Repeated(key.clone()).to_string();
-            (key, Some(error), None, None)
-        }
-    };
-    let log = log::open(trace.factory.log())?;
-    let consumer = runners::consumer(trace.runner.as_deref());
-    // A request the log took but did not hand back yet: the loop takes it in later.
-    match take_in_request(&*log, &consumer, db, trace, counter, &key) {
-        Err(error) if !log::unreachable(&*error) => return Err(error),
-        _ => {}
-    }
-    let tx = db.transaction()?;
-    let id = state::owner(&tx, std::slice::from_ref(&key))?.map(|task| task.id);
-    drop(tx);
-    let mut reply = serde_json::json!({ "key": key, "id": id });
-    if let Some(failed) = failed {
-        reply["warning"] = serde_json::json!(failed);
-    }
-    if let Some(held) = held {
-        reply["held"] = serde_json::json!(held);
-    }
-    match error {
-        Some(error) => reply["error"] = serde_json::json!(error),
-        None => reply["outcome"] = serde_json::json!(added(db, &key)?),
-    }
-    Ok(Ok(reply.to_string()))
-}
-
-/// How long `add` takes in passes of the log before it answers without the request's task.
-const ADD_WAITS: Duration = Duration::from_secs(5);
-
-/// Takes in passes of the log until one handled the request for `key` or read the log to its end.
-/// One pass stops after `DRAIN` messages or `DRAIN_FOR`, which a busy machine spends on the
-/// messages ahead of the request.
-fn take_in_request(
-    bus: &dyn Log,
-    consumer: &str,
-    db: &mut Connection,
-    trace: &Trace,
-    counter: Option<&embed::Counter>,
-    key: &str,
-) -> Result<(), Error> {
-    let until = Instant::now() + ADD_WAITS;
-    while !take_in(bus, consumer, db, trace, counter)?
-        && added(db, key)?.is_none()
-        && Instant::now() < until
-    {}
-    Ok(())
-}
-
-/// Takes in one pass of the log, and publishes what is queued only when the pass read it to its end,
-/// since the rest of the log may overrule it. Returns whether it read the log to its end.
-fn take_in(
-    bus: &dyn Log,
-    consumer: &str,
-    db: &mut Connection,
-    trace: &Trace,
-    counter: Option<&embed::Counter>,
-) -> Result<bool, Error> {
-    let ended = drain_some(bus, consumer, db, trace, counter, false, &mut |_| Ok(()))?;
-    if ended {
-        runners::flush(db, bus)?;
-    }
-    Ok(ended)
-}
-
-/// What the newest request for `key` did: `created` its task, `said` its text to the task's agent,
-/// or `kept` it for the task's next run. None while the log has not handed it back.
-fn added(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
-    db.query_row(
-        "SELECT CASE WHEN outcome IN ('said', 'kept') THEN outcome
-           WHEN (SELECT outcome FROM inbox WHERE type = 'factory.task.requested' AND subject = ?1
-             ORDER BY seq DESC LIMIT 1) = 'created' THEN 'created' END
-         FROM inbox WHERE type = ?2 AND subject = ?1 ORDER BY seq DESC LIMIT 1",
-        rusqlite::params![key, priory_intake::request::REQUESTED],
-        |row| row.get(0),
-    )
-    .optional()
-    .map(Option::flatten)
 }
 
 #[cfg(test)]
