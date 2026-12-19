@@ -1,26 +1,50 @@
 //! A socket line's `add`. The loop decides who sent it and checks it, a thread of its own runs the
-//! `pre` script and publishes, and the loop replies, so no tick waits on a script.
+//! `pre` script and publishes, and the loop replies, so no tick waits on a script. At most
+//! `RUNNING` threads run at once, and the rest wait in turn.
 
 use super::*;
 use priory_intake::request::{self, Prepared, Published, Refused};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 
-/// The adds whose `pre` script runs on a thread of its own.
+/// How many adds run their `pre` script at once.
+const RUNNING: usize = 4;
+
+/// How long a stop waits for running adds before it ends their scripts, well inside the
+/// socket's 20 s stop window.
+const STOP_WAITS: Duration = Duration::from_secs(10);
+
+/// The adds that wait their turn or run their `pre` script on a thread of their own.
 #[derive(Default)]
 pub(super) struct Adds {
+    queued: VecDeque<Queued>,
     running: Vec<Running>,
+    stopping: bool,
 }
 
-/// An add whose thread runs its `pre` script, then publishes.
-struct Running {
+/// Who waits for an add's reply: the line that sent it, and each line that sent its call id again.
+struct Callers {
     call: Option<String>,
-    applied: Sender<String>,
+    applied: Vec<Sender<String>>,
+}
+
+/// An add that waits for a thread.
+struct Queued {
+    callers: Callers,
+    prepared: Prepared,
+}
+
+/// An add whose thread runs its `pre` script, then publishes, unless a stop cancels it first.
+struct Running {
+    callers: Callers,
+    cancel: Arc<script::Cancel>,
     done: JoinHandle<Result<Published, Refused>>,
 }
 
 impl Adds {
-    /// Starts `line` on a thread when it is an add, and gives back any other line. It also gives
-    /// back an add that `take` refuses or answered before, so `take` replies to it.
+    /// Starts `line` when it is an add, and gives back any other line. It also gives back an add
+    /// that `take` refuses or answered before, so `take` replies to it. A line that sends an
+    /// add's call id again while the add runs gets that add's reply.
     pub(super) fn start(
         &mut self,
         db: &mut Connection,
@@ -35,63 +59,155 @@ impl Adds {
             return Ok(Some(line));
         }
         if let Some(call) = &call {
+            if let Some(callers) = self.callers(call) {
+                callers.applied.push(line.applied);
+                return Ok(None);
+            }
             if calls::stored(db, call)?.is_some() {
                 return Ok(Some(line));
             }
+        }
+        if self.stopping {
+            not_applied(line)?;
+            return Ok(None);
+        }
+        if let Some(call) = &call {
             calls::take(db, call)?;
         }
+        let callers = Callers {
+            call,
+            applied: vec![line.applied],
+        };
         let prepared = match adder(db, line.peer, marker.as_deref())? {
             Ok(adder) => prepared(db, &add, adder, trace.factory)?,
             Err(refused) => Err(refused),
         };
         match prepared {
-            Ok(prepared) => self.running.push(Running {
-                call,
-                applied: line.applied,
-                done: std::thread::spawn(move || prepared.publish()),
-            }),
-            Err(refused) => answer(db, call.as_deref(), &line.applied, Err(refused))?,
+            Ok(prepared) => {
+                self.queued.push_back(Queued { callers, prepared });
+                self.run_queued();
+            }
+            Err(refused) => answer(db, &callers, Err(refused))?,
         }
         Ok(None)
     }
 
-    /// Replies to each add whose thread ended, and with `wait`, to every add once its thread ends.
+    /// Replies to each add whose thread ended, and starts queued adds in their place. The replies
+    /// share one `ADD_WAITS` of passes of the log, so a tick spends at most that on them.
     pub(super) fn finish(
         &mut self,
         db: &mut Connection,
         trace: &Trace,
         counter: Option<&embed::Counter>,
-        wait: bool,
     ) -> Result<(), Error> {
         let (ended, running) = std::mem::take(&mut self.running)
             .into_iter()
-            .partition::<Vec<_>, _>(|add| wait || add.done.is_finished());
+            .partition::<Vec<_>, _>(|add| add.done.is_finished());
         self.running = running;
+        self.run_queued();
+        let until = Instant::now() + ADD_WAITS;
         for add in ended {
-            let published = add.done.join().unwrap_or_else(|_| {
-                Err(Refused::Invalid(
-                    "the thread that ran its `pre` script panicked".to_owned(),
-                ))
-            });
-            let reply = reply_to(db, published, trace, counter)?;
-            answer(db, add.call.as_deref(), &add.applied, reply)?;
+            self.reply(db, add, trace, counter, until)?;
         }
         Ok(())
     }
+
+    /// Takes no more adds, waits up to `STOP_WAITS` for those running, then ends the scripts of
+    /// the rest. An add the stop kept from publishing answers `NOT_APPLIED` and forgets its call
+    /// id, so the client sends it again to the next daemon, which applies it once.
+    pub(super) fn stop(
+        &mut self,
+        db: &mut Connection,
+        trace: &Trace,
+        counter: Option<&embed::Counter>,
+    ) -> Result<(), Error> {
+        self.stopping = true;
+        for queued in std::mem::take(&mut self.queued) {
+            unapplied(db, &queued.callers)?;
+        }
+        let until = Instant::now() + STOP_WAITS;
+        while !self.running.is_empty() && Instant::now() < until {
+            self.finish(db, trace, counter)?;
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        for add in &self.running {
+            add.cancel.cancel();
+        }
+        for add in std::mem::take(&mut self.running) {
+            self.reply(db, add, trace, counter, Instant::now())?;
+        }
+        Ok(())
+    }
+
+    /// The callers of the queued or running add with the call id `call`.
+    fn callers(&mut self, call: &str) -> Option<&mut Callers> {
+        let queued = self.queued.iter_mut().map(|add| &mut add.callers);
+        let running = self.running.iter_mut().map(|add| &mut add.callers);
+        queued
+            .chain(running)
+            .find(|callers| callers.call.as_deref() == Some(call))
+    }
+
+    /// Starts queued adds while fewer than `RUNNING` run.
+    fn run_queued(&mut self) {
+        while self.running.len() < RUNNING
+            && let Some(Queued { callers, prepared }) = self.queued.pop_front()
+        {
+            let cancel = Arc::new(script::Cancel::default());
+            let cancelling = Arc::clone(&cancel);
+            self.running.push(Running {
+                callers,
+                cancel,
+                done: std::thread::spawn(move || prepared.publish(&cancelling)),
+            });
+        }
+    }
+
+    /// Waits for `add`'s thread, then replies to its callers, taking in passes of the log until
+    /// `until`.
+    fn reply(
+        &self,
+        db: &mut Connection,
+        add: Running,
+        trace: &Trace,
+        counter: Option<&embed::Counter>,
+        until: Instant,
+    ) -> Result<(), Error> {
+        let published = add.done.join().unwrap_or_else(|_| {
+            Err(Refused::Invalid(
+                "the thread that ran its `pre` script panicked".to_owned(),
+            ))
+        });
+        if add.cancel.cancelled() {
+            return unapplied(db, &add.callers);
+        }
+        let reply = reply_to(db, published, trace, counter, until)?;
+        answer(db, &add.callers, reply)
+    }
 }
 
-/// Stores `reply` for the call id `call`, then sends it.
-fn answer(
-    db: &Connection,
-    call: Option<&str>,
-    applied: &Sender<String>,
-    reply: Result<String, String>,
-) -> Result<(), Error> {
+/// Stores `reply` for the call id of `callers`, then sends it to each of them.
+fn answer(db: &Connection, callers: &Callers, reply: Result<String, String>) -> Result<(), Error> {
     let reply = serde_json::to_string(&reply).expect("a result serializes");
-    if let Some(call) = call {
+    if let Some(call) = &callers.call {
         calls::answered(db, call, &reply)?;
     }
-    let _ = applied.send(reply);
+    for applied in &callers.applied {
+        let _ = applied.send(reply.clone());
+    }
+    Ok(())
+}
+
+/// Forgets the call id of `callers`, which nothing applied, and tells each of them to send it again.
+fn unapplied(db: &Connection, callers: &Callers) -> Result<(), Error> {
+    if let Some(call) = &callers.call {
+        calls::untake(db, call)?;
+    }
+    let reply = serde_json::to_string(&Err::<String, _>(runtime::NOT_APPLIED))
+        .expect("a result serializes");
+    for applied in &callers.applied {
+        let _ = applied.send(reply.clone());
+    }
     Ok(())
 }
 
@@ -197,7 +313,10 @@ pub(super) fn add(
     counter: Option<&embed::Counter>,
 ) -> Result<Result<String, String>, Error> {
     match prepared(db, add, adder, trace.factory)? {
-        Ok(prepared) => reply_to(db, prepared.publish(), trace, counter),
+        Ok(prepared) => {
+            let published = prepared.publish(&script::Cancel::default());
+            reply_to(db, published, trace, counter, Instant::now() + ADD_WAITS)
+        }
         Err(refused) => Ok(Err(refused)),
     }
 }
@@ -233,12 +352,14 @@ fn prepared(
     Ok(prepared.map_err(|refused| refused.to_string()))
 }
 
-/// The reply `add` gives once `published` says what publishing did.
+/// The reply `add` gives once `published` says what publishing did, taking in passes of the log
+/// until `until`.
 fn reply_to(
     db: &mut Connection,
     published: Result<Published, Refused>,
     trace: &Trace,
     counter: Option<&embed::Counter>,
+    until: Instant,
 ) -> Result<Result<String, String>, Error> {
     let (key, error, failed, held) = match published {
         Ok(published) => (published.key, None, published.failed, published.held),
@@ -251,7 +372,7 @@ fn reply_to(
     let log = log::open(trace.factory.log())?;
     let consumer = runners::consumer(trace.runner.as_deref());
     // A request the log took but did not hand back yet: the loop takes it in later.
-    match take_in_request(&*log, &consumer, db, trace, counter, &key) {
+    match take_in_request(&*log, &consumer, db, trace, counter, &key, until) {
         Err(error) if !log::unreachable(&*error) => return Err(error),
         _ => {}
     }
@@ -275,9 +396,9 @@ fn reply_to(
 /// How long `add` takes in passes of the log before it answers without the request's task.
 const ADD_WAITS: Duration = Duration::from_secs(5);
 
-/// Takes in passes of the log until one handled the request for `key` or read the log to its end.
-/// One pass stops after `DRAIN` messages or `DRAIN_FOR`, which a busy machine spends on the
-/// messages ahead of the request.
+/// Takes in passes of the log until one handled the request for `key`, one read the log to its
+/// end, or `until` passed. One pass stops after `DRAIN` messages or `DRAIN_FOR`, which a busy
+/// machine spends on the messages ahead of the request.
 pub(super) fn take_in_request(
     bus: &dyn Log,
     consumer: &str,
@@ -285,11 +406,11 @@ pub(super) fn take_in_request(
     trace: &Trace,
     counter: Option<&embed::Counter>,
     key: &str,
+    until: Instant,
 ) -> Result<(), Error> {
-    let until = Instant::now() + ADD_WAITS;
-    while !take_in(bus, consumer, db, trace, counter)?
+    while Instant::now() < until
+        && !take_in(bus, consumer, db, trace, counter)?
         && added(db, key)?.is_none()
-        && Instant::now() < until
     {}
     Ok(())
 }

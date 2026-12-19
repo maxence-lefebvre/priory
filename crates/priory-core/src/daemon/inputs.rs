@@ -672,7 +672,16 @@ mod tests {
         let mut db = state::memory();
         let consumer = runners::consumer(None);
 
-        take_in_request(&bus, &consumer, &mut db, &trace, None, key).unwrap();
+        take_in_request(
+            &bus,
+            &consumer,
+            &mut db,
+            &trace,
+            None,
+            key,
+            Instant::now() + Duration::from_secs(5),
+        )
+        .unwrap();
 
         let tx = db.transaction().unwrap();
         let owner = state::owner(&tx, &[key.to_owned()]).unwrap();
