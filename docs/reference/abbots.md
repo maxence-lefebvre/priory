@@ -41,10 +41,13 @@ its workers. They count the same priced records as `priory costs` ([spend.md](..
   window, and the whole reading of a new window. The start of the current window counts as a
   reading of 0. Priory keeps each fresh reading it sees, and prices again when a new one arrives.
 - **With no rate.** With no reading in seven days, a rise of zero, or no priced spend, there is no
-  rate. A percent cap then holds nothing, and `spend.rate` is null. The account's own usage cap
+  rate. When no window's start anchors the readings, they also need a rise of 2 points or a span
+  of 6 hours. A percent cap then holds nothing, and `spend.rate` is null. `priory abbots` prints
+  `caps: no rate, percent caps hold nothing`, and the desk shows the line `abbot <id>: no rate,
+  percent caps hold nothing` for each such abbot until a rate prices its caps. The account's own usage cap
   still bounds the week. A stale reading adds no sample, so the rate covers the days up to the
   last fresh one.
-- **The breaker.** Past `burn`, Priory puts one ask on the abbot's newest task, such as `Lookout
+- **The breaker.** Past `burn`, Priory puts one ask on a task of its own, such as `Lookout
   spent 0.7% of the week in the last hour, over its 0.5% an hour. 4 wakes wait. Resume, or stay
   paused until 08:00?` The time is the start of the next budget day. While the ask is open, new
   wakes and workers wait with `waits: abbot <id> paused by its breaker, until a person answers its
@@ -52,6 +55,9 @@ its workers. They count the same priced records as `priory costs` ([spend.md](..
   - `resume` releases them. The breaker does not trip again for the next 60 minutes.
   - `stay paused until HH:MM` keeps them waiting until that time, then releases them by itself.
   - Nothing else releases it: spend that falls below `burn` does not.
+  - The ask's task carries the label `abbot=<id>` and never runs. It ends when the ask is
+    answered, so no other task's end withdraws the ask. When its task is cancelled, Priory asks
+    again on a new one, so a paused abbot always has its ask on the desk.
 - **What the caps hold.** Only a task's first run waits. A task already running, or between two
   turns, carries on.
 

@@ -286,7 +286,9 @@ The first version's standing task, shared session and per-trigger journals are d
 3. **Caps.** Built. `wake`, `workers`, `day` in dollars and in percent, `burn` and its ask. Tests:
    a worker's spend counts against its abbot's `day`; a burst over `burn` holds the lane and puts
    one ask; `resume` releases it; `stay paused` releases it at the named time; a second burst
-   puts no second ask.
+   puts no second ask; the ask outlives the abbot's tasks and a restart.
+   Later: a wake into a kept process passes no abbot cap; abbots require per-task agents, so none
+   reaches it today.
 4. **Messages and states.** The `abbot-<id>` trigger, `priory abbot say`, `retire` and `resume`.
    Tests: a message to a retired abbot starts a wake; a retired abbot's schedule fires nothing.
 5. **The panel.** Partly built: the Control room's Needs you, Closed and Watching, and the

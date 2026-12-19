@@ -2,6 +2,7 @@
 //! person, its items closed in the last 7 days, and its automations.
 
 pub(crate) mod caps;
+pub use caps::UNPRICED;
 pub(crate) mod wakes;
 
 use jiff::civil::Weekday;

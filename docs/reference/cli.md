@@ -671,9 +671,11 @@ includes schedule firings. After a blank line, it prints one line for each lane 
 `max_running`, such as `lane OSS/priory: 2 of 2 running; max_running 2 mon-fri 08:00-18:00, no
 cap outside`. Outside the window, the line reads `3 running, no cap now` or `3 of 6 running`.
 
-`priory abbots [DIR]` prints each abbot: its id, name, lane, how many of its items need you, how
-many it closed in the last 7 days, and its triggers, a schedule's with its next firing. With
-`--json`, each abbot carries its `state` and `spend` too ([serve.md](serve.md#abbots)).
+`priory abbots [DIR]` prints each abbot: its id, name, lane, state, spend today (`$1.20 of $4.00`
+with a `day` cap), how many of its items need you, how many it closed in the last 7 days, and its
+triggers, a schedule's with its next firing. When no rate prices a percent cap, it ends with `caps:
+no rate, percent caps hold nothing`. With `--json`, each abbot carries its `state` and `spend`,
+with `spend.unpriced` true in that case ([serve.md](serve.md#abbots)).
 
 `priory schedules [DIR]` prints each schedule trigger: its name, next firing, key, task and
 workflow.

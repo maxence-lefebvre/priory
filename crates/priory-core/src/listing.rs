@@ -2145,6 +2145,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
     let caps = [
         crate::spend::desk_lines(db)?,
         crate::starts::desk_lines(db)?,
+        crate::abbots::caps::desk_lines(db)?,
     ]
     .concat();
     Ok(json!({

@@ -51,6 +51,14 @@ struct Standing {
 }
 
 impl Standing {
+    /// Whether a percent cap is set while no rate prices it, so it holds nothing.
+    fn unpriced(&self, rate: Option<f64>) -> bool {
+        rate.is_none()
+            && [self.day, self.burn]
+                .iter()
+                .any(|amount| matches!(amount, Some(Amount::Percent(_))))
+    }
+
     fn dollars(amount: Option<Amount>, rate: Option<f64>) -> Option<f64> {
         match amount? {
             Amount::Dollars(dollars) => Some(dollars),
@@ -220,6 +228,7 @@ impl Ledger {
             "burn": Standing::dollars(standing.burn, self.rate).map(round),
             "rate": self.rate.map(round),
             "workers": standing.running,
+            "unpriced": standing.unpriced(self.rate),
         });
         (json!(state), spend)
     }
@@ -304,9 +313,15 @@ fn price(db: &Connection, book: &Book) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// The least rise, or span of readings, that prices a point when no window's start anchors them.
+const LEAST_RISE: f64 = 2.0;
+const LEAST_SPAN: SignedDuration = SignedDuration::from_hours(6);
+
 /// Where the readings in `samples`, oldest first, start counting, and how many points they rose
 /// from there: each step up within one window, and a new window's whole reading. The first
-/// window's start counts as a reading of 0 when it is after `since`.
+/// window's start counts as a reading of 0 when it is after `since`. Counting from the first
+/// reading instead, they need a rise of `LEAST_RISE` or a span of `LEAST_SPAN`: a first reading
+/// late in a priced step would price the point many times too cheap.
 fn rise(samples: &[(String, f64, Option<String>)], since: &str) -> Option<(String, f64)> {
     let (first_at, first_used, first_resets) = samples.first()?;
     let opened = first_resets
@@ -314,6 +329,7 @@ fn rise(samples: &[(String, f64, Option<String>)], since: &str) -> Option<(Strin
         .and_then(|resets| resets.parse::<Timestamp>().ok())
         .map(|resets| stamp(resets - WEEK))
         .filter(|opened| opened.as_str() >= since && opened < first_at);
+    let anchored = opened.is_some();
     let (from, mut rise) = match opened {
         Some(opened) => (opened, *first_used),
         None => (first_at.clone(), 0.0),
@@ -327,6 +343,16 @@ fn rise(samples: &[(String, f64, Option<String>)], since: &str) -> Option<(Strin
             false => *after,
         };
     }
+    let span = match (
+        first_at.parse::<Timestamp>(),
+        samples.last()?.0.parse::<Timestamp>(),
+    ) {
+        (Ok(first), Ok(last)) => last.duration_since(first),
+        _ => SignedDuration::ZERO,
+    };
+    if !anchored && rise < LEAST_RISE && span < LEAST_SPAN {
+        return None;
+    }
     Some((from, rise))
 }
 
@@ -339,6 +365,7 @@ pub(crate) fn tick(
     now: Timestamp,
 ) -> rusqlite::Result<()> {
     if factory.abbots.is_empty() {
+        db.execute("DELETE FROM abbot_notices", [])?;
         return Ok(());
     }
     let plan = Plan::of(factory);
@@ -350,6 +377,16 @@ pub(crate) fn tick(
     )?;
     let ledger = Ledger::read(db, &plan, now)?;
     let tx = db.transaction()?;
+    ask_again(&tx)?;
+    tx.execute("DELETE FROM abbot_notices", [])?;
+    for (id, standing) in &ledger.abbots {
+        if standing.unpriced(ledger.rate) {
+            tx.execute(
+                "INSERT INTO abbot_notices (abbot, line) VALUES (?1, ?2)",
+                params![id, format!("abbot {id}: {UNPRICED}")],
+            )?;
+        }
+    }
     for (id, standing) in &ledger.abbots {
         let Some(burn) = Standing::dollars(standing.burn, ledger.rate) else {
             continue;
@@ -370,7 +407,7 @@ pub(crate) fn tick(
 }
 
 /// Opens the breaker of the abbot `id`, which spent past `burn` in the last hour, and puts its one
-/// ask on its newest task.
+/// ask on a task of its own.
 fn trip(
     tx: &Transaction,
     plan: &Plan,
@@ -380,12 +417,12 @@ fn trip(
     now: Timestamp,
 ) -> rusqlite::Result<()> {
     let label = format!("$.{LABEL}");
-    let host: Option<i64> = tx.query_row(
-        "SELECT max(id) FROM tasks WHERE json_extract(labels, ?1) = ?2",
-        params![label, id],
+    let newest: Option<i64> = tx.query_row(
+        "SELECT max(id) FROM tasks WHERE json_extract(labels, ?1) = ?2 AND source IS NOT ?3",
+        params![label, id, HOST],
         |row| row.get(0),
     )?;
-    let Some(host) = host else {
+    let Some(newest) = newest else {
         return Ok(());
     };
     let waiting: i64 = tx.query_row(
@@ -417,18 +454,118 @@ fn trip(
         "{} {spent}. {wakes}. Resume, or stay paused until {offer}?",
         standing.name
     );
-    let name = format!("abbot-{id}-burn-{}", now.as_second());
-    let options = [RESUME.to_owned(), format!("{STAY} {offer}")];
+    let options = json!([RESUME, format!("{STAY} {offer}")]).to_string();
     let title = format!("{} paused by its breaker", standing.name);
-    crate::tools::ask_person(tx, host, &name, &question, &options, Some(&title))?;
-    let ask: i64 = tx.query_row("SELECT id FROM asks WHERE name = ?1", [&name], |row| {
-        row.get(0)
-    })?;
+    let ask = host(tx, newest, &question, &options, &title)?;
     tx.execute(
         "INSERT INTO abbot_breakers (abbot, tripped, ask, offer) VALUES (?1, ?2, ?3, ?4)",
         params![id, stamp(now), ask, stamp(next_day)],
     )?;
     Ok(())
+}
+
+/// The `source` of a task that hosts a breaker's ask.
+const HOST: &str = "abbot-breaker";
+
+/// What a desk line and `priory abbots` say of an abbot whose percent caps no rate prices.
+pub const UNPRICED: &str = "no rate, percent caps hold nothing";
+
+/// Puts a breaker's ask on a new task of its own, in the workflow and step of task `like`, and
+/// returns the ask. The task never starts, and ends once the ask is answered, so no other task's
+/// end withdraws the ask and the ask withdraws no other task's waits.
+fn host(
+    tx: &Transaction,
+    like: i64,
+    question: &str,
+    options: &str,
+    title: &str,
+) -> rusqlite::Result<i64> {
+    tx.execute(
+        "INSERT INTO tasks (key, workflow, step, state, band, lane, lane_derived, trigger, source,
+           entered, labels)
+         SELECT 'cli:' || ?2 || '-' || (SELECT coalesce(max(id), 0) + 1 FROM tasks), workflow, step,
+           'asleep', band, lane, lane_derived, 'cli', ?2,
+           strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), json_object(?3, json_extract(labels, ?4))
+         FROM tasks WHERE id = ?1",
+        params![like, HOST, LABEL, format!("$.{LABEL}")],
+    )?;
+    let task = tx.last_insert_rowid();
+    tx.execute(
+        "INSERT INTO asks (task, step, kind, name, question, options, title)
+         SELECT id, step, 'agent', 'abbot-breaker-' || id, ?2, ?3, ?4 FROM tasks WHERE id = ?1",
+        params![task, question, options, title],
+    )?;
+    Ok(tx.last_insert_rowid())
+}
+
+/// Asks again for each open breaker whose ask no longer waits on the desk: withdrawn, gone, or on
+/// a task that ended, such as one a person cancelled.
+fn ask_again(tx: &Transaction) -> rusqlite::Result<()> {
+    let lost: Vec<(String, i64, String, Option<i64>)> = tx
+        .prepare(
+            "SELECT abbot_breakers.abbot, abbot_breakers.ask, abbot_breakers.offer, asks.task
+             FROM abbot_breakers
+             LEFT JOIN asks ON asks.id = abbot_breakers.ask
+             LEFT JOIN tasks ON tasks.id = asks.task
+             WHERE abbot_breakers.until IS NULL AND abbot_breakers.resumed_until IS NULL
+             AND (asks.id IS NULL OR (asks.answer IS NULL AND (asks.withdrawn IS NOT NULL
+               OR tasks.state IS NULL OR tasks.state IN ('done', 'failed', 'dropped'))))",
+        )?
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let label = format!("$.{LABEL}");
+    for (abbot, ask, offer, task) in lost {
+        let like: Option<i64> = match task {
+            Some(task)
+                if tx.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1)",
+                    [task],
+                    |row| row.get(0),
+                )? =>
+            {
+                Some(task)
+            }
+            _ => tx.query_row(
+                "SELECT max(id) FROM tasks WHERE json_extract(labels, ?1) = ?2",
+                params![label, abbot],
+                |row| row.get(0),
+            )?,
+        };
+        let Some(like) = like else {
+            continue;
+        };
+        let (question, options, title): (String, String, Option<String>) = tx
+            .query_row(
+                "SELECT question, options, title FROM asks WHERE id = ?1",
+                [ask],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?
+            .unwrap_or_else(|| {
+                let offer = local_time(&offer);
+                (
+                    format!("Abbot {abbot} is paused by its breaker. Resume, or stay paused until {offer}?"),
+                    json!([RESUME, format!("{STAY} {offer}")]).to_string(),
+                    None,
+                )
+            });
+        let title = title.unwrap_or_else(|| format!("{abbot} paused by its breaker"));
+        let ask = host(tx, like, &question, &options, &title)?;
+        tx.execute(
+            "UPDATE abbot_breakers SET ask = ?2 WHERE abbot = ?1",
+            params![abbot, ask],
+        )?;
+    }
+    Ok(())
+}
+
+/// The desk's line for each abbot whose percent caps hold nothing for want of a rate.
+pub(crate) fn desk_lines(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    db.prepare("SELECT line FROM abbot_notices ORDER BY abbot")?
+        .query_map([], |row| row.get(0))?
+        .collect()
 }
 
 /// A percent as the ask shows it: two decimals at most, with no trailing zeros.
@@ -481,6 +618,11 @@ pub(crate) fn answered(
         "UPDATE asks SET answer = ?2, answered = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
            answered_by = ?3 WHERE id = ?1",
         params![ask, chosen, by],
+    )?;
+    tx.execute(
+        "UPDATE tasks SET state = 'done', reason = ?2
+         WHERE id = (SELECT task FROM asks WHERE id = ?1) AND source = ?3",
+        params![ask, reply, HOST],
     )?;
     Ok(Some(Ok(reply)))
 }
@@ -649,6 +791,136 @@ mod tests {
             (at(15, 1), 3.0, new),
         ];
         assert_eq!(rise(&samples, &at(11, 0)), Some((at(12, 0), 7.0)));
+    }
+
+    #[test]
+    fn readings_no_window_start_anchors_need_a_rise_of_two_points_or_six_hours() {
+        let unanchored = |rise_by: f64, hours: u32| {
+            let samples = vec![
+                (at(18, 0), 10.0, None),
+                (at(18, hours), 10.0 + rise_by, None),
+            ];
+            rise(&samples, &at(11, 0))
+        };
+        assert_eq!(unanchored(1.0, 1), None);
+        assert_eq!(unanchored(2.0, 1), Some((at(18, 0), 2.0)));
+        assert_eq!(unanchored(1.0, 6), Some((at(18, 0), 1.0)));
+    }
+
+    /// The open asks: their task, and whether that task hosts a breaker's ask.
+    fn open_asks(db: &Connection) -> Vec<(i64, bool)> {
+        db.prepare(
+            "SELECT asks.task, tasks.source = 'abbot-breaker' FROM asks JOIN tasks ON tasks.id = asks.task
+             WHERE answer IS NULL AND withdrawn IS NULL ORDER BY asks.id",
+        )
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+    }
+
+    /// Lookout under `burn = 1.0` spent $1.20 in the last hour, with wake 2 asleep on a daemon
+    /// wait, and a tick tripped its breaker.
+    fn tripped() -> (Connection, Factory) {
+        let mut db = crate::state::memory();
+        let factory = factory(json!({ "burn": 1.0 }));
+        task(&db, 1, "alerts", "done");
+        spent(&db, 1, "2026-12-19T11:50:00.000Z", 1.2);
+        task(&db, 2, "alerts", "asleep");
+        db.execute_batch(
+            "INSERT INTO runs (id, task, step, tmux, session, ended) VALUES (1, 2, 's', 'priory-2', 's', 'now');
+             INSERT INTO waits (task, run, kind, resource, daemon) VALUES (2, 1, 'checks', 'github:o/r#1', 1);",
+        )
+        .unwrap();
+        tick(
+            &mut db,
+            &factory,
+            Path::new("/nonexistent"),
+            NOW.parse().unwrap(),
+        )
+        .unwrap();
+        (db, factory)
+    }
+
+    #[test]
+    fn a_breakers_ask_waits_on_a_task_of_its_own_that_no_other_tasks_end_withdraws() {
+        let (db, _) = tripped();
+        let asks = open_asks(&db);
+        assert!(matches!(asks[..], [(host, true)] if host > 2), "{asks:?}");
+
+        db.execute("UPDATE tasks SET state = 'done' WHERE id = 2", [])
+            .unwrap();
+
+        assert_eq!(open_asks(&db), asks);
+        let open: i64 = db
+            .query_row(
+                "SELECT count(*) FROM waits WHERE task = 2 AND withdrawn IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(open, 1, "the trip withdrew wake 2's wait");
+    }
+
+    #[test]
+    fn a_held_breaker_whose_host_was_cancelled_asks_again() {
+        let (mut db, factory) = tripped();
+        let [(host, true)] = open_asks(&db)[..] else {
+            panic!("no breaker ask");
+        };
+
+        db.execute("UPDATE tasks SET state = 'dropped' WHERE id = ?1", [host])
+            .unwrap();
+        assert_eq!(open_asks(&db), []);
+        tick(
+            &mut db,
+            &factory,
+            Path::new("/nonexistent"),
+            NOW.parse().unwrap(),
+        )
+        .unwrap();
+
+        let asks = open_asks(&db);
+        assert!(
+            matches!(asks[..], [(again, true)] if again != host),
+            "{asks:?}"
+        );
+        let ledger = Ledger::read(&db, &Plan::of(&factory), NOW.parse().unwrap()).unwrap();
+        assert_eq!(
+            ledger.waits("lookout", false).as_deref(),
+            Some("waits: abbot lookout paused by its breaker, until a person answers its ask")
+        );
+    }
+
+    #[test]
+    fn the_desk_names_an_abbot_whose_percent_caps_no_rate_prices_until_one_does() {
+        let mut db = crate::state::memory();
+        let factory = factory(json!({ "day": "2%" }));
+        task(&db, 1, "alerts", "done");
+        let home = Path::new("/nonexistent");
+        tick(&mut db, &factory, home, NOW.parse().unwrap()).unwrap();
+        assert_eq!(
+            desk_lines(&db).unwrap(),
+            ["abbot lookout: no rate, percent caps hold nothing"]
+        );
+
+        sampled(
+            &db,
+            "2026-12-13T12:00:00.000Z",
+            10.0,
+            "2026-12-20T00:00:00.000Z",
+        );
+        sampled(
+            &db,
+            "2026-12-19T11:00:00.000Z",
+            20.0,
+            "2026-12-20T00:00:00.000Z",
+        );
+        spent(&db, 1, "2026-12-15T10:00:00.000Z", 32.0);
+        tick(&mut db, &factory, home, NOW.parse().unwrap()).unwrap();
+
+        assert!(desk_lines(&db).unwrap().is_empty());
     }
 
     #[test]

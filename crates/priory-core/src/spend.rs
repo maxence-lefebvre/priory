@@ -317,7 +317,7 @@ pub(crate) fn spent_between(
         &book.prices,
         &format!(
             "SELECT json_extract(trace.event, '$.data.model'), {TOKENS} FROM trace
-             INDEXED BY trace_by_time WHERE trace.time >= ?1 AND trace.time <= ?2 AND {PRICED}"
+             WHERE trace.time >= ?1 AND trace.time <= ?2 AND {PRICED}"
         ),
         params![from, to],
     )
@@ -337,7 +337,7 @@ pub(crate) fn spent_by_label(
     let since = day.min(hour);
     let mut statement = db.prepare(&format!(
         "SELECT json_extract(tasks.labels, ?3), trace.time, json_extract(trace.event, '$.data.model'),
-           {TOKENS} FROM trace INDEXED BY trace_by_time
+           {TOKENS} FROM trace
          JOIN tasks ON tasks.id = CAST(json_extract(trace.event, '$.data.task') AS INTEGER)
          WHERE trace.time >= ?1 AND trace.time <= ?2 AND {PRICED}
          AND json_extract(tasks.labels, ?3) IS NOT NULL"

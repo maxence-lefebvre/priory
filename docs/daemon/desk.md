@@ -5,7 +5,8 @@ them in one list, oldest first, so a person sees every decision the factory need
 reading each task.
 
 `priory desk` first prints the lines that hold work back: the pause (see [Pause](#pause)),
-[autopilot](waits.md#autopilot), each [spend cap](spend.md) reached, each
+[autopilot](waits.md#autopilot), each [spend cap](spend.md) reached, each abbot whose percent
+[caps](../reference/abbots.md#caps) hold nothing for want of a rate, each
 [review limit](runs.md#review-limit) and [rollout window](runs.md#rollout-window) that holds a
 task, each lane or trigger at its [`max_running`](runs.md#at-most-so-many-running) that holds a
 task, the [keep busy](runs.md#keep-busy)

@@ -358,3 +358,52 @@ fn stay_paused_holds_until_the_named_time_then_releases_by_itself() {
     setup.until(2, released);
     assert!(setup.asks().is_empty());
 }
+
+#[test]
+fn the_breakers_ask_outlives_the_abbots_tasks_and_a_restart() {
+    let mut setup = burst("outlives");
+    let listed = setup.ok(NOW, &["abbots", &setup.factory()]);
+    assert!(
+        listed
+            .lines()
+            .any(|line| line.contains("\tpaused\t$1.20\t")),
+        "{listed}"
+    );
+
+    for task in ["2", "3"] {
+        setup.ok(NOW, &["cancel", task]);
+    }
+    setup.start(NOW);
+    setup.task(4, false, "queued");
+    assert_eq!(setup.until(4, |reason| !reason.is_empty()), PAUSED);
+    let asks = setup.asks();
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    let desk = setup.ok(NOW, &["desk"]);
+    assert!(
+        desk.contains("Lookout paused by its breaker") || desk.contains(QUESTION),
+        "{desk}"
+    );
+
+    setup.answer(asks[0].0, "resume");
+
+    setup.until(4, released);
+    assert!(setup.asks().is_empty());
+}
+
+#[test]
+fn priory_abbots_says_when_no_rate_prices_its_percent_caps() {
+    let setup = Setup::new("unpriced", "day = \"2%\"\n");
+
+    let listed = setup.ok(NOW, &["abbots", &setup.factory()]);
+
+    assert!(
+        listed
+            .lines()
+            .any(|line| line.contains("\tasleep\t$0.00\t")),
+        "{listed}"
+    );
+    assert_eq!(
+        listed.lines().last(),
+        Some("caps: no rate, percent caps hold nothing")
+    );
+}

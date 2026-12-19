@@ -3188,11 +3188,37 @@ fn abbots(mut args: Vec<String>) -> ExitCode {
                         .collect();
                     row["automations"] = serde_json::json!(triggers.join(", "));
                     row["closed"] = row["closed_count"].clone();
+                    let spend = &row["spend"];
+                    let dollars =
+                        |value: &serde_json::Value| value.as_f64().map(|v| format!("${v:.2}"));
+                    let spent = match (dollars(&spend["today"]), dollars(&spend["day"])) {
+                        (Some(today), Some(day)) => format!("{today} of {day}"),
+                        (Some(today), None) => today,
+                        _ => "-".to_owned(),
+                    };
+                    row["spend"] = serde_json::json!(spent);
                 }
                 listing::print(
-                    &["id", "name", "lane", "needs", "closed", "automations"],
+                    &[
+                        "id",
+                        "name",
+                        "lane",
+                        "state",
+                        "spend",
+                        "needs",
+                        "closed",
+                        "automations",
+                    ],
                     &rows,
-                )
+                );
+                let unpriced = value["abbots"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|abbot| abbot["spend"]["unpriced"] == true);
+                if unpriced {
+                    state::emit(&format!("caps: {}", priory_core::abbots::UNPRICED));
+                }
             }
         }
         Ok(())

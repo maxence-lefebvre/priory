@@ -44,10 +44,12 @@ CREATE INDEX IF NOT EXISTS journal_triage_alerts
 PRAGMA user_version = 200;
 ";
 
-// What an abbot's caps read: the trace by time, so a window's spend reads only its own records;
-// the seven-day reading each time it changes, whose rise prices a percent of the week; the rate
-// last priced from them; and each abbot's breaker, open until a person answers its ask.
-pub(super) const SCHEMA_201: &str = "CREATE INDEX IF NOT EXISTS trace_by_time ON trace (time);
+// What an abbot's caps read: the trace by type and time, so a window's spend reads only its priced
+// records; the seven-day reading each time it changes, whose rise prices a percent of the week; the
+// rate last priced from them; each abbot's breaker, open until a person answers its ask; and the
+// desk line of each abbot whose percent caps hold nothing for want of a rate.
+pub(super) const SCHEMA_201: &str =
+    "CREATE INDEX IF NOT EXISTS trace_by_type_time ON trace (type, time);
 CREATE TABLE IF NOT EXISTS usage_samples (
   at        TEXT PRIMARY KEY,
   used      REAL NOT NULL,
@@ -65,6 +67,10 @@ CREATE TABLE IF NOT EXISTS abbot_breakers (
   offer         TEXT NOT NULL,
   until         TEXT,
   resumed_until TEXT
+);
+CREATE TABLE IF NOT EXISTS abbot_notices (
+  abbot TEXT PRIMARY KEY,
+  line  TEXT NOT NULL
 );
 PRAGMA user_version = 201;
 ";
