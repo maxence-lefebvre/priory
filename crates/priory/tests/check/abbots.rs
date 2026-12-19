@@ -187,6 +187,11 @@ fn each_abbot_rule_fails_with_its_file_and_line() {
             "the workflow `abbot-bonjour-compact` starts with `abbot-`",
         ),
         (
+            "abbot-compact-id",
+            vec![("abbots/bonjour-compact.toml", second.to_owned())],
+            "abbots/bonjour-compact.toml: the abbot `bonjour-compact` ends with `-compact`, which Priory keeps for abbots' compaction triggers: rename the file",
+        ),
+        (
             "abbot-no-workers",
             vec![
                 ("prices.toml", PRICES.to_owned()),

@@ -197,3 +197,84 @@ fn a_message_while_awake_queues_behind_the_wake_and_is_never_deduped_or_ignored(
     );
     assert_eq!(run_steps(&setup), ["triage", "triage", "act"]);
 }
+
+/// Each task's state and reason, in id order.
+fn ends(setup: &Setup) -> Vec<(String, Option<String>)> {
+    db(setup)
+        .prepare("SELECT state, reason FROM tasks ORDER BY id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[test]
+fn a_wake_queued_before_a_retire_is_dropped_as_retired_and_a_message_still_starts() {
+    let mut setup = lookout("abbot-retired-queued");
+    let lanes = "[lane.\"me/lookout\"]\nmax_running = 1\n";
+    fs::write(setup.dir.join("factory/lanes.toml"), lanes).unwrap();
+    setup.calls(&[sorted("ignore"), sorted("ignore")]);
+    setup.hold("hold-call");
+    setup.publish(&woken(1));
+    setup.publish(&woken(2));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !ends(&setup)
+        .get(1)
+        .is_some_and(|(_, reason)| reason.as_deref().is_some_and(|it| it.contains("lane")))
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the second wake reads {:?}",
+            ends(&setup)
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    abbot(&setup, &["retire", "lookout"]);
+    applied(&setup, 1);
+    setup.release("hold-call");
+    setup.until("tasks", |rows| {
+        rows.len() == 2 && rows[0][4] == "done" && rows[1][4] == "dropped"
+    });
+    abbot(&setup, &["say", "lookout", "Still there?"]);
+
+    setup.until("tasks", |rows| rows.len() == 3 && rows[2][4] == "done");
+    let ends = ends(&setup);
+    assert_eq!(
+        (ends[1].0.as_str(), ends[1].1.as_deref()),
+        ("dropped", Some("retired: abbot lookout is retired"))
+    );
+    assert_eq!(run_steps(&setup), ["triage", "triage"]);
+}
+
+#[test]
+fn each_message_to_a_running_message_wake_reaches_it_once_as_its_text() {
+    let mut setup = lookout("abbot-said-once");
+    setup.calls(&[sorted("ignore")]);
+    setup.hold("hold-call");
+    abbot(&setup, &["say", "lookout", "First."]);
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1);
+
+    abbot(&setup, &["say", "lookout", "Second."]);
+    abbot(&setup, &["say", "lookout", "Third."]);
+    let requests = requests(&setup, 3);
+    let outbox: Vec<String> = db(&setup)
+        .prepare("SELECT text FROM outbox ORDER BY id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+
+    let outcomes: Vec<&str> = requests
+        .iter()
+        .map(|(_, outcome)| outcome.as_str())
+        .collect();
+    assert_eq!(outcomes, ["created", "coalesced", "coalesced"]);
+    assert_eq!(outbox, ["A person says: Second.", "A person says: Third."]);
+    setup.release("hold-call");
+}
