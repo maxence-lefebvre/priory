@@ -764,3 +764,42 @@ fn check_passes_a_debounce_and_refuses_a_bad_one_with_its_line() {
         assert_eq!(outcome.code, i32::from(!expected.is_empty()), "{name}");
     }
 }
+
+#[test]
+fn a_review_request_trigger_needs_a_token_when_the_intake_has_only_github_tokens() {
+    let settings = "name = \"demo\"\n\n[intake]\nhost = \"diocese-elsewhere\"\ngithub_tokens = { acme = \"GH_TOKEN_ACME\", Sam = \"GH_TOKEN_SAM\" }\n";
+    let review = |reviewer: &str, owner: &str| {
+        format!(
+            "source = \"github\"\non = \"pull_request.review_requested\"\nreviewer = \"{reviewer}\"\n{owner}workflow = \"implement\"\n"
+        )
+    };
+    let own = review("sam", "");
+    let named = review("octocat", "owner = \"ACME\"\n");
+    let unresolved = review("kim", "");
+    let unknown = review("lee", "owner = \"nobody\"\n");
+    let first = review("pat", "owner = \"acme\"\n");
+    let second = review("pat", "owner = \"sam\"\n");
+    let stray = "source = \"github\"\nrepo = \"owner/name\"\non = \"issues.opened\"\nowner = \"acme\"\nworkflow = \"implement\"\n";
+    let mut files = with("factory.toml", settings);
+    files.retain(|(path, _)| *path != "triggers/agent-label.toml");
+    files.extend([
+        ("triggers/own.toml", own.as_str()),
+        ("triggers/named.toml", named.as_str()),
+        ("triggers/unresolved.toml", unresolved.as_str()),
+        ("triggers/unknown.toml", unknown.as_str()),
+        ("triggers/pat-a.toml", first.as_str()),
+        ("triggers/pat-b.toml", second.as_str()),
+        ("triggers/stray.toml", stray),
+    ]);
+
+    let outcome = check(&factory("review-tokens", &files));
+
+    assert_eq!(outcome.code, 1);
+    assert_eq!(
+        outcome.stderr,
+        "triggers/pat-b.toml:4: `owner` is `sam`, but the trigger `pat-a` searches `pat`'s review requests with the token of `acme`: one search reads each reviewer's requests\n\
+         triggers/stray.toml:4: only a GitHub `pull_request.review_requested` trigger names an `owner`\n\
+         triggers/unknown.toml:4: `owner` is `nobody`, which `[intake] github_tokens` does not name\n\
+         triggers/unresolved.toml:3: `[intake] github_tokens` has no entry for `kim`: add one, or set `owner` to the entry whose token searches `kim`'s review requests\n"
+    );
+}
