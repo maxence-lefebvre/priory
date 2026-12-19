@@ -1670,7 +1670,6 @@ pub(crate) fn tick(
     costs::backfill(&tx, me)?;
     posts::runs(&tx, me)?;
     posts::merges(&tx, me)?;
-    stories::tasks(&tx, me, now)?;
     let minute = now.as_second().div_euclid(60);
     if *said != Some(minute) {
         let alive = stamped(
@@ -1717,7 +1716,6 @@ pub(crate) fn tick(
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    post(&tx, me, now)?;
     for (
         key,
         hold,
@@ -1783,6 +1781,9 @@ pub(crate) fn tick(
             params![key, me, said.state, said.step],
         )?;
     }
+    // A post follows the holds, so a runner that reads a post already holds the hold it reflects.
+    stories::tasks(&tx, me, now)?;
+    post(&tx, me, now)?;
     tx.commit()?;
     *said = Some(minute);
     Ok(())
