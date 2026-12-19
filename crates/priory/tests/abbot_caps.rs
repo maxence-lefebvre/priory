@@ -360,6 +360,57 @@ fn stay_paused_holds_until_the_named_time_then_releases_by_itself() {
 }
 
 #[test]
+fn a_message_to_a_paused_abbot_waits_for_the_breakers_answer_then_starts() {
+    let setup = burst("message");
+    setup.ok(
+        NOW,
+        &[
+            "abbot",
+            &setup.factory(),
+            "say",
+            "lookout",
+            "Why the pause?",
+        ],
+    );
+    let message = || -> Option<String> {
+        setup
+            .db()
+            .query_row(
+                "SELECT coalesce(reason, '') FROM tasks WHERE key = 'abbot:lookout'",
+                [],
+                |row| row.get(0),
+            )
+            .ok()
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while message().is_none_or(|reason| reason.is_empty()) {
+        assert!(Instant::now() < deadline, "no message wake yet");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let held = message().unwrap();
+    let ask = setup.asks()[0].0;
+
+    setup.answer(ask, "stay paused until 00:00");
+
+    assert_eq!(
+        held,
+        "waits: abbot lookout paused by its breaker; the message starts a wake once a person answers its ask"
+    );
+    while message().is_none_or(|reason| !released(&reason)) {
+        assert!(
+            Instant::now() < deadline,
+            "the message reads {:?}",
+            message()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(
+        setup.until(2, |reason| reason != PAUSED),
+        "waits: abbot lookout paused by its breaker until 00:00"
+    );
+}
+
+#[test]
 fn the_breakers_ask_outlives_the_abbots_tasks_and_a_restart() {
     let mut setup = burst("outlives");
     let listed = setup.ok(NOW, &["abbots", &setup.factory()]);

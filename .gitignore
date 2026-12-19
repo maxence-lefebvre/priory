@@ -5,3 +5,4 @@
 /node_modules
 /crates/priory-core/web/node_modules
 /adapters/github/node_modules
+/crates/priory-core/web/storybook-static

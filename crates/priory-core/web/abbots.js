@@ -1,5 +1,5 @@
 // The abbot panel's view model (DESIGN.md, Abbot panel): its view, kept per browser, the header's
-// count, each automation's line, and the conversation built from its items.
+// count, each automation's line, and the conversation built from its journal notes and asks.
 import { clock, today } from "./times.js";
 
 const KEY = "priory.abbot.view";
@@ -37,11 +37,11 @@ export function automationLine(automation) {
 }
 
 /**
- * The abbot's items as messages, oldest first: what each open item asks, and how each closed
- * one ended. Its replies of its own come with a later slice.
+ * The exchange, oldest first: the notes its wakes wrote to its journal, the `said` entries, and
+ * what each open item asks. The person's own messages join it when the abbot can be messaged.
  */
-export function conversation(panel) {
+export function conversation(panel, said) {
+  const notes = said.map((entry) => ({ id: entry.id, at: entry.written, text: String(entry.body ?? ""), task: entry.task_id }));
   const asked = (panel.needs ?? []).map((item) => ({ id: `n${item.id}-${item.kind}`, at: item.since, text: item.what || "", task: item.task, open: true }));
-  const closed = (panel.closed ?? []).map((task) => ({ id: `c${task.id}`, at: task.since, text: task.tldr || task.title || task.key, task: task.id, state: task.state }));
-  return [...asked, ...closed].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  return [...notes, ...asked].sort((a, b) => String(a.at).localeCompare(String(b.at)));
 }

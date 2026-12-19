@@ -36,7 +36,7 @@ const LOOKOUT: &str = "name = \"Lookout\"\nagent = \"implementer\"\nlane = \"me/
 
 /// The abbot Lookout, which owns the setup's trigger, with a triage step first in its workflow and
 /// a second workflow, `other`, that it may not start workers with.
-fn lookout(name: &str) -> Setup {
+pub(super) fn lookout(name: &str) -> Setup {
     let setup = Setup::with_workflow(name, WAKE);
     let files = [
         ("factory/agents/triager/agent.md", TRIAGER),
@@ -52,20 +52,20 @@ fn lookout(name: &str) -> Setup {
 }
 
 /// The request of issue `issue` by Lookout's trigger, with the lane and label the trigger gives.
-fn woken(issue: u64) -> Message {
+pub(super) fn woken(issue: u64) -> Message {
     let mut request = requested(issue);
     request.data["lane"] = json!("me/lookout");
     request.data["labels"] = json!({ "abbot": "lookout" });
     request
 }
 
-fn sorted(outcome: &str) -> serde_json::Value {
+pub(super) fn sorted(outcome: &str) -> serde_json::Value {
     json!({ "name": "result", "arguments": { "outcome": outcome, "summary": format!("sorted {outcome}") } })
 }
 
 /// The entries of Lookout's journal that every runner applied, oldest first: kind, body and count.
 /// A body leaves out `wake`, the id of the task that wrote it, which `wakes_of` reads.
-fn entries(setup: &Setup) -> Vec<(String, serde_json::Value, i64)> {
+pub(super) fn entries(setup: &Setup) -> Vec<(String, serde_json::Value, i64)> {
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
     db.prepare(
         "SELECT kind, body, 1 + coalesce((SELECT again FROM journal_counts WHERE entry = id), 0) FROM journal_entries
@@ -87,7 +87,7 @@ fn entries(setup: &Setup) -> Vec<(String, serde_json::Value, i64)> {
 
 /// Waits until Lookout's journal holds `done`, with no write of this runner on its way.
 #[track_caller]
-fn settled(
+pub(super) fn settled(
     setup: &Setup,
     done: impl Fn(&[(String, serde_json::Value, i64)]) -> bool,
 ) -> Vec<(String, serde_json::Value, i64)> {
@@ -112,7 +112,7 @@ fn settled(
 }
 
 /// The steps of every run, in order.
-fn run_steps(setup: &Setup) -> Vec<String> {
+pub(super) fn run_steps(setup: &Setup) -> Vec<String> {
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
     db.prepare("SELECT step FROM runs ORDER BY id")
         .unwrap()
