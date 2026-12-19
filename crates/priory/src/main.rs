@@ -6771,11 +6771,11 @@ fn guard(input: &Value) -> (Option<String>, bool) {
             .filter(|output| output.status.success())?;
         Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     };
-    let input = |path: &str| {
+    let read_input = |path: &str| {
         let root = git(None, &["rev-parse", "--show-toplevel"]);
         input_file(cwd.as_deref(), root.as_deref(), path)
     };
-    let hits = guards.hits(tool, command.as_deref(), &git, &input);
+    let hits = guards.hits(tool, command.as_deref(), &git, &read_input);
     let guarded = !hits.is_empty();
     let moves_head = command
         .as_deref()
