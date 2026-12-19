@@ -62,6 +62,12 @@ does and the page that describes it.
 - `priory links [DIR] [--json]`: prints the factory's link rules. See [factory.md](factory.md#links).
 - `priory abbots [DIR] [--json]`: prints each abbot with what needs you, what it closed in the last
   7 days and its automations. See [abbots.md](abbots.md) and [serve.md](serve.md#abbots).
+- `priory abbot [DIR] say ID TEXT`: publishes TEXT as a person's message to the abbot ID. A wake of
+  its messages that is active hears it; else it starts a wake through the abbot's triage. See
+  [abbots.md](abbots.md#messages).
+- `priory abbot [DIR] retire ID` and `priory abbot [DIR] resume ID`: turn off every trigger of the
+  abbot but its messages, its schedules included, or turn them back on. Every runner applies it as
+  it reads the log. See [abbots.md](abbots.md#retiring).
 - `priory schedules [DIR] [--json]`: prints each schedule trigger with its next firing. See
   [schedule.md](../intake/schedule.md#next-firing).
 - `priory cloud setup-script [DIR] [--agent NAME]`: prints a bash script for a Claude cloud

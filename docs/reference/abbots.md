@@ -105,7 +105,47 @@ its workers. They count the same priced records as `priory costs` ([spend.md](..
   daemon refuses an add from a run's process whose run it cannot find. Off Linux, where the daemon
   cannot read the process, it refuses every add from inside a run.
 - **Reserved names.** `priory check` refuses a trigger or workflow file named `abbot-...`, and the
-  factory loads without it: the prefix names abbots' journals and compactions.
+  factory loads without it: the prefix names abbots' journals, compactions and messages.
+
+## Messages
+
+- **The message trigger.** Priory adds a trigger `abbot-<id>` to each abbot, with the workflow and
+  repository of its first trigger whose workflow starts with a triage step. An abbot with no such
+  trigger has none, and `priory abbot say` refuses it.
+- **A message.** `priory abbot say ID TEXT` and `POST /api/abbots/{id}/say` publish three messages
+  on the log: an entry of kind `heard` in the journal `abbot-<id>`, with the text and the person,
+  then a `priory.task.requested.cli` event and a task request on `abbot-<id>`, keyed `abbot:<id>`.
+  Each message has its own ids, so two equal texts are two messages
+  ([cli.md](cli.md), [serve.md](serve.md#writes)).
+- **Where it goes.** An active task keyed `abbot:<id>` takes the message: a wake that runs or sleeps
+  at a model step hears it as `priory say` sends it, and one that has not started reads it in its
+  first prompt. Else the request starts a wake, which reads the text as its event
+  ([routing.md](../daemon/routing.md#outcomes)).
+- **Its triage.** A message is never a repeated alert, so it always runs its triage. When a message
+  wake's triage ends `ignore` or `note`, Priory stores `act` instead, and its `triage` entry
+  carries `triaged`, what the triage said. So a person's message always gets `act` or `ask`.
+- **While awake.** A message wake waits while another wake of its abbot runs, with the reason
+  `waits: abbot <id> is awake; the message waits for its wake to end`.
+- **While paused.** A message wake waits while the breaker's ask is unanswered, with the reason
+  `waits: abbot <id> paused by its breaker; the message starts a wake once a person answers its
+  ask`. Once a person answers, even `stay paused until`, it starts. The abbot's `wake` and `day`
+  caps still hold it.
+
+## Retiring
+
+- **Retire.** `priory abbot retire ID` publishes `priory.abbot.set` with `retired` true
+  ([events.md](events.md#prioryabbotset)). Every runner applies it in log order and keeps it in its
+  state file, so it outlives a restart. From then on, a task request of any of the abbot's
+  triggers is recorded as `retired` and starts no task, its schedules included. Its message
+  trigger still starts a wake. Wakes and workers already queued or running carry on, and the
+  journal is kept.
+- **Compaction.** The daily compaction is one of its triggers, so it stops too: a retired abbot
+  costs nothing. A message wake still reads at most 10,000 tokens of the journal, and the first
+  compaction after a resume covers every entry since the last digest.
+- **Resume.** `priory abbot resume ID` publishes `priory.abbot.set` with `retired` false, and its
+  triggers start tasks again.
+- **The state.** `state` reads `paused` while its breaker holds it, `capped` past its `day`,
+  `awake` while a wake runs, `retired` once retired, else `asleep`.
 
 ## What an abbot changes
 

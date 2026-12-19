@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
+mod abbot;
 mod budget;
 mod bulk;
 mod claim;
@@ -134,6 +135,7 @@ fn main() -> ExitCode {
             listed(verb, args.map(|arg| arg.to_string_lossy().into_owned()).collect())
         }
         Some("wait") => wait(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
+        Some("abbot") => abbot::run(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("abbots") => abbots(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("schedules") => {
             schedules(args.map(|arg| arg.to_string_lossy().into_owned()).collect())
