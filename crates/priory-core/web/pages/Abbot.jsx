@@ -1,5 +1,6 @@
 // An abbot (DESIGN.md, Abbot panel): its control room, what needs the person, what it closed and
-// what it watches, or the same items as a conversation. A switch picks one; the browser keeps it.
+// what it watches, or its journal notes and asks as a conversation. A switch picks one; the
+// browser keeps it.
 import { memo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Face } from "../components/Face.jsx";
@@ -8,6 +9,7 @@ import { PageState } from "../components/PageState.jsx";
 import { Segmented } from "../components/Segmented.jsx";
 import { Time } from "../components/Text.jsx";
 import { useDesk, useKeptTasks, usePageReads } from "../hooks/useData.js";
+import { useJournalEntries } from "../hooks/useJournals.js";
 import { VIEWS, automationLine, conversation, keepView, keptView, needsLine, nextLabel } from "../abbots.js";
 import { abbot as abbotRead } from "../reads/abbots.js";
 import { decoded } from "../pages.js";
@@ -41,7 +43,7 @@ export const Abbot = memo(function Abbot() {
 const Header = memo(function Header({ panel, view, onPick }) {
   const count = panel.needs.length;
   return (
-    <div className="ahead">
+    <div className="abhead">
       <Face name={panel.name} path={panel.avatar} size="l" />
       <div className="aname">
         <h1>{panel.name}</h1>
@@ -90,8 +92,10 @@ const Watch = memo(function Watch({ automation }) {
 });
 
 const Conversation = memo(function Conversation({ panel }) {
-  const messages = conversation(panel);
-  if (!messages.length) return <p className="empty">{`${panel.name} has said nothing this week.`}</p>;
+  const read = useJournalEntries(`abbot-${panel.id}`, "said");
+  const messages = conversation(panel, read.data?.pages[0]?.entries ?? []);
+  if (read.isPending && !messages.length) return null;
+  if (!messages.length) return <p className="empty">{`${panel.name} has said nothing yet.`}</p>;
   return (
     <ol className="thread">
       {messages.map((message) => (
