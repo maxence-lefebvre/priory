@@ -6771,7 +6771,11 @@ fn guard(input: &Value) -> (Option<String>, bool) {
             .filter(|output| output.status.success())?;
         Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     };
-    let hits = guards.hits(tool, command.as_deref(), &git);
+    let input = |path: &str| {
+        let root = git(None, &["rev-parse", "--show-toplevel"]);
+        input_file(cwd.as_deref(), root.as_deref(), path)
+    };
+    let hits = guards.hits(tool, command.as_deref(), &git, &input);
     let guarded = !hits.is_empty();
     let moves_head = command
         .as_deref()
@@ -6813,6 +6817,35 @@ fn guard(input: &Value) -> (Option<String>, bool) {
     }
     report_connector_use(tool);
     (None, guarded)
+}
+
+/// The largest `gh api --input` file the tool guard reads.
+const INPUT_LIMIT: u64 = 1 << 20;
+
+/// The text of the `gh api --input` file at `path`, resolved from `cwd`, when it is a regular file
+/// of at most `INPUT_LIMIT` bytes inside the worktree `root` or the temp directory.
+fn input_file(cwd: Option<&Path>, root: Option<&str>, path: &str) -> Option<String> {
+    use std::io::Read;
+    let path = cwd.map_or_else(|| PathBuf::from(path), |cwd| cwd.join(path));
+    let path = path.canonicalize().ok()?;
+    let inside = root
+        .map(PathBuf::from)
+        .into_iter()
+        .chain([std::env::temp_dir()])
+        .filter_map(|dir| dir.canonicalize().ok())
+        .any(|dir| path.starts_with(dir));
+    // Checked before the open, which would wait on a FIFO.
+    let metadata = std::fs::metadata(&path).ok()?;
+    if !inside || !metadata.is_file() || metadata.len() > INPUT_LIMIT {
+        return None;
+    }
+    let mut text = String::new();
+    std::fs::File::open(&path)
+        .ok()?
+        .take(INPUT_LIMIT + 1)
+        .read_to_string(&mut text)
+        .ok()?;
+    (text.len() as u64 <= INPUT_LIMIT).then_some(text)
 }
 
 /// The daemon's denial of a call that may write outside the machine, at the irreversible step of

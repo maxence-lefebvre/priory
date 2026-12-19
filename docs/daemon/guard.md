@@ -88,11 +88,11 @@ under the cap. A staged call never counts toward another task's cap.
 
 | Guard | Matches |
 | ----- | ------- |
-| `gh-pr-merge` | `gh pr merge`; a `gh api` write to `repos/<owner>/<repo>/pulls/<n>/merge` or `repos/<owner>/<repo>/merges`, or to `graphql` with `mergePullRequest`, `enablePullRequestAutoMerge` or a body read from a file; and MCP tools named `merge_pull_request` or `enable_pr_auto_merge` |
-| `gh-pr-approve` | `gh pr review` with `--approve`, or `-a` alone or in a cluster such as `-ab`; a `gh api` write to a pull request's `reviews` with `event=APPROVE` or a body read from a file; a `gh api` write to `graphql` with a `PullRequestReview` mutation and `APPROVE`; and MCP tools named `pull_request_review_write`, `create_pull_request_review`, `create_and_submit_pull_request_review` or `submit_pending_pull_request_review`, whatever review they write, since the guard cannot read their arguments |
+| `gh-pr-merge` | `gh pr merge`; a `gh api` write to `repos/<owner>/<repo>/pulls/<n>/merge` or `repos/<owner>/<repo>/merges`, or to `graphql` with `mergePullRequest`, `enablePullRequestAutoMerge` or a body it cannot [read](#request-bodies); and MCP tools named `merge_pull_request` or `enable_pr_auto_merge` |
+| `gh-pr-approve` | `gh pr review` with `--approve`, or `-a` alone or in a cluster such as `-ab`; a `gh api` write to a pull request's `reviews` with `event=APPROVE`, or a body whose `event` is `APPROVE` or that it cannot [read](#request-bodies); a `gh api` write to `graphql` with a `PullRequestReview` mutation and `APPROVE`; and MCP tools named `pull_request_review_write`, `create_pull_request_review`, `create_and_submit_pull_request_review` or `submit_pending_pull_request_review`, whatever review they write, since the guard cannot read their arguments |
 | `gh-pr-comment` | `gh pr comment` |
 | `gh-issue-comment` | `gh issue comment` |
-| `gh-api-write` | `gh api` with a method other than GET, or with a field or `--input`, which make it a POST, other than the merges and approvals above |
+| `gh-api-write` | `gh api` with a method other than GET, or with a field or `--input`, which make it a POST, other than the merges and approvals above, such as a pending review read from a file with no `event` |
 | `git-push-default` | `git push` whose destination is `main`, `master` or `origin/HEAD`'s branch; a push with no refspec whose `@{push}` or current branch is one of those; `--all`, `--branches` and wildcard refspecs; a push with a `-c` or `--config-env` setting of `push.*`, `branch.*`, `remote.pushDefault` or `remote.<name>.push`; a `gh api` write to `git/refs/heads/<that branch>`; and MCP tools named `push_files`, `create_or_update_file` or `delete_file` |
 | `git-push-force` | `git push` with `--force`, `--force-with-lease`, `-f`, `--mirror`, `--delete`, `-d`, `--prune`, a `+refspec` or a `:branch` deletion; a push while `remote.<name>.mirror` is set, on the command line or in git's config; and a `gh api` `DELETE` of `git/refs/heads/<branch>` or a write to it with `force=true` |
 | `slack-write` | `curl` or `wget` to `hooks.slack.com` or `slack.com/api/chat.*`, and `slack chat send` |
@@ -112,6 +112,22 @@ A push to the task's own branch passes. For a branch that still tracks the trunk
 the push's destination from `@{push}`. `git push --dry-run`, `git push -n` and a help request pass
 too. A help request is `--help`, or `-h` for `gh` and `git`, after a word that is no option and
 before `--`: in `gh pr merge 12 --body --help` the `--help` is the body, so the merge is guarded.
+
+### Request bodies
+
+The hook reads the JSON body of `gh api --input <file>` to tell a pending review from an approval.
+It reads the file only when the `gh api` call is the whole command, with no other command, pipe,
+heredoc or variable that could change the file, and only when the file is a regular file of at
+most 1 MB inside the worktree or the temp directory, after it resolves symlinks. A body from
+stdin (`--input -`), a `-F field=@file`, or any other file stays unread, so the write keeps the
+`gh-pr-approve` or `gh-pr-merge` guard. A body that is not a JSON object is unread too.
+
+A review body approves when any top-level `event` is `APPROVE`, a repeated key included. A
+GraphQL body needs a string `query`, and the `PullRequestReview` rule above applies to every
+string in it. A denial names the command, never the file's text.
+
+A process that rewrites the file between the hook's read and `gh`'s read gets past this check: the
+guard stops mistakes, not an agent that works around it on purpose.
 
 ## Staged tasks
 
