@@ -41,6 +41,12 @@ pub(crate) fn take(db: &Connection, call: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Forgets that `call` is taken, when nothing applied it, so its next arrival applies it.
+pub(crate) fn untake(db: &Connection, call: &str) -> rusqlite::Result<()> {
+    db.execute("DELETE FROM replies WHERE call = ?1", [call])?;
+    Ok(())
+}
+
 /// How long after its take a call id may still arrive: far past a client's 30 seconds of retries
 /// and a hook's write to its spool, which ends within a minute.
 const KEEP: &str = "-3600 seconds";

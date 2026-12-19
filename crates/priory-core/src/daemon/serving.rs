@@ -322,15 +322,14 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     loop {
         if runtime::stopping() {
             let trace = live.trace(&trace);
-            adds.finish(&mut db, &trace, counting.get(&home), true)?;
+            adds.stop(&mut db, &trace, counting.get(&home))?;
             let waiting = std::mem::take(&mut lines.waiting);
             let mut answer = |line: Line| match holds_lines {
                 true => not_applied(line),
                 false => {
                     let counter = counting.get(&home);
                     let kit = kit.current();
-                    apply(&mut db, line, &trace, counter, kit, &searching, &mut adds)?;
-                    adds.finish(&mut db, &trace, counter, true)
+                    apply(&mut db, line, &trace, counter, kit, &searching, &mut adds)
                 }
             };
             for line in waiting {
@@ -419,7 +418,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             continue;
         }
         ticks::phase("signals");
-        adds.finish(&mut db, &trace, counting.get(&home), false)?;
+        adds.finish(&mut db, &trace, counting.get(&home))?;
         lines.people(&mut db, &trace)?;
         while let Some(line) = lines.waiting.pop_front() {
             apply(
