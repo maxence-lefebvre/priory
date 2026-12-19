@@ -25,7 +25,7 @@ process anywhere.
 
 - **Holds.** The owner publishes `priory.task.held` with `waiting`, `kept` or `ended`, the
   generation, the open hold's reason and conditions (`spec`), the state and the step
-  ([events.md](../reference/events.md#prioritytaskheld)). Only `waiting` moves when a lease ends.
+  ([events.md](../reference/events.md#priorytaskheld)). Only `waiting` moves when a lease ends.
 - **Takeover and gift.** A runner claims a lapsed `waiting` key, and `priory give` claims any key.
   The new owner creates the task from its request at the workflow's start, then holds it again as
   `spec` says. The old owner drops its copy with `moved to runner <name>: its lease ended` or
