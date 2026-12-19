@@ -321,9 +321,9 @@ fn a_burst_over_burn_holds_the_lane_and_its_workers_with_one_ask() {
 fn a_second_burst_while_the_breaker_holds_puts_no_second_ask() {
     let setup = burst("second-burst");
     setup.spent(1, 5, 3.0);
-    setup.task(4, false, "queued");
+    setup.task(10, false, "queued");
 
-    assert_eq!(setup.until(4, |reason| !reason.is_empty()), PAUSED);
+    assert_eq!(setup.until(10, |reason| !reason.is_empty()), PAUSED);
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(setup.asks().len(), 1);
 }
@@ -374,8 +374,8 @@ fn the_breakers_ask_outlives_the_abbots_tasks_and_a_restart() {
         setup.ok(NOW, &["cancel", task]);
     }
     setup.start(NOW);
-    setup.task(4, false, "queued");
-    assert_eq!(setup.until(4, |reason| !reason.is_empty()), PAUSED);
+    setup.task(10, false, "queued");
+    assert_eq!(setup.until(10, |reason| !reason.is_empty()), PAUSED);
     let asks = setup.asks();
     assert_eq!(asks.len(), 1, "{asks:?}");
     let desk = setup.ok(NOW, &["desk"]);
@@ -386,13 +386,18 @@ fn the_breakers_ask_outlives_the_abbots_tasks_and_a_restart() {
 
     setup.answer(asks[0].0, "resume");
 
-    setup.until(4, released);
+    setup.until(10, released);
     assert!(setup.asks().is_empty());
 }
 
 #[test]
 fn priory_abbots_says_when_no_rate_prices_its_percent_caps() {
     let setup = Setup::new("unpriced", "day = \"2%\"\n");
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[caps.usage.seven_day]\nceiling = 90\n",
+    )
+    .unwrap();
 
     let listed = setup.ok(NOW, &["abbots", &setup.factory()]);
 
