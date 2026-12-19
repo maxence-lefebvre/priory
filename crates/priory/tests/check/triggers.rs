@@ -798,8 +798,8 @@ fn a_review_request_trigger_needs_a_token_when_the_intake_has_only_github_tokens
     assert_eq!(
         outcome.stderr,
         "triggers/pat-b.toml:4: `owner` is `sam`, but the trigger `pat-a` searches `pat`'s review requests with the token of `acme`: one search reads each reviewer's requests\n\
-         triggers/stray.toml:4: only a GitHub `pull_request.review_requested` trigger names an `owner`\n\
          triggers/unknown.toml:4: `owner` is `nobody`, which `[intake] github_tokens` does not name\n\
-         triggers/unresolved.toml:3: `[intake] github_tokens` has no entry for `kim`: add one, or set `owner` to the entry whose token searches `kim`'s review requests\n"
+         triggers/unresolved.toml:3: `[intake] github_tokens` has no entry for `kim`: add one, or set `owner` to the entry whose token searches `kim`'s review requests\n\
+         triggers/stray.toml:4: only a GitHub `pull_request.review_requested` trigger names an `owner`\n"
     );
 }
