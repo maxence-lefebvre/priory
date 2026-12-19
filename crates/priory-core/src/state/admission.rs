@@ -52,6 +52,8 @@ pub(crate) fn admissible<'r>(
              AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id
                AND runs.id > restarted.after)), band, batch FROM tasks
              WHERE state IN ('queued', 'ready')
+             -- A breaker's ask's task never runs, whatever woke it.
+             AND source IS NOT '{host}'
              -- A task marked to be held while it ran is held on the next tick.
              AND NOT EXISTS (SELECT 1 FROM holds WHERE holds.task = tasks.id
                AND holds.released IS NULL)
@@ -65,7 +67,8 @@ pub(crate) fn admissible<'r>(
                AND claims.runner = ?1
                AND NOT (claims.hold != 'kept' AND claims.published IS 'kept')
                AND NOT (claims.hold = 'kept' AND claims.published IS 'waiting')))
-             ORDER BY {START_ORDER}"
+             ORDER BY {START_ORDER}",
+        host = crate::abbots::caps::HOST
     ))?;
     let queued = statement
         .query_map(params![runner, crate::tools::LEAD_TRIGGER], |row| {

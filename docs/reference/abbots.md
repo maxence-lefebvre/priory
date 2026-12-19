@@ -49,15 +49,19 @@ its workers. They count the same priced records as `priory costs` ([spend.md](..
   last fresh one.
 - **The breaker.** Past `burn`, Priory puts one ask on a task of its own, such as `Lookout
   spent 0.7% of the week in the last hour, over its 0.5% an hour. 4 wakes wait. Resume, or stay
-  paused until 08:00?` The time is the start of the next budget day. While the ask is open, new
+  paused until 08:00? Answer to release; dismiss and cancel do not.` The time is the start of the next budget day. While the ask is open, new
   wakes and workers wait with `waits: abbot <id> paused by its breaker, until a person answers its
   ask`, and a second burst puts no second ask. Running tasks carry on.
   - `resume` releases them. The breaker does not trip again for the next 60 minutes.
   - `stay paused until HH:MM` keeps them waiting until that time, then releases them by itself.
   - Nothing else releases it: spend that falls below `burn` does not.
-  - The ask's task carries the label `abbot=<id>` and never runs. It ends when the ask is
-    answered, so no other task's end withdraws the ask. When its task is cancelled, Priory asks
-    again on a new one, so a paused abbot always has its ask on the desk.
+  - Only an answer releases the breaker. `priory dismiss` refuses its ask, and `priory say`,
+    `revive`, `resume`, `hold` and `release` refuse its task.
+  - The ask's task carries the label `abbot=<id>` and sits at the step `abbot-breaker`, which no
+    workflow has, so it never runs and no runner claims it. It ends when the ask is answered, so
+    no other task's end withdraws the ask. When its task is cancelled, Priory asks again on a new
+    one on the next tick, and the cancel's reply says so, so a paused abbot always has its ask on
+    the desk.
 - **What the caps hold.** Only a task's first run waits. A task already running, or between two
   turns, carries on.
 

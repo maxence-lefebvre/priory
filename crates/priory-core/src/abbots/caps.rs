@@ -451,7 +451,7 @@ fn trip(
         waiting => format!("{waiting} wakes wait"),
     };
     let question = format!(
-        "{} {spent}. {wakes}. Resume, or stay paused until {offer}?",
+        "{} {spent}. {wakes}. Resume, or stay paused until {offer}? {RELEASE}",
         standing.name
     );
     let options = json!([RESUME, format!("{STAY} {offer}")]).to_string();
@@ -464,15 +464,45 @@ fn trip(
     Ok(())
 }
 
-/// The `source` of a task that hosts a breaker's ask.
-const HOST: &str = "abbot-breaker";
+/// The `source` of a task that hosts a breaker's ask, and its step, which no workflow has.
+pub(crate) const HOST: &str = "abbot-breaker";
+
+/// What the breaker's ask and a cancel of its host say releases it.
+pub const RELEASE: &str = "Answer to release; dismiss and cancel do not.";
+
+/// The abbot whose breaker ask task `task` hosts, if it hosts one.
+pub(crate) fn host_of(db: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        "SELECT coalesce(json_extract(labels, ?2), '') FROM tasks WHERE id = ?1 AND source = ?3",
+        params![task, format!("$.{LABEL}"), HOST],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+/// Why a person's act other than an answer is refused on task `task`, if it hosts a breaker's ask.
+pub(crate) fn refused(db: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
+    Ok(host_of(db, task)?.map(|abbot| {
+        format!("task {task} holds abbot {abbot}'s breaker ask, and never runs. {RELEASE}")
+    }))
+}
+
+/// Whether a task that hosts a breaker's ask has `key`, so no runner may claim it.
+pub(crate) fn hosts_key(db: &Connection, key: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM tasks WHERE key = ?1 AND source = ?2)",
+        params![key, HOST],
+        |row| row.get(0),
+    )
+}
 
 /// What a desk line and `priory abbots` say of an abbot whose percent caps no rate prices.
 pub const UNPRICED: &str = "no rate, percent caps hold nothing";
 
-/// Puts a breaker's ask on a new task of its own, in the workflow and step of task `like`, and
-/// returns the ask. The task never starts, and ends once the ask is answered, so no other task's
-/// end withdraws the ask and the ask withdraws no other task's waits.
+/// Puts a breaker's ask on a new task of its own, in the workflow and lane of task `like`, and
+/// returns the ask. The task sits at the `HOST` step, which no workflow has, so it never runs; it
+/// ends once the ask is answered, so no other task's end withdraws the ask and the ask withdraws
+/// no other task's waits.
 fn host(
     tx: &Transaction,
     like: i64,
@@ -483,7 +513,7 @@ fn host(
     tx.execute(
         "INSERT INTO tasks (key, workflow, step, state, band, lane, lane_derived, trigger, source,
            entered, labels)
-         SELECT 'cli:' || ?2 || '-' || (SELECT coalesce(max(id), 0) + 1 FROM tasks), workflow, step,
+         SELECT 'cli:' || ?2 || '-' || (SELECT coalesce(max(id), 0) + 1 FROM tasks), workflow, ?2,
            'asleep', band, lane, lane_derived, 'cli', ?2,
            strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), json_object(?3, json_extract(labels, ?4))
          FROM tasks WHERE id = ?1",
@@ -546,7 +576,7 @@ fn ask_again(tx: &Transaction) -> rusqlite::Result<()> {
             .unwrap_or_else(|| {
                 let offer = local_time(&offer);
                 (
-                    format!("Abbot {abbot} is paused by its breaker. Resume, or stay paused until {offer}?"),
+                    format!("Abbot {abbot} is paused by its breaker. Resume, or stay paused until {offer}? {RELEASE}"),
                     json!([RESUME, format!("{STAY} {offer}")]).to_string(),
                     None,
                 )

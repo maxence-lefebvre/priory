@@ -263,7 +263,7 @@ impl Drop for Setup {
 
 const PAUSED: &str = "waits: abbot lookout paused by its breaker, until a person answers its ask";
 
-const QUESTION: &str = "Lookout spent $1.20 in the last hour, over its $1.00 an hour. 1 wake waits. Resume, or stay paused until 00:00?";
+const QUESTION: &str = "Lookout spent $1.20 in the last hour, over its $1.00 an hour. 1 wake waits. Resume, or stay paused until 00:00? Answer to release; dismiss and cancel do not.";
 
 /// A wake spent $1.20 in the last hour, over `burn = 1.0`, with wake 2 and worker 3 queued, and a
 /// running daemon that saw it.
@@ -411,4 +411,147 @@ fn priory_abbots_says_when_no_rate_prices_its_percent_caps() {
         listed.lines().last(),
         Some("caps: no rate, percent caps hold nothing")
     );
+}
+
+const RELEASE: &str = "Answer to release; dismiss and cancel do not.";
+
+impl Setup {
+    /// The task that hosts the open breaker ask, and that ask.
+    fn host(&self) -> (i64, i64) {
+        self.db()
+            .query_row(
+                "SELECT asks.task, asks.id FROM asks JOIN tasks ON tasks.id = asks.task
+                 WHERE tasks.source = 'abbot-breaker' AND asks.answer IS NULL
+                 AND asks.withdrawn IS NULL ORDER BY asks.id DESC LIMIT 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+    }
+
+    /// The stderr of a priory command that must fail.
+    fn refused(&self, args: &[&str]) -> String {
+        let output = self.command(NOW).args(args).output().unwrap();
+        assert!(!output.status.success(), "priory {args:?} went through");
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    }
+
+    /// The state and reason of `task`, and its runs, once a queued task added after it has its
+    /// reason, so a tick passed since.
+    fn after_a_tick(&self, task: i64, marker: i64) -> (String, String, i64) {
+        self.task(marker, false, "queued");
+        self.until(marker, |reason| !reason.is_empty());
+        self.db()
+            .query_row(
+                "SELECT state, coalesce(reason, ''), (SELECT count(*) FROM runs WHERE task = ?1)
+                 FROM tasks WHERE id = ?1",
+                [task],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap()
+    }
+}
+
+#[test]
+fn dismissing_a_breakers_ask_is_refused_and_starts_no_run() {
+    let setup = burst("host-dismiss");
+    let (host, ask) = setup.host();
+
+    let refused = setup.refused(&["dismiss", &ask.to_string()]);
+
+    assert!(refused.contains(RELEASE), "{refused}");
+    assert_eq!(
+        setup.after_a_tick(host, 10),
+        ("asleep".to_owned(), String::new(), 0)
+    );
+    assert_eq!(setup.host(), (host, ask));
+}
+
+#[test]
+fn a_breakers_host_forced_ready_starts_no_run() {
+    let setup = burst("host-ready");
+    let (host, _) = setup.host();
+
+    setup
+        .db()
+        .execute("UPDATE tasks SET state = 'ready' WHERE id = ?1", [host])
+        .unwrap();
+
+    assert_eq!(
+        setup.after_a_tick(host, 10),
+        ("ready".to_owned(), String::new(), 0)
+    );
+}
+
+#[test]
+fn saying_to_a_breakers_host_is_refused() {
+    let setup = burst("host-say");
+    let (host, _) = setup.host();
+
+    let refused = setup.refused(&["say", &host.to_string(), "Continue your task."]);
+
+    assert!(refused.contains(RELEASE), "{refused}");
+    assert_eq!(setup.after_a_tick(host, 10).0, "asleep");
+}
+
+#[test]
+fn a_cancelled_breakers_host_asks_again_and_never_revives() {
+    let setup = burst("host-cancel");
+    let (host, ask) = setup.host();
+
+    let cancelled = setup.ok(NOW, &["cancel", &host.to_string()]);
+
+    assert!(
+        cancelled.contains(&format!(
+            "abbot lookout's breaker asks again on the next tick. {RELEASE}"
+        )),
+        "{cancelled}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup.host().1 == ask {
+        assert!(Instant::now() < deadline, "the breaker never asked again");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let task = host.to_string();
+    for revive in [
+        vec!["revive", &task],
+        vec!["revive", &task, "--step", "implement"],
+    ] {
+        let refused = setup.refused(&revive);
+        assert!(refused.contains(RELEASE), "{revive:?}: {refused}");
+    }
+    let (state, _, runs) = setup.after_a_tick(host, 10);
+    assert_eq!((state.as_str(), runs), ("dropped", 0));
+}
+
+#[test]
+fn a_file_an_early_build_of_schema_201_wrote_migrates_and_trips_the_breaker() {
+    let mut setup = Setup::new("early-201", "burn = 1.0\n");
+    setup
+        .db()
+        .execute_batch(
+            "DROP TABLE abbot_notices;
+             DROP INDEX trace_by_type_time;
+             CREATE INDEX trace_by_time ON trace (time);
+             PRAGMA user_version = 201;",
+        )
+        .unwrap();
+    setup.task(1, false, "done");
+    setup.spent(1, 10, 1.2);
+    setup.task(2, false, "queued");
+
+    setup.start(NOW);
+
+    assert_eq!(setup.until(2, |reason| !reason.is_empty()), PAUSED);
+    assert_eq!(setup.asks().len(), 1);
+    let indexes: Vec<String> = setup
+        .db()
+        .prepare("SELECT name FROM sqlite_master WHERE name IN ('trace_by_time', 'trace_by_type_time', 'abbot_notices')")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(indexes.len(), 2, "{indexes:?}");
+    assert!(!indexes.contains(&"trace_by_time".to_owned()));
 }

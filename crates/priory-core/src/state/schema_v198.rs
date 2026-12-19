@@ -74,3 +74,13 @@ CREATE TABLE IF NOT EXISTS abbot_notices (
 );
 PRAGMA user_version = 201;
 ";
+
+// A file an early build of schema 201 wrote has the trace's index by time alone and no notices.
+pub(super) const SCHEMA_202: &str = "DROP INDEX IF EXISTS trace_by_time;
+CREATE INDEX IF NOT EXISTS trace_by_type_time ON trace (type, time);
+CREATE TABLE IF NOT EXISTS abbot_notices (
+  abbot TEXT PRIMARY KEY,
+  line  TEXT NOT NULL
+);
+PRAGMA user_version = 202;
+";

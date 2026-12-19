@@ -34,7 +34,8 @@ pub(crate) fn due(tx: &Transaction) -> rusqlite::Result<()> {
 
 /// Readies each queued or ready task's step before a run or action takes it: a task requested
 /// before its workflow existed starts at the workflow's start once it does, a step its workflow
-/// lost blocks it, and a human step gets its ask.
+/// lost blocks it, and a human step gets its ask. A breaker's ask's task, at a step no workflow
+/// has, is left as it is.
 pub(crate) fn enter_queued(db: &mut Connection, factory: &Factory) -> rusqlite::Result<()> {
     let workflows = &factory.workflows;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -42,9 +43,9 @@ pub(crate) fn enter_queued(db: &mut Connection, factory: &Factory) -> rusqlite::
         .prepare(
             "SELECT id, workflow, step, state,
                EXISTS (SELECT 1 FROM asks WHERE task = tasks.id AND answer IS NULL AND withdrawn IS NULL)
-             FROM tasks WHERE state IN ('queued', 'ready')",
+             FROM tasks WHERE state IN ('queued', 'ready') AND source IS NOT ?1",
         )?
-        .query_map([], |row| {
+        .query_map([crate::abbots::caps::HOST], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, String>(1)?,

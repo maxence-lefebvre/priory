@@ -27,6 +27,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182, SCHEMA_183, SCHEMA_184, SCHEMA_185,
     SCHEMA_186, SCHEMA_187, SCHEMA_188, SCHEMA_189, SCHEMA_190, SCHEMA_191, SCHEMA_192, SCHEMA_193,
     SCHEMA_194, SCHEMA_195, SCHEMA_196, SCHEMA_197, SCHEMA_198, SCHEMA_199, SCHEMA_200, SCHEMA_201,
+    SCHEMA_202,
 ];
 
 /// What a migration does to the releases before it.
@@ -212,6 +213,8 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 201 only adds an index and the abbot caps' tables: a release before it holds no abbot by
     // its caps, as before.
+    Kind::Additive,
+    // 202 only adds what an early build of 201 lacked: a release before it reads no notices.
     Kind::Additive,
 ];
 
