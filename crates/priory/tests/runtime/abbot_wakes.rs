@@ -479,9 +479,9 @@ fn a_worker_a_wake_adds_carries_the_abbots_label_and_only_its_workflows() {
     assert_eq!(abbot.as_deref(), Some("lookout"));
 }
 
-#[test]
-fn a_runs_add_whose_pre_script_is_slow_and_calls_the_daemon_holds_up_no_tick() {
-    let mut setup = lookout("abbot-slow-pre");
+/// Gives `triggers/cli.toml` a `pre` script that reads its input, then runs `body`, for at most
+/// `timeout`. It reaches the test's daemon.
+fn with_pre(setup: &Setup, body: &str, timeout: &str) {
     let env = [
         "PRIORY_HOME",
         "XDG_RUNTIME_DIR",
@@ -491,29 +491,46 @@ fn a_runs_add_whose_pre_script_is_slow_and_calls_the_daemon_holds_up_no_tick() {
         "HERDR_BUS_DB",
     ];
     let cli = format!(
-        "source = \"cli\"\nrepo = \"owner/repo\"\nworkflow = \"implement\"\n\n[pre]\nargv = [\"scripts/pre\"]\ntimeout = \"10s\"\nenv = {env:?}\n"
+        "source = \"cli\"\nrepo = \"owner/repo\"\nworkflow = \"implement\"\n\n[pre]\nargv = [\"scripts/pre\"]\ntimeout = \"{timeout}\"\nenv = {env:?}\n"
     );
     fs::write(setup.dir.join("factory/triggers/cli.toml"), cli).unwrap();
-    // A loop that ran the script would answer its `todo add` only once the timeout killed it.
-    let called = setup.dir.join("pre-called");
-    let script = format!(
-        "#!/bin/sh\ncat >/dev/null\n'{}' todo add 'asked from pre' >'{}' 2>&1 || exit 1\nsleep 4\n",
-        env!("CARGO_BIN_EXE_priory"),
-        called.display(),
-    );
     let pre = setup.dir.join("factory/scripts/pre");
     fs::create_dir_all(pre.parent().unwrap()).unwrap();
-    fs::write(&pre, script).unwrap();
+    fs::write(&pre, format!("#!/bin/sh\ncat >/dev/null\n{body}")).unwrap();
     fs::set_permissions(&pre, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Starts the daemon and returns the session of Lookout's act run, asleep on its ask.
+fn acting(setup: &mut Setup) -> String {
     setup.calls(&[sorted("act"), ask(), ask()]);
     setup.publish(&woken(1));
     setup.start();
     setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
-    let session = setup.rows("runs")[1][4].clone();
+    setup.rows("runs")[1][4].clone()
+}
+
+/// `priory add` of a worker that does `text`, as the run's agent types it.
+fn adding(setup: &Setup, text: &str) -> Command {
     let mut add = setup.command(env!("CARGO_BIN_EXE_priory"));
     add.args(["add", "--workflow", "implement", "--repo", "owner/repo"])
         .arg(setup.dir.join("factory"))
-        .arg("Find out why checkout fails.");
+        .arg(text);
+    add
+}
+
+#[test]
+fn a_runs_add_whose_pre_script_is_slow_and_calls_the_daemon_holds_up_no_tick() {
+    let mut setup = lookout("abbot-slow-pre");
+    // A loop that ran the script would answer its `todo add` only once the timeout killed it.
+    let called = setup.dir.join("pre-called");
+    let body = format!(
+        "'{}' todo add 'asked from pre' >'{}' 2>&1 || exit 1\nsleep 4\n",
+        env!("CARGO_BIN_EXE_priory"),
+        called.display(),
+    );
+    with_pre(&setup, &body, "10s");
+    let session = acting(&mut setup);
+    let add = adding(&setup, "Find out why checkout fails.");
 
     let started = Instant::now();
     let pane = setup.in_pane(&session, &add);
@@ -542,6 +559,127 @@ fn a_runs_add_whose_pre_script_is_slow_and_calls_the_daemon_holds_up_no_tick() {
         String::from_utf8_lossy(&listed.stdout).contains("asked from pre"),
         "{listed:?}"
     );
+}
+
+/// The key a successful `priory add` printed, once a task holds it.
+fn worker_key(setup: &Setup, added: &Exit) -> String {
+    assert!(added.status.success(), "{added:?}");
+    let key = String::from_utf8_lossy(&added.stdout).trim().to_owned();
+    setup.until("tasks", |rows| rows.iter().any(|row| row.contains(&key)));
+    key
+}
+
+#[test]
+fn a_runs_add_whose_pre_script_outlasts_the_clients_wait_gets_its_real_reply() {
+    let mut setup = lookout("abbot-pre-outlasts");
+    // Past the client's 10 s wait, so its call id comes back while the script still runs.
+    with_pre(&setup, "sleep 13\n", "20s");
+    let session = acting(&mut setup);
+
+    let add = adding(&setup, "Find out why checkout fails.");
+    let added = setup.in_pane(&session, &add).output();
+
+    worker_key(&setup, &added);
+    assert_eq!(setup.rows("tasks").len(), 2, "{:?}", setup.rows("tasks"));
+}
+
+#[test]
+fn a_burst_of_50_adds_runs_at_most_4_pre_scripts_and_answers_every_add() {
+    let mut setup = lookout("abbot-add-burst");
+    let log = setup.dir.join("pre.log");
+    let body = format!(
+        "echo start >>'{0}'\nsleep 0.5\necho end >>'{0}'\n",
+        log.display()
+    );
+    with_pre(&setup, &body, "10s");
+    let session = acting(&mut setup);
+    let out = setup.dir.join("burst");
+    fs::create_dir_all(&out).unwrap();
+    let mut burst = setup.command("sh");
+    burst
+        .arg("-c")
+        .arg(
+            r#"for i in $(seq 50); do
+  ( "$0" add --workflow implement --repo owner/repo "$1" "Burst add $i." >"$2/out.$i" 2>&1
+    echo $? >"$2/code.$i" ) &
+done
+wait"#,
+        )
+        .arg(env!("CARGO_BIN_EXE_priory"))
+        .arg(setup.dir.join("factory"))
+        .arg(&out);
+
+    let pane = setup.in_pane(&session, &burst);
+    let bursting = std::thread::spawn(move || pane.output());
+    let mut slowest = Duration::ZERO;
+    while !bursting.is_finished() {
+        let asked = Instant::now();
+        let todo = setup.priory(&["todo", "add", "asked during the burst"]);
+        assert!(todo.status.success(), "{todo:?}");
+        slowest = slowest.max(asked.elapsed());
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    bursting.join().unwrap();
+
+    let failed: Vec<String> = (1..=50)
+        .filter(|i| {
+            fs::read_to_string(out.join(format!("code.{i}")))
+                .unwrap()
+                .trim()
+                != "0"
+        })
+        .map(|i| fs::read_to_string(out.join(format!("out.{i}"))).unwrap())
+        .collect();
+    assert!(failed.is_empty(), "{failed:?}");
+    let mut running = 0;
+    let mut most = 0;
+    for line in fs::read_to_string(&log).unwrap().lines() {
+        running += if line == "start" { 1 } else { -1 };
+        most = most.max(running);
+    }
+    assert!(most <= 4, "{most} pre scripts ran at once");
+    assert!(slowest < Duration::from_secs(6), "{slowest:?}");
+    setup.until("tasks", |rows| rows.len() == 51);
+}
+
+#[test]
+fn a_stop_during_a_slow_pre_script_ends_within_its_window_and_the_retry_adds_once() {
+    let mut setup = lookout("abbot-pre-stop");
+    // The first run outlasts the stop; the retry's run on the next daemon passes at once.
+    let first = setup.dir.join("pre-first");
+    let body = format!(
+        "if [ ! -e '{0}' ]; then echo $$ >'{0}'; exec sleep 60; fi\n",
+        first.display()
+    );
+    with_pre(&setup, &body, "60s");
+    let session = acting(&mut setup);
+    let add = adding(&setup, "Find out why checkout fails.");
+    let pane = setup.in_pane(&session, &add);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let pid = loop {
+        let pid = fs::read_to_string(&first).unwrap_or_default();
+        if pid.ends_with('\n') {
+            break pid.trim().to_owned();
+        }
+        assert!(Instant::now() < deadline, "the pre script never started");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+
+    let mut daemon = setup.daemon.take().unwrap();
+    let stopping = Instant::now();
+    send_signal(daemon.id(), "TERM");
+    daemon.wait().unwrap();
+    let stopped = stopping.elapsed();
+    let script_alive = alive(&pid);
+    setup.start();
+    let added = pane.output();
+
+    assert!(stopped < Duration::from_secs(20), "{stopped:?}");
+    assert!(!script_alive, "the pre script {pid} outlived the stop");
+    let key = worker_key(&setup, &added);
+    let tasks = setup.rows("tasks");
+    assert_eq!(tasks.len(), 2, "{tasks:?}");
+    assert_eq!(tasks.iter().filter(|row| row.contains(&key)).count(), 1);
 }
 
 #[test]

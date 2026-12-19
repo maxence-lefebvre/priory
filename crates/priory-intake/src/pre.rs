@@ -218,13 +218,21 @@ pub fn run_pending(pending: &Pending, trigger: &Trigger) -> Result<Message, Stri
 }
 
 fn run(context: &Context, name: &str, pre: &Pre, source: &Message, request: Message) -> Message {
-    let decided = decide(&context.dir, &context.bands, name, pre, source, request);
+    let decided = decide(
+        &context.dir,
+        &context.bands,
+        name,
+        pre,
+        source,
+        request,
+        &script::Cancel::default(),
+    );
     (context.report)(name, decided.failure.as_deref());
     decided.message
 }
 
 /// Runs `pre` on `source` and `request`, in `dir`, and returns what it decided. It publishes and
-/// records nothing.
+/// records nothing. A `cancel` ends the script at once.
 pub fn decide(
     dir: &Path,
     bands: &[String],
@@ -232,6 +240,7 @@ pub fn decide(
     pre: &Pre,
     source: &Message,
     request: Message,
+    cancel: &script::Cancel,
 ) -> Decided {
     let input = json!({
         "event": {
@@ -256,6 +265,7 @@ pub fn decide(
         input.to_string().as_bytes(),
         pre.timeout(),
         CAP,
+        cancel,
     );
     judge(bands, name, pre, source, request, &ran)
 }

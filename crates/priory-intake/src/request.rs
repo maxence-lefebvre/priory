@@ -6,6 +6,7 @@ use priory_factory::factory::{
     self, Confidence, EventLog, Factory, FilterValue, Hold, Intervention, Pre, Trigger,
 };
 use priory_factory::filters;
+use priory_runtime::script::Cancel;
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -365,7 +366,7 @@ fn added(
     screened: bool,
     abbot: Option<&str>,
 ) -> Result<Published, Refused> {
-    prepare(factory, add, screened, abbot)?.publish()
+    prepare(factory, add, screened, abbot)?.publish(&Cancel::default())
 }
 
 /// A quick request that passed every check of `add`, with the `pre` script that still screens it.
@@ -411,8 +412,9 @@ pub fn prepare(
 }
 
 impl Prepared {
-    /// Runs the `pre` script, if any, then publishes the request.
-    pub fn publish(self) -> Result<Published, Refused> {
+    /// Runs the `pre` script, if any, then publishes the request, unless `cancel` won first: then
+    /// it ends the script and publishes nothing.
+    pub fn publish(self, cancel: &Cancel) -> Result<Published, Refused> {
         let Prepared {
             keys,
             request,
@@ -422,9 +424,9 @@ impl Prepared {
         } = self;
         let bus = open_log(&log)?;
         if let [key] = &keys[..] {
-            return published_as(&*bus, &request, key, &text, screen.as_ref());
+            return published_as(&*bus, &request, key, &text, screen.as_ref(), cancel);
         }
-        claim_daily(&*bus, &request, "cli", screen.as_ref())
+        claim_daily(&*bus, &request, "cli", screen.as_ref(), cancel)
     }
 }
 
@@ -435,13 +437,14 @@ fn published_as(
     key: &str,
     text: &str,
     screen: Option<&Screen>,
+    cancel: &Cancel,
 ) -> Result<Published, Refused> {
     let source = source(
         request,
         key,
         &format!("{REQUESTED}:{}:{key}:{text}", key.len()),
     );
-    let (task, failed) = screened_by(screen, &source, task(request, key, &source))?;
+    let (task, failed) = screened_by(screen, &source, task(request, key, &source), cancel)?;
     // Both ids derive from the text, so the bus keeps the first of each. A task request that
     // takes this call's time is new: an earlier add stopped before it, and this one completes it.
     publish(bus, &source)?;
@@ -464,6 +467,7 @@ fn claim_daily(
     request: &Request,
     prefix: &str,
     screen: Option<&Screen>,
+    cancel: &Cancel,
 ) -> Result<Published, Refused> {
     let today = intake::now()?.to_zoned(jiff::tz::TimeZone::system()).date();
     let first = format!("{prefix}:{today}-1");
@@ -475,7 +479,7 @@ fn claim_daily(
         "{REQUESTED}:add:{prefix}:{}:{}",
         probe.time, request.text
     )));
-    let (decided, failed) = screened_by(screen, &probe, task(request, &first, &probe))?;
+    let (decided, failed) = screened_by(screen, &probe, task(request, &first, &probe), cancel)?;
     if let Some(printed) = decided.subject.clone().filter(|key| *key != first) {
         if !claim(bus, request, &printed, &decided)? {
             return Err(format!("{printed} is taken, so nothing was added").into());
@@ -605,7 +609,14 @@ pub fn add_batch(factory: &Factory, batch: &Batch) -> Result<String, Refused> {
         issues: keys,
         entries,
     });
-    claim_daily(&*open(factory)?, &request, "batch", None).map(|published| published.key)
+    claim_daily(
+        &*open(factory)?,
+        &request,
+        "batch",
+        None,
+        &Cancel::default(),
+    )
+    .map(|published| published.key)
 }
 
 /// The task key of `issue`, `ENG-7`, `owner/name#42` or a GitHub or Linear URL, and the
@@ -751,7 +762,13 @@ fn screen(
     source: &Message,
     task: Message,
 ) -> Result<(Message, Option<String>), String> {
-    screened_by(Screen::of(factory, screened).as_ref(), source, task)
+    let cancel = Cancel::default();
+    screened_by(
+        Screen::of(factory, screened).as_ref(),
+        source,
+        task,
+        &cancel,
+    )
 }
 
 /// The `pre` script of `triggers/cli.toml`, with the factory's folder it runs in and its bands.
@@ -778,18 +795,23 @@ impl Screen {
 }
 
 /// `task` once `screen`'s script let it through, and how the script failed when it went through
-/// anyway. `Err` says why the script dropped it.
+/// anyway. `Err` says why the script dropped it, or that `cancel` won before it was published.
 fn screened_by(
     screen: Option<&Screen>,
     source: &Message,
     task: Message,
+    cancel: &Cancel,
 ) -> Result<(Message, Option<String>), String> {
-    let Some(Screen { dir, bands, pre }) = screen else {
-        return Ok((task, None));
+    let committed = |screened| match cancel.commit() {
+        true => Ok(screened),
+        false => Err("stopped before it was published".to_owned()),
     };
-    let decided = pre::decide(dir, bands, TRIGGER, pre, source, task);
+    let Some(Screen { dir, bands, pre }) = screen else {
+        return committed((task, None));
+    };
+    let decided = pre::decide(dir, bands, TRIGGER, pre, source, task, cancel);
     if !decided.dropped() {
-        return Ok((decided.message, decided.failure));
+        return committed((decided.message, decided.failure));
     }
     let data = &decided.message.data;
     let script = data["script"].as_str().unwrap_or_default();

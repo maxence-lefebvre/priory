@@ -573,7 +573,9 @@ fn intake_pre(args: Vec<String>) -> ExitCode {
         })?;
         let request = intake::request_for(name, trigger, &source);
         let bands: Vec<String> = factory.bands().into_iter().map(str::to_owned).collect();
-        let decided = priory_intake::pre::decide(&factory.dir, &bands, name, pre, &source, request);
+        let cancel = priory_runtime::script::Cancel::default();
+        let decided =
+            priory_intake::pre::decide(&factory.dir, &bands, name, pre, &source, request, &cancel);
         let message = serde_json::to_value(&decided.message).expect("a message serializes");
         Ok(serde_json::json!({
             "outcome": if decided.dropped() {
@@ -3710,16 +3712,15 @@ fn add(args: Vec<String>) -> ExitCode {
 /// The line names `marker`, which off Linux is all the daemon can know of the run.
 fn add_from_run(add: &request::Add, marker: &str) -> ExitCode {
     let line = serde_json::json!({ "add": add, "run": marker }).to_string();
-    let replied =
-        runtime::call_for_run(&runtime::home(), &runtime::envelope(&line), runtime::REPLY)
-            .and_then(|reply| {
-                serde_json::from_str::<Result<String, String>>(&reply)
-                    .map_err(|_| format!("the daemon answered {reply}"))?
-            })
-            .and_then(|reply| {
-                serde_json::from_str::<serde_json::Value>(&reply)
-                    .map_err(|_| format!("the daemon answered {reply}"))
-            });
+    let replied = runtime::call_for_run(&runtime::home(), &line, runtime::REPLY)
+        .and_then(|reply| {
+            serde_json::from_str::<Result<String, String>>(&reply)
+                .map_err(|_| format!("the daemon answered {reply}"))?
+        })
+        .and_then(|reply| {
+            serde_json::from_str::<serde_json::Value>(&reply)
+                .map_err(|_| format!("the daemon answered {reply}"))
+        });
     let reply = match replied {
         Ok(reply) => reply,
         Err(error) => {
