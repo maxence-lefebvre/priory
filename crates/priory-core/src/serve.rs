@@ -495,6 +495,8 @@ struct Served {
     journals: BTreeMap<String, serde_json::Value>,
     /// The factory's abbots, for `GET /api/abbots/{id}`.
     abbots: crate::abbots::Abbots,
+    /// Each abbot's message trigger, if it has one, for `POST /api/abbots/{id}/say`.
+    messages: BTreeMap<String, Option<Trigger>>,
 }
 
 impl Served {
@@ -542,6 +544,14 @@ impl Served {
                 })
                 .collect(),
             abbots: crate::abbots::Abbots::of(factory),
+            messages: factory
+                .abbots
+                .keys()
+                .map(|id| {
+                    let trigger = factory.triggers.get(&priory_factory::abbots::messages(id));
+                    (id.clone(), trigger.map(|trigger| trigger.value.clone()))
+                })
+                .collect(),
         }
     }
 }
@@ -876,6 +886,29 @@ fn abbot(db: &Connection, home: &Path, served: &Served, rest: &str) -> Reply {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SayBody {
+    text: String,
+}
+
+/// `POST /api/abbots/{id}/say`: publishes a person's message to the abbot `id`, as
+/// `priory abbot say` does.
+fn abbot_say(served: &Served, remote: &Remote, id: &str, body: &[u8]) -> Reply {
+    let Some(trigger) = served.messages.get(id) else {
+        return Reply::error(404, "no such abbot");
+    };
+    let body: SayBody = match serde_json::from_slice(body) {
+        Ok(body) => body,
+        Err(error) => return Reply::error(400, &error.to_string()),
+    };
+    match priory_intake::abbot::say_on(&remote.log, id, trigger.as_ref(), &body.text) {
+        Ok(said) => Reply::json(200, serde_json::json!({ "ok": said }).to_string()),
+        Err(why) if body.text.trim().is_empty() || trigger.is_none() => Reply::error(400, &why),
+        Err(why) => Reply::error(500, &why),
+    }
+}
+
 /// Every batch, or the one `which` names, as `priory batch show --json` prints it.
 /// `GET /api/runs/{id}/screen`: the run's screen, read by at most `SNAPSHOTS` requests at once.
 fn terminal(db: &Connection, served: &Served, run: &str, query: &str) -> Reply {
@@ -962,6 +995,8 @@ enum Write<'a> {
     Move(&'a str),
     /// A person's accept (`true`) or drop of a memory candidate.
     Memory(&'a str, bool),
+    /// A person's message to an abbot, by its id.
+    AbbotSay(&'a str),
 }
 
 impl<'a> Write<'a> {
@@ -983,6 +1018,12 @@ impl<'a> Write<'a> {
             "/api/seen" => return Some(Write::Seen),
             "/api/autopilot/off" => return Some(Write::AutopilotOff),
             _ => {}
+        }
+        if let Some(id) = path
+            .strip_prefix("/api/abbots/")
+            .and_then(|rest| rest.strip_suffix("/say"))
+        {
+            return Some(Write::AbbotSay(id));
         }
         if let Some(id) = path
             .strip_prefix("/api/todos/")
@@ -1248,6 +1289,9 @@ fn write(
     }
     if let Write::Memory(id, accept) = write {
         return decide_memory(db, remote, id, accept, request.body);
+    }
+    if let Write::AbbotSay(id) = write {
+        return abbot_say(served, remote, id, request.body);
     }
     let (line, sent) = match write_line(db, &write, request.body, &served.opted_out) {
         Ok(line) => line,
@@ -1883,6 +1927,7 @@ fn write_line(
             Ok((line(&act), Sent::Task(act.task, act.expected)))
         }
         Write::Memory(..) => unreachable!("write publishes a memory verdict on the log itself"),
+        Write::AbbotSay(_) => unreachable!("write publishes an abbot's message on the log itself"),
         Write::Move(task) => {
             let body: MoveBody = serde_json::from_slice(body).map_err(bad)?;
             let place = match (body.top, body.before, body.after) {

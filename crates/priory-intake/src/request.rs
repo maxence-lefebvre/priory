@@ -1163,18 +1163,18 @@ pub fn person_labels(flags: &[String]) -> Result<filters::Labels, String> {
     Ok(labels)
 }
 
-fn open(factory: &Factory) -> Result<Box<dyn Log>, String> {
+pub(crate) fn open(factory: &Factory) -> Result<Box<dyn Log>, String> {
     open_log(factory.log())
 }
 
-fn open_log(log: &EventLog) -> Result<Box<dyn Log>, String> {
+pub(crate) fn open_log(log: &EventLog) -> Result<Box<dyn Log>, String> {
     let bus = log::open(log).map_err(|error| error.to_string())?;
     bus.declare(&intake::output())
         .map_err(|error| error.to_string())?;
     Ok(bus)
 }
 
-fn publish(bus: &dyn Log, message: &Message) -> Result<(), String> {
+pub(crate) fn publish(bus: &dyn Log, message: &Message) -> Result<(), String> {
     bus.publish(OUTPUT, message)
         .map(|_| ())
         .map_err(|error| format!("publish on {OUTPUT}: {error}"))

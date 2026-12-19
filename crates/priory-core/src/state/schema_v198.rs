@@ -85,3 +85,13 @@ CREATE TABLE IF NOT EXISTS abbot_notices (
 );
 PRAGMA user_version = 202;
 ";
+
+// Each abbot a person retired, as the newest `priory.abbot.set` on the log left it.
+pub(super) const SCHEMA_203: &str = "CREATE TABLE IF NOT EXISTS abbot_states (
+  abbot   TEXT PRIMARY KEY,
+  retired INTEGER NOT NULL,
+  at      TEXT NOT NULL,
+  message TEXT NOT NULL
+);
+PRAGMA user_version = 203;
+";

@@ -151,8 +151,13 @@ impl<'f> Checks<'f> {
                 |row| row.get(0),
             )?,
         };
-        let worker = start.trigger == "cli";
-        Ok(abbot.and_then(|abbot| self.abbots.waits(&abbot, worker)))
+        use crate::abbots::caps::Task;
+        let task = |abbot: &str| match start.trigger {
+            "cli" => Task::Worker,
+            trigger if trigger == priory_factory::abbots::messages(abbot) => Task::Message,
+            _ => Task::Wake,
+        };
+        Ok(abbot.and_then(|abbot| self.abbots.waits(&abbot, task(&abbot))))
     }
 
     /// Why a wake of `task` into its kept process waits, if it does: a spend cap, a usage cap for
