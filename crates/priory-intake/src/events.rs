@@ -1949,6 +1949,11 @@ pub struct JournalPut {
     /// Absent from a message older than retention.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keep: Option<JournalKeep>,
+    /// For the `digest` of an abbot's journal: the log position of the newest entry its writer had
+    /// read, or -1 for none. A wake reads the entries after it. Absent, the digest covers every
+    /// entry before its own position.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub covers: Option<i64>,
 }
 
 /// An abbot's wake saw again an alert its journal holds, so it adds one to that entry's count and

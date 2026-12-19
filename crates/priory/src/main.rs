@@ -3651,6 +3651,10 @@ fn add(args: Vec<String>) -> ExitCode {
     let Some((dir, add)) = request::parse_add(args) else {
         return usage();
     };
+    // The daemon reads which run sent it from the process, so an abbot's worker carries its label.
+    if priory_runtime::peer::run_marker().is_some() {
+        return add_from_run(&add);
+    }
     let Some(factory) = load(&dir) else {
         return ExitCode::FAILURE;
     };
@@ -3658,19 +3662,7 @@ fn add(args: Vec<String>) -> ExitCode {
         eprintln!("priory add: {error}");
         return ExitCode::FAILURE;
     }
-    // A run's add is a worker of the abbot whose wake it is, and carries the abbot's label. A
-    // shell with no state file holds no run, so it adds as a person.
-    let abbot = std::env::var("PRIORY_SESSION").ok().and_then(|session| {
-        let db = state::read_only().ok()?;
-        priory_core::abbots::of_session(&db, &session)
-            .ok()
-            .flatten()
-    });
-    let added = match &abbot {
-        Some(abbot) => request::add_worker(&factory, &add, abbot),
-        None => request::add_screened(&factory, &add),
-    };
-    match added {
+    match request::add_screened(&factory, &add) {
         Ok(published) => {
             if let Some(failed) = published.failed {
                 eprintln!("priory add: warning: {failed}");
@@ -3686,6 +3678,39 @@ fn add(args: Vec<String>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `priory add` inside a run: the daemon publishes it, and refuses it when it cannot tell the run.
+fn add_from_run(add: &request::Add) -> ExitCode {
+    let line = serde_json::json!({ "add": add }).to_string();
+    let replied =
+        runtime::call_for_run(&runtime::home(), &runtime::envelope(&line), runtime::REPLY)
+            .and_then(|reply| {
+                serde_json::from_str::<Result<String, String>>(&reply)
+                    .map_err(|_| format!("the daemon answered {reply}"))?
+            })
+            .and_then(|reply| {
+                serde_json::from_str::<serde_json::Value>(&reply)
+                    .map_err(|_| format!("the daemon answered {reply}"))
+            });
+    let reply = match replied {
+        Ok(reply) => reply,
+        Err(error) => {
+            eprintln!("priory add: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    for (field, prefix) in [("warning", "warning: "), ("held", "")] {
+        if let Some(text) = reply[field].as_str() {
+            eprintln!("priory add: {prefix}{text}");
+        }
+    }
+    if let Some(error) = reply["error"].as_str() {
+        eprintln!("priory add: {error}");
+        return ExitCode::FAILURE;
+    }
+    println!("{}", reply["key"].as_str().unwrap_or_default());
+    ExitCode::SUCCESS
 }
 
 /// Refuses `--relates` to a task the state file does not hold, before anything is published.

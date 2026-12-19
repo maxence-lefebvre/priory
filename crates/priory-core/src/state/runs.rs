@@ -239,7 +239,7 @@ pub(crate) fn first_prompt(
         text.push_str(review);
     }
     if prompt.is_some()
-        && let Some(tail) = crate::abbots::wakes::tail(tx, task)?
+        && let Some(tail) = crate::abbots::wakes::tail(tx, task, false)?
     {
         if !text.is_empty() {
             text.push('\n');

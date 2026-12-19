@@ -19,6 +19,7 @@ Schema: [`config/abbot.json`](../schemas/config/abbot.json).
 | `triggers` | list of strings | no | `[]` | The triggers it owns, by file name. A trigger belongs to one abbot at most. Each starts a workflow whose first step is a triage step (see [Wakes](#wakes)) | `["alerts-slack", "sweep"]` |
 | `workflows` | list of strings | no | `[]` | The workflows its wakes may start workers with, by file name | `["investigate"]` |
 | `compact_at` | string | no | `"05:00"` | The local time, `HH:MM` in the runner's time zone, of its daily compaction | `"05:00"` |
+| `dedupe_for` | string | no | `"6h"` | How long a repeated alert whose worker is still on it ends a wake with no triage, such as `90s`, `30m` or `6h` (see [Wakes](#wakes)) | `"2h"` |
 
 ## Wakes
 
@@ -26,17 +27,24 @@ Schema: [`config/abbot.json`](../schemas/config/abbot.json).
   it. The `journal_*` tools reach it without a name, and a person reads it with
   `priory journal read --trigger abbot-<id>` ([tools.md](tools.md#journal_appendkind-body-journal_readlast-since-kind-trigger-journal_putname-body-and-journal_getname-trigger)).
   Entries keep the `keep` of the trigger that wrote them.
-- **What a wake reads.** Its first prompt holds the step's prompt, then the journal's document
-  `digest` and every entry after it, oldest first, then the event. The agent's `agent.md` comes
-  before all of them. The journal part holds at most 10,000 tokens, counted as 4 bytes each: past
-  it, the oldest entries are left out, and a line says how many.
+- **What a wake reads.** The first prompt of each of its steps holds the step's prompt, then the
+  journal's document `digest` and every entry after it, oldest first, then the event. The agent's
+  `agent.md` comes before all of them. The journal part holds at most 10,000 tokens, counted as 4
+  bytes each. The digest takes at most 5,000 of them: past it, a line points to `journal_get`.
+  Past the cap, the oldest entries are left out, and a line says how many.
+- **What a digest covers.** A `digest` that a wake writes covers the entries its run had read
+  when its prompt was built. An entry written after that, even while the compaction ran, stays in
+  the next wake's tail.
 - **Triage.** The first step of each wake's workflow is a triage step: a model step with exactly
   the outcomes `ignore`, `note`, `act` and `ask`, run by an agent that sets its own `model` and is
   not the abbot's. `ignore` and `note` lead to `done`. Priory appends one entry of kind `triage`
   for the result, with the `outcome`, the `summary`, the `alert` (the task's key) and the `trigger`.
 - **A repeated alert.** Before a wake of a trigger other than a schedule starts its triage, Priory
-  looks for a `triage` entry since the digest whose `alert` is the wake's key. When one exists,
-  the wake ends `done` with no run, and that entry's `count` goes up by one.
+  looks for a `triage` entry since the digest and within `dedupe_for` whose `alert` is the wake's
+  key and whose outcome is `act` or `ask`. The alert counts as open while a worker of the earlier
+  wake is still active, and that wake did not fail or stop. Then the wake ends `done` with no run,
+  and that entry's `count` goes up by one. Any other repeat runs its triage, which reads the
+  closed alert in the journal.
 - **Daily compaction.** Priory adds a schedule trigger `abbot-<id>-compact` at `compact_at`, every
   day, and its workflow of the same name. Its one step has the abbot's agent write a new `digest`
   with `journal_put`: the open items, the decisions taken, what it has seen and the person's
@@ -44,8 +52,13 @@ Schema: [`config/abbot.json`](../schemas/config/abbot.json).
   and has no triage.
 - **`note`.** A wake replies with the `note` tool, which appends one entry of kind `said`
   ([tools.md](tools.md#notetext)).
-- **Workers.** `priory add` run in a wake's pane starts a worker: its task carries `abbot=<id>`.
-  It takes only a workflow of `workflows`, and refuses `--intervention` and `--auto-answer`.
+- **Workers.** `priory add` run inside a wake's pane starts a worker: its task carries
+  `abbot=<id>` and relates to the wake. It takes only a workflow of `workflows`, and refuses
+  `--intervention` and `--auto-answer`. Inside any run, `priory add` goes through the daemon,
+  which reads the run from the process tree, so unsetting `PRIORY_SESSION` changes nothing. The
+  daemon refuses an add from a run's process whose run it cannot find.
+- **Reserved names.** `priory check` refuses a trigger or workflow file named `abbot-...`, and the
+  factory loads without it: the prefix names abbots' journals and compactions.
 
 ## What an abbot changes
 

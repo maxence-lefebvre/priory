@@ -21,6 +21,12 @@
       "pattern": "^([01]?[0-9]|2[0-3]):[0-5][0-9]$",
       "type": "string"
     },
+    "dedupe_for": {
+      "default": null,
+      "description": "How long an alert its journal holds, whose act or worker is still open, ends a new wake\nwith no triage, such as `30m` or `6h`; 6 hours when unset.",
+      "pattern": "^0*[1-9][0-9]*[smhd]$",
+      "type": "string"
+    },
     "description": {
       "description": "What the abbot does, in one line.",
       "type": [

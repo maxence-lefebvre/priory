@@ -10,6 +10,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// The label every task of an abbot carries, with the abbot's id as its value.
 pub const LABEL: &str = "abbot";
@@ -44,6 +45,18 @@ pub struct Abbot {
     #[serde(default, deserialize_with = "crate::factory::time_of_day")]
     #[schemars(with = "String", regex(pattern = r"^([01]?[0-9]|2[0-3]):[0-5][0-9]$"))]
     pub compact_at: Option<jiff::civil::Time>,
+    /// How long an alert its journal holds, whose act or worker is still open, ends a new wake
+    /// with no triage, such as `30m` or `6h`; 6 hours when unset.
+    #[serde(default, deserialize_with = "crate::factory::duration")]
+    #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
+    pub dedupe_for: Option<Duration>,
+}
+
+impl Abbot {
+    /// `dedupe_for`, or its default.
+    pub fn dedupe_for(&self) -> Duration {
+        self.dedupe_for.unwrap_or(Duration::from_secs(6 * 3600))
+    }
 }
 
 /// The outcomes of a wake's triage step, in the order its prompt names them.
@@ -104,7 +117,8 @@ pub fn owner<'a>(factory: &'a Factory, trigger: &str) -> Option<&'a str> {
 
 /// Gives each trigger an abbot owns the abbot's lane, when it names none, and the `abbot` label,
 /// when it carries none, so every task it starts has both. `check` refuses the conflicts.
-pub(crate) fn tag(factory: &mut Factory) {
+pub(crate) fn tag(factory: &mut Factory, problems: &mut Vec<Problem>) {
+    reserve(factory, problems);
     compactions(factory);
     let owned: Vec<(String, String, String)> = factory
         .abbots
@@ -129,6 +143,33 @@ pub(crate) fn tag(factory: &mut Factory) {
             .entry(LABEL.to_owned())
             .or_insert(id);
     }
+}
+
+/// The prefix of every abbot's journal and of its compaction's trigger and workflow.
+const RESERVED: &str = "abbot-";
+
+/// Drops each trigger and workflow file named `abbot-...` with a problem, so none writes an abbot's
+/// journal or stands in for its compaction.
+fn reserve(factory: &mut Factory, problems: &mut Vec<Problem>) {
+    let mut kept = |name: &String, file: &Path, kind: &str| {
+        let keep = !name.starts_with(RESERVED);
+        if !keep {
+            problems.push(Problem {
+                file: file.to_owned(),
+                at: None,
+                message: format!(
+                    "the {kind} `{name}` starts with `{RESERVED}`, which Priory keeps for abbots' journals and compactions: rename the file"
+                ),
+            });
+        }
+        keep
+    };
+    factory
+        .triggers
+        .retain(|name, trigger| kept(name, &trigger.file, "trigger"));
+    factory
+        .workflows
+        .retain(|name, workflow| kept(name, &workflow.file, "workflow"));
 }
 
 /// Gives each abbot its daily compaction: a schedule trigger at `compact_at`, which it owns, with a
@@ -166,16 +207,22 @@ fn compactions(factory: &mut Factory) {
             toml::from_str(COMPACT_WORKFLOW).expect("the compaction workflow parses");
         workflow.steps[0].agent = Some(abbot.value.agent.clone());
         let file = abbot.file.clone();
-        factory.triggers.entry(name.clone()).or_insert(Loaded {
-            file: file.clone(),
-            value: trigger,
-            lines: Lines::default(),
-        });
-        factory.workflows.entry(name.clone()).or_insert(Loaded {
-            file,
-            value: workflow,
-            lines: Lines::default(),
-        });
+        factory.triggers.insert(
+            name.clone(),
+            Loaded {
+                file: file.clone(),
+                value: trigger,
+                lines: Lines::default(),
+            },
+        );
+        factory.workflows.insert(
+            name.clone(),
+            Loaded {
+                file,
+                value: workflow,
+                lines: Lines::default(),
+            },
+        );
         let triggers = &mut factory.abbots.get_mut(&id).expect("listed").value.triggers;
         if !triggers.contains(&name) {
             triggers.push(name);

@@ -4161,7 +4161,7 @@ pub fn load(dir: &Path) -> (Factory, Vec<Problem>) {
             found.define(&mut factory.abbots, stem(&file), &file, value, lines);
         }
     }
-    crate::abbots::tag(&mut factory);
+    crate::abbots::tag(&mut factory, found.problems);
     for file in found.config_files("runners") {
         if let Some((value, lines)) = found.parse::<Runner>(&file) {
             found.define(&mut factory.runners, stem(&file), &file, value, lines);

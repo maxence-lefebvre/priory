@@ -169,6 +169,21 @@ fn each_abbot_rule_fails_with_its_file_and_line() {
             vec![("abbots/bonjour.svg", "GIF89a".to_owned())],
             "abbots/bonjour.toml:2: `avatar` is abbots/bonjour.svg, which is neither a PNG nor an SVG",
         ),
+        (
+            "abbot-shadowed-compaction",
+            vec![("triggers/abbot-bonjour-compact.toml", STANDUP.to_owned())],
+            "the trigger `abbot-bonjour-compact` starts with `abbot-`, which Priory keeps for abbots' journals and compactions",
+        ),
+        (
+            "abbot-journal-trigger",
+            vec![("triggers/abbot-bonjour.toml", STANDUP.to_owned())],
+            "the trigger `abbot-bonjour` starts with `abbot-`",
+        ),
+        (
+            "abbot-reserved-workflow",
+            vec![("workflows/abbot-bonjour-compact.toml", WAKE.to_owned())],
+            "the workflow `abbot-bonjour-compact` starts with `abbot-`",
+        ),
     ];
     // The outside avatar points at the valid factory's own, so that file exists.
     assert_eq!(abbot("abbot-valid", &[]).code, 0);

@@ -170,8 +170,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 
 - `priory add [DIR] [--workflow <name>] [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... <text>`:
   asks for a task from one line of text and prints its key. Runs the `pre` script of
-  `triggers/cli.toml` first, if it has one. In the pane of an abbot's wake, it starts the abbot's
-  worker, labelled `abbot=<id>` ([abbots.md](abbots.md#wakes)). See [cli.md](../intake/cli.md).
+  `triggers/cli.toml` first, if it has one. Inside a run, the daemon adds it and reads the run from
+  the process tree. In the pane of an abbot's wake, it starts the abbot's worker, labelled
+  `abbot=<id>` ([abbots.md](abbots.md#wakes)). See [cli.md](../intake/cli.md).
 - `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--hold <reason> [CONDITION]...] <text>`:
   asks for a task with a key of your own, and every field as a flag. Runs the `pre` script of
   `triggers/cli.toml` first, if it has one. See [cli.md](../intake/cli.md).

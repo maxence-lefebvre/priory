@@ -26,6 +26,8 @@ pub const JOURNAL_LIMIT: usize = 8 * 1024 * 1024;
 /// An entry's count: 1, plus each time an abbot's wake saw its alert again.
 pub(crate) const COUNT: &str =
     "1 + coalesce((SELECT again FROM journal_counts WHERE entry = journal_entries.id), 0)";
+/// The document an abbot's compaction writes, which every wake reads before the entries after it.
+pub(crate) const DIGEST: &str = "digest";
 /// How many entries `journal_read` returns without `last`, and at most.
 const READ_DEFAULT: i64 = 20;
 const READ_MAX: i64 = 200;
@@ -122,10 +124,11 @@ fn kept_in(
     journal: &str,
     before: Option<i64>,
 ) -> rusqlite::Result<bool> {
-    if journal == trigger {
+    let abbot = journal.strip_prefix("abbot-");
+    if journal == trigger && abbot.is_none() {
         return Ok(true);
     }
-    let Some(abbot) = journal.strip_prefix("abbot-") else {
+    let Some(abbot) = abbot else {
         return Ok(false);
     };
     db.query_row(
@@ -141,6 +144,7 @@ fn kept_in(
 /// A task that keeps a journal: its key, the trigger that requested it, and the journal its runs
 /// write, the trigger's own or, for an abbot's wake, `abbot-<id>`.
 pub(crate) struct Caller {
+    pub(crate) id: i64,
     pub(crate) key: String,
     pub(crate) trigger: String,
     pub(crate) journal: String,
@@ -194,6 +198,7 @@ pub(crate) fn caller_of(
             let journal = priory_factory::abbots::owner(factory, &trigger)
                 .map_or_else(|| trigger.clone(), priory_factory::abbots::journal);
             Ok(Caller {
+                id: task,
                 key,
                 trigger,
                 journal,
@@ -285,6 +290,13 @@ pub(crate) fn queue(
         data["journal"] = json!(journal);
     }
     data[if entry { "kind" } else { "name" }] = json!(label);
+    if !entry
+        && label == DIGEST
+        && *journal != caller.trigger
+        && let Some(covers) = crate::abbots::wakes::read_up_to(tx, caller.id)?
+    {
+        data["covers"] = json!(covers);
+    }
     let time = intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
     let kind = if entry { JOURNAL_APPENDED } else { JOURNAL_PUT };
     let message = Message::new(kind, data).subject(journal.clone()).time(time);
@@ -468,6 +480,8 @@ struct Write<'a> {
     runner: Option<&'a str>,
     written: String,
     at: i64,
+    /// For a digest: the newest entry of its journal the run that wrote it had read.
+    covers: Option<i64>,
 }
 
 impl<'a> Write<'a> {
@@ -490,6 +504,7 @@ impl<'a> Write<'a> {
             runner: data["runner"].as_str(),
             written: time.to_string(),
             at: time.as_millisecond(),
+            covers: data["covers"].as_i64(),
         }
     }
 
@@ -552,6 +567,18 @@ impl<'a> Write<'a> {
                 seq
             ],
         )?;
+        if self.label == DIGEST {
+            tx.execute(
+                "DELETE FROM journal_digests WHERE trigger = ?1",
+                [self.journal],
+            )?;
+            if let Some(covers) = self.covers {
+                tx.execute(
+                    "INSERT INTO journal_digests (trigger, covers) VALUES (?1, ?2)",
+                    params![self.journal, covers],
+                )?;
+            }
+        }
         self.forget_own(tx)
     }
 

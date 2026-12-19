@@ -1,5 +1,5 @@
-//! An abbot's wakes: each reads its journal's digest and the entries after it, a small model's
-//! triage sorts it first, and an alert the journal already holds starts no second triage.
+//! An abbot's wakes: each step reads its journal's digest and the entries after it, a small
+//! model's triage sorts it first, and an alert whose worker is still on it starts no second triage.
 
 use super::*;
 
@@ -172,7 +172,14 @@ fn a_noted_wake_ends_after_one_journal_entry_and_never_runs_the_abbots_step() {
 #[test]
 fn an_acted_wake_runs_the_abbots_own_step_after_its_triage_entry() {
     let note = json!({ "name": "note", "arguments": { "text": "Looked into it." } });
-    let setup = triaged("abbot-act", "act", &[note, sorted("acted")]);
+    let mut setup = lookout("abbot-act");
+    setup.calls(&[sorted("act"), note, sorted("acted")]);
+    let source = labeled(1);
+    let mut wake = woken(1);
+    wake.data["source"] = json!(source.id.to_string());
+    setup.publish(&source);
+    setup.publish(&wake);
+    setup.start();
 
     setup.until("tasks", |rows| {
         rows.first().is_some_and(|task| task[4] == "done")
@@ -182,6 +189,23 @@ fn an_acted_wake_runs_the_abbots_own_step_after_its_triage_entry() {
     assert_eq!(journal[0], triage_entry("act"));
     assert_eq!(journal[1], ("said".to_owned(), json!("Looked into it."), 1));
     assert_eq!(run_steps(&setup), ["triage", "act"]);
+    let typed = setup.typed();
+    let act = typed
+        .iter()
+        .find(|text| text.contains("Act on the wake."))
+        .unwrap();
+    let order = [
+        "Act on the wake.",
+        "Your journal, abbot-lookout:",
+        "It has no digest yet.",
+        "triage: {",
+        "The event that woke you:",
+    ]
+    .map(|part| {
+        act.find(part)
+            .unwrap_or_else(|| panic!("no {part:?} in {act}"))
+    });
+    assert!(order.is_sorted(), "{act}");
 }
 
 #[test]
@@ -198,25 +222,98 @@ fn a_wake_its_triage_is_unsure_of_asks_the_person() {
     assert_eq!(run_steps(&setup), ["triage"]);
 }
 
-#[test]
-fn an_alert_already_in_the_journal_starts_no_second_triage() {
-    let setup = triaged("abbot-repeat", "ignore", &[]);
+/// Lookout's wake of issue 1, acted on by a worker its act step adds from its pane, which is still
+/// asleep on an ask once the act step ends `acted`. `abbot` is the abbot's file.
+fn acted_with_a_worker(name: &str, abbot: &str) -> Setup {
+    let mut setup = lookout(name);
+    fs::write(setup.dir.join("factory/abbots/lookout.toml"), abbot).unwrap();
+    setup.calls(&[sorted("act"), ask(), ask(), sorted("acted")]);
+    setup.publish(&woken(1));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+    let session = setup.rows("runs")[1][4].clone();
+    let mut add = setup.command(env!("CARGO_BIN_EXE_priory"));
+    add.args(["add", "--workflow", "implement", "--repo", "owner/repo"])
+        .arg(setup.dir.join("factory"))
+        .arg("Find out why checkout fails.");
+    let added = setup.in_pane(&session, &add).output();
+    assert!(added.status.success(), "{added:?}");
+    setup.until("runs", |rows| rows.len() == 3 && rows[2][7] == "asleep");
+    // Ask 1 is the act step's, and ask 2 the worker's.
+    let answered = setup.priory(&["answer", "--run", "1", "sqlite", "--revision", "1"]);
+    assert!(answered.status.success(), "{answered:?}");
     setup.until("tasks", |rows| {
         rows.first().is_some_and(|task| task[4] == "done")
     });
     settled(&setup, |entries| !entries.is_empty());
+    setup.calls(&[sorted("note")]);
+    setup
+}
+
+#[test]
+fn an_alert_whose_worker_is_still_on_it_starts_no_second_triage() {
+    let setup = acted_with_a_worker("abbot-repeat-open", LOOKOUT);
 
     setup.publish(&woken(1));
 
     let journal = settled(&setup, |entries| {
         entries.first().is_some_and(|entry| entry.2 == 2)
     });
-    assert_eq!(journal.len(), 1, "{journal:?}");
-    assert_eq!(run_steps(&setup), ["triage"]);
+    assert_eq!(journal[0].0, "triage", "{journal:?}");
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let (state, runs): (String, i64) = db
+        .query_row(
+            "SELECT state, (SELECT count(*) FROM runs WHERE task = tasks.id) FROM tasks
+             WHERE key = 'github:owner/repo#1' ORDER BY id DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((state.as_str(), runs), ("done", 0));
 }
 
 #[test]
-fn a_wake_reads_the_digest_and_only_the_entries_after_it() {
+fn an_open_alert_older_than_dedupe_for_starts_a_second_triage() {
+    let lookout = format!("{LOOKOUT}dedupe_for = \"1s\"\n");
+    let setup = acted_with_a_worker("abbot-repeat-expired", &lookout);
+    std::thread::sleep(Duration::from_millis(1500));
+
+    setup.publish(&woken(1));
+
+    let journal = settled(&setup, |entries| entries.len() == 2);
+    assert_eq!(journal[1], triage_entry("note"));
+}
+
+#[test]
+fn an_alert_whose_wake_ignored_it_ended_or_failed_starts_a_second_triage() {
+    let cases: [(&str, &str, &[serde_json::Value]); 3] = [
+        ("abbot-repeat-ignored", "ignore", &[]),
+        ("abbot-repeat-acted", "act", &[sorted("acted")]),
+        ("abbot-repeat-failed", "act", &[sorted("failed")]),
+    ];
+    for (name, outcome, then) in cases {
+        let setup = triaged(name, outcome, then);
+        setup.until("tasks", |rows| {
+            rows.first()
+                .is_some_and(|task| task[4] == "done" || task[4] == "dropped")
+        });
+        settled(&setup, |entries| !entries.is_empty());
+        setup.calls(&[sorted("note")]);
+
+        setup.publish(&woken(1));
+
+        let journal = settled(&setup, |entries| {
+            entries.iter().any(|entry| *entry == triage_entry("note"))
+        });
+        assert!(
+            journal.iter().all(|entry| entry.2 == 1),
+            "{name}: {journal:?}"
+        );
+    }
+}
+
+#[test]
+fn a_wake_reads_the_digest_and_only_the_entries_its_writer_had_not_read() {
     let mut setup = lookout("abbot-digest");
     setup.calls(&[ask()]);
     setup.publish(&woken(1));
@@ -224,32 +321,37 @@ fn a_wake_reads_the_digest_and_only_the_entries_after_it() {
     setup.until("runs", |rows| {
         rows.first().is_some_and(|run| run[7] == "asleep")
     });
-    let session = setup.rows("runs")[0][4].clone();
-    let writes = [
-        json!({ "name": "journal_append", "arguments": { "kind": "seen", "body": "the old alert" } }),
-        json!({ "name": "journal_put", "arguments": { "name": "digest", "body": "Open: the checkout alert." } }),
-        json!({ "name": "journal_append", "arguments": { "kind": "seen", "body": "the new alert" } }),
-    ];
-    for write in writes {
-        let reply = &setup.mcp(&session, &[mcp_call(write)])[0];
+    let write = |session: &str, write: serde_json::Value| {
+        let reply = &setup.mcp(session, &[mcp_call(write)])[0];
         assert!(reply["result"]["isError"] != true, "{reply}");
-    }
-    settled(&setup, |entries| entries.len() == 2);
-
+    };
+    let append = |kind: &str, body: &str| json!({ "name": "journal_append", "arguments": { "kind": kind, "body": body } });
+    let first = setup.rows("runs")[0][4].clone();
+    write(&first, append("seen", "the old alert"));
+    settled(&setup, |entries| entries.len() == 1);
+    // The second wake's prompt reads the old alert, so the digest it writes covers it.
     setup.calls(&[ask()]);
     setup.publish(&woken(2));
     setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+    let second = setup.rows("runs")[1][4].clone();
+    write(&first, append("seen", "the late alert"));
+    let digest = json!({ "name": "journal_put", "arguments": { "name": "digest", "body": "Open: the checkout alert." } });
+    write(&second, digest);
+    settled(&setup, |entries| entries.len() == 2);
+
+    setup.calls(&[ask()]);
+    setup.publish(&woken(3));
+    setup.until("runs", |rows| rows.len() == 3 && rows[2][7] == "asleep");
 
     let typed = setup.typed();
-    let first = &typed[0];
-    assert!(first.contains("It has no digest yet."), "{first}");
+    assert!(typed[0].contains("It has no digest yet."), "{}", typed[0]);
     let wake = typed
         .iter()
         .find(|text| text.contains("Open: the checkout alert."))
         .unwrap();
     assert!(!wake.contains("the old alert"), "{wake}");
     let digest = wake.find("Open: the checkout alert.").unwrap();
-    let after = wake.find("seen: the new alert").expect(wake);
+    let after = wake.find("seen: the late alert").expect(wake);
     assert!(
         wake.find("Sort the wake.").unwrap() < digest && digest < after,
         "{wake}"
@@ -293,15 +395,14 @@ fn a_worker_a_wake_adds_carries_the_abbots_label_and_only_its_workflows() {
         rows.first().is_some_and(|run| run[7] == "asleep")
     });
     let session = setup.rows("runs")[0][4].clone();
+    // `env -u` drops the pane's variable, as an agent can, so only the process tree tells the run.
     let add = |workflow: &str| {
-        setup
-            .command(env!("CARGO_BIN_EXE_priory"))
-            .env("PRIORY_SESSION", &session)
+        let mut add = setup.command("env");
+        add.args(["-u", "PRIORY_SESSION", env!("CARGO_BIN_EXE_priory")])
             .args(["add", "--workflow", workflow, "--repo", "owner/repo"])
             .arg(setup.dir.join("factory"))
-            .arg("Find out why checkout fails.")
-            .output()
-            .unwrap()
+            .arg(format!("Find out why checkout fails, with {workflow}."));
+        setup.in_pane(&session, &add).output()
     };
 
     let refused = add("other");
@@ -326,6 +427,34 @@ fn a_worker_a_wake_adds_carries_the_abbots_label_and_only_its_workflows() {
         )
         .unwrap();
     assert_eq!(abbot.as_deref(), Some("lookout"));
+}
+
+#[test]
+fn an_add_that_claims_a_runs_session_outside_its_pane_is_refused() {
+    let mut setup = lookout("abbot-worker-claim");
+    setup.calls(&[ask()]);
+    setup.publish(&woken(1));
+    setup.start();
+    setup.until("runs", |rows| {
+        rows.first().is_some_and(|run| run[7] == "asleep")
+    });
+    let session = setup.rows("runs")[0][4].clone();
+
+    let claimed = setup
+        .command(env!("CARGO_BIN_EXE_priory"))
+        .env("PRIORY_SESSION", &session)
+        .args(["add", "--workflow", "other", "--repo", "owner/repo"])
+        .arg(setup.dir.join("factory"))
+        .arg("Find out why checkout fails.")
+        .output()
+        .unwrap();
+
+    assert!(!claimed.status.success(), "{claimed:?}");
+    assert!(
+        String::from_utf8_lossy(&claimed.stderr).contains("add refused"),
+        "{claimed:?}"
+    );
+    assert_eq!(setup.rows("tasks").len(), 1);
 }
 
 #[test]

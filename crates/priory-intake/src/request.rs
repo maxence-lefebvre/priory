@@ -203,7 +203,7 @@ fn dir_and_text(positional: Vec<String>) -> Option<(PathBuf, String)> {
 
 /// A quick request: `priory add`'s flags, or `POST /api/request`'s body. What it leaves unset
 /// comes from the factory's `[request]` table.
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Add {
     pub text: String,

@@ -399,26 +399,88 @@ pub(super) struct AddLine {
     pub(super) add: priory_intake::request::Add,
 }
 
+/// Who sent an add line: a person, or a run of task `task`, with the abbot whose label it carries.
+pub(super) enum Adder {
+    Person,
+    Run { task: i64, abbot: Option<String> },
+}
+
+/// Who sent an add line from `peer`, read from its process, which the agent cannot change. `Err`
+/// refuses a line from a run's process whose run the daemon cannot find, which is never a person's.
+pub(super) fn adder(db: &Connection, peer: Peer) -> Result<Result<Adder, String>, Error> {
+    let Some(marker) = peer::refusal(peer) else {
+        return Ok(Ok(Adder::Person));
+    };
+    let session = match peer::session_of(peer) {
+        Ok(Some(session)) => session,
+        Ok(None) => {
+            return Ok(Err(format!(
+                "add refused: it comes from inside a run ({marker}), and the daemon cannot tell which run"
+            )));
+        }
+        Err(why) => return Ok(Err(format!("add refused: {why}"))),
+    };
+    let run = db
+        .query_row(
+            "SELECT runs.task, json_extract(tasks.labels, '$.abbot') FROM runs
+             JOIN tasks ON tasks.id = runs.task
+             WHERE runs.session = ?1 ORDER BY runs.id DESC LIMIT 1",
+            [&session],
+            |row| {
+                Ok(Adder::Run {
+                    task: row.get(0)?,
+                    abbot: row.get(1)?,
+                })
+            },
+        )
+        .optional()?;
+    Ok(run.ok_or_else(|| {
+        format!("add refused: it comes from the pane of session {session}, which no run has")
+    }))
+}
+
 /// Publishes `add` as `priory add` does, then takes in one pass of the log, so the reply names the
 /// task and what the request did once the pass reached it: `{"key": ..., "id": ..., "outcome": ...}`,
 /// with no id when no active task has the key. A repeated text adds `error`, which says nothing was
-/// added, in place of `outcome`.
+/// added, in place of `outcome`. A run's add is screened as `priory add` is, and an abbot's wake
+/// adds a worker of the abbot; `warning` and `held` say what its `pre` script did.
 pub(super) fn add(
     db: &mut Connection,
     add: &priory_intake::request::Add,
+    adder: Adder,
     trace: &Trace,
     counter: Option<&embed::Counter>,
 ) -> Result<Result<String, String>, Error> {
-    use priory_intake::request::Refused;
+    use priory_intake::request::{self, Published, Refused};
     if let Some(missing) = crate::relate::missing(db, &add.relates)? {
         return Ok(Err(missing));
     }
-    let (key, error) = match priory_intake::request::add(trace.factory, add) {
-        Ok(key) => (key, None),
+    let published = match adder {
+        Adder::Person => request::add(trace.factory, add).map(|key| Published {
+            key,
+            failed: None,
+            held: None,
+        }),
+        Adder::Run { abbot: None, .. } => request::add_screened(trace.factory, add),
+        // The relation tells the wake's later alerts that this worker is still on it.
+        Adder::Run {
+            task,
+            abbot: Some(abbot),
+        } => {
+            let mut worker = add.clone();
+            worker.relates.push(request::Relation {
+                kind: "relates".to_owned(),
+                task,
+            });
+            request::add_worker(trace.factory, &worker, &abbot)
+        }
+    };
+    let (key, error, failed, held) = match published {
+        Ok(published) => (published.key, None, published.failed, published.held),
         Err(Refused::Invalid(refused)) => return Ok(Err(refused)),
         Err(Refused::Repeated(key)) => {
             let error = Refused::Repeated(key.clone()).to_string();
-            (key, Some(error))
+            (key, Some(error), None, None)
         }
     };
     let log = log::open(trace.factory.log())?;
@@ -432,6 +494,12 @@ pub(super) fn add(
     let id = state::owner(&tx, std::slice::from_ref(&key))?.map(|task| task.id);
     drop(tx);
     let mut reply = serde_json::json!({ "key": key, "id": id });
+    if let Some(failed) = failed {
+        reply["warning"] = serde_json::json!(failed);
+    }
+    if let Some(held) = held {
+        reply["held"] = serde_json::json!(held);
+    }
     match error {
         Some(error) => reply["error"] = serde_json::json!(error),
         None => reply["outcome"] = serde_json::json!(added(db, &key)?),

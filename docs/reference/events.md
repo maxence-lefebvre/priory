@@ -2186,6 +2186,7 @@ is not one line of at most 200 bytes.
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `name` | string | The document's name |
+| `covers` | integer, optional | For the `digest` of an abbot's journal: the log position of the newest entry its writer had read, or -1 for none. A wake reads the entries after it. Absent, the digest covers every entry before its own position |
 
 ```json
 {
