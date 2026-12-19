@@ -1,0 +1,12 @@
+{
+  "id": "0196f1d3-7d80-7f90-a1b2-3c4d5e6f7090",
+  "type": "priory.abbot.set",
+  "subject": "abbot:lookout",
+  "time": "2026-12-19T21:00:00Z",
+  "data": {
+    "abbot": "lookout",
+    "retired": true,
+    "person": null
+  },
+  "links": []
+}
