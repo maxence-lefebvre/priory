@@ -1069,6 +1069,8 @@ The web view's abbot panel reads `/api/abbots/{id}`, where `id` is the abbot's f
 | `closed` | Its items done or dropped in the last 7 days, newest first, at most 5, as [Tasks](#tasks) rows |
 | `closed_count` | How many items it closed in the last 7 days |
 | `automations` | Each trigger it owns, in the file's order |
+| `state` | `paused` while its breaker holds it, `capped` past its `day`, `awake` while a wake runs, else `asleep` |
+| `spend` | What its caps count, in dollars: `today` since the budget day started, `hour` over the last 60 minutes, `day` and `burn` as its caps in dollars or `null`, `rate` the dollars per point of the seven-day window or `null`, and `workers` its workers running. See [abbots.md](abbots.md#caps) |
 
 An item of an abbot is a task with the label `abbot=<id>`. Each automation has:
 

@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+pub mod caps;
+
 /// The label every task of an abbot carries, with the abbot's id as its value.
 pub const LABEL: &str = "abbot";
 
@@ -50,6 +52,9 @@ pub struct Abbot {
     #[serde(default, deserialize_with = "crate::factory::duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub dedupe_for: Option<Duration>,
+    /// What its wakes and workers may spend and run at once.
+    #[serde(default)]
+    pub caps: caps::Caps,
 }
 
 impl Abbot {
@@ -120,23 +125,26 @@ pub fn owner<'a>(factory: &'a Factory, trigger: &str) -> Option<&'a str> {
 pub(crate) fn tag(factory: &mut Factory, problems: &mut Vec<Problem>) {
     reserve(factory, problems);
     compactions(factory);
-    let owned: Vec<(String, String, String)> = factory
+    let owned: Vec<(String, String, String, Option<f64>)> = factory
         .abbots
         .iter()
         .flat_map(|(id, abbot)| {
-            abbot
-                .value
-                .triggers
-                .iter()
-                .map(|trigger| (trigger.clone(), id.clone(), abbot.value.lane.clone()))
+            abbot.value.triggers.iter().map(|trigger| {
+                let wake = abbot.value.caps.wake;
+                (trigger.clone(), id.clone(), abbot.value.lane.clone(), wake)
+            })
         })
         .collect();
-    for (trigger, id, lane) in owned {
+    for (trigger, id, lane, wake) in owned {
         let Some(trigger) = factory.triggers.get_mut(&trigger) else {
             continue;
         };
         let value = &mut trigger.value;
         value.lane.get_or_insert(lane);
+        if let Some(wake) = wake {
+            let caps = value.caps.get_or_insert_with(Default::default);
+            caps.task.get_or_insert(wake);
+        }
         value
             .labels
             .get_or_insert_with(BTreeMap::new)
@@ -332,6 +340,39 @@ pub(crate) fn check(factory: &Factory, problems: &mut Vec<Problem>) {
             && let Err(why) = read_avatar(&factory.dir, avatar)
         {
             problems.push(problem(abbot, at("avatar"), why));
+        }
+        check_caps(factory, abbot, problems);
+    }
+}
+
+fn check_caps(factory: &Factory, abbot: &Loaded<Abbot>, problems: &mut Vec<Problem>) {
+    let caps = &abbot.value.caps;
+    let at = abbot.lines.field("caps");
+    if caps.workers == Some(0) {
+        let message = "`caps.workers` is 0: give at least 1, or leave it out".to_owned();
+        problems.push(problem(abbot, at, message));
+    }
+    let spends = caps.wake.is_some() || caps.day.is_some() || caps.burn.is_some();
+    if spends && factory.prices.is_empty() {
+        let message = "`caps` counts dollars, which prices.toml turns tokens into: add prices.toml"
+            .to_owned();
+        problems.push(problem(abbot, at, message));
+    }
+    let read = factory
+        .settings
+        .as_ref()
+        .and_then(|settings| settings.value.caps.as_ref())
+        .is_some_and(|caps| caps.usage.contains_key(&crate::usage::PlanWindow::SevenDay));
+    let percents = [
+        ("day", caps.day.map(|day| day.0)),
+        ("burn", caps.burn.map(|burn| burn.0)),
+    ];
+    for (key, amount) in percents {
+        if matches!(amount, Some(caps::Amount::Percent(_))) && !read {
+            let message = format!(
+                "`caps.{key}` is a percent of the week, which needs a seven-day reading: add `[caps.usage.seven_day]` to factory.toml, or give dollars"
+            );
+            problems.push(problem(abbot, at, message));
         }
     }
 }

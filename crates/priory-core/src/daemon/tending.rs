@@ -199,6 +199,8 @@ pub(super) fn tend(
         runtime::kill(&tmux);
     }
     crate::plan_usage::probe::tick(db, factory, home)?;
+    let at = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    crate::abbots::caps::tick(db, factory, home, at)?;
     // Before admission, so a run's slow start never delays another run's Enter.
     entering.tick(db)?;
     // The last measurement of this tick, for the metrics.

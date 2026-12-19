@@ -672,7 +672,8 @@ includes schedule firings. After a blank line, it prints one line for each lane 
 cap outside`. Outside the window, the line reads `3 running, no cap now` or `3 of 6 running`.
 
 `priory abbots [DIR]` prints each abbot: its id, name, lane, how many of its items need you, how
-many it closed in the last 7 days, and its triggers, a schedule's with its next firing.
+many it closed in the last 7 days, and its triggers, a schedule's with its next firing. With
+`--json`, each abbot carries its `state` and `spend` too ([serve.md](serve.md#abbots)).
 
 `priory schedules [DIR]` prints each schedule trigger: its name, next firing, key, task and
 workflow.

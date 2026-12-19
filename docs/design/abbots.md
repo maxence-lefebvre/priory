@@ -11,15 +11,18 @@ Two roles share the model. A **watcher** follows alerts and channels for what ne
 **chief of staff** runs a project, such as a Linear project or an "admin redesign", to done: it
 plans, starts workers and verifiers, and asks for decisions. The factory's lead can be an abbot too.
 
-Status: partly built. The first two slices are on main. Slice 1: the abbot file and its `priory
+Status: partly built. The first three slices are on main. Slice 1: the abbot file and its `priory
 check` rules ([abbots.md](../reference/abbots.md)), the lane and label on its triggers' tasks,
 `priory abbots`, `GET /api/abbots/{id}` with its avatar, and the panel's Control room and
 Conversation at `/abbots/<id>` with the sections those reads fill
 ([DESIGN.md](../../DESIGN.md#abbot-panel)). Slice 2: wakes, with the per-task agent, `workflows`
 and its labelled workers, the journal `abbot-<id>` with its digest and daily compaction, the
-triage step, and the `note` tool ([abbots.md](../reference/abbots.md#wakes)).
+triage step, and the `note` tool ([abbots.md](../reference/abbots.md#wakes)). Slice 3: the
+`[caps]` table, with `wake`, `workers`, `day` and `burn`, the percent priced from the seven-day
+reading's rise, the breaker and its ask, and `state` and `spend` on the abbot reads
+([abbots.md](../reference/abbots.md#caps)).
 [What changes in what is built](#what-changes-in-what-is-built) lists what the first slice keeps
-and what later slices change. Slices 3, 4, 6 and 7 are not built, and slice 5 is in part.
+and what later slices change. Slices 4, 6 and 7 are not built, and slice 5 is in part.
 
 ## Why the model changed
 
@@ -280,9 +283,10 @@ The first version's standing task, shared session and per-trigger journals are d
 2. **Wakes.** Built. The per-task agent rule, the abbot's journal with its digest and daily
    compaction, the triage step and its outcomes, and the `note` tool. Tests: a wake reads the
    digest and only the entries after it; an alert already in the journal starts no second triage.
-3. **Caps.** `wake`, `workers`, `day` in dollars and in percent, `burn` and its ask. Tests: a
-   worker's spend counts against its abbot's `day`; a burst over `burn` holds the lane and puts one
-   ask; `resume` releases it.
+3. **Caps.** Built. `wake`, `workers`, `day` in dollars and in percent, `burn` and its ask. Tests:
+   a worker's spend counts against its abbot's `day`; a burst over `burn` holds the lane and puts
+   one ask; `resume` releases it; `stay paused` releases it at the named time; a second burst
+   puts no second ask.
 4. **Messages and states.** The `abbot-<id>` trigger, `priory abbot say`, `retire` and `resume`.
    Tests: a message to a retired abbot starts a wake; a retired abbot's schedule fires nothing.
 5. **The panel.** Partly built: the Control room's Needs you, Closed and Watching, and the

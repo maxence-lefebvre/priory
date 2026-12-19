@@ -453,7 +453,7 @@ pub struct Limits {
     pub week: Option<f64>,
 }
 
-fn cap<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
+pub(crate) fn cap<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
     let dollars = f64::deserialize(deserializer)?;
     if dollars.is_finite() && dollars > 0.0 {
         return Ok(Some(dollars));

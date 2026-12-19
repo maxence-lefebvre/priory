@@ -1,0 +1,345 @@
+//! An abbot's `day` and `burn` caps count its wakes and its workers, and past `burn` its breaker
+//! holds them with one ask (docs/reference/abbots.md#caps).
+
+#[allow(dead_code)]
+mod harness;
+
+mod tmux_dir;
+
+use serde_json::{Value, json};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output};
+use std::time::{Duration, Instant};
+use tmux_dir::TmuxDir;
+
+const WAKE: &str = r#"
+start = "triage"
+
+[[steps]]
+id = "triage"
+decides = "model"
+agent = "triager"
+prompt = "Sort the wake."
+effect = "read"
+next = { ignore = "done", note = "done", act = "done", ask = "done" }
+"#;
+
+const IMPLEMENT: &str = r#"
+start = "implement"
+
+[[steps]]
+id = "implement"
+decides = "model"
+agent = "implementer"
+prompt = "Implement the issue."
+effect = "reversible"
+next = { passed = "done", failed = "stop" }
+"#;
+
+const TRIGGER: &str = r#"
+source = "github"
+repo = "owner/repo"
+on = "issues.labeled"
+filter = { label = "agent" }
+workflow = "wake"
+key = "issue.number"
+band = "today"
+"#;
+
+const IMPLEMENTER: &str =
+    "+++\ndescription = \"Implements one task.\"\nharness = \"claude-code\"\n+++\n";
+
+const TRIAGER: &str =
+    "+++\ndescription = \"Sorts wakes.\"\nharness = \"claude-code\"\nmodel = \"m1\"\n+++\n";
+
+const PRICES: &str = "[m1]\ninput = 1.0\noutput = 1.0\ncache_read = 0.0\ncache_write = 0.0\n";
+
+/// Tuesday 11:00 UTC; the next budget day starts at midnight.
+const NOW: &str = "2026-11-17T11:00:00Z";
+
+struct Setup {
+    dir: PathBuf,
+    tmux: TmuxDir,
+    daemon: Option<Child>,
+}
+
+impl Setup {
+    /// The abbot Lookout under `caps`, with no room for any run, so a task its caps let through
+    /// waits for room instead.
+    fn new(name: &str, caps: &str) -> Self {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("abbot_caps")
+            .join(name);
+        priory_runtime::runtime::remove_sealed(&dir);
+        let lookout = format!(
+            "name = \"Lookout\"\nagent = \"implementer\"\nlane = \"me/lookout\"\ntriggers = [\"alerts\"]\nworkflows = [\"implement\"]\n\n[caps]\n{caps}"
+        );
+        for (path, content) in [
+            ("factory/factory.toml", "name = \"demo\"\n".to_owned()),
+            ("factory/prices.toml", PRICES.to_owned()),
+            ("factory/workflows/wake.toml", WAKE.to_owned()),
+            ("factory/workflows/implement.toml", IMPLEMENT.to_owned()),
+            ("factory/triggers/alerts.toml", TRIGGER.to_owned()),
+            (
+                "factory/agents/implementer/agent.md",
+                IMPLEMENTER.to_owned(),
+            ),
+            ("factory/agents/triager/agent.md", TRIAGER.to_owned()),
+            ("factory/abbots/lookout.toml", lookout),
+            (
+                "proc/meminfo",
+                "MemTotal: 67108864 kB\nMemFree: 1024 kB\nMemAvailable: 1024 kB\n".to_owned(),
+            ),
+            ("proc/loadavg", "0.00 0.00 0.00 1/100 12345\n".to_owned()),
+            ("proc/sys/kernel/hostname", "runner\n".to_owned()),
+        ] {
+            let file = dir.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, content).unwrap();
+        }
+        let setup = Setup {
+            tmux: TmuxDir::new(&dir),
+            dir,
+            daemon: None,
+        };
+        setup.ok(NOW, &["tasks"]);
+        setup
+    }
+
+    fn factory(&self) -> String {
+        self.dir.join("factory").to_str().unwrap().to_owned()
+    }
+
+    fn command(&self, now: &str) -> Command {
+        let mut command = harness::priory();
+        command
+            .env_remove("TMUX")
+            .env("TMUX_TMPDIR", self.tmux.path())
+            .env("XDG_RUNTIME_DIR", self.tmux.path())
+            .env("HERDR_BUS_DB", self.dir.join("bus.db"))
+            .env("PRIORY_DB", self.dir.join("priory.db"))
+            .env("PRIORY_HOME", self.dir.join("home"))
+            .env("PRIORY_PROC", self.dir.join("proc"))
+            .env("PRIORY_CGROUP", self.dir.join("cgroup"))
+            .env("TZ", "UTC")
+            .env("PRIORY_NOW", now);
+        command
+    }
+
+    fn ok(&self, now: &str, args: &[&str]) -> String {
+        let output: Output = self.command(now).args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "priory {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    fn db(&self) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.dir.join("priory.db")).unwrap()
+    }
+
+    /// Task `id` of Lookout in `state`: a wake, or a worker, which `priory add` starts as `cli`.
+    fn task(&self, id: i64, worker: bool, state: &str) {
+        let (workflow, step, trigger) = match worker {
+            true => ("implement", "implement", "cli"),
+            false => ("wake", "triage", "alerts"),
+        };
+        self.db()
+            .execute(
+                "INSERT INTO tasks (id, key, workflow, step, state, band, lane, lane_derived, trigger,
+                   source, entered, labels)
+                 VALUES (?1, 'task-' || ?1, ?2, ?3, ?4, 'today', 'me/lookout', 0, ?5, 's', ?6,
+                   '{\"abbot\":\"lookout\"}')",
+                rusqlite::params![id, workflow, step, state, trigger, NOW],
+            )
+            .unwrap();
+    }
+
+    /// A model step of task `task`, `ago` minutes before `NOW`, that spent `dollars`.
+    fn spent(&self, task: i64, ago: i64, dollars: f64) {
+        let data = json!({
+            "workflow": "wake", "task": task.to_string(), "step": "triage", "decider": "model",
+            "outcome": "act", "model": "m1",
+            "tokens": { "input": (dollars * 1_000_000.0) as i64, "output": 0, "cache_read": 0, "cache_write": 0 },
+        });
+        self.db()
+            .execute(
+                "INSERT INTO trace (id, type, time, event) VALUES
+                 (lower(hex(randomblob(16))), 'factory.step.ended',
+                  strftime('%Y-%m-%dT%H:%M:%S.000Z', ?1, ?2), json_object('data', json(?3)))",
+                rusqlite::params![NOW, format!("-{ago} minutes"), data.to_string()],
+            )
+            .unwrap();
+    }
+
+    fn tick(&self, now: &str) {
+        self.ok(now, &["daemon", &self.factory(), "--once"]);
+    }
+
+    fn reason(&self, task: i64) -> String {
+        self.db()
+            .query_row(
+                "SELECT coalesce(reason, '') FROM tasks WHERE id = ?1",
+                [task],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    /// The open asks: id, question and options.
+    fn asks(&self) -> Vec<(i64, String, String)> {
+        self.db()
+            .prepare("SELECT id, question, options FROM asks WHERE answer IS NULL ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    fn abbot(&self, now: &str) -> Value {
+        let listed: Value =
+            serde_json::from_str(&self.ok(now, &["abbots", &self.factory(), "--json"])).unwrap();
+        listed["abbots"][0].clone()
+    }
+
+    /// Runs the daemon at `NOW`, answers `ask` with `answer`, and stops it once the abbot's state
+    /// is no longer the breaker's alone.
+    fn answer(&mut self, ask: i64, answer: &str) {
+        let log = fs::File::create(self.dir.join("daemon.log")).unwrap();
+        self.daemon = Some(
+            self.command(NOW)
+                .args(["daemon", &self.factory()])
+                .current_dir(&self.dir)
+                .stderr(log)
+                .spawn()
+                .unwrap(),
+        );
+        let socket =
+            priory_runtime::runtime::socket_in(Some(self.tmux.path()), &self.dir.join("home"));
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !socket.exists() {
+            assert!(Instant::now() < deadline, "the daemon never listened");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let ask = ask.to_string();
+        self.ok(NOW, &["answer", "--revision", "1", &ask, answer]);
+        let mut daemon = self.daemon.take().unwrap();
+        daemon.kill().unwrap();
+        daemon.wait().unwrap();
+    }
+}
+
+impl Drop for Setup {
+    fn drop(&mut self) {
+        if let Some(mut daemon) = self.daemon.take() {
+            let _ = daemon.kill();
+            let _ = daemon.wait();
+        }
+    }
+}
+
+const PAUSED: &str = "waits: abbot lookout paused by its breaker, until a person answers its ask";
+
+const QUESTION: &str = "Lookout spent $1.20 in the last hour, over its $1.00 an hour. 1 wake waits. Resume, or stay paused until 00:00?";
+
+/// A wake spent $1.20 in the last hour, over `burn = 1.0`, with wake 2 and worker 3 queued.
+fn burst(name: &str) -> Setup {
+    let setup = Setup::new(name, "burn = 1.0\n");
+    setup.task(1, false, "done");
+    setup.spent(1, 10, 1.2);
+    setup.task(2, false, "queued");
+    setup.task(3, true, "queued");
+    setup.tick(NOW);
+    setup
+}
+
+#[test]
+fn a_workers_spend_counts_against_its_abbots_day() {
+    let setup = Setup::new("day", "day = 2.0\n");
+    setup.task(1, false, "done");
+    setup.task(2, true, "done");
+    setup.spent(1, 120, 0.5);
+    setup.spent(2, 60, 1.5);
+    setup.task(3, false, "queued");
+
+    setup.tick(NOW);
+
+    assert_eq!(
+        setup.reason(3),
+        "waits: abbot lookout spent $2.00 of its day cap of $2.00; its wakes and workers wait for the next budget day"
+    );
+    assert!(setup.asks().is_empty());
+    let abbot = setup.abbot(NOW);
+    assert_eq!(abbot["state"], "capped");
+    assert_eq!(abbot["spend"]["today"], 2.0);
+    assert_eq!(abbot["spend"]["day"], 2.0);
+}
+
+#[test]
+fn a_burst_over_burn_holds_the_lane_and_its_workers_with_one_ask() {
+    let setup = burst("burst");
+
+    assert_eq!([setup.reason(2), setup.reason(3)], [PAUSED, PAUSED]);
+    let asks = setup.asks();
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    assert_eq!(asks[0].1, QUESTION);
+    assert_eq!(asks[0].2, r#"["resume","stay paused until 00:00"]"#);
+    assert_eq!(setup.abbot(NOW)["state"], "paused");
+}
+
+#[test]
+fn a_second_burst_while_the_breaker_holds_puts_no_second_ask() {
+    let setup = burst("second-burst");
+    setup.spent(1, 5, 3.0);
+    setup.task(4, false, "queued");
+
+    setup.tick(NOW);
+
+    assert_eq!(setup.asks().len(), 1);
+    assert_eq!(setup.reason(4), PAUSED);
+}
+
+#[test]
+fn resume_releases_the_lane_for_the_rest_of_the_hour() {
+    let mut setup = burst("resume");
+    let ask = setup.asks()[0].0;
+
+    setup.answer(ask, "resume");
+    setup.tick(NOW);
+
+    for task in [2, 3] {
+        assert!(
+            !setup.reason(task).contains("abbot lookout"),
+            "{}",
+            setup.reason(task)
+        );
+    }
+    assert!(setup.asks().is_empty());
+    assert_ne!(setup.abbot(NOW)["state"], "paused");
+}
+
+#[test]
+fn stay_paused_holds_until_the_named_time_then_releases_by_itself() {
+    let mut setup = burst("stay");
+    let ask = setup.asks()[0].0;
+
+    setup.answer(ask, "stay paused until 00:00");
+    setup.tick(NOW);
+    let held = setup.reason(2);
+    setup.tick("2026-11-18T00:05:00Z");
+
+    assert_eq!(
+        held,
+        "waits: abbot lookout paused by its breaker until 00:00"
+    );
+    assert!(
+        !setup.reason(2).contains("abbot lookout"),
+        "{}",
+        setup.reason(2)
+    );
+    assert!(setup.asks().is_empty());
+}

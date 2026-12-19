@@ -1,6 +1,7 @@
 //! What `priory abbots` prints and `GET /api/abbots/{id}` serves: each abbot's items that need a
 //! person, its items closed in the last 7 days, and its automations.
 
+pub(crate) mod caps;
 pub(crate) mod wakes;
 
 use jiff::civil::Weekday;
@@ -34,7 +35,7 @@ pub struct Abbot {
 
 /// Every abbot of a factory, by id, and the factory folder their avatars sit in.
 #[derive(Default)]
-pub struct Abbots(BTreeMap<String, Abbot>, PathBuf);
+pub struct Abbots(BTreeMap<String, Abbot>, PathBuf, caps::Plan);
 
 impl Abbots {
     pub fn of(factory: &Factory) -> Abbots {
@@ -63,15 +64,22 @@ impl Abbots {
             };
             (id.clone(), shown)
         });
-        Abbots(abbots.collect(), factory.dir.clone())
+        Abbots(
+            abbots.collect(),
+            factory.dir.clone(),
+            caps::Plan::of(factory),
+        )
     }
 
     /// Each abbot with its counts and automations, as `priory abbots --json` prints them.
     pub fn list(&self, db: &Connection, home: &Path, now: Timestamp) -> rusqlite::Result<Value> {
         let desk = crate::listing::desk(db, home, false, now)?;
+        let ledger = caps::Ledger::read(db, &self.2, now)?;
         let mut listed = Vec::new();
         for id in self.0.keys() {
-            let mut abbot = self.read(db, &desk, id, now)?.expect("the id is listed");
+            let mut abbot = self
+                .read(db, &desk, &ledger, id, now)?
+                .expect("the id is listed");
             abbot["needs"] = json!(abbot["needs"].as_array().map_or(0, Vec::len));
             listed.push(abbot);
         }
@@ -90,7 +98,8 @@ impl Abbots {
             return Ok(None);
         }
         let desk = crate::listing::desk(db, home, false, now)?;
-        self.read(db, &desk, id, now)
+        let ledger = caps::Ledger::read(db, &self.2, now)?;
+        self.read(db, &desk, &ledger, id, now)
     }
 
     /// The abbot `id`'s avatar bytes and content type, checked again on this read, or none without
@@ -104,6 +113,7 @@ impl Abbots {
         &self,
         db: &Connection,
         desk: &Value,
+        ledger: &caps::Ledger,
         id: &str,
         now: Timestamp,
     ) -> rusqlite::Result<Option<Value>> {
@@ -160,9 +170,12 @@ impl Abbots {
                 "journal": journal(db, &priory_factory::abbots::journal(id))?,
             }));
         }
+        let (state, spend) = ledger.shown(id);
         Ok(Some(json!({
             "id": id,
             "name": abbot.name,
+            "state": state,
+            "spend": spend,
             "avatar": abbot.avatar.as_ref().map(|_| format!("/api/abbots/{id}/avatar")),
             "description": abbot.description,
             "lane": abbot.lane,
