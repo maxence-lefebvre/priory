@@ -1583,15 +1583,16 @@ the task page.
   with "N more" in `--text-3`. **Watching** lists the triggers it owns: an icon for the source, the
   name in mono, a link to its journal when it has one, the source, the next firing at the right,
   and when it fires.
-- **Conversation**: the same items as messages, oldest first: the face, then a bubble on
+- **Conversation**: the notes its wakes wrote with `note`, the `said` entries of its journal
+  `abbot-ID`, and its open asks, as messages, oldest first: the face, then a bubble on
   `--surface` with a `--line` edge, "NAME · time · task N" in `--text-3`, and the text. An open
-  item's bubble has a `--count` edge and an Answer button that opens the task. Its text is a text
+  ask's bubble has a `--count` edge and an Answer button that opens the task. Its text is a text
   child, never HTML or Markdown.
 
 | State | What it shows |
 | ----- | ------------- |
 | Empty section | "Nothing needs you. Its asks and stopped items land here.", "Nothing closed in the last 7 days." or "It owns no trigger yet." |
-| Empty conversation | "NAME has said nothing this week." |
+| Empty conversation | "NAME has said nothing yet." |
 | Unknown abbot | "No abbot named ID. An abbot is a file under abbots/ in the factory." |
 | Loading, offline, error | As on every page, with "this abbot". |
 

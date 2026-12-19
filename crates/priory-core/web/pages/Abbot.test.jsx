@@ -19,15 +19,12 @@ const { abbot } = await import("../reads/abbots.js");
 const { conversation, keepView, keptView } = await import("../abbots.js");
 const { roved } = await import("../components/Segmented.jsx");
 
-const HOSTILE = '<img src=x onerror="alert(1)">';
-const ASK = { kind: "ask", id: 4, task: 1, key: "schedule:standup@2026-12-18T06:00:00Z", step: "implement", what: "Post the summary to the team channel?", since: "2026-12-18T06:05:00Z" };
-const CLOSED = { id: 3, key: "schedule:standup@2026-12-17T06:00:00Z", state: "done", since: "2026-12-17T06:30:00Z", title: "Standup", tldr: HOSTILE };
-const STANDUP = { trigger: "standup", source: "schedule", on: null, workflow: "day", when: "Weekdays at 07:00", next: "2026-12-21T06:00:00Z", held: false, paused: false, journal: true };
-const FULL = { id: "bonjour", name: "Bonjour", avatar: null, description: "Runs the morning standup.", lane: "me/standup", agent: "bonjour", needs: [ASK], closed: [CLOSED], closed_count: 3, automations: [STANDUP] };
-const EMPTY = { ...FULL, description: null, needs: [], closed: [], closed_count: 0, automations: [] };
+const { FULL, EMPTY, SAID } = await import("./abbot-fixtures.js");
+const { journalEntries } = await import("../reads/journals.js");
 
-function draw(t, panel, href = "/abbots/bonjour") {
+function draw(t, panel, said = [], href = "/abbots/bonjour") {
   cache.setQueryData(abbot("bonjour").queryKey, panel);
+  cache.setQueryData(journalEntries("abbot-bonjour", "said").queryKey, { pages: [{ entries: said, next: null }], pageParams: [null] });
   t.after(() => cache.clear());
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size: "wide", href }}><Abbot /></Place.Provider></QueryClientProvider>);
 }
@@ -55,17 +52,20 @@ test("each section says what fills it when it is empty", (t) => {
   assert.match(html, /It owns no trigger yet\./);
 });
 
-test("the conversation, kept by this browser, lists its items oldest first with an Answer on the open one", (t) => {
+test("the conversation, kept by this browser, shows its journal notes and open asks oldest first, with an Answer on the open one", (t) => {
   kept.clear();
   keepView("conversation");
   assert.equal(keptView(), "conversation");
-  const html = draw(t, FULL);
+  const html = draw(t, FULL, SAID);
   assert.match(html, /role="radio" aria-checked="true" tabindex="0">Conversation</);
-  const closed = html.indexOf("&lt;img src=x");
+  const first = html.indexOf("Yesterday&#x27;s standup went out");
+  const note = html.indexOf("&lt;img src=x");
   const open = html.indexOf("Post the summary");
-  assert.ok(closed > 0 && open > closed, "the closed item, older, comes first");
+  assert.ok(first > 0 && note > first && open > note, "the notes and the ask come oldest first");
+  assert.doesNotMatch(html, /<img src=x/, "a note renders as text");
   assert.match(html, /<a class="btn secondary" href="\/tasks\/1">Answer<\/a>/);
-  assert.equal(draw(t, EMPTY).includes("Bonjour has said nothing this week."), true);
+  assert.match(html, /href="\/tasks\/3">task 3<\/a>/, "a note links the task that wrote it");
+  assert.equal(draw(t, EMPTY).includes("Bonjour has said nothing yet."), true);
 });
 
 test("a browser that refuses storage keeps the control room", () => {
@@ -79,8 +79,9 @@ test("a browser that refuses storage keeps the control room", () => {
   }
 });
 
-test("the conversation sorts messages by time", () => {
-  assert.deepEqual(conversation(FULL).map((message) => message.id), ["c3", "n4-ask"]);
+test("the conversation sorts its notes and open asks by time, and leaves out what closed", () => {
+  assert.deepEqual(conversation(FULL, SAID).map((message) => message.id), ["j8", "j9", "n4-ask"]);
+  assert.deepEqual(conversation(EMPTY, []), []);
 });
 
 test("More lists each abbot with its face before Runbooks", (t) => {
