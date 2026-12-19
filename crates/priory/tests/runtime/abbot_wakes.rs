@@ -484,6 +484,7 @@ fn a_runs_add_whose_pre_script_is_slow_and_calls_the_daemon_holds_up_no_tick() {
     let mut setup = lookout("abbot-slow-pre");
     let env = [
         "PRIORY_HOME",
+        "XDG_RUNTIME_DIR",
         "PRIORY_DB",
         "PRIORY_PROC",
         "PRIORY_CGROUP",
