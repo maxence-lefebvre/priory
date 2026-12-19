@@ -925,7 +925,7 @@ impl Request {
     }
 
     /// The new task's key: the given key when it names a GitHub issue or pull request, so the task
-    /// subscribes to it, else `cli:` and the given key.
+    /// subscribes to it, else `cli:` and the given key without a `cli:` of its own.
     pub fn task_key(&self) -> String {
         let github = self
             .key
@@ -936,7 +936,7 @@ impl Request {
             });
         match github {
             true => self.key.clone(),
-            false => format!("cli:{}", self.key),
+            false => format!("cli:{}", self.key.strip_prefix("cli:").unwrap_or(&self.key)),
         }
     }
 
@@ -1279,6 +1279,20 @@ mod tests {
         ) {
             pull_requests(&text);
             linked(&Factory::default(), &text);
+        }
+    }
+
+    #[test]
+    fn a_key_given_with_its_cli_prefix_keeps_one_prefix() {
+        for key in ["cli:OPS-12", "OPS-12"] {
+            let (_, request) = parse(
+                ["--workflow", "w", "--key", key, "Fix it"]
+                    .map(str::to_owned)
+                    .to_vec(),
+            )
+            .unwrap();
+
+            assert_eq!(request.task_key(), "cli:OPS-12", "{key}");
         }
     }
 
