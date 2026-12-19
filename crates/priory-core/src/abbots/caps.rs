@@ -30,6 +30,15 @@ fn stamp(at: Timestamp) -> String {
     format!("{}.000Z", at.strftime("%Y-%m-%dT%H:%M:%S"))
 }
 
+/// What a new task of an abbot is: a wake one of its triggers started, a worker a wake added, or a
+/// wake its message trigger started.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Task {
+    Wake,
+    Worker,
+    Message,
+}
+
 /// Each abbot's caps and what counts against them, read once per pass.
 pub(crate) struct Ledger {
     /// Dollars per point of the seven-day window, when a reading priced one.
@@ -46,6 +55,7 @@ struct Standing {
     hour: f64,
     running: i64,
     awake: bool,
+    retired: bool,
     /// When its open breaker releases by itself, `None` when it waits for an answer.
     breaker: Option<Option<String>>,
 }
@@ -146,6 +156,11 @@ impl Ledger {
             let (abbot, until) = row?;
             breakers.insert(abbot, until);
         }
+        let mut retired = std::collections::BTreeSet::new();
+        let mut statement = db.prepare("SELECT abbot FROM abbot_states WHERE retired")?;
+        for row in statement.query_map([], |row| row.get::<_, String>(0))? {
+            retired.insert(row?);
+        }
         let rate = db
             .query_row(
                 "SELECT usd_per_point FROM abbot_rate WHERE id = 1",
@@ -169,6 +184,7 @@ impl Ledger {
                     hour,
                     running,
                     awake,
+                    retired: retired.contains(id),
                     breaker: breakers.get(id).cloned(),
                 };
                 (id.clone(), standing)
@@ -177,11 +193,18 @@ impl Ledger {
         Ok(Ledger { rate, abbots })
     }
 
-    /// Why a new task of the abbot `abbot` waits, if it does: its breaker, its `day`, or, for a
-    /// worker, its `workers`.
-    pub(crate) fn waits(&self, abbot: &str, worker: bool) -> Option<String> {
+    /// Why a new task of the abbot `abbot` waits, if it does: its breaker, its `day`, for a
+    /// worker its `workers`, and for a message another wake that runs. A message waits on the
+    /// breaker only until a person answers its ask.
+    pub(crate) fn waits(&self, abbot: &str, task: Task) -> Option<String> {
         let standing = self.abbots.get(abbot)?;
-        if let Some(until) = &standing.breaker {
+        let message = task == Task::Message;
+        if message && let Some(None) = &standing.breaker {
+            return Some(format!(
+                "waits: abbot {abbot} paused by its breaker; the message starts a wake once a person answers its ask"
+            ));
+        }
+        if let Some(until) = standing.breaker.as_ref().filter(|_| !message) {
             let until = match until {
                 Some(until) => format!(" until {}", local_time(until)),
                 None => ", until a person answers its ask".to_owned(),
@@ -196,7 +219,12 @@ impl Ledger {
                 standing.today
             ));
         }
-        if worker
+        if message && standing.awake {
+            return Some(format!(
+                "waits: abbot {abbot} is awake; the message waits for its wake to end"
+            ));
+        }
+        if task == Task::Worker
             && let Some(max) = standing.workers
             && standing.running >= i64::from(max)
         {
@@ -218,6 +246,7 @@ impl Ledger {
             _ if standing.breaker.is_some() => "paused",
             _ if day.is_some_and(|day| standing.today >= day) => "capped",
             _ if standing.awake => "awake",
+            _ if standing.retired => "retired",
             _ => "asleep",
         };
         let round = |dollars: f64| (dollars * 10_000.0).round() / 10_000.0;
@@ -733,10 +762,10 @@ mod tests {
         let ledger = Ledger::read(&db, &plan, NOW.parse().unwrap()).unwrap();
 
         assert_eq!(
-            ledger.waits("lookout", true).as_deref(),
+            ledger.waits("lookout", Task::Worker).as_deref(),
             Some("waits: abbot lookout runs 1 workers")
         );
-        assert_eq!(ledger.waits("lookout", false), None);
+        assert_eq!(ledger.waits("lookout", Task::Wake), None);
     }
 
     #[test]
@@ -770,7 +799,7 @@ mod tests {
             (json!(2.0), json!(4.0))
         );
         assert_eq!(
-            ledger.waits("lookout", false).as_deref(),
+            ledger.waits("lookout", Task::Wake).as_deref(),
             Some(
                 "waits: abbot lookout spent $8.00 of its day cap of $4.00; its wakes and workers wait for the next budget day"
             )
@@ -803,7 +832,7 @@ mod tests {
             (state, spend["rate"].clone(), spend["day"].clone()),
             (json!("asleep"), Value::Null, Value::Null)
         );
-        assert_eq!(ledger.waits("lookout", false), None);
+        assert_eq!(ledger.waits("lookout", Task::Wake), None);
     }
 
     fn at(day: u32, hour: u32) -> String {
@@ -918,7 +947,7 @@ mod tests {
         );
         let ledger = Ledger::read(&db, &Plan::of(&factory), NOW.parse().unwrap()).unwrap();
         assert_eq!(
-            ledger.waits("lookout", false).as_deref(),
+            ledger.waits("lookout", Task::Wake).as_deref(),
             Some("waits: abbot lookout paused by its breaker, until a person answers its ask")
         );
     }

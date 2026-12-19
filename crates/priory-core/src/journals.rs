@@ -245,7 +245,7 @@ pub(crate) fn write(
         Ok(found) => found,
         Err(why) => return Ok(Err(why)),
     };
-    if note && caller.journal == caller.trigger {
+    if note && priory_factory::abbots::owner(trace.factory, &caller.trigger).is_none() {
         return Ok(Err(format!(
             "task {} belongs to no abbot, so it has no abbot's journal to note in: use journal_append",
             caller.key

@@ -159,6 +159,7 @@ Each inbox entry gets one of these outcomes:
 | Message | Outcome | Task |
 | ------- | ------- | ---- |
 | A schedule's task request first read later than its trigger's `late` | `late` | the active task on its key, unchanged; else none |
+| A task request of a retired abbot's trigger other than its message trigger | `retired` | none (see [abbots.md](../reference/abbots.md#retiring)) |
 | A schedule's or review request's task request, with an active task on its key | `woke` when it was asleep at a model step, now `ready`; else `coalesced` | that task |
 | A comment or review trigger's task request, with a parked task owning its pull request | `released` | that task, now `queued` |
 | A comment or review trigger's task request, with a task its comment reached or an active task owning its pull request | `coalesced` | that task, unchanged |
