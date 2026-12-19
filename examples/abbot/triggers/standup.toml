@@ -1,9 +1,0 @@
-#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/trigger.json
-# Bonjour owns this trigger: its tasks get the lane me/standup and the label abbot=bonjour.
-source = "schedule"
-repo = "owner/repo"            # the repository its runs work in
-at = "07:00"
-days = ["mon", "tue", "wed", "thu", "fri"]
-workflow = "day"
-key = "standup"
-prompt = "Write this morning's standup: what waits on me, what moved since yesterday, and what I should start with."

@@ -1,8 +1,12 @@
 use super::*;
 
-const SHARED: &str = "+++\ndescription = \"Speaks for Bonjour.\"\nharness = \"claude-code\"\nsession = \"shared\"\n+++\nYou keep the person's day.\n";
+const SPEAKER: &str = "+++\ndescription = \"Speaks for Bonjour.\"\nharness = \"claude-code\"\n+++\nYou keep the person's day.\n";
 
-const STANDUP: &str = "source = \"schedule\"\nrepo = \"owner/repo\"\nat = \"07:00\"\ndays = [\"mon\", \"tue\", \"wed\", \"thu\", \"fri\"]\ntimezone = \"Europe/Paris\"\nworkflow = \"implement\"\n";
+const TRIAGER: &str = "+++\ndescription = \"Sorts Bonjour's wakes.\"\nharness = \"claude-code\"\nmodel = \"haiku\"\n+++\nSort the wake.\n";
+
+const WAKE: &str = "start = \"triage\"\n\n[[steps]]\nid = \"triage\"\ndecides = \"model\"\nagent = \"triager\"\nprompt = \"Sort it.\"\neffect = \"read\"\nnext = { ignore = \"done\", note = \"done\", act = \"done\", ask = \"done\" }\n";
+
+const STANDUP: &str = "source = \"schedule\"\nrepo = \"owner/repo\"\nat = \"07:00\"\ndays = [\"mon\", \"tue\", \"wed\", \"thu\", \"fri\"]\ntimezone = \"Europe/Paris\"\nworkflow = \"wake\"\n";
 
 const BONJOUR: &str = "name = \"Bonjour\"\navatar = \"abbots/bonjour.svg\"\nagent = \"bonjour\"\nlane = \"me/standup\"\ntriggers = [\"standup\"]\n";
 
@@ -13,7 +17,9 @@ fn with_abbot(name: &str) -> Setup {
     let setup = Setup::new(name, SERVE);
     let factory = setup.dir.join("factory");
     for (path, content) in [
-        ("agents/bonjour/agent.md", SHARED),
+        ("agents/bonjour/agent.md", SPEAKER),
+        ("agents/triager/agent.md", TRIAGER),
+        ("workflows/wake.toml", WAKE),
         ("abbots/bonjour.toml", BONJOUR),
         ("abbots/bonjour.svg", SVG),
     ] {
@@ -72,9 +78,16 @@ fn an_abbot_lists_its_open_ask_its_recent_closed_items_and_its_schedules_next_fi
     assert_eq!(closed, [&json!(3)]);
     assert_eq!(bonjour["automations"][0]["trigger"], "standup");
     assert_eq!(bonjour["automations"][0]["when"], "Weekdays at 07:00");
+    let standup = schedules["schedules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|schedule| schedule["trigger"] == "standup")
+        .unwrap();
+    assert_eq!(bonjour["automations"][0]["next"], standup["next"]);
     assert_eq!(
-        bonjour["automations"][0]["next"],
-        schedules["schedules"][0]["next"]
+        bonjour["automations"][1]["trigger"],
+        "abbot-bonjour-compact"
     );
     assert_eq!(bonjour["automations"][0]["next"], "2026-11-23T06:00:00Z");
 }

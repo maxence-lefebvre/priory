@@ -228,13 +228,30 @@ fn a_trigger_lane_goes_into_its_task_request() {
 const BONJOUR: &str =
     "name = \"Bonjour\"\nagent = \"bonjour\"\nlane = \"me/standup\"\ntriggers = [\"standup\"]\n";
 
-const SHARED: &str = "+++\ndescription = \"Speaks for Bonjour.\"\nharness = \"claude-code\"\nsession = \"shared\"\n+++\nYou keep the person's day.\n";
+const TRIAGER: &str = "+++\ndescription = \"Sorts Bonjour's wakes.\"\nharness = \"claude-code\"\nmodel = \"haiku\"\n+++\nSort the wake.\n";
+
+const WAKE: &str = "start = \"triage\"\n\n[[steps]]\nid = \"triage\"\ndecides = \"model\"\nagent = \"triager\"\nprompt = \"Sort it.\"\neffect = \"read\"\nnext = { ignore = \"done\", note = \"done\", act = \"done\", ask = \"done\" }\n";
+
+/// The schedule factory with the abbot Bonjour, whose `standup` wakes start with a triage step.
+fn with_bonjour(name: &str, abbot: &str) -> Setup {
+    let setup = scheduled(name);
+    let factory = setup.dir.join("factory");
+    write(&factory.join("agents/bonjour/agent.md"), SPEAKER);
+    write(&factory.join("agents/triager/agent.md"), TRIAGER);
+    write(&factory.join("workflows/wake.toml"), WAKE);
+    write(
+        &factory.join("triggers/standup.toml"),
+        &SCHEDULE.replace("\"implement\"", "\"wake\""),
+    );
+    write(&factory.join("abbots/bonjour.toml"), abbot);
+    setup
+}
+
+const SPEAKER: &str = "+++\ndescription = \"Speaks for Bonjour.\"\nharness = \"claude-code\"\n+++\nYou keep the person's day.\n";
 
 #[test]
 fn an_abbots_schedule_starts_a_task_with_its_lane_and_label() {
-    let setup = scheduled("schedule-abbot");
-    write(&setup.dir.join("factory/agents/bonjour/agent.md"), SHARED);
-    write(&setup.dir.join("factory/abbots/bonjour.toml"), BONJOUR);
+    let setup = with_bonjour("schedule-abbot", BONJOUR);
 
     succeeded(&setup.intake_at("2026-11-19T08:30:00Z"));
     let output = harness::priory()
@@ -262,4 +279,27 @@ fn an_abbots_schedule_starts_a_task_with_its_lane_and_label() {
         serde_json::from_str::<serde_json::Value>(&labels).unwrap(),
         json!({ "abbot": "bonjour" })
     );
+}
+
+#[test]
+fn an_abbots_daily_compaction_fires_at_its_compact_at_with_its_lane_and_label() {
+    let abbot = format!("{BONJOUR}compact_at = \"04:17\"\n");
+    let setup = with_bonjour("schedule-compaction", &abbot);
+
+    succeeded(&setup.intake_at("2026-11-19T08:30:00Z"));
+
+    let published = setup.published();
+    let compaction = published
+        .iter()
+        .map(|stored| &stored.message)
+        .find(|message| {
+            message.kind == "factory.task.requested"
+                && message.data["trigger"] == "abbot-bonjour-compact"
+        })
+        .expect("the compaction fired");
+    assert_eq!(compaction.data["workflow"], "abbot-bonjour-compact");
+    assert_eq!(compaction.data["lane"], "me/standup");
+    assert_eq!(compaction.data["labels"], json!({ "abbot": "bonjour" }));
+    let slot = compaction.data["scheduled"].as_str().unwrap();
+    assert!(slot.ends_with(":17:00Z"), "{slot}");
 }

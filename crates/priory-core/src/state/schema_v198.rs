@@ -18,3 +18,12 @@ CREATE TABLE IF NOT EXISTS remote_task_posts (
     bumps!("remote_task_posts"),
     "PRAGMA user_version = 198;\n"
 );
+
+// Each entry an abbot's wake saw again, with how many more times than once. A side table, unlike
+// ADD COLUMN, runs again on a file the upgrade tests set back to an older version.
+pub(super) const SCHEMA_199: &str = "CREATE TABLE IF NOT EXISTS journal_counts (
+  entry TEXT PRIMARY KEY,
+  again INTEGER NOT NULL
+);
+PRAGMA user_version = 199;
+";

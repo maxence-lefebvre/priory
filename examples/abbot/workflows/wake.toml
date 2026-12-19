@@ -1,0 +1,30 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/workflow.json
+start = "triage"
+band = "later"
+
+# A small model sorts each wake first. Only `act` runs Lookout's own model step.
+[[steps]]
+id = "triage"
+decides = "model"
+agent = "lookout-triage"
+prompt = "Sort what woke Lookout: ignore, note, act or ask. Summarize it in one line."
+effect = "read"
+timeout = "5m"
+next = { ignore = "done", note = "done", act = "act", ask = "decide" }
+
+[[steps]]
+id = "decide"
+decides = "human"
+effect = "none"
+question = "Lookout is unsure about this wake. Should it act?"
+options = ["act", "ignore"]
+next = { act = "act", ignore = "done" }
+
+[[steps]]
+id = "act"
+decides = "model"
+agent = "lookout"
+prompt = "Act on what woke you, within your brief. Reply with note, then end with acted."
+effect = "reversible"
+timeout = "20m"
+next = { acted = "done", failed = "stop" }

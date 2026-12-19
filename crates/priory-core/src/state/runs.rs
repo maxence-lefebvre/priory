@@ -238,6 +238,14 @@ pub(crate) fn first_prompt(
         }
         text.push_str(review);
     }
+    if prompt.is_some()
+        && let Some(tail) = crate::abbots::wakes::tail(tx, task)?
+    {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&tail);
+    }
     let unread = match debate {
         Some(_) => Vec::new(),
         None => unread(tx, task, true, None)?,
