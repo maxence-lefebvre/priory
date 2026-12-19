@@ -175,8 +175,51 @@ impl Setup {
             .unwrap();
     }
 
-    fn tick(&self, now: &str) {
-        self.ok(now, &["daemon", &self.factory(), "--once"]);
+    /// Starts the daemon at `now`, after stopping the one before, and waits until it listens.
+    fn start(&mut self, now: &str) {
+        self.stop();
+        let log = fs::File::create(self.dir.join("daemon.log")).unwrap();
+        self.daemon = Some(
+            self.command(now)
+                .args(["daemon", &self.factory()])
+                .current_dir(&self.dir)
+                .stderr(log)
+                .spawn()
+                .unwrap(),
+        );
+        let socket =
+            priory_runtime::runtime::socket_in(Some(self.tmux.path()), &self.dir.join("home"));
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !socket.exists() {
+            assert!(Instant::now() < deadline, "the daemon never listened");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn stop(&mut self) {
+        if let Some(mut daemon) = self.daemon.take() {
+            let _ = daemon.kill();
+            let _ = daemon.wait();
+        }
+        let socket =
+            priory_runtime::runtime::socket_in(Some(self.tmux.path()), &self.dir.join("home"));
+        let _ = fs::remove_file(socket);
+    }
+
+    /// The reason of `task` once `done` holds for it.
+    fn until(&self, task: i64, done: impl Fn(&str) -> bool) -> String {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let reason = self.reason(task);
+            if done(&reason) {
+                return reason;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "task {task} still reads {reason:?}"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     fn reason(&self, task: i64) -> String {
@@ -206,39 +249,15 @@ impl Setup {
         listed["abbots"][0].clone()
     }
 
-    /// Runs the daemon at `NOW`, answers `ask` with `answer`, and stops it once the abbot's state
-    /// is no longer the breaker's alone.
-    fn answer(&mut self, ask: i64, answer: &str) {
-        let log = fs::File::create(self.dir.join("daemon.log")).unwrap();
-        self.daemon = Some(
-            self.command(NOW)
-                .args(["daemon", &self.factory()])
-                .current_dir(&self.dir)
-                .stderr(log)
-                .spawn()
-                .unwrap(),
-        );
-        let socket =
-            priory_runtime::runtime::socket_in(Some(self.tmux.path()), &self.dir.join("home"));
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while !socket.exists() {
-            assert!(Instant::now() < deadline, "the daemon never listened");
-            std::thread::sleep(Duration::from_millis(50));
-        }
+    fn answer(&self, ask: i64, answer: &str) {
         let ask = ask.to_string();
         self.ok(NOW, &["answer", "--revision", "1", &ask, answer]);
-        let mut daemon = self.daemon.take().unwrap();
-        daemon.kill().unwrap();
-        daemon.wait().unwrap();
     }
 }
 
 impl Drop for Setup {
     fn drop(&mut self) {
-        if let Some(mut daemon) = self.daemon.take() {
-            let _ = daemon.kill();
-            let _ = daemon.wait();
-        }
+        self.stop();
     }
 }
 
@@ -246,30 +265,37 @@ const PAUSED: &str = "waits: abbot lookout paused by its breaker, until a person
 
 const QUESTION: &str = "Lookout spent $1.20 in the last hour, over its $1.00 an hour. 1 wake waits. Resume, or stay paused until 00:00?";
 
-/// A wake spent $1.20 in the last hour, over `burn = 1.0`, with wake 2 and worker 3 queued.
+/// A wake spent $1.20 in the last hour, over `burn = 1.0`, with wake 2 and worker 3 queued, and a
+/// running daemon that saw it.
 fn burst(name: &str) -> Setup {
-    let setup = Setup::new(name, "burn = 1.0\n");
+    let mut setup = Setup::new(name, "burn = 1.0\n");
     setup.task(1, false, "done");
     setup.spent(1, 10, 1.2);
     setup.task(2, false, "queued");
     setup.task(3, true, "queued");
-    setup.tick(NOW);
+    setup.start(NOW);
+    setup.until(3, |reason| !reason.is_empty());
     setup
+}
+
+/// Whether a reason is any other than an abbot cap's.
+fn released(reason: &str) -> bool {
+    !reason.is_empty() && !reason.contains("abbot lookout")
 }
 
 #[test]
 fn a_workers_spend_counts_against_its_abbots_day() {
-    let setup = Setup::new("day", "day = 2.0\n");
+    let mut setup = Setup::new("day", "day = 2.0\n");
     setup.task(1, false, "done");
     setup.task(2, true, "done");
     setup.spent(1, 120, 0.5);
     setup.spent(2, 60, 1.5);
     setup.task(3, false, "queued");
 
-    setup.tick(NOW);
+    setup.start(NOW);
 
     assert_eq!(
-        setup.reason(3),
+        setup.until(3, |reason| !reason.is_empty()),
         "waits: abbot lookout spent $2.00 of its day cap of $2.00; its wakes and workers wait for the next budget day"
     );
     assert!(setup.asks().is_empty());
@@ -297,26 +323,20 @@ fn a_second_burst_while_the_breaker_holds_puts_no_second_ask() {
     setup.spent(1, 5, 3.0);
     setup.task(4, false, "queued");
 
-    setup.tick(NOW);
-
+    assert_eq!(setup.until(4, |reason| !reason.is_empty()), PAUSED);
+    std::thread::sleep(Duration::from_secs(2));
     assert_eq!(setup.asks().len(), 1);
-    assert_eq!(setup.reason(4), PAUSED);
 }
 
 #[test]
 fn resume_releases_the_lane_for_the_rest_of_the_hour() {
-    let mut setup = burst("resume");
+    let setup = burst("resume");
     let ask = setup.asks()[0].0;
 
     setup.answer(ask, "resume");
-    setup.tick(NOW);
 
     for task in [2, 3] {
-        assert!(
-            !setup.reason(task).contains("abbot lookout"),
-            "{}",
-            setup.reason(task)
-        );
+        setup.until(task, released);
     }
     assert!(setup.asks().is_empty());
     assert_ne!(setup.abbot(NOW)["state"], "paused");
@@ -328,18 +348,13 @@ fn stay_paused_holds_until_the_named_time_then_releases_by_itself() {
     let ask = setup.asks()[0].0;
 
     setup.answer(ask, "stay paused until 00:00");
-    setup.tick(NOW);
-    let held = setup.reason(2);
-    setup.tick("2026-11-18T00:05:00Z");
+    let held = setup.until(2, |reason| reason != PAUSED);
+    setup.start("2026-11-18T00:05:00Z");
 
     assert_eq!(
         held,
         "waits: abbot lookout paused by its breaker until 00:00"
     );
-    assert!(
-        !setup.reason(2).contains("abbot lookout"),
-        "{}",
-        setup.reason(2)
-    );
+    setup.until(2, released);
     assert!(setup.asks().is_empty());
 }
