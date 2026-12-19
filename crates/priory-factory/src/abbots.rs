@@ -1,7 +1,10 @@
 //! `abbots/<name>.toml`: a named agent with a face that works one lane and owns its triggers.
 //! [abbots.md](../../../docs/design/abbots.md) explains it.
 
-use crate::factory::{Factory, Harness, Loaded, Problem, Session};
+use crate::factory::{
+    Decider, Factory, Harness, Loaded, Problem, Session, Step, Trigger, Workflow,
+};
+use crate::lines::Lines;
 use crate::rules::problem;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -27,14 +30,58 @@ pub struct Abbot {
     pub avatar: Option<PathBuf>,
     /// What the abbot does, in one line.
     pub description: Option<String>,
-    /// The `claude-code` agent with `session = "shared"` that speaks for the abbot.
+    /// The `claude-code` agent with `session = "per-task"` that speaks for the abbot.
     pub agent: String,
     /// The lane of every task its triggers start, `<team>/<theme>`.
     pub lane: String,
     /// The triggers it owns, by file name. A trigger belongs to one abbot at most.
     #[serde(default)]
     pub triggers: Vec<String>,
+    /// The workflows its wakes may start workers with, by file name.
+    #[serde(default)]
+    pub workflows: Vec<String>,
+    /// The local time of day its journal is compacted into a new digest, `HH:MM`; 05:00 when unset.
+    #[serde(default, deserialize_with = "crate::factory::time_of_day")]
+    #[schemars(with = "String", regex(pattern = r"^([01]?[0-9]|2[0-3]):[0-5][0-9]$"))]
+    pub compact_at: Option<jiff::civil::Time>,
 }
+
+/// The outcomes of a wake's triage step, in the order its prompt names them.
+pub const TRIAGE: [&str; 4] = ["ignore", "note", "act", "ask"];
+
+/// The name of the abbot `id`'s journal, which every wake of it writes.
+pub fn journal(id: &str) -> String {
+    format!("abbot-{id}")
+}
+
+/// The name of the abbot `id`'s built-in compaction trigger, and of its workflow.
+pub fn compaction(id: &str) -> String {
+    format!("abbot-{id}-compact")
+}
+
+/// Whether `step` is a triage step: a model step whose outcomes are exactly `TRIAGE`.
+pub fn is_triage(step: &Step) -> bool {
+    matches!(step.decides, Decider::Model)
+        && step.next.len() == TRIAGE.len()
+        && TRIAGE
+            .iter()
+            .all(|outcome| step.next.contains_key(*outcome))
+}
+
+const COMPACT_WORKFLOW: &str = r#"
+start = "compact"
+band = "later"
+
+[[steps]]
+id = "compact"
+decides = "model"
+prompt = """Compact your journal. Read the digest and the entries since it above, and journal_read \
+for any you need in full. Write a new document named digest with journal_put: the open items, the \
+decisions taken, what you have already seen, and the person's standing preferences, so a wake that \
+reads only the digest knows what matters. End with compacted, or failed when you could not."""
+effect = "reversible"
+next = { compacted = "done", failed = "stop" }
+"#;
 
 /// The kind of image an avatar file holds, from its first bytes, or none.
 pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
@@ -58,6 +105,7 @@ pub fn owner<'a>(factory: &'a Factory, trigger: &str) -> Option<&'a str> {
 /// Gives each trigger an abbot owns the abbot's lane, when it names none, and the `abbot` label,
 /// when it carries none, so every task it starts has both. `check` refuses the conflicts.
 pub(crate) fn tag(factory: &mut Factory) {
+    compactions(factory);
     let owned: Vec<(String, String, String)> = factory
         .abbots
         .iter()
@@ -80,6 +128,58 @@ pub(crate) fn tag(factory: &mut Factory) {
             .get_or_insert_with(BTreeMap::new)
             .entry(LABEL.to_owned())
             .or_insert(id);
+    }
+}
+
+/// Gives each abbot its daily compaction: a schedule trigger at `compact_at`, which it owns, with a
+/// one-step workflow its own agent runs, in the repository of its first trigger that names one.
+fn compactions(factory: &mut Factory) {
+    let ids: Vec<String> = factory.abbots.keys().cloned().collect();
+    for id in ids {
+        let name = compaction(&id);
+        let abbot = &factory.abbots[&id];
+        let at = abbot
+            .value
+            .compact_at
+            .unwrap_or(jiff::civil::time(5, 0, 0, 0));
+        let repo = abbot
+            .value
+            .triggers
+            .iter()
+            .filter_map(|trigger| factory.triggers.get(trigger)?.value.repo.clone())
+            .next();
+        let mut trigger = toml::Table::new();
+        trigger.insert("source".into(), "schedule".into());
+        trigger.insert("workflow".into(), name.clone().into());
+        trigger.insert("at".into(), at.strftime("%H:%M").to_string().into());
+        trigger.insert(
+            "prompt".into(),
+            "Compact the journal into a new digest.".into(),
+        );
+        if let Some(repo) = repo {
+            trigger.insert("repo".into(), repo.into());
+        }
+        let trigger: Trigger = toml::Value::Table(trigger)
+            .try_into()
+            .expect("the compaction trigger parses");
+        let mut workflow: Workflow =
+            toml::from_str(COMPACT_WORKFLOW).expect("the compaction workflow parses");
+        workflow.steps[0].agent = Some(abbot.value.agent.clone());
+        let file = abbot.file.clone();
+        factory.triggers.entry(name.clone()).or_insert(Loaded {
+            file: file.clone(),
+            value: trigger,
+            lines: Lines::default(),
+        });
+        factory.workflows.entry(name.clone()).or_insert(Loaded {
+            file,
+            value: workflow,
+            lines: Lines::default(),
+        });
+        let triggers = &mut factory.abbots.get_mut(&id).expect("listed").value.triggers;
+        if !triggers.contains(&name) {
+            triggers.push(name);
+        }
     }
 }
 
@@ -122,6 +222,12 @@ pub(crate) fn check(factory: &Factory, problems: &mut Vec<Problem>) {
             ));
         }
         check_agent(factory, abbot, problems);
+        for name in &abbot.value.workflows {
+            if !factory.workflows.contains_key(name) {
+                let message = format!("`workflows` names `{name}`, which does not exist");
+                problems.push(problem(abbot, at("workflows"), message));
+            }
+        }
         if !crate::lanes::well_formed(&abbot.value.lane) {
             let message = format!("`lane` is `{}`, not `<team>/<theme>`", abbot.value.lane);
             problems.push(problem(abbot, at("lane"), message));
@@ -138,6 +244,15 @@ pub(crate) fn check(factory: &Factory, problems: &mut Vec<Problem>) {
                 problems.push(problem(abbot, at("triggers"), message));
                 continue;
             };
+            if *name != compaction(id)
+                && let Some(why) = check_triage(factory, &abbot.value, &trigger.value)
+            {
+                problems.push(problem(
+                    abbot,
+                    at("triggers"),
+                    format!("the trigger `{name}` {why}"),
+                ));
+            }
             if let Some(other) = seen.insert(name, id) {
                 let message = format!("the trigger `{name}` belongs to the abbot `{other}` too");
                 problems.push(problem(abbot, at("triggers"), message));
@@ -183,12 +298,53 @@ fn check_agent(factory: &Factory, abbot: &Loaded<Abbot>, problems: &mut Vec<Prob
             "`agent` names `{name}`, a {} agent: an abbot's agent runs Claude Code",
             agent.harness.name()
         ),
-        Some(agent) if !matches!(agent.session, Session::Shared) => format!(
-            "`agent` names `{name}`, whose session is per-task: an abbot's agent needs `session = \"shared\"`"
+        Some(agent) if matches!(agent.session, Session::Shared) => format!(
+            "`agent` names `{name}`, whose session is shared: an abbot's agent needs `session = \"per-task\"`, since each wake starts fresh"
         ),
         Some(_) => return,
     };
     problems.push(problem(abbot, at, why));
+}
+
+/// Why the workflow `trigger` starts is no wake's workflow, if it is not: its first step must be a
+/// triage step, by an agent with its own `model` other than the abbot's, whose `ignore` and `note`
+/// end the task.
+fn check_triage(factory: &Factory, abbot: &Abbot, trigger: &Trigger) -> Option<String> {
+    let workflow = &factory.workflows.get(&trigger.workflow)?.value;
+    let flow = &trigger.workflow;
+    let Some(step) = workflow
+        .step(&workflow.start)
+        .filter(|step| is_triage(step))
+    else {
+        return Some(format!(
+            "starts workflow `{flow}`, whose first step is no triage: a model step with exactly the outcomes {}",
+            TRIAGE.join(", ")
+        ));
+    };
+    let agent = step.agent.as_deref().unwrap_or_default();
+    if agent == abbot.agent {
+        return Some(format!(
+            "starts workflow `{flow}`, whose triage step runs the abbot's own agent `{agent}`: triage runs on a small model's agent"
+        ));
+    }
+    if factory
+        .agents
+        .get(agent)
+        .is_some_and(|found| found.value.model.is_none())
+    {
+        return Some(format!(
+            "starts workflow `{flow}`, whose triage agent `{agent}` sets no `model`: name the small model triage runs on"
+        ));
+    }
+    for outcome in ["ignore", "note"] {
+        if step.next[outcome] != "done" {
+            return Some(format!(
+                "starts workflow `{flow}`, whose triage outcome `{outcome}` leads to `{}`: it must end the wake with `done`",
+                step.next[outcome]
+            ));
+        }
+    }
+    None
 }
 
 /// The avatar's bytes and content type, or why not. The path must be relative, its last part must

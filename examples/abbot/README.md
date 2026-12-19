@@ -1,24 +1,32 @@
 # Abbot
 
-Bonjour is an abbot: a named agent with a face that owns three schedule triggers. At 07:00 on
-workdays it writes a standup, at 10:30 it checks that you took a break, and at 18:30 it writes a
-wrap-up. Each line goes to your desk with `priory post bonjour`. Every task its triggers start gets
-the lane `me/standup` and the label `abbot=bonjour`, and the web view's Bonjour panel at
-`/abbots/bonjour` lists what needs you, what it closed this week and when it runs next. See
-[abbots.md](../../docs/design/abbots.md).
+Lookout is an abbot that watches: a named agent with a face that owns a Slack trigger on the
+alerts channel and a schedule trigger that sweeps the desk at 08:00 on workdays. Each message and
+each sweep wakes it in a fresh session. The wake reads Lookout's journal digest and the entries
+since it, then the event. A small model sorts the wake first, as `ignore`, `note`, `act` or `ask`,
+and only `act` runs Lookout's own agent. A message the journal already holds starts no second
+triage: its entry's count goes up instead. At 05:00 a built-in schedule has Lookout write a new
+digest of its journal.
+
+Every task its triggers start gets the lane `me/lookout` and the label `abbot=lookout`, and so
+does every worker it starts with `priory add --workflow investigate`. The web view's Lookout
+panel at `/abbots/lookout` lists what needs you, what it closed this week and when it runs next.
+See [abbots.md](../../docs/design/abbots.md).
 
 ## What it needs
 
-`claude` on `PATH`, and `PRIORY_DB` set for the intake and the daemon. The agent runs `priory`,
-so put Priory's binary on the daemon's `PATH`. Replace `owner/repo` in each file of `triggers/`
-with the repository its runs work in, and rename `runners/my-machine.toml` after your
-machine's Tailscale hostname.
+`claude` on `PATH`, `PRIORY_DB` set for the intake and the daemon, and the Slack intake set up
+([slack.md](../../docs/intake/slack.md)). The agent runs `priory`, so put Priory's binary on the
+daemon's `PATH`. Replace `C0123` in `triggers/alerts-slack.toml` with your alerts channel's id,
+replace `owner/repo` in each file of `triggers/` with the repository its runs work in, and rename
+`runners/my-machine.toml` after your machine's Tailscale hostname.
 
 ## Gates
 
-- No step is irreversible, so it asks you nothing unless a line needs your decision. Its only
-  writes are report lines on your own desk, which `priory inbox read SEQ` marks read.
-- The agent's permissions deny file edits, `git push` and `gh api`.
+- No step is irreversible. The triage's `ask` puts one question on your desk: act, or ignore.
+- Lookout starts only `investigate` workers, which read and change nothing.
+- The agents' permissions deny file edits, `git push` and `gh api`. The triage agent runs no
+  shell command.
 
 ## Run it
 

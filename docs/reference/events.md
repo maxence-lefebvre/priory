@@ -2123,15 +2123,18 @@ drop without `retire` of one already accepted, or a drop of one already dropped,
 ## Journals
 
 Every daemon publishes `priory.journal.appended` and `priory.journal.put` when a run calls
-`journal_append` or `journal_put`, in a factory of one runner too. `priory journal import` publishes
-them with a `person` and no `task`, and `priory journal prune` publishes `priory.journal.pruned`.
-Subject: the trigger.
+`journal_append`, `journal_put` or `note`, in a factory of one runner too. `priory journal import`
+publishes them with a `person` and no `task`, and `priory journal prune` publishes
+`priory.journal.pruned`. A daemon publishes `priory.journal.counted` when an abbot's wake saw an
+alert its journal holds. Subject: the journal.
 
 Every runner reads them in log order into its tables of the trigger's journal. A runner records as
 `refused` a write with no trigger or body, one over its size limit, one that would take its
 trigger's journal past 8 MB, one whose `keep` is no count or duration, or one whose `task` no
 earlier `factory.task.requested` of its `trigger` names. Each check reads only the message and the
-log before it, so every runner applies the same messages. A daemon that recorded journal messages
+log before it, so every runner applies the same messages. A write with a `journal` other than its
+`trigger` applies only when that request carried the label `abbot=<id>` and the journal is
+`abbot-<id>`. A daemon that recorded journal messages
 before it could read them applies them, in log order, when it upgrades.
 
 Each runner deletes the entries past their trigger's [`keep`](triggers.md#journal), as the trigger's
@@ -2146,7 +2149,8 @@ The two writes carry these:
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `trigger` | string | The trigger whose journal holds it |
+| `trigger` | string | The trigger that requested the task whose run wrote it |
+| `journal` | string, optional | The journal that holds it, `abbot-<id>` for an abbot's wake; the trigger's own when absent |
 | `body` | any JSON value | A JSON value, or a string of Markdown |
 | `task` | string, absent from an import | The key of the task whose run wrote it |
 | `person` | string, absent from a run's write | The person who wrote it with `priory journal import` |
@@ -2210,6 +2214,28 @@ records as `refused` one with no `trigger` or `person`, a `before` that is no RF
 
 ```json
 { "trigger": "daily-report", "before": "2026-08-28T09:00:00Z", "person": "a-person", "keep": "90d" }
+```
+
+### `priory.journal.counted`
+
+An abbot's wake saw again an alert whose `triage` entry its journal holds since the digest, so it
+started no triage. Every runner adds one to that entry's `count`, when a `factory.task.requested`
+of `trigger` names `task` with the label of the journal's abbot, and the entry is in the journal.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `trigger` | string | The trigger that requested the wake |
+| `journal` | string | The abbot's journal, `abbot-<id>` |
+| `task` | string | The wake's task key |
+| `entry` | string | The id of the entry whose count goes up |
+
+```json
+{
+  "trigger": "alerts-slack",
+  "journal": "abbot-lookout",
+  "task": "slack:C0123:1766130000.000100",
+  "entry": "0193f1c2-7a4e-7cc1-9b1e-2f6d1c0a9e11"
+}
 ```
 
 ## Runbooks

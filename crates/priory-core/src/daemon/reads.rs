@@ -407,7 +407,12 @@ fn take_line(
             replied(crate::memories::write(db, &call, trace, kit)?),
             None,
         )),
-        Ok(Input::Call(call)) if matches!(call.tool.as_str(), "journal_append" | "journal_put") => {
+        Ok(Input::Call(call))
+            if matches!(
+                call.tool.as_str(),
+                "journal_append" | "journal_put" | "note"
+            ) =>
+        {
             Ok((replied(crate::journals::write(db, &call, trace)?), None))
         }
         Ok(Input::Call(call)) if matches!(call.tool.as_str(), "journal_read" | "journal_get") => {

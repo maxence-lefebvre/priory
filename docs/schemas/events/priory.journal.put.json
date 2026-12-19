@@ -24,6 +24,13 @@
         "body": {
           "description": "The document: a JSON value, or a string of Markdown."
         },
+        "journal": {
+          "description": "The journal that holds it, `abbot-<id>` for an abbot's wake; the trigger's own when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "keep": {
           "anyOf": [
             {
@@ -61,7 +68,7 @@
           ]
         },
         "trigger": {
-          "description": "The trigger whose journal holds the document.",
+          "description": "The trigger that requested the task whose run wrote it.",
           "type": "string"
         }
       },

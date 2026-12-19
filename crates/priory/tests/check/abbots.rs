@@ -1,10 +1,14 @@
 use super::*;
 
-const SECRETARY: &str = "+++\ndescription = \"Speaks for Bonjour.\"\nharness = \"claude-code\"\nsession = \"shared\"\n+++\nYou keep the person's day.\n";
+const SECRETARY: &str = "+++\ndescription = \"Speaks for Bonjour.\"\nharness = \"claude-code\"\nsession = \"per-task\"\n+++\nYou keep the person's day.\n";
 
-const STANDUP: &str = "source = \"schedule\"\nrepo = \"owner/repo\"\nat = \"07:00\"\nworkflow = \"implement\"\nkey = \"standup\"\n";
+const TRIAGER: &str = "+++\ndescription = \"Sorts Bonjour's wakes.\"\nharness = \"claude-code\"\nmodel = \"haiku\"\n+++\nSort the wake.\n";
 
-const ABBOT: &str = "name = \"Bonjour\"\navatar = \"abbots/bonjour.svg\"\ndescription = \"Runs the morning standup.\"\nagent = \"secretary\"\nlane = \"me/standup\"\ntriggers = [\"standup\"]\n";
+const WAKE: &str = "start = \"triage\"\n\n[[steps]]\nid = \"triage\"\ndecides = \"model\"\nagent = \"triager\"\nprompt = \"Sort it.\"\neffect = \"read\"\nnext = { ignore = \"done\", note = \"done\", act = \"act\", ask = \"act\" }\n\n[[steps]]\nid = \"act\"\ndecides = \"model\"\nagent = \"secretary\"\nprompt = \"Act.\"\neffect = \"reversible\"\nnext = { acted = \"done\" }\n";
+
+const STANDUP: &str = "source = \"schedule\"\nrepo = \"owner/repo\"\nat = \"07:00\"\nworkflow = \"wake\"\nkey = \"standup\"\n";
+
+const ABBOT: &str = "name = \"Bonjour\"\navatar = \"abbots/bonjour.svg\"\ndescription = \"Runs the morning standup.\"\nagent = \"secretary\"\nlane = \"me/standup\"\ntriggers = [\"standup\"]\nworkflows = [\"implement\"]\n";
 
 const SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><rect width=\"1\" height=\"1\"/></svg>\n";
 
@@ -23,6 +27,8 @@ fn abbot_dir(name: &str, changes: &[(&str, String)]) -> PathBuf {
         .map(|(path, content)| (path, content.to_owned()))
         .collect();
     files.push(("agents/secretary/agent.md", SECRETARY.to_owned()));
+    files.push(("agents/triager/agent.md", TRIAGER.to_owned()));
+    files.push(("workflows/wake.toml", WAKE.to_owned()));
     files.push(("triggers/standup.toml", STANDUP.to_owned()));
     files.push(("abbots/bonjour.toml", ABBOT.to_owned()));
     files.push(("abbots/bonjour.svg", SVG.to_owned()));
@@ -35,7 +41,7 @@ fn abbot_dir(name: &str, changes: &[(&str, String)]) -> PathBuf {
 }
 
 #[test]
-fn an_abbot_with_a_shared_agent_and_its_triggers_passes() {
+fn an_abbot_with_a_per_task_agent_its_triggers_and_workflows_passes() {
     let outcome = abbot("abbot", &[]);
 
     assert_eq!(outcome.code, 0, "{}", outcome.stderr);
@@ -53,12 +59,52 @@ fn each_abbot_rule_fails_with_its_file_and_line() {
             "abbots/bonjour.toml:4: `agent` names `nobody`, which does not exist",
         ),
         (
-            "abbot-per-task-agent",
+            "abbot-shared-agent",
             vec![(
                 "agents/secretary/agent.md",
-                SECRETARY.replace("shared", "per-task"),
+                SECRETARY.replace("per-task", "shared"),
             )],
-            "abbots/bonjour.toml:4: `agent` names `secretary`, whose session is per-task: an abbot's agent needs `session = \"shared\"`",
+            "abbots/bonjour.toml:4: `agent` names `secretary`, whose session is shared: an abbot's agent needs `session = \"per-task\"`, since each wake starts fresh",
+        ),
+        (
+            "abbot-unknown-workflow",
+            vec![abbot_file(
+                "[\"implement\"]",
+                "[\"implement\", \"nothing\"]",
+            )],
+            "abbots/bonjour.toml:7: `workflows` names `nothing`, which does not exist",
+        ),
+        (
+            "abbot-no-triage",
+            vec![(
+                "triggers/standup.toml",
+                STANDUP.replace("\"wake\"", "\"implement\""),
+            )],
+            "abbots/bonjour.toml:6: the trigger `standup` starts workflow `implement`, whose first step is no triage: a model step with exactly the outcomes ignore, note, act, ask",
+        ),
+        (
+            "abbot-triage-by-its-own-agent",
+            vec![(
+                "workflows/wake.toml",
+                WAKE.replacen("\"triager\"", "\"secretary\"", 1),
+            )],
+            "abbots/bonjour.toml:6: the trigger `standup` starts workflow `wake`, whose triage step runs the abbot's own agent `secretary`: triage runs on a small model's agent",
+        ),
+        (
+            "abbot-triage-without-model",
+            vec![(
+                "agents/triager/agent.md",
+                TRIAGER.replace("model = \"haiku\"\n", ""),
+            )],
+            "abbots/bonjour.toml:6: the trigger `standup` starts workflow `wake`, whose triage agent `triager` sets no `model`: name the small model triage runs on",
+        ),
+        (
+            "abbot-note-that-acts",
+            vec![(
+                "workflows/wake.toml",
+                WAKE.replace("note = \"done\"", "note = \"act\""),
+            )],
+            "abbots/bonjour.toml:6: the trigger `standup` starts workflow `wake`, whose triage outcome `note` leads to `act`: it must end the wake with `done`",
         ),
         (
             "abbot-codex-agent",

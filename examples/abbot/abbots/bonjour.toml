@@ -1,7 +1,0 @@
-#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/abbot.json
-name = "Bonjour"
-avatar = "abbots/bonjour.svg"
-description = "Runs the morning standup, the dev-break check and the evening wrap-up."
-agent = "bonjour"
-lane = "me/standup"
-triggers = ["standup", "dev-break", "wrap-up"]

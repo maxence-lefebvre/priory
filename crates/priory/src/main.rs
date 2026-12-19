@@ -3658,7 +3658,19 @@ fn add(args: Vec<String>) -> ExitCode {
         eprintln!("priory add: {error}");
         return ExitCode::FAILURE;
     }
-    match request::add_screened(&factory, &add) {
+    // A run's add is a worker of the abbot whose wake it is, and carries the abbot's label. A
+    // shell with no state file holds no run, so it adds as a person.
+    let abbot = std::env::var("PRIORY_SESSION").ok().and_then(|session| {
+        let db = state::read_only().ok()?;
+        priory_core::abbots::of_session(&db, &session)
+            .ok()
+            .flatten()
+    });
+    let added = match &abbot {
+        Some(abbot) => request::add_worker(&factory, &add, abbot),
+        None => request::add_screened(&factory, &add),
+    };
+    match added {
         Ok(published) => {
             if let Some(failed) = published.failed {
                 eprintln!("priory add: warning: {failed}");

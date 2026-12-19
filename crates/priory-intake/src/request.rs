@@ -308,12 +308,44 @@ impl std::fmt::Display for Refused {
 /// Publishes `add` as a request, with the factory's defaults for what it leaves unset, under the
 /// next free key of the day, `cli:<YYYY-MM-DD>-<n>`, and returns that key.
 pub fn add(factory: &Factory, add: &Add) -> Result<String, Refused> {
-    added(factory, add, false).map(|published| published.key)
+    added(factory, add, false, None).map(|published| published.key)
 }
 
 /// As `add`, once the `pre` script of `triggers/cli.toml`, if any, let the request through.
 pub fn add_screened(factory: &Factory, add: &Add) -> Result<Published, Refused> {
-    added(factory, add, true)
+    added(factory, add, true, None)
+}
+
+/// As `add_screened`, for a worker that a wake of the abbot `abbot` starts: it carries the label
+/// `abbot=<abbot>`, and takes only a workflow of the abbot's `workflows`, with no `--intervention`
+/// or `--auto-answer`.
+pub fn add_worker(factory: &Factory, add: &Add, abbot: &str) -> Result<Published, Refused> {
+    added(factory, add, true, Some(abbot))
+}
+
+/// Why the abbot `id` may not start `request` as its worker, if it may not.
+fn worker(factory: &Factory, add: &Add, request: &Request, id: &str) -> Result<(), String> {
+    let Some(abbot) = factory.abbots.get(id) else {
+        return Err(format!(
+            "this run's task belongs to the abbot {id}, which the factory no longer has"
+        ));
+    };
+    if add.intervention.is_some() || add.auto_answer.is_some() {
+        return Err(format!(
+            "a worker of the abbot {id} takes no --intervention or --auto-answer: its asks reach the person"
+        ));
+    }
+    if !abbot.value.workflows.contains(&request.workflow) {
+        let listed = match abbot.value.workflows.as_slice() {
+            [] => "none".to_owned(),
+            names => names.join(", "),
+        };
+        return Err(format!(
+            "the abbot {id} starts workers only with its `workflows` ({listed}), not {}",
+            request.workflow
+        ));
+    }
+    Ok(())
 }
 
 /// What a screened request published: its key, how its `pre` script failed when the request went
@@ -334,14 +366,25 @@ fn held(task: &Message) -> Option<String> {
     ))
 }
 
-fn added(factory: &Factory, add: &Add, screened: bool) -> Result<Published, Refused> {
+fn added(
+    factory: &Factory,
+    add: &Add,
+    screened: bool,
+    abbot: Option<&str>,
+) -> Result<Published, Refused> {
     let (keys, repos) = linked(factory, &add.text);
     let repo = match &repos[..] {
         [first, rest @ ..] if rest.iter().all(|repo| repo == first) => Some(first.clone()),
         _ => None,
     };
     person_labels(&add.labels)?;
-    let request = quick(factory, add, repo)?;
+    let mut request = quick(factory, add, repo)?;
+    if let Some(abbot) = abbot {
+        worker(factory, add, &request, abbot)?;
+        request
+            .labels
+            .push(format!("{}={abbot}", priory_factory::abbots::LABEL));
+    }
     let bus = open(factory)?;
     if let [key] = &keys[..] {
         let source = source(

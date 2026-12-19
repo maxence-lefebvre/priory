@@ -108,6 +108,8 @@ pub const JOURNAL_APPENDED: &str = "priory.journal.appended";
 pub const JOURNAL_PUT: &str = "priory.journal.put";
 /// A person prunes a trigger's journal entries before a time. Nothing publishes it yet.
 pub const JOURNAL_PRUNED: &str = "priory.journal.pruned";
+/// An abbot's wake saw an alert its journal holds, and adds one to that entry's count.
+pub const JOURNAL_COUNTED: &str = "priory.journal.counted";
 /// A person turns autopilot on or off, for every runner.
 pub const AUTOPILOT_SET: &str = "priory.autopilot.set";
 /// A person adds, edits or removes an operational step of a batch's runbook.
@@ -356,6 +358,7 @@ pub fn output() -> Output {
             JOURNAL_APPENDED,
             JOURNAL_PUT,
             JOURNAL_PRUNED,
+            JOURNAL_COUNTED,
             AUTOPILOT_SET,
             RUNBOOK_STEP,
             RUNBOOK_GATE,

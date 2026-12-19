@@ -1,0 +1,13 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/workflow.json
+start = "investigate"
+band = "later"
+
+# A worker Lookout starts: it reads and reports, and changes nothing.
+[[steps]]
+id = "investigate"
+decides = "model"
+agent = "lookout"
+prompt = "Find out what the request asks, without changing anything. End with found or nothing, and say what you found in the summary."
+effect = "read"
+timeout = "30m"
+next = { found = "done", nothing = "done" }
