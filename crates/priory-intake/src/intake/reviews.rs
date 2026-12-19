@@ -1,8 +1,9 @@
-use super::gh::gh;
+use super::gh::gh_as;
 use super::{BASELINE, OUTPUT, dispatch, id, publish, publish_polled};
 use crate::log::{self, Log};
 use herdr_bus::{Message, Timestamp};
 use priory_factory::factory::Trigger;
+use priory_factory::review_tokens::token_owner;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,13 +21,23 @@ const PAGES: u64 = 10;
 pub(super) struct Reviews<'a> {
     triggers: Vec<(&'a str, &'a Trigger)>,
     streams: BTreeMap<String, Option<Value>>,
+    /// The `[intake] github_tokens` entry whose token searches each reviewer's requests.
+    owners: BTreeMap<&'a str, &'a str>,
 }
 
 impl<'a> Reviews<'a> {
     pub(super) fn start(
         bus: &dyn Log,
         triggers: Vec<(&'a str, &'a Trigger)>,
+        tokens: Option<&'a BTreeMap<String, String>>,
     ) -> Result<Self, String> {
+        let owners = triggers
+            .iter()
+            .filter_map(|(_, trigger)| {
+                let owner = token_owner(tokens?, trigger)?;
+                Some((trigger.reviewer.as_deref()?, owner))
+            })
+            .collect();
         let mut streams: BTreeMap<String, Option<Value>> = triggers
             .iter()
             .filter_map(|(_, trigger)| trigger.reviewer.as_deref())
@@ -45,7 +56,11 @@ impl<'a> Reviews<'a> {
             *marker = recover(marker, &events);
             publish(bus, &marker_message(&stream, marker))?;
         }
-        Ok(Reviews { triggers, streams })
+        Ok(Reviews {
+            triggers,
+            streams,
+            owners,
+        })
     }
 
     /// Polls every reviewer, and returns the error of each that failed. A failed read changes
@@ -91,7 +106,8 @@ impl<'a> Reviews<'a> {
             .flat_map(|(_, trigger)| trigger.teams.iter().flatten())
             .map(String::as_str)
             .collect();
-        let mut members = requested(reviewer, &teams)?;
+        let owner = self.owners.get(reviewer).copied();
+        let mut members = requested(reviewer, &teams, owner)?;
         for (key, member) in &mut members {
             let since = before
                 .get(key)
@@ -114,7 +130,7 @@ impl<'a> Reviews<'a> {
         for (key, member) in &before {
             if !members.contains_key(key) {
                 let mut data = member.clone();
-                data["reviewed"] = json!(reviewed(member, reviewer)?);
+                data["reviewed"] = json!(reviewed(member, reviewer, owner)?);
                 changes.push((REMOVED, key, data));
             }
         }
@@ -165,25 +181,29 @@ fn member_key(member: &Value) -> String {
 }
 
 /// The open pull requests that ask `reviewer` for a review, directly or through one of `teams`, in
-/// every repository.
-fn requested(reviewer: &str, teams: &BTreeSet<&str>) -> Result<BTreeMap<String, Value>, String> {
+/// every repository `owner`'s token can read.
+fn requested(
+    reviewer: &str,
+    teams: &BTreeSet<&str>,
+    owner: Option<&str>,
+) -> Result<BTreeMap<String, Value>, String> {
     // `priory check` keeps a reviewer and a team to letters, digits, `-`, `_` and one `/`.
-    let mut members = search(&format!("user-review-requested%3A{reviewer}"))?;
+    let mut members = search(&format!("user-review-requested%3A{reviewer}"), owner)?;
     for team in teams {
         let team = team.replace('/', "%2F");
-        members.extend(search(&format!("team-review-requested%3A{team}"))?);
+        members.extend(search(&format!("team-review-requested%3A{team}"), owner)?);
     }
     Ok(members)
 }
 
 /// The open pull requests a search `qualifier` matches, every page of 100 up to GitHub's 1000.
-fn search(qualifier: &str) -> Result<BTreeMap<String, Value>, String> {
+fn search(qualifier: &str, owner: Option<&str>) -> Result<BTreeMap<String, Value>, String> {
     let mut members = BTreeMap::new();
     let mut read = 0;
     for page in 1..=PAGES {
         let path =
             format!("search/issues?q=is%3Apr+is%3Aopen+{qualifier}&per_page={PAGE}&page={page}");
-        let answer: Value = gh(&path, &[])?;
+        let answer: Value = gh_as(owner, &path, &[])?;
         let items = answer["items"]
             .as_array()
             .ok_or_else(|| format!("gh api {path}: no items"))?;
@@ -242,14 +262,16 @@ fn pulls(path: &str, items: &[Value]) -> Result<Vec<(String, Value)>, String> {
 
 /// Whether `reviewer` submitted a review of `member` since the intake first found the request.
 /// GitHub drops a request once its reviewer reviews, so that is why it left the set.
-fn reviewed(member: &Value, reviewer: &str) -> Result<bool, String> {
+/// A pull request whose owner has no token of its own is read with the search's, which found it.
+fn reviewed(member: &Value, reviewer: &str, searcher: Option<&str>) -> Result<bool, String> {
     let repo = member["repo"].as_str().unwrap_or_default();
     let (owner, name) = repo.split_once('/').unwrap_or_default();
     // Pending reviews have no `submittedAt`: only a submitted one ends the request.
     let query = "query($owner: String!, $name: String!, $number: Int!, $author: String!) { \
         repository(owner: $owner, name: $name) { pullRequest(number: $number) { \
         reviews(author: $author, last: 20) { nodes { submittedAt } } } } }";
-    let answer: Result<Value, String> = gh(
+    let answer: Result<Value, String> = gh_as(
+        searcher,
         "graphql",
         &[
             "-f",

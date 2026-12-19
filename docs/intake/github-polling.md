@@ -133,8 +133,9 @@ token ([factory.md](../reference/factory.md#intake)). Each `gh` call reads one r
 owner: the intake finds it in the `repos/<owner>/<name>` path or the GraphQL `owner` field. It sets
 `GH_TOKEN` from that owner's variable on that call alone. The token is the same for a trigger's
 repository and for a repository that only a runner's wait, hold, subscription or task branch names.
-Calls that read no repository, such as the review-request search, and owners not listed, use the
-intake's own `GH_TOKEN`.
+The review-request search reads no repository, so it runs with its trigger's token instead (see
+[review-requests.md](review-requests.md#token)). Other calls that read no repository, and owners
+not listed, use the intake's own `GH_TOKEN`.
 
 When the variable's value is `@<path>`, such as
 `@/etc/priory/gh/acme.token`, the intake reads the token from that file at each call. That is how a

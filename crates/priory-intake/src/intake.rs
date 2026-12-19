@@ -547,7 +547,7 @@ pub fn run(
         .transpose()
         .map_err(|error| started("linear", error))?;
     let mut reviews = (!review_triggers.is_empty())
-        .then(|| reviews::Reviews::start(bus, review_triggers))
+        .then(|| reviews::Reviews::start(bus, review_triggers, factory.github_tokens()))
         .transpose()
         .map_err(|error| started("github", error))?;
     let mut slack = (!slack_triggers.is_empty())
