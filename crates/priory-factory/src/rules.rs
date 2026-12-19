@@ -2686,6 +2686,21 @@ fn check_github_tokens(factory: &Factory, problems: &mut Vec<Problem>) {
         };
         problems.push(problem(settings, settings.lines.field("intake"), message));
     }
+    let owners: Vec<&String> = settings.value.intake.github_tokens.keys().collect();
+    for (index, owner) in owners.iter().enumerate() {
+        if let Some(first) = owners[..index]
+            .iter()
+            .find(|other| other.eq_ignore_ascii_case(owner))
+        {
+            problems.push(problem(
+                settings,
+                settings.lines.field("intake"),
+                format!(
+                    "`[intake] github_tokens` names `{first}` and `{owner}`, which differ only in case: GitHub owners match without case, so keep one"
+                ),
+            ));
+        }
+    }
     if let Some(host) = &settings.value.intake.host
         && !host_name(host)
     {
