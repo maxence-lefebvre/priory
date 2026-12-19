@@ -65,6 +65,22 @@ workflow = "implement"
 key = "issue.number"
 band = "today"
 "#;
+/// A wake's workflow: a triage step first, as every abbot's trigger needs.
+const WAKE: &str = r#"
+start = "triage"
+
+[[steps]]
+id = "triage"
+decides = "model"
+agent = "triager"
+prompt = "Sort the wake."
+effect = "read"
+next = { ignore = "done", note = "done", act = "done", ask = "done" }
+"#;
+const TRIAGER: &str =
+    "+++\ndescription = \"Sorts wakes.\"\nharness = \"claude-code\"\nmodel = \"m1\"\n+++\n";
+/// How many abbots the factory has; the seed labels every task for one of them.
+const ABBOTS: i64 = 3;
 const PRICES: &str = "[m1]\ninput = 1.0\noutput = 2.0\ncache_read = 0.1\ncache_write = 1.25\n";
 const OUTPUT: &str = "factory.intake";
 const TOKEN: &str = "s3cret-token";
@@ -100,6 +116,24 @@ impl Load {
             ("factory/workflows/implement.toml", WORKFLOW),
             ("factory/triggers/agent-label.toml", TRIGGER),
         ];
+        let mut files: Vec<(String, String)> = files
+            .into_iter()
+            .map(|(path, content)| (path.to_owned(), content.to_owned()))
+            .collect();
+        files.push(("factory/workflows/wake.toml".into(), WAKE.into()));
+        files.push(("factory/agents/triager/agent.md".into(), TRIAGER.into()));
+        for abbot in 0..ABBOTS {
+            let trigger = TRIGGER
+                .replace("\"implement\"", "\"wake\"")
+                .replace("label = \"agent\"", &format!("label = \"abbot-{abbot}\""));
+            files.push((format!("factory/triggers/watch-{abbot}.toml"), trigger));
+            files.push((
+                format!("factory/abbots/a{abbot}.toml"),
+                format!(
+                    "name = \"A{abbot}\"\nagent = \"implementer\"\nlane = \"me/a{abbot}\"\ntriggers = [\"watch-{abbot}\"]\nworkflows = [\"implement\"]\n\n[caps]\nwake = 5.0\nworkers = 2\nday = 500.0\nburn = 100.0\n"
+                ),
+            ));
+        }
         for (path, content) in files {
             let file = dir.join(path);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -159,10 +193,10 @@ impl Load {
         for id in 1..=tasks {
             let state = if id <= asks { "asleep" } else { "done" };
             tx.execute(
-                "INSERT INTO tasks (id, key, workflow, step, state, lane, trigger, source)
+                "INSERT INTO tasks (id, key, workflow, step, state, lane, trigger, source, labels)
                  VALUES (?1, 'issue-' || ?1, 'implement', 'implement', ?2, 'lane-' || (?1 % 5),
-                         'cli', 'cli-' || ?1)",
-                rusqlite::params![id, state],
+                         'cli', 'cli-' || ?1, json_object('abbot', 'a' || (?1 % ?3)))",
+                rusqlite::params![id, state, ABBOTS],
             )
             .unwrap();
         }

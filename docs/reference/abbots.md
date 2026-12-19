@@ -20,6 +20,50 @@ Schema: [`config/abbot.json`](../schemas/config/abbot.json).
 | `workflows` | list of strings | no | `[]` | The workflows its wakes may start workers with, by file name | `["investigate"]` |
 | `compact_at` | string | no | `"05:00"` | The local time, `HH:MM` in the runner's time zone, of its daily compaction | `"05:00"` |
 | `dedupe_for` | string | no | `"6h"` | How long a repeated alert whose worker is still on it ends a wake with no triage, such as `90s`, `30m` or `6h` (see [Wakes](#wakes)) | `"2h"` |
+| `caps` | table | no | no caps | What its wakes and workers may spend and run at once (see [Caps](#caps)) | `{ day = "2%", burn = "0.5%/h" }` |
+
+## Caps
+
+`[caps]` takes four keys. `day` and `burn` count every task labelled `abbot=<id>`: its wakes and
+its workers. They count the same priced records as `priory costs` ([spend.md](../daemon/spend.md)).
+
+| Key | Type | Meaning | Past it | Example |
+| --- | ---- | ------- | ------- | ------- |
+| `wake` | dollars | What one wake may spend: the `task` cap of each trigger it owns that sets none | The wake is held with the `raise` or `stop` ask | `0.4` |
+| `workers` | integer, 1 or more | Its workers with a live run | A new worker waits with `waits: abbot <id> runs <n> workers` | `2` |
+| `day` | `"N%"` or dollars | What it may spend in a budget day | New wakes and workers wait for the next budget day, with no ask | `"2%"` |
+| `burn` | `"N%/h"` or dollars an hour | What it may spend over the last 60 minutes | Its breaker trips: new wakes and workers wait, with one ask | `"0.5%/h"` |
+
+- **The budget day.** It starts at the seven-day usage cap's `day_starts`, else at local midnight.
+- **A percent of the week.** A percent turns into dollars at the rate of the last seven days. The
+  rate is the factory's priced spend between the oldest and newest seven-day readings of those
+  days, divided by how many points the readings rose. A rise counts each step up within one
+  window, and the whole reading of a new window. The start of the current window counts as a
+  reading of 0. Priory keeps each fresh reading it sees, and prices again when a new one arrives.
+- **With no rate.** With no reading in seven days, a rise of zero, or no priced spend, there is no
+  rate. When no window's start anchors the readings, they also need a rise of 2 points or a span
+  of 6 hours. A percent cap then holds nothing, and `spend.rate` is null. `priory abbots` prints
+  `caps: no rate, percent caps hold nothing`, and the desk shows the line `abbot <id>: no rate,
+  percent caps hold nothing` for each such abbot until a rate prices its caps. The account's own usage cap
+  still bounds the week. A stale reading adds no sample, so the rate covers the days up to the
+  last fresh one.
+- **The breaker.** Past `burn`, Priory puts one ask on a task of its own, such as `Lookout
+  spent 0.7% of the week in the last hour, over its 0.5% an hour. 4 wakes wait. Resume, or stay
+  paused until 08:00? Answer to release; dismiss and cancel do not.` The time is the start of the next budget day. While the ask is open, new
+  wakes and workers wait with `waits: abbot <id> paused by its breaker, until a person answers its
+  ask`, and a second burst puts no second ask. Running tasks carry on.
+  - `resume` releases them. The breaker does not trip again for the next 60 minutes.
+  - `stay paused until HH:MM` keeps them waiting until that time, then releases them by itself.
+  - Nothing else releases it: spend that falls below `burn` does not.
+  - Only an answer releases the breaker. `priory dismiss` refuses its ask, and `priory say`,
+    `revive`, `resume`, `hold` and `release` refuse its task.
+  - The ask's task carries the label `abbot=<id>` and sits at the step `abbot-breaker`, which no
+    workflow has, so it never runs and no runner claims it. It ends when the ask is answered, so
+    no other task's end withdraws the ask. When its task is cancelled, Priory asks again on a new
+    one on the next tick, and the cancel's reply says so, so a paused abbot always has its ask on
+    the desk.
+- **What the caps hold.** Only a task's first run waits. A task already running, or between two
+  turns, carries on.
 
 ## Wakes
 
@@ -94,6 +138,12 @@ lane = "me/lookout"
 triggers = ["alerts-slack", "sweep"]  # each gets the label abbot=lookout
 workflows = ["investigate"]           # what its wakes may start as workers
 compact_at = "05:00"                  # when it writes a new digest of its journal
+
+[caps]
+wake = 0.4                            # dollars a wake may spend
+workers = 2                           # its workers running at once
+day = "2%"                            # of the seven-day window, wakes and workers together
+burn = "0.5%/h"                       # over any hour, past which its breaker trips
 ```
 
 [`examples/abbot/`](../../examples/abbot/README.md) is a whole factory with this abbot.
@@ -123,4 +173,8 @@ compact_at = "05:00"                  # when it writes a new digest of its journ
 | `` `avatar` is <path>, which is not a regular file `` | The file is a FIFO, a device or a folder |
 | `` `avatar` is <path>, which is neither a PNG nor an SVG `` | The file starts with neither the PNG signature nor an `<svg` element |
 | `` the abbot's id `<id>` is not lowercase letters, digits and hyphens `` | The file's name has another character |
+| `` `caps.workers` is 0: give at least 1, or leave it out `` | `workers = 0` |
+| `` `caps` counts dollars, which prices.toml turns tokens into: add prices.toml `` | `wake`, `day` or `burn` is set and the factory has no `prices.toml` |
+| `` `caps.<key>` is a percent of the week, which needs a seven-day reading: add `[caps.usage.seven_day]` to factory.toml, or give dollars `` | `day` or `burn` is a percent and `factory.toml` has no seven-day usage cap |
+| `` "<text>" is not a percent of the week: write it as "2%", or give dollars as a number `` | `day` is a string without `%`, or `burn` one without `%/h` |
 | `` unknown field `<key>`, expected one of ... `` | A key the table above does not list |

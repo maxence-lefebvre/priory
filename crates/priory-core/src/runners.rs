@@ -1270,6 +1270,11 @@ fn claimed(
         hold: current.hold,
         alive,
     });
+    // A breaker's ask's task is this runner's own and never runs, so no claim takes its key.
+    if crate::abbots::caps::hosts_key(tx, key)? {
+        crate::state::record(tx, message, None, "refused", None)?;
+        return Ok(Vec::new());
+    }
     if !trace.factory.runners.contains_key(runner) || !wins(&claim, held.as_ref()) {
         crate::state::record(tx, message, None, "refused", None)?;
         // A copy here whose own claim lost can never run: the log gives its key to another runner.

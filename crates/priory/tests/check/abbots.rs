@@ -12,6 +12,8 @@ const ABBOT: &str = "name = \"Bonjour\"\navatar = \"abbots/bonjour.svg\"\ndescri
 
 const SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><rect width=\"1\" height=\"1\"/></svg>\n";
 
+const PRICES: &str = "[haiku]\ninput = 1.0\noutput = 1.0\ncache_read = 0.1\ncache_write = 1.25\n";
+
 /// A case: its folder name, its changes over the valid factory, and the error it expects.
 type Case<'a> = (&'a str, Vec<(&'a str, String)>, &'a str);
 
@@ -183,6 +185,39 @@ fn each_abbot_rule_fails_with_its_file_and_line() {
             "abbot-reserved-workflow",
             vec![("workflows/abbot-bonjour-compact.toml", WAKE.to_owned())],
             "the workflow `abbot-bonjour-compact` starts with `abbot-`",
+        ),
+        (
+            "abbot-no-workers",
+            vec![
+                ("prices.toml", PRICES.to_owned()),
+                abbot_file(
+                    "workflows = [\"implement\"]\n",
+                    "workflows = [\"implement\"]\n[caps]\nworkers = 0\n",
+                ),
+            ],
+            "`caps.workers` is 0: give at least 1, or leave it out",
+        ),
+        (
+            "abbot-percent-unread",
+            vec![
+                ("prices.toml", PRICES.to_owned()),
+                abbot_file(
+                    "workflows = [\"implement\"]\n",
+                    "workflows = [\"implement\"]\n[caps]\nburn = \"0.5%/h\"\n",
+                ),
+            ],
+            "`caps.burn` is a percent of the week, which needs a seven-day reading: add `[caps.usage.seven_day]` to factory.toml, or give dollars",
+        ),
+        (
+            "abbot-percent-without-sign",
+            vec![
+                ("prices.toml", PRICES.to_owned()),
+                abbot_file(
+                    "workflows = [\"implement\"]\n",
+                    "workflows = [\"implement\"]\n[caps]\nday = \"2\"\n",
+                ),
+            ],
+            "\"2\" is not a percent of the week",
         ),
     ];
     // The outside avatar points at the valid factory's own, so that file exists.

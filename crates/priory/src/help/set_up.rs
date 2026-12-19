@@ -63,7 +63,7 @@ pub const COMMANDS: &[Command] = &[
         verb: "abbots",
         summary: "Prints each abbot with what needs you, what it closed and its automations",
         usage: &["priory abbots [DIR] [--json]"],
-        about: "Prints each abbot of the factory in DIR: its lane, how many of its items need you, how many it closed in the last 7 days, and each trigger it owns with its next firing.",
+        about: "Prints each abbot of the factory in DIR: its lane, state, spend today, how many of its items need you, how many it closed in the last 7 days, and each trigger it owns with its next firing.",
         flags: &[("--json", "prints them as JSON, with every item")],
     },
     Command {
