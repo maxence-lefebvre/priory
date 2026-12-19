@@ -107,8 +107,10 @@ pub(crate) fn held(tx: &Transaction, data: &Value) -> rusqlite::Result<()> {
         return Ok(());
     };
     tx.execute(
-        "UPDATE claims SET outcome = ?3, decided_by = ?4, ended = ?5
-         WHERE key = ?1 AND runner = ?2",
+        "INSERT INTO claim_ends (key, outcome, decided_by, ended)
+         SELECT ?1, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM claims WHERE key = ?1 AND runner = ?2)
+         ON CONFLICT (key) DO UPDATE SET outcome = excluded.outcome,
+           decided_by = excluded.decided_by, ended = excluded.ended",
         params![
             data["key"].as_str(),
             data["runner"].as_str(),
@@ -197,14 +199,15 @@ pub(crate) fn settles(tx: &Connection, subjects: &[String]) -> rusqlite::Result<
                  AND coalesce(tasks.reason, '') NOT LIKE 'settled: %'
                UNION ALL
                SELECT claim_subjects.subject, claims.key,
-                 CASE claims.outcome WHEN 'done' THEN 'done' WHEN 'failed' THEN 'failed'
+                 CASE ends.outcome WHEN 'done' THEN 'done' WHEN 'failed' THEN 'failed'
                    ELSE 'dropped' END,
-                 CASE claims.outcome WHEN 'person' THEN 'dropped by a person'
+                 CASE ends.outcome WHEN 'person' THEN 'dropped by a person'
                    WHEN 'moved' THEN 'moved to runner' END,
-                 claims.ended
+                 ends.ended
                FROM claim_subjects JOIN claims ON claims.key = claim_subjects.key
+                 JOIN claim_ends AS ends ON ends.key = claims.key
                WHERE claim_subjects.subject IN (SELECT value FROM json_each(?1))
-                 AND claims.hold = 'ended' AND claims.outcome IS NOT NULL)
+                 AND claims.hold = 'ended')
              ORDER BY changed DESC LIMIT 1",
         )?
         .query_map([subjects], |row| {

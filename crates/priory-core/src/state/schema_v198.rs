@@ -100,8 +100,11 @@ CREATE TABLE IF NOT EXISTS claim_subjects (
   PRIMARY KEY (key, subject)
 );
 CREATE INDEX IF NOT EXISTS claim_subjects_by_subject ON claim_subjects (subject);
-ALTER TABLE claims ADD COLUMN outcome TEXT;
-ALTER TABLE claims ADD COLUMN decided_by TEXT;
-ALTER TABLE claims ADD COLUMN ended TEXT;
+CREATE TABLE IF NOT EXISTS claim_ends (
+  key        TEXT PRIMARY KEY,
+  outcome    TEXT NOT NULL,
+  decided_by TEXT,
+  ended      TEXT
+);
 PRAGMA user_version = 203;
 ";

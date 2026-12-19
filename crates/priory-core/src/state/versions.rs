@@ -215,7 +215,7 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // its caps, as before.
     Kind::Additive,
     // 202 only adds what an early build of 201 lacked: a release before it reads no notices.
-    Kind::Additive, // 203 only adds `task_subjects`, `claim_subjects` and the ended columns of `claims`: a release
+    Kind::Additive, // 203 only adds `task_subjects`, `claim_subjects` and `claim_ends`: a release
     // before it joins and settles no request by its subject, as before.
     Kind::Additive,
 ];

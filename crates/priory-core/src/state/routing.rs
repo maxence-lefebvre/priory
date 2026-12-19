@@ -126,6 +126,7 @@ pub(crate) fn renamed(
         "tasks",
         "claims",
         "claim_subjects",
+        "claim_ends",
         "remote_task_submissions",
     ] {
         tx.execute(
