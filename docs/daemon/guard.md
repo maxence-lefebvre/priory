@@ -88,8 +88,8 @@ under the cap. A staged call never counts toward another task's cap.
 
 | Guard | Matches |
 | ----- | ------- |
-| `gh-pr-merge` | `gh pr merge`; a `gh api` write to `repos/<owner>/<repo>/pulls/<n>/merge` or `repos/<owner>/<repo>/merges`, or to `graphql` with `mergePullRequest`, `enablePullRequestAutoMerge` or a body it cannot [read](#request-bodies); and MCP tools named `merge_pull_request` or `enable_pr_auto_merge` |
-| `gh-pr-approve` | `gh pr review` with `--approve`, or `-a` alone or in a cluster such as `-ab`; a `gh api` write to a pull request's `reviews` with `event=APPROVE`, or a body whose `event` is `APPROVE` or that it cannot [read](#request-bodies); a `gh api` write to `graphql` with a `PullRequestReview` mutation and `APPROVE`; and MCP tools named `pull_request_review_write`, `create_pull_request_review`, `create_and_submit_pull_request_review` or `submit_pending_pull_request_review`, whatever review they write, since the guard cannot read their arguments |
+| `gh-pr-merge` | `gh pr merge`; a `gh api` write to `repos/<owner>/<repo>/pulls/<n>/merge` or `repos/<owner>/<repo>/merges`, the same under `repositories/<id>/`, or to `graphql` with `mergePullRequest`, `enablePullRequestAutoMerge`, `enqueuePullRequest`, `mergeBranch`, or a body it cannot [read](#request-bodies) or whose mutation it does not know; and MCP tools named `merge_pull_request` or `enable_pr_auto_merge` |
+| `gh-pr-approve` | `gh pr review` with `--approve`, or `-a` alone or in a cluster such as `-ab`; a `gh api` write to a pull request's `reviews` with `event=APPROVE`, or a body whose `event` is `APPROVE` or that it cannot [read](#request-bodies); a `gh api` write to `graphql` with a `PullRequestReview` mutation and `APPROVE`, or a body with `submitPullRequestReview`; and MCP tools named `pull_request_review_write`, `create_pull_request_review`, `create_and_submit_pull_request_review` or `submit_pending_pull_request_review`, whatever review they write, since the guard cannot read their arguments |
 | `gh-pr-comment` | `gh pr comment` |
 | `gh-issue-comment` | `gh issue comment` |
 | `gh-api-write` | `gh api` with a method other than GET, or with a field or `--input`, which make it a POST, other than the merges and approvals above, such as a pending review read from a file with no `event` |
@@ -116,18 +116,23 @@ before `--`: in `gh pr merge 12 --body --help` the `--help` is the body, so the 
 ### Request bodies
 
 The hook reads the JSON body of `gh api --input <file>` to tell a pending review from an approval.
-It reads the file only when the `gh api` call is the whole command, with no other command, pipe,
-heredoc or variable that could change the file, and only when the file is a regular file of at
-most 1 MB inside the worktree or the temp directory, after it resolves symlinks. A body from
-stdin (`--input -`), a `-F field=@file`, or any other file stays unread, so the write keeps the
+It reads the file only when the command is one plain `gh api` call: its first word is `gh`, with
+no wrapper, assignment, redirection, variable, pipe or other command. The file must be a regular
+file of at most 1 MB inside the worktree or the temp directory, after it resolves symlinks, and
+the tool must send its command as one string. A body from stdin (`--input -`), an `--input` with
+no value, a `-F field=@file`, or any other file stays unread, so the write keeps the
 `gh-pr-approve` or `gh-pr-merge` guard. A body that is not a JSON object is unread too.
 
 A review body approves when any top-level `event` is `APPROVE`, a repeated key included. A
-GraphQL body needs a string `query`, and the `PullRequestReview` rule above applies to every
-string in it. A denial names the command, never the file's text.
+GraphQL body needs exactly one string `query` that holds one `mutation` operation. The guard reads
+its root fields, aliases included, and names the call `gh-api-write` only when every root field is
+`addPullRequestReview` and no string in the body is `APPROVE`. Any other mutation, a fragment, a
+directive at the root, or a second operation keeps `gh-pr-merge`. A denial names the command,
+never the file's text.
 
-A process that rewrites the file between the hook's read and `gh`'s read gets past this check: the
-guard stops mistakes, not an agent that works around it on purpose.
+When the hook allows a call by the body it read, it answers with `permissionDecision: "allow"` and
+an `updatedInput` whose command is `printf '%s' '<body>' | 'gh' ... '--input' '-'`. `gh` then
+sends the bytes the hook checked, from stdin, whatever happens to the file after the read.
 
 ## Staged tasks
 
@@ -227,8 +232,8 @@ The guard parses the command rather than matching its text. It splits it into si
 operators, newlines and parentheses, and reads the commands inside `$(...)`, backticks and
 `<(...)`. It reads a heredoc body as text, so a pull request body that mentions `git push origin
 main` is not a command, unless a shell reads the body, as in `bash <<'EOF'` or `echo '...' | sh`.
-It drops redirections, leading assignments and wrappers such as `env`, `sudo`, `timeout` and
-`xargs`, and reads the script of `bash -c`, `eval`, `env -S` and `find -exec`. It names the program
+It drops redirections, leading assignments and wrappers such as `env`, `sudo`, `nsenter`,
+`timeout` and `xargs`, and reads `env -C`, `sudo -D` and `nsenter --wd` as a `cd`, and reads the script of `bash -c`, `eval`, `env -S` and `find -exec`. It names the program
 by its file name, drops options and their values, such as `gh -R`, then compares the first words
 left with each guard. So `echo 'gh pr merge 12'` and `gh pr list --search merge` are not calls.
 

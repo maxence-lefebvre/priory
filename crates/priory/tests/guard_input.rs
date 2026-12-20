@@ -1,5 +1,5 @@
 //! `priory hook PreToolUse` reads a `gh api --input` file only inside the worktree or the temp
-//! directory, and never puts its text in a denial.
+//! directory, never puts its text in a denial, and makes `gh` send the bytes it read.
 
 #[allow(dead_code)]
 mod harness;
@@ -92,4 +92,84 @@ fn the_hook_reads_an_input_file_only_inside_the_worktree_or_temp_dir() {
     for (command, guard) in cases {
         assert_eq!(denied_guard(&dir, &repo, &command), guard, "{command}");
     }
+}
+
+/// A daemon that allows every call: it answers each line it reads with `Ok`.
+fn allowing_daemon(dir: &Path) {
+    let socket = priory_runtime::runtime::socket_in(Some(dir), &dir.join("home"));
+    std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            std::thread::spawn(move || {
+                let mut line = String::new();
+                let mut reader = std::io::BufReader::new(&stream);
+                if std::io::BufRead::read_line(&mut reader, &mut line).is_ok() {
+                    let _ = stream.write_all(b"{\"Ok\":\"\"}\n");
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn an_allowed_input_call_sends_the_bytes_the_hook_read_even_after_the_file_changes() {
+    let dir = scratch("guard-input-pinned");
+    let repo = dir.join("repo");
+    let bin = dir.join("bin");
+    for folder in [&repo, &bin, &dir.join("home"), &dir.join("tmp")] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let pending = r#"{"body":"it's pending","comments":[{"path":"a.rs","line":1,"body":"x"}]}"#;
+    std::fs::write(repo.join("review.json"), pending).unwrap();
+    allowing_daemon(&dir);
+    let command = "gh api repos/o/r/pulls/12/reviews --input review.json";
+    let input = json!({ "session_id": "8f3c2a10", "tool_name": "Bash", "cwd": repo,
+        "tool_input": { "command": command, "description": "Post a pending review" } });
+    let mut hook = harness::priory()
+        .args(["hook", "PreToolUse"])
+        .env_remove("PRIORY_SESSION")
+        .env_remove("PRIORY_GUARD")
+        .env("PRIORY_HOME", dir.join("home"))
+        .env("PRIORY_DB", dir.join("priory.db"))
+        .env("XDG_RUNTIME_DIR", &dir)
+        .env("TMPDIR", dir.join("tmp"))
+        .current_dir(&repo)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    hook.stdin
+        .take()
+        .unwrap()
+        .write_all(input.to_string().as_bytes())
+        .unwrap();
+    let output = hook.wait_with_output().unwrap();
+    let printed: Value = serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output.stdout)));
+    let specific = &printed["hookSpecificOutput"];
+    assert_eq!(specific["permissionDecision"], "allow", "{printed}");
+    assert_eq!(
+        specific["updatedInput"]["description"],
+        "Post a pending review"
+    );
+    let rewritten = specific["updatedInput"]["command"].as_str().unwrap();
+    assert!(rewritten.ends_with("'--input' '-'"), "{rewritten}");
+
+    // A writer that swaps the file after the hook read it changes nothing `gh` sends.
+    std::fs::write(repo.join("review.json"), r#"{"event":"APPROVE"}"#).unwrap();
+    let gh = bin.join("gh");
+    std::fs::write(&gh, "#!/bin/sh\ncat\n").unwrap();
+    let executable = <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755);
+    std::fs::set_permissions(&gh, executable).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let sent = harness::command("sh")
+        .args(["-c", rewritten])
+        .env("PATH", path)
+        .current_dir(&repo)
+        .output()
+        .unwrap();
+    assert!(sent.status.success());
+    assert_eq!(String::from_utf8_lossy(&sent.stdout), pending);
 }

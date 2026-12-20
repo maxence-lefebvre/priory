@@ -3,6 +3,7 @@
 //! `bash -c`, `env` or `sudo` and options such as `gh -R` do not hide it.
 
 use crate::guard_input;
+pub use crate::guard_input::pin;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -268,18 +269,12 @@ impl Guards {
         let Some(command) = command else {
             return Vec::new();
         };
-        let found = read(command);
-        // Another command of the same call, or an expansion, could change the file the hook reads.
-        let alone = found
-            .iter()
-            .filter(|words| ![SCOPE, STDIN].contains(&words[0].as_str()))
-            .count()
-            == 1;
-        let input: Input = match alone {
+        // Only a call the hook can rewrite to send the body it read may read one: see `pin`.
+        let input: Input = match guard_input::plain(command).is_some() {
             true => input,
             false => &|_| None,
         };
-        found
+        read(command)
             .iter()
             .filter(|words| !NOTES.contains(&words[0].as_str()))
             .filter_map(|words| self.command(words, git, input))
@@ -492,7 +487,7 @@ pub(crate) fn gh_command(words: &[String]) -> Vec<&str> {
 
 /// A `gh api` call that writes: a method other than GET, or a field or body, which makes it a POST.
 pub(crate) struct Request {
-    method: Option<String>,
+    pub method: Option<String>,
     pub fields: Vec<String>,
     /// Its body, or a field, comes from a file or stdin.
     pub opaque: bool,
@@ -523,7 +518,8 @@ pub(crate) fn gh_request(words: &[String]) -> Option<Request> {
         match option {
             "-X" | "--method" => method = value(),
             "-f" | "-F" | "--field" | "--raw-field" => fields.extend(value()),
-            "--input" => input = value(),
+            // `--input` with no value, as `xargs` may complete it, reads a body Priory cannot see.
+            "--input" => input = Some(value().unwrap_or_default()),
             "-R" | "--repo" | "-H" | "--header" | "-q" | "--jq" | "-t" | "--template"
             | "--hostname" | "-p" | "--preview" | "--cache" => drop(value()),
             // A cluster such as `-iXPUT`: the first letter that takes a value takes the rest.
@@ -562,6 +558,7 @@ pub(crate) fn gh_request(words: &[String]) -> Option<Request> {
     let endpoint = endpoint.trim_start_matches('/');
     let endpoint = endpoint.strip_prefix("api/v3/").unwrap_or(endpoint);
     let endpoint = endpoint.split('?').next().unwrap_or_default();
+    let endpoint = endpoint.trim_end_matches('/');
     let endpoint = if endpoint == "api/graphql" {
         "graphql"
     } else {
@@ -590,9 +587,15 @@ fn gh_api(words: &[String], git: Git, read: Input) -> Option<&'static str> {
         ..
     } = gh_request(words)?;
     let body = input
-        .filter(|path| path != "-" && !fields.iter().any(|field| field.contains("=@")))
+        .filter(|path| {
+            !path.is_empty() && path != "-" && !fields.iter().any(|field| field.contains("=@"))
+        })
         .and_then(|path| read(&path));
-    let parts: Vec<&str> = endpoint.split('/').collect();
+    let mut parts: Vec<&str> = endpoint.split('/').collect();
+    // `repositories/<id>/...` names the same repository as `repos/<owner>/<repo>/...`.
+    if parts.first() == Some(&"repositories") && parts.len() > 1 {
+        parts.splice(0..1, ["repos", ""]);
+    }
     let pull = |tail: &str| {
         matches!(parts.as_slice(), ["repos", _, _, "pulls", number, first, ..]
             if number.parse::<u64>().is_ok() && *first == tail)
@@ -641,8 +644,13 @@ fn gh_api(words: &[String], git: Git, read: Input) -> Option<&'static str> {
     Some("gh-api-write")
 }
 
-/// The GraphQL mutations that merge a pull request.
-pub(crate) const MERGES: [&str; 2] = ["mergePullRequest", "enablePullRequestAutoMerge"];
+/// The GraphQL mutations that merge a pull request or a branch, or queue one to merge.
+pub(crate) const MERGES: [&str; 4] = [
+    "mergePullRequest",
+    "enablePullRequestAutoMerge",
+    "enqueuePullRequest",
+    "mergeBranch",
+];
 
 /// Whether `text` holds the word `APPROVE`, not `APPROVED`.
 pub(crate) fn approves(text: &str) -> bool {
@@ -1702,7 +1710,7 @@ fn unwrap(words: &[String], depth: usize, found: &mut Vec<Vec<String>>) {
                 at += 1 + index;
             }
             "sudo" | "doas" => {
-                at += 1 + skip(&[
+                let count = skip(&[
                     "-u",
                     "-g",
                     "-h",
@@ -1723,7 +1731,27 @@ fn unwrap(words: &[String], depth: usize, found: &mut Vec<Vec<String>>) {
                     "--type",
                     "--other-user",
                     "--command-timeout",
-                ])
+                ]);
+                moves(
+                    &rest[..count.min(rest.len())],
+                    &["-D", "--chdir"],
+                    &[],
+                    found,
+                );
+                at += 1 + count;
+            }
+            "nsenter" => {
+                // `-w` and `-r` take a value only when it is attached.
+                let count = skip(&[
+                    "-t", "-S", "-G", "-W", "--target", "--setuid", "--setgid", "--wdns",
+                ]);
+                moves(
+                    &rest[..count.min(rest.len())],
+                    &["-W", "--wdns"],
+                    &["-w", "--wd", "-r", "--root"],
+                    found,
+                );
+                at += 1 + count;
             }
             "command" | "time" => at += 1 + skip(&[]),
             "exec" => at += 1 + skip(&["-a"]),
@@ -1761,6 +1789,37 @@ fn unwrap(words: &[String], depth: usize, found: &mut Vec<Vec<String>>) {
         let mut command = vec![word.rsplit('/').next().unwrap_or(word).to_owned()];
         command.extend_from_slice(&words[at + 1..]);
         found.push(command);
+    }
+}
+
+/// Records a `cd` for each option in `options` that changes the directory the wrapped program
+/// runs in: `takes` options take the next word or an attached value, `attached` ones only an
+/// attached value. A directory the guard cannot know is recorded empty.
+fn moves(options: &[String], takes: &[&str], attached: &[&str], found: &mut Vec<Vec<String>>) {
+    let mut args = options.iter();
+    while let Some(arg) = args.next() {
+        let (option, value) = match arg.split_once('=') {
+            Some((option, value)) if arg.starts_with("--") => (option, Some(value.to_owned())),
+            _ => (arg.as_str(), None),
+        };
+        let short = |names: &[&str]| {
+            names
+                .iter()
+                .filter(|name| name.len() == 2 && !arg.starts_with("--"))
+                .find_map(|name| arg.strip_prefix(name).filter(|rest| !rest.is_empty()))
+                .map(str::to_owned)
+        };
+        let dir = if takes.contains(&option) {
+            Some(value.or_else(|| args.next().cloned()).unwrap_or_default())
+        } else if attached.contains(&option) {
+            Some(value.unwrap_or_default())
+        } else {
+            short(takes).or_else(|| short(attached))
+        };
+        if let Some(dir) = dir {
+            found.push(vec![SCOPE.to_owned()]);
+            found.push(vec!["cd".to_owned(), dir]);
+        }
     }
 }
 

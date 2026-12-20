@@ -6728,9 +6728,10 @@ const GUARD_DEADLINE: Duration = Duration::from_secs(8);
 
 /// The `PreToolUse` hook's reason to deny the call, if any: none for a call no guard matches, and
 /// the daemon's answer for one that matches. Anything but the daemon's yes denies, since a hook
-/// that fails lets the call through. Also whether a guard matched it.
-fn guard(input: &Value) -> (Option<String>, bool) {
-    let deny = |reason: &str| (Some(reason.to_owned()), true);
+/// that fails lets the call through. Also whether a guard matched it, and the command to run in
+/// its place when the guard read a `gh api --input` file: see `guard::pin`.
+fn guard(input: &Value) -> (Option<String>, bool, Option<String>) {
+    let deny = |reason: &str| (Some(reason.to_owned()), true, None);
     let guards: priory_factory::guard::Guards = match std::env::var("PRIORY_GUARD") {
         Ok(json) if !json.is_empty() => match serde_json::from_str(&json) {
             Ok(guards) => guards,
@@ -6773,9 +6774,14 @@ fn guard(input: &Value) -> (Option<String>, bool) {
             .filter(|output| output.status.success())?;
         Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     };
+    // The hook can rewrite only a command it gets as one string.
+    let rewritable = input["tool_input"]["command"].is_string();
+    let body = std::cell::RefCell::new(None);
     let read_input = |path: &str| {
         let root = git(None, &["rev-parse", "--show-toplevel"]);
-        input_file(cwd.as_deref(), root.as_deref(), path)
+        let text = input_file(cwd.as_deref(), root.as_deref(), path).filter(|_| rewritable)?;
+        body.replace(Some(text.clone()));
+        Some(text)
     };
     let hits = guards.hits(tool, command.as_deref(), &git, &read_input);
     let guarded = !hits.is_empty();
@@ -6817,8 +6823,20 @@ fn guard(input: &Value) -> (Option<String>, bool) {
     if let Some(reason) = private_terms(input, tool, command.as_deref(), &session) {
         return deny(&reason);
     }
+    // A verdict that rests on the body the hook read holds only if `gh` sends those bytes.
+    let pinned = match (body.into_inner(), command.as_deref()) {
+        (Some(body), Some(command)) => match priory_factory::guard::pin(command, &body) {
+            Some(pinned) => Some(pinned),
+            None => {
+                return deny(
+                    "Priory denied this `gh api --input` call: it could not send the body it checked. Run `gh api` alone, with the file as written.",
+                );
+            }
+        },
+        _ => None,
+    };
     report_connector_use(tool);
-    (None, guarded)
+    (None, guarded, pinned)
 }
 
 /// The largest `gh api --input` file the tool guard reads.
@@ -7304,7 +7322,7 @@ fn hook(event: &str) -> ExitCode {
         std::thread::spawn(move || {
             let checked = match serde_json::from_reader::<_, Value>(std::io::stdin()) {
                 Ok(input) => match guard(&input) {
-                    (None, guarded) => {
+                    (None, guarded, pinned) => {
                         let hold = guarded || holds_for_news(&input);
                         let session = hook_session(&input).unwrap_or_default();
                         let wait = if hold { GUARD_WAIT } else { NEWS_WAIT };
@@ -7317,19 +7335,26 @@ fn hook(event: &str) -> ExitCode {
                         };
                         if subagent && !news.is_empty() {
                             let held = priory_core::news::SUBAGENT.to_owned();
-                            let _ = sender.send((Some(held), None, None));
+                            let _ = sender.send((Some(held), None, None, None));
                             return;
                         }
                         let mark = if hold { "read" } else { "shown" };
                         news.retain(|(_, new, _)| hold || *new);
                         match got_news(&session, mark, news, by) {
                             Some(lines) if hold => {
-                                (Some(priory_core::news::held(&lines)), None, None)
+                                (Some(priory_core::news::held(&lines)), None, None, None)
                             }
-                            lines => (None, lines, Some(input)),
+                            lines => {
+                                let updated = pinned.map(|pinned| {
+                                    let mut updated = input["tool_input"].clone();
+                                    updated["command"] = pinned.into();
+                                    updated
+                                });
+                                (None, lines, Some(input), updated)
+                            }
                         }
                     }
-                    (denied, _) => (denied, None, None),
+                    (denied, ..) => (denied, None, None, None),
                 },
                 Err(error) => (
                     Some(format!(
@@ -7337,16 +7362,17 @@ fn hook(event: &str) -> ExitCode {
                     )),
                     None,
                     None,
+                    None,
                 ),
             };
             let _ = sender.send(checked);
         });
-        let (denied, news, input) = receiver.recv_timeout(GUARD_DEADLINE).unwrap_or_else(|_| {
+        let (denied, news, input, updated) = receiver.recv_timeout(GUARD_DEADLINE).unwrap_or_else(|_| {
             let reason = format!(
                 "Priory's tool guard failed or did not finish within {}s on this call, so it denied it. If it pushes, fetch the remote first, or push fewer commits at a time.",
                 GUARD_DEADLINE.as_secs()
             );
-            (Some(reason), None, None)
+            (Some(reason), None, None, None)
         });
         let budget = input.as_ref().and_then(budget_context);
         let gauge = input.clone().and_then(|input| {
@@ -7372,13 +7398,17 @@ fn hook(event: &str) -> ExitCode {
             .collect();
         if let Some(reason) = denied {
             print_deny(&reason);
-        } else if !context.is_empty() {
-            let context = context.join("\n\n");
-            let output = serde_json::json!({ "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "additionalContext": context,
-            } });
-            println!("{output}");
+        } else if !context.is_empty() || updated.is_some() {
+            let mut output = serde_json::json!({ "hookEventName": "PreToolUse" });
+            if !context.is_empty() {
+                output["additionalContext"] = context.join("\n\n").into();
+            }
+            // Claude and Codex apply `updatedInput` only with an allow; the daemon allowed each hit.
+            if let Some(updated) = updated {
+                output["permissionDecision"] = "allow".into();
+                output["updatedInput"] = updated;
+            }
+            println!("{}", serde_json::json!({ "hookSpecificOutput": output }));
         }
         return ExitCode::SUCCESS;
     }
