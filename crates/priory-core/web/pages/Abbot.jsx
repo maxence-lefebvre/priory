@@ -30,7 +30,8 @@ export const Abbot = memo(function Abbot() {
     keepView(next);
   };
   const panel = read.data;
-  const thread = useThread(id, panel);
+  // The Control room shows the exchange only through "thinking", so it reads the journal only while awake.
+  const thread = useThread(id, panel, view === "conversation" || panel?.state === "awake");
   return (
     <div className={listClass(size, "list page abbot")}>
       {size === "compact" ? <div className="top"><a className="back" href="/more"><Icon name="chevron-left" size="s22" />More</a></div> : null}
@@ -46,9 +47,9 @@ export const Abbot = memo(function Abbot() {
 });
 
 // The exchange from its journal's `said` and `heard` entries, its open items and this page's sends.
-function useThread(id, panel) {
-  const said = useJournalEntries(`abbot-${id}`, "said");
-  const heard = useJournalEntries(`abbot-${id}`, "heard");
+function useThread(id, panel, wanted) {
+  const said = useJournalEntries(`abbot-${id}`, "said", wanted);
+  const heard = useJournalEntries(`abbot-${id}`, "heard", wanted);
   const sent = useStore(chat).sent.get(id);
   const entries = (read) => read.data?.pages[0]?.entries ?? [];
   const messages = panel ? conversation(panel, entries(said), entries(heard), sent) : [];
