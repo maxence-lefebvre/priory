@@ -116,23 +116,42 @@ before `--`: in `gh pr merge 12 --body --help` the `--help` is the body, so the 
 ### Request bodies
 
 The hook reads the JSON body of `gh api --input <file>` to tell a pending review from an approval.
+It reads the body of two calls only: a POST to `repos/<owner>/<repo>/pulls/<n>/reviews` or
+`repositories/<id>/pulls/<n>/reviews`, and a POST to `graphql`. The body can only lower the guard
+to `gh-api-write`, for a review with no `event` of `APPROVE`, or for a GraphQL body that only adds
+a review that does not approve. Any other body leaves the guard an unread body gets.
+
 It reads the file only when the command is one plain `gh api` call: its first word is `gh`, with
-no wrapper, assignment, redirection, variable, pipe or other command. The file must be a regular
-file of at most 1 MB inside the worktree or the temp directory, after it resolves symlinks, and
-the tool must send its command as one string. A body from stdin (`--input -`), an `--input` with
-no value, a `-F field=@file`, or any other file stays unread, so the write keeps the
-`gh-pr-approve` or `gh-pr-merge` guard. A body that is not a JSON object is unread too.
+no wrapper, assignment, redirection, variable, pipe or other command. An unquoted `;`, `&`, `|`,
+`(`, `)`, `<`, `>`, `#`, `*`, `?`, `[` or line break, or a `$` or backtick outside single quotes,
+also makes it not plain, even after the last argument, as in `2>&1`. The call must have no `-f`
+or `-F` field. The tool must send its command as one string, and the call must not set
+`dangerouslyDisableSandbox`. The file must be a regular file of at most 100 KiB inside the
+worktree or the temp directory, after it resolves symlinks. A body from stdin (`--input -`), an
+`--input` with no value, or any other file stays unread, so the write keeps the `gh-pr-approve`
+or `gh-pr-merge` guard. A body that is not a JSON object is unread too.
 
 A review body approves when any top-level `event` is `APPROVE`, a repeated key included. A
 GraphQL body needs exactly one string `query` that holds one `mutation` operation. The guard reads
-its root fields, aliases included, and names the call `gh-api-write` only when every root field is
-`addPullRequestReview` and no string in the body is `APPROVE`. Any other mutation, a fragment, a
-directive at the root, or a second operation keeps `gh-pr-merge`. A denial names the command,
-never the file's text.
+its root fields, aliases included, and lowers the guard only when every root field is
+`addPullRequestReview` and no string in the body is `APPROVE`. A denial names the command, never
+the file's text.
 
-When the hook allows a call by the body it read, it answers with `permissionDecision: "allow"` and
-an `updatedInput` whose command is `printf '%s' '<body>' | 'gh' ... '--input' '-'`. `gh` then
-sends the bytes the hook checked, from stdin, whatever happens to the file after the read.
+When the body lowered the guard and the daemon allowed the call, the hook answers with
+`permissionDecision: "allow"` and an `updatedInput` whose command is
+`builtin printf '%s' '<body>' | command 'gh' ... '--input' '-'`. `gh` then sends the bytes the
+hook checked, from stdin, whatever happens to the file after the read. `builtin` and `command`
+skip a shell function or alias named `printf` or `gh`. The body travels as one argument of the
+command, and Linux refuses one argument of 128 KiB or more with `E2BIG`. So the hook reads no body
+over 100 KiB, and makes no command over 128 KiB once the body's quotes are escaped. No other call
+gets an `allow`, so Claude Code's permission prompt and auto mode's classifier still see it.
+
+An `allow` from the hook does not bypass the settings' `deny` and `ask` rules. Claude Code's
+[hooks reference](https://code.claude.com/docs/en/hooks#pretooluse-decision-control) says "Deny
+and ask rules are still evaluated regardless of what the hook returns", and its
+[permissions page](https://code.claude.com/docs/en/permissions#precedence-among-rules-hooks-and-mods)
+says "a matching deny rule blocks the call, and a matching ask rule still prompts even when the
+hook returned `"allow"`". Claude Code checks those rules against the rewritten command.
 
 ## Staged tasks
 

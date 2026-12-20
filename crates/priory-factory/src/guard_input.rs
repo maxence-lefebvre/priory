@@ -1,6 +1,6 @@
 //! What a `gh api --input` body asks GitHub for, read from its JSON.
 
-use crate::guard::{MERGES, SCOPE, approves, gh_request, read};
+use crate::guard::{Input, MERGES, Request, SCOPE, approves, gh_request, read};
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 use std::fmt;
@@ -55,10 +55,45 @@ pub(crate) fn graphql(text: &str) -> Option<&'static str> {
     })
 }
 
+/// Whether the `--input` body of `request`, read with `read`, lowers its guard to `gh-api-write`:
+/// a POST to `pulls/{n}/reviews` whose body does not approve, or a GraphQL POST whose body only
+/// adds a review that does not approve. No other call reads its body.
+pub(crate) fn lowers(request: &Request, read: Input) -> bool {
+    let Some(path) = request.input.as_deref() else {
+        return false;
+    };
+    let post = request
+        .method
+        .as_deref()
+        .is_none_or(|method| method.eq_ignore_ascii_case("POST"));
+    let parts: Vec<&str> = request.endpoint.split('/').collect();
+    let review = matches!(parts[..],
+        ["repos", _, _, "pulls", number, "reviews"] | ["repositories", _, "pulls", number, "reviews"]
+            if number.parse::<u64>().is_ok());
+    let graphql_call = request.endpoint == "graphql";
+    if !post || !(review || graphql_call) || path.is_empty() || path == "-" {
+        return false;
+    }
+    // A field would add to the request a part the body does not show.
+    if !request.fields.is_empty() {
+        return false;
+    }
+    let Some(body) = read(path) else {
+        return false;
+    };
+    match review {
+        true => review_approves(&body) == Some(false),
+        false => graphql(&body) == Some("gh-api-write"),
+    }
+}
+
 /// The words of `command` when it is one plain `gh api` call with an `--input` file: its first
-/// word is `gh`, with no wrapper, assignment, redirection, expansion or second command, so the
-/// hook can run exactly these words.
+/// word is `gh`, with no wrapper, assignment, redirection, expansion, operator or second command,
+/// so the hook can run exactly these words.
 pub(crate) fn plain(command: &str) -> Option<Vec<String>> {
+    if !plain_words(command) {
+        return None;
+    }
     let mut found = read(command);
     found.retain(|words| words[0] != SCOPE);
     let [words] = &found[..] else {
@@ -69,11 +104,45 @@ pub(crate) fn plain(command: &str) -> Option<Vec<String>> {
     (first == "gh" && words[0] == "gh" && !input.is_empty() && input != "-").then(|| words.clone())
 }
 
-/// The command that runs `command`, a plain `gh api` call, with `body` on stdin in place of its
-/// `--input` file, so `gh` sends the bytes the guard read. `None` when it is not plain.
+/// Whether `command` holds only words: no unquoted operator, comment, glob or line break, and no
+/// expansion outside single quotes. The splitter drops some of these, such as `2>&1` or `;`.
+fn plain_words(command: &str) -> bool {
+    let mut chars = command.chars();
+    let mut quote = None;
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some('\''), '\'') | (Some('"'), '"') => quote = None,
+            (Some('\''), _) => {}
+            (_, '$' | '`') => return false,
+            (_, '\\') => {
+                chars.next();
+            }
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (
+                None,
+                ';' | '&' | '|' | '(' | ')' | '<' | '>' | '#' | '*' | '?' | '[' | '\n' | '\r',
+            ) => {
+                return false;
+            }
+            (None, _) => {}
+        }
+    }
+    quote.is_none()
+}
+
+/// The longest command `pin` makes: Linux refuses one argument of 128 KiB or more with E2BIG.
+const COMMAND_LIMIT: usize = 128 * 1024 - 1;
+
+/// The command that runs `command`, a plain `gh api` call whose `body` lowers its guard (see
+/// `lowers`), with `body` on stdin in place of its `--input` file, so `gh` sends the bytes the
+/// guard read. `None` for any other call.
 pub fn pin(command: &str, body: &str) -> Option<String> {
     let words = plain(command)?;
     let before = gh_request(&words)?;
+    if body.contains('\0') || !lowers(&before, &|_| Some(body.to_owned())) {
+        return None;
+    }
     // `gh` and the guard both take the last `--input`.
     let at = words
         .iter()
@@ -87,11 +156,15 @@ pub fn pin(command: &str, body: &str) -> Option<String> {
     let same = after.input.as_deref() == Some("-")
         && after.method == before.method
         && after.fields == before.fields
-        && after.endpoint == before.endpoint
-        && !body.contains('\0');
+        && after.endpoint == before.endpoint;
     let quote = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
     let words: Vec<String> = pinned.iter().map(|word| quote(word)).collect();
-    same.then(|| format!("printf '%s' {} | {}", quote(body), words.join(" ")))
+    let pinned = format!(
+        "builtin printf '%s' {} | command {}",
+        quote(body),
+        words.join(" ")
+    );
+    (same && pinned.len() <= COMMAND_LIMIT).then_some(pinned)
 }
 
 /// A GraphQL token, with values and punctuation the scan does not need folded together.
@@ -420,7 +493,8 @@ mod tests {
         let repeated = r#"{"query":"mutation { addComment(input: {}) { clientMutationId } }","query":"mutation { mergePullRequest(input: {}) { clientMutationId } }"}"#;
         let cases = [
             (ADD_REVIEW, "gh-api-write"),
-            (approving.as_str(), "gh-pr-approve"),
+            // A body that does not lower the guard leaves the one an unread body gets.
+            (approving.as_str(), "gh-pr-merge"),
             (merge, "gh-pr-merge"),
             (repeated, "gh-pr-merge"),
             (r#"{"variables":{}}"#, "gh-pr-merge"),
@@ -447,7 +521,7 @@ mod tests {
             ("addPullRequestReviewThread", "gh-pr-merge"),
             ("addComment", "gh-pr-merge"),
             ("dequeuePullRequest", "gh-pr-merge"),
-            ("submitPullRequestReview", "gh-pr-approve"),
+            ("submitPullRequestReview", "gh-pr-merge"),
             ("addPullRequestReview", "gh-api-write"),
         ];
         for (field, expected) in cases {
@@ -570,7 +644,7 @@ mod tests {
         let pinned = pin(REVIEWS, "{\"body\":\"it's\"}").unwrap();
         assert_eq!(
             pinned,
-            r#"printf '%s' '{"body":"it'\''s"}' | 'gh' 'api' 'repos/o/r/pulls/12/reviews' '--input' '-'"#
+            r#"builtin printf '%s' '{"body":"it'\''s"}' | command 'gh' 'api' 'repos/o/r/pulls/12/reviews' '--input' '-'"#
         );
         assert_eq!(
             pin(
@@ -578,7 +652,7 @@ mod tests {
                 "{}"
             )
             .unwrap(),
-            "printf '%s' '{}' | 'gh' 'api' '--input=-' '-X' 'POST' '/repos/o/r/pulls/12/reviews'"
+            "builtin printf '%s' '{}' | command 'gh' 'api' '--input=-' '-X' 'POST' '/repos/o/r/pulls/12/reviews'"
         );
         for command in [
             "GH_HOST=x gh api repos/o/r/pulls/12/reviews --input review.json",
@@ -588,6 +662,11 @@ mod tests {
             "gh api repos/o/r/pulls/12/reviews --input review.json > out.json",
             "cd x && gh api repos/o/r/pulls/12/reviews --input review.json",
             "gh api repos/o/r/pulls/12/reviews --input -",
+            "gh api repos/o/r/pulls/12/reviews --input review.json 2>&1",
+            "gh api repos/o/r/pulls/12/reviews --input review.json )",
+            "gh api repos/o/r/pulls/12/reviews --input review.json ;",
+            "gh api repos/o/r/pulls/12/reviews --input review.json # note",
+            "gh api repos/o/r/pulls/12/reviews --input 'review.json",
         ] {
             assert_eq!(pin(command, "{}"), None, "{command}");
             assert_ne!(
@@ -601,6 +680,76 @@ mod tests {
             None
         );
         assert_eq!(pin(REVIEWS, "{\u{0}}"), None);
+        assert!(
+            pin(
+                "gh api repos/o/r/pulls/12/reviews --input 'review;.json'",
+                "{}"
+            )
+            .is_some()
+        );
+        assert!(
+            pin(
+                "gh api repos/{owner}/{repo}/pulls/12/reviews --input review.json",
+                "{}"
+            )
+            .is_some()
+        );
+        let large = format!(r#"{{"body":"{}"}}"#, "'".repeat(40 * 1024));
+        assert_eq!(pin(REVIEWS, &large), None);
+    }
+
+    #[test]
+    fn only_a_pending_review_body_is_pinned() {
+        assert_eq!(pin(REVIEWS, APPROVING), None);
+        assert!(pin("gh api graphql --input review.json", ADD_REVIEW).is_some());
+        let merge = r#"{"query":"mutation { mergePullRequest(input: {}) { x } }"}"#;
+        for (command, body) in [
+            ("gh api graphql --input review.json", merge),
+            ("gh api repos/o/r/issues --input review.json", PENDING),
+            (
+                "gh api repos/o/r/pulls/12/comments --input review.json",
+                PENDING,
+            ),
+            (
+                "gh api -X PUT repos/o/r/pulls/12/reviews/5 --input review.json",
+                PENDING,
+            ),
+            (
+                "gh api repos/o/r/pulls/12/reviews/5/events --input review.json",
+                PENDING,
+            ),
+        ] {
+            assert_eq!(pin(command, body), None, "{command}");
+        }
+    }
+
+    #[test]
+    fn a_body_that_does_not_lower_the_guard_leaves_the_guard_an_unread_body_gets() {
+        let cases = [
+            (
+                "gh api -X PUT repos/o/r/pulls/12/reviews/5 --input review.json",
+                PENDING,
+                "gh-pr-approve",
+            ),
+            (
+                "gh api repos/o/r/pulls/12/reviews/5/events --input review.json",
+                PENDING,
+                "gh-pr-approve",
+            ),
+            (
+                "gh api repos/o/r/pulls/12/reviews --input review.json 2>&1",
+                PENDING,
+                "gh-pr-approve",
+            ),
+            (
+                "gh api repos/o/r/issues --input review.json",
+                PENDING,
+                "gh-api-write",
+            ),
+        ];
+        for (command, body, expected) in cases {
+            assert_eq!(guard(command, body).as_deref(), Some(expected), "{command}");
+        }
     }
 
     proptest! {

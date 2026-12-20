@@ -6774,13 +6774,17 @@ fn guard(input: &Value) -> (Option<String>, bool, Option<String>) {
             .filter(|output| output.status.success())?;
         Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     };
-    // The hook can rewrite only a command it gets as one string.
-    let rewritable = input["tool_input"]["command"].is_string();
-    let body = std::cell::RefCell::new(None);
+    // The hook can rewrite only a command it gets as one string, and lets a call run unsandboxed
+    // only after the prompt that gates it.
+    let rewritable = input["tool_input"]["command"].is_string()
+        && input["tool_input"]["dangerouslyDisableSandbox"] != true;
+    let pinned = std::cell::RefCell::new(None);
+    // The guard reads only a body the hook can then send itself: see `guard::pin`.
     let read_input = |path: &str| {
         let root = git(None, &["rev-parse", "--show-toplevel"]);
         let text = input_file(cwd.as_deref(), root.as_deref(), path).filter(|_| rewritable)?;
-        body.replace(Some(text.clone()));
+        let command = priory_factory::guard::pin(command.as_deref()?, &text)?;
+        pinned.replace(Some(command));
         Some(text)
     };
     let hits = guards.hits(tool, command.as_deref(), &git, &read_input);
@@ -6823,24 +6827,13 @@ fn guard(input: &Value) -> (Option<String>, bool, Option<String>) {
     if let Some(reason) = private_terms(input, tool, command.as_deref(), &session) {
         return deny(&reason);
     }
-    // A verdict that rests on the body the hook read holds only if `gh` sends those bytes.
-    let pinned = match (body.into_inner(), command.as_deref()) {
-        (Some(body), Some(command)) => match priory_factory::guard::pin(command, &body) {
-            Some(pinned) => Some(pinned),
-            None => {
-                return deny(
-                    "Priory denied this `gh api --input` call: it could not send the body it checked. Run `gh api` alone, with the file as written.",
-                );
-            }
-        },
-        _ => None,
-    };
     report_connector_use(tool);
-    (None, guarded, pinned)
+    (None, guarded, pinned.into_inner())
 }
 
-/// The largest `gh api --input` file the tool guard reads.
-const INPUT_LIMIT: u64 = 1 << 20;
+/// The largest `gh api --input` file the tool guard reads: the hook sends the body as one
+/// argument, which Linux caps at 128 KiB.
+const INPUT_LIMIT: u64 = 100 * 1024;
 
 /// The text of the `gh api --input` file at `path`, resolved from `cwd`, when it is a regular file
 /// of at most `INPUT_LIMIT` bytes inside the worktree `root` or the temp directory.
@@ -7403,7 +7396,7 @@ fn hook(event: &str) -> ExitCode {
             if !context.is_empty() {
                 output["additionalContext"] = context.join("\n\n").into();
             }
-            // Claude and Codex apply `updatedInput` only with an allow; the daemon allowed each hit.
+            // The daemon allowed each hit, and `pin` rewrote only a pending review's body.
             if let Some(updated) = updated {
                 output["permissionDecision"] = "allow".into();
                 output["updatedInput"] = updated;

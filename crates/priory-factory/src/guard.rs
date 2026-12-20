@@ -578,19 +578,15 @@ pub(crate) fn gh_request(words: &[String]) -> Option<Request> {
 /// `gh api` that writes. A merge or an approving review is named as such, and so is one whose body
 /// Priory cannot read.
 fn gh_api(words: &[String], git: Git, read: Input) -> Option<&'static str> {
+    let request = gh_request(words)?;
+    let lowered = guard_input::lowers(&request, read);
     let Request {
         method,
         fields,
         opaque,
-        input,
         endpoint,
         ..
-    } = gh_request(words)?;
-    let body = input
-        .filter(|path| {
-            !path.is_empty() && path != "-" && !fields.iter().any(|field| field.contains("=@"))
-        })
-        .and_then(|path| read(&path));
+    } = request;
     let mut parts: Vec<&str> = endpoint.split('/').collect();
     // `repositories/<id>/...` names the same repository as `repos/<owner>/<repo>/...`.
     if parts.first() == Some(&"repositories") && parts.len() > 1 {
@@ -614,26 +610,17 @@ fn gh_api(words: &[String], git: Git, read: Input) -> Option<&'static str> {
             return Some("git-push-default");
         }
     }
-    if pull("reviews") {
-        let approves = match &body {
-            Some(text) => guard_input::review_approves(text).unwrap_or(true),
-            None => opaque,
-        };
-        if approves || fields.iter().any(|field| field == "event=APPROVE") {
-            return Some("gh-pr-approve");
-        }
+    let approving = fields.iter().any(|field| field == "event=APPROVE");
+    if pull("reviews") && ((opaque && !lowered) || approving) {
+        return Some("gh-pr-approve");
     }
     if endpoint == "graphql" {
-        let from_body = body.map(|text| guard_input::graphql(&text).unwrap_or("gh-pr-merge"));
-        if let Some(guard) = from_body.filter(|guard| *guard != "gh-api-write") {
-            return Some(guard);
-        }
         // Only the query names the operation; the other fields are its variables.
         let query = fields
             .iter()
             .find_map(|field| field.strip_prefix("query="))
             .unwrap_or_default();
-        if (opaque && from_body.is_none()) || MERGES.iter().any(|name| query.contains(name)) {
+        if (opaque && !lowered) || MERGES.iter().any(|name| query.contains(name)) {
             return Some("gh-pr-merge");
         }
         let approve = approves(query) || fields.iter().any(|field| field.ends_with("=APPROVE"));
