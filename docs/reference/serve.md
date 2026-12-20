@@ -231,6 +231,7 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | `POST /api/tasks/{id}/label` | `evidence`, an `http://` or `https://` URL, and optionally `happened`, an RFC 3339 instant or a date such as `2026-10-02`, to mark the task wrong; or `"clear": true` alone to withdraw its marks. As `priory label TASK wrong --evidence URL [--happened DATE]` and `--clear` (see [label.md](label.md)). A body with both or neither gets `400`, a missing task `404`, and evidence that is not a URL, a date after now or a clear with no mark `422` |
 | `POST /api/batches/{id}/edit` | `revision`, the plan revision the client showed, then one edit: `drop`, an entry id, with optionally `"with_successors": true`; or `move`, an entry id, with one of `"top": true`, `before` or `after`, an entry id; or `moment`, an object of `entry`, `other` and `moment`, which sets the moment of the edge from `entry` to `other`. A body with no edit, two edits, or a field its edit does not take gets `400`, a plan whose revision moved `409`, and an edit the plan refuses `422`. See [batches.md](../daemon/batches.md#editing-a-plan) |
 | `POST /api/inbox/{seq}/read` | `{}`: marks the report read, so its row leaves the desk. A sequence number that is not a report gets `422` |
+| `POST /api/abbots/{id}/say` | `text`, a string that is not blank: a person's message to the abbot, as `priory abbot say ID TEXT`. The server publishes it on the factory's log itself, so it needs no daemon. It answers `{"ok": "<what the CLI prints>"}`. An unknown abbot gets `404`, a blank text or an abbot with no message trigger `400`, and a log that cannot be reached `500`. See [abbots.md](abbots.md#messages) |
 | `POST /api/memories/{id}/accept`, `POST /api/memories/{id}/drop` | `{}`. The server publishes the verdict on the factory's log itself, as the CLI does, so it needs no daemon; every runner's daemon applies it as it reads the log, and the candidate stays on the desk until then. `drop` of an accepted candidate retires it. A candidate this runner never read gets `404`, one not on the log yet or already decided `409`, and a log that cannot be reached `503`. A publish that failed gets `504`: the log may hold the verdict, so read the candidates before you retry. See [memories.md](memories.md#candidates) |
 | `POST /api/reports/pick` | `pick`, the pick's id, `option`, one of its options, and `revision`, the report's revision the client showed |
 | `POST /api/reports/comment` | `row`, the row's id, `text`, a string, and `revision`, the report's revision the client showed. A comment verb takes `text` only with `comment` and `reply`, and `revision` only with `comment` |
@@ -1069,7 +1070,7 @@ The web view's abbot panel reads `/api/abbots/{id}`, where `id` is the abbot's f
 | `closed` | Its items done or dropped in the last 7 days, newest first, at most 5, as [Tasks](#tasks) rows |
 | `closed_count` | How many items it closed in the last 7 days |
 | `automations` | Each trigger it owns, in the file's order |
-| `state` | `paused` while its breaker holds it, `capped` past its `day`, `awake` while a wake runs, else `asleep` |
+| `state` | `paused` while its breaker holds it, `capped` past its `day`, `awake` while a wake runs, `retired` once a person retired it, else `asleep` |
 | `spend` | What its caps count, in dollars: `today` since the budget day started, `hour` over the last 60 minutes, `day` and `burn` as its caps in dollars or `null`, `rate` the dollars per point of the seven-day window or `null`, `workers` its workers running, and `unpriced` true when a percent cap is set and no rate prices it. See [abbots.md](abbots.md#caps) |
 
 An item of an abbot is a task with the label `abbot=<id>`. Each automation has:
@@ -1187,9 +1188,10 @@ An unknown file under `/fonts/` or `/tokens/`, or at the top level with a `.` in
 `/nothing.js`, gets `404`.
 
 Every file carries `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src
-'self'; font-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src
+'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src
 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The
-page loads nothing from another host.
+page loads nothing from another host. `blob:` admits the object URLs the page makes from the
+avatars it reads with its token.
 
 ## Notifications
 

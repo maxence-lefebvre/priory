@@ -11,7 +11,7 @@ Two roles share the model. A **watcher** follows alerts and channels for what ne
 **chief of staff** runs a project, such as a Linear project or an "admin redesign", to done: it
 plans, starts workers and verifiers, and asks for decisions. The factory's lead can be an abbot too.
 
-Status: partly built. The first three slices are on main. Slice 1: the abbot file and its `priory
+Status: partly built. The first four slices are on main. Slice 1: the abbot file and its `priory
 check` rules ([abbots.md](../reference/abbots.md)), the lane and label on its triggers' tasks,
 `priory abbots`, `GET /api/abbots/{id}` with its avatar, and the panel's Control room and
 Conversation at `/abbots/<id>` with the sections those reads fill
@@ -20,9 +20,11 @@ and its labelled workers, the journal `abbot-<id>` with its digest and daily com
 triage step, and the `note` tool ([abbots.md](../reference/abbots.md#wakes)). Slice 3: the
 `[caps]` table, with `wake`, `workers`, `day` and `burn`, the percent priced from the seven-day
 reading's rise, the breaker and its ask, and `state` and `spend` on the abbot reads
-([abbots.md](../reference/abbots.md#caps)).
+([abbots.md](../reference/abbots.md#caps)). Slice 4: the message trigger `abbot-<id>`, `priory
+abbot say` and `POST /api/abbots/{id}/say`, the `heard` entry, and `priory abbot retire` and
+`resume` ([abbots.md](../reference/abbots.md#messages)).
 [What changes in what is built](#what-changes-in-what-is-built) lists what the first slice keeps
-and what later slices change. Slices 4, 6 and 7 are not built, and slice 5 is in part.
+and what later slices change. Slices 6 and 7 are not built, and slice 5 is in part.
 
 ## Why the model changed
 
@@ -289,10 +291,13 @@ The first version's standing task, shared session and per-trigger journals are d
    puts no second ask; the ask outlives the abbot's tasks and a restart.
    Later: a wake into a kept process passes no abbot cap; abbots require per-task agents, so none
    reaches it today.
-4. **Messages and states.** The `abbot-<id>` trigger, `priory abbot say`, `retire` and `resume`.
-   Tests: a message to a retired abbot starts a wake; a retired abbot's schedule fires nothing.
+4. **Messages and states.** Built. The `abbot-<id>` trigger, `priory abbot say`, `retire` and
+   `resume`. Tests: a message to a retired abbot starts a wake; a retired abbot's schedule fires
+   nothing; a message while awake queues; a message while paused waits for the breaker's answer;
+   a message is never deduped or ignored; resume turns the triggers back on.
+   Later: the 30-minute window a message wake stays asleep after its reply.
 5. **The panel.** Partly built: the Control room's Needs you, Closed and Watching, and the
-   Conversation from its items. The budget meter, state, workers, wakes, the message box and the
+   Conversation from its `note` replies and open asks. The budget meter, state, workers, wakes, the message box and the
    Herdr sidebar's Abbots list wait for the slices that serve them.
 6. **Projects.** `[projects]`, the project label and journal, the plan document and its daily wake.
 7. **The lead as an abbot.**
@@ -310,8 +315,8 @@ The first version's standing task, shared session and per-trigger journals are d
    one hour's cap every hour all night.
 4. **Which acts need a person?** Recommendation: the table in [What it may do](#what-it-may-do),
    enforced by the agent's permissions and command asks, never by the model's confidence.
-5. **What does retired mean?** Recommendation: triggers off, journal kept, still addressable by
-   message.
+5. **What does retired mean?** Decided: triggers off, its daily compaction included, journal
+   kept, still addressable by message.
 6. **Where does a chief of staff's project come from?** Recommendation: a Linear project or a
    label first, since both already reach Priory through an intake; a free-text project waits for a
    person's use to show its shape.

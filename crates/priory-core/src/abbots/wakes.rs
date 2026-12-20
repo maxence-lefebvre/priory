@@ -4,7 +4,8 @@
 use crate::journals;
 use crate::state::Admission;
 use crate::trace::Trace;
-use priory_factory::abbots::{TRIAGE, is_triage, journal};
+use priory_factory::abbots::{TRIAGE, is_triage, journal, message_abbot};
+use priory_factory::factory::Factory;
 use priory_intake::intake;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
@@ -239,7 +240,8 @@ pub(crate) fn repeated(
         .triggers
         .get(&admission.trigger)
         .is_some_and(|trigger| trigger.value.source != "schedule");
-    if !first || !alert || !admission.fresh {
+    let message = message_abbot(factory, &admission.trigger).is_some();
+    if !first || !alert || message || !admission.fresh {
         return Ok(false);
     }
     let Some((abbot, journal)) = wake_journal(db, admission.task)? else {
@@ -275,6 +277,37 @@ pub(crate) fn repeated(
     Ok(true)
 }
 
+/// The result `arguments` of the run of task `task` at `step`, with a message wake's triage of
+/// `ignore` or `note` raised to `act`: a person's message always gets an answer. `triaged` keeps
+/// what the triage said.
+pub(crate) fn heard(
+    tx: &Transaction,
+    task: i64,
+    (workflow, step): (&str, &str),
+    arguments: &Value,
+    factory: &Factory,
+) -> rusqlite::Result<Value> {
+    let outcome = arguments["outcome"].as_str().unwrap_or_default();
+    let triage = factory.workflows.get(workflow).is_some_and(|flow| {
+        flow.value.start == step && flow.value.step(step).is_some_and(is_triage)
+    });
+    if !triage || !["ignore", "note"].contains(&outcome) {
+        return Ok(arguments.clone());
+    }
+    let trigger: Option<String> = tx
+        .query_row("SELECT trigger FROM tasks WHERE id = ?1", [task], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    if trigger.is_none_or(|trigger| message_abbot(factory, &trigger).is_none()) {
+        return Ok(arguments.clone());
+    }
+    let mut raised = arguments.clone();
+    raised["triaged"] = json!(outcome);
+    raised["outcome"] = json!("act");
+    Ok(raised)
+}
+
 /// After the triage step of an abbot's wake stored its result: appends the one entry of kind
 /// `triage` that records it, with the outcome, the summary and the alert, the task's key.
 pub(crate) fn triaged(
@@ -304,6 +337,10 @@ pub(crate) fn triaged(
         "trigger": caller.trigger,
         "wake": task,
     });
+    let mut body = body;
+    if let Some(triaged) = arguments["triaged"].as_str() {
+        body["triaged"] = json!(triaged);
+    }
     if let Err(why) = journals::queue(tx, trace, &caller, true, "triage", &body)? {
         eprintln!(
             "priory daemon: task {task} triaged {outcome}, and its journal refused the entry: {why}"
