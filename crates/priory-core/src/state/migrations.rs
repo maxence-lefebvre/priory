@@ -324,7 +324,7 @@ fn a_file_at_203_upgrades_to_the_subjects_and_again_from_202() {
     apply(&mut db, false).unwrap();
     assert_eq!(
         (version(&db), tables(&db)),
-        (204, all.map(str::to_owned).to_vec())
+        (VERSION, all.map(str::to_owned).to_vec())
     );
 
     db.execute_batch("PRAGMA user_version = 202").unwrap();
@@ -332,7 +332,7 @@ fn a_file_at_203_upgrades_to_the_subjects_and_again_from_202() {
 
     assert_eq!(
         (version(&db), tables(&db)),
-        (204, all.map(str::to_owned).to_vec())
+        (VERSION, all.map(str::to_owned).to_vec())
     );
     let retired: i64 = db
         .query_row(

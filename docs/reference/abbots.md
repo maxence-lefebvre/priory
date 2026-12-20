@@ -107,7 +107,8 @@ its workers. They count the same priced records as `priory costs` ([spend.md](..
 - **Reserved names.** `priory check` refuses a trigger or workflow file named `abbot-...`, and the
   factory loads without it: the prefix names abbots' journals, compactions and messages. It also
   refuses an abbot whose id ends with `-compact`, and loads without it, since the message trigger
-  of `x-compact` would be the compaction trigger of `x`.
+  of `x-compact` would be the compaction trigger of `x`. It refuses the abbot `order` too, and loads
+  without it, since `/api/abbots/order` is the saved order's endpoint, not that abbot's panel.
 
 ## Messages
 
@@ -228,6 +229,7 @@ burn = "0.5%/h"                       # over any hour, past which its breaker tr
 | `` `avatar` is <path>, which is not a regular file `` | The file is a FIFO, a device or a folder |
 | `` `avatar` is <path>, which is neither a PNG nor an SVG `` | The file starts with neither the PNG signature nor an `<svg` element |
 | `` the abbot's id `<id>` is not lowercase letters, digits and hyphens `` | The file's name has another character |
+| `` the abbot id `order` names the endpoint `/api/abbots/order`, so its panel could not load: rename the file `` | The file is `abbots/order.toml` |
 | `` `caps.workers` is 0: give at least 1, or leave it out `` | `workers = 0` |
 | `` `caps` counts dollars, which prices.toml turns tokens into: add prices.toml `` | `wake`, `day` or `burn` is set and the factory has no `prices.toml` |
 | `` `caps.<key>` is a percent of the week, which needs a seven-day reading: add `[caps.usage.seven_day]` to factory.toml, or give dollars `` | `day` or `burn` is a percent and `factory.toml` has no seven-day usage cap |

@@ -1,6 +1,6 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/batches/1", "/api/batches/1 /api/desk /api/tasks"],
+  ["/batches/1", "/api/abbots/order /api/batches/1 /api/desk /api/tasks"],
 ];
 
 const GRAPH = 'document.querySelector("#app .bgraph")';

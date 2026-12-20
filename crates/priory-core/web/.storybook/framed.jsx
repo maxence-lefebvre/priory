@@ -3,10 +3,13 @@ import { useMemo } from "react";
 import { Frame } from "../components/Frame.jsx";
 import { SHIPPED_LAYOUT, shellOf, where } from "../frame.js";
 import { useSize } from "../hooks/useScreen.js";
+import { useOrderedAbbots } from "../hooks/useAbbotOrder.js";
 import { Place } from "../pages/place.js";
-import { avatar } from "../reads/abbots.js";
+import { abbotOrder, avatar } from "../reads/abbots.js";
 
-export const Framed = ({ href, abbots, children }) => {
+// The abbots draw in the order the story seeds, as the app sorts them.
+export const Framed = ({ href, abbots: factory, children }) => {
+  const abbots = useOrderedAbbots(factory);
   const size = useSize();
   const at = useMemo(() => where(href), [href]);
   const shell = shellOf(at, { size, list: "desk", layout: SHIPPED_LAYOUT });
@@ -24,3 +27,6 @@ export const Framed = ({ href, abbots, children }) => {
 /** Fills `path`'s avatar read with `body` as the server would answer it, through an object URL. */
 export const seedAvatar = (cache, path, body, type = "image/svg+xml") =>
   cache.setQueryData(avatar(path).queryKey, URL.createObjectURL(new Blob([body], { type })));
+
+/** Fills the person's saved abbot order with `ids`. */
+export const seedOrder = (cache, ids) => cache.setQueryData(abbotOrder.queryKey, { order: ids });

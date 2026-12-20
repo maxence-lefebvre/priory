@@ -1147,8 +1147,23 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .thread .bubble p { margin: 0; font: 400 var(--type-body) var(--font-ui); color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; }
 .thread li.open .bubble { border-color: var(--count); }
 .thread .bubble .btn { align-self: flex-start; margin-top: 4px; }
-.rail a.abbot { font-size: 11px; }
+.rail a.abbot { font-size: 11px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
 .links a .face { margin: 0 -2px; }
+/* Reordering the abbots (DESIGN.md, Abbot panel): the lifted row follows the pointer, and a 2 px
+   line marks where it lands. */
+.rail a.abbot img { -webkit-user-drag: none; }
+.rail a.abbot.lifted { z-index: 2; touch-action: none; background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow-sheet); cursor: grabbing; transition: box-shadow var(--dur-2) var(--ease-out); }
+.rail a.abbot.drop-before::before, .rail a.abbot.drop-after::after { content: ""; position: absolute; z-index: 3; left: 6px; right: 6px; height: 2px; border-radius: 1px; background: var(--action); }
+.rail a.abbot.drop-before::before { top: -3px; }
+.rail a.abbot.drop-after::after { bottom: -3px; }
+.ghead { display: flex; align-items: center; justify-content: space-between; min-height: var(--control); padding: 12px var(--gutter) 2px; }
+.ghead h2 { font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.ghead .ghost { margin-right: -12px; }
+.links li.order { display: flex; align-items: center; min-height: var(--row-min); padding: 0 calc(var(--gutter) - 10px) 0 var(--gutter); }
+.links .order .who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; font-weight: 500; }
+.links .order .who .face { margin: 0 -2px; }
+.links .order .step { width: 44px; height: 44px; display: inline-grid; place-items: center; border-radius: var(--radius-md); color: var(--action-text); }
+.links .order .step:disabled { color: var(--text-3); opacity: 0.4; cursor: default; }
 /* Motion (DESIGN.md, Motion): what the person's own act changed. Tokens live in structure.css. */
 /* A pressed button keeps its label at full strength and shows a ring once its request runs past
    --busy-delay, so a quick one only greys the others. Its row's other cells dim meanwhile. */

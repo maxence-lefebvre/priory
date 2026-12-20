@@ -120,3 +120,11 @@ CREATE TABLE IF NOT EXISTS claim_ends (
 );
 PRAGMA user_version = 204;
 ";
+
+// The order each person keeps the abbots in, as a JSON list of ids.
+pub(super) const SCHEMA_205: &str = "CREATE TABLE IF NOT EXISTS abbot_orders (
+  person TEXT PRIMARY KEY,
+  ids    TEXT NOT NULL
+);
+PRAGMA user_version = 205;
+";
