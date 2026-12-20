@@ -59,8 +59,8 @@ generation. With none, the ask shows no plan and its text says so.
 When the ask is raised, Priory stores the plan: `.priory/plan.md` and `.priory/brief.md` of the
 worktree, each that is fresh, else the author's result summary. A file is fresh when its `ctime`,
 which an agent cannot set, is after the second the author's runs began. `priory task ID --json`
-serves it as `plan_file` ([serve.md](../reference/serve.md)), and the web view and the Herdr Asks
-panel show it in the ask's Plan section, before Why. The options, and the web view's Write an
+serves it as `plan_file` ([serve.md](../reference/serve.md)), and the web view shows it in the
+ask's Plan section, before Why. The options, and the web view's Write an
 answer, wait until that revision's plan is read.
 
 An answer approves only the plan shown. Priory stores a hash of each document with the plan and
@@ -79,7 +79,7 @@ still refuses an answer.
 Known limits:
 
 - Another runner's open ask shows the plan that runner posted with it, and that runner checks the
-  answer. The Herdr Asks panel shows no plan for another runner's ask.
+  answer.
 - A retired task has no worktree to compare, so its stored plan is the one approved.
 - An edit after the answer is not checked.
 - The [GitHub extension](../adapters/github.md) and `priory answer` show no plan and do not wait
@@ -133,7 +133,7 @@ Known limits:
 
 - The web view takes comments on this runner's asks only, and shows no reply or earlier comment.
   Another runner's ask takes comments through the endpoint and `priory answer` only.
-- The Herdr Asks panel and the GitHub extension neither show nor take comments. An answer from them
+- The GitHub extension neither shows nor takes comments. An answer from them
   still carries the comments of its revision.
 - `priory answer --comment` to another runner's ask is refused while that runner's post carries no
   `comments`, as one from a release before them does, since that runner would drop them.

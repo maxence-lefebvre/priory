@@ -4,7 +4,7 @@
 use crate::journals;
 use crate::state::Admission;
 use crate::trace::Trace;
-use priory_factory::abbots::{TRIAGE, is_triage, journal, message_abbot};
+use priory_factory::abbots::{TRIAGE, is_triage, journal, message_abbot, projects};
 use priory_factory::factory::Factory;
 use priory_intake::intake;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -20,18 +20,23 @@ const DIGEST_TOKENS: usize = TAIL_TOKENS / 2;
 const BYTES_PER_TOKEN: usize = 4;
 
 /// The abbot and journal of task `task` when it is an abbot's wake: a task its abbot's own trigger
-/// started. A worker carries the label too, but `priory add` requests it, so it reads no journal.
+/// started. A wake of a project reads that project's journal. A worker carries the label too, but
+/// `priory add` requests it, so it reads no journal.
 fn wake_journal(db: &Connection, task: i64) -> rusqlite::Result<Option<(String, String)>> {
-    let found: Option<(Option<String>, String)> = db
+    let found: Option<(Option<String>, Option<String>, String)> = db
         .query_row(
-            "SELECT json_extract(labels, '$.abbot'), trigger FROM tasks WHERE id = ?1",
+            "SELECT json_extract(labels, '$.abbot'), json_extract(labels, '$.project'), trigger
+             FROM tasks WHERE id = ?1",
             [task],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
     Ok(match found {
-        Some((Some(abbot), trigger)) if trigger != "cli" => {
-            let journal = journal(&abbot);
+        Some((Some(abbot), project, trigger)) if trigger != "cli" => {
+            let journal = match &project {
+                Some(project) => projects::journal(&abbot, project),
+                None => journal(&abbot),
+            };
             Some((abbot, journal))
         }
         _ => None,

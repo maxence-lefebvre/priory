@@ -8,7 +8,6 @@ use priory_factory::{explain, factory, plural, readiness, rules};
 use priory_intake::{intake, request};
 use priory_runtime::{eval, mcp, runtime};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -2152,28 +2151,102 @@ fn report_put(args: &[String]) -> ExitCode {
     exit("report put", put)
 }
 
-/// Sends `priory report pick PICK OPTION --expected REVISION` to the daemon, which applies it.
+/// `args` without `--task TASK`, and the report `TASK` names: a number for this machine's,
+/// `RUNNER:TASK` for another runner's. None when `--task` has no value.
+fn report_named(args: &[String]) -> Option<(Vec<String>, Option<String>)> {
+    let Some(at) = args.iter().position(|arg| arg == "--task") else {
+        return Some((args.to_vec(), None));
+    };
+    let task = args.get(at + 1)?.clone();
+    let mut rest = args.to_vec();
+    rest.drain(at..at + 2);
+    Some((rest, Some(task)))
+}
+
+/// Refuses a write on another runner from inside a run, as the daemon refuses `line` from one.
+fn from_run(verb: &str, line: priory_factory::outside::SocketLine) -> Result<(), ExitCode> {
+    sections::remote::from_run(line).map_err(|why| exit(verb, Err(why)))
+}
+
+/// Sends `priory report pick PICK OPTION --expected REVISION [--task TASK]` to the daemon, which
+/// applies it, or to the runner whose report holds the pick.
 fn report_pick(args: &[String]) -> ExitCode {
-    let [pick, option, flag, expected] = args else {
+    let Some((args, report)) = report_named(args) else {
+        return usage();
+    };
+    let [pick, option, flag, expected] = &args[..] else {
         return usage();
     };
     let (true, Ok(expected)) = (flag == "--expected", expected.parse()) else {
         return usage();
     };
-    let line = serde_json::to_string(&sections::Choice {
+    let choice = sections::Choice {
         pick: pick.clone(),
         option: option.clone(),
         expected,
-    })
-    .expect("a choice serializes");
-    send("report pick", &line)
+        report,
+    };
+    let log = || {
+        sections::remote::from_run(priory_factory::outside::SocketLine::Choice)?;
+        report_log()
+    };
+    if let Some(db) = state::current()
+        && let Some(sent) = sections::remote::pick(&db, log, &choice, "cli")
+    {
+        return report_sent("report pick", sent, |sent| {
+            sections::remote::wait(&db, sent)
+        });
+    }
+    send(
+        "report pick",
+        &serde_json::to_string(&choice).expect("a choice serializes"),
+    )
+}
+
+/// The log of the factory that `PRIORY_FACTORY` or this folder holds, for a write on another
+/// runner's report.
+fn report_log() -> Result<factory::EventLog, String> {
+    let dir = factory::folder(None);
+    load(&dir)
+        .map(|factory| factory.log().clone())
+        .ok_or_else(|| format!("{}: no factory loads there to reach the log", dir.display()))
+}
+
+/// Waits a while for the outcome of a write sent to another runner's report, and prints what the
+/// local verb prints, or its refusal.
+fn report_sent(
+    verb: &str,
+    sent: Result<sections::remote::Sent, sections::remote::Refused>,
+    wait: impl FnOnce(&sections::remote::Sent) -> Option<Result<String, String>>,
+) -> ExitCode {
+    use sections::remote::Refused;
+    let sent = match sent {
+        Ok(sent) => sent,
+        Err(Refused::Gone(why) | Refused::Stale(why) | Refused::Other(why)) => {
+            return exit(verb, Err(why));
+        }
+        Err(Refused::Unsent(why)) => return exit(verb, Err(why.said("report"))),
+    };
+    match wait(&sent) {
+        Some(done) => reply(verb, done),
+        None => reply(
+            verb,
+            Ok(format!(
+                "{verb} sent to {} as submission {}: it applies when {} reads the log",
+                sent.runner, sent.submission, sent.runner
+            )),
+        ),
+    }
 }
 
 /// Sends `priory report comment ROW --expected REVISION TEXT`, `reply COMMENT TEXT`,
 /// `resolve COMMENT` or `reopen COMMENT` to the daemon. A run's pane sets `PRIORY_SESSION`, which
 /// tells the daemon an agent wrote it.
 fn report_comment(verb: &str, args: &[String]) -> ExitCode {
-    let (remark, on, text, expected) = match (verb, args) {
+    let Some((args, report)) = report_named(args) else {
+        return usage();
+    };
+    let (remark, on, text, expected) = match (verb, &args[..]) {
         ("comment", [row, flag, expected, text]) if flag == "--expected" => {
             let Ok(expected) = expected.parse() else {
                 return usage();
@@ -2185,7 +2258,7 @@ fn report_comment(verb: &str, args: &[String]) -> ExitCode {
         ("reopen", [comment]) => (sections::Remark::Reopen, comment, None, None),
         _ => return usage(),
     };
-    let line = serde_json::to_string(&sections::Comment {
+    let comment = sections::Comment {
         comment: remark,
         on: on.clone(),
         text: text.cloned(),
@@ -2193,9 +2266,24 @@ fn report_comment(verb: &str, args: &[String]) -> ExitCode {
         session: std::env::var("PRIORY_SESSION")
             .ok()
             .filter(|id| !id.is_empty()),
-    })
-    .expect("a comment serializes");
-    send(&format!("report {verb}"), &line)
+        report,
+    };
+    let verb = format!("report {verb}");
+    let log = || {
+        sections::remote::from_run(priory_factory::outside::SocketLine::Comment)?;
+        report_log()
+    };
+    // A run comments only on its own task's report, which is on its own runner.
+    if comment.session.is_none()
+        && let Some(db) = state::current()
+        && let Some(sent) = sections::remote::comment(&db, log, &comment, "cli")
+    {
+        return report_sent(&verb, sent, |sent| sections::remote::wait(&db, sent));
+    }
+    send(
+        &verb,
+        &serde_json::to_string(&comment).expect("a comment serializes"),
+    )
 }
 
 /// Prints a task's report, or the one written last: `priory report show [TASK] [--json]`.
@@ -2203,10 +2291,7 @@ fn report_show(args: &[String]) -> ExitCode {
     let (json, rest): (Vec<_>, Vec<_>) = args.iter().partition(|arg| *arg == "--json");
     let task = match rest[..] {
         [] => None,
-        [task] => match task.parse() {
-            Ok(task) => Some(task),
-            Err(_) => return usage(),
-        },
+        [task] => Some(task.as_str()),
         _ => return usage(),
     };
     let shown = state::open().and_then(|db| {
@@ -2223,8 +2308,17 @@ fn report_show(args: &[String]) -> ExitCode {
         let report = &report["report"];
         state::emit(&format!(
             "task {} revision {} {}: {}",
-            report["task"], report["revision"], report["date"], report["greeting"]
+            named(&report["task"]),
+            report["revision"],
+            report["date"],
+            report["greeting"]
         ));
+        if let Some(cut) = report["cut"].as_i64() {
+            state::emit(&format!(
+                "its {cut} bytes are over what the log carries: its sections are only on runner {}",
+                named(&report["runner"])
+            ));
+        }
         for section in report["sections"].as_array().into_iter().flatten() {
             state::emit(&format!("{}", section["title"]));
             for row in section["rows"].as_array().into_iter().flatten() {
@@ -2242,6 +2336,12 @@ fn report_show(args: &[String]) -> ExitCode {
         Ok(())
     });
     exit("report show", shown)
+}
+
+/// A report's task as a person names it: a number of this machine, or `<runner>:<number>`.
+fn named(task: &Value) -> String {
+    task.as_str()
+        .map_or_else(|| task.to_string(), str::to_owned)
 }
 
 /// Prints every task's report, newest first: `priory report list [--json]`.
@@ -2263,7 +2363,7 @@ fn report_list(args: &[String]) -> ExitCode {
             let text = |key: &str| head[key].as_str().unwrap_or_default().to_owned();
             state::emit(&format!(
                 "task {} {}: {}",
-                head["task"],
+                named(&head["task"]),
                 text("date"),
                 text("greeting")
             ));
@@ -4557,6 +4657,9 @@ fn answer(mut args: Vec<String>) -> ExitCode {
         comments,
     };
     if let Some((runner, _)) = remote {
+        if let Err(code) = from_run("answer", priory_factory::outside::SocketLine::Answer) {
+            return code;
+        }
         let Some(factory) = load(&factory::folder(dir)) else {
             return ExitCode::FAILURE;
         };
@@ -5177,6 +5280,9 @@ fn dismiss(args: Vec<String>) -> ExitCode {
                 format!("priory dismiss --revision {revision} {}", words(&rest))
             });
         };
+        if let Err(code) = from_run("dismiss", priory_factory::outside::SocketLine::Dismiss) {
+            return code;
+        }
         let Some(factory) = load(&factory::folder(dir)) else {
             return ExitCode::FAILURE;
         };
@@ -6283,7 +6389,6 @@ fn check(mut args: Vec<OsString>) -> ExitCode {
         }
         return ExitCode::FAILURE;
     }
-    warn_of_stale_herdr_layout(&factory, &dir);
     let host = priory_runtime::room::hostname();
     for warning in priory_factory::rules::warnings(&factory, host.as_deref()) {
         if verbose || !warning.quiet() {
@@ -6421,44 +6526,6 @@ fn check_repo(args: Vec<OsString>) -> ExitCode {
         }
     }
     ExitCode::SUCCESS
-}
-
-/// Warns when the Herdr layout `adapters/herdr/install` wrote on this machine was built from other
-/// view files: its root id ends in 12 hex digits of the SHA-256 of what `priory views --json`
-/// prints, and an id without them predates the hash. Another machine's layout is not checked.
-fn warn_of_stale_herdr_layout(factory: &factory::Factory, dir: &Path) {
-    let Some(app) = std::env::var_os("HERDR_APP_HOME")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| Path::new(&home).join(".config/herdr-app"))
-        })
-    else {
-        return;
-    };
-    let path = app.join("layouts/priory.json");
-    let Some(id) = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|layout| layout["id"].as_str().map(str::to_owned))
-    else {
-        return;
-    };
-    let hash: String = Sha256::digest(listing::views(factory).to_string().as_bytes())[..6]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let current = id == format!("priory-generated-{hash}");
-    let ours = id == "priory-generated"
-        || id
-            .strip_prefix("priory-generated-")
-            .is_some_and(|rest| rest.len() == 12 && rest.bytes().all(|b| b.is_ascii_hexdigit()));
-    if ours && !current {
-        eprintln!(
-            "warning: the Herdr layout {} was built from other view files: run `priory views {} --json | adapters/herdr/install` again, with --copy if you installed copies",
-            path.display(),
-            dir.display()
-        );
-    }
 }
 
 /// Prints each workflow's irreversible steps with their gates, its paths to one with no human edge,

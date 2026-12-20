@@ -11,7 +11,6 @@ flowchart TD
   end
   daemon -- views read the state and send answers --- web["Web view: served over HTTP, also to a phone"]
   daemon --- extension["GitHub extension: on a pull request's page, over HTTP"]
-  daemon --- herdr["Herdr panels: run the priory commands"]
   daemon --- cli["Command line: priory desk, priory answer"]
   subgraph several["Several machines, one shared log"]
     a["Runner a: a daemon, its agents and its own state file"] <--> shared["The log: Postgres, reached by every machine"]

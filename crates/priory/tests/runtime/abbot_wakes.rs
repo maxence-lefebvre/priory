@@ -409,6 +409,94 @@ fn a_wake_reads_the_digest_and_only_the_entries_its_writer_had_not_read() {
 }
 
 #[test]
+fn a_wake_of_a_project_reads_only_that_projects_journal() {
+    let mut setup = lookout("abbot-project-journal");
+    let projects = "\n[projects.admin]\nname = \"Admin\"\nsource = { label = \"team=admin\" }\ngoal = \"Ship it.\"\n\n[projects.billing]\nname = \"Billing\"\nsource = { label = \"team=billing\" }\ngoal = \"Bill it.\"\n";
+    fs::write(
+        setup.dir.join("factory/abbots/lookout.toml"),
+        format!("{LOOKOUT}{projects}"),
+    )
+    .unwrap();
+    let of = |issue: u64, project: Option<&str>| {
+        let mut request = woken(issue);
+        if let Some(project) = project {
+            request.data["labels"]["project"] = json!(project);
+        }
+        request
+    };
+    let wakes = [(1, Some("admin")), (2, None), (3, Some("billing"))];
+    setup.calls(&[ask(), ask(), ask()]);
+    for (issue, project) in wakes {
+        setup.publish(&of(issue, project));
+    }
+    setup.start();
+    setup.until("runs", |rows| {
+        rows.len() == 3 && rows.iter().all(|run| run[7] == "asleep")
+    });
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let sessions: Vec<(String, Option<String>)> = db
+        .prepare("SELECT runs.session, json_extract(tasks.labels, '$.project') FROM runs JOIN tasks ON tasks.id = runs.task")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    for (session, project) in &sessions {
+        let body = format!("seen for {}", project.as_deref().unwrap_or("the abbot"));
+        let append =
+            json!({ "name": "journal_append", "arguments": { "kind": "seen", "body": body } });
+        let reply = &setup.mcp(session, &[mcp_call(append)])[0];
+        assert!(reply["result"]["isError"] != true, "{reply}");
+    }
+    let journals = || -> BTreeSet<(String, String)> {
+        db.prepare(
+            "SELECT trigger, body FROM journal_entries WHERE kind = 'seen' AND seq IS NOT NULL",
+        )
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while journals().len() < 3 {
+        assert!(Instant::now() < deadline, "{:?}", journals());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    setup.calls(&[ask()]);
+    setup.publish(&of(4, Some("admin")));
+    setup.until("runs", |rows| rows.len() == 4 && rows[3][7] == "asleep");
+
+    assert_eq!(
+        journals(),
+        BTreeSet::from([
+            (
+                "abbot-lookout".to_owned(),
+                "\"seen for the abbot\"".to_owned()
+            ),
+            (
+                "abbot-lookout.admin".to_owned(),
+                "\"seen for admin\"".to_owned()
+            ),
+            (
+                "abbot-lookout.billing".to_owned(),
+                "\"seen for billing\"".to_owned()
+            ),
+        ])
+    );
+    let typed = setup.typed();
+    let wake = typed.last().unwrap();
+    assert!(
+        wake.contains("Your journal, abbot-lookout.admin:"),
+        "{wake}"
+    );
+    assert!(wake.contains("seen for admin"), "{wake}");
+    assert!(!wake.contains("seen for the abbot"), "{wake}");
+    assert!(!wake.contains("seen for billing"), "{wake}");
+}
+
+#[test]
 fn two_triggers_of_one_abbot_write_one_journal() {
     let mut setup = lookout("abbot-two-triggers");
     let nightly =
@@ -501,7 +589,7 @@ fn with_pre(setup: &Setup, body: &str, timeout: &str) {
 }
 
 /// Starts the daemon and returns the session of Lookout's act run, asleep on its ask.
-fn acting(setup: &mut Setup) -> String {
+pub(super) fn acting(setup: &mut Setup) -> String {
     setup.calls(&[sorted("act"), ask(), ask()]);
     setup.publish(&woken(1));
     setup.start();

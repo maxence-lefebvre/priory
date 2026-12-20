@@ -408,7 +408,7 @@ Each score appends one `factory.run.scored` record to the trace
 ([the trace schema](../trace-schema.md#factoryrunscored)), with `gate` set to the outcome a gate
 graded. Scoring a run again appends another record and replaces none.
 `priory task ID --json` lists each run's latest score by each scorer in its `scores`, and the web
-view's task page and Herdr's Task panel show them under each run. The Costs panels and
+view's task page shows them under each run. The Costs panel and
 `priory costs` count each scorer's verdicts in the window, by the same split as the cost. The pass
 rate is `pass` over `pass` and `fail`: an `error` means the scorer broke, not the run, so it stays
 out, as does `not applicable`.

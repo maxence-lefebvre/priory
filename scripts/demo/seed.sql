@@ -262,12 +262,13 @@ INSERT INTO journal_entries (id,trigger,kind,body,task,runner,written,at,seq) VA
 ('j5','daily-report','run','{"summary":"Sent the morning report; 3 picks left open","report":41,"sections":6,"picks_open":3,"sent":"07:41"}','ENG-212','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 hours'),0,9005),
 ('j6','deps-upgrade','run','{"summary":"Bumped 12 packages; held vite at 7.2","bumped":12,"held":["vite"]}','ENG-231','laptop',strftime('%Y-%m-%dT%H:%M:%SZ','now','-20 hours'),0,9006),
 ('j7','weekly-retro','run','{"summary":"Ranked 5 fixes; CI cache first","fixes":5}','ENG-219','desktop',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days'),0,9007),
-('j8','abbot-lookout','triage','{"outcome":"act","summary":"The morning report left 3 picks open","trigger":"daily-report"}','ENG-201','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-26 hours'),0,9011),
+('j8','abbot-lookout','triage','{"outcome":"act","summary":"The morning report left 3 picks open","trigger":"daily-report","wake":5}','ENG-201','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-26 hours'),0,9011),
 ('j9','abbot-lookout','said','"Sent the morning report. Nothing is left open."','ENG-201','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-25 hours'),0,9012),
 ('j10','abbot-lookout','said','"The retry pull request is ready. Open it when you have read the 40 lines it adds."','ENG-212','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-50 minutes'),0,9013);
 INSERT INTO journal_documents (trigger,name,id,body,task,runner,written,seq) VALUES
 ('daily-report','history','jd1','{"last_report":41,"open_picks":["ci-cache","e2e-flake","sso-renewal"],"seen_prs":[198,205,212],"quiet_days":0}','ENG-212','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 hours'),9008),
 ('daily-report','seeds','jd2','"# Seeds\n\nThe report reads these sections in order: payments, search, infra."','',NULL,strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 days'),9009),
+('abbot-lookout.reports','plan','jd4','{"issues":[{"id":"ENG-198","title":"Cache the CI dependencies","done":true},{"id":"ENG-205","title":"Quarantine the flaky checkout test","waits":"Running since this morning"},{"id":"ENG-212","title":"Retry the report upload","waits":"Waits on ENG-205 merging"},{"id":"ENG-219","title":"Renew the SSO certificate"}]}','schedule:abbot-lookout.reports','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours'),9014),
 ('weekly-retro','transcripts','jd3','"' || hex(zeroblob(3700000)) || '"','ENG-219','desktop',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days'),9010);
 -- Changed since you looked: the visit half an hour ago, each task last changed when its state did
 INSERT OR REPLACE INTO task_touches SELECT id, changed FROM tasks;

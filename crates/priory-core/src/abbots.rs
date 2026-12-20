@@ -1,8 +1,11 @@
-//! What `priory abbots` prints and `GET /api/abbots/{id}` serves: each abbot's items that need a
-//! person, its items closed in the last 7 days, and its automations.
+//! What `priory abbots` prints and `GET /api/abbots/{id}` serves: each abbot's state and spend,
+//! its items that need a person, its workers and wakes, its items closed in the last 7 days, and
+//! its automations.
 
+mod activity;
 pub(crate) mod caps;
 pub mod order;
+pub(crate) mod projects;
 pub use caps::UNPRICED;
 pub(crate) mod states;
 pub(crate) mod wakes;
@@ -34,6 +37,7 @@ pub struct Abbot {
     /// The avatar's path in the factory folder, when it is set and was valid at load.
     avatar: Option<PathBuf>,
     triggers: Vec<(String, Trigger)>,
+    projects: BTreeMap<String, priory_factory::abbots::projects::Project>,
 }
 
 /// Every abbot of a factory, by id, and the factory folder their avatars sit in.
@@ -64,6 +68,7 @@ impl Abbots {
                 agent: abbot.agent.clone(),
                 avatar,
                 triggers,
+                projects: abbot.projects.clone(),
             };
             (id.clone(), shown)
         });
@@ -178,18 +183,31 @@ impl Abbots {
                 "journal": journal(db, &priory_factory::abbots::journal(id))?,
             }));
         }
-        let (mut state, spend) = ledger.shown(id);
-        // A view-only machine holds none of the runners' wakes, breakers or spend.
-        if crate::runners::local_consumer(db)?.1 {
-            state = Value::Null;
+        let viewing = crate::runners::local_consumer(db)?.1;
+        let mut projects = projects::shown(db, ledger, id, &abbot.projects, now)?;
+        // A project's running workers count from this machine's tasks, which a view-only one lacks.
+        if viewing {
+            for project in projects.as_array_mut().into_iter().flatten() {
+                project["workers"]["running"] = Value::Null;
+            }
         }
-        let breaker = caps::open_breaker(db, id)?;
+        let status = match viewing {
+            true => None,
+            false => Some(self.local(db, ledger, id, now)?),
+        };
+        let status = crate::runners::abbots::chosen(db, id, status)?;
         Ok(Some(json!({
             "id": id,
             "name": abbot.name,
-            "state": state,
-            "spend": spend,
-            "breaker": breaker,
+            "state": status["state"],
+            "state_since": status["state_since"],
+            "state_until": status["state_until"],
+            "spend": status["spend"],
+            "breaker": status["breaker"],
+            "workers": status["workers"],
+            "wakes": status["wakes"],
+            "from": status["from"],
+            "journal": priory_factory::abbots::journal(id),
             "avatar": abbot.avatar.as_ref().map(|_| format!("/api/abbots/{id}/avatar")),
             "description": abbot.description,
             "lane": abbot.lane,
@@ -198,7 +216,53 @@ impl Abbots {
             "closed": closed,
             "closed_count": closed_count,
             "automations": automations,
+            "projects": projects,
         })))
+    }
+
+    /// What the panel of each abbot of `ids` shows of its wakes on this machine, as its runner
+    /// posts it.
+    pub(crate) fn statuses(
+        &self,
+        db: &Connection,
+        ids: &[String],
+        now: Timestamp,
+    ) -> rusqlite::Result<Vec<(String, Value)>> {
+        let ledger = caps::Ledger::read(db, &self.2, now)?;
+        let mut statuses = Vec::new();
+        for id in ids.iter().filter(|id| self.0.contains_key(*id)) {
+            statuses.push((id.clone(), self.local(db, &ledger, id, now)?));
+        }
+        Ok(statuses)
+    }
+
+    /// The abbot `id`'s state, spend, breaker, workers and wakes, from this machine's state.
+    fn local(
+        &self,
+        db: &Connection,
+        ledger: &caps::Ledger,
+        id: &str,
+        now: Timestamp,
+    ) -> rusqlite::Result<Value> {
+        let sources = self.0[id]
+            .triggers
+            .iter()
+            .map(|(name, trigger)| (name.clone(), trigger.source.clone()))
+            .collect();
+        let mut shown = ledger.shown(id);
+        let activity = activity::read(db, self.2.book(), id, &sources, now)?;
+        if shown.state == "asleep" {
+            shown.since = activity.last_woke;
+        }
+        Ok(json!({
+            "state": shown.state,
+            "state_since": shown.since,
+            "state_until": shown.until,
+            "breaker": caps::open_breaker(db, id)?,
+            "spend": shown.spend,
+            "workers": activity.workers,
+            "wakes": activity.wakes,
+        }))
     }
 }
 

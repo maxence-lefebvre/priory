@@ -5,16 +5,11 @@ import { around, dossier, refusal } from "./reports.js";
 
 process.env.TZ = "UTC";
 
-// `/api/reports/latest` as the Herdr Bonjour tests capture it from `priory report show --json`.
-const fixture = (name) => JSON.parse(readFileSync(new URL(`../../../adapters/herdr/test/fixtures/${name}`, import.meta.url), "utf8"));
+// `/api/reports/latest` as `priory report show --json` prints it.
+const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
 const read = fixture("report.json");
 const now = Date.parse("2026-11-20T08:30:00Z");
 const rows = (view) => view.sections.flatMap((section) => section.rows);
-
-test("the web view and the Bonjour panel share one report view model", () => {
-  const source = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-  assert.equal(source("./reports.js"), source("../../../adapters/herdr/mods/priory-bonjour/view.js"));
-});
 
 test("sections keep the report's own order", () => {
   assert.deepEqual(dossier(read, { now }).sections.map((section) => section.id), ["reading", "slack", "sentry", "agree", "blocked", "moved"]);

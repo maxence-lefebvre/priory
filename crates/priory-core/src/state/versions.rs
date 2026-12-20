@@ -27,7 +27,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182, SCHEMA_183, SCHEMA_184, SCHEMA_185,
     SCHEMA_186, SCHEMA_187, SCHEMA_188, SCHEMA_189, SCHEMA_190, SCHEMA_191, SCHEMA_192, SCHEMA_193,
     SCHEMA_194, SCHEMA_195, SCHEMA_196, SCHEMA_197, SCHEMA_198, SCHEMA_199, SCHEMA_200, SCHEMA_201,
-    SCHEMA_202, SCHEMA_203, SCHEMA_204, SCHEMA_205,
+    SCHEMA_202, SCHEMA_203, SCHEMA_204, SCHEMA_205, SCHEMA_206, SCHEMA_207, SCHEMA_208,
 ];
 
 /// What a migration does to the releases before it.
@@ -222,6 +222,14 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // and settles no request by its subject, as before.
     Kind::Additive,
     // 205 only adds `abbot_orders`: a release before it draws the abbots in factory order.
+    Kind::Additive,
+    // 206 only adds indexes: a release before it keeps them current as it writes.
+    Kind::Additive,
+    // 207 only adds the report posts' tables: a release before it posts no report and shows only
+    // its own, as before.
+    Kind::Additive,
+    // 208 only adds the abbot status posts' tables: a release before it posts no abbot's status
+    // and shows only its own, as before.
     Kind::Additive,
 ];
 

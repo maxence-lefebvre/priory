@@ -28,3 +28,26 @@ fn an_upgrade_from_121_adds_the_indexes_over_the_rows_it_keeps() {
         .unwrap();
     assert_eq!(found, 1);
 }
+
+#[test]
+fn the_upgrade_to_206_adds_the_abbot_panel_indexes_and_keeps_the_floor() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(&MIGRATIONS[..205].concat()).unwrap();
+    let floor = floor_after(0, 0);
+    db.pragma_update(None, "application_id", floor).unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    let found = schema(&db).unwrap();
+    assert_eq!((found.version, found.floor), (VERSION, floor));
+    // A release of schema 205 still opens the file.
+    assert!(found.floor > 0 && found.floor <= 205);
+    let indexes: Vec<String> = db
+        .prepare("SELECT name FROM sqlite_schema WHERE name IN ('trace_by_task', 'tasks_by_abbot') ORDER BY name")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(indexes, ["tasks_by_abbot", "trace_by_task"]);
+}

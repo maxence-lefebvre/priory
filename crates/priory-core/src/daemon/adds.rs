@@ -239,11 +239,15 @@ pub(super) struct AddLine {
 }
 
 /// Who sent an add line: a person, a person's process that the daemon cannot read, or a run of
-/// task `task`, with the abbot whose label it carries.
+/// task `task`, with the abbot and project whose labels it carries.
 pub(super) enum Adder {
     Person,
     Unread,
-    Run { task: i64, abbot: Option<String> },
+    Run {
+        task: i64,
+        abbot: Option<String>,
+        project: Option<String>,
+    },
 }
 
 /// Who sent an add line from `peer`, read from its process, which the agent cannot change. `Err`
@@ -271,7 +275,8 @@ pub(super) fn adder(
     };
     let run = db
         .query_row(
-            "SELECT runs.task, json_extract(tasks.labels, '$.abbot') FROM runs
+            "SELECT runs.task, json_extract(tasks.labels, '$.abbot'),
+               json_extract(tasks.labels, '$.project') FROM runs
              JOIN tasks ON tasks.id = runs.task
              WHERE runs.session = ?1 ORDER BY runs.id DESC LIMIT 1",
             [&session],
@@ -279,6 +284,7 @@ pub(super) fn adder(
                 Ok(Adder::Run {
                     task: row.get(0)?,
                     abbot: row.get(1)?,
+                    project: row.get(2)?,
                 })
             },
         )
@@ -340,6 +346,7 @@ fn prepared(
         Adder::Run {
             task,
             abbot: Some(abbot),
+            project,
         } => {
             if let Some(retired) = crate::abbots::states::worker_refused(db, &abbot, task)? {
                 return Ok(Err(format!("add refused: {retired}")));
@@ -349,6 +356,18 @@ fn prepared(
                 kind: "relates".to_owned(),
                 task,
             });
+            // A project's worker counts against the project's `workers`, and its own wakes see it.
+            let label = priory_factory::abbots::projects::LABEL;
+            worker
+                .labels
+                .retain(|flag| !flag.starts_with(&format!("{label}=")));
+            if let Some(project) = project {
+                let at = (abbot.as_str(), project.as_str());
+                if let Some(full) = crate::abbots::projects::adds_refused(db, factory, at, task)? {
+                    return Ok(Err(format!("add refused: {full}")));
+                }
+                worker.labels.push(format!("{label}={project}"));
+            }
             request::prepare(factory, &worker, true, Some(&abbot))
         }
     };

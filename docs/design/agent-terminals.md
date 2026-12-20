@@ -20,7 +20,7 @@ Status: built. The first slice and all five later slices are on main:
 - The Herdr adapter already opens that command as a native terminal tab: a panel sets
   `priory.attach`, and the Priory bar runs `priory attach TASK --print` and opens it with
   `tab.new` in the active space. It refuses a space on another machine
-  ([herdr.md](../adapters/herdr.md#how-it-reads-and-acts)). It always attaches read-write.
+  (the Herdr adapter, since removed). It always attaches read-write.
 - The daemon already reads a pane with `tmux capture-pane -p` for a run that showed no
   `SessionStart`, and types prompts with `load-buffer` and `paste-buffer`, only once the run is idle
   and after it stored the attempt (R5.4, [outbox.md](../daemon/outbox.md)).
