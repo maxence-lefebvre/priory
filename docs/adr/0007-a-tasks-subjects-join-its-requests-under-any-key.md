@@ -26,14 +26,19 @@ cli:ENG-7` still names its task. The subject is what joins them.
 - The intake sets a GitHub or Linear trigger's subject from its key. `priory request` resolves
   `--key ENG-7`, `cli:ENG-7` and `--issue ENG-7` to `linear:ENG-7` when a Linear trigger may hold
   team `ENG`. The picker sets a pick's subject from its item.
-- While a task about a subject is active, a second request about it joins that task. In a factory
-  of several runners, the claim carries the subjects. A fresh claim loses when an earlier claim of
-  another key, whose task has not ended, holds one of them. Every runner reads one log order, so
-  all agree, and each records the request as refused with the active key.
+- While a task about a subject is active, a second request about it in the same workflow joins
+  that task. A request of another workflow, such as a ship after a triage, starts its own. In a
+  factory of several runners, the claim carries the subjects. A fresh claim loses when an earlier
+  claim of another key and the same workflow, whose task has not ended, holds one of them. Every
+  runner reads one log order, so all agree. The runner with the first task joins the request, and
+  the others record it as waiting. A request no runner joined is offered again once that claim
+  ends, so none is lost.
 - An `ended` hold says how the task ended (`done`, `failed`, `workflow`, `person`, `moved`) and who
-  decided. A new task whose subject's last task ended done, or was dropped by its workflow, ends
-  `done` as it is created, with no run and a `settled:` reason. `priory request --again` skips the
-  settle.
+  decided. Only a repeat that brings nothing new settles: a pool's refill after its issue left the
+  view, or a CLI request with the key, workflow and text of the last task. When its last task in
+  the same workflow ended done, or was dropped by its workflow, it ends `done` as it is created,
+  with no run and a `settled:` reason. A trigger's own event always runs, since an issue that
+  enters a view again or is reopened is new work. `priory request --again` skips the settle.
 - A request or claim without `subjects`, from an older build, joins and settles nothing.
 
 ## Alternatives
@@ -50,5 +55,6 @@ cli:ENG-7` still names its task. The subject is what joins them.
   Upgrade every runner of a factory together.
 - A settled repeat still adds a `done` task row, with no run, so a person can see that a repeat
   came and why it did nothing.
-- A drop counts as a person's when its reason says so: `cancelled from the desk` or `dropped by a
-  person`. Any other drop counts as the workflow's, and settles a repeat.
+- A drop counts as a person's when its reason says so: `cancelled from the desk`, `dropped by a
+  person`, a drop because a person moved or closed the issue, or a removed review request. Any
+  other drop counts as the workflow's, and settles a repeat.

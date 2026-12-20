@@ -123,7 +123,7 @@ pub const COMMANDS: &[Command] = &[
             ),
             (
                 "--again",
-                "starts a task even when the issue's last task ended done",
+                "starts a task even when the key's last task ended done with the same text",
             ),
             (
                 "--hold <reason>",

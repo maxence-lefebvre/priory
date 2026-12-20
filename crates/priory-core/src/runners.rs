@@ -188,6 +188,7 @@ pub(crate) fn handle(
         return Ok(Some(Vec::new()));
     }
     let mut kill = Vec::new();
+    let mut waits = None;
     let outcome = match kind {
         ALIVE => {
             silence(tx, message.time)?;
@@ -230,6 +231,10 @@ pub(crate) fn handle(
                 ],
             )?;
             crate::subjects::held(tx, &message.data)?;
+            // A request that waited for this claim of its subject goes back to the claims.
+            if text("hold") == "ended" && crate::subjects::reoffer(tx)? > 0 {
+                offer(tx, trace.runner.as_deref(), trace.factory, message.time)?;
+            }
             renew(tx, text("runner"), message.time)?;
             // A build before held states sends none: another runner's task then shows no state.
             if text("runner") != me && message.data.get("state").is_some() {
@@ -345,7 +350,10 @@ pub(crate) fn handle(
             _ => "noted",
         },
         _ if crate::route::requests(message) => match requested(tx, message, trace)? {
-            Some(outcome) => outcome,
+            Some((outcome, reason)) => {
+                waits = reason;
+                outcome
+            }
             None => return Ok(None),
         },
         _ => {
@@ -354,6 +362,12 @@ pub(crate) fn handle(
         }
     };
     crate::state::record(tx, message, None, outcome, None)?;
+    if let Some(reason) = waits {
+        tx.execute(
+            "UPDATE inbox SET reason = ?2 WHERE id = ?1",
+            params![message.id.to_string(), reason],
+        )?;
+    }
     if crate::route::requests(message) {
         // The key names the row everywhere, whatever subject its sender set.
         tx.execute(
@@ -791,12 +805,13 @@ fn post(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Result<()> {
 }
 
 /// A request for a key no local task has: routed when this runner owns the key, else claimed when
-/// this runner's filters accept it. A view-only machine claims none.
+/// this runner's filters accept it. A view-only machine claims none. With the outcome comes the
+/// reason a request waits for another key's claim of its subject.
 fn requested(
     tx: &Transaction,
     message: &Message,
     trace: &Trace,
-) -> rusqlite::Result<Option<&'static str>> {
+) -> rusqlite::Result<Option<(&'static str, Option<String>)>> {
     let Some(key) = crate::route::resources(message).into_iter().next() else {
         return Ok(None);
     };
@@ -806,7 +821,8 @@ fn requested(
         })
     };
     let subjects = crate::subjects::of(message);
-    let joins_here = crate::subjects::active(tx, &subjects)?.is_some();
+    let workflow = crate::subjects::workflow(&message.data);
+    let joins_here = crate::subjects::active(tx, &subjects, workflow)?.is_some();
     if joins_here || crate::state::keyed(tx, Some(&key))?.is_some() {
         // A key this runner holds needs no settle: its claim tells the others.
         if let Some(me) = trace.runner.as_deref()
@@ -821,11 +837,13 @@ fn requested(
         && let Some(picker) = message.data["runner"].as_str()
         && Some(picker) != trace.runner.as_deref()
     {
-        return Ok(Some("elsewhere"));
+        return Ok(Some(("elsewhere", None)));
     }
-    // Another key's active claim of one of its subjects owns it: its runner joins it there.
-    if crate::subjects::claimed(tx, &key, &subjects)?.is_some() {
-        return Ok(Some("elsewhere"));
+    // Another key's active claim of one of its subjects owns it: its runner joins it there, else
+    // it waits until that claim ends, and every runner offers it again.
+    if let Some((holder, _, subject)) = crate::subjects::claimed(tx, &key, &subjects, workflow)? {
+        let reason = crate::subjects::waiting(&subject, &holder);
+        return Ok(Some(("elsewhere", Some(reason))));
     }
     match owner(tx, &key)? {
         Some(owner)
@@ -834,7 +852,7 @@ fn requested(
         {
             Ok(None)
         }
-        Some(owner) if owner.hold != Hold::Ended => Ok(Some("elsewhere")),
+        Some(owner) if owner.hold != Hold::Ended => Ok(Some(("elsewhere", None))),
         // A comment on a pull request a task owns goes to that task, on whichever runner holds it.
         _ if crate::route::feedback(message, trace.factory)
             && crate::state::joins(tx, message, trace.factory)? =>
@@ -847,7 +865,7 @@ fn requested(
         _ if crate::route::feedback(message, trace.factory)
             && watched_elsewhere(tx, message, &key)? =>
         {
-            Ok(Some("elsewhere"))
+            Ok(Some(("elsewhere", None)))
         }
         _ => {
             let now = intake::now().unwrap_or_else(|_| Timestamp::now());
@@ -856,7 +874,7 @@ fn requested(
                 .as_deref()
                 .filter(|me| refusal(trace.factory, me, &labels(&message.data), now).is_none())
             else {
-                return Ok(Some(UNACCEPTED));
+                return Ok(Some((UNACCEPTED, None)));
             };
             claim(
                 tx,
@@ -865,7 +883,7 @@ fn requested(
                 &message.id.to_string(),
                 &message.data["subjects"],
             )?;
-            Ok(Some("claiming"))
+            Ok(Some(("claiming", None)))
         }
     }
 }
@@ -1306,7 +1324,18 @@ fn claimed(
     }
     if claim.from.is_none() && claim.fresh && crate::subjects::loses(tx, key, request, data)? {
         crate::state::record(tx, message, None, "refused", None)?;
-        return Ok(Vec::new());
+        // The runner whose task has its subject joins the request to it, as had it come first.
+        let Some(stored) = stored(tx, request)? else {
+            return Ok(Vec::new());
+        };
+        let subjects = crate::subjects::of(&stored);
+        let workflow = crate::subjects::workflow(&stored.data);
+        if crate::subjects::active(tx, &subjects, workflow)?.is_none() {
+            return Ok(Vec::new());
+        }
+        let kill = crate::state::route_in(tx, &stored, trace, counter)?;
+        served(tx, me, &stored)?;
+        return Ok(kill);
     }
     if !trace.factory.runners.contains_key(runner) || !wins(&claim, held.as_ref()) {
         crate::state::record(tx, message, None, "refused", None)?;

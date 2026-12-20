@@ -280,7 +280,11 @@ pub(crate) fn route_in(
             let by_key = keyed(tx, resources.first())?;
             let by_subject = match by_key {
                 Some(_) => None,
-                None => crate::subjects::active(tx, &subjects)?,
+                None => crate::subjects::active(
+                    tx,
+                    &subjects,
+                    crate::subjects::workflow(&message.data),
+                )?,
             };
             let by_subject = by_subject.map(|(task, subject, key)| {
                 joining = Some(format!("joined: {subject} is active as {key}"));
@@ -316,10 +320,7 @@ pub(crate) fn route_in(
             (keyed.as_ref().map(|task| task.id), "withdrew")
         }
         Decision::Create(new) => {
-            let repeat = match new.again {
-                true => None,
-                false => crate::subjects::settles(tx, &new.subjects)?,
-            };
+            let repeat = crate::subjects::settles(tx, message, &new)?;
             tx.execute(
                 "INSERT INTO tasks
                    (key, workflow, step, state, band, lane, team, project, lane_derived, trigger, source, repo, entered, tldr, intervention, lead,
@@ -359,7 +360,7 @@ pub(crate) fn route_in(
             )?;
             let id = tx.last_insert_rowid();
             crate::subjects::created(tx, id, &new.subjects)?;
-            // A repeat of a subject that ended done runs nothing: its task ends as it is created.
+            // A repeat that brings nothing new runs nothing: its task ends as it is created.
             if let Some(reason) = repeat {
                 tx.execute(
                     "UPDATE tasks SET state = 'done', reason = ?2 WHERE id = ?1",

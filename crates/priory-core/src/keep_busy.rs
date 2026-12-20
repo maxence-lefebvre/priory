@@ -465,13 +465,16 @@ fn skipped(
         return Ok(Some(Skip::Other(format!("task {task} has its key"))));
     }
     let subjects = subjects(item);
-    if let Some((task, subject, key)) = crate::subjects::active(db, &subjects)? {
+    let workflow = crate::subjects::workflow(&item.request);
+    if let Some((task, subject, key)) = crate::subjects::active(db, &subjects, workflow)? {
         return Ok(Some(Skip::Other(format!(
             "task {} has its subject: {subject} is active as {key}",
             task.id
         ))));
     }
-    if let Some((key, runner, subject)) = crate::subjects::claimed(db, &item.key, &subjects)? {
+    if let Some((key, runner, subject)) =
+        crate::subjects::claimed(db, &item.key, &subjects, workflow)?
+    {
         return Ok(Some(Skip::Other(format!(
             "{subject} is active as {key} on runner {runner}"
         ))));

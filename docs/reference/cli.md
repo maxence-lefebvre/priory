@@ -182,8 +182,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   `abbot=<id>` ([abbots.md](abbots.md#wakes)). See [cli.md](../intake/cli.md).
 - `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--hold <reason> [CONDITION]...] <text>`:
   asks for a task with a key of your own, and every field as a flag. A request about an issue
-  whose active task has another key joins that task, and `--again` runs one whose last task ended
-  done. Runs the `pre` script of
+  whose active task of the same workflow has another key joins that task. A repeat of the key,
+  workflow and text of a task that ended done settles with no run, and `--again` runs it. Runs the `pre` script of
   `triggers/cli.toml` first, if it has one. See [cli.md](../intake/cli.md).
 - `priory adopt [DIR] TRIGGER [PR...]`: parks a task on each open pull request of a comment or
   review trigger's `author` that no task owns in any state and whose head branch no active

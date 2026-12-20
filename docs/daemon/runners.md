@@ -76,13 +76,18 @@ while the claim was pending goes to the winner's task.
 A claim carries its request's `subjects`, the tracker items the task is about (see
 [Subjects](../intake/task-requests.md#subjects)), and every runner records them with the key. While
 a claim of one key holds a subject and its task has not ended, a request of another key about that
-subject joins that task:
+subject, in the same workflow, joins that task:
 
-- the runner that holds the subject routes the request into its task;
-- every other runner records it as `elsewhere`;
-- when the two requests' claims cross on the log, the later one loses, and every runner records its
-  request as `refused`, with the reason `refused: linear:ENG-7 is active as cli:ENG-7`. No task
-  starts for it.
+- the runner that holds the subject routes the request into its task, and says so on the log as
+  it does for a request it serves itself;
+- every other runner records it as `elsewhere`, with the reason
+  `waiting: linear:ENG-7 is active as cli:ENG-7`;
+- when the two requests' claims cross on the log, the later one loses. The runner with the first
+  one's task routes the later request into it, and every other runner records it as waiting.
+
+A request that waits and that no runner joined, because the holder's task had not started or had
+just ended, goes back to the requests that wait for a claim once the holding claim's hold is
+`ended`. Every runner then offers it again, as a fresh request.
 
 A claim without `subjects`, as an older build sends, never loses by subject. Upgrade every runner
 together, or an older one can start a task a newer one refused.
@@ -186,8 +191,8 @@ The owner publishes each task's hold, with the task's generation, whenever eithe
 An `ended` hold also says how the task ended, in `outcome`: `done`, `failed`, `workflow` when its
 workflow dropped it, `person` when a person dropped it with `priory cancel` or a hold's drop, or
 `moved` when another runner took its key. Its `by` says who decided: `person`, or the workflow and
-step. Every runner keeps the last outcome of each key, so a later request of the same subject
-settles on any runner (see [Subjects](../intake/task-requests.md#subjects)).
+step. Every runner keeps the last outcome of each key, so a later pick of the same subject and
+workflow settles on any runner (see [Subjects](../intake/task-requests.md#subjects)).
 
 Each daemon publishes `priory.runner.alive` once a minute. A runner's lease ends 30 minutes after
 its last alive message. Lease times compare message times in log order, never a reader's clock, so

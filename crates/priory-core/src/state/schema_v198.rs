@@ -96,8 +96,9 @@ pub(super) const SCHEMA_203: &str = "CREATE TABLE IF NOT EXISTS abbot_states (
 PRAGMA user_version = 203;
 ";
 
-// The tracker items each task here and each runner's claim is about, and how and when each
-// claim's task ended, so a second request of one subject joins or settles under any key.
+// The tracker items each task here and each runner's claim is about, with the claim's workflow,
+// and how and when each claim's task ended, so a second request of one subject and workflow joins
+// or settles under any key.
 pub(super) const SCHEMA_204: &str = "CREATE TABLE IF NOT EXISTS task_subjects (
   task    INTEGER NOT NULL,
   subject TEXT NOT NULL,
@@ -105,8 +106,9 @@ pub(super) const SCHEMA_204: &str = "CREATE TABLE IF NOT EXISTS task_subjects (
 );
 CREATE INDEX IF NOT EXISTS task_subjects_by_subject ON task_subjects (subject);
 CREATE TABLE IF NOT EXISTS claim_subjects (
-  key     TEXT NOT NULL,
-  subject TEXT NOT NULL,
+  key      TEXT NOT NULL,
+  subject  TEXT NOT NULL,
+  workflow TEXT,
   PRIMARY KEY (key, subject)
 );
 CREATE INDEX IF NOT EXISTS claim_subjects_by_subject ON claim_subjects (subject);

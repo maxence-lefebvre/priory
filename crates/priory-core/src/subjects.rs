@@ -1,6 +1,8 @@
-//! One subject, one active task. A task request's `subjects` name the tracker items it is about,
-//! such as `linear:ENG-7`: a second request of one subject joins the active task under any key,
-//! and a repeat of a subject whose last task ended done settles with no run.
+//! One subject, one active task per workflow. A task request's `subjects` name the tracker items
+//! it is about, such as `linear:ENG-7`: a second request of one subject and workflow joins the
+//! active task under any key. A repeat that brings nothing new settles with no run once its last
+//! task ended done: a pool's refill of an item after its issue left the view, or a CLI request with
+//! the key and text of the last one.
 
 use crate::state::Task;
 use herdr_bus::Message;
@@ -32,47 +34,60 @@ pub(crate) fn created(tx: &Transaction, task: i64, subjects: &[String]) -> rusql
     Ok(())
 }
 
-/// The active task here about any of `subjects`, with the subject and the task's key.
+/// The workflow a task request's message `data` names.
+pub(crate) fn workflow(data: &Value) -> &str {
+    data["workflow"].as_str().unwrap_or_default()
+}
+
+/// The active task here of `workflow` about any of `subjects`, with the subject and the task's key.
 pub(crate) fn active(
     tx: &Connection,
     subjects: &[String],
+    workflow: &str,
 ) -> rusqlite::Result<Option<(Task, String, String)>> {
     let subjects = serde_json::to_string(subjects).expect("subjects serialize");
     tx.query_row(
         "SELECT tasks.id, task_subjects.subject, tasks.key FROM task_subjects
          JOIN tasks ON tasks.id = task_subjects.task
          WHERE task_subjects.subject IN (SELECT value FROM json_each(?1))
-           AND tasks.state NOT IN ('done', 'failed', 'dropped')
+           AND tasks.workflow = ?2 AND tasks.state NOT IN ('done', 'failed', 'dropped')
          ORDER BY tasks.id LIMIT 1",
-        [subjects],
+        params![subjects, workflow],
         |row| Ok((Task { id: row.get(0)? }, row.get(1)?, row.get(2)?)),
     )
     .optional()
 }
 
-/// The claim of another key that has not ended and holds any of `subjects`: its key, runner and
-/// the subject, as `refused: <subject> is active as <key>` names them.
+/// The claim of another key of `workflow` that has not ended and holds any of `subjects`: its
+/// key, runner and the subject, as `waiting: <subject> is active as <key>` names them.
 pub(crate) fn claimed(
     tx: &Connection,
     key: &str,
     subjects: &[String],
+    workflow: &str,
 ) -> rusqlite::Result<Option<(String, String, String)>> {
     let subjects = serde_json::to_string(subjects).expect("subjects serialize");
     tx.query_row(
         "SELECT claims.key, claims.runner, claim_subjects.subject FROM claim_subjects
          JOIN claims ON claims.key = claim_subjects.key
          WHERE claim_subjects.subject IN (SELECT value FROM json_each(?1))
-           AND claims.key != ?2 AND claims.hold != 'ended'
+           AND claim_subjects.workflow = ?3 AND claims.key != ?2 AND claims.hold != 'ended'
          ORDER BY claims.won LIMIT 1",
-        params![subjects, key],
+        params![subjects, key, workflow],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )
     .optional()
 }
 
+/// Why a request waits for another key's claim of its subject: until that claim ends, the runner
+/// with its task joins the request, else every runner offers it again.
+pub(crate) fn waiting(subject: &str, key: &str) -> String {
+    format!("waiting: {subject} is active as {key}")
+}
+
 /// Whether a fresh claim of `key` for `request`, its message `data`, loses to an earlier claim of
-/// another key about one of its subjects. Every runner reads the claims in one order, so all agree;
-/// each records the request as refused with the active key.
+/// another key about one of its subjects in the request's workflow. Every runner reads the claims
+/// in one order, so all agree; each records the request as waiting for the active key.
 pub(crate) fn loses(
     tx: &Transaction,
     key: &str,
@@ -86,15 +101,40 @@ pub(crate) fn loses(
         .filter_map(Value::as_str)
         .map(str::to_owned)
         .collect();
-    let Some((active, _, subject)) = claimed(tx, key, &subjects)? else {
+    let workflow: Option<String> = tx
+        .query_row(
+            "SELECT json_extract(data, '$.workflow') FROM inbox WHERE id = ?1",
+            [request],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    let Some((active, _, subject)) =
+        claimed(tx, key, &subjects, workflow.as_deref().unwrap_or_default())?
+    else {
         return Ok(false);
     };
     tx.execute(
-        "UPDATE inbox SET outcome = 'refused', reason = ?2
+        "UPDATE inbox SET outcome = 'elsewhere', reason = ?2
          WHERE id = ?1 AND outcome IN ('claiming', 'unaccepted', 'elsewhere')",
-        params![request, format!("refused: {subject} is active as {active}")],
+        params![request, waiting(&subject, &active)],
     )?;
     Ok(true)
+}
+
+/// Offers again each request that waits for a claim of its subject that has ended, and returns how
+/// many: no runner joined it, so it goes back to the requests that wait for a claim.
+pub(crate) fn reoffer(tx: &Transaction) -> rusqlite::Result<usize> {
+    tx.execute(
+        "UPDATE inbox SET outcome = 'unaccepted', reason = NULL
+         WHERE outcome = 'elsewhere' AND reason LIKE 'waiting: % is active as %'
+           AND NOT EXISTS (SELECT 1 FROM claims
+             JOIN claim_subjects ON claim_subjects.key = claims.key
+             WHERE claims.hold != 'ended'
+               AND inbox.reason = 'waiting: ' || claim_subjects.subject || ' is active as '
+                 || claims.key)",
+        [],
+    )
 }
 
 /// Keeps how a claim's task ended, from an `ended` hold message's `data`. A settled repeat keeps
@@ -131,8 +171,9 @@ pub(crate) fn won(tx: &Transaction, key: &str, data: &Value) -> rusqlite::Result
     tx.execute("DELETE FROM claim_subjects WHERE key = ?1", [key])?;
     for subject in subjects.iter().filter_map(Value::as_str) {
         tx.execute(
-            "INSERT OR IGNORE INTO claim_subjects (key, subject) VALUES (?1, ?2)",
-            params![key, subject],
+            "INSERT OR IGNORE INTO claim_subjects (key, subject, workflow) VALUES (?1, ?2,
+               (SELECT json_extract(data, '$.workflow') FROM inbox WHERE id = ?3))",
+            params![key, subject, data["request"].as_str()],
         )?;
     }
     Ok(())
@@ -142,7 +183,14 @@ pub(crate) fn won(tx: &Transaction, key: &str, data: &Value) -> rusqlite::Result
 /// `moved` for a drop because another runner took its key, else `workflow`.
 pub(crate) fn outcome(state: &str, reason: Option<&str>) -> &'static str {
     let reason = reason.unwrap_or_default();
-    let by_person = ["cancelled from the desk", "dropped by a person"];
+    // A drop because a person moved or closed the issue, or removed the review request, is theirs.
+    let by_person = [
+        "cancelled from the desk",
+        "dropped by a person",
+        "dropped: its issue ",
+        "duplicate: a person moved ",
+        "review request removed",
+    ];
     let moved = [
         "given to runner",
         "moved to runner",
@@ -182,44 +230,104 @@ pub(crate) fn ended(tx: &Connection, task: i64) -> rusqlite::Result<(&'static st
 
 const SETTLED: &str = "settled: ";
 
-/// The last end of any of `subjects`, here or on another runner, when it settles a repeat: done,
-/// or dropped by its workflow. A settled repeat is not an end of its own.
-pub(crate) fn settles(tx: &Connection, subjects: &[String]) -> rusqlite::Result<Option<String>> {
+/// Whether the picked request whose message `data` this is refills its pool after its issue
+/// left the view: its source is an `issue.left` event, which brings no new transition.
+fn refill(tx: &Connection, data: &Value) -> rusqlite::Result<bool> {
+    let kind: Option<String> = tx
+        .query_row(
+            "SELECT type FROM inbox WHERE id = ?1",
+            [data["source"].as_str().unwrap_or_default()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(kind.is_some_and(|kind| kind.ends_with(".issue.left")))
+}
+
+/// One end of a task: its subject, key, state, reason and when it changed.
+type End = (String, String, String, Option<String>, Option<String>);
+
+/// The last end of any of `subjects` in `workflow`, here or on another runner. A settled repeat is
+/// not an end of its own.
+fn subject_ends(
+    tx: &Connection,
+    subjects: &[String],
+    workflow: &str,
+) -> rusqlite::Result<Vec<End>> {
     if subjects.is_empty() {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     let subjects = serde_json::to_string(subjects).expect("subjects serialize");
-    let ends = tx
-        .prepare(
-            "SELECT subject, key, state, reason, changed FROM (
-               SELECT task_subjects.subject, tasks.key, tasks.state, tasks.reason, tasks.changed
-               FROM task_subjects JOIN tasks ON tasks.id = task_subjects.task
-               WHERE task_subjects.subject IN (SELECT value FROM json_each(?1))
-                 AND tasks.state IN ('done', 'failed', 'dropped')
-                 AND coalesce(tasks.reason, '') NOT LIKE 'settled: %'
-               UNION ALL
-               SELECT claim_subjects.subject, claims.key,
-                 CASE ends.outcome WHEN 'done' THEN 'done' WHEN 'failed' THEN 'failed'
-                   ELSE 'dropped' END,
-                 CASE ends.outcome WHEN 'person' THEN 'dropped by a person'
-                   WHEN 'moved' THEN 'moved to runner' END,
-                 ends.ended
-               FROM claim_subjects JOIN claims ON claims.key = claim_subjects.key
-                 JOIN claim_ends AS ends ON ends.key = claims.key
-               WHERE claim_subjects.subject IN (SELECT value FROM json_each(?1))
-                 AND claims.hold = 'ended')
-             ORDER BY changed DESC LIMIT 1",
-        )?
-        .query_map([subjects], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, Option<String>>(3)?,
-                row.get::<_, Option<String>>(4)?,
-            ))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    tx.prepare(
+        "SELECT subject, key, state, reason, changed FROM (
+           SELECT task_subjects.subject, tasks.key, tasks.state, tasks.reason, tasks.changed
+           FROM task_subjects JOIN tasks ON tasks.id = task_subjects.task
+           WHERE task_subjects.subject IN (SELECT value FROM json_each(?1))
+             AND tasks.workflow = ?2 AND tasks.state IN ('done', 'failed', 'dropped')
+             AND coalesce(tasks.reason, '') NOT LIKE 'settled: %'
+           UNION ALL
+           SELECT claim_subjects.subject, claims.key,
+             CASE ends.outcome WHEN 'done' THEN 'done' WHEN 'failed' THEN 'failed'
+               ELSE 'dropped' END,
+             CASE ends.outcome WHEN 'person' THEN 'dropped by a person'
+               WHEN 'moved' THEN 'moved to runner' END,
+             ends.ended
+           FROM claim_subjects JOIN claims ON claims.key = claim_subjects.key
+             JOIN claim_ends AS ends ON ends.key = claims.key
+           WHERE claim_subjects.subject IN (SELECT value FROM json_each(?1))
+             AND claim_subjects.workflow = ?2 AND claims.hold = 'ended')
+         ORDER BY changed DESC LIMIT 1",
+    )?
+    .query_map(params![subjects, workflow], end)?
+    .collect()
+}
+
+/// The last end here of a task of the CLI request `new`'s key and workflow, when its source asked
+/// for the same text. A settled repeat is not an end of its own.
+fn cli_ends(tx: &Connection, new: &crate::route::NewTask) -> rusqlite::Result<Vec<End>> {
+    tx.prepare(
+        "SELECT ?1, tasks.key, tasks.state, tasks.reason, tasks.changed
+         FROM tasks LEFT JOIN inbox AS source ON source.id = tasks.source
+         WHERE tasks.key = ?1 AND tasks.workflow = ?2
+           AND tasks.state IN ('done', 'failed', 'dropped')
+           AND coalesce(tasks.reason, '') NOT LIKE 'settled: %'
+           AND json_extract(source.data, '$.text') IS
+             (SELECT json_extract(data, '$.text') FROM inbox WHERE id = ?3)
+           AND tasks.id = (SELECT max(id) FROM tasks AS last WHERE last.key = ?1
+             AND last.workflow = ?2 AND last.state IN ('done', 'failed', 'dropped')
+             AND coalesce(last.reason, '') NOT LIKE 'settled: %')",
+    )?
+    .query_map(params![new.key, new.workflow, new.source], end)?
+    .collect()
+}
+
+fn end(row: &rusqlite::Row) -> rusqlite::Result<End> {
+    Ok((
+        row.get(0)?,
+        row.get(1)?,
+        row.get(2)?,
+        row.get(3)?,
+        row.get(4)?,
+    ))
+}
+
+/// Why the new task `new`, from the request `message`, settles with no run: its request brings
+/// nothing new and the last task it repeats, of the same workflow, ended done or was dropped by its
+/// workflow. A pool's refill after its issue left the view repeats the last end of its subjects,
+/// here or on another runner; a CLI request repeats the last task here of its key with its text. A
+/// trigger's own event, a fresh pick, and `priory request --again` always run.
+pub(crate) fn settles(
+    tx: &Connection,
+    message: &Message,
+    new: &crate::route::NewTask,
+) -> rusqlite::Result<Option<String>> {
+    if new.again {
+        return Ok(None);
+    }
+    let ends = match (message.data["picked"] == true, new.trigger.as_str()) {
+        (true, _) if refill(tx, &message.data)? => subject_ends(tx, &new.subjects, &new.workflow)?,
+        (false, priory_intake::request::TRIGGER) => cli_ends(tx, new)?,
+        _ => Vec::new(),
+    };
     let Some((subject, key, state, reason, changed)) = ends.into_iter().next() else {
         return Ok(None);
     };
@@ -235,4 +343,25 @@ pub(crate) fn settles(tx: &Connection, subjects: &[String]) -> rusqlite::Result<
     Ok(Some(format!(
         "{SETTLED}{subject} ended {how} as {key} on {date}"
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::outcome;
+
+    #[test]
+    fn a_drop_for_a_persons_move_close_or_removed_review_is_theirs_and_settles_nothing() {
+        for reason in [
+            "cancelled from the desk",
+            "dropped by a person",
+            "dropped: its issue ENG-7 moved to Canceled",
+            "dropped: its issue ENG-7 was already Done",
+            "duplicate: a person moved ENG-7 to In Progress",
+            "review request removed",
+        ] {
+            assert_eq!(outcome("dropped", Some(reason)), "person", "{reason}");
+        }
+        assert_eq!(outcome("dropped", Some("triage: noise")), "workflow");
+        assert_eq!(outcome("dropped", Some("moved to runner server")), "moved");
+    }
 }

@@ -190,6 +190,7 @@ fn dropped(tx: &Transaction, request: &str) -> rusqlite::Result<()> {
                AND later.seq > (SELECT seq FROM inbox WHERE id = ?1))",
         [request, TASK_REQUESTED],
     )?;
+    crate::subjects::reoffer(tx)?;
     tx.execute(
         "UPDATE inbox SET outcome = 'dropped' WHERE id = ?1 AND type = ?2
            AND outcome IN ('deciding', 'decided', 'claiming', 'elsewhere', 'unaccepted')",
