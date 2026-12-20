@@ -143,19 +143,7 @@ impl Setup {
 
     /// Task `id` of Lookout in `state`: a wake, or a worker, which `priory add` starts as `cli`.
     fn task(&self, id: i64, worker: bool, state: &str) {
-        let (workflow, step, trigger) = match worker {
-            true => ("implement", "implement", "cli"),
-            false => ("wake", "triage", "alerts"),
-        };
-        self.db()
-            .execute(
-                "INSERT INTO tasks (id, key, workflow, step, state, band, lane, lane_derived, trigger,
-                   source, entered, labels)
-                 VALUES (?1, 'task-' || ?1, ?2, ?3, ?4, 'today', 'me/lookout', 0, ?5, 's', ?6,
-                   '{\"abbot\":\"lookout\"}')",
-                rusqlite::params![id, workflow, step, state, trigger, NOW],
-            )
-            .unwrap();
+        queue(&self.db(), id, worker, state);
     }
 
     /// A model step of task `task`, `ago` minutes before `NOW`, that spent `dollars`.
@@ -249,10 +237,35 @@ impl Setup {
         listed["abbots"][0].clone()
     }
 
+    fn running(&mut self) -> bool {
+        let daemon = self.daemon.as_mut().expect("a daemon was started");
+        daemon.try_wait().unwrap().is_none()
+    }
+
+    fn log(&self) -> String {
+        fs::read_to_string(self.dir.join("daemon.log")).unwrap()
+    }
+
     fn answer(&self, ask: i64, answer: &str) {
         let ask = ask.to_string();
         self.ok(NOW, &["answer", "--revision", "1", &ask, answer]);
     }
+}
+
+/// Task `id` of Lookout in `state` in `db`: a wake, or a worker, which `priory add` starts as `cli`.
+fn queue(db: &rusqlite::Connection, id: i64, worker: bool, state: &str) {
+    let (workflow, step, trigger) = match worker {
+        true => ("implement", "implement", "cli"),
+        false => ("wake", "triage", "alerts"),
+    };
+    db.execute(
+        "INSERT INTO tasks (id, key, workflow, step, state, band, lane, lane_derived, trigger,
+               source, entered, labels)
+             VALUES (?1, 'task-' || ?1, ?2, ?3, ?4, 'today', 'me/lookout', 0, ?5, 's', ?6,
+               '{\"abbot\":\"lookout\"}')",
+        rusqlite::params![id, workflow, step, state, trigger, NOW],
+    )
+    .unwrap();
 }
 
 impl Drop for Setup {
@@ -610,4 +623,44 @@ fn a_file_an_early_build_of_schema_201_wrote_migrates_and_trips_the_breaker() {
         .collect::<Result<_, _>>()
         .unwrap();
     assert_eq!(indexes.len(), 3, "{indexes:?}");
+}
+
+/// Holds the state's write lock from another connection for `held`, with wake 10 queued under it.
+fn hold(setup: &Setup, held: Duration) -> std::thread::JoinHandle<()> {
+    let db = setup.db();
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    queue(&db, 10, false, "queued");
+    std::thread::spawn(move || {
+        std::thread::sleep(held);
+        db.execute_batch("COMMIT").unwrap();
+    })
+}
+
+#[test]
+fn a_write_held_within_the_busy_timeout_delays_the_daemon_and_an_answer_and_loses_neither() {
+    let mut setup = burst("held-write");
+    let asks = setup.asks();
+
+    let holder = hold(&setup, Duration::from_secs(2));
+    setup.answer(asks[0].0, "resume");
+    holder.join().unwrap();
+
+    setup.until(10, released);
+    setup.until(3, released);
+    assert!(setup.asks().is_empty());
+    assert!(setup.running(), "{}", setup.log());
+}
+
+#[test]
+fn a_write_held_past_the_busy_timeout_leaves_the_daemon_running() {
+    let mut setup = burst("held-past-timeout");
+    let asks = setup.asks();
+
+    hold(&setup, Duration::from_secs(7)).join().unwrap();
+
+    assert!(setup.running(), "{}", setup.log());
+    assert!(setup.log().contains("the state is busy"), "{}", setup.log());
+    setup.answer(asks[0].0, "resume");
+    setup.until(10, released);
+    assert!(setup.asks().is_empty());
 }

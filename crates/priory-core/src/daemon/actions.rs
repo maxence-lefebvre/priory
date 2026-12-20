@@ -450,25 +450,27 @@ pub(super) fn outputs_of(home: &Path, id: i64) -> (std::path::PathBuf, std::path
 }
 
 /// Records each `run` command that ended and moves its task. A command whose task left its step, as
-/// a cancel does, is killed. Returns the commands still running.
+/// a cancel does, is killed. `commands` keeps those still running.
 pub(super) fn run_commands(
     db: &mut Connection,
     trace: &Trace,
     home: &Path,
-    commands: Vec<(i64, Script)>,
-) -> Result<Vec<(i64, Script)>, Error> {
-    let mut still = Vec::new();
-    for (id, mut command) in commands {
+    commands: &mut Vec<(i64, Script)>,
+) -> Result<(), Error> {
+    let mut index = 0;
+    while let Some((id, command)) = commands.get_mut(index) {
+        let id = *id;
         if !state::command_wanted(db, id)? {
             script::kill(command.pid());
         }
-        match command.poll() {
-            Some((status, stdout)) => {
-                let stderr = script::collect(&outputs_of(home, id).1);
-                tools::ran(db, trace, id, &status, &stdout, &stderr)?;
-            }
-            None => still.push((id, command)),
-        }
+        let Some((status, stdout)) = command.poll() else {
+            index += 1;
+            continue;
+        };
+        let stderr = script::collect(&outputs_of(home, id).1);
+        // Kept until recorded, so a turn the busy state fails records it on the next.
+        tools::ran(db, trace, id, &status, &stdout, &stderr)?;
+        commands.remove(index);
     }
-    Ok(still)
+    Ok(())
 }
