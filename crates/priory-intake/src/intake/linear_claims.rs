@@ -1,5 +1,5 @@
-//! Who else works on an issue a keep-busy task holds: a person who started it, and the open pull
-//! requests linked to it. See `docs/daemon/runs.md#keep-busy`.
+//! Who else works on an issue a task holds: a person who started it, the open pull requests linked
+//! to it, and its state. See `docs/daemon/runs.md#keep-busy`.
 
 use super::linear::{KEY, graphql_within};
 use serde_json::{Value, json};
@@ -23,6 +23,24 @@ pub struct Claims {
     pub started: Option<Started>,
     /// The GitHub pull requests linked to it that Linear says are open.
     pub pull_requests: Vec<Linked>,
+    /// Its workflow state, when Linear sent one.
+    pub state: Option<State>,
+}
+
+/// A Linear workflow state.
+#[derive(Debug, PartialEq)]
+pub struct State {
+    /// Its name, such as Done.
+    pub name: String,
+    /// Its type, such as `started` or `completed`.
+    pub kind: String,
+}
+
+impl State {
+    /// Whether the state closes the issue: Linear's `completed` and `canceled` types.
+    pub fn closes(&self) -> bool {
+        ["completed", "canceled"].contains(&self.kind.as_str())
+    }
 }
 
 /// An open GitHub pull request linked to an issue.
@@ -60,9 +78,17 @@ fn read(data: &Value) -> Claims {
             })
         })
         .collect();
+    let state = &issue["state"];
     Claims {
         started: started_by_a_person(data),
         pull_requests,
+        state: state["name"]
+            .as_str()
+            .zip(state["type"].as_str())
+            .map(|(name, kind)| State {
+                name: name.to_owned(),
+                kind: kind.to_owned(),
+            }),
     }
 }
 
@@ -223,6 +249,10 @@ mod tests {
                         branch: None,
                     },
                 ],
+                state: Some(State {
+                    name: "In Progress".into(),
+                    kind: "unstarted".into(),
+                }),
             }
         );
     }
@@ -251,6 +281,27 @@ mod tests {
             .map(|pull| pull.resource.as_str())
             .collect();
         assert_eq!(open, ["github:acme/app#5", "github:acme/app#6"]);
+    }
+
+    #[test]
+    fn the_state_is_read_and_only_completed_and_canceled_close_the_issue() {
+        for (kind, closes) in [
+            ("completed", true),
+            ("canceled", true),
+            ("started", false),
+            ("unstarted", false),
+            ("backlog", false),
+        ] {
+            let state = read(&answer(kind, json!([]), json!([]))).state.unwrap();
+            assert_eq!(
+                (state.name.as_str(), state.closes()),
+                ("In Progress", closes),
+                "{kind}"
+            );
+        }
+        let mut nameless = answer("completed", json!([]), json!([]));
+        nameless["issue"]["state"]["name"] = Value::Null;
+        assert_eq!(read(&nameless).state, None);
     }
 
     proptest! {
