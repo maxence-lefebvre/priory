@@ -1930,6 +1930,129 @@ A runner applied or refused an action that another machine sent to one of its ta
 }
 ```
 
+### `priory.report.posted`
+
+A runner posts one of its tasks' [reports](../daemon/reports.md) each time the report's revision
+moves: a write by its agent, a pick or a comment verb. Every other machine keeps the post with the
+highest `revision` per runner and task, and lists it as `<runner>:<task>`. On a first tick after
+the upgrade, a runner posts each report written in the last 30 days. See
+[runners.md](../daemon/runners.md#every-runners-reports). Subject: the task's key.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that holds the report |
+| `task` | integer | The report's task, by its number on that runner |
+| `key` | string | The task's key |
+| `revision` | integer | The report's revision, raised by each write, pick and comment verb |
+| `written` | integer | The revision its agent wrote last, which a pick on an open option may name |
+| `put` | string | When its agent wrote it last |
+| `report` | object, optional | The report as `priory report show --json` prints it on that runner, with each row's threads. Its `sections` are empty when `cut` is set. A report over 60 KB comes in parts instead |
+| `cut` | integer, optional | The report's size in bytes, when it is over 512 KB: the post then carries no sections |
+| `part` | integer, optional | For a report over 60 KB: this post's place among its parts, from 0 |
+| `parts` | integer, optional | For a report over 60 KB: how many posts its revision takes. A machine shows the revision once it has them all, and the older revision until then |
+| `body` | string, optional | For a report over 60 KB: this part of the report's JSON text. The parts, joined in order, are the report |
+
+```json
+{
+  "runner": "desktop",
+  "task": 41,
+  "key": "schedule:bonjour",
+  "revision": 3,
+  "written": 1,
+  "put": "2026-11-21T07:00:40.512Z",
+  "report": {
+    "date": "2026-11-21",
+    "since": "2026-11-20T18:00:00+01:00",
+    "greeting": "Good morning",
+    "sections": [],
+    "task": 41,
+    "revision": 3
+  }
+}
+```
+
+### `priory.report.picked`
+
+A person on another machine picked an option on a runner's report, with `priory report pick` or
+`POST /api/reports/pick`. Only that runner applies it, with the checks of the local pick, and says
+what became of it in `priory.report.applied`. Subject: `<runner>:<task>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that holds the report |
+| `task` | integer | The report's task, by its number on that runner |
+| `pick` | string | The pick's id |
+| `option` | string | The option picked |
+| `expected` | integer | The report's revision the person saw |
+| `by` | string | `cli` or `serve` |
+| `submission` | UUID string | The message's own `id`, which `priory.report.applied` names |
+
+```json
+{
+  "runner": "desktop",
+  "task": 41,
+  "pick": "2026-11-21_errors_err-101",
+  "option": "Take",
+  "expected": 3,
+  "by": "serve",
+  "submission": "0196f1c7-5f60-7182-9d3e-4f5a6b7c8d9e"
+}
+```
+
+### `priory.report.commented`
+
+A person on another machine commented on a row of a runner's report, or replied in, resolved or
+reopened one of its threads. Only that runner applies it, with the checks of the same local verb,
+and says what became of it in `priory.report.applied`. Subject: `<runner>:<task>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that holds the report |
+| `task` | integer | The report's task, by its number on that runner |
+| `comment` | `comment`, `reply`, `resolve` or `reopen` | The verb |
+| `on` | string | The row's id or key for `comment`, else the comment's number on that runner |
+| `text` | string, optional | The text of a comment or a reply |
+| `expected` | integer, optional | The report's revision the person saw, for `comment` |
+| `by` | string | `cli` or `serve` |
+| `submission` | UUID string | The message's own `id`, which `priory.report.applied` names |
+
+```json
+{
+  "runner": "desktop",
+  "task": 41,
+  "comment": "comment",
+  "on": "err-101",
+  "text": "Check the release branch first",
+  "expected": 4,
+  "by": "cli",
+  "submission": "0196f1c8-6071-7293-ae4f-5a6b7c8d9e0f"
+}
+```
+
+### `priory.report.applied`
+
+A runner applied or refused a pick or comment verb that another machine sent to one of its
+reports. Subject: `<runner>:<task>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that holds the report |
+| `task` | integer | The report's task the write named |
+| `submission` | UUID string | The `submission` of the pick or comment verb |
+| `outcome` | `applied` or `refused` | What became of it |
+| `line` | string, optional | What the local verb prints, once applied |
+| `why` | string, optional | Why it was refused, as the local verb says it |
+
+```json
+{
+  "runner": "desktop",
+  "task": 41,
+  "submission": "0196f1c7-5f60-7182-9d3e-4f5a6b7c8d9e",
+  "outcome": "applied",
+  "line": "pick 2026-11-21_errors_err-101 is Take at revision 4"
+}
+```
+
 ### `priory.task.dropped`
 
 A person dropped the requests of a key that no runner claimed, with `priory cancel [DIR] KEY`. Every

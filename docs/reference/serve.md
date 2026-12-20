@@ -39,9 +39,9 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/request` | | what the web view's Add prefills: `workflow` and `band`, the [`[request]`](factory.md#request) defaults, each `null` when unset; `workflows`, the names of its [requestable](workflows.md#top-level-keys) workflows, sorted; `opted_out`, the names of its other workflows, sorted; and `bands`, its bands in order |
 | `/api/links` | `priory links --json` | an object: [Links](#links) |
 | `/api/flows` | `priory flows --json` | an object: [Flows](#flows) |
-| `/api/reports` | `priory report list --json` | `reports`: each task's report as `task`, `date`, `greeting` and `put`, newest first |
-| `/api/reports/latest` | `priory report show --json` | the [report](#report) written last. With no report yet it answers `200` with `report` set to `null` and the state's `revision`, where `priory report show` fails; the web view draws an empty Reports panel |
-| `/api/reports/{task}` | `priory report show TASK --json` | the task's [report](#report) |
+| `/api/reports` | `priory report list --json` | `reports`: each task's report on any runner as `task`, `date`, `greeting`, `put`, `runner` and `key`, newest first. A report of this machine has its task's number as `task` and null `runner` and `key`; another runner's has `<runner>:<number>`. See [runners.md](../daemon/runners.md#every-runners-reports) |
+| `/api/reports/latest` | `priory report show --json` | the [report](#report) written last on any runner, this machine's on a tie. With no report yet it answers `200` with `report` set to `null` and the state's `revision`, where `priory report show` fails; the web view draws an empty Reports panel |
+| `/api/reports/{task}` | `priory report show TASK --json` | the task's [report](#report). `task` is a number of this machine, or `<runner>:<number>` for another runner's report |
 | `/api/usage` | | `accounts`: the daemon's Claude account with its plan windows against the factory's usage caps. See [Usage](#usage) |
 | `/api/costs?since=WINDOW&by=SPLIT` | `priory costs --json --since WINDOW --by SPLIT` | an object: [Costs](#costs) |
 | `/api/grades?since=WINDOW` | `priory grades --json --since WINDOW` | an object: [Grades](#grades) |
@@ -85,7 +85,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `POST /api/autopilot/off` | `priory autopilot off` | `{"ok", "untold"}`. See [Writes](#writes) |
 | `POST /api/push/subscribe`, `POST /api/push/unsubscribe` | | See [Notifications](#notifications) |
 | `POST /api/batches/{id}/edit` | `priory batch edit ID --expected N ...` | as above |
-| `POST /api/reports/pick` | `priory report pick PICK OPTION --expected N` | `{"ok": "<what the CLI prints>"}` |
+| `POST /api/reports/pick` | `priory report pick PICK OPTION --expected N [--task TASK]` | `{"ok": "<what the CLI prints>"}`, or `202` `{"sent", "submission"}` on another runner's report |
 | `POST /api/reports/comment` | `priory report comment ROW --expected N TEXT` | as above |
 | `POST /api/reports/reply` | `priory report reply COMMENT TEXT` | as above |
 | `POST /api/reports/resolve` | `priory report resolve COMMENT` | as above |
@@ -235,10 +235,10 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | `POST /api/inbox/{seq}/read` | `{}`: marks the report read, so its row leaves the desk. A sequence number that is not a report gets `422` |
 | `POST /api/abbots/{id}/say` | `text`, a string that is not blank: a person's message to the abbot, as `priory abbot say ID TEXT`, and optionally `key`, a random (version 4) UUID the client picks once per message. The server publishes it on the factory's log itself, so it needs no daemon. With `key`, the `heard` entry's id is `key`, so a retry of the same message is the same message: a `key` this machine already holds publishes nothing and answers the same `heard`. It answers `{"ok": "<what the CLI prints>", "heard": "<id>"}`, where `heard` is the id of the `heard` entry the abbot's journal lists once a runner applies the message. An unknown abbot gets `404`, a blank text, a `key` of another UUID version or an abbot with no message trigger `400`, and a log that cannot be reached `500`. See [abbots.md](abbots.md#messages) |
 | `POST /api/memories/{id}/accept`, `POST /api/memories/{id}/drop` | `{}`. The server publishes the verdict on the factory's log itself, as the CLI does, so it needs no daemon; every runner's daemon applies it as it reads the log, and the candidate stays on the desk until then. `drop` of an accepted candidate retires it. A candidate this runner never read gets `404`, one not on the log yet or already decided `409`, and a log that cannot be reached `503`. A publish that failed gets `504`: the log may hold the verdict, so read the candidates before you retry. See [memories.md](memories.md#candidates) |
-| `POST /api/reports/pick` | `pick`, the pick's id, `option`, one of its options, and `revision`, the report's revision the client showed |
+| `POST /api/reports/pick` | `pick`, the pick's id, `option`, one of its options, `revision`, the report's revision the client showed, and optionally `report`, the report's `task` as a string. Each report verb takes `report`. Name the report with it whenever the client knows it. Ids are unique on one machine only, so without it, a pick or row on reports of more than one machine gets `422` |
 | `POST /api/reports/comment` | `row`, the row's id, `text`, a string, and `revision`, the report's revision the client showed. A comment verb takes `text` only with `comment` and `reply`, and `revision` only with `comment` |
-| `POST /api/reports/reply` | `comment`, an integer, and `text`, a string |
-| `POST /api/reports/resolve`, `POST /api/reports/reopen` | `comment`, an integer |
+| `POST /api/reports/reply` | `comment`, an integer, or `<runner>:<id>` for a comment on another runner's report, and `text`, a string |
+| `POST /api/reports/resolve`, `POST /api/reports/reopen` | `comment`, an integer, or `<runner>:<id>` as for `reply` |
 | `POST /api/push/subscribe` | the browser's `PushSubscription.toJSON()`: `endpoint`, a string, `keys`, an object of `p256dh` and `auth`, base64url strings, and optionally `expirationTime`, which is ignored, and `kinds`, an object of booleans. An unknown kind gets `400`. See [Notifications](#notifications) |
 | `POST /api/push/unsubscribe` | `endpoint`, a string |
 | `POST /api/todos` | `text`, one line, then optionally `band`, one of the factory's bands, and `due`, an RFC 3339 time, as `priory todo add`. The reply's `ok` is the new to-do's id |
@@ -282,7 +282,7 @@ curl -X POST http://127.0.0.1:7340/api/asks/42/answer -H "Authorization: Bearer 
 | Reply | When |
 | ----- | ---- |
 | `200` `{"ok": "ask 42 answered"}` | The daemon applied it |
-| `202` `{"sent": "desktop", "submission": "<id>"}` | For another runner's ask or task: the write is on the log for that runner, which applies it when it reads it. `submission` names it in the ask's or task's `submissions` |
+| `202` `{"sent": "desktop", "submission": "<id>"}` | For another runner's ask or task: the write is on the log for that runner, which applies it when it reads it. `submission` names it in the ask's or task's `submissions`. For another runner's report: the pick or comment verb is on the log for that runner, which applies it or refuses it when it reads it. The server waits for neither: an applied write shows as the report's next revision |
 | `200` `{"key": "cli:2026-11-20-1", "id": 7, "outcome": "created"}` | For `/api/request`: the daemon published the request and task `id` holds `key`. `id` is `null` when no task took the key. `outcome` is `created` for a new task; `said` when the text joined an active task that hears it now, or that shows it on its open step's ask; `kept` when it joined a task with no run yet, which reads it in its first prompt; `null` while the log has not handed the request back |
 | `200` `{"key": "cli:2026-11-20-1", "id": null, "outcome": "published"}` | For `/api/request` on a [view-only daemon](../daemon/runners.md#a-machine-that-only-views): the daemon published the request, and the runner whose filters accept it claims it. `reason`, such as `no runner accepts it until 18:00`, says when no runner accepts it yet |
 | `409` `{"error", "ask"}` | The ask's revision is no longer the one sent, or it was answered, dismissed or withdrawn. `ask` is its current state |
@@ -1273,7 +1273,9 @@ The report a workflow wrote, in the shape of `docs/schemas/report.json`, with tw
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `task` | integer | The task that wrote it |
+| `task` | integer or string | The task that wrote it: its number, or `<runner>:<number>` for another runner's report |
+| `runner`, `key` | string | Only on another runner's report: that runner, and the task's key |
+| `cut` | integer | Only on another runner's report over 512 KB, too big for the log: its size in bytes. Its `sections` are then empty, and only its runner shows them |
 | `revision` | integer | Raised by each write, pick and comment verb; `priory report pick --expected` and `priory report comment --expected` take it |
 | `date`, `since`, `greeting` | string | As written |
 | `sections` | array | In the order written. Each row's `comments` holds its threads, as [reports.md](../daemon/reports.md#comment-on-a-row) shows |

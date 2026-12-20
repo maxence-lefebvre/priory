@@ -136,3 +136,55 @@ pub(super) const SCHEMA_206: &str =
 CREATE INDEX IF NOT EXISTS tasks_by_abbot ON tasks (json_extract(labels, '$.abbot'));
 PRAGMA user_version = 206;
 ";
+
+// `report_posts` holds the revision of each report this runner last posted. `remote_reports`
+// keeps the newest post of each report another runner holds, and `report_outcomes` what a runner
+// made of a pick or comment verb another machine sent it, and `report_parts` the parts of a report
+// still on their way, with when each came. `report_replay` asks a runner's first tick to apply the
+// report posts a release before it recorded as ignored. `report_history` says when this runner
+// began posting, before which its reports are history it posts a few at a time, from `next`.
+pub(super) const SCHEMA_207: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS report_posts (
+  task     INTEGER PRIMARY KEY,
+  revision INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS remote_reports (
+  runner   TEXT NOT NULL,
+  task     INTEGER NOT NULL,
+  key      TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  written  INTEGER NOT NULL,
+  put      TEXT NOT NULL,
+  report   TEXT NOT NULL,
+  cut      INTEGER,
+  PRIMARY KEY (runner, task)
+);
+CREATE TABLE IF NOT EXISTS report_outcomes (
+  submission TEXT PRIMARY KEY,
+  runner     TEXT NOT NULL,
+  outcome    TEXT NOT NULL,
+  line       TEXT,
+  why        TEXT
+);
+CREATE TABLE IF NOT EXISTS report_parts (
+  runner   TEXT NOT NULL,
+  task     INTEGER NOT NULL,
+  revision INTEGER NOT NULL,
+  part     INTEGER NOT NULL,
+  parts    INTEGER NOT NULL,
+  body     TEXT NOT NULL,
+  received INTEGER NOT NULL,
+  PRIMARY KEY (runner, task, revision, part)
+);
+CREATE TABLE IF NOT EXISTS report_replay (pending INTEGER NOT NULL);
+INSERT INTO report_replay (pending) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM report_replay);
+CREATE TABLE IF NOT EXISTS report_history (
+  since TEXT NOT NULL,
+  next  INTEGER NOT NULL
+);
+INSERT INTO report_history (since, next)
+  SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 0 WHERE NOT EXISTS (SELECT 1 FROM report_history);
+",
+    bumps!("remote_reports"),
+    "PRAGMA user_version = 207;\n"
+);

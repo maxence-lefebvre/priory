@@ -1850,6 +1850,114 @@ pub struct TaskApplied {
     pub why: Option<String>,
 }
 
+/// A runner posts one of its tasks' reports each time the report's revision moves: a write by its
+/// agent, a pick or a comment verb. Every other machine keeps the post with the highest `revision`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReportPosted {
+    /// The runner that holds the report.
+    pub runner: String,
+    /// The report's task, by its number on that runner.
+    pub task: i64,
+    /// The task's key.
+    pub key: String,
+    /// The report's revision, raised by each write, pick and comment verb.
+    pub revision: i64,
+    /// The revision its agent wrote last, which a pick on an open option may name.
+    pub written: i64,
+    /// When its agent wrote it last.
+    pub put: String,
+    /// The report as `priory report show --json` prints it on that runner, with each row's
+    /// threads. Its `sections` are empty when `cut` is set. A report over 60 KB comes in parts
+    /// instead, in `body`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report: Option<serde_json::Value>,
+    /// The report's size in bytes, when it is over 512 KB: the post then carries no sections.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut: Option<i64>,
+    /// This post's place among the report's parts, from 0, when the report is over 60 KB.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<i64>,
+    /// How many parts the report's revision takes. A machine shows the revision once it has
+    /// them all, and the older revision until then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parts: Option<i64>,
+    /// This part of the report's JSON text. The parts, joined in order, are the report.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+}
+
+/// A person on another machine picks an option on a runner's report. Only that runner applies it,
+/// with the checks of `priory report pick`, and says what became of it in `priory.report.applied`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReportPicked {
+    /// The runner that holds the report.
+    pub runner: String,
+    /// The report's task, by its number on that runner.
+    pub task: i64,
+    /// The pick's id.
+    pub pick: String,
+    /// The option picked.
+    pub option: String,
+    /// The report's revision the person saw.
+    pub expected: i64,
+    /// Where it came from: `cli` or `serve`.
+    pub by: String,
+    /// The message's own id, which `priory.report.applied` names.
+    #[schemars(extend("format" = "uuid"))]
+    pub submission: String,
+}
+
+/// A person on another machine comments on a row of a runner's report, or replies in, resolves or
+/// reopens one of its threads. Only that runner applies it, with the checks of the same
+/// `priory report` verb, and says what became of it in `priory.report.applied`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReportCommented {
+    /// The runner that holds the report.
+    pub runner: String,
+    /// The report's task, by its number on that runner.
+    pub task: i64,
+    /// `comment`, `reply`, `resolve` or `reopen`.
+    pub comment: String,
+    /// The row's id or key for `comment`, else the comment's number on that runner.
+    pub on: String,
+    /// The text of a comment or a reply.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// The report's revision the person saw, for `comment`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected: Option<i64>,
+    /// Where it came from: `cli` or `serve`.
+    pub by: String,
+    /// The message's own id, which `priory.report.applied` names.
+    #[schemars(extend("format" = "uuid"))]
+    pub submission: String,
+}
+
+/// A runner applied or refused a pick or comment verb that another machine sent to one of its
+/// reports.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReportApplied {
+    /// The runner that holds the report.
+    pub runner: String,
+    /// The report's task the write named, by its number on that runner.
+    pub task: i64,
+    /// The `submission` of the pick or comment verb.
+    #[schemars(extend("format" = "uuid"))]
+    pub submission: String,
+    /// `applied` or `refused`.
+    pub outcome: String,
+    /// What the local verb prints, once applied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
+    /// Why it was refused, as the local verb says it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
 /// A person drops the requests of a key that no runner claimed, with `priory cancel KEY`. Every
 /// machine drops the ones it holds as `unaccepted`. A claim on its way still wins.
 #[derive(JsonSchema)]
