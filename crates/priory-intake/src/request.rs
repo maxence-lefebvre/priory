@@ -1082,8 +1082,13 @@ fn requested(
     check(factory, request)?;
     let request = &request.resolved(factory);
     let key = request.task_key();
+    // `--again` sends a new request, though an earlier one had its key and text.
+    let again = match request.again {
+        true => format!("again:{}:", Timestamp::now()),
+        false => String::new(),
+    };
     let name = match nonce {
-        None => format!("{REQUESTED}:{}:{key}:{}", key.len(), request.text),
+        None => format!("{REQUESTED}:{again}{}:{key}:{}", key.len(), request.text),
         Some(nonce) => format!(
             "{REQUESTED}:pick:{}:{nonce}:{}:{key}:{}",
             nonce.len(),

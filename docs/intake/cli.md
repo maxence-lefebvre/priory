@@ -33,7 +33,7 @@ priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane
 | `--relates` | How the new task relates to an existing one, such as `builds-on:7`. The kind is `builds-on`, `fixes`, `takes-up` or `relates`. It repeats (see [relations.md](../daemon/relations.md)) |
 | `--label` | A label of the task, such as `project=oss`, which [runner filters](../reference/runners.md#filters) match. It repeats. A key is lower case letters, digits, `_`, `.` and `-`. A value is letters, digits, `_`, `.`, `:`, `/` and `-` |
 | `--issue` | The Linear issue the task is about, such as `ENG-7`; `eng-7` reads as `ENG-7`. The task hears the issue's comments and state changes as a task keyed `linear:ENG-7` does, and drops when the issue closes (see [linear.md](linear.md#closed-issues)). The key alone ties the task to no issue's events or close, even when it names one. It also sets the subject `linear:ENG-7` |
-| `--again` | Starts a task even when the last task of its key and workflow ended done and asked for the same text, which would otherwise [settle](task-requests.md#subjects) it with no run. An active task of the subject still takes the request |
+| `--again` | Sends the request anew, though an earlier request had its key and text: without it, the log reads the two as one request, and the second starts nothing. An active task of the key or subject still takes the request |
 | `--hold` | Files the task held, with the conditions that follow it (see [`hold`](task-requests.md#hold)). `--after` and `--merge` repeat |
 | `text` | The request |
 

@@ -259,30 +259,21 @@ fn tasks_changed(setup: &Setup) -> String {
 }
 
 #[test]
-fn a_cli_repeat_settles_only_with_the_same_text_and_without_again() {
+fn a_cli_request_after_a_done_task_of_its_issue_runs_and_again_repeats_its_text() {
     let mut setup = Setup::pooled("subject-again");
     setup.calls(&[result("passed"), result("passed"), result("passed")]);
     request(&setup, "ENG-5", &[], "Fix the login page");
     setup.start();
     until_tasks(&setup, |tasks| tasks.first().is_some_and(|t| t.1 == "done"));
 
-    request(&setup, "ENG-5", &[], "Fix the login page");
-    let settled = until_tasks(&setup, |tasks| tasks.len() == 2);
-    assert!(settled[1].2.starts_with("settled: "), "{settled:?}");
-    assert_eq!(settled[1].3, 0, "{settled:?}");
     request(&setup, "ENG-5", &[], "Fix the login page, once more");
+    let tasks = until_tasks(&setup, |tasks| tasks.len() == 2 && tasks[1].1 == "done");
+    assert_eq!(tasks[1].3, 1, "{tasks:?}");
+    request(&setup, "ENG-5", &["--again"], "Fix the login page");
+
     let tasks = until_tasks(&setup, |tasks| tasks.len() == 3 && tasks[2].1 == "done");
     assert_eq!(tasks[2].3, 1, "{tasks:?}");
-    request(
-        &setup,
-        "ENG-5",
-        &["--again"],
-        "Fix the login page, once more",
-    );
-
-    let tasks = until_tasks(&setup, |tasks| tasks.len() == 4 && tasks[3].1 == "done");
-    assert_eq!(tasks[3].3, 1, "{tasks:?}");
-    assert!(!tasks[3].2.starts_with("settled: "), "{tasks:?}");
+    assert!(!tasks[2].2.starts_with("settled: "), "{tasks:?}");
 }
 
 #[test]

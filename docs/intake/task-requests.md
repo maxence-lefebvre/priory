@@ -112,16 +112,17 @@ The daemon reads them in three places:
    holds the subject joins it (see [runners.md](../daemon/runners.md#claims)).
 2. **Settling.** A repeat that brings nothing new settles: its task ends `done` as it is created,
    with no run, no ask and the reason `settled: linear:ENG-7 ended done as cli:ENG-7 on 2026-12-18`.
-   Two requests are repeats:
-   - a keep-busy pick of an item that its pool trigger put back after the issue left the view, when
-     the last task of its subjects in the pick's workflow ended done, here or on another runner;
-   - a `priory request` with the key, workflow and text of the last task of its key here.
+   The one such repeat is a keep-busy pick of an item that its pool trigger put back after the
+   issue left the view, when the last task of its subjects in the pick's workflow ended done, here
+   or on another runner.
 
    A trigger's own event, such as an issue that enters the view again, a label added again or an
-   issue reopened, always starts a task, and so does a pick after one. So does a repeat whose last
+   issue reopened, always starts a task, and so does a pick after one. So does a `priory request`:
+   one with the key and text of an earlier request is that same request on the log, and starts
+   nothing, unless `--again` sends it anew. So does a repeat whose last
    task failed, or was dropped by a person. A drop counts as a person's when its reason is
    `cancelled from the desk`, `dropped by a person`, `dropped: its issue …`, `duplicate: a person
-   moved …` or `review request removed`. `priory request --again` skips the settle.
+   moved …` or `review request removed`.
 3. **The keep-busy picker** passes over an item whose subject an active task has (see
    [runs.md](../daemon/runs.md#keep-busy)).
 

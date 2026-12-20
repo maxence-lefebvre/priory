@@ -35,10 +35,11 @@ cli:ENG-7` still names its task. The subject is what joins them.
   ends, so none is lost.
 - An `ended` hold says how the task ended (`done`, `failed`, `workflow`, `person`, `moved`) and who
   decided. Only a repeat that brings nothing new settles: a pool's refill after its issue left the
-  view, or a CLI request with the key, workflow and text of the last task. When its last task in
-  the same workflow ended done, or was dropped by its workflow, it ends `done` as it is created,
-  with no run and a `settled:` reason. A trigger's own event always runs, since an issue that
-  enters a view again or is reopened is new work. `priory request --again` skips the settle.
+  view. When its last task in the same workflow ended done, or was dropped by its workflow, it ends
+  `done` as it is created, with no run and a `settled:` reason. A trigger's own event and a CLI
+  request always run, since an issue that enters a view again or is reopened is new work. The log
+  already reads a CLI request with the key and text of an earlier one as that same request, and
+  `priory request --again` sends it anew.
 - A request or claim without `subjects`, from an older build, joins and settles nothing.
 
 ## Alternatives

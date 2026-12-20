@@ -1,8 +1,7 @@
 //! One subject, one active task per workflow. A task request's `subjects` name the tracker items
 //! it is about, such as `linear:ENG-7`: a second request of one subject and workflow joins the
-//! active task under any key. A repeat that brings nothing new settles with no run once its last
-//! task ended done: a pool's refill of an item after its issue left the view, or a CLI request with
-//! the key and text of the last one.
+//! active task under any key. A repeat that brings nothing new, a pool's refill of an item after
+//! its issue left the view, settles with no run once the issue's last task ended done.
 
 use crate::state::Task;
 use herdr_bus::Message;
@@ -281,25 +280,6 @@ fn subject_ends(
     .collect()
 }
 
-/// The last end here of a task of the CLI request `new`'s key and workflow, when its source asked
-/// for the same text. A settled repeat is not an end of its own.
-fn cli_ends(tx: &Connection, new: &crate::route::NewTask) -> rusqlite::Result<Vec<End>> {
-    tx.prepare(
-        "SELECT ?1, tasks.key, tasks.state, tasks.reason, tasks.changed
-         FROM tasks LEFT JOIN inbox AS source ON source.id = tasks.source
-         WHERE tasks.key = ?1 AND tasks.workflow = ?2
-           AND tasks.state IN ('done', 'failed', 'dropped')
-           AND coalesce(tasks.reason, '') NOT LIKE 'settled: %'
-           AND json_extract(source.data, '$.text') IS
-             (SELECT json_extract(data, '$.text') FROM inbox WHERE id = ?3)
-           AND tasks.id = (SELECT max(id) FROM tasks AS last WHERE last.key = ?1
-             AND last.workflow = ?2 AND last.state IN ('done', 'failed', 'dropped')
-             AND coalesce(last.reason, '') NOT LIKE 'settled: %')",
-    )?
-    .query_map(params![new.key, new.workflow, new.source], end)?
-    .collect()
-}
-
 fn end(row: &rusqlite::Row) -> rusqlite::Result<End> {
     Ok((
         row.get(0)?,
@@ -310,24 +290,20 @@ fn end(row: &rusqlite::Row) -> rusqlite::Result<End> {
     ))
 }
 
-/// Why the new task `new`, from the request `message`, settles with no run: its request brings
-/// nothing new and the last task it repeats, of the same workflow, ended done or was dropped by its
-/// workflow. A pool's refill after its issue left the view repeats the last end of its subjects,
-/// here or on another runner; a CLI request repeats the last task here of its key with its text. A
-/// trigger's own event, a fresh pick, and `priory request --again` always run.
+/// Why the new task `new`, from the request `message`, settles with no run: it is a pool's refill
+/// after its issue left the view, which brings nothing new, and the last task of its subjects in
+/// its workflow, here or on another runner, ended done or was dropped by its workflow. A trigger's
+/// own event, a fresh pick and a CLI request always run: the log already drops a CLI request with
+/// the key and text of an earlier one.
 pub(crate) fn settles(
     tx: &Connection,
     message: &Message,
     new: &crate::route::NewTask,
 ) -> rusqlite::Result<Option<String>> {
-    if new.again {
+    if new.again || message.data["picked"] != true || !refill(tx, &message.data)? {
         return Ok(None);
     }
-    let ends = match (message.data["picked"] == true, new.trigger.as_str()) {
-        (true, _) if refill(tx, &message.data)? => subject_ends(tx, &new.subjects, &new.workflow)?,
-        (false, priory_intake::request::TRIGGER) => cli_ends(tx, new)?,
-        _ => Vec::new(),
-    };
+    let ends = subject_ends(tx, &new.subjects, &new.workflow)?;
     let Some((subject, key, state, reason, changed)) = ends.into_iter().next() else {
         return Ok(None);
     };
