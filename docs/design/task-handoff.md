@@ -18,29 +18,22 @@ the review findings and the commits of earlier steps are redone or lost.
 
 [ADR 0003](../adr/0003-runners-own-tasks-through-claims-and-leases-on-the-shared-log.md) chose this
 on purpose: only a task that never started may move by itself, so no task runs twice. This note
-keeps that guarantee for a run in progress and relaxes it only between runs, when the task has no
-process anywhere.
+keeps that guarantee for a run in progress and relaxes it only for a task that sleeps, when the
+task has no process anywhere.
 
 ## What exists
 
-- **Holds.** The owner publishes `priory.task.held` with `waiting`, `kept` or `ended`, the
-  generation, the open hold's reason and conditions (`spec`), the state and the step
-  ([events.md](../reference/events.md#priorytaskheld)). Only `waiting` moves when a lease ends.
-- **Takeover and gift.** A runner claims a lapsed `waiting` key, and `priory give` claims any key.
-  The new owner creates the task from its request at the workflow's start, then holds it again as
-  `spec` says. The old owner drops its copy with `moved to runner <name>: its lease ended` or
-  `given to runner <name>`.
-- **Task posts.** `priory.task.posted` carries a task's brief, plan, results, asks, steps, progress
-  and pull request, for other machines' views. Each text is cut at 4 KB and the post stays under
-  64 KB ([runners.md](../daemon/runners.md#every-runners-tasks)).
-- **Asks across runners.** `priory.ask.posted` carries each ask's question, options and revision.
-  `priory.ask.answered` names a runner and an ask, and only that runner applies it.
-- **Watches.** `priory.watch.posted` lists a runner's open waits for the intake, by resource. A
-  wait's reply comes back on the log and wakes only that runner.
-- **Holding a running task.** `priory hold` marks a running task and parks it at its turn's end,
-  with its worktree, files and session kept ([runs.md](../daemon/runs.md#holding-a-running-task)).
-- **Journals.** A trigger's journal lives on the log, so every runner reads the same entries
-  ([journals.md](journals.md)). An abbot's wake reads its digest and tail at every start.
+[runners.md](../daemon/runners.md) describes the parts this note builds on: the
+[holds and leases](../daemon/runners.md#holds-and-leases) a takeover reads,
+[giving a task](../daemon/runners.md#giving-a-task-to-another-runner),
+[every runner's tasks](../daemon/runners.md#every-runners-tasks) and their 64 KB post,
+[every runner's asks](../daemon/runners.md#every-runners-asks), and
+[why no task runs twice](../daemon/runners.md#why-no-task-runs-twice). A claim carries the task's
+`subjects`, and an `ended` hold says how the task ended
+([ADR 0007](../adr/0007-a-tasks-subjects-join-its-requests-under-any-key.md)). Two more parts live
+elsewhere: `priory hold` parks a running task at its turn's end
+([runs.md](../daemon/runs.md#holding-a-running-task)), and a trigger's journal lives on the log
+([journals.md](journals.md)).
 
 ## What must travel
 
@@ -51,6 +44,7 @@ table says which ones the log carries today.
 | ---- | ---------------- | --------------------- |
 | Step, state, generation | Yes, in `priory.task.held` | Nothing: the new owner uses them instead of the workflow's start |
 | The request and its later requests | Yes, in the inbox of every runner | Nothing |
+| Subjects | Yes, in `priory.task.claimed` | Nothing: the takeover's claim carries them, so a request under another key still joins the task |
 | Open holds | Yes, `spec` in `priory.task.held` | Nothing |
 | Earlier step results | In part: `priory.task.posted` holds the newest 40, each text cut at 4 KB, for views | A full copy in the handoff message, since a step's prompt reads its earlier results |
 | The plan and brief | In part: in the task post, cut to fit 64 KB | The full plan and brief in the handoff message |
@@ -62,26 +56,48 @@ table says which ones the log carries today.
 | The branch and its commits | Only what an agent pushed | The old runner pushes the branch before release (below) |
 | The session's transcript | No | Nothing: the new runner starts a fresh session (below) |
 
-All the added parts go in one new message, `priory.task.handed`, which the old owner publishes
+All the added parts go in one new message, `priory.task.handoff`, which the old owner publishes
 before the hold that lets the task move. A runner reads it before the claim, as it reads `spec`
 today. It has the same 64 KB bound as a task post. A task whose handoff does not fit stays `kept`
 and says why on the desk.
 
-A runner from before handoffs ignores the new message and starts a moved task from its request, as
-today. So a factory upgrades every runner before it relies on handoffs.
+A task that may move publishes a new hold, `parked`. A runner from before handoffs never takes it:
+`Hold::parse` reads a hold it does not know as `kept`, and a takeover never wins a `kept` task. So
+an old runner leaves a parked task with its owner, as today. A factory upgrades every runner before
+its parked tasks can move to all of them.
+
+## No task runs twice
+
+A runner cut off from the log keeps running its own tasks, and answers its own asks locally
+([runners.md](../daemon/runners.md#a-runner-cut-off-from-the-log)). Once it published `parked`,
+another runner may take the task while the cut lasts. So the old owner must not wake a parked task
+on what it sees locally.
+
+- **Before any run of a parked task, its owner reads back `kept`.** Every `parked` task goes through
+  `cleared()`, as a `waiting` task does before its first run today. The owner publishes `kept` and
+  starts the run only once it read that hold back from the log. A takeover published before it
+  wins, and the owner drops its copy.
+- **A takeover treats `parked` like `waiting`.** `wins()` lets a claim take a parked key once its
+  owner's lease lapsed, or at once for a gift, and never a `kept` key.
+- **A cut-off runner never wakes a parked task.** A local answer, a wait's reply or a `say` queues
+  its prompt and leaves the task asleep, since the runner cannot read `kept` back. Once the log is
+  back, either its `kept` lands first and the task runs there, or a takeover landed first and the
+  task is dropped with the `moved` outcome.
+
+The old copy of a moved task ends with an `ended` hold whose outcome is `moved`, as ADR 0007
+defines it. The reason stays `moved to runner <name>: its lease ended` or `given to runner <name>`.
 
 ## The worktree
 
 The old runner pushes the task's branch before it lets the task move, and the new runner checks it
 out instead of making a new branch from the base.
 
-1. When a task enters a between-run state, the old runner looks at its worktree. With uncommitted
-   or untracked files, it commits them as one commit, `WIP: handoff of <key> from <runner>`, on the
-   task's branch.
+1. When a task falls asleep, the old runner looks at its worktree. With uncommitted or untracked
+   files, it commits them as one commit, `WIP: handoff of <key> from <runner>`, on the task's
+   branch.
 2. It pushes the branch to the task's remote, and records the pushed commit in
-   `priory.task.handed`.
-3. Only once the push succeeds and the message is on the log does it publish the hold that lets the
-   task move.
+   `priory.task.handoff`.
+3. Only once the push succeeds and the message is on the log does it publish `parked`.
 4. The new owner fetches the branch at that commit, makes its worktree there, and keeps the WIP
    commit for the agent to reword or squash. The pull request flow already squashes.
 
@@ -97,14 +113,21 @@ reaches the remote. Two options:
   on the new runner, and the old copy is dropped when its runner wakes, with the WIP left in its
   worktree for a person.
 
-Recommendation: the first, for automatic moves. A task moves by itself only when its last
-between-run state was published together with a pushed commit, which steps 1 to 3 guarantee for
-any task that went to sleep on a reachable log. A person may choose the second with `priory give
---from-pushed`, which says what it loses: `restarts step build from commit abc1234; changes after it
-stay on laptop`.
+Recommendation: the first, for automatic moves. A task moves by itself only when it published
+`parked` after a pushed commit, which steps 1 to 3 guarantee for any task that went to sleep on a
+reachable log. A person may choose the second with `priory give --from-pushed`, which says what it
+loses: `restarts step build from commit abc1234; changes after it stay on laptop`.
 
 Rejected: requiring no worktree. Most tasks write code, and an abbot's wake has a `repo` too, since
 a trigger without one blocks its tasks.
+
+## The outbox
+
+A task moves only when its outbox holds no `uncertain` prompt
+([outbox.md](../daemon/outbox.md#prompt-states)). Such a prompt may or may not have reached the
+agent, and a fresh session on the new runner could not tell either. The task stays `kept` and the
+desk shows the outbox's reason, `a prompt was typed but never confirmed: <text>`, until a person
+settles the prompt. A prompt that was never typed travels as a queued prompt.
 
 ## The session
 
@@ -143,17 +166,19 @@ An abbot's wake loses almost nothing: its agent is per-task and its memory is th
 | Trigger | Who | Which tasks | When |
 | ------- | --- | ----------- | ---- |
 | By hand | A person runs `priory give KEY RUNNER` | Any started task, as today, now resumed at its step | At once, or with `--force` while the owner's lease is live |
-| Automatic | The new runner, at a lapsed lease | A task between runs, with its handoff on the log | When its runner's lease ends, 30 minutes after its last alive message |
-| Planned | A person runs `priory away [RUNNER]` before a laptop sleeps | Every task of this runner between runs | At once, while this runner can still push and publish |
+| Automatic | The new runner, at a lapsed lease | A parked task, with its handoff on the log | When its runner's lease ends, 30 minutes after its last alive message |
+| Planned | A person runs `priory away [RUNNER]` before a laptop sleeps | Every task of this runner that may park | At once, while this runner can still push and publish |
 
-**Between runs** means the task has no live process: `asleep` on an ask or a wait, or `queued` or `ready` for its next step after earlier runs. It excludes a
-running task, a task inside a code step's command, a kept process ([kept-runs.md](../daemon/kept-runs.md)),
-an open consult or debate, a lead or consult task, and a held batch entry whose edge stays behind.
-Such a task publishes a new hold, `handed`, which moves like `waiting` once its lease ends.
+**A task that may park** is `asleep` on an ask or a wait, or one that `priory away` parks. It has no
+live process. A `queued` or `ready` task between steps does not park: it starts its next run within
+seconds, and parking it would publish a hold at every step boundary. A task never parks while it
+runs, while a code step's command runs, while it has a kept process
+([kept-runs.md](../daemon/kept-runs.md)) or an open consult or debate, or while it is a lead or
+consult task, or a held batch entry whose edge stays behind.
 
-**`priory away`.** It hands each between-run task to another runner whose filters accept it, by the
-same choice a takeover makes, and publishes each handoff and gift before it returns. It prints one
-line per task: `moved linear:ENG-7 to desktop at step build`, or
+**`priory away`.** It hands each task that may park to another runner whose filters accept it, by
+the same choice a takeover makes, and publishes each handoff and gift before it returns. It prints
+one line per task: `moved linear:ENG-7 to desktop at step build`, or
 `kept github:owner/repo#3: running, checkpoint it with priory hold`. It exits 0 when every task
 moved and 1 otherwise.
 
@@ -163,10 +188,10 @@ A run in progress stays `kept`, and nothing moves it by itself, as ADR 0003 says
 from the log may still be running it, so a second runner would run it twice.
 
 A person, or `priory away --checkpoint`, asks a running task to stop at a safe point with the
-existing `priory hold`: the run settles at its turn's end, the task parks, and it is then between
-runs. The handoff then pushes and publishes as above, and the hold travels in `spec`, so the new
-owner releases it once the person says so. `priory away --checkpoint` waits for each marked task's
-turn to end, up to a `--wait` time, and reports each one still running.
+existing `priory hold`: the run settles at its turn's end, the task parks, and it may then move.
+The handoff then pushes and publishes as above, and the hold travels in `spec`, so the new owner
+releases it once the person says so. `priory away --checkpoint` waits for each marked task's turn
+to end, up to a `--wait` time, and reports each one still running.
 
 `priory give --force` stays the one way to move a running task. It still restarts the step on the
 new runner, from the last pushed commit, and the old runner drops its copy when it reads the claim.
@@ -183,32 +208,40 @@ their tasks on every brief network cut.
 
 ## Slices
 
-1. **The handoff message.** `priory.task.handed` with results, plan, brief, queued prompts, open
+1. **The handoff message.** `priory.task.handoff` with results, plan, brief, queued prompts, open
    asks and waits, and approvals. The new owner of a gift resumes at the step instead of the
-   request. `priory give` of a task with no commits beyond its base. Tests: a given task asleep on
-   an ask resumes at its step on the new runner; an answer given to the old runner's ask reaches it
-   once; a task without a handoff message starts over as today.
+   request, and its claim carries the task's subjects. `priory give` of a task with no commits
+   beyond its base. Tests: a given task asleep on an ask resumes at its step on the new runner; an
+   answer given to the old runner's ask reaches it once; a task without a handoff message starts
+   over as today; the old copy ends with the `moved` outcome.
 2. **The worktree.** The WIP commit, the push before release, and the checkout on the new runner.
    `priory give --from-pushed`. Tests: a given task with uncommitted files resumes on the new runner
    with them in a WIP commit; a push that fails keeps the task `kept`.
-3. **Automatic moves for abbot wakes.** The `handed` hold for between-run abbot wakes. Tests: an
-   asleep wake moves when its runner's lease ends and its next run starts on the other runner; a
-   running wake does not move; the old runner drops the moved task once back.
-4. **Automatic moves for every task.** The `handed` hold for any between-run task. Tests: a code
-   task asleep on a review wait moves with its branch, and the wait's reply wakes the new runner.
+3. **Automatic moves for abbot wakes.** The `parked` hold for asleep abbot wakes, with every run of
+   a parked task behind `cleared()`. Tests: an asleep wake moves when its runner's lease ends and
+   its next run starts on the other runner; a running wake does not move; a cut-off old owner that
+   gets a local answer does not run the wake; the old runner drops the moved task once back; a task
+   with an `uncertain` prompt stays `kept`; a runner from before handoffs does not take a parked
+   task.
+4. **Automatic moves for every task.** The `parked` hold for any asleep task. Tests: a code task
+   asleep on a review wait moves with its branch, and the wait's reply wakes the new runner.
 5. **`priory away`.** With `--checkpoint` and `--wait`, and its per-task report.
 
 ## Open questions
 
-1. **Should a person turn automatic moves on per factory, per lane or per workflow?**
-   Recommendation: a `[runners] handoff = "abbots" | "all" | "off"` key, default `"abbots"` after
-   slice 3, so a factory opts into moving code tasks.
+Each question has a recommendation, and stays open for the maintainer.
+
+1. **Where does a person turn automatic moves on?** Recommendation: per runner, with a `roam` key in
+   `runners/<host>.toml`, off by default. Its values are `"off"`, `"abbots"` and `"all"`, so each
+   machine opts in, and opts into code tasks apart from abbot wakes.
 2. **Where does the WIP commit go when a task's step forbids pushes,** such as a `detached`
-   checkout or a sandbox without network? Recommendation: such a task never moves by itself.
+   checkout or a sandbox without network? Recommendation: such a task never moves by itself. A
+   person may still give it.
 3. **Should the old runner's worktree be removed after a move?** Recommendation: keep it until the
-   sweep finds the branch on the remote, as for any retired task.
-4. **How big may a handoff be?** Recommendation: 64 KB, as a task post, with the full results
-   texts. A task past it stays `kept`, and the desk says why.
-5. **Should `priory away` also stop new claims on this runner until it is back?** Recommendation:
-   yes, until its next daemon start or `priory back`, so a laptop that closes takes no new task in
-   its last seconds.
+   sweep finds its branch on the remote, as for any retired task.
+4. **How big may a handoff be?** Recommendation: keep the 64 KB cap of a task post, with the full
+   results texts. Past it the task stays `kept`, and the desk says why. Measure how often real tasks
+   pass it before slice 4.
+5. **Should `priory away` also stop new claims on this runner?** Recommendation: yes, so a laptop
+   that closes takes no new task in its last seconds. The stop clears itself when the runner comes
+   back after its own lease lapsed, and `priory back` clears it at once.
