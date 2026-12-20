@@ -959,13 +959,13 @@ pub struct TaskRequested {
     pub workflow: String,
     /// Which events are the same work, such as `github:owner/name#42` or `linear:ENG-7`.
     pub key: String,
-    /// The tracker items the task is about, such as `linear:ENG-7`: a second request that shares
-    /// one joins the active task or settles against the last one. Absent from older binaries, and
-    /// for a key that names no tracker item.
+    /// The tracker items the task is about, such as `linear:ENG-7`: a second request of the same
+    /// workflow that shares one joins the active task, and a pool's refill settles against the last
+    /// one. Absent from older binaries, and for a key that names no tracker item.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subjects: Option<Vec<String>>,
-    /// True from `priory request --again`: the request starts a task even when its subject's last
-    /// task ended done. Absent otherwise.
+    /// True from `priory request --again`: the request was sent anew, though an earlier one had
+    /// its key and text. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub again: Option<bool>,
     /// The trigger's or the request's band.

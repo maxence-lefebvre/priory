@@ -472,7 +472,7 @@
       "description": "A request for a task. Only this message creates a task.",
       "properties": {
         "again": {
-          "description": "True from `priory request --again`: the request starts a task even when its subject's last\ntask ended done. Absent otherwise.",
+          "description": "True from `priory request --again`: the request was sent anew, though an earlier one had\nits key and text. Absent otherwise.",
           "type": [
             "boolean",
             "null"
@@ -675,7 +675,7 @@
           ]
         },
         "subjects": {
-          "description": "The tracker items the task is about, such as `linear:ENG-7`: a second request that shares\none joins the active task or settles against the last one. Absent from older binaries, and\nfor a key that names no tracker item.",
+          "description": "The tracker items the task is about, such as `linear:ENG-7`: a second request of the same\nworkflow that shares one joins the active task, and a pool's refill settles against the last\none. Absent from older binaries, and for a key that names no tracker item.",
           "items": {
             "type": "string"
           },
