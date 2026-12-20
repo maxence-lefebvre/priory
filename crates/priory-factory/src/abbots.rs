@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub mod caps;
+pub mod projects;
 
 /// The label every task of an abbot carries, with the abbot's id as its value.
 pub const LABEL: &str = "abbot";
@@ -55,6 +56,9 @@ pub struct Abbot {
     /// What its wakes and workers may spend and run at once.
     #[serde(default)]
     pub caps: caps::Caps,
+    /// The projects it runs to done, by key: lowercase letters, digits and hyphens.
+    #[serde(default)]
+    pub projects: BTreeMap<String, projects::Project>,
 }
 
 impl Abbot {
@@ -142,6 +146,7 @@ pub(crate) fn tag(factory: &mut Factory, problems: &mut Vec<Problem>) {
     reserve(factory, problems);
     compactions(factory);
     message_triggers(factory);
+    projects::tag(factory);
     let owned: Vec<(String, String, String, Option<f64>)> = factory
         .abbots
         .iter()
@@ -388,6 +393,7 @@ pub(crate) fn check(factory: &Factory, problems: &mut Vec<Problem>) {
                 continue;
             };
             if *name != compaction(id)
+                && !projects::built_in(&abbot.value, id, name)
                 && let Some(why) = check_triage(factory, &abbot.value, &trigger.value)
             {
                 problems.push(problem(
@@ -430,6 +436,7 @@ pub(crate) fn check(factory: &Factory, problems: &mut Vec<Problem>) {
             problems.push(problem(abbot, at("avatar"), why));
         }
         check_caps(factory, abbot, problems);
+        projects::check(factory, abbot, problems);
     }
 }
 

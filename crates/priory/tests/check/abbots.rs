@@ -312,3 +312,47 @@ fn an_avatar_under_a_symlinked_folder_is_outside_the_factory() {
         outcome.stderr
     );
 }
+
+/// The abbot Bonjour with `caps.workers = 2` and `project` as its one project's table.
+fn with_project(project: &str) -> Vec<(&'static str, String)> {
+    let file = format!(
+        "{ABBOT}\n[caps]\nworkers = 2\n\n[projects.admin]\nname = \"Admin redesign\"\ngoal = \"The new admin shell.\"\n{project}"
+    );
+    vec![("abbots/bonjour.toml", file)]
+}
+
+#[test]
+fn check_refuses_a_project_whose_workers_exceed_the_abbots() {
+    let valid = abbot(
+        "abbot-project",
+        &with_project("source = { label = \"team=admin\" }\nworkers = 2\nwake_at = \"08:30\"\n"),
+    );
+    assert_eq!(valid.code, 0, "{}", valid.stderr);
+    let cases = [
+        (
+            "abbot-project-workers",
+            "source = { label = \"team=admin\" }\nworkers = 3\n",
+            "project `admin`: `workers` is 3, above the abbot's `caps.workers` of 2",
+        ),
+        (
+            "abbot-project-source",
+            "source = { github = \"owner/repo\" }\n",
+            "project `admin`: `source` is neither `{ linear = \"PROJECT-ID\" }` nor `{ label = \"k=v\" }`",
+        ),
+        (
+            "abbot-project-label",
+            "source = { label = \"project=admin\" }\n",
+            "project `admin`: `source.label` uses the key `project`, which Priory sets itself",
+        ),
+    ];
+    for (name, project, expected) in cases {
+        let outcome = abbot(name, &with_project(project));
+
+        assert_ne!(outcome.code, 0, "{name} passed");
+        assert!(
+            outcome.stderr.contains(expected),
+            "{name}: expected {expected:?} in\n{}",
+            outcome.stderr
+        );
+    }
+}

@@ -3,6 +3,7 @@
 
 pub(crate) mod caps;
 pub mod order;
+pub(crate) mod projects;
 pub use caps::UNPRICED;
 pub(crate) mod states;
 pub(crate) mod wakes;

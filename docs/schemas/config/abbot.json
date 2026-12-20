@@ -74,6 +74,81 @@
         }
       },
       "type": "object"
+    },
+    "Project": {
+      "additionalProperties": false,
+      "description": "`[projects.<key>]` of an abbot file.",
+      "properties": {
+        "goal": {
+          "description": "What done means, in one line.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name views show, such as `Admin redesign`.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SourceForm"
+            }
+          ],
+          "description": "Where its work comes from: `{ linear = \"PROJECT-ID\" }`, the Linear project its triggers\nfilter on, or `{ label = \"k=v\" }`, a label its triggers set."
+        },
+        "wake_at": {
+          "default": null,
+          "description": "The local time of day its daily wake starts the next issue, `HH:MM`; 09:00 when unset.",
+          "pattern": "^([01]?[0-9]|2[0-3]):[0-5][0-9]$",
+          "type": "string"
+        },
+        "workers": {
+          "description": "How many of its workers run at once, at most the abbot's `caps.workers`; the abbot's when unset.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "goal"
+      ],
+      "type": "object"
+    },
+    "SourceForm": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "linear": {
+              "description": "The Linear project's id or slug id.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "linear"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "description": "A label such as `team=admin`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "label"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "The two forms of `source`, for the schema only: `check` reads the table."
     }
   },
   "description": "`abbots/<name>.toml` or `.yaml`: an abbot. The file name is its id.",
@@ -124,6 +199,13 @@
       "description": "The name views show, such as `Wren`.",
       "minLength": 1,
       "type": "string"
+    },
+    "projects": {
+      "additionalProperties": {
+        "$ref": "#/definitions/Project"
+      },
+      "description": "The projects it runs to done, by key: lowercase letters, digits and hyphens.",
+      "type": "object"
     },
     "triggers": {
       "default": [],

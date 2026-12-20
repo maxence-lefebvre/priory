@@ -44,6 +44,7 @@ pub(crate) struct Ledger {
     /// Dollars per point of the seven-day window, when a reading priced one.
     rate: Option<f64>,
     abbots: BTreeMap<String, Standing>,
+    pub(super) projects: super::projects::Slots,
 }
 
 struct Standing {
@@ -92,6 +93,7 @@ pub struct Plan {
     abbots: BTreeMap<String, (String, priory_factory::abbots::caps::Caps)>,
     day_starts: Option<jiff::civil::Time>,
     book: Book,
+    projects: super::projects::Caps,
 }
 
 impl Plan {
@@ -109,6 +111,7 @@ impl Plan {
                 .get(&PlanWindow::SevenDay)
                 .and_then(|cap| cap.day_starts),
             book: Book::new(factory),
+            projects: super::projects::Caps::of(factory),
         }
     }
 
@@ -138,6 +141,7 @@ impl Ledger {
             return Ok(Ledger {
                 rate: None,
                 abbots: BTreeMap::new(),
+                projects: Default::default(),
             });
         }
         let (day, _) = plan.budget_day(now, &TimeZone::system());
@@ -221,7 +225,12 @@ impl Ledger {
                 (id.clone(), standing)
             })
             .collect();
-        Ok(Ledger { rate, abbots })
+        let projects = super::projects::Slots::read(db, &plan.projects)?;
+        Ok(Ledger {
+            rate,
+            abbots,
+            projects,
+        })
     }
 
     /// Why a new task of the abbot `abbot` waits, if it does: its breaker, its `day`, for a
