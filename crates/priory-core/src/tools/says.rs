@@ -434,4 +434,23 @@ mod tests {
             .unwrap();
         assert_eq!(released.as_deref(), Some("task 1 merged"));
     }
+
+    #[test]
+    fn a_task_owns_the_pull_request_of_its_checks_waits_and_not_one_its_later_withdrawn_wait_names()
+    {
+        let db = subscribed(&[]);
+        db.execute_batch(
+            "INSERT INTO runs (task, step, tmux, session) VALUES (1, 'implement', 't', 's');
+             INSERT INTO waits (task, run, kind, resource, withdrawn)
+               VALUES (1, 1, 'checks', 'github:octo/demo#527', 1),
+                      (1, 1, 'review', 'github:octo/demo#527', 1),
+                      (1, 1, 'pull_request', 'github:octo/demo#21169', 1);",
+        )
+        .unwrap();
+
+        assert_eq!(
+            pull_request(&db, 1).unwrap().as_deref(),
+            Some("github:octo/demo#527")
+        );
+    }
 }
