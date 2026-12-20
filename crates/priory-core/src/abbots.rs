@@ -178,7 +178,11 @@ impl Abbots {
                 "journal": journal(db, &priory_factory::abbots::journal(id))?,
             }));
         }
-        let (state, spend) = ledger.shown(id);
+        let (mut state, spend) = ledger.shown(id);
+        // A view-only machine holds none of the runners' wakes, breakers or spend.
+        if crate::runners::local_consumer(db)?.1 {
+            state = Value::Null;
+        }
         let breaker = caps::open_breaker(db, id)?;
         Ok(Some(json!({
             "id": id,

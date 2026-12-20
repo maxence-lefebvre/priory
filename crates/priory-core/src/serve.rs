@@ -895,11 +895,13 @@ fn abbot(db: &Connection, home: &Path, served: &Served, rest: &str) -> Reply {
 #[serde(deny_unknown_fields)]
 struct SayBody {
     text: String,
+    #[serde(default)]
+    key: Option<uuid::Uuid>,
 }
 
 /// `POST /api/abbots/{id}/say`: publishes a person's message to the abbot `id`, as
-/// `priory abbot say` does.
-fn abbot_say(served: &Served, remote: &Remote, id: &str, body: &[u8]) -> Reply {
+/// `priory abbot say` does. A `key` this machine already holds publishes nothing again.
+fn abbot_say(db: &Connection, served: &Served, remote: &Remote, id: &str, body: &[u8]) -> Reply {
     let Some(trigger) = served.messages.get(id) else {
         return Reply::error(404, "no such abbot");
     };
@@ -907,7 +909,23 @@ fn abbot_say(served: &Served, remote: &Remote, id: &str, body: &[u8]) -> Reply {
         Ok(body) => body,
         Err(error) => return Reply::error(400, &error.to_string()),
     };
-    match priory_intake::abbot::say_on(&remote.log, id, trigger.as_ref(), &body.text) {
+    if let Some(key) = body.key {
+        match heard_before(db, &key.to_string()) {
+            Ok(false) => {}
+            Ok(true) => {
+                let line = format!(
+                    "said to abbot {id}, on task key {}",
+                    priory_factory::abbots::message_key(id)
+                );
+                return Reply::json(
+                    200,
+                    serde_json::json!({ "ok": line, "heard": key.to_string() }).to_string(),
+                );
+            }
+            Err(error) => return Reply::error(500, &error.to_string()),
+        }
+    }
+    match priory_intake::abbot::say_on(&remote.log, id, trigger.as_ref(), &body.text, body.key) {
         Ok(said) => Reply::json(
             200,
             serde_json::json!({ "ok": said.line, "heard": said.heard }).to_string(),
@@ -915,6 +933,16 @@ fn abbot_say(served: &Served, remote: &Remote, id: &str, body: &[u8]) -> Reply {
         Err(why) if body.text.trim().is_empty() || trigger.is_none() => Reply::error(400, &why),
         Err(why) => Reply::error(500, &why),
     }
+}
+
+/// Whether the message `id` reached this machine: in the inbox, or applied to a journal.
+fn heard_before(db: &Connection, id: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM inbox WHERE id = ?1)
+           OR EXISTS (SELECT 1 FROM journal_entries WHERE id = ?1)",
+        [id],
+        |row| row.get(0),
+    )
 }
 
 /// `POST /api/abbots/order`'s body: the abbot ids in the order the person keeps them.
@@ -1332,7 +1360,7 @@ fn write(
         return decide_memory(db, remote, id, accept, request.body);
     }
     if let Write::AbbotSay(id) = write {
-        return abbot_say(served, remote, id, request.body);
+        return abbot_say(db, served, remote, id, request.body);
     }
     let line = match write {
         Write::AbbotOrder => abbot_order(served, request.body).map(|line| (line, Sent::Nothing)),

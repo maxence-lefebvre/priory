@@ -66,7 +66,7 @@ const Header = memo(function Header({ panel, thread, view, onPick }) {
       <div className="aname">
         <h1>{panel.name}</h1>
         <span className={count ? "acount" : "t-muted"}>{needsLine(count)}</span>
-        <span className={`astate ${line.state}`}><span className="dot" aria-hidden="true" />{line.words}{line.link ? <>{". "}<a href={line.link.href}>{line.link.words}</a></> : null}</span>
+        {line ? <span className={`astate ${line.state}`}><span className="dot" aria-hidden="true" />{line.words}{line.link ? <>{". "}<a href={line.link.href}>{line.link.words}</a></> : null}</span> : null}
         {panel.description ? <p className="t-muted">{panel.description}</p> : null}
       </div>
       <Segmented className="seg two" label="View" options={VIEWS} value={view} onPick={onPick} />

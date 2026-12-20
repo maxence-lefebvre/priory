@@ -318,3 +318,50 @@ fn a_said_message_answers_the_id_of_the_heard_entry_its_journal_then_lists() {
         [(heard, json!("Ready?"))]
     );
 }
+
+#[test]
+fn a_message_sent_twice_with_one_key_is_heard_once_and_wakes_once() {
+    let mut setup = with_abbot("abbot-key");
+    let address = setup.start(&["serve", &setup.factory()]);
+    let body = r#"{"text":"Ready?","key":"0b5b8a52-3e8c-4b39-9a59-0d1e6c2f7a11"}"#;
+
+    let first = post(&address, "/api/abbots/bonjour/say", "", body);
+    succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+    let again = post(&address, "/api/abbots/bonjour/say", "", body);
+    succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+
+    let heard = |reply: &(u16, String)| {
+        assert_eq!(reply.0, 200, "{}", reply.1);
+        serde_json::from_str::<Value>(&reply.1).unwrap()["heard"].clone()
+    };
+    assert_eq!(heard(&first), "0b5b8a52-3e8c-4b39-9a59-0d1e6c2f7a11");
+    assert_eq!(heard(&again), heard(&first));
+    let db = setup.db();
+    let count = |sql: &str| -> i64 { db.query_row(sql, [], |row| row.get(0)).unwrap() };
+    assert_eq!(
+        count("SELECT count(*) FROM journal_entries WHERE kind = 'heard'"),
+        1
+    );
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM inbox WHERE type LIKE '%task.requested'
+               AND json_extract(data, '$.key') = 'abbot:bonjour'"
+        ),
+        1
+    );
+}
+
+#[test]
+fn a_view_only_machine_gives_no_abbot_state() {
+    let mut setup = with_abbot("abbot-viewing");
+    let address = setup.start(&["serve", &setup.factory()]);
+    setup
+        .db()
+        .execute_batch(
+            "INSERT INTO runner (id, name) VALUES (1, 'viewer');
+             INSERT INTO view_only (id) VALUES (1);",
+        )
+        .unwrap();
+
+    assert_eq!(api(&address, "/api/abbots/bonjour")["state"], Value::Null);
+}

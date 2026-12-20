@@ -57,27 +57,44 @@ export function withoutOptions(what) {
   }
 }
 
+/** A moment as milliseconds, so times with and without a fraction compare; an unreadable one sorts first. */
+const moment = (at) => Date.parse(at) || 0;
+
 /**
- * The exchange, oldest first: the abbot's `said` notes, the person's `heard` messages, each open
- * item, then what this page sent that the journal does not hold yet, as `mine` with its `sending`,
- * `sent` or `failed` mark. A sent message leaves once its `heard` entry arrives.
+ * Journal entries in the log's order, which every machine shares, whatever each writer's clock
+ * says. An entry the log has not carried back yet, with no `seq`, is this runner's newest: it
+ * follows every entry the log ordered.
+ */
+const byLog = (a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity) || moment(a.at) - moment(b.at);
+
+/**
+ * The exchange, oldest first: the abbot's `said` notes and the person's `heard` messages in log
+ * order, each open item by its time among them, then what this page sent that the journal does not
+ * hold yet, as `mine` with its `sending`, `sent` or `failed` mark. A sent message leaves once a
+ * `heard` entry holds its key.
  */
 export function conversation(panel, said, heard = [], sent = []) {
-  const notes = said.map((entry) => ({ id: entry.id, at: entry.written, text: noteText(entry.body), task: entry.task_id }));
-  const mine = heard.map((entry) => ({ id: entry.id, at: entry.written, text: noteText(entry.body), task: entry.task_id, mine: true }));
+  const notes = said.map((entry) => ({ id: entry.id, at: entry.written, seq: entry.seq, text: noteText(entry.body), task: entry.task_id }));
+  const mine = heard.map((entry) => ({ id: entry.id, at: entry.written, seq: entry.seq, text: noteText(entry.body), task: entry.task_id, mine: true }));
   const asked = (panel.needs ?? []).map((item) => ({ id: `n${item.id}-${item.kind}`, at: item.since, text: withoutOptions(item.what), task: item.task, open: true, item }));
   const held = new Set(heard.map((entry) => entry.id));
-  const waiting = sent.filter((message) => !held.has(message.heard)).map((message) => ({ ...message, id: message.key, mine: true }));
-  const known = [...notes, ...mine, ...asked].sort((a, b) => String(a.at).localeCompare(String(b.at)));
-  return [...known, ...waiting];
+  const waiting = sent.filter((message) => !held.has(message.key) && !held.has(message.heard)).map((message) => ({ ...message, id: message.key, mine: true }));
+  const known = [];
+  const open = asked.sort((a, b) => moment(a.at) - moment(b.at));
+  for (const entry of [...notes, ...mine].sort(byLog)) {
+    while (open.length && moment(open[0].at) <= moment(entry.at)) known.push(open.shift());
+    known.push(entry);
+  }
+  return [...known, ...open, ...waiting];
 }
 
 /**
  * The line under the header: its state in words, a link where the person can act on it, and
- * whether it works on the person's last message.
+ * whether it works on the person's last message. None on a view-only machine, which knows no state.
  */
 export function stateLine(panel, thread) {
   const last = thread.at(-1);
+  if (panel.state == null) return null;
   switch (panel.state) {
     case "paused":
       return { state: "paused", words: "Paused by its breaker", link: panel.breaker ? { href: `/asks/${panel.breaker.ask}`, words: "Answer its ask" } : null };
