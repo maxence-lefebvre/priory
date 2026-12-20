@@ -8,14 +8,19 @@ use crate::trace::Trace;
 use herdr_bus::Message;
 use priory_factory::factory::Factory;
 use priory_intake::intake::{REPORT_APPLIED, REPORT_COMMENTED, REPORT_POSTED};
-use rusqlite::{Transaction, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 
 /// How many reports one tick posts.
 const CHUNK: i64 = 20;
-/// The most bytes a post's report holds, with room for the other fields: past that its sections
-/// stay on its runner.
-const POST: usize = 63 * 1024;
+/// The most bytes of report one post holds, as JSON text in its `body`, which keeps the post
+/// under 64 KB like the log's other posts. A longer report goes in numbered parts.
+const PART: usize = 60 * 1024;
+/// The most bytes a report posts whole, in up to 9 parts: past that its sections stay on its
+/// runner.
+const WHOLE: usize = 512 * 1024;
+/// The most parts a machine reading the log puts back together.
+const PARTS: i64 = 16;
 /// How old a report a runner posts for the first time may be.
 const BACKFILL: &str = "-30 days";
 
@@ -52,22 +57,36 @@ pub(super) fn post(tx: &Transaction, me: &str, factory: &Factory) -> rusqlite::R
         let Some(mut report) = sections::show_local(tx, Some(task))? else {
             continue;
         };
-        let size = serde_json::to_vec(&report).map_or(0, |bytes| bytes.len());
-        let mut data = json!({
+        let text = report.to_string();
+        let data = json!({
             "runner": me, "task": task, "key": key, "revision": revision, "written": written,
             "put": put,
         });
-        if size > POST {
+        let mut posts = Vec::new();
+        if text.len() > WHOLE {
             report["sections"] = json!([]);
-            data["cut"] = json!(size);
+            posts.push((json!({"report": report, "cut": text.len()}), String::new()));
+        } else if escaped(&text) <= PART {
+            posts.push((json!({"report": report}), String::new()));
+        } else {
+            let parts = pieces(&text, PART);
+            for (part, body) in parts.iter().enumerate() {
+                let fields = json!({"part": part, "parts": parts.len(), "body": body});
+                posts.push((fields, format!("/{part}")));
+            }
         }
-        data["report"] = report;
-        let message = stamped(
-            REPORT_POSTED,
-            data,
-            &format!("report/{me}/{task}/{revision}"),
-        );
-        send(tx, &message.subject(&key))?;
+        for (fields, suffix) in posts {
+            let mut data = data.clone();
+            for (field, value) in fields.as_object().into_iter().flatten() {
+                data[field] = value.clone();
+            }
+            let message = stamped(
+                REPORT_POSTED,
+                data,
+                &format!("report/{me}/{task}/{revision}{suffix}"),
+            );
+            send(tx, &message.subject(&key))?;
+        }
         tx.execute(
             "INSERT INTO report_posts (task, revision) VALUES (?1, ?2)
              ON CONFLICT (task) DO UPDATE SET revision = excluded.revision",
@@ -77,8 +96,39 @@ pub(super) fn post(tx: &Transaction, me: &str, factory: &Factory) -> rusqlite::R
     Ok(())
 }
 
-/// Keeps another runner's report post, its newest revision over the older. The inbox keeps no
-/// report post, so a post read again changes nothing.
+/// How many bytes `text` takes as a JSON string, without its quotes.
+fn escaped(text: &str) -> usize {
+    text.chars().map(escaped_char).sum()
+}
+
+fn escaped_char(c: char) -> usize {
+    match c {
+        '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+        c if c < ' ' => 6,
+        c => c.len_utf8(),
+    }
+}
+
+/// Cuts `text` at character boundaries into pieces that each take at most `max` bytes as JSON
+/// strings.
+fn pieces(text: &str, max: usize) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let (mut start, mut size) = (0, 0);
+    for (at, c) in text.char_indices() {
+        let width = escaped_char(c);
+        if size + width > max {
+            pieces.push(&text[start..at]);
+            (start, size) = (at, 0);
+        }
+        size += width;
+    }
+    pieces.push(&text[start..]);
+    pieces
+}
+
+/// Keeps another runner's report post, its newest revision over the older. A report in parts
+/// waits in `report_parts` until every part of its revision is there, and the older revision
+/// shows until then. The inbox keeps no report post, so a post read again changes nothing.
 pub(crate) fn mirror(
     tx: &Transaction,
     data: &Value,
@@ -98,7 +148,20 @@ pub(crate) fn mirror(
     ) else {
         return Ok(());
     };
-    if !data["report"].is_object() {
+    let report = match (
+        data["part"].as_i64(),
+        data["parts"].as_i64(),
+        data["body"].as_str(),
+    ) {
+        (Some(part), Some(parts), Some(body)) if (0..parts).contains(&part) && parts <= PARTS => {
+            let Some(report) = assembled(tx, runner, task, revision, part, parts, body)? else {
+                return Ok(());
+            };
+            report
+        }
+        _ => data["report"].clone(),
+    };
+    if !report.is_object() {
         return Ok(());
     }
     tx.execute(
@@ -115,11 +178,57 @@ pub(crate) fn mirror(
             revision,
             written,
             put,
-            data["report"].to_string(),
+            report.to_string(),
             data["cut"].as_i64()
         ],
     )?;
+    tx.execute(
+        "DELETE FROM report_parts WHERE runner = ?1 AND task = ?2 AND revision <=
+           (SELECT revision FROM remote_reports WHERE runner = ?1 AND task = ?2)",
+        params![runner, task],
+    )?;
     Ok(())
+}
+
+/// Keeps one part of a report's revision, and returns the report once all `parts` are there. A
+/// part of a revision older than the one shown is dropped.
+fn assembled(
+    tx: &Transaction,
+    runner: &str,
+    task: i64,
+    revision: i64,
+    part: i64,
+    parts: i64,
+    body: &str,
+) -> rusqlite::Result<Option<Value>> {
+    let shown: Option<i64> = tx
+        .query_row(
+            "SELECT revision FROM remote_reports WHERE runner = ?1 AND task = ?2",
+            params![runner, task],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if shown.is_some_and(|shown| shown >= revision) {
+        return Ok(None);
+    }
+    tx.execute(
+        "INSERT OR IGNORE INTO report_parts (runner, task, revision, part, parts, body)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![runner, task, revision, part, parts, body],
+    )?;
+    let bodies = tx
+        .prepare(
+            "SELECT body FROM report_parts
+             WHERE runner = ?1 AND task = ?2 AND revision = ?3 AND parts = ?4 ORDER BY part",
+        )?
+        .query_map(params![runner, task, revision, parts], |row| {
+            row.get::<_, String>(0)
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if bodies.len() as i64 != parts {
+        return Ok(None);
+    }
+    Ok(serde_json::from_str(&bodies.concat()).ok())
 }
 
 /// Mirrors every report post that a build before report posts recorded as `ignored`, in log
@@ -233,4 +342,52 @@ pub(super) fn outcome(tx: &Transaction, message: &Message) -> rusqlite::Result<(
         ],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pieces_join_back_to_the_text_and_each_stays_under_its_size_as_a_json_string() {
+        let text = "a \"quote\", é, a \\ and a \u{1} control ".repeat(40);
+        let pieces = pieces(&text, 64);
+        assert_eq!(pieces.concat(), text);
+        assert!(pieces.len() > 1);
+        for piece in &pieces {
+            let json = serde_json::to_string(piece).unwrap();
+            assert!(json.len() - 2 <= 64, "{json}");
+        }
+    }
+
+    #[test]
+    fn a_report_in_parts_shows_once_every_part_is_there_and_the_older_revision_until_then() {
+        let mut db = crate::state::memory();
+        let tx = db.transaction().unwrap();
+        tx.execute(
+            "INSERT INTO remote_reports (runner, task, key, revision, written, put, report)
+             VALUES ('a', 1, 'cli:1', 1, 1, 'now', '{\"greeting\":\"old\"}')",
+            [],
+        )
+        .unwrap();
+        let text = json!({"greeting": "new"}).to_string();
+        let (head, tail) = text.split_at(5);
+
+        let first = assembled(&tx, "a", 1, 2, 1, 2, tail).unwrap();
+        let shown: String = tx
+            .query_row("SELECT report FROM remote_reports", [], |row| row.get(0))
+            .unwrap();
+        let second = assembled(&tx, "a", 1, 2, 0, 2, head).unwrap();
+        let stale = assembled(&tx, "a", 1, 1, 0, 2, head).unwrap();
+
+        assert_eq!(
+            (first, shown.as_str(), second, stale),
+            (
+                None,
+                "{\"greeting\":\"old\"}",
+                Some(json!({"greeting": "new"})),
+                None
+            )
+        );
+    }
 }

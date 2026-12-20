@@ -1868,11 +1868,23 @@ pub struct ReportPosted {
     /// When its agent wrote it last.
     pub put: String,
     /// The report as `priory report show --json` prints it on that runner, with each row's
-    /// threads. Its `sections` are empty when `cut` is set.
-    pub report: serde_json::Value,
-    /// The report's size in bytes, when it is over 63 KB: the post then carries no sections.
+    /// threads. Its `sections` are empty when `cut` is set. A report over 60 KB comes in parts
+    /// instead, in `body`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report: Option<serde_json::Value>,
+    /// The report's size in bytes, when it is over 512 KB: the post then carries no sections.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cut: Option<i64>,
+    /// This post's place among the report's parts, from 0, when the report is over 60 KB.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<i64>,
+    /// How many parts the report's revision takes. A machine shows the revision once it has
+    /// them all, and the older revision until then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parts: Option<i64>,
+    /// This part of the report's JSON text. The parts, joined in order, are the report.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
 }
 
 /// A person on another machine picks an option on a runner's report. Only that runner applies it,

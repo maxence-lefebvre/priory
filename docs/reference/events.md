@@ -1946,8 +1946,11 @@ the upgrade, a runner posts each report written in the last 30 days. See
 | `revision` | integer | The report's revision, raised by each write, pick and comment verb |
 | `written` | integer | The revision its agent wrote last, which a pick on an open option may name |
 | `put` | string | When its agent wrote it last |
-| `report` | object | The report as `priory report show --json` prints it on that runner, with each row's threads. Its `sections` are empty when `cut` is set |
-| `cut` | integer, optional | The report's size in bytes, when it is over 63 KB: the post then carries no sections |
+| `report` | object, optional | The report as `priory report show --json` prints it on that runner, with each row's threads. Its `sections` are empty when `cut` is set. A report over 60 KB comes in parts instead |
+| `cut` | integer, optional | The report's size in bytes, when it is over 512 KB: the post then carries no sections |
+| `part` | integer, optional | For a report over 60 KB: this post's place among its parts, from 0 |
+| `parts` | integer, optional | For a report over 60 KB: how many posts its revision takes. A machine shows the revision once it has them all, and the older revision until then |
+| `body` | string, optional | For a report over 60 KB: this part of the report's JSON text. The parts, joined in order, are the report |
 
 ```json
 {

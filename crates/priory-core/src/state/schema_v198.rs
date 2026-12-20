@@ -156,6 +156,15 @@ CREATE TABLE IF NOT EXISTS report_outcomes (
   line       TEXT,
   why        TEXT
 );
+CREATE TABLE IF NOT EXISTS report_parts (
+  runner   TEXT NOT NULL,
+  task     INTEGER NOT NULL,
+  revision INTEGER NOT NULL,
+  part     INTEGER NOT NULL,
+  parts    INTEGER NOT NULL,
+  body     TEXT NOT NULL,
+  PRIMARY KEY (runner, task, revision, part)
+);
 CREATE TABLE IF NOT EXISTS report_replay (pending INTEGER NOT NULL);
 INSERT INTO report_replay (pending) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM report_replay);
 ",

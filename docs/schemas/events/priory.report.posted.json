@@ -25,8 +25,15 @@
       "additionalProperties": false,
       "description": "A runner posts one of its tasks' reports each time the report's revision moves: a write by its\nagent, a pick or a comment verb. Every other machine keeps the post with the highest `revision`.",
       "properties": {
+        "body": {
+          "description": "This part of the report's JSON text. The parts, joined in order, are the report.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "cut": {
-          "description": "The report's size in bytes, when it is over 63 KB: the post then carries no sections.",
+          "description": "The report's size in bytes, when it is over 512 KB: the post then carries no sections.",
           "format": "int64",
           "type": [
             "integer",
@@ -37,12 +44,28 @@
           "description": "The task's key.",
           "type": "string"
         },
+        "part": {
+          "description": "This post's place among the report's parts, from 0, when the report is over 60 KB.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "parts": {
+          "description": "How many parts the report's revision takes. A machine shows the revision once it has\nthem all, and the older revision until then.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "put": {
           "description": "When its agent wrote it last.",
           "type": "string"
         },
         "report": {
-          "description": "The report as `priory report show --json` prints it on that runner, with each row's\nthreads. Its `sections` are empty when `cut` is set."
+          "description": "The report as `priory report show --json` prints it on that runner, with each row's\nthreads. Its `sections` are empty when `cut` is set. A report over 60 KB comes in parts\ninstead, in `body`."
         },
         "revision": {
           "description": "The report's revision, raised by each write, pick and comment verb.",
@@ -70,8 +93,7 @@
         "key",
         "revision",
         "written",
-        "put",
-        "report"
+        "put"
       ],
       "type": "object"
     }

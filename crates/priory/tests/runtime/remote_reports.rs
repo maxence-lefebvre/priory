@@ -168,15 +168,42 @@ fn a_pick_from_a_view_only_machine_at_an_old_revision_is_refused_with_the_runner
 }
 
 #[test]
-fn a_report_over_the_logs_cap_shows_elsewhere_without_its_sections_and_says_so() {
-    let (a, _laptop, ask, address) = asked_on_a_viewed("view-only-report-cut");
-    put(&a, &report(&ask, &"x".repeat(70 * 1024)));
+fn a_130_kb_report_reaches_a_view_only_machine_whole_in_parts_and_one_over_512_kb_without_sections()
+{
+    let (a, _laptop, ask, address) = asked_on_a_viewed("view-only-report-parts");
+    let text = "Ship the \"cache\" today? Déjà vu. ".repeat(130 * 1024 / 34);
+    put(&a, &report(&ask, &text));
 
     let shown = viewed(&address, |report| report["revision"] == 1);
 
-    assert!(shown["cut"].as_i64().unwrap() > 70 * 1024, "{shown}");
     assert_eq!(
-        (&shown["sections"], &shown["greeting"]),
+        (&shown["sections"][0]["rows"][0]["text"], &shown["cut"]),
+        (&json!(text), &json!(null))
+    );
+    let parts: Vec<_> = on_log(&a, "priory.report.posted")
+        .into_iter()
+        .map(|message| {
+            (
+                message.data["part"].as_i64(),
+                message.data["parts"].as_i64(),
+            )
+        })
+        .collect();
+    let count = parts.len() as i64;
+    assert!(count > 1, "{parts:?}");
+    assert_eq!(
+        parts,
+        (0..count)
+            .map(|part| (Some(part), Some(count)))
+            .collect::<Vec<_>>()
+    );
+
+    put(&a, &report(&ask, &"x".repeat(600 * 1024)));
+    let cut = viewed(&address, |report| report["revision"] == 2);
+
+    assert!(cut["cut"].as_i64().unwrap() > 600 * 1024, "{cut}");
+    assert_eq!(
+        (&cut["sections"], &cut["greeting"]),
         (&json!([]), &json!("Bonjour, Sam"))
     );
 }

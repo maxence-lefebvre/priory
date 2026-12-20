@@ -355,8 +355,12 @@ post with the highest revision of each runner's task. So `priory report list|sho
   `runner` and its task's `key`. Each of its comments has the id `<runner>:<id>`.
 - `/api/reports/latest` takes the report written last on any runner. A report of this machine wins
   a tie.
-- A post stays under 64 KB, as a task post does. A report over 63 KB, which leaves room for the
-  post's other fields, travels with no sections and with `cut`, its size in bytes. Every other machine then says its sections are only on its runner.
+- A post stays under 64 KB, as a task post does. A report over 60 KB travels in numbered parts:
+  posts of the same revision with `part`, `parts` and `body`, a piece of the report's JSON text.
+  Another machine keeps the parts and shows the revision once it has all of them. Until then it
+  shows the older revision.
+- A report over 512 KB travels in one post, with no sections and with `cut`, its size in bytes.
+  Every other machine then says its sections are only on its runner.
 - The inbox keeps no report post, so a post read twice changes nothing.
 
 A runner that upgrades to a build with report posts posts, on its first tick, each report its

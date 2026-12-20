@@ -1268,7 +1268,7 @@ The report a workflow wrote, in the shape of `docs/schemas/report.json`, with tw
 | ----- | ---- | ------- |
 | `task` | integer or string | The task that wrote it: its number, or `<runner>:<number>` for another runner's report |
 | `runner`, `key` | string | Only on another runner's report: that runner, and the task's key |
-| `cut` | integer | Only on another runner's report too big for the log: its size in bytes. Its `sections` are then empty, and only its runner shows them |
+| `cut` | integer | Only on another runner's report over 512 KB, too big for the log: its size in bytes. Its `sections` are then empty, and only its runner shows them |
 | `revision` | integer | Raised by each write, pick and comment verb; `priory report pick --expected` and `priory report comment --expected` take it |
 | `date`, `since`, `greeting` | string | As written |
 | `sections` | array | In the order written. Each row's `comments` holds its threads, as [reports.md](../daemon/reports.md#comment-on-a-row) shows |
