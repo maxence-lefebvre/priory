@@ -1,7 +1,7 @@
 // The abbot panel's view model (DESIGN.md, Abbot panel): its view, kept per browser, the header's
 // count, each automation's line, and the conversation built from its journal notes and asks.
 import { money } from "./costs.js";
-import { clock, today } from "./times.js";
+import { clock, date, today } from "./times.js";
 
 const KEY = "priory.abbot.view";
 export const VIEWS = [["control", "Control room"], ["conversation", "Conversation"]];
@@ -97,12 +97,12 @@ export function stateLine(panel, thread) {
   const last = thread.at(-1);
   if (panel.state == null) return null;
   const since = panel.state_since ? ` since ${shortTime(panel.state_since)}` : "";
-  const until = panel.state_until ? ` until ${shortTime(panel.state_until)}` : "";
+  const until = panel.state_until ? ` until ${endTime(panel.state_until)}` : "";
   switch (panel.state) {
     case "paused":
       return { state: "paused", words: `Paused by its breaker${until || since}`, link: panel.breaker ? { href: `/asks/${panel.breaker.ask}`, words: "Answer its ask" } : null };
     case "capped":
-      return { state: "capped", words: until ? `Capped until ${shortTime(panel.state_until)}` : "Capped: it spent its day. Its wakes wait for the next budget day." };
+      return { state: "capped", words: until ? `Capped${until}` : "Capped: it spent its day. Its wakes wait for the next budget day." };
     case "awake":
       return { state: "awake", words: last?.mine ? "Awake, thinking about your message" : `Awake${since}`, thinking: Boolean(last?.mine) };
     case "retired":
@@ -114,6 +114,9 @@ export function stateLine(panel, thread) {
 
 /** A stored moment as the header says it: "04:31" today, else "Dec 18". */
 const shortTime = (iso) => (today(iso) ? clock(iso) : new Date(iso).toLocaleDateString("en", { month: "short", day: "numeric" }));
+
+/** When a state ends: "06:00" today, else "Dec 21, 00:00", since the hour matters for a wait. */
+const endTime = (iso) => (today(iso) ? clock(iso) : date(iso));
 
 /**
  * The header's meter from `spend`: a bar for each cap set, today against `day` and the last hour
@@ -141,7 +144,7 @@ function gauge(label, spent, cap, per) {
 
 /** A wake's second line: when, and what woke it. */
 export function wakeLine(wake) {
-  const from = wake.source === "message" ? "your message" : `${wake.source}, ${wake.trigger}`;
+  const from = wake.source === "message" ? "your message" : wake.source ? `${wake.source}, ${wake.trigger}` : wake.trigger;
   return `${shortTime(wake.at)}, ${from}`;
 }
 

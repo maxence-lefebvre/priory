@@ -16,7 +16,7 @@ const { More } = await import("./More.jsx");
 const { cache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { abbot } = await import("../reads/abbots.js");
-const { conversation, entersSend, keepView, keptView, meter, noteText, stateLine, withoutOptions } = await import("../abbots.js");
+const { conversation, entersSend, keepView, keptView, meter, noteText, stateLine, wakeLine, withoutOptions } = await import("../abbots.js");
 const { chat } = await import("../chat.js");
 const { keyOf } = await import("../queries.js");
 const { roved } = await import("../components/Segmented.jsx");
@@ -249,6 +249,9 @@ test("the state line says until when a capped or stay-paused abbot waits, and si
   assert.equal(stateLine({ state: "capped", state_until: at.toISOString() }, []).words, "Capped until 06:00");
   assert.equal(stateLine({ state: "paused", state_since: at.toISOString(), state_until: at.toISOString(), breaker: null }, []).words, "Paused by its breaker until 06:00");
   assert.equal(stateLine({ state: "retired", state_since: "2026-12-18T22:10:00Z" }, []).words, `Retired since ${new Date("2026-12-18T22:10:00Z").toLocaleDateString("en", { month: "short", day: "numeric" })}. A message still wakes it.`);
+  const tomorrow = new Date(at.getTime() + 24 * 3600 * 1000).toISOString();
+  assert.match(stateLine({ state: "capped", state_until: tomorrow }, []).words, /^Capped until \w{3} \d+, 06:00$/);
   assert.equal(meter(null), null, "a view-only machine has no spend");
+  assert.equal(wakeLine({ at: at.toISOString(), source: null, trigger: "linear" }), "06:00, linear", "a trigger the abbot does not own names no source");
   assert.match(meter({ today: 0, day: 1, hour: 0, burn: null, unpriced: true }).unpriced, /percent caps hold nothing/);
 });

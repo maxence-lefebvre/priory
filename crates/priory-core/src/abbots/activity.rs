@@ -107,10 +107,10 @@ pub(crate) fn read(
         wakes: wakes
             .iter()
             .map(|row| {
+                // A trigger the abbot does not own, such as one a person labelled, names no source.
                 let source = match sources.get(&row.trigger) {
-                    _ if row.trigger == message => "message",
-                    Some(source) => source.as_str(),
-                    None => "unknown",
+                    _ if row.trigger == message => Some("message"),
+                    source => source.map(String::as_str),
                 };
                 json!({
                     "id": row.id,

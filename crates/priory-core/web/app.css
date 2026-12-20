@@ -1154,6 +1154,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 /* The header's meter: a bar per cap, ochre from 80%, red once the hour passes its breaker. */
 .ameter { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 16px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
 .ameter p { margin: 0; grid-column: 1 / -1; }
+.wide .abhead .ameter { max-width: calc(960px - 2 * var(--gutter)); box-sizing: border-box; }
 .ameter > p:first-child { font-size: var(--type-small); color: var(--text); }
 .gauge { display: flex; flex-direction: column; gap: 6px; }
 .gauge .gl { display: flex; justify-content: space-between; gap: 8px; }
