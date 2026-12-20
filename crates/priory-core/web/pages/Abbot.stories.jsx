@@ -4,7 +4,7 @@ import { chat } from "../chat.js";
 import { keyOf } from "../queries.js";
 import { abbot } from "../reads/abbots.js";
 import { journalEntries } from "../reads/journals.js";
-import { ASLEEP, AVATAR_SVG, BUSY, EMPTY, FULL, HEARD, LISTED, NEAR_CAP, PAUSED, RAIL, SAID } from "./abbot-fixtures.js";
+import { ASLEEP, AVATAR_SVG, BUSY, EMPTY, FULL, HEARD, LISTED, NEAR_CAP, PAUSED, RAIL, SAID, VIEW_ONLY } from "./abbot-fixtures.js";
 import { Abbot } from "./Abbot.jsx";
 
 const AVATAR = RAIL[0].avatar;
@@ -52,3 +52,5 @@ export const NearDayCap = { parameters: { seed: seeded(NEAR_CAP, SAID, "control"
 export const PausedByBreaker = { parameters: { seed: seeded(PAUSED, SAID, "control") } };
 
 export const TwoWorkersFiveWakes = { parameters: { seed: seeded(BUSY, SAID, "control") } };
+
+export const ViewOnly = { parameters: { seed: seeded(VIEW_ONLY, SAID, "control") } };

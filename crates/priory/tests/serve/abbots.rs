@@ -482,16 +482,24 @@ fn a_key_that_is_not_a_v4_uuid_is_refused_and_publishes_nothing() {
 }
 
 #[test]
-fn a_view_only_machine_gives_no_abbot_state() {
+fn a_view_only_machine_gives_no_abbot_state_spend_workers_or_wakes() {
     let mut setup = with_abbot("abbot-viewing");
     let address = setup.start(&["serve", &setup.factory()]);
-    setup
-        .db()
-        .execute_batch(
-            "INSERT INTO runner (id, name) VALUES (1, 'viewer');
-             INSERT INTO view_only (id) VALUES (1);",
-        )
-        .unwrap();
+    let db = setup.db();
+    // The viewer copied a wake and a worker of the runner, and a part of their trace.
+    db.execute_batch(
+        "INSERT INTO runner (id, name) VALUES (1, 'viewer');
+         INSERT INTO view_only (id) VALUES (1);
+         INSERT INTO tasks (id, key, workflow, step, state, band, lane, lane_derived, trigger, source, entered, changed, labels) VALUES
+           (1, 'schedule:standup@2026-11-17T11:30:00Z', 'wake', 'triage', 'done', 'now', 'me/standup', 0, 'standup', 's', '2026-11-17T11:30:00Z', '2026-11-17T11:36:00Z', '{\"abbot\":\"bonjour\"}'),
+           (2, 'cli:fix-1', 'implement', 'implement', 'running', 'now', 'me/standup', 0, 'cli', 's', '2026-11-17T11:50:00Z', '2026-11-17T11:50:00Z', '{\"abbot\":\"bonjour\"}');",
+    )
+    .unwrap();
+    spent(&db, 1, "2026-11-17T11:32:00.000Z", 0.25);
 
-    assert_eq!(api(&address, "/api/abbots/bonjour")["state"], Value::Null);
+    let panel = api(&address, "/api/abbots/bonjour");
+
+    for key in ["state", "spend", "workers", "wakes"] {
+        assert_eq!(panel[key], Value::Null, "{key}: {panel}");
+    }
 }

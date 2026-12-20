@@ -111,8 +111,10 @@ const Control = memo(function Control({ panel }) {
         return ask ? <AskRow key={`ask-${ask.id}`} ask={ask} /> : <ItemRow key={`${item.kind}-${item.id}`} item={{ ...item, what: withoutOptions(item.what) }} tasks={tasks} revision={revision} />;
       })}</div>
         : <p className="empty">Nothing needs you. Its asks and stopped items land here.</p>}
-      <Workers workers={panel.workers ?? []} />
-      <Wakes wakes={panel.wakes ?? []} journal={panel.journal} />
+      {panel.workers === null && panel.wakes === null ? <p className="empty">{ELSEWHERE}</p> : <>
+        <Workers workers={panel.workers ?? []} />
+        <Wakes wakes={panel.wakes ?? []} journal={panel.journal} />
+      </>}
       <h2 className="ah">Closed this week{more > 0 ? <span className="t-dim">{`${more} more`}</span> : null}</h2>
       {panel.closed.length ? <div className="rows">{panel.closed.map((task) => (
         <a key={task.id} className="row" href={`/tasks/${task.id}`}>
@@ -129,6 +131,9 @@ const Control = memo(function Control({ panel }) {
 });
 
 const ENDED = ["done", "failed", "dropped"];
+
+// A view-only daemon holds only part of the runner's tasks and traces, so it serves none of them.
+const ELSEWHERE = "Spend, workers and wakes show on the machine that runs this abbot.";
 
 const Workers = memo(function Workers({ workers }) {
   const running = workers.filter((worker) => !ENDED.includes(worker.state)).length;

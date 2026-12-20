@@ -1609,6 +1609,8 @@ the task page.
   right, and the title. **Wakes** lists its last 10 wakes, newest first, with "Open the journal"
   at the head's right: the source's icon, "09:12, slack, alerts" or "08:55, your message", the
   triage verdict as a tag, the cost at the right, and what woke it. Each row opens its task.
+  On a view-only machine, the header has no state line and no meter, and one empty line replaces
+  Workers and Wakes: "Spend, workers and wakes show on the machine that runs this abbot."
   **Closed this week** lists its items done or dropped in the last 7 days, newest first, at most 5,
   with "N more" in `--text-3`. **Watching** lists the triggers it owns: an icon for the source, the
   name in mono, a link to its journal when it has one, the source, the next firing at the right,

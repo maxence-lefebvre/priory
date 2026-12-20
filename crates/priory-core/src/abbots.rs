@@ -185,15 +185,19 @@ impl Abbots {
             .iter()
             .map(|(name, trigger)| (name.clone(), trigger.source.clone()))
             .collect();
-        let activity = activity::read(db, self.2.book(), id, &sources, now)?;
         let mut shown = ledger.shown(id);
-        if shown.state == "asleep" {
-            shown.since = activity.last_woke;
-        }
-        // A view-only machine holds none of the runners' wakes, breakers or spend.
-        if crate::runners::local_consumer(db)?.1 {
+        // A view-only machine holds none of the runners' wakes, breakers, spend or traces.
+        let (workers, wakes) = if crate::runners::local_consumer(db)?.1 {
             (shown.state, shown.since, shown.until) = (Value::Null, None, None);
-        }
+            shown.spend = Value::Null;
+            (Value::Null, Value::Null)
+        } else {
+            let activity = activity::read(db, self.2.book(), id, &sources, now)?;
+            if shown.state == "asleep" {
+                shown.since = activity.last_woke;
+            }
+            (json!(activity.workers), json!(activity.wakes))
+        };
         let breaker = caps::open_breaker(db, id)?;
         Ok(Some(json!({
             "id": id,
@@ -203,8 +207,8 @@ impl Abbots {
             "state_until": shown.until,
             "spend": shown.spend,
             "breaker": breaker,
-            "workers": activity.workers,
-            "wakes": activity.wakes,
+            "workers": workers,
+            "wakes": wakes,
             "journal": priory_factory::abbots::journal(id),
             "avatar": abbot.avatar.as_ref().map(|_| format!("/api/abbots/{id}/avatar")),
             "description": abbot.description,

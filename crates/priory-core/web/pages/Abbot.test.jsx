@@ -21,7 +21,7 @@ const { chat } = await import("../chat.js");
 const { keyOf } = await import("../queries.js");
 const { roved } = await import("../components/Segmented.jsx");
 
-const { FULL, EMPTY, SAID, SAID_OBJECT, HEARD, LISTED, ASLEEP, NEAR_CAP, PAUSED, BUSY } = await import("./abbot-fixtures.js");
+const { FULL, EMPTY, SAID, SAID_OBJECT, HEARD, LISTED, ASLEEP, NEAR_CAP, PAUSED, BUSY, VIEW_ONLY } = await import("./abbot-fixtures.js");
 const { journalEntries } = await import("../reads/journals.js");
 
 const page = (entries) => ({ pages: [{ entries, next: null }], pageParams: [null] });
@@ -241,6 +241,17 @@ test("workers list running first with their cost and task link, and wakes their 
   assert.match(html, /<span class="tag">ignore<\/span><span class="age num">\$0\.01<\/span><\/span><span class="l2 r">alerts-977<\/span>/, "a wake with no title shows its key");
   assert.equal([...html.matchAll(/href="\/tasks\/(15|16|17|18|20)"/g)].length, 5);
   assert.doesNotMatch(html, /<img src=x/);
+});
+
+test("a view-only daemon's panel hides the meter, workers and wakes behind one line", (t) => {
+  kept.clear();
+  keepView("control");
+  const html = draw(t, VIEW_ONLY);
+  assert.doesNotMatch(html, /class="ameter"/);
+  assert.doesNotMatch(html, /\$0\.00/);
+  assert.doesNotMatch(html, /<h2 class="ah">(Workers|Wakes)/);
+  assert.equal(html.match(/Spend, workers and wakes show on the machine that runs this abbot\./g)?.length, 1);
+  assert.doesNotMatch(html, /class="astate/, "it says no state");
 });
 
 test("the state line says until when a capped or stay-paused abbot waits, and since when it was retired", () => {

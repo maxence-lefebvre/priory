@@ -51,6 +51,9 @@ export const NEAR_CAP = { ...FULL, state: "awake", state_since: todayAt("09:12")
 /** An abbot its breaker paused, with the breaker's ask open. */
 export const PAUSED = { ...FULL, state: "paused", state_since: todayAt("03:12"), state_until: null, breaker: { ask: 4, task: 1 }, spend: { today: 1.6, day: 3, hour: 1.4, burn: 1, rate: null, workers: 0, unpriced: false }, workers: [], wakes: [], journal: "abbot-bonjour" };
 
+/** An abbot on a view-only daemon, which serves no state, spend, workers or wakes. */
+export const VIEW_ONLY = { ...FULL, state: null, state_since: null, state_until: null, breaker: null, spend: null, workers: null, wakes: null, journal: "abbot-bonjour" };
+
 export const WORKERS = [
   { id: 21, key: "cli:rollback-api", title: "Roll back the API deploy from 08:50", workflow: "implement", state: "running", since: todayAt("09:14"), cost: 0.62 },
   { id: 22, key: "cli:flaky-login", title: "Check the login test on the rollback branch", workflow: "verify", state: "running", since: todayAt("09:20"), cost: 0.18 },

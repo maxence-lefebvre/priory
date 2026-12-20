@@ -222,6 +222,15 @@ fn spent_by_task(db: &Connection, book: &Book, task: i64) -> rusqlite::Result<f6
         .unwrap_or_default())
 }
 
+/// The priced records of the tasks in the JSON list `?1`, looked up by task, never by scan.
+pub(crate) fn by_task() -> String {
+    format!(
+        "SELECT ids.value, json_extract(trace.event, '$.data.model'), {TOKENS}
+         FROM json_each(?1) AS ids CROSS JOIN trace INDEXED BY trace_by_task
+         WHERE CAST(json_extract(trace.event, '$.data.task') AS INTEGER) = ids.value AND {PRICED}"
+    )
+}
+
 /// What each of `tasks` spent, as `spent_by_task` prices one, in one pass over the records: a task
 /// that spent nothing priced is left out.
 pub(crate) fn spent_by_tasks(
@@ -234,12 +243,7 @@ pub(crate) fn spent_by_tasks(
         return Ok(spent);
     }
     let ids = json!(tasks).to_string();
-    let mut statement = db.prepare(&format!(
-        "SELECT CAST(json_extract(trace.event, '$.data.task') AS INTEGER),
-           json_extract(trace.event, '$.data.model'), {TOKENS} FROM trace
-         WHERE {PRICED} AND CAST(json_extract(trace.event, '$.data.task') AS INTEGER)
-           IN (SELECT value FROM json_each(?1))"
-    ))?;
+    let mut statement = db.prepare(&by_task())?;
     let rows = statement.query_map([&ids], |row| {
         Ok((
             row.get::<_, i64>(0)?,
