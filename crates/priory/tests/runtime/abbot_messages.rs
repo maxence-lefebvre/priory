@@ -214,7 +214,7 @@ fn a_wake_queued_before_a_retire_is_dropped_as_retired_and_a_message_still_start
     let mut setup = lookout("abbot-retired-queued");
     let lanes = "[lane.\"me/lookout\"]\nmax_running = 1\n";
     fs::write(setup.dir.join("factory/lanes.toml"), lanes).unwrap();
-    setup.calls(&[sorted("ignore"), sorted("ignore")]);
+    setup.calls(&[sorted("ignore"), sorted("ignore"), sorted("acted")]);
     setup.hold("hold-call");
     setup.publish(&woken(1));
     setup.publish(&woken(2));
@@ -247,7 +247,7 @@ fn a_wake_queued_before_a_retire_is_dropped_as_retired_and_a_message_still_start
         (ends[1].0.as_str(), ends[1].1.as_deref()),
         ("dropped", Some("retired: abbot lookout is retired"))
     );
-    assert_eq!(run_steps(&setup), ["triage", "triage"]);
+    assert_eq!(run_steps(&setup), ["triage", "triage", "act"]);
 }
 
 #[test]
@@ -257,24 +257,31 @@ fn each_message_to_a_running_message_wake_reaches_it_once_as_its_text() {
     setup.hold("hold-call");
     abbot(&setup, &["say", "lookout", "First."]);
     setup.start();
-    setup.until("runs", |rows| rows.len() == 1);
+    // The says reach the agent as their own prompts only once it read its first one.
+    setup.until("outbox", |rows| {
+        rows.len() == 1 && rows[0][3] == "confirmed"
+    });
 
     abbot(&setup, &["say", "lookout", "Second."]);
     abbot(&setup, &["say", "lookout", "Third."]);
     let requests = requests(&setup, 3);
     let outbox: Vec<String> = db(&setup)
-        .prepare("SELECT text FROM outbox ORDER BY id")
+        .prepare("SELECT text FROM outbox WHERE id > 1 ORDER BY id")
         .unwrap()
         .query_map([], |row| row.get(0))
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
+    let sent = outbox.join("\n");
 
     let outcomes: Vec<&str> = requests
         .iter()
         .map(|(_, outcome)| outcome.as_str())
         .collect();
     assert_eq!(outcomes, ["created", "coalesced", "coalesced"]);
-    assert_eq!(outbox, ["A person says: Second.", "A person says: Third."]);
+    for said in ["A person says: Second.", "A person says: Third."] {
+        assert_eq!(sent.matches(said).count(), 1, "{sent}");
+    }
+    assert!(!sent.contains("factory.task.requested"), "{sent}");
     setup.release("hold-call");
 }
