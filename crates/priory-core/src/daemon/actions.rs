@@ -468,7 +468,7 @@ pub(super) fn run_commands(
             continue;
         };
         let stderr = script::collect(&outputs_of(home, id).1);
-        // Kept until recorded, so a turn the busy state fails records it on the next.
+        // Kept until recorded, so an error never drops a command that ran.
         tools::ran(db, trace, id, &status, &stdout, &stderr)?;
         commands.remove(index);
     }

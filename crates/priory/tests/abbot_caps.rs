@@ -242,6 +242,19 @@ impl Setup {
         daemon.try_wait().unwrap().is_none()
     }
 
+    /// The daemon's exit status, once it ends on its own within 30 seconds.
+    fn ended(&mut self) -> std::process::ExitStatus {
+        let daemon = self.daemon.as_mut().expect("a daemon was started");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if let Some(status) = daemon.try_wait().unwrap() {
+                return status;
+            }
+            assert!(Instant::now() < deadline, "the daemon kept running");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     fn log(&self) -> String {
         fs::read_to_string(self.dir.join("daemon.log")).unwrap()
     }
@@ -652,14 +665,18 @@ fn a_write_held_within_the_busy_timeout_delays_the_daemon_and_an_answer_and_lose
 }
 
 #[test]
-fn a_write_held_past_the_busy_timeout_leaves_the_daemon_running() {
+fn a_write_held_past_the_busy_timeout_ends_the_daemon_and_a_restart_applies_the_answer() {
     let mut setup = burst("held-past-timeout");
     let asks = setup.asks();
 
     hold(&setup, Duration::from_secs(7)).join().unwrap();
 
-    assert!(setup.running(), "{}", setup.log());
-    assert!(setup.log().contains("the state is busy"), "{}", setup.log());
+    let status = setup.ended();
+    let log = setup.log();
+    assert!(!status.success(), "{log}");
+    assert!(log.contains("database is locked"), "{log}");
+    // As the daemon's service manager does, so the start's recovery runs.
+    setup.start(NOW);
     setup.answer(asks[0].0, "resume");
     setup.until(10, released);
     assert!(setup.asks().is_empty());

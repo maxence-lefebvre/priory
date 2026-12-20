@@ -99,6 +99,13 @@ they fail at once. An MCP server waits up to 30 seconds for any socket that refu
 that has not read the whole log yet applies no line of the socket: it answers each line unapplied,
 and the command sends it to the next daemon, or a hook spools it.
 
+The daemon ends with `database is locked` when another connection holds the state's write lock
+past the 5-second busy timeout. Each write transaction takes that lock when it begins, so only a
+long writer, such as a stuck command or a migration, causes this. The next start replays the
+spooled hook signals and ends the scripts the old daemon left running, so run the daemon under a
+service manager that restarts it, as the units in [running-as-services.md](../running-as-services.md)
+do.
+
 Each client sends `{"call": ID, "line": LINE}`, with a new UUID per call. The daemon notes the id
 before it applies the line and stores the reply; a hook's signal notes its id in the same
 transaction as the signal. A client whose reply was lost sends the line again with the same id
