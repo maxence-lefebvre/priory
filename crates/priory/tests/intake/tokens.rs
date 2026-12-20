@@ -290,3 +290,48 @@ fn a_review_request_trigger_names_the_owner_whose_token_searches() {
         "{log}"
     );
 }
+
+#[test]
+fn a_gh_call_sees_only_its_own_owners_token_variable() {
+    let setup = Setup::new("github-tokens-scope", &[]);
+    write(
+        &setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"TOKEN_A\", other = \"TOKEN_B\" }\n",
+    );
+    write(
+        &setup.dir.join("factory/triggers/agent-label.toml"),
+        &TRIGGER.replace("owner/repo", "acme/app"),
+    );
+    let log = setup.dir.join("names.log");
+    // The script logs the names it sees, never a value.
+    Setup::fake_gh(
+        &setup.dir,
+        &format!(
+            "#!/bin/sh\nfor name in GH_TOKEN PATH HOME TOKEN_A TOKEN_B GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN; do\n  if printenv \"$name\" > /dev/null; then printf '%s ' \"$name\" >> '{log}'; fi\ndone\necho \"| $*\" >> '{log}'\necho '[]'\n",
+            log = log.display()
+        ),
+    );
+
+    let output = setup
+        .command()
+        .env_remove("PRIORY_DB")
+        .env("GH_TOKEN", "ambient")
+        .env("TOKEN_A", "marker-a")
+        .env("TOKEN_B", "marker-b")
+        .env("GITHUB_TOKEN", "marker-github")
+        .env("GH_ENTERPRISE_TOKEN", "marker-enterprise")
+        .output()
+        .unwrap();
+    succeeded(&output);
+
+    let log = fs::read_to_string(&log).unwrap();
+    let calls: Vec<&str> = log
+        .lines()
+        .filter(|line| line.contains("repos/acme/"))
+        .collect();
+    assert!(!calls.is_empty(), "{log}");
+    for call in calls {
+        let (names, _) = call.split_once('|').unwrap();
+        assert_eq!(names.trim(), "GH_TOKEN PATH HOME", "{log}");
+    }
+}

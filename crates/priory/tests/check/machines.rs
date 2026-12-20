@@ -112,6 +112,25 @@ fn github_tokens_maps_github_owners_to_variable_names() {
 }
 
 #[test]
+fn github_tokens_owners_that_differ_only_in_case_are_refused() {
+    let settings = "name = \"demo\"\n\n[intake]\ngithub_tokens = { Acme = \"GH_TOKEN_ONE\", acme = \"GH_TOKEN_TWO\" }\n";
+
+    let outcome = check(&factory(
+        "github-tokens-case",
+        &with("factory.toml", settings),
+    ));
+
+    assert_eq!(outcome.code, 1);
+    assert!(
+        outcome.stderr.contains(
+            "`[intake] github_tokens` names `Acme` and `acme`, which differ only in case: GitHub owners match without case, so keep one\n"
+        ),
+        "{}",
+        outcome.stderr
+    );
+}
+
+#[test]
 fn an_unset_github_token_variable_is_a_warning() {
     let settings =
         "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"GH_TOKEN_TEST_UNSET\" }\n";
