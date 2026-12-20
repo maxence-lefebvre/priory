@@ -128,3 +128,11 @@ pub(super) const SCHEMA_205: &str = "CREATE TABLE IF NOT EXISTS abbot_orders (
 );
 PRAGMA user_version = 205;
 ";
+
+// The trace by the task each record names, and the tasks by the abbot they belong to, so an
+// abbot's panel prices and lists only the tasks it shows.
+pub(super) const SCHEMA_206: &str =
+    "CREATE INDEX IF NOT EXISTS trace_by_task ON trace (CAST(json_extract(event, '$.data.task') AS INTEGER));
+CREATE INDEX IF NOT EXISTS tasks_by_abbot ON tasks (json_extract(labels, '$.abbot'));
+PRAGMA user_version = 206;
+";

@@ -1584,18 +1584,33 @@ the task page.
   The image comes through the token's fetch, since an `img` request carries no token. A missing
   or unread avatar draws the name's first letter on `--raised`.
 - **Header**: the face, the name at `--type-page`, "1 needs you" in `--count`, or "Nothing needs
-  you" in `--text-2`, the state line, and the description in `--text-2`.
-- **State line**: an 8 px dot, then the state in `--text-2`: "Asleep" with a `--tile-muted`
-  dot; "Awake", or "Awake, thinking about your message" while the person's message is the
-  newest, with a `--tile-live` dot; "Paused by its breaker. Answer its ask", the link opening
-  the breaker's ask, or "Capped: it spent its day.", each with a `--tile-warn` dot; "Retired. A
-  message still wakes it."
+  you" in `--text-2`, the state line, the description in `--text-2`, and the meter.
+- **State line**: an 8 px dot, then the state in `--text-2`, with the time it started or ends:
+  "Asleep since 04:31" with a `--tile-muted` dot; "Awake since 09:12", or "Awake, thinking about
+  your message" while the person's message is the newest, with a `--tile-live` dot; "Paused by
+  its breaker since 03:12. Answer its ask", the link opening the breaker's ask, or "Capped until
+  06:00", each with a `--tile-warn` dot; "Retired since Dec 18. A message still wakes it." A time
+  today is `HH:MM`; a start on another day is its date, and an end its date and time.
+- **Meter**: under the header, a box on `--surface` with a `--line` edge, at most the page's
+  width. A bar for each cap set: "Today" against `day` and "Last hour" against `burn`, each a
+  label, "$2.46 of $3.00" with the spend in `--text`, and a 6 px `--text-2` bar on `--raised`, a
+  `progressbar` named "$2.46 of its $3.00 day". From 80% the bar is `--tile-warn` with "82% of
+  its day." in `--warn-text`; past `day`, "It spent its day."; past `burn`, the bar is
+  `--tile-danger` with "Over its $1.00 an hour." in `--danger-text`, since its breaker trips. An
+  abbot with no cap shows "$0.84 today, $0.12 in the last hour. No caps set." and no bar.
 - **Switch**: a Control room and Conversation segmented control under the header. The browser
   keeps the last pick in local storage. A browser that refuses storage keeps it for the page.
   It is a `radiogroup` with one tab stop, the checked option. The arrow keys move the choice and
   the focus, wrapping at the ends, and Home and End go to the first and last option.
-- **Control room**: three sections, each a caption head in `--text-2`.
+- **Control room**: five sections, each a caption head in `--text-2`.
   **Needs you** draws the Desk's rows for the abbot's open asks and stopped items, with their acts.
+  **Workers** lists its workers, running first, then those ended in the last 24 hours, with "2
+  running" in `--text-3`: the state tile, the key in mono, "implement, running", the cost at the
+  right, and the title. **Wakes** lists its last 10 wakes, newest first, with "Open the journal"
+  at the head's right: the source's icon, "09:12, slack, alerts" or "08:55, your message", the
+  triage verdict as a tag, the cost at the right, and what woke it. Each row opens its task.
+  On a view-only machine, the header has no state line and no meter, and one empty line replaces
+  Workers and Wakes: "Spend, workers and wakes show on the machine that runs this abbot."
   **Closed this week** lists its items done or dropped in the last 7 days, newest first, at most 5,
   with "N more" in `--text-3`. **Watching** lists the triggers it owns: an icon for the source, the
   name in mono, a link to its journal when it has one, the source, the next firing at the right,
@@ -1618,7 +1633,7 @@ the task page.
 
 | State | What it shows |
 | ----- | ------------- |
-| Empty section | "Nothing needs you. Its asks and stopped items land here.", "Nothing closed in the last 7 days." or "It owns no trigger yet." |
+| Empty section | "Nothing needs you. Its asks and stopped items land here.", "No worker in the last 24 hours. A wake starts one with priory add.", "It has not woken yet. A trigger or a message wakes it.", "Nothing closed in the last 7 days." or "It owns no trigger yet." |
 | Empty conversation | "NAME has said nothing yet. Write below to start.", with the message box |
 | Unknown abbot | "No abbot named ID. An abbot is a file under abbots/ in the factory." |
 | Loading, offline, error | As on every page, with "this abbot". |
