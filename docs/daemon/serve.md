@@ -88,7 +88,7 @@ steps.
 ## Waiting for a change
 
 The state carries a revision, a number that every committed change to the tasks, asks, runs, waits,
-holds, inbox, reports, snoozes and the pause raises. SQLite triggers raise it in the same
+holds, inbox, reports, snoozes, journal entries and the pause raises. SQLite triggers raise it in the same
 transaction as the change, so no write path can miss it. Each listing carries the revision it read,
 in one transaction with its data.
 
