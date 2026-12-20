@@ -70,3 +70,18 @@ export const movedLine = (name, index, count) => `${name} moved to position ${in
 
 /** -1 for Alt+Up, 1 for Alt+Down, else 0: plain arrows keep moving the focus. */
 export const stepOf = (event) => (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ? 0 : event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0);
+
+/** How far a press moves before it counts as a move, in px. */
+export const SLOP = 4;
+
+/**
+ * A press on a rail abbot after `event` ("hold", "move" by `distance` px from where it went down, or
+ * "up"): `pressed`, `armed` once held, `lifted` once armed and moved, null once it moved too soon,
+ * and `click` or `drop` on release.
+ */
+export function pressPhase(phase, event, distance = 0) {
+  if (event === "up") return phase === "lifted" ? "drop" : "click";
+  if (event === "hold") return phase === "pressed" ? "armed" : phase;
+  if (phase === "lifted" || distance <= SLOP) return phase;
+  return phase === "armed" ? "lifted" : null;
+}

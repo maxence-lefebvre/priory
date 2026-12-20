@@ -1152,7 +1152,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 /* Reordering the abbots (DESIGN.md, Abbot panel): the lifted row follows the pointer, and a 2 px
    line marks where it lands. */
 .rail a.abbot img { -webkit-user-drag: none; }
-.rail a.abbot.lifted { z-index: 2; background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow-sheet); cursor: grabbing; transition: box-shadow var(--dur-2) var(--ease-out); }
+.rail a.abbot.lifted { z-index: 2; touch-action: none; background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow-sheet); cursor: grabbing; transition: box-shadow var(--dur-2) var(--ease-out); }
 .rail a.abbot.drop-before::before, .rail a.abbot.drop-after::after { content: ""; position: absolute; z-index: 3; left: 6px; right: 6px; height: 2px; border-radius: 1px; background: var(--action); }
 .rail a.abbot.drop-before::before { top: -3px; }
 .rail a.abbot.drop-after::after { bottom: -3px; }

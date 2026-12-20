@@ -1,13 +1,11 @@
-// The abbots on the rail (DESIGN.md, Abbot panel): a press held 150 ms lifts one to drag it, and
-// Alt+Up and Alt+Down move the focused one. Each move saves at once.
+// The abbots on the rail (DESIGN.md, Abbot panel): a press held 150 ms, then moved, lifts one to drag
+// it, and Alt+Up and Alt+Down move the focused one. Each move saves at once.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { moveId, movedLine, stepOf } from "../abbots.js";
+import { moveId, movedLine, pressPhase, stepOf } from "../abbots.js";
 import { useSaveOrder } from "../hooks/useAbbotOrder.js";
 import { Face } from "./Face.jsx";
 
 export const HOLD = 150;
-// How far a press may wander before its hold, in px: farther, it is a click or a scroll.
-const SLOP = 4;
 
 /** Where a drag at `y` drops among rows whose middles are `mids`: the gap before row N, or after the last. */
 export const slotAt = (mids, y) => mids.filter((mid) => mid < y).length;
@@ -77,9 +75,7 @@ export function RailAbbots({ abbots, current, here }) {
     return () => window.removeEventListener("keydown", escape, true);
   });
 
-  const lift = (index) => {
-    const pressed = press.current;
-    press.current = null;
+  const lift = (pressed, index) => {
     const mids = shown.map((abbot) => {
       const box = rows.current.get(abbot.id).getBoundingClientRect();
       return box.top + box.height / 2;
@@ -87,32 +83,56 @@ export function RailAbbots({ abbots, current, here }) {
     try {
       pressed.row.setPointerCapture(pressed.pointer);
     } catch {
-      // The pointer went up as the hold ended: the drop comes with no capture.
+      // The pointer is already gone: the drop comes with no capture.
     }
     setDrag({ id: shown[index].id, from: index, slot: index, y: pressed.y, dy: 0, mids });
   };
 
+  const release = () => {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+  };
+
+  // Once held, a touch's moves drag the row instead of scrolling the rail: a browser reads
+  // touch-action as the touch starts, before the hold.
+  const [touch] = useState(() => (event) => {
+    if (event.cancelable && (press.current?.phase === "armed" || dragging.current)) event.preventDefault();
+  });
+  const watchTouch = (on) => {
+    if (on) window.addEventListener("touchmove", touch, { passive: false });
+    else window.removeEventListener("touchmove", touch);
+  };
+  useEffect(() => () => window.removeEventListener("touchmove", touch), [touch]);
+
   const down = (event, index) => {
     swallow.current = false;
+    release();
     if (event.button !== 0 || shown.length < 2) return;
-    const pressed = { row: event.currentTarget, pointer: event.pointerId, x: event.clientX, y: event.clientY };
-    pressed.timer = setTimeout(() => lift(index), HOLD);
+    const pressed = { row: event.currentTarget, pointer: event.pointerId, x: event.clientX, y: event.clientY, index, phase: "pressed" };
+    pressed.timer = setTimeout(() => {
+      pressed.phase = pressPhase(pressed.phase, "hold");
+    }, HOLD);
     press.current = pressed;
+    watchTouch(true);
   };
 
   const moveTo = (event) => {
     const pressed = press.current;
-    if (pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > SLOP) {
-      clearTimeout(pressed.timer);
-      press.current = null;
+    if (pressed) {
+      const phase = pressPhase(pressed.phase, "move", Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y));
+      if (phase === "lifted") {
+        release();
+        lift(pressed, pressed.index);
+      } else if (phase) pressed.phase = phase;
+      else release();
     }
     const held = dragging.current;
     if (held) setDrag({ ...held, dy: event.clientY - held.y, slot: slotAt(held.mids, event.clientY) });
   };
 
   const up = (drop) => {
-    if (press.current) clearTimeout(press.current.timer);
-    press.current = null;
+    release();
+    watchTouch(false);
     end(drop);
   };
 
@@ -143,7 +163,7 @@ export function RailAbbots({ abbots, current, here }) {
         onPointerUp={() => up(true)}
         onPointerCancel={() => up(false)}
         onDragStart={(event) => event.preventDefault()}
-        onContextMenu={(event) => dragging.current && event.preventDefault()}
+        onContextMenu={(event) => (press.current || dragging.current) && event.preventDefault()}
         onClick={(event) => {
           if (!swallow.current) return;
           swallow.current = false;

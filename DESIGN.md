@@ -1570,9 +1570,10 @@ the task page.
 
 - **Order**: the person's own, saved on the server for every device, so each of them draws the
   same rail and More list. A new abbot joins at the end, in factory order.
-  - On the rail, a press held 150 ms lifts an abbot, and it follows the pointer with
+  - On the rail, a press held 150 ms and then moved lifts an abbot, and it follows the pointer with
     `--shadow-sheet` and a `--line` edge. A 2 px `--action` line shows where it lands. Releasing
-    saves at once, Escape puts it back, and a plain click still opens the abbot.
+    saves at once, and Escape puts it back. A release with no move opens the abbot, however
+    long the press.
   - Alt+Up and Alt+Down move the focused abbot one place. Plain arrow keys keep moving the focus.
     The live region says "NAME moved to position N of M."
   - On a phone, More's Abbots list has a caption head, "Abbots", with an "Edit order" ghost

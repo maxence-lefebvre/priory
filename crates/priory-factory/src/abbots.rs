@@ -173,8 +173,9 @@ pub(crate) fn tag(factory: &mut Factory, problems: &mut Vec<Problem>) {
 /// The prefix of every abbot's journal and of its compaction's trigger and workflow.
 const RESERVED: &str = "abbot-";
 
-/// Drops each trigger and workflow file named `abbot-...`, and each abbot whose id ends with
-/// `-compact`, with a problem, so none writes an abbot's journal or stands in for its compaction.
+/// Drops each trigger and workflow file named `abbot-...`, each abbot whose id ends with
+/// `-compact`, and the abbot `order`, with a problem, so none writes an abbot's journal, stands in
+/// for its compaction or hides behind an endpoint.
 fn reserve(factory: &mut Factory, problems: &mut Vec<Problem>) {
     let mut kept = |name: &String, file: &Path, kind: &str| {
         let keep = !name.starts_with(RESERVED);
@@ -197,22 +198,31 @@ fn reserve(factory: &mut Factory, problems: &mut Vec<Problem>) {
         .retain(|name, workflow| kept(name, &workflow.file, "workflow"));
     // `abbot-<x>-compact` is both abbot x's compaction and abbot x-compact's message trigger.
     factory.abbots.retain(|id, abbot| {
-        let keep = !id.ends_with(COMPACT);
-        if !keep {
-            problems.push(Problem {
-                file: abbot.file.clone(),
-                at: None,
-                message: format!(
-                    "the abbot `{id}` ends with `{COMPACT}`, which Priory keeps for abbots' compaction triggers: rename the file"
-                ),
-            });
-        }
-        keep
+        let message = if id.ends_with(COMPACT) {
+            format!(
+                "the abbot `{id}` ends with `{COMPACT}`, which Priory keeps for abbots' compaction triggers: rename the file"
+            )
+        } else if id == ORDER {
+            format!(
+                "the abbot id `{ORDER}` names the endpoint `/api/abbots/{ORDER}`, so its panel could not load: rename the file"
+            )
+        } else {
+            return true;
+        };
+        problems.push(Problem {
+            file: abbot.file.clone(),
+            at: None,
+            message,
+        });
+        false
     });
 }
 
 /// The suffix of every abbot's compaction trigger, which no abbot id may end with.
 const COMPACT: &str = "-compact";
+
+/// The id the web view's `/api/abbots/order` takes from under `/api/abbots/{id}`.
+const ORDER: &str = "order";
 
 /// Gives each abbot its daily compaction: a schedule trigger at `compact_at`, which it owns, with a
 /// one-step workflow its own agent runs, in the repository of its first trigger that names one.
