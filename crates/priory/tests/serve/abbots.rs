@@ -285,3 +285,118 @@ fn the_abbots_order_keeps_known_ids_once_and_outlives_the_daemon() {
     let address = setup.start(&["daemon", &setup.factory()]);
     assert_eq!(order(&address), json!(["wren", "bonjour"]));
 }
+
+#[test]
+fn a_said_message_answers_the_id_of_the_heard_entry_its_journal_then_lists() {
+    let mut setup = with_abbot("abbot-heard");
+    let address = setup.start(&["serve", &setup.factory()]);
+
+    let posted = post(
+        &address,
+        "/api/abbots/bonjour/say",
+        "",
+        r#"{"text":"Ready?"}"#,
+    );
+    succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+    let listed = get(
+        &address,
+        "/api/journals/abbot-bonjour?kind=heard",
+        Some(TOKEN),
+    );
+
+    assert_eq!(posted.0, 200, "{}", posted.1);
+    let heard = serde_json::from_str::<Value>(&posted.1).unwrap()["heard"].clone();
+    assert!(heard.as_str().is_some_and(|id| !id.is_empty()), "{heard}");
+    let entries = serde_json::from_str::<Value>(&listed.1).unwrap()["entries"].clone();
+    assert_eq!(
+        entries
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| (entry["id"].clone(), entry["body"].clone()))
+            .collect::<Vec<_>>(),
+        [(heard, json!("Ready?"))]
+    );
+}
+
+#[test]
+fn a_message_sent_twice_with_one_key_is_heard_once_and_wakes_once() {
+    let mut setup = with_abbot("abbot-key");
+    let address = setup.start(&["serve", &setup.factory()]);
+    let body = r#"{"text":"Ready?","key":"0b5b8a52-3e8c-4b39-9a59-0d1e6c2f7a11"}"#;
+
+    let first = post(&address, "/api/abbots/bonjour/say", "", body);
+    succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+    let again = post(&address, "/api/abbots/bonjour/say", "", body);
+    succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+
+    let heard = |reply: &(u16, String)| {
+        assert_eq!(reply.0, 200, "{}", reply.1);
+        serde_json::from_str::<Value>(&reply.1).unwrap()["heard"].clone()
+    };
+    assert_eq!(heard(&first), "0b5b8a52-3e8c-4b39-9a59-0d1e6c2f7a11");
+    assert_eq!(heard(&again), heard(&first));
+    let db = setup.db();
+    let count = |sql: &str| -> i64 { db.query_row(sql, [], |row| row.get(0)).unwrap() };
+    assert_eq!(
+        count("SELECT count(*) FROM journal_entries WHERE kind = 'heard'"),
+        1
+    );
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM inbox WHERE type LIKE '%task.requested'
+               AND json_extract(data, '$.key') = 'abbot:bonjour'"
+        ),
+        1
+    );
+}
+
+#[test]
+fn a_key_that_is_not_a_v4_uuid_is_refused_and_publishes_nothing() {
+    let mut setup = with_abbot("abbot-key-version");
+    let address = setup.start(&["serve", &setup.factory()]);
+    // A v5 id, as a schedule firing's, a v1 id and the nil UUID.
+    let keys = [
+        "886313e1-3b8a-5372-9b90-0c9aee199e5d",
+        "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+        "00000000-0000-0000-0000-000000000000",
+    ];
+
+    let replies: Vec<(u16, String)> = keys
+        .iter()
+        .map(|key| {
+            let body = format!(r#"{{"text":"Ready?","key":"{key}"}}"#);
+            post(&address, "/api/abbots/bonjour/say", "", &body)
+        })
+        .collect();
+    succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+
+    for reply in &replies {
+        assert_eq!(reply.0, 400, "{}", reply.1);
+        assert!(reply.1.contains("version 4"), "{}", reply.1);
+    }
+    let db = setup.db();
+    let heard: i64 = db
+        .query_row(
+            "SELECT count(*) FROM inbox WHERE type = 'priory.journal.appended'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(heard, 0);
+}
+
+#[test]
+fn a_view_only_machine_gives_no_abbot_state() {
+    let mut setup = with_abbot("abbot-viewing");
+    let address = setup.start(&["serve", &setup.factory()]);
+    setup
+        .db()
+        .execute_batch(
+            "INSERT INTO runner (id, name) VALUES (1, 'viewer');
+             INSERT INTO view_only (id) VALUES (1);",
+        )
+        .unwrap();
+
+    assert_eq!(api(&address, "/api/abbots/bonjour")["state"], Value::Null);
+}

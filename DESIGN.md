@@ -1583,7 +1583,12 @@ the task page.
   The image comes through the token's fetch, since an `img` request carries no token. A missing
   or unread avatar draws the name's first letter on `--raised`.
 - **Header**: the face, the name at `--type-page`, "1 needs you" in `--count`, or "Nothing needs
-  you" in `--text-2`, and the description in `--text-2`.
+  you" in `--text-2`, the state line, and the description in `--text-2`.
+- **State line**: an 8 px dot, then the state in `--text-2`: "Asleep" with a `--tile-muted`
+  dot; "Awake", or "Awake, thinking about your message" while the person's message is the
+  newest, with a `--tile-live` dot; "Paused by its breaker. Answer its ask", the link opening
+  the breaker's ask, or "Capped: it spent its day.", each with a `--tile-warn` dot; "Retired. A
+  message still wakes it."
 - **Switch**: a Control room and Conversation segmented control under the header. The browser
   keeps the last pick in local storage. A browser that refuses storage keeps it for the page.
   It is a `radiogroup` with one tab stop, the checked option. The arrow keys move the choice and
@@ -1597,18 +1602,28 @@ the task page.
 - **Conversation**: the notes its wakes wrote with `note`, the `said` entries of its journal
   `abbot-ID`, and its open asks, as messages, oldest first: the face, then a bubble on
   `--surface` with a `--line` edge, "NAME · time · task N" in `--text-3`, and the text. An open
-  ask's bubble has a `--count` edge and an Answer button that opens the task. Its text is a text
-  child, never HTML or Markdown.
+  ask's bubble has a `--count` edge and its heading, with its options as the Desk's option
+  buttons when they fit, else Answer…. A note whose body is an object shows its `text` or
+  `summary` field. Its text is a text child, never HTML or Markdown. The person's messages sit on
+  the right, a bubble on `--raised` with no face and "You · time". A message this page sent shows
+  at once, marked "Sending", then "Sent, waiting for the factory to read it" until its `heard`
+  entry arrives. A failed one has a `--danger-text` edge, "Not sent: WHY. Your text is kept.",
+  and Retry. The newest message stays in view, unless the person scrolled up.
+- **Message box**: at the page's foot on `--bar`, above the tab bar on a phone, a textarea of two
+  lines and a Send button, each at least 44 px tall. Enter sends and Shift+Enter adds a line,
+  except on a touch screen, where Enter adds a line and Send sends. The draft is kept per abbot
+  while the person moves between pages. The viewport resizes with the phone's keyboard, so the
+  box stays above it.
 
 | State | What it shows |
 | ----- | ------------- |
 | Empty section | "Nothing needs you. Its asks and stopped items land here.", "Nothing closed in the last 7 days." or "It owns no trigger yet." |
-| Empty conversation | "NAME has said nothing yet." |
+| Empty conversation | "NAME has said nothing yet. Write below to start.", with the message box |
 | Unknown abbot | "No abbot named ID. An abbot is a file under abbots/ in the factory." |
 | Loading, offline, error | As on every page, with "this abbot". |
 
-The budget meter, the state, the workers and the wakes of the design note's panel come with its
-slices 2 and 3, and the message box with slice 4.
+The budget meter, the workers and the wakes of the design note's panel come with the slices that
+serve them.
 
 ### Runbooks page
 

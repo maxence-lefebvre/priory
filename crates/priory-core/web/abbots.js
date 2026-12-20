@@ -36,15 +36,81 @@ export function automationLine(automation) {
   return [automation.when, held].filter(Boolean).join(". ");
 }
 
-/**
- * The exchange, oldest first: the notes its wakes wrote to its journal, the `said` entries, and
- * what each open item asks. The person's own messages join it when the abbot can be messaged.
- */
-export function conversation(panel, said) {
-  const notes = said.map((entry) => ({ id: entry.id, at: entry.written, text: String(entry.body ?? ""), task: entry.task_id }));
-  const asked = (panel.needs ?? []).map((item) => ({ id: `n${item.id}-${item.kind}`, at: item.since, text: item.what || "", task: item.task, open: true }));
-  return [...notes, ...asked].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+/** A note's text: a string as written, else its `text` or `summary` field, else its JSON. */
+export function noteText(body) {
+  if (typeof body === "string") return body;
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    for (const field of ["text", "summary"]) if (typeof body[field] === "string" && body[field].trim()) return body[field];
+  }
+  return JSON.stringify(body ?? "") ?? "";
 }
+
+/** A desk item's line without the options list the desk appends to an ask's question. */
+export function withoutOptions(what) {
+  const text = String(what ?? "");
+  const at = text.lastIndexOf(" [");
+  if (at < 0) return text;
+  try {
+    return Array.isArray(JSON.parse(text.slice(at + 1))) ? text.slice(0, at) : text;
+  } catch {
+    return text;
+  }
+}
+
+/** A moment as milliseconds, so times with and without a fraction compare; an unreadable one sorts first. */
+const moment = (at) => Date.parse(at) || 0;
+
+/**
+ * Journal entries in the log's order, which every machine shares, whatever each writer's clock
+ * says. An entry the log has not carried back yet, with no `seq`, is this runner's newest: it
+ * follows every entry the log ordered.
+ */
+const byLog = (a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity) || moment(a.at) - moment(b.at);
+
+/**
+ * The exchange, oldest first: the abbot's `said` notes and the person's `heard` messages in log
+ * order, each open item by its time among them, then what this page sent that the journal does not
+ * hold yet, as `mine` with its `sending`, `sent` or `failed` mark. A sent message leaves once a
+ * `heard` entry holds its key.
+ */
+export function conversation(panel, said, heard = [], sent = []) {
+  const notes = said.map((entry) => ({ id: entry.id, at: entry.written, seq: entry.seq, text: noteText(entry.body), task: entry.task_id }));
+  const mine = heard.map((entry) => ({ id: entry.id, at: entry.written, seq: entry.seq, text: noteText(entry.body), task: entry.task_id, mine: true }));
+  const asked = (panel.needs ?? []).map((item) => ({ id: `n${item.id}-${item.kind}`, at: item.since, text: withoutOptions(item.what), task: item.task, open: true, item }));
+  const held = new Set(heard.map((entry) => entry.id));
+  const waiting = sent.filter((message) => !held.has(message.key) && !held.has(message.heard)).map((message) => ({ ...message, id: message.key, mine: true }));
+  const known = [];
+  const open = asked.sort((a, b) => moment(a.at) - moment(b.at));
+  for (const entry of [...notes, ...mine].sort(byLog)) {
+    while (open.length && moment(open[0].at) <= moment(entry.at)) known.push(open.shift());
+    known.push(entry);
+  }
+  return [...known, ...open, ...waiting];
+}
+
+/**
+ * The line under the header: its state in words, a link where the person can act on it, and
+ * whether it works on the person's last message. None on a view-only machine, which knows no state.
+ */
+export function stateLine(panel, thread) {
+  const last = thread.at(-1);
+  if (panel.state == null) return null;
+  switch (panel.state) {
+    case "paused":
+      return { state: "paused", words: "Paused by its breaker", link: panel.breaker ? { href: `/asks/${panel.breaker.ask}`, words: "Answer its ask" } : null };
+    case "capped":
+      return { state: "capped", words: "Capped: it spent its day. Its wakes wait for the next budget day." };
+    case "awake":
+      return { state: "awake", words: last?.mine ? "Awake, thinking about your message" : "Awake", thinking: Boolean(last?.mine) };
+    case "retired":
+      return { state: "retired", words: "Retired. A message still wakes it." };
+    default:
+      return { state: "asleep", words: "Asleep" };
+  }
+}
+
+/** Whether Enter sends: off a touch screen, without Shift, outside an input method's composition. */
+export const entersSend = (event, fine) => event.key === "Enter" && !event.shiftKey && !event.isComposing && fine;
 
 /**
  * The abbots in the order the person saved: the ids it lists first, in its order, then the

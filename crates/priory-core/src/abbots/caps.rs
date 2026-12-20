@@ -313,6 +313,21 @@ impl Ledger {
     }
 }
 
+/// The breaker's ask that waits on a person for the abbot `abbot`, as `{ask, task}`, else null.
+pub(crate) fn open_breaker(db: &Connection, abbot: &str) -> rusqlite::Result<Value> {
+    db.query_row(
+        "SELECT asks.id, asks.task FROM abbot_breakers
+         JOIN asks ON asks.id = abbot_breakers.ask
+         WHERE abbot_breakers.abbot = ?1 AND abbot_breakers.until IS NULL
+           AND abbot_breakers.resumed_until IS NULL
+           AND asks.answer IS NULL AND asks.withdrawn IS NULL",
+        [abbot],
+        |row| Ok(json!({ "ask": row.get::<_, i64>(0)?, "task": row.get::<_, i64>(1)? })),
+    )
+    .optional()
+    .map(|found| found.unwrap_or(Value::Null))
+}
+
 /// `at`, a stored moment, as a local `HH:MM`.
 fn local_time(at: &str) -> String {
     at.parse::<Timestamp>()

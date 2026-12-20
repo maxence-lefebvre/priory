@@ -1147,6 +1147,19 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .thread .bubble p { margin: 0; font: 400 var(--type-body) var(--font-ui); color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; }
 .thread li.open .bubble { border-color: var(--count); }
 .thread .bubble .btn { align-self: flex-start; margin-top: 4px; }
+.astate { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+.astate .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tile-muted); flex: none; }
+.astate.awake .dot { background: var(--tile-live); } .astate.paused .dot, .astate.capped .dot { background: var(--tile-warn); }
+.astate a { color: var(--action-text); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.thread li.mine { justify-content: flex-end; }
+.thread li.mine .bubble { background: var(--raised); border-color: transparent; }
+.thread li.mine.failed .bubble { border-color: var(--danger-text); }
+.thread li.mine .btn { align-self: flex-end; }
+.thread .pending { display: inline-flex; align-items: center; gap: 4px; }
+/* The message box stays at the page's foot, above the tab bar, and above the keyboard as the view shrinks. */
+.composer { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; padding: 8px var(--gutter) 10px; border-top: 1px solid var(--line); background: var(--bar); }
+.composer textarea { resize: none; min-height: 44px; max-height: 40dvh; }
+.composer .btn { min-height: 44px; }
 .rail a.abbot { font-size: 11px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
 .links a .face { margin: 0 -2px; }
 /* Reordering the abbots (DESIGN.md, Abbot panel): the lifted row follows the pointer, and a 2 px

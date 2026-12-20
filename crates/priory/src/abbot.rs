@@ -22,7 +22,7 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let done = match text {
-        Some(text) => abbot::say(&factory, id, text),
+        Some(text) => abbot::say(&factory, id, text).map(|said| said.line),
         None => abbot::set(&factory, id, verb == "retire"),
     };
     super::reply(&format!("abbot {verb}"), done)

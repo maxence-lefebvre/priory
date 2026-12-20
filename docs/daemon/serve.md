@@ -89,7 +89,8 @@ steps.
 
 The state carries a revision, a number that every committed change to the tasks, asks, runs, waits,
 holds, inbox, reports, snoozes and the pause raises. SQLite triggers raise it in the same
-transaction as the change, so no write path can miss it. Each listing carries the revision it read,
+transaction as the change, so no write path can miss it. A run's own journal entry raises it too,
+before the log carries the entry back, so an open page shows an abbot's note at once. Each listing carries the revision it read,
 in one transaction with its data.
 
 A view keeps the revision of its last read and waits for the next one instead of polling.
