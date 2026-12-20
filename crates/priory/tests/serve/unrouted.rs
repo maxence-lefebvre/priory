@@ -290,6 +290,19 @@ fn the_subscribe_endpoint_subscribes_a_task_as_priory_subscribe_does() {
     setup.seed();
     succeeded(&setup.priory(&["pause"]));
     let address = setup.start(&["daemon", &setup.factory()]);
+    // The daemon serves before its first turn, which records why each task waits and so moves the
+    // revision the desk reads.
+    eventually("the daemon's first turn", || {
+        let waiting: i64 = setup
+            .db()
+            .query_row(
+                "SELECT count(*) FROM tasks WHERE reason = 'waits: priory is paused'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        waiting == 2
+    });
     let subscribe =
         |extra: &str, body: Value| post(&address, "/api/subscribe", extra, &body.to_string());
     let pull = "github:owner/repo#7";
