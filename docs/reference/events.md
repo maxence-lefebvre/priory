@@ -2136,9 +2136,39 @@ wakes are newest. The inbox keeps none. See
   "state_since": "2026-12-20T09:12:04Z",
   "state_until": null,
   "breaker": null,
-  "spend": { "today": 1.2, "day": 3.0, "hour": 0.4, "burn": 1.0, "rate": null, "workers": 1, "unpriced": false },
-  "workers": [],
-  "wakes": []
+  "spend": {
+    "today": 1.2,
+    "day": 3.0,
+    "hour": 0.4,
+    "burn": 1.0,
+    "rate": null,
+    "workers": 1,
+    "unpriced": false
+  },
+  "workers": [
+    {
+      "id": "desktop:cli:rollback-api",
+      "key": "cli:rollback-api",
+      "title": "Roll back the API deploy",
+      "workflow": "implement",
+      "state": "running",
+      "since": "2026-12-20T09:14:00Z",
+      "cost": 0.62
+    }
+  ],
+  "wakes": [
+    {
+      "id": "desktop:slack:alerts-981",
+      "key": "slack:alerts-981",
+      "at": "2026-12-20T09:12:04Z",
+      "state": "running",
+      "trigger": "alerts",
+      "source": "slack",
+      "what": "API 5xx rate over 2%",
+      "verdict": "act",
+      "cost": 0.21
+    }
+  ]
 }
 ```
 
