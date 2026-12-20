@@ -7,7 +7,7 @@ use super::*;
 /// or a branch stacked on it, or based on one, is that task's own even before its GitHub event
 /// arrives. A pull request the task only waits on is not its own. Any other task goes to
 /// [`prestart`]. True when it ended the task. A failed read lets the step start.
-pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> {
+pub(crate) fn recheck(db: &mut Connection, factory: &Factory, task: i64) -> rusqlite::Result<bool> {
     let key: Option<String> = db
         .query_row(
             "SELECT key FROM tasks WHERE id = ?1 AND key GLOB 'linear:*'
@@ -17,7 +17,7 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
         )
         .optional()?;
     let Some(issue) = key.as_deref().and_then(|key| key.strip_prefix("linear:")) else {
-        return prestart(db, task);
+        return prestart(db, factory, task);
     };
     let claims = match priory_intake::intake::linear_claims(issue) {
         None => return Ok(false),
@@ -71,19 +71,20 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
     Ok(true)
 }
 
-/// Settles `task` before its first run when a Linear tracker trigger's start event made it and
-/// its issue is already completed or canceled. A close or comment event's task, a CLI request and
-/// a reopened issue run: a merged pull request linked to the issue settles nothing, since a person
-/// may reopen an issue whose merged fix fell short. The issue is the task's `linear:` subject, so
-/// the check holds under any key.
-fn prestart(db: &mut Connection, task: i64) -> rusqlite::Result<bool> {
-    let subject: Option<String> = db
+/// Settles `task` before its first step starts when a Linear tracker trigger's start event made it
+/// and its issue is already completed or canceled. A close or comment event's task, a CLI request,
+/// a reopened issue and a trigger that admits closed issues run: a merged pull request linked to
+/// the issue settles nothing, since a person may reopen an issue whose merged fix fell short. The
+/// issue is the task's `linear:` subject, so the check holds under any key.
+fn prestart(db: &mut Connection, factory: &Factory, task: i64) -> rusqlite::Result<bool> {
+    let first: Option<(String, String, String, String)> = db
         .query_row(
-            "SELECT task_subjects.subject FROM tasks
+            "SELECT task_subjects.subject, tasks.trigger, tasks.workflow, tasks.step FROM tasks
              JOIN inbox ON inbox.id = tasks.source
              JOIN task_subjects ON task_subjects.task = tasks.id
              WHERE tasks.id = ?1 AND tasks.trigger != ?2 AND task_subjects.subject GLOB 'linear:*'
                AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id)
+               AND NOT EXISTS (SELECT 1 FROM actions WHERE actions.task = tasks.id)
                AND (inbox.type IN ('linear.issue.created', 'linear.issue.entered',
                    'linear.issue.blockers')
                  OR inbox.type = 'linear.issue.state_changed'
@@ -91,12 +92,20 @@ fn prestart(db: &mut Connection, task: i64) -> rusqlite::Result<bool> {
                      NOT IN ('completed', 'canceled'))
              ORDER BY task_subjects.subject LIMIT 1",
             params![task, priory_intake::request::TRIGGER],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()?;
-    let Some(issue) = subject.as_deref().and_then(|s| s.strip_prefix("linear:")) else {
+    let Some((subject, trigger, workflow, step)) = first else {
         return Ok(false);
     };
+    let at_start = factory
+        .workflows
+        .get(&workflow)
+        .is_some_and(|workflow| workflow.value.start == step);
+    let Some(issue) = subject.strip_prefix("linear:").filter(|_| at_start) else {
+        return Ok(false);
+    };
+    let trigger = factory.triggers.get(&trigger).map(|trigger| &trigger.value);
     let state = match priory_intake::intake::linear_claims(issue) {
         Some(Ok(claims)) => claims.state,
         Some(Err(error)) => {
@@ -105,7 +114,9 @@ fn prestart(db: &mut Connection, task: i64) -> rusqlite::Result<bool> {
         }
         None => None,
     };
-    let Some(state) = state.filter(|state| state.closes()) else {
+    let Some(state) = state.filter(|state| {
+        state.closes() && !trigger.is_some_and(|trigger| trigger.admits_closed(&state.name))
+    }) else {
         return Ok(false);
     };
     let reason = format!("settled: its issue {issue} is already {}", state.name);

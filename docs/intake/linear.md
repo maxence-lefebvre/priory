@@ -121,19 +121,25 @@ before the request was made. A recorded change whose `time` is not a time drops 
 task that a trigger requests, such as a comment on a Done issue, is never dropped when created, and
 neither is a task that a runner re-creates after the issue closed.
 
-A task that a trigger starts on an issue that is already closed settles before its first run. Its
-source event is `issue.created`, `issue.entered`, `issue.blockers`, or an `issue.state_changed` to
-a type other than `completed` or `canceled`. Before the run starts, the daemon reads the issue's
-state from Linear through the task's `linear:` subject, so the task's key does not matter. When the
-state's type is `completed` or `canceled`, the task ends `done` with no run and the reason
-`settled: its issue ENG-7 is already Done`. These tasks still run:
+A task that a trigger starts on an issue that is already closed settles before its first step.
+Its source event is `issue.created`, `issue.entered`, `issue.blockers`, or an
+`issue.state_changed` to a type other than `completed` or `canceled`. Before the workflow's
+`start` step begins, the daemon reads the issue's state from Linear through the task's `linear:`
+subject, so the task's key does not matter. When the state's type is `completed` or `canceled`,
+the task ends `done` with no run and the reason `settled: its issue ENG-7 is already Done`. Once
+any step has started, a run or an action such as `run`, the task never settles this way. These
+tasks still run:
 
 - a task that a close or a comment requested, since its event is about a closed issue;
 - a `priory request`, which a person sent on purpose;
 - a task on a reopened issue, even with a merged pull request linked to it, since a person may
-  reopen an issue whose merged fix fell short.
+  reopen an issue whose merged fix fell short;
+- a task of a trigger that admits closed issues: a `linear.view` trigger, whose view decides which
+  issues it holds; a `linear.project` trigger with no `state` filter, or one that lists
+  `completed` or `canceled`; a `linear` trigger whose `state` filter names the issue's state; and
+  any trigger with `closed_issues = "run"`.
 
-A failed read, or no `LINEAR_API_KEY`, lets the run start.
+A failed read, or no `LINEAR_API_KEY`, lets the step start.
 
 ### Descriptions
 

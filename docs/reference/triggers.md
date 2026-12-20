@@ -52,6 +52,7 @@ cannot tell which keys a source refuses; `priory check` does.
 | `noop` | list of strings | no | `[]` | The cases that must create no ask and no write. See [`intent` and `noop`](#intent-and-noop) | `["The issue is a question, not a bug."]` |
 | `decision` | `intake` | no | | The decision point that may drop its requests as noise or set their band, after `pre`. Needs [`[decisions.intake]`](factory.md#decisionsintake). `triggers/cli.toml` takes none. See [decisions.md](../daemon/decisions.md#intake) | `"intake"` |
 | `pool` | string | no | | The pool of [`keep-busy.toml`](keep-busy.md) its matching events fill. Each event's item waits there until the picker requests its task. Needs `key` | `"backlog"` |
+| `closed_issues` | `run` | no | a task on a closed Linear issue settles | `run`: a task it starts on a Linear issue that is already `completed` or `canceled` runs anyway. See [Closed issues](../intake/linear.md#closed-issues) | `"run"` |
 | `journal` | table | no | `keep = "90d"`, no `reads` | How long its journal keeps entries, and which other triggers' journals its runs may read. See [`journal`](#journal) | `{ keep = 500, reads = ["daily-report"] }` |
 
 Without a `repo`, a Linear, Sentry, Honeycomb, Intercom or Slack trigger's tasks block before their first run.

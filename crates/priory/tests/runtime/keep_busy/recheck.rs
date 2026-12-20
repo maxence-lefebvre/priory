@@ -564,9 +564,21 @@ fn a_base_from_the_pull_requests_github_event_leaves_its_next_step_to_start() {
     assert!(!calls.contains("baseRefName"), "{calls}");
 }
 
-/// A tracker trigger that starts a task when an issue enters a view, and one that starts a task
-/// on a state change.
-const START_TRIGGERS: [(&str, &str); 2] = [
+/// Tracker triggers that start a task when an issue is created, with a label, or with
+/// `closed_issues = "run"`, when an issue enters a view, and on a state change.
+const START_TRIGGERS: [(&str, &str); 5] = [
+    (
+        "factory/triggers/created.toml",
+        "source = \"linear\"\non = \"issue.created\"\nrepo = \"owner/repo\"\nworkflow = \"implement\"\n",
+    ),
+    (
+        "factory/triggers/labeled.toml",
+        "source = \"linear\"\non = \"issue.created\"\nfilter = { label = \"agent\" }\nrepo = \"owner/repo\"\nworkflow = \"implement\"\n",
+    ),
+    (
+        "factory/triggers/reviewed.toml",
+        "source = \"linear\"\non = \"issue.created\"\nclosed_issues = \"run\"\nrepo = \"owner/repo\"\nworkflow = \"implement\"\n",
+    ),
     (
         "factory/triggers/watch.toml",
         "source = \"linear.view\"\nview = \"6b3c2f9a1d4e\"\non = \"issue.entered\"\nrepo = \"owner/repo\"\nworkflow = \"implement\"\nkey = \"issue.identifier\"\n",
@@ -614,36 +626,98 @@ fn triggered(setup: &Setup, trigger: &str, kind: &str, fields: serde_json::Value
 }
 
 #[test]
-fn a_start_trigger_on_a_completed_issue_settles_with_no_run() {
-    let mut setup = tracked("tracked-completed", "Done", "completed", vec![]);
-    triggered(
-        &setup,
-        "watch",
-        "linear.issue.entered",
-        json!({ "view": "Backlog" }),
-    );
-    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+fn a_created_or_labeled_issue_that_is_already_done_settles_with_no_run() {
+    for (trigger, labels) in [("created", json!([])), ("labeled", json!(["agent"]))] {
+        let mut setup = tracked(&format!("tracked-{trigger}"), "Done", "completed", vec![]);
+        triggered(
+            &setup,
+            trigger,
+            "linear.issue.created",
+            json!({ "labels": labels }),
+        );
+        setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
 
-    assert_eq!(
-        until_ended(&setup),
-        [(
-            "done".to_owned(),
-            "settled: its issue ENG-5 is already Done".to_owned()
-        )]
-    );
-    assert!(run_starts(&setup).is_empty());
-    assert!(read_claims(&setup));
+        assert_eq!(
+            until_ended(&setup),
+            [(
+                "done".to_owned(),
+                "settled: its issue ENG-5 is already Done".to_owned()
+            )],
+            "{trigger}"
+        );
+        assert!(run_starts(&setup).is_empty(), "{trigger}");
+        assert!(read_claims(&setup), "{trigger}");
+    }
 }
 
 #[test]
 fn a_start_trigger_on_an_open_issue_runs() {
     let mut setup = tracked("tracked-open", "Todo", "unstarted", vec![]);
-    triggered(
-        &setup,
-        "watch",
-        "linear.issue.entered",
-        json!({ "view": "Backlog" }),
+    triggered(&setup, "created", "linear.issue.created", json!({}));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    until_runs(&setup, 1);
+    assert_eq!(ends(&setup)[0].0, "running");
+    assert!(read_claims(&setup));
+}
+
+#[test]
+fn a_trigger_that_admits_closed_issues_runs_on_a_done_issue() {
+    for (trigger, kind, fields) in [
+        (
+            "watch",
+            "linear.issue.entered",
+            json!({ "view": "Done this week" }),
+        ),
+        ("reviewed", "linear.issue.created", json!({})),
+    ] {
+        let mut setup = tracked(
+            &format!("tracked-admits-{trigger}"),
+            "Done",
+            "completed",
+            vec![],
+        );
+        triggered(&setup, trigger, kind, fields);
+        setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+        until_runs(&setup, 1);
+        assert_eq!(ends(&setup)[0].0, "running", "{trigger}");
+    }
+}
+
+#[test]
+fn a_task_past_a_run_action_runs_on_when_its_issue_then_closes() {
+    let mut setup = tracked("tracked-past-action", "Todo", "unstarted", vec![]);
+    let open = setup.dir.join("fake/linear");
+    let done = setup.dir.join("fake/linear-done");
+    let answer = fs::read_to_string(&open).unwrap();
+    let mut closed: serde_json::Value = serde_json::from_str(&answer).unwrap();
+    closed["data"]["issue"]["state"] = json!({ "name": "Done", "type": "completed" });
+    fs::write(&done, closed.to_string()).unwrap();
+    let workflow = format!(
+        "start = \"prepare\"\n\n[[steps]]\nid = \"prepare\"\ndecides = \"code\"\naction = \"run\"\nrun = \"cp {} {} && echo ok\"\neffect = \"reversible\"\nnext = {{ ok = \"implement\", failed = \"stop\" }}\n{}",
+        done.display(),
+        open.display(),
+        WORKFLOW.replace("start = \"implement\"\n", ""),
     );
+    fs::write(setup.dir.join("factory/workflows/implement.toml"), workflow).unwrap();
+    triggered(&setup, "created", "linear.issue.created", json!({}));
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    until_runs(&setup, 1);
+    assert_eq!(ends(&setup)[0].0, "running");
+    assert_eq!(fs::read_to_string(&open).unwrap(), closed.to_string());
+}
+
+#[test]
+fn a_failed_linear_read_lets_the_first_step_start() {
+    let mut setup = tracked("tracked-failed-read", "Done", "completed", vec![]);
+    fs::write(
+        setup.dir.join("fake/linear"),
+        json!({ "errors": [{ "message": "rate limited" }] }).to_string(),
+    )
+    .unwrap();
+    triggered(&setup, "created", "linear.issue.created", json!({}));
     setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
 
     until_runs(&setup, 1);
