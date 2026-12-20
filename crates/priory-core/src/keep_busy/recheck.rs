@@ -5,7 +5,8 @@ use super::*;
 /// of a task of its key is linked to it, or, before the task holds a pull request, a person moved
 /// it to a started state. A pull request a task of its key opened, from the branch of such a task
 /// or a branch stacked on it, or based on one, is that task's own even before its GitHub event
-/// arrives. A pull request the task only waits on is not its own. True when it ended the task. A failed read lets the step start.
+/// arrives. A pull request the task only waits on is not its own. Any other task goes to
+/// [`prestart`]. True when it ended the task. A failed read lets the step start.
 pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> {
     let key: Option<String> = db
         .query_row(
@@ -16,7 +17,7 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
         )
         .optional()?;
     let Some(issue) = key.as_deref().and_then(|key| key.strip_prefix("linear:")) else {
-        return Ok(false);
+        return prestart(db, task);
     };
     let claims = match priory_intake::intake::linear_claims(issue) {
         None => return Ok(false),
@@ -68,6 +69,55 @@ pub(crate) fn recheck(db: &mut Connection, task: i64) -> rusqlite::Result<bool> 
         priory_runtime::runtime::kill(&tmux);
     }
     Ok(true)
+}
+
+/// Settles `task` before its first run when a Linear tracker trigger's start event made it and
+/// its issue is already completed or canceled. A close or comment event's task, a CLI request and
+/// a reopened issue run: a merged pull request linked to the issue settles nothing, since a person
+/// may reopen an issue whose merged fix fell short. The issue is the task's `linear:` subject, so
+/// the check holds under any key.
+fn prestart(db: &mut Connection, task: i64) -> rusqlite::Result<bool> {
+    let subject: Option<String> = db
+        .query_row(
+            "SELECT task_subjects.subject FROM tasks
+             JOIN inbox ON inbox.id = tasks.source
+             JOIN task_subjects ON task_subjects.task = tasks.id
+             WHERE tasks.id = ?1 AND tasks.trigger != ?2 AND task_subjects.subject GLOB 'linear:*'
+               AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id)
+               AND (inbox.type IN ('linear.issue.created', 'linear.issue.entered',
+                   'linear.issue.blockers')
+                 OR inbox.type = 'linear.issue.state_changed'
+                   AND coalesce(json_extract(inbox.data, '$.to_type'), '')
+                     NOT IN ('completed', 'canceled'))
+             ORDER BY task_subjects.subject LIMIT 1",
+            params![task, priory_intake::request::TRIGGER],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(issue) = subject.as_deref().and_then(|s| s.strip_prefix("linear:")) else {
+        return Ok(false);
+    };
+    let state = match priory_intake::intake::linear_claims(issue) {
+        Some(Ok(claims)) => claims.state,
+        Some(Err(error)) => {
+            eprintln!("priory daemon: re-reading {issue} for task {task}: {error}");
+            None
+        }
+        None => None,
+    };
+    let Some(state) = state.filter(|state| state.closes()) else {
+        return Ok(false);
+    };
+    let reason = format!("settled: its issue {issue} is already {}", state.name);
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    crate::hold::close_asks(&tx, task)?;
+    let settled = tx.execute(
+        "UPDATE tasks SET state = 'done', reason = ?2 WHERE id = ?1
+           AND state NOT IN ('done', 'failed', 'dropped')",
+        params![task, reason],
+    )?;
+    tx.commit()?;
+    Ok(settled > 0)
 }
 
 /// The first of `linked` that is no work of a task with the key: not in `own`, the pull requests

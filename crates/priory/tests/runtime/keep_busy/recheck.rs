@@ -1,5 +1,6 @@
-//! A picked task ends as a duplicate when someone else took its issue: the daemon reads the issue
-//! again before each step (docs/daemon/runs.md#keep-busy).
+//! The daemon reads a task's Linear issue again before it starts: a picked task ends as a
+//! duplicate when someone else took its issue (docs/daemon/runs.md#keep-busy), and a tracker
+//! trigger's task settles when its issue is already closed (docs/intake/linear.md#closed-issues).
 
 use super::*;
 
@@ -561,4 +562,149 @@ fn a_base_from_the_pull_requests_github_event_leaves_its_next_step_to_start() {
     assert_eq!(ends(&setup)[0].0, "running");
     let calls = fs::read_to_string(setup.dir.join("fake/gh.log")).unwrap_or_default();
     assert!(!calls.contains("baseRefName"), "{calls}");
+}
+
+/// A tracker trigger that starts a task when an issue enters a view, and one that starts a task
+/// on a state change.
+const START_TRIGGERS: [(&str, &str); 2] = [
+    (
+        "factory/triggers/watch.toml",
+        "source = \"linear.view\"\nview = \"6b3c2f9a1d4e\"\non = \"issue.entered\"\nrepo = \"owner/repo\"\nworkflow = \"implement\"\nkey = \"issue.identifier\"\n",
+    ),
+    (
+        "factory/triggers/moved.toml",
+        "source = \"linear\"\non = \"issue.state_changed\"\nrepo = \"owner/repo\"\nworkflow = \"implement\"\n",
+    ),
+];
+
+/// A factory with [`START_TRIGGERS`], whose Linear issue ENG-5 is in state `name` of type `kind`,
+/// with the attachments `links`.
+fn tracked(test: &str, name: &str, kind: &str, links: Vec<serde_json::Value>) -> Setup {
+    let setup = Setup::new(test);
+    for (path, content) in START_TRIGGERS {
+        fs::write(setup.dir.join(path), content).unwrap();
+    }
+    claims_linking(&setup, kind, json!(null), links);
+    let path = setup.dir.join("fake/linear");
+    let mut answer: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    answer["data"]["issue"]["state"]["name"] = json!(name);
+    fs::write(path, answer.to_string()).unwrap();
+    setup
+}
+
+/// Publishes Linear event `kind` about ENG-5 with `fields`, and the request `trigger` makes of it.
+fn triggered(setup: &Setup, trigger: &str, kind: &str, fields: serde_json::Value) {
+    let source = linear_event(kind, "ENG-5", fields);
+    let request = Message::new(
+        "factory.task.requested",
+        json!({
+            "workflow": "implement",
+            "key": "linear:ENG-5",
+            "band": null,
+            "lane": null,
+            "trigger": trigger,
+            "source": source.id.to_string(),
+            "subjects": ["linear:ENG-5"],
+        }),
+    )
+    .subject("linear:ENG-5");
+    setup.publish(&source);
+    setup.publish(&request);
+}
+
+#[test]
+fn a_start_trigger_on_a_completed_issue_settles_with_no_run() {
+    let mut setup = tracked("tracked-completed", "Done", "completed", vec![]);
+    triggered(
+        &setup,
+        "watch",
+        "linear.issue.entered",
+        json!({ "view": "Backlog" }),
+    );
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    assert_eq!(
+        until_ended(&setup),
+        [(
+            "done".to_owned(),
+            "settled: its issue ENG-5 is already Done".to_owned()
+        )]
+    );
+    assert!(run_starts(&setup).is_empty());
+    assert!(read_claims(&setup));
+}
+
+#[test]
+fn a_start_trigger_on_an_open_issue_runs() {
+    let mut setup = tracked("tracked-open", "Todo", "unstarted", vec![]);
+    triggered(
+        &setup,
+        "watch",
+        "linear.issue.entered",
+        json!({ "view": "Backlog" }),
+    );
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    until_runs(&setup, 1);
+    assert_eq!(ends(&setup)[0].0, "running");
+    assert!(read_claims(&setup));
+}
+
+#[test]
+fn a_reopened_issue_with_a_merged_pull_request_linked_runs() {
+    let merged = json!({
+        "url": "https://github.com/owner/repo/pull/12",
+        "metadata": { "status": "merged", "mergedAt": "2026-01-02T00:00:00Z" },
+    });
+    let mut setup = tracked("tracked-reopened", "Todo", "unstarted", vec![merged]);
+    triggered(
+        &setup,
+        "moved",
+        "linear.issue.state_changed",
+        json!({ "from": "Done", "to": "Todo", "to_type": "unstarted" }),
+    );
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    until_runs(&setup, 1);
+    assert_eq!(ends(&setup)[0].0, "running");
+    assert!(read_claims(&setup));
+}
+
+#[test]
+fn a_close_triggers_task_on_its_completed_issue_runs_unread() {
+    let mut setup = tracked("tracked-close", "Done", "completed", vec![]);
+    triggered(
+        &setup,
+        "moved",
+        "linear.issue.state_changed",
+        json!({ "from": "In Progress", "to": "Done", "to_type": "completed" }),
+    );
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    until_runs(&setup, 1);
+    assert_eq!(ends(&setup)[0].0, "running");
+    assert!(!read_claims(&setup));
+}
+
+#[test]
+fn a_cli_request_about_a_completed_issue_runs_unread() {
+    let mut setup = tracked("tracked-cli", "Done", "completed", vec![]);
+    let requested = setup.priory(&[
+        "request",
+        setup.dir.join("factory").to_str().unwrap(),
+        "--workflow",
+        "implement",
+        "--key",
+        "linear:ENG-5",
+        "--repo",
+        "owner/repo",
+        "Implement ENG-5.",
+    ]);
+    assert!(requested.status.success(), "{requested:?}");
+    setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
+
+    until_runs(&setup, 1);
+    assert_eq!(ends(&setup)[0].0, "running");
+    assert!(!read_claims(&setup));
 }
