@@ -2660,7 +2660,7 @@ fn recipe_problem(guards: &crate::guard::Guards, name: &str, recipe: &Recipe) ->
     }
     let command = recipe.command();
     let hit = guards
-        .hits("Bash", Some(&command), &|_, _| None)
+        .hits("Bash", Some(&command), &|_, _| None, &|_| None)
         .into_iter()
         .next()?;
     Some(format!(

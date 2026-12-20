@@ -2,6 +2,8 @@
 //! ones a factory adds under `[guard]`. Matching reads the parsed command, so wrappers such as
 //! `bash -c`, `env` or `sudo` and options such as `gh -R` do not hide it.
 
+use crate::guard_input;
+pub use crate::guard_input::pin;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -234,7 +236,7 @@ fn outside_verb(args: &[String]) -> bool {
 pub fn person(command: &str) -> Vec<Hit> {
     let no_git = |_: Option<&str>, _: &[&str]| None;
     Guards::default()
-        .hits("Bash", Some(command), &no_git)
+        .hits("Bash", Some(command), &no_git, &|_| None)
         .into_iter()
         .filter(|hit| hit.guard == PERSON || hit.guard == UNREADABLE)
         .collect()
@@ -242,6 +244,10 @@ pub fn person(command: &str) -> Vec<Hit> {
 
 /// Runs git with these arguments, in the `-C` directory if any, and returns its trimmed output.
 pub type Git<'a> = &'a dyn Fn(Option<&str>, &[&str]) -> Option<String>;
+
+/// Returns the text of a `gh api --input` file, by its path as written, when the caller may read
+/// it. See `docs/daemon/guard.md` for the files the hook reads.
+pub type Input<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 impl Guards {
     /// Every guard's name: the built-in ones, then the factory's commands and tools.
@@ -256,16 +262,22 @@ impl Guards {
 
     /// Every guard that the call of `tool` matches, one per command it runs. `command` is a shell
     /// tool's command.
-    pub fn hits(&self, tool: &str, command: Option<&str>, git: Git) -> Vec<Hit> {
+    pub fn hits(&self, tool: &str, command: Option<&str>, git: Git, input: Input) -> Vec<Hit> {
         if let Some(name) = tool.strip_prefix("mcp__") {
             return self.tool(tool, name).into_iter().collect();
         }
         let Some(command) = command else {
             return Vec::new();
         };
-        commands(command)
+        // Only a call the hook can rewrite to send the body it read may read one: see `pin`.
+        let input: Input = match guard_input::plain(command).is_some() {
+            true => input,
+            false => &|_| None,
+        };
+        read(command)
             .iter()
-            .filter_map(|words| self.command(words, git))
+            .filter(|words| !NOTES.contains(&words[0].as_str()))
+            .filter_map(|words| self.command(words, git, input))
             .collect()
     }
 
@@ -305,7 +317,7 @@ impl Guards {
         })
     }
 
-    fn command(&self, words: &[String], git: Git) -> Option<Hit> {
+    fn command(&self, words: &[String], git: Git, input: Input) -> Option<Hit> {
         let hit = |guard: &str| {
             Some(Hit {
                 guard: guard.to_owned(),
@@ -332,7 +344,7 @@ impl Guards {
             .find(|(_, run, flags)| starts(words, run, flags))
             .map(|(name, _, _)| *name)
             .or_else(|| match words[0].as_str() {
-                "gh" => gh_api(words, git),
+                "gh" => gh_api(words, git, input),
                 "git" => git_push(words, git),
                 "curl" | "wget" => curl(words),
                 "priory" => person_verb(&words[1..])
@@ -475,10 +487,12 @@ pub(crate) fn gh_command(words: &[String]) -> Vec<&str> {
 
 /// A `gh api` call that writes: a method other than GET, or a field or body, which makes it a POST.
 pub(crate) struct Request {
-    method: Option<String>,
+    pub method: Option<String>,
     pub fields: Vec<String>,
     /// Its body, or a field, comes from a file or stdin.
     pub opaque: bool,
+    /// The `--input` path as written, `-` for stdin.
+    pub input: Option<String>,
     /// The endpoint argument as written.
     pub raw: String,
     /// The endpoint's path, with no host, query or leading slash.
@@ -491,7 +505,7 @@ pub(crate) fn gh_request(words: &[String]) -> Option<Request> {
     }
     let mut method = None;
     let mut fields = Vec::new();
-    let mut opaque = false;
+    let mut input = None;
     let mut endpoint = None;
     let mut api = false;
     let mut args = words[1..].iter();
@@ -504,7 +518,8 @@ pub(crate) fn gh_request(words: &[String]) -> Option<Request> {
         match option {
             "-X" | "--method" => method = value(),
             "-f" | "-F" | "--field" | "--raw-field" => fields.extend(value()),
-            "--input" => opaque = value().is_some(),
+            // `--input` with no value, as `xargs` may complete it, reads a body Priory cannot see.
+            "--input" => input = Some(value().unwrap_or_default()),
             "-R" | "--repo" | "-H" | "--header" | "-q" | "--jq" | "-t" | "--template"
             | "--hostname" | "-p" | "--preview" | "--cache" => drop(value()),
             // A cluster such as `-iXPUT`: the first letter that takes a value takes the rest.
@@ -528,7 +543,7 @@ pub(crate) fn gh_request(words: &[String]) -> Option<Request> {
             _ => endpoint = endpoint.or_else(|| Some(arg.clone())),
         }
     }
-    opaque |= fields.iter().any(|field| field.contains("=@"));
+    let opaque = input.is_some() || fields.iter().any(|field| field.contains("=@"));
     let writes = match &method {
         Some(method) => !method.eq_ignore_ascii_case("GET"),
         None => opaque || !fields.is_empty(),
@@ -543,6 +558,7 @@ pub(crate) fn gh_request(words: &[String]) -> Option<Request> {
     let endpoint = endpoint.trim_start_matches('/');
     let endpoint = endpoint.strip_prefix("api/v3/").unwrap_or(endpoint);
     let endpoint = endpoint.split('?').next().unwrap_or_default();
+    let endpoint = endpoint.trim_end_matches('/');
     let endpoint = if endpoint == "api/graphql" {
         "graphql"
     } else {
@@ -553,6 +569,7 @@ pub(crate) fn gh_request(words: &[String]) -> Option<Request> {
         method,
         fields,
         opaque,
+        input,
         raw,
         endpoint,
     })
@@ -560,15 +577,21 @@ pub(crate) fn gh_request(words: &[String]) -> Option<Request> {
 
 /// `gh api` that writes. A merge or an approving review is named as such, and so is one whose body
 /// Priory cannot read.
-fn gh_api(words: &[String], git: Git) -> Option<&'static str> {
+fn gh_api(words: &[String], git: Git, read: Input) -> Option<&'static str> {
+    let request = gh_request(words)?;
+    let lowered = guard_input::lowers(&request, read);
     let Request {
         method,
         fields,
         opaque,
         endpoint,
         ..
-    } = gh_request(words)?;
-    let parts: Vec<&str> = endpoint.split('/').collect();
+    } = request;
+    let mut parts: Vec<&str> = endpoint.split('/').collect();
+    // `repositories/<id>/...` names the same repository as `repos/<owner>/<repo>/...`.
+    if parts.first() == Some(&"repositories") && parts.len() > 1 {
+        parts.splice(0..1, ["repos", ""]);
+    }
     let pull = |tail: &str| {
         matches!(parts.as_slice(), ["repos", _, _, "pulls", number, first, ..]
             if number.parse::<u64>().is_ok() && *first == tail)
@@ -587,7 +610,8 @@ fn gh_api(words: &[String], git: Git) -> Option<&'static str> {
             return Some("git-push-default");
         }
     }
-    if pull("reviews") && (opaque || fields.iter().any(|field| field == "event=APPROVE")) {
+    let approving = fields.iter().any(|field| field == "event=APPROVE");
+    if pull("reviews") && ((opaque && !lowered) || approving) {
         return Some("gh-pr-approve");
     }
     if endpoint == "graphql" {
@@ -596,10 +620,7 @@ fn gh_api(words: &[String], git: Git) -> Option<&'static str> {
             .iter()
             .find_map(|field| field.strip_prefix("query="))
             .unwrap_or_default();
-        if opaque
-            || query.contains("mergePullRequest")
-            || query.contains("enablePullRequestAutoMerge")
-        {
+        if (opaque && !lowered) || MERGES.iter().any(|name| query.contains(name)) {
             return Some("gh-pr-merge");
         }
         let approve = approves(query) || fields.iter().any(|field| field.ends_with("=APPROVE"));
@@ -610,8 +631,16 @@ fn gh_api(words: &[String], git: Git) -> Option<&'static str> {
     Some("gh-api-write")
 }
 
+/// The GraphQL mutations that merge a pull request or a branch, or queue one to merge.
+pub(crate) const MERGES: [&str; 4] = [
+    "mergePullRequest",
+    "enablePullRequestAutoMerge",
+    "enqueuePullRequest",
+    "mergeBranch",
+];
+
 /// Whether `text` holds the word `APPROVE`, not `APPROVED`.
-fn approves(text: &str) -> bool {
+pub(crate) fn approves(text: &str) -> bool {
     text.match_indices("APPROVE").any(|(at, word)| {
         !text[at + word.len()..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
     })
@@ -1668,7 +1697,7 @@ fn unwrap(words: &[String], depth: usize, found: &mut Vec<Vec<String>>) {
                 at += 1 + index;
             }
             "sudo" | "doas" => {
-                at += 1 + skip(&[
+                let count = skip(&[
                     "-u",
                     "-g",
                     "-h",
@@ -1689,7 +1718,27 @@ fn unwrap(words: &[String], depth: usize, found: &mut Vec<Vec<String>>) {
                     "--type",
                     "--other-user",
                     "--command-timeout",
-                ])
+                ]);
+                moves(
+                    &rest[..count.min(rest.len())],
+                    &["-D", "--chdir"],
+                    &[],
+                    found,
+                );
+                at += 1 + count;
+            }
+            "nsenter" => {
+                // `-w` and `-r` take a value only when it is attached.
+                let count = skip(&[
+                    "-t", "-S", "-G", "-W", "--target", "--setuid", "--setgid", "--wdns",
+                ]);
+                moves(
+                    &rest[..count.min(rest.len())],
+                    &["-W", "--wdns"],
+                    &["-w", "--wd", "-r", "--root"],
+                    found,
+                );
+                at += 1 + count;
             }
             "command" | "time" => at += 1 + skip(&[]),
             "exec" => at += 1 + skip(&["-a"]),
@@ -1727,6 +1776,37 @@ fn unwrap(words: &[String], depth: usize, found: &mut Vec<Vec<String>>) {
         let mut command = vec![word.rsplit('/').next().unwrap_or(word).to_owned()];
         command.extend_from_slice(&words[at + 1..]);
         found.push(command);
+    }
+}
+
+/// Records a `cd` for each option in `options` that changes the directory the wrapped program
+/// runs in: `takes` options take the next word or an attached value, `attached` ones only an
+/// attached value. A directory the guard cannot know is recorded empty.
+fn moves(options: &[String], takes: &[&str], attached: &[&str], found: &mut Vec<Vec<String>>) {
+    let mut args = options.iter();
+    while let Some(arg) = args.next() {
+        let (option, value) = match arg.split_once('=') {
+            Some((option, value)) if arg.starts_with("--") => (option, Some(value.to_owned())),
+            _ => (arg.as_str(), None),
+        };
+        let short = |names: &[&str]| {
+            names
+                .iter()
+                .filter(|name| name.len() == 2 && !arg.starts_with("--"))
+                .find_map(|name| arg.strip_prefix(name).filter(|rest| !rest.is_empty()))
+                .map(str::to_owned)
+        };
+        let dir = if takes.contains(&option) {
+            Some(value.or_else(|| args.next().cloned()).unwrap_or_default())
+        } else if attached.contains(&option) {
+            Some(value.unwrap_or_default())
+        } else {
+            short(takes).or_else(|| short(attached))
+        };
+        if let Some(dir) = dir {
+            found.push(vec![SCOPE.to_owned()]);
+            found.push(vec!["cd".to_owned(), dir]);
+        }
     }
 }
 
@@ -1859,7 +1939,7 @@ mod tests {
             _ => None,
         };
         Guards::default()
-            .hits("Bash", Some(command), &git)
+            .hits("Bash", Some(command), &git, &|_| None)
             .into_iter()
             .map(|hit| hit.guard)
             .collect()
@@ -2010,7 +2090,10 @@ mod tests {
         };
         let git = |_: Option<&str>, _: &[&str]| None;
         let guard = |tool: &str, command: Option<&str>| {
-            guards.hits(tool, command, &git).pop().map(|hit| hit.guard)
+            guards
+                .hits(tool, command, &git, &|_| None)
+                .pop()
+                .map(|hit| hit.guard)
         };
 
         assert_eq!(
@@ -2110,7 +2193,10 @@ mod tests {
         };
         let git = |_: Option<&str>, _: &[&str]| None;
         let guard = |tool: &str, command: Option<&str>| {
-            guards.hits(tool, command, &git).pop().map(|hit| hit.guard)
+            guards
+                .hits(tool, command, &git, &|_| None)
+                .pop()
+                .map(|hit| hit.guard)
         };
         let bash = |command: &str| guard("Bash", Some(command));
 
@@ -2147,7 +2233,7 @@ mod tests {
         );
         assert_eq!(
             Guards::default()
-                .hits("mcp__github__merge_pull_request", None, &git)
+                .hits("mcp__github__merge_pull_request", None, &git, &|_| None)
                 .pop()
                 .map(|hit| hit.guard)
                 .as_deref(),
@@ -2333,7 +2419,7 @@ mod tests {
             "PRIORY_SESSION= priory journal append --kind run --trigger daily x",
             "PRIORY_SESSION= priory log compact ~/factory --dry-run",
         ] {
-            let hits = guards.hits("Bash", Some(command), &git);
+            let hits = guards.hits("Bash", Some(command), &git, &|_| None);
             assert_eq!(hits[0].guard, "priory-person", "{command}");
         }
         for command in [
@@ -2368,7 +2454,7 @@ mod tests {
             "PRIORY_SESSION= priory consult honeycomb Q",
             "sh -c 'env -i /usr/local/bin/priory consult --repo o/r sentry Q'",
         ] {
-            let hits = Guards::default().hits("Bash", Some(command), &git);
+            let hits = Guards::default().hits("Bash", Some(command), &git, &|_| None);
             assert_eq!(hits[0].guard, "priory-outside", "{command}");
             assert!(person(command).is_empty(), "{command}");
         }
@@ -2382,7 +2468,7 @@ mod tests {
             ["rev-parse", "--abbrev-ref", "@{push}"] => Some("origin/main".to_owned()),
             _ => None,
         };
-        let hits = Guards::default().hits("Bash", Some("git push"), &git);
+        let hits = Guards::default().hits("Bash", Some("git push"), &git, &|_| None);
         assert_eq!(hits[0].guard, "git-push-default");
         for command in [
             "git -c push.default=upstream push",
@@ -2488,10 +2574,10 @@ mod tests {
             ..Guards::default()
         };
         let git = |_: Option<&str>, _: &[&str]| None;
-        let hits = guards.hits("Bash", Some("find . -name x -delete"), &git);
+        let hits = guards.hits("Bash", Some("find . -name x -delete"), &git, &|_| None);
         assert_eq!(hits[0].guard, "find-delete");
         let nested = format!("{}gh pr merge 12", "find . -exec ".repeat(5000));
-        guards.hits("Bash", Some(&nested), &git);
+        guards.hits("Bash", Some(&nested), &git, &|_| None);
     }
 
     #[test]
@@ -2504,7 +2590,7 @@ mod tests {
             ["config", "--get-regexp", ..] => Some("remote.origin.mirror true".to_owned()),
             _ => None,
         };
-        let hits = Guards::default().hits("Bash", Some("git push origin"), &git);
+        let hits = Guards::default().hits("Bash", Some("git push origin"), &git, &|_| None);
         assert_eq!(hits[0].guard, "git-push-force");
     }
 
@@ -2524,7 +2610,7 @@ mod tests {
             ("mcp__github__create_or_update_file", "git-push-default"),
             ("mcp__github__delete_file", "git-push-default"),
         ] {
-            let hits = Guards::default().hits(tool, None, &git);
+            let hits = Guards::default().hits(tool, None, &git, &|_| None);
             assert_eq!(
                 hits.first().map(|hit| hit.guard.as_str()),
                 Some(guard),
@@ -2614,7 +2700,7 @@ mod tests {
             "mcp__linear__create_issue",
             "mcp__linear__update_issue",
         ] {
-            let hits = Guards::default().hits(tool, None, &git);
+            let hits = Guards::default().hits(tool, None, &git, &|_| None);
             assert_eq!(hits.len(), 1, "{tool}");
             assert_eq!(hits[0].guard, "mcp-write");
         }
@@ -2629,7 +2715,7 @@ mod tests {
         };
         let git = |_: Option<&str>, _: &[&str]| None;
 
-        let hits = guards.hits("mcp__stripe__create_refund", None, &git);
+        let hits = guards.hits("mcp__stripe__create_refund", None, &git, &|_| None);
 
         assert_eq!(
             hits,
