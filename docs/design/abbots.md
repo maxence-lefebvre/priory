@@ -135,8 +135,9 @@ CloudWatch about the same outage belong in one place.
   in the runner's time zone), with a compaction step: it reads the entries since the last digest
   and writes a new document `digest` with `journal_put`. A digest holds the open items, the
   decisions taken, what the abbot has already seen and the person's standing preferences.
-- **A project's journal.** A chief of staff keeps one journal per project, `abbot-<id>-<project>`,
-  so a wake for "admin redesign" loads only that project's tail.
+- **A project's journal.** A chief of staff keeps one journal per project, `abbot-<id>.<project>`,
+  so a wake for "admin redesign" loads only that project's tail. The dot keeps the name apart from
+  another abbot's: abbot `a`'s project `b-c` and abbot `a-b`'s journal never meet.
 
 ### Caps
 
@@ -231,12 +232,16 @@ name = "Admin redesign"
 source = { linear = "PROJECT-ID" }   # or { label = "project=admin-redesign" }
 goal = "The new admin shell behind a flag by January 15."
 workers = 3                          # overrides the abbot's own, for this project
+wake_at = "09:00"                    # its daily wake, 09:00 when unset
 ```
 
-Its triggers filter on the project, such as a Linear trigger on that project's issues, and the
-daemon labels each wake `project=<key>` too. A wake loads that project's journal only. It keeps a
-`plan` document in that journal: the next issues in order, and what each waits on. A schedule
-wakes it once a day per project, to start the next issue when a worker slot is free.
+Its triggers filter on the project, such as a Linear trigger on that project's issues, and each
+trigger that matches one project gives its wakes the label `project=<key>` too. A wake loads that
+project's journal only. It keeps a `plan` document in that journal: the next issues in order, and
+what each waits on. A schedule wakes it once a day per project, to start the next issue when a
+worker slot is free. A worker asleep on a person's ask keeps its slot, so a project does not pile
+up open issues while nobody answers. [abbots.md](../reference/abbots.md#projects) lists the keys
+and the plan's shape.
 
 ### The lead as an abbot
 
