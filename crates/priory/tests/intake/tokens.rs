@@ -302,6 +302,10 @@ fn a_gh_call_sees_only_its_own_owners_token_variable() {
         &setup.dir.join("factory/triggers/agent-label.toml"),
         &TRIGGER.replace("owner/repo", "acme/app"),
     );
+    write(
+        &setup.dir.join("factory/triggers/unlisted.toml"),
+        &TRIGGER.replace("owner/repo", "third/app"),
+    );
     let log = setup.dir.join("names.log");
     // The script logs the names it sees, never a value.
     Setup::fake_gh(
@@ -325,6 +329,58 @@ fn a_gh_call_sees_only_its_own_owners_token_variable() {
     succeeded(&output);
 
     let log = fs::read_to_string(&log).unwrap();
+    for (owner, seen) in [
+        ("acme", "GH_TOKEN PATH HOME"),
+        // An owner with no entry keeps the intake's own tokens, and sees no owner's variable.
+        (
+            "third",
+            "GH_TOKEN PATH HOME GITHUB_TOKEN GH_ENTERPRISE_TOKEN",
+        ),
+    ] {
+        let calls: Vec<&str> = log
+            .lines()
+            .filter(|line| line.contains(&format!("repos/{owner}/")))
+            .collect();
+        assert!(!calls.is_empty(), "{log}");
+        for call in calls {
+            let (names, _) = call.split_once('|').unwrap();
+            assert_eq!(names.trim(), seen, "{log}");
+        }
+    }
+}
+
+#[test]
+fn on_an_enterprise_host_a_gh_call_gets_its_owners_token_as_the_enterprise_token() {
+    let setup = Setup::new("github-tokens-enterprise", &[]);
+    write(
+        &setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"TOKEN_A\" }\n",
+    );
+    write(
+        &setup.dir.join("factory/triggers/agent-label.toml"),
+        &TRIGGER.replace("owner/repo", "acme/app"),
+    );
+    let log = setup.dir.join("enterprise.log");
+    // The script logs whether each variable holds the owner's token, never a value.
+    Setup::fake_gh(
+        &setup.dir,
+        &format!(
+            "#!/bin/sh\nfor name in GH_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN; do\n  [ \"$(printenv \"$name\")\" = marker-a ] && printf '%s ' \"$name\" >> '{log}'\ndone\necho \"| $*\" >> '{log}'\necho '[]'\n",
+            log = log.display()
+        ),
+    );
+
+    let output = setup
+        .command()
+        .env_remove("PRIORY_DB")
+        .env("GH_HOST", "ghe.example.com")
+        .env("GH_ENTERPRISE_TOKEN", "ambient")
+        .env("TOKEN_A", "marker-a")
+        .output()
+        .unwrap();
+    succeeded(&output);
+
+    let log = fs::read_to_string(&log).unwrap();
     let calls: Vec<&str> = log
         .lines()
         .filter(|line| line.contains("repos/acme/"))
@@ -332,6 +388,6 @@ fn a_gh_call_sees_only_its_own_owners_token_variable() {
     assert!(!calls.is_empty(), "{log}");
     for call in calls {
         let (names, _) = call.split_once('|').unwrap();
-        assert_eq!(names.trim(), "GH_TOKEN PATH HOME", "{log}");
+        assert_eq!(names.trim(), "GH_TOKEN GH_ENTERPRISE_TOKEN", "{log}");
     }
 }

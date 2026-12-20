@@ -2681,6 +2681,10 @@ fn check_github_tokens(factory: &Factory, problems: &mut Vec<Problem>) {
             format!(
                 "`[intake] github_tokens.{owner}` is `{variable}`: an environment variable name, such as `GH_TOKEN_ACME`"
             )
+        } else if crate::factory::GH_TOKEN_VARIABLES.contains(&variable.as_str()) {
+            format!(
+                "`[intake] github_tokens.{owner}` is `{variable}`, which `gh` reads for every call: name a variable of its own, such as `GH_TOKEN_ACME`"
+            )
         } else {
             continue;
         };
