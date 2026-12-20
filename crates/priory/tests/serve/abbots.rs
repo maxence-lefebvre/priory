@@ -251,3 +251,36 @@ fn a_message_posted_or_said_to_an_abbot_starts_one_wake_that_hears_each_one() {
         .unwrap();
     assert_eq!(heard, 2);
 }
+
+#[test]
+fn a_said_message_answers_the_id_of_the_heard_entry_its_journal_then_lists() {
+    let mut setup = with_abbot("abbot-heard");
+    let address = setup.start(&["serve", &setup.factory()]);
+
+    let posted = post(
+        &address,
+        "/api/abbots/bonjour/say",
+        "",
+        r#"{"text":"Ready?"}"#,
+    );
+    succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+    let listed = get(
+        &address,
+        "/api/journals/abbot-bonjour?kind=heard",
+        Some(TOKEN),
+    );
+
+    assert_eq!(posted.0, 200, "{}", posted.1);
+    let heard = serde_json::from_str::<Value>(&posted.1).unwrap()["heard"].clone();
+    assert!(heard.as_str().is_some_and(|id| !id.is_empty()), "{heard}");
+    let entries = serde_json::from_str::<Value>(&listed.1).unwrap()["entries"].clone();
+    assert_eq!(
+        entries
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| (entry["id"].clone(), entry["body"].clone()))
+            .collect::<Vec<_>>(),
+        [(heard, json!("Ready?"))]
+    );
+}

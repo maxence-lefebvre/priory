@@ -903,7 +903,10 @@ fn abbot_say(served: &Served, remote: &Remote, id: &str, body: &[u8]) -> Reply {
         Err(error) => return Reply::error(400, &error.to_string()),
     };
     match priory_intake::abbot::say_on(&remote.log, id, trigger.as_ref(), &body.text) {
-        Ok(said) => Reply::json(200, serde_json::json!({ "ok": said }).to_string()),
+        Ok(said) => Reply::json(
+            200,
+            serde_json::json!({ "ok": said.line, "heard": said.heard }).to_string(),
+        ),
         Err(why) if body.text.trim().is_empty() || trigger.is_none() => Reply::error(400, &why),
         Err(why) => Reply::error(500, &why),
     }

@@ -95,3 +95,7 @@ pub(super) const SCHEMA_203: &str = "CREATE TABLE IF NOT EXISTS abbot_states (
 );
 PRAGMA user_version = 203;
 ";
+
+// A journal entry moves the revision, so an open page hears an abbot's note or a person's message.
+pub(super) const SCHEMA_204: &str =
+    concat!(bumps!("journal_entries"), "PRAGMA user_version = 204;\n");

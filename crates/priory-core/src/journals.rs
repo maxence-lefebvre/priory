@@ -1948,6 +1948,24 @@ mod tests {
     }
 
     #[test]
+    fn a_runs_own_entry_moves_the_revision_before_the_log_carries_it_back() {
+        let factory = factory();
+        let mut db = runner("daily");
+        let revision = |db: &Connection| -> i64 {
+            db.query_row("SELECT value FROM revision", [], |row| row.get(0))
+                .unwrap()
+        };
+        let before = revision(&db);
+        own(
+            &mut db,
+            &factory,
+            "journal_append",
+            json!({ "kind": "said", "body": "Sent the report." }),
+        );
+        assert!(revision(&db) > before);
+    }
+
+    #[test]
     fn a_summary_is_the_bodys_summary_string_else_its_first_line() {
         assert_eq!(summary(&json!({ "summary": "Sent\nit", "n": 1 })), "Sent");
         assert_eq!(summary(&json!({ "summary": 7 })), r#"{"summary":7}"#);

@@ -8,7 +8,7 @@ use priory_factory::factory::{EventLog, Factory, Trigger};
 use serde_json::json;
 
 /// Publishes `text` from the person to the abbot `id` of `factory`, as `say_on` does.
-pub fn say(factory: &Factory, id: &str, text: &str) -> Result<String, String> {
+pub fn say(factory: &Factory, id: &str, text: &str) -> Result<Said, String> {
     known(factory, id)?;
     let trigger = factory
         .triggers
@@ -20,13 +20,13 @@ pub fn say(factory: &Factory, id: &str, text: &str) -> Result<String, String> {
 /// Publishes `text` from the person to the abbot `id`, whose message trigger is `trigger`: a
 /// `heard` entry in its journal, then a source event and a task request on that trigger, keyed
 /// `abbot:<id>`. An active message wake on that key hears it; else it starts a wake. Each message
-/// gets fresh ids, so two equal texts are two messages. Returns what it published, in a line.
+/// gets fresh ids, so two equal texts are two messages. Returns what it published.
 pub fn say_on(
     log: &EventLog,
     id: &str,
     trigger: Option<&Trigger>,
     text: &str,
-) -> Result<String, String> {
+) -> Result<Said, String> {
     if text.trim().is_empty() {
         return Err("the message is empty".to_owned());
     }
@@ -54,12 +54,24 @@ pub fn say_on(
     let source = Message::new(REQUESTED, source)
         .subject(key.clone())
         .time(time);
+    let heard_id = heard.id.to_string();
     let task = intake::task_requested(&name, trigger, &source, key.clone());
     let bus = open_log(log)?;
     for message in [heard, source, task] {
         publish(&*bus, &message)?;
     }
-    Ok(format!("said to abbot {id}, on task key {key}"))
+    Ok(Said {
+        line: format!("said to abbot {id}, on task key {key}"),
+        heard: heard_id,
+    })
+}
+
+/// What `say_on` published: its line for the CLI, and the id of the `heard` entry, which the
+/// abbot's journal carries once a runner applies it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    pub line: String,
+    pub heard: String,
 }
 
 /// Publishes the abbot `id`'s retire, or with `retired` false its resume, for every runner to

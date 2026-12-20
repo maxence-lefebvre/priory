@@ -173,11 +173,13 @@ impl Abbots {
             }));
         }
         let (state, spend) = ledger.shown(id);
+        let breaker = caps::open_breaker(db, id)?;
         Ok(Some(json!({
             "id": id,
             "name": abbot.name,
             "state": state,
             "spend": spend,
+            "breaker": breaker,
             "avatar": abbot.avatar.as_ref().map(|_| format!("/api/abbots/{id}/avatar")),
             "description": abbot.description,
             "lane": abbot.lane,
