@@ -21,7 +21,7 @@ Schema: [`config/workflow.json`](../schemas/config/workflow.json).
 | `reopen` | string | no | the step that opened the pull request | The model step a done task goes back to when its open pull request gets feedback (see [routing.md](../daemon/routing.md#feedback-reopens-a-done-task)) | `"implement"` |
 | `max_prs` | integer, at least 1 | no | no cap | The most pull requests a task's stack may hold. `open-pr` fails with more branches (see [tools.md](../daemon/tools.md#code-steps)) | `3` |
 | `sandbox` | string | no | none: agents run as the person's whole user | A sandbox of [`[sandboxes]`](factory.md#sandboxesname) that every model step of the workflow, debate turns included, starts its agent in. `priory check` refuses it on a machine without `bwrap`. See [sandboxes.md](../daemon/sandboxes.md) | `"jail"` |
-| `requestable` | boolean | no | `true` | Whether the web view's and Herdr's Add controls and the [Slack shortcut](../intake/slack.md#message-shortcut) offer the workflow, and `POST /api/request` takes it. `[request] workflow` is always requestable, whatever this key says. `priory add`, `priory request`, the MCP `add` tool, batches and triggers start any workflow | `false` |
+| `requestable` | boolean | no | `true` | Whether the web view's Add control and the [Slack shortcut](../intake/slack.md#message-shortcut) offer the workflow, and `POST /api/request` takes it. `[request] workflow` is always requestable, whatever this key says. `priory add`, `priory request`, the MCP `add` tool, batches and triggers start any workflow | `false` |
 | `overlap` | boolean | no | `true` | Whether its tasks wait for an earlier active task that changes the same files. Its tasks can still hold later tasks. `[queue] overlap = false` in `factory.toml` turns the check off for every workflow (see [runs.md](../daemon/runs.md#overlapping-files)) | `false` |
 | `guard` | table | no | none allowed | `allow`: the guards whose calls every step of the workflow may make with no approval, built-in or from `[guard]`. It cannot name `gh-pr-merge`, `gh-pr-approve`, `priory-person`, `priory-outside`, `connector-sign-in` or `unreadable`. See [guard.md](../daemon/guard.md) | `{ allow = ["git-push-default"] }` |
 | `steps` | array of tables | yes | | The steps, in any order | see below |
@@ -294,8 +294,8 @@ adds the row `writer	git-push-default	docs	allowed by the workflow`.
 
 `--json` prints the same rows as one object, with the history as each irreversible step's
 `risk_estimate` (see [serve.md](serve.md#flows)), `null` with no state file. `priory flows [DIR] --json` prints the same object with
-each workflow's steps and edges added, as `GET /api/flows` serves it, and the Flows panels of the web
-view and the Herdr adapter draw them:
+each workflow's steps and edges added, as `GET /api/flows` serves it, and the web view's Flows panel
+draws them:
 
 ```json
 {

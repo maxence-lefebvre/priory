@@ -16,8 +16,9 @@ Read it before you change behaviour or name a concept, and use its Concepts tabl
 - `crates/priory`: `main.rs`, and `help/`, the table every usage and help line prints from, one
   file per group. It builds the `priory` binary, and its CLI tests live in `tests/`.
 - `examples/`: one starter factory per folder. A test runs `priory check` on each folder.
-- `adapters/`: one view host per folder, outside the Cargo workspace. `adapters/herdr/` holds the
-  Herdr mods, layout and install script, and their Node.js tests. `adapters/github/` holds the
+- `adapters/`: one host per folder, outside the Cargo workspace. `adapters/herdr/` holds the
+  `attach` and `deliver` commands that open runs and deliver answers through Herdr's hc, tested by
+  `crates/priory/tests/herdr.rs`. `adapters/github/` holds the
   browser extension for GitHub's pull request page, and its Node.js tests. It is the pnpm workspace's
   second package. `dist/frame.js` is its committed bundle: run `corepack pnpm github:build` after
   you change its JavaScript or a web view component it imports. `adapters/claude-plugin/`
@@ -43,7 +44,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 corepack pnpm install --frozen-lockfile && corepack pnpm web:check && corepack pnpm github:check
-node --test adapters/herdr/test/*.test.js adapters/github/test/*.test.js adapters/claude-plugin/test/*.test.js crates/priory-core/web/*.test.js
+node --test adapters/github/test/*.test.js adapters/claude-plugin/test/*.test.js crates/priory-core/web/*.test.js
 ```
 
 CI runs the same five commands on every push to `main` and every pull request.

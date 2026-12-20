@@ -216,31 +216,79 @@ const OPEN_TOKENS: &str = "coalesce(json_extract(tasks.tokens, '$.input'), 0),
 
 /// What `task` spent: its recorded steps and calls, and the tokens of the step it is at.
 fn spent_by_task(db: &Connection, book: &Book, task: i64) -> rusqlite::Result<f64> {
-    let recorded = priced(
-        db,
-        &book.prices,
-        &format!(
-            "SELECT json_extract(trace.event, '$.data.model'), {TOKENS} FROM trace
-             WHERE CAST(json_extract(trace.event, '$.data.task') AS INTEGER) = ?1 AND {PRICED}"
-        ),
-        [task],
-    )?;
-    Ok(recorded + open_step(db, book, Some(task), None)?)
+    Ok(spent_by_tasks(db, book, &[task])?
+        .get(&task)
+        .copied()
+        .unwrap_or_default())
 }
 
-/// The priced tokens of the steps active tasks are at, of `task` alone or of those `cap` covers.
-fn open_step(
+/// The priced records of the tasks in the JSON list `?1`, looked up by task, never by scan.
+pub(crate) fn by_task() -> String {
+    format!(
+        "SELECT ids.value, json_extract(trace.event, '$.data.model'), {TOKENS}
+         FROM json_each(?1) AS ids CROSS JOIN trace INDEXED BY trace_by_task
+         WHERE CAST(json_extract(trace.event, '$.data.task') AS INTEGER) = ids.value AND {PRICED}"
+    )
+}
+
+/// What each of `tasks` spent, as `spent_by_task` prices one, in one pass over the records: a task
+/// that spent nothing priced is left out.
+pub(crate) fn spent_by_tasks(
     db: &Connection,
     book: &Book,
-    task: Option<i64>,
-    cap: Option<&Cap>,
-) -> rusqlite::Result<f64> {
+    tasks: &[i64],
+) -> rusqlite::Result<BTreeMap<i64, f64>> {
+    let mut spent: BTreeMap<i64, f64> = BTreeMap::new();
+    if tasks.is_empty() {
+        return Ok(spent);
+    }
+    let ids = json!(tasks).to_string();
+    let mut statement = db.prepare(&by_task())?;
+    let rows = statement.query_map([&ids], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, Option<String>>(1)?,
+            [row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?],
+        ))
+    })?;
+    for row in rows {
+        let (task, model, tokens) = row?;
+        if let Some(price) = model.and_then(|model| book.prices.get(&model)) {
+            *spent.entry(task).or_default() += crate::report::dollars(&tokens, price);
+        }
+    }
+    let mut statement = db.prepare(&format!(
+        "SELECT id, workflow, step, model, {OPEN_TOKENS} FROM tasks
+         WHERE tokens IS NOT NULL AND state NOT IN ('done', 'failed', 'dropped')
+         AND id IN (SELECT value FROM json_each(?1))"
+    ))?;
+    let rows = statement.query_map([&ids], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, Option<String>>(3)?,
+            [row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?],
+        ))
+    })?;
+    for row in rows {
+        let (task, workflow, step, model, tokens) = row?;
+        // The record of the step names the agent's model when the transcript named none.
+        let model = model.or_else(|| book.models.get(&(workflow, step)).cloned());
+        if let Some(price) = model.and_then(|model| book.prices.get(&model)) {
+            *spent.entry(task).or_default() += crate::report::dollars(&tokens, price);
+        }
+    }
+    Ok(spent)
+}
+
+/// The priced tokens of the steps the active tasks `cap` covers are at.
+fn open_step(db: &Connection, book: &Book, cap: &Cap) -> rusqlite::Result<f64> {
     let mut statement = db.prepare(&format!(
         "SELECT id, workflow, step, model, trigger, lane, {OPEN_TOKENS} FROM tasks
-         WHERE tokens IS NOT NULL AND state NOT IN ('done', 'failed', 'dropped')
-         AND (?1 IS NULL OR id = ?1)"
+         WHERE tokens IS NOT NULL AND state NOT IN ('done', 'failed', 'dropped')"
     ))?;
-    let rows = statement.query_map([task], |row| {
+    let rows = statement.query_map([], |row| {
         Ok((
             row.get::<_, String>(1)?,
             row.get::<_, String>(2)?,
@@ -258,7 +306,7 @@ fn open_step(
     let mut dollars = 0.0;
     for row in rows {
         let (workflow, step, model, trigger, lane, tokens) = row?;
-        if cap.is_some_and(|cap| !cap.covers(&trigger, lane.as_deref())) {
+        if !cap.covers(&trigger, lane.as_deref()) {
             continue;
         }
         // The record of the step names the agent's model when the transcript named none.
@@ -301,7 +349,7 @@ fn spent_in(db: &Connection, book: &Book, cap: &Cap, now: &str) -> rusqlite::Res
         ),
         params![since, now, value],
     )?;
-    Ok(recorded + open_step(db, book, None, Some(cap))?)
+    Ok(recorded + open_step(db, book, cap)?)
 }
 
 /// What every task spent between `from` and `to`, from its records alone: the factory's priced

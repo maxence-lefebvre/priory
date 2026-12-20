@@ -1,7 +1,5 @@
 // The view model of the web view's Costs panel: `/api/costs` and `/api/attention` in, stat tiles,
-// bars and table rows out. No drawing, no IO. adapters/herdr/mods/priory-costs/view.js and
-// priory-runs/costs.js are copies; tests keep them the same. Herdr's engine has no Intl, so
-// numbers and dates format by hand.
+// bars and table rows out. No drawing, no IO. Numbers and dates format by hand.
 
 const grouped = (/** @type {string} */ digits) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 /** A run's input, output and cache tokens added up: "640", "1.5k", "312k", "3.3M". @param {any} tokens */

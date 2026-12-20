@@ -15,6 +15,16 @@
       ],
       "description": "What a hold's `after` waits for: another task to end, or a Linear issue to close."
     },
+    "ClosedIssues": {
+      "description": "What a trigger's task does when its Linear issue is already closed before its first step.",
+      "oneOf": [
+        {
+          "const": "run",
+          "description": "The task runs.",
+          "type": "string"
+        }
+      ]
+    },
     "Confidence": {
       "description": "How sure an agent is that its recommendation is what the person would pick, and the lowest\nsuch confidence a task's `auto_answer` lets the daemon act on.",
       "enum": [
@@ -388,6 +398,17 @@
         "boolean",
         "null"
       ]
+    },
+    "closed_issues": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/ClosedIssues"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "`run`: a task it starts on a Linear issue that is already completed or canceled runs; it\nsettles before its first step when unset, unless the trigger admits closed issues."
     },
     "days": {
       "description": "The weekdays a schedule fires on; every day when unset.",

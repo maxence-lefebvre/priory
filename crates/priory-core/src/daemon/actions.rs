@@ -84,7 +84,7 @@ fn act(
         tools::staged(db, due.task, step, &preview)?;
         return Ok(false);
     }
-    if crate::keep_busy::recheck(db, due.task)? {
+    if crate::keep_busy::recheck(db, factory, due.task)? {
         return Ok(true);
     }
     let done = match step.action.as_deref().unwrap_or_default() {

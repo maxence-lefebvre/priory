@@ -33,12 +33,10 @@ fn kit_factory(name: &str, harness: &str, line: &str, with_kit: bool) -> PathBuf
 }
 
 fn check_args(dir: &Path, args: &[&Path]) -> Outcome {
-    let nowhere = Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-herdr");
     let output = harness::priory()
         .arg("check")
         .arg(dir)
         .args(args.iter().flat_map(|kit| [Path::new("--kit"), kit]))
-        .env("HERDR_APP_HOME", nowhere)
         .output()
         .unwrap();
     Outcome {

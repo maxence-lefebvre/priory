@@ -30,7 +30,7 @@ pub(crate) const OUTPUT: &str = "factory.intake";
 /// Undoes migration 117, which adds labels, an unaccepted request's reason and its index.
 macro_rules! undo_labels {
     () => {
-        "ALTER TABLE tasks DROP COLUMN labels; DROP INDEX inbox_unaccepted;
+        "DROP INDEX IF EXISTS tasks_by_abbot; ALTER TABLE tasks DROP COLUMN labels; DROP INDEX inbox_unaccepted;
   ALTER TABLE inbox DROP COLUMN reason;
   "
     };

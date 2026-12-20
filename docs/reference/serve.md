@@ -424,7 +424,7 @@ conversation that lacks its `id` or `created_at`, gets `400`.
 | `spend_caps` | array of objects | One per day or week spend cap reached: `cap`, its id, such as `lane:core/intake.day`; `line`, the same text as its line in `caps`; and `folded`, the `queue` items of the tasks that wait on it, which then leave `items`. See [spend.md](../daemon/spend.md#new-runs-wait) |
 | `reviews` | array of strings | One line per lane or batch whose review limit holds a queued task, such as `review limit reached: lane core/intake has 5 pull requests waiting for a person, at the limit of 5; its new runs wait` (see [runs.md](../daemon/runs.md#review-limit)), then one per batch whose rollout window holds one, such as `rollout window reached: batch 4 opened 3 pull requests in the last day, at the window of 3; its new runs wait` (see [runs.md](../daemon/runs.md#rollout-window)) |
 | `keep_busy` | object or null | The picker's last pass, from the last 5 minutes: `items` and `pools`, the items that wait in the pools that are on and how many pools hold them; `idle`, why the picker requested nothing, or null; `skipped_pools`, each pool off or down as `name`, `reason` and `folded`, where a down pool's source has failed its polls for longer than `[intake] alarm_after` and `folded` holds that pool's `waiting` entry; `waiting`, one entry per pool in the walk that holds items, as `pool` and `items`; `green`, who `[zones.green]` trusts, `person` or `any`, or null without `[zones.green]`; and `lines`, what `priory desk` prints, such as `keep busy: 14 items wait in 2 pools; idle: priory is paused`. Null without `keep-busy.toml`, or while no line applies and green does not trust `any`. See [runs.md](../daemon/runs.md#keep-busy) |
-| `banner` | string or null | `stalled since <time>: short of <resource> by <missing>; task <task> waits for room` while the queue is stalled, else null. The `stall` item in `items` stands for the stall: `priory desk`, the web Desk and the Herdr Desk show that row and not this line. The Herdr Queue reads it to say why the waiting task waits |
+| `banner` | string or null | `stalled since <time>: short of <resource> by <missing>; task <task> waits for room` while the queue is stalled, else null. The `stall` item in `items` stands for the stall: `priory desk` and the web Desk show that row and not this line |
 | `reclaim` | string or null | `reclaimed <n> GB of build output from <n> folders in the last 24 hours, last at <time>` when the sweep deleted build output in the 24 hours before now (`PRIORY_NOW` when set), else null. See [sweep.md](../daemon/sweep.md#reclaiming-build-output) |
 | `intake` | string or null | The intake banner: `the intake has not polled since <time>: ...` when no source polled in the last 5 minutes, else `the intake on <host> fails to poll <source> since <time>: <error>` for each source that reported, or `the intake on <host> retries <source> since <time>: <error>` for one that has failed for less than `[intake] alarm_after`, joined by `; `. It also carries, joined by `; `, the log's, the kit's and the memories repository's fetch failures, clones that fail to fetch, the agents slice's limits, what a stop of the daemon's unit would kill, a removal that moved files, and the last long tick. Null while none applies. See [desk.md](../daemon/desk.md#intake-banner) |
 | `counts.asleep` | integer | Tasks asleep on a wait |
@@ -1075,7 +1075,14 @@ The web view's abbot panel reads `/api/abbots/{id}`, where `id` is the abbot's f
 | `automations` | Each trigger it owns, in the file's order |
 | `state` | `paused` while its breaker holds it, `capped` past its `day`, `awake` while a wake runs, `retired` once a person retired it, else `asleep`. `null` on a view-only machine, which holds none of the runners' wakes, breakers or spend |
 | `breaker` | The breaker's ask that waits on a person, as `{ask, task}`, else `null`. It is `null` once the ask is answered, even while `stay paused until` holds the abbot |
-| `spend` | What its caps count, in dollars: `today` since the budget day started, `hour` over the last 60 minutes, `day` and `burn` as its caps in dollars or `null`, `rate` the dollars per point of the seven-day window or `null`, `workers` its workers running, and `unpriced` true when a percent cap is set and no rate prices it. See [abbots.md](abbots.md#caps) |
+| `spend` | What its caps count, in dollars: `today` since the budget day started, `hour` over the last 60 minutes, `day` and `burn` as its caps in dollars or `null`, `rate` the dollars per point of the seven-day window or `null`, `workers` its workers running, and `unpriced` true when a percent cap is set and no rate prices it. See [abbots.md](abbots.md#caps). `null` on a view-only machine, which holds only part of the runners' traces |
+| `state_since` | When its state started, as a stored moment: when its breaker tripped, its wake started, a person retired it, or, asleep, its last wake ended. `null` when capped, when it never woke, while a wake has not ended, such as one that waits on an ask, and on a view-only machine |
+| `state_until` | When its state ends by itself: the next budget day when `capped`, the time `stay paused until` names when `paused`, else `null` |
+| `workers` | Its tasks with trigger `cli`: those not ended first, then those ended in the last 24 hours, newest first, at most 10. Each is `{id, key, title, workflow, state, since, cost}`. `null` on a view-only machine |
+| `wakes` | Its other tasks, newest first by their first run's start, at most 10. Each is `{id, key, at, state, trigger, source, what, verdict, cost}`: `source` is its trigger's source, `message` for a person's message, or `null` for a trigger it does not own; `what` is its title; `verdict` is the outcome its triage entry left in the journal, else `null`. `null` on a view-only machine |
+| `journal` | Its journal's name, `abbot-<id>`, which every wake writes |
+
+Each `cost` is in dollars, priced as the `task` spend cap prices a task: its recorded model steps and calls, and the step an active task is at. `spend` and `state` come from the same caps ledger the daemon holds new wakes and workers with.
 
 An item of an abbot is a task with the label `abbot=<id>`. Each automation has:
 
@@ -1141,7 +1148,7 @@ The same object as `priory check --explain --json` (see
 [workflows.md](workflows.md#irreversible-steps-and-their-gates)), with `workflows` added for the
 web view's Flows panel. The server reads the factory when it starts and on each
 [reload](../daemon/reload.md), and the state on each request.
-`priory flows [DIR] --json` prints the same object, for the Herdr adapter's Flows panel.
+`priory flows [DIR] --json` prints the same object.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
@@ -1270,3 +1277,30 @@ The report a workflow wrote, in the shape of `docs/schemas/report.json`, with tw
 | `revision` | integer | Raised by each write, pick and comment verb; `priory report pick --expected` and `priory report comment --expected` take it |
 | `date`, `since`, `greeting` | string | As written |
 | `sections` | array | In the order written. Each row's `comments` holds its threads, as [reports.md](../daemon/reports.md#comment-on-a-row) shows |
+
+## Another view host
+
+A second view host (R8.6), such as the GitHub extension, reads and acts through the same surface
+as the web view:
+
+- JSON: `priory desk`, `asks`, `tasks`, `queue`, `schedules` and `report show` take `--json`, and
+  this page lists each field.
+- HTTP: `priory serve` serves the same JSON, and [`/api/events`](#apievents) waits for a change
+  (R8.5).
+- Writes: only Priory's verbs, each with the revision the person read, so a changed question
+  refuses the answer (R6.3). See [Writes](#writes).
+- Snooze: `priory snooze` and the snooze fields; see [desk.md](../daemon/desk.md#snooze).
+- Visits: `priory seen` stores a visit; see [desk.md](../daemon/desk.md#visits-and-changed-marks).
+- Up next: each schedule's [next firing](../intake/schedule.md#next-firing), in `priory queue
+  --json`.
+- Queue: each row's `title`, the factory's `bands`, and `--expected` on `move`, `hold`, `release`
+  and `cancel`; see [Queue](#queue) and [runs.md](../daemon/runs.md#queue).
+- Reports, picks and comments on rows: [reports.md](../daemon/reports.md).
+- Ask fields: `what_waits`, `next_action`, `title` and a Markdown `text`, in
+  [tools.md](tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-title-text-whatwaits-nextaction-command).
+- Ask history: each ask's `revisions` and `refused` answers, in `priory asks --json`.
+- Task detail: `priory task ID --json` prints a task's `brief`, `plan`, `pull_request` and runs.
+
+A host treats agent text in these fields as untrusted, and renders it as text or sanitized
+Markdown. It draws with the tokens in `design/tokens/` and keeps DESIGN.md's structure, state words
+and copy. It lives in its own folder under `adapters/`, outside the Cargo workspace.

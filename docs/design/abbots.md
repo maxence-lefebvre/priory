@@ -307,11 +307,12 @@ The first version's standing task, shared session and per-trigger journals are d
    before a retire is dropped; a waiting message holds new wakes; a message reaches a running
    wake once.
    Later: the 30-minute window a message wake stays asleep after its reply.
-5. **The panel.** Partly built: the Control room's Needs you, Closed and Watching, the state
-   under the header, and the Conversation: its `note` replies, the person's messages, its open
-   asks and the message box, which updates as journal entries move the state's revision. The
-   budget meter, workers, wakes and the Herdr sidebar's Abbots list wait for the slices that
-   serve them.
+5. **The panel.** Built: the Control room's header with its state, since when or until when, and
+   the meter of today's spend against `day` and the last hour's against `burn`; Needs you,
+   Workers and Wakes with each one's cost, Closed and Watching; and the Conversation: its `note`
+   replies, the person's messages, its open asks and the message box, which updates as journal
+   entries move the state's revision. `GET /api/abbots/{id}` serves `state_since`,
+   `state_until`, `workers` and `wakes`, priced by the spend book the caps count with.
 6. **Projects.** `[projects]`, the project label and journal, the plan document and its daily wake.
 7. **The lead as an abbot.**
 

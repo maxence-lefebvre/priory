@@ -16,7 +16,6 @@ priory-factory.workspace = true
 priory-intake.workspace = true
 priory-runtime.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 
 [features]
 model = ["priory-core/model"]
@@ -36,6 +35,7 @@ rusqlite.workspace = true
 schemars.workspace = true
 serde-saphyr.workspace = true
 sha1.workspace = true
+sha2.workspace = true
 toml.workspace = true
 tungstenite.workspace = true
 uuid.workspace = true

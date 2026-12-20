@@ -1,6 +1,8 @@
-//! What `priory abbots` prints and `GET /api/abbots/{id}` serves: each abbot's items that need a
-//! person, its items closed in the last 7 days, and its automations.
+//! What `priory abbots` prints and `GET /api/abbots/{id}` serves: each abbot's state and spend,
+//! its items that need a person, its workers and wakes, its items closed in the last 7 days, and
+//! its automations.
 
+mod activity;
 pub(crate) mod caps;
 pub mod order;
 pub(crate) mod projects;
@@ -179,18 +181,36 @@ impl Abbots {
                 "journal": journal(db, &priory_factory::abbots::journal(id))?,
             }));
         }
-        let (mut state, spend) = ledger.shown(id);
-        // A view-only machine holds none of the runners' wakes, breakers or spend.
-        if crate::runners::local_consumer(db)?.1 {
-            state = Value::Null;
-        }
+        let sources = abbot
+            .triggers
+            .iter()
+            .map(|(name, trigger)| (name.clone(), trigger.source.clone()))
+            .collect();
+        let mut shown = ledger.shown(id);
+        // A view-only machine holds none of the runners' wakes, breakers, spend or traces.
+        let (workers, wakes) = if crate::runners::local_consumer(db)?.1 {
+            (shown.state, shown.since, shown.until) = (Value::Null, None, None);
+            shown.spend = Value::Null;
+            (Value::Null, Value::Null)
+        } else {
+            let activity = activity::read(db, self.2.book(), id, &sources, now)?;
+            if shown.state == "asleep" {
+                shown.since = activity.last_woke;
+            }
+            (json!(activity.workers), json!(activity.wakes))
+        };
         let breaker = caps::open_breaker(db, id)?;
         Ok(Some(json!({
             "id": id,
             "name": abbot.name,
-            "state": state,
-            "spend": spend,
+            "state": shown.state,
+            "state_since": shown.since,
+            "state_until": shown.until,
+            "spend": shown.spend,
             "breaker": breaker,
+            "workers": workers,
+            "wakes": wakes,
+            "journal": priory_factory::abbots::journal(id),
             "avatar": abbot.avatar.as_ref().map(|_| format!("/api/abbots/{id}/avatar")),
             "description": abbot.description,
             "lane": abbot.lane,

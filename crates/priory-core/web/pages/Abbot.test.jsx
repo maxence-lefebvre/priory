@@ -16,12 +16,12 @@ const { More } = await import("./More.jsx");
 const { cache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { abbot } = await import("../reads/abbots.js");
-const { conversation, entersSend, keepView, keptView, noteText, stateLine, withoutOptions } = await import("../abbots.js");
+const { conversation, entersSend, keepView, keptView, meter, noteText, stateLine, wakeLine, withoutOptions } = await import("../abbots.js");
 const { chat } = await import("../chat.js");
 const { keyOf } = await import("../queries.js");
 const { roved } = await import("../components/Segmented.jsx");
 
-const { FULL, EMPTY, SAID, SAID_OBJECT, HEARD, LISTED } = await import("./abbot-fixtures.js");
+const { FULL, EMPTY, SAID, SAID_OBJECT, HEARD, LISTED, ASLEEP, NEAR_CAP, PAUSED, BUSY, VIEW_ONLY } = await import("./abbot-fixtures.js");
 const { journalEntries } = await import("../reads/journals.js");
 
 const page = (entries) => ({ pages: [{ entries, next: null }], pageParams: [null] });
@@ -198,4 +198,71 @@ test("the view switch is one tab stop, and the arrow keys, Home and End move the
   assert.equal(roved("Home", 1, 2), 0);
   assert.equal(roved("End", 0, 2), 1);
   assert.equal(roved("Enter", 0, 2), null, "another key moves nothing");
+});
+
+test("the header says since when the abbot sleeps, and shows its spend with no bar when it has no cap", (t) => {
+  kept.clear();
+  keepView("control");
+  const html = draw(t, ASLEEP);
+  assert.match(html, /<span class="astate asleep"><span class="dot" aria-hidden="true"><\/span>Asleep since 04:31<\/span>/);
+  assert.match(html, /\$0\.84 today, \$0\.12 in the last hour\. No caps set\./);
+  assert.doesNotMatch(html, /role="progressbar"/);
+  assert.match(html, /No worker in the last 24 hours\./);
+  assert.match(html, /It has not woken yet\./);
+});
+
+test("the meter draws today against its day and the last hour against its burn, ochre from 80%", (t) => {
+  kept.clear();
+  keepView("control");
+  const html = draw(t, NEAR_CAP);
+  assert.match(html, /Awake since 09:12/);
+  assert.match(html, /<div class="gauge near"><span class="gl"><span>Today<\/span><span class="num"><b>\$2\.46<\/b> <span class="t-dim">of \$3\.00<\/span><\/span><\/span><div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="82" aria-label="\$2\.46 of its \$3\.00 day"><span style="width:82%"><\/span><\/div><span class="gn">82% of its day\.<\/span><\/div>/);
+  assert.match(html, /<div class="gauge "><span class="gl"><span>Last hour<\/span>.*aria-valuenow="40" aria-label="\$0\.40 of its \$1\.00 an hour"/);
+});
+
+test("a paused abbot says since when, links its breaker's ask, and draws its hour red past its burn", (t) => {
+  kept.clear();
+  keepView("control");
+  const html = draw(t, PAUSED);
+  assert.match(html, /Paused by its breaker since 03:12\. <a href="\/asks\/4">Answer its ask<\/a>/);
+  assert.match(html, /<div class="gauge over">.*Over its \$1\.00 an hour\./);
+});
+
+test("workers list running first with their cost and task link, and wakes their time, source, verdict and cost", (t) => {
+  kept.clear();
+  keepView("control");
+  const html = draw(t, BUSY);
+  assert.match(html, /Workers<span class="t-dim">2 running<\/span>/);
+  const workers = [...html.matchAll(/<a class="row" href="\/tasks\/(\d+)">.{0,400}?<span>(implement|verify), (\w+)<\/span><span class="age num">(\$[\d.]+)<\/span>/g)].map((row) => [row[1], row[3], row[4]]);
+  assert.deepEqual(workers, [["21", "running", "$0.62"], ["22", "running", "$0.18"], ["19", "done", "$0.31"]]);
+  assert.match(html, /Wakes<a href="\/journals\/abbot-bonjour">Open the journal<\/a>/);
+  assert.match(html, /aria-label="slack".*<span>09:12, slack, alerts<\/span><span class="tag">act<\/span><span class="age num">\$0\.21<\/span><\/span><span class="l2 r">API 5xx rate over 2%<\/span>/);
+  assert.match(html, /<span>08:55, your message<\/span>/);
+  assert.match(html, /<span class="tag">ignore<\/span><span class="age num">\$0\.01<\/span><\/span><span class="l2 r">alerts-977<\/span>/, "a wake with no title shows its key");
+  assert.equal([...html.matchAll(/href="\/tasks\/(15|16|17|18|20)"/g)].length, 5);
+  assert.doesNotMatch(html, /<img src=x/);
+});
+
+test("a view-only daemon's panel hides the meter, workers and wakes behind one line", (t) => {
+  kept.clear();
+  keepView("control");
+  const html = draw(t, VIEW_ONLY);
+  assert.doesNotMatch(html, /class="ameter"/);
+  assert.doesNotMatch(html, /\$0\.00/);
+  assert.doesNotMatch(html, /<h2 class="ah">(Workers|Wakes)/);
+  assert.equal(html.match(/Spend, workers and wakes show on the machine that runs this abbot\./g)?.length, 1);
+  assert.doesNotMatch(html, /class="astate/, "it says no state");
+});
+
+test("the state line says until when a capped or stay-paused abbot waits, and since when it was retired", () => {
+  const at = new Date();
+  at.setHours(6, 0, 0, 0);
+  assert.equal(stateLine({ state: "capped", state_until: at.toISOString() }, []).words, "Capped until 06:00");
+  assert.equal(stateLine({ state: "paused", state_since: at.toISOString(), state_until: at.toISOString(), breaker: null }, []).words, "Paused by its breaker until 06:00");
+  assert.equal(stateLine({ state: "retired", state_since: "2026-12-18T22:10:00Z" }, []).words, `Retired since ${new Date("2026-12-18T22:10:00Z").toLocaleDateString("en", { month: "short", day: "numeric" })}. A message still wakes it.`);
+  const tomorrow = new Date(at.getTime() + 24 * 3600 * 1000).toISOString();
+  assert.match(stateLine({ state: "capped", state_until: tomorrow }, []).words, /^Capped until \w{3} \d+, 06:00$/);
+  assert.equal(meter(null), null, "a view-only machine has no spend");
+  assert.equal(wakeLine({ at: at.toISOString(), source: null, trigger: "linear" }), "06:00, linear", "a trigger the abbot does not own names no source");
+  assert.match(meter({ today: 0, day: 1, hour: 0, burn: null, unpriced: true }).unpriced, /percent caps hold nothing/);
 });
