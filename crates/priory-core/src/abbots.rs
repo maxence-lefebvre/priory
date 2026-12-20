@@ -1,6 +1,8 @@
-//! What `priory abbots` prints and `GET /api/abbots/{id}` serves: each abbot's items that need a
-//! person, its items closed in the last 7 days, and its automations.
+//! What `priory abbots` prints and `GET /api/abbots/{id}` serves: each abbot's state and spend,
+//! its items that need a person, its workers and wakes, its items closed in the last 7 days, and
+//! its automations.
 
+mod activity;
 pub(crate) mod caps;
 pub mod order;
 pub use caps::UNPRICED;
@@ -178,12 +180,27 @@ impl Abbots {
                 "journal": journal(db, &priory_factory::abbots::journal(id))?,
             }));
         }
-        let (state, spend) = ledger.shown(id);
+        let sources = abbot
+            .triggers
+            .iter()
+            .map(|(name, trigger)| (name.clone(), trigger.source.clone()))
+            .collect();
+        let activity = activity::read(db, self.2.book(), id, &sources, now)?;
+        let shown = ledger.shown(id);
+        let since = match shown.state.as_str() {
+            Some("asleep") => activity.last_woke,
+            _ => shown.since,
+        };
         Ok(Some(json!({
             "id": id,
             "name": abbot.name,
-            "state": state,
-            "spend": spend,
+            "state": shown.state,
+            "state_since": since,
+            "state_until": shown.until,
+            "spend": shown.spend,
+            "workers": activity.workers,
+            "wakes": activity.wakes,
+            "journal": priory_factory::abbots::journal(id),
             "avatar": abbot.avatar.as_ref().map(|_| format!("/api/abbots/{id}/avatar")),
             "description": abbot.description,
             "lane": abbot.lane,

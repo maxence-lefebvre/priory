@@ -285,3 +285,98 @@ fn the_abbots_order_keeps_known_ids_once_and_outlives_the_daemon() {
     let address = setup.start(&["daemon", &setup.factory()]);
     assert_eq!(order(&address), json!(["wren", "bonjour"]));
 }
+
+/// A priced step of task `task` at `time` that spent `dollars`, at $1 per million input tokens.
+fn spent(db: &rusqlite::Connection, task: i64, time: &str, dollars: f64) {
+    let data = json!({ "task": task.to_string(), "decider": "model", "model": "m1",
+        "tokens": { "input": (dollars * 1_000_000.0) as i64 } });
+    db.execute(
+        "INSERT INTO trace (id, type, time, event)
+         VALUES (lower(hex(randomblob(16))), 'factory.step.ended', ?1, json_object('data', json(?2)))",
+        rusqlite::params![time, data.to_string()],
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_abbots_panel_prices_its_workers_and_wakes_from_the_spend_its_caps_count() {
+    let mut setup = with_abbot("abbots-activity");
+    let factory = setup.dir.join("factory");
+    fs::write(
+        factory.join("prices.toml"),
+        "[m1]\ninput = 1.0\noutput = 1.0\ncache_read = 0.0\ncache_write = 0.0\n",
+    )
+    .unwrap();
+    fs::write(
+        factory.join("abbots/bonjour.toml"),
+        format!("{BONJOUR}workflows = [\"implement\"]\n\n[caps]\nday = 1.0\nburn = 5.0\n"),
+    )
+    .unwrap();
+    let address = setup.start(&["serve", &setup.factory()]);
+    let db = setup.db();
+    // PRIORY_NOW is 12:00Z: two wakes, then a worker that ended an hour ago and one that runs.
+    db.execute_batch(
+        "INSERT INTO tasks (id, key, workflow, step, state, band, lane, lane_derived, trigger, source, entered, changed, labels) VALUES
+           (1, 'schedule:standup@2026-11-17T11:30:00Z', 'wake', 'triage', 'done', 'now', 'me/standup', 0, 'standup', 's', '2026-11-17T11:30:00Z', '2026-11-17T11:36:00Z', '{\"abbot\":\"bonjour\"}'),
+           (2, 'abbot:bonjour', 'wake', 'triage', 'done', 'now', 'me/standup', 0, 'abbot-bonjour', 's', '2026-11-17T11:40:00Z', '2026-11-17T11:45:00Z', '{\"abbot\":\"bonjour\"}'),
+           (3, 'cli:fix-1', 'implement', 'implement', 'done', 'now', 'me/standup', 0, 'cli', 's', '2026-11-17T10:00:00Z', '2026-11-17T11:00:00Z', '{\"abbot\":\"bonjour\"}'),
+           (4, 'cli:fix-2', 'implement', 'implement', 'running', 'now', 'me/standup', 0, 'cli', 's', '2026-11-17T11:50:00Z', '2026-11-17T11:50:00Z', '{\"abbot\":\"bonjour\"}');
+         INSERT INTO runs (task, step, tmux, session, started, ended) VALUES
+           (1, 'triage', 'priory-1', 's1', '2026-11-17T11:30:00Z', '2026-11-17T11:36:00Z'),
+           (2, 'triage', 'priory-2', 's2', '2026-11-17T11:40:00Z', '2026-11-17T11:45:00Z');
+         INSERT INTO journal_entries (id, trigger, kind, body, task, written, at) VALUES
+           ('j1', 'abbot-bonjour', 'triage', '{\"outcome\":\"act\",\"wake\":1}', 'schedule:standup@2026-11-17T11:30:00Z', '2026-11-17T11:31:00Z', 1);",
+    )
+    .unwrap();
+    for (task, time, dollars) in [
+        (1, "2026-11-17T11:32:00.000Z", 0.25),
+        (1, "2026-11-17T11:34:00.000Z", 0.15),
+        (2, "2026-11-17T11:42:00.000Z", 0.5),
+        (3, "2026-11-17T11:30:00.000Z", 0.05),
+        (4, "2026-11-17T11:55:00.000Z", 0.2),
+    ] {
+        spent(&db, task, time, dollars);
+    }
+
+    let panel = api(&address, "/api/abbots/bonjour");
+
+    assert_eq!(panel["spend"]["today"], 1.15, "{panel}");
+    assert_eq!(panel["spend"]["hour"], 1.15);
+    assert_eq!(panel["spend"]["day"], 1.0);
+    assert_eq!(panel["spend"]["burn"], 5.0);
+    assert_eq!(panel["state"], "capped");
+    let until = panel["state_until"].as_str().unwrap();
+    assert!(until > "2026-11-17T12:00:00", "{until}");
+    let workers: Vec<(&Value, &Value)> = panel["workers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|worker| (&worker["id"], &worker["cost"]))
+        .collect();
+    assert_eq!(
+        workers,
+        [(&json!(4), &json!(0.2)), (&json!(3), &json!(0.05))]
+    );
+    let wakes: Vec<Value> = panel["wakes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|wake| {
+            json!([
+                wake["id"],
+                wake["at"],
+                wake["source"],
+                wake["verdict"],
+                wake["cost"]
+            ])
+        })
+        .collect();
+    assert_eq!(
+        wakes,
+        [
+            json!([2, "2026-11-17T11:40:00Z", "message", null, 0.5]),
+            json!([1, "2026-11-17T11:30:00Z", "schedule", "act", 0.4]),
+        ]
+    );
+    assert_eq!(panel["journal"], "abbot-bonjour");
+}
