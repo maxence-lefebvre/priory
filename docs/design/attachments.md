@@ -1,275 +1,199 @@
-# Files attached to tasks and reports
+# Links on results, reports and asks
 
-This page explains how a task or a report could carry files that a person reads: a markdown
-review, screenshots, a chart or a log. The daemon would store and serve them, so every web view
-shows them in place, the phone included. It builds nothing. It holds the model, three slices with
-their tests, and the open questions with a recommendation for each.
+This page explains how a task's result, a report and an ask could carry named links to what an
+agent made for a person to read, such as a Claude artifact with a review, screenshots or a chart.
+Every web view would show those links as cards, the phone included. The page builds nothing. It
+holds the model, one slice with its tests, the alternatives weighed, and the open questions with a
+recommendation for each.
 
-Status: designed. No slice is on `main`. The design of the list and its viewers is the
-[attachments artifact](https://claude.ai/artifact/4BEj1nXV52ZFDcaAvzvDZq), which a person reviews before any web view code.
+Status: designed. The slice is not on `main`. The design of the cards is the
+[link cards artifact](https://claude.ai/artifact/4BEj1nXV52ZFDcaAvzvDZq), which a person reviews
+before any web view code.
 
 ## What existed when this note was written
 
 - An agent writes a file a person must see into a folder on its own machine, then gives the person
   the path. A view on the same machine could open the path. A view on another machine, such as the
   phone's web view served by `priory daemon --view-only` on the hub, cannot.
-- [Evidence](../daemon/evidence.md) is the one kind of file Priory stores. Its kinds are `image`
-  (PNG, JPEG, WebP), `cast` and `video`. A file is at most 10 MB, and a task holds at most 20 items
-  and 50 MB. An SVG or an HTML file is refused. Images and videos come only from the factory's
-  `record` command, never from an agent. Items live at `PRIORY_HOME/evidence/<task>/<sha256>.<ext>`,
-  and the sweep removes them 30 days after the task ends.
-- [`GET /api/evidence/{id}`](../reference/serve.md#evidence) serves an item with a fixed content
-  type, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`. The web view
-  draws no evidence: `priory evidence TASK` lists it in a terminal.
+- [Evidence](../daemon/evidence.md) is the one kind of file Priory stores: images, casts and videos
+  from the factory's `record` command, at most 10 MB each. The web view does not draw it, and a task
+  post on the log keeps only each item's kind and caption.
 - A task crosses to other machines as `priory.task.posted`
-  ([runners.md](../daemon/runners.md#every-runners-tasks)). A post stays under 64 KB, each text is
-  cut at 4 KB, and each result's attachments keep only their kind and caption. So a view-only
-  machine has the name of each evidence item and none of its bytes.
-- The log keeps every message, on herdr-bus and on Postgres
-  ([ADR 0002](../adr/0002-a-factory-chooses-herdr-bus-or-postgres-for-its-event-log.md)). Its
-  largest message is 256 KB ([journals.md](journals.md)). No runner listens beyond loopback: a
-  second machine reaches the log through a tunnel ([diocese.md](diocese.md)).
-- A report is local to its runner. The task that puts reports on the log (`priory.report.posted`,
-  capped at 64 KB, a remote report named `<runner>:<task>`) is in progress, so this note names a
-  report only by its task.
-- The web view renders agent markdown with its own parser, `crates/priory-core/web/markdown.js`.
-  It escapes every character, passes no raw HTML and loads no image
-  ([DESIGN.md](../../DESIGN.md#markdown)).
+  ([runners.md](../daemon/runners.md#every-runners-tasks)), and an ask as `priory.ask.posted`. A task
+  post stays under 64 KB, and each text in it is cut at 4 KB. The log keeps every message
+  ([ADR 0002](../adr/0002-a-factory-chooses-herdr-bus-or-postgres-for-its-event-log.md)).
+- [journals.md](journals.md) already says a report's rendered output belongs in the task's pull
+  request or an artifact, not in Priory.
+- No tool takes a link today. A link inside agent markdown renders through
+  `crates/priory-core/web/markdown.js`, which shows only `https:` targets and the host after the
+  text ([DESIGN.md](../../DESIGN.md#markdown)).
+- Claude agents can publish an artifact on claude.ai and get its link back, so the files can live
+  there instead of in Priory.
 
 ## The model
 
-An **attachment** is one file a task carries for a person to read. It belongs to a task, and it
-shows on the task page. One placed on the task's report shows on the report page too. It has a
-name, a kind, a size, a SHA-256, an optional caption, who added it (`agent`, `person` or `script`)
-and when. Its bytes are copied into Priory's store when it is attached. Nothing ever changes them.
+A **link** is a title, an `https:` URL and an optional kind. It points at something a person reads
+outside Priory. A result, a report and an ask each carry a list of links. Priory stores the links
+and never fetches what they point at.
 
-Attachments and evidence differ in who may add them and what they prove. Evidence is a factory
-script's proof that a change works, and it goes into the pull request body. An attachment is
-something an agent or a person wants read, and it proves nothing. The two share one store and one
-set of admission checks, so the rules below that come from evidence stay in one place in code.
+```json
+{
+  "links": [
+    { "title": "Review and screenshots", "url": "https://claude.ai/artifact/4BEj1nXV52ZFDcaAvzvDZq", "kind": "artifact" },
+    { "title": "p95 latency before and after", "url": "https://example.com/latency.png", "kind": "image" }
+  ]
+}
+```
 
-### How an agent attaches a file
+| Field | Rule |
+| ----- | ---- |
+| `title` | One line, 1 to 120 characters, with no control characters. Shown as text |
+| `url` | At most 2,048 bytes. It must parse, use `https:`, and have no user name or password. `javascript:`, `data:`, `http:` and every other scheme are refused |
+| `kind` | `artifact`, `image`, `doc` or `page`. Optional. Without it, a `claude.ai` artifact address is `artifact`, and anything else is `page` |
 
-- **The `attach` tool**: `attach(path, caption?, on?)`, where `on` is `task`, the default, or
-  `report`. It returns the attachment's id, or the refusal's sentence.
-- **The CLI**: `priory attach-file TASK PATH [--caption TEXT] [--report]` for a code step, a script
-  or a person. `priory attachments TASK [--json]` lists them. `priory attachments rm TASK ID`
-  removes one. The name `priory attach` is taken: it attaches a terminal.
+A list holds at most 10 links. A refusal names the link and the rule, for example "link 2: only
+https: URLs are allowed, not javascript:". Priory also searches each title and URL for the secrets
+it knows, as [evidence.md](../daemon/evidence.md#never-secrets) does for a caption, so a token in a
+query string is refused before it reaches the log.
 
-The `attach` tool's MCP server, `priory mcp --session`, and `priory attach-file` both run as the
-agent's own process. Each reads the file once and sends its bytes over the daemon's socket. The
-daemon never opens a path that an agent named, and no record keeps the path. Only the file's base
-name is kept, cut to 120 characters, with control characters and path separators removed. It shows
-as text.
+### Who sets links
 
-| Kind | Accepted as | Per file | Shown as |
-| ---- | ----------- | -------- | -------- |
-| `markdown` | A `.md` name and valid UTF-8 | 1 MB | Rendered by the web view's own parser |
-| `image` | PNG, JPEG or WebP, by the file's first bytes | 5 MB | Inline, and in a lightbox |
-| `text` | Any other valid UTF-8, HTML and SVG included | 5 MB | Mono text, the first 256 KB, and a download |
-| `file` | Anything else | 5 MB | A download only |
+- **An agent** passes `links` to the [`result`](../reference/tools.md), `report` and `ask` tools,
+  beside their other fields.
+- **A script or a person** adds `--link 'TITLE=URL'`, repeatable, to `priory report put` and
+  `priory ask ID JSON`. The kind is then inferred. The JSON forms take `links` as the tools do.
 
-A task holds at most 20 attachments and 25 MB, its report's included. The kind comes from the
-bytes, and the name only decides between `markdown` and `text`. A refusal names the limit and the
-size: "shot.png is 7.4 MB, over the 5 MB limit for an image." The daemon records each refusal with
-the name, size and reason, and no bytes, so the page shows that the agent tried.
+A result is never changed once stored, so neither are its links. A report's links change with its
+revision, and an ask's with its revision.
 
-### Where the bytes live, and how they reach another machine
+### Priory stays host-agnostic
 
-Three cases decide this. The phone reads a view-only daemon on the hub, which owns no task. A
-laptop that ran the task may be asleep when the person looks. And whatever crosses the log stays
-in it, because the log deletes nothing.
+The core stores links and knows nothing about claude.ai beyond the card label. The factory decides
+what an agent publishes and where, in its agent prompt. A factory that wants reviews and screenshots
+as Claude artifacts says so:
 
-| Option | Phone on the hub | Laptop asleep | Log growth |
-| ------ | ---------------- | ------------- | ---------- |
-| A. Inline in one log message, under 192 KB | Works for markdown and logs. Screenshots are too big | Works | Every small file, once |
-| B. Chunked through the log, each machine keeps a copy | Works | Works: the bytes left when the file was attached | Every file, once, plus a third for base64 |
-| C. Fetched on demand from the owning runner | Needs the hub to reach the runner, and no runner listens beyond loopback | Fails | None |
-| D. Pushed once to the view daemon over HTTP | Works for that hub only | Works, if the push finished | None, but a write door on a view-only daemon and a token on every runner |
+```text
+Publish your review, screenshots and charts as one Claude artifact with the Artifact tool.
+Pass its link to result as {"title": "Review", "url": "<link>", "kind": "artifact"}.
+```
 
-**Recommendation: B.** The owning runner publishes each attachment once on the log, and every
-machine that reads the log keeps its own copy in its store. Option A is B with one chunk, so small
-files need nothing more. The log is the one path every machine already has, so B adds no listener,
-no token and no second store to keep in step. C fails the sleeping laptop, which is the case the
-person hits most. D works only for the machine it pushes to, and it opens the first write door on
-a daemon that today refuses every write.
+A factory that runs other agents can link a gist, a CI run's page or a pull request comment instead.
 
-How B works:
+### On the log
 
-1. Once the file passes the checks below, the owner stores it. Through its `sends` table, it
-   publishes `priory.attachment.chunk` messages of 192 KB of bytes each, in base64, under the
-   log's 256 KB message limit. Each chunk's id derives from the SHA-256 and the chunk's index, so a
-   file attached twice, in one task or two, crosses the log once.
-2. After the last chunk, it publishes `priory.attachment.posted`: the runner, the task key, the
-   attachment's id, name, kind, size, SHA-256, caption, `on`, who added it, and the chunk count.
-3. Every other machine writes chunks into `PRIORY_HOME/attachments/partial/<sha256>`, checks the
-   SHA-256 when the count is complete, and moves the file to `PRIORY_HOME/attachments/<sha256>`.
-   Until then, the list shows the attachment as arriving. Reading the whole log again finds every
-   file already there and writes nothing.
-4. A runner cut off from the log keeps its chunks queued in `sends`, as it keeps claims, and
-   publishes them when the link is back.
-
-The cost is disk on the log's host. One task of the brief that started this note, a markdown
-review, three screenshots, a chart and a log file, comes to about 1.5 MB, or 2 MB in base64. At 30
-such tasks a day, the log grows by about 60 MB a day, or 22 GB a year. That is an estimate from
-typical sizes, not a measurement. The per-task cap bounds the worst case at 33 MB a task. Open
-question 3 asks how to trim it. A factory that does not want file bytes on its log sets
-`[attachments] share = "names"`. Other machines then get only the posted message and show "Only on
-laptop".
+Links are small fields of the posts that already cross the log. A result's links travel in
+`priory.task.posted`, an ask's in `priory.ask.posted`, and a report's in its report post. Ten links
+of a typical 120 bytes add about 1.2 KB to a post. A URL is never cut: when a post is over its
+64 KB, it drops whole links after it drops older results, and counts them under `dropped`, as it
+counts results today. No new message type is needed, and the log grows by bytes, not megabytes.
 
 ### Security
 
-An attachment is agent-written content, so every check treats it as untrusted.
+A link is agent text and points at agent content, so it is untrusted twice.
 
-**What is stored.** Every check runs before a file is stored, or the file is not stored.
-
-1. **The name.** A file whose base name looks like a credential is refused, whatever its content:
-   `.env` and `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`, `.netrc`,
-   `.npmrc`, `.pypirc`, `.git-credentials`, `credentials*` and `kubeconfig`. A symbolic link is
-   followed, and its target's name is checked too.
-2. **The type.** The kind comes from the first bytes, as for evidence.
-3. **The size.** The file and the task's budget are checked against the limits above.
-4. **Known secrets.** The whole file and the caption are searched for every secret Priory knows,
-   as [evidence.md](../daemon/evidence.md#never-secrets) does for a cast. That includes a PNG's
-   text chunks and a JPEG's metadata, since the search reads the bytes.
-5. **Secret shapes.** A text or markdown file is refused when it holds a PEM private key block, a
-   token with a well-known prefix such as `ghp_`, `github_pat_`, `AKIA`, `xoxb-` or `sk-`, or when
-   most of its lines are `NAME=value` with a name that holds `TOKEN`, `SECRET`, `PASSWORD` or
-   `KEY`.
-
-A match refuses the file and names the rule or the secret's variable, never the value.
-
-No check reads pixels. An agent's screenshot can show anything its run can reach. Evidence keeps
-agent images out for that reason. Attachments must take them, because a screenshot of the app is
-what a reviewer asks for. Today the same screenshot already reaches the person through a folder on
-the agent's machine. Attaching it also copies it to every machine of the factory. Open question 1
-weighs this, and the page marks each image "added by the agent".
-
-**What is served.** `GET /api/attachments/{id}` serves only from the store, by the record's
-SHA-256. No request names a path, so no request reaches a file outside the store. A remote
-attachment's id is `<runner>:<id>`, as for asks.
-
-| Kind | `Content-Type` | `Content-Disposition` |
-| ---- | -------------- | --------------------- |
-| `markdown` | `text/plain; charset=utf-8` | `inline` |
-| `image` | `image/png`, `image/jpeg` or `image/webp` | `inline` |
-| `text` | `text/plain; charset=utf-8` | `inline` |
-| `file` | `application/octet-stream` | `attachment` |
-
-- With `?download=1`, every kind gets `attachment; filename*=UTF-8''<name>`, with the name
-  percent-encoded.
-- Every reply carries `X-Content-Type-Options: nosniff`,
-  `Content-Security-Policy: default-src 'none'; sandbox` and `Cross-Origin-Resource-Policy:
-  same-origin`, as an evidence item does. Its bytes never change, so it can carry `Cache-Control:
-  private, max-age=31536000, immutable`.
-- The web view fetches markdown as text and renders it with `markdown.js`. Raw HTML stays escaped,
-  and an image in the markdown shows its alt text and host, as today. HTML and SVG are `text`, so a
-  browser shows their source and never draws them.
-- The web view's own CSP stays as it is. The page reads an image with its token and shows it as a
-  `blob:` URL, as it shows avatars, under the existing `img-src 'self' blob:`.
-
-### Retention, and what happens when a task or report is deleted
-
-- **A task's attachments** stay while the task is active or asleep. [The sweep](../daemon/sweep.md)
-  removes them 30 days after the task is `done`, `failed` or `dropped`, as it removes evidence.
-  Every machine sweeps its own copies by the same rule, from the task's state on the log. So no
-  message is needed, and a sleeping owner does not keep files alive elsewhere.
-- **A report's attachments** follow the task that wrote the report. Reports are never deleted: a
-  morning report outlives its 30 days, and its attachment rows then read "Removed 30 days after
-  task 214 ended". Open question 6 asks whether reports should keep them longer.
-- **A person removes one** with `priory attachments rm TASK ID` or the page's Remove. The owner
-  publishes `priory.attachment.removed`. Every machine drops the record, and drops the file once no
-  record names its SHA-256. An agent cannot remove an attachment, as it cannot remove a result.
-- **Tasks are not deleted**, they end. So the sweep is the only other path that removes a file.
-- **The log keeps the chunks** of a removed or swept file. A machine that reads the log from the
-  start rebuilds the file, then reads the removal or sweeps it at once.
+- **The scheme.** Only `https:` is stored. The web view checks the scheme again before it draws a
+  card, so a link stored by an older build or a mirror cannot slip a `javascript:` URL through.
+- **The card.** It is an `<a href>` with `target="_blank"` and `rel="noopener noreferrer"`. Its
+  title and host render as text. The page never embeds, previews or fetches a link: no iframe, no
+  thumbnail, no favicon. The web view's CSP stays as it is, and an `image` link shows as a card, not
+  an image.
+- **The host.** A card always shows the URL's host, so a title that says "Claude artifact" cannot
+  hide another site. Only a URL whose host is `claude.ai` and whose path starts with `/artifact/`
+  or `/code/artifact/` gets the "Claude artifact" label.
+- **What is behind it.** Priory cannot check the content a link points at. An artifact made from an
+  agent's screenshot can show anything the agent's run could see. The factory's prompt owns that
+  choice, as it owns what the agent writes in a pull request.
 
 ### The web view
 
-One component, `Attachments`, draws the list on the task page and on the report page. The task
-page shows it as a Files section, with a tab and a count, after Progress and the Plan. The report
-page shows it under the header, before the sections. The design is the
-[attachments artifact](https://claude.ai/artifact/4BEj1nXV52ZFDcaAvzvDZq), at 390 px and 1280 px, in light and dark.
+One component, `LinkCards`, draws a list of links on three pages. The design is the
+[link cards artifact](https://claude.ai/artifact/4BEj1nXV52ZFDcaAvzvDZq), at 390 px and 1280 px,
+in light and dark.
 
-- **A row** shows the kind's icon, the name in `--type-body` as text, then a caption line in
-  `--text-3`: its size, its kind in words, who added it and its age. The caption follows in
-  `--text-2`. Images also sit as a strip of thumbnails above the rows.
-- **Markdown** opens in a reader: a full-height sheet on a phone, and the drawer from 1024 px. It
-  renders at `--measure`, with Download and Close.
-- **An image** opens in a lightbox over `--scrim`, with the name and caption as text, the count
-  ("2 of 3"), previous and next, Download, and Esc or a swipe down to close.
-- **A text file** opens in the reader as mono text, the first 256 KB: "Showing the first 256 KB of
-  3.1 MB." A **file** is a download.
+- **The task page** gains a Links section, with a tab and a count, after Progress and the Plan. It
+  lists every result's links, newest first, each under its step's name.
+- **The report page** shows its links under the header, before the sections.
+- **The ask detail** shows its links right after the options, since a person often has to open one
+  to answer: "Review the artifact, then answer."
+- **A card** shows the kind's icon, the title in `--type-body`, then a caption line in `--text-3`
+  with the label and the host: "Claude artifact, claude.ai" or "Page, github.com". An
+  `external-link` icon ends the card. Cards sit in a grid of two from 600 px, and one per row on a
+  phone. Each is at least 44 px tall.
 
 | State | What shows |
 | ----- | ---------- |
-| empty | "No files yet. An agent attaches one with the `attach` tool, or run `priory attach-file 214 PATH`." |
-| loading | Three skeleton rows on `--raised` after 300 ms, then "Loading files…" |
-| arriving | A row with "Arriving from laptop: 4 of 17 parts", and no open |
-| too large | A refused row in `--warn-text`: "shot.png is 7.4 MB, over the 5 MB limit for an image. Not stored." |
-| refused | The same row with its rule: "secrets.env looks like a credential file. Not stored." |
-| failed | A row's own error with Retry: "Could not load review.md: the daemon did not answer." |
-| only on its runner | With `share = "names"`: "Only on laptop. Open its web view to see it." |
+| none | Nothing: the section and its tab are hidden |
+| one link | One card, with no section heading on the ask detail |
+| another runner's task | The same cards, from the post on the log |
+| a dropped link | "2 more links are only on laptop." under the cards |
+| an older build's link that fails the check | The title as text, and "Not a safe link: only https: opens." in `--warn-text` |
 
-DESIGN.md gains an Attachments section with these states in slice 2's pull request.
+A Claude artifact opens on claude.ai, where the person may need to sign in. The card does not say
+whether the artifact is shared, since Priory cannot know.
 
-## Slices
+## The slice
 
-1. **Attach and serve on one machine.** Add the `attachments` and `attachment_refusals` tables
-   and the shared store at `PRIORY_HOME/attachments/`. Add the `attach` tool, `priory
-   attach-file`, `priory attachments` and `GET /api/attachments/{id}`, and list them in the task's
-   API and the report's API. Tests, through the CLI and the API:
-   - each kind is decided by its first bytes, and an `.md` name with invalid UTF-8 is `file`;
-   - a file over its kind's limit, and a task past 20 files or 25 MB, is refused, and the refusal
-     is listed;
-   - `.env`, `id_ed25519` and a link to `.env` are refused by name; an env-looking file and a PEM
-     key are refused by shape; a file that holds a factory secret is refused, naming its variable;
-   - HTML and SVG are served as `text/plain`, and every reply carries the headers above;
-   - changing the source file after the attach leaves the served bytes as they were;
-   - `proptest` covers the name cleaner and the type check with random and mutated input.
-2. **The web view.** Add the `Attachments` component, the reader, the lightbox and every state
-   above, on the task page and the report page, from the reviewed artifact. Add DESIGN.md's
-   section, stories, and the demo seed's attachments. Tests: component tests for each state,
-   `scripts/demo/refresh.mjs` on both pages, and screenshots at 390 px and 1280 px.
-3. **Across machines.** Add `priory.attachment.chunk`, `priory.attachment.posted` and
-   `priory.attachment.removed`, with their schemas in `docs/schemas/events/`. Add the mirror, the
-   partial store, remote ids, serving on a view-only daemon and `[attachments] share`. Tests on two
-   daemons sharing one herdr-bus file, as the runner tests do:
-   - a file attached on runner `a` is served byte for byte by view-only `v`;
-   - `a` stops, and `v` still serves it;
-   - the same file attached to two tasks publishes its chunks once;
-   - reading the whole log again writes nothing;
-   - a removal on `a` removes the file on `v`;
-   - `share = "names"` publishes no chunk, and `v` shows the row as only on its runner.
+1. **Links on results, reports and asks.** Add `links` to the `result`, `report` and `ask` tools, to
+   the JSON of `priory report put` and `priory ask`, and the `--link` flag to both. Store them with
+   their result, report revision or ask revision. Carry them in the task, ask and report posts.
+   Serve them in [the task's API](../reference/serve.md#task-in-detail), the ask's and the report's.
+   Add the `LinkCards` component to the three pages, from the reviewed artifact, with its section in
+   DESIGN.md and its stories. Document the field in `tools.md`, `cli.md`, `serve.md` and the schemas.
+   Tests, through the tools, the CLI and the API:
+   - a result with two links lists them in `/api/tasks/{id}`, with their kinds;
+   - `javascript:`, `data:`, `http:`, a URL with a password and a URL over 2,048 bytes are each
+     refused, naming the link and the rule;
+   - an 11th link is refused;
+   - a title or URL that holds a factory secret is refused, naming its variable;
+   - `--link 'Review=https://claude.ai/artifact/abc'` stores kind `artifact`;
+   - on two daemons that share one herdr-bus file, a result's links on runner `a` show on view-only
+     `v`;
+   - a task post over 64 KB drops whole links and counts them;
+   - `proptest` feeds the link check random and mutated URLs and titles, and it returns or refuses
+     without panicking;
+   - component tests: a card renders the title as text, shows the host, carries
+     `rel="noopener noreferrer"`, labels only a claude.ai artifact path, and draws no anchor for a
+     non-`https:` URL.
 
-## Later slices
+## Alternatives
 
-1. Not built. Evidence items cross the log as attachments do, so the phone shows evidence too.
-2. Not built. Trim the chunks of swept files from the log. See open question 3.
-3. Not built. A markdown attachment shows a sibling image inline, from `![alt](attachment:shot.png)`.
-4. Not built. A report row links to an attachment by name.
+**Files carried on the log.** The first version of this note stored each file in Priory: the owning
+runner sent it once through the log in 192 KB chunks, and every machine kept a copy. It had its own
+kinds (markdown, image, text, file), caps of 5 MB per file and 25 MB per task, name and content
+checks for secrets, serving headers, and three slices. It worked for any agent and kept the bytes
+on the factory's machines. It was not chosen:
+
+- **Log growth.** The log deletes nothing. At 30 tasks a day of about 1.5 MB each, the log would
+  grow by an estimated 22 GB a year, and trimming it needed a new verb on the `Log` trait and an ADR.
+- **Our own viewer.** Priory would render markdown, show images in a lightbox and page through
+  logs, which claude.ai already does.
+- **More slices.** It took three slices, each with a new store, messages and tests, where links take
+  one.
+
+Fetching files on demand from the owning runner fails while a laptop sleeps, and no runner listens
+beyond loopback. Pushing them to the hub needs a write door on a view-only daemon and a token on
+every runner.
+
+**The limits of links to Claude artifacts.** They are what this note trades for simplicity:
+
+- Only Claude agents publish Claude artifacts. Another agent can still attach any `https:` link.
+- The person needs a claude.ai account to open one, on every device they read it from.
+- Anthropic hosts the contents, outside the factory's machines.
+- An artifact is private to its owner until shared. A teammate, or the person signed in to another
+  account, sees no content until it is shared.
 
 ## Open questions
 
-1. **May an agent attach its own screenshots?** No check reads pixels, and attaching copies the
-   image to every machine. Recommendation: yes, marked "added by the agent" and never counted as
-   evidence. A factory that cannot accept the risk sets `[attachments] images = false`.
-2. **Chunks on the log, or a push to the hub?** Recommendation: chunks on the log, option B above.
-   Revisit D if the log's disk becomes the limit before trimming exists.
-3. **How does the log shed old chunks?** The log deletes nothing today, on either backend.
-   Recommendation: a later slice adds a `trim` verb to the `Log` trait that deletes chunk messages
-   older than 30 days once every consumer's cursor has passed them, with its own ADR. Until then,
-   the caps and `share = "names"` bound the growth.
-4. **Should an SVG chart be drawn?** An SVG can carry script, and a sanitiser is one more parser of
-   agent text. Recommendation: no. Show its source as `text`, and ask agents to attach charts as
-   PNG.
-5. **Our own secret shapes, or a crate's?** A rule set such as gitleaks' catches more token
-   formats. Recommendation: the short fixed list above in slice 1, covered by `proptest`. Search
-   crates.io for a maintained rule set before slice 3, and propose it with its license and last
-   release.
-6. **Should a report's attachments outlive its task's 30 days?** Reports are kept forever, and a
-   person may open an old morning report. Recommendation: no. 30 days, as for evidence. Raise it
-   when a person asks.
-7. **5 MB per file, where evidence takes 10 MB?** Each file crosses the log once, in chunks.
-   Recommendation: 5 MB, and 25 MB per task. A screenshot is well under 1 MB, and a larger log
-   belongs in the pull request or an artifact.
+1. **Should `open-pr` list the links in the pull request body?** It already lists evidence.
+   Recommendation: not in this slice. Add a Links section in a follow-up, since a private artifact
+   on a public pull request shows readers a page they cannot open.
+2. **Allow `http:` for a preview on the tailnet?** A preview at `http://100.x.y.z:3000` has no TLS.
+   Recommendation: no. `https:` only. A live preview gets its own design, as
+   [reviewer-evidence.md](reviewer-evidence.md) plans.
+3. **Can a person remove a link?** A result is never changed. Recommendation: no remove verb. A
+   wrong link is fixed by a new result, a new report revision or a revised ask.
+4. **Should Priory check that an artifact is shared?** It cannot read claude.ai.
+   Recommendation: no. The card says where it opens, and the person shares it from claude.ai.
+5. **Does evidence become links?** Evidence is the factory script's proof, stored by Priory and
+   checked for secrets. Recommendation: keep evidence as it is. A factory may also publish its
+   recordings and attach the link.
