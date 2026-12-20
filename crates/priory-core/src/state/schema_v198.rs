@@ -129,11 +129,19 @@ pub(super) const SCHEMA_205: &str = "CREATE TABLE IF NOT EXISTS abbot_orders (
 PRAGMA user_version = 205;
 ";
 
+// The trace by the task each record names, and the tasks by the abbot they belong to, so an
+// abbot's panel prices and lists only the tasks it shows.
+pub(super) const SCHEMA_206: &str =
+    "CREATE INDEX IF NOT EXISTS trace_by_task ON trace (CAST(json_extract(event, '$.data.task') AS INTEGER));
+CREATE INDEX IF NOT EXISTS tasks_by_abbot ON tasks (json_extract(labels, '$.abbot'));
+PRAGMA user_version = 206;
+";
+
 // `report_posts` holds the revision of each report this runner last posted. `remote_reports`
 // keeps the newest post of each report another runner holds, and `report_outcomes` what a runner
 // made of a pick or comment verb another machine sent it. `report_replay` asks a runner's first
 // tick to apply the report posts a release before it recorded as ignored.
-pub(super) const SCHEMA_206: &str = concat!(
+pub(super) const SCHEMA_207: &str = concat!(
     "CREATE TABLE IF NOT EXISTS report_posts (
   task     INTEGER PRIMARY KEY,
   revision INTEGER NOT NULL
@@ -169,5 +177,5 @@ CREATE TABLE IF NOT EXISTS report_replay (pending INTEGER NOT NULL);
 INSERT INTO report_replay (pending) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM report_replay);
 ",
     bumps!("remote_reports"),
-    "PRAGMA user_version = 206;\n"
+    "PRAGMA user_version = 207;\n"
 );
