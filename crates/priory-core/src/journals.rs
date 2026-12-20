@@ -304,6 +304,8 @@ pub(crate) fn queue(
     let write = Write::of(&id, kind, time, &message.data);
     if entry {
         write.entry(tx, None)?;
+        // An open page waits on the revision; the log's copy moves it only once it comes back.
+        tx.execute("UPDATE revision SET value = value + 1", [])?;
     } else {
         tx.execute(
             "INSERT INTO journal_pending (id, trigger, name, body, task, runner, written)
