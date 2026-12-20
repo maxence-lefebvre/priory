@@ -55,6 +55,8 @@ struct Standing {
     hour: f64,
     running: i64,
     awake: bool,
+    /// A message of the person's waits to start a wake, so no other wake starts before it.
+    message: bool,
     retired: bool,
     /// When its open breaker releases by itself, `None` when it waits for an answer.
     breaker: Option<Option<String>>,
@@ -122,7 +124,8 @@ impl Plan {
 }
 
 impl Ledger {
-    /// Reads every abbot's spend, running workers and breaker at `now`: four queries in all.
+    /// Reads every abbot's spend, running workers, waiting message and breaker at `now`: five queries
+    /// in all.
     pub(crate) fn read(db: &Connection, plan: &Plan, now: Timestamp) -> rusqlite::Result<Ledger> {
         if plan.abbots.is_empty() {
             return Ok(Ledger {
@@ -156,6 +159,14 @@ impl Ledger {
             let (abbot, until) = row?;
             breakers.insert(abbot, until);
         }
+        let mut messages = std::collections::BTreeSet::new();
+        let mut statement = db.prepare(
+            "SELECT json_extract(labels, '$.abbot') FROM tasks
+             WHERE state = 'queued' AND trigger = 'abbot-' || json_extract(labels, '$.abbot')",
+        )?;
+        for row in statement.query_map([], |row| row.get::<_, String>(0))? {
+            messages.insert(row?);
+        }
         let mut retired = std::collections::BTreeSet::new();
         let mut statement = db.prepare("SELECT abbot FROM abbot_states WHERE retired")?;
         for row in statement.query_map([], |row| row.get::<_, String>(0))? {
@@ -184,6 +195,7 @@ impl Ledger {
                     hour,
                     running,
                     awake,
+                    message: messages.contains(id),
                     retired: retired.contains(id),
                     breaker: breakers.get(id).cloned(),
                 };
@@ -194,8 +206,8 @@ impl Ledger {
     }
 
     /// Why a new task of the abbot `abbot` waits, if it does: its breaker, its `day`, for a
-    /// worker its `workers`, and for a message another wake that runs. A message waits on the
-    /// breaker only until a person answers its ask.
+    /// worker its `workers`, for a message another wake that runs, and for a wake a message that
+    /// waits. A message waits on the breaker only until a person answers its ask.
     pub(crate) fn waits(&self, abbot: &str, task: Task) -> Option<String> {
         let standing = self.abbots.get(abbot)?;
         let message = task == Task::Message;
@@ -222,6 +234,11 @@ impl Ledger {
         if message && standing.awake {
             return Some(format!(
                 "waits: abbot {abbot} is awake; the message waits for its wake to end"
+            ));
+        }
+        if task == Task::Wake && standing.message {
+            return Some(format!(
+                "waits: abbot {abbot} has a message waiting; its wakes start after it"
             ));
         }
         if task == Task::Worker
@@ -766,6 +783,31 @@ mod tests {
             Some("waits: abbot lookout runs 1 workers")
         );
         assert_eq!(ledger.waits("lookout", Task::Wake), None);
+    }
+
+    #[test]
+    fn a_waiting_message_holds_new_wakes_and_starts_once_the_running_wake_ends() {
+        let db = crate::state::memory();
+        let plan = Plan::of(&factory(json!({})));
+        task(&db, 1, "alerts", "running");
+        task(&db, 2, "abbot-lookout", "queued");
+        db.execute(
+            "INSERT INTO runs (task, step, tmux, session) VALUES (1, 's', 'priory-1', 's')",
+            [],
+        )
+        .unwrap();
+        let waits = |task| {
+            Ledger::read(&db, &plan, NOW.parse().unwrap())
+                .unwrap()
+                .waits("lookout", task)
+        };
+        let held =
+            Some("waits: abbot lookout has a message waiting; its wakes start after it".to_owned());
+
+        assert_eq!(waits(Task::Wake), held);
+        assert!(waits(Task::Message).is_some_and(|reason| reason.contains("is awake")));
+        db.execute("UPDATE runs SET ended = 'now'", []).unwrap();
+        assert_eq!((waits(Task::Message), waits(Task::Wake)), (None, held));
     }
 
     #[test]

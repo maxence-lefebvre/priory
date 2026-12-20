@@ -167,6 +167,7 @@ Each inbox entry gets one of these outcomes:
 | Feedback with no active owner and a done task it reopens | `reopened` | that task, now `ready` at its reopen step |
 | `priory.task.requested.cli` on an active task's key, whose agent runs at a model step or waits on a step's ask | `said` | that task, which hears the text as `priory say` sends it |
 | `priory.task.requested.cli` on an active task's key, whose agent has not started | `kept` | that task, which reads the text in its first prompt |
+| A task request whose `priory.task.requested.cli` source event went to the same active task | `coalesced` | that task, unchanged: the source carried the text |
 | `github.pull_request.review_request_removed` with `reviewed: false`, on an active review task's key | `withdrew` | that task, now `dropped`, its live run ended |
 | Any other, that a subscription of a task asleep at a model step delivers, with no wait fired and no gate holding its result | `woke` | that task, now `ready` |
 | Any other, with an active task owning a resource it names | `kept` | that task |
@@ -206,7 +207,7 @@ event did:
 | `outcome` | `prompt` | What happened |
 | --------- | -------- | ------------- |
 | `woke` or `reopened` | `confirmed` | It woke or reopened the task, and its prompt was delivered |
-| `coalesced` | null | A schedule firing or review request the task already covered |
+| `coalesced` | null | A schedule firing, review request or CLI task request the task already covered |
 | `late` | null | A schedule firing skipped because it came later than its trigger's `late` |
 | `released` | null | A trigger's request that released the parked task |
 | `said` | `queued` or `confirmed` | A repeated `priory request` for the task's key |
