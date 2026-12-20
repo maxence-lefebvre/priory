@@ -31,7 +31,9 @@ test("a send shows at once as sending, clears the draft, then holds the heard id
   assert.deepEqual(sentTo("bonjour").map(({ text, state, at }) => ({ text, state, at })), [{ text: "Ready?", state: "sending", at: "2026-12-18T07:00:00.000Z" }]);
   assert.equal(chat.get().drafts.get("bonjour"), undefined);
   await going;
-  assert.deepEqual(posted, [["/api/abbots/bonjour/say", { text: "Ready?" }]]);
+  const [{ key }] = sentTo("bonjour");
+  assert.match(key, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(posted, [["/api/abbots/bonjour/say", { text: "Ready?", key }]]);
   assert.deepEqual(sentTo("bonjour").map(({ state, heard }) => ({ state, heard })), [{ state: "sent", heard: "h1" }]);
 });
 
@@ -44,7 +46,7 @@ test("a failed send keeps its text with the reason, and a retry sends the same t
   answer = async () => ({ status: 200, body: { ok: "said", heard: "h2" } });
   await retry("bonjour", failed.key);
   assert.deepEqual(sentTo("bonjour").map(({ key, state, heard }) => ({ key, state, heard })), [{ key: failed.key, state: "sent", heard: "h2" }]);
-  assert.deepEqual(posted.map(([, body]) => body.text), ["Skip Friday.", "Skip Friday."]);
+  assert.deepEqual(posted.map(([, body]) => body), [{ text: "Skip Friday.", key: failed.key }, { text: "Skip Friday.", key: failed.key }]);
 });
 
 test("a dropped connection fails the send, and a blank draft sends nothing", async () => {
@@ -57,4 +59,15 @@ test("a dropped connection fails the send, and a blank draft sends nothing", asy
   draftTo("lookout", "   ");
   assert.equal(sendTo("lookout"), undefined);
   assert.deepEqual(sentTo("lookout"), []);
+});
+
+test("a send that failed after the server heard it leaves once its heard entry, keyed by it, arrives", async () => {
+  const { conversation } = await import("./abbots.js");
+  answer = async () => ({ status: 500, body: { error: "the reply was lost" } });
+  draftTo("bonjour", "Skip Friday.");
+  await sendTo("bonjour");
+  const [failed] = sentTo("bonjour");
+  const heard = [{ id: failed.key, kind: "heard", body: "Skip Friday.", written: "2026-12-18T07:00:00Z", seq: 4 }];
+  assert.deepEqual(conversation({ needs: [] }, [], [], sentTo("bonjour")).map(({ state }) => state), ["failed"]);
+  assert.deepEqual(conversation({ needs: [] }, [], heard, sentTo("bonjour")).map(({ id, state }) => [id, state ?? null]), [[failed.key, null]]);
 });

@@ -123,6 +123,16 @@ test("a sent message leaves the waiting list once its heard entry arrives, and w
   assert.deepEqual(conversation(FULL, SAID, HEARD, sent).map((message) => message.id), ["j8", "j9", "n4-ask", "h2", "sent-2"]);
 });
 
+test("a reply follows the message it answers: by the log's order across clocks, and by time to the millisecond", () => {
+  const message = { id: "h", kind: "heard", body: "Ready?", written: "2026-12-20T09:00:00Z", seq: 10 };
+  const ids = (said, heard = [message]) => conversation(EMPTY, said, heard).map((entry) => entry.id);
+  assert.deepEqual(ids([{ id: "s", kind: "said", body: "Yes.", written: "2026-12-20T08:59:58Z", seq: 11 }]), ["h", "s"]);
+  assert.deepEqual(ids([{ id: "s", kind: "said", body: "Yes.", written: "2026-12-20T08:59:58Z", seq: null }]), ["h", "s"]);
+  const unordered = { ...message, seq: null };
+  assert.deepEqual(ids([{ id: "s", kind: "said", body: "Yes.", written: "2026-12-20T09:00:00.5Z" }], [unordered]), ["h", "s"]);
+  assert.deepEqual(ids([{ id: "s", kind: "said", body: "Yes.", written: "2026-12-20T09:00:00.25Z", seq: 9 }]), ["s", "h"]);
+});
+
 test("a note's text is its string, else its text or summary field, else its JSON", () => {
   assert.equal(noteText("Sent."), "Sent.");
   assert.equal(noteText(SAID_OBJECT.body), "The digest is shorter now.");
@@ -142,6 +152,7 @@ test("the state line says each state, thinks while the person's message is the n
   assert.equal(stateLine({ state: "paused", breaker: null }, []).link, null);
   assert.match(stateLine({ state: "capped" }, []).words, /^Capped/);
   assert.equal(stateLine({ state: "retired" }, []).words, "Retired. A message still wakes it.");
+  assert.equal(stateLine({ state: null }, mine), null);
 });
 
 test("Enter sends off a touch screen, and Shift+Enter, a composition or a touch screen adds a line", () => {

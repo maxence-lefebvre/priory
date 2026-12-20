@@ -1,5 +1,6 @@
 // What the person sends an abbot from its Conversation: each abbot's draft, and each message this page
-// sent that its journal does not hold yet. A failed send keeps its text for a retry.
+// sent that its journal does not hold yet. A failed send keeps its text for a retry. Each message's
+// key becomes its `heard` entry's id, so the page drops it once its journal holds it.
 import { refresh } from "./data.js";
 import { onSignOut, post, refuse } from "./session.js";
 import { store } from "./store.js";
@@ -7,8 +8,6 @@ import { store } from "./store.js";
 const EMPTY = () => ({ drafts: new Map(), sent: new Map() });
 export const chat = store(EMPTY());
 onSignOut(() => chat.set(EMPTY()));
-
-let next = 0;
 
 export function draftTo(abbot, text) {
   const drafts = new Map(chat.get().drafts);
@@ -29,10 +28,10 @@ export function sendTo(abbot, now = new Date()) {
   const drafts = new Map(chat.get().drafts);
   drafts.delete(abbot);
   chat.set({ ...chat.get(), drafts });
-  return deliver(abbot, { key: `sent-${++next}`, text, at: now.toISOString() });
+  return deliver(abbot, { key: crypto.randomUUID(), text, at: now.toISOString() });
 }
 
-/** A failed message, sent again with the same text. */
+/** A failed message, sent again with the same text and key, so the server hears it once. */
 export function retry(abbot, key) {
   const message = (chat.get().sent.get(abbot) ?? []).find((each) => each.key === key);
   return message ? deliver(abbot, message) : undefined;
@@ -42,7 +41,7 @@ async function deliver(abbot, message) {
   put(abbot, { ...message, state: "sending", error: null });
   let reply;
   try {
-    reply = await post(`/api/abbots/${encodeURIComponent(abbot)}/say`, { text: message.text });
+    reply = await post(`/api/abbots/${encodeURIComponent(abbot)}/say`, { text: message.text, key: message.key });
   } catch {
     reply = { status: 0, body: { error: "the connection dropped" } };
   }

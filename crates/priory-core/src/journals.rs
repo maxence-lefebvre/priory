@@ -1106,6 +1106,7 @@ pub fn page(
                     "task": row.get::<_, String>(3)?,
                     "runner": row.get::<_, Option<String>>(4)?,
                     "written": row.get::<_, String>(5)?,
+                    "seq": row.get::<_, Option<i64>>(6)?,
                     "task_id": row.get::<_, Option<i64>>(7)?,
                     "count": row.get::<_, i64>(9)?,
                 }),

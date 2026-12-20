@@ -2,7 +2,7 @@
 
 use crate::intake::{self, ABBOT_SET, JOURNAL_APPENDED};
 use crate::request::{REQUESTED, open, open_log, publish};
-use herdr_bus::{Message, Timestamp};
+use herdr_bus::{Message, Timestamp, Uuid};
 use priory_factory::abbots::{message_key, messages};
 use priory_factory::factory::{EventLog, Factory, Trigger};
 use serde_json::json;
@@ -14,18 +14,21 @@ pub fn say(factory: &Factory, id: &str, text: &str) -> Result<Said, String> {
         .triggers
         .get(&messages(id))
         .map(|trigger| &trigger.value);
-    say_on(factory.log(), id, trigger, text)
+    say_on(factory.log(), id, trigger, text, None)
 }
 
 /// Publishes `text` from the person to the abbot `id`, whose message trigger is `trigger`: a
 /// `heard` entry in its journal, then a source event and a task request on that trigger, keyed
-/// `abbot:<id>`. An active message wake on that key hears it; else it starts a wake. Each message
-/// gets fresh ids, so two equal texts are two messages. Returns what it published.
+/// `abbot:<id>`. An active message wake on that key hears it; else it starts a wake. Without `key`,
+/// each message gets fresh ids, so two equal texts are two messages. With `key`, the `heard` entry's
+/// id is `key` and the others follow from it, so a repeat of one message is the same message.
+/// Returns what it published.
 pub fn say_on(
     log: &EventLog,
     id: &str,
     trigger: Option<&Trigger>,
     text: &str,
+    key: Option<Uuid>,
 ) -> Result<Said, String> {
     if text.trim().is_empty() {
         return Err("the message is empty".to_owned());
@@ -46,14 +49,19 @@ pub fn say_on(
         "runner": null,
         "keep": trigger.keep().to_value(),
     });
-    let heard = Message::new(JOURNAL_APPENDED, heard)
+    let mut heard = Message::new(JOURNAL_APPENDED, heard)
         .subject(name.clone())
         .time(time);
-    let key = message_key(id);
+    let task_key = message_key(id);
     let source = json!({ "text": text, "person": person, "time": time.to_string(), "abbot": id });
-    let source = Message::new(REQUESTED, source)
-        .subject(key.clone())
+    let mut source = Message::new(REQUESTED, source)
+        .subject(task_key.clone())
         .time(time);
+    if let Some(key) = key {
+        heard = heard.id(key);
+        source = source.id(intake::id(&format!("{REQUESTED}:abbot:{key}")));
+    }
+    let key = task_key;
     let heard_id = heard.id.to_string();
     let task = intake::task_requested(&name, trigger, &source, key.clone());
     let bus = open_log(log)?;
