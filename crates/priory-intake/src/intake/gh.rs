@@ -72,6 +72,29 @@ fn token(path: &str, fields: &[&str], fallback: Option<&str>) -> Result<Option<S
     }
 }
 
+/// The variables `gh` reads a token from besides `GH_TOKEN`.
+const OTHER_TOKENS: [&str; 3] = [
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+];
+
+/// Leaves `command` no owner's token variable from `[intake] github_tokens`. With an owner's
+/// `token`, it is the call's only token; without one, the intake's own `GH_TOKEN` stays.
+fn scope(command: &mut Command, token: Option<String>) {
+    for variable in TOKENS.get().into_iter().flat_map(BTreeMap::values) {
+        if token.is_some() || variable != "GH_TOKEN" {
+            command.env_remove(variable);
+        }
+    }
+    if let Some(token) = token {
+        for variable in OTHER_TOKENS {
+            command.env_remove(variable);
+        }
+        command.env("GH_TOKEN", token);
+    }
+}
+
 /// The login `gh` runs as, which a worker's `gh` posts as too. Kept once `gh` answers; a failed
 /// ask is asked again by the next caller.
 pub(super) fn viewer() -> Option<&'static str> {
@@ -180,10 +203,7 @@ fn call<T: DeserializeOwned>(
     command.args(["api", path]).args(fields);
     let token = token(path, fields, fallback)
         .map_err(|error| Failed::Other(format!("gh api {path}: {error}")))?;
-    if let Some(token) = token {
-        // The owner's own token replaces the intake's, so no other owner's token reaches the call.
-        command.env("GH_TOKEN", token);
-    }
+    scope(&mut command, token);
     let output = output_within(&mut command)
         .map_err(|error| Failed::Other(format!("gh api {path}: {error}")))?
         .ok_or_else(|| {
