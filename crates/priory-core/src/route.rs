@@ -74,6 +74,12 @@ pub(crate) struct NewTask {
     /// From `priory trigger try`: no irreversible step runs, whatever the trigger says.
     #[serde(default)]
     pub staged: bool,
+    /// The tracker items the task is about.
+    #[serde(default)]
+    pub subjects: Vec<String>,
+    /// From `priory request --again`: no settle against the subject's last task.
+    #[serde(default)]
+    pub again: bool,
 }
 
 /// The `pre` object of a request, as far as a task keeps it.

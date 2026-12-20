@@ -89,6 +89,13 @@
       "additionalProperties": false,
       "description": "What another runner may do with a task, as its owner says it each time it changes: `waiting`\n(no run of it started, so it moves once its runner's lease ends), `kept` (started or asleep, so\nit stays) or `ended` (done, failed or dropped).",
       "properties": {
+        "by": {
+          "description": "Who decided the end: `person` for a person's drop, else the task's workflow and step as\n`<workflow>/<step>`. Ended holds only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "changed": {
           "description": "When the task's state last changed.",
           "format": "date-time",
@@ -112,6 +119,13 @@
         "key": {
           "description": "The task's key.",
           "type": "string"
+        },
+        "outcome": {
+          "description": "How an `ended` task ended: `done`, `failed`, `workflow` (dropped by its workflow), `person`\n(dropped by a person) or `moved` (dropped because another runner took its key). Ended holds\nonly; a build before it sends none.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "runner": {
           "description": "The runner that owns it.",

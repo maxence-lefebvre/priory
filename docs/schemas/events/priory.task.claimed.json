@@ -58,6 +58,16 @@
         "runner": {
           "description": "The runner that claims it.",
           "type": "string"
+        },
+        "subjects": {
+          "description": "The request's `subjects`. A fresh claim loses when an earlier claim of another key that has\nnot ended holds one of them. Absent from older binaries, and for a request without subjects.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         }
       },
       "required": [
