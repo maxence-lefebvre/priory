@@ -148,6 +148,7 @@ fn generated() -> Vec<(String, Value)> {
         event::<JournalCounted>("priory.journal.counted"),
         event::<AutopilotSet>("priory.autopilot.set"),
         event::<AbbotSet>("priory.abbot.set"),
+        event::<AbbotStatus>("priory.abbot.status"),
         event::<RunbookStep>("priory.runbook.step"),
         event::<RunbookGate>("priory.runbook.gate"),
         event::<RunbookDone>("priory.runbook.done"),

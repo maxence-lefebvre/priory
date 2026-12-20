@@ -2158,6 +2158,37 @@ pub struct AbbotSet {
     pub person: Option<String>,
 }
 
+/// The runner that runs an abbot's wakes posts what its panel shows of them, when it changes and
+/// at most once every 30 seconds, and once as it starts. Every other machine keeps the post with the
+/// highest `version` per runner and abbot, and serves the one whose wakes are newest.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AbbotStatus {
+    /// The runner that posts it.
+    pub runner: String,
+    /// The abbot's id.
+    pub abbot: String,
+    /// Raised by each post of this abbot on that runner.
+    pub version: i64,
+    /// When the runner read it.
+    pub at: String,
+    /// `paused`, `capped`, `awake`, `retired` or `asleep`.
+    pub state: String,
+    /// When its state started, or null.
+    pub state_since: Option<String>,
+    /// When its state ends by itself, or null.
+    pub state_until: Option<String>,
+    /// The breaker's ask that waits on a person, as `{ask, task}` with `ask` as `<runner>:<ask>`
+    /// and `task` as `<runner>:<key>`, or null.
+    pub breaker: Option<serde_json::Value>,
+    /// What its caps count, in dollars, as `/api/abbots/{id}` serves it.
+    pub spend: serde_json::Value,
+    /// Its workers, at most 20, each with `id` as `<runner>:<key>`.
+    pub workers: Vec<serde_json::Value>,
+    /// Its newest wakes, at most 10, each with `id` as `<runner>:<key>`.
+    pub wakes: Vec<serde_json::Value>,
+}
+
 /// A person adds, edits or removes an operational step of a batch's runbook, with `priory runbook`.
 /// An add names no `step`: its id is `s` and the last 6 hex digits of the message's id. An edit names
 /// `step` and no `after`. A removal names `step` with `remove` true, and removes its gates too.

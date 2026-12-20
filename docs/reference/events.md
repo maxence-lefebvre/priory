@@ -2103,6 +2103,45 @@ empty, or `retired` is not a boolean. Subject: `abbot:<id>`.
 { "abbot": "lookout", "retired": true, "person": null }
 ```
 
+### `priory.abbot.status`
+
+The runner that runs an abbot's wakes posts what the abbot's panel shows of them: when its state,
+spend, workers or wakes change, at most once every 30 seconds, and once as it starts. A runner
+posts only for an abbot with a task on it. Every other machine, runner or view-only, keeps the post
+with the highest `version` per runner and abbot, and `/api/abbots/{id}` serves the one whose
+wakes are newest. The inbox keeps none. See
+[runners.md](../daemon/runners.md#every-runners-abbots). Subject: `abbot:<id>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that posts it |
+| `abbot` | string | The abbot's id |
+| `version` | integer | Raised by each post of this abbot on that runner |
+| `at` | string | When the runner read it |
+| `state` | string | `paused`, `capped`, `awake`, `retired` or `asleep` |
+| `state_since` | string or null | When its state started |
+| `state_until` | string or null | When its state ends by itself |
+| `breaker` | object or null | The breaker's ask that waits on a person, as `{ask, task}`, with `ask` as `<runner>:<ask>` and `task` as `<runner>:<key>` |
+| `spend` | object | What its caps count, in dollars, as `/api/abbots/{id}` serves it |
+| `workers` | array | Its workers, at most 20, each with `id` as `<runner>:<key>` |
+| `wakes` | array | Its newest wakes, at most 10, each with `id` as `<runner>:<key>` |
+
+```json
+{
+  "runner": "desktop",
+  "abbot": "lookout",
+  "version": 12,
+  "at": "2026-12-20T09:14:30Z",
+  "state": "awake",
+  "state_since": "2026-12-20T09:12:04Z",
+  "state_until": null,
+  "breaker": null,
+  "spend": { "today": 1.2, "day": 3.0, "hour": 0.4, "burn": 1.0, "rate": null, "workers": 1, "unpriced": false },
+  "workers": [],
+  "wakes": []
+}
+```
+
 ## Run grants
 
 A runner publishes a grant once a cloud run's session starts with `[cloud] gateway = true`, and

@@ -112,6 +112,20 @@ export function stateLine(panel, thread) {
   }
 }
 
+// Past this, a status another runner posted reads as stale: its runner posts a change within 30 s.
+const STALE_MS = 10 * 60 * 1000;
+
+/**
+ * "From laptop, 4 min ago" for a status another runner posted, stale past 10 minutes, else null.
+ * @param {{ runner: string, at: string } | null | undefined} from @param {number} now @param {(iso: string) => string} ago
+ */
+export function fromLine(from, now, ago) {
+  if (!from) return null;
+  const age = ago(from.at);
+  const words = age === "just now" ? `From ${from.runner}, just now` : `From ${from.runner}, ${age} ago`;
+  return { words, stale: now - Date.parse(from.at) > STALE_MS };
+}
+
 /** A stored moment as the header says it: "04:31" today, else "Dec 18". */
 const shortTime = (iso) => (today(iso) ? clock(iso) : new Date(iso).toLocaleDateString("en", { month: "short", day: "numeric" }));
 

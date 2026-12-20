@@ -16,7 +16,7 @@ const { More } = await import("./More.jsx");
 const { cache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { abbot } = await import("../reads/abbots.js");
-const { conversation, entersSend, keepView, keptView, meter, noteText, stateLine, wakeLine, withoutOptions } = await import("../abbots.js");
+const { conversation, entersSend, fromLine, keepView, keptView, meter, noteText, stateLine, wakeLine, withoutOptions } = await import("../abbots.js");
 const { chat } = await import("../chat.js");
 const { keyOf } = await import("../queries.js");
 const { roved } = await import("../components/Segmented.jsx");
@@ -252,6 +252,21 @@ test("a view-only daemon's panel hides the meter, workers and wakes behind one l
   assert.doesNotMatch(html, /<h2 class="ah">(Workers|Wakes)/);
   assert.equal(html.match(/Spend, workers and wakes show on the machine that runs this abbot\./g)?.length, 1);
   assert.doesNotMatch(html, /class="astate/, "it says no state");
+});
+
+test("a status another runner posted says which runner and its age, prominently once 15 minutes old", (t) => {
+  kept.clear();
+  keepView("control");
+  const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+  const fresh = draw(t, { ...BUSY, from: { runner: "desktop", at: ago(2) } });
+  assert.match(fresh, /<span class="astate awake">.*<\/span><span class="afrom t-dim">From desktop, 2 min ago<\/span>/);
+  assert.match(fresh, /class="ameter"/);
+  assert.match(fresh, /href="\/tasks\/desktop:cli%3Arollback-api"/, "a worker opens its runner's task");
+  assert.doesNotMatch(fresh, /show on the machine that runs this abbot/);
+  const stale = draw(t, { ...BUSY, from: { runner: "desktop", at: ago(15) } });
+  assert.match(stale, /<span class="afrom warnline"><svg[^>]*>.*<\/svg>From desktop, 15 min ago<\/span>/);
+  assert.doesNotMatch(draw(t, BUSY), /class="afrom/, "this machine's own status names no runner");
+  assert.equal(fromLine({ runner: "desktop", at: new Date().toISOString() }, Date.now(), () => "just now").words, "From desktop, just now");
 });
 
 test("the state line says until when a capped or stay-paused abbot waits, and since when it was retired", () => {

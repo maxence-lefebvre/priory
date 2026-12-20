@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+pub(crate) mod abbots;
 mod costs;
 mod posts;
 pub(crate) mod reports;
@@ -119,6 +120,10 @@ pub(crate) fn view(
     }
     if message.kind == REPORT_POSTED {
         reports::mirror(&tx, &message.data, None, trace.factory)?;
+        return Ok(tx.commit()?);
+    }
+    if message.kind == intake::ABBOT_STATUS {
+        abbots::mirror(&tx, &message.data, None, trace.factory)?;
         return Ok(tx.commit()?);
     }
     let seen = tx
@@ -1877,6 +1882,7 @@ pub(crate) fn tick(
     // A post follows the holds, so a runner that reads a post already holds the hold it reflects.
     stories::tasks(&tx, me, now)?;
     reports::post(&tx, me, factory)?;
+    abbots::post(&tx, me, factory, now, said.is_none())?;
     post(&tx, me, now)?;
     tx.commit()?;
     *said = Some(minute);
@@ -2203,6 +2209,7 @@ pub(crate) fn replay_ignored(
     let tx = db.transaction()?;
     settled::replay(&tx, viewer)?;
     reports::replay(&tx, None, factory)?;
+    abbots::replay(&tx, None, factory)?;
     crate::runbook::fold::replay_in(&tx, factory)?;
     tx.commit()
 }

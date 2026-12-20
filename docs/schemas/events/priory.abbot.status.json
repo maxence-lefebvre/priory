@@ -1,0 +1,138 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.abbot.status.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "AbbotStatus": {
+      "additionalProperties": false,
+      "description": "The runner that runs an abbot's wakes posts what its panel shows of them, when it changes and\nat most once every 30 seconds, and once as it starts. Every other machine keeps the post with the\nhighest `version` per runner and abbot, and serves the one whose wakes are newest.",
+      "properties": {
+        "abbot": {
+          "description": "The abbot's id.",
+          "type": "string"
+        },
+        "at": {
+          "description": "When the runner read it.",
+          "type": "string"
+        },
+        "breaker": {
+          "description": "The breaker's ask that waits on a person, as `{ask, task}` with `ask` as `<runner>:<ask>`\nand `task` as `<runner>:<key>`, or null."
+        },
+        "runner": {
+          "description": "The runner that posts it.",
+          "type": "string"
+        },
+        "spend": {
+          "description": "What its caps count, in dollars, as `/api/abbots/{id}` serves it."
+        },
+        "state": {
+          "description": "`paused`, `capped`, `awake`, `retired` or `asleep`.",
+          "type": "string"
+        },
+        "state_since": {
+          "description": "When its state started, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state_until": {
+          "description": "When its state ends by itself, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "Raised by each post of this abbot on that runner.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "wakes": {
+          "description": "Its newest wakes, at most 10, each with `id` as `<runner>:<key>`.",
+          "items": true,
+          "type": "array"
+        },
+        "workers": {
+          "description": "Its workers, at most 20, each with `id` as `<runner>:<key>`.",
+          "items": true,
+          "type": "array"
+        }
+      },
+      "required": [
+        "runner",
+        "abbot",
+        "version",
+        "at",
+        "state",
+        "state_since",
+        "state_until",
+        "breaker",
+        "spend",
+        "workers",
+        "wakes"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The runner that runs an abbot's wakes posts what its panel shows of them, when it changes and\nat most once every 30 seconds, and once as it starts. Every other machine keeps the post with the\nhighest `version` per runner and abbot, and serves the one whose wakes are newest.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/AbbotStatus"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.abbot.status",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.abbot.status",
+  "type": "object"
+}
