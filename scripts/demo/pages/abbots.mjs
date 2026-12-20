@@ -14,7 +14,8 @@ export async function check({ hooked, evaluate, until, sleep, change }) {
     await until('reads.includes("/api/abbots/lookout")', "the abbot to read again");
     await sleep(1000);
     const found = await evaluate(`({ same: [...${PANEL}.querySelectorAll(".ah")].every((head, at) => head === heads[at]), count: ${PANEL}.querySelectorAll(".ah").length })`);
-    return found.same && found.count === 5 ? true : found;
+    // Needs you, the project's Next in the plan, Workers, Wakes, Closed this week and Watching.
+    return found.same && found.count === 6 ? true : found;
   });
   const BOX = 'document.getElementById("abbot-say")';
   const pick = (view) => evaluate(`[...document.querySelectorAll("#app .abbot [role=radio]")].find((radio) => radio.textContent === "${view}").click() ?? true`);

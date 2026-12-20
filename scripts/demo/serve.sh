@@ -31,7 +31,7 @@ mkdir -p "$dir/factory/agents/lookout" "$dir/factory/agents/lookout-triage" "$di
 printf '+++\ndescription = "Watches the reports."\nharness = "claude-code"\n+++\nYou watch the reports.\n' > "$dir/factory/agents/lookout/agent.md"
 printf '+++\ndescription = "Sorts the reports."\nharness = "claude-code"\nmodel = "haiku"\n+++\nYou sort one report.\n' > "$dir/factory/agents/lookout-triage/agent.md"
 printf 'start = "triage"\n\n[[steps]]\nid = "triage"\ndecides = "model"\nagent = "lookout-triage"\nprompt = "Sort the report."\neffect = "read"\nnext = { ignore = "done", note = "done", act = "act", ask = "act" }\n\n[[steps]]\nid = "act"\ndecides = "model"\nagent = "lookout"\nprompt = "Act on the report."\neffect = "reversible"\nnext = { acted = "done", failed = "stop" }\n' > "$dir/factory/workflows/wake.toml"
-printf 'name = "Lookout"\ndescription = "Watches the daily report and the deps upgrade."\nagent = "lookout"\nlane = "ops/reports"\ntriggers = ["daily-report", "deps-upgrade"]\navatar = "abbots/lookout.svg"\n\n[caps]\nday = 5.0\nburn = 1.0\n' > "$dir/factory/abbots/lookout.toml"
+printf 'name = "Lookout"\ndescription = "Watches the daily report and the deps upgrade."\nagent = "lookout"\nlane = "ops/reports"\ntriggers = ["daily-report", "deps-upgrade"]\navatar = "abbots/lookout.svg"\n\n[caps]\nday = 5.0\nburn = 1.0\nworkers = 2\n\n[projects.reports]\nname = "Report cleanup"\nsource = { label = "team=ops" }\ngoal = "Every morning report lands with no open picks."\nworkers = 1\n' > "$dir/factory/abbots/lookout.toml"
 # two more abbots, so the rail and More have an order to change
 printf "$wake"'at = "08:00"\n' > "$dir/factory/triggers/standup.toml"
 printf "$wake"'at = "17:00"\ndays = ["fri"]\n' > "$dir/factory/triggers/retro.toml"

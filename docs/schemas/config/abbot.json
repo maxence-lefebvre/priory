@@ -103,7 +103,7 @@
           "type": "string"
         },
         "workers": {
-          "description": "How many of its workers run at once, at most the abbot's `caps.workers`; the abbot's when unset.",
+          "description": "How many of its workers run or sleep between turns at once, at most the abbot's `caps.workers`;\nthe abbot's when unset.",
           "format": "uint32",
           "minimum": 1,
           "type": [

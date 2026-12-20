@@ -37,6 +37,7 @@ pub struct Abbot {
     /// The avatar's path in the factory folder, when it is set and was valid at load.
     avatar: Option<PathBuf>,
     triggers: Vec<(String, Trigger)>,
+    projects: BTreeMap<String, priory_factory::abbots::projects::Project>,
 }
 
 /// Every abbot of a factory, by id, and the factory folder their avatars sit in.
@@ -67,6 +68,7 @@ impl Abbots {
                 agent: abbot.agent.clone(),
                 avatar,
                 triggers,
+                projects: abbot.projects.clone(),
             };
             (id.clone(), shown)
         });
@@ -188,7 +190,11 @@ impl Abbots {
             .collect();
         let mut shown = ledger.shown(id);
         // A view-only machine holds none of the runners' wakes, breakers, spend or traces.
+        let mut projects = projects::shown(db, ledger, id, &abbot.projects, now)?;
         let (workers, wakes) = if crate::runners::local_consumer(db)?.1 {
+            for project in projects.as_array_mut().into_iter().flatten() {
+                project["workers"]["running"] = Value::Null;
+            }
             (shown.state, shown.since, shown.until) = (Value::Null, None, None);
             shown.spend = Value::Null;
             (Value::Null, Value::Null)
@@ -219,6 +225,7 @@ impl Abbots {
             "closed": closed,
             "closed_count": closed_count,
             "automations": automations,
+            "projects": projects,
         })))
     }
 }
