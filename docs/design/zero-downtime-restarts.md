@@ -154,9 +154,9 @@ sources that are never polled; that gap is the daemon's gap above.
 ### Clients reconnect
 
 The web view already retries `/api/events` every 5 seconds and reads again on success. Push
-notifications stay queued in the state ([serve.md](../daemon/serve.md#notifications)). The Herdr
-panels call `priory wait`, which polls the state's revision through `state::open`, not the socket.
-It works through a daemon restart. A panel calls it again each time it returns, within 60 seconds,
+notifications stay queued in the state ([serve.md](../daemon/serve.md#notifications)). `priory wait`
+polls the state's revision through `state::open`, not the socket.
+It works through a daemon restart. A caller calls it again each time it returns, within 60 seconds,
 and a call already open does not recheck the schema. So once the new daemon migrated, the next call
 runs on the new binary and the new schema, and a call that refuses a schema in between is retried
 by the panel's next call. A client must also tell "the daemon restarts" from "the daemon is

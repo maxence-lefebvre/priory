@@ -61,5 +61,4 @@ runs.
    of the week's attention ([trace.md](../daemon/trace.md#attention-notices)). Choice: one
    factory-wide share, `[attention] notice`, and a desk report from source `attention`, not an ask,
    once per trigger and week from Monday, as the spend caps count a week.
-5. Not built. Show the intent and the cases on the web and Herdr task pages, from a design a person
-   reviewed.
+5. Not built. Show the intent and the cases on the web task page, from a design a person reviewed.

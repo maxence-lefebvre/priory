@@ -435,7 +435,7 @@ Tests:
    judges. `priory bench` prices a judge's calls at what one call cost when it was calibrated,
    rather than from `prices.toml`, since a call's tokens depend on the diff it reads. Its tests use
    the fake `claude`, so they cost nothing.
-6. Built. Scores in the task page and Costs panel of the web view and Herdr, and in `priory costs`
+6. Built. Scores in the task page and Costs panel of the web view, and in `priory costs`
    ([score.md](../daemon/score.md#where-scores-show)).
 7. Built. Scorers as gates, and a critic before a plan no person reads
    ([score.md](../daemon/score.md#gates)). A model step's `gate` lists scorers by outcome, and
@@ -463,8 +463,8 @@ Tests:
    refuse it, and `priory score` leaves it out. Its tests route merges, reverts and relations
    through `priory daemon --once` with a fixed clock, and one starts the daemon. Left for later:
    other moments than `merged`, such as `done`; `after` on a `command` scorer, which could ask an
-   outside service such as Sentry whether an issue came back; held scores in the web view, Herdr
-   and `priory costs`; and a failing held score as a signal of `priory report risk`.
+   outside service such as Sentry whether an issue came back; held scores in the web view and
+   `priory costs`; and a failing held score as a signal of `priory report risk`.
 
 ## Open questions
 

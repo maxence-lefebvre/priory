@@ -34,9 +34,8 @@ of that use, so a person who wants to keep half the week for themself has no lev
 - **What is never stopped.** A spend cap never ends a run at an `irreversible` step, with an open
   keyboard grant, with a client that can type, or in a shared session
   ([room.md](../daemon/room.md#what-is-never-stopped)).
-- **The Herdr usage line.** `adapters/herdr/mods/priory-usage/main.js` shows spend against the caps
-  and, when the file exists, Claude's seven-day percent from `~/.cache/over9k/usage/claude.json`
-  ([the usage line](../reference/herdr-panels.md#the-usage-line)).
+- **The Herdr usage line.** The former Herdr panels showed spend against the caps and, when the
+  file existed, Claude's seven-day percent from a snapshot file. Priory no longer ships them.
 
 ### Where the percent comes from today
 
@@ -59,7 +58,7 @@ holds the reading of whichever session on that machine drew its status line last
 Both readings agreed: 12% of the seven-day window. Both had no five-hour reading, so a `null`
 window means "no reading", never 0%.
 
-The Herdr mod reads a `resets_at` in the past as 0% used. A usage cap must not do that: after a
+The Herdr usage line read a `resets_at` in the past as 0% used. A usage cap must not do that: after a
 reset, the reading is unknown until a new one arrives.
 
 Priory starts each Claude run in tmux with its own `--settings`, which today hold hooks only
@@ -263,12 +262,10 @@ no Claude Code agent. The `prices.toml` rule of `[caps]` applies only to its dol
 - `priory tasks` shows the wait reason on each waiting task.
 - `priory desk` prints one line per usage cap that holds new runs:
   `usage cap: seven_day at 41% of its ceiling of 40%; new runs wait for the reset on Tue 06:00`.
-  `--json` carries it in `caps`, and the web view and Herdr Desk show it as a banner, as spend caps
+  `--json` carries it in `caps`, and the web view's Desk shows it as a banner, as spend caps
   are.
 - `priory costs`, `--json` and `GET /api/costs` add a `usage` row per cap: window, reading, its
   age, ceiling, pace line and the reset time.
-- The Herdr usage line reads the daemon's reading from the costs endpoint instead of the snapshot
-  file, so it shows the reading the cap uses.
 
 ## Open questions
 

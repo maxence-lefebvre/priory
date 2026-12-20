@@ -25,8 +25,6 @@ export function checkSum(checks) {
   };
 }
 
-// From here down, the same as adapters/herdr/lib/priory.js; a test there keeps the two the same.
-
 /** The tile a check draws by its conclusion: one with none has not finished (DESIGN.md, Pull request summary). @param {string | null} conclusion */
 export function checkState(conclusion) {
   if (!conclusion) return "running";

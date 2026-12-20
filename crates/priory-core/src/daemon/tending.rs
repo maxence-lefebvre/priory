@@ -251,7 +251,7 @@ pub(super) fn tend(
                 None => break (pass.promised, None),
             }
         }
-        if crate::keep_busy::recheck(db, admission.task)? {
+        if crate::keep_busy::recheck(db, factory, admission.task)? {
             continue;
         }
         if admission.kept {

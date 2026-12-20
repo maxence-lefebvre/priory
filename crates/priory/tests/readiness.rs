@@ -84,7 +84,6 @@ impl Repo {
             .args(args)
             .env("PATH", path)
             .env("FAKE_DIR", self.root.join("fake"))
-            .env("HERDR_APP_HOME", self.root.join("no-herdr"))
             .output()
             .unwrap();
         Outcome {

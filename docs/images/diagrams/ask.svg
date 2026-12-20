@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 590" width="680" height="590" role="img" aria-labelledby="title desc">
   <title id="title">The life of an ask</title>
-  <desc id="desc">A sequence between the agent, the daemon and a person, from top to bottom. The agent calls ask with a question, options and a recommendation. Its turn ends and the task sleeps, with no process. The desk lists the ask in the web view, Herdr and priory desk. The person can snooze the ask, say for an hour: it leaves the desk and comes back when the time is up. The person answers with an option or a text, at the ask's revision. The first answer stands and waits as the task's next prompt. The next run resumes the agent's session and types the answer as a prompt, and the agent carries on with it.</desc>
+  <desc id="desc">A sequence between the agent, the daemon and a person, from top to bottom. The agent calls ask with a question, options and a recommendation. Its turn ends and the task sleeps, with no process. The desk lists the ask in the web view and priory desk. The person can snooze the ask, say for an hour: it leaves the desk and comes back when the time is up. The person answers with an option or a text, at the ask's revision. The first answer stands and waits as the task's next prompt. The next run resumes the agent's session and types the answer as a prompt, and the agent carries on with it.</desc>
   <style>
     svg { --surface: #FFFFFF; --raised: #F1F1F1; --line: #E7E7E7; --edge: #878787; --text: #161616; --text-2: #4A4A4A; --text-3: #6E6E6E; --action: #161616; --action-soft: #F1F1F1; --wait: #A84D06; --danger: #C0262D; }
     @media (prefers-color-scheme: dark) {
@@ -42,7 +42,7 @@
   <text class="mid" x="100" y="164">sleeps, with no process.</text>
 
   <text class="mid" x="460" y="200">the desk lists the ask: in the web</text>
-  <text class="mid" x="460" y="215">view, Herdr and priory desk</text>
+  <text class="mid" x="460" y="215">view and priory desk</text>
   <path class="flow" marker-end="url(#tip)" d="M340,224 H579"/>
 
   <rect class="zone" x="250" y="244" width="418" height="102" rx="8"/>

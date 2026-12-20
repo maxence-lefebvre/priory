@@ -1817,6 +1817,14 @@ pub enum OnChange {
     Fresh,
 }
 
+/// What a trigger's task does when its Linear issue is already closed before its first step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClosedIssues {
+    /// The task runs.
+    Run,
+}
+
 /// Who answers a task's asks. Unset, every ask goes to a person.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -2145,6 +2153,9 @@ pub struct Trigger {
     /// Whether feedback on a merged or closed pull request starts a task too; a feedback trigger
     /// starts one only on an open pull request when unset.
     pub closed: Option<bool>,
+    /// `run`: a task it starts on a Linear issue that is already completed or canceled runs; it
+    /// settles before its first step when unset, unless the trigger admits closed issues.
+    pub closed_issues: Option<ClosedIssues>,
     /// The local time of day a schedule fires, `HH:MM`.
     #[serde(default, deserialize_with = "time_of_day")]
     #[schemars(with = "String", regex(pattern = r"^([01]?[0-9]|2[0-3]):[0-5][0-9]$"))]
@@ -2233,6 +2244,28 @@ impl Trigger {
         self.late.is_some_and(|late| {
             now.as_second().saturating_sub(scheduled.as_second()) > late.as_secs() as i64
         })
+    }
+
+    /// Whether the trigger means to start tasks on closed Linear issues, given the issue's closed
+    /// state `name`: it sets `closed_issues = "run"`, is a view, whose view decides, is a project
+    /// trigger whose `state` filter is unset or names `completed` or `canceled`, or is a `linear`
+    /// trigger whose `state` filter names `name`.
+    pub fn admits_closed(&self, name: &str) -> bool {
+        let state = self.filter.as_ref().and_then(|filter| filter.get("state"));
+        let names = |wanted: &dyn Fn(&str) -> bool| match state {
+            Some(FilterValue::One(value)) => wanted(value),
+            Some(FilterValue::Any(values)) => values.iter().any(|value| wanted(value)),
+            None => false,
+        };
+        self.closed_issues == Some(ClosedIssues::Run)
+            || match self.source.as_str() {
+                "linear.view" => true,
+                "linear.project" => {
+                    state.is_none() || names(&|kind| ["completed", "canceled"].contains(&kind))
+                }
+                "linear" => names(&|value| value == name),
+                _ => false,
+            }
     }
 
     /// The other triggers whose journals its runs may read.
@@ -2571,7 +2604,7 @@ pub struct Workflow {
     /// The sandbox of `factory.toml` that every model step of the workflow runs its agent in.
     /// None runs agents with the person's whole user, as before.
     pub sandbox: Option<String>,
-    /// Whether the web view's and Herdr's Add controls and the Slack shortcut offer it, and
+    /// Whether the web view's Add control and the Slack shortcut offer it, and
     /// `POST /api/request` takes it. The `[request] workflow` is always requestable. `priory add`,
     /// `priory request`, the MCP `add` tool, batches and triggers start any workflow.
     #[serde(default = "on")]

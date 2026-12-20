@@ -24,10 +24,6 @@ fn check_on(dir: &Path, path: &std::ffi::OsStr, args: &[&str]) -> Outcome {
         .args(args)
         .arg(dir)
         .env("PATH", path)
-        .env(
-            "HERDR_APP_HOME",
-            Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-herdr"),
-        )
         .output()
         .unwrap();
     Outcome {

@@ -339,10 +339,6 @@ fn check_flags(dir: &Path, flags: &[&str]) -> Outcome {
         .arg("check")
         .args(flags)
         .arg(dir)
-        .env(
-            "HERDR_APP_HOME",
-            Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-herdr"),
-        )
         .output()
         .unwrap();
     Outcome {

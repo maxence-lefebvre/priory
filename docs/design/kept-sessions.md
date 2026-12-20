@@ -67,8 +67,7 @@ Two requests start it:
   run (`state::ended_sessions`, `state.rs:5276`, called in `daemon/serving.rs`). It then ends as
   `lost` each live run whose pane is gone (`serve`).
 - `[runs] attach` opens each run of an `attach = true` step through `adapters/herdr/attach`, one
-  kept hc terminal per run, always read-only (`adapters/herdr/attach:50`). The Priory bar's attach
-  is read-write unless a panel asks for read-only ([herdr.md](../adapters/herdr.md)).
+  kept hc terminal per run, always read-only (`adapters/herdr/attach:50`).
 - A keyboard grant exists only with `[serve] terminal = "type"`: `keyboard::typing` refuses every
   other setting (`crates/priory-core/src/keyboard.rs:125`). A grant lasts 15 minutes, and while
   one is open the outbox types nothing into that run
@@ -192,7 +191,7 @@ usual.
 
 ### Who holds the keyboard
 
-The keyboard grant is the one lock on a kept run's input, for the web view and Herdr. In the first
+The keyboard grant is the one lock on a kept run's input, for the web view and `priory attach`. In the first
 slice no one takes a grant on a kept run: people only watch it, and `priory attach` on a kept run
 refuses read-write. The second slice ships the grant and its renewal together, so a grant never
 lapses at 15 minutes while its read-write client stays attached, and a wake never types into a
@@ -200,8 +199,7 @@ half-typed line.
 
 - `adapters/herdr/attach` keeps opening a read-only terminal for a kept process, and reuses it
   across wakes, since the tmux session stays the same.
-- To type, a person takes the keyboard. Herdr's bar takes a grant through the same endpoint as the
-  web view, then opens a read-write attach. Detaching or the grant's end returns it. A grant on a
+- To type, a person takes the keyboard, in the web view or with `priory attach`. Detaching or the grant's end returns it. A grant on a
   kept run renews while its client stays attached, instead of ending at 15 minutes. When renewal
   stops, the read-write attach ends with the grant.
 - While a grant is open, the outbox waits, as it does today. A wake or a `say` queues and is typed
@@ -210,13 +208,13 @@ half-typed line.
   type is always visible to the outbox.
 
 Without `[serve] terminal = "type"`, no one can take a grant. A kept run then stays read-only to
-people: Herdr opens only read-only terminals, and `priory attach` on a kept run refuses
+people: `adapters/herdr/attach` opens only read-only terminals, and `priory attach` on a kept run refuses
 read-write. Wakes still type into it. `priory check` warns when a step has `keep` and `attach` in a
 factory without that setting.
 
 | Option | Why rejected |
 | ------ | ------------ |
-| Read-write Herdr terminals with no grant | The outbox cannot tell a person is mid-sentence, so a wake lands in their prompt box |
+| Read-write terminals with no grant | The outbox cannot tell a person is mid-sentence, so a wake lands in their prompt box |
 | Priory always wins, typing into a held session | A person's half-typed line would be submitted with the wake |
 | A person always wins, dropping wakes while they type | Loses picks and wait firings, which the outbox exists to keep |
 
@@ -298,9 +296,7 @@ the process is already live and its cache is warm.
 
 `adapters/herdr/attach` keeps one terminal per kept process. Since the tmux session spans its
 sleeps, the terminal keeps showing the same agent: its last answer and its empty prompt while idle.
-Priory does not draw into the pane. The Priory bar shows the kept state on the task's tab instead:
-`kept, idle 2h 10m, wakes at 18:30` from the task's open waits, and `you hold the keyboard` during a
-grant. When the process stops, the terminal shows tmux's exit, as today.
+Priory does not draw into the pane. When the process stops, the terminal shows tmux's exit, as today.
 
 ### The PRD's Run
 
@@ -330,7 +326,7 @@ kept run in it: no grants and no human turns.
   `[keep] idle` stop kept processes at once.
 - The start keeps kept processes, ends those whose pane is gone, and stops those with an old kit
   hash or socket line format.
-- Herdr's attach stays read-only, `priory attach` on a kept run refuses read-write, and cancel,
+- `adapters/herdr/attach` stays read-only, `priory attach` on a kept run refuses read-write, and cancel,
   drop and done stop the process.
 
 Tests, at the seam the daemon uses: a kept step's sleep at the ordinary `Stop` leaves its tmux
@@ -342,7 +338,7 @@ Herdr terminal shows the agent at 18:30.
 
 ## Later slices
 
-2. Not built. A person types: the keyboard grant from Herdr's bar and `priory attach`, its renewal
+2. Not built. A person types: the keyboard grant from the web view and `priory attach`, its renewal
    while attached, the desk's `waits for the keyboard`, and the person's turn that starts a run. The
    readers it needs: `tools::run`, `state::live_run` for the Terminal read and the grant's reply,
    and the grant sweep.
@@ -353,7 +349,7 @@ Herdr terminal shows the agent at 18:30.
    starts a run on its process. `idleCompactAt` compacts in place.
 5. Not built. `priory session [--agent NAME] [TITLE]`: a task of a built-in `session` workflow whose
    one step keeps its process, opens a read-write attach with a grant, and restarts after a reboot.
-6. Not built. The Priory bar's kept line in Herdr.
+6. Dropped. The Priory bar's kept line in Herdr: Priory no longer ships Herdr panels.
 7. Built. The PRD amendment, with the first slice's merge.
 
 ## Decided questions

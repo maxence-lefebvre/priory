@@ -155,8 +155,8 @@ So the first slice mirrors asks and routes answers, and nothing else:
    with `"runner": "<name>"`, the id `<runner>:<ask>` and its `submissions`. Local rows get
    `"runner"` too.
 5. `priory answer` and `priory dismiss` on `<runner>:<ask>`, and their two endpoints, check the
-   mirror's revision, then publish, and print or reply the submission id. The web view and the Herdr
-   Asks panel show the runner's name on each row, keep the draft, and show "Sent to <runner>" until
+   mirror's revision, then publish, and print or reply the submission id. The web view shows the
+   runner's name on each row, keep the draft, and show "Sent to <runner>" until
    the submission is applied.
 6. runners.md and ADR 0003's consequences drop the "only its own asks" limit.
 
@@ -185,8 +185,8 @@ Tests, on two daemons that share one herdr-bus file, as the runner tests already
    message. See [runners.md](../daemon/runners.md#every-runners-tasks).
 2. Built. Resume, revive, cancel, release and say on another runner's task, each naming the key
    and the generation, refused by the owner when either moved, with `priory.task.applied` as for
-   answers. The owner publishes the generation in `priory.task.held`. The web and Herdr Tasks
-   panels open a remote row in place with the actions its hold allows. See
+   answers. The owner publishes the generation in `priory.task.held`. The web Tasks
+   panel opens a remote row in place with the actions its hold allows. See
    [runners.md](../daemon/runners.md#acting-on-another-runners-task).
 3. Built. `priory daemon --view-only`, for a machine with no runner file. It reads the log as
    `priory.view.<hostname>`, keeps the mirrors, serves them, and sends only answers, dismisses and

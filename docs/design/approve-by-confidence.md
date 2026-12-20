@@ -36,9 +36,8 @@ A decision model's second confidence is built too, as `[decisions.asks]`: see
 [decisions.md](../daemon/decisions.md#asks).
 
 The task page display is built too, from a reviewed design: the web view's task page lists every
-answered ask with who answered it, and an auto answer's confidence, rationale and trade-off. The
-Herdr Task panel shows the answerer and an auto answer's confidence and rationale.
-[waits.md](../daemon/waits.md#answered-by-auto) describes both.
+answered ask with who answered it, and an auto answer's confidence, rationale and trade-off.
+[waits.md](../daemon/waits.md#answered-by-auto) describes it.
 
 The name is the scout report's. The feature answers a question. It never grants an approval.
 
@@ -212,7 +211,7 @@ Tests, through the CLI and the MCP bridge as `crates/priory/tests/` does for ask
 4. Built. An audit sample: one eligible ask in N goes to the desk anyway, with the confidence
    hidden until the person answers. The share where the person picked another option is the unbiased
    error rate. See open question 2 and [waits.md](../daemon/waits.md#the-audit-sample).
-5. Not built. The web and Herdr Desks show confidence and rationale on an open ask, from a reviewed
+5. Not built. The web Desk shows confidence and rationale on an open ask, from a reviewed
    design.
 
 ## Open questions
