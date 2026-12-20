@@ -1,10 +1,11 @@
 //! Retired abbots: `priory abbot retire` and `resume` publish `priory.abbot.set`, which every
 //! runner applies in log order, and a retired abbot's triggers start no task but its messages,
-//! whether their request reaches routing or admission after the retire.
+//! whether their request reaches routing or admission after the retire. Only its message wakes
+//! start workers.
 
 use crate::route::TASK_REQUESTED;
 use herdr_bus::Message;
-use priory_factory::abbots::{message_abbot, owner};
+use priory_factory::abbots::{message_abbot, messages, owner};
 use priory_factory::factory::Factory;
 use priory_intake::intake::ABBOT_SET;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -82,20 +83,71 @@ pub(crate) fn retired_wake<'a>(
     Ok(Some(abbot))
 }
 
+/// Why the wake `wake` of the abbot `abbot` may not start a worker, if it may not: the abbot is
+/// retired and `wake` is not its message wake.
+pub(crate) fn worker_refused(
+    db: &Connection,
+    abbot: &str,
+    wake: i64,
+) -> rusqlite::Result<Option<String>> {
+    if !retired(db, abbot)? {
+        return Ok(None);
+    }
+    let trigger: Option<String> = db
+        .query_row("SELECT trigger FROM tasks WHERE id = ?1", [wake], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    if trigger.is_some_and(|trigger| trigger == messages(abbot)) {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "retired: abbot {abbot} is retired; only its message wakes start workers"
+    )))
+}
+
 /// Drops the new task `task` of a retired abbot's trigger, which its request reached before the
-/// retire did, and returns whether it did.
+/// retire did, or a worker that a wake other than its message wake added, and returns whether it
+/// did.
 pub(crate) fn dropped(
     db: &Connection,
     factory: &Factory,
     task: i64,
     trigger: &str,
 ) -> rusqlite::Result<bool> {
-    let Some(abbot) = retired_wake(db, factory, trigger)? else {
+    let reason = match trigger {
+        "cli" => worker_dropped(db, task)?,
+        _ => retired_wake(db, factory, trigger)?
+            .map(|abbot| format!("retired: abbot {abbot} is retired")),
+    };
+    let Some(reason) = reason else {
         return Ok(false);
     };
     db.execute(
         "UPDATE tasks SET state = 'dropped', reason = ?2 WHERE id = ?1",
-        params![task, format!("retired: abbot {abbot} is retired")],
+        params![task, reason],
     )?;
     Ok(true)
+}
+
+/// Why the worker `task` of a retired abbot may not start, if it may not: the wake it relates to
+/// is not the abbot's message wake.
+fn worker_dropped(db: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
+    let added: Option<(String, i64)> = db
+        .query_row(
+            "SELECT json_extract(tasks.labels, '$.abbot'), relations.other FROM tasks
+             JOIN relations ON relations.task = tasks.id AND relations.kind = 'relates'
+             JOIN tasks AS wakes ON wakes.id = relations.other
+               AND json_extract(wakes.labels, '$.abbot') = json_extract(tasks.labels, '$.abbot')
+               AND wakes.trigger != 'cli'
+             WHERE tasks.id = ?1 AND json_extract(tasks.labels, '$.abbot') IS NOT NULL
+             ORDER BY relations.other LIMIT 1",
+            [task],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((abbot, wake)) = added else {
+        return Ok(None);
+    };
+    worker_refused(db, &abbot, wake)
 }
