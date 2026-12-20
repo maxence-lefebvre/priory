@@ -13,7 +13,7 @@ use crate::tools::Call;
 use crate::trace::Trace;
 use herdr_bus::Message;
 use priory_factory::factory::{Factory, Keep};
-use priory_intake::intake::{self, JOURNAL_APPENDED, JOURNAL_PRUNED, JOURNAL_PUT};
+use priory_intake::intake::{self, JOURNAL_APPENDED, JOURNAL_COUNTED, JOURNAL_PRUNED, JOURNAL_PUT};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
 
@@ -23,6 +23,11 @@ pub const ENTRY_LIMIT: usize = 16 * 1024;
 pub const DOCUMENT_LIMIT: usize = 256 * 1024;
 /// The most bytes a trigger's live entries and documents hold together.
 pub const JOURNAL_LIMIT: usize = 8 * 1024 * 1024;
+/// An entry's count: 1, plus each time an abbot's wake saw its alert again.
+pub(crate) const COUNT: &str =
+    "1 + coalesce((SELECT again FROM journal_counts WHERE entry = journal_entries.id), 0)";
+/// The document an abbot's compaction writes, which every wake reads before the entries after it.
+pub(crate) const DIGEST: &str = "digest";
 /// How many entries `journal_read` returns without `last`, and at most.
 const READ_DEFAULT: i64 = 20;
 const READ_MAX: i64 = 200;
@@ -110,23 +115,76 @@ fn requested(
     )
 }
 
-/// The key and trigger of the task whose run has harness session `session`, or why it has no
-/// journal: no run has the session, or no factory trigger requested its task.
+/// Whether journal `journal` is trigger `trigger`'s own, or the journal of the abbot whose label
+/// the log's request of task `key` by that trigger, before inbox position `before`, carried.
+fn kept_in(
+    db: &Connection,
+    key: &str,
+    trigger: &str,
+    journal: &str,
+    before: Option<i64>,
+) -> rusqlite::Result<bool> {
+    let abbot = journal.strip_prefix("abbot-");
+    if journal == trigger && abbot.is_none() {
+        return Ok(true);
+    }
+    let Some(abbot) = abbot else {
+        return Ok(false);
+    };
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM inbox
+           WHERE type = 'factory.task.requested' AND json_extract(data, '$.key') = ?1
+             AND json_extract(data, '$.trigger') = ?2 AND json_extract(data, '$.labels.abbot') = ?3
+             AND (?4 IS NULL OR seq < ?4))",
+        params![key, trigger, abbot, before],
+        |row| row.get(0),
+    )
+}
+
+/// A task that keeps a journal: its key, the trigger that requested it, and the journal its runs
+/// write, the trigger's own or, for an abbot's wake, `abbot-<id>`.
+pub(crate) struct Caller {
+    pub(crate) id: i64,
+    pub(crate) key: String,
+    pub(crate) trigger: String,
+    pub(crate) journal: String,
+}
+
+/// The task whose run has harness session `session`, or why it has no journal: no run has the
+/// session, or no factory trigger requested its task.
 fn caller(
     db: &Connection,
     session: &str,
     factory: &Factory,
-) -> rusqlite::Result<Result<(String, String), String>> {
+) -> rusqlite::Result<Result<Caller, String>> {
+    let task: Option<i64> = db
+        .query_row(
+            "SELECT task FROM runs WHERE session = ?1 ORDER BY id DESC LIMIT 1",
+            [session],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match task {
+        None => Ok(Err(format!("no run has session {session}"))),
+        Some(task) => caller_of(db, task, factory),
+    }
+}
+
+/// As `caller`, for task `task`.
+pub(crate) fn caller_of(
+    db: &Connection,
+    task: i64,
+    factory: &Factory,
+) -> rusqlite::Result<Result<Caller, String>> {
     let found: Option<(String, String)> = db
         .query_row(
-            "SELECT tasks.key, tasks.trigger FROM runs JOIN tasks ON tasks.id = runs.task
-             WHERE runs.session = ?1 ORDER BY runs.id DESC LIMIT 1",
-            [session],
+            "SELECT key, trigger FROM tasks WHERE id = ?1",
+            [task],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
     Ok(match found {
-        None => Err(format!("no run has session {session}")),
+        None => Err(format!("no task {task}")),
         // `triggers/cli.toml` only sets defaults for a person's requests, which keep no journal.
         Some((key, trigger)) if trigger == "cli" || !factory.triggers.contains_key(&trigger) => {
             Err(format!(
@@ -136,7 +194,16 @@ fn caller(
         Some((key, trigger)) if !requested(db, &key, &trigger, None)? => Err(format!(
             "the log holds no request of task {key} by trigger {trigger}, so no runner would keep its journal"
         )),
-        Some(found) => Ok(found),
+        Some((key, trigger)) => {
+            let journal = priory_factory::abbots::owner(factory, &trigger)
+                .map_or_else(|| trigger.clone(), priory_factory::abbots::journal);
+            Ok(Caller {
+                id: task,
+                key,
+                trigger,
+                journal,
+            })
+        }
     })
 }
 
@@ -146,60 +213,106 @@ fn argument<'a>(call: &'a Call, name: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("{name} must be a string"))
 }
 
-/// `journal_append(kind, body)` and `journal_put(name, body)`: stores the write for the caller's
-/// trigger and queues its message for the log.
+/// `journal_append(kind, body)`, `journal_put(name, body)` and `note(text)`: stores the write for
+/// the caller's journal and queues its message for the log. A note is an entry of kind `said` in an
+/// abbot's journal.
 pub(crate) fn write(
     db: &mut Connection,
     call: &Call,
     trace: &Trace,
 ) -> rusqlite::Result<Result<String, String>> {
-    let entry = call.tool == "journal_append";
-    let label = match argument(call, if entry { "kind" } else { "name" }) {
+    let note = call.tool == "note";
+    let entry = note || call.tool == "journal_append";
+    let label = match note {
+        true => Ok("said"),
+        false => argument(call, if entry { "kind" } else { "name" }),
+    };
+    let label = match label {
         Ok(label) => label.trim().to_owned(),
         Err(why) => return Ok(Err(why)),
     };
-    let body = &call.arguments["body"];
+    let body = &call.arguments[if note { "text" } else { "body" }];
+    if note && !body.is_string() {
+        return Ok(Err("text must be a string".to_owned()));
+    }
     if body.is_null() {
         return Ok(Err(
             "body must be a JSON value or a string of Markdown".to_owned()
         ));
     }
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let caller = match caller(&tx, &call.session, trace.factory)? {
+        Ok(found) => found,
+        Err(why) => return Ok(Err(why)),
+    };
+    if note && priory_factory::abbots::owner(trace.factory, &caller.trigger).is_none() {
+        return Ok(Err(format!(
+            "task {} belongs to no abbot, so it has no abbot's journal to note in: use journal_append",
+            caller.key
+        )));
+    }
+    let written = queue(&tx, trace, &caller, entry, &label, body)?;
+    tx.commit()?;
+    Ok(written)
+}
+
+/// Stores the entry of kind `label`, or the document named `label`, with `body` in the journal of
+/// `caller`, and queues its message for the log, or says why not and stores nothing.
+pub(crate) fn queue(
+    tx: &Transaction,
+    trace: &Trace,
+    caller: &Caller,
+    entry: bool,
+    label: &str,
+    body: &Value,
+) -> rusqlite::Result<Result<String, String>> {
     let text = body.to_string();
-    if let Some(why) = refused(entry, &label, text.len()) {
+    if let Some(why) = refused(entry, label, text.len()) {
         return Ok(Err(why));
     }
-    if crate::screen::holds_secret(&text) || crate::screen::holds_secret(&label) {
+    if crate::screen::holds_secret(&text) || crate::screen::holds_secret(label) {
         return Ok(Err(
             "the body looks like it holds a credential: keep secrets out of a journal".to_owned(),
         ));
     }
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let (key, trigger) = match caller(&tx, &call.session, trace.factory)? {
-        Ok(found) => found,
-        Err(why) => return Ok(Err(why)),
-    };
-    let bytes = used(&tx, &trigger, (!entry).then_some(label.as_str()), false)? + text.len();
+    let journal = &caller.journal;
+    let bytes = used(tx, journal, (!entry).then_some(label), false)? + text.len();
     if bytes > JOURNAL_LIMIT {
-        return Ok(Err(full(&trigger, bytes)));
+        return Ok(Err(full(journal, bytes)));
     }
     // Every runner prunes by the keep the log carries, never by its own factory's.
-    let keep = trace.factory.triggers[&trigger].value.keep().to_value();
-    let mut data = json!({ "trigger": trigger, "body": body, "task": key, "runner": trace.runner, "keep": keep });
+    let keep = trace.factory.triggers[&caller.trigger]
+        .value
+        .keep()
+        .to_value();
+    let mut data = json!({ "trigger": caller.trigger, "body": body, "task": caller.key, "runner": trace.runner, "keep": keep });
+    if *journal != caller.trigger {
+        data["journal"] = json!(journal);
+    }
     data[if entry { "kind" } else { "name" }] = json!(label);
+    if !entry
+        && label == DIGEST
+        && *journal != caller.trigger
+        && let Some(covers) = crate::abbots::wakes::read_up_to(tx, caller.id)?
+    {
+        data["covers"] = json!(covers);
+    }
     let time = intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
     let kind = if entry { JOURNAL_APPENDED } else { JOURNAL_PUT };
-    let message = Message::new(kind, data).subject(trigger.clone()).time(time);
+    let message = Message::new(kind, data).subject(journal.clone()).time(time);
     let id = message.id.to_string();
     let write = Write::of(&id, kind, time, &message.data);
     if entry {
-        write.entry(&tx, None)?;
+        write.entry(tx, None)?;
+        // An open page waits on the revision; the log's copy moves it only once it comes back.
+        tx.execute("UPDATE revision SET value = value + 1", [])?;
     } else {
         tx.execute(
             "INSERT INTO journal_pending (id, trigger, name, body, task, runner, written)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 id,
-                write.trigger,
+                write.journal,
                 write.label,
                 write.body,
                 write.task,
@@ -212,12 +325,28 @@ pub(crate) fn write(
         "INSERT INTO sends (message) VALUES (?1)",
         [serde_json::to_string(&message).expect("a message serializes")],
     )?;
-    tx.commit()?;
     Ok(Ok(if entry {
-        format!("appended entry {id} to the journal of {trigger}")
+        format!("appended entry {id} to the journal of {journal}")
     } else {
-        format!("put document {label} in the journal of {trigger}")
+        format!("put document {label} in the journal of {journal}")
     }))
+}
+
+/// Queues the message that adds one to the count of entry `entry` of the journal of `caller`, for
+/// an alert seen again. Every runner applies it once it reads it back.
+pub(crate) fn count(tx: &Transaction, caller: &Caller, entry: &str) -> rusqlite::Result<()> {
+    let data = json!({
+        "trigger": caller.trigger, "journal": caller.journal, "task": caller.key, "entry": entry,
+    });
+    let time = intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    let message = Message::new(JOURNAL_COUNTED, data)
+        .subject(caller.journal.clone())
+        .time(time);
+    tx.execute(
+        "INSERT INTO sends (message) VALUES (?1)",
+        [serde_json::to_string(&message).expect("a message serializes")],
+    )
+    .map(drop)
 }
 
 /// `priory journal import`: publishes `entries`, each of kind `kind`, in their order, and each of
@@ -343,6 +472,8 @@ struct Write<'a> {
     id: &'a str,
     entry: bool,
     trigger: &'a str,
+    /// The journal it writes: the trigger's own, or its abbot's.
+    journal: &'a str,
     label: &'a str,
     body: String,
     task: &'a str,
@@ -351,6 +482,8 @@ struct Write<'a> {
     runner: Option<&'a str>,
     written: String,
     at: i64,
+    /// For a digest: the newest entry of its journal the run that wrote it had read.
+    covers: Option<i64>,
 }
 
 impl<'a> Write<'a> {
@@ -361,6 +494,7 @@ impl<'a> Write<'a> {
             id,
             entry,
             trigger: text("trigger"),
+            journal: data["journal"].as_str().unwrap_or(text("trigger")),
             label: text(if entry { "kind" } else { "name" }),
             body: if data["body"].is_null() {
                 String::new()
@@ -372,6 +506,7 @@ impl<'a> Write<'a> {
             runner: data["runner"].as_str(),
             written: time.to_string(),
             at: time.as_millisecond(),
+            covers: data["covers"].as_i64(),
         }
     }
 
@@ -381,11 +516,12 @@ impl<'a> Write<'a> {
             && !self.body.is_empty()
             && refused(self.entry, self.label, self.body.len()).is_none()
             && (if self.task.is_empty() {
-                !self.person.trim().is_empty()
+                !self.person.trim().is_empty() && self.journal == self.trigger
             } else {
                 requested(tx, self.task, self.trigger, before)?
+                    && kept_in(tx, self.task, self.trigger, self.journal, before)?
             })
-            && used(tx, self.trigger, (!self.entry).then_some(self.label), true)? + self.body.len()
+            && used(tx, self.journal, (!self.entry).then_some(self.label), true)? + self.body.len()
                 <= JOURNAL_LIMIT)
     }
 
@@ -397,7 +533,7 @@ impl<'a> Write<'a> {
              ON CONFLICT (id) DO UPDATE SET seq = excluded.seq WHERE seq IS NULL",
             params![
                 self.id,
-                self.trigger,
+                self.journal,
                 self.label,
                 self.body,
                 self.task,
@@ -423,7 +559,7 @@ impl<'a> Write<'a> {
                task = excluded.task, runner = excluded.runner, written = excluded.written,
                seq = excluded.seq",
             params![
-                self.trigger,
+                self.journal,
                 self.label,
                 self.id,
                 self.body,
@@ -433,6 +569,18 @@ impl<'a> Write<'a> {
                 seq
             ],
         )?;
+        if self.label == DIGEST {
+            tx.execute(
+                "DELETE FROM journal_digests WHERE trigger = ?1",
+                [self.journal],
+            )?;
+            if let Some(covers) = self.covers {
+                tx.execute(
+                    "INSERT INTO journal_digests (trigger, covers) VALUES (?1, ?2)",
+                    params![self.journal, covers],
+                )?;
+            }
+        }
         self.forget_own(tx)
     }
 
@@ -450,7 +598,14 @@ impl<'a> Write<'a> {
 /// Handles a journal message read from the log: applies its entry, document or prune, or refuses
 /// it. `None` for any other message.
 pub(crate) fn handle(tx: &Transaction, message: &Message) -> rusqlite::Result<Option<()>> {
-    if ![JOURNAL_APPENDED, JOURNAL_PUT, JOURNAL_PRUNED].contains(&message.kind.as_str()) {
+    if ![
+        JOURNAL_APPENDED,
+        JOURNAL_PUT,
+        JOURNAL_PRUNED,
+        JOURNAL_COUNTED,
+    ]
+    .contains(&message.kind.as_str())
+    {
         return Ok(None);
     }
     let id = message.id.to_string();
@@ -504,16 +659,46 @@ fn fold(
         settle(tx, trigger, keep.flatten(), time, before)?;
         return record("noted").map(drop);
     }
+    if kind == JOURNAL_COUNTED {
+        return counted(tx, data, before, record);
+    }
     let write = Write::of(id, kind, time, data);
     // Pruned first, so the size check sees the entries every runner still holds here.
-    prune_one(tx, write.trigger)?;
+    prune_one(tx, write.journal)?;
     if matches!(keep, Some(None)) || !write.applies(tx, before)? {
         record("refused")?;
         return write.forget_own(tx);
     }
     let seq = record("noted")?;
     write.apply(tx, seq)?;
-    settle(tx, write.trigger, keep.flatten(), time, before)
+    settle(tx, write.journal, keep.flatten(), time, before)
+}
+
+/// Adds one to the count of the entry a `priory.journal.counted` message names, when a task its
+/// trigger requested sent it and the entry is in the task's journal, or refuses it.
+fn counted(
+    tx: &Transaction,
+    data: &Value,
+    before: Option<i64>,
+    record: impl FnOnce(&str) -> rusqlite::Result<i64>,
+) -> rusqlite::Result<()> {
+    let text = |field: &str| data[field].as_str().unwrap_or_default();
+    let (trigger, task, entry) = (text("trigger"), text("task"), text("entry"));
+    let journal = data["journal"].as_str().unwrap_or(trigger);
+    let applies = !trigger.is_empty()
+        && !task.is_empty()
+        && requested(tx, task, trigger, before)?
+        && kept_in(tx, task, trigger, journal, before)?;
+    if !applies {
+        return record("refused").map(drop);
+    }
+    let bumped = tx.execute(
+        "INSERT INTO journal_counts (entry, again)
+         SELECT id, 1 FROM journal_entries WHERE id = ?1 AND trigger = ?2 AND seq IS NOT NULL
+         ON CONFLICT (entry) DO UPDATE SET again = again + 1",
+        params![entry, journal],
+    )?;
+    record(if bumped == 0 { "refused" } else { "noted" }).map(drop)
 }
 
 /// After a message of trigger `trigger` applied, before inbox position `before` when given: keeps
@@ -710,15 +895,15 @@ pub(crate) fn read(
     call: &Call,
     factory: &Factory,
 ) -> rusqlite::Result<Result<String, String>> {
-    let own = match caller(db, &call.session, factory)? {
-        Ok((_, trigger)) => trigger,
+    let (own, journal) = match caller(db, &call.session, factory)? {
+        Ok(caller) => (caller.trigger, caller.journal),
         Err(why) => return Ok(Err(why)),
     };
     let arguments = &call.arguments;
     let text = |name: &str| arguments[name].as_str();
     let trigger = match text("trigger") {
-        None => own,
-        Some(other) if other == own => own,
+        None => journal,
+        Some(other) if other == own || other == journal => other.to_owned(),
         Some(other)
             if factory.triggers[&own]
                 .value
@@ -764,11 +949,11 @@ pub fn entries(
     };
     let last = last.unwrap_or(READ_DEFAULT).clamp(1, READ_MAX);
     let mut found = db
-        .prepare(
-            "SELECT id, kind, body, task, runner, written FROM journal_entries
+        .prepare(&format!(
+            "SELECT id, kind, body, task, runner, written, {COUNT} FROM journal_entries
              WHERE trigger = ?1 AND (?2 IS NULL OR kind = ?2) AND (?3 IS NULL OR at >= ?3)
-             ORDER BY seq IS NULL DESC, seq DESC, rowid DESC LIMIT ?4",
-        )?
+             ORDER BY seq IS NULL DESC, seq DESC, rowid DESC LIMIT ?4"
+        ))?
         .query_map(params![trigger, kind, since, last], |row| {
             let body: String = row.get(2)?;
             Ok(json!({
@@ -778,6 +963,7 @@ pub fn entries(
                 "task": row.get::<_, String>(3)?,
                 "runner": row.get::<_, Option<String>>(4)?,
                 "written": row.get::<_, String>(5)?,
+                "count": row.get::<_, i64>(6)?,
             }))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -900,7 +1086,7 @@ pub fn page(
 ) -> rusqlite::Result<Value> {
     let rows: Vec<(Value, i64)> = db
         .prepare(&format!(
-            "SELECT id, kind, body, task, runner, written, seq, {TASK_ID}, rowid
+            "SELECT id, kind, body, task, runner, written, seq, {TASK_ID}, rowid, {COUNT}
              FROM journal_entries
              WHERE trigger = ?1 AND (?2 IS NULL OR kind = ?2)
                AND (?3 IS NULL OR (?3 >= 0 AND seq < ?3)
@@ -920,7 +1106,9 @@ pub fn page(
                     "task": row.get::<_, String>(3)?,
                     "runner": row.get::<_, Option<String>>(4)?,
                     "written": row.get::<_, String>(5)?,
+                    "seq": row.get::<_, Option<i64>>(6)?,
                     "task_id": row.get::<_, Option<i64>>(7)?,
+                    "count": row.get::<_, i64>(9)?,
                 }),
                 seq,
             ))
@@ -1760,6 +1948,58 @@ mod tests {
         let mut expected: Vec<Value> = (0..=PAGE).rev().map(|n| json!({ "own": n })).collect();
         expected.extend((0..3).rev().map(|n| json!({ "n": n })));
         assert_eq!(seen, expected);
+    }
+
+    #[test]
+    fn a_runs_own_entry_moves_the_revision_before_the_log_carries_it_back() {
+        let factory = factory();
+        let mut db = runner("daily");
+        let revision = |db: &Connection| -> i64 {
+            db.query_row("SELECT value FROM revision", [], |row| row.get(0))
+                .unwrap()
+        };
+        let before = revision(&db);
+        own(
+            &mut db,
+            &factory,
+            "journal_append",
+            json!({ "kind": "said", "body": "Sent the report." }),
+        );
+        assert!(revision(&db) > before);
+    }
+
+    #[test]
+    fn an_entry_read_from_the_log_moves_the_revision_on_another_runner_and_on_its_writer() {
+        let factory = factory();
+        let revision = |db: &Connection| -> i64 {
+            db.query_row("SELECT value FROM revision", [], |row| row.get(0))
+                .unwrap()
+        };
+        let mut writer = runner("daily");
+        let said = own(
+            &mut writer,
+            &factory,
+            "journal_append",
+            json!({ "kind": "said", "body": "Sent the report." }),
+        );
+        let mut other = runner("daily");
+        let mut viewer = crate::state::memory();
+        let before = [revision(&writer), revision(&other), revision(&viewer)];
+
+        for db in [&mut writer, &mut other, &mut viewer] {
+            fold(db, std::slice::from_ref(&said));
+        }
+
+        // The inbox row `record` writes in the same transaction moves it.
+        let after = [revision(&writer), revision(&other), revision(&viewer)];
+        assert!(
+            before.iter().zip(&after).all(|(b, a)| a > b),
+            "{before:?} {after:?}"
+        );
+        let seq: Option<i64> = writer
+            .query_row("SELECT seq FROM journal_entries", [], |row| row.get(0))
+            .unwrap();
+        assert!(seq.is_some());
     }
 
     #[test]

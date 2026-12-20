@@ -13,8 +13,8 @@ export const ENDED = ["done", "failed", "dropped"];
 export const actsOf = (taskState) => (taskState === "blocked" ? ["resume", "cancel"] : ["failed", "dropped"].includes(taskState) ? ["revive"] : taskState === "done" ? [] : ["cancel"]);
 
 // `armed`: a cancel or revive armed by its first tap, until the second tap or ARM_MS: { task, act, at,
-// timer }. `busy`: the task whose action is in flight. `notices`: each task's last action note.
-// `drafts`: each task's unsent Say text, which outlives the page.
+// timer }. `busy`: the task whose action is in flight, and `doing` that action. `notices`: each
+// task's last action note. `drafts`: each task's unsent Say text, which outlives the page.
 const EMPTY = () => ({ armed: null, busy: null, notices: new Map(), drafts: new Map() });
 export const acts = store(EMPTY());
 const change = (part) => acts.set({ ...acts.get(), ...part });
@@ -56,7 +56,7 @@ export function pressTask(task, act, { generation, revision, body }) {
 }
 
 export async function writeTask(task, act, body) {
-  change({ busy: task });
+  change({ busy: task, doing: act });
   let reply;
   try {
     reply = await post(`/api/tasks/${task}/${act}`, body);

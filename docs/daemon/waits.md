@@ -316,9 +316,11 @@ wait that is asked or set again clears all three. The reason is one of:
 
 ## Done and checks
 
-A task owns a pull request when its `open-pr` opened it, when one of its waits named it, when an
-event it kept or that woke it comes from a pull request on its branch, or when its key names one:
-a pull request event created it, or `priory adopt` parked it on one. One the task opened, one on
+A task owns a pull request when its `open-pr` opened it, when one of its `checks` or `review`
+waits named it, even a withdrawn one, when an event it kept or that woke it comes from a pull
+request on its branch, or when its key names one: a pull request event created it, or
+`priory adopt` parked it on one. A `pull_request` wait names a pull request the task waits on, such
+as another task's, so it gives no ownership for the gate. One the task opened, one on
 its branch, or its key comes first while an event reads it open, so a task whose work moved to a
 new pull request owns that one. A waited one never jumps ahead, since a task may wait on another
 task's pull request. Then an opened one comes first, then a waited one, then the latest from its

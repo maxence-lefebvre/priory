@@ -4,13 +4,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use herdr_bus::{Message, Output, Seq, Stored, Timestamp};
+use herdr_bus::{Message, Output, Seq, Stored, Timestamp, Uuid};
 use postgres::{Client, Config, Row};
+use std::collections::HashSet;
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use super::compact::JOURNAL_TYPES;
 use super::sql::SCHEMA;
-use super::{Compact, Delivery, Log, NO_ANSWER, Result, Unreachable};
+use super::{Compact, Delivery, Log, NO_ANSWER, Recent, Result, Unreachable};
 
 /// The Postgres client, for the tests that set up the database a log lives in.
 pub use postgres as client;
@@ -24,6 +25,8 @@ pub struct Postgres {
     client: Mutex<Option<Client>>,
     /// Set while a call runs, and left set by one that outlived its timeout until it ends.
     busy: Arc<AtomicBool>,
+    /// A hash of the URL, the same for every handle on this database and schema.
+    identity: String,
 }
 
 /// What a call fails with on its own thread.
@@ -36,6 +39,12 @@ impl Postgres {
     /// connects.
     pub fn connect(url: &str, timeout: Duration, restricted: bool) -> Result<Self> {
         let mut config: Config = url.parse()?;
+        let identity = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::hash::DefaultHasher::new();
+            url.hash(&mut hasher);
+            format!("postgres:{:x}", hasher.finish())
+        };
         // A session whose link hangs mid-transaction ends after the timeout too, so it frees the
         // publish lock rather than stall every other publisher on the log.
         let options = format!(
@@ -57,6 +66,7 @@ impl Postgres {
             restricted,
             client: Mutex::new(None),
             busy: Arc::new(AtomicBool::new(false)),
+            identity,
         };
         match log.run(|_| Ok(())) {
             Err(error) if !super::unreachable(&*error) => Err(error),
@@ -326,6 +336,74 @@ impl Log for Postgres {
                 (row.get("consumer"), u64::try_from(past).unwrap_or_default())
             })
             .collect())
+    }
+
+    /// Filters on the type in SQL, so only rows of `kind` cross the link.
+    fn recent(
+        &self,
+        output: &str,
+        kind: &str,
+        after: Option<Seq>,
+        depth: usize,
+        since: Timestamp,
+    ) -> Result<Recent> {
+        let (output, kind) = (output.to_owned(), kind.to_owned());
+        let (after, depth) = (after.map_or(0, |seq| seq.0), i64::try_from(depth)?);
+        let (passed, newest, rows) = self.run(move |client| {
+            let window = "SELECT * FROM priory_log_messages
+                 WHERE output = $1 AND seq > $2 AND seq <= $3 AND published >= $4
+                 ORDER BY seq DESC LIMIT $5";
+            let top = client.query_one(
+                "SELECT max(seq) AS newest FROM priory_log_messages WHERE output = $1",
+                &[&output],
+            )?;
+            let top: i64 = top.get::<_, Option<i64>>("newest").unwrap_or(0);
+            let passed = client.query_one(
+                &format!("SELECT count(*) AS passed, max(seq) AS newest FROM ({window}) w"),
+                &[&output, &after, &top, &since, &depth],
+            )?;
+            let rows = client.query(
+                &format!(
+                    "SELECT * FROM (SELECT w.*, row_number() OVER (ORDER BY seq DESC) - 1 AS depth
+                     FROM ({window}) w) d WHERE (message::jsonb ->> 'type') = $6 ORDER BY seq"
+                ),
+                &[&output, &after, &top, &since, &depth, &kind],
+            )?;
+            let newest: Option<i64> = passed.get("newest");
+            Ok((passed.get::<_, i64>("passed"), newest, rows))
+        })?;
+        let mut messages = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let depth: i64 = row.get("depth");
+            // `read` reports a row that does not parse; a listing only leaves it out.
+            if let Ok(stored) = stored(row) {
+                messages.push((stored, usize::try_from(depth)?));
+            }
+        }
+        Ok(Recent {
+            messages,
+            passed: usize::try_from(passed)?,
+            newest: newest.map(Seq).or((after > 0).then_some(Seq(after))),
+        })
+    }
+
+    fn holds(&self, output: &str, ids: &[Uuid], after: Seq) -> Result<HashSet<Uuid>> {
+        let output = output.to_owned();
+        let ids: Vec<String> = ids.iter().map(Uuid::to_string).collect();
+        let rows = self.run(move |client| {
+            Ok(client.query(
+                "SELECT id FROM priory_log_messages WHERE output = $1 AND id = ANY($2) AND seq > $3",
+                &[&output, &ids, &after.0],
+            )?)
+        })?;
+        Ok(rows
+            .iter()
+            .filter_map(|row| row.get::<_, String>("id").parse().ok())
+            .collect())
+    }
+
+    fn identity(&self) -> Option<String> {
+        Some(self.identity.clone())
     }
 }
 

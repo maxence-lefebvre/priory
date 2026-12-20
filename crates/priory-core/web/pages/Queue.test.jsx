@@ -44,7 +44,8 @@ const RUNNING = [
   { run: 31, task: 3, key: "linear:ENG-3", title: "Fix the flaky checkout test", band: "today", step: "build", agent: "claude", runner: "desk", started: SINCE },
   { run: 32, task: 4, key: "linear:ENG-4", title: null, band: "later", step: "plan", agent: "claude", runner: null, started: SINCE },
 ];
-const head = (name, label, count, open = true) => `<section class="qsec" id="queue-${name}"><h2 class="qhead"><button type="button" aria-expanded="${open}" aria-controls="queue-${name}-body"><svg[^>]*><path d="${open ? "m6 9 6 6 6-6" : "m9 18 6-6-6-6"}"></path></svg>${label}<span class="num">${count}</span></button>`;
+// One chevron in either state: app.css turns it down while its section is open.
+const head = (name, label, count, open = true) => `<section class="qsec" id="queue-${name}"><h2 class="qhead"><button type="button" aria-expanded="${open}" aria-controls="queue-${name}-body"><svg[^>]*><path d="m9 18 6-6-6-6"></path></svg>${label}<span class="num">${count}</span></button>`;
 
 test("the Queue draws its sections in order, with Up next, lane caps, bands and Move menus as before", (t) => {
   const html = draw(t, QueueList, { href: "/queue", data: { [K("queue")]: QUEUE } });

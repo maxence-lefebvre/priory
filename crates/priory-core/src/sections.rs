@@ -378,7 +378,8 @@ pub(crate) fn pick(
     let found = tx
         .query_row(
             "SELECT reports.task, reports.revision, reports.report, tasks.state,
-               coalesce(report_writes.revision, reports.revision)
+               coalesce(report_writes.revision, reports.revision),
+               json_extract(tasks.labels, '$.abbot')
              FROM reports JOIN tasks ON tasks.id = reports.task
              LEFT JOIN report_writes ON report_writes.task = reports.task
              WHERE EXISTS (SELECT 1 FROM json_each(reports.report, '$.sections') AS section,
@@ -393,11 +394,12 @@ pub(crate) fn pick(
                     row.get::<_, String>(2)?,
                     row.get::<_, String>(3)?,
                     row.get::<_, i64>(4)?,
+                    row.get::<_, Option<String>>(5)?,
                 ))
             },
         )
         .optional()?;
-    let Some((task, revision, text, state, written)) = found else {
+    let Some((task, revision, text, state, written, owner)) = found else {
         return Ok(Err(format!("no report has the pick {}", choice.pick)));
     };
     let mut report: Report = serde_json::from_str(&text).expect("a stored report parses");
@@ -451,7 +453,9 @@ pub(crate) fn pick(
     match pick.requests.get(&choice.option) {
         _ if pick.asks.contains_key(&choice.option) => {}
         Some(request) => {
-            if let Err(error) = priory_intake::request::check(factory, request) {
+            if let Err(error) = abbot_label(request, owner.as_deref())
+                .and_then(|()| priory_intake::request::check(factory, request))
+            {
                 return Ok(Err(format!("pick {}: {error}", pick.id)));
             }
             // The agent was told to apply the first choice, and may still be at it.
@@ -731,6 +735,30 @@ pub(crate) fn comment(
     )?;
     tx.commit()?;
     Ok(Ok(done))
+}
+
+/// Refuses a request whose `abbot` label is not `owner`, the abbot of the report's own task, so a
+/// report puts tasks on its own abbot's page only.
+fn abbot_label(
+    request: &priory_intake::request::Request,
+    owner: Option<&str>,
+) -> Result<(), String> {
+    let labels = priory_intake::request::labels(request.labels())?;
+    let Some(asked) = labels.get(priory_factory::abbots::LABEL) else {
+        return Ok(());
+    };
+    if Some(asked.as_str()) == owner {
+        return Ok(());
+    }
+    let label = priory_factory::abbots::LABEL;
+    Err(match owner {
+        Some(owner) => format!(
+            "its request sets {label}={asked}, but this report's task belongs to the abbot {owner}"
+        ),
+        None => {
+            format!("its request sets {label}={asked}, but this report's task belongs to no abbot")
+        }
+    })
 }
 
 /// Publishes the pending dispatch of `only`, or every one, under its pick's id, so publishing one

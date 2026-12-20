@@ -126,10 +126,12 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
 }
 
 /// The pull request the task owns: the latest one of its stack, else the latest one its actions
-/// opened, else the one its latest wait named, else the latest one opened from its branch, else its
-/// key when a pull request event created it. One the task made, by its stack, an action, its branch
-/// or its key, comes first while an event reads it open: a wait may name another task's pull
-/// request. A review request's task reviews the pull request and does not own it.
+/// opened, else the one its latest checks or review wait named, withdrawn or not, else the latest
+/// one opened from its branch, else its key when a pull request event created it. A pull_request
+/// wait names one the task waits on, not one it made, so it confers nothing. One the task made, by
+/// its stack, an action, its branch or its key, comes first while an event reads it open: a wait
+/// may name another task's pull request. A review request's task reviews the pull request and does
+/// not own it.
 pub(crate) fn pull_request(tx: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
     tx.query_row(&pull_request_sql(), params![task, CLOSED], |row| row.get(0))
         .optional()
@@ -145,7 +147,7 @@ pub(super) fn pull_request_sql() -> String {
              WHERE task = ?1 AND pull_request IS NOT NULL
            UNION ALL
            SELECT resource, 2, id FROM waits
-             WHERE task = ?1 AND kind IN ('pull_request', 'checks', 'review')
+             WHERE task = ?1 AND kind IN ('checks', 'review')
            UNION ALL
            SELECT 'github:' || json_extract(inbox.data, '$.repo') || '#' || json_extract(inbox.data, '$.pull_request'), 1, inbox.seq
              FROM inbox JOIN tasks ON tasks.id = inbox.task
@@ -221,6 +223,22 @@ pub(super) fn stopped(
     );
     crate::post::report(tx, "priory", &line)
         .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
+}
+
+/// Ends `task`, which no run started, at `done`, with `reason`.
+pub(crate) fn end_unstarted(
+    tx: &Transaction,
+    task: i64,
+    workflow: &str,
+    reason: &str,
+    factory: &Factory,
+) -> rusqlite::Result<()> {
+    enter(tx, task, workflow, "done", None, "", factory)?;
+    tx.execute(
+        "UPDATE tasks SET reason = ?2 WHERE id = ?1",
+        params![task, reason],
+    )
+    .map(drop)
 }
 
 /// Moves `task` to `target`: a step id, `done` or `stop`. `from` is the run whose result moved it,
@@ -380,7 +398,11 @@ pub(super) fn step_in(
             finish("moved")
         }
         Decider::Model => {
-            queue_first(tx, task, &entry_prompt(tx, task, step)?)?;
+            let mut prompt = entry_prompt(tx, task, step)?;
+            if let Some(tail) = crate::abbots::wakes::tail(tx, task, true)? {
+                prompt = format!("{prompt}\n{tail}");
+            }
+            queue_first(tx, task, &prompt)?;
             // An irreversible step starts a new run, whose start checks its approval. A debater's
             // process never carries into the next step, nor a process into or out of a detached
             // checkout, which runs elsewhere, nor into a step with other skills.

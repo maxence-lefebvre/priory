@@ -326,9 +326,43 @@ pub struct Bounded {
     pub seconds: f64,
 }
 
+/// Decides once whether a piece of work goes on to its last part or is cancelled before it.
+#[derive(Debug, Default)]
+pub struct Cancel(std::sync::atomic::AtomicU8);
+
+const GOING: u8 = 0;
+const COMMITTED: u8 = 1;
+const CANCELLED: u8 = 2;
+
+impl Cancel {
+    /// Whether `cancel` won, so the work must stop.
+    pub fn cancelled(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst) == CANCELLED
+    }
+
+    /// Claims the last part of the work: false once it is cancelled.
+    pub fn commit(&self) -> bool {
+        self.claim(COMMITTED)
+    }
+
+    /// Cancels the work: false once it claimed its last part.
+    pub fn cancel(&self) -> bool {
+        self.claim(CANCELLED)
+    }
+
+    fn claim(&self, state: u8) -> bool {
+        use std::sync::atomic::Ordering::SeqCst;
+        match self.0.compare_exchange(GOING, state, SeqCst, SeqCst) {
+            Ok(_) => true,
+            Err(now) => now == state,
+        }
+    }
+}
+
 /// Execs `argv` in `dir` in its own process group, with only `env` in its environment, writes
 /// `input` to its stdin then closes it, and reads both streams as they come. It kills the group
-/// once the script ends, at `timeout` counted from the start, or once a stream passes `cap` bytes.
+/// once the script ends, at `timeout` counted from the start, once a stream passes `cap` bytes, or
+/// once `cancel` is cancelled, which ends it as `Ended::Signal`.
 pub fn run_bounded(
     argv: &[String],
     env: &[(String, std::ffi::OsString)],
@@ -336,6 +370,7 @@ pub fn run_bounded(
     input: &[u8],
     timeout: Duration,
     cap: usize,
+    cancel: &Cancel,
 ) -> Bounded {
     use std::io::Write;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -428,6 +463,10 @@ pub fn run_bounded(
                 let _ = end_group(&mut child);
                 break Some(Ended::TimedOut);
             }
+            Ok(None) if cancel.cancelled() => {
+                let _ = end_group(&mut child);
+                break Some(Ended::Signal);
+            }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(error) => break Some(cannot_wait(error)),
         }
@@ -502,7 +541,15 @@ mod tests {
         let dir = std::env::temp_dir();
         let argv = ["sh", "-c", "sleep 30 & echo $!"].map(str::to_owned);
         let env = [("PATH".to_owned(), std::env::var_os("PATH").unwrap())];
-        let bounded = run_bounded(&argv, &env, &dir, b"", Duration::from_secs(20), 1 << 10);
+        let bounded = run_bounded(
+            &argv,
+            &env,
+            &dir,
+            b"",
+            Duration::from_secs(20),
+            1 << 10,
+            &Cancel::default(),
+        );
         assert_eq!(bounded.ended, Ended::Exit(0));
         let background = String::from_utf8(bounded.stdout).unwrap();
         assert!(gone(background.trim()), "sleep {background} still runs");

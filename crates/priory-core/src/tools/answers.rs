@@ -246,6 +246,10 @@ pub(crate) fn answer_in(
     if let Some(applied) = crate::gates::answered(tx, trace, answer, &options)? {
         return Ok(applied);
     }
+    if let Some(applied) = crate::abbots::caps::answered(tx, answer.ask, &answer.text, &answer.by)?
+    {
+        return Ok(applied);
+    }
     let hold = crate::hold::of_ask(tx, answer.ask)?;
     let noted = answer
         .text

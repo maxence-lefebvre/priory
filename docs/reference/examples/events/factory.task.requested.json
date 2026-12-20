@@ -6,6 +6,7 @@
   "data": {
     "workflow": "implement",
     "key": "github:acme/widgets#42",
+    "subjects": ["github:acme/widgets#42"],
     "band": "today",
     "lane": "core/intake",
     "trigger": "agent-label",

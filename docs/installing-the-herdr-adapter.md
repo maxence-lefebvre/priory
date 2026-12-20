@@ -10,6 +10,8 @@ left. [How the Herdr commands work](adapters/herdr.md) explains what each comman
 - `hc` and Python 3 on the machine that runs the daemon, with `hc` on the daemon's `PATH`.
 - A clone of this repository, or the `priory-herdr.tar.gz` of a release, which holds
   `herdr/attach` and `herdr/deliver`.
+- If this machine has panels or layouts from an earlier release, follow
+  [Remove an earlier install](#remove-an-earlier-install) first.
 
 ## 1. Put the commands in the factory folder
 
@@ -37,7 +39,7 @@ This step is optional.
 4. Restart the daemon, and run `priory check`.
 
 The next run of a flagged step opens a kept hc terminal in a tab named `task-<task>` of that space.
-The terminal runs the tmux command that `priory attach --run <run> --read-only --print` prints.
+The terminal runs the tmux command that `priory attach <task> --read-only --follow --print` prints.
 [Opening runs in Herdr](adapters/herdr.md#opening-runs-in-herdr) says what the script does and how
 it fails.
 

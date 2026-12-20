@@ -108,8 +108,10 @@ The view sets two attributes on `<html>`:
   over `--scrim`, which dims and disables everything behind it.
 - **Sizes:** `--rail` (72 px) and `--drawer` (640 px) on wide screens, `--chip` (34 px) for views
   and chips, `--answer-bar` (64 px) for the sticky answer bar, `--measure` (68ch) for Markdown.
-- **Motion:** `--dur-1` to `--dur-3` with `--ease-out` and `--ease-in`, all zero under
-  `prefers-reduced-motion`.
+- **Motion:** `--dur-1` (100 ms), `--dur-2` (160 ms) and `--dur-3` (200 ms), with `--ease-out` for
+  what enters and `--ease-in` for what leaves. `--dur-wash` (1.2 s) fades a new row, and
+  `--busy-delay` (300 ms) passes before a pending button shows its ring. The durations and the
+  wash are zero under `prefers-reduced-motion`. [Motion](#motion) says which change takes which.
 
 ### Type scale
 
@@ -1560,6 +1562,70 @@ like the task page.
 ![The Journals list on a phone.](docs/images/web-view-journals-390-light.png)
 ![A trigger's entries on a phone in dark mode.](docs/images/web-view-journal-390-dark.png)
 
+### Abbot panel
+
+An [abbot](docs/design/abbots.md) gets a page at `/abbots/ID`. It only reads: a row opens the ask
+or the task, as the Desk's rows do. Each abbot has an item on the rail under the view's panels,
+its face and its name, and a row under More on a phone. Its pages are at most 960 px wide, like
+the task page.
+
+- **Order**: the person's own, saved on the server for every device, so each of them draws the
+  same rail and More list. A new abbot joins at the end, in factory order.
+  - On the rail, a press held 150 ms and then moved lifts an abbot, and it follows the pointer with
+    `--shadow-sheet` and a `--line` edge. A 2 px `--action` line shows where it lands. Releasing
+    saves at once, and Escape puts it back. A release with no move opens the abbot, however
+    long the press.
+  - Alt+Up and Alt+Down move the focused abbot one place. Plain arrow keys keep moving the focus.
+    The live region says "NAME moved to position N of M."
+  - On a phone, More's Abbots list has a caption head, "Abbots", with an "Edit order" ghost
+    button. It turns each row's chevron into up and down buttons, 44 px each, labelled "Move NAME
+    up" and "Move NAME down". The first row's up and the last row's down are disabled. "Done" saves.
+- **Face**: the avatar, 40 px on the page and 24 px on the rail, in a square with `--radius-md`.
+  The image comes through the token's fetch, since an `img` request carries no token. A missing
+  or unread avatar draws the name's first letter on `--raised`.
+- **Header**: the face, the name at `--type-page`, "1 needs you" in `--count`, or "Nothing needs
+  you" in `--text-2`, the state line, and the description in `--text-2`.
+- **State line**: an 8 px dot, then the state in `--text-2`: "Asleep" with a `--tile-muted`
+  dot; "Awake", or "Awake, thinking about your message" while the person's message is the
+  newest, with a `--tile-live` dot; "Paused by its breaker. Answer its ask", the link opening
+  the breaker's ask, or "Capped: it spent its day.", each with a `--tile-warn` dot; "Retired. A
+  message still wakes it."
+- **Switch**: a Control room and Conversation segmented control under the header. The browser
+  keeps the last pick in local storage. A browser that refuses storage keeps it for the page.
+  It is a `radiogroup` with one tab stop, the checked option. The arrow keys move the choice and
+  the focus, wrapping at the ends, and Home and End go to the first and last option.
+- **Control room**: three sections, each a caption head in `--text-2`.
+  **Needs you** draws the Desk's rows for the abbot's open asks and stopped items, with their acts.
+  **Closed this week** lists its items done or dropped in the last 7 days, newest first, at most 5,
+  with "N more" in `--text-3`. **Watching** lists the triggers it owns: an icon for the source, the
+  name in mono, a link to its journal when it has one, the source, the next firing at the right,
+  and when it fires.
+- **Conversation**: the notes its wakes wrote with `note`, the `said` entries of its journal
+  `abbot-ID`, and its open asks, as messages, oldest first: the face, then a bubble on
+  `--surface` with a `--line` edge, "NAME · time · task N" in `--text-3`, and the text. An open
+  ask's bubble has a `--count` edge and its heading, with its options as the Desk's option
+  buttons when they fit, else Answer…. A note whose body is an object shows its `text` or
+  `summary` field. Its text is a text child, never HTML or Markdown. The person's messages sit on
+  the right, a bubble on `--raised` with no face and "You · time". A message this page sent shows
+  at once, marked "Sending", then "Sent, waiting for the factory to read it" until its `heard`
+  entry arrives. A failed one has a `--danger-text` edge, "Not sent: WHY. Your text is kept.",
+  and Retry. The newest message stays in view, unless the person scrolled up.
+- **Message box**: at the page's foot on `--bar`, above the tab bar on a phone, a textarea of two
+  lines and a Send button, each at least 44 px tall. Enter sends and Shift+Enter adds a line,
+  except on a touch screen, where Enter adds a line and Send sends. The draft is kept per abbot
+  while the person moves between pages. The viewport resizes with the phone's keyboard, so the
+  box stays above it.
+
+| State | What it shows |
+| ----- | ------------- |
+| Empty section | "Nothing needs you. Its asks and stopped items land here.", "Nothing closed in the last 7 days." or "It owns no trigger yet." |
+| Empty conversation | "NAME has said nothing yet. Write below to start.", with the message box |
+| Unknown abbot | "No abbot named ID. An abbot is a file under abbots/ in the factory." |
+| Loading, offline, error | As on every page, with "this abbot". |
+
+The budget meter, the workers and the wakes of the design note's panel come with the slices that
+serve them.
+
 ### Runbooks page
 
 The Runbooks page walks a person through shipping each going [batch](#batch-page-and-lane-graph):
@@ -1656,14 +1722,27 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
 
 ### Motion
 
-Motion shows what changed after a person acts. Nothing moves on its own except the dot of a live
-run.
+Motion shows what the person's own act changed, in 200 ms or less. Nothing moves on its own
+except the dot of a live run and the ring of a request that runs. Under `prefers-reduced-motion`
+every duration is zero, so each change below happens in place.
 
-- A new row gets an `--action-soft` background that fades out over 1.2 s. With reduced motion it
-  keeps a small dot until the person scrolls past it.
-- Sheets slide up with `--dur-3`. With reduced motion they appear in place.
-- Never animate the height of a list that updates live. Insert rows without moving the row under
-  the person's thumb: if they scrolled, keep their position and show "3 new" at the top instead.
+| Change | Motion |
+| --- | --- |
+| A sheet opens on a phone | It rises from the bottom edge with `--dur-3` and `--ease-out`, and its scrim fades in with it. |
+| A sheet closes on a phone | It goes back down with `--dur-2` and `--ease-in`, and still shows what it held. |
+| A sheet opens from 600 px | It fades in and rises 8 px with `--dur-2`. It fades out with `--dur-1`. |
+| A button's request runs | The pressed button keeps its label at full strength, and the others turn `--text-3` with `--dur-1`. After `--busy-delay` the pressed button shows a turning ring, so a quick request shows none. The other cells of its row dim to 55%. |
+| The person reads, releases or marks done a Desk row | The focus moves to the next row, else the previous row, else the Desk heading. The row folds away with `--dur-2` and `--ease-in` as they press, since the live read can drop it before the answer lands. It stays folded and takes no press until a read no longer lists it, and comes back with its note if the request fails. A row a read still lists after 10 s comes back with a note that says so. A table row fades instead. |
+| A refresh adds a row to the Desk | The row's background fades from `--action-soft` over `--dur-wash`. Only a view drawn for a second washes its new rows, so a first draw, a page change or a switch of views washes nothing. |
+| The person lifts or drops an abbot on the rail | It lifts with `--dur-2` and `--ease-out`, and settles into its place with the same. With reduced motion it jumps to its place. |
+| A Queue section opens | Its chevron turns 90° with `--dur-1`, and its body fades in and drops 4 px with `--dur-2`. It closes at once. |
+| A count changes, the page changes, or a row leaves because someone else acted | No motion. |
+
+- A new journal entry takes the same wash. With reduced motion it keeps a small dot until the
+  person scrolls past it.
+- Never animate the height of a list that updates live. Only a row the person removed folds away.
+  Insert rows without moving the row under the person's thumb: if they scrolled, keep their
+  position and show "3 new" at the top instead.
 
 ## Touch and gestures
 

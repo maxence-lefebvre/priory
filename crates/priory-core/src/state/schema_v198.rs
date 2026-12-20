@@ -18,3 +18,113 @@ CREATE TABLE IF NOT EXISTS remote_task_posts (
     bumps!("remote_task_posts"),
     "PRAGMA user_version = 198;\n"
 );
+
+// Each entry an abbot's wake saw again, with how many more times than once. A side table, unlike
+// ADD COLUMN, runs again on a file the upgrade tests set back to an older version.
+pub(super) const SCHEMA_199: &str = "CREATE TABLE IF NOT EXISTS journal_counts (
+  entry TEXT PRIMARY KEY,
+  again INTEGER NOT NULL
+);
+PRAGMA user_version = 199;
+";
+
+// The newest entry each journal's digest covered, as the put's message said, and the newest entry
+// of its journal each wake's prompt was built after. The index finds an alert's triage entries.
+pub(super) const SCHEMA_200: &str = "CREATE TABLE IF NOT EXISTS journal_digests (
+  trigger TEXT PRIMARY KEY,
+  covers  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS wake_reads (
+  task INTEGER PRIMARY KEY,
+  seq  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS journal_triage_alerts
+  ON journal_entries (trigger, json_extract(body, '$.alert'))
+  WHERE kind = 'triage';
+PRAGMA user_version = 200;
+";
+
+// What an abbot's caps read: the trace by type and time, so a window's spend reads only its priced
+// records; the seven-day reading each time it changes, whose rise prices a percent of the week; the
+// rate last priced from them; each abbot's breaker, open until a person answers its ask; and the
+// desk line of each abbot whose percent caps hold nothing for want of a rate.
+pub(super) const SCHEMA_201: &str =
+    "CREATE INDEX IF NOT EXISTS trace_by_type_time ON trace (type, time);
+CREATE TABLE IF NOT EXISTS usage_samples (
+  at        TEXT PRIMARY KEY,
+  used      REAL NOT NULL,
+  resets_at TEXT
+);
+CREATE TABLE IF NOT EXISTS abbot_rate (
+  id            INTEGER PRIMARY KEY CHECK (id = 1),
+  sample        TEXT NOT NULL,
+  usd_per_point REAL
+);
+CREATE TABLE IF NOT EXISTS abbot_breakers (
+  abbot         TEXT PRIMARY KEY,
+  tripped       TEXT NOT NULL,
+  ask           INTEGER NOT NULL,
+  offer         TEXT NOT NULL,
+  until         TEXT,
+  resumed_until TEXT
+);
+CREATE TABLE IF NOT EXISTS abbot_notices (
+  abbot TEXT PRIMARY KEY,
+  line  TEXT NOT NULL
+);
+PRAGMA user_version = 201;
+";
+
+// A file an early build of schema 201 wrote lacks the notices and the trace's index by type and
+// time. Its unused index by time alone stays, since an additive migration drops nothing.
+pub(super) const SCHEMA_202: &str =
+    "CREATE INDEX IF NOT EXISTS trace_by_type_time ON trace (type, time);
+CREATE TABLE IF NOT EXISTS abbot_notices (
+  abbot TEXT PRIMARY KEY,
+  line  TEXT NOT NULL
+);
+PRAGMA user_version = 202;
+";
+
+// Each abbot a person retired, as the newest `priory.abbot.set` on the log left it.
+pub(super) const SCHEMA_203: &str = "CREATE TABLE IF NOT EXISTS abbot_states (
+  abbot   TEXT PRIMARY KEY,
+  retired INTEGER NOT NULL,
+  at      TEXT NOT NULL,
+  message TEXT NOT NULL
+);
+PRAGMA user_version = 203;
+";
+
+// The tracker items each task here and each runner's claim is about, with the claim's workflow,
+// and how and when each claim's task ended, so a second request of one subject and workflow joins
+// or settles under any key.
+pub(super) const SCHEMA_204: &str = "CREATE TABLE IF NOT EXISTS task_subjects (
+  task    INTEGER NOT NULL,
+  subject TEXT NOT NULL,
+  PRIMARY KEY (task, subject)
+);
+CREATE INDEX IF NOT EXISTS task_subjects_by_subject ON task_subjects (subject);
+CREATE TABLE IF NOT EXISTS claim_subjects (
+  key      TEXT NOT NULL,
+  subject  TEXT NOT NULL,
+  workflow TEXT,
+  PRIMARY KEY (key, subject)
+);
+CREATE INDEX IF NOT EXISTS claim_subjects_by_subject ON claim_subjects (subject);
+CREATE TABLE IF NOT EXISTS claim_ends (
+  key        TEXT PRIMARY KEY,
+  outcome    TEXT NOT NULL,
+  decided_by TEXT,
+  ended      TEXT
+);
+PRAGMA user_version = 204;
+";
+
+// The order each person keeps the abbots in, as a JSON list of ids.
+pub(super) const SCHEMA_205: &str = "CREATE TABLE IF NOT EXISTS abbot_orders (
+  person TEXT PRIMARY KEY,
+  ids    TEXT NOT NULL
+);
+PRAGMA user_version = 205;
+";

@@ -160,11 +160,30 @@ pub(crate) fn call(
     )?;
     let mut kill = None;
     let stored = match call.tool.as_str() {
-        "result" => match result(&tx, &run, &call.arguments, factory, head, Some(kit))? {
-            Ok(stored) => crate::consult::answer(&tx, run.task, run.id, &call.arguments, trace)?
-                .map(|()| stored),
-            Err(refused) => Err(refused),
-        },
+        "result" => {
+            let arguments = crate::abbots::wakes::heard(
+                &tx,
+                run.task,
+                (&run.workflow, &run.step),
+                &call.arguments,
+                factory,
+            )?;
+            match result(&tx, &run, &arguments, factory, head, Some(kit))? {
+                Ok(stored) => {
+                    crate::abbots::wakes::triaged(
+                        &tx,
+                        run.task,
+                        &run.workflow,
+                        &run.step,
+                        &arguments,
+                        trace,
+                    )?;
+                    crate::consult::answer(&tx, run.task, run.id, &arguments, trace)?
+                        .map(|()| stored)
+                }
+                Err(refused) => Err(refused),
+            }
+        }
         "ask" => ask(&tx, &run, &call.arguments, trace, head)?,
         "consult" => {
             let asker = crate::consult::Asker {

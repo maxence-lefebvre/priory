@@ -73,6 +73,28 @@ A claim of a request that came before the key's last winning claim never wins, s
 reads the log late does not start a finished task over. Another request of the key that arrived
 while the claim was pending goes to the winner's task.
 
+A claim carries its request's `subjects`, the tracker items the task is about (see
+[Subjects](../intake/task-requests.md#subjects)), and every runner records them with the key. While
+a claim of one key holds a subject and its task has not ended, a request of another key about that
+subject, in the same workflow, joins that task:
+
+- the runner that holds the subject routes the request into its task, and says so on the log as
+  it does for a request it serves itself;
+- every other runner records it as `elsewhere`, with the reason
+  `waiting: linear:ENG-7 is active as cli:ENG-7`;
+- when the two requests' claims cross on the log, the later one loses. The runner with the first
+  one's task routes the later request into it once, however many runners claimed it, and every
+  other runner records it as waiting;
+- while the intake model still decides the first request, the later one waits. The holder routes
+  it into the first request's task as it creates that task.
+
+A request that waits and that no runner joined, because the holder's task had just ended or the
+intake model dropped the first request, goes back to the requests that wait for a claim once the
+holding claim's hold is `ended`. Every runner then offers it again, as a fresh request.
+
+A claim without `subjects`, as an older build sends, never loses by subject. Upgrade every runner
+together, or an older one can start a task a newer one refused.
+
 A keep-busy pick names the runner that picked it, and only that runner claims its key.
 [runs.md](runs.md#several-runners-and-one-pool) explains how runners share a pool.
 
@@ -168,6 +190,12 @@ The owner publishes each task's hold, with the task's generation, whenever eithe
 | `waiting` | queued or ready, and no run of it ever started | yes, once its runner's lease ends |
 | `kept` | running, blocked, held, or asleep on an ask or a wait, or given by a person and not yet held by its new owner | only when a person gives it |
 | `ended` | done, failed or dropped | no |
+
+An `ended` hold also says how the task ended, in `outcome`: `done`, `failed`, `workflow` when its
+workflow dropped it, `person` when a person dropped it with `priory cancel` or a hold's drop, or
+`moved` when another runner took its key. Its `by` says who decided: `person`, or the workflow and
+step. Every runner keeps the last outcome of each key, so a later pick of the same subject and
+workflow settles on any runner (see [Subjects](../intake/task-requests.md#subjects)).
 
 Each daemon publishes `priory.runner.alive` once a minute. A runner's lease ends 30 minutes after
 its last alive message. Lease times compare message times in log order, never a reader's clock, so

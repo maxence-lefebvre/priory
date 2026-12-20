@@ -22,6 +22,7 @@ first.
 | [`dreaming`](../examples/dreaming/README.md) | Each night, an agent reads the day's results and answers and proposes memories, which you accept or drop the next morning. A daily pull request moves accepted ones into your kit |
 | [`errors`](../examples/errors/README.md) | Every hour on workdays, the agent matches new error tracker issues to today's focus and recent merges, and files each match as an issue once you approve. The filed issues wait in a keep-busy pool |
 | [`morning-digest`](../examples/morning-digest/README.md) | On workday mornings, the agent posts the open asks, stuck tasks and yesterday's merges to your desk |
+| [`abbot`](../examples/abbot/README.md) | An abbot named Lookout watches an alerts channel on Slack and sweeps the desk at 08:00 on workdays. A small model triages each wake first, and its journal keeps a daily digest. Its panel in the web view lists what needs you, what it closed and when it runs next |
 | [`release-checklist`](../examples/release-checklist/README.md) | A runbook: you start a release with `priory add`, and each step asks you. Answering `run` at the test step runs `cargo test` once |
 | [`groom`](../examples/groom/README.md) | A `groom` label starts a task. The agent grades the ticket, writes the brief, and takes it to a pull request you review |
 | [`batches`](../examples/batches/README.md) | `priory batch add` hands several issues to a planner, which orders them. After you answer `go`, each issue becomes a task that starts once the ones it needs merged |

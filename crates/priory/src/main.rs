@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
+mod abbot;
 mod budget;
 mod bulk;
 mod claim;
@@ -133,6 +134,8 @@ fn main() -> ExitCode {
             listed(verb, args.map(|arg| arg.to_string_lossy().into_owned()).collect())
         }
         Some("wait") => wait(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
+        Some("abbot") => abbot::run(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
+        Some("abbots") => abbots(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("schedules") => {
             schedules(args.map(|arg| arg.to_string_lossy().into_owned()).collect())
         }
@@ -571,7 +574,9 @@ fn intake_pre(args: Vec<String>) -> ExitCode {
         })?;
         let request = intake::request_for(name, trigger, &source);
         let bands: Vec<String> = factory.bands().into_iter().map(str::to_owned).collect();
-        let decided = priory_intake::pre::decide(&factory.dir, &bands, name, pre, &source, request);
+        let cancel = priory_runtime::script::Cancel::default();
+        let decided =
+            priory_intake::pre::decide(&factory.dir, &bands, name, pre, &source, request, &cancel);
         let message = serde_json::to_value(&decided.message).expect("a message serializes");
         Ok(serde_json::json!({
             "outcome": if decided.dropped() {
@@ -3143,6 +3148,87 @@ fn print_asleep(asleep: &Value) {
     }
 }
 
+/// Lists each abbot with its items and automations: `priory abbots [DIR] [--json]`.
+fn abbots(mut args: Vec<String>) -> ExitCode {
+    let json = args
+        .iter()
+        .position(|arg| arg == "--json")
+        .map(|at| args.remove(at));
+    let dir = match &args[..] {
+        [] => factory::folder(None),
+        [dir] if !dir.starts_with("--") => PathBuf::from(dir),
+        _ => return usage(),
+    };
+    let Some(factory) = load(&dir) else {
+        return ExitCode::FAILURE;
+    };
+    let shown = intake::now().and_then(|now| {
+        let db = state::open()?;
+        let home = runtime::home();
+        let abbots = priory_core::abbots::Abbots::of(&factory);
+        let value = abbots
+            .list(&db, &home, now)
+            .map_err(|error| error.to_string())?;
+        match json {
+            Some(_) => state::emit(&value.to_string()),
+            None => {
+                let mut rows = value["abbots"].clone();
+                for row in rows.as_array_mut().into_iter().flatten() {
+                    let triggers: Vec<String> = row["automations"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|automation| match automation["next"].as_str() {
+                            Some(next) => format!(
+                                "{} ({next})",
+                                automation["trigger"].as_str().unwrap_or_default()
+                            ),
+                            None => automation["trigger"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .to_owned(),
+                        })
+                        .collect();
+                    row["automations"] = serde_json::json!(triggers.join(", "));
+                    row["closed"] = row["closed_count"].clone();
+                    let spend = &row["spend"];
+                    let dollars =
+                        |value: &serde_json::Value| value.as_f64().map(|v| format!("${v:.2}"));
+                    let spent = match (dollars(&spend["today"]), dollars(&spend["day"])) {
+                        (Some(today), Some(day)) => format!("{today} of {day}"),
+                        (Some(today), None) => today,
+                        _ => "-".to_owned(),
+                    };
+                    row["spend"] = serde_json::json!(spent);
+                }
+                listing::print(
+                    &[
+                        "id",
+                        "name",
+                        "lane",
+                        "state",
+                        "spend",
+                        "needs",
+                        "closed",
+                        "automations",
+                    ],
+                    &rows,
+                );
+                let unpriced = value["abbots"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|abbot| abbot["spend"]["unpriced"] == true);
+                if unpriced {
+                    state::emit(&format!("caps: {}", priory_core::abbots::UNPRICED));
+                }
+            }
+        }
+        Ok(())
+    });
+    exit("abbots", shown)
+}
+
 /// Lists each schedule trigger with its next firing: `priory schedules [DIR] [--json]`.
 fn schedules(mut args: Vec<String>) -> ExitCode {
     let json = args
@@ -3594,6 +3680,10 @@ fn add(args: Vec<String>) -> ExitCode {
     let Some((dir, add)) = request::parse_add(args) else {
         return usage();
     };
+    // The daemon reads which run sent it from the process, so an abbot's worker carries its label.
+    if let Some(marker) = priory_runtime::peer::run_marker() {
+        return add_from_run(&add, &marker);
+    }
     let Some(factory) = load(&dir) else {
         return ExitCode::FAILURE;
     };
@@ -3617,6 +3707,39 @@ fn add(args: Vec<String>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `priory add` inside a run: the daemon publishes it, and refuses it when it cannot tell the run.
+/// The line names `marker`, which off Linux is all the daemon can know of the run.
+fn add_from_run(add: &request::Add, marker: &str) -> ExitCode {
+    let line = serde_json::json!({ "add": add, "run": marker }).to_string();
+    let replied = runtime::call_for_run(&runtime::home(), &line, runtime::REPLY)
+        .and_then(|reply| {
+            serde_json::from_str::<Result<String, String>>(&reply)
+                .map_err(|_| format!("the daemon answered {reply}"))?
+        })
+        .and_then(|reply| {
+            serde_json::from_str::<serde_json::Value>(&reply)
+                .map_err(|_| format!("the daemon answered {reply}"))
+        });
+    let reply = match replied {
+        Ok(reply) => reply,
+        Err(error) => {
+            eprintln!("priory add: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    for (field, prefix) in [("warning", "warning: "), ("held", "")] {
+        if let Some(text) = reply[field].as_str() {
+            eprintln!("priory add: {prefix}{text}");
+        }
+    }
+    if let Some(error) = reply["error"].as_str() {
+        eprintln!("priory add: {error}");
+        return ExitCode::FAILURE;
+    }
+    println!("{}", reply["key"].as_str().unwrap_or_default());
+    ExitCode::SUCCESS
 }
 
 /// Refuses `--relates` to a task the state file does not hold, before anything is published.
@@ -6565,9 +6688,10 @@ const GUARD_DEADLINE: Duration = Duration::from_secs(8);
 
 /// The `PreToolUse` hook's reason to deny the call, if any: none for a call no guard matches, and
 /// the daemon's answer for one that matches. Anything but the daemon's yes denies, since a hook
-/// that fails lets the call through. Also whether a guard matched it.
-fn guard(input: &Value) -> (Option<String>, bool) {
-    let deny = |reason: &str| (Some(reason.to_owned()), true);
+/// that fails lets the call through. Also whether a guard matched it, and the command to run in
+/// its place when the guard read a `gh api --input` file: see `guard::pin`.
+fn guard(input: &Value) -> (Option<String>, bool, Option<String>) {
+    let deny = |reason: &str| (Some(reason.to_owned()), true, None);
     let guards: priory_factory::guard::Guards = match std::env::var("PRIORY_GUARD") {
         Ok(json) if !json.is_empty() => match serde_json::from_str(&json) {
             Ok(guards) => guards,
@@ -6610,7 +6734,20 @@ fn guard(input: &Value) -> (Option<String>, bool) {
             .filter(|output| output.status.success())?;
         Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     };
-    let hits = guards.hits(tool, command.as_deref(), &git);
+    // The hook can rewrite only a command it gets as one string, and lets a call run unsandboxed
+    // only after the prompt that gates it.
+    let rewritable = input["tool_input"]["command"].is_string()
+        && input["tool_input"]["dangerouslyDisableSandbox"] != true;
+    let pinned = std::cell::RefCell::new(None);
+    // The guard reads only a body the hook can then send itself: see `guard::pin`.
+    let read_input = |path: &str| {
+        let root = git(None, &["rev-parse", "--show-toplevel"]);
+        let text = input_file(cwd.as_deref(), root.as_deref(), path).filter(|_| rewritable)?;
+        let command = priory_factory::guard::pin(command.as_deref()?, &text)?;
+        pinned.replace(Some(command));
+        Some(text)
+    };
+    let hits = guards.hits(tool, command.as_deref(), &git, &read_input);
     let guarded = !hits.is_empty();
     let moves_head = command
         .as_deref()
@@ -6651,7 +6788,37 @@ fn guard(input: &Value) -> (Option<String>, bool) {
         return deny(&reason);
     }
     report_connector_use(tool);
-    (None, guarded)
+    (None, guarded, pinned.into_inner())
+}
+
+/// The largest `gh api --input` file the tool guard reads: the hook sends the body as one
+/// argument, which Linux caps at 128 KiB.
+const INPUT_LIMIT: u64 = 100 * 1024;
+
+/// The text of the `gh api --input` file at `path`, resolved from `cwd`, when it is a regular file
+/// of at most `INPUT_LIMIT` bytes inside the worktree `root` or the temp directory.
+fn input_file(cwd: Option<&Path>, root: Option<&str>, path: &str) -> Option<String> {
+    use std::io::Read;
+    let path = cwd.map_or_else(|| PathBuf::from(path), |cwd| cwd.join(path));
+    let path = path.canonicalize().ok()?;
+    let inside = root
+        .map(PathBuf::from)
+        .into_iter()
+        .chain([std::env::temp_dir()])
+        .filter_map(|dir| dir.canonicalize().ok())
+        .any(|dir| path.starts_with(dir));
+    // Checked before the open, which would wait on a FIFO.
+    let metadata = std::fs::metadata(&path).ok()?;
+    if !inside || !metadata.is_file() || metadata.len() > INPUT_LIMIT {
+        return None;
+    }
+    let mut text = String::new();
+    std::fs::File::open(&path)
+        .ok()?
+        .take(INPUT_LIMIT + 1)
+        .read_to_string(&mut text)
+        .ok()?;
+    (text.len() as u64 <= INPUT_LIMIT).then_some(text)
 }
 
 /// The daemon's denial of a call that may write outside the machine, at the irreversible step of
@@ -7108,7 +7275,7 @@ fn hook(event: &str) -> ExitCode {
         std::thread::spawn(move || {
             let checked = match serde_json::from_reader::<_, Value>(std::io::stdin()) {
                 Ok(input) => match guard(&input) {
-                    (None, guarded) => {
+                    (None, guarded, pinned) => {
                         let hold = guarded || holds_for_news(&input);
                         let session = hook_session(&input).unwrap_or_default();
                         let wait = if hold { GUARD_WAIT } else { NEWS_WAIT };
@@ -7121,19 +7288,26 @@ fn hook(event: &str) -> ExitCode {
                         };
                         if subagent && !news.is_empty() {
                             let held = priory_core::news::SUBAGENT.to_owned();
-                            let _ = sender.send((Some(held), None, None));
+                            let _ = sender.send((Some(held), None, None, None));
                             return;
                         }
                         let mark = if hold { "read" } else { "shown" };
                         news.retain(|(_, new, _)| hold || *new);
                         match got_news(&session, mark, news, by) {
                             Some(lines) if hold => {
-                                (Some(priory_core::news::held(&lines)), None, None)
+                                (Some(priory_core::news::held(&lines)), None, None, None)
                             }
-                            lines => (None, lines, Some(input)),
+                            lines => {
+                                let updated = pinned.map(|pinned| {
+                                    let mut updated = input["tool_input"].clone();
+                                    updated["command"] = pinned.into();
+                                    updated
+                                });
+                                (None, lines, Some(input), updated)
+                            }
                         }
                     }
-                    (denied, _) => (denied, None, None),
+                    (denied, ..) => (denied, None, None, None),
                 },
                 Err(error) => (
                     Some(format!(
@@ -7141,16 +7315,17 @@ fn hook(event: &str) -> ExitCode {
                     )),
                     None,
                     None,
+                    None,
                 ),
             };
             let _ = sender.send(checked);
         });
-        let (denied, news, input) = receiver.recv_timeout(GUARD_DEADLINE).unwrap_or_else(|_| {
+        let (denied, news, input, updated) = receiver.recv_timeout(GUARD_DEADLINE).unwrap_or_else(|_| {
             let reason = format!(
                 "Priory's tool guard failed or did not finish within {}s on this call, so it denied it. If it pushes, fetch the remote first, or push fewer commits at a time.",
                 GUARD_DEADLINE.as_secs()
             );
-            (Some(reason), None, None)
+            (Some(reason), None, None, None)
         });
         let budget = input.as_ref().and_then(budget_context);
         let gauge = input.clone().and_then(|input| {
@@ -7176,13 +7351,17 @@ fn hook(event: &str) -> ExitCode {
             .collect();
         if let Some(reason) = denied {
             print_deny(&reason);
-        } else if !context.is_empty() {
-            let context = context.join("\n\n");
-            let output = serde_json::json!({ "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "additionalContext": context,
-            } });
-            println!("{output}");
+        } else if !context.is_empty() || updated.is_some() {
+            let mut output = serde_json::json!({ "hookEventName": "PreToolUse" });
+            if !context.is_empty() {
+                output["additionalContext"] = context.join("\n\n").into();
+            }
+            // The daemon allowed each hit, and `pin` rewrote only a pending review's body.
+            if let Some(updated) = updated {
+                output["permissionDecision"] = "allow".into();
+                output["updatedInput"] = updated;
+            }
+            println!("{}", serde_json::json!({ "hookSpecificOutput": output }));
         }
         return ExitCode::SUCCESS;
     }

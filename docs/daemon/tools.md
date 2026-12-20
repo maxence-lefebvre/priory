@@ -128,7 +128,7 @@ reply, as `answer:` or `move:`. Every line on the socket is a run's, a person's 
 | Sender | Lines |
 |---|---|
 | A run | `guard`, `private`, `evidence`, `connector_used`, `usage`, `scoped`, `news`, `gauge`, `budget`, a hook's signal, a tool call, `proof` |
-| A person | `answer`, `dismiss`, `act`, `overturn`, `lane_act`, `autopilot_off`, `seen`, `read`, `snooze`, `ack`, a report pick and comment, `plan_comment`, `plan_uncomment`, `push`, `subscribe`, `unsubscribe`, `todo`, `label`, `batch_edit`, `move`, `handover`, `deliver`, `keyboard`, `keyboard_return`, `keys`, `attach_issued` |
+| A person | `answer`, `dismiss`, `act`, `overturn`, `lane_act`, `autopilot_off`, `seen`, `abbot_order`, `read`, `snooze`, `ack`, a report pick and comment, `plan_comment`, `plan_uncomment`, `push`, `subscribe`, `unsubscribe`, `todo`, `label`, `batch_edit`, `move`, `handover`, `deliver`, `keyboard`, `keyboard_return`, `keys`, `attach_issued` |
 | Either | `version`, `progress`, a [memory gate](memory-gate.md#who-owns-a-grant), `add`, `outside` (each tool by its own rule) |
 
 A run hands an ask over with its `hand_over` tool, which is a tool call, so the refused `handover`

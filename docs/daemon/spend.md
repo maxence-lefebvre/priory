@@ -83,6 +83,13 @@ let it pass. It would spend past the cap, and the task it answers could not use 
 consult whose deadline passes in the wait wakes its task with no report. See
 [runs.md](runs.md#work-already-running).
 
+### An abbot's caps
+
+An abbot's `[caps]` count its wakes and its workers together, by the label `abbot=<id>`, from the
+same priced records. Its `day` makes their new runs wait, and its `burn` trips a breaker with one
+ask. Either can be a percent of the seven-day window, priced at the factory's own dollars per
+point. [abbots.md](../reference/abbots.md#caps) lists the keys and what each does past its cap.
+
 ## Usage caps
 
 A Claude subscription has no dollar bill per run. It has windows that fill up, a five-hour one and

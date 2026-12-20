@@ -321,3 +321,98 @@ fn an_intake_killed_while_a_script_runs_decides_each_event_once_at_its_next_star
     assert_eq!(keys, ["github:owner/repo#42", "github:owner/repo#43"]);
     assert_eq!(setup.runs(), ["42", "42", "43"], "each event decided once");
 }
+
+impl Setup {
+    /// Debounces `agent-label`'s events on `edges`, grouped by task key.
+    fn debounce(&self, edges: &str) {
+        let trigger = self.file("triggers/agent-label.toml");
+        let text = fs::read_to_string(&trigger).unwrap();
+        write(
+            &trigger,
+            &format!("{text}\n[debounce]\nedges = \"{edges}\"\n"),
+        );
+    }
+}
+
+#[test]
+fn only_events_a_pre_script_keeps_join_a_debounced_group() {
+    let setup = Setup::new("debounce-pre", "");
+    setup.debounce("both");
+    // The first and third runs drop their event as noise.
+    setup.script(
+        "slow",
+        "#!/bin/sh\ncat >/dev/null\nn=$(( $(cat \"$PRIORY_FACTORY/count\" 2>/dev/null || echo 0) + 1 ))\n\
+         echo $n > \"$PRIORY_FACTORY/count\"\necho $n >> \"$PRIORY_FACTORY/runs\"\n\
+         case $n in 1|3) echo noise; exit 1 ;; esac\n",
+    );
+    setup.poll(&[
+        labeled(101, 42, "agent"),
+        labeled(102, 42, "agent"),
+        labeled(103, 42, "agent"),
+    ]);
+    succeeded(&setup.intake().output().unwrap());
+    let later = herdr_bus::Timestamp::from_second(herdr_bus::Timestamp::now().as_second() + 7200);
+    let mut closed = setup.intake();
+    closed.env("PRIORY_NOW", later.unwrap().to_string());
+    succeeded(&closed.output().unwrap());
+
+    let real = setup.of("github.issues.labeled")[1].id.to_string();
+    let debounces: Vec<Value> = setup
+        .of("factory.task.requested")
+        .iter()
+        .map(|request| request.data["debounce"].clone())
+        .collect();
+    assert_eq!(
+        debounces,
+        [json!({ "group": real, "edge": "leading", "trailing": true })]
+    );
+    assert_eq!(setup.of("factory.intake.dropped").len(), 2);
+    assert_eq!(setup.of("factory.intake.debounced").len(), 1);
+    assert_eq!(
+        setup.runs(),
+        ["1", "2", "3"],
+        "no script runs on the trailing edge"
+    );
+}
+
+#[test]
+fn an_intake_killed_while_a_debounced_events_script_runs_starts_its_leading_task_at_its_next_start()
+{
+    let setup = Setup::new("debounce-killed", "");
+    setup.debounce("leading");
+    setup.script(
+        "slow",
+        "#!/bin/sh\ninput=$(cat)\nissue=$(printf '%s' \"$input\" | sed 's/.*\"issue\":\\([0-9]*\\).*/\\1/')\n\
+         echo \"$issue\" >> \"$PRIORY_FACTORY/runs\"\n\
+         if [ \"$issue\" = 42 ] && [ ! -e \"$PRIORY_FACTORY/hung\" ]; then\n\
+           echo $$ > \"$PRIORY_FACTORY/hung\"\n  exec sleep 25\nfi\n",
+    );
+    setup.poll(&[labeled(101, 42, "agent")]);
+    let mut intake = setup.start();
+    let hung = setup.file("hung");
+    assert!(until(Duration::from_secs(30), || {
+        setup.of("github.issues.labeled").len() == 1
+            && fs::read_to_string(&hung).is_ok_and(|pid| !pid.trim().is_empty())
+    }));
+
+    intake.kill().unwrap();
+    intake.wait().unwrap();
+    let pid = fs::read_to_string(&hung).unwrap();
+    harness::command("kill")
+        .args(["-KILL", pid.trim()])
+        .status()
+        .unwrap();
+    assert!(
+        setup.requests().is_empty(),
+        "nothing decided before the kill"
+    );
+
+    succeeded(&setup.intake().output().unwrap());
+    succeeded(&setup.intake().output().unwrap());
+
+    let requests = setup.of("factory.task.requested");
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].data["key"], "github:owner/repo#42");
+    assert_eq!(requests[0].data["debounce"]["edge"], "leading");
+    assert_eq!(setup.runs(), ["42", "42"], "decided once after the kill");
+}

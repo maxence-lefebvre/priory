@@ -453,7 +453,7 @@ pub struct Limits {
     pub week: Option<f64>,
 }
 
-fn cap<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
+pub(crate) fn cap<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
     let dollars = f64::deserialize(deserializer)?;
     if dollars.is_finite() && dollars > 0.0 {
         return Ok(Some(dollars));
@@ -1296,6 +1296,14 @@ pub struct Sweep {
     pub reclaim: Option<u64>,
 }
 
+/// The variables `gh` reads a token from, which no `[intake] github_tokens` entry may name.
+pub const GH_TOKEN_VARIABLES: [&str; 4] = [
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+];
+
 /// `[intake]`: how the intake treats a failing poll.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -2101,6 +2109,9 @@ pub struct Trigger {
     pub reviewer: Option<String>,
     /// The GitHub teams, as `org/team`, whose review requests start tasks for `reviewer` too.
     pub teams: Option<Vec<String>>,
+    /// The `[intake] github_tokens` entry whose token a `pull_request.review_requested` trigger
+    /// searches with; the reviewer's own entry when unset.
+    pub owner: Option<String>,
     /// The saved Linear view a `linear.view` trigger reads: its id, or the slug id ending its URL.
     pub view: Option<String>,
     /// The Linear project a `linear.project` trigger reads: its UUID or its slug id.
@@ -2204,6 +2215,8 @@ pub struct Trigger {
     pub pool: Option<String>,
     /// The decision point that may drop its requests as noise or set their band: `intake`.
     pub decision: Option<Point>,
+    /// Folds a burst of its matching events into a leading start, a trailing start, or both.
+    pub debounce: Option<crate::debounce::Debounce>,
 }
 
 impl Trigger {
@@ -3130,6 +3143,8 @@ pub struct Factory {
     pub instructions: Option<String>,
     /// `memories/<name>.md`: each fact every run gets in its index, by the file's name.
     pub memories: BTreeMap<String, Loaded<Memory>>,
+    /// `abbots/<name>.toml`: each abbot, by its file's name.
+    pub abbots: BTreeMap<String, Loaded<crate::abbots::Abbot>>,
 }
 
 /// A memory: `memories/<name>.md`, one fact with a description that tells an agent when to read it.
@@ -4152,6 +4167,12 @@ pub fn load(dir: &Path) -> (Factory, Vec<Problem>) {
             found.define(&mut factory.benchmarks, stem(&file), &file, value, lines);
         }
     }
+    for file in found.config_files("abbots") {
+        if let Some((value, lines)) = found.parse::<crate::abbots::Abbot>(&file) {
+            found.define(&mut factory.abbots, stem(&file), &file, value, lines);
+        }
+    }
+    crate::abbots::tag(&mut factory, found.problems);
     for file in found.config_files("runners") {
         if let Some((value, lines)) = found.parse::<Runner>(&file) {
             found.define(&mut factory.runners, stem(&file), &file, value, lines);

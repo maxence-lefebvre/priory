@@ -16,6 +16,7 @@ config page gives a field table, a complete example and the errors `priory check
 | [views.md](views.md) | `views/<name>.toml`: the web view's layouts |
 | [memories.md](memories.md) | `memories/<name>.md`: the facts every run gets, and the index of them |
 | [scorers.md](scorers.md) | `scorers/<name>.toml`: the questions that grade a finished run |
+| [abbots.md](abbots.md) | `abbots/<name>.toml`: a named agent with a face, its lane and the triggers it owns |
 | [benchmarks.md](benchmarks.md) | `benchmarks/<name>.toml`: the cases a comparison replays and its primary scorer |
 | [cases.md](cases.md) | A benchmark case folder: `case.toml`, `gh/` and `answers.toml`, and its gaps |
 | [tools.md](tools.md) | The MCP tools an agent calls: arguments, examples, replies and refusals |

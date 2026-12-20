@@ -632,6 +632,8 @@ pub(crate) fn feed(child: &mut std::process::Child, input: &[u8]) {
 impl Drop for Setup {
     fn drop(&mut self) {
         self.crash();
+        // A sealed kit snapshot would make `rm -rf target` fail.
+        priory_runtime::runtime::unseal(&self.dir);
     }
 }
 

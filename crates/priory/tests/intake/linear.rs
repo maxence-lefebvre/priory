@@ -44,6 +44,7 @@ fn an_issue_entering_a_view_publishes_the_event_and_one_task_request() {
         json!({
             "workflow": "implement",
             "key": "linear:ENG-7",
+            "subjects": ["linear:ENG-7"],
             "band": "today",
             "lane": null,
             "team": "ENG",

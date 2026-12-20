@@ -315,6 +315,7 @@ fn a_script_that_exits_0_and_prints_nothing_leaves_the_request_as_it_was() {
         json!({
             "workflow": "implement",
             "key": "github:owner/repo#42",
+            "subjects": ["github:owner/repo#42"],
             "band": "today",
             "lane": null,
             "trigger": "agent-label",

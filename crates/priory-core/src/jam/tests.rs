@@ -385,16 +385,6 @@ fn a_diocese_keeps_a_backlog_jam_older_than_the_heartbeat_gap_unpushed() {
     assert_eq!(pushes(&db), 0, "its runner pushed it during the outage");
 }
 
-/// A process that sets `PRIORY_SESSION` to `session`, as a run's pane does.
-#[cfg(target_os = "linux")]
-fn pane(session: &str) -> std::process::Child {
-    std::process::Command::new("sleep")
-        .arg("30")
-        .env("PRIORY_SESSION", session)
-        .spawn()
-        .unwrap()
-}
-
 #[test]
 #[cfg(target_os = "linux")]
 fn a_jam_tool_call_moves_only_from_the_jam_agents_own_pane() {
@@ -415,7 +405,7 @@ fn a_jam_tool_call_moves_only_from_the_jam_agents_own_pane() {
         db.query_row("SELECT count(*) FROM inbox", [], |row| row.get(0))
             .unwrap()
     };
-    let (mut worker, mut agent) = (pane("s7"), pane("jam"));
+    let (mut worker, mut agent) = (crate::panes::pane("s7"), crate::panes::pane("jam"));
     // This test process stands in for the tmux server, so each child is a run's pane.
     let sent = |db: &mut Connection, pid: u32| {
         peer::with_server(std::process::id(), || {

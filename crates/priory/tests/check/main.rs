@@ -159,6 +159,7 @@ fn critic_files(on: &str) -> Vec<(&'static str, String)> {
 
 const MEMORIES_WORKFLOW: &str = "start = \"open\"\n\n[[steps]]\nid = \"open\"\ndecides = \"code\"\naction = \"open-memories-pr\"\neffect = \"irreversible\"\nautonomous = \"a person reviews the pull request before any memory merges\"\nnext = { opened = \"done\", unchanged = \"done\", failed = \"stop\" }\n";
 
+mod abbots;
 mod agents;
 mod caps;
 mod cloud;

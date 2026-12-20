@@ -44,6 +44,11 @@ pub(crate) fn dismiss_in_tx(
             "ask {label} moves its task on by its options: answer it instead"
         )));
     }
+    if let Some(task) = ask.task
+        && let Some(refused) = crate::abbots::caps::refused(tx, task)?
+    {
+        return Ok(Err(format!("ask {label} is not dismissed: {refused}")));
+    }
     tx.execute(
         "UPDATE asks SET withdrawn = 1, withdrawn_reason = 'dismissed', answered_by = ?2 WHERE id = ?1",
         params![dismiss.dismiss, by],
@@ -120,6 +125,12 @@ pub(crate) fn act_in_tx(
     trace: &Trace,
 ) -> rusqlite::Result<(Result<String, String>, Option<String>)> {
     let factory = trace.factory;
+    let host = crate::abbots::caps::host_of(tx, act.task)?;
+    if act.act != "cancel"
+        && let Some(refused) = crate::abbots::caps::refused(tx, act.task)?
+    {
+        return Ok((Err(refused), None));
+    }
     if let ("hold", Some(hold), true) = (act.act.as_str(), &act.hold, act.now) {
         return hold_now(tx, act.task, hold, trace);
     }
@@ -195,7 +206,13 @@ pub(crate) fn act_in_tx(
             let still = crate::cloud::left(tx, act.task)?;
             let tmux = cancel(tx, act.task, "cancelled from the desk")?;
             let still = still.map_or_else(String::new, |still| format!("; {still}"));
-            Ok((Ok(format!("task {} dropped{still}", act.task)), tmux))
+            let again = host.map_or_else(String::new, |abbot| {
+                format!(
+                    "; abbot {abbot}'s breaker asks again on the next tick. {}",
+                    crate::abbots::caps::RELEASE
+                )
+            });
+            Ok((Ok(format!("task {} dropped{still}{again}", act.task)), tmux))
         }
         "revive" => Ok((revive(tx, act, factory)?, None)),
         other => Ok((Err(format!("unknown action {other}")), None)),

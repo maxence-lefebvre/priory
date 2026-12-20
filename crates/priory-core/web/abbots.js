@@ -1,0 +1,153 @@
+// The abbot panel's view model (DESIGN.md, Abbot panel): its view, kept per browser, the header's
+// count, each automation's line, and the conversation built from its journal notes and asks.
+import { clock, today } from "./times.js";
+
+const KEY = "priory.abbot.view";
+export const VIEWS = [["control", "Control room"], ["conversation", "Conversation"]];
+
+/** The view this browser last picked, the control room by default. */
+export function keptView() {
+  try {
+    return localStorage.getItem(KEY) === "conversation" ? "conversation" : "control";
+  } catch {
+    return "control";
+  }
+}
+
+export function keepView(view) {
+  try {
+    localStorage.setItem(KEY, view);
+  } catch {
+    // A private window may refuse; the view then lasts as long as the page.
+  }
+}
+
+export const needsLine = (count) => (count ? `${count} needs you` : "Nothing needs you");
+
+/** "16:00" today, else "Mon 09:00". */
+export function nextLabel(iso) {
+  if (!iso) return null;
+  return today(iso) ? clock(iso) : `${new Date(iso).toLocaleDateString("en", { weekday: "short" })} ${clock(iso)}`;
+}
+
+/** What an automation's row says after its name: when it fires, and whether it waits. */
+export function automationLine(automation) {
+  const held = automation.paused ? "Paused with the factory." : automation.held ? "Holds each task it starts." : "";
+  return [automation.when, held].filter(Boolean).join(". ");
+}
+
+/** A note's text: a string as written, else its `text` or `summary` field, else its JSON. */
+export function noteText(body) {
+  if (typeof body === "string") return body;
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    for (const field of ["text", "summary"]) if (typeof body[field] === "string" && body[field].trim()) return body[field];
+  }
+  return JSON.stringify(body ?? "") ?? "";
+}
+
+/** A desk item's line without the options list the desk appends to an ask's question. */
+export function withoutOptions(what) {
+  const text = String(what ?? "");
+  const at = text.lastIndexOf(" [");
+  if (at < 0) return text;
+  try {
+    return Array.isArray(JSON.parse(text.slice(at + 1))) ? text.slice(0, at) : text;
+  } catch {
+    return text;
+  }
+}
+
+/** A moment as milliseconds, so times with and without a fraction compare; an unreadable one sorts first. */
+const moment = (at) => Date.parse(at) || 0;
+
+/**
+ * Journal entries in the log's order, which every machine shares, whatever each writer's clock
+ * says. An entry the log has not carried back yet, with no `seq`, is this runner's newest: it
+ * follows every entry the log ordered.
+ */
+const byLog = (a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity) || moment(a.at) - moment(b.at);
+
+/**
+ * The exchange, oldest first: the abbot's `said` notes and the person's `heard` messages in log
+ * order, each open item by its time among them, then what this page sent that the journal does not
+ * hold yet, as `mine` with its `sending`, `sent` or `failed` mark. A sent message leaves once a
+ * `heard` entry holds its key.
+ */
+export function conversation(panel, said, heard = [], sent = []) {
+  const notes = said.map((entry) => ({ id: entry.id, at: entry.written, seq: entry.seq, text: noteText(entry.body), task: entry.task_id }));
+  const mine = heard.map((entry) => ({ id: entry.id, at: entry.written, seq: entry.seq, text: noteText(entry.body), task: entry.task_id, mine: true }));
+  const asked = (panel.needs ?? []).map((item) => ({ id: `n${item.id}-${item.kind}`, at: item.since, text: withoutOptions(item.what), task: item.task, open: true, item }));
+  const held = new Set(heard.map((entry) => entry.id));
+  const waiting = sent.filter((message) => !held.has(message.key) && !held.has(message.heard)).map((message) => ({ ...message, id: message.key, mine: true }));
+  const known = [];
+  const open = asked.sort((a, b) => moment(a.at) - moment(b.at));
+  for (const entry of [...notes, ...mine].sort(byLog)) {
+    while (open.length && moment(open[0].at) <= moment(entry.at)) known.push(open.shift());
+    known.push(entry);
+  }
+  return [...known, ...open, ...waiting];
+}
+
+/**
+ * The line under the header: its state in words, a link where the person can act on it, and
+ * whether it works on the person's last message. None on a view-only machine, which knows no state.
+ */
+export function stateLine(panel, thread) {
+  const last = thread.at(-1);
+  if (panel.state == null) return null;
+  switch (panel.state) {
+    case "paused":
+      return { state: "paused", words: "Paused by its breaker", link: panel.breaker ? { href: `/asks/${panel.breaker.ask}`, words: "Answer its ask" } : null };
+    case "capped":
+      return { state: "capped", words: "Capped: it spent its day. Its wakes wait for the next budget day." };
+    case "awake":
+      return { state: "awake", words: last?.mine ? "Awake, thinking about your message" : "Awake", thinking: Boolean(last?.mine) };
+    case "retired":
+      return { state: "retired", words: "Retired. A message still wakes it." };
+    default:
+      return { state: "asleep", words: "Asleep" };
+  }
+}
+
+/** Whether Enter sends: off a touch screen, without Shift, outside an input method's composition. */
+export const entersSend = (event, fine) => event.key === "Enter" && !event.shiftKey && !event.isComposing && fine;
+
+/**
+ * The abbots in the order the person saved: the ids it lists first, in its order, then the
+ * abbots it does not list, in factory order. An id no abbot has is dropped.
+ */
+export function sortAbbots(abbots, order = []) {
+  const at = new Map();
+  for (const id of order) if (!at.has(id)) at.set(id, at.size);
+  const listed = abbots.filter((abbot) => at.has(abbot.id)).sort((a, b) => at.get(a.id) - at.get(b.id));
+  return [...listed, ...abbots.filter((abbot) => !at.has(abbot.id))];
+}
+
+/** `ids` with the one at `from` moved to `to`, both indexes into the result's places. */
+export function moveId(ids, from, to) {
+  const moved = [...ids];
+  const [id] = moved.splice(from, 1);
+  moved.splice(Math.max(0, Math.min(to, moved.length)), 0, id);
+  return moved;
+}
+
+/** What a screen reader hears once an abbot moved to place `index`. */
+export const movedLine = (name, index, count) => `${name} moved to position ${index + 1} of ${count}.`;
+
+/** -1 for Alt+Up, 1 for Alt+Down, else 0: plain arrows keep moving the focus. */
+export const stepOf = (event) => (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ? 0 : event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0);
+
+/** How far a press moves before it counts as a move, in px. */
+export const SLOP = 4;
+
+/**
+ * A press on a rail abbot after `event` ("hold", "move" by `distance` px from where it went down, or
+ * "up"): `pressed`, `armed` once held, `lifted` once armed and moved, null once it moved too soon,
+ * and `click` or `drop` on release.
+ */
+export function pressPhase(phase, event, distance = 0) {
+  if (event === "up") return phase === "lifted" ? "drop" : "click";
+  if (event === "hold") return phase === "pressed" ? "armed" : phase;
+  if (phase === "lifted" || distance <= SLOP) return phase;
+  return phase === "armed" ? "lifted" : null;
+}

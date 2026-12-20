@@ -16,6 +16,7 @@ pub(crate) struct Checks<'f> {
     paused: Option<String>,
     book: Book,
     usage: Vec<(PlanWindow, Verdict)>,
+    abbots: crate::abbots::caps::Ledger,
 }
 
 /// Which task a check is for.
@@ -65,10 +66,13 @@ impl<'f> Checks<'f> {
         factory: &'f Factory,
         runner: Option<&'f str>,
     ) -> rusqlite::Result<Self> {
+        let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+        let plan = crate::abbots::caps::Plan::of(factory);
         Ok(Checks {
             factory,
             runner,
             paused: crate::state::paused(db)?,
+            abbots: crate::abbots::caps::Ledger::read(db, &plan, now)?,
             book: Book::new(factory),
             usage: crate::plan_usage::verdicts(factory),
         })
@@ -115,6 +119,9 @@ impl<'f> Checks<'f> {
                 Scope::Trigger(_) | Scope::Lane(_) => Wait::own(reason),
             }));
         }
+        if let Some(reason) = self.abbot_waits(db, start)? {
+            return Ok(Some(Wait::own(reason)));
+        }
         if let Some(reason) = crate::plan_usage::waits(&self.usage, start.harness) {
             return Ok(Some(Wait::factory(reason)));
         }
@@ -130,6 +137,29 @@ impl<'f> Checks<'f> {
             return Ok(Some(Wait::own(reason)));
         }
         Ok(checking().map(Wait::factory))
+    }
+
+    /// Why a task of an abbot waits for its abbot's caps, when it is new work, or for another of
+    /// its wakes that works.
+    fn abbot_waits(&self, db: &Connection, start: &Start) -> rusqlite::Result<Option<String>> {
+        let abbot = match start.who {
+            Who::Picked(labels) => labels.get(priory_factory::abbots::LABEL).cloned(),
+            Who::Queued(task) => db.query_row(
+                "SELECT json_extract(labels, '$.abbot') FROM tasks WHERE id = ?1",
+                [task],
+                |row| row.get(0),
+            )?,
+        };
+        use crate::abbots::caps::Task;
+        let task = |abbot: &str| match start.trigger {
+            "cli" => Task::Worker,
+            trigger if trigger == priory_factory::abbots::messages(abbot) => Task::Message,
+            _ => Task::Wake,
+        };
+        Ok(abbot.and_then(|abbot| match start.new_work {
+            true => self.abbots.waits(&abbot, task(&abbot)),
+            false => self.abbots.overlaps(&abbot, task(&abbot)),
+        }))
     }
 
     /// Why a wake of `task` into its kept process waits, if it does: a spend cap, a usage cap for

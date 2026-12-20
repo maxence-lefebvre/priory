@@ -6,7 +6,6 @@ use crate::{post, state};
 use priory_factory::factory::Factory;
 use priory_factory::factory::{EventLog, Trigger};
 use priory_intake::beside::Pool;
-use priory_intake::intake::OUTPUT;
 use priory_intake::log;
 use priory_intake::pre::{self, Pending};
 use rusqlite::{Connection, params};
@@ -178,8 +177,7 @@ fn decide(
         None => pending.request.clone(),
     };
     let bus = log::open(event_log).map_err(|error| error.to_string())?;
-    bus.publish(OUTPUT, &decided)
-        .map_err(|error| format!("publish on {OUTPUT}: {error}"))?;
+    priory_intake::intake::decided(&*bus, &pending.trigger, trigger, &pending.source, decided)?;
     state::open()?
         .execute("DELETE FROM pending_requests WHERE seq = ?1", [seq])
         .map_err(|error| error.to_string())?;

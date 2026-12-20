@@ -205,3 +205,43 @@ fn a_cloudwatch_event_without_its_alarm_gets_400_and_a_body_over_1_mib_gets_413(
     assert_eq!(big, 413);
     assert!(setup.published().is_empty());
 }
+
+#[test]
+fn a_burst_of_5_alarms_starts_a_leading_task_then_one_trailing_task_across_a_restart() {
+    let mut setup = Setup::cloudwatch_hooks("cloudwatch-debounce");
+    let trigger = setup.dir.join("factory/triggers/cloudwatch-alarms.toml");
+    let debounced = fs::read_to_string(&trigger).unwrap() + "\n[debounce]\nkey = \"name\"\n";
+    fs::write(&trigger, debounced).unwrap();
+    let address = setup.start(&["serve", &setup.factory()]);
+    for n in 1..=5 {
+        let (status, reply) =
+            setup.send_cloudwatch(&address, &alarm_changed(&format!("e{n}"), "OK", "ALARM"));
+        assert_eq!(status, 202, "{reply}");
+    }
+    let requests = |setup: &Setup| -> Vec<Value> {
+        setup
+            .published()
+            .into_iter()
+            .filter(|message| message.kind == "factory.task.requested")
+            .map(|message| message.data["debounce"].clone())
+            .collect()
+    };
+    let events: Vec<_> = setup
+        .published()
+        .into_iter()
+        .filter(|message| message.kind == "cloudwatch.alarm.state_changed")
+        .map(|message| message.id.to_string())
+        .collect();
+    let leading = json!({ "group": events[0], "edge": "leading", "trailing": true });
+    assert_eq!(requests(&setup), std::slice::from_ref(&leading));
+
+    setup.poll_at(&[], "2026-11-17T12:05:00Z");
+    assert_eq!(requests(&setup), std::slice::from_ref(&leading));
+    for _restart in 0..2 {
+        setup.poll_at(&[], "2026-11-17T12:15:00Z");
+    }
+
+    let trailing =
+        json!({ "group": events[0], "edge": "trailing", "folded": 4, "latest": events[4] });
+    assert_eq!(requests(&setup), [leading, trailing]);
+}

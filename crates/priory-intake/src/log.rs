@@ -1,7 +1,8 @@
 //! The event log: what the intake publishes on and the daemon reads, whatever stores it.
 
-use herdr_bus::{Bus, Message, Output, Seq, Start, Stored, Timestamp};
+use herdr_bus::{Bus, Message, Output, Seq, Start, Stored, Timestamp, Uuid};
 use priory_factory::factory::{Backend, EventLog};
+use std::collections::HashSet;
 
 pub mod compact;
 #[cfg(feature = "postgres")]
@@ -79,6 +80,85 @@ pub trait Log {
     /// Each consumer with a cursor on `output`, by the name it reads as, and how many messages of
     /// `output` are past that cursor.
     fn backlog(&self, output: &str) -> Result<Vec<(String, u64)>>;
+    /// The messages of `kind` among the newest `depth` messages of `output` past `after`, that
+    /// the log stored at or after `since`. This default pages back through `messages`.
+    fn recent(
+        &self,
+        output: &str,
+        kind: &str,
+        after: Option<Seq>,
+        depth: usize,
+        since: Timestamp,
+    ) -> Result<Recent> {
+        let mut recent = Recent {
+            newest: after,
+            ..Recent::default()
+        };
+        // Pages grow from one row, so a read with nothing new reads one.
+        let (mut before, mut size) = (None, 1);
+        'pages: loop {
+            let page = self.messages(output, before, size)?;
+            let Some(oldest) = page.last() else {
+                break;
+            };
+            before = Some(oldest.seq);
+            for stored in page {
+                let past = after.is_none_or(|after| stored.seq > after);
+                if !past || recent.passed == depth || stored.published < since {
+                    break 'pages;
+                }
+                if recent.passed == 0 {
+                    recent.newest = Some(stored.seq);
+                }
+                if stored.message.kind == kind {
+                    recent.messages.push((stored, recent.passed));
+                }
+                recent.passed += 1;
+            }
+            size = (size * 2).min(512);
+        }
+        recent.messages.reverse();
+        Ok(recent)
+    }
+    /// Which of `ids` `output` holds among its messages past `after`. This default pages back
+    /// through `messages`.
+    fn holds(&self, output: &str, ids: &[Uuid], after: Seq) -> Result<HashSet<Uuid>> {
+        let mut held = HashSet::new();
+        let mut before = None;
+        'pages: loop {
+            let page = self.messages(output, before, 512)?;
+            let Some(oldest) = page.last() else {
+                break;
+            };
+            before = Some(oldest.seq);
+            for stored in page {
+                if stored.seq <= after {
+                    break 'pages;
+                }
+                if ids.contains(&stored.message.id) {
+                    held.insert(stored.message.id);
+                }
+            }
+        }
+        Ok(held)
+    }
+    /// A name every handle on this log shares, so a process can keep what it read of the log
+    /// between handles. None keeps nothing.
+    fn identity(&self) -> Option<String> {
+        None
+    }
+}
+
+/// What `Log::recent` read of an output.
+#[derive(Debug, Default)]
+pub struct Recent {
+    /// The messages of the kind asked for, oldest first, each with how many messages of the
+    /// output are newer.
+    pub messages: Vec<(Stored, usize)>,
+    /// How many messages of the output it passed.
+    pub passed: usize,
+    /// The newest seq it passed, or `after` when it passed none.
+    pub newest: Option<Seq>,
 }
 
 /// The log the factory's `[log]` table names: herdr-bus's SQLite file on this machine unless it
@@ -254,6 +334,10 @@ impl Log for Bus {
         // shortcut: looks the connection up on each ack, a second write; cache it if acks get hot.
         let connection = self.connect(consumer, &delivery.output, Start::Beginning)?;
         Ok(Bus::ack(self, connection, delivery.seq)?)
+    }
+
+    fn identity(&self) -> Option<String> {
+        Some(format!("herdr-bus:{}", self.id()))
     }
 
     fn backlog(&self, output: &str) -> Result<Vec<(String, u64)>> {

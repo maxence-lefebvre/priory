@@ -3,6 +3,6 @@ import { journalDocument, journalDocuments, journalEntries, journals } from "../
 import { usePageReads } from "./useData.js";
 
 export const useJournals = () => useQuery({ ...journals(), enabled: usePageReads() });
-export const useJournalEntries = (trigger, kind) => useInfiniteQuery({ ...journalEntries(trigger, kind), enabled: usePageReads() });
+export const useJournalEntries = (trigger, kind, wanted = true) => useInfiniteQuery({ ...journalEntries(trigger, kind), enabled: usePageReads() && wanted });
 export const useJournalDocuments = (trigger) => useQuery({ ...journalDocuments(trigger), enabled: usePageReads() });
 export const useJournalDocument = (trigger, name) => useQuery({ ...journalDocument(trigger, name), enabled: usePageReads() });
