@@ -74,7 +74,7 @@ pub fn journal(id: &str) -> String {
 
 /// The name of the abbot `id`'s built-in compaction trigger, and of its workflow.
 pub fn compaction(id: &str) -> String {
-    format!("abbot-{id}-compact")
+    format!("abbot-{id}{COMPACT}")
 }
 
 /// The name of the abbot `id`'s built-in message trigger, which `priory abbot say` publishes on.
@@ -173,8 +173,8 @@ pub(crate) fn tag(factory: &mut Factory, problems: &mut Vec<Problem>) {
 /// The prefix of every abbot's journal and of its compaction's trigger and workflow.
 const RESERVED: &str = "abbot-";
 
-/// Drops each trigger and workflow file named `abbot-...` with a problem, so none writes an abbot's
-/// journal or stands in for its compaction.
+/// Drops each trigger and workflow file named `abbot-...`, and each abbot whose id ends with
+/// `-compact`, with a problem, so none writes an abbot's journal or stands in for its compaction.
 fn reserve(factory: &mut Factory, problems: &mut Vec<Problem>) {
     let mut kept = |name: &String, file: &Path, kind: &str| {
         let keep = !name.starts_with(RESERVED);
@@ -195,7 +195,24 @@ fn reserve(factory: &mut Factory, problems: &mut Vec<Problem>) {
     factory
         .workflows
         .retain(|name, workflow| kept(name, &workflow.file, "workflow"));
+    // `abbot-<x>-compact` is both abbot x's compaction and abbot x-compact's message trigger.
+    factory.abbots.retain(|id, abbot| {
+        let keep = !id.ends_with(COMPACT);
+        if !keep {
+            problems.push(Problem {
+                file: abbot.file.clone(),
+                at: None,
+                message: format!(
+                    "the abbot `{id}` ends with `{COMPACT}`, which Priory keeps for abbots' compaction triggers: rename the file"
+                ),
+            });
+        }
+        keep
+    });
 }
+
+/// The suffix of every abbot's compaction trigger, which no abbot id may end with.
+const COMPACT: &str = "-compact";
 
 /// Gives each abbot its daily compaction: a schedule trigger at `compact_at`, which it owns, with a
 /// one-step workflow its own agent runs, in the repository of its first trigger that names one.

@@ -137,6 +137,11 @@ The review-request search reads no repository, so it runs with its trigger's tok
 [review-requests.md](review-requests.md#token)). Other calls that read no repository, and owners
 not listed, use the intake's own `GH_TOKEN`.
 
+No `gh` call gets another owner's variable: the intake removes every variable that
+`github_tokens` names from each call. A call with an owner's token also loses `GITHUB_TOKEN`,
+`GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN`, so `GH_TOKEN` is its only token. `PATH`,
+`HOME` and the `gh` config directory stay.
+
 When the variable's value is `@<path>`, such as
 `@/etc/priory/gh/acme.token`, the intake reads the token from that file at each call. That is how a
 GitHub App installation token, which expires after an hour, is rotated without restarting the

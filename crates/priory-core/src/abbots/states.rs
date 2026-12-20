@@ -1,5 +1,6 @@
 //! Retired abbots: `priory abbot retire` and `resume` publish `priory.abbot.set`, which every
-//! runner applies in log order, and a retired abbot's triggers request no task but its messages.
+//! runner applies in log order, and a retired abbot's triggers start no task but its messages,
+//! whether their request reaches routing or admission after the retire.
 
 use crate::route::TASK_REQUESTED;
 use herdr_bus::Message;
@@ -37,7 +38,7 @@ pub(crate) fn handle(tx: &Transaction, message: &Message) -> rusqlite::Result<Op
 }
 
 /// Whether the abbot `id` is retired.
-pub(crate) fn retired(db: &Connection, id: &str) -> rusqlite::Result<bool> {
+fn retired(db: &Connection, id: &str) -> rusqlite::Result<bool> {
     Ok(db
         .query_row(
             "SELECT retired FROM abbot_states WHERE abbot = ?1",
@@ -59,12 +60,42 @@ pub(crate) fn refused(
         return Ok(false);
     }
     let trigger = message.data["trigger"].as_str().unwrap_or_default();
-    let Some(abbot) = owner(factory, trigger) else {
-        return Ok(false);
-    };
-    if message_abbot(factory, trigger).is_some() || !retired(tx, abbot)? {
+    if retired_wake(tx, factory, trigger)?.is_none() {
         return Ok(false);
     }
     crate::state::record(tx, message, None, "retired", None)?;
+    Ok(true)
+}
+
+/// The retired abbot that owns `trigger`, unless it is the abbot's message trigger.
+pub(crate) fn retired_wake<'a>(
+    db: &Connection,
+    factory: &'a Factory,
+    trigger: &str,
+) -> rusqlite::Result<Option<&'a str>> {
+    let Some(abbot) = owner(factory, trigger) else {
+        return Ok(None);
+    };
+    if message_abbot(factory, trigger).is_some() || !retired(db, abbot)? {
+        return Ok(None);
+    }
+    Ok(Some(abbot))
+}
+
+/// Drops the new task `task` of a retired abbot's trigger, which its request reached before the
+/// retire did, and returns whether it did.
+pub(crate) fn dropped(
+    db: &Connection,
+    factory: &Factory,
+    task: i64,
+    trigger: &str,
+) -> rusqlite::Result<bool> {
+    let Some(abbot) = retired_wake(db, factory, trigger)? else {
+        return Ok(false);
+    };
+    db.execute(
+        "UPDATE tasks SET state = 'dropped', reason = ?2 WHERE id = ?1",
+        params![task, format!("retired: abbot {abbot} is retired")],
+    )?;
     Ok(true)
 }
