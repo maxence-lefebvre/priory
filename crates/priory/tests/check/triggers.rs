@@ -803,3 +803,28 @@ fn a_review_request_trigger_needs_a_token_when_the_intake_has_only_github_tokens
          triggers/stray.toml:4: only a GitHub `pull_request.review_requested` trigger names an `owner`\n"
     );
 }
+
+#[test]
+fn a_trigger_takes_closed_issues_run_and_no_other_value() {
+    let linear = |value: &str| {
+        format!(
+            "source = \"linear\"\non = \"issue.created\"\nclosed_issues = \"{value}\"\nrepo = \"owner/repo\"\nworkflow = \"implement\"\n"
+        )
+    };
+    for (value, code, stderr) in [
+        ("run", 0, ""),
+        (
+            "settle",
+            1,
+            "triggers/agent-label.toml:3:17: unknown variant `settle`, expected `run`\n",
+        ),
+    ] {
+        let outcome = check(&factory(
+            &format!("closed-issues-{value}"),
+            &with("triggers/agent-label.toml", &linear(value)),
+        ));
+
+        assert_eq!(outcome.stderr, stderr, "{value}");
+        assert_eq!(outcome.code, code, "{value}");
+    }
+}
