@@ -186,18 +186,23 @@ impl Abbots {
             .map(|(name, trigger)| (name.clone(), trigger.source.clone()))
             .collect();
         let activity = activity::read(db, self.2.book(), id, &sources, now)?;
-        let shown = ledger.shown(id);
-        let since = match shown.state.as_str() {
-            Some("asleep") => activity.last_woke,
-            _ => shown.since,
-        };
+        let mut shown = ledger.shown(id);
+        if shown.state == "asleep" {
+            shown.since = activity.last_woke;
+        }
+        // A view-only machine holds none of the runners' wakes, breakers or spend.
+        if crate::runners::local_consumer(db)?.1 {
+            (shown.state, shown.since, shown.until) = (Value::Null, None, None);
+        }
+        let breaker = caps::open_breaker(db, id)?;
         Ok(Some(json!({
             "id": id,
             "name": abbot.name,
             "state": shown.state,
-            "state_since": since,
+            "state_since": shown.since,
             "state_until": shown.until,
             "spend": shown.spend,
+            "breaker": breaker,
             "workers": activity.workers,
             "wakes": activity.wakes,
             "journal": priory_factory::abbots::journal(id),

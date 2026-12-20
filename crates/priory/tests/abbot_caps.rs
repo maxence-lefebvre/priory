@@ -340,7 +340,15 @@ fn a_burst_over_burn_holds_the_lane_and_its_workers_with_one_ask() {
     assert_eq!(asks.len(), 1, "{asks:?}");
     assert_eq!(asks[0].1, QUESTION);
     assert_eq!(asks[0].2, r#"["resume","stay paused until 00:00"]"#);
-    assert_eq!(setup.abbot(NOW)["state"], "paused");
+    let abbot = setup.abbot(NOW);
+    let task: i64 = setup
+        .db()
+        .query_row("SELECT task FROM asks WHERE id = ?1", [asks[0].0], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(abbot["state"], "paused");
+    assert_eq!(abbot["breaker"], json!({ "ask": asks[0].0, "task": task }));
 }
 
 #[test]
@@ -365,7 +373,9 @@ fn resume_releases_the_lane_for_the_rest_of_the_hour() {
         setup.until(task, released);
     }
     assert!(setup.asks().is_empty());
-    assert_ne!(setup.abbot(NOW)["state"], "paused");
+    let abbot = setup.abbot(NOW);
+    assert_ne!(abbot["state"], "paused");
+    assert_eq!(abbot["breaker"], Value::Null);
 }
 
 #[test]
