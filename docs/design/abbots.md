@@ -172,6 +172,11 @@ same days, gives dollars per point. The account's reading includes the person's 
 which makes the rate smaller and the cap stricter, never looser. Without a reading, `day` and `burn`
 need a dollar form, such as `day = 3.0`.
 
+**On another machine.** The caps count from the state file of the runner that runs the abbot's
+wakes, and only that runner holds the abbot by them. It posts the abbot's state, spend, workers and
+wakes on the log, so a view-only machine shows its meters too, with the runner and the post's age
+([runners.md](../daemon/runners.md#every-runners-abbots)).
+
 **Quiet hours.** An abbot's lane takes a `when`, as any lane does. A trigger whose band is
 `blocker` still wakes it at night. Every other wake waits for the lane's window, and costs nothing
 while it waits.
@@ -278,6 +283,11 @@ progress, and its plan's next items.
 `GET /api/abbots/{id}` gains `state`, `spend` (`{today, day, hour, burn}`), `workers`, `wakes` and,
 for a chief of staff, `projects`.
 
+On a view-only machine, such as the one a phone reads, the panel shows the newest status a runner
+posted, and a line under the state, "From desktop, 2 min ago". Past 10 minutes the line takes
+`--warn-text`, so a stale post reads as stale. With several runners posting, the one whose wakes
+are newest wins.
+
 ## What changes in what is built
 
 | Built in slice 1 | Keeps | Changes |
@@ -316,6 +326,11 @@ The first version's standing task, shared session and per-trigger journals are d
    replies, the person's messages, its open asks and the message box, which updates as journal
    entries move the state's revision. `GET /api/abbots/{id}` serves `state_since`,
    `state_until`, `workers` and `wakes`, priced by the spend book the caps count with.
+   Built since: the runner's `priory.abbot.status` post, so a view-only machine serves the same
+   state, spend, workers and wakes with `from`, and the Control room's "From" line. Tests: a post
+   from runner A shows on view-only B with the same state, spend and wakes; a burst posts once in
+   30 seconds; the newest wakes win between two runners; a post an older build ignored shows
+   after an upgrade; a 15-minute-old post shows its age in `--warn-text`.
 6. **Projects.** Built. `[projects]` and its `check` rules, the project label from a trigger's
    Linear project filter or its labels, the project's journal with its own digest and compaction,
    the `plan` document, the daily wake at `wake_at`, the project's `workers` slots, and the

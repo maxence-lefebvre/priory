@@ -60,6 +60,11 @@ pub(crate) fn handle_in(
         crate::runners::reports::mirror(tx, &message.data, me, trace.factory)?;
         return Ok(Vec::new());
     }
+    if message.kind == priory_intake::intake::ABBOT_STATUS {
+        let me = trace.runner.as_deref();
+        crate::runners::abbots::mirror(tx, &message.data, me, trace.factory)?;
+        return Ok(Vec::new());
+    }
     let seen = tx
         .query_row(
             "SELECT 1 FROM inbox WHERE id = ?1",

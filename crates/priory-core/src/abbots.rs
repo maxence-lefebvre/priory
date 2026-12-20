@@ -183,39 +183,30 @@ impl Abbots {
                 "journal": journal(db, &priory_factory::abbots::journal(id))?,
             }));
         }
-        let sources = abbot
-            .triggers
-            .iter()
-            .map(|(name, trigger)| (name.clone(), trigger.source.clone()))
-            .collect();
-        let mut shown = ledger.shown(id);
-        // A view-only machine holds none of the runners' wakes, breakers, spend or traces.
+        let viewing = crate::runners::local_consumer(db)?.1;
         let mut projects = projects::shown(db, ledger, id, &abbot.projects, now)?;
-        let (workers, wakes) = if crate::runners::local_consumer(db)?.1 {
+        // A project's running workers count from this machine's tasks, which a view-only one lacks.
+        if viewing {
             for project in projects.as_array_mut().into_iter().flatten() {
                 project["workers"]["running"] = Value::Null;
             }
-            (shown.state, shown.since, shown.until) = (Value::Null, None, None);
-            shown.spend = Value::Null;
-            (Value::Null, Value::Null)
-        } else {
-            let activity = activity::read(db, self.2.book(), id, &sources, now)?;
-            if shown.state == "asleep" {
-                shown.since = activity.last_woke;
-            }
-            (json!(activity.workers), json!(activity.wakes))
+        }
+        let status = match viewing {
+            true => None,
+            false => Some(self.local(db, ledger, id, now)?),
         };
-        let breaker = caps::open_breaker(db, id)?;
+        let status = crate::runners::abbots::chosen(db, id, status)?;
         Ok(Some(json!({
             "id": id,
             "name": abbot.name,
-            "state": shown.state,
-            "state_since": shown.since,
-            "state_until": shown.until,
-            "spend": shown.spend,
-            "breaker": breaker,
-            "workers": workers,
-            "wakes": wakes,
+            "state": status["state"],
+            "state_since": status["state_since"],
+            "state_until": status["state_until"],
+            "spend": status["spend"],
+            "breaker": status["breaker"],
+            "workers": status["workers"],
+            "wakes": status["wakes"],
+            "from": status["from"],
             "journal": priory_factory::abbots::journal(id),
             "avatar": abbot.avatar.as_ref().map(|_| format!("/api/abbots/{id}/avatar")),
             "description": abbot.description,
@@ -227,6 +218,51 @@ impl Abbots {
             "automations": automations,
             "projects": projects,
         })))
+    }
+
+    /// What the panel of each abbot of `ids` shows of its wakes on this machine, as its runner
+    /// posts it.
+    pub(crate) fn statuses(
+        &self,
+        db: &Connection,
+        ids: &[String],
+        now: Timestamp,
+    ) -> rusqlite::Result<Vec<(String, Value)>> {
+        let ledger = caps::Ledger::read(db, &self.2, now)?;
+        let mut statuses = Vec::new();
+        for id in ids.iter().filter(|id| self.0.contains_key(*id)) {
+            statuses.push((id.clone(), self.local(db, &ledger, id, now)?));
+        }
+        Ok(statuses)
+    }
+
+    /// The abbot `id`'s state, spend, breaker, workers and wakes, from this machine's state.
+    fn local(
+        &self,
+        db: &Connection,
+        ledger: &caps::Ledger,
+        id: &str,
+        now: Timestamp,
+    ) -> rusqlite::Result<Value> {
+        let sources = self.0[id]
+            .triggers
+            .iter()
+            .map(|(name, trigger)| (name.clone(), trigger.source.clone()))
+            .collect();
+        let mut shown = ledger.shown(id);
+        let activity = activity::read(db, self.2.book(), id, &sources, now)?;
+        if shown.state == "asleep" {
+            shown.since = activity.last_woke;
+        }
+        Ok(json!({
+            "state": shown.state,
+            "state_since": shown.since,
+            "state_until": shown.until,
+            "breaker": caps::open_breaker(db, id)?,
+            "spend": shown.spend,
+            "workers": activity.workers,
+            "wakes": activity.wakes,
+        }))
     }
 }
 

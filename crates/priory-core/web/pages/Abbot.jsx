@@ -10,13 +10,15 @@ import { Segmented } from "../components/Segmented.jsx";
 import { Time } from "../components/Text.jsx";
 import { useAsks, useDesk, useKeptTasks, usePageReads, useStore } from "../hooks/useData.js";
 import { useJournalEntries } from "../hooks/useJournals.js";
-import { VIEWS, automationLine, conversation, entersSend, withoutOptions, keepView, keptView, meter, needsLine, nextLabel, sourceIcon, stateLine, wakeLine } from "../abbots.js";
+import { useMinute } from "../hooks/useScreen.js";
+import { age } from "../times.js";
+import { VIEWS, automationLine, conversation, entersSend, fromLine, withoutOptions, keepView, keptView, meter, needsLine, nextLabel, sourceIcon, stateLine, wakeLine } from "../abbots.js";
 import { money } from "../costs.js";
 import { askHeading, cardOptions } from "../asks.js";
 import { chat, draftTo, retry, sendTo } from "../chat.js";
 import { abbot as abbotRead } from "../reads/abbots.js";
 import { decoded } from "../pages.js";
-import { taskLabel } from "../tasks.js";
+import { taskHref, taskLabel } from "../tasks.js";
 import { Projects } from "./AbbotProjects.jsx";
 import { AskRow, CardOptions } from "./Asks.jsx";
 import { ItemRow } from "./Desk.jsx";
@@ -69,12 +71,20 @@ const Header = memo(function Header({ panel, thread, view, onPick }) {
         <h1>{panel.name}</h1>
         <span className={count ? "acount" : "t-muted"}>{needsLine(count)}</span>
         {line ? <span className={`astate ${line.state}`}><span className="dot" aria-hidden="true" />{line.words}{line.link ? <>{". "}<a href={line.link.href}>{line.link.words}</a></> : null}</span> : null}
+        {panel.from ? <From from={panel.from} /> : null}
         {panel.description ? <p className="t-muted">{panel.description}</p> : null}
       </div>
       <Meter spend={panel.spend} />
       <Segmented className="seg two" label="View" options={VIEWS} value={view} onPick={onPick} />
     </div>
   );
+});
+
+// Which runner posted the state, meters, workers and wakes this machine shows, and how long ago.
+const From = memo(function From({ from }) {
+  const line = fromLine(from, useMinute() * 60000, age);
+  return line.stale ? <span className="afrom warnline"><Icon name="circle-alert" size="s15" />{line.words}</span>
+    : <span className="afrom t-dim">{line.words}</span>;
 });
 
 // Today's spend against its `day` cap and the last hour's against `burn`, or the spend alone.
@@ -114,8 +124,8 @@ const Control = memo(function Control({ panel }) {
         : <p className="empty">Nothing needs you. Its asks and stopped items land here.</p>}
       <Projects projects={panel.projects} />
       {panel.workers === null && panel.wakes === null ? <p className="empty">{ELSEWHERE}</p> : <>
-        <Workers workers={panel.workers ?? []} />
-        <Wakes wakes={panel.wakes ?? []} journal={panel.journal} />
+        <Workers workers={panel.workers ?? []} from={panel.from} />
+        <Wakes wakes={panel.wakes ?? []} journal={panel.journal} from={panel.from} />
       </>}
       <h2 className="ah">Closed this week{more > 0 ? <span className="t-dim">{`${more} more`}</span> : null}</h2>
       {panel.closed.length ? <div className="rows">{panel.closed.map((task) => (
@@ -134,16 +144,19 @@ const Control = memo(function Control({ panel }) {
 
 const ENDED = ["done", "failed", "dropped"];
 
-// A view-only daemon holds only part of the runner's tasks and traces, so it serves none of them.
+// A view-only daemon shows the newest status a runner posted, and this line until one posts.
 const ELSEWHERE = "Spend, workers and wakes show on the machine that runs this abbot.";
 
-const Workers = memo(function Workers({ workers }) {
+// A row of another runner's post opens that runner's task, as the Tasks list does.
+const rowHref = (row, from) => (from ? taskHref(null, row.key, from.runner) : `/tasks/${row.id}`);
+
+const Workers = memo(function Workers({ workers, from }) {
   const running = workers.filter((worker) => !ENDED.includes(worker.state)).length;
   return (
     <>
       <h2 className="ah">Workers{running ? <span className="t-dim">{`${running} running`}</span> : null}</h2>
       {workers.length ? <div className="rows">{workers.map((worker) => (
-        <a key={worker.id} className="row" href={`/tasks/${worker.id}`}>
+        <a key={worker.id} className="row" href={rowHref(worker, from)}>
           <Tile state={worker.state} />
           <span className="l1"><span className="mono">{taskLabel(worker.key)}</span><span>{`${worker.workflow}, ${worker.state}`}</span><span className="age num">{money(worker.cost)}</span></span>
           <span className="l2 r">{worker.title || ""}</span>
@@ -153,12 +166,12 @@ const Workers = memo(function Workers({ workers }) {
   );
 });
 
-const Wakes = memo(function Wakes({ wakes, journal }) {
+const Wakes = memo(function Wakes({ wakes, journal, from }) {
   return (
     <>
       <h2 className="ah">Wakes{journal ? <a href={`/journals/${encodeURIComponent(journal)}`}>Open the journal</a> : null}</h2>
       {wakes.length ? <div className="rows">{wakes.map((wake) => (
-        <a key={wake.id} className="row" href={`/tasks/${wake.id}`}>
+        <a key={wake.id} className="row" href={rowHref(wake, from)}>
           <Icon name={sourceIcon(wake.source)} size="s15" label={wake.source} />
           <span className="l1"><span>{wakeLine(wake)}</span>{wake.verdict ? <span className="tag">{wake.verdict}</span> : null}<span className="age num">{money(wake.cost)}</span></span>
           <span className="l2 r">{wake.what || taskLabel(wake.key)}</span>

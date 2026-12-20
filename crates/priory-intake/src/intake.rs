@@ -122,6 +122,8 @@ pub const JOURNAL_COUNTED: &str = "priory.journal.counted";
 pub const AUTOPILOT_SET: &str = "priory.autopilot.set";
 /// A person retires or resumes an abbot, for every runner.
 pub const ABBOT_SET: &str = "priory.abbot.set";
+/// The runner that runs an abbot's wakes posts its state, spend, workers and wakes.
+pub const ABBOT_STATUS: &str = "priory.abbot.status";
 /// A person adds, edits or removes an operational step of a batch's runbook.
 pub const RUNBOOK_STEP: &str = "priory.runbook.step";
 /// A person adds or removes a gate between two steps of a batch's runbook.
@@ -365,6 +367,7 @@ pub fn output() -> Output {
             REPORT_PICKED,
             REPORT_COMMENTED,
             REPORT_APPLIED,
+            ABBOT_STATUS,
             TASK_DROPPED,
             MEMORY_WRITTEN,
             MEMORY_ACCEPTED,

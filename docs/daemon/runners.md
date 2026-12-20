@@ -407,12 +407,50 @@ process inside a run cannot write on another runner's report, or answer or dismi
 runner's ask, even with `PRIORY_SESSION` unset. The CLI refuses it with the sentence the daemon
 gives a run's person-only line, as `priory add` checks it.
 
+## Every runner's abbots
+
+An [abbot](abbots.md)'s caps, breaker and wakes live in the state file of the runner that runs its
+wakes. That runner posts what the abbot's panel shows of them on the log as
+[`priory.abbot.status`](../reference/events.md#prioryabbotstatus): its state, when the state
+started and ends, its breaker's ask, its spend, at most 20 workers and its last 10 wakes, with
+each cost already priced. So `priory abbots` and `/api/abbots/{id}` answer on every machine.
+
+- A runner posts for each abbot with a task on it. It reads each one again every 30 seconds, and
+  posts when what it read changed, so an abbot posts at most twice a minute. It posts each one
+  once as it starts, and again 5 minutes after its last post, changed or not. So a post more
+  than 10 minutes old means its runner stopped.
+- A worker's or wake's id in the post is `<runner>:<key>`, which opens that runner's task, and
+  the breaker's ask is `<runner>:<ask>`.
+- Every other machine, runner or view-only, keeps the post with the highest `epoch`, then
+  `version`, per runner and abbot. The epoch is when that runner's state file first posted the
+  abbot, so a recreated state file that starts again at version 1 replaces the older posts. The
+  inbox keeps none, so a post read twice changes nothing.
+- A machine drops a post whose fields have the wrong type, whose version or epoch is out of range,
+  or whose `at`, state start or wake times are more than 5 minutes ahead of its clock. It logs one
+  line naming the runner and abbot.
+- When several runners posted for one abbot, a machine serves the one whose newest wake started
+  last. A runner that posts the abbot itself always serves its own state of it. Another runner
+  serves its own state unless a post has newer wakes. When it serves a post, the panel names the
+  runner and says when it read it, as `from`.
+- The Control room says "From desktop, 2 min ago" under the state line. Past 10 minutes, that line
+  turns to `--warn-text` with an alert icon, so a stale post reads as stale.
+- A view-only machine that holds no post yet shows no state line and no meter, and one line in
+  place of Workers and Wakes.
+
+No write travels this way. A person's resume, retire and breaker answer keep their paths:
+`priory.abbot.set`, and the breaker's ask, answered on its runner as
+[Answering another runner's ask](#answering-another-runners-ask) describes.
+
+A machine on an older build records each status post as `ignored`. Once it upgrades, it mirrors
+those posts once: a runner on its first tick, and a view-only machine on each start. A runner on an
+older build posts nothing, so its abbots' state shows on its own machine only until it upgrades.
+
 ## A machine that only views
 
 `priory daemon --view-only [--diocese] [DIR]` serves every runner's asks and tasks on a machine with
 no runner file, such as a laptop. It needs the factory, its log, and a state file of its own. It
 reads `factory.intake` as the consumer `priory.view.<hostname>`, and records each runner's claims,
-holds, alive messages, posts, reports, outcomes and memory candidates as a runner does. With `[serve]`, it
+holds, alive messages, posts, reports, abbot statuses, outcomes and memory candidates as a runner does. With `[serve]`, it
 serves them as [serve.md](serve.md#several-runners) describes.
 
 A view-only machine can list every runner's asks and tasks, answer or dismiss an ask as
