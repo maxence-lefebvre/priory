@@ -4,7 +4,7 @@ import { chat } from "../chat.js";
 import { keyOf } from "../queries.js";
 import { abbot } from "../reads/abbots.js";
 import { journalEntries } from "../reads/journals.js";
-import { AVATAR_SVG, EMPTY, FULL, HEARD, LISTED, RAIL, SAID } from "./abbot-fixtures.js";
+import { ASLEEP, AVATAR_SVG, BUSY, EMPTY, FULL, HEARD, LISTED, NEAR_CAP, PAUSED, RAIL, SAID } from "./abbot-fixtures.js";
 import { Abbot } from "./Abbot.jsx";
 
 const AVATAR = RAIL[0].avatar;
@@ -44,3 +44,11 @@ export const FailedSend = { parameters: { seed: seeded(FULL, SAID, "conversation
 export const Thinking = { parameters: { seed: seeded({ ...FULL, state: "awake" }, SAID, "conversation", { heard: HEARD }) } };
 
 export const Paused = { parameters: { seed: seeded({ ...FULL, state: "paused", breaker: { ask: 4, task: 1 } }, SAID, "conversation", { heard: HEARD }) } };
+
+export const AsleepNoCaps = { parameters: { seed: seeded(ASLEEP, [], "control") } };
+
+export const NearDayCap = { parameters: { seed: seeded(NEAR_CAP, SAID, "control") } };
+
+export const PausedByBreaker = { parameters: { seed: seeded(PAUSED, SAID, "control") } };
+
+export const TwoWorkersFiveWakes = { parameters: { seed: seeded(BUSY, SAID, "control") } };

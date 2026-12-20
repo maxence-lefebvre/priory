@@ -31,3 +31,39 @@ export const RAIL = [
   { id: "lookout", name: "Lookout", avatar: "/api/abbots/lookout/avatar" },
   { id: "scribe", name: "Scribe", avatar: null },
 ];
+
+/** `hh:mm` today, local, as a stored moment, so the header says "since 04:31" on any day. */
+const todayAt = (hhmm) => {
+  const [hours, minutes] = hhmm.split(":").map(Number);
+  const at = new Date();
+  at.setHours(hours, minutes, 0, 0);
+  return at.toISOString();
+};
+
+const UNCAPPED = { today: 0.84, day: null, hour: 0.12, burn: null, rate: null, workers: 0, unpriced: false };
+
+/** An abbot asleep since its last wake ended, with no caps: its spend shows with no bar. */
+export const ASLEEP = { ...EMPTY, state: "asleep", state_since: todayAt("04:31"), state_until: null, breaker: null, spend: UNCAPPED, workers: [], wakes: [], journal: "abbot-bonjour" };
+
+/** An abbot awake at 82% of its day and 40% of its hour. */
+export const NEAR_CAP = { ...FULL, state: "awake", state_since: todayAt("09:12"), state_until: null, breaker: null, spend: { today: 2.46, day: 3, hour: 0.4, burn: 1, rate: null, workers: 0, unpriced: false }, workers: [], wakes: [], journal: "abbot-bonjour" };
+
+/** An abbot its breaker paused, with the breaker's ask open. */
+export const PAUSED = { ...FULL, state: "paused", state_since: todayAt("03:12"), state_until: null, breaker: { ask: 4, task: 1 }, spend: { today: 1.6, day: 3, hour: 1.4, burn: 1, rate: null, workers: 0, unpriced: false }, workers: [], wakes: [], journal: "abbot-bonjour" };
+
+export const WORKERS = [
+  { id: 21, key: "cli:rollback-api", title: "Roll back the API deploy from 08:50", workflow: "implement", state: "running", since: todayAt("09:14"), cost: 0.62 },
+  { id: 22, key: "cli:flaky-login", title: "Check the login test on the rollback branch", workflow: "verify", state: "running", since: todayAt("09:20"), cost: 0.18 },
+  { id: 19, key: "cli:disk-alert", title: HOSTILE, workflow: "implement", state: "done", since: todayAt("07:40"), cost: 0.31 },
+];
+
+export const WAKES = [
+  { id: 20, key: "slack:alerts-981", at: todayAt("09:12"), state: "done", trigger: "alerts", source: "slack", what: "API 5xx rate over 2%", verdict: "act", cost: 0.21 },
+  { id: 18, key: "abbot:bonjour", at: todayAt("08:55"), state: "done", trigger: "abbot-bonjour", source: "message", what: "Can you check the deploy?", verdict: "act", cost: 0.34 },
+  { id: 17, key: "cloudwatch:disk-91", at: todayAt("07:30"), state: "done", trigger: "disk", source: "cloudwatch", what: "Disk 91% on the log volume", verdict: "act", cost: 0.09 },
+  { id: 16, key: "schedule:nightly@2026-12-18T06:00:00Z", at: todayAt("06:00"), state: "done", trigger: "nightly", source: "schedule", what: "Nightly checks", verdict: "note", cost: 0.04 },
+  { id: 15, key: "slack:alerts-977", at: todayAt("04:31"), state: "done", trigger: "alerts", source: "slack", what: null, verdict: "ignore", cost: 0.01 },
+];
+
+/** An abbot awake with two running workers, one ended, and five wakes. */
+export const BUSY = { ...NEAR_CAP, spend: { ...NEAR_CAP.spend, today: 1.2, workers: 2 }, workers: WORKERS, wakes: WAKES };
