@@ -1,11 +1,13 @@
 //! Reports of ordered sections that a workflow writes for a person, such as Bonjour's, and the
 //! picks a person makes on their rows.
 
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
+
+pub mod remote;
 
 /// A report a workflow writes for its task: ordered sections of rows. The latest one per task is
 /// kept, with a revision that each write and each pick raises.
@@ -251,8 +253,30 @@ pub fn put(db: &mut Connection, task: i64, mut report: Report) -> Result<String,
     Ok(format!("task {task}'s report is at revision {revision}"))
 }
 
-/// `task`'s report, or the one written last, with its task and revision; none when there is none.
-pub fn show(db: &Connection, task: Option<i64>) -> rusqlite::Result<Option<Value>> {
+/// The report `task` names, or the one written last on any runner, with its task and revision;
+/// none when there is none. `task` is a task number of this machine, or `<runner>:<number>` for a
+/// report another runner posted.
+pub fn show(db: &Connection, task: Option<&str>) -> rusqlite::Result<Option<Value>> {
+    let Some(task) = task else {
+        return match remote::newest(db)? {
+            Some((runner, task)) => remote::show(db, &runner, task),
+            None => show_local(db, None),
+        };
+    };
+    if let Ok(task) = task.parse() {
+        return show_local(db, Some(task));
+    }
+    match task
+        .split_once(':')
+        .map(|(runner, task)| (runner, task.parse()))
+    {
+        Some((runner, Ok(task))) => remote::show(db, runner, task),
+        _ => Ok(None),
+    }
+}
+
+/// `task`'s report of this machine, or the one it wrote last, with its task and revision.
+pub(crate) fn show_local(db: &Connection, task: Option<i64>) -> rusqlite::Result<Option<Value>> {
     let found = db
         .query_row(
             "SELECT task, revision, report FROM reports WHERE ?1 IS NULL OR task = ?1
@@ -278,14 +302,24 @@ pub fn show(db: &Connection, task: Option<i64>) -> rusqlite::Result<Option<Value
         .transpose()
 }
 
-/// Every task's report, newest first in the order `show` picks the latest: its task, date,
-/// greeting and when it was written.
+/// Every task's report on any runner, newest first in the order `show` picks the latest: its
+/// task, date, greeting and when it was written. Another runner's report has the task
+/// `<runner>:<number>`, and its `runner` and `key`.
 pub fn list(db: &Connection) -> rusqlite::Result<Value> {
     crate::listing::rows(
         db,
-        "SELECT task, json_extract(report, '$.date') AS date,
-           json_extract(report, '$.greeting') AS greeting, put
-         FROM reports ORDER BY put DESC, task DESC",
+        &format!(
+            "SELECT task, date, greeting, put, runner, key FROM (
+               SELECT task, json_extract(report, '$.date') AS date,
+                 json_extract(report, '$.greeting') AS greeting, put, NULL AS runner, NULL AS key,
+                 task AS number
+               FROM reports
+               UNION ALL SELECT runner || ':' || task, json_extract(report, '$.date'),
+                 json_extract(report, '$.greeting'), put, runner, key, task
+               FROM remote_reports)
+             ORDER BY {}",
+            remote::NEWEST
+        ),
         [],
     )
 }
@@ -360,6 +394,15 @@ pub struct Choice {
     pub option: String,
     /// The report's revision the person saw.
     pub expected: i64,
+    /// The report that holds the pick, as `report show` names its task: a number for this
+    /// machine's, `RUNNER:TASK` for another runner's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<String>,
+}
+
+/// The task of this machine's report that `report` names, which a number names.
+pub(crate) fn local_task(report: &Option<String>) -> Option<i64> {
+    report.as_deref()?.parse().ok()
 }
 
 /// How long a task's agent waits after a pick for the next one, so a burst of picks wakes it once.
@@ -373,8 +416,30 @@ pub(crate) fn pick(
     choice: &Choice,
     trace: &crate::trace::Trace,
 ) -> rusqlite::Result<Result<String, String>> {
-    let factory = trace.factory;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let recorded = match pick_in(&tx, choice, trace)? {
+        Ok(recorded) => recorded,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    tx.commit()?;
+    Ok(
+        match dispatch(db, trace.factory, Some(&choice.pick))?.pop() {
+            None => Ok(recorded),
+            Some(error) => Err(format!(
+                "{recorded}, but {error}; the daemon publishes it again once the log takes it"
+            )),
+        },
+    )
+}
+
+/// Records the choice in `tx` and returns the line that says so. A refusal may leave writes in
+/// `tx`, which the caller rolls back.
+pub(crate) fn pick_in(
+    tx: &Transaction,
+    choice: &Choice,
+    trace: &crate::trace::Trace,
+) -> rusqlite::Result<Result<String, String>> {
+    let factory = trace.factory;
     let found = tx
         .query_row(
             "SELECT reports.task, reports.revision, reports.report, tasks.state,
@@ -385,8 +450,9 @@ pub(crate) fn pick(
              WHERE EXISTS (SELECT 1 FROM json_each(reports.report, '$.sections') AS section,
                json_each(section.value, '$.rows') AS row
                WHERE json_extract(row.value, '$.pick.id') = ?1)
+               AND (?2 IS NULL OR reports.task = ?2)
              LIMIT 1",
-            [&choice.pick],
+            params![choice.pick, local_task(&choice.report)],
             |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
@@ -406,36 +472,11 @@ pub(crate) fn pick(
     let pick = picks(&mut report)
         .find(|pick| pick.id == choice.pick)
         .expect("the query found the pick");
-    // Other picks raise the revision too, so a read stays good for an open pick until the agent
-    // writes the report again.
-    let read = if pick.chosen.is_some() {
-        revision
-    } else {
-        written
-    };
-    if !(read..=revision).contains(&choice.expected) {
-        return Ok(Err(format!(
-            "task {task}'s report is at revision {revision}, not {}",
-            choice.expected
-        )));
-    }
-    // A choice stands once the workflow applied it; before that a person can change it.
-    if let Some(chosen) = pick
-        .chosen
-        .as_ref()
-        .filter(|chosen| pick.applied.is_some() || **chosen == choice.option)
-    {
-        return Ok(Err(format!("pick {} is already {chosen}", pick.id)));
-    }
-    if !pick.options.contains(&choice.option) {
-        return Ok(Err(format!(
-            "pick {} takes one of: {}",
-            pick.id,
-            pick.options.join(", ")
-        )));
+    if let Some(refused) = refused(task, pick, revision, written, choice) {
+        return Ok(Err(refused));
     }
     if let Some(act) = pick.asks.get(&choice.option).cloned() {
-        let applied = match on_ask(&tx, &act, trace)? {
+        let applied = match on_ask(tx, &act, trace)? {
             Ok(applied) => applied,
             Err(error) => return Ok(Err(format!("pick {}: {error}", pick.id))),
         };
@@ -444,7 +485,7 @@ pub(crate) fn pick(
                 "The person changed their pick on {} in your report from {before} to {}: do not apply {before}. Priory applied {} and filled the pick's applied.",
                 pick.id, choice.option, choice.option
             );
-            if let Err(error) = crate::tools::say(&tx, task, &text, &state, &factory.workflows)? {
+            if let Err(error) = crate::tools::say(tx, task, &text, &state, &factory.workflows)? {
                 return Ok(Err(format!("pick {}: {error}", pick.id)));
             }
         }
@@ -464,7 +505,7 @@ pub(crate) fn pick(
                     "The person changed their pick on {} in your report from {before} to {}: do not apply {before}. Priory requested {}'s task and filled the pick's applied.",
                     pick.id, choice.option, choice.option
                 );
-                if let Err(error) = crate::tools::say(&tx, task, &text, &state, &factory.workflows)?
+                if let Err(error) = crate::tools::say(tx, task, &text, &state, &factory.workflows)?
                 {
                     return Ok(Err(format!("pick {}: {error}", pick.id)));
                 }
@@ -489,7 +530,7 @@ pub(crate) fn pick(
                     choice.option, pick.id
                 ),
             };
-            if let Err(error) = crate::tools::say(&tx, task, &text, &state, &factory.workflows)? {
+            if let Err(error) = crate::tools::say(tx, task, &text, &state, &factory.workflows)? {
                 return Ok(Err(format!("pick {}: {error}", pick.id)));
             }
         }
@@ -509,19 +550,52 @@ pub(crate) fn pick(
             serde_json::to_string(&report).expect("a report serializes")
         ],
     )?;
-    tx.commit()?;
-    let recorded = format!(
+    Ok(Ok(format!(
         "pick {} is {} at revision {}",
         choice.pick,
         choice.option,
         revision + 1
-    );
-    Ok(match dispatch(db, factory, Some(&choice.pick))?.pop() {
-        None => Ok(recorded),
-        Some(error) => Err(format!(
-            "{recorded}, but {error}; the daemon publishes it again once the log takes it"
-        )),
-    })
+    )))
+}
+
+/// Why `choice` on `pick`, in task `task`'s report at `revision`, whose agent wrote it last at
+/// `written`, is refused, if it is. A machine that mirrors another runner's report checks it so too.
+pub(crate) fn refused(
+    task: i64,
+    pick: &Pick,
+    revision: i64,
+    written: i64,
+    choice: &Choice,
+) -> Option<String> {
+    // Other picks raise the revision too, so a read stays good for an open pick until the agent
+    // writes the report again.
+    let read = if pick.chosen.is_some() {
+        revision
+    } else {
+        written
+    };
+    if !(read..=revision).contains(&choice.expected) {
+        return Some(format!(
+            "task {task}'s report is at revision {revision}, not {}",
+            choice.expected
+        ));
+    }
+    // A choice stands once the workflow applied it; before that a person can change it.
+    if let Some(chosen) = pick
+        .chosen
+        .as_ref()
+        .filter(|chosen| pick.applied.is_some() || **chosen == choice.option)
+    {
+        return Some(format!("pick {} is already {chosen}", pick.id));
+    }
+    if !pick.options.contains(&choice.option) {
+        return Some(format!(
+            "pick {} takes one of: {}",
+            pick.id,
+            pick.options.join(", ")
+        ));
+    }
+    None
 }
 
 /// Applies `act` to its ask in `tx`, and returns what goes in the pick's `applied`.
@@ -595,6 +669,9 @@ pub struct Comment {
     /// The run session of the agent that sends it, from `PRIORY_SESSION`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// The report that holds the row or comment, named as for a `Choice`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<String>,
 }
 
 /// Applies a comment line to the report that holds its row: the written last of those that have
@@ -609,6 +686,21 @@ pub(crate) fn comment(
     factory: &priory_factory::factory::Factory,
 ) -> rusqlite::Result<Result<String, String>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let done = comment_in(&tx, comment, run, factory)?;
+    if done.is_ok() {
+        tx.commit()?;
+    }
+    Ok(done)
+}
+
+/// Applies a comment line in `tx` and returns the line that says so. A refusal may leave writes in
+/// `tx`, which the caller rolls back.
+pub(crate) fn comment_in(
+    tx: &Transaction,
+    comment: &Comment,
+    run: Option<&str>,
+    factory: &priory_factory::factory::Factory,
+) -> rusqlite::Result<Result<String, String>> {
     let found = match comment.comment {
         Remark::Comment => tx
             .query_row(
@@ -620,9 +712,10 @@ pub(crate) fn comment(
                    json_each(section.value, '$.rows') AS row
                  WHERE json_extract(row.value, '$.id') IS NOT NULL
                    AND ?1 IN (json_extract(row.value, '$.id'), json_extract(row.value, '$.key'))
+                   AND (?2 IS NULL OR reports.task = ?2)
                  ORDER BY json_extract(row.value, '$.id') = ?1 DESC, reports.put DESC,
                    reports.task DESC LIMIT 1",
-                [&comment.on],
+                params![comment.on, local_task(&comment.report)],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
             )
             .optional()?
@@ -633,8 +726,11 @@ pub(crate) fn comment(
                  FROM row_comments AS remark
                  JOIN row_comments AS root ON root.id = coalesce(remark.reply_to, remark.id)
                  JOIN reports ON reports.task = remark.task JOIN tasks ON tasks.id = remark.task
-                 WHERE remark.id = ?1",
-                [comment.on.parse::<i64>().unwrap_or(-1)],
+                 WHERE remark.id = ?1 AND (?2 IS NULL OR remark.task = ?2)",
+                params![
+                    comment.on.parse::<i64>().unwrap_or(-1),
+                    local_task(&comment.report)
+                ],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
             )
             .optional()?
@@ -718,7 +814,7 @@ pub(crate) fn comment(
                 let line = format!(
                     "The person {wrote} in your report (reply with `priory report reply {thread} TEXT`): {text}"
                 );
-                if let Err(error) = crate::tools::say(&tx, task, &line, &state, &factory.workflows)?
+                if let Err(error) = crate::tools::say(tx, task, &line, &state, &factory.workflows)?
                 {
                     return Ok(Err(format!("row {row}: {error}")));
                 }
@@ -733,7 +829,6 @@ pub(crate) fn comment(
         "UPDATE reports SET revision = revision + 1 WHERE task = ?1",
         [task],
     )?;
-    tx.commit()?;
     Ok(Ok(done))
 }
 

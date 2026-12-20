@@ -39,7 +39,7 @@ fn the_upgrade_to_206_adds_the_abbot_panel_indexes_and_keeps_the_floor() {
     apply(&mut db, false).unwrap();
 
     let found = schema(&db).unwrap();
-    assert_eq!((found.version, found.floor), (206, floor));
+    assert_eq!((found.version, found.floor), (VERSION, floor));
     // A release of schema 205 still opens the file.
     assert!(found.floor > 0 && found.floor <= 205);
     let indexes: Vec<String> = db

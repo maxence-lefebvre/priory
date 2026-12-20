@@ -9,7 +9,8 @@ const OUT = here("./dist/app.js");
 // The bundle once the port ended, 590,978 bytes, plus 10%, then 5 KB for the task page's story sections,
 // then 1 KB for motion, then 1 KB for rows that stay folded until a read drops them, then 8 KB for the
 // abbot page, its rail items and their avatars, then 6 KB for reordering the abbots, then 4 KB for the
-// abbot's message box and live exchange, then 4 KB for the abbot's spend meter, workers and wakes.
+// abbot's message box and live exchange, then 4 KB for the abbot's spend meter, workers and wakes,
+// then 4 KB for other runners' reports.
 const BUDGET = 668 * 1024;
 
 const result = await build({
