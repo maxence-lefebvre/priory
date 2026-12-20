@@ -127,10 +127,14 @@ its workers. They count the same priced records as `priory costs` ([spend.md](..
 - **Its triage.** A message is never a repeated alert, so it always runs its triage. When a message
   wake's triage ends `ignore` or `note`, Priory stores `act` instead, and its `triage` entry
   carries `triaged`, what the triage said. So a person's message always gets `act` or `ask`.
-- **While awake.** A message wake waits while another wake of its abbot runs, with the reason
-  `waits: abbot <id> is awake; the message waits for its wake to end`. While it waits, no other
-  wake of its abbot starts, with the reason `waits: abbot <id> has a message waiting; its wakes
-  start after it`, so the message starts once the running wakes end.
+- **While awake.** A wake works while its task is `running` and its run holds no open ask, wait
+  or consult. A message wake waits while another wake of its abbot works, with the reason
+  `waits: abbot <id> is awake; the message waits for its wake to end`. A wake that waits on a
+  person's ask holds no message, so the message gets an answer while the ask stays open. While a
+  message wake is queued or `ready`, no other wake of its abbot starts, with the reason
+  `waits: abbot <id> has a message waiting; its wakes start after it`. While it works, no other
+  wake starts or resumes, with the reason `waits: abbot <id> is answering a message; its wakes
+  start after it`.
 - **While paused.** A message wake waits while the breaker's ask is unanswered, with the reason
   `waits: abbot <id> paused by its breaker; the message starts a wake once a person answers its
   ask`. Once a person answers, even `stay paused until`, it starts. The abbot's `wake` and `day`
@@ -143,15 +147,20 @@ its workers. They count the same priced records as `priory costs` ([spend.md](..
   state file, so it outlives a restart. From then on, a task request of any of the abbot's
   triggers is recorded as `retired` and starts no task, its schedules included. Its message
   trigger still starts a wake. A wake that its request queued before the retire is dropped
-  when it would start, with the reason `retired: abbot <id> is retired`. Wakes already running,
-  and workers, carry on, and the journal is kept.
+  when it would start, with the reason `retired: abbot <id> is retired`. Wakes already running
+  carry on, and the journal is kept.
+- **Workers.** Only a message wake of a retired abbot starts workers. `priory add` from any other
+  wake's pane is refused with `add refused: retired: abbot <id> is retired; only its message wakes
+  start workers`, and a worker such a wake queued before the retire is dropped when it would
+  start, with the same reason.
 - **Compaction.** The daily compaction is one of its triggers, so it stops too: a retired abbot
   costs nothing. A message wake still reads at most 10,000 tokens of the journal, and the first
   compaction after a resume covers every entry since the last digest.
 - **Resume.** `priory abbot resume ID` publishes `priory.abbot.set` with `retired` false, and its
   triggers start tasks again.
 - **The state.** `state` reads `paused` while its breaker holds it, `capped` past its `day`,
-  `awake` while a wake runs, `retired` once retired, else `asleep`.
+  `awake` while a wake works, `retired` once retired, else `asleep`. An abbot whose only wakes
+  wait on asks reads `asleep`.
 
 ## What an abbot changes
 

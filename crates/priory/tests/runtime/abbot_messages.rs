@@ -285,3 +285,137 @@ fn each_message_to_a_running_message_wake_reaches_it_once_as_its_text() {
     assert!(!sent.contains("factory.task.requested"), "{sent}");
     setup.release("hold-call");
 }
+
+/// Whether ask `id` is still unanswered and open.
+fn open(setup: &Setup, id: i64) -> bool {
+    db(setup)
+        .query_row(
+            "SELECT answer IS NULL AND withdrawn IS NULL FROM asks WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// Waits until the task keyed `key` waits with a reason that holds `part`.
+#[track_caller]
+fn waits_with(setup: &Setup, key: &str, part: &str) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let reason: Option<String> = db(setup)
+            .query_row("SELECT reason FROM tasks WHERE key = ?1", [key], |row| {
+                row.get(0)
+            })
+            .ok()
+            .flatten();
+        if reason
+            .as_deref()
+            .is_some_and(|reason| reason.contains(part))
+        {
+            return;
+        }
+        assert!(Instant::now() < deadline, "task {key} reads {reason:?}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn a_message_while_a_wake_waits_on_an_ask_is_answered_and_the_ask_stays_open() {
+    let note = json!({ "name": "note", "arguments": { "text": "Checkout is fine." } });
+    let mut setup = lookout("abbot-asking");
+    setup.calls(&[
+        sorted("act"),
+        ask(),
+        sorted("ignore"),
+        note,
+        sorted("acted"),
+    ]);
+    setup.hold("hold-call");
+    setup.publish(&woken(1));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1);
+    setup.release("hold-call");
+    // The triage took its call; the act step's run holds before its own.
+    setup.calls_left(4);
+    setup.hold("hold-call");
+    setup.until("runs", |rows| rows.len() == 2);
+    // The asking run stays live until its Stop, as a wake does while its turn ends.
+    setup.hold("hold-stop");
+    setup.release("hold-call");
+    setup.until("asks", |rows| rows.len() == 1);
+    assert_eq!(state(&setup), "asleep");
+
+    abbot(&setup, &["say", "lookout", "Is checkout fine?"]);
+    setup.until("runs", |rows| rows.len() == 3);
+    setup.release("hold-stop");
+
+    setup.until("tasks", |rows| rows.len() == 2 && rows[1][4] == "done");
+    let journal = settled(&setup, |entries| {
+        entries.last().is_some_and(|(kind, ..)| kind == "said")
+    });
+    assert_eq!(
+        journal.last().unwrap(),
+        &("said".to_owned(), json!("Checkout is fine."), 1)
+    );
+    assert!(open(&setup, 1));
+    assert_eq!(run_steps(&setup), ["triage", "act", "triage", "act"]);
+}
+
+#[test]
+fn an_alert_wake_waits_while_a_message_wake_works_and_starts_once_it_ends() {
+    let note = json!({ "name": "note", "arguments": { "text": "On it." } });
+    let mut setup = lookout("abbot-after-message");
+    setup.calls(&[sorted("ignore"), note, sorted("acted"), sorted("ignore")]);
+    setup.hold("hold-call");
+    abbot(&setup, &["say", "lookout", "Look at checkout."]);
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1);
+
+    setup.publish(&woken(1));
+    waits_with(&setup, "github:owner/repo#1", "is answering a message");
+    assert_eq!(state(&setup), "awake");
+    setup.release("hold-call");
+
+    setup.until("tasks", |rows| {
+        rows.len() == 2 && rows.iter().all(|task| task[4] == "done")
+    });
+    let (ended, started): (String, String) = db(&setup)
+        .query_row(
+            "SELECT (SELECT max(ended) FROM runs WHERE task = 1),
+                    (SELECT min(started) FROM runs WHERE task = 2)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert!(
+        ended <= started,
+        "the alert started at {started}, before {ended}"
+    );
+    assert_eq!(run_steps(&setup), ["triage", "act", "triage"]);
+}
+
+#[test]
+fn a_retired_abbots_asleep_alert_wake_cannot_start_a_worker() {
+    let mut setup = lookout("abbot-retired-worker");
+    setup.calls(&[sorted("act"), ask()]);
+    setup.publish(&woken(1));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+    abbot(&setup, &["retire", "lookout"]);
+    applied(&setup, 1);
+
+    let session = setup.rows("runs")[1][4].clone();
+    let mut add = setup.command(env!("CARGO_BIN_EXE_priory"));
+    add.args(["add", "--workflow", "implement", "--repo", "owner/repo"])
+        .arg(setup.dir.join("factory"))
+        .arg("Find out why checkout fails.");
+    let added = setup.in_pane(&session, &add).output();
+
+    assert!(!added.status.success(), "{added:?}");
+    let stderr = String::from_utf8_lossy(&added.stderr);
+    assert!(
+        stderr.contains("abbot lookout is retired; only its message wakes start workers"),
+        "{stderr}"
+    );
+    assert_eq!(setup.rows("tasks").len(), 1);
+}

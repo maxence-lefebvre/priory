@@ -54,12 +54,19 @@ struct Standing {
     today: f64,
     hour: f64,
     running: i64,
-    awake: bool,
+    working: Working,
     /// A message of the person's waits to start a wake, so no other wake starts before it.
     message: bool,
     retired: bool,
     /// When its open breaker releases by itself, `None` when it waits for an answer.
     breaker: Option<Option<String>>,
+}
+
+/// Which of an abbot's wakes work now: a run that waits on a person's ask or on a wait does not.
+#[derive(Clone, Copy, Default)]
+struct Working {
+    wake: bool,
+    message: bool,
 }
 
 impl Standing {
@@ -136,18 +143,30 @@ impl Ledger {
         let (day, _) = plan.budget_day(now, &TimeZone::system());
         let (day, hour, at) = (stamp(day), stamp(now - HOUR), stamp(now));
         let spent = crate::spend::spent_by_label(db, &plan.book, LABEL, (&day, &hour), &at)?;
-        let mut running: BTreeMap<String, (i64, bool)> = BTreeMap::new();
+        let mut running: BTreeMap<String, (i64, Working)> = BTreeMap::new();
+        // A wake's run that asked a person, or waits, only ends its turn: it works no more.
         let mut statement = db.prepare(
-            "SELECT json_extract(tasks.labels, '$.abbot'), tasks.trigger = 'cli' FROM runs
-             JOIN tasks ON tasks.id = runs.task
+            "SELECT json_extract(tasks.labels, '$.abbot'), tasks.trigger,
+               tasks.state = 'running'
+               AND NOT EXISTS (SELECT 1 FROM asks WHERE asks.run = runs.id
+                 AND asks.answer IS NULL AND asks.withdrawn IS NULL)
+               AND NOT EXISTS (SELECT 1 FROM waits WHERE waits.run = runs.id
+                 AND waits.fired IS NULL AND waits.withdrawn IS NULL)
+               AND NOT EXISTS (SELECT 1 FROM consults WHERE consults.task = tasks.id
+                 AND consults.outcome IS NULL)
+             FROM runs JOIN tasks ON tasks.id = runs.task
              WHERE runs.ended IS NULL AND json_extract(tasks.labels, '$.abbot') IS NOT NULL",
         )?;
-        for row in statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))? {
-            let (abbot, worker): (String, bool) = row?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        for row in rows {
+            let (abbot, trigger, works): (String, String, bool) = row?;
+            let message = trigger == priory_factory::abbots::messages(&abbot);
             let entry = running.entry(abbot).or_default();
-            match worker {
-                true => entry.0 += 1,
-                false => entry.1 = true,
+            match trigger.as_str() {
+                "cli" => entry.0 += 1,
+                _ if !works => {}
+                _ if message => entry.1.message = true,
+                _ => entry.1.wake = true,
             }
         }
         let mut breakers: BTreeMap<String, Option<String>> = BTreeMap::new();
@@ -162,7 +181,7 @@ impl Ledger {
         let mut messages = std::collections::BTreeSet::new();
         let mut statement = db.prepare(
             "SELECT json_extract(labels, '$.abbot') FROM tasks
-             WHERE state = 'queued' AND trigger = 'abbot-' || json_extract(labels, '$.abbot')",
+             WHERE state IN ('queued', 'ready') AND trigger = 'abbot-' || json_extract(labels, '$.abbot')",
         )?;
         for row in statement.query_map([], |row| row.get::<_, String>(0))? {
             messages.insert(row?);
@@ -185,7 +204,7 @@ impl Ledger {
             .iter()
             .map(|(id, (name, caps))| {
                 let [today, hour] = spent.get(id).copied().unwrap_or_default();
-                let (running, awake) = running.get(id).copied().unwrap_or_default();
+                let (running, working) = running.get(id).copied().unwrap_or_default();
                 let standing = Standing {
                     name: name.clone(),
                     day: caps.day.map(|day| day.0),
@@ -194,7 +213,7 @@ impl Ledger {
                     today,
                     hour,
                     running,
-                    awake,
+                    working,
                     message: messages.contains(id),
                     retired: retired.contains(id),
                     breaker: breakers.get(id).cloned(),
@@ -231,10 +250,8 @@ impl Ledger {
                 standing.today
             ));
         }
-        if message && standing.awake {
-            return Some(format!(
-                "waits: abbot {abbot} is awake; the message waits for its wake to end"
-            ));
+        if let Some(reason) = self.overlaps(abbot, task) {
+            return Some(reason);
         }
         if task == Task::Wake && standing.message {
             return Some(format!(
@@ -253,6 +270,22 @@ impl Ledger {
         None
     }
 
+    /// Why a run of the abbot's task waits for another of its wakes, if it does: a message never
+    /// runs beside a working wake, nor a wake beside a working message wake. It holds a wake that an
+    /// answer woke, too, which the caps of `waits` do not.
+    pub(crate) fn overlaps(&self, abbot: &str, task: Task) -> Option<String> {
+        let working = self.abbots.get(abbot)?.working;
+        match task {
+            Task::Message if working.wake => Some(format!(
+                "waits: abbot {abbot} is awake; the message waits for its wake to end"
+            )),
+            Task::Wake if working.message => Some(format!(
+                "waits: abbot {abbot} is answering a message; its wakes start after it"
+            )),
+            _ => None,
+        }
+    }
+
     /// The abbot's `state` and `spend`, as `priory abbots --json` and `/api/abbots/{id}` give them.
     pub(crate) fn shown(&self, abbot: &str) -> (Value, Value) {
         let Some(standing) = self.abbots.get(abbot) else {
@@ -262,7 +295,7 @@ impl Ledger {
         let state = match () {
             _ if standing.breaker.is_some() => "paused",
             _ if day.is_some_and(|day| standing.today >= day) => "capped",
-            _ if standing.awake => "awake",
+            _ if standing.working.wake || standing.working.message => "awake",
             _ if standing.retired => "retired",
             _ => "asleep",
         };
@@ -809,6 +842,34 @@ mod tests {
         assert!(waits(Task::Message).is_some_and(|reason| reason.contains("is awake")));
         db.execute("UPDATE runs SET ended = 'now'", []).unwrap();
         assert_eq!((waits(Task::Message), waits(Task::Wake)), (None, held));
+    }
+
+    #[test]
+    fn a_wake_whose_run_asked_a_person_is_not_awake_and_a_working_message_wake_holds_wakes() {
+        let db = crate::state::memory();
+        let plan = Plan::of(&factory(json!({})));
+        task(&db, 1, "alerts", "running");
+        db.execute_batch(
+            "INSERT INTO runs (id, task, step, tmux, session) VALUES (1, 1, 's', 'priory-1', 's1');
+             INSERT INTO asks (task, run, step, kind, question, options)
+               VALUES (1, 1, 's', 'agent', 'Review #7?', '[\"yes\",\"no\"]');",
+        )
+        .unwrap();
+        let read = || Ledger::read(&db, &plan, NOW.parse().unwrap()).unwrap();
+
+        assert_eq!(read().waits("lookout", Task::Message), None);
+        assert_eq!(read().shown("lookout").0, "asleep");
+        task(&db, 2, "abbot-lookout", "running");
+        db.execute(
+            "INSERT INTO runs (id, task, step, tmux, session) VALUES (2, 2, 's', 'priory-2', 's2')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            read().waits("lookout", Task::Wake).as_deref(),
+            Some("waits: abbot lookout is answering a message; its wakes start after it")
+        );
+        assert_eq!(read().shown("lookout").0, "awake");
     }
 
     #[test]
