@@ -1150,7 +1150,34 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .astate { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
 .astate .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tile-muted); flex: none; }
 .astate.awake .dot { background: var(--tile-live); } .astate.paused .dot, .astate.capped .dot { background: var(--tile-warn); }
+.afrom { display: inline-flex; align-items: center; gap: 6px; } .afrom.t-dim { font: 400 var(--type-small) var(--font-ui); }
 .astate a { color: var(--action-text); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+/* The header's meter: a bar per cap, ochre from 80%, red once the hour passes its breaker. */
+.ameter { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 16px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.ameter p { margin: 0; grid-column: 1 / -1; }
+.wide .abhead .ameter { max-width: calc(960px - 2 * var(--gutter)); box-sizing: border-box; }
+.ameter > p:first-child { font-size: var(--type-small); color: var(--text); }
+.gauge { display: flex; flex-direction: column; gap: 6px; }
+.gauge .gl { display: flex; justify-content: space-between; gap: 8px; }
+.gauge .gl b { font-weight: 600; color: var(--text); }
+.gauge .bar { height: 6px; border-radius: var(--radius-sm); background: var(--raised); overflow: hidden; }
+.gauge .bar span { display: block; height: 100%; background: var(--text-2); }
+.gauge.near .bar span { background: var(--tile-warn); } .gauge.near .gn { color: var(--warn-text); }
+.gauge.over .bar span { background: var(--tile-danger); } .gauge.over .gn { color: var(--danger-text); }
+.ah a { font-weight: 500; color: var(--action-text); }
+.ptabs { display: flex; gap: 20px; overflow-x: auto; margin-top: var(--space-6); padding: 0 var(--gutter); border-bottom: 1px solid var(--line); }
+.ptabs button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--control); padding: 0 2px; border-bottom: 2px solid transparent; font: 600 var(--type-small) var(--font-ui); color: var(--text-2); white-space: nowrap; }
+.ptabs button .num { font-weight: 400; color: var(--text-3); }
+.ptabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
+.ppanel { display: flex; flex-direction: column; }
+.pgoal { margin: 0; padding: var(--space-4) var(--gutter) var(--space-3); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.pmeter { margin: 0 var(--gutter); }
+.wide .pmeter { max-width: calc(960px - 2 * var(--gutter)); box-sizing: border-box; }
+.ppanel .ah { padding-top: var(--space-5); }
+.row.pnext { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.row.pnext .l2 { grid-column: 1; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.row.pnext .l1 > span:last-child { font: 400 var(--type-body) var(--font-ui); color: var(--text); }
+.pplan { margin: 0; padding: var(--space-3) var(--gutter); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); white-space: pre-wrap; }
 .thread li.mine { justify-content: flex-end; }
 .thread li.mine .bubble { background: var(--raised); border-color: transparent; }
 .thread li.mine.failed .bubble { border-color: var(--danger-text); }

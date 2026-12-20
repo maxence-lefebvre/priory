@@ -128,3 +128,94 @@ pub(super) const SCHEMA_205: &str = "CREATE TABLE IF NOT EXISTS abbot_orders (
 );
 PRAGMA user_version = 205;
 ";
+
+// The trace by the task each record names, and the tasks by the abbot they belong to, so an
+// abbot's panel prices and lists only the tasks it shows.
+pub(super) const SCHEMA_206: &str =
+    "CREATE INDEX IF NOT EXISTS trace_by_task ON trace (CAST(json_extract(event, '$.data.task') AS INTEGER));
+CREATE INDEX IF NOT EXISTS tasks_by_abbot ON tasks (json_extract(labels, '$.abbot'));
+PRAGMA user_version = 206;
+";
+
+// `report_posts` holds the revision of each report this runner last posted. `remote_reports`
+// keeps the newest post of each report another runner holds, and `report_outcomes` what a runner
+// made of a pick or comment verb another machine sent it, and `report_parts` the parts of a report
+// still on their way, with when each came. `report_replay` asks a runner's first tick to apply the
+// report posts a release before it recorded as ignored. `report_history` says when this runner
+// began posting, before which its reports are history it posts a few at a time, from `next`.
+pub(super) const SCHEMA_207: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS report_posts (
+  task     INTEGER PRIMARY KEY,
+  revision INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS remote_reports (
+  runner   TEXT NOT NULL,
+  task     INTEGER NOT NULL,
+  key      TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  written  INTEGER NOT NULL,
+  put      TEXT NOT NULL,
+  report   TEXT NOT NULL,
+  cut      INTEGER,
+  PRIMARY KEY (runner, task)
+);
+CREATE TABLE IF NOT EXISTS report_outcomes (
+  submission TEXT PRIMARY KEY,
+  runner     TEXT NOT NULL,
+  outcome    TEXT NOT NULL,
+  line       TEXT,
+  why        TEXT
+);
+CREATE TABLE IF NOT EXISTS report_parts (
+  runner   TEXT NOT NULL,
+  task     INTEGER NOT NULL,
+  revision INTEGER NOT NULL,
+  part     INTEGER NOT NULL,
+  parts    INTEGER NOT NULL,
+  body     TEXT NOT NULL,
+  received INTEGER NOT NULL,
+  PRIMARY KEY (runner, task, revision, part)
+);
+CREATE TABLE IF NOT EXISTS report_replay (pending INTEGER NOT NULL);
+INSERT INTO report_replay (pending) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM report_replay);
+CREATE TABLE IF NOT EXISTS report_history (
+  since TEXT NOT NULL,
+  next  INTEGER NOT NULL
+);
+INSERT INTO report_history (since, next)
+  SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 0 WHERE NOT EXISTS (SELECT 1 FROM report_history);
+",
+    bumps!("remote_reports"),
+    "PRAGMA user_version = 207;\n"
+);
+
+// `abbot_status_posts` holds what this runner last posted of each abbot, that post's epoch and
+// version, when it posted it and when it last read the abbot. `remote_abbot_status` keeps each
+// other runner's newest post per abbot, by epoch then version, with its newest wake's start. `abbot_status_replay` asks a first tick to apply the posts a
+// release before it recorded as ignored.
+pub(super) const SCHEMA_208: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS abbot_status_posts (
+  abbot   TEXT PRIMARY KEY,
+  epoch   INTEGER NOT NULL,
+  version INTEGER NOT NULL,
+  posted  INTEGER NOT NULL,
+  checked INTEGER NOT NULL,
+  said    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS remote_abbot_status (
+  runner  TEXT NOT NULL,
+  abbot   TEXT NOT NULL,
+  epoch   INTEGER NOT NULL,
+  version INTEGER NOT NULL,
+  at      TEXT NOT NULL,
+  newest  TEXT,
+  status  TEXT NOT NULL,
+  PRIMARY KEY (runner, abbot)
+);
+CREATE TABLE IF NOT EXISTS abbot_status_replay (pending INTEGER NOT NULL);
+INSERT INTO abbot_status_replay (pending)
+  SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM abbot_status_replay);
+",
+    bumps!("remote_abbot_status"),
+    "PRAGMA user_version = 208;\n"
+);

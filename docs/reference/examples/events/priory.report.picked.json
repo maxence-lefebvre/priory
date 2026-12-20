@@ -1,0 +1,16 @@
+{
+  "id": "0196f1c7-5f60-7182-9d3e-4f5a6b7c8d9e",
+  "type": "priory.report.picked",
+  "subject": "desktop:41",
+  "time": "2026-11-21T08:15:03Z",
+  "data": {
+    "runner": "desktop",
+    "task": 41,
+    "pick": "2026-11-21_errors_err-101",
+    "option": "Take",
+    "expected": 3,
+    "by": "serve",
+    "submission": "0196f1c7-5f60-7182-9d3e-4f5a6b7c8d9e"
+  },
+  "links": []
+}

@@ -1,6 +1,7 @@
 // The abbot panel's view model (DESIGN.md, Abbot panel): its view, kept per browser, the header's
 // count, each automation's line, and the conversation built from its journal notes and asks.
-import { clock, today } from "./times.js";
+import { money } from "./costs.js";
+import { clock, date, today } from "./times.js";
 
 const KEY = "priory.abbot.view";
 export const VIEWS = [["control", "Control room"], ["conversation", "Conversation"]];
@@ -95,19 +96,74 @@ export function conversation(panel, said, heard = [], sent = []) {
 export function stateLine(panel, thread) {
   const last = thread.at(-1);
   if (panel.state == null) return null;
+  const since = panel.state_since ? ` since ${shortTime(panel.state_since)}` : "";
+  const until = panel.state_until ? ` until ${endTime(panel.state_until)}` : "";
   switch (panel.state) {
     case "paused":
-      return { state: "paused", words: "Paused by its breaker", link: panel.breaker ? { href: `/asks/${panel.breaker.ask}`, words: "Answer its ask" } : null };
+      return { state: "paused", words: `Paused by its breaker${until || since}`, link: panel.breaker ? { href: `/asks/${panel.breaker.ask}`, words: "Answer its ask" } : null };
     case "capped":
-      return { state: "capped", words: "Capped: it spent its day. Its wakes wait for the next budget day." };
+      return { state: "capped", words: until ? `Capped${until}` : "Capped: it spent its day. Its wakes wait for the next budget day." };
     case "awake":
-      return { state: "awake", words: last?.mine ? "Awake, thinking about your message" : "Awake", thinking: Boolean(last?.mine) };
+      return { state: "awake", words: last?.mine ? "Awake, thinking about your message" : `Awake${since}`, thinking: Boolean(last?.mine) };
     case "retired":
-      return { state: "retired", words: "Retired. A message still wakes it." };
+      return { state: "retired", words: `Retired${since}. A message still wakes it.` };
     default:
-      return { state: "asleep", words: "Asleep" };
+      return { state: "asleep", words: `Asleep${since}` };
   }
 }
+
+// Past this, a status another runner posted reads as stale: its runner posts a change within 30 s.
+const STALE_MS = 10 * 60 * 1000;
+
+/**
+ * "From laptop, 4 min ago" for a status another runner posted, stale past 10 minutes, else null.
+ * @param {{ runner: string, at: string } | null | undefined} from @param {number} now @param {(iso: string) => string} ago
+ */
+export function fromLine(from, now, ago) {
+  if (!from) return null;
+  const age = ago(from.at);
+  const words = age === "just now" ? `From ${from.runner}, just now` : `From ${from.runner}, ${age} ago`;
+  return { words, stale: now - Date.parse(from.at) > STALE_MS };
+}
+
+/** A stored moment as the header says it: "04:31" today, else "Dec 18". */
+const shortTime = (iso) => (today(iso) ? clock(iso) : new Date(iso).toLocaleDateString("en", { month: "short", day: "numeric" }));
+
+/** When a state ends: "06:00" today, else "Dec 21, 00:00", since the hour matters for a wait. */
+const endTime = (iso) => (today(iso) ? clock(iso) : date(iso));
+
+/**
+ * The header's meter from `spend`: a bar for each cap set, today against `day` and the last hour
+ * against `burn`, or a line of the spend when it has no cap. None on a view-only machine.
+ */
+export function meter(spend) {
+  if (!spend) return null;
+  const bars = [];
+  if (spend.day != null) bars.push(gauge("Today", spend.today, spend.day, "day"));
+  if (spend.burn != null) bars.push(gauge("Last hour", spend.hour, spend.burn, "hour"));
+  const line = bars.length ? null : `${money(spend.today)} today, ${money(spend.hour)} in the last hour. No caps set.`;
+  const unpriced = spend.unpriced ? "Its percent caps hold nothing until a usage reading prices them." : null;
+  return { bars, line, unpriced };
+}
+
+function gauge(label, spent, cap, per) {
+  const share = cap > 0 ? spent / cap : 1;
+  const percent = Math.min(100, Math.round(share * 100));
+  const of = per === "day" ? `its ${money(cap)} day` : `its ${money(cap)} an hour`;
+  // Past `day` the abbot waits for the next day; past `burn` its breaker trips, which is worse.
+  const level = share >= 1 ? (per === "day" ? "near" : "over") : share >= 0.8 ? "near" : "";
+  const note = share >= 1 ? (per === "day" ? "It spent its day." : `Over ${of}.`) : level ? `${percent}% of ${per === "day" ? "its day" : "its hour"}.` : null;
+  return { label, spent: money(spent), cap: money(cap), percent, level, note, name: `${money(spent)} of ${of}` };
+}
+
+/** A wake's second line: when, and what woke it. */
+export function wakeLine(wake) {
+  const from = wake.source === "message" ? "your message" : wake.source ? `${wake.source}, ${wake.trigger}` : wake.trigger;
+  return `${shortTime(wake.at)}, ${from}`;
+}
+
+/** The icon of a wake's source. */
+export const sourceIcon = (source) => (source === "schedule" ? "clock" : source === "message" ? "message-text" : "inbox");
 
 /** Whether Enter sends: off a touch screen, without Shift, outside an input method's composition. */
 export const entersSend = (event, fine) => event.key === "Enter" && !event.shiftKey && !event.isComposing && fine;
@@ -150,4 +206,15 @@ export function pressPhase(phase, event, distance = 0) {
   if (event === "hold") return phase === "pressed" ? "armed" : phase;
   if (phase === "lifted" || distance <= SLOP) return phase;
   return phase === "armed" ? "lifted" : null;
+}
+
+/** A project tab's count, progress bar and status line, from `GET /api/abbots/{id}`'s `projects`. */
+export function projectView(project) {
+  const plan = project.progress;
+  const progress = plan ? { ...plan, percent: plan.planned ? Math.round((plan.done / plan.planned) * 100) : 0, name: `${plan.done} of ${plan.planned} issues done` } : null;
+  const { running, max } = project.workers ?? {};
+  const workers = running == null ? null : max == null ? `${running} ${running === 1 ? "worker" : "workers"} running.` : `${running} of ${max} workers running.`;
+  const wake = project.next_wake ? `Next wake at ${clock(project.next_wake)}.` : null;
+  const empty = plan ? (project.next.length ? null : "Every planned issue is done.") : project.plan_text ? null : "No plan yet. Its daily wake writes one.";
+  return { count: plan ? `${plan.done}/${plan.planned}` : project.plan_text ? null : "no plan", progress, line: [workers, wake].filter(Boolean).join(" "), empty };
 }

@@ -94,6 +94,14 @@ pub const ASK_UNCOMMENTED: &str = "priory.ask.uncommented";
 pub const TASK_ACTED: &str = "priory.task.acted";
 /// A runner applied or refused an action on one of its tasks that another machine sent.
 pub const TASK_APPLIED: &str = "priory.task.applied";
+/// A runner posts one of its tasks' reports, so every machine shows it.
+pub const REPORT_POSTED: &str = "priory.report.posted";
+/// A person on one machine picks an option on a report of another runner.
+pub const REPORT_PICKED: &str = "priory.report.picked";
+/// A person on one machine comments, replies, resolves or reopens on a report of another runner.
+pub const REPORT_COMMENTED: &str = "priory.report.commented";
+/// A runner applied or refused a pick or comment verb on one of its reports that another machine sent.
+pub const REPORT_APPLIED: &str = "priory.report.applied";
 /// A person drops the requests of a key that no runner claimed.
 pub const TASK_DROPPED: &str = "priory.task.dropped";
 /// An agent saves or forgets a memory: a candidate that other tasks' runs get once accepted.
@@ -114,6 +122,8 @@ pub const JOURNAL_COUNTED: &str = "priory.journal.counted";
 pub const AUTOPILOT_SET: &str = "priory.autopilot.set";
 /// A person retires or resumes an abbot, for every runner.
 pub const ABBOT_SET: &str = "priory.abbot.set";
+/// The runner that runs an abbot's wakes posts its state, spend, workers and wakes.
+pub const ABBOT_STATUS: &str = "priory.abbot.status";
 /// A person adds, edits or removes an operational step of a batch's runbook.
 pub const RUNBOOK_STEP: &str = "priory.runbook.step";
 /// A person adds or removes a gate between two steps of a batch's runbook.
@@ -353,6 +363,11 @@ pub fn output() -> Output {
             ASK_UNCOMMENTED,
             TASK_ACTED,
             TASK_APPLIED,
+            REPORT_POSTED,
+            REPORT_PICKED,
+            REPORT_COMMENTED,
+            REPORT_APPLIED,
+            ABBOT_STATUS,
             TASK_DROPPED,
             MEMORY_WRITTEN,
             MEMORY_ACCEPTED,

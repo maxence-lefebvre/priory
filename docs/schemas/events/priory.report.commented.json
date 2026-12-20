@@ -1,0 +1,123 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.report.commented.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "ReportCommented": {
+      "additionalProperties": false,
+      "description": "A person on another machine comments on a row of a runner's report, or replies in, resolves or\nreopens one of its threads. Only that runner applies it, with the checks of the same\n`priory report` verb, and says what became of it in `priory.report.applied`.",
+      "properties": {
+        "by": {
+          "description": "Where it came from: `cli` or `serve`.",
+          "type": "string"
+        },
+        "comment": {
+          "description": "`comment`, `reply`, `resolve` or `reopen`.",
+          "type": "string"
+        },
+        "expected": {
+          "description": "The report's revision the person saw, for `comment`.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "on": {
+          "description": "The row's id or key for `comment`, else the comment's number on that runner.",
+          "type": "string"
+        },
+        "runner": {
+          "description": "The runner that holds the report.",
+          "type": "string"
+        },
+        "submission": {
+          "description": "The message's own id, which `priory.report.applied` names.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "task": {
+          "description": "The report's task, by its number on that runner.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "text": {
+          "description": "The text of a comment or a reply.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "runner",
+        "task",
+        "comment",
+        "on",
+        "by",
+        "submission"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A person on another machine comments on a row of a runner's report, or replies in, resolves or\nreopens one of its threads. Only that runner applies it, with the checks of the same\n`priory report` verb, and says what became of it in `priory.report.applied`.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/ReportCommented"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.report.commented",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.report.commented",
+  "type": "object"
+}

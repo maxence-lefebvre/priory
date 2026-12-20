@@ -8,10 +8,10 @@ use priory_factory::filters::{self, Labels};
 use priory_intake::intake::{
     self, ASK_ANSWERED as ANSWERED, ASK_APPLIED as APPLIED, ASK_COMMENTED as COMMENTED,
     ASK_DISMISSED as DISMISSED, ASK_POSTED as POSTED, ASK_UNCOMMENTED as UNCOMMENTED,
-    DIOCESE_ALIVE, JAM_POSTED, NOTIFY_POSTED, NOTIFY_READ, OUTPUT, POOL_RELEASED,
-    REQUEST_SETTLED as SETTLED, RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED,
-    TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED,
-    TASK_HELD as HELD, TASK_POSTED,
+    DIOCESE_ALIVE, JAM_POSTED, NOTIFY_POSTED, NOTIFY_READ, OUTPUT, POOL_RELEASED, REPORT_APPLIED,
+    REPORT_COMMENTED, REPORT_PICKED, REPORT_POSTED, REQUEST_SETTLED as SETTLED,
+    RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED, TASK_APPLIED as ACT_APPLIED,
+    TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED, TASK_HELD as HELD, TASK_POSTED,
 };
 use priory_intake::log::Log;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -19,8 +19,10 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+pub(crate) mod abbots;
 mod costs;
 mod posts;
+pub(crate) mod reports;
 mod settled;
 pub(crate) mod stories;
 
@@ -116,6 +118,14 @@ pub(crate) fn view(
         stories::mirror(&tx, message, trace)?;
         return Ok(tx.commit()?);
     }
+    if message.kind == REPORT_POSTED {
+        reports::mirror(&tx, &message.data, None, trace.factory)?;
+        return Ok(tx.commit()?);
+    }
+    if message.kind == intake::ABBOT_STATUS {
+        abbots::mirror(&tx, &message.data, None, trace.factory)?;
+        return Ok(tx.commit()?);
+    }
     let seen = tx
         .query_row(
             "SELECT 1 FROM inbox WHERE id = ?1",
@@ -151,7 +161,7 @@ pub(crate) fn view(
 }
 
 /// The messages that name the runner they come from or go to, refused for a runner without a file.
-const NAMED: [&str; 17] = [
+const NAMED: [&str; 20] = [
     intake::RUN_POSTED,
     intake::PR_MERGED,
     ALIVE,
@@ -169,6 +179,9 @@ const NAMED: [&str; 17] = [
     ACT_APPLIED,
     POOL_RELEASED,
     SETTLED,
+    REPORT_PICKED,
+    REPORT_COMMENTED,
+    REPORT_APPLIED,
 ];
 
 /// Handles `message` when ownership decides it, and returns the tmux sessions to kill. `None` leaves
@@ -335,6 +348,14 @@ pub(crate) fn handle(
             acted_outcome(tx, message)?;
             "noted"
         }
+        REPORT_APPLIED => {
+            reports::outcome(tx, message)?;
+            "noted"
+        }
+        REPORT_PICKED | REPORT_COMMENTED => match text("runner") == me {
+            true => reports::apply(tx, message, me, trace)?,
+            false => "elsewhere",
+        },
         ACTED => {
             acted(tx, message)?;
             if text("runner") != me {
@@ -1860,6 +1881,8 @@ pub(crate) fn tick(
     }
     // A post follows the holds, so a runner that reads a post already holds the hold it reflects.
     stories::tasks(&tx, me, now)?;
+    reports::post(&tx, me, factory)?;
+    abbots::post(&tx, me, factory, now, said.is_none())?;
     post(&tx, me, now)?;
     tx.commit()?;
     *said = Some(minute);
@@ -2136,7 +2159,7 @@ pub(crate) fn called(call: uuid::Uuid, kind: &str, subject: &str, data: &Value) 
 
 /// Publishes a write for runner `runner` about `subject`, with its own message id as its
 /// submission.
-fn send_to(
+pub(crate) fn send_to(
     log: &EventLog,
     kind: &str,
     runner: &str,
@@ -2185,6 +2208,8 @@ pub(crate) fn replay_ignored(
 ) -> rusqlite::Result<()> {
     let tx = db.transaction()?;
     settled::replay(&tx, viewer)?;
+    reports::replay(&tx, None, factory)?;
+    abbots::replay(&tx, None, factory)?;
     crate::runbook::fold::replay_in(&tx, factory)?;
     tx.commit()
 }

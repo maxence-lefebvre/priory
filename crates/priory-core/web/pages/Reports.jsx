@@ -8,7 +8,7 @@ import { picking } from "../picking.js";
 import { around, dossier, nextPick, refusal } from "../reports.js";
 import { onSignOut, post, refuse, session, writeRefusal } from "../session.js";
 import { store } from "../store.js";
-import { taskLabel } from "../tasks.js";
+import { taskHref, taskLabel } from "../tasks.js";
 import { Icon, Tile } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { PageTop, Panel } from "../components/PhonePage.jsx";
@@ -91,13 +91,17 @@ function accept(read) {
   for (const gone of picks.cancel(offered)) noteRow(gone.row, `${gone.option} was not sent: the report changed before it went.`, gone.task);
 }
 
+// A write on another runner's report, which shows here once that runner applies it.
+const sentOn = (body) => `Sent to ${body.sent}. It shows here once ${body.sent} applies it.`;
+
 async function sendPick(pending) {
-  const { status, body } = await post("/api/reports/pick", { pick: pending.pick, option: pending.option, revision: pending.revision })
+  const { status, body } = await post("/api/reports/pick", { pick: pending.pick, option: pending.option, revision: pending.revision, report: String(pending.task) })
     .catch(() => ({ status: 0, body: { error: "the connection dropped" } }));
   if (page.get().changing === pending.row) set({ changing: null });
   if (status === 401) return refuse();
   await refresh();
   if (status === 200) return;
+  if (status === 202) return noteRow(pending.row, `${pending.option}: ${sentOn(body)}`, pending.task);
   const fresh = status === 409 && drawn()?.report.task === pending.task ? drawn() : null;
   noteRow(pending.row, `${pending.option}: ${writeRefusal(status, body, () => refusal(pending, fresh, body.error))}`, pending.task);
 }
@@ -115,14 +119,16 @@ async function remark(rowId, path, body, sent = () => {}) {
   if (page.get().remarking || offline()) return;
   const task = drawn().report.task;
   set({ remarking: true, notices: unnote(rowId) });
-  const { status, body: answered } = await post(path, body).catch(() => ({ status: 0, body: { error: "the connection dropped" } }));
+  // Each write names its report, since a row's or pick's id is unique on one machine only.
+  const { status, body: answered } = await post(path, { ...body, report: String(task) }).catch(() => ({ status: 0, body: { error: "the connection dropped" } }));
   if (status === 401) {
     set({ remarking: false });
     return refuse();
   }
-  if (status === 200) sent();
+  if (status === 200 || status === 202) sent();
   await refresh();
-  if (status !== 200) noteRow(rowId, writeRefusal(status, answered), task);
+  if (status === 202) noteRow(rowId, sentOn(answered), task);
+  else if (status !== 200) noteRow(rowId, writeRefusal(status, answered), task);
   set({ remarking: false });
 }
 
@@ -216,13 +222,13 @@ const Entry = ({ comment }) => <li><p className="rwho"><b>{comment.author}</b>{c
 
 const Thread = memo(function Thread({ row, thread, off }) {
   const disabled = off ? "true" : "false";
-  const verb = (action) => unless(off, () => remark(row.id, `/api/reports/${action}`, { comment: Number(thread.id) }));
+  const verb = (action) => unless(off, () => remark(row.id, `/api/reports/${action}`, { comment: thread.id }));
   if (thread.resolved) {
     return <p className="note rresolved"><Icon name="check" size="s15" /><span>{`Resolved: ${thread.text}`}</span><button type="button" id={`reopen-${thread.id}`} className="ghost" aria-disabled={disabled} onClick={verb("reopen")}>Reopen</button></p>;
   }
   return (
     <div className="rthread" aria-label={`Thread ${thread.id}`}><ol><Entry comment={thread} />{thread.replies.map((reply) => <Entry key={reply.id} comment={reply} />)}</ol>
-      <p className="racts"><button type="button" id={`reply-${thread.id}`} className="ghost" aria-disabled={disabled} onClick={unless(off, () => compose(row.id, Number(thread.id)))}>Reply</button><button type="button" id={`resolve-${thread.id}`} className="ghost" aria-disabled={disabled} onClick={verb("resolve")}>Resolve</button></p></div>
+      <p className="racts"><button type="button" id={`reply-${thread.id}`} className="ghost" aria-disabled={disabled} onClick={unless(off, () => compose(row.id, thread.id))}>Reply</button><button type="button" id={`resolve-${thread.id}`} className="ghost" aria-disabled={disabled} onClick={verb("resolve")}>Resolve</button></p></div>
   );
 });
 
@@ -302,6 +308,9 @@ const Report = memo(function Report({ read, reports, tasks }) {
   const { agreed, total, label } = model.progress;
   const { older, newer } = around(reports ?? NONE, model.task);
   const task = tasks?.find((each) => each.id === model.task);
+  // Another runner's report links to its task's page there, which the key names.
+  const { runner, key, cut } = read.report;
+  const name = runner || task ? taskLabel(runner ? key : task.key) : `task ${model.task}`;
   const newest = onNewest(read, reports);
   // Another report opens at its top.
   useLayoutEffect(() => {
@@ -320,11 +329,12 @@ const Report = memo(function Report({ read, reports, tasks }) {
           {model.found == null ? null : <span className="num" role="status">{`${model.found} found`}</span>}</div>
       )}
       <div className="scroll" data-sections="" ref={scroller}>
-        <header className="rhead"><p className="greet">{model.greeting}</p><p className="meta">{`${model.date}, `}<a className="mono" href={`/tasks/${model.task}`} title={`task ${model.task}`}>{task ? taskLabel(task.key) : `task ${model.task}`}</a>{`. ${model.since}`}</p>
+        <header className="rhead"><p className="greet">{model.greeting}</p><p className="meta">{`${model.date}, `}<a className="mono" href={runner ? taskHref(null, key, runner) : `/tasks/${model.task}`} title={`task ${model.task}`}>{name}</a>{`. ${model.since}`}</p>
           {held.flash ? <p className="warnline" role="status">{held.flash}</p> : null}
           {total ? <p className="prog"><progress max={total} value={agreed} aria-label="Picks agreed" /><span className="num">{label}</span></p> : null}</header>
         <div className="rbody"><nav className="jump" aria-label="Sections" ref={strip}>{model.sections.map((section, i) => <a key={section.id} href={`#report-${i}`} aria-current={i === lit ? "true" : "false"}>{section.title}<span className="num">{section.count}</span></a>)}</nav>
-          <div>{model.found === 0 ? <p className="empty">{`Nothing in this report holds “${held.query.trim()}”.`}</p> : null}
+          <div>{cut ? <p className="empty">{`This report is ${Math.ceil(cut / 1024)} KB, more than the log carries, so its sections are only on runner ${runner}.`}</p> : null}
+            {model.found === 0 ? <p className="empty">{`Nothing in this report holds “${held.query.trim()}”.`}</p> : null}
             {model.sections.map((section, i) => (
               <section key={section.id} className="sect" id={`report-${i}`} aria-labelledby={`report-${i}-title`}>
                 <h2 className="sh" id={`report-${i}-title`}>{section.title}<span className="meta num">{section.count}</span></h2>

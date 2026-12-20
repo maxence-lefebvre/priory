@@ -1,0 +1,14 @@
+{
+  "id": "7d1a3b5c-2e4f-5a60-8b7c-9d0e1f2a3b4c",
+  "type": "priory.report.applied",
+  "subject": "desktop:41",
+  "time": "2026-11-21T08:15:04Z",
+  "data": {
+    "runner": "desktop",
+    "task": 41,
+    "submission": "0196f1c7-5f60-7182-9d3e-4f5a6b7c8d9e",
+    "outcome": "applied",
+    "line": "pick 2026-11-21_errors_err-101 is Take at revision 4"
+  },
+  "links": []
+}

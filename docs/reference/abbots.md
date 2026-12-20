@@ -21,6 +21,7 @@ Schema: [`config/abbot.json`](../schemas/config/abbot.json).
 | `compact_at` | string | no | `"05:00"` | The local time, `HH:MM` in the runner's time zone, of its daily compaction | `"05:00"` |
 | `dedupe_for` | string | no | `"6h"` | How long a repeated alert whose worker is still on it ends a wake with no triage, such as `90s`, `30m` or `6h` (see [Wakes](#wakes)) | `"2h"` |
 | `caps` | table | no | no caps | What its wakes and workers may spend and run at once (see [Caps](#caps)) | `{ day = "2%", burn = "0.5%/h" }` |
+| `projects` | table of tables | no | no projects | The projects it runs to done, by key (see [Projects](#projects)) | `{ admin = { name = "Admin", source = { label = "team=admin" }, goal = "Ship it." } }` |
 
 ## Caps
 
@@ -64,6 +65,54 @@ its workers. They count the same priced records as `priory costs` ([spend.md](..
     the desk.
 - **What the caps hold.** Only a task's first run waits. A task already running, or between two
   turns, carries on.
+
+## Projects
+
+Each `[projects.<key>]` table is one project. The key is lowercase letters, digits and hyphens,
+and does not end with `-compact`.
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `name` | string | yes | | The name its tab shows | `"Admin redesign"` |
+| `source` | table | yes | | Where its work comes from: `{ linear = "PROJECT-ID" }`, the Linear project its triggers filter on, or `{ label = "k=v" }`, a label its triggers set. The label key may not be `abbot` or `project` | `{ linear = "admin-redesign-1a2b" }` |
+| `goal` | string | yes | | What done means, in one line | `"The new admin shell behind a flag."` |
+| `workers` | integer, 1 or more | no | the abbot's `caps.workers` | Its workers that run or sleep between turns, such as on an ask, at most the abbot's `caps.workers` | `2` |
+| `wake_at` | string | no | `"09:00"` | The local time, `HH:MM`, of its daily wake | `"08:30"` |
+
+`projects.<key>.source` takes one of these keys:
+
+| Key | Type | Meaning | Example |
+| --- | ---- | ------- | ------- |
+| `linear` | string | The Linear project's id or slug id, which a `linear.project` trigger's `project` or a `linear` trigger's `filter.project` names | `"admin-redesign-1a2b"` |
+| `label` | string | A label `k=v` that the project's triggers set in their `labels` | `"team=admin"` |
+
+- **The label.** Each of the abbot's triggers that matches one project gives its tasks the label
+  `project=<key>`: a `linear.project` trigger whose `project` is the source's id, a `linear`
+  trigger whose `filter.project` is, or a trigger whose `labels` hold the source's label. A worker
+  that a project's wake adds carries the label too.
+- **Its journal.** A wake labelled `project=<key>` reads and writes the journal
+  `abbot-<id>.<key>`, and no other: its digest and the entries after it, as in [Wakes](#wakes).
+  A wake with no project label keeps the abbot's journal `abbot-<id>`.
+- **Its compaction.** The trigger `abbot-<id>.<key>-compact` compacts the project's journal at
+  `compact_at`.
+- **The plan.** The project's journal keeps a document `plan`, which its wakes write with
+  `journal_put`: `{"issues": [{"id": "ENG-7", "title": "...", "waits": "ENG-6 merges", "done": false}]}`,
+  in the order they run. `GET /api/abbots/{id}` reads progress as the issues with `done` true of
+  all issues, and lists the first 3 not done as next. A plan that is Markdown shows as text, with
+  no progress.
+- **The daily wake.** The trigger `abbot-<id>.<key>` wakes the abbot's own agent at `wake_at`,
+  with no triage. It reads the plan, starts the first issue that waits on nothing open as one
+  worker, and writes the plan back. Its fixed key keeps one daily wake per project.
+- **Its workers.** While the project runs `workers` workers, a new worker of the project waits
+  with `waits: project <key> of abbot <id> runs <n> of <cap> workers`. While it has `workers`
+  workers not ended, queued and held ones too, its daily wake waits with
+  `waits: project <key> of abbot <id> has <n> of <cap> workers`. Its other wakes go on. The
+  abbot's own caps and breaker apply first.
+- **What a wake adds.** A wake of the project adds at most as many workers as the project had
+  free slots when the wake's run started. A further add is refused with `add refused: project
+  <key> of abbot <id> had <n> free worker slots when this wake started, and this wake added <n>`.
+  A worker of the abbot carries `project=<key>` only when the wake that added it has that
+  project: Priory drops any `project` label the wake's agent passed.
 
 ## Wakes
 
@@ -234,4 +283,12 @@ burn = "0.5%/h"                       # over any hour, past which its breaker tr
 | `` `caps` counts dollars, which prices.toml turns tokens into: add prices.toml `` | `wake`, `day` or `burn` is set and the factory has no `prices.toml` |
 | `` `caps.<key>` is a percent of the week, which needs a seven-day reading: add `[caps.usage.seven_day]` to factory.toml, or give dollars `` | `day` or `burn` is a percent and `factory.toml` has no seven-day usage cap |
 | `` "<text>" is not a percent of the week: write it as "2%", or give dollars as a number `` | `day` is a string without `%`, or `burn` one without `%/h` |
+| `` project `<key>`: the key is not lowercase letters, digits and hyphens `` | The project's key has another character |
+| `` project `<key>`: the key ends with `-compact`, which Priory keeps for projects' compactions `` | The key ends with `-compact` |
+| `` project `<key>`: `source` is neither `{ linear = "PROJECT-ID" }` nor `{ label = "k=v" }` `` | `source` has another key, two keys, or an empty id |
+| `` project `<key>`: `source.label` uses the key `<label>`, which Priory sets itself `` | The source's label key is `abbot` or `project` |
+| `` project `<key>`: `workers` is <n>, above the abbot's `caps.workers` of <cap> `` | The project's `workers` exceeds the abbot's |
+| `` project `<key>`: `workers` is 0: give at least 1, or leave it out `` | `workers = 0` |
+| `` the trigger `<name>` matches the projects <keys>: give each project its own trigger `` | One trigger matches two projects' sources |
+| `` the trigger `<name>` sets the label `project=<value>`, which names none of the abbot's projects `` | An abbot's trigger sets `project` to a key it does not list |
 | `` unknown field `<key>`, expected one of ... `` | A key the table above does not list |

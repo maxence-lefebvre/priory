@@ -60,9 +60,9 @@ pub const COMMANDS: &[Command] = &[
             "priory report put TASK FILE|-",
             "priory report show [TASK] [--json]",
             "priory report list [--json]",
-            "priory report pick PICK OPTION --expected REVISION",
-            "priory report comment ROW --expected REVISION TEXT",
-            "priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT)",
+            "priory report pick PICK OPTION --expected REVISION [--task TASK]",
+            "priory report comment ROW --expected REVISION TEXT [--task TASK]",
+            "priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT) [--task TASK]",
             "priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]",
             "priory report risk [DIR] [--workflow <name>] [--since <instant-or-duration>] [--by lane] [--json]",
             "priory report attention [--since <instant-or-duration>] [--by workflow|lane|kind] [--json]",
@@ -77,6 +77,10 @@ pub const COMMANDS: &[Command] = &[
             (
                 "--expected REVISION",
                 "refuses it once the report's revision differs",
+            ),
+            (
+                "--task TASK",
+                "the report a pick or comment is on: a number here, RUNNER:TASK on another runner",
             ),
             ("--workflow <name>", "the workflow to measure"),
             ("--since <instant-or-duration>", "the window to measure"),

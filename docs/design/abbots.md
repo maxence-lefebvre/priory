@@ -11,7 +11,7 @@ Two roles share the model. A **watcher** follows alerts and channels for what ne
 **chief of staff** runs a project, such as a Linear project or an "admin redesign", to done: it
 plans, starts workers and verifiers, and asks for decisions. The factory's lead can be an abbot too.
 
-Status: partly built. The first four slices are on main. Slice 1: the abbot file and its `priory
+Status: partly built. The first six slices are on main. Slice 1: the abbot file and its `priory
 check` rules ([abbots.md](../reference/abbots.md)), the lane and label on its triggers' tasks,
 `priory abbots`, `GET /api/abbots/{id}` with its avatar, and the panel's Control room and
 Conversation at `/abbots/<id>` with the sections those reads fill
@@ -22,9 +22,12 @@ triage step, and the `note` tool ([abbots.md](../reference/abbots.md#wakes)). Sl
 reading's rise, the breaker and its ask, and `state` and `spend` on the abbot reads
 ([abbots.md](../reference/abbots.md#caps)). Slice 4: the message trigger `abbot-<id>`, `priory
 abbot say` and `POST /api/abbots/{id}/say`, the `heard` entry, and `priory abbot retire` and
-`resume` ([abbots.md](../reference/abbots.md#messages)).
+`resume` ([abbots.md](../reference/abbots.md#messages)). Slice 5: the panel's meter, workers and
+wakes. Slice 6: `[projects]`, the `project=<key>` label, each project's journal
+`abbot-<id>.<key>` with its digest and compaction, the `plan` document, the daily wake and the
+project's `workers`, and the panel's project tabs ([abbots.md](../reference/abbots.md#projects)).
 [What changes in what is built](#what-changes-in-what-is-built) lists what the first slice keeps
-and what later slices change. Slices 6 and 7 are not built, and slice 5 is in part.
+and what later slices change. Slice 7 is not built.
 
 ## Why the model changed
 
@@ -135,8 +138,9 @@ CloudWatch about the same outage belong in one place.
   in the runner's time zone), with a compaction step: it reads the entries since the last digest
   and writes a new document `digest` with `journal_put`. A digest holds the open items, the
   decisions taken, what the abbot has already seen and the person's standing preferences.
-- **A project's journal.** A chief of staff keeps one journal per project, `abbot-<id>-<project>`,
-  so a wake for "admin redesign" loads only that project's tail.
+- **A project's journal.** A chief of staff keeps one journal per project, `abbot-<id>.<project>`,
+  so a wake for "admin redesign" loads only that project's tail. The dot keeps the name apart from
+  another abbot's: abbot `a`'s project `b-c` and abbot `a-b`'s journal never meet.
 
 ### Caps
 
@@ -167,6 +171,11 @@ factory's priced spend over the last seven days, divided by the seven-day readin
 same days, gives dollars per point. The account's reading includes the person's own sessions,
 which makes the rate smaller and the cap stricter, never looser. Without a reading, `day` and `burn`
 need a dollar form, such as `day = 3.0`.
+
+**On another machine.** The caps count from the state file of the runner that runs the abbot's
+wakes, and only that runner holds the abbot by them. It posts the abbot's state, spend, workers and
+wakes on the log, so a view-only machine shows its meters too, with the runner and the post's age
+([runners.md](../daemon/runners.md#every-runners-abbots)).
 
 **Quiet hours.** An abbot's lane takes a `when`, as any lane does. A trigger whose band is
 `blocker` still wakes it at night. Every other wake waits for the lane's window, and costs nothing
@@ -231,12 +240,16 @@ name = "Admin redesign"
 source = { linear = "PROJECT-ID" }   # or { label = "project=admin-redesign" }
 goal = "The new admin shell behind a flag by January 15."
 workers = 3                          # overrides the abbot's own, for this project
+wake_at = "09:00"                    # its daily wake, 09:00 when unset
 ```
 
-Its triggers filter on the project, such as a Linear trigger on that project's issues, and the
-daemon labels each wake `project=<key>` too. A wake loads that project's journal only. It keeps a
-`plan` document in that journal: the next issues in order, and what each waits on. A schedule
-wakes it once a day per project, to start the next issue when a worker slot is free.
+Its triggers filter on the project, such as a Linear trigger on that project's issues, and each
+trigger that matches one project gives its wakes the label `project=<key>` too. A wake loads that
+project's journal only. It keeps a `plan` document in that journal: the next issues in order, and
+what each waits on. A schedule wakes it once a day per project, to start the next issue when a
+worker slot is free. A worker asleep on a person's ask keeps its slot, so a project does not pile
+up open issues while nobody answers. [abbots.md](../reference/abbots.md#projects) lists the keys
+and the plan's shape.
 
 ### The lead as an abbot
 
@@ -270,6 +283,11 @@ progress, and its plan's next items.
 `GET /api/abbots/{id}` gains `state`, `spend` (`{today, day, hour, burn}`), `workers`, `wakes` and,
 for a chief of staff, `projects`.
 
+On a view-only machine, such as the one a phone reads, the panel shows the newest status a runner
+posted, and a line under the state, "From desktop, 2 min ago". Past 10 minutes the line takes
+`--warn-text`, so a stale post reads as stale. With several runners posting, the one whose wakes
+are newest wins.
+
 ## What changes in what is built
 
 | Built in slice 1 | Keeps | Changes |
@@ -302,11 +320,26 @@ The first version's standing task, shared session and per-trigger journals are d
    before a retire is dropped; a waiting message holds new wakes; a message reaches a running
    wake once.
    Later: the 30-minute window a message wake stays asleep after its reply.
-5. **The panel.** Partly built: the Control room's Needs you, Closed and Watching, the state
-   under the header, and the Conversation: its `note` replies, the person's messages, its open
-   asks and the message box, which updates as journal entries move the state's revision. The
-   budget meter, workers and wakes wait for the slices that serve them.
-6. **Projects.** `[projects]`, the project label and journal, the plan document and its daily wake.
+5. **The panel.** Built: the Control room's header with its state, since when or until when, and
+   the meter of today's spend against `day` and the last hour's against `burn`; Needs you,
+   Workers and Wakes with each one's cost, Closed and Watching; and the Conversation: its `note`
+   replies, the person's messages, its open asks and the message box, which updates as journal
+   entries move the state's revision. `GET /api/abbots/{id}` serves `state_since`,
+   `state_until`, `workers` and `wakes`, priced by the spend book the caps count with.
+   Built since: the runner's `priory.abbot.status` post, so a view-only machine serves the same
+   state, spend, workers and wakes with `from`, and the Control room's "From" line. Tests: a post
+   from runner A shows on view-only B with the same state, spend and wakes; a burst posts once in
+   30 seconds; the newest wakes win between two runners; a post an older build ignored shows
+   after an upgrade; a 15-minute-old post shows its age in `--warn-text`.
+6. **Projects.** Built. `[projects]` and its `check` rules, the project label from a trigger's
+   Linear project filter or its labels, the project's journal with its own digest and compaction,
+   the `plan` document, the daily wake at `wake_at`, the project's `workers` slots, and the
+   Control room's project tabs with `projects` on `GET /api/abbots/{id}`. Tests: a wake of a
+   project reads only that project's journal; the daily wake starts one issue when a slot is free,
+   and none while the project's `workers` is full; `check` refuses a project whose `workers`
+   exceeds the abbot's.
+   Later: the label from an event's Linear project when the trigger filters on none, and a
+   message addressed to one project.
 7. **The lead as an abbot.**
 
 ## Open questions

@@ -1,0 +1,17 @@
+{
+  "id": "0196f1c8-6071-7293-ae4f-5a6b7c8d9e0f",
+  "type": "priory.report.commented",
+  "subject": "desktop:41",
+  "time": "2026-11-21T08:16:40Z",
+  "data": {
+    "runner": "desktop",
+    "task": 41,
+    "comment": "comment",
+    "on": "err-101",
+    "text": "Check the release branch first",
+    "expected": 4,
+    "by": "cli",
+    "submission": "0196f1c8-6071-7293-ae4f-5a6b7c8d9e0f"
+  },
+  "links": []
+}
