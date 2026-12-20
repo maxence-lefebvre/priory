@@ -268,6 +268,7 @@ INSERT INTO journal_entries (id,trigger,kind,body,task,runner,written,at,seq) VA
 INSERT INTO journal_documents (trigger,name,id,body,task,runner,written,seq) VALUES
 ('daily-report','history','jd1','{"last_report":41,"open_picks":["ci-cache","e2e-flake","sso-renewal"],"seen_prs":[198,205,212],"quiet_days":0}','ENG-212','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 hours'),9008),
 ('daily-report','seeds','jd2','"# Seeds\n\nThe report reads these sections in order: payments, search, infra."','',NULL,strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 days'),9009),
+('abbot-lookout.reports','plan','jd4','{"issues":[{"id":"ENG-198","title":"Cache the CI dependencies","done":true},{"id":"ENG-205","title":"Quarantine the flaky checkout test","waits":"Running since this morning"},{"id":"ENG-212","title":"Retry the report upload","waits":"Waits on ENG-205 merging"},{"id":"ENG-219","title":"Renew the SSO certificate"}]}','schedule:abbot-lookout.reports','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours'),9014),
 ('weekly-retro','transcripts','jd3','"' || hex(zeroblob(3700000)) || '"','ENG-219','desktop',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days'),9010);
 -- Changed since you looked: the visit half an hour ago, each task last changed when its state did
 INSERT OR REPLACE INTO task_touches SELECT id, changed FROM tasks;

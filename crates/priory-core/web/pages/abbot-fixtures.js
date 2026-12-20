@@ -70,3 +70,17 @@ export const WAKES = [
 
 /** An abbot awake with two running workers, one ended, and five wakes. */
 export const BUSY = { ...NEAR_CAP, spend: { ...NEAR_CAP.spend, today: 1.2, workers: 2 }, workers: WORKERS, wakes: WAKES };
+
+/** Three projects: one with a plan part done, one whose plan is Markdown, one with no plan yet. */
+export const PROJECTS = [
+  { key: "admin", name: "Admin redesign", goal: "The new admin shell behind a flag by January 15.", source: { linear: "admin-redesign-1a2b" }, workers: { running: 1, max: 2 }, next_wake: todayAt("09:00"), journal: "abbot-bonjour.admin", progress: { done: 3, planned: 8 }, plan_text: null, next: [
+    { id: "ENG-41", title: "Shell layout behind the admin flag", waits: "Running since 09:02" },
+    { id: "ENG-42", title: "Move the users table to the new grid", waits: "Waits on ENG-41 merging" },
+    { id: "ENG-45", title: HOSTILE, waits: null },
+  ] },
+  { key: "billing", name: "Billing export", goal: "Export invoices as CSV.", source: { label: "team=billing" }, workers: { running: 0, max: 1 }, next_wake: todayAt("08:30"), journal: "abbot-bonjour.billing", progress: null, plan_text: "First the schema, then the export job.", next: [] },
+  { key: "docs", name: "Docs site", goal: "A searchable docs site.", source: { label: "team=docs" }, workers: { running: 0, max: null }, next_wake: todayAt("09:00"), journal: "abbot-bonjour.docs", progress: null, plan_text: null, next: [] },
+];
+
+/** A chief of staff: an awake abbot with workers, wakes and three projects. */
+export const CHIEF = { ...BUSY, name: "Chief", description: "Runs the admin, billing and docs projects to done.", projects: PROJECTS };

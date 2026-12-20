@@ -30,6 +30,7 @@ mod sandbox;
 mod tmux_dir;
 
 mod abbot_messages;
+mod abbot_projects;
 mod abbot_wakes;
 mod acquire;
 mod actions;

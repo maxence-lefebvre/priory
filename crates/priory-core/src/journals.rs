@@ -131,12 +131,18 @@ fn kept_in(
     let Some(abbot) = abbot else {
         return Ok(false);
     };
+    // `abbot-<id>.<key>` is the project `key`'s journal: no abbot id holds a dot.
+    let (abbot, project) = match abbot.split_once('.') {
+        Some((abbot, project)) => (abbot, Some(project)),
+        None => (abbot, None),
+    };
     db.query_row(
         "SELECT EXISTS (SELECT 1 FROM inbox
            WHERE type = 'factory.task.requested' AND json_extract(data, '$.key') = ?1
              AND json_extract(data, '$.trigger') = ?2 AND json_extract(data, '$.labels.abbot') = ?3
+             AND json_extract(data, '$.labels.project') IS ?5
              AND (?4 IS NULL OR seq < ?4))",
-        params![key, trigger, abbot, before],
+        params![key, trigger, abbot, before, project],
         |row| row.get(0),
     )
 }
@@ -176,27 +182,33 @@ pub(crate) fn caller_of(
     task: i64,
     factory: &Factory,
 ) -> rusqlite::Result<Result<Caller, String>> {
-    let found: Option<(String, String)> = db
+    let found: Option<(String, String, Option<String>)> = db
         .query_row(
-            "SELECT key, trigger FROM tasks WHERE id = ?1",
+            "SELECT key, trigger, json_extract(labels, '$.project') FROM tasks WHERE id = ?1",
             [task],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
     Ok(match found {
         None => Err(format!("no task {task}")),
         // `triggers/cli.toml` only sets defaults for a person's requests, which keep no journal.
-        Some((key, trigger)) if trigger == "cli" || !factory.triggers.contains_key(&trigger) => {
+        Some((key, trigger, _)) if trigger == "cli" || !factory.triggers.contains_key(&trigger) => {
             Err(format!(
                 "task {key} has no trigger (it came from {trigger}), so it has no journal: only the runs of a factory trigger keep one"
             ))
         }
-        Some((key, trigger)) if !requested(db, &key, &trigger, None)? => Err(format!(
+        Some((key, trigger, _)) if !requested(db, &key, &trigger, None)? => Err(format!(
             "the log holds no request of task {key} by trigger {trigger}, so no runner would keep its journal"
         )),
-        Some((key, trigger)) => {
-            let journal = priory_factory::abbots::owner(factory, &trigger)
-                .map_or_else(|| trigger.clone(), priory_factory::abbots::journal);
+        Some((key, trigger, project)) => {
+            let abbot = priory_factory::abbots::owner(factory, &trigger);
+            let journal = match (abbot, project) {
+                (Some(abbot), Some(project)) => {
+                    priory_factory::abbots::projects::journal(abbot, &project)
+                }
+                (Some(abbot), None) => priory_factory::abbots::journal(abbot),
+                (None, _) => trigger.clone(),
+            };
             Ok(Caller {
                 id: task,
                 key,

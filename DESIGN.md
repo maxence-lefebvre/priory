@@ -1602,7 +1602,8 @@ the task page.
   keeps the last pick in local storage. A browser that refuses storage keeps it for the page.
   It is a `radiogroup` with one tab stop, the checked option. The arrow keys move the choice and
   the focus, wrapping at the ends, and Home and End go to the first and last option.
-- **Control room**: five sections, each a caption head in `--text-2`.
+- **Control room**: five sections, each a caption head in `--text-2`, and an abbot's project tabs
+  after the first.
   **Needs you** draws the Desk's rows for the abbot's open asks and stopped items, with their acts.
   **Workers** lists its workers, running first, then those ended in the last 24 hours, with "2
   running" in `--text-3`: the state tile, the key in mono, "implement, running", the cost at the
@@ -1615,6 +1616,18 @@ the task page.
   with "N more" in `--text-3`. **Watching** lists the triggers it owns: an icon for the source, the
   name in mono, a link to its journal when it has one, the source, the next firing at the right,
   and when it fires.
+- **Project tabs**: for an abbot with `[projects]`, between Needs you and Workers, a row of tabs
+  with a `--line` rule under it, one per project: its name in `--text-2`, then "3/8", done of
+  planned, "no plan", or nothing for a plan in words, in `--text-3`. The picked tab's name is `--text` over a 2 px `--text`
+  edge. Each tab is at least 44 px tall, and the row scrolls sideways on a phone. It is a
+  `tablist` with one tab stop: the arrow keys move the pick and the focus, wrapping, and Home and
+  End go to the first and last. The picked project shows its goal in `--text-2`, a box in the
+  meter's style with "Progress", "3 of 8 issues done" and its bar, a `progressbar` named "3 of 8
+  issues done", and "1 of 2 workers running. Next wake at 09:00." in `--text-3`. Then "Next in
+  the plan", with "Open the journal" at the head's right, and the plan's first 3 open issues: the
+  id in mono, the title, and what it waits on in `--text-3`. A plan that is no issue list shows
+  as text. With no plan: "No plan yet. Its daily wake writes one."; with every issue done: "Every
+  planned issue is done." An abbot with no projects shows no tabs.
 - **Conversation**: the notes its wakes wrote with `note`, the `said` entries of its journal
   `abbot-ID`, and its open asks, as messages, oldest first: the face, then a bubble on
   `--surface` with a `--line` edge, "NAME · time · task N" in `--text-3`, and the text. An open

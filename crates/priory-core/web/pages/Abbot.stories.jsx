@@ -4,7 +4,7 @@ import { chat } from "../chat.js";
 import { keyOf } from "../queries.js";
 import { abbot } from "../reads/abbots.js";
 import { journalEntries } from "../reads/journals.js";
-import { ASLEEP, AVATAR_SVG, BUSY, EMPTY, FULL, HEARD, LISTED, NEAR_CAP, PAUSED, RAIL, SAID, VIEW_ONLY } from "./abbot-fixtures.js";
+import { ASLEEP, AVATAR_SVG, BUSY, CHIEF, EMPTY, PROJECTS, FULL, HEARD, LISTED, NEAR_CAP, PAUSED, RAIL, SAID, VIEW_ONLY } from "./abbot-fixtures.js";
 import { Abbot } from "./Abbot.jsx";
 
 const AVATAR = RAIL[0].avatar;
@@ -54,3 +54,9 @@ export const PausedByBreaker = { parameters: { seed: seeded(PAUSED, SAID, "contr
 export const TwoWorkersFiveWakes = { parameters: { seed: seeded(BUSY, SAID, "control") } };
 
 export const ViewOnly = { parameters: { seed: seeded(VIEW_ONLY, SAID, "control") } };
+
+export const Projects = { parameters: { seed: seeded(CHIEF, SAID, "control") } };
+
+export const OneProjectAllDone = { parameters: { seed: seeded({ ...CHIEF, projects: [{ ...PROJECTS[0], progress: { done: 8, planned: 8 }, next: [] }] }, SAID, "control") } };
+
+export const ProjectsViewOnly = { parameters: { seed: seeded({ ...VIEW_ONLY, projects: PROJECTS.map((project) => ({ ...project, workers: { ...project.workers, running: null } })) }, SAID, "control") } };

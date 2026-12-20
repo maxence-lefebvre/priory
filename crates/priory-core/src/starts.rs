@@ -142,12 +142,17 @@ impl<'f> Checks<'f> {
     /// Why a task of an abbot waits for its abbot's caps, when it is new work, or for another of
     /// its wakes that works.
     fn abbot_waits(&self, db: &Connection, start: &Start) -> rusqlite::Result<Option<String>> {
-        let abbot = match start.who {
-            Who::Picked(labels) => labels.get(priory_factory::abbots::LABEL).cloned(),
+        use priory_factory::abbots::{LABEL, projects};
+        let (abbot, project): (Option<String>, Option<String>) = match start.who {
+            Who::Picked(labels) => (
+                labels.get(LABEL).cloned(),
+                labels.get(projects::LABEL).cloned(),
+            ),
             Who::Queued(task) => db.query_row(
-                "SELECT json_extract(labels, '$.abbot') FROM tasks WHERE id = ?1",
+                "SELECT json_extract(labels, '$.abbot'), json_extract(labels, '$.project')
+                 FROM tasks WHERE id = ?1",
                 [task],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )?,
         };
         use crate::abbots::caps::Task;
@@ -157,7 +162,10 @@ impl<'f> Checks<'f> {
             _ => Task::Wake,
         };
         Ok(abbot.and_then(|abbot| match start.new_work {
-            true => self.abbots.waits(&abbot, task(&abbot)),
+            true => self.abbots.waits(&abbot, task(&abbot)).or_else(|| {
+                let project = project.as_deref()?;
+                self.abbots.project_waits(&abbot, project, start.trigger)
+            }),
             false => self.abbots.overlaps(&abbot, task(&abbot)),
         }))
     }
