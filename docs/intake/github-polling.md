@@ -139,8 +139,11 @@ not listed, use the intake's own `GH_TOKEN`.
 
 No `gh` call gets another owner's variable: the intake removes every variable that
 `github_tokens` names from each call. A call with an owner's token also loses `GITHUB_TOKEN`,
-`GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN`, so `GH_TOKEN` is its only token. `PATH`,
-`HOME` and the `gh` config directory stay.
+`GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN`, so `GH_TOKEN` is its only token. On a
+GitHub Enterprise Server host, `gh` reads only `GH_ENTERPRISE_TOKEN`, so when `GH_HOST` is neither
+github.com nor a `*.ghe.com` host, the call gets the owner's token under that name too. `PATH`,
+`HOME` and the `gh` config directory stay. `priory check` refuses an entry that names one of these
+four variables, since every other call would then run with that owner's token.
 
 When the variable's value is `@<path>`, such as
 `@/etc/priory/gh/acme.token`, the intake reads the token from that file at each call. That is how a

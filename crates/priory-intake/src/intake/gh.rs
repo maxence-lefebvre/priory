@@ -1,4 +1,4 @@
-use priory_factory::factory::Factory;
+use priory_factory::factory::{Factory, GH_TOKEN_VARIABLES};
 use priory_runtime::runtime::{command_timeout, output_within};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -72,13 +72,6 @@ fn token(path: &str, fields: &[&str], fallback: Option<&str>) -> Result<Option<S
     }
 }
 
-/// The variables `gh` reads a token from besides `GH_TOKEN`.
-const OTHER_TOKENS: [&str; 3] = [
-    "GITHUB_TOKEN",
-    "GH_ENTERPRISE_TOKEN",
-    "GITHUB_ENTERPRISE_TOKEN",
-];
-
 /// Leaves `command` no owner's token variable from `[intake] github_tokens`. With an owner's
 /// `token`, it is the call's only token; without one, the intake's own `GH_TOKEN` stays.
 fn scope(command: &mut Command, token: Option<String>) {
@@ -88,11 +81,25 @@ fn scope(command: &mut Command, token: Option<String>) {
         }
     }
     if let Some(token) = token {
-        for variable in OTHER_TOKENS {
+        for variable in GH_TOKEN_VARIABLES {
             command.env_remove(variable);
+        }
+        if std::env::var("GH_HOST").is_ok_and(|host| enterprise(&host)) {
+            command.env("GH_ENTERPRISE_TOKEN", &token);
         }
         command.env("GH_TOKEN", token);
     }
+}
+
+/// Whether `gh` reads only `GH_ENTERPRISE_TOKEN` for `host`: any host but github.com and a
+/// `*.ghe.com` tenancy.
+fn enterprise(host: &str) -> bool {
+    let host = host.trim().to_ascii_lowercase();
+    !(host.is_empty()
+        || host == "github.com"
+        || host.ends_with(".github.com")
+        || host == "github.localhost"
+        || host.ends_with(".ghe.com"))
 }
 
 /// The login `gh` runs as, which a worker's `gh` posts as too. Kept once `gh` answers; a failed

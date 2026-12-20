@@ -10,7 +10,7 @@ use priory_factory::abbots::LABEL;
 use priory_factory::abbots::caps::Amount;
 use priory_factory::factory::Factory;
 use priory_factory::usage::PlanWindow;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -422,7 +422,8 @@ pub(crate) fn tick(
         [&at],
     )?;
     let ledger = Ledger::read(db, &plan, now)?;
-    let tx = db.transaction()?;
+    // A read that turns into a write fails at once while another connection writes.
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     ask_again(&tx)?;
     tx.execute("DELETE FROM abbot_notices", [])?;
     for (id, standing) in &ledger.abbots {

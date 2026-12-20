@@ -1297,6 +1297,14 @@ pub struct Sweep {
 }
 
 /// `[intake]`: how the intake treats a failing poll.
+/// The variables `gh` reads a token from, which no `[intake] github_tokens` entry may name.
+pub const GH_TOKEN_VARIABLES: [&str; 4] = [
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+];
+
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IntakeSettings {

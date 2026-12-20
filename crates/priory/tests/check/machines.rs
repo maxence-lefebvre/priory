@@ -112,6 +112,38 @@ fn github_tokens_maps_github_owners_to_variable_names() {
 }
 
 #[test]
+fn github_tokens_refuses_the_variables_gh_reads_for_every_call() {
+    let names = [
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+    ];
+    let entries: Vec<String> = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| format!("owner{index} = \"{name}\""))
+        .collect();
+    let settings = format!(
+        "name = \"demo\"\n\n[intake]\ngithub_tokens = {{ {} }}\n",
+        entries.join(", ")
+    );
+
+    let outcome = check(&factory(
+        "github-tokens-gh-variables",
+        &with("factory.toml", &settings),
+    ));
+
+    assert_eq!(outcome.code, 1);
+    for (index, name) in names.iter().enumerate() {
+        let problem = format!(
+            "`[intake] github_tokens.owner{index}` is `{name}`, which `gh` reads for every call: name a variable of its own, such as `GH_TOKEN_ACME`\n"
+        );
+        assert!(outcome.stderr.contains(&problem), "{}", outcome.stderr);
+    }
+}
+
+#[test]
 fn github_tokens_owners_that_differ_only_in_case_are_refused() {
     let settings = "name = \"demo\"\n\n[intake]\ngithub_tokens = { Acme = \"GH_TOKEN_ONE\", acme = \"GH_TOKEN_TWO\" }\n";
 
