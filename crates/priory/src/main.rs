@@ -2160,13 +2160,58 @@ fn report_pick(args: &[String]) -> ExitCode {
     let (true, Ok(expected)) = (flag == "--expected", expected.parse()) else {
         return usage();
     };
-    let line = serde_json::to_string(&sections::Choice {
+    let choice = sections::Choice {
         pick: pick.clone(),
         option: option.clone(),
         expected,
-    })
-    .expect("a choice serializes");
-    send("report pick", &line)
+    };
+    if let Some(db) = state::current()
+        && let Some(sent) = sections::remote::pick(&db, report_log, &choice, "cli")
+    {
+        return report_sent("report pick", sent, |sent| {
+            sections::remote::wait(&db, sent)
+        });
+    }
+    send(
+        "report pick",
+        &serde_json::to_string(&choice).expect("a choice serializes"),
+    )
+}
+
+/// The log of the factory that `PRIORY_FACTORY` or this folder holds, for a write on another
+/// runner's report.
+fn report_log() -> Result<factory::EventLog, String> {
+    let dir = factory::folder(None);
+    load(&dir)
+        .map(|factory| factory.log().clone())
+        .ok_or_else(|| format!("{}: no factory loads there to reach the log", dir.display()))
+}
+
+/// Waits a while for the outcome of a write sent to another runner's report, and prints what the
+/// local verb prints, or its refusal.
+fn report_sent(
+    verb: &str,
+    sent: Result<sections::remote::Sent, sections::remote::Refused>,
+    wait: impl FnOnce(&sections::remote::Sent) -> Option<Result<String, String>>,
+) -> ExitCode {
+    use sections::remote::Refused;
+    let sent = match sent {
+        Ok(sent) => sent,
+        Err(Refused::Gone(why) | Refused::Stale(why) | Refused::Other(why)) => {
+            return exit(verb, Err(why));
+        }
+        Err(Refused::Unsent(why)) => return exit(verb, Err(why.said("report"))),
+    };
+    match wait(&sent) {
+        Some(done) => reply(verb, done),
+        None => reply(
+            verb,
+            Ok(format!(
+                "{verb} sent to {} as submission {}: it applies when {} reads the log",
+                sent.runner, sent.submission, sent.runner
+            )),
+        ),
+    }
 }
 
 /// Sends `priory report comment ROW --expected REVISION TEXT`, `reply COMMENT TEXT`,
@@ -2185,7 +2230,7 @@ fn report_comment(verb: &str, args: &[String]) -> ExitCode {
         ("reopen", [comment]) => (sections::Remark::Reopen, comment, None, None),
         _ => return usage(),
     };
-    let line = serde_json::to_string(&sections::Comment {
+    let comment = sections::Comment {
         comment: remark,
         on: on.clone(),
         text: text.cloned(),
@@ -2193,9 +2238,19 @@ fn report_comment(verb: &str, args: &[String]) -> ExitCode {
         session: std::env::var("PRIORY_SESSION")
             .ok()
             .filter(|id| !id.is_empty()),
-    })
-    .expect("a comment serializes");
-    send(&format!("report {verb}"), &line)
+    };
+    let verb = format!("report {verb}");
+    // A run comments only on its own task's report, which is on its own runner.
+    if comment.session.is_none()
+        && let Some(db) = state::current()
+        && let Some(sent) = sections::remote::comment(&db, report_log, &comment, "cli")
+    {
+        return report_sent(&verb, sent, |sent| sections::remote::wait(&db, sent));
+    }
+    send(
+        &verb,
+        &serde_json::to_string(&comment).expect("a comment serializes"),
+    )
 }
 
 /// Prints a task's report, or the one written last: `priory report show [TASK] [--json]`.
@@ -2203,10 +2258,7 @@ fn report_show(args: &[String]) -> ExitCode {
     let (json, rest): (Vec<_>, Vec<_>) = args.iter().partition(|arg| *arg == "--json");
     let task = match rest[..] {
         [] => None,
-        [task] => match task.parse() {
-            Ok(task) => Some(task),
-            Err(_) => return usage(),
-        },
+        [task] => Some(task.as_str()),
         _ => return usage(),
     };
     let shown = state::open().and_then(|db| {
@@ -2223,8 +2275,17 @@ fn report_show(args: &[String]) -> ExitCode {
         let report = &report["report"];
         state::emit(&format!(
             "task {} revision {} {}: {}",
-            report["task"], report["revision"], report["date"], report["greeting"]
+            named(&report["task"]),
+            report["revision"],
+            report["date"],
+            report["greeting"]
         ));
+        if let Some(cut) = report["cut"].as_i64() {
+            state::emit(&format!(
+                "its {cut} bytes are over what the log carries: its sections are only on runner {}",
+                named(&report["runner"])
+            ));
+        }
         for section in report["sections"].as_array().into_iter().flatten() {
             state::emit(&format!("{}", section["title"]));
             for row in section["rows"].as_array().into_iter().flatten() {
@@ -2242,6 +2303,12 @@ fn report_show(args: &[String]) -> ExitCode {
         Ok(())
     });
     exit("report show", shown)
+}
+
+/// A report's task as a person names it: a number of this machine, or `<runner>:<number>`.
+fn named(task: &Value) -> String {
+    task.as_str()
+        .map_or_else(|| task.to_string(), str::to_owned)
 }
 
 /// Prints every task's report, newest first: `priory report list [--json]`.
@@ -2263,7 +2330,7 @@ fn report_list(args: &[String]) -> ExitCode {
             let text = |key: &str| head[key].as_str().unwrap_or_default().to_owned();
             state::emit(&format!(
                 "task {} {}: {}",
-                head["task"],
+                named(&head["task"]),
                 text("date"),
                 text("greeting")
             ));

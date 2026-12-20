@@ -24,6 +24,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 mod relay;
+mod reports;
 
 const GITHUB: &str = "/hooks/github";
 const LINEAR: &str = "/hooks/linear";
@@ -820,12 +821,10 @@ fn route(
         }
         _ => match (
             path.strip_prefix("/api/tasks/").map(str::parse),
-            path.strip_prefix("/api/reports/").map(str::parse),
+            path.strip_prefix("/api/reports/").and_then(decode),
         ) {
             (Some(Ok(id)), _) => listing::revised(db, "task", |db| listing::task(db, id)),
-            (_, Some(Ok(task))) => {
-                listing::revised(db, "report", |db| sections::show(db, Some(task)))
-            }
+            (_, Some(task)) => listing::revised(db, "report", |db| sections::show(db, Some(&task))),
             _ => return Reply::error(404, "no such path"),
         },
     };
@@ -1268,9 +1267,52 @@ struct PickBody {
 #[serde(deny_unknown_fields)]
 struct CommentBody {
     row: Option<String>,
-    comment: Option<i64>,
+    comment: Option<SnoozeId>,
     text: Option<String>,
     revision: Option<i64>,
+}
+
+/// The comment line a comment endpoint's body sends: `comment` is a number of this machine, or
+/// `<runner>:<number>` on another runner's report.
+fn remark_of(remark: sections::Remark, body: &[u8]) -> Result<sections::Comment, Reply> {
+    let body: CommentBody =
+        serde_json::from_slice(body).map_err(|error| Reply::error(400, &error.to_string()))?;
+    let new = remark == sections::Remark::Comment;
+    let on = match (new, body.row, body.comment) {
+        (true, Some(row), None) => row,
+        (false, None, Some(SnoozeId::Number(comment))) => comment.to_string(),
+        (false, None, Some(SnoozeId::Name(comment))) => comment,
+        (true, ..) => return Err(Reply::error(400, "send the row, not a comment")),
+        (false, ..) => return Err(Reply::error(400, "send the comment, not a row")),
+    };
+    if new != body.revision.is_some() {
+        return Err(Reply::error(400, "send revision with a new comment only"));
+    }
+    let writes = matches!(remark, sections::Remark::Comment | sections::Remark::Reply);
+    if writes != body.text.is_some() {
+        return Err(Reply::error(
+            400,
+            "send text with a comment or a reply only",
+        ));
+    }
+    Ok(sections::Comment {
+        comment: remark,
+        on,
+        text: body.text,
+        expected: body.revision,
+        session: None,
+    })
+}
+
+/// The choice the pick endpoint's body sends.
+fn choice_of(body: &[u8]) -> Result<sections::Choice, Reply> {
+    let body: PickBody =
+        serde_json::from_slice(body).map_err(|error| Reply::error(400, &error.to_string()))?;
+    Ok(sections::Choice {
+        pick: body.pick,
+        option: body.option,
+        expected: body.revision,
+    })
 }
 
 /// The body of `POST /api/todos/{id}/done`: nothing.
@@ -1360,6 +1402,7 @@ fn write(
     };
     if let Some(reply) = remote_write(db, remote, &write, request.body)
         .or_else(|| relay::remote_comment(db, remote, &write, request.body))
+        .or_else(|| reports::remote(db, remote, &write, request.body))
     {
         return reply;
     }
@@ -1925,41 +1968,9 @@ fn write_line(
             };
             Ok((line(&ack), Sent::Nothing))
         }
-        Write::Comment(remark) => {
-            let body: CommentBody = serde_json::from_slice(body).map_err(bad)?;
-            let new = *remark == sections::Remark::Comment;
-            let on = match (new, body.row, body.comment) {
-                (true, Some(row), None) => row,
-                (false, None, Some(comment)) => comment.to_string(),
-                (true, ..) => return Err(Reply::error(400, "send the row, not a comment")),
-                (false, ..) => return Err(Reply::error(400, "send the comment, not a row")),
-            };
-            if new != body.revision.is_some() {
-                return Err(Reply::error(400, "send revision with a new comment only"));
-            }
-            let writes = matches!(remark, sections::Remark::Comment | sections::Remark::Reply);
-            if writes != body.text.is_some() {
-                return Err(Reply::error(
-                    400,
-                    "send text with a comment or a reply only",
-                ));
-            }
-            let comment = sections::Comment {
-                comment: *remark,
-                on,
-                text: body.text,
-                expected: body.revision,
-                session: None,
-            };
-            Ok((line(&comment), Sent::Nothing))
-        }
+        Write::Comment(remark) => Ok((line(&remark_of(*remark, body)?), Sent::Nothing)),
         Write::Pick => {
-            let body: PickBody = serde_json::from_slice(body).map_err(bad)?;
-            let choice = sections::Choice {
-                pick: body.pick,
-                option: body.option,
-                expected: body.revision,
-            };
+            let choice = choice_of(body)?;
             let sent = Sent::Pick(choice.pick.clone(), choice.option.clone(), choice.expected);
             Ok((line(&choice), sent))
         }

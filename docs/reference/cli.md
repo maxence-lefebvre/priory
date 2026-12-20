@@ -475,12 +475,16 @@ See [Columns](#columns).
 ## Reports and measures
 
 - `priory report put TASK FILE|-`, `priory report show [TASK] [--json]`, `priory report list [--json]`:
-  stores a report a workflow wrote, prints the last one, or lists them. See
+  stores a report a workflow wrote, prints the last one, or lists them. They include every runner's
+  reports, and `TASK` is `<runner>:<number>` for another runner's. See
   [reports.md](../daemon/reports.md).
 - `priory report pick PICK OPTION --expected REVISION`,
   `priory report comment ROW --expected REVISION TEXT`,
   `priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT)`: picks an option of a
-  report, comments on a row, or answers, resolves or reopens a comment.
+  report, comments on a row, or answers, resolves or reopens a comment. On another runner's
+  report, `COMMENT` is `<runner>:<id>`, and the write goes to that runner through the log of the
+  factory that `PRIORY_FACTORY` or the current folder holds. See
+  [runners.md](../daemon/runners.md#picking-and-commenting-on-another-runners-report).
 - `priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]`:
   prints outcome counts and rates per step, then the results the pre-review sent back, or tokens
   and cost. See

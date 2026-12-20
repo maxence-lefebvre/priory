@@ -343,19 +343,68 @@ default. So the page says where the terminal runs. The page and the panels offer
 [Acting on another runner's task](#acting-on-another-runners-task) that the hold allows, and show
 the newest submission.
 
+## Every runner's reports
+
+A [report](reports.md) lives in its writer's state file. Each runner posts it on the log as
+[`priory.report.posted`](../reference/events.md#prioryreportposted) each time its revision moves:
+a write by its agent, a pick, or a comment verb. Every other machine, runner or view-only, keeps the
+post with the highest revision of each runner's task. So `priory report list|show`,
+`/api/reports`, `/api/reports/latest` and `/api/reports/{task}` answer the same on every machine.
+
+- Another runner's report has the task `<runner>:<number>`, with its number on that runner, its
+  `runner` and its task's `key`. Each of its comments has the id `<runner>:<id>`.
+- `/api/reports/latest` takes the report written last on any runner. A report of this machine wins
+  a tie.
+- A post stays under 64 KB, as a task post does. A report over 63 KB, which leaves room for the
+  post's other fields, travels with no sections and with `cut`, its size in bytes. Every other machine then says its sections are only on its runner.
+- The inbox keeps no report post, so a post read twice changes nothing.
+
+A runner that upgrades to a build with report posts posts, on its first tick, each report its
+agent wrote in the last 30 days. A report it posted once posts again at each new revision, however
+old. One it never posted and older than 30 days stays on its runner. A restart posts nothing new,
+since the runner keeps the revision it last posted of each report.
+
+A machine on an older build records each report post as `ignored`. Once it upgrades, it mirrors
+those posts once: a runner on its first tick, and a view-only machine on each start. A writer on an
+older build posts nothing, so its reports show on its own machine only until it upgrades.
+
+### Picking and commenting on another runner's report
+
+`priory report pick`, `comment`, `reply`, `resolve` and `reopen`, and their
+[endpoints](../reference/serve.md#writes), act on this machine's report when it holds the pick or
+row. Otherwise they act on the newest report another runner posted that holds it. A reply,
+resolve or reopen names another runner's comment as `<runner>:<id>`.
+
+The machine first checks its copy of the report with the checks of the local verb, and with the
+same sentences, such as `task 7's report is at revision 5, not 4`. A write that copy refuses is
+refused at once, and nothing is published. Otherwise the machine publishes
+[`priory.report.picked`](../reference/events.md#prioryreportpicked) or
+[`priory.report.commented`](../reference/events.md#prioryreportcommented) for that runner. Only
+that runner applies it, through the checks of the same local verb, so its check decides. When the
+copy here was older than the runner's report, the runner refuses it with its own sentence.
+
+The runner publishes [`priory.report.applied`](../reference/events.md#prioryreportapplied) with
+the outcome, and then posts the report's new revision, so every view converges. The CLI command
+and the endpoint wait up to 15 seconds for the outcome, and print or answer what the local verb
+would. When none comes by then, or that runner is not alive, the CLI says the write applies when
+the runner reads the log, and the endpoint answers `202`. The CLI reads the log from the factory
+that `PRIORY_FACTORY` names, else from the current folder, as `priory answer RUNNER:ASK` does.
+
+A run's comment or reply stays on its own runner: it comments only on its own task's report.
+
 ## A machine that only views
 
 `priory daemon --view-only [--diocese] [DIR]` serves every runner's asks and tasks on a machine with
 no runner file, such as a laptop. It needs the factory, its log, and a state file of its own. It
 reads `factory.intake` as the consumer `priory.view.<hostname>`, and records each runner's claims,
-holds, alive messages, posts, outcomes and memory candidates as a runner does. With `[serve]`, it
+holds, alive messages, posts, reports, outcomes and memory candidates as a runner does. With `[serve]`, it
 serves them as [serve.md](serve.md#several-runners) describes.
 
 A view-only machine can list every runner's asks and tasks, answer or dismiss an ask as
 `<runner>:<ask>`, act on a task as `<runner>:<key>`, give a task with `priory give`, drop an
 unclaimed request with `priory cancel`, accept or drop [memory candidates](skills.md), record
-`priory seen`, mark a report read with `priory inbox read` or the Desk's Read, and notify a browser of every runner's
-asks. Each write it sends names the runner
+`priory seen`, mark a report read with `priory inbox read` or the Desk's Read, pick and comment on
+every runner's [reports](#every-runners-reports), and notify a browser of every runner's asks. Each write it sends names the runner
 that applies it, or names none, as a memory verdict or a request drop does.
 
 A task added from its web view, or with the `add` tool of `priory mcp --outside`, goes to the log
@@ -494,7 +543,8 @@ runner of the ask or consult it answers.
   between machines, and a runner cut off from it keeps going as above.
 - A task that moves starts over at its workflow's start. Its old worktree, branch and sessions stay
   on the old runner.
-- Each ask change and each runner's alive message, one a minute, adds a message to `factory.intake`.
+- Each ask change, each report revision and each runner's alive message, one a minute, adds a
+  message to `factory.intake`.
 - Snoozes stay on their machine: another runner's ask cannot be snoozed here.
 - When tasks on two runners own one pull request and one of them ends, the other runner's posting
   still lists it, and the first runner can claim a comment's request and start a new task.

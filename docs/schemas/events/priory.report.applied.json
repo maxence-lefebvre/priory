@@ -1,0 +1,112 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.report.applied.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "ReportApplied": {
+      "additionalProperties": false,
+      "description": "A runner applied or refused a pick or comment verb that another machine sent to one of its\nreports.",
+      "properties": {
+        "line": {
+          "description": "What the local verb prints, once applied.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "description": "`applied` or `refused`.",
+          "type": "string"
+        },
+        "runner": {
+          "description": "The runner that holds the report.",
+          "type": "string"
+        },
+        "submission": {
+          "description": "The `submission` of the pick or comment verb.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "task": {
+          "description": "The report's task the write named, by its number on that runner.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "why": {
+          "description": "Why it was refused, as the local verb says it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "runner",
+        "task",
+        "submission",
+        "outcome"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A runner applied or refused a pick or comment verb that another machine sent to one of its\nreports.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/ReportApplied"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.report.applied",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.report.applied",
+  "type": "object"
+}

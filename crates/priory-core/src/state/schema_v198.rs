@@ -128,3 +128,37 @@ pub(super) const SCHEMA_205: &str = "CREATE TABLE IF NOT EXISTS abbot_orders (
 );
 PRAGMA user_version = 205;
 ";
+
+// `report_posts` holds the revision of each report this runner last posted. `remote_reports`
+// keeps the newest post of each report another runner holds, and `report_outcomes` what a runner
+// made of a pick or comment verb another machine sent it. `report_replay` asks a runner's first
+// tick to apply the report posts a release before it recorded as ignored.
+pub(super) const SCHEMA_206: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS report_posts (
+  task     INTEGER PRIMARY KEY,
+  revision INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS remote_reports (
+  runner   TEXT NOT NULL,
+  task     INTEGER NOT NULL,
+  key      TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  written  INTEGER NOT NULL,
+  put      TEXT NOT NULL,
+  report   TEXT NOT NULL,
+  cut      INTEGER,
+  PRIMARY KEY (runner, task)
+);
+CREATE TABLE IF NOT EXISTS report_outcomes (
+  submission TEXT PRIMARY KEY,
+  runner     TEXT NOT NULL,
+  outcome    TEXT NOT NULL,
+  line       TEXT,
+  why        TEXT
+);
+CREATE TABLE IF NOT EXISTS report_replay (pending INTEGER NOT NULL);
+INSERT INTO report_replay (pending) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM report_replay);
+",
+    bumps!("remote_reports"),
+    "PRAGMA user_version = 206;\n"
+);
