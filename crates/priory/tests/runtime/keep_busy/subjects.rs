@@ -376,3 +376,74 @@ fn a_request_that_waits_for_another_runners_claim_of_its_issue_is_offered_again_
     assert_eq!(tasks[0].0, "linear:ENG-5");
     desktop.crash();
 }
+
+#[test]
+fn claims_of_three_runners_that_crossed_reach_the_running_task_of_their_issue_once() {
+    let plain = "platform = { os = \"linux\" }\n";
+    let mut desktop = placed("subject-crossed", "desktop", plain, plain, None);
+    fs::write(desktop.dir.join("factory/runners/laptop.toml"), plain).unwrap();
+    desktop.hold("hold-stop");
+    desktop.calls(&[result("passed")]);
+    let about = json!({ "subjects": ["linear:ENG-7"], "hold": null });
+    desktop.publish(&raw("linear:ENG-7", about.clone()));
+    desktop.start();
+    until_tasks(&desktop, |tasks| {
+        tasks.first().is_some_and(|t| t.1 == "running")
+    });
+
+    // The server and the laptop read the later request before the desktop's claim, so each claims it.
+    let later = raw("cli:ENG-7", about);
+    desktop.publish(&later);
+    for runner in ["server", "laptop"] {
+        let data = json!({
+            "key": "cli:ENG-7",
+            "runner": runner,
+            "request": later.id.to_string(),
+            "subjects": ["linear:ENG-7"],
+        });
+        desktop.publish(&Message::new("priory.task.claimed", data).subject("cli:ENG-7"));
+    }
+
+    desktop.until("inbox", |rows| {
+        rows.iter()
+            .filter(|row| row[1] == "priory.task.claimed" && row[2] == "cli:ENG-7")
+            .filter(|row| row[4] == "refused")
+            .count()
+            == 2
+    });
+    let db = rusqlite::Connection::open(desktop.dir.join("priory.db")).unwrap();
+    let heard: i64 = db
+        .query_row(
+            "SELECT count(*) FROM outbox WHERE task = 1 AND text LIKE '%cli:ENG-7%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(heard, 1);
+    assert_eq!(tasks(&desktop).len(), 1);
+    desktop.crash();
+}
+
+#[test]
+fn a_pick_is_skipped_by_the_workflow_its_zone_runs_while_a_task_of_its_issue_is_active() {
+    let mut setup = zoned(
+        "subject-zone-workflow",
+        "[zones.yellow]\nworkflow = \"ship\"\n",
+    );
+    request_in(
+        &setup,
+        "ship",
+        "ENG-5-ship",
+        &["--issue", "ENG-5", "--hold", "waits"],
+        "Ship it",
+    );
+    setup.enter("ENG-5", &["zone:yellow"], json!({}));
+    setup.start();
+
+    let items = setup.until_items(|items| items.len() == 1 && items[0].1 != "-");
+    assert_eq!(
+        items[0].1,
+        "task 1 has its subject: linear:ENG-5 is active as cli:ENG-5-ship"
+    );
+    setup.keys_stay(&["cli:ENG-5-ship"]);
+}
