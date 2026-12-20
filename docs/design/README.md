@@ -66,6 +66,7 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 - [Links on results, reports and asks](attachments.md)
 - [One factory record, pulled by every machine](factory-sync.md)
 - [Self-improving workflows](self-improving-workflows.md)
+- [Task handoff between runners](task-handoff.md)
 
 ## Removed
 
