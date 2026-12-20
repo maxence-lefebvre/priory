@@ -12,3 +12,6 @@ export const avatar = (path) => ({
     return URL.createObjectURL(await response.blob());
   },
 });
+
+/** The order the person keeps the abbots in, `{ order: [ids] }`, the same on every device. */
+export const abbotOrder = { queryKey: ["abbot-order"], meta: { read: (api, signal) => api("/api/abbots/order", signal) } };

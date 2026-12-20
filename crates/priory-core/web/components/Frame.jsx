@@ -8,8 +8,8 @@ import { failureWords, session } from "../session.js";
 import { ago } from "../times.js";
 import { useStore } from "../hooks/useData.js";
 import { useMinute } from "../hooks/useScreen.js";
-import { Face } from "./Face.jsx";
 import { Icon } from "./Icon.jsx";
+import { RailAbbots } from "./RailAbbots.jsx";
 
 /** The connection state, shown only while it is lost: a live connection shows nothing. */
 export const Connection = memo(function Connection() {
@@ -66,8 +66,7 @@ export const Nav = memo(function Nav({ layout, current, rail, open, abbots = [],
   const panels = navPanels(layout);
   const shown = rail ? panels : panels.slice(0, 4);
   const tabs = shown.map((panel) => <Tab key={panel} panel={panel} current={current} open={open} />);
-  const faces = abbots.map((abbot) => <a key={abbot.id} className="abbot" href={`/abbots/${encodeURIComponent(abbot.id)}`} aria-current={current === "abbots" && here === abbot.id ? "page" : "false"}><Face name={abbot.name} path={abbot.avatar} />{abbot.name}</a>);
-  if (rail) return <nav className="rail" aria-label="Panels">{tabs}{faces}<a className="runbooks" href="/runbooks" aria-current={current === "runbooks" ? "page" : "false"}><Icon name="book-open" size="s20" />Runbooks</a><a className="journals" href="/journals" aria-current={current === "journals" ? "page" : "false"}><Icon name="journal" size="s20" />Journals</a><a className="settings" href="/settings/appearance" aria-current={current === "settings" ? "page" : "false"}><Icon name="settings" size="s20" />Settings</a></nav>;
+  if (rail) return <nav className="rail" aria-label="Panels">{tabs}<RailAbbots abbots={abbots} current={current} here={here} /><a className="runbooks" href="/runbooks" aria-current={current === "runbooks" ? "page" : "false"}><Icon name="book-open" size="s20" />Runbooks</a><a className="journals" href="/journals" aria-current={current === "journals" ? "page" : "false"}><Icon name="journal" size="s20" />Journals</a><a className="settings" href="/settings/appearance" aria-current={current === "settings" ? "page" : "false"}><Icon name="settings" size="s20" />Settings</a></nav>;
   const more = current === "more" || current === "settings" || current === "journals" || current === "runbooks" || current === "abbots" || (PANELS[current] && !shown.includes(current));
   return <nav className="tabbar" aria-label="Panels">{tabs}<a href="/more" aria-current={more ? "page" : "false"}><Icon name="more" size="s20" />More</a></nav>;
 });

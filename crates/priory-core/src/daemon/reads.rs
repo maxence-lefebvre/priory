@@ -475,6 +475,7 @@ fn take_line(
         Ok(Input::Push(line)) => person(db, Person::Push(line)),
         Ok(Input::Read(line)) => person(db, Person::Read(line)),
         Ok(Input::Seen(line)) => person(db, Person::Seen(line)),
+        Ok(Input::AbbotOrder(line)) => person(db, Person::AbbotOrder(line)),
         Ok(Input::AutopilotOff(_)) => person(db, Person::AutopilotOff),
         Ok(Input::Gate(gate)) => {
             let share = Share::of(trace.factory, trace.machine.as_deref());

@@ -1,7 +1,7 @@
 // What the page reads once the revision moves, sorted. Appearance's theme previews draw the Desk.
 export const reads = [
-  ["/settings/appearance", "/api/asks /api/desk /api/queue /api/tasks"],
-  ["/settings/notifications", "/api/desk"],
+  ["/settings/appearance", "/api/abbots/order /api/asks /api/desk /api/queue /api/tasks"],
+  ["/settings/notifications", "/api/abbots/order /api/desk"],
 ];
 
 // Every theme's two previews draw the Desk, opened with no copy kept on this device, and keep its

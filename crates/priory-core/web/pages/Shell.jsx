@@ -6,6 +6,7 @@ import { KeysSheet } from "../components/KeysSheet.jsx";
 import { Frame } from "../components/Frame.jsx";
 import { SHIPPED_LAYOUT, parts, pathOf, shellOf, where } from "../frame.js";
 import { useDesk, useKeptTask, useKeptTasks, useLinks, useStore, useViews } from "../hooks/useData.js";
+import { useOrderedAbbots } from "../hooks/useAbbotOrder.js";
 import { useShortcuts } from "../hooks/useShortcuts.js";
 import { useSize } from "../hooks/useScreen.js";
 import { pageTitle } from "../pages.js";
@@ -74,10 +75,11 @@ const Signed = memo(function Signed() {
   const list = place.trail.list;
   const shell = useMemo(() => shellOf(at, { size, list, layout }), [at, size, list, layout]);
   const section = parts(place.href)[1];
-  const abbots = views?.abbots;
+  // Only the rail and More draw the abbots, so only they read the order.
+  const abbots = useOrderedAbbots(views?.abbots, size === "wide" || section === "more");
   const value = useMemo(() => ({ href: place.href, entry: place.entry, trail: place.trail, at, size, shell, section, layout, abbots }), [place, at, size, shell, section, layout, abbots]);
   const open = desk?.items.filter((item) => item.kind === "ask").length;
-  return <><Place.Provider value={value}><Frame shell={shell} size={size} factory={views?.factory} abbots={views?.abbots} here={section} layout={layout} open={open} onRetry={refresh} onAdd={openAdd}><Outlet /></Frame></Place.Provider><AddSheet /><KeysSheet /></>;
+  return <><Place.Provider value={value}><Frame shell={shell} size={size} factory={views?.factory} abbots={abbots} here={section} layout={layout} open={open} onRetry={refresh} onAdd={openAdd}><Outlet /></Frame></Place.Provider><AddSheet /><KeysSheet /></>;
 });
 
 export const Shell = memo(function Shell() {

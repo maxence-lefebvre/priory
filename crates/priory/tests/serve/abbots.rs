@@ -251,3 +251,37 @@ fn a_message_posted_or_said_to_an_abbot_starts_one_wake_that_hears_each_one() {
         .unwrap();
     assert_eq!(heard, 2);
 }
+
+#[test]
+fn the_abbots_order_keeps_known_ids_once_and_outlives_the_daemon() {
+    let mut setup = with_abbot("abbots-order");
+    let wren =
+        "name = \"Wren\"\nagent = \"bonjour\"\nlane = \"me/standup\"\ntriggers = [\"evening\"]\n";
+    fs::write(setup.dir.join("factory/abbots/wren.toml"), wren).unwrap();
+    setup.schedule("evening", &STANDUP.replace("07:00", "19:00"));
+    let address = setup.start(&["daemon", &setup.factory()]);
+    let order = |address: &str| api(address, "/api/abbots/order")["order"].clone();
+
+    let before = order(&address);
+    let saved = post(
+        &address,
+        "/api/abbots/order",
+        "",
+        r#"{"order": ["wren", "ghost", "bonjour", "wren"]}"#,
+    );
+    let bad = post(&address, "/api/abbots/order", "", r#"{"order": "wren"}"#);
+    let extra = post(
+        &address,
+        "/api/abbots/order",
+        "",
+        r#"{"order": [], "person": "Ana"}"#,
+    );
+
+    assert_eq!(before, json!([]));
+    assert_eq!(saved.0, 200, "{}", saved.1);
+    assert_eq!(bad.0, 400, "{}", bad.1);
+    assert_eq!(extra.0, 400, "{}", extra.1);
+    assert_eq!(order(&address), json!(["wren", "bonjour"]));
+    let address = setup.start(&["daemon", &setup.factory()]);
+    assert_eq!(order(&address), json!(["wren", "bonjour"]));
+}

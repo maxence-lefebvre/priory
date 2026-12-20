@@ -38,6 +38,7 @@ pub(super) enum Person {
     LaneAct(crate::bulk::LaneLine),
     AutopilotOff,
     Seen(state::SeenLine),
+    AbbotOrder(crate::abbots::order::Line),
     Read(crate::post::ReadLine),
     Snooze(Snooze),
     Ack(crate::ack::Ack),
@@ -65,6 +66,7 @@ impl Person {
             Input::LaneAct(line) => Some(Person::LaneAct(line)),
             Input::AutopilotOff(_) => Some(Person::AutopilotOff),
             Input::Seen(line) => Some(Person::Seen(line)),
+            Input::AbbotOrder(line) => Some(Person::AbbotOrder(line)),
             Input::Read(line) => Some(Person::Read(line)),
             Input::Snooze(snooze) => Some(Person::Snooze(snooze)),
             Input::Ack(ack) => Some(Person::Ack(ack)),
@@ -104,6 +106,9 @@ impl Person {
                 None,
             ),
             Person::Seen(line) => (Ok(state::seen(db, &line.seen)?), None),
+            Person::AbbotOrder(line) => {
+                (Ok(crate::abbots::order::put(db, &line.abbot_order)?), None)
+            }
             Person::Read(line) => (
                 crate::notes::read(db, line.read, trace.runner.as_deref())?,
                 None,
@@ -272,6 +277,7 @@ impl Input {
             Input::Proof(_) => SocketLine::Proof,
             Input::Push(_) => SocketLine::Push,
             Input::Seen(_) => SocketLine::Seen,
+            Input::AbbotOrder(_) => SocketLine::AbbotOrder,
             Input::AutopilotOff(_) => SocketLine::AutopilotOff,
             Input::Read(_) => SocketLine::Read,
             Input::BatchEdit(_) => SocketLine::BatchEdit,
@@ -328,6 +334,7 @@ pub(super) enum Input {
     Proof(crate::proof::Line),
     Push(push::Line),
     Seen(state::SeenLine),
+    AbbotOrder(crate::abbots::order::Line),
     AutopilotOff(crate::autopilot::OffLine),
     Read(crate::post::ReadLine),
     BatchEdit(crate::batch::EditLine),
