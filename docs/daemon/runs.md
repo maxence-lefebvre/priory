@@ -360,6 +360,9 @@ when:
 
 - its zone is red, none, two zones or an unknown zone, or green without `[zones.green]`;
 - an active task has its key, or an open pull request of a task with its key exists;
+- an active task has its subject, on this runner or another, in the workflow the pick would run:
+  its zone's `workflow`, else its request's. The reason reads `linear:ENG-7 is active as
+  cli:ENG-7` (see [Subjects](../intake/task-requests.md#subjects));
 - an open pull request names the issue in its title, body or branch. Before each pick, the picker
   runs `gh pr list --search` on the quoted id, and when no hit names the id, reads the branches of
   the 200 newest open pull requests. It re-checks each search hit against its title, body and
@@ -392,7 +395,10 @@ The picked task has the pool's `band`, its zone's `intervention` and `workflow` 
 the labels `pool=<name>` and `zone=<zone>`, besides the trigger's. A green task is `hands-off` by
 default, and its pool trigger's `lead` answers its asks. The task keeps the zone it was picked in,
 even when the issue's zone changes later. Its item leaves the pool and comes back only when its
-issue enters the view again. `priory pools` lists each item, why the picker passes over it, and the
+issue enters the view again. A pick of an item that its pool trigger put back after the issue left
+the view settles with no run when the issue's last task in the pick's workflow ended done, or was
+dropped by its workflow, under any key: its task ends `done` as it is created, with the reason
+`settled: linear:ENG-7 ended done as cli:ENG-7 on 2026-12-18`. `priory pools` lists each item, why the picker passes over it, and the
 next pick.
 
 Before each step of a picked task starts, a run or a code step's action, the daemon reads its Linear

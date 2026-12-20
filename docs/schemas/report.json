@@ -252,6 +252,10 @@
       "additionalProperties": false,
       "description": "A task request: `priory request`'s flags, or a report pick option's request.",
       "properties": {
+        "again": {
+          "description": "Starts a fresh task even when the last task of its subject ended done.",
+          "type": "boolean"
+        },
         "auto_answer": {
           "anyOf": [
             {

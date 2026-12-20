@@ -1619,6 +1619,9 @@ pub(crate) fn task_requested(
     if let Some(labels) = trigger.labels.as_ref().filter(|labels| !labels.is_empty()) {
         data["labels"] = json!(labels);
     }
+    if let Some(subject) = crate::subjects::of_key(&key) {
+        data["subjects"] = json!([subject]);
+    }
     Message::new(TASK_REQUESTED, data)
         .id(id(&format!("{TASK_REQUESTED}:{name}:{}", source.id)))
         .subject(key)

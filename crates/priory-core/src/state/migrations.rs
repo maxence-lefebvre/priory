@@ -290,3 +290,56 @@ fn the_overlap_backfill_takes_only_holds_in_the_shape_the_overlap_check_writes()
         .unwrap();
     assert_eq!(taken, [(2, 1)]);
 }
+
+#[test]
+fn a_file_at_203_upgrades_to_the_subjects_and_again_from_202() {
+    let mut db = at(203);
+    db.execute_batch(
+        "INSERT INTO abbot_states (abbot, retired, at, message) VALUES ('a', 1, 't', 'm')",
+    )
+    .unwrap();
+    let version = |db: &Connection| -> i64 {
+        db.query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap()
+    };
+    let tables = |db: &Connection| -> Vec<String> {
+        db.prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'table'
+               AND name IN ('abbot_states', 'task_subjects', 'claim_subjects', 'claim_ends')
+             ORDER BY name",
+        )
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+    };
+    let all = [
+        "abbot_states",
+        "claim_ends",
+        "claim_subjects",
+        "task_subjects",
+    ];
+
+    apply(&mut db, false).unwrap();
+    assert_eq!(
+        (version(&db), tables(&db)),
+        (204, all.map(str::to_owned).to_vec())
+    );
+
+    db.execute_batch("PRAGMA user_version = 202").unwrap();
+    apply(&mut db, false).unwrap();
+
+    assert_eq!(
+        (version(&db), tables(&db)),
+        (204, all.map(str::to_owned).to_vec())
+    );
+    let retired: i64 = db
+        .query_row(
+            "SELECT retired FROM abbot_states WHERE abbot = 'a'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(retired, 1);
+}

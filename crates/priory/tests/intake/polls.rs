@@ -36,6 +36,7 @@ fn a_labeled_event_that_matches_a_trigger_requests_a_task() {
         json!({
             "workflow": "implement",
             "key": "github:owner/repo#42",
+            "subjects": ["github:owner/repo#42"],
             "band": "today",
             "lane": null,
             "trigger": "agent-label",
