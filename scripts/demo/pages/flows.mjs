@@ -1,6 +1,6 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/workflow", "/api/desk"],
+  ["/workflow", "/api/abbots/order /api/desk"],
 ];
 
 export async function check({ hooked, evaluate, until, sleep, change, screen }) {

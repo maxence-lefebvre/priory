@@ -304,6 +304,93 @@ fn spent_in(db: &Connection, book: &Book, cap: &Cap, now: &str) -> rusqlite::Res
     Ok(recorded + open_step(db, book, None, Some(cap))?)
 }
 
+/// What every task spent between `from` and `to`, from its records alone: the factory's priced
+/// spend over a span that may end in the past.
+pub(crate) fn spent_between(
+    db: &Connection,
+    book: &Book,
+    from: &str,
+    to: &str,
+) -> rusqlite::Result<f64> {
+    priced(
+        db,
+        &book.prices,
+        &format!(
+            "SELECT json_extract(trace.event, '$.data.model'), {TOKENS} FROM trace
+             WHERE trace.time >= ?1 AND trace.time <= ?2 AND {PRICED}"
+        ),
+        params![from, to],
+    )
+}
+
+/// What the tasks of each value of the label `label` spent up to `now`: since `day` and since
+/// `hour`, from their records and the steps active ones are at, in one pass over the records.
+pub(crate) fn spent_by_label(
+    db: &Connection,
+    book: &Book,
+    label: &str,
+    (day, hour): (&str, &str),
+    now: &str,
+) -> rusqlite::Result<BTreeMap<String, [f64; 2]>> {
+    let path = format!("$.{label}");
+    let mut spent: BTreeMap<String, [f64; 2]> = BTreeMap::new();
+    let since = day.min(hour);
+    let mut statement = db.prepare(&format!(
+        "SELECT json_extract(tasks.labels, ?3), trace.time, json_extract(trace.event, '$.data.model'),
+           {TOKENS} FROM trace
+         JOIN tasks ON tasks.id = CAST(json_extract(trace.event, '$.data.task') AS INTEGER)
+         WHERE trace.time >= ?1 AND trace.time <= ?2 AND {PRICED}
+         AND json_extract(tasks.labels, ?3) IS NOT NULL"
+    ))?;
+    let rows = statement.query_map(params![since, now, path], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            [row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?],
+        ))
+    })?;
+    for row in rows {
+        let (value, time, model, tokens) = row?;
+        let Some(price) = model.and_then(|model| book.prices.get(&model)) else {
+            continue;
+        };
+        let dollars = crate::report::dollars(&tokens, price);
+        let windows = spent.entry(value).or_default();
+        if time.as_str() >= day {
+            windows[0] += dollars;
+        }
+        if time.as_str() >= hour {
+            windows[1] += dollars;
+        }
+    }
+    let mut statement = db.prepare(&format!(
+        "SELECT json_extract(labels, ?1), workflow, step, model, {OPEN_TOKENS} FROM tasks
+         WHERE tokens IS NOT NULL AND state NOT IN ('done', 'failed', 'dropped')
+         AND json_extract(labels, ?1) IS NOT NULL"
+    ))?;
+    let rows = statement.query_map([&path], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, Option<String>>(3)?,
+            [row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?],
+        ))
+    })?;
+    for row in rows {
+        let (value, workflow, step, model, tokens) = row?;
+        let model = model.or_else(|| book.models.get(&(workflow, step)).cloned());
+        if let Some(price) = model.and_then(|model| book.prices.get(&model)) {
+            let dollars = crate::report::dollars(&tokens, price);
+            let windows = spent.entry(value).or_default();
+            windows[0] += dollars;
+            windows[1] += dollars;
+        }
+    }
+    Ok(spent)
+}
+
 /// What a task may spend under `cap` before it is held: the cap, or what a person raised it to.
 fn limit(db: &Connection, task: i64, cap: &Cap) -> rusqlite::Result<f64> {
     let raised: Option<f64> = db.query_row(

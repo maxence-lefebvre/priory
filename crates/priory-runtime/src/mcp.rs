@@ -759,6 +759,16 @@ pub(crate) fn tools() -> Value {
             },
         },
         {
+            "name": "note",
+            "description": "Add one entry of kind said to your abbot's journal: your reply to what woke you, which its panel shows. Only an abbot's wake has one. At most 16 KB, and never a secret. It does not end your turn.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "text": text("What you say, in Markdown.") },
+                "required": ["text"],
+                "additionalProperties": false,
+            },
+        },
+        {
             "name": "compact",
             "description": "Compact this conversation when its context runs long, then end your turn. Priory types /compact once you are idle, then a prompt that names your task and step so you carry on.",
             "inputSchema": {

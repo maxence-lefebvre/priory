@@ -128,6 +128,7 @@ fn the_mcp_server_lists_its_tools() {
             "journal_read",
             "journal_put",
             "journal_get",
+            "note",
             "compact",
             "tldr",
             "report",

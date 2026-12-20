@@ -29,6 +29,8 @@ mod sandbox;
 #[path = "../tmux_dir/mod.rs"]
 mod tmux_dir;
 
+mod abbot_messages;
+mod abbot_wakes;
 mod acquire;
 mod actions;
 mod admission;

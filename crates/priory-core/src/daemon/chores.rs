@@ -110,6 +110,10 @@ pub(super) fn handle_stalls(
         .pressed
         .retain(|run, _| quiet.iter().any(|quiet| quiet.run == *run));
     for run in &quiet {
+        // Each read costs a tmux call, so a stop does not wait for them all.
+        if runtime::stopping() {
+            break;
+        }
         let screen = runtime::agent_screen(&run.tmux, &run.session);
         let seen = stalls
             .screens
@@ -154,6 +158,10 @@ pub(super) fn handle_stalls(
         .as_secs() as i64;
     let mut stuck = HashMap::new();
     for run in handler::quiet(db)? {
+        // A partial pass would report stalls from an incomplete list, so a stop skips the report.
+        if runtime::stopping() {
+            return Ok(());
+        }
         let Some((screen, changed)) = stalls.screens.get(&run.run) else {
             continue;
         };

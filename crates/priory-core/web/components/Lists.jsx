@@ -2,7 +2,7 @@
 import { placePick } from "../facets.js";
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { searchOf } from "../frame.js";
-import { go } from "../router.js";
+import { go, selecting } from "../router.js";
 import { loadOlder } from "../data.js";
 import { Icon } from "./Icon.jsx";
 import { PageTop, Panel } from "./PhonePage.jsx";
@@ -54,9 +54,10 @@ export function OlderRow({ listing, count, wide, columns = 6 }) {
 }
 
 // A row's click opens its address; a link or control inside it, such as its key or Move menu, acts on
-// its own. One listener on the list, as the rows have no role a handler of their own would need.
+// its own, and a click that ends a text selection opens nothing. One listener on the list, as the rows
+// have no role a handler of their own would need.
 function clicked(event) {
-  const row = event.target.closest("[data-href]");
+  const row = !selecting() && event.target.closest("[data-href]");
   if (row && !event.target.closest("a, button, details")) go(row.dataset.href);
 }
 

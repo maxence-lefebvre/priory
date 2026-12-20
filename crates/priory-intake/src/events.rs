@@ -959,6 +959,15 @@ pub struct TaskRequested {
     pub workflow: String,
     /// Which events are the same work, such as `github:owner/name#42` or `linear:ENG-7`.
     pub key: String,
+    /// The tracker items the task is about, such as `linear:ENG-7`: a second request of the same
+    /// workflow that shares one joins the active task, and a pool's refill settles against the last
+    /// one. Absent from older binaries, and for a key that names no tracker item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subjects: Option<Vec<String>>,
+    /// True from `priory request --again`: the request was sent anew, though an earlier one had
+    /// its key and text. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub again: Option<bool>,
     /// The trigger's or the request's band.
     pub band: Option<String>,
     /// The trigger's or the request's lane; null when `lanes.toml` derives it.
@@ -1024,6 +1033,9 @@ pub struct TaskRequested {
     /// The trigger's `prompt`, or null without one. Schedule sources only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt: Option<Option<String>>,
+    /// The group of a debounced trigger that started the task. Debounced triggers only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub debounce: Option<RequestDebounce>,
     /// The task's title, in place of the source event's, from the trigger's `pre` script.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 200))]
@@ -1203,6 +1215,10 @@ pub struct TaskClaimed {
     /// only marks its request as handled.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended: Option<bool>,
+    /// The request's `subjects`. A fresh claim loses when an earlier claim of another key that has
+    /// not ended holds one of them. Absent from older binaries, and for a request without subjects.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subjects: Option<Vec<String>>,
 }
 
 /// What another runner may do with a task, as its owner says it each time it changes: `waiting`
@@ -1234,6 +1250,15 @@ pub struct TaskHeld {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(extend("format" = "date-time"))]
     pub changed: Option<String>,
+    /// How an `ended` task ended: `done`, `failed`, `workflow` (dropped by its workflow), `person`
+    /// (dropped by a person) or `moved` (dropped because another runner took its key). Ended holds
+    /// only; a build before it sends none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// Who decided the end: `person` for a person's drop, else the task's workflow and step as
+    /// `<workflow>/<step>`. Ended holds only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
 /// A task's open hold, as the runner it moves to takes it.
@@ -1896,8 +1921,11 @@ pub struct MemoryDropped {
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JournalAppended {
-    /// The trigger whose journal holds the entry.
+    /// The trigger that requested the task whose run wrote it.
     pub trigger: String,
+    /// The journal that holds it, `abbot-<id>` for an abbot's wake; the trigger's own when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal: Option<String>,
     /// What the entry is, such as `run`, `note` or `handover`.
     pub kind: String,
     /// The entry: a JSON value, or a string of Markdown.
@@ -1922,8 +1950,11 @@ pub struct JournalAppended {
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JournalPut {
-    /// The trigger whose journal holds the document.
+    /// The trigger that requested the task whose run wrote it.
     pub trigger: String,
+    /// The journal that holds it, `abbot-<id>` for an abbot's wake; the trigger's own when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal: Option<String>,
     /// The document's name.
     pub name: String,
     /// The document: a JSON value, or a string of Markdown.
@@ -1940,6 +1971,27 @@ pub struct JournalPut {
     /// Absent from a message older than retention.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keep: Option<JournalKeep>,
+    /// For the `digest` of an abbot's journal: the log position of the newest entry its writer had
+    /// read, or -1 for none. A wake reads the entries after it. Absent, the digest covers every
+    /// entry before its own position.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub covers: Option<i64>,
+}
+
+/// An abbot's wake saw again an alert its journal holds, so it adds one to that entry's count and
+/// starts no triage. Every runner applies it when a task the trigger requested sent it and the
+/// entry is in the task's journal.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JournalCounted {
+    /// The trigger that requested the wake.
+    pub trigger: String,
+    /// The abbot's journal, `abbot-<id>`.
+    pub journal: String,
+    /// The wake's task key.
+    pub task: String,
+    /// The id of the entry whose count goes up by one.
+    pub entry: String,
 }
 
 /// A person applies a trigger's `keep` at once with `priory journal prune`. Every runner applies it
@@ -1983,6 +2035,19 @@ pub struct AutopilotSet {
     /// The lanes it covers; every lane when empty or absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lanes: Option<Vec<String>>,
+}
+
+/// A person retires or resumes an abbot with `priory abbot retire` or `resume`. Every runner
+/// applies it in log order, and the last one wins.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AbbotSet {
+    /// The abbot's id.
+    pub abbot: String,
+    /// `true` to retire it, `false` to resume it.
+    pub retired: bool,
+    /// Who ran the command, from `USER`.
+    pub person: Option<String>,
 }
 
 /// A person adds, edits or removes an operational step of a batch's runbook, with `priory runbook`.
@@ -2143,6 +2208,70 @@ pub enum Members {
 pub enum Position {
     Number(u64),
     Text(String),
+}
+
+/// How a debounced trigger's group started a task: on its first event, or once it closed.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RequestDebounce {
+    /// The id of the group's first source event.
+    #[schemars(extend("format" = "uuid"))]
+    pub group: String,
+    /// `leading` for the first event, `trailing` once the group closed.
+    #[schemars(regex(pattern = "^(leading|trailing)$"))]
+    pub edge: String,
+    /// Whether the group may still start a trailing task. Leading requests only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trailing: Option<bool>,
+    /// How many events the trailing task folds: every event of the group but a leading one.
+    /// Trailing requests only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    pub folded: Option<u32>,
+    /// The `id` of the group's latest source event, which the trailing task starts from.
+    /// Trailing requests only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "uuid"))]
+    pub latest: Option<String>,
+}
+
+/// A debounced trigger's `pre` script kept an event, and the trigger took it into a group. Its id
+/// comes from the trigger and the source event's, so an event joins one group once. Each record
+/// copies the group's `first`, `last` and `folded`, so the group outlives its first records. A
+/// `carried` record copies a whole group, so a quiet group outlives every record of its events.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IntakeDebounced {
+    /// The trigger's name.
+    pub trigger: String,
+    /// The group's key, from the trigger's `debounce.key`, else the task key.
+    pub key: String,
+    /// The id of the group's first source event.
+    #[schemars(extend("format" = "uuid"))]
+    pub group: String,
+    /// `leading` when the event opened the group and started a task, `folded` when it joined an
+    /// open group or opened one without a leading task, `carried` for a copy of the group.
+    #[schemars(regex(pattern = "^(leading|folded|carried)$"))]
+    pub edge: String,
+    /// The source event's whole message: the group's latest event, on a `carried` record.
+    pub source: serde_json::Value,
+    /// The task request the trigger and its `pre` script decided for `source`, whole. A leading
+    /// record's is the leading task's request; a trailing task starts from the latest one's.
+    pub request: serde_json::Value,
+    /// When the group's first event arrived. Absent on a leading or folded record from an older
+    /// version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "date-time"))]
+    pub first: Option<String>,
+    /// When the group's latest event arrived. Absent on a leading or folded record from an older
+    /// version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "date-time"))]
+    pub last: Option<String>,
+    /// How many events the group's trailing task folds so far. Absent on a leading or folded
+    /// record from an older version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folded: Option<u32>,
 }
 
 /// The issues a batch's planning task plans, as task keys, and the workflow of its entries' tasks.

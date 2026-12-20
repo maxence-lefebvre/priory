@@ -1,0 +1,96 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.journal.counted.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "JournalCounted": {
+      "additionalProperties": false,
+      "description": "An abbot's wake saw again an alert its journal holds, so it adds one to that entry's count and\nstarts no triage. Every runner applies it when a task the trigger requested sent it and the\nentry is in the task's journal.",
+      "properties": {
+        "entry": {
+          "description": "The id of the entry whose count goes up by one.",
+          "type": "string"
+        },
+        "journal": {
+          "description": "The abbot's journal, `abbot-<id>`.",
+          "type": "string"
+        },
+        "task": {
+          "description": "The wake's task key.",
+          "type": "string"
+        },
+        "trigger": {
+          "description": "The trigger that requested the wake.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "trigger",
+        "journal",
+        "task",
+        "entry"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "An abbot's wake saw again an alert its journal holds, so it adds one to that entry's count and\nstarts no triage. Every runner applies it when a task the trigger requested sent it and the\nentry is in the task's journal.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/JournalCounted"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.journal.counted",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.journal.counted",
+  "type": "object"
+}

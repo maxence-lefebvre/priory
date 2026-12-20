@@ -318,15 +318,18 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         socket: &listening.lines,
         waiting: VecDeque::new(),
     };
+    let mut adds = Adds::default();
     loop {
         if runtime::stopping() {
             let trace = live.trace(&trace);
+            adds.stop(&mut db, &trace, counting.get(&home))?;
             let waiting = std::mem::take(&mut lines.waiting);
             let mut answer = |line: Line| match holds_lines {
                 true => not_applied(line),
                 false => {
                     let counter = counting.get(&home);
-                    apply(&mut db, line, &trace, counter, kit.current(), &searching)
+                    let kit = kit.current();
+                    apply(&mut db, line, &trace, counter, kit, &searching, &mut adds)
                 }
             };
             for line in waiting {
@@ -415,6 +418,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             continue;
         }
         ticks::phase("signals");
+        adds.finish(&mut db, &trace, counting.get(&home))?;
         lines.people(&mut db, &trace)?;
         while let Some(line) = lines.waiting.pop_front() {
             apply(
@@ -424,6 +428,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                 counting.get(&home),
                 kit.current(),
                 &searching,
+                &mut adds,
             )?;
             lines.people(&mut db, &trace)?;
         }
@@ -441,7 +446,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         let head = |worktree: &Path, branch: &str| runtime::kept_head(&home, worktree, branch);
         crate::autopilot::tick(&mut db, &trace, &head)?;
         start_answers(&mut db, &trace, &home, &mut commands)?;
-        commands = run_commands(&mut db, &trace, &home, commands)?;
+        run_commands(&mut db, &trace, &home, &mut commands)?;
         // A teardown that ended lets the sweep remove its worktree now, not a sweep later.
         if crate::recipe::tick(&mut db, &trace, &home, &mut recipes)? {
             swept = None;
@@ -638,6 +643,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                     counting.get(&home),
                     kit.current(),
                     &searching,
+                    &mut adds,
                 );
                 crate::watchdog::ended(&home);
                 applied?;

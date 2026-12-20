@@ -106,23 +106,27 @@ pub enum Verdict {
     Remove { tip: String },
     /// Every commit is on a remote: the worktree goes and the branch stays for a revive.
     Retire { tip: String },
+    /// The worktree is on another branch or a detached HEAD that merged: only the worktree goes.
+    Detach { tip: String },
     /// The worktree stays, for this reason.
     Keep(String),
 }
 
 /// What the sweep does with the worktree. `merged_head` is the head commit of the task's merged
-/// pull request, which a squash merge leaves out of the default branch. `done` retires a worktree
-/// whose commits are all pushed, or patch-equivalent to pushed ones. A check that cannot run keeps
-/// the worktree.
+/// pull request, which a squash merge leaves out of the default branch, and `merged_heads` those of
+/// every merged pull request of the repository, for a worktree on another branch. `done` retires a
+/// worktree whose commits are all pushed, or on its own branch patch-equivalent to pushed ones. A
+/// check that cannot run keeps the worktree.
 /// `scans` is how many patch scans this sweep may still run.
 pub fn verdict(
     home: &Path,
     found: &Found,
     merged_head: Option<&str>,
+    merged_heads: &HashSet<String>,
     done: bool,
     scans: &mut usize,
 ) -> Verdict {
-    as_one(|| judged(home, found, merged_head, done, scans))
+    as_one(|| judged(home, found, merged_head, merged_heads, done, scans))
         .unwrap_or_else(|error| Verdict::Keep(format!("cannot check: {error}")))
 }
 
@@ -130,16 +134,23 @@ fn judged(
     home: &Path,
     found: &Found,
     merged_head: Option<&str>,
+    merged_heads: &HashSet<String>,
     done: bool,
     scans: &mut usize,
 ) -> Result<Verdict, String> {
-    if let Some(reason) = unsettled(home, found, &[])? {
+    if let Some(reason) = unsettled(home, found, &[], true)? {
         return Ok(Verdict::Keep(reason));
     }
     let path = &found.path;
     let tip = soon(git(path).args(["rev-parse", "HEAD"]))?;
     let tip = tip.trim();
+    let own = soon(git(path).args(["branch", "--show-current"]))?.trim() == found.branch();
     let merged = is_ancestor(path, tip, "origin/HEAD")?;
+    if !own && (merged || merged_head == Some(tip) || merged_heads.contains(tip)) {
+        return Ok(Verdict::Detach {
+            tip: tip.to_owned(),
+        });
+    }
     if merged || merged_head == Some(tip) {
         return Ok(Verdict::Remove {
             tip: tip.to_owned(),
@@ -148,7 +159,8 @@ fn judged(
     // A patch-equivalent commit counts as pushed only for a done task, which loses its worktree.
     let mut pushed =
         soon(git(path).args(["rev-list", "-n1", tip, "--not", "--remotes"]))?.is_empty();
-    if done && !pushed {
+    // Off its branch, only a commit on a remote branch counts.
+    if done && !pushed && own {
         match scanned(path, tip, scans)? {
             Some(at_risk) => pushed = at_risk == 0,
             None => {
@@ -247,14 +259,16 @@ pub fn build_output(
     build: &[String],
     skip: &HashSet<PathBuf>,
 ) -> Result<Vec<(PathBuf, u64)>, String> {
-    if let Some(reason) = unsettled(home, found, build)? {
+    if let Some(reason) = unsettled(home, found, build, false)? {
         return Err(reason);
     }
     Ok(build
         .iter()
         .map(|folder| found.path.join(folder))
         .filter(|path| !skip.contains(path))
-        .filter(|path| deletable(found, path).is_ok() && no_repository(path, None).is_ok())
+        .filter(|path| {
+            deletable(found, path).is_ok() && no_repository(path, Some(&found.path), None).is_ok()
+        })
         .map(|path| {
             let bytes = size(&path);
             (path, bytes)
@@ -308,7 +322,7 @@ fn deletable(found: &Found, path: &Path) -> Result<(), String> {
 /// holds a git repository. It walks every file, so call it off the tick.
 pub fn expendable(path: &Path) -> Result<(), String> {
     unmounted(path, &mountinfo)?;
-    no_repository(path, None)
+    no_repository(path, None, None)
 }
 
 /// Deletes the folder `path`, which `expendable` allows. The `tmp` of a cargo target goes first, so
@@ -335,12 +349,12 @@ fn discard_under(path: &Path, mounts: Mounts) -> Result<(), String> {
     gone(path)
 }
 
-/// The `tmp` of each cargo target at or under `path`.
+/// The `tmp` of each cargo target at or under `path`, a worktree or a folder of one.
 fn scratches(path: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut folders = vec![path.to_path_buf()];
     while let Some(folder) = folders.pop() {
-        let scratch = scratch(&folder);
+        let scratch = scratch(Some(path), &folder);
         for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
             let path = entry.path();
             if entry.file_type().is_ok_and(|kind| kind.is_dir()) && Some(&path) != scratch.as_ref()
@@ -353,16 +367,26 @@ fn scratches(path: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// The `tmp` folder of a cargo target, where tests keep scratch files.
-fn scratch(path: &Path) -> Option<PathBuf> {
+/// The `tmp` folder of a cargo target, where tests keep scratch files: in a folder with cargo's
+/// tag, or in `target` beside the `Cargo.toml` of the worktree `root`, whose tag a failed delete took.
+fn scratch(root: Option<&Path>, path: &Path) -> Option<PathBuf> {
     let tag = path.join("CACHEDIR.TAG");
     let tmp = path.join("tmp");
-    let cargo = fs::symlink_metadata(&tag).is_ok_and(|meta| meta.is_file())
-        && fs::read_to_string(&tag).is_ok_and(|tag| {
-            tag.starts_with("Signature: 8a477f597d28d172789f06886806bc55")
-                && tag.contains("created by cargo")
+    let tagged = || {
+        fs::symlink_metadata(&tag).is_ok_and(|meta| meta.is_file())
+            && fs::read_to_string(&tag).is_ok_and(|tag| {
+                tag.starts_with("Signature: 8a477f597d28d172789f06886806bc55")
+                    && tag.contains("created by cargo")
+            })
+    };
+    let default = || {
+        root.is_some_and(|root| {
+            path == root.join("target")
+                && fs::symlink_metadata(root.join("Cargo.toml")).is_ok_and(|meta| meta.is_file())
         })
-        && fs::symlink_metadata(&tmp).is_ok_and(|meta| meta.is_dir());
+    };
+    let cargo =
+        (tagged() || default()) && fs::symlink_metadata(&tmp).is_ok_and(|meta| meta.is_dir());
     cargo.then_some(tmp)
 }
 
@@ -382,8 +406,12 @@ fn holds_repository(folder: &Path) -> String {
 }
 
 /// Refuses a folder that holds a repository (see `repository_in`), or one it cannot walk by `deadline`.
-fn no_repository(path: &Path, deadline: Option<Instant>) -> Result<(), String> {
-    match repository_in(path, deadline)? {
+fn no_repository(
+    path: &Path,
+    root: Option<&Path>,
+    deadline: Option<Instant>,
+) -> Result<(), String> {
+    match repository_in(path, root, deadline)? {
         Some(folder) => Err(holds_repository(&folder)),
         None => Ok(()),
     }
@@ -493,12 +521,17 @@ fn entries<'a>(
 }
 
 /// The first folder at or under `path` with a `.git` entry or a bare repository in it, except in a
-/// cargo target's `tmp`. It looks past a folder it cannot read, and fails when it finds none.
-fn repository_in(path: &Path, deadline: Option<Instant>) -> Result<Option<PathBuf>, String> {
+/// cargo target's `tmp` (see `scratch`, with the worktree `root`). It looks past a folder it cannot
+/// read, and fails when it finds none.
+fn repository_in(
+    path: &Path,
+    root: Option<&Path>,
+    deadline: Option<Instant>,
+) -> Result<Option<PathBuf>, String> {
     let mut failed = None;
     let mut folders = vec![path.to_path_buf()];
     while let Some(folder) = folders.pop() {
-        let scratch = scratch(&folder);
+        let scratch = scratch(root, &folder);
         for (entry, is_folder) in entries(&folder, &mut failed) {
             if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 return Err(slow_walk(path));
@@ -587,7 +620,7 @@ fn unsaved_repository(worktree: &Path, files: &Files) -> Result<Option<PathBuf>,
         let held = fs::symlink_metadata(&path)
             .map_err(|error| format!("cannot read {}: {error}", path.display()))
             .and_then(|meta| match meta.is_dir() {
-                true => repository_in(&path, None),
+                true => repository_in(&path, Some(worktree), None),
                 false => Ok(None),
             });
         match held {
@@ -629,7 +662,7 @@ fn repository_left(root: &Path, files: &Files) -> Result<Option<PathBuf>, String
         let scratch = at
             .ancestors()
             .any(|part| ignored.contains(part))
-            .then(|| scratch(&folder))
+            .then(|| scratch(Some(root), &folder))
             .flatten();
         for entry in fs::read_dir(&folder).map_err(unread)? {
             let entry = entry.map_err(unread)?;
@@ -722,7 +755,7 @@ fn orphan_without_repository(path: &Path) -> Result<(), String> {
         }
         let entry = entry.map_err(unread)?;
         if entry.file_name() != ".git" && entry.file_type().map_err(unread)?.is_dir() {
-            no_repository(&entry.path(), Some(deadline))?;
+            no_repository(&entry.path(), Some(path), Some(deadline))?;
         }
     }
     Ok(())
@@ -953,7 +986,7 @@ pub fn set_aside(
     path: &Path,
     aside: &Path,
 ) -> Result<(), Unmoved> {
-    if let Some(reason) = unsettled(home, found, build)? {
+    if let Some(reason) = unsettled(home, found, build, false)? {
         return Err(reason.into());
     }
     deletable(found, path)?;
@@ -973,15 +1006,21 @@ pub fn set_aside(
 /// Why the worktree must stay although its task is done with it: a mount under it, what git would
 /// refuse to remove, a repository its branch does not hold, or what `unsettled` says. It walks every
 /// ignored file, so call it off the tick.
-pub fn removable(home: &Path, found: &Found) -> Result<(), String> {
-    removable_under(home, found, &mountinfo)
+/// `other_branch` lets a worktree on another branch or a detached HEAD go, as the sweep does.
+pub fn removable(home: &Path, found: &Found, other_branch: bool) -> Result<(), String> {
+    removable_under(home, found, other_branch, &mountinfo)
 }
 
-fn removable_under(home: &Path, found: &Found, mounts: Mounts) -> Result<(), String> {
+fn removable_under(
+    home: &Path,
+    found: &Found,
+    other_branch: bool,
+    mounts: Mounts,
+) -> Result<(), String> {
     if let Some(reason) = held_under(found, mounts, uid)? {
         return Err(reason);
     }
-    as_one(|| unsettled(home, found, &[]))?.map_or(Ok(()), Err)
+    as_one(|| unsettled(home, found, &[], other_branch))?.map_or(Ok(()), Err)
 }
 
 /// What certainly keeps the worktree: a lock, a submodule or a repository its branch does not hold.
@@ -1151,7 +1190,7 @@ pub fn detach(
     tip: Option<&str>,
     branch: bool,
 ) -> Result<(), String> {
-    if let Err(reason) = drop_entry(home, taken, tip) {
+    if let Err(reason) = drop_entry(home, taken, tip, branch) {
         return Err(put_back(home, taken, reason));
     }
     if branch {
@@ -1238,7 +1277,13 @@ fn trashed(home: &Path, path: &Path, aside: &Path, reason: String) -> String {
 
 /// Checks the moved folder, which no later change reaches by the old path, and drops its entry in
 /// the clone.
-fn drop_entry(home: &Path, taken: &mut Taken, tip: Option<&str>) -> Result<(), String> {
+/// `branch` says the branch goes too, which the sweep judged on `priory/<id>` only.
+fn drop_entry(
+    home: &Path,
+    taken: &mut Taken,
+    tip: Option<&str>,
+    branch: bool,
+) -> Result<(), String> {
     let failed = |error| format!("cannot move {}: {error}", taken.aside.display());
     unmounted(&taken.aside, &mountinfo)?;
     let link = taken.aside.join(".git");
@@ -1253,7 +1298,7 @@ fn drop_entry(home: &Path, taken: &mut Taken, tip: Option<&str>) -> Result<(), S
         entry: Some(entry.clone()),
         ..taken.found.clone()
     };
-    taken.files = as_one(|| checked(home, &moved, tip))?;
+    taken.files = as_one(|| checked(home, &moved, tip, branch))?;
     if !whole(&entry) {
         return Err(format!("{} is not whole", entry.display()));
     }
@@ -1378,7 +1423,7 @@ fn entry_of(home: &Path, found: &Found, link: &Path) -> Option<PathBuf> {
 }
 
 /// The files of the worktree, when nothing but its walk would keep it.
-fn checked(home: &Path, found: &Found, tip: Option<&str>) -> Result<Files, String> {
+fn checked(home: &Path, found: &Found, tip: Option<&str>, branch: bool) -> Result<Files, String> {
     let files = files(found)?;
     if let Some(reason) = refused_by_git(found, &files)? {
         return Err(reason);
@@ -1387,7 +1432,8 @@ fn checked(home: &Path, found: &Found, tip: Option<&str>) -> Result<Files, Strin
     if tip.is_some_and(|tip| tip != head.trim()) {
         return Err("its HEAD moved during the sweep".to_owned());
     }
-    unsettled(home, found, &[])?.map_or(Ok(files), Err)
+    // A sweep that keeps the branch judged that HEAD on any branch; a retirement judged none.
+    unsettled(home, found, &[], tip.is_some() && !branch)?.map_or(Ok(files), Err)
 }
 
 /// Moves a worktree back that a stopped daemon left at `aside` before its entry in the clone went,
@@ -1523,8 +1569,14 @@ fn dispose_under(home: &Path, taken: &Taken, mounts: Mounts) -> Result<(), Strin
 }
 
 /// Why removing the worktree would lose a file or a process's folder: everything else is on its
-/// branch. Untracked files inside the `build` folders do not count.
-fn unsettled(home: &Path, found: &Found, build: &[String]) -> Result<Option<String>, String> {
+/// branch. Untracked files inside the `build` folders do not count. Without `other_branch`, a
+/// worktree off the task's branch stays.
+fn unsettled(
+    home: &Path,
+    found: &Found,
+    build: &[String],
+    other_branch: bool,
+) -> Result<Option<String>, String> {
     let clone = found.clone_in(home);
     let path = &found.path;
     let common =
@@ -1543,7 +1595,7 @@ fn unsettled(home: &Path, found: &Found, build: &[String]) -> Result<Option<Stri
         return Ok(Some(format!("not a worktree of {}", clone.display())));
     }
     let branch = found.branch();
-    if soon(found.git().args(["branch", "--show-current"]))?.trim() != branch {
+    if !other_branch && soon(found.git().args(["branch", "--show-current"]))?.trim() != branch {
         return Ok(Some(format!("not on branch {branch}")));
     }
     // Without it, the walk's status could hold `index.lock` while a run starts.
@@ -1710,7 +1762,7 @@ pub(crate) fn retire(home: &Path, found: &Found) -> Result<(), String> {
 
 #[cfg(test)]
 fn retire_under(home: &Path, found: &Found, mounts: Mounts) -> Result<(), String> {
-    removable_under(home, found, mounts)?;
+    removable_under(home, found, false, mounts)?;
     let mut taken = take_under(home, found, mounts)?;
     detach(home, &mut taken, None, false)?;
     dispose_under(home, &taken, mounts)
@@ -1887,7 +1939,7 @@ mod tests {
     #[test]
     fn a_mount_that_appears_after_the_checks_still_stops_the_removal() {
         let (home, found) = Home::new("late-mount");
-        removable(&home.0, &found).unwrap();
+        removable(&home.0, &found, false).unwrap();
         let point = fs::canonicalize(&found.path).unwrap().join("target");
         fs::create_dir_all(&point).unwrap();
         let table = format!("23 22 0:5 / {} rw - tmpfs tmpfs rw\n", point.display());
@@ -1913,7 +1965,7 @@ mod tests {
     /// The change `late` makes in the worktree after its walk keeps it whole, for `reason`.
     fn kept_by(name: &str, reason: &str, late: impl FnOnce(&Found)) {
         let (home, found) = Home::new(name);
-        removable(&home.0, &found).unwrap();
+        removable(&home.0, &found, false).unwrap();
         let tip = run(git(&found.path).args(["rev-parse", "HEAD"])).unwrap();
         late(&found);
 
@@ -1974,7 +2026,7 @@ mod tests {
         );
         sh(&found.path, &["commit", "-q", "-m", "sub"]);
 
-        let refused = removable(&home.0, &found).unwrap_err();
+        let refused = removable(&home.0, &found, false).unwrap_err();
 
         assert_eq!(refused, "it holds a submodule");
         assert!(detached(&home.0, &found, None, false).is_err());
@@ -1983,7 +2035,7 @@ mod tests {
     #[test]
     fn a_repository_made_after_the_checks_moves_to_the_trash_whole() {
         let (home, found) = Home::new("late-repository");
-        removable(&home.0, &found).unwrap();
+        removable(&home.0, &found, false).unwrap();
         let taken = detached(&home.0, &found, None, false).unwrap();
         assert!(!found.path.exists());
         assert!(!home.0.join("repos/o/n/.git/worktrees/1").exists());
@@ -2003,18 +2055,18 @@ mod tests {
     #[test]
     fn a_change_between_the_last_check_and_the_move_puts_the_worktree_back() {
         let (home, found) = Home::new("window");
-        removable(&home.0, &found).unwrap();
+        removable(&home.0, &found, false).unwrap();
         let mut taken = take(&home.0, &found).unwrap();
         let aside = taken.aside.clone();
         fs::write(aside.join("new"), "x").unwrap();
-        let refused = drop_entry(&home.0, &mut taken, None).unwrap_err();
+        let refused = drop_entry(&home.0, &mut taken, None, false).unwrap_err();
         assert_eq!(refused, "untracked files");
         assert!(home.0.join("repos/o/n/.git/worktrees/1").exists());
 
         // A repository in an ignored folder that the first check did not list.
         fs::remove_file(aside.join("new")).unwrap();
         sh(&aside, &["init", "-q", "target/n"]);
-        drop_entry(&home.0, &mut taken, None).unwrap();
+        drop_entry(&home.0, &mut taken, None, false).unwrap();
         let refused = dispose(&home.0, &taken).unwrap_err();
         assert!(
             refused.contains("target/n holds a git repository"),
@@ -2159,7 +2211,7 @@ mod tests {
         assert!(!moved_back(&home.0, &moved), "its place is taken");
         fs::remove_dir(&found.path).unwrap();
         assert!(moved_back(&home.0, &moved));
-        removable(&home.0, &found).unwrap();
+        removable(&home.0, &found, false).unwrap();
 
         // Nor does one of another task, or one outside the clone's entries.
         let moved = aside(&home.0, &found.path, 2).unwrap();
@@ -2216,17 +2268,17 @@ mod tests {
         fs::write(found.path.join(".git"), link).unwrap();
         let gitdir = "../../../../../../worktrees/o/n/1/.git\n";
         fs::write(entry.join("gitdir"), gitdir).unwrap();
-        removable(&home.0, &found).unwrap();
+        removable(&home.0, &found, false).unwrap();
 
         fs::write(found.path.join("new"), "x").unwrap();
         let refused = detached(&home.0, &found, None, true).err().unwrap();
         assert_eq!(refused, "untracked files");
         fs::remove_file(found.path.join("new")).unwrap();
-        removable(&home.0, &found).unwrap();
+        removable(&home.0, &found, false).unwrap();
 
         let moved = aside(&home.0, &found.path, 1).unwrap();
         assert!(moved_back(&home.0, &moved));
-        removable(&home.0, &found).unwrap();
+        removable(&home.0, &found, false).unwrap();
 
         retire(&home.0, &found).unwrap();
         assert!(!found.path.exists() && !entry.exists());
@@ -2298,7 +2350,7 @@ mod tests {
         drop_links(&home.0);
         assert!(moved_back(&home.0, &aside), "git had not begun");
         assert!(!kept_link(&aside).exists());
-        removable(&home.0, &found).unwrap();
+        removable(&home.0, &found, false).unwrap();
 
         let aside = stop();
         fs::remove_file(home.0.join("repos/o/n/.git/worktrees/1/HEAD")).unwrap();
@@ -2389,7 +2441,7 @@ mod tests {
             "{} holds a git repository",
             tree.join("target/a/n").display()
         );
-        let walk = || removable(&home.0, &found).unwrap_err();
+        let walk = || removable(&home.0, &found, false).unwrap_err();
         assert_eq!(walk(), refused);
         let kept = || known(tree).is_some();
         assert!(kept());
@@ -2408,7 +2460,7 @@ mod tests {
         fs::create_dir_all(tree.join("target/a/b")).unwrap();
         assert!(!kept(), "a folder on the way changed");
         fs::remove_dir_all(tree.join("target/a/n")).unwrap();
-        removable(&home.0, &found).unwrap();
+        removable(&home.0, &found, false).unwrap();
     }
 
     fn sealed(folder: PathBuf) -> PathBuf {
@@ -2423,7 +2475,7 @@ mod tests {
         let (home, found) = Home::new("unreadable");
         let hidden = sealed(found.path.join("hidden"));
         assert_eq!(
-            removable(&home.0, &found),
+            removable(&home.0, &found, false),
             Err("untracked files".to_owned())
         );
         assert!(hidden.join("file").exists(), "it stays in place");
@@ -2433,7 +2485,7 @@ mod tests {
         sh(&found.path, &["init", "-q", "target/sealed/n"]);
         sealed(target.clone());
         let refused = format!("{} holds a git repository", target.join("n").display());
-        assert_eq!(removable(&home.0, &found), Err(refused));
+        assert_eq!(removable(&home.0, &found, false), Err(refused));
         fs::remove_dir_all(target.join("n")).unwrap();
 
         sealed(target);
@@ -2466,7 +2518,7 @@ mod tests {
     #[test]
     fn a_folder_closed_after_the_checks_moves_to_the_trash_unopened() {
         let (home, found) = Home::new("late-closed");
-        removable(&home.0, &found).unwrap();
+        removable(&home.0, &found, false).unwrap();
         sealed(found.path.join("hidden"));
         let taken = detached(&home.0, &found, None, false).unwrap();
 
@@ -2487,7 +2539,7 @@ mod tests {
         sh(&found.path, &["init", "-q", "hidden/target/n"]);
         fs::set_permissions(&hidden, fs::Permissions::from_mode(0o000)).unwrap();
 
-        let refused = removable(&home.0, &found).unwrap_err();
+        let refused = removable(&home.0, &found, false).unwrap_err();
 
         let n = hidden.join("target/n");
         assert_eq!(refused, format!("{} holds a git repository", n.display()));
@@ -2672,7 +2724,7 @@ mod tests {
         sh(&nested, &["init", "-q", "tmp/n"]);
         assert_eq!(scratches(&found.path), [nested.join("tmp")]);
         sh(&nested, &["init", "-q", "beside"]);
-        let refused = removable(&home.0, &found).unwrap_err();
+        let refused = removable(&home.0, &found, false).unwrap_err();
         assert!(
             refused.ends_with("beside holds a git repository"),
             "{refused}"
@@ -2716,7 +2768,7 @@ mod tests {
         fs::create_dir_all(found.path.join("target/deep")).unwrap();
         let now = Some(Instant::now());
 
-        let refused = no_repository(&found.path.join("target"), now).unwrap_err();
+        let refused = no_repository(&found.path.join("target"), None, now).unwrap_err();
 
         assert!(
             refused.ends_with("its files take over 10s to check"),
@@ -2752,6 +2804,116 @@ mod tests {
         sh(tree, &["update-ref", "refs/remotes/origin/x", "HEAD"]);
         assert_eq!(scanned(tree, &tip, &mut left), Ok(Some(0)));
         assert_eq!(left, 2, "a remote ref changed");
+    }
+
+    /// Gives task 1's worktree an `origin/HEAD` at its first commit, as a fetch would.
+    fn on_origin(found: &Found) {
+        let tree = &found.path;
+        sh(tree, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        let main = "refs/remotes/origin/main";
+        sh(tree, &["symbolic-ref", "refs/remotes/origin/HEAD", main]);
+    }
+
+    fn head(tree: &Path) -> String {
+        run(git(tree).args(["rev-parse", "HEAD"]))
+            .unwrap()
+            .trim()
+            .to_owned()
+    }
+
+    fn judge(home: &Home, found: &Found, merged: &[&str], done: bool) -> Verdict {
+        let merged = merged.iter().map(|head| head.to_string()).collect();
+        verdict(&home.0, found, None, &merged, done, &mut 5)
+    }
+
+    #[test]
+    fn a_worktree_on_another_branch_goes_once_its_head_is_pushed_or_merged() {
+        let (home, found) = Home::new("other-branch");
+        let tree = &found.path;
+        on_origin(&found);
+        sh(tree, &["checkout", "-q", "-b", "ana/fix"]);
+        sh(tree, &["commit", "-q", "--allow-empty", "-m", "fix"]);
+        let tip = head(tree);
+        let unpushed = Verdict::Keep("unpushed commits".to_owned());
+        assert_eq!(judge(&home, &found, &[], true), unpushed);
+
+        sh(tree, &["update-ref", "refs/remotes/origin/ana/fix", "HEAD"]);
+
+        let retire = Verdict::Retire { tip: tip.clone() };
+        assert_eq!(judge(&home, &found, &[], true), retire);
+        let kept = Verdict::Keep("not merged".to_owned());
+        assert_eq!(judge(&home, &found, &[], false), kept, "a failed task");
+        let detach = Verdict::Detach { tip: tip.clone() };
+        assert_eq!(
+            judge(&home, &found, &[&tip], false),
+            detach,
+            "its PR merged"
+        );
+        fs::write(tree.join("fixture/HEAD"), "changed\n").unwrap();
+        let dirty = Verdict::Keep("uncommitted changes".to_owned());
+        assert_eq!(judge(&home, &found, &[], true), dirty);
+        assert_eq!(
+            removable(&home.0, &found, false),
+            Err("not on branch priory/1".to_owned()),
+            "a retirement keeps it"
+        );
+    }
+
+    #[test]
+    fn a_detached_head_goes_once_on_a_remote_branch_and_keeps_the_tasks_branch() {
+        let (home, found) = Home::new("detached-head");
+        let tree = &found.path;
+        on_origin(&found);
+        sh(tree, &["checkout", "-q", "--detach"]);
+        sh(tree, &["commit", "-q", "--allow-empty", "-m", "fix"]);
+        let unpushed = Verdict::Keep("unpushed commits".to_owned());
+        assert_eq!(judge(&home, &found, &[], true), unpushed);
+        let tip = head(tree);
+        sh(tree, &["update-ref", "refs/remotes/origin/ana/fix", "HEAD"]);
+        let retire = Verdict::Retire { tip: tip.clone() };
+        assert_eq!(judge(&home, &found, &[], true), retire);
+        sh(tree, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        let detach = Verdict::Detach { tip: tip.clone() };
+        assert_eq!(judge(&home, &found, &[], false), detach, "in origin/HEAD");
+
+        removable(&home.0, &found, true).unwrap();
+        let taken = detached(&home.0, &found, Some(&tip), false).unwrap();
+        dispose(&home.0, &taken).unwrap();
+
+        assert!(!found.path.exists());
+        let clone = home.0.join("repos/o/n");
+        let branches = run(git(&clone).args(["branch", "--list", "priory/1"])).unwrap();
+        assert!(branches.contains("priory/1"), "{branches}");
+    }
+
+    #[test]
+    fn a_repository_in_the_tmp_of_a_root_target_without_its_tag_does_not_count() {
+        let (home, found) = Home::new("tagless-target");
+        let tree = &found.path;
+        fs::write(tree.join("Cargo.toml"), "[workspace]\n").unwrap();
+        fs::write(tree.join(".gitignore"), "target\n/split/HEAD\nvendor\n").unwrap();
+        sh(tree, &["add", "."]);
+        sh(tree, &["commit", "-q", "-m", "cargo"]);
+        fs::create_dir_all(tree.join("target/tmp/rt")).unwrap();
+        sh(
+            tree,
+            &["init", "-q", "--bare", "target/tmp/rt/origin/repo.git"],
+        );
+        removable(&home.0, &found, false).unwrap();
+        for kept in ["target/n", "vendor/n"] {
+            sh(tree, &["init", "-q", kept]);
+            let refused = removable(&home.0, &found, false).unwrap_err();
+            let folder = tree.join(kept);
+            assert_eq!(
+                refused,
+                format!("{} holds a git repository", folder.display())
+            );
+            fs::remove_dir_all(folder).unwrap();
+        }
+
+        retire(&home.0, &found).unwrap();
+
+        assert!(!found.path.exists() && !home.0.join("trash").exists());
     }
 
     proptest! {

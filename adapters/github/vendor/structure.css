@@ -74,13 +74,15 @@
   --shadow-sheet: 0 -8px 32px rgba(0, 0, 0, 0.24); /* sheets, over the theme's --scrim */
 
   /* Motion */
-  --dur-1: 100ms;  /* press, toggle */
-  --dur-2: 160ms;  /* expand, collapse, fade */
-  --dur-3: 240ms;  /* sheet in, page push */
-  --ease-out: cubic-bezier(0.2, 0, 0, 1);
-  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --dur-1: 100ms;  /* press: a button dims, a chevron turns, a menu opens */
+  --dur-2: 160ms;  /* fade or fold: a section opens, a row folds away, a sheet closes, a modal opens */
+  --dur-3: 200ms;  /* a sheet rises on a phone */
+  --dur-wash: 1200ms;   /* a new row's --action-soft background fades out; a color, not movement */
+  --busy-delay: 300ms;  /* a pending button waits this long before it shows its ring */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1); /* what enters or opens */
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);  /* what leaves or closes */
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root { --dur-1: 0ms; --dur-2: 0ms; --dur-3: 0ms; }
+  :root { --dur-1: 0ms; --dur-2: 0ms; --dur-3: 0ms; --dur-wash: 0ms; }
 }

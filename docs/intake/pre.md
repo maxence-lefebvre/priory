@@ -204,6 +204,7 @@ script dropped, changed or failed on, each beside its share (see
 | Schedules | the intake, once per firing |
 | Webhook deliveries: GitHub, Linear, Sentry, CloudWatch, Honeycomb, Figma, Intercom | the server that took the delivery |
 | `priory request` and `priory add`, through `triggers/cli.toml` | the command itself, before it publishes anything (see [cli.md](cli.md#the-pre-script)) |
+| `priory add` inside a run, through `triggers/cli.toml` | the daemon, on a thread of its own, so no tick waits on the script |
 
 `POST /api/request`, the MCP `add` tool, the web and Herdr Add controls, report picks, the Slack
 shortcut and `priory batch add` publish a `cli` request without running the script.
@@ -233,6 +234,11 @@ the poll nor another trigger's events:
   so an event about an existing task reaches it while the script runs.
 - A trigger reload waits for the running scripts and publishes their decisions. The next start
   runs the scripts that had not started, as it does after a stop.
+- The daemon runs at most 4 scripts of `priory add` inside a run at once. Later adds wait their
+  turn. A client that sends an add again while its script runs gets that add's reply.
+- A daemon stop waits 10 seconds for the running scripts, then ends the rest and publishes nothing
+  for their adds. Each such add answers that the daemon stopped before it applied the line, so its
+  client sends it again to the next daemon, which adds it once.
 
 Scripts of different triggers can run at the same time, so two scripts that share a file outside
 the factory can race. A `pre` script changes nothing outside, as

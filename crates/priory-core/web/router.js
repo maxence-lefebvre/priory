@@ -51,6 +51,9 @@ export function placeAt(location, desk, wide) {
   return seen.place;
 }
 
+/** Whether a click ends a text selection: the person selected text in a row, so the row opens nothing. */
+export const selecting = () => globalThis.getSelection?.()?.isCollapsed === false;
+
 export function go(href) {
   history.push(wellFormed(href), entryOf(trail, href));
   history.flush();

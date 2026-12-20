@@ -10,7 +10,9 @@ use std::time::Duration;
 /// server among them, and removes it. tmux falls back to `/tmp` when `TMUX_TMPDIR` is gone, so a
 /// process that escaped the kill would start its server on the shared default socket. A suite
 /// killed before its drops leaves its folders, so a new one sweeps every folder whose test is gone.
-pub struct TmuxDir(PathBuf);
+/// It also kills every process whose working directory is in the test's files, such as a script
+/// that a killed server left with an environment of its own.
+pub struct TmuxDir(PathBuf, Option<PathBuf>);
 
 const PREFIX: &str = "/tmp/priory-test-";
 
@@ -19,7 +21,10 @@ impl TmuxDir {
     pub fn new(data: &Path) -> Self {
         let mut hasher = DefaultHasher::new();
         data.hash(&mut hasher);
-        let dir = TmuxDir(PathBuf::from(format!("{PREFIX}{:016x}", hasher.finish())));
+        let dir = TmuxDir(
+            PathBuf::from(format!("{PREFIX}{:016x}", hasher.finish())),
+            Some(data.to_path_buf()),
+        );
         sweep(Path::new(PREFIX));
         dir.kill();
         let _ = fs::remove_dir_all(&dir.0);
@@ -45,9 +50,10 @@ impl TmuxDir {
     pub fn kill(&self) {
         // Bounded, so a process that will not die cannot hang the suite in `Drop`.
         for _ in 0..100 {
-            let Some(found) = inheriting(&self.0) else {
+            let Some(mut found) = inheriting(&self.0) else {
                 break;
             };
+            found.extend(self.1.as_deref().map(within).unwrap_or_default());
             if found.is_empty() {
                 break;
             }
@@ -78,7 +84,29 @@ impl Drop for TmuxDir {
 
 /// Kills and removes each folder named `prefix<anything>` whose test process is gone.
 pub fn sweep(prefix: &Path) {
-    priory_runtime::owner::sweep(prefix, |path| drop(TmuxDir(path)));
+    priory_runtime::owner::sweep(prefix, |path| drop(TmuxDir(path, None)));
+}
+
+/// The live processes other than this one whose working directory is in `data`, read from `/proc`.
+pub fn within(data: &Path) -> Vec<String> {
+    let data = fs::canonicalize(data).unwrap_or_else(|_| data.to_path_buf());
+    let own = std::process::id().to_string();
+    let Ok(listed) = fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    listed
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|pid| pid.bytes().all(|byte| byte.is_ascii_digit()) && *pid != own)
+        .filter(|pid| {
+            let Ok(cwd) = fs::read_link(format!("/proc/{pid}/cwd")) else {
+                return false;
+            };
+            let cwd = cwd.to_string_lossy();
+            // A folder deleted since reads with this suffix.
+            Path::new(cwd.strip_suffix(" (deleted)").unwrap_or(&cwd)).starts_with(&data)
+        })
+        .collect()
 }
 
 /// The live processes that inherited `TMUX_TMPDIR` set to `dir`, or `None` without `/proc`. A

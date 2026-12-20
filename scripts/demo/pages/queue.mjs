@@ -1,7 +1,7 @@
 // What the page reads once the revision moves, sorted. The demo's held task names its pull requests from the tasks.
 export const reads = [
-  ["/queue", "/api/desk /api/queue /api/tasks"],
-  ["/queue?view=held", "/api/desk /api/queue /api/tasks"],
+  ["/queue", "/api/abbots/order /api/desk /api/queue /api/tasks"],
+  ["/queue?view=held", "/api/abbots/order /api/desk /api/queue /api/tasks"],
 ];
 
 // A refresh, a failed read or a lost connection keeps the very row elements and an open Move menu.

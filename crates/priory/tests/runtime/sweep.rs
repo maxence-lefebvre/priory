@@ -42,6 +42,21 @@ fn a_sweep_removes_the_worktree_of_a_done_task_pushed_to_a_persons_branch_and_ke
 }
 
 #[test]
+fn a_sweep_removes_the_worktree_of_a_done_task_on_a_persons_branch_and_keeps_that_branch() {
+    let mut setup = Setup::ended("sweep-other-branch", 2);
+    setup.git(&setup.worktree(2), &["checkout", "-q", "-b", "ana/fix"]);
+    setup.work_on(2);
+    setup.push_to(2, "ana/fix");
+
+    setup.swept();
+
+    setup.removed(2);
+    let all = setup.git(&setup.clone(), &["branch", "--list"]);
+    assert!(all.contains("ana/fix") && all.contains("priory/2"), "{all}");
+    assert_eq!(setup.stays(2), None);
+}
+
+#[test]
 fn a_sweep_removes_the_worktree_of_a_done_task_whose_commit_a_rebase_rewrote_on_the_remote() {
     let mut setup = Setup::ended("sweep-rebased", 2);
     let commit = setup.commit(2, "widget.txt");

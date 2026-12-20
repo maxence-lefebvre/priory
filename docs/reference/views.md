@@ -114,6 +114,13 @@ get` print them. It only reads. See [serve.md's Journals](serve.md#journals) and
 
 ![A trigger's documents on a phone in light mode.](../images/web-view-journal-documents-390-light.png)
 
+The web view's abbot page is no panel of a view either. Each [abbot](abbots.md) gets one at
+`/abbots/<id>`, and an item on the rail under the default view's panels, or a row under More on a
+phone. Its Control room shows the open asks and stopped tasks of its items, its items closed in the
+last 7 days, and the triggers it owns with each schedule's next firing. Its Conversation shows the
+same items as messages. It only reads: a row opens the ask or the task, as the Desk's rows do. See
+[serve.md's Abbots](serve.md#abbots).
+
 The web view's Runbooks page is no panel of a view either: it sits under More on a phone and above
 Journals on the rail. It shows one tab per going batch, with how many of its steps are done, and
 each step: a stack of the batch's entries with every pull request, its review and its checks, and

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { FONTS, STRUCTURE, THEMES, palette } from "../lib/tokens.js";
+import { FONTS, MOTION, STRUCTURE, THEMES, palette } from "../lib/tokens.js";
 
 // Each theme block of themes.css, as { theme: { token: [light, dark] } }.
 function parse(css) {
@@ -37,6 +37,13 @@ test("the structure tokens a pane draws with are design/tokens/structure.css", (
     const declared = css.match(new RegExp(`--${token}:\\s*([^;]+);`))?.[1];
     const expected = Array.isArray(value) ? `${value[0]}px/${value[1] === 1 ? "1" : `${value[1]}px`}` : `${value}px`;
     assert.equal(declared, expected, `--${token} in adapters/herdr/lib/tokens.js`);
+  }
+});
+
+test("the motion durations a pane eases with are design/tokens/structure.css", () => {
+  const css = readFileSync(new URL("../../../design/tokens/structure.css", import.meta.url), "utf8");
+  for (const [token, value] of Object.entries(MOTION)) {
+    assert.equal(css.match(new RegExp(`--${token}:\\s*([^;]+);`))?.[1], `${value}ms`, `--${token} in adapters/herdr/lib/tokens.js`);
   }
 });
 

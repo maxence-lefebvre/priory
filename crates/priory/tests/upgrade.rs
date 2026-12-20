@@ -135,9 +135,12 @@ struct Setup {
     tmux: TmuxDir,
 }
 
+/// Replaces `path` whole: a write in place fails while a daemon execs it.
 fn script(path: &Path, text: &str) {
-    fs::write(path, text).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    let staged = path.with_extension("staging");
+    fs::write(&staged, text).unwrap();
+    fs::set_permissions(&staged, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::rename(&staged, path).unwrap();
 }
 
 /// A `priory` that says it is `version` and does `daemon` before it runs as the real daemon.

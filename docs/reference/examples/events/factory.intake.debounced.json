@@ -1,0 +1,48 @@
+{
+  "id": "0b6f7e2d-8c4a-5d19-a3e7-41c2f9b8d605",
+  "type": "factory.intake.debounced",
+  "subject": "ServerCpuTooHigh",
+  "time": "2026-11-17T17:09:12Z",
+  "data": {
+    "trigger": "cloudwatch-alarms",
+    "key": "ServerCpuTooHigh",
+    "group": "5f0e8c1a-3b7d-5c2e-9a41-6d8b0f2e7c13",
+    "edge": "folded",
+    "source": {
+      "id": "7a1d3c5e-9b2f-5e48-8c60-2f4a6b8d0e19",
+      "type": "cloudwatch.alarm.state_changed",
+      "subject": "ServerCpuTooHigh",
+      "time": "2026-11-17T17:09:10Z",
+      "data": {
+        "alarm": "arn:aws:cloudwatch:us-east-1:123456789012:alarm:ServerCpuTooHigh",
+        "name": "ServerCpuTooHigh",
+        "state": "ALARM",
+        "previous_state": "OK",
+        "delivery": "d81e5a7b-2c94-4f03-b6e1-9a7c3d5f8b20",
+        "baseline": false,
+        "triggers": [
+          "cloudwatch-alarms"
+        ]
+      },
+      "links": []
+    },
+    "request": {
+      "id": "3c9b2e71-5d0a-5f86-b4c2-8e1f6a7d9b30",
+      "type": "factory.task.requested",
+      "subject": "ServerCpuTooHigh",
+      "time": "2026-11-17T17:09:11Z",
+      "data": {
+        "workflow": "triage",
+        "key": "cloudwatch:ServerCpuTooHigh",
+        "band": "today",
+        "trigger": "cloudwatch-alarms",
+        "source": "7a1d3c5e-9b2f-5e48-8c60-2f4a6b8d0e19"
+      },
+      "links": []
+    },
+    "first": "2026-11-17T17:02:40Z",
+    "last": "2026-11-17T17:09:12Z",
+    "folded": 3
+  },
+  "links": []
+}

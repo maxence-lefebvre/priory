@@ -1,0 +1,152 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/abbot.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "AbbotBurn": {
+      "oneOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        {
+          "pattern": "^\\s*[0-9]*\\.?[0-9]+\\s*%/h\\s*$",
+          "type": "string"
+        }
+      ]
+    },
+    "AbbotDay": {
+      "oneOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        {
+          "pattern": "^\\s*[0-9]*\\.?[0-9]+\\s*%\\s*$",
+          "type": "string"
+        }
+      ]
+    },
+    "Caps": {
+      "additionalProperties": false,
+      "description": "`[caps]` of an abbot file.",
+      "properties": {
+        "burn": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AbbotBurn"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What its wakes and workers may spend over the last 60 minutes before its breaker pauses it:\na percent of the seven-day window an hour, such as `\"0.5%/h\"`, or dollars an hour."
+        },
+        "day": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AbbotDay"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What its wakes and workers may spend in a budget day: a percent of the seven-day window,\nsuch as `\"2%\"`, or dollars, such as `3.0`."
+        },
+        "wake": {
+          "default": null,
+          "description": "What one wake may spend, in dollars: each wake's `task` cap, with the usual `raise` or\n`stop` ask.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "workers": {
+          "description": "How many of its workers run at once; a new one waits past it.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "description": "`abbots/<name>.toml` or `.yaml`: an abbot. The file name is its id.",
+  "properties": {
+    "agent": {
+      "description": "The `claude-code` agent with `session = \"per-task\"` that speaks for the abbot.",
+      "type": "string"
+    },
+    "avatar": {
+      "description": "A square PNG or SVG in the factory folder, at most 64 KB, relative to the factory folder.\nUnset, views draw the name's first letter.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "caps": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/Caps"
+        }
+      ],
+      "description": "What its wakes and workers may spend and run at once."
+    },
+    "compact_at": {
+      "default": null,
+      "description": "The local time of day its journal is compacted into a new digest, `HH:MM`; 05:00 when unset.",
+      "pattern": "^([01]?[0-9]|2[0-3]):[0-5][0-9]$",
+      "type": "string"
+    },
+    "dedupe_for": {
+      "default": null,
+      "description": "How long an alert its journal holds, whose act or worker is still open, ends a new wake\nwith no triage, such as `30m` or `6h`; 6 hours when unset.",
+      "pattern": "^0*[1-9][0-9]*[smhd]$",
+      "type": "string"
+    },
+    "description": {
+      "description": "What the abbot does, in one line.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "lane": {
+      "description": "The lane of every task its triggers start, `<team>/<theme>`.",
+      "type": "string"
+    },
+    "name": {
+      "description": "The name views show, such as `Wren`.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "triggers": {
+      "default": [],
+      "description": "The triggers it owns, by file name. A trigger belongs to one abbot at most.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "workflows": {
+      "default": [],
+      "description": "The workflows its wakes may start workers with, by file name.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "name",
+    "agent",
+    "lane"
+  ],
+  "title": "abbot",
+  "type": "object"
+}

@@ -1,0 +1,9 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/trigger.json
+# Lookout owns this trigger: its tasks get the lane me/lookout and the label abbot=lookout.
+source = "slack"
+channel = "C0123"              # the alerts channel's id, not its name
+on = "message.posted"
+repo = "owner/repo"            # the repository its runs work in
+workflow = "wake"
+key = "message.ts"             # one wake per message: a repeat bumps its journal entry's count
+backfill = false

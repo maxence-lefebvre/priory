@@ -1,0 +1,9 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/abbot.json
+name = "Lookout"
+avatar = "abbots/lookout.svg"
+description = "Watches the alerts channel and sweeps for what needs you each morning."
+agent = "lookout"                     # agents/lookout/agent.md, with session = "per-task"
+lane = "me/lookout"
+triggers = ["alerts-slack", "sweep"]  # each gets the label abbot=lookout
+workflows = ["investigate"]           # what its wakes may start as workers
+compact_at = "05:00"                  # when it writes a new digest of its journal

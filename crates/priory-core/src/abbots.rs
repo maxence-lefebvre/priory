@@ -1,0 +1,249 @@
+//! What `priory abbots` prints and `GET /api/abbots/{id}` serves: each abbot's items that need a
+//! person, its items closed in the last 7 days, and its automations.
+
+pub(crate) mod caps;
+pub mod order;
+pub use caps::UNPRICED;
+pub(crate) mod states;
+pub(crate) mod wakes;
+
+use jiff::civil::Weekday;
+use jiff::{SignedDuration, Timestamp};
+use priory_factory::abbots::{LABEL, read_avatar};
+use priory_factory::factory::{Factory, Trigger};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// How far back an item counts as closed.
+const CLOSED_FOR: SignedDuration = SignedDuration::from_hours(7 * 24);
+
+/// The most closed items an abbot lists.
+const CLOSED_SHOWN: usize = 5;
+
+/// The desk items that need a person: open asks and stopped tasks.
+const NEEDS: [&str; 4] = ["ask", "blocked", "failed", "prompt"];
+
+/// One abbot as its file names it, with its triggers.
+pub struct Abbot {
+    name: String,
+    description: Option<String>,
+    lane: String,
+    agent: String,
+    /// The avatar's path in the factory folder, when it is set and was valid at load.
+    avatar: Option<PathBuf>,
+    triggers: Vec<(String, Trigger)>,
+}
+
+/// Every abbot of a factory, by id, and the factory folder their avatars sit in.
+#[derive(Default)]
+pub struct Abbots(BTreeMap<String, Abbot>, PathBuf, caps::Plan);
+
+impl Abbots {
+    pub fn of(factory: &Factory) -> Abbots {
+        let abbots = factory.abbots.iter().map(|(id, abbot)| {
+            let abbot = &abbot.value;
+            let triggers = abbot
+                .triggers
+                .iter()
+                .filter_map(|name| {
+                    let trigger = factory.triggers.get(name)?;
+                    Some((name.clone(), trigger.value.clone()))
+                })
+                .collect();
+            let avatar = abbot
+                .avatar
+                .as_ref()
+                .filter(|avatar| read_avatar(&factory.dir, avatar).is_ok())
+                .cloned();
+            let shown = Abbot {
+                name: abbot.name.clone(),
+                description: abbot.description.clone(),
+                lane: abbot.lane.clone(),
+                agent: abbot.agent.clone(),
+                avatar,
+                triggers,
+            };
+            (id.clone(), shown)
+        });
+        Abbots(
+            abbots.collect(),
+            factory.dir.clone(),
+            caps::Plan::of(factory),
+        )
+    }
+
+    /// Each abbot with its counts and automations, as `priory abbots --json` prints them.
+    pub fn list(&self, db: &Connection, home: &Path, now: Timestamp) -> rusqlite::Result<Value> {
+        let desk = crate::listing::desk(db, home, false, now)?;
+        let ledger = caps::Ledger::read(db, &self.2, now)?;
+        let mut listed = Vec::new();
+        for id in self.0.keys() {
+            let mut abbot = self
+                .read(db, &desk, &ledger, id, now)?
+                .expect("the id is listed");
+            abbot["needs"] = json!(abbot["needs"].as_array().map_or(0, Vec::len));
+            listed.push(abbot);
+        }
+        Ok(json!({ "abbots": listed }))
+    }
+
+    /// The abbot `id` with its lists, or none without such an abbot.
+    pub fn show(
+        &self,
+        db: &Connection,
+        home: &Path,
+        id: &str,
+        now: Timestamp,
+    ) -> rusqlite::Result<Option<Value>> {
+        if !self.0.contains_key(id) {
+            return Ok(None);
+        }
+        let desk = crate::listing::desk(db, home, false, now)?;
+        let ledger = caps::Ledger::read(db, &self.2, now)?;
+        self.read(db, &desk, &ledger, id, now)
+    }
+
+    /// The abbot `id`'s avatar bytes and content type, checked again on this read, or none without
+    /// an avatar, or why the file no longer passes.
+    /// Whether the factory has an abbot `id`.
+    pub fn knows(&self, id: &str) -> bool {
+        self.0.contains_key(id)
+    }
+
+    pub fn avatar(&self, id: &str) -> Option<Result<(Vec<u8>, &'static str), String>> {
+        let avatar = self.0.get(id)?.avatar.as_ref()?;
+        Some(read_avatar(&self.1, avatar))
+    }
+
+    fn read(
+        &self,
+        db: &Connection,
+        desk: &Value,
+        ledger: &caps::Ledger,
+        id: &str,
+        now: Timestamp,
+    ) -> rusqlite::Result<Option<Value>> {
+        let Some(abbot) = self.0.get(id) else {
+            return Ok(None);
+        };
+        let tasks = crate::listing::tasks(db, None, None, &[(LABEL.into(), id.into())], true)?;
+        let tasks = tasks["tasks"].as_array().cloned().unwrap_or_default();
+        let ids: Vec<i64> = tasks
+            .iter()
+            .filter_map(|task| task["id"].as_i64())
+            .collect();
+        let mut needs: Vec<Value> = desk["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|item| NEEDS.contains(&item["kind"].as_str().unwrap_or_default()))
+            .filter(|item| {
+                item["task"]
+                    .as_i64()
+                    .is_some_and(|task| ids.contains(&task))
+            })
+            .cloned()
+            .collect();
+        needs.sort_by(|a, b| a["since"].as_str().cmp(&b["since"].as_str()));
+        let since = (now - CLOSED_FOR).to_string();
+        let mut closed: Vec<Value> = tasks
+            .into_iter()
+            .filter(|task| matches!(task["state"].as_str(), Some("done" | "dropped")))
+            .filter(|task| {
+                task["since"]
+                    .as_str()
+                    .is_some_and(|at| at >= since.as_str())
+            })
+            .collect();
+        closed.sort_by(|a, b| b["since"].as_str().cmp(&a["since"].as_str()));
+        let closed_count = closed.len();
+        closed.truncate(CLOSED_SHOWN);
+        let paused = crate::state::pause_banner(db)?.is_some();
+        let mut automations = Vec::new();
+        for (name, trigger) in &abbot.triggers {
+            automations.push(json!({
+                "trigger": name,
+                "source": trigger.source,
+                "on": trigger.on,
+                "workflow": trigger.workflow,
+                "when": when(trigger),
+                "next": (trigger.source == "schedule")
+                    .then(|| priory_intake::intake::schedule::next(trigger, now))
+                    .flatten()
+                    .map(|next| next.to_string()),
+                "held": trigger.hold.is_some(),
+                "paused": paused,
+                "journal": journal(db, &priory_factory::abbots::journal(id))?,
+            }));
+        }
+        let (state, spend) = ledger.shown(id);
+        Ok(Some(json!({
+            "id": id,
+            "name": abbot.name,
+            "state": state,
+            "spend": spend,
+            "avatar": abbot.avatar.as_ref().map(|_| format!("/api/abbots/{id}/avatar")),
+            "description": abbot.description,
+            "lane": abbot.lane,
+            "agent": abbot.agent,
+            "needs": needs,
+            "closed": closed,
+            "closed_count": closed_count,
+            "automations": automations,
+        })))
+    }
+}
+
+/// Whether the journal `name` keeps an entry or a document.
+fn journal(db: &Connection, name: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM journal_entries WHERE trigger = ?1)
+             OR EXISTS (SELECT 1 FROM journal_documents WHERE trigger = ?1)",
+        [name],
+        |row| row.get(0),
+    )
+}
+
+/// When a trigger fires, in words: "Weekdays at 07:00", or what it waits for.
+fn when(trigger: &Trigger) -> String {
+    if trigger.source != "schedule" {
+        return match trigger.on.as_str() {
+            "" => format!("on {}", trigger.source),
+            on => format!("on {} {on}", trigger.source),
+        };
+    }
+    let at = trigger
+        .at
+        .map(|at| format!(" at {}", at.strftime("%H:%M")))
+        .unwrap_or_default();
+    const WEEKDAYS: [Weekday; 5] = [
+        Weekday::Monday,
+        Weekday::Tuesday,
+        Weekday::Wednesday,
+        Weekday::Thursday,
+        Weekday::Friday,
+    ];
+    let days = match trigger.days.as_deref() {
+        None => "Every day".to_owned(),
+        Some(days) if days.len() == 7 => "Every day".to_owned(),
+        Some(days) if days.len() == 5 && WEEKDAYS.iter().all(|day| days.contains(day)) => {
+            "Weekdays".to_owned()
+        }
+        Some(days) => days
+            .iter()
+            .map(|day| match day {
+                Weekday::Monday => "Mon",
+                Weekday::Tuesday => "Tue",
+                Weekday::Wednesday => "Wed",
+                Weekday::Thursday => "Thu",
+                Weekday::Friday => "Fri",
+                Weekday::Saturday => "Sat",
+                Weekday::Sunday => "Sun",
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
+    };
+    format!("{days}{at}")
+}

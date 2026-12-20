@@ -26,7 +26,8 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_170, SCHEMA_171, SCHEMA_172, SCHEMA_173, SCHEMA_174, SCHEMA_175, SCHEMA_176, SCHEMA_177,
     SCHEMA_178, SCHEMA_179, SCHEMA_180, SCHEMA_181, SCHEMA_182, SCHEMA_183, SCHEMA_184, SCHEMA_185,
     SCHEMA_186, SCHEMA_187, SCHEMA_188, SCHEMA_189, SCHEMA_190, SCHEMA_191, SCHEMA_192, SCHEMA_193,
-    SCHEMA_194, SCHEMA_195, SCHEMA_196, SCHEMA_197, SCHEMA_198,
+    SCHEMA_194, SCHEMA_195, SCHEMA_196, SCHEMA_197, SCHEMA_198, SCHEMA_199, SCHEMA_200, SCHEMA_201,
+    SCHEMA_202, SCHEMA_203, SCHEMA_204, SCHEMA_205,
 ];
 
 /// What a migration does to the releases before it.
@@ -203,6 +204,24 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 198 only adds `task_posts` and `remote_task_posts`: a release before it posts no task and
     // serves no page for another runner's task, as before.
+    Kind::Additive,
+    // 199 only adds `journal_counts`: a release before it reads every entry once, as before, and
+    // leaves the counts it did not apply behind.
+    Kind::Additive,
+    // 200 only adds `journal_digests`, `wake_reads` and an index: a release before it reads a
+    // digest as covering every entry before its put, as before.
+    Kind::Additive,
+    // 201 only adds an index and the abbot caps' tables: a release before it holds no abbot by
+    // its caps, as before.
+    Kind::Additive,
+    // 202 only adds what an early build of 201 lacked: a release before it reads no notices.
+    Kind::Additive,
+    // 203 only adds `abbot_states`: a release before it keeps no abbot retired, as before.
+    Kind::Additive,
+    // 204 only adds `task_subjects`, `claim_subjects` and `claim_ends`: a release before it joins
+    // and settles no request by its subject, as before.
+    Kind::Additive,
+    // 205 only adds `abbot_orders`: a release before it draws the abbots in factory order.
     Kind::Additive,
 ];
 
