@@ -2106,17 +2106,19 @@ empty, or `retired` is not a boolean. Subject: `abbot:<id>`.
 ### `priory.abbot.status`
 
 The runner that runs an abbot's wakes posts what the abbot's panel shows of them: when its state,
-spend, workers or wakes change, at most once every 30 seconds, and once as it starts. A runner
-posts only for an abbot with a task on it. Every other machine, runner or view-only, keeps the post
-with the highest `version` per runner and abbot, and `/api/abbots/{id}` serves the one whose
-wakes are newest. The inbox keeps none. See
+spend, workers or wakes change, at most once every 30 seconds, once as it starts, and again 5
+minutes after its last post. A runner posts only for an abbot with a task on it. Every other
+machine, runner or view-only, keeps the post with the highest `epoch`, then `version`, per runner
+and abbot, and `/api/abbots/{id}` serves the one whose wakes are newest. It drops a post of the
+wrong shape, or with a time more than 5 minutes ahead of its clock. The inbox keeps none. See
 [runners.md](../daemon/runners.md#every-runners-abbots). Subject: `abbot:<id>`.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `runner` | string | The runner that posts it |
 | `abbot` | string | The abbot's id |
-| `version` | integer | Raised by each post of this abbot on that runner |
+| `epoch` | integer | When, in Unix seconds, that runner's state file first posted this abbot. A newer epoch replaces any version |
+| `version` | integer | Raised by each post of this abbot on that runner, within its epoch |
 | `at` | string | When the runner read it |
 | `state` | string | `paused`, `capped`, `awake`, `retired` or `asleep` |
 | `state_since` | string or null | When its state started |
@@ -2130,6 +2132,7 @@ wakes are newest. The inbox keeps none. See
 {
   "runner": "desktop",
   "abbot": "lookout",
+  "epoch": 1796112000,
   "version": 12,
   "at": "2026-12-20T09:14:30Z",
   "state": "awake",

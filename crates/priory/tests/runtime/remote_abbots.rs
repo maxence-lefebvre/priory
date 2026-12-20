@@ -105,17 +105,23 @@ fn status(runner: &str, at: &str, woke: &str) -> serde_json::Value {
 }
 
 #[test]
-fn of_two_runners_posts_the_view_serves_the_newest_wakes_even_from_posts_an_older_build_ignored() {
+fn of_two_runners_posts_the_view_serves_the_newest_valid_wakes_even_from_posts_an_older_build_ignored()
+ {
     let mut laptop = runner("abbot-status-two", "laptop", None);
     with_serve(&laptop);
     with_lookout(&laptop);
     laptop.start_viewing(T0);
     laptop.crash();
     let db = rusqlite::Connection::open(laptop.dir.join("priory.db")).unwrap();
+    // Newest of all, were it kept: its workers are no list and its wake starts in years.
+    let mut malformed = status("a", "2026-11-21T09:59:30Z", "2999-01-01T00:00:00Z");
+    malformed["version"] = json!(2);
+    malformed["workers"] = json!({ "oops": true });
     // As a build before status posts records them: ignored, in its inbox.
     for post in [
         status("a", "2026-11-21T09:59:00Z", "2026-11-21T08:00:00Z"),
         status("b", "2026-11-21T09:45:00Z", "2026-11-21T09:00:00Z"),
+        malformed,
     ] {
         db.execute(
             "INSERT INTO inbox (id, type, subject, time, data, links, outcome)

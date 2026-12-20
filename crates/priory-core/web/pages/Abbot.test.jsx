@@ -267,6 +267,9 @@ test("a status another runner posted says which runner and its age, prominently 
   assert.match(stale, /<span class="afrom warnline"><svg[^>]*>.*<\/svg>From desktop, 15 min ago<\/span>/);
   assert.doesNotMatch(draw(t, BUSY), /class="afrom/, "this machine's own status names no runner");
   assert.equal(fromLine({ runner: "desktop", at: new Date().toISOString() }, Date.now(), () => "just now").words, "From desktop, just now");
+  const beat = Date.parse("2026-12-20T09:00:00Z");
+  const due = beat + 5.5 * 60 * 1000;
+  assert.equal(fromLine({ runner: "desktop", at: new Date(beat).toISOString() }, due, () => "5 min").stale, false, "an idle abbot's runner posts again every 5 minutes, so its last post never reads stale");
 });
 
 test("the state line says until when a capped or stay-paused abbot waits, and since when it was retired", () => {

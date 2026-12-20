@@ -5,7 +5,7 @@
   "definitions": {
     "AbbotStatus": {
       "additionalProperties": false,
-      "description": "The runner that runs an abbot's wakes posts what its panel shows of them, when it changes and\nat most once every 30 seconds, and once as it starts. Every other machine keeps the post with the\nhighest `version` per runner and abbot, and serves the one whose wakes are newest.",
+      "description": "The runner that runs an abbot's wakes posts what its panel shows of them, when it changes and\nat most once every 30 seconds, once as it starts, and again 5 minutes after its last post. Every\nother machine keeps the post with the highest `epoch` and `version` per runner and abbot, and\nserves the one whose wakes are newest.",
       "properties": {
         "abbot": {
           "description": "The abbot's id.",
@@ -17,6 +17,11 @@
         },
         "breaker": {
           "description": "The breaker's ask that waits on a person, as `{ask, task}` with `ask` as `<runner>:<ask>`\nand `task` as `<runner>:<key>`, or null."
+        },
+        "epoch": {
+          "description": "When, in Unix seconds, that runner's state file first posted this abbot. A newer epoch\nreplaces any version, so a recreated state file that starts again at version 1 is kept.",
+          "format": "int64",
+          "type": "integer"
         },
         "runner": {
           "description": "The runner that posts it.",
@@ -44,7 +49,7 @@
           ]
         },
         "version": {
-          "description": "Raised by each post of this abbot on that runner.",
+          "description": "Raised by each post of this abbot on that runner, within its epoch.",
           "format": "int64",
           "type": "integer"
         },
@@ -62,6 +67,7 @@
       "required": [
         "runner",
         "abbot",
+        "epoch",
         "version",
         "at",
         "state",
@@ -93,7 +99,7 @@
       "type": "object"
     }
   },
-  "description": "The runner that runs an abbot's wakes posts what its panel shows of them, when it changes and\nat most once every 30 seconds, and once as it starts. Every other machine keeps the post with the\nhighest `version` per runner and abbot, and serves the one whose wakes are newest.",
+  "description": "The runner that runs an abbot's wakes posts what its panel shows of them, when it changes and\nat most once every 30 seconds, once as it starts, and again 5 minutes after its last post. Every\nother machine keeps the post with the highest `epoch` and `version` per runner and abbot, and\nserves the one whose wakes are newest.",
   "properties": {
     "data": {
       "$ref": "#/definitions/AbbotStatus"

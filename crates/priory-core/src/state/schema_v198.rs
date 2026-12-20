@@ -189,20 +189,23 @@ INSERT INTO report_history (since, next)
     "PRAGMA user_version = 207;\n"
 );
 
-// `abbot_status_posts` holds what this runner last posted of each abbot, that post's version and
-// when it last read the abbot. `remote_abbot_status` keeps each other runner's newest post per
-// abbot, with its newest wake's start. `abbot_status_replay` asks a first tick to apply the posts a
+// `abbot_status_posts` holds what this runner last posted of each abbot, that post's epoch and
+// version, when it posted it and when it last read the abbot. `remote_abbot_status` keeps each
+// other runner's newest post per abbot, by epoch then version, with its newest wake's start. `abbot_status_replay` asks a first tick to apply the posts a
 // release before it recorded as ignored.
 pub(super) const SCHEMA_208: &str = concat!(
     "CREATE TABLE IF NOT EXISTS abbot_status_posts (
   abbot   TEXT PRIMARY KEY,
+  epoch   INTEGER NOT NULL,
   version INTEGER NOT NULL,
+  posted  INTEGER NOT NULL,
   checked INTEGER NOT NULL,
   said    TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS remote_abbot_status (
   runner  TEXT NOT NULL,
   abbot   TEXT NOT NULL,
+  epoch   INTEGER NOT NULL,
   version INTEGER NOT NULL,
   at      TEXT NOT NULL,
   newest  TEXT,

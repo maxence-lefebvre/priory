@@ -6,6 +6,7 @@
   "data": {
     "runner": "desktop",
     "abbot": "lookout",
+    "epoch": 1796112000,
     "version": 12,
     "at": "2026-12-20T09:14:30Z",
     "state": "awake",

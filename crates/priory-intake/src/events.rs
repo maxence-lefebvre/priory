@@ -2159,8 +2159,9 @@ pub struct AbbotSet {
 }
 
 /// The runner that runs an abbot's wakes posts what its panel shows of them, when it changes and
-/// at most once every 30 seconds, and once as it starts. Every other machine keeps the post with the
-/// highest `version` per runner and abbot, and serves the one whose wakes are newest.
+/// at most once every 30 seconds, once as it starts, and again 5 minutes after its last post. Every
+/// other machine keeps the post with the highest `epoch` and `version` per runner and abbot, and
+/// serves the one whose wakes are newest.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AbbotStatus {
@@ -2168,7 +2169,10 @@ pub struct AbbotStatus {
     pub runner: String,
     /// The abbot's id.
     pub abbot: String,
-    /// Raised by each post of this abbot on that runner.
+    /// When, in Unix seconds, that runner's state file first posted this abbot. A newer epoch
+    /// replaces any version, so a recreated state file that starts again at version 1 is kept.
+    pub epoch: i64,
+    /// Raised by each post of this abbot on that runner, within its epoch.
     pub version: i64,
     /// When the runner read it.
     pub at: String,
