@@ -1,8 +1,8 @@
 // What the page reads once the revision moves, sorted. An ask opened alone keeps the Desk beside it,
 // and its drawer reads its task too.
 export const reads = [
-  ["/asks", "/api/asks /api/desk"],
-  ["/asks/1", "/api/asks /api/desk /api/queue /api/tasks /api/tasks/1"],
+  ["/asks", "/api/abbots/order /api/asks /api/desk"],
+  ["/asks/1", "/api/abbots/order /api/asks /api/desk /api/queue /api/tasks /api/tasks/1"],
 ];
 
 const refused = { error: "refused by the check" };

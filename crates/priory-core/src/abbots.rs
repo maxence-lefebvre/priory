@@ -2,7 +2,9 @@
 //! person, its items closed in the last 7 days, and its automations.
 
 pub(crate) mod caps;
+pub mod order;
 pub use caps::UNPRICED;
+pub(crate) mod states;
 pub(crate) mod wakes;
 
 use jiff::civil::Weekday;
@@ -105,6 +107,11 @@ impl Abbots {
 
     /// The abbot `id`'s avatar bytes and content type, checked again on this read, or none without
     /// an avatar, or why the file no longer passes.
+    /// Whether the factory has an abbot `id`.
+    pub fn knows(&self, id: &str) -> bool {
+        self.0.contains_key(id)
+    }
+
     pub fn avatar(&self, id: &str) -> Option<Result<(Vec<u8>, &'static str), String>> {
         let avatar = self.0.get(id)?.avatar.as_ref()?;
         Some(read_avatar(&self.1, avatar))
@@ -171,12 +178,18 @@ impl Abbots {
                 "journal": journal(db, &priory_factory::abbots::journal(id))?,
             }));
         }
-        let (state, spend) = ledger.shown(id);
+        let (mut state, spend) = ledger.shown(id);
+        // A view-only machine holds none of the runners' wakes, breakers or spend.
+        if crate::runners::local_consumer(db)?.1 {
+            state = Value::Null;
+        }
+        let breaker = caps::open_breaker(db, id)?;
         Ok(Some(json!({
             "id": id,
             "name": abbot.name,
             "state": state,
             "spend": spend,
+            "breaker": breaker,
             "avatar": abbot.avatar.as_ref().map(|_| format!("/api/abbots/{id}/avatar")),
             "description": abbot.description,
             "lane": abbot.lane,

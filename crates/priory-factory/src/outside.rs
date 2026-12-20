@@ -107,6 +107,7 @@ pub enum SocketLine {
     LaneAct,
     AutopilotOff,
     Seen,
+    AbbotOrder,
     Read,
     Snooze,
     Ack,
@@ -130,7 +131,7 @@ pub enum SocketLine {
 }
 
 impl SocketLine {
-    pub const ALL: [SocketLine; 44] = [
+    pub const ALL: [SocketLine; 45] = [
         SocketLine::Version,
         SocketLine::Guard,
         SocketLine::Private,
@@ -155,6 +156,7 @@ impl SocketLine {
         SocketLine::LaneAct,
         SocketLine::AutopilotOff,
         SocketLine::Seen,
+        SocketLine::AbbotOrder,
         SocketLine::Read,
         SocketLine::Snooze,
         SocketLine::Ack,
@@ -204,6 +206,7 @@ impl SocketLine {
             SocketLine::LaneAct => "lane_act",
             SocketLine::AutopilotOff => "autopilot_off",
             SocketLine::Seen => "seen",
+            SocketLine::AbbotOrder => "abbot_order",
             SocketLine::Read => "read",
             SocketLine::Snooze => "snooze",
             SocketLine::Ack => "ack",
@@ -258,6 +261,7 @@ impl SocketLine {
             | SocketLine::LaneAct
             | SocketLine::AutopilotOff
             | SocketLine::Seen
+            | SocketLine::AbbotOrder
             | SocketLine::Read
             | SocketLine::Snooze
             | SocketLine::Ack

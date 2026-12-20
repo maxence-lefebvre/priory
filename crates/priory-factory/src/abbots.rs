@@ -74,7 +74,23 @@ pub fn journal(id: &str) -> String {
 
 /// The name of the abbot `id`'s built-in compaction trigger, and of its workflow.
 pub fn compaction(id: &str) -> String {
-    format!("abbot-{id}-compact")
+    format!("abbot-{id}{COMPACT}")
+}
+
+/// The name of the abbot `id`'s built-in message trigger, which `priory abbot say` publishes on.
+pub fn messages(id: &str) -> String {
+    format!("abbot-{id}")
+}
+
+/// The key of every message wake of the abbot `id`, so a message reaches an active one.
+pub fn message_key(id: &str) -> String {
+    format!("abbot:{id}")
+}
+
+/// The id of the abbot whose message trigger is `trigger`, if it is one.
+pub fn message_abbot<'a>(factory: &'a Factory, trigger: &str) -> Option<&'a str> {
+    let id = owner(factory, trigger)?;
+    (messages(id) == trigger).then_some(id)
 }
 
 /// Whether `step` is a triage step: a model step whose outcomes are exactly `TRIAGE`.
@@ -125,6 +141,7 @@ pub fn owner<'a>(factory: &'a Factory, trigger: &str) -> Option<&'a str> {
 pub(crate) fn tag(factory: &mut Factory, problems: &mut Vec<Problem>) {
     reserve(factory, problems);
     compactions(factory);
+    message_triggers(factory);
     let owned: Vec<(String, String, String, Option<f64>)> = factory
         .abbots
         .iter()
@@ -156,8 +173,9 @@ pub(crate) fn tag(factory: &mut Factory, problems: &mut Vec<Problem>) {
 /// The prefix of every abbot's journal and of its compaction's trigger and workflow.
 const RESERVED: &str = "abbot-";
 
-/// Drops each trigger and workflow file named `abbot-...` with a problem, so none writes an abbot's
-/// journal or stands in for its compaction.
+/// Drops each trigger and workflow file named `abbot-...`, each abbot whose id ends with
+/// `-compact`, and the abbot `order`, with a problem, so none writes an abbot's journal, stands in
+/// for its compaction or hides behind an endpoint.
 fn reserve(factory: &mut Factory, problems: &mut Vec<Problem>) {
     let mut kept = |name: &String, file: &Path, kind: &str| {
         let keep = !name.starts_with(RESERVED);
@@ -178,7 +196,33 @@ fn reserve(factory: &mut Factory, problems: &mut Vec<Problem>) {
     factory
         .workflows
         .retain(|name, workflow| kept(name, &workflow.file, "workflow"));
+    // `abbot-<x>-compact` is both abbot x's compaction and abbot x-compact's message trigger.
+    factory.abbots.retain(|id, abbot| {
+        let message = if id.ends_with(COMPACT) {
+            format!(
+                "the abbot `{id}` ends with `{COMPACT}`, which Priory keeps for abbots' compaction triggers: rename the file"
+            )
+        } else if id == ORDER {
+            format!(
+                "the abbot id `{ORDER}` names the endpoint `/api/abbots/{ORDER}`, so its panel could not load: rename the file"
+            )
+        } else {
+            return true;
+        };
+        problems.push(Problem {
+            file: abbot.file.clone(),
+            at: None,
+            message,
+        });
+        false
+    });
 }
+
+/// The suffix of every abbot's compaction trigger, which no abbot id may end with.
+const COMPACT: &str = "-compact";
+
+/// The id the web view's `/api/abbots/order` takes from under `/api/abbots/{id}`.
+const ORDER: &str = "order";
 
 /// Gives each abbot its daily compaction: a schedule trigger at `compact_at`, which it owns, with a
 /// one-step workflow its own agent runs, in the repository of its first trigger that names one.
@@ -228,6 +272,50 @@ fn compactions(factory: &mut Factory) {
             Loaded {
                 file,
                 value: workflow,
+                lines: Lines::default(),
+            },
+        );
+        let triggers = &mut factory.abbots.get_mut(&id).expect("listed").value.triggers;
+        if !triggers.contains(&name) {
+            triggers.push(name);
+        }
+    }
+}
+
+/// Gives each abbot its message trigger, `abbot-<id>`, which it owns: the workflow and repository
+/// of its first trigger whose workflow starts with triage, so a message goes through the same
+/// triage as any wake. An abbot with no such trigger gets none, and `priory abbot say` refuses it.
+fn message_triggers(factory: &mut Factory) {
+    let ids: Vec<String> = factory.abbots.keys().cloned().collect();
+    for id in ids {
+        let name = messages(&id);
+        let abbot = &factory.abbots[&id];
+        let woken = abbot.value.triggers.iter().find_map(|trigger| {
+            let trigger = &factory.triggers.get(trigger)?.value;
+            let workflow = &factory.workflows.get(&trigger.workflow)?.value;
+            workflow
+                .step(&workflow.start)
+                .is_some_and(is_triage)
+                .then_some(trigger)
+        });
+        let Some(woken) = woken else {
+            continue;
+        };
+        let mut trigger = toml::Table::new();
+        trigger.insert("source".into(), "cli".into());
+        trigger.insert("workflow".into(), woken.workflow.clone().into());
+        if let Some(repo) = &woken.repo {
+            trigger.insert("repo".into(), repo.clone().into());
+        }
+        let trigger: Trigger = toml::Value::Table(trigger)
+            .try_into()
+            .expect("the message trigger parses");
+        let file = abbot.file.clone();
+        factory.triggers.insert(
+            name.clone(),
+            Loaded {
+                file,
+                value: trigger,
                 lines: Lines::default(),
             },
         );
@@ -532,6 +620,53 @@ fn open_plain(path: &Path) -> std::io::Result<std::fs::File> {
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_abbot_gets_a_message_trigger_with_its_first_triage_triggers_workflow() {
+        let dir = std::env::temp_dir().join(format!("priory-messages-{}", std::process::id()));
+        let triage = "start = \"triage\"\n\n[[steps]]\nid = \"triage\"\ndecides = \"model\"\nagent = \"triager\"\nprompt = \"Sort it.\"\neffect = \"read\"\nnext = { ignore = \"done\", note = \"done\", act = \"done\", ask = \"done\" }\n";
+        let plain = "start = \"go\"\n\n[[steps]]\nid = \"go\"\ndecides = \"model\"\nprompt = \"Go.\"\neffect = \"read\"\nnext = { done = \"done\" }\n";
+        for (path, content) in [
+            ("factory.toml", "name = \"demo\"\n"),
+            ("workflows/wake.toml", triage),
+            ("workflows/plain.toml", plain),
+            (
+                "triggers/sweep.toml",
+                "source = \"schedule\"\nat = \"07:00\"\nworkflow = \"plain\"\n",
+            ),
+            (
+                "triggers/alerts.toml",
+                "source = \"schedule\"\nrepo = \"owner/repo\"\nat = \"08:00\"\nworkflow = \"wake\"\n",
+            ),
+            (
+                "abbots/lookout.toml",
+                "name = \"Lookout\"\nagent = \"lookout\"\nlane = \"me/lookout\"\ntriggers = [\"sweep\", \"alerts\"]\n",
+            ),
+            (
+                "abbots/quiet.toml",
+                "name = \"Quiet\"\nagent = \"lookout\"\nlane = \"me/quiet\"\n",
+            ),
+        ] {
+            std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(path), content).unwrap();
+        }
+        let (factory, _) = crate::factory::load(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let trigger = &factory.triggers["abbot-lookout"].value;
+        assert_eq!(
+            (
+                trigger.workflow.as_str(),
+                trigger.repo.as_deref(),
+                trigger.lane.as_deref()
+            ),
+            ("wake", Some("owner/repo"), Some("me/lookout"))
+        );
+        assert_eq!(trigger.labels.as_ref().unwrap()[LABEL], "lookout");
+        assert_eq!(message_abbot(&factory, "abbot-lookout"), Some("lookout"));
+        assert_eq!(message_abbot(&factory, "abbot-lookout-compact"), None);
+        assert!(!factory.triggers.contains_key("abbot-quiet"));
+    }
 
     #[test]
     fn a_folder_swapped_for_a_symlink_after_the_path_check_is_refused() {

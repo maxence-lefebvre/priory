@@ -50,6 +50,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/journals/{trigger}?before=SEQ&kind=KIND` | `priory journal read --trigger NAME --json` | a page of the trigger's entries, newest first. See [Journals](#journals) |
 | `/api/journals/{trigger}/documents` | `priory journal get --trigger NAME --json` | the trigger's documents, without their bodies. See [Journals](#journals) |
 | `/api/journals/{trigger}/documents/{name}` | `priory journal get NAME --trigger NAME --json` | one document with its body. See [Journals](#journals) |
+| `/api/abbots/order` | | `order`: the abbot ids `me` saved, in their order. See [Abbot order](#abbot-order) |
 | `/api/abbots/{id}` | `priory abbots --json` | one abbot with what needs you, what it closed and its automations. See [Abbots](#abbots) |
 | `/api/abbots/{id}/avatar` | | the abbot's avatar, a PNG or an SVG. See [Abbots](#abbots) |
 | `/api/evidence/{id}` | | the evidence item's file. See [Evidence](#evidence) |
@@ -80,6 +81,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `POST /api/todos` | `priory todo add TEXT [--band B] [--due TIME]` | See [Writes](#writes) |
 | `POST /api/todos/{id}/done` | `priory todo done ID` | See [Writes](#writes) |
 | `POST /api/seen` | `priory seen --at TIME` | See [Writes](#writes) |
+| `POST /api/abbots/order` | | `{"ok": ...}`. See [Abbot order](#abbot-order) |
 | `POST /api/autopilot/off` | `priory autopilot off` | `{"ok", "untold"}`. See [Writes](#writes) |
 | `POST /api/push/subscribe`, `POST /api/push/unsubscribe` | | See [Notifications](#notifications) |
 | `POST /api/batches/{id}/edit` | `priory batch edit ID --expected N ...` | as above |
@@ -231,6 +233,7 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | `POST /api/tasks/{id}/label` | `evidence`, an `http://` or `https://` URL, and optionally `happened`, an RFC 3339 instant or a date such as `2026-10-02`, to mark the task wrong; or `"clear": true` alone to withdraw its marks. As `priory label TASK wrong --evidence URL [--happened DATE]` and `--clear` (see [label.md](label.md)). A body with both or neither gets `400`, a missing task `404`, and evidence that is not a URL, a date after now or a clear with no mark `422` |
 | `POST /api/batches/{id}/edit` | `revision`, the plan revision the client showed, then one edit: `drop`, an entry id, with optionally `"with_successors": true`; or `move`, an entry id, with one of `"top": true`, `before` or `after`, an entry id; or `moment`, an object of `entry`, `other` and `moment`, which sets the moment of the edge from `entry` to `other`. A body with no edit, two edits, or a field its edit does not take gets `400`, a plan whose revision moved `409`, and an edit the plan refuses `422`. See [batches.md](../daemon/batches.md#editing-a-plan) |
 | `POST /api/inbox/{seq}/read` | `{}`: marks the report read, so its row leaves the desk. A sequence number that is not a report gets `422` |
+| `POST /api/abbots/{id}/say` | `text`, a string that is not blank: a person's message to the abbot, as `priory abbot say ID TEXT`, and optionally `key`, a random (version 4) UUID the client picks once per message. The server publishes it on the factory's log itself, so it needs no daemon. With `key`, the `heard` entry's id is `key`, so a retry of the same message is the same message: a `key` this machine already holds publishes nothing and answers the same `heard`. It answers `{"ok": "<what the CLI prints>", "heard": "<id>"}`, where `heard` is the id of the `heard` entry the abbot's journal lists once a runner applies the message. An unknown abbot gets `404`, a blank text, a `key` of another UUID version or an abbot with no message trigger `400`, and a log that cannot be reached `500`. See [abbots.md](abbots.md#messages) |
 | `POST /api/memories/{id}/accept`, `POST /api/memories/{id}/drop` | `{}`. The server publishes the verdict on the factory's log itself, as the CLI does, so it needs no daemon; every runner's daemon applies it as it reads the log, and the candidate stays on the desk until then. `drop` of an accepted candidate retires it. A candidate this runner never read gets `404`, one not on the log yet or already decided `409`, and a log that cannot be reached `503`. A publish that failed gets `504`: the log may hold the verdict, so read the candidates before you retry. See [memories.md](memories.md#candidates) |
 | `POST /api/reports/pick` | `pick`, the pick's id, `option`, one of its options, and `revision`, the report's revision the client showed |
 | `POST /api/reports/comment` | `row`, the row's id, `text`, a string, and `revision`, the report's revision the client showed. A comment verb takes `text` only with `comment` and `reply`, and `revision` only with `comment` |
@@ -1045,7 +1048,8 @@ read: any other method than `GET` gets `405`, and nothing changes.
 
 `/api/journals/{trigger}` returns `trigger`, `kinds` (each kind its entries use, sorted), `entries`
 and `next`. `entries` holds up to 50 entries, newest first, each with `id`, `kind`, `body`, `task`
-(empty for a person's import), `runner`, `written` and `task_id`: the number of this runner's
+(empty for a person's import), `runner`, `written`, `seq` (its place in the log, the same on every
+machine, or `null` while the log has yet to carry it back) and `task_id`: the number of this runner's
 newest task with that key, or `null`. `kind=KIND` keeps the entries of that kind. This runner's own entries that the log has yet
 to carry back come first, then the applied ones. `next` is the `before` of the next page, or `null`
 on the last one: a log position, or a negative number while the pages still list this runner's own
@@ -1069,7 +1073,8 @@ The web view's abbot panel reads `/api/abbots/{id}`, where `id` is the abbot's f
 | `closed` | Its items done or dropped in the last 7 days, newest first, at most 5, as [Tasks](#tasks) rows |
 | `closed_count` | How many items it closed in the last 7 days |
 | `automations` | Each trigger it owns, in the file's order |
-| `state` | `paused` while its breaker holds it, `capped` past its `day`, `awake` while a wake runs, else `asleep` |
+| `state` | `paused` while its breaker holds it, `capped` past its `day`, `awake` while a wake runs, `retired` once a person retired it, else `asleep`. `null` on a view-only machine, which holds none of the runners' wakes, breakers or spend |
+| `breaker` | The breaker's ask that waits on a person, as `{ask, task}`, else `null`. It is `null` once the ask is answered, even while `stay paused until` holds the abbot |
 | `spend` | What its caps count, in dollars: `today` since the budget day started, `hour` over the last 60 minutes, `day` and `burn` as its caps in dollars or `null`, `rate` the dollars per point of the seven-day window or `null`, `workers` its workers running, and `unpriced` true when a percent cap is set and no rate prices it. See [abbots.md](abbots.md#caps) |
 
 An item of an abbot is a task with the label `abbot=<id>`. Each automation has:
@@ -1089,6 +1094,21 @@ An item of an abbot is a task with the label `abbot=<id>`. Each automation has:
 `image/svg+xml`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src
 'none'; style-src 'unsafe-inline'; sandbox`, so an SVG runs no script, even opened alone. It
 returns `404` when the abbot has no avatar, or when the file grew past 64 KB after `priory check`.
+
+### Abbot order
+
+The rail and the phone's More page draw the abbots in the order the person saved, so every device
+shows the same order. The state database keeps one list of ids for `me`.
+
+| Endpoint | Body | Answer |
+| -------- | ---- | ------ |
+| `GET /api/abbots/order` | | `{"order": [ids]}`: the saved ids the factory still has, in their order, or `[]` |
+| `POST /api/abbots/order` | `{"order": [ids]}`, a list of abbot ids | `{"ok": "me saved the abbots' order"}`. It drops ids the factory has no abbot for and repeats, then replaces the saved list. A body that is not a list of strings, or has another field, gets `400` |
+
+The write goes through the daemon, as every write does: with none listening it gets `503`. A
+[view-only daemon](../daemon/runners.md#a-machine-that-only-views) takes it too, and keeps its own
+order. The view sorts the abbots by the list and puts each abbot the
+list lacks after them, in factory order.
 
 ## Views
 
@@ -1187,9 +1207,10 @@ An unknown file under `/fonts/` or `/tokens/`, or at the top level with a `.` in
 `/nothing.js`, gets `404`.
 
 Every file carries `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src
-'self'; font-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src
+'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src
 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The
-page loads nothing from another host.
+page loads nothing from another host. `blob:` admits the object URLs the page makes from the
+avatars it reads with its token.
 
 ## Notifications
 

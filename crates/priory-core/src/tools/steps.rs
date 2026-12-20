@@ -126,10 +126,12 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
 }
 
 /// The pull request the task owns: the latest one of its stack, else the latest one its actions
-/// opened, else the one its latest wait named, else the latest one opened from its branch, else its
-/// key when a pull request event created it. One the task made, by its stack, an action, its branch
-/// or its key, comes first while an event reads it open: a wait may name another task's pull
-/// request. A review request's task reviews the pull request and does not own it.
+/// opened, else the one its latest checks or review wait named, withdrawn or not, else the latest
+/// one opened from its branch, else its key when a pull request event created it. A pull_request
+/// wait names one the task waits on, not one it made, so it confers nothing. One the task made, by
+/// its stack, an action, its branch or its key, comes first while an event reads it open: a wait
+/// may name another task's pull request. A review request's task reviews the pull request and does
+/// not own it.
 pub(crate) fn pull_request(tx: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
     tx.query_row(&pull_request_sql(), params![task, CLOSED], |row| row.get(0))
         .optional()
@@ -145,7 +147,7 @@ pub(super) fn pull_request_sql() -> String {
              WHERE task = ?1 AND pull_request IS NOT NULL
            UNION ALL
            SELECT resource, 2, id FROM waits
-             WHERE task = ?1 AND kind IN ('pull_request', 'checks', 'review')
+             WHERE task = ?1 AND kind IN ('checks', 'review')
            UNION ALL
            SELECT 'github:' || json_extract(inbox.data, '$.repo') || '#' || json_extract(inbox.data, '$.pull_request'), 1, inbox.seq
              FROM inbox JOIN tasks ON tasks.id = inbox.task

@@ -112,6 +112,8 @@ pub const JOURNAL_PRUNED: &str = "priory.journal.pruned";
 pub const JOURNAL_COUNTED: &str = "priory.journal.counted";
 /// A person turns autopilot on or off, for every runner.
 pub const AUTOPILOT_SET: &str = "priory.autopilot.set";
+/// A person retires or resumes an abbot, for every runner.
+pub const ABBOT_SET: &str = "priory.abbot.set";
 /// A person adds, edits or removes an operational step of a batch's runbook.
 pub const RUNBOOK_STEP: &str = "priory.runbook.step";
 /// A person adds or removes a gate between two steps of a batch's runbook.
@@ -545,7 +547,7 @@ pub fn run(
         .transpose()
         .map_err(|error| started("linear", error))?;
     let mut reviews = (!review_triggers.is_empty())
-        .then(|| reviews::Reviews::start(bus, review_triggers))
+        .then(|| reviews::Reviews::start(bus, review_triggers, factory.github_tokens()))
         .transpose()
         .map_err(|error| started("github", error))?;
     let mut slack = (!slack_triggers.is_empty())
@@ -1588,7 +1590,12 @@ impl Observed {
     }
 }
 
-fn task_requested(name: &str, trigger: &Trigger, source: &Message, key: String) -> Message {
+pub(crate) fn task_requested(
+    name: &str,
+    trigger: &Trigger,
+    source: &Message,
+    key: String,
+) -> Message {
     let mut data = json!({
         "workflow": trigger.workflow,
         "key": key,
@@ -1611,6 +1618,9 @@ fn task_requested(name: &str, trigger: &Trigger, source: &Message, key: String) 
     }
     if let Some(labels) = trigger.labels.as_ref().filter(|labels| !labels.is_empty()) {
         data["labels"] = json!(labels);
+    }
+    if let Some(subject) = crate::subjects::of_key(&key) {
+        data["subjects"] = json!([subject]);
     }
     Message::new(TASK_REQUESTED, data)
         .id(id(&format!("{TASK_REQUESTED}:{name}:{}", source.id)))

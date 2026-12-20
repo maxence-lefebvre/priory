@@ -193,3 +193,210 @@ fn an_avatar_swapped_after_load_is_checked_again_on_each_read() {
     assert_eq!(parent.0, 404, "{}", parent.1);
     assert!(!parent.1.contains("<svg"), "{}", parent.1);
 }
+
+#[test]
+fn a_message_posted_or_said_to_an_abbot_starts_one_wake_that_hears_each_one() {
+    let mut setup = with_abbot("abbot-say");
+    let address = setup.start(&["serve", &setup.factory()]);
+    let say = |abbot: &str| setup.priory(&["abbot", &setup.factory(), "say", abbot, "Ready?"]);
+
+    let posted = post(
+        &address,
+        "/api/abbots/bonjour/say",
+        "",
+        r#"{"text":"Ready?"}"#,
+    );
+    let unknown = post(&address, "/api/abbots/wren/say", "", r#"{"text":"Ready?"}"#);
+    let blank = post(&address, "/api/abbots/bonjour/say", "", r#"{"text":" "}"#);
+    let again = say("bonjour");
+    let usage = setup.priory(&["abbot", &setup.factory(), "say", "bonjour"]);
+    let nobody = say("wren");
+    succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+
+    assert_eq!(posted.0, 200, "{}", posted.1);
+    assert_eq!(
+        serde_json::from_str::<Value>(&posted.1).unwrap()["ok"],
+        "said to abbot bonjour, on task key abbot:bonjour"
+    );
+    assert_eq!(unknown.0, 404, "{}", unknown.1);
+    assert_eq!(
+        (blank.0, blank.1.contains("the message is empty")),
+        (400, true)
+    );
+    succeeded(&again);
+    assert!(!usage.status.success());
+    assert!(
+        String::from_utf8_lossy(&nobody.stderr).contains("no abbot wren"),
+        "{nobody:?}"
+    );
+    let db = setup.db();
+    let wakes: Vec<(String, String)> = db
+        .prepare("SELECT key, trigger FROM tasks")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        wakes,
+        [("abbot:bonjour".to_owned(), "abbot-bonjour".to_owned())]
+    );
+    let heard: i64 = db
+        .query_row(
+            "SELECT count(*) FROM journal_entries WHERE trigger = 'abbot-bonjour' AND kind = 'heard'
+               AND body = '\"Ready?\"'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(heard, 2);
+}
+
+#[test]
+fn the_abbots_order_keeps_known_ids_once_and_outlives_the_daemon() {
+    let mut setup = with_abbot("abbots-order");
+    let wren =
+        "name = \"Wren\"\nagent = \"bonjour\"\nlane = \"me/standup\"\ntriggers = [\"evening\"]\n";
+    fs::write(setup.dir.join("factory/abbots/wren.toml"), wren).unwrap();
+    setup.schedule("evening", &STANDUP.replace("07:00", "19:00"));
+    let address = setup.start(&["daemon", &setup.factory()]);
+    let order = |address: &str| api(address, "/api/abbots/order")["order"].clone();
+
+    let before = order(&address);
+    let saved = post(
+        &address,
+        "/api/abbots/order",
+        "",
+        r#"{"order": ["wren", "ghost", "bonjour", "wren"]}"#,
+    );
+    let bad = post(&address, "/api/abbots/order", "", r#"{"order": "wren"}"#);
+    let extra = post(
+        &address,
+        "/api/abbots/order",
+        "",
+        r#"{"order": [], "person": "Ana"}"#,
+    );
+
+    assert_eq!(before, json!([]));
+    assert_eq!(saved.0, 200, "{}", saved.1);
+    assert_eq!(bad.0, 400, "{}", bad.1);
+    assert_eq!(extra.0, 400, "{}", extra.1);
+    assert_eq!(order(&address), json!(["wren", "bonjour"]));
+    let address = setup.start(&["daemon", &setup.factory()]);
+    assert_eq!(order(&address), json!(["wren", "bonjour"]));
+}
+
+#[test]
+fn a_said_message_answers_the_id_of_the_heard_entry_its_journal_then_lists() {
+    let mut setup = with_abbot("abbot-heard");
+    let address = setup.start(&["serve", &setup.factory()]);
+
+    let posted = post(
+        &address,
+        "/api/abbots/bonjour/say",
+        "",
+        r#"{"text":"Ready?"}"#,
+    );
+    succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+    let listed = get(
+        &address,
+        "/api/journals/abbot-bonjour?kind=heard",
+        Some(TOKEN),
+    );
+
+    assert_eq!(posted.0, 200, "{}", posted.1);
+    let heard = serde_json::from_str::<Value>(&posted.1).unwrap()["heard"].clone();
+    assert!(heard.as_str().is_some_and(|id| !id.is_empty()), "{heard}");
+    let entries = serde_json::from_str::<Value>(&listed.1).unwrap()["entries"].clone();
+    assert_eq!(
+        entries
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| (entry["id"].clone(), entry["body"].clone()))
+            .collect::<Vec<_>>(),
+        [(heard, json!("Ready?"))]
+    );
+}
+
+#[test]
+fn a_message_sent_twice_with_one_key_is_heard_once_and_wakes_once() {
+    let mut setup = with_abbot("abbot-key");
+    let address = setup.start(&["serve", &setup.factory()]);
+    let body = r#"{"text":"Ready?","key":"0b5b8a52-3e8c-4b39-9a59-0d1e6c2f7a11"}"#;
+
+    let first = post(&address, "/api/abbots/bonjour/say", "", body);
+    succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+    let again = post(&address, "/api/abbots/bonjour/say", "", body);
+    succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+
+    let heard = |reply: &(u16, String)| {
+        assert_eq!(reply.0, 200, "{}", reply.1);
+        serde_json::from_str::<Value>(&reply.1).unwrap()["heard"].clone()
+    };
+    assert_eq!(heard(&first), "0b5b8a52-3e8c-4b39-9a59-0d1e6c2f7a11");
+    assert_eq!(heard(&again), heard(&first));
+    let db = setup.db();
+    let count = |sql: &str| -> i64 { db.query_row(sql, [], |row| row.get(0)).unwrap() };
+    assert_eq!(
+        count("SELECT count(*) FROM journal_entries WHERE kind = 'heard'"),
+        1
+    );
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM inbox WHERE type LIKE '%task.requested'
+               AND json_extract(data, '$.key') = 'abbot:bonjour'"
+        ),
+        1
+    );
+}
+
+#[test]
+fn a_key_that_is_not_a_v4_uuid_is_refused_and_publishes_nothing() {
+    let mut setup = with_abbot("abbot-key-version");
+    let address = setup.start(&["serve", &setup.factory()]);
+    // A v5 id, as a schedule firing's, a v1 id and the nil UUID.
+    let keys = [
+        "886313e1-3b8a-5372-9b90-0c9aee199e5d",
+        "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+        "00000000-0000-0000-0000-000000000000",
+    ];
+
+    let replies: Vec<(u16, String)> = keys
+        .iter()
+        .map(|key| {
+            let body = format!(r#"{{"text":"Ready?","key":"{key}"}}"#);
+            post(&address, "/api/abbots/bonjour/say", "", &body)
+        })
+        .collect();
+    succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+
+    for reply in &replies {
+        assert_eq!(reply.0, 400, "{}", reply.1);
+        assert!(reply.1.contains("version 4"), "{}", reply.1);
+    }
+    let db = setup.db();
+    let heard: i64 = db
+        .query_row(
+            "SELECT count(*) FROM inbox WHERE type = 'priory.journal.appended'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(heard, 0);
+}
+
+#[test]
+fn a_view_only_machine_gives_no_abbot_state() {
+    let mut setup = with_abbot("abbot-viewing");
+    let address = setup.start(&["serve", &setup.factory()]);
+    setup
+        .db()
+        .execute_batch(
+            "INSERT INTO runner (id, name) VALUES (1, 'viewer');
+             INSERT INTO view_only (id) VALUES (1);",
+        )
+        .unwrap();
+
+    assert_eq!(api(&address, "/api/abbots/bonjour")["state"], Value::Null);
+}

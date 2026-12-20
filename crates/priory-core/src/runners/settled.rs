@@ -19,9 +19,9 @@ pub(crate) fn served(tx: &Transaction, me: &str, request: &Message) -> rusqlite:
     send(tx, &settled.subject(key.as_deref().unwrap_or(me)))
 }
 
-/// Applies another runner's settle, its message `data`: its requests that wait here go to it. A
-/// request this machine claimed or dropped meanwhile keeps that outcome, so applying it again
-/// changes nothing.
+/// Applies another runner's settle, its message `data`: its requests that wait here go to it, and
+/// one that waited for a claim of its subject is offered no more. A request this machine claimed
+/// or dropped meanwhile keeps that outcome, so applying it again changes nothing.
 pub(crate) fn apply(tx: &Transaction, data: &Value, me: &str) -> rusqlite::Result<()> {
     if data["runner"].as_str() == Some(me) {
         return Ok(());
@@ -30,7 +30,8 @@ pub(crate) fn apply(tx: &Transaction, data: &Value, me: &str) -> rusqlite::Resul
     for id in requests.filter_map(Value::as_str) {
         tx.execute(
             "UPDATE inbox SET outcome = 'elsewhere', reason = NULL
-             WHERE id = ?1 AND outcome = 'unaccepted'",
+             WHERE id = ?1 AND (outcome = 'unaccepted'
+               OR outcome = 'elsewhere' AND reason LIKE 'waiting: % is active as %')",
             [id],
         )?;
     }

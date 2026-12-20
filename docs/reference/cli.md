@@ -62,6 +62,12 @@ does and the page that describes it.
 - `priory links [DIR] [--json]`: prints the factory's link rules. See [factory.md](factory.md#links).
 - `priory abbots [DIR] [--json]`: prints each abbot with what needs you, what it closed in the last
   7 days and its automations. See [abbots.md](abbots.md) and [serve.md](serve.md#abbots).
+- `priory abbot [DIR] say ID TEXT`: publishes TEXT as a person's message to the abbot ID. A wake of
+  its messages that is active hears it; else it starts a wake through the abbot's triage. See
+  [abbots.md](abbots.md#messages).
+- `priory abbot [DIR] retire ID` and `priory abbot [DIR] resume ID`: turn off every trigger of the
+  abbot but its messages, its schedules included, or turn them back on. Every runner applies it as
+  it reads the log. See [abbots.md](abbots.md#retiring).
 - `priory schedules [DIR] [--json]`: prints each schedule trigger with its next firing. See
   [schedule.md](../intake/schedule.md#next-firing).
 - `priory cloud setup-script [DIR] [--agent NAME]`: prints a bash script for a Claude cloud
@@ -174,8 +180,10 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   the process tree, and runs the script on a thread of its own. Off Linux, where the daemon cannot
   read the process, it refuses an add from inside a run. In the pane of an abbot's wake, it starts the abbot's worker, labelled
   `abbot=<id>` ([abbots.md](abbots.md#wakes)). See [cli.md](../intake/cli.md).
-- `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--hold <reason> [CONDITION]...] <text>`:
-  asks for a task with a key of your own, and every field as a flag. Runs the `pre` script of
+- `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--hold <reason> [CONDITION]...] <text>`:
+  asks for a task with a key of your own, and every field as a flag. A request about an issue
+  whose active task of the same workflow has another key joins that task. A second request with the
+  key and text of an earlier one starts nothing, and `--again` sends it anew. Runs the `pre` script of
   `triggers/cli.toml` first, if it has one. See [cli.md](../intake/cli.md).
 - `priory adopt [DIR] TRIGGER [PR...]`: parks a task on each open pull request of a comment or
   review trigger's `author` that no task owns in any state and whose head branch no active

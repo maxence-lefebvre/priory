@@ -959,6 +959,15 @@ pub struct TaskRequested {
     pub workflow: String,
     /// Which events are the same work, such as `github:owner/name#42` or `linear:ENG-7`.
     pub key: String,
+    /// The tracker items the task is about, such as `linear:ENG-7`: a second request of the same
+    /// workflow that shares one joins the active task, and a pool's refill settles against the last
+    /// one. Absent from older binaries, and for a key that names no tracker item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subjects: Option<Vec<String>>,
+    /// True from `priory request --again`: the request was sent anew, though an earlier one had
+    /// its key and text. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub again: Option<bool>,
     /// The trigger's or the request's band.
     pub band: Option<String>,
     /// The trigger's or the request's lane; null when `lanes.toml` derives it.
@@ -1206,6 +1215,10 @@ pub struct TaskClaimed {
     /// only marks its request as handled.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended: Option<bool>,
+    /// The request's `subjects`. A fresh claim loses when an earlier claim of another key that has
+    /// not ended holds one of them. Absent from older binaries, and for a request without subjects.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subjects: Option<Vec<String>>,
 }
 
 /// What another runner may do with a task, as its owner says it each time it changes: `waiting`
@@ -1237,6 +1250,15 @@ pub struct TaskHeld {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(extend("format" = "date-time"))]
     pub changed: Option<String>,
+    /// How an `ended` task ended: `done`, `failed`, `workflow` (dropped by its workflow), `person`
+    /// (dropped by a person) or `moved` (dropped because another runner took its key). Ended holds
+    /// only; a build before it sends none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// Who decided the end: `person` for a person's drop, else the task's workflow and step as
+    /// `<workflow>/<step>`. Ended holds only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
 /// A task's open hold, as the runner it moves to takes it.
@@ -2013,6 +2035,19 @@ pub struct AutopilotSet {
     /// The lanes it covers; every lane when empty or absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lanes: Option<Vec<String>>,
+}
+
+/// A person retires or resumes an abbot with `priory abbot retire` or `resume`. Every runner
+/// applies it in log order, and the last one wins.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AbbotSet {
+    /// The abbot's id.
+    pub abbot: String,
+    /// `true` to retire it, `false` to resume it.
+    pub retired: bool,
+    /// Who ran the command, from `USER`.
+    pub person: Option<String>,
 }
 
 /// A person adds, edits or removes an operational step of a batch's runbook, with `priory runbook`.

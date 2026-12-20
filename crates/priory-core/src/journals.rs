@@ -245,7 +245,7 @@ pub(crate) fn write(
         Ok(found) => found,
         Err(why) => return Ok(Err(why)),
     };
-    if note && caller.journal == caller.trigger {
+    if note && priory_factory::abbots::owner(trace.factory, &caller.trigger).is_none() {
         return Ok(Err(format!(
             "task {} belongs to no abbot, so it has no abbot's journal to note in: use journal_append",
             caller.key
@@ -304,6 +304,8 @@ pub(crate) fn queue(
     let write = Write::of(&id, kind, time, &message.data);
     if entry {
         write.entry(tx, None)?;
+        // An open page waits on the revision; the log's copy moves it only once it comes back.
+        tx.execute("UPDATE revision SET value = value + 1", [])?;
     } else {
         tx.execute(
             "INSERT INTO journal_pending (id, trigger, name, body, task, runner, written)
@@ -1104,6 +1106,7 @@ pub fn page(
                     "task": row.get::<_, String>(3)?,
                     "runner": row.get::<_, Option<String>>(4)?,
                     "written": row.get::<_, String>(5)?,
+                    "seq": row.get::<_, Option<i64>>(6)?,
                     "task_id": row.get::<_, Option<i64>>(7)?,
                     "count": row.get::<_, i64>(9)?,
                 }),
@@ -1945,6 +1948,58 @@ mod tests {
         let mut expected: Vec<Value> = (0..=PAGE).rev().map(|n| json!({ "own": n })).collect();
         expected.extend((0..3).rev().map(|n| json!({ "n": n })));
         assert_eq!(seen, expected);
+    }
+
+    #[test]
+    fn a_runs_own_entry_moves_the_revision_before_the_log_carries_it_back() {
+        let factory = factory();
+        let mut db = runner("daily");
+        let revision = |db: &Connection| -> i64 {
+            db.query_row("SELECT value FROM revision", [], |row| row.get(0))
+                .unwrap()
+        };
+        let before = revision(&db);
+        own(
+            &mut db,
+            &factory,
+            "journal_append",
+            json!({ "kind": "said", "body": "Sent the report." }),
+        );
+        assert!(revision(&db) > before);
+    }
+
+    #[test]
+    fn an_entry_read_from_the_log_moves_the_revision_on_another_runner_and_on_its_writer() {
+        let factory = factory();
+        let revision = |db: &Connection| -> i64 {
+            db.query_row("SELECT value FROM revision", [], |row| row.get(0))
+                .unwrap()
+        };
+        let mut writer = runner("daily");
+        let said = own(
+            &mut writer,
+            &factory,
+            "journal_append",
+            json!({ "kind": "said", "body": "Sent the report." }),
+        );
+        let mut other = runner("daily");
+        let mut viewer = crate::state::memory();
+        let before = [revision(&writer), revision(&other), revision(&viewer)];
+
+        for db in [&mut writer, &mut other, &mut viewer] {
+            fold(db, std::slice::from_ref(&said));
+        }
+
+        // The inbox row `record` writes in the same transaction moves it.
+        let after = [revision(&writer), revision(&other), revision(&viewer)];
+        assert!(
+            before.iter().zip(&after).all(|(b, a)| a > b),
+            "{before:?} {after:?}"
+        );
+        let seq: Option<i64> = writer
+            .query_row("SELECT seq FROM journal_entries", [], |row| row.get(0))
+            .unwrap();
+        assert!(seq.is_some());
     }
 
     #[test]

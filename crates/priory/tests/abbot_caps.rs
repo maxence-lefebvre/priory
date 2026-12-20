@@ -143,19 +143,7 @@ impl Setup {
 
     /// Task `id` of Lookout in `state`: a wake, or a worker, which `priory add` starts as `cli`.
     fn task(&self, id: i64, worker: bool, state: &str) {
-        let (workflow, step, trigger) = match worker {
-            true => ("implement", "implement", "cli"),
-            false => ("wake", "triage", "alerts"),
-        };
-        self.db()
-            .execute(
-                "INSERT INTO tasks (id, key, workflow, step, state, band, lane, lane_derived, trigger,
-                   source, entered, labels)
-                 VALUES (?1, 'task-' || ?1, ?2, ?3, ?4, 'today', 'me/lookout', 0, ?5, 's', ?6,
-                   '{\"abbot\":\"lookout\"}')",
-                rusqlite::params![id, workflow, step, state, trigger, NOW],
-            )
-            .unwrap();
+        queue(&self.db(), id, worker, state);
     }
 
     /// A model step of task `task`, `ago` minutes before `NOW`, that spent `dollars`.
@@ -249,10 +237,48 @@ impl Setup {
         listed["abbots"][0].clone()
     }
 
+    fn running(&mut self) -> bool {
+        let daemon = self.daemon.as_mut().expect("a daemon was started");
+        daemon.try_wait().unwrap().is_none()
+    }
+
+    /// The daemon's exit status, once it ends on its own within 30 seconds.
+    fn ended(&mut self) -> std::process::ExitStatus {
+        let daemon = self.daemon.as_mut().expect("a daemon was started");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if let Some(status) = daemon.try_wait().unwrap() {
+                return status;
+            }
+            assert!(Instant::now() < deadline, "the daemon kept running");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn log(&self) -> String {
+        fs::read_to_string(self.dir.join("daemon.log")).unwrap()
+    }
+
     fn answer(&self, ask: i64, answer: &str) {
         let ask = ask.to_string();
         self.ok(NOW, &["answer", "--revision", "1", &ask, answer]);
     }
+}
+
+/// Task `id` of Lookout in `state` in `db`: a wake, or a worker, which `priory add` starts as `cli`.
+fn queue(db: &rusqlite::Connection, id: i64, worker: bool, state: &str) {
+    let (workflow, step, trigger) = match worker {
+        true => ("implement", "implement", "cli"),
+        false => ("wake", "triage", "alerts"),
+    };
+    db.execute(
+        "INSERT INTO tasks (id, key, workflow, step, state, band, lane, lane_derived, trigger,
+               source, entered, labels)
+             VALUES (?1, 'task-' || ?1, ?2, ?3, ?4, 'today', 'me/lookout', 0, ?5, 's', ?6,
+               '{\"abbot\":\"lookout\"}')",
+        rusqlite::params![id, workflow, step, state, trigger, NOW],
+    )
+    .unwrap();
 }
 
 impl Drop for Setup {
@@ -314,7 +340,15 @@ fn a_burst_over_burn_holds_the_lane_and_its_workers_with_one_ask() {
     assert_eq!(asks.len(), 1, "{asks:?}");
     assert_eq!(asks[0].1, QUESTION);
     assert_eq!(asks[0].2, r#"["resume","stay paused until 00:00"]"#);
-    assert_eq!(setup.abbot(NOW)["state"], "paused");
+    let abbot = setup.abbot(NOW);
+    let task: i64 = setup
+        .db()
+        .query_row("SELECT task FROM asks WHERE id = ?1", [asks[0].0], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(abbot["state"], "paused");
+    assert_eq!(abbot["breaker"], json!({ "ask": asks[0].0, "task": task }));
 }
 
 #[test]
@@ -339,7 +373,9 @@ fn resume_releases_the_lane_for_the_rest_of_the_hour() {
         setup.until(task, released);
     }
     assert!(setup.asks().is_empty());
-    assert_ne!(setup.abbot(NOW)["state"], "paused");
+    let abbot = setup.abbot(NOW);
+    assert_ne!(abbot["state"], "paused");
+    assert_eq!(abbot["breaker"], Value::Null);
 }
 
 #[test]
@@ -357,6 +393,57 @@ fn stay_paused_holds_until_the_named_time_then_releases_by_itself() {
     );
     setup.until(2, released);
     assert!(setup.asks().is_empty());
+}
+
+#[test]
+fn a_message_to_a_paused_abbot_waits_for_the_breakers_answer_then_starts() {
+    let setup = burst("message");
+    setup.ok(
+        NOW,
+        &[
+            "abbot",
+            &setup.factory(),
+            "say",
+            "lookout",
+            "Why the pause?",
+        ],
+    );
+    let message = || -> Option<String> {
+        setup
+            .db()
+            .query_row(
+                "SELECT coalesce(reason, '') FROM tasks WHERE key = 'abbot:lookout'",
+                [],
+                |row| row.get(0),
+            )
+            .ok()
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while message().is_none_or(|reason| reason.is_empty()) {
+        assert!(Instant::now() < deadline, "no message wake yet");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let held = message().unwrap();
+    let ask = setup.asks()[0].0;
+
+    setup.answer(ask, "stay paused until 00:00");
+
+    assert_eq!(
+        held,
+        "waits: abbot lookout paused by its breaker; the message starts a wake once a person answers its ask"
+    );
+    while message().is_none_or(|reason| !released(&reason)) {
+        assert!(
+            Instant::now() < deadline,
+            "the message reads {:?}",
+            message()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(
+        setup.until(2, |reason| reason != PAUSED),
+        "waits: abbot lookout paused by its breaker until 00:00"
+    );
 }
 
 #[test]
@@ -559,4 +646,48 @@ fn a_file_an_early_build_of_schema_201_wrote_migrates_and_trips_the_breaker() {
         .collect::<Result<_, _>>()
         .unwrap();
     assert_eq!(indexes.len(), 3, "{indexes:?}");
+}
+
+/// Holds the state's write lock from another connection for `held`, with wake 10 queued under it.
+fn hold(setup: &Setup, held: Duration) -> std::thread::JoinHandle<()> {
+    let db = setup.db();
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    queue(&db, 10, false, "queued");
+    std::thread::spawn(move || {
+        std::thread::sleep(held);
+        db.execute_batch("COMMIT").unwrap();
+    })
+}
+
+#[test]
+fn a_write_held_within_the_busy_timeout_delays_the_daemon_and_an_answer_and_loses_neither() {
+    let mut setup = burst("held-write");
+    let asks = setup.asks();
+
+    let holder = hold(&setup, Duration::from_secs(2));
+    setup.answer(asks[0].0, "resume");
+    holder.join().unwrap();
+
+    setup.until(10, released);
+    setup.until(3, released);
+    assert!(setup.asks().is_empty());
+    assert!(setup.running(), "{}", setup.log());
+}
+
+#[test]
+fn a_write_held_past_the_busy_timeout_ends_the_daemon_and_a_restart_applies_the_answer() {
+    let mut setup = burst("held-past-timeout");
+    let asks = setup.asks();
+
+    hold(&setup, Duration::from_secs(7)).join().unwrap();
+
+    let status = setup.ended();
+    let log = setup.log();
+    assert!(!status.success(), "{log}");
+    assert!(log.contains("database is locked"), "{log}");
+    // As the daemon's service manager does, so the start's recovery runs.
+    setup.start(NOW);
+    setup.answer(asks[0].0, "resume");
+    setup.until(10, released);
+    assert!(setup.asks().is_empty());
 }

@@ -10,7 +10,7 @@ use priory_factory::abbots::LABEL;
 use priory_factory::abbots::caps::Amount;
 use priory_factory::factory::Factory;
 use priory_factory::usage::PlanWindow;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -30,6 +30,15 @@ fn stamp(at: Timestamp) -> String {
     format!("{}.000Z", at.strftime("%Y-%m-%dT%H:%M:%S"))
 }
 
+/// What a new task of an abbot is: a wake one of its triggers started, a worker a wake added, or a
+/// wake its message trigger started.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Task {
+    Wake,
+    Worker,
+    Message,
+}
+
 /// Each abbot's caps and what counts against them, read once per pass.
 pub(crate) struct Ledger {
     /// Dollars per point of the seven-day window, when a reading priced one.
@@ -45,9 +54,19 @@ struct Standing {
     today: f64,
     hour: f64,
     running: i64,
-    awake: bool,
+    working: Working,
+    /// A message of the person's waits to start a wake, so no other wake starts before it.
+    message: bool,
+    retired: bool,
     /// When its open breaker releases by itself, `None` when it waits for an answer.
     breaker: Option<Option<String>>,
+}
+
+/// Which of an abbot's wakes work now: a run that waits on a person's ask or on a wait does not.
+#[derive(Clone, Copy, Default)]
+struct Working {
+    wake: bool,
+    message: bool,
 }
 
 impl Standing {
@@ -112,7 +131,8 @@ impl Plan {
 }
 
 impl Ledger {
-    /// Reads every abbot's spend, running workers and breaker at `now`: four queries in all.
+    /// Reads every abbot's spend, running workers, waiting message and breaker at `now`: five queries
+    /// in all.
     pub(crate) fn read(db: &Connection, plan: &Plan, now: Timestamp) -> rusqlite::Result<Ledger> {
         if plan.abbots.is_empty() {
             return Ok(Ledger {
@@ -123,18 +143,30 @@ impl Ledger {
         let (day, _) = plan.budget_day(now, &TimeZone::system());
         let (day, hour, at) = (stamp(day), stamp(now - HOUR), stamp(now));
         let spent = crate::spend::spent_by_label(db, &plan.book, LABEL, (&day, &hour), &at)?;
-        let mut running: BTreeMap<String, (i64, bool)> = BTreeMap::new();
+        let mut running: BTreeMap<String, (i64, Working)> = BTreeMap::new();
+        // A wake's run that asked a person, or waits, only ends its turn: it works no more.
         let mut statement = db.prepare(
-            "SELECT json_extract(tasks.labels, '$.abbot'), tasks.trigger = 'cli' FROM runs
-             JOIN tasks ON tasks.id = runs.task
+            "SELECT json_extract(tasks.labels, '$.abbot'), tasks.trigger,
+               tasks.state = 'running'
+               AND NOT EXISTS (SELECT 1 FROM asks WHERE asks.run = runs.id
+                 AND asks.answer IS NULL AND asks.withdrawn IS NULL)
+               AND NOT EXISTS (SELECT 1 FROM waits WHERE waits.run = runs.id
+                 AND waits.fired IS NULL AND waits.withdrawn IS NULL)
+               AND NOT EXISTS (SELECT 1 FROM consults WHERE consults.task = tasks.id
+                 AND consults.outcome IS NULL)
+             FROM runs JOIN tasks ON tasks.id = runs.task
              WHERE runs.ended IS NULL AND json_extract(tasks.labels, '$.abbot') IS NOT NULL",
         )?;
-        for row in statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))? {
-            let (abbot, worker): (String, bool) = row?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        for row in rows {
+            let (abbot, trigger, works): (String, String, bool) = row?;
+            let message = trigger == priory_factory::abbots::messages(&abbot);
             let entry = running.entry(abbot).or_default();
-            match worker {
-                true => entry.0 += 1,
-                false => entry.1 = true,
+            match trigger.as_str() {
+                "cli" => entry.0 += 1,
+                _ if !works => {}
+                _ if message => entry.1.message = true,
+                _ => entry.1.wake = true,
             }
         }
         let mut breakers: BTreeMap<String, Option<String>> = BTreeMap::new();
@@ -145,6 +177,19 @@ impl Ledger {
         for row in statement.query_map([&at], |row| Ok((row.get(0)?, row.get(1)?)))? {
             let (abbot, until) = row?;
             breakers.insert(abbot, until);
+        }
+        let mut messages = std::collections::BTreeSet::new();
+        let mut statement = db.prepare(
+            "SELECT json_extract(labels, '$.abbot') FROM tasks
+             WHERE state IN ('queued', 'ready') AND trigger = 'abbot-' || json_extract(labels, '$.abbot')",
+        )?;
+        for row in statement.query_map([], |row| row.get::<_, String>(0))? {
+            messages.insert(row?);
+        }
+        let mut retired = std::collections::BTreeSet::new();
+        let mut statement = db.prepare("SELECT abbot FROM abbot_states WHERE retired")?;
+        for row in statement.query_map([], |row| row.get::<_, String>(0))? {
+            retired.insert(row?);
         }
         let rate = db
             .query_row(
@@ -159,7 +204,7 @@ impl Ledger {
             .iter()
             .map(|(id, (name, caps))| {
                 let [today, hour] = spent.get(id).copied().unwrap_or_default();
-                let (running, awake) = running.get(id).copied().unwrap_or_default();
+                let (running, working) = running.get(id).copied().unwrap_or_default();
                 let standing = Standing {
                     name: name.clone(),
                     day: caps.day.map(|day| day.0),
@@ -168,7 +213,9 @@ impl Ledger {
                     today,
                     hour,
                     running,
-                    awake,
+                    working,
+                    message: messages.contains(id),
+                    retired: retired.contains(id),
                     breaker: breakers.get(id).cloned(),
                 };
                 (id.clone(), standing)
@@ -177,11 +224,18 @@ impl Ledger {
         Ok(Ledger { rate, abbots })
     }
 
-    /// Why a new task of the abbot `abbot` waits, if it does: its breaker, its `day`, or, for a
-    /// worker, its `workers`.
-    pub(crate) fn waits(&self, abbot: &str, worker: bool) -> Option<String> {
+    /// Why a new task of the abbot `abbot` waits, if it does: its breaker, its `day`, for a
+    /// worker its `workers`, for a message another wake that runs, and for a wake a message that
+    /// waits. A message waits on the breaker only until a person answers its ask.
+    pub(crate) fn waits(&self, abbot: &str, task: Task) -> Option<String> {
         let standing = self.abbots.get(abbot)?;
-        if let Some(until) = &standing.breaker {
+        let message = task == Task::Message;
+        if message && let Some(None) = &standing.breaker {
+            return Some(format!(
+                "waits: abbot {abbot} paused by its breaker; the message starts a wake once a person answers its ask"
+            ));
+        }
+        if let Some(until) = standing.breaker.as_ref().filter(|_| !message) {
             let until = match until {
                 Some(until) => format!(" until {}", local_time(until)),
                 None => ", until a person answers its ask".to_owned(),
@@ -196,7 +250,15 @@ impl Ledger {
                 standing.today
             ));
         }
-        if worker
+        if let Some(reason) = self.overlaps(abbot, task) {
+            return Some(reason);
+        }
+        if task == Task::Wake && standing.message {
+            return Some(format!(
+                "waits: abbot {abbot} has a message waiting; its wakes start after it"
+            ));
+        }
+        if task == Task::Worker
             && let Some(max) = standing.workers
             && standing.running >= i64::from(max)
         {
@@ -208,6 +270,22 @@ impl Ledger {
         None
     }
 
+    /// Why a run of the abbot's task waits for another of its wakes, if it does: a message never
+    /// runs beside a working wake, nor a wake beside a working message wake. It holds a wake that an
+    /// answer woke, too, which the caps of `waits` do not.
+    pub(crate) fn overlaps(&self, abbot: &str, task: Task) -> Option<String> {
+        let working = self.abbots.get(abbot)?.working;
+        match task {
+            Task::Message if working.wake => Some(format!(
+                "waits: abbot {abbot} is awake; the message waits for its wake to end"
+            )),
+            Task::Wake if working.message => Some(format!(
+                "waits: abbot {abbot} is answering a message; its wakes start after it"
+            )),
+            _ => None,
+        }
+    }
+
     /// The abbot's `state` and `spend`, as `priory abbots --json` and `/api/abbots/{id}` give them.
     pub(crate) fn shown(&self, abbot: &str) -> (Value, Value) {
         let Some(standing) = self.abbots.get(abbot) else {
@@ -217,7 +295,8 @@ impl Ledger {
         let state = match () {
             _ if standing.breaker.is_some() => "paused",
             _ if day.is_some_and(|day| standing.today >= day) => "capped",
-            _ if standing.awake => "awake",
+            _ if standing.working.wake || standing.working.message => "awake",
+            _ if standing.retired => "retired",
             _ => "asleep",
         };
         let round = |dollars: f64| (dollars * 10_000.0).round() / 10_000.0;
@@ -232,6 +311,21 @@ impl Ledger {
         });
         (json!(state), spend)
     }
+}
+
+/// The breaker's ask that waits on a person for the abbot `abbot`, as `{ask, task}`, else null.
+pub(crate) fn open_breaker(db: &Connection, abbot: &str) -> rusqlite::Result<Value> {
+    db.query_row(
+        "SELECT asks.id, asks.task FROM abbot_breakers
+         JOIN asks ON asks.id = abbot_breakers.ask
+         WHERE abbot_breakers.abbot = ?1 AND abbot_breakers.until IS NULL
+           AND abbot_breakers.resumed_until IS NULL
+           AND asks.answer IS NULL AND asks.withdrawn IS NULL",
+        [abbot],
+        |row| Ok(json!({ "ask": row.get::<_, i64>(0)?, "task": row.get::<_, i64>(1)? })),
+    )
+    .optional()
+    .map(|found| found.unwrap_or(Value::Null))
 }
 
 /// `at`, a stored moment, as a local `HH:MM`.
@@ -376,7 +470,8 @@ pub(crate) fn tick(
         [&at],
     )?;
     let ledger = Ledger::read(db, &plan, now)?;
-    let tx = db.transaction()?;
+    // A read that turns into a write fails at once while another connection writes.
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     ask_again(&tx)?;
     tx.execute("DELETE FROM abbot_notices", [])?;
     for (id, standing) in &ledger.abbots {
@@ -733,10 +828,63 @@ mod tests {
         let ledger = Ledger::read(&db, &plan, NOW.parse().unwrap()).unwrap();
 
         assert_eq!(
-            ledger.waits("lookout", true).as_deref(),
+            ledger.waits("lookout", Task::Worker).as_deref(),
             Some("waits: abbot lookout runs 1 workers")
         );
-        assert_eq!(ledger.waits("lookout", false), None);
+        assert_eq!(ledger.waits("lookout", Task::Wake), None);
+    }
+
+    #[test]
+    fn a_waiting_message_holds_new_wakes_and_starts_once_the_running_wake_ends() {
+        let db = crate::state::memory();
+        let plan = Plan::of(&factory(json!({})));
+        task(&db, 1, "alerts", "running");
+        task(&db, 2, "abbot-lookout", "queued");
+        db.execute(
+            "INSERT INTO runs (task, step, tmux, session) VALUES (1, 's', 'priory-1', 's')",
+            [],
+        )
+        .unwrap();
+        let waits = |task| {
+            Ledger::read(&db, &plan, NOW.parse().unwrap())
+                .unwrap()
+                .waits("lookout", task)
+        };
+        let held =
+            Some("waits: abbot lookout has a message waiting; its wakes start after it".to_owned());
+
+        assert_eq!(waits(Task::Wake), held);
+        assert!(waits(Task::Message).is_some_and(|reason| reason.contains("is awake")));
+        db.execute("UPDATE runs SET ended = 'now'", []).unwrap();
+        assert_eq!((waits(Task::Message), waits(Task::Wake)), (None, held));
+    }
+
+    #[test]
+    fn a_wake_whose_run_asked_a_person_is_not_awake_and_a_working_message_wake_holds_wakes() {
+        let db = crate::state::memory();
+        let plan = Plan::of(&factory(json!({})));
+        task(&db, 1, "alerts", "running");
+        db.execute_batch(
+            "INSERT INTO runs (id, task, step, tmux, session) VALUES (1, 1, 's', 'priory-1', 's1');
+             INSERT INTO asks (task, run, step, kind, question, options)
+               VALUES (1, 1, 's', 'agent', 'Review #7?', '[\"yes\",\"no\"]');",
+        )
+        .unwrap();
+        let read = || Ledger::read(&db, &plan, NOW.parse().unwrap()).unwrap();
+
+        assert_eq!(read().waits("lookout", Task::Message), None);
+        assert_eq!(read().shown("lookout").0, "asleep");
+        task(&db, 2, "abbot-lookout", "running");
+        db.execute(
+            "INSERT INTO runs (id, task, step, tmux, session) VALUES (2, 2, 's', 'priory-2', 's2')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            read().waits("lookout", Task::Wake).as_deref(),
+            Some("waits: abbot lookout is answering a message; its wakes start after it")
+        );
+        assert_eq!(read().shown("lookout").0, "awake");
     }
 
     #[test]
@@ -770,7 +918,7 @@ mod tests {
             (json!(2.0), json!(4.0))
         );
         assert_eq!(
-            ledger.waits("lookout", false).as_deref(),
+            ledger.waits("lookout", Task::Wake).as_deref(),
             Some(
                 "waits: abbot lookout spent $8.00 of its day cap of $4.00; its wakes and workers wait for the next budget day"
             )
@@ -803,7 +951,7 @@ mod tests {
             (state, spend["rate"].clone(), spend["day"].clone()),
             (json!("asleep"), Value::Null, Value::Null)
         );
-        assert_eq!(ledger.waits("lookout", false), None);
+        assert_eq!(ledger.waits("lookout", Task::Wake), None);
     }
 
     fn at(day: u32, hour: u32) -> String {
@@ -918,7 +1066,7 @@ mod tests {
         );
         let ledger = Ledger::read(&db, &Plan::of(&factory), NOW.parse().unwrap()).unwrap();
         assert_eq!(
-            ledger.waits("lookout", false).as_deref(),
+            ledger.waits("lookout", Task::Wake).as_deref(),
             Some("waits: abbot lookout paused by its breaker, until a person answers its ask")
         );
     }

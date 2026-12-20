@@ -1035,6 +1035,8 @@ keep-busy picker takes from a pool. Only this message creates a task. Subject: t
 | ----- | ---- | ------- |
 | `workflow` | string | The workflow the task starts |
 | `key` | string | Which events are the same work, such as `github:owner/name#42` or `linear:ENG-7` |
+| `subjects` | array of strings, optional | The tracker items the task is about, such as `linear:ENG-7`. A second request of the same workflow that shares one joins the active task, and a pool's refill after its issue left the view settles with no run when the subject's last task in that workflow ended done. Absent means no join. See [Subjects](../intake/task-requests.md#subjects) |
+| `again` | boolean, optional | True from `priory request --again`: the request was sent anew, though an earlier one had its key and text |
 | `band` | string or null | The trigger's or request's band |
 | `lane` | string or null | The trigger's or request's lane; null when `lanes.toml` derives it |
 | `trigger` | string | The trigger's name, or `cli` |
@@ -1090,6 +1092,7 @@ Otherwise it adds:
 {
   "workflow": "implement",
   "key": "github:acme/widgets#42",
+  "subjects": ["github:acme/widgets#42"],
   "band": "today",
   "lane": "core/intake",
   "trigger": "agent-label",
@@ -1292,6 +1295,7 @@ order that wins a key makes its runner the owner. Subject: the key.
 | `from` | string, optional | The runner it takes the key from, for a takeover or a gift |
 | `given` | boolean, optional | True when a person gave the task with `priory give` |
 | `ended` | boolean, optional | True when the runner's task of the key ended before the factory had runners, so the claim only marks its request as handled |
+| `subjects` | array of strings, optional | The request's `subjects`. A fresh claim loses when an earlier claim of another key, whose task has not ended, holds one of them |
 
 ```json
 {
@@ -1319,6 +1323,8 @@ key.
 | `state` | string, optional | The task's state, such as `queued`, `running`, `asleep`, `done` or `dropped`. The owner publishes it again when the state or the step changes. Every other machine shows the task in this state, and lists it as ended once it is `done`, `failed` or `dropped`. A build before it sends none |
 | `step` | string, optional | The task's step. Left out before its first |
 | `changed` | string, optional | When the task's state last changed, RFC 3339. An ended task counts as ended at this time |
+| `outcome` | string, optional | How an `ended` task ended: `done`, `failed`, `workflow` (dropped by its workflow), `person` (dropped by a person) or `moved` (dropped because another runner took its key). Ended holds only |
+| `by` | string, optional | Who decided the end: `person`, `settled` for a [settled repeat](../intake/task-requests.md#subjects), else the task's workflow and step as `<workflow>/<step>`. Ended holds only |
 
 ```json
 {
@@ -1956,6 +1962,22 @@ while its own is unread. Subject: `autopilot`.
 
 ```json
 { "until": "2026-11-25T07:00:00Z", "level": "high", "lanes": [] }
+```
+
+### `priory.abbot.set`
+
+A person retires or resumes an abbot with `priory abbot retire` or `resume`. Each runner applies
+it in log order, and the last one wins. It is recorded as `refused` when `abbot` is missing or
+empty, or `retired` is not a boolean. Subject: `abbot:<id>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `abbot` | string | The abbot's id |
+| `retired` | boolean | `true` to retire it, `false` to resume it |
+| `person` | string or null | Who ran the command |
+
+```json
+{ "abbot": "lookout", "retired": true, "person": null }
 ```
 
 ## Run grants

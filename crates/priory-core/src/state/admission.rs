@@ -107,6 +107,11 @@ pub(crate) fn admissible<'r>(
         else {
             continue;
         };
+        if admission.fresh
+            && crate::abbots::states::dropped(db, factory, admission.task, &admission.trigger)?
+        {
+            continue;
+        }
         let kept = crate::kept::of(db, admission.task)?
             .is_some_and(|kept| crate::kept::carries(factory, &kept, step));
         if kept {
