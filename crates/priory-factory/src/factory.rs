@@ -2571,7 +2571,7 @@ pub struct Workflow {
     /// The sandbox of `factory.toml` that every model step of the workflow runs its agent in.
     /// None runs agents with the person's whole user, as before.
     pub sandbox: Option<String>,
-    /// Whether the web view's and Herdr's Add controls and the Slack shortcut offer it, and
+    /// Whether the web view's Add control and the Slack shortcut offer it, and
     /// `POST /api/request` takes it. The `[request] workflow` is always requestable. `priory add`,
     /// `priory request`, the MCP `add` tool, batches and triggers start any workflow.
     #[serde(default = "on")]

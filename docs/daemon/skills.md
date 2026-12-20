@@ -158,7 +158,7 @@ tool replies with the file the caller's task sees at the time of the call.
 The desk shows one `memories` item while any candidate waits (see
 [desk.md](desk.md#memory-candidates)). A person reads the candidates and accepts or drops each with
 `priory memories` (see [memories.md](../reference/memories.md#priory-memories)), or with Accept and
-Drop on the web Desk or the Herdr Desk, beside each candidate's full text and the text it replaces.
+Drop on the web Desk, beside each candidate's full text and the text it replaces.
 
 Each verdict goes on the log, and every runner applies it as it reads it. A drop also takes the
 candidate from its own task's later runs. A candidate takes one verdict, the first in log order,

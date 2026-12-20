@@ -227,7 +227,7 @@ read a run's arguments:
 
 ### Follow-ups
 
-- The web view's and the Herdr adapter's Flows panels: show each step's skills, from a design a
+- The web view's Flows panel: show each step's skills, from a design a
   person reviewed.
 - `GET /api/flows` with the runner's kit commit, so its sources name the kit's skills.
 - Debate steps in the listing: each debater's skills.

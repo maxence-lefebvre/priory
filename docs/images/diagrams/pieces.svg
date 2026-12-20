@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 600" width="680" height="600" role="img" aria-labelledby="title desc">
   <title id="title">Priory's pieces and where they run</title>
-  <desc id="desc">Two drawings. The first shows one machine. GitHub, Linear and Slack feed the intake, which polls them and your schedules. The intake publishes on the log, herdr-bus, one SQLite file. The daemon reads the log, routes events, runs tasks and serves views. Webhooks reach the daemon directly, and it publishes them on the log. The daemon starts agents, Claude Code or Codex, each in tmux and a git worktree. Four views read the daemon's state and send answers: the web view, served over HTTP, also to a phone; the GitHub extension on a pull request's page, over HTTP; the Herdr panels, which run the priory commands; and the command line, with priory desk and priory answer. The second drawing shows several machines sharing one log: runner a and runner b each hold a daemon, its agents and its own state file, and both read and write a Postgres log that every machine reaches. A view-only machine lists every runner's asks and tasks, and runs nothing.</desc>
+  <desc id="desc">Two drawings. The first shows one machine. GitHub, Linear and Slack feed the intake, which polls them and your schedules. The intake publishes on the log, herdr-bus, one SQLite file. The daemon reads the log, routes events, runs tasks and serves views. Webhooks reach the daemon directly, and it publishes them on the log. The daemon starts agents, Claude Code or Codex, each in tmux and a git worktree. Three views read the daemon's state and send answers: the web view, served over HTTP, also to a phone; the GitHub extension on a pull request's page, over HTTP; and the command line, with priory desk and priory answer. The second drawing shows several machines sharing one log: runner a and runner b each hold a daemon, its agents and its own state file, and both read and write a Postgres log that every machine reaches. A view-only machine lists every runner's asks and tasks, and runs nothing.</desc>
   <style>
     svg { --surface: #FFFFFF; --raised: #F1F1F1; --line: #E7E7E7; --edge: #878787; --text: #161616; --text-2: #4A4A4A; --text-3: #6E6E6E; --action: #161616; --action-soft: #F1F1F1; --wait: #A84D06; --danger: #C0262D; }
     @media (prefers-color-scheme: dark) {
@@ -58,25 +58,21 @@
   <text class="mid" x="584" y="170">Claude Code or Codex,</text>
   <text class="mid" x="584" y="185">in tmux and a worktree</text>
 
-  <path class="flow" d="M408,196 V244 M94,262 V252 Q94,244 102,244 H578 Q586,244 586,252 V262 M258,244 V262 M422,244 V262"/>
+  <path class="flow" d="M408,196 V244 M120,262 V252 Q120,244 128,244 H552 Q560,244 560,252 V262 M340,244 V262"/>
   <text x="420" y="234">views read the state and send answers</text>
 
-  <rect class="box" x="20" y="262" width="148" height="76" rx="8"/>
-  <text class="t mid" x="94" y="286">Web view</text>
-  <text class="mid" x="94" y="305">served over HTTP,</text>
-  <text class="mid" x="94" y="321">also to a phone</text>
-  <rect class="box" x="184" y="262" width="148" height="76" rx="8"/>
-  <text class="t mid" x="258" y="286">GitHub extension</text>
-  <text class="mid" x="258" y="305">on a pull request's</text>
-  <text class="mid" x="258" y="321">page, over HTTP</text>
-  <rect class="box" x="348" y="262" width="148" height="76" rx="8"/>
-  <text class="t mid" x="422" y="286">Herdr panels</text>
-  <text class="mid" x="422" y="305">run the priory</text>
-  <text class="mid" x="422" y="321">commands</text>
-  <rect class="box" x="512" y="262" width="148" height="76" rx="8"/>
-  <text class="t mid" x="586" y="286">Command line</text>
-  <text class="mono mid" x="586" y="305">priory desk</text>
-  <text class="mono mid" x="586" y="321">priory answer</text>
+  <rect class="box" x="20" y="262" width="200" height="76" rx="8"/>
+  <text class="t mid" x="120" y="286">Web view</text>
+  <text class="mid" x="120" y="305">served over HTTP,</text>
+  <text class="mid" x="120" y="321">also to a phone</text>
+  <rect class="box" x="240" y="262" width="200" height="76" rx="8"/>
+  <text class="t mid" x="340" y="286">GitHub extension</text>
+  <text class="mid" x="340" y="305">on a pull request's</text>
+  <text class="mid" x="340" y="321">page, over HTTP</text>
+  <rect class="box" x="460" y="262" width="200" height="76" rx="8"/>
+  <text class="t mid" x="560" y="286">Command line</text>
+  <text class="mono mid" x="560" y="305">priory desk</text>
+  <text class="mono mid" x="560" y="321">priory answer</text>
 
   <path class="rule" d="M20,366 H660"/>
   <text class="cap" x="20" y="392">Several machines, one shared log</text>

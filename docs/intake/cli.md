@@ -90,8 +90,8 @@ It differs from the script of other sources in these ways:
   and key. A `priory request --key github:owner/name#1` keeps its own key, `github:owner/name#1`.
 - The names in `env` are copied from the shell that ran the command, not from the daemon's
   environment.
-- Only these two commands run the script. `POST /api/request`, the MCP `add` tool, the web and
-  Herdr Add controls, report picks, the Slack shortcut and `priory batch add` publish without it.
+- Only these two commands run the script. `POST /api/request`, the MCP `add` tool, the web Add
+  control, report picks, the Slack shortcut and `priory batch add` publish without it.
 - `priory intake pre cli` refuses the trigger: a request's flags are not in its source event, so no
   event rebuilds the request the script reads.
 
@@ -99,9 +99,9 @@ It differs from the script of other sources in these ways:
 
 `priory add` is the quick form of `priory request`. It takes the workflow and band from the
 factory's [`[request]`](../reference/factory.md#request) table, makes up the key, and prints it.
-`POST /api/request` does the same (see [serve.md](../reference/serve.md#writes)), and so do the
-web view's Add control and the Add action of the Herdr Desk and Queue panels.
-Those controls leave out a workflow with
+`POST /api/request` does the same (see [serve.md](../reference/serve.md#writes)), and so does the
+web view's Add control.
+That control leave out a workflow with
 [`requestable = false`](../reference/workflows.md#top-level-keys), and `POST /api/request` refuses
 it with `400`. `priory add --workflow`, `priory request` and the MCP `add` tool are not limited:
 whoever runs them names the workflow on purpose.

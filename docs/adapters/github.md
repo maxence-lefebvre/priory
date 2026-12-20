@@ -5,7 +5,7 @@ request page. On a pull request a task holds, a strip under the title shows the 
 step, and the asks that wait on you. A panel docked at the right answers those asks, says to the
 task's agent, and asks it to update its branch or resolve conflicts. A Guide tab walks you through
 the agent's review guide and asks its quiz. It is a second view host beside the
-[Herdr adapter](herdr.md).
+web view.
 
 The extension reads and writes through `priory serve`, with the same token as the web view. The
 Guide needs neither: it reads the pull request's description from GitHub. The extension's code
@@ -93,7 +93,7 @@ answers. A `401` from the daemon signs you out too.
 When a write loses its connection, the daemon may have applied it. The panel keeps the draft, says
 so, and clears the warning once a read shows the answer, or when you send again.
 
-The Ask tab shows no plan: read it in the web view or Herdr before you answer an ask that approves
+The Ask tab shows no plan: read it in the web view before you answer an ask that approves
 one. See [The plan an ask approves](../daemon/asks.md#the-plan-an-ask-approves).
 
 ## If the strip is not above the tabs

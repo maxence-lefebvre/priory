@@ -16,8 +16,6 @@ mod secrets_check;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use sha2::{Digest, Sha256};
-
 const FACTORY: &str = r#"name = "demo""#;
 
 const AGENT: &str = r#"+++
@@ -99,17 +97,7 @@ struct Outcome {
 }
 
 fn check(dir: &Path) -> Outcome {
-    let nowhere = Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-herdr");
-    check_with_herdr(dir, &nowhere)
-}
-
-fn check_with_herdr(dir: &Path, herdr: &Path) -> Outcome {
-    let output = harness::priory()
-        .arg("check")
-        .arg(dir)
-        .env("HERDR_APP_HOME", herdr)
-        .output()
-        .unwrap();
+    let output = harness::priory().arg("check").arg(dir).output().unwrap();
     Outcome {
         code: output.status.code().unwrap(),
         stdout: String::from_utf8(output.stdout).unwrap(),
