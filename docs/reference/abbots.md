@@ -105,7 +105,10 @@ its workers. They count the same priced records as `priory costs` ([spend.md](..
   daemon refuses an add from a run's process whose run it cannot find. Off Linux, where the daemon
   cannot read the process, it refuses every add from inside a run.
 - **Reserved names.** `priory check` refuses a trigger or workflow file named `abbot-...`, and the
-  factory loads without it: the prefix names abbots' journals, compactions and messages.
+  factory loads without it: the prefix names abbots' journals, compactions and messages. It also
+  refuses an abbot whose id ends with `-compact`, and loads without it, since the message trigger
+  of `x-compact` would be the compaction trigger of `x`. It refuses the abbot `order` too, and loads
+  without it, since `/api/abbots/order` is the saved order's endpoint, not that abbot's panel.
 
 ## Messages
 
@@ -120,12 +123,19 @@ its workers. They count the same priced records as `priory costs` ([spend.md](..
 - **Where it goes.** An active task keyed `abbot:<id>` takes the message: a wake that runs or sleeps
   at a model step hears it as `priory say` sends it, and one that has not started reads it in its
   first prompt. Else the request starts a wake, which reads the text as its event
-  ([routing.md](../daemon/routing.md#outcomes)).
+  ([routing.md](../daemon/routing.md#outcomes)). The task request that follows the text into an
+  active task is recorded as `coalesced`, so each message reaches the task once, as its text.
 - **Its triage.** A message is never a repeated alert, so it always runs its triage. When a message
   wake's triage ends `ignore` or `note`, Priory stores `act` instead, and its `triage` entry
   carries `triaged`, what the triage said. So a person's message always gets `act` or `ask`.
-- **While awake.** A message wake waits while another wake of its abbot runs, with the reason
-  `waits: abbot <id> is awake; the message waits for its wake to end`.
+- **While awake.** A wake works while its task is `running` and its run holds no open ask, wait
+  or consult. A message wake waits while another wake of its abbot works, with the reason
+  `waits: abbot <id> is awake; the message waits for its wake to end`. A wake that waits on a
+  person's ask holds no message, so the message gets an answer while the ask stays open. While a
+  message wake is queued or `ready`, no other wake of its abbot starts, with the reason
+  `waits: abbot <id> has a message waiting; its wakes start after it`. While it works, no other
+  wake starts or resumes, with the reason `waits: abbot <id> is answering a message; its wakes
+  start after it`.
 - **While paused.** A message wake waits while the breaker's ask is unanswered, with the reason
   `waits: abbot <id> paused by its breaker; the message starts a wake once a person answers its
   ask`. Once a person answers, even `stay paused until`, it starts. The abbot's `wake` and `day`
@@ -137,15 +147,21 @@ its workers. They count the same priced records as `priory costs` ([spend.md](..
   ([events.md](events.md#prioryabbotset)). Every runner applies it in log order and keeps it in its
   state file, so it outlives a restart. From then on, a task request of any of the abbot's
   triggers is recorded as `retired` and starts no task, its schedules included. Its message
-  trigger still starts a wake. Wakes and workers already queued or running carry on, and the
-  journal is kept.
+  trigger still starts a wake. A wake that its request queued before the retire is dropped
+  when it would start, with the reason `retired: abbot <id> is retired`. Wakes already running
+  carry on, and the journal is kept.
+- **Workers.** Only a message wake of a retired abbot starts workers. `priory add` from any other
+  wake's pane is refused with `add refused: retired: abbot <id> is retired; only its message wakes
+  start workers`, and a worker such a wake queued before the retire is dropped when it would
+  start, with the same reason.
 - **Compaction.** The daily compaction is one of its triggers, so it stops too: a retired abbot
   costs nothing. A message wake still reads at most 10,000 tokens of the journal, and the first
   compaction after a resume covers every entry since the last digest.
 - **Resume.** `priory abbot resume ID` publishes `priory.abbot.set` with `retired` false, and its
   triggers start tasks again.
 - **The state.** `state` reads `paused` while its breaker holds it, `capped` past its `day`,
-  `awake` while a wake runs, `retired` once retired, else `asleep`.
+  `awake` while a wake works, `retired` once retired, else `asleep`. An abbot whose only wakes
+  wait on asks reads `asleep`.
 
 ## What an abbot changes
 
@@ -213,6 +229,7 @@ burn = "0.5%/h"                       # over any hour, past which its breaker tr
 | `` `avatar` is <path>, which is not a regular file `` | The file is a FIFO, a device or a folder |
 | `` `avatar` is <path>, which is neither a PNG nor an SVG `` | The file starts with neither the PNG signature nor an `<svg` element |
 | `` the abbot's id `<id>` is not lowercase letters, digits and hyphens `` | The file's name has another character |
+| `` the abbot id `order` names the endpoint `/api/abbots/order`, so its panel could not load: rename the file `` | The file is `abbots/order.toml` |
 | `` `caps.workers` is 0: give at least 1, or leave it out `` | `workers = 0` |
 | `` `caps` counts dollars, which prices.toml turns tokens into: add prices.toml `` | `wake`, `day` or `burn` is set and the factory has no `prices.toml` |
 | `` `caps.<key>` is a percent of the week, which needs a seven-day reading: add `[caps.usage.seven_day]` to factory.toml, or give dollars `` | `day` or `burn` is a percent and `factory.toml` has no seven-day usage cap |

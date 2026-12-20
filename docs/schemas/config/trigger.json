@@ -546,6 +546,13 @@
       "description": "The event that starts a task, such as `issues.labeled`; depends on `source`.",
       "type": "string"
     },
+    "owner": {
+      "description": "The `[intake] github_tokens` entry whose token a `pull_request.review_requested` trigger\nsearches with; the reviewer's own entry when unset.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "pool": {
       "description": "The pool of `keep-busy.toml` its matching events fill, in place of requesting a task at once.",
       "type": [

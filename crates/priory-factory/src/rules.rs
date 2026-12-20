@@ -756,6 +756,7 @@ would turn the overlap hold off: set `overlap = false` instead"
         }
     }
     check_github_tokens(factory, &mut problems);
+    crate::review_tokens::check(factory, &mut problems);
     // `cli` is priory-intake's `request::TRIGGER`, which this crate cannot name.
     if let Some(cli) = factory.triggers.get("cli")
         && cli.value.decision.is_some()
@@ -920,6 +921,7 @@ would turn the overlap hold off: set `overlap = false` instead"
         for (field, set, what) in [
             ("reviewer", trigger.value.reviewer.is_some(), "a `reviewer`"),
             ("teams", trigger.value.teams.is_some(), "`teams`"),
+            ("owner", trigger.value.owner.is_some(), "an `owner`"),
         ] {
             if !reviews && set {
                 problems.push(problem(
@@ -2578,7 +2580,7 @@ fn check_schedule(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) {
     }
 }
 
-const REVIEW_REQUESTED: &str = "pull_request.review_requested";
+pub(crate) const REVIEW_REQUESTED: &str = "pull_request.review_requested";
 
 /// The comments and reviews on a pull request a GitHub trigger can start a task from.
 pub const FEEDBACK: [&str; 3] = [
@@ -2658,7 +2660,7 @@ fn recipe_problem(guards: &crate::guard::Guards, name: &str, recipe: &Recipe) ->
     }
     let command = recipe.command();
     let hit = guards
-        .hits("Bash", Some(&command), &|_, _| None)
+        .hits("Bash", Some(&command), &|_, _| None, &|_| None)
         .into_iter()
         .next()?;
     Some(format!(
@@ -2679,10 +2681,29 @@ fn check_github_tokens(factory: &Factory, problems: &mut Vec<Problem>) {
             format!(
                 "`[intake] github_tokens.{owner}` is `{variable}`: an environment variable name, such as `GH_TOKEN_ACME`"
             )
+        } else if crate::factory::GH_TOKEN_VARIABLES.contains(&variable.as_str()) {
+            format!(
+                "`[intake] github_tokens.{owner}` is `{variable}`, which `gh` reads for every call: name a variable of its own, such as `GH_TOKEN_ACME`"
+            )
         } else {
             continue;
         };
         problems.push(problem(settings, settings.lines.field("intake"), message));
+    }
+    let owners: Vec<&String> = settings.value.intake.github_tokens.keys().collect();
+    for (index, owner) in owners.iter().enumerate() {
+        if let Some(first) = owners[..index]
+            .iter()
+            .find(|other| other.eq_ignore_ascii_case(owner))
+        {
+            problems.push(problem(
+                settings,
+                settings.lines.field("intake"),
+                format!(
+                    "`[intake] github_tokens` names `{first}` and `{owner}`, which differ only in case: GitHub owners match without case, so keep one"
+                ),
+            ));
+        }
     }
     if let Some(host) = &settings.value.intake.host
         && !host_name(host)

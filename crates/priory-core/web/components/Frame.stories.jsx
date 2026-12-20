@@ -1,4 +1,4 @@
-import { Framed, seedAvatar } from "../.storybook/framed.jsx";
+import { Framed, seedAvatar, seedOrder } from "../.storybook/framed.jsx";
 import { AVATAR_SVG, RAIL } from "../pages/abbot-fixtures.js";
 
 export default {
@@ -13,6 +13,17 @@ export const ThreeAbbots = {
     seed: (cache) => {
       seedAvatar(cache, RAIL[0].avatar, AVATAR_SVG);
       seedAvatar(cache, RAIL[1].avatar, "not an image");
+    },
+  },
+};
+
+/** The rail in the order the person saved: Scribe first, then Bonjour, then Lookout. */
+export const AbbotsInSavedOrder = {
+  render: () => <Framed href="/abbots/scribe" abbots={RAIL}><div className="list page" /></Framed>,
+  parameters: {
+    seed: (cache) => {
+      seedAvatar(cache, RAIL[0].avatar, AVATAR_SVG);
+      seedOrder(cache, ["scribe", "bonjour", "lookout"]);
     },
   },
 };

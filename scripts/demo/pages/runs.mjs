@@ -1,6 +1,6 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/runs", "/api/desk /api/runs"],
+  ["/runs", "/api/abbots/order /api/desk /api/runs"],
 ];
 
 // A refresh, a failed read or a lost connection keeps the very row elements.

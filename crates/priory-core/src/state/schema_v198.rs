@@ -96,6 +96,39 @@ pub(super) const SCHEMA_203: &str = "CREATE TABLE IF NOT EXISTS abbot_states (
 PRAGMA user_version = 203;
 ";
 
+// The tracker items each task here and each runner's claim is about, with the claim's workflow,
+// and how and when each claim's task ended, so a second request of one subject and workflow joins
+// or settles under any key.
+pub(super) const SCHEMA_204: &str = "CREATE TABLE IF NOT EXISTS task_subjects (
+  task    INTEGER NOT NULL,
+  subject TEXT NOT NULL,
+  PRIMARY KEY (task, subject)
+);
+CREATE INDEX IF NOT EXISTS task_subjects_by_subject ON task_subjects (subject);
+CREATE TABLE IF NOT EXISTS claim_subjects (
+  key      TEXT NOT NULL,
+  subject  TEXT NOT NULL,
+  workflow TEXT,
+  PRIMARY KEY (key, subject)
+);
+CREATE INDEX IF NOT EXISTS claim_subjects_by_subject ON claim_subjects (subject);
+CREATE TABLE IF NOT EXISTS claim_ends (
+  key        TEXT PRIMARY KEY,
+  outcome    TEXT NOT NULL,
+  decided_by TEXT,
+  ended      TEXT
+);
+PRAGMA user_version = 204;
+";
+
+// The order each person keeps the abbots in, as a JSON list of ids.
+pub(super) const SCHEMA_205: &str = "CREATE TABLE IF NOT EXISTS abbot_orders (
+  person TEXT PRIMARY KEY,
+  ids    TEXT NOT NULL
+);
+PRAGMA user_version = 205;
+";
+
 // A journal entry moves the revision, so an open page hears an abbot's note or a person's message.
-pub(super) const SCHEMA_204: &str =
-    concat!(bumps!("journal_entries"), "PRAGMA user_version = 204;\n");
+pub(super) const SCHEMA_206: &str =
+    concat!(bumps!("journal_entries"), "PRAGMA user_version = 206;\n");

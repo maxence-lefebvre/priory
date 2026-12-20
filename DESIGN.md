@@ -1568,6 +1568,17 @@ or the task, as the Desk's rows do. Each abbot has an item on the rail under the
 its face and its name, and a row under More on a phone. Its pages are at most 960 px wide, like
 the task page.
 
+- **Order**: the person's own, saved on the server for every device, so each of them draws the
+  same rail and More list. A new abbot joins at the end, in factory order.
+  - On the rail, a press held 150 ms and then moved lifts an abbot, and it follows the pointer with
+    `--shadow-sheet` and a `--line` edge. A 2 px `--action` line shows where it lands. Releasing
+    saves at once, and Escape puts it back. A release with no move opens the abbot, however
+    long the press.
+  - Alt+Up and Alt+Down move the focused abbot one place. Plain arrow keys keep moving the focus.
+    The live region says "NAME moved to position N of M."
+  - On a phone, More's Abbots list has a caption head, "Abbots", with an "Edit order" ghost
+    button. It turns each row's chevron into up and down buttons, 44 px each, labelled "Move NAME
+    up" and "Move NAME down". The first row's up and the last row's down are disabled. "Done" saves.
 - **Face**: the avatar, 40 px on the page and 24 px on the rail, in a square with `--radius-md`.
   The image comes through the token's fetch, since an `img` request carries no token. A missing
   or unread avatar draws the name's first letter on `--raised`.
@@ -1708,6 +1719,7 @@ every duration is zero, so each change below happens in place.
 | A button's request runs | The pressed button keeps its label at full strength, and the others turn `--text-3` with `--dur-1`. After `--busy-delay` the pressed button shows a turning ring, so a quick request shows none. The other cells of its row dim to 55%. |
 | The person reads, releases or marks done a Desk row | The focus moves to the next row, else the previous row, else the Desk heading. The row folds away with `--dur-2` and `--ease-in` as they press, since the live read can drop it before the answer lands. It stays folded and takes no press until a read no longer lists it, and comes back with its note if the request fails. A row a read still lists after 10 s comes back with a note that says so. A table row fades instead. |
 | A refresh adds a row to the Desk | The row's background fades from `--action-soft` over `--dur-wash`. Only a view drawn for a second washes its new rows, so a first draw, a page change or a switch of views washes nothing. |
+| The person lifts or drops an abbot on the rail | It lifts with `--dur-2` and `--ease-out`, and settles into its place with the same. With reduced motion it jumps to its place. |
 | A Queue section opens | Its chevron turns 90° with `--dur-1`, and its body fades in and drops 4 px with `--dur-2`. It closes at once. |
 | A count changes, the page changes, or a row leaves because someone else acted | No motion. |
 

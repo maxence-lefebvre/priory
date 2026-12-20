@@ -1296,6 +1296,14 @@ pub struct Sweep {
     pub reclaim: Option<u64>,
 }
 
+/// The variables `gh` reads a token from, which no `[intake] github_tokens` entry may name.
+pub const GH_TOKEN_VARIABLES: [&str; 4] = [
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+];
+
 /// `[intake]`: how the intake treats a failing poll.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -2101,6 +2109,9 @@ pub struct Trigger {
     pub reviewer: Option<String>,
     /// The GitHub teams, as `org/team`, whose review requests start tasks for `reviewer` too.
     pub teams: Option<Vec<String>>,
+    /// The `[intake] github_tokens` entry whose token a `pull_request.review_requested` trigger
+    /// searches with; the reviewer's own entry when unset.
+    pub owner: Option<String>,
     /// The saved Linear view a `linear.view` trigger reads: its id, or the slug id ending its URL.
     pub view: Option<String>,
     /// The Linear project a `linear.project` trigger reads: its UUID or its slug id.

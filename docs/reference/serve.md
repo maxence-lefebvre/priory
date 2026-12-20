@@ -50,6 +50,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/journals/{trigger}?before=SEQ&kind=KIND` | `priory journal read --trigger NAME --json` | a page of the trigger's entries, newest first. See [Journals](#journals) |
 | `/api/journals/{trigger}/documents` | `priory journal get --trigger NAME --json` | the trigger's documents, without their bodies. See [Journals](#journals) |
 | `/api/journals/{trigger}/documents/{name}` | `priory journal get NAME --trigger NAME --json` | one document with its body. See [Journals](#journals) |
+| `/api/abbots/order` | | `order`: the abbot ids `me` saved, in their order. See [Abbot order](#abbot-order) |
 | `/api/abbots/{id}` | `priory abbots --json` | one abbot with what needs you, what it closed and its automations. See [Abbots](#abbots) |
 | `/api/abbots/{id}/avatar` | | the abbot's avatar, a PNG or an SVG. See [Abbots](#abbots) |
 | `/api/evidence/{id}` | | the evidence item's file. See [Evidence](#evidence) |
@@ -80,6 +81,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `POST /api/todos` | `priory todo add TEXT [--band B] [--due TIME]` | See [Writes](#writes) |
 | `POST /api/todos/{id}/done` | `priory todo done ID` | See [Writes](#writes) |
 | `POST /api/seen` | `priory seen --at TIME` | See [Writes](#writes) |
+| `POST /api/abbots/order` | | `{"ok": ...}`. See [Abbot order](#abbot-order) |
 | `POST /api/autopilot/off` | `priory autopilot off` | `{"ok", "untold"}`. See [Writes](#writes) |
 | `POST /api/push/subscribe`, `POST /api/push/unsubscribe` | | See [Notifications](#notifications) |
 | `POST /api/batches/{id}/edit` | `priory batch edit ID --expected N ...` | as above |
@@ -1090,6 +1092,21 @@ An item of an abbot is a task with the label `abbot=<id>`. Each automation has:
 `image/svg+xml`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src
 'none'; style-src 'unsafe-inline'; sandbox`, so an SVG runs no script, even opened alone. It
 returns `404` when the abbot has no avatar, or when the file grew past 64 KB after `priory check`.
+
+### Abbot order
+
+The rail and the phone's More page draw the abbots in the order the person saved, so every device
+shows the same order. The state database keeps one list of ids for `me`.
+
+| Endpoint | Body | Answer |
+| -------- | ---- | ------ |
+| `GET /api/abbots/order` | | `{"order": [ids]}`: the saved ids the factory still has, in their order, or `[]` |
+| `POST /api/abbots/order` | `{"order": [ids]}`, a list of abbot ids | `{"ok": "me saved the abbots' order"}`. It drops ids the factory has no abbot for and repeats, then replaces the saved list. A body that is not a list of strings, or has another field, gets `400` |
+
+The write goes through the daemon, as every write does: with none listening it gets `503`. A
+[view-only daemon](../daemon/runners.md#a-machine-that-only-views) takes it too, and keeps its own
+order. The view sorts the abbots by the list and puts each abbot the
+list lacks after them, in factory order.
 
 ## Views
 

@@ -617,7 +617,9 @@ fn route(
             None => Reply::error(503, "no key yet: start `priory daemon` once to make it"),
         };
     }
-    if Write::of(path).is_some() || Typing::of(path).is_some() {
+    // The abbots' order is read and written on one path.
+    let written = Write::of(path).is_some_and(|write| !matches!(write, Write::AbbotOrder));
+    if written || Typing::of(path).is_some() {
         return Reply {
             headers: Cow::Borrowed("Allow: POST\r\n"),
             ..Reply::error(405, "only POST is served")
@@ -661,6 +663,9 @@ fn route(
     }
     if let Some(id) = path.strip_prefix("/api/evidence/") {
         return evidence(db, home, id);
+    }
+    if matches!(Write::of(path), Some(Write::AbbotOrder)) {
+        return abbots_order(db, served);
     }
     if let Some(id) = path.strip_prefix("/api/abbots/") {
         return abbot(db, home, served, id);
@@ -912,6 +917,36 @@ fn abbot_say(served: &Served, remote: &Remote, id: &str, body: &[u8]) -> Reply {
     }
 }
 
+/// `POST /api/abbots/order`'s body: the abbot ids in the order the person keeps them.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OrderBody {
+    order: Vec<String>,
+}
+
+/// The line that saves `me`'s abbots in `body`'s order, with the ids the factory lacks and the
+/// repeats dropped.
+fn abbot_order(served: &Served, body: &[u8]) -> Result<String, Reply> {
+    let body: OrderBody =
+        serde_json::from_slice(body).map_err(|error| Reply::error(400, &error.to_string()))?;
+    let order = crate::abbots::order::Order {
+        person: listing::ME.to_owned(),
+        ids: crate::abbots::order::known(body.order, |id| served.abbots.knows(id)),
+    };
+    Ok(line(&crate::abbots::order::Line { abbot_order: order }))
+}
+
+/// `GET /api/abbots/order`: the ids `me` saved that the factory still has, `[]` for none.
+fn abbots_order(db: &Connection, served: &Served) -> Reply {
+    match crate::abbots::order::get(db, listing::ME) {
+        Ok(ids) => {
+            let order = crate::abbots::order::known(ids, |id| served.abbots.knows(id));
+            Reply::json(200, serde_json::json!({ "order": order }).to_string())
+        }
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
 /// Every batch, or the one `which` names, as `priory batch show --json` prints it.
 /// `GET /api/runs/{id}/screen`: the run's screen, read by at most `SNAPSHOTS` requests at once.
 fn terminal(db: &Connection, served: &Served, run: &str, query: &str) -> Reply {
@@ -1000,6 +1035,8 @@ enum Write<'a> {
     Memory(&'a str, bool),
     /// A person's message to an abbot, by its id.
     AbbotSay(&'a str),
+    /// The order a person keeps the abbots in.
+    AbbotOrder,
 }
 
 impl<'a> Write<'a> {
@@ -1019,6 +1056,7 @@ impl<'a> Write<'a> {
             "/api/unsubscribe" => return Some(Write::Unfollow),
             "/api/todos" => return Some(Write::TodoAdd),
             "/api/seen" => return Some(Write::Seen),
+            "/api/abbots/order" => return Some(Write::AbbotOrder),
             "/api/autopilot/off" => return Some(Write::AutopilotOff),
             _ => {}
         }
@@ -1296,7 +1334,11 @@ fn write(
     if let Write::AbbotSay(id) = write {
         return abbot_say(served, remote, id, request.body);
     }
-    let (line, sent) = match write_line(db, &write, request.body, &served.opted_out) {
+    let line = match write {
+        Write::AbbotOrder => abbot_order(served, request.body).map(|line| (line, Sent::Nothing)),
+        _ => write_line(db, &write, request.body, &served.opted_out),
+    };
+    let (line, sent) = match line {
         Ok(line) => line,
         Err(reply) => return reply,
     };
@@ -1931,6 +1973,7 @@ fn write_line(
         }
         Write::Memory(..) => unreachable!("write publishes a memory verdict on the log itself"),
         Write::AbbotSay(_) => unreachable!("write publishes an abbot's message on the log itself"),
+        Write::AbbotOrder => unreachable!("write checks the abbots' order against the factory"),
         Write::Move(task) => {
             let body: MoveBody = serde_json::from_slice(body).map_err(bad)?;
             let place = match (body.top, body.before, body.after) {

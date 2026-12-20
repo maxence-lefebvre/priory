@@ -2,6 +2,7 @@
 //! person, its items closed in the last 7 days, and its automations.
 
 pub(crate) mod caps;
+pub mod order;
 pub use caps::UNPRICED;
 pub(crate) mod states;
 pub(crate) mod wakes;
@@ -106,6 +107,11 @@ impl Abbots {
 
     /// The abbot `id`'s avatar bytes and content type, checked again on this read, or none without
     /// an avatar, or why the file no longer passes.
+    /// Whether the factory has an abbot `id`.
+    pub fn knows(&self, id: &str) -> bool {
+        self.0.contains_key(id)
+    }
+
     pub fn avatar(&self, id: &str) -> Option<Result<(Vec<u8>, &'static str), String>> {
         let avatar = self.0.get(id)?.avatar.as_ref()?;
         Some(read_avatar(&self.1, avatar))

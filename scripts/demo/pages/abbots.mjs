@@ -1,6 +1,6 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/abbots/lookout", "/api/abbots/lookout /api/desk"],
+  ["/abbots/lookout", "/api/abbots/lookout /api/abbots/order /api/desk"],
 ];
 
 const PANEL = 'document.querySelector("#app .abbot .scroll")';

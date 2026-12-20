@@ -119,9 +119,7 @@ impl<'f> Checks<'f> {
                 Scope::Trigger(_) | Scope::Lane(_) => Wait::own(reason),
             }));
         }
-        if start.new_work
-            && let Some(reason) = self.abbot_waits(db, start)?
-        {
+        if let Some(reason) = self.abbot_waits(db, start)? {
             return Ok(Some(Wait::own(reason)));
         }
         if let Some(reason) = crate::plan_usage::waits(&self.usage, start.harness) {
@@ -141,7 +139,8 @@ impl<'f> Checks<'f> {
         Ok(checking().map(Wait::factory))
     }
 
-    /// Why a new task of an abbot waits for its abbot's caps, if it does.
+    /// Why a task of an abbot waits for its abbot's caps, when it is new work, or for another of
+    /// its wakes that works.
     fn abbot_waits(&self, db: &Connection, start: &Start) -> rusqlite::Result<Option<String>> {
         let abbot = match start.who {
             Who::Picked(labels) => labels.get(priory_factory::abbots::LABEL).cloned(),
@@ -157,7 +156,10 @@ impl<'f> Checks<'f> {
             trigger if trigger == priory_factory::abbots::messages(abbot) => Task::Message,
             _ => Task::Wake,
         };
-        Ok(abbot.and_then(|abbot| self.abbots.waits(&abbot, task(&abbot))))
+        Ok(abbot.and_then(|abbot| match start.new_work {
+            true => self.abbots.waits(&abbot, task(&abbot)),
+            false => self.abbots.overlaps(&abbot, task(&abbot)),
+        }))
     }
 
     /// Why a wake of `task` into its kept process waits, if it does: a spend cap, a usage cap for

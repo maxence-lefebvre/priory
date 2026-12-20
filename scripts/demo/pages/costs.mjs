@@ -1,6 +1,6 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/costs", "/api/attention /api/costs?by=workflow /api/desk"],
+  ["/costs", "/api/abbots/order /api/attention /api/costs?by=workflow /api/desk"],
 ];
 
 const PICK = (by) => `(() => { const pick = document.querySelector("#costs-split select"); pick.value = "${by}"; pick.dispatchEvent(new Event("change", { bubbles: true })); })()`;

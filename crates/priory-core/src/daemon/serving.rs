@@ -446,7 +446,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         let head = |worktree: &Path, branch: &str| runtime::kept_head(&home, worktree, branch);
         crate::autopilot::tick(&mut db, &trace, &head)?;
         start_answers(&mut db, &trace, &home, &mut commands)?;
-        commands = run_commands(&mut db, &trace, &home, commands)?;
+        run_commands(&mut db, &trace, &home, &mut commands)?;
         // A teardown that ended lets the sweep remove its worktree now, not a sweep later.
         if crate::recipe::tick(&mut db, &trace, &home, &mut recipes)? {
             swept = None;
