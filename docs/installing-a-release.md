@@ -93,7 +93,7 @@ It prints the version you installed.
 
 ## What a release holds
 
-Each release also holds `priory-herdr.tar.gz`, the [Herdr adapter](adapters/herdr.md),
+Each release also holds `priory-herdr.tar.gz`, the [Herdr commands](adapters/herdr.md) `attach` and `deliver`,
 `priory-github-extension.zip`, the [GitHub extension](adapters/github.md), and
 `priory-claude-plugin.tar.gz`, the [Claude Code plugin](adapters/claude-plugin.md).
 

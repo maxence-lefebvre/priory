@@ -58,7 +58,7 @@ Choices the later slices made, each the smallest one the note allowed:
 2. **A weight counts only under `fair = "lane"`.** Under `fair = "trigger"`, every trigger has
    weight 1. A trigger's own `weight` waits for a factory that needs it.
 3. **The desk line joins the spend caps' list.** The desk's `caps` field already reaches
-   `priory desk`, the web desk and the Herdr desk, so the line needs no new UI.
+   `priory desk` and the web desk, so the line needs no new UI.
 4. **The bulk verbs select by lane only, in one transaction.** `move --lane` takes `--band` and
    `--top`, and `hold --lane` takes `--reason` and `--until`. `release --lane` undoes a bulk hold.
    None of them touches a running task. A `--trigger` selector, the other hold conditions and the

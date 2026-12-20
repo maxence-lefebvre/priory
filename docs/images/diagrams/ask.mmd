@@ -7,7 +7,7 @@ sequenceDiagram
   participant P as A person
   A->>D: calls ask: a question, options, a recommendation
   Note over A: The turn ends. The task sleeps, with no process.
-  D->>P: the desk lists the ask: in the web view, Herdr and priory desk
+  D->>P: the desk lists the ask: in the web view and priory desk
   opt Or snooze it first
     P->>D: snoozes the ask, say for an hour
     D->>P: back on the desk when the time is up

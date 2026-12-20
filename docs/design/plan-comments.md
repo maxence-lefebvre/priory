@@ -114,8 +114,7 @@ Built. See [asks.md](../daemon/asks.md#comments-on-a-plan).
 2. Half built. `priory answer --comment FILE:LINES TEXT` is built: see
    [cli.md](../reference/cli.md). Its comments ride inside the answer, local or through the log, so
    the answer and its comments apply in one transaction, and a refused comment refuses the answer.
-   `FILE` may be the end of the part's path, such as `.priory/plan.md`, or `summary`. Not built:
-   comments in the Herdr Asks panel.
+   `FILE` may be the end of the part's path, such as `.priory/plan.md`, or `summary`.
 3. Not built. The GitHub extension shows comments on a plan ask.
 4. Built: see [tools.md](../reference/tools.md). The block numbers each comment, and any later
    result of the task takes `replies`, an object of comment numbers mapped to replies. A plan the

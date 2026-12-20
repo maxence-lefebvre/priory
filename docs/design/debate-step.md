@@ -274,7 +274,7 @@ Tests, through the CLI with the fake harness the daemon tests use, scripted to c
    cannot resume starts fresh. The transcript and the trace do not record roles yet.
 4. Not built. A debate on an agent's ask: a trigger routes eligible asks to a debate in place of a
    lead, under the same limits as `hands-off`.
-5. Not built. The transcript on the web and Herdr task pages as a two-column exchange, from a
+5. Not built. The transcript on the web task page as a two-column exchange, from a
    reviewed design.
 
 ## Open questions

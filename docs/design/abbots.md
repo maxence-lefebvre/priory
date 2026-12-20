@@ -308,8 +308,6 @@ The first version's standing task, shared session and per-trigger journals are d
    replies, the person's messages, its open asks and the message box, which updates as journal
    entries move the state's revision. `GET /api/abbots/{id}` serves `state_since`,
    `state_until`, `workers` and `wakes`, priced by the spend book the caps count with.
-   Later: the Herdr sidebar's Abbots list, left out while removing the Herdr view mods is
-   proposed.
 6. **Projects.** `[projects]`, the project label and journal, the plan document and its daily wake.
 7. **The lead as an abbot.**
 
