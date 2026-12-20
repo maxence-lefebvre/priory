@@ -5,6 +5,7 @@
 mod activity;
 pub(crate) mod caps;
 pub mod order;
+pub(crate) mod projects;
 pub use caps::UNPRICED;
 pub(crate) mod states;
 pub(crate) mod wakes;
@@ -36,6 +37,7 @@ pub struct Abbot {
     /// The avatar's path in the factory folder, when it is set and was valid at load.
     avatar: Option<PathBuf>,
     triggers: Vec<(String, Trigger)>,
+    projects: BTreeMap<String, priory_factory::abbots::projects::Project>,
 }
 
 /// Every abbot of a factory, by id, and the factory folder their avatars sit in.
@@ -66,6 +68,7 @@ impl Abbots {
                 agent: abbot.agent.clone(),
                 avatar,
                 triggers,
+                projects: abbot.projects.clone(),
             };
             (id.clone(), shown)
         });
@@ -180,7 +183,15 @@ impl Abbots {
                 "journal": journal(db, &priory_factory::abbots::journal(id))?,
             }));
         }
-        let status = match crate::runners::local_consumer(db)?.1 {
+        let viewing = crate::runners::local_consumer(db)?.1;
+        let mut projects = projects::shown(db, ledger, id, &abbot.projects, now)?;
+        // A project's running workers count from this machine's tasks, which a view-only one lacks.
+        if viewing {
+            for project in projects.as_array_mut().into_iter().flatten() {
+                project["workers"]["running"] = Value::Null;
+            }
+        }
+        let status = match viewing {
             true => None,
             false => Some(self.local(db, ledger, id, now)?),
         };
@@ -205,6 +216,7 @@ impl Abbots {
             "closed": closed,
             "closed_count": closed_count,
             "automations": automations,
+            "projects": projects,
         })))
     }
 

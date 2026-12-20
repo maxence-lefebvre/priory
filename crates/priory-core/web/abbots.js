@@ -207,3 +207,14 @@ export function pressPhase(phase, event, distance = 0) {
   if (phase === "lifted" || distance <= SLOP) return phase;
   return phase === "armed" ? "lifted" : null;
 }
+
+/** A project tab's count, progress bar and status line, from `GET /api/abbots/{id}`'s `projects`. */
+export function projectView(project) {
+  const plan = project.progress;
+  const progress = plan ? { ...plan, percent: plan.planned ? Math.round((plan.done / plan.planned) * 100) : 0, name: `${plan.done} of ${plan.planned} issues done` } : null;
+  const { running, max } = project.workers ?? {};
+  const workers = running == null ? null : max == null ? `${running} ${running === 1 ? "worker" : "workers"} running.` : `${running} of ${max} workers running.`;
+  const wake = project.next_wake ? `Next wake at ${clock(project.next_wake)}.` : null;
+  const empty = plan ? (project.next.length ? null : "Every planned issue is done.") : project.plan_text ? null : "No plan yet. Its daily wake writes one.";
+  return { count: plan ? `${plan.done}/${plan.planned}` : project.plan_text ? null : "no plan", progress, line: [workers, wake].filter(Boolean).join(" "), empty };
+}

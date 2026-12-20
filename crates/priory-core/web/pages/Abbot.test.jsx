@@ -16,12 +16,12 @@ const { More } = await import("./More.jsx");
 const { cache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { abbot } = await import("../reads/abbots.js");
-const { conversation, entersSend, fromLine, keepView, keptView, meter, noteText, stateLine, wakeLine, withoutOptions } = await import("../abbots.js");
+const { projectView, conversation, entersSend, fromLine, keepView, keptView, meter, noteText, stateLine, wakeLine, withoutOptions } = await import("../abbots.js");
 const { chat } = await import("../chat.js");
 const { keyOf } = await import("../queries.js");
 const { roved } = await import("../components/Segmented.jsx");
 
-const { FULL, EMPTY, SAID, SAID_OBJECT, HEARD, LISTED, ASLEEP, NEAR_CAP, PAUSED, BUSY, VIEW_ONLY } = await import("./abbot-fixtures.js");
+const { FULL, EMPTY, SAID, SAID_OBJECT, HEARD, LISTED, ASLEEP, NEAR_CAP, PAUSED, BUSY, VIEW_ONLY, CHIEF, PROJECTS } = await import("./abbot-fixtures.js");
 const { journalEntries } = await import("../reads/journals.js");
 
 const page = (entries) => ({ pages: [{ entries, next: null }], pageParams: [null] });
@@ -280,4 +280,35 @@ test("the state line says until when a capped or stay-paused abbot waits, and si
   assert.equal(meter(null), null, "a view-only machine has no spend");
   assert.equal(wakeLine({ at: at.toISOString(), source: null, trigger: "linear" }), "06:00, linear", "a trigger the abbot does not own names no source");
   assert.match(meter({ today: 0, day: 1, hour: 0, burn: null, unpriced: true }).unpriced, /percent caps hold nothing/);
+});
+
+test("a chief of staff's control room puts Needs you first, then a tab per project with the first one's goal, progress and next issues", (t) => {
+  kept.clear();
+  const html = draw(t, CHIEF);
+  assert.ok(html.indexOf("Needs you</h2>") < html.indexOf('role="tablist" aria-label="Projects"'), html);
+  assert.match(html, /aria-selected="true" tabindex="0"[^>]*>Admin redesign<span class="num">3\/8<\/span>/);
+  assert.match(html, /aria-selected="false" tabindex="-1"[^>]*>Billing export<\/button>/, "a plan in words has no count");
+  assert.match(html, />Docs site<span class="num">no plan<\/span>/);
+  assert.match(html, /The new admin shell behind a flag by January 15\./);
+  assert.match(html, /aria-valuenow="38" aria-label="3 of 8 issues done"/);
+  assert.match(html, /1 of 2 workers running\. Next wake at \d\d:\d\d\./);
+  assert.match(html, /<span class="mono">ENG-42<\/span><span>Move the users table to the new grid<\/span>/);
+  assert.match(html, /href="\/journals\/abbot-bonjour\.admin">Open the journal/);
+  assert.doesNotMatch(html, /<img src=x/, "an issue's title renders as text");
+});
+
+test("an abbot with no projects draws no tabs", (t) => {
+  kept.clear();
+  assert.doesNotMatch(draw(t, FULL), /aria-label="Projects"/);
+  assert.doesNotMatch(draw(t, { ...FULL, projects: [] }), /aria-label="Projects"/);
+});
+
+test("a project's view says what its plan holds, or that it has none", () => {
+  const [admin, billing, docs] = PROJECTS;
+  assert.equal(projectView(admin).progress.name, "3 of 8 issues done");
+  assert.deepEqual([projectView(billing).count, projectView(billing).empty], [null, null]);
+  assert.equal(projectView(docs).empty, "No plan yet. Its daily wake writes one.");
+  assert.match(projectView(docs).line, /^0 workers running\. Next wake at/);
+  assert.equal(projectView({ ...admin, next: [], progress: { done: 8, planned: 8 } }).empty, "Every planned issue is done.");
+  assert.equal(projectView({ ...admin, workers: { running: null, max: 2 }, next_wake: null }).line, "");
 });

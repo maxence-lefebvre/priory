@@ -46,6 +46,7 @@ pub(crate) struct Ledger {
     /// When the next budget day starts, which a `day` cap waits for.
     day_ends: Timestamp,
     abbots: BTreeMap<String, Standing>,
+    pub(super) projects: super::projects::Slots,
 }
 
 struct Standing {
@@ -108,6 +109,7 @@ pub struct Plan {
     abbots: BTreeMap<String, (String, priory_factory::abbots::caps::Caps)>,
     day_starts: Option<jiff::civil::Time>,
     book: Book,
+    projects: super::projects::Caps,
 }
 
 impl Plan {
@@ -125,6 +127,7 @@ impl Plan {
                 .get(&PlanWindow::SevenDay)
                 .and_then(|cap| cap.day_starts),
             book: Book::new(factory),
+            projects: super::projects::Caps::of(factory),
         }
     }
 
@@ -160,6 +163,7 @@ impl Ledger {
                 rate: None,
                 day_ends: now,
                 abbots: BTreeMap::new(),
+                projects: Default::default(),
             });
         }
         let (day, day_ends) = plan.budget_day(now, &TimeZone::system());
@@ -259,10 +263,12 @@ impl Ledger {
                 (id.clone(), standing)
             })
             .collect();
+        let projects = super::projects::Slots::read(db, &plan.projects)?;
         Ok(Ledger {
             rate,
             day_ends,
             abbots,
+            projects,
         })
     }
 

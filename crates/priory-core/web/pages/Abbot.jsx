@@ -19,6 +19,7 @@ import { chat, draftTo, retry, sendTo } from "../chat.js";
 import { abbot as abbotRead } from "../reads/abbots.js";
 import { decoded } from "../pages.js";
 import { taskHref, taskLabel } from "../tasks.js";
+import { Projects } from "./AbbotProjects.jsx";
 import { AskRow, CardOptions } from "./Asks.jsx";
 import { ItemRow } from "./Desk.jsx";
 import { listClass, usePlace } from "./place.js";
@@ -121,6 +122,7 @@ const Control = memo(function Control({ panel }) {
         return ask ? <AskRow key={`ask-${ask.id}`} ask={ask} /> : <ItemRow key={`${item.kind}-${item.id}`} item={{ ...item, what: withoutOptions(item.what) }} tasks={tasks} revision={revision} />;
       })}</div>
         : <p className="empty">Nothing needs you. Its asks and stopped items land here.</p>}
+      <Projects projects={panel.projects} />
       {panel.workers === null && panel.wakes === null ? <p className="empty">{ELSEWHERE}</p> : <>
         <Workers workers={panel.workers ?? []} from={panel.from} />
         <Wakes wakes={panel.wakes ?? []} journal={panel.journal} from={panel.from} />

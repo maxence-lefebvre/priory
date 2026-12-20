@@ -503,3 +503,50 @@ fn a_view_only_machine_gives_no_abbot_state_spend_workers_or_wakes() {
         assert_eq!(panel[key], Value::Null, "{key}: {panel}");
     }
 }
+
+#[test]
+fn an_abbots_read_lists_each_project_with_its_plans_progress_and_next_issues() {
+    let setup = with_abbot("abbots-projects");
+    let project = "\n[caps]\nworkers = 2\n\n[projects.admin]\nname = \"Admin redesign\"\nsource = { label = \"team=admin\" }\ngoal = \"The new admin shell.\"\nworkers = 1\nwake_at = \"08:30\"\n";
+    fs::write(
+        setup.dir.join("factory/abbots/bonjour.toml"),
+        format!("{BONJOUR}{project}"),
+    )
+    .unwrap();
+    setup.seed();
+    let plan = json!({ "issues": [
+        { "id": "ENG-1", "title": "Shell", "done": true },
+        { "id": "ENG-2", "title": "Users table", "waits": "ENG-1 merges" },
+    ]})
+    .to_string();
+    let db = setup.db();
+    db.execute(
+        "INSERT INTO journal_documents (trigger, name, id, body, task, runner, written, seq)
+         VALUES ('abbot-bonjour.admin', 'plan', 'd1', ?1, 'schedule:abbot-bonjour.admin', 'a', '2026-11-20T08:31:00Z', 1)",
+        [plan],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE tasks SET labels = '{\"abbot\":\"bonjour\",\"project\":\"admin\"}', state = 'running', trigger = 'cli' WHERE id = 1",
+        [],
+    )
+    .unwrap();
+
+    let abbots = setup.json_at(
+        "2026-11-20T09:00:00Z",
+        &["abbots", &setup.factory(), "--json"],
+    );
+
+    let admin = &abbots["abbots"][0]["projects"][0];
+    assert_eq!(admin["key"], "admin", "{admin}");
+    assert_eq!(admin["goal"], "The new admin shell.");
+    assert_eq!(admin["source"], json!({ "label": "team=admin" }));
+    assert_eq!(admin["progress"], json!({ "done": 1, "planned": 2 }));
+    assert_eq!(
+        admin["next"],
+        json!([{ "id": "ENG-2", "title": "Users table", "waits": "ENG-1 merges" }])
+    );
+    assert_eq!(admin["workers"], json!({ "running": 1, "max": 1 }));
+    assert_eq!(admin["journal"], "abbot-bonjour.admin");
+    assert!(admin["next_wake"].is_string(), "{admin}");
+}
