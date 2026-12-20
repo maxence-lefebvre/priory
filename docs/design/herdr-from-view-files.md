@@ -1,19 +1,16 @@
 # Herdr from view files
 
-This page explains how R8.6 could work: "A second view host, such as a Herdr layout, renders the
-same view files as an adapter." It holds the model, the first code slice with its tests, the slices
+This page explained how R8.6 could work with Herdr: "A second view host renders the same view files
+as an adapter." It holds the model, the first code slice with its tests, the slices
 after it, and the open questions with a recommendation for each.
 
-Status: built. The first slice and all three later slices are on main, each with its open
-question's recommendation taken: [herdr-panels.md](../reference/herdr-panels.md#the-layout)
-describes the layout, [installing-the-herdr-adapter.md](../installing-the-herdr-adapter.md#1-install-the-mods-and-layouts)
-the layout per view, and [When the views change](../installing-the-herdr-adapter.md#when-the-views-change)
-the Priory bar's offer to regenerate. The first slice differs from the
-tables below: a map in `layout.js` puts narrow panels in asides and wide ones in center tabs, and a
-view's nesting only orders them. `adapters/herdr/layout` prints the layout, and only `install`
-writes it. The later slices differ too: `default` keeps `priory.json`, not `priory-default.json`,
-so its layout name and `keys.json` bindings stay. The Priory bar regenerates with Herdr's file API
-and the installed `priory.json` as the frame, since a copied mod has no `install` to run.
+Status: removed. Every slice was built, then removed on 2026-12-18: the web view does the Herdr
+panels' job, and keeping 12 mods in step with each web view and endpoint change cost more than they
+gave. Priory no longer ships the mods, the layout generator or `install`, and `priory check` no
+longer warns about a stale layout. R8.6 still asks for a second view host. This note stays as the
+record of the design, and its paths name files that are gone.
+[Remove an earlier install](../installing-the-herdr-adapter.md#remove-an-earlier-install) says how
+to clean up a Herdr that had them.
 
 ## What existed when this note was written
 
@@ -149,12 +146,12 @@ Tests:
 
 1. Built. Mods for `tasks`, `runs` and `inbox`, each from a design board first, as AGENTS.md asks
    for UI work. Each one replaces a `priory-elsewhere` block
-   ([herdr-panels.md](../reference/herdr-panels.md#the-tasks-panel)).
+   (the former Herdr panels reference).
 2. Built. Every view, not only `default`: one layout per view, `priory-<view>.json`, so Herdr's
-   layout picker offers each ([installing-the-herdr-adapter.md](../installing-the-herdr-adapter.md#1-install-the-mods-and-layouts)).
+   layout picker offers each (the former install guide).
 3. Built. Regenerate when the views change: `priory-tabs` compares the views' JSON with the one it
    generated from at start, and offers to regenerate
-   ([installing-the-herdr-adapter.md](../installing-the-herdr-adapter.md#when-the-views-change)).
+   (the former install guide).
 
 ## Open questions
 

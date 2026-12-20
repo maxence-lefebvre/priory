@@ -305,8 +305,7 @@ The first version's standing task, shared session and per-trigger journals are d
 5. **The panel.** Partly built: the Control room's Needs you, Closed and Watching, the state
    under the header, and the Conversation: its `note` replies, the person's messages, its open
    asks and the message box, which updates as journal entries move the state's revision. The
-   budget meter, workers, wakes and the Herdr sidebar's Abbots list wait for the slices that
-   serve them.
+   budget meter, workers and wakes wait for the slices that serve them.
 6. **Projects.** `[projects]`, the project label and journal, the plan document and its daily wake.
 7. **The lead as an abbot.**
 

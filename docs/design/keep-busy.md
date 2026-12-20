@@ -388,7 +388,7 @@ before writing.
 - `priory desk` prints one line while the picker has items and no headroom, and one per skipped
   pool:
   `keep busy: 14 items wait in 2 pools; idle: review limit, lane core/intake has 5 pull requests waiting`.
-  `--json` carries them as `keep_busy`. The web view and the Herdr Desk show it as the spend caps'
+  `--json` carries them as `keep_busy`. The web view shows it as the spend caps'
   banner is shown.
 - `priory pools` lists each pool with its items in pick order, each item's skip reason if any, and
   the item the picker takes next. `--json` and `GET /api/pools` return the same.

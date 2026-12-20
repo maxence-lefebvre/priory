@@ -102,7 +102,7 @@ The view sets two attributes on `<html>`:
   next-thing card, option buttons, the answer bar's buttons, the Answer capsule, sheets and theme
   cards. `--radius-sm` (4 px) for tags, key hints and facet chips. Progress and stage bars take
   `--radius-sm` too. `--radius-full` only for dots and radios, never for a button, a chip or a
-  bar. `--radius-tile` (8 px) is the Herdr pane tile's. Rows have no radius.
+  bar. `--radius-tile` (8 px) is a pane tile's, as the GitHub extension draws it. Rows have no radius.
 - **Elevation:** hairlines (`--line`) separate. Only sheets and menus (`--shadow-sheet`) cast a
   shadow. The Answer capsule floats with a 1 px ring in `--bg` instead. A sheet on a phone sits
   over `--scrim`, which dims and disables everything behind it.
@@ -187,11 +187,11 @@ The view sets two attributes on `<html>`:
 | `--emph`, `--on-emph`, `--on-emph-2`        | solid ink: the active saved view, the current workflow step, an armed command option |
 | `--action`, `--on-action`                   | primary buttons, the Answer capsule, the recommended option's outline  |
 | `--action-soft`, `--action-text`            | selected rows, set facet chips, links, ghost buttons, the focus ring   |
-| `--wait`, `--on-wait`                       | what waits on a person: the ask tile in a Herdr pane, stripes in charts |
+| `--wait`, `--on-wait`                       | what waits on a person: the ask tile in a pane, stripes in charts |
 | `--count`                                   | the desk's ask count, the Desk count on the tab bar and rail, the ask icon and the `ask` state word |
-| `--badge`, `--on-badge`                     | the Desk badge in a Herdr pane                                         |
-| `--tile-live`, `--tile-warn`, `--tile-danger`, `--tile-ok`, `--tile-hold`, `--tile-muted` | chart and stage bar fills, and Herdr pane tiles |
-| `--on-tile`, `--on-tile-live`               | the danger button's text, and the icon on a Herdr pane tile            |
+| `--badge`, `--on-badge`                     | the Desk badge in a pane                                               |
+| `--tile-live`, `--tile-warn`, `--tile-danger`, `--tile-ok`, `--tile-hold`, `--tile-muted` | chart and stage bar fills, and pane tiles |
+| `--on-tile`, `--on-tile-live`               | the danger button's text, and the icon on a pane tile                  |
 | `--warn-text`, `--danger-text`, `--ok-text` | reasons and state words in text                                        |
 | `--term-bg`, `--term-fg`, `--term-dim`      | the terminal, dark in every theme and mode                             |
 | `--term-black`, `--term-red`, `--term-green`, `--term-yellow`, `--term-blue`, `--term-magenta`, `--term-cyan`, `--term-white` | the terminal's eight SGR colours, dark in every theme and mode |
@@ -283,8 +283,7 @@ and the rubric red `--count`.
 - **The mark** is a closed book with a P cut out of its cover and its ribbon hanging out, the
   ribbon marking the page where a person is needed. It is provisional. [`design/logo/`](design/logo/) holds the files and their
   rules: clear space, minimum sizes and colors.
-- **Where the mark appears:** the favicon, the PWA and home screen icons, the README header and
-  the Priory row of the Herdr sidebar. The view's top bar keeps the factory name in the display
+- **Where the mark appears:** the favicon, the PWA and home screen icons, the README header. The view's top bar keeps the factory name in the display
   role and shows no mark.
 - **Flat or two-tone:** below 24 px, and in Ink, the mark is flat in the row's text color. From
   24 px, the book takes `--text` and the ribbon `--action`. The favicon alone drops the P, whose
@@ -360,7 +359,7 @@ If the daemon reports a state not in these tables, show it as a muted tile with 
 the `circle-help` icon. Add it here in the same change that adds it to the daemon.
 
 Each role's fill in each theme, light / dark, from
-[`design/tokens/themes.css`](design/tokens/themes.css). The web view and the Herdr panes draw
+[`design/tokens/themes.css`](design/tokens/themes.css). The web view and the GitHub extension draw
 these only in charts, the stage bar and the danger button, never in a tile. The table leaves
 Graphite out; `themes.css` holds its values.
 
@@ -475,12 +474,12 @@ The desk is the "Needs me" view. It lists, top to bottom:
    [memory candidates](#memory-candidates) row names the candidates instead and opens their
    review list; on wide screens its Recommends column holds a Review button. A
    batch row stands for its entries' held rows. On the phone list, its title and counts are the
-   main line and the `Next: ...` sentence a caption below; the wide table and the Herdr Desk keep the
+   main line and the `Next: ...` sentence a caption below; the wide table keeps the
    line whole, as board 3 shows. Its key opens the [batch page](#batch-page-and-lane-graph). A held task's row carries a
    Release button in `.btn secondary`, which sends the revision the page drew
    (`POST /api/tasks/{id}/release`).
    A refused action keeps the row and shows why under it, in the row's note.
-7. **Up next**: a strip with the next 3 runs, queued or scheduled, as in the Herdr Queue panel.
+7. **Up next**: a strip with the next 3 runs, queued or scheduled.
    Each line shows when, the task and why, and opens the task. A queued task waiting for its place
    shows "now, when a runner has room"; one with its own wait reason shows "now" and that reason. With none, a
    plain sentence with no strip says "Nothing is queued or scheduled to run next." An "Open the
@@ -653,7 +652,7 @@ mark**, "with lead", in the lead's name:
 
 - **Rows** (Desk, Asks list): a `.tag` beside "Command" on line 1, or after the question in the
   wide table. It shrinks with an ellipsis when the row is narrow. The next thing's card shows the
-  mark as a line in `--action-text` under the question. In Herdr it is a line of text. An answered
+  mark as a line in `--action-text` under the question. An answered
   or withdrawn ask has no mark.
 - **Ask detail**: under the question, a line in `--action-text`, with the `corner-down-right` icon
   on the web: "lead is answering. You can still answer first: the first answer stands." The options stay enabled.
@@ -707,8 +706,8 @@ for a decision. Every ask has its own URL, such as `/asks/42`.
    An untitled ask uses its question when that is one line of at most 80 characters. Otherwise
    the heading is "ENG-212 asks at approve-pr", or the question's first sentence for an ask with
    no task, cut at a word to about 80 characters with an ellipsis. A long agent question never
-   fills the heading, so the options stay in view. Rows, the Desk's next thing, a task's open
-   asks and the Herdr panels use the same heading.
+   fills the heading, so the options stay in view. Rows, the Desk's next thing and a task's open
+   asks use the same heading.
    When the task came from an issue, the issue's title follows on the line below, in
    `--type-small` and `--text-2`, unless the heading already says it.
 4. **Recommendation**, with no box: "Recommended: Merge." in `--text` at 600, the agent's reason
@@ -1365,9 +1364,7 @@ The **lane graph** draws a plan, in the batch page and in a go ask.
 
 ### Reports panel
 
-The web view's `/reports`: the report written last, as the Herdr [Bonjour](#bonjour) panel shows
-it. Both use one view model, so sections, picks and threads read the same in both. On a phone it
-sits under More.
+The web view's `/reports`: the report written last. On a phone it sits under More.
 
 - **Toolbar**: above the scroll region, older and newer arrows around the report's date, then Next
   pick, which scrolls to the next pick to agree and focuses its first option, and a `search` button.
@@ -1402,7 +1399,11 @@ sits under More.
   "Pick all recommended" button and its count, disabled at 0 or while the section's batch waits.
   While it waits, a `--raised` strip under the chips says `Picking the recommended option on 9 rows
   in Sentry` with a secondary "Undo all 9"; each row in it says "With the batch" under its control.
-- **Threads** follow the Bonjour rules, with Reply and Resolve as ghost buttons in the card. A
+- **Threads** sit under their row, indented to the row's text, oldest first. An open thread is a
+  `--surface` card: each comment's author in `--text-2` weight 600 and its time in `--text-3`, on
+  one caption line, then its text in `--type-small`; replies follow in the same card. Reply and
+  Resolve are ghost buttons in the card. A resolved thread folds to one `--text-3` caption line, a
+  `check` in `--ok-text`, "Resolved: " and its text, with Reopen. A
   row's threads fold behind a disclosure, `message-text` and "2 comments", which opens them with
   the row's Comment button after them; an open comment field keeps it open. A row with an id and
   no thread ends with a Comment ghost button, on the newest report only: an older one takes replies. It opens the comment field under the row, with
@@ -1704,8 +1705,7 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
   300 ms, then skeleton blocks on `--raised` in its own shape: a list's rows, or Costs's tiles,
   chart and lines, with "Loading costs…" under them. Sentences with the one verb
   "Loading" stay where a page loads a part: "Loading task 7…", "Loading the flows…". A list that
-  loads its older rows ends with "Loading older runs…". The terminal says "Loading the screen…",
-  and Herdr's panels say the same as the web. The ask's plan says "Reading the plan of revision 2
+  loads its older rows ends with "Loading older runs…". The terminal says "Loading the screen…". The ask's plan says "Reading the plan of revision 2
   before you answer.", since it gates the answer. Never a full-page spinner. A list that has data
   keeps it while it refreshes.
 - **Error**: where it failed, why, and how to fix it, with a "Retry" button. A first load that
@@ -1818,74 +1818,18 @@ every duration is zero, so each change below happens in place.
 - A notification carries one line a stranger could read on the lock screen: the ask's title, or a
   task's key and state. Never a brief, plan, option, command or answer.
 
-## Herdr adapter
+## Panes
 
-Priory's panels also ship as Herdr mods (R8.6). A mod renders natively with gpui-kit, in a pane
-beside other panes, with a fine pointer. It keeps this file's structure, tokens, state tiles, copy
-and ask rules. This section lists only what differs, and the panels the adapter ships: Desk, Asks,
-Queue, Bonjour, Costs, Flows, Task, Inbox, Tasks and Runs, and the usage line. Bonjour is also the web view's Reports panel. [`docs/adapters/herdr.md`](docs/adapters/herdr.md) explains where
-the adapter lives and how it reads and acts, and [`docs/reference/herdr-panels.md`](docs/reference/herdr-panels.md) lists the data each panel needs. The approved boards are in
-`~/shared/priory-round-6/` on the author's machine.
+A host that draws Priory in a pane beside other content, such as the GitHub extension, keeps this
+file's structure, tokens, state tiles, copy and ask rules, and takes the `--pane-*` tokens from
+[`design/tokens/structure.css`](design/tokens/structure.css): rows of at least `--pane-row` (52 px)
+with a `--pane-tile` (24 px) tile, views and chips `--pane-chip` (28 px) tall, options
+`--pane-option` (40 px) tall, the question in `--type-pane-question` (18 / 24), the desk count in
+`--type-pane-count` (40 / 1), and buttons at `--control-fine`. Every pane should work at
+`--pane-narrow` (420 px). Below `--pane-split` (720 px) a selected row opens its detail in place,
+under the row. From `--pane-split`, the list and the detail sit side by side.
 
-### What differs from the web view
-
-- **Density.** A pane takes the `--pane-*` tokens from
-  [`design/tokens/structure.css`](design/tokens/structure.css): rows of at least `--pane-row`
-  (52 px) with a `--pane-tile` (24 px) tile, views and chips `--pane-chip` (28 px) tall, options
-  `--pane-option` (40 px) tall, the question in `--type-pane-question` (18 / 24), the desk count in
-  `--type-pane-count` (40 / 1), and buttons at `--control-fine`.
-- **Width.** An aside opens at 360 px and narrows to 280 px at least. Every panel should work at
-  `--pane-narrow` (420 px), which is wider than both: see the open question on Herdr asides. Below
-  `--pane-split` (720 px) a selected row opens its detail in place, under the row. From
-  `--pane-split`, the list and the detail sit side by side.
-- **Selection.** A selected row takes the `--action-soft` fill on its own rounded surface. It has
-  no 3 px leading bar: gpui-kit's design guide forbids leading-edge selection bars.
-- **Motion.** Herdr animates opacity, size and position with its own `.transition()` and named
-  easings, and follows the system's reduce-motion setting. It cannot animate a popup opening or
-  closing, a color, or an element that leaves. So a pressed button turns its ring at once, with no
-  `--busy-delay`, while the other buttons dim with `--dur-1`. A row whose Read or Done the person
-  pressed fades to 55% with `--dur-2` until the next read drops it. `MOTION` in
-  `adapters/herdr/lib/tokens.js` holds the durations.
-- **Placement.** Each view gets its own layout, and the default layout follows the `default`
-  view. Narrow panels open as asides and wide ones as tabs in the center, and the Priory bar shows
-  one button per aside and per center tab. When the view files change, the bar posts one notice,
-  "The view files changed", whose click regenerates the layouts. The Task panel and an Asks panel the view
-  lacks open as tabs in the center.
-- **Navigation.** Herdr owns tabs and panes, so a panel has no tab bar, rail or Answer capsule.
-  `Enter` opens the selected row.
-- **Add.** The Desk and Queue panels open [Add](#add) as a card under their header, not as a
-  sheet: the field with Add and close buttons, then a dropdown each for workflow, band
-  and lane, with a line that says what happened. Each dropdown is the facet chips' popover, at most
-  320 px tall and wide, and its first row clears the pick. The focus stays on the list and the arrow
-  keys move its highlight on `--raised`. Names truncate, at 160 px in the closed dropdown. `N` opens it.
-- **Overlays.** The answer sheet becomes a popover from the answer bar's "3 options". Secondary
-  commands sit in a menu, opened by a `more-horizontal` button, and in a context menu. No command
-  appears only on hover.
-- **Stacks.** A Desk or Queue row shows `3 PRs` in `--text-2` after its state, and the wide Desk
-  table under the row's text. The Asks PR section draws each stack row's state in words, with no
-  tile.
-- **The armed option** counts its 4 s down with a bar that drains under its label, instead of a
-  ring.
-- **Pointer.** Buttons keep the arrow cursor. Only links that leave Priory take the pointing hand.
-- **Mode.** A mod draws with Priory's tokens, not Herdr's theme. The adapter resolves each
-  `light-dark()` pair from Herdr's appearance.
-- **Theme.** A panel draws the theme that `priory.theme` in Herdr's `settings.json` names, and
-  Graphite when it names none. Its state tiles are stroke icons with no fill, as in the web view,
-  drawn by `stateTile` in `adapters/herdr/lib/ui.js`.
-- **Fonts.** gpui-kit loads no font file: a mod names a family, and the machine must have it
-  installed. Without it, Herdr falls back to its own UI font. Install Instrument Sans on the
-  machine that runs Herdr to see Graphite's type.
-- **Markdown.** Herdr's `TextView` drops `<br>`, so `markdownHtml` in `lib/priory.js` draws each
-  line of a paragraph as its own paragraph, a check list's boxes as characters, and a link
-  without its host. The Bonjour panel draws a row's text, meta and comments with it.
-
-gpui-kit lacks `light-dark()`, conic gradients, repeating stripes, `position: sticky`, container
-queries and a line clamp with an ellipsis. So the answer bar and section chips sit outside the
-scroll region, the open ask's trace bar is solid `--wait`, and a panel picks its layout from its
-measured width. Check in a real mod whether variable font widths work; if not, the wide cuts of
-Mona Sans need static font files.
-
-### Snooze
+## Snooze
 
 A person can snooze any ask or Desk item. Snoozing hides the item for a while; the agent keeps
 waiting, and the daemon does nothing different.
@@ -1901,246 +1845,13 @@ waiting, and the daemon does nothing different.
   new failure. The row then shows the `rotate-ccw` icon and "Back early: new revision 2" in
   `--action-text`.
 
-### Desk
-
-The calm count, then the one next thing, then the explorer list.
-
-1. **Count** in `--type-pane-count`, as the web desk's: "2 asks need you. Oldest waits 42 min. 1
-   stopped. 2 snoozed. 3 events reached no task in 24 h. 2 events no agent read. 1 request a script
-   dropped in 24 h." Each of the last three sentences shows only when its count is above zero. The Unrouted view is the [Inbox](#inbox) panel.
-2. **The next thing**: a card on `--surface` with the desk's `next`: an alarm or the ask that ranks
-   first, why it ranks first, its recommendation, and the buttons Answer… (primary, for an ask),
-   Open task, Attach and Snooze 1 h. Answer… opens the
-   ask in the Asks panel, so a person answers in one place. Open task opens the [Task](#task)
-   panel; Attach opens the live run's terminal.
-3. **Saved views**: Needs me, Running, Asleep, Snoozed and All.
-4. The pause, intake and spend cap banners, then Asks, Notes, Stopped, To-dos and Later, as on
-   the web desk. A note's row shows its title on one line, as plain text, and Read. It has the
-   pointer cursor. A click anywhere on the row but Read, or `Enter`, opens the note in a popup
-   overlay, 420 by 480 px, with its title, key and age, its paragraphs, Open task and Read. The
-   popup takes the focus, so `Esc` closes it. Its Read reads "Reading…" until priory answers and
-   closes the popup on success, or keeps it open with why. A note read anywhere else closes the
-   popup once it leaves the desk. `R` reads the selected note. The memories row's detail
-   lists each candidate as on the web's [memory candidates](#memory-candidates) page, with a Current
-   text button instead of the disclosure, and an armed Accept that reads "Press again to accept".
-   A routed ask shows the
-   [routed mark](#routed-ask) under its question, and in the next thing's card. A selected
-   to-do's detail offers Done.
-From 1024 px the count, next thing, banner and Up next form a 440 px column; the rest is
-the wide table with Recommends and the key hint bar (`J` `K`, `Enter`, `S`, `R`, `?`).
-
-### Asks
-
-Every ask, with the web's ask detail fitted to the pane.
-
-- Saved views: Open, Snoozed, Answered and All. Facet chips: Command, Lane, Band, Risk and Task,
-  and Runner when the asks name runners.
-- [Another runner's ask](#another-runners-ask) shows its runner tag, "last seen", Sent or refused
-  lines and the note as on the web. It offers no snooze, Open task or Attach to task. The Desk
-  shows the same tag and lines, and offers no snooze on it.
-- A routed ask shows the [routed mark](#routed-ask) as a tag in its row and as a line under the
-  question in its detail. An answered row and the history say who answered.
-- The detail keeps the web's order: context line, History line, heading, recommendation with what happens next,
-  options with keys `1` to `9`, write an answer, then the section chips Why, Brief, Plan, PR,
-  Trace and History. An ask that approves a plan leads with Plan, and waits for it as on the web.
-- Once the options scroll out of view, the sticky answer bar shows "3 options", the recommended
-  option and the overflow menu.
-- On an ask that belongs to a task, the overflow menu offers Open task, which opens the
-  [Task](#task) panel, and Attach to task.
-
-### Queue
-
-What runs next and why.
-
-- **Up next**: a strip with the next 3 runs, queued or scheduled. Each line shows when ("now, on
-  room", "about 11:50", "08:30 Fri"), the task or schedule, and why. It opens the task.
-- Then Running, the bands in order (Blocker, Now, Today, Later, or the factory's names), Held with
-  each hold's reason, and Last day, folded.
-- Each waiting row shows its position in its band and why it has not started, in its role's text
-  color. A task with its own wait reason, such as "Waits for its claim to reach the log.", says
-  that reason, in its row and in Up next, where "on room" is left out. A grip in a fixed trailing lane, and `Shift J` and `Shift K`, reorder a band.
-- An opened row offers Move…, Hold… and Cancel…, and Open task.
-
-### Bonjour
-
-The morning dossier.
-
-- A toolbar with the date and older and newer arrows, "n of m agreed" with a progress bar, Next
-  pick and search.
-- The greeting in the display role, then the report's sections **in the order the factory gives
-  them**. The panel knows no section by name. Each section has a title, an optional count and
-  rows; a row may carry a pick.
-- In Herdr a section draws its first 15 rows, then a secondary "Show 140 more rows" button that
-  draws the rest. Past the 15, the selected row, a row being picked, a row with a notice and a row
-  with threads still show. A search with text and the Picks view draw every row.
-- A pick row is one block on the panel's background, `--action-soft` when selected: its tile, key
-  and text on one line, its meta on one truncated line, full when selected, and its control on the
-  right, wrapping under the text in a narrow pane. A `check` marks the chosen option only; the
-  recommended option is underlined, as GPUI draws no dotted line. An agreed pick folds to one line
-  with Change. A pick row's threads show only while it is selected; until then its Comment button
-  reads "2 comments" and selects it.
-- A section with a pick draws the web's section chips and Pick all recommended as `--type-caption`
-  chips, and its batch strip on `--raised` with Undo all.
-- From 1024 px a 200 px list of the sections, with counts and "Picks", sits on the left. Below,
-  the same list becomes section chips under the toolbar.
-- **Threads** sit under their row, indented to the row's text, oldest first. An open thread is a
-  `--surface` card: each comment's author in `--text-2` weight 600 and its time in `--text-3`, on
-  one caption line, then its text in `--type-small`; replies follow in the same card. Reply and
-  Resolve close the card. A resolved thread folds to one `--text-3` caption line, a `check` in
-  `--ok-text`, "Resolved: " and its text, with Reopen.
-- The selected row, when it has an id, ends with the comment field and a Comment button. A pick
-  card, which a press does not select, shows a Comment button that selects it. Reply
-  turns the button into Reply, with "Replying in thread 3" above the field and Cancel beside it.
-  A refused comment says why under the row in `--warn-text`. While the field has focus it keeps
-  every letter; Escape returns to the panel.
-
-### Costs
-
-The web's [Costs panel](#costs-panel).
-
-- From 1024 px Costs and Attention sit side by side. Below, Costs and Attention chips in the
-  header pick one, as saved views do.
-- The Split by `select` becomes a row of chips, `workflow` to `lane`, beside the split's title.
-- The day chart and each task's bar are drawn with elements, not SVG. The week line is a dashed
-  `--text-3` edge before this week's first bar. Waiting on you keeps its `--wait` stripes.
-- Loading reads "Loading costs…", with no skeleton.
-- Scores follow the split as the web's do. From 600 px they are rows of columns, the scorer in
-  mono and the pass rate in weight 600. Below, each row stacks, as on the web. With no cost, the
-  split chips sit beside the scores' title.
-
-### Usage line
-
-One 30 px line docked at the bottom of every layout, right of Herdr's status line, on `--bar` with a
-`--line` top edge, in UI text at 12 px, as Herdr's own status line. The approved board is
-`~/shared/priory-usage/board.png` on the author's machine.
-
-- **Line.** "Priory" in weight 600, then "$12.40 today of $40", "$171.20 this week of $200",
-  "2 held at a cap" and "Claude 7d 43%", split by `--text-3` dots. Without a factory cap, a spend
-  stands alone; with no held task or no Over9k file, its part is left out. A figure takes
-  `--warn-text` at 80% of its cap or limit and `--danger-text` once reached, else `--text-2`.
-- **Narrow.** Below 520 px the line drops cents and Claude's figure: "$12 of $40 today",
-  "$171 of $200 wk", "2 held". It never cuts a number.
-- **Detail.** A click opens a 380 px popup on `--surface`: Spend caps, each with its label, its
-  spend against the cap and a 6 px bar on `--raised`, filled `--text-2`, `--tile-warn` from 80%
-  and `--tile-danger` once reached, with "Reached: new runs wait for the next day" in
-  `--danger-text`; then "This week by workflow" with each workflow in mono and its cost; then
-  "Held at a cap", each task's key in mono `--action-text` and the cap it reached, which opens the
-  task; then Claude's 7-day limit as a bar with when it resets. Hairlines separate the sections.
-
-### Flows
-
-The web's [Flows panel](#flows-panel).
-
-- Nodes and edges paint with gpui-kit paths in the web's shapes, dashes, weights and colors, scaled
-  to the pane, at most 560 px wide.
-- gpui-kit turns no text, so a lane's outcome sits upright beside its lane, clipped to 10
-  characters, and the drawing keeps 76 px on its right for it.
-- "Steps as text" is a button that shows or hides the list under the drawing. "Read again" in the
-  header reads the flows again.
-- The history always takes the web's stacked layout, since gpui-kit draws no table: the step and
-  "Caught 4", then the Judged wrong and Landed wrong lines in caption `--text-2`, each step under a
-  hairline.
-
-### Task
-
-The web's [task detail](#task-detail-and-workflow-grid), cut to what a pane reads, as a tab in the
-center stack. Open task on the Desk, in Queue and in the Asks overflow menu, and an Up next line,
-open it.
-
-- A 44 px header with the task's tile at 18 px, its key in mono, its state word in its role's text
-  color, and Attach as a secondary button at the right.
-- The title in `--type-pane-question`, then the workflow, step, lane and band in `--text-2`, then
-  the reason in its role's text color.
-- Asks lists open asks first, then answered ones newest first. An answered ask's 18 px tile is
-  its answerer's icon in `--text-2`, as on the web's Answered asks, with the age at the right and
-  "Answered after by session 7f3c2a, medium" as its caption. An auto answer adds its three
-  confidence bars and the word, its rationale in a bordered `--surface` box, and "The first answer
-  stands. Say to the agent to change course." An autopilot answer does too, with "Until the agent
-  gets it, priory answer replaces it. After that, say to the agent.", or for a plan "To change
-  course, cancel the task, then revive it at the plan's step."
-- Asks, Pull request, Inbox and History, each a caption heading with its count, then rows with an
-  18 px tile and a `--type-small` line over a `--text-3` caption, split by hairlines. Inbox lists
-  the latest 20 events routed to the task, newest first, with the web's tiles and wording and the
-  time in the caption: "kept, still queued · 11:50". History lists the last 10 runs, newest first.
-- With no task opened: "Open a task from the Desk to see it here." While it reads: "Loading task
-  7…"
-- Under each History run, one row per scorer with the run's latest score: its 18 px verdict tile,
-  the scorer in mono, the verdict word in its role's text color, and the reason in a `--text-2`
-  caption, under a hairline.
-- The actions, Say, Progress and the workflow grid stay on the web page for now.
-
-### Inbox
-
-The web's [Unrouted events](#unrouted-events) page, as a tab in the center stack.
-
-- A 44 px header with "Inbox" and the Unrouted chip with its count, selected, since it is the one
-  saved view.
-- Each group is a `--surface` card: the resource in mono and its count, then a button with its
-  task's 24 px tile, "task 12", its state and key, which opens the [Task](#task) panel. Then its
-  5 newest events, each its type in weight 600, subject and time on one line, and its first line in
-  `--text-2` under them.
-- The route button sits at the end of the card. Revive and Request a task act on the first press,
-  as the Desk's buttons do: Request a task adds the task with the group's text and its task's
-  workflow, with no Add card, since that text names the resource the new task must own.
-- The verb's sentence shows under the button in `--text-2`; a refusal says why. Subscribe carries
-  the revision the panel read, as the web's does.
-- Unheard cards come first under an "Unheard" heading, then "Unrouted" over the owned cards, as on
-  the web. An asleep task's card shows its `follow_up` command in mono `--text-2` instead of Say,
-  which stays on the web. A blocked task's card has Resume task 15 and "It reads them when it
-  resumes."
-- Dropped cards come after the unheard ones under a "Dropped" heading, as on the web, with no
-  button.
-- While it reads: "Loading the unrouted events…"
-
-### Tasks
-
-The web's [Tasks panel](#tasks-panel), as a tab in the center stack.
-
-- Under the 44 px header, the saved views Active, Blocked and Ended as chips with their counts
-  after the facets, then a State, Lane and Workflow chip each, whose menu lists every task's
-  values A to Z with counts, as on the web.
-- Every row is the desk's task row at every width: tile, key in mono, workflow, step, the state
-  word in its role's text color and the age in `--text-3`; the title in `--type-small`; then lane
-  and band in `--text-3`, or the reason in its role's text color, then `batch N`. A row opens the
-  [Task](#task) panel.
-- The batch tag is text: Herdr has no batch panel yet.
-- Another runner's task row shows its hold's tile, the `server` icon on `--tile-muted`, and word in
-  place of the state, and its workflow without a step. Its last line reads "On runner a, last seen
-  12 min ago" in `--text-3`. Its page stays on its runner, so pressing it opens it in place, under
-  the row, at every width: Resume, Cancel and Release (Cancel only for `waiting`) as `.btn
-  secondary` buttons at `--control-fine`, Cancel armed by the first press with the draining bar,
-  then the web's note. Its newest submission takes a caption line above "On runner", in the web's
-  colors, and a failed send shows under the buttons in `--warn-text`. Say stays on the web, as for
-  the Task panel.
-- In a factory of several runners a Runner chip follows Workflow, and this runner reads
-  "workstation (here)", as on the web.
-- While it reads: "Loading the tasks…"
-
-### Runs
-
-The web's [Runs panel](#runs-panel), as a tab in the center stack.
-
-- Under the 44 px header, the saved views Recent and Live as chips with their counts after the
-  facets, then an Outcome, Agent and Step chip each, as in Tasks.
-- Every row is a run row at every width: the run state's tile, the task key in mono, step, the
-  state word in its role's text color and how long ago it started in `--text-3`; the agent and
-  model in `--type-small`; then "run 92 · passed · 42 min · 312k tokens" in `--text-3`. A row
-  opens its task in the [Task](#task) panel.
-- Recent ends with a "Show 3 older runs" button in `--action-text` while runs older than 7 days
-  match: the pane already holds them, so it shows them on a press instead of on scroll.
-- While it reads: "Loading the runs…"
-
-### Open questions
+## Open questions
 
 - **The same ask three times.** In the full layout the oldest ask shows as the Desk's next thing,
   as the Desk's first row and in the Asks panel. The maintainer will revisit it.
 - **Not built in the web view.** These were drawn and are not on `main`: the wide top bar's
   command bar (`Ctrl K`) and runner name, the phone top bar's filter and search buttons, the query
   bar, and the `w` and `[` `]` keys. Build each with its rule here, or leave it out.
-- **Herdr asides.** An aside is a bare column, while the frame's main pane and the `cockpit-fleet`
-  panels take a card: ground, 1 px border, 10 px radius and a small shadow. Decide whether asides
-  take the same card. Asides open at 360 px with a 280 px floor, under `--pane-narrow` (420 px),
-  and `cockpit-fleet` holds three of them at 320 px: decide `--pane-narrow` at 320 or 420 px.
 
 ## Docs site
 

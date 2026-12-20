@@ -182,7 +182,6 @@ class Chapters(unittest.TestCase):
     def test_the_split_pages_sit_in_their_diataxis_groups(self):
         groups = dict(build.chapters())
         self.assertIn("docs/installing-the-herdr-adapter.md", groups["How-to guides"])
-        self.assertIn("docs/reference/herdr-panels.md", groups["Reference"])
         self.assertIn("docs/reference/tools.md", groups["Reference"])
         self.assertIn("docs/daemon/tools.md", groups["How it works"])
 

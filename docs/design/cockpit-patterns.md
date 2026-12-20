@@ -33,7 +33,7 @@ Read from the web view's code and DESIGN.md on `main`:
 | Keys from any page to the next ask | 4: `g a`, `j`, `Enter`. No key opens the ask that ranks first. |
 | Panels a key reaches | 6 of 13 through `g` chords: Desk, Asks, Tasks, Runs, Inbox and Queue. |
 | What a returning person reads per task | Since you looked lists every event, one line each, under the task's key. What the task did and what it waits for sit on its page, one tap per task. |
-| Plan usage in the web view | None. The usage cap reads the Claude plan's windows ([usage-caps.md](usage-caps.md)); only the Herdr [usage line](../../DESIGN.md#usage-line) shows a figure. |
+| Plan usage in the web view | None. The usage cap reads the Claude plan's windows ([usage-caps.md](usage-caps.md)); no view shows a figure. |
 
 ## Each idea against the web view
 
@@ -235,8 +235,7 @@ The meters answer how far the factory can run before new runs wait, and when the
 - The usage cap reads each account's windows, holds new runs past a `ceiling`, can hold on
   weekdays only with `when`, and fails closed on a reading older than `max_age`, 10 minutes by
   default ([usage-caps.md](usage-caps.md#the-source-of-truth)).
-- The web view shows none of it. The Herdr [usage line](../../DESIGN.md#usage-line) shows Claude's
-  7-day percent and, in its popup, a bar with when it resets.
+- The web view shows none of it.
 - The [Costs panel](../../DESIGN.md#costs-panel) shows what the factory spent, not the plan's
   windows.
 
@@ -281,8 +280,8 @@ default, and none takes `--count`, which marks only what waits on a person.
 
 ### The detail
 
-Hover or focus on the meters, or a tap, opens a 320 px popover on `--surface`, as the Herdr usage
-line's popup does. Per account: its full name and "as of 2 min ago"; per window, its name ("7-day
+Hover or focus on the meters, or a tap, opens a 320 px popover on `--surface`. Per
+account: its full name and "as of 2 min ago"; per window, its name ("7-day
 window"), the percent in 17 px, an 8 px bar with the same cap, hatch and pace, then one sentence of
 state and one of reset:
 

@@ -70,7 +70,7 @@ It needs no migration: every write is a trace record.
 1. Not built. A model step that proposes the fix: from a pattern, a task whose agent reads the
    pattern's matches and opens a pull request on the factory, labeled `benchmark`, so the existing
    comparison workflow runs on the captured cases.
-2. Not built. A web and Herdr panel for patterns, with Close, Dismiss and Capture, from a design a
+2. Not built. A web panel for patterns, with Close, Dismiss and Capture, from a design a
    person reviewed. Today they show the row as plain text.
 3. Built. Record a stop when it happens, in the state, so a task that blocked and was resumed
    within the day is found. [patterns.md](../daemon/patterns.md#finding-patterns) describes it.
