@@ -60,6 +60,8 @@ mod otlp;
 pub mod outside;
 mod overlap;
 pub mod overturn;
+#[cfg(all(test, target_os = "linux"))]
+mod panes;
 pub mod patterns;
 pub mod pending;
 pub mod person_claims;

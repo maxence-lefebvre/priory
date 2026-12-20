@@ -666,11 +666,7 @@ mod tests {
              INSERT INTO grant_owners (grant_id, session) VALUES (1, 's1');",
         )
         .unwrap();
-        let mut sender = std::process::Command::new("sleep")
-            .arg("30")
-            .env("PRIORY_SESSION", "s2")
-            .spawn()
-            .unwrap();
+        let mut sender = crate::panes::pane("s2");
         let line = r#"{"memory":"release","grant":1}"#;
 
         let taken = peer::with_server(std::process::id(), || {
