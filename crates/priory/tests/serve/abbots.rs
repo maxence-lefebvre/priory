@@ -352,6 +352,41 @@ fn a_message_sent_twice_with_one_key_is_heard_once_and_wakes_once() {
 }
 
 #[test]
+fn a_key_that_is_not_a_v4_uuid_is_refused_and_publishes_nothing() {
+    let mut setup = with_abbot("abbot-key-version");
+    let address = setup.start(&["serve", &setup.factory()]);
+    // A v5 id, as a schedule firing's, a v1 id and the nil UUID.
+    let keys = [
+        "886313e1-3b8a-5372-9b90-0c9aee199e5d",
+        "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+        "00000000-0000-0000-0000-000000000000",
+    ];
+
+    let replies: Vec<(u16, String)> = keys
+        .iter()
+        .map(|key| {
+            let body = format!(r#"{{"text":"Ready?","key":"{key}"}}"#);
+            post(&address, "/api/abbots/bonjour/say", "", &body)
+        })
+        .collect();
+    succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+
+    for reply in &replies {
+        assert_eq!(reply.0, 400, "{}", reply.1);
+        assert!(reply.1.contains("version 4"), "{}", reply.1);
+    }
+    let db = setup.db();
+    let heard: i64 = db
+        .query_row(
+            "SELECT count(*) FROM inbox WHERE type = 'priory.journal.appended'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(heard, 0);
+}
+
+#[test]
 fn a_view_only_machine_gives_no_abbot_state() {
     let mut setup = with_abbot("abbot-viewing");
     let address = setup.start(&["serve", &setup.factory()]);

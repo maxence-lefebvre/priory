@@ -909,6 +909,13 @@ fn abbot_say(db: &Connection, served: &Served, remote: &Remote, id: &str, body: 
         Ok(body) => body,
         Err(error) => return Reply::error(400, &error.to_string()),
     };
+    // Other messages derive their ids by name (v5), so a key of another version could take one.
+    if body
+        .key
+        .is_some_and(|key| key.get_version() != Some(uuid::Version::Random))
+    {
+        return Reply::error(400, "the key must be a random (version 4) UUID");
+    }
     if let Some(key) = body.key {
         match heard_before(db, &key.to_string()) {
             Ok(false) => {}

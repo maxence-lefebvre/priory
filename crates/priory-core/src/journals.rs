@@ -1969,6 +1969,40 @@ mod tests {
     }
 
     #[test]
+    fn an_entry_read_from_the_log_moves_the_revision_on_another_runner_and_on_its_writer() {
+        let factory = factory();
+        let revision = |db: &Connection| -> i64 {
+            db.query_row("SELECT value FROM revision", [], |row| row.get(0))
+                .unwrap()
+        };
+        let mut writer = runner("daily");
+        let said = own(
+            &mut writer,
+            &factory,
+            "journal_append",
+            json!({ "kind": "said", "body": "Sent the report." }),
+        );
+        let mut other = runner("daily");
+        let mut viewer = crate::state::memory();
+        let before = [revision(&writer), revision(&other), revision(&viewer)];
+
+        for db in [&mut writer, &mut other, &mut viewer] {
+            fold(db, std::slice::from_ref(&said));
+        }
+
+        // The inbox row `record` writes in the same transaction moves it.
+        let after = [revision(&writer), revision(&other), revision(&viewer)];
+        assert!(
+            before.iter().zip(&after).all(|(b, a)| a > b),
+            "{before:?} {after:?}"
+        );
+        let seq: Option<i64> = writer
+            .query_row("SELECT seq FROM journal_entries", [], |row| row.get(0))
+            .unwrap();
+        assert!(seq.is_some());
+    }
+
+    #[test]
     fn a_summary_is_the_bodys_summary_string_else_its_first_line() {
         assert_eq!(summary(&json!({ "summary": "Sent\nit", "n": 1 })), "Sent");
         assert_eq!(summary(&json!({ "summary": 7 })), r#"{"summary":7}"#);
