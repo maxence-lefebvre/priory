@@ -83,11 +83,14 @@ subject, in the same workflow, joins that task:
 - every other runner records it as `elsewhere`, with the reason
   `waiting: linear:ENG-7 is active as cli:ENG-7`;
 - when the two requests' claims cross on the log, the later one loses. The runner with the first
-  one's task routes the later request into it, and every other runner records it as waiting.
+  one's task routes the later request into it once, however many runners claimed it, and every
+  other runner records it as waiting;
+- while the intake model still decides the first request, the later one waits. The holder routes
+  it into the first request's task as it creates that task.
 
-A request that waits and that no runner joined, because the holder's task had not started or had
-just ended, goes back to the requests that wait for a claim once the holding claim's hold is
-`ended`. Every runner then offers it again, as a fresh request.
+A request that waits and that no runner joined, because the holder's task had just ended or the
+intake model dropped the first request, goes back to the requests that wait for a claim once the
+holding claim's hold is `ended`. Every runner then offers it again, as a fresh request.
 
 A claim without `subjects`, as an older build sends, never loses by subject. Upgrade every runner
 together, or an older one can start a task a newer one refused.

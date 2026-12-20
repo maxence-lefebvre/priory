@@ -360,8 +360,9 @@ when:
 
 - its zone is red, none, two zones or an unknown zone, or green without `[zones.green]`;
 - an active task has its key, or an open pull request of a task with its key exists;
-- an active task of its workflow has its subject, on this runner or another: `linear:ENG-7 is
-  active as cli:ENG-7` (see [Subjects](../intake/task-requests.md#subjects));
+- an active task has its subject, on this runner or another, in the workflow the pick would run:
+  its zone's `workflow`, else its request's. The reason reads `linear:ENG-7 is active as
+  cli:ENG-7` (see [Subjects](../intake/task-requests.md#subjects));
 - an open pull request names the issue in its title, body or branch. Before each pick, the picker
   runs `gh pr list --search` on the quoted id, and when no hit names the id, reads the branches of
   the 200 newest open pull requests. It re-checks each search hit against its title, body and

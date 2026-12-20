@@ -621,6 +621,9 @@ pub(crate) fn route_in(
     }
     // After the delivery above, which may have woken the task it drops.
     kill.extend(crate::closed_issue::closed(tx, message)?);
+    if let (Some(task), "created", Some(_)) = (task, outcome, trace.runner.as_deref()) {
+        kill.extend(crate::subjects::join_waiting(tx, task, trace, counter)?);
+    }
     Ok(kill)
 }
 

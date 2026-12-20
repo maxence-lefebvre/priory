@@ -1328,6 +1328,10 @@ fn claimed(
         let Some(stored) = stored(tx, request)? else {
             return Ok(Vec::new());
         };
+        // Each runner that read the request before the winning claim claims it too: join it once.
+        if crate::subjects::routed(tx, request)? {
+            return Ok(Vec::new());
+        }
         let subjects = crate::subjects::of(&stored);
         let workflow = crate::subjects::workflow(&stored.data);
         if crate::subjects::active(tx, &subjects, workflow)?.is_none() {

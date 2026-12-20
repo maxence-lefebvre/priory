@@ -78,6 +78,47 @@ pub(crate) fn claimed(
     .optional()
 }
 
+/// Whether the request `id` already has a task here, or was kept by one or created one.
+pub(crate) fn routed(tx: &Connection, id: &str) -> rusqlite::Result<bool> {
+    Ok(tx
+        .query_row(
+            "SELECT 1 FROM inbox WHERE id = ?1
+               AND (task IS NOT NULL OR outcome IN ('kept', 'created'))",
+            [id],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// Routes into the new task `task` each request that waited for its key's claim of one of its
+/// subjects while the intake model decided the request, so it joins the task as had it come later.
+pub(crate) fn join_waiting(
+    tx: &Transaction,
+    task: i64,
+    trace: &crate::trace::Trace,
+    counter: Option<&crate::embed::Counter>,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let waiting = tx
+        .prepare(
+            "SELECT inbox.id FROM inbox, tasks, task_subjects
+             WHERE tasks.id = ?1 AND task_subjects.task = tasks.id
+               AND inbox.outcome = 'elsewhere'
+               AND inbox.reason = 'waiting: ' || task_subjects.subject || ' is active as '
+                 || tasks.key
+             ORDER BY inbox.seq",
+        )?
+        .query_map([task], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut kill = Vec::new();
+    for id in waiting {
+        if let Some(stored) = crate::runners::stored(tx, &id)? {
+            kill.extend(crate::state::route_in(tx, &stored, trace, counter)?);
+        }
+    }
+    Ok(kill)
+}
+
 /// Why a request waits for another key's claim of its subject: until that claim ends, the runner
 /// with its task joins the request, else every runner offers it again.
 pub(crate) fn waiting(subject: &str, key: &str) -> String {

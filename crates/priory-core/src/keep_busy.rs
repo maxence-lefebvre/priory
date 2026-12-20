@@ -464,20 +464,10 @@ fn skipped(
     if let Some(task) = active {
         return Ok(Some(Skip::Other(format!("task {task} has its key"))));
     }
-    let subjects = subjects(item);
-    let workflow = crate::subjects::workflow(&item.request);
-    if let Some((task, subject, key)) = crate::subjects::active(db, &subjects, workflow)? {
-        return Ok(Some(Skip::Other(format!(
-            "task {} has its subject: {subject} is active as {key}",
-            task.id
-        ))));
-    }
-    if let Some((key, runner, subject)) =
-        crate::subjects::claimed(db, &item.key, &subjects, workflow)?
-    {
-        return Ok(Some(Skip::Other(format!(
-            "{subject} is active as {key} on runner {runner}"
-        ))));
+    // The zone known without a read: the picker reads a green item's zone only as it picks it.
+    let zone = Zone::named(Some(item.read_zone.as_deref().unwrap_or(&item.zone)));
+    if let Some(skip) = subject_skip(db, item, zones.run(zone))? {
+        return Ok(Some(skip));
     }
     let open: Option<String> = db
         .query_row(
@@ -614,6 +604,33 @@ fn record_read(db: &Connection, item: &Item, zone: Option<Zone>) -> rusqlite::Re
         params![item.pool, item.key, item.id, zone.map(Zone::as_str)],
     )
     .map(drop)
+}
+
+/// Why the picker passes over `item` picked as `run`: an active task or claim of one of its subjects
+/// in the workflow its request would name.
+fn subject_skip(db: &Connection, item: &Item, run: Option<Run>) -> rusqlite::Result<Option<Skip>> {
+    let subjects = subjects(item);
+    let workflow = workflow(item, run);
+    if let Some((task, subject, key)) = crate::subjects::active(db, &subjects, workflow)? {
+        return Ok(Some(Skip::Other(format!(
+            "task {} has its subject: {subject} is active as {key}",
+            task.id
+        ))));
+    }
+    if let Some((key, runner, subject)) =
+        crate::subjects::claimed(db, &item.key, &subjects, workflow)?
+    {
+        return Ok(Some(Skip::Other(format!(
+            "{subject} is active as {key} on runner {runner}"
+        ))));
+    }
+    Ok(None)
+}
+
+/// The workflow the picker's request for `item` picked as `run` names, as `request` sets it.
+fn workflow<'a>(item: &'a Item, run: Option<Run<'a>>) -> &'a str {
+    run.and_then(|run| run.workflow)
+        .unwrap_or_else(|| crate::subjects::workflow(&item.request))
 }
 
 /// What the picker would request for `item` of a pool whose band is `band`, picked in `zone`.
