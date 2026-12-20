@@ -114,10 +114,13 @@ The daemon reads them in three places:
    with no run, no ask and the reason `settled: linear:ENG-7 ended done as cli:ENG-7 on 2026-12-18`.
    The one such repeat is a keep-busy pick of an item that its pool trigger put back after the
    issue left the view, when the last task of its subjects in the pick's workflow ended done, here
-   or on another runner.
+   or on another runner. A trigger's task on a Linear issue that is already closed can also settle,
+   before its first step, with the reason `settled: its issue ENG-7 is already Done` (see
+   [linear.md](linear.md#closed-issues)).
 
    A trigger's own event, such as an issue that enters the view again, a label added again or an
-   issue reopened, always starts a task, and so does a pick after one. So does a `priory request`:
+   issue reopened, starts a task, which settles only as [Closed issues](linear.md#closed-issues)
+   says, and so does a pick after one. So does a `priory request`:
    one with the key and text of an earlier request is that same request on the log, and starts
    nothing, unless `--again` sends it anew. So does a repeat whose last
    task failed, or was dropped by a person. A drop counts as a person's when its reason is
