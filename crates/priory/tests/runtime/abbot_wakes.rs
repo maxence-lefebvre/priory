@@ -589,7 +589,7 @@ fn with_pre(setup: &Setup, body: &str, timeout: &str) {
 }
 
 /// Starts the daemon and returns the session of Lookout's act run, asleep on its ask.
-fn acting(setup: &mut Setup) -> String {
+pub(super) fn acting(setup: &mut Setup) -> String {
     setup.calls(&[sorted("act"), ask(), ask()]);
     setup.publish(&woken(1));
     setup.start();

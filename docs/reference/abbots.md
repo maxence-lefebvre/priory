@@ -103,9 +103,16 @@ and does not end with `-compact`.
 - **The daily wake.** The trigger `abbot-<id>.<key>` wakes the abbot's own agent at `wake_at`,
   with no triage. It reads the plan, starts the first issue that waits on nothing open as one
   worker, and writes the plan back. Its fixed key keeps one daily wake per project.
-- **Its workers.** While the project runs `workers` workers, a new worker of the project and its
-  daily wake wait with `waits: project <key> of abbot <id> runs <n> of <cap> workers`. Its other
-  wakes go on. The abbot's own caps and breaker apply first.
+- **Its workers.** While the project runs `workers` workers, a new worker of the project waits
+  with `waits: project <key> of abbot <id> runs <n> of <cap> workers`. While it has `workers`
+  workers not ended, queued and held ones too, its daily wake waits with
+  `waits: project <key> of abbot <id> has <n> of <cap> workers`. Its other wakes go on. The
+  abbot's own caps and breaker apply first.
+- **What a wake adds.** A wake of the project adds at most as many workers as the project had
+  free slots when the wake's run started. A further add is refused with `add refused: project
+  <key> of abbot <id> had <n> free worker slots when this wake started, and this wake added <n>`.
+  A worker of the abbot carries `project=<key>` only when the wake that added it has that
+  project: Priory drops any `project` label the wake's agent passed.
 
 ## Wakes
 

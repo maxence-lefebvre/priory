@@ -357,11 +357,15 @@ fn prepared(
                 task,
             });
             // A project's worker counts against the project's `workers`, and its own wakes see it.
+            let label = priory_factory::abbots::projects::LABEL;
+            worker
+                .labels
+                .retain(|flag| !flag.starts_with(&format!("{label}=")));
             if let Some(project) = project {
-                let label = priory_factory::abbots::projects::LABEL;
-                worker
-                    .labels
-                    .retain(|flag| !flag.starts_with(&format!("{label}=")));
+                let at = (abbot.as_str(), project.as_str());
+                if let Some(full) = crate::abbots::projects::adds_refused(db, factory, at, task)? {
+                    return Ok(Err(format!("add refused: {full}")));
+                }
                 worker.labels.push(format!("{label}={project}"));
             }
             request::prepare(factory, &worker, true, Some(&abbot))
