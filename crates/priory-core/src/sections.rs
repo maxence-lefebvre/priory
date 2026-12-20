@@ -394,6 +394,15 @@ pub struct Choice {
     pub option: String,
     /// The report's revision the person saw.
     pub expected: i64,
+    /// The report that holds the pick, as `report show` names its task: a number for this
+    /// machine's, `RUNNER:TASK` for another runner's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<String>,
+}
+
+/// The task of this machine's report that `report` names, which a number names.
+pub(crate) fn local_task(report: &Option<String>) -> Option<i64> {
+    report.as_deref()?.parse().ok()
 }
 
 /// How long a task's agent waits after a pick for the next one, so a burst of picks wakes it once.
@@ -441,8 +450,9 @@ pub(crate) fn pick_in(
              WHERE EXISTS (SELECT 1 FROM json_each(reports.report, '$.sections') AS section,
                json_each(section.value, '$.rows') AS row
                WHERE json_extract(row.value, '$.pick.id') = ?1)
+               AND (?2 IS NULL OR reports.task = ?2)
              LIMIT 1",
-            [&choice.pick],
+            params![choice.pick, local_task(&choice.report)],
             |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
@@ -659,6 +669,9 @@ pub struct Comment {
     /// The run session of the agent that sends it, from `PRIORY_SESSION`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// The report that holds the row or comment, named as for a `Choice`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<String>,
 }
 
 /// Applies a comment line to the report that holds its row: the written last of those that have
@@ -699,9 +712,10 @@ pub(crate) fn comment_in(
                    json_each(section.value, '$.rows') AS row
                  WHERE json_extract(row.value, '$.id') IS NOT NULL
                    AND ?1 IN (json_extract(row.value, '$.id'), json_extract(row.value, '$.key'))
+                   AND (?2 IS NULL OR reports.task = ?2)
                  ORDER BY json_extract(row.value, '$.id') = ?1 DESC, reports.put DESC,
                    reports.task DESC LIMIT 1",
-                [&comment.on],
+                params![comment.on, local_task(&comment.report)],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
             )
             .optional()?
@@ -712,8 +726,11 @@ pub(crate) fn comment_in(
                  FROM row_comments AS remark
                  JOIN row_comments AS root ON root.id = coalesce(remark.reply_to, remark.id)
                  JOIN reports ON reports.task = remark.task JOIN tasks ON tasks.id = remark.task
-                 WHERE remark.id = ?1",
-                [comment.on.parse::<i64>().unwrap_or(-1)],
+                 WHERE remark.id = ?1 AND (?2 IS NULL OR remark.task = ?2)",
+                params![
+                    comment.on.parse::<i64>().unwrap_or(-1),
+                    local_task(&comment.report)
+                ],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
             )
             .optional()?

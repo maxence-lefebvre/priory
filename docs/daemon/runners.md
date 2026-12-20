@@ -358,15 +358,19 @@ post with the highest revision of each runner's task. So `priory report list|sho
 - A post stays under 64 KB, as a task post does. A report over 60 KB travels in numbered parts:
   posts of the same revision with `part`, `parts` and `body`, a piece of the report's JSON text.
   Another machine keeps the parts and shows the revision once it has all of them. Until then it
-  shows the older revision.
+  shows the older revision. It drops a part over 60 KB, and every part of a revision whose parts
+  pass 512 KB in all. It drops the parts of a revision that waited an hour, or once a part of a
+  newer revision comes.
 - A report over 512 KB travels in one post, with no sections and with `cut`, its size in bytes.
   Every other machine then says its sections are only on its runner.
 - The inbox keeps no report post, so a post read twice changes nothing.
 
-A runner that upgrades to a build with report posts posts, on its first tick, each report its
-agent wrote in the last 30 days. A report it posted once posts again at each new revision, however
-old. One it never posted and older than 30 days stays on its runner. A restart posts nothing new,
-since the runner keeps the revision it last posted of each report.
+A runner that upgrades to a build with report posts treats every report its agent wrote before
+then as history. It posts the 30 newest of the last 30 days, newest first, 3 a minute, so the log
+and older machines' inboxes take them slowly. Every other report of its history stays on its
+runner. A report written after the upgrade posts at once, and a report it posted once posts again
+at each new revision, however old. A restart posts nothing new, since the runner keeps the
+revision it last posted of each report.
 
 A machine on an older build records each report post as `ignored`. Once it upgrades, it mirrors
 those posts once: a runner on its first tick, and a view-only machine on each start. A writer on an
@@ -375,9 +379,12 @@ older build posts nothing, so its reports show on its own machine only until it 
 ### Picking and commenting on another runner's report
 
 `priory report pick`, `comment`, `reply`, `resolve` and `reopen`, and their
-[endpoints](../reference/serve.md#writes), act on this machine's report when it holds the pick or
-row. Otherwise they act on the newest report another runner posted that holds it. A reply,
-resolve or reopen names another runner's comment as `<runner>:<id>`.
+[endpoints](../reference/serve.md#writes), act on the report they name, with `--task TASK` or
+the endpoint's `report`. Unnamed, they act on this machine's report when only it holds the pick or
+row, else on the newest report of the one runner that holds it. Pick ids and row keys are unique
+on one machine only, so when reports of more than one machine hold it, the write is refused and
+asks to name the report. A reply, resolve or reopen names another runner's comment as
+`<runner>:<id>`.
 
 The machine first checks its copy of the report with the checks of the local verb, and with the
 same sentences, such as `task 7's report is at revision 5, not 4`. A write that copy refuses is
@@ -389,12 +396,16 @@ copy here was older than the runner's report, the runner refuses it with its own
 
 The runner publishes [`priory.report.applied`](../reference/events.md#prioryreportapplied) with
 the outcome, and then posts the report's new revision, so every view converges. The CLI command
-and the endpoint wait up to 15 seconds for the outcome, and print or answer what the local verb
-would. When none comes by then, or that runner is not alive, the CLI says the write applies when
-the runner reads the log, and the endpoint answers `202`. The CLI reads the log from the factory
-that `PRIORY_FACTORY` names, else from the current folder, as `priory answer RUNNER:ASK` does.
+waits up to 15 seconds for the outcome, and prints what the local verb would. When none comes by
+then, or that runner is not alive, it says the write applies when the runner reads the log. The
+endpoint answers `202` at once, so no write waits on a slow runner, and the view shows the write
+once the report's new revision comes. The CLI reads the log from the factory that
+`PRIORY_FACTORY` names, else from the current folder, as `priory answer RUNNER:ASK` does.
 
-A run's comment or reply stays on its own runner: it comments only on its own task's report.
+A run's comment or reply stays on its own runner: it comments only on its own task's report. A
+process inside a run cannot write on another runner's report, or answer or dismiss another
+runner's ask, even with `PRIORY_SESSION` unset. The CLI refuses it with the sentence the daemon
+gives a run's person-only line, as `priory add` checks it.
 
 ## A machine that only views
 

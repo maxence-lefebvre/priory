@@ -6,9 +6,9 @@ use priory_runtime::http::Reply;
 use rusqlite::Connection;
 use serde_json::json;
 
-/// The reply to a pick or comment verb on a report another runner posted: the runner's outcome as
-/// a local write answers it, once it comes within `remote::WAIT`, else `202` with the submission.
-/// `None` for a report of this machine, or a pick or row no mirrored report holds.
+/// The reply to a pick or comment verb on a report another runner posted: `202` with the
+/// submission once it is on the log, or why this machine's copy of the report refuses it. `None`
+/// for a report of this machine, or a pick or row no mirrored report holds.
 pub(super) fn remote(
     db: &Connection,
     sender: &Remote,
@@ -39,16 +39,8 @@ pub(super) fn remote(
         Err(remote::Refused::Other(why)) => return Some(Reply::error(422, &why)),
         Err(remote::Refused::Unsent(why)) => return Some(unsent(why, "report")),
     };
-    Some(match remote::wait(db, &sent) {
-        Some(Ok(done)) => Reply::json(200, json!({ "ok": done }).to_string()),
-        Some(Err(why)) if remote::stale(&why) => Reply::error(409, &why),
-        Some(Err(why)) if why.starts_with("no report has") || why.starts_with("there is no") => {
-            Reply::error(404, &why)
-        }
-        Some(Err(why)) => Reply::error(422, &why),
-        None => {
-            let sent = json!({ "sent": sent.runner, "submission": sent.submission });
-            Reply::json(202, sent.to_string())
-        }
-    })
+    // A write worker never waits on another runner: the view learns the outcome from the
+    // report's next revision, which the events stream announces.
+    let sent = json!({ "sent": sent.runner, "submission": sent.submission });
+    Some(Reply::json(202, sent.to_string()))
 }

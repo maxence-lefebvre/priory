@@ -1260,6 +1260,7 @@ struct PickBody {
     pick: String,
     option: String,
     revision: i64,
+    report: Option<String>,
 }
 
 /// A comment endpoint's body: `row` for a new thread, else `comment`; `revision` as `--expected`.
@@ -1270,6 +1271,7 @@ struct CommentBody {
     comment: Option<SnoozeId>,
     text: Option<String>,
     revision: Option<i64>,
+    report: Option<String>,
 }
 
 /// The comment line a comment endpoint's body sends: `comment` is a number of this machine, or
@@ -1301,6 +1303,7 @@ fn remark_of(remark: sections::Remark, body: &[u8]) -> Result<sections::Comment,
         text: body.text,
         expected: body.revision,
         session: None,
+        report: body.report,
     })
 }
 
@@ -1312,6 +1315,7 @@ fn choice_of(body: &[u8]) -> Result<sections::Choice, Reply> {
         pick: body.pick,
         option: body.option,
         expected: body.revision,
+        report: body.report,
     })
 }
 

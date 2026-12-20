@@ -84,14 +84,7 @@ fn a_report_put_on_a_runner_shows_on_a_view_only_machine_whose_pick_lands_on_the
     );
     assert_eq!(listed["reports"][0]["task"], "a:1", "{listed}");
     assert_eq!(latest["report"]["task"], "a:1", "{latest}");
-    assert_eq!(
-        (status, &picked["ok"]),
-        (
-            200,
-            &json!(format!("pick {PICK} is Not today at revision 2"))
-        ),
-        "{picked}"
-    );
+    assert_eq!((status, &picked["sent"]), (202, &json!("a")), "{picked}");
     let mirrored = viewed(&address, |report| report["revision"] == 2);
     assert_eq!(
         mirrored["sections"][0]["rows"][0]["pick"]["chosen"],
@@ -112,10 +105,11 @@ fn a_comment_from_a_view_only_machine_goes_to_the_runner_which_refuses_it_as_its
     viewed(&address, |report| report["revision"] == 1);
 
     // A comment tells the report's agent, and an approve step runs none, so its runner refuses it.
+    // The view's server says it sent it, and the report keeps its revision.
     let (status, body) = post(
         &address,
         "/api/reports/comment",
-        json!({ "row": "ship", "text": "Why?", "revision": 1 }),
+        json!({ "row": "ship", "text": "Why?", "revision": 1, "report": "a:1" }),
     );
     let on_a = a.priory(&["report", "comment", "ship", "--expected", "1", "Why?"]);
     let sent = laptop
@@ -127,14 +121,8 @@ fn a_comment_from_a_view_only_machine_goes_to_the_runner_which_refuses_it_as_its
         .unwrap();
 
     let refused = stderr(&on_a);
-    let why = refused
-        .strip_prefix("priory report comment: ")
-        .expect(&refused);
-    assert_eq!(
-        (status, &body["error"]),
-        (422, &json!(why.trim_end())),
-        "{body}"
-    );
+    assert!(refused.starts_with("priory report comment: "), "{refused}");
+    assert_eq!((status, &body["sent"]), (202, &json!("a")), "{body}");
     assert_eq!(stderr(&sent), refused);
 }
 
@@ -162,7 +150,12 @@ fn a_pick_from_a_view_only_machine_at_an_old_revision_is_refused_with_the_runner
         .unwrap();
 
     let why = "task 1's report is at revision 2, not 1";
-    assert_eq!((status, &body["error"]), (409, &json!(why)), "{body}");
+    // A view whose copy is at revision 2 refuses it itself, else it sends it and `a` refuses it.
+    assert!(
+        (status, &body["error"]) == (409, &json!(why))
+            || (status, &body["sent"]) == (202, &json!("a")),
+        "{status} {body}"
+    );
     assert_eq!(stderr(&on_a), format!("priory report pick: {why}\n"));
     assert_eq!(stderr(&sent), format!("priory report pick: {why}\n"));
 }
@@ -279,4 +272,143 @@ fn a_report_post_an_older_build_ignored_shows_once_the_view_only_machine_starts_
         )
         .unwrap();
     assert_eq!(left, 0);
+}
+
+/// Runs `priory args` on `laptop` as a run's shell would after dropping its session: through a
+/// shell that holds `PRIORY_SESSION`, with the variable unset for the command alone.
+fn from_a_run(laptop: &Setup, args: &[&str]) -> Exit {
+    laptop
+        .command("sh")
+        .env_remove("PRIORY_PROC")
+        .env("PRIORY_SESSION", "s")
+        .env("PRIORY_FACTORY", laptop.dir.join("factory"))
+        .env("PRIORY_NOW", T0)
+        .arg("-c")
+        .arg("env -u PRIORY_SESSION \"$0\" \"$@\"; exit $?")
+        .arg(env!("CARGO_BIN_EXE_priory"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn a_run_whose_parent_holds_its_session_cannot_pick_comment_or_answer_on_another_runner() {
+    let (a, laptop, ask, address) = asked_on_a_viewed("remote-report-from-a-run");
+    put(&a, &report(&ask, "Ship the cache today?"));
+    viewed(&address, |report| report["revision"] == 1);
+    let remote_ask = format!("a:{ask}");
+
+    let pick = from_a_run(
+        &laptop,
+        &["report", "pick", PICK, "Not today", "--expected", "1"],
+    );
+    let comment = from_a_run(
+        &laptop,
+        &["report", "comment", "ship", "--expected", "1", "Why?"],
+    );
+    let answer = from_a_run(
+        &laptop,
+        &["answer", "--revision", "1", &remote_ask, "Approve"],
+    );
+
+    let refused = |verb: &str, line: &str| {
+        format!(
+            "priory {verb}: {line}: only a person calls it, and this call comes from a run \
+             (a parent process sets PRIORY_SESSION). Priory changed nothing.\n"
+        )
+    };
+    assert_eq!(
+        [stderr(&pick), stderr(&comment), stderr(&answer)],
+        [
+            refused("report pick", "choice"),
+            refused("report comment", "comment"),
+            refused("answer", "answer"),
+        ]
+    );
+    for kind in [
+        "priory.report.picked",
+        "priory.report.commented",
+        "priory.ask.answered",
+    ] {
+        assert_eq!(on_log(&a, kind).len(), 0, "{kind}");
+    }
+}
+
+#[test]
+fn a_pick_whose_id_two_runners_reports_hold_lands_on_the_report_it_names_and_is_refused_unnamed() {
+    let (a, laptop, ask, address) = asked_on_a_viewed("remote-report-same-pick");
+    put(&a, &report(&ask, "Ship the cache today?"));
+    viewed(&address, |report| report["revision"] == 1);
+    // Runner b's report of its task 7 holds a pick of the same id, as each machine's ids are its own.
+    rusqlite::Connection::open(laptop.dir.join("priory.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO remote_reports (runner, task, key, revision, written, put, report)
+             SELECT 'b', 7, 'cli:7', 1, 1, put, report FROM remote_reports
+             WHERE runner = 'a' AND task = 1",
+            [],
+        )
+        .unwrap();
+    let pick = |report: Option<&str>| {
+        let mut body = json!({ "pick": PICK, "option": "Not today", "revision": 1 });
+        if let Some(report) = report {
+            body["report"] = json!(report);
+        }
+        post(&address, "/api/reports/pick", body)
+    };
+
+    let unnamed = pick(None);
+    let named = pick(Some("a:1"));
+
+    assert_eq!(
+        (unnamed.0, &unnamed.1["error"]),
+        (
+            422,
+            &json!(format!(
+                "the pick {PICK} is on reports of a, b: name one with --task RUNNER:TASK"
+            ))
+        )
+    );
+    assert_eq!(
+        (named.0, &named.1["sent"]),
+        (202, &json!("a")),
+        "{}",
+        named.1
+    );
+    let mirrored = viewed(&address, |report| report["revision"] == 2);
+    assert_eq!(
+        mirrored["sections"][0]["rows"][0]["pick"]["chosen"],
+        "Not today"
+    );
+    let picked: Vec<_> = on_log(&laptop, "priory.report.picked")
+        .into_iter()
+        .map(|message| message.data["task"].clone())
+        .collect();
+    assert_eq!(picked, [json!(1)]);
+}
+
+#[test]
+fn a_view_answers_a_pick_for_a_runner_that_never_applies_it_at_once_and_keeps_serving() {
+    let (mut a, _laptop, ask, address) = asked_on_a_viewed("remote-report-slow-runner");
+    put(&a, &report(&ask, "Ship the cache today?"));
+    viewed(&address, |report| report["revision"] == 1);
+    a.crash();
+
+    // More writes than the server has workers, each to a runner that reads none of them.
+    let answered: Vec<_> = (0..9)
+        .map(|_| {
+            let started = Instant::now();
+            let (status, body) = post(
+                &address,
+                "/api/reports/pick",
+                json!({ "pick": PICK, "option": "Not today", "revision": 1, "report": "a:1" }),
+            );
+            (status, body["sent"].clone(), started.elapsed())
+        })
+        .collect();
+
+    for (status, sent, took) in &answered {
+        assert_eq!((*status, sent), (202, &json!("a")));
+        assert!(*took < Duration::from_secs(1), "{took:?}");
+    }
 }

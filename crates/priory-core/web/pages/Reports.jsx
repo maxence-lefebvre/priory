@@ -91,11 +91,11 @@ function accept(read) {
   for (const gone of picks.cancel(offered)) noteRow(gone.row, `${gone.option} was not sent: the report changed before it went.`, gone.task);
 }
 
-// A write on another runner's report that runner has not applied within the server's wait.
+// A write on another runner's report, which shows here once that runner applies it.
 const sentOn = (body) => `Sent to ${body.sent}. It shows here once ${body.sent} applies it.`;
 
 async function sendPick(pending) {
-  const { status, body } = await post("/api/reports/pick", { pick: pending.pick, option: pending.option, revision: pending.revision })
+  const { status, body } = await post("/api/reports/pick", { pick: pending.pick, option: pending.option, revision: pending.revision, report: String(pending.task) })
     .catch(() => ({ status: 0, body: { error: "the connection dropped" } }));
   if (page.get().changing === pending.row) set({ changing: null });
   if (status === 401) return refuse();
@@ -119,7 +119,8 @@ async function remark(rowId, path, body, sent = () => {}) {
   if (page.get().remarking || offline()) return;
   const task = drawn().report.task;
   set({ remarking: true, notices: unnote(rowId) });
-  const { status, body: answered } = await post(path, body).catch(() => ({ status: 0, body: { error: "the connection dropped" } }));
+  // Each write names its report, since a row's or pick's id is unique on one machine only.
+  const { status, body: answered } = await post(path, { ...body, report: String(task) }).catch(() => ({ status: 0, body: { error: "the connection dropped" } }));
   if (status === 401) {
     set({ remarking: false });
     return refuse();

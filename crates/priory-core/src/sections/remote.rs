@@ -130,28 +130,23 @@ pub fn pick(
 ) -> Option<Result<Sent, Refused>> {
     let holds = "EXISTS (SELECT 1 FROM json_each(report, '$.sections') AS section,
         json_each(section.value, '$.rows') AS row WHERE json_extract(row.value, '$.pick.id') = ?1)";
-    let local = db
-        .query_row(
-            &format!("SELECT 1 FROM reports WHERE {holds}"),
-            [&choice.pick],
-            |_| Ok(()),
-        )
-        .optional();
-    if !matches!(local, Ok(None)) {
-        return None;
-    }
-    let found = db
-        .query_row(
-            &format!(
-                "SELECT runner, task, revision, written, report FROM remote_reports WHERE {holds}
-                 ORDER BY put DESC, runner, task DESC LIMIT 1"
-            ),
-            [&choice.pick],
-            found,
-        )
-        .optional()
-        .ok()
-        .flatten()?;
+    let found = holder(
+        db,
+        &format!("SELECT 1 FROM reports WHERE {holds}"),
+        &format!(
+            "SELECT runner, task, revision, written, report FROM remote_reports WHERE {holds}
+               AND (?2 IS NULL OR runner = ?2) AND (?3 IS NULL OR task = ?3)
+             ORDER BY put DESC, runner, task DESC"
+        ),
+        &choice.pick,
+        choice.report.as_deref(),
+        &format!("the pick {}", choice.pick),
+        |row| Ok((row.get(0)?, found(row)?)),
+    )?;
+    let found = match found {
+        Ok(found) => found,
+        Err(refused) => return Some(Err(refused)),
+    };
     let pick = found.report["sections"]
         .as_array()
         .into_iter()
@@ -196,32 +191,40 @@ pub fn comment(
                 json_each(section.value, '$.rows') AS row
               WHERE json_extract(row.value, '$.id') IS NOT NULL
                 AND ?1 IN (json_extract(row.value, '$.id'), json_extract(row.value, '$.key'))";
-            let local = db
-                .query_row(
-                    &format!("SELECT 1 FROM reports, {rows}"),
-                    [&comment.on],
-                    |_| Ok(()),
-                )
-                .optional();
-            if !matches!(local, Ok(None)) {
-                return None;
-            }
-            db.query_row(
+            let found = holder(
+                db,
+                &format!("SELECT 1 FROM reports, {rows}"),
                 &format!(
                     "SELECT runner, task, revision, written, report, json_extract(row.value, '$.id')
                      FROM remote_reports, {rows}
+                       AND (?2 IS NULL OR runner = ?2) AND (?3 IS NULL OR task = ?3)
                      ORDER BY json_extract(row.value, '$.id') = ?1 DESC, put DESC, runner,
-                       task DESC LIMIT 1"
+                       task DESC"
                 ),
-                [&comment.on],
-                |row| Ok((found(row)?, row.get::<_, String>(5)?)),
-            )
-            .optional()
-            .ok()
-            .flatten()?
+                &comment.on,
+                comment.report.as_deref(),
+                &format!("the row {}", comment.on),
+                |row| Ok((row.get(0)?, (found(row)?, row.get::<_, String>(5)?))),
+            )?;
+            match found {
+                Ok(found) => found,
+                Err(refused) => return Some(Err(refused)),
+            }
         }
         _ => {
             let (runner, id) = comment.on.split_once(':')?;
+            let named = match named(comment.report.as_deref()) {
+                Named::Local => return None,
+                Named::Unknown(why) => return Some(Err(Refused::Gone(why))),
+                Named::Report(named, task) if named != runner => {
+                    return Some(Err(Refused::Gone(format!(
+                        "comment {} is not on report {named}:{task}",
+                        comment.on
+                    ))));
+                }
+                Named::Report(_, task) => Some(task),
+                Named::Any => None,
+            };
             let gone = || {
                 Some(Err(Refused::Gone(format!(
                     "there is no comment {}",
@@ -241,6 +244,7 @@ pub fn comment(
                 .query_map([runner], found)
                 .ok()?
                 .filter_map(Result::ok)
+                .filter(|found| named.is_none_or(|task| found.task == task))
                 .collect::<Vec<_>>();
             let held = mirrored.into_iter().find_map(|mut found| {
                 let thread = threads(&mut found.report).find(|thread| {
@@ -286,6 +290,94 @@ pub fn comment(
         "expected": comment.expected, "by": by,
     });
     Some(send(log, REPORT_COMMENTED, &found, data))
+}
+
+/// Which report a write names.
+enum Named<'a> {
+    /// None: the one machine whose reports hold what it names.
+    Any,
+    /// A number: this machine's report.
+    Local,
+    /// Runner `0`'s report of task `1`.
+    Report(&'a str, i64),
+    /// A name that is neither.
+    Unknown(String),
+}
+
+fn named(report: Option<&str>) -> Named<'_> {
+    let Some(report) = report else {
+        return Named::Any;
+    };
+    match report.split_once(':') {
+        None if report.parse::<i64>().is_ok() => Named::Local,
+        Some((runner, task)) if !runner.is_empty() => match task.parse() {
+            Ok(task) => Named::Report(runner, task),
+            Err(_) => Named::Unknown(format!("there is no report {report}")),
+        },
+        _ => Named::Unknown(format!("there is no report {report}")),
+    }
+}
+
+/// The mirrored report that holds `on`, by the query `remote` over runner `?2` and task `?3`,
+/// newest first: the one `report` names, else the newest of the one runner whose reports hold
+/// it. None for this machine's report, named or the only one that holds it, or when no report
+/// holds it. Refused when the named report lacks it, or reports of more than one machine hold it,
+/// since ids are unique per machine only.
+fn holder<T>(
+    db: &Connection,
+    local: &str,
+    remote: &str,
+    on: &str,
+    report: Option<&str>,
+    what: &str,
+    row: impl FnMut(&rusqlite::Row) -> rusqlite::Result<(String, T)>,
+) -> Option<Result<T, Refused>> {
+    let (runner, task) = match named(report) {
+        Named::Local => return None,
+        Named::Unknown(why) => return Some(Err(Refused::Gone(why))),
+        Named::Report(runner, task) => (Some(runner), Some(task)),
+        Named::Any => (None, None),
+    };
+    let here =
+        runner.is_none() && !matches!(db.query_row(local, [on], |_| Ok(())).optional(), Ok(None));
+    let held = db
+        .prepare(remote)
+        .and_then(|mut query| {
+            query
+                .query_map(params![on, runner, task], row)?
+                .collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .ok()?;
+    let mut machines: Vec<&str> = held.iter().map(|(runner, _)| runner.as_str()).collect();
+    machines.sort_unstable();
+    machines.dedup();
+    if here {
+        machines.insert(0, "this machine");
+    }
+    if machines.len() > 1 {
+        return Some(Err(Refused::Other(format!(
+            "{what} is on reports of {}: name one with --task RUNNER:TASK",
+            machines.join(", ")
+        ))));
+    }
+    if here {
+        return None;
+    }
+    match (held.into_iter().next(), report) {
+        (Some((_, found)), _) => Some(Ok(found)),
+        (None, Some(report)) => Some(Err(Refused::Gone(format!(
+            "report {report} does not hold {what}"
+        )))),
+        (None, None) => None,
+    }
+}
+
+/// Refuses a write on another runner's report or ask from a process inside a run. The daemon
+/// refuses a `line` from a run on its socket, and the log cannot tell who published a message.
+pub fn from_run(line: priory_factory::outside::SocketLine) -> Result<(), String> {
+    priory_runtime::peer::run_marker().map_or(Ok(()), |marker| {
+        Err(crate::outside::refusal(line.name(), &marker))
+    })
 }
 
 /// Publishes a write for the runner of `found`, with the factory's log that `log` loads.
@@ -351,6 +443,6 @@ pub fn wait(db: &Connection, sent: &Sent) -> Option<Result<String, String>> {
 
 /// Whether the runner's refusal `why` says the report moved or the pick holds that choice, as a
 /// mirrored copy would refuse it with `Refused::Stale`.
-pub fn stale(why: &str) -> bool {
+fn stale(why: &str) -> bool {
     why.contains("'s report is at revision") || why.contains(" is already ")
 }

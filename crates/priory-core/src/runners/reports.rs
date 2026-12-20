@@ -16,43 +16,28 @@ const CHUNK: i64 = 20;
 /// The most bytes of report one post holds, as JSON text in its `body`, which keeps the post
 /// under 64 KB like the log's other posts. A longer report goes in numbered parts.
 const PART: usize = 60 * 1024;
-/// The most bytes a report posts whole, in up to 9 parts: past that its sections stay on its
-/// runner.
+/// The most bytes a report posts whole, in parts: past that its sections stay on its runner.
 const WHOLE: usize = 512 * 1024;
 /// The most parts a machine reading the log puts back together.
 const PARTS: i64 = 16;
-/// How old a report a runner posts for the first time may be.
+/// How old a report from before this runner began posting may be to post.
 const BACKFILL: &str = "-30 days";
+/// How many of those reports post at most, the newest first.
+const HISTORY: i64 = 30;
+/// How many of them post in one minute, so the log and older runners' inboxes take them slowly.
+const PACE: i64 = 3;
+/// How long the parts of a revision that never completes wait, in seconds.
+const STALE: i64 = 3600;
 
-/// Posts each report of runner `me` whose revision moved since it last posted it. A report never
-/// posted is posted only when it was written in the last 30 days, so the first tick after the
-/// upgrade posts that much history once.
+/// Posts each report of runner `me` whose revision moved since it last posted it. A report
+/// written before this runner began posting is history: the 30 newest of the last 30 days post,
+/// 3 a minute, newest first.
 pub(super) fn post(tx: &Transaction, me: &str, factory: &Factory) -> rusqlite::Result<()> {
     if tx.execute("DELETE FROM report_replay", [])? > 0 {
         replay(tx, Some(me), factory)?;
     }
-    let changed = tx
-        .prepare(&format!(
-            "SELECT reports.task, tasks.key, reports.revision,
-               coalesce(report_writes.revision, reports.revision), reports.put
-             FROM reports JOIN tasks ON tasks.id = reports.task
-             LEFT JOIN report_writes ON report_writes.task = reports.task
-             LEFT JOIN report_posts ON report_posts.task = reports.task
-             WHERE reports.revision IS NOT report_posts.revision
-               AND (report_posts.task IS NOT NULL
-                 OR reports.put >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '{BACKFILL}'))
-             ORDER BY reports.put, reports.task LIMIT ?1"
-        ))?
-        .query_map([CHUNK], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, i64>(3)?,
-                row.get::<_, String>(4)?,
-            ))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    prune(tx)?;
+    let changed = due(tx)?;
     for (task, key, revision, written, put) in changed {
         let Some(mut report) = sections::show_local(tx, Some(task))? else {
             continue;
@@ -93,6 +78,66 @@ pub(super) fn post(tx: &Transaction, me: &str, factory: &Factory) -> rusqlite::R
             params![task, revision],
         )?;
     }
+    Ok(())
+}
+
+/// A report to post: its task, key, revision, the revision its agent wrote last, and when it was
+/// written.
+type Due = (i64, String, i64, i64, String);
+
+/// The reports to post now: those posted before whose revision moved and those written since
+/// this runner began posting, then the history `PACE` allows this minute.
+fn due(tx: &Transaction) -> rusqlite::Result<Vec<Due>> {
+    let select = "SELECT reports.task, tasks.key, reports.revision,
+           coalesce(report_writes.revision, reports.revision), reports.put
+         FROM reports JOIN tasks ON tasks.id = reports.task
+         LEFT JOIN report_writes ON report_writes.task = reports.task
+         LEFT JOIN report_posts ON report_posts.task = reports.task";
+    let row = |row: &rusqlite::Row| -> rusqlite::Result<Due> {
+        Ok((
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+        ))
+    };
+    let mut due = tx
+        .prepare(&format!(
+            "{select}
+             WHERE reports.revision IS NOT report_posts.revision
+               AND (report_posts.task IS NOT NULL
+                 OR reports.put >= (SELECT since FROM report_history))
+             ORDER BY reports.put, reports.task LIMIT ?1"
+        ))?
+        .query_map([CHUNK], row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let history = tx
+        .prepare(&format!(
+            "{select}
+             WHERE reports.task IN (SELECT task FROM reports
+                 WHERE put < (SELECT since FROM report_history)
+                   AND put >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '{BACKFILL}')
+                 ORDER BY put DESC, task DESC LIMIT ?1)
+               AND report_posts.task IS NULL
+               AND unixepoch('now') >= (SELECT next FROM report_history)
+             ORDER BY reports.put DESC, reports.task DESC LIMIT ?2"
+        ))?
+        .query_map([HISTORY, PACE], row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if !history.is_empty() {
+        tx.execute("UPDATE report_history SET next = unixepoch('now') + 60", [])?;
+    }
+    due.extend(history);
+    Ok(due)
+}
+
+/// Drops the parts of a revision that waited longer than `STALE` to complete.
+fn prune(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute(
+        "DELETE FROM report_parts WHERE received < unixepoch('now') - ?1",
+        [STALE],
+    )?;
     Ok(())
 }
 
@@ -161,7 +206,7 @@ pub(crate) fn mirror(
         }
         _ => data["report"].clone(),
     };
-    if !report.is_object() {
+    if !report.is_object() || report.to_string().len() > WHOLE {
         return Ok(());
     }
     tx.execute(
@@ -191,7 +236,8 @@ pub(crate) fn mirror(
 }
 
 /// Keeps one part of a report's revision, and returns the report once all `parts` are there. A
-/// part of a revision older than the one shown is dropped.
+/// part of a revision older than the one shown or another part's is dropped, as is one bigger than
+/// a runner posts and every part of a revision past `WHOLE` in all.
 fn assembled(
     tx: &Transaction,
     runner: &str,
@@ -208,12 +254,36 @@ fn assembled(
             |row| row.get(0),
         )
         .optional()?;
-    if shown.is_some_and(|shown| shown >= revision) {
+    let newer: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM report_parts
+           WHERE runner = ?1 AND task = ?2 AND revision > ?3)",
+        params![runner, task, revision],
+        |row| row.get(0),
+    )?;
+    if shown.is_some_and(|shown| shown >= revision) || newer || escaped(body) > PART {
+        return Ok(None);
+    }
+    prune(tx)?;
+    tx.execute(
+        "DELETE FROM report_parts WHERE runner = ?1 AND task = ?2 AND revision < ?3",
+        params![runner, task, revision],
+    )?;
+    let held: i64 = tx.query_row(
+        "SELECT coalesce(sum(length(CAST(body AS BLOB))), 0) FROM report_parts
+         WHERE runner = ?1 AND task = ?2 AND revision = ?3 AND part != ?4",
+        params![runner, task, revision, part],
+        |row| row.get(0),
+    )?;
+    if held as usize + body.len() > WHOLE {
+        tx.execute(
+            "DELETE FROM report_parts WHERE runner = ?1 AND task = ?2 AND revision = ?3",
+            params![runner, task, revision],
+        )?;
         return Ok(None);
     }
     tx.execute(
-        "INSERT OR IGNORE INTO report_parts (runner, task, revision, part, parts, body)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT OR IGNORE INTO report_parts (runner, task, revision, part, parts, body, received)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, unixepoch('now'))",
         params![runner, task, revision, part, parts, body],
     )?;
     let bodies = tx
@@ -277,6 +347,7 @@ pub(super) fn apply(
                     text: data["text"].as_str().map(str::to_owned),
                     expected: data["expected"].as_i64(),
                     session: None,
+                    report: Some(task.to_string()),
                 };
                 sections::comment_in(tx, &comment, None, trace.factory)?
             }
@@ -295,6 +366,7 @@ pub(super) fn apply(
                     pick: pick.to_owned(),
                     option: option.to_owned(),
                     expected,
+                    report: Some(task.to_string()),
                 };
                 sections::pick_in(tx, &choice, trace)?
             }
@@ -388,6 +460,139 @@ mod tests {
                 Some(json!({"greeting": "new"})),
                 None
             )
+        );
+    }
+
+    /// `count` reports of this runner written before it began posting, the newest an hour old
+    /// and each an hour older than the one before.
+    fn history(tx: &Transaction, count: i64) {
+        for task in 1..=count {
+            tx.execute(
+                "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+                 VALUES (?1, 'cli:' || ?1, 'w', 's', 'done', 't', 'e')",
+                [task],
+            )
+            .unwrap();
+            tx.execute(
+                "INSERT INTO reports (task, revision, report, put)
+                 VALUES (?1, 1, '{}', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', -?1 || ' hours'))",
+                [task],
+            )
+            .unwrap();
+        }
+    }
+
+    /// The tasks `due` posts in one tick, marked posted as `post` marks them.
+    fn tick(tx: &Transaction) -> Vec<i64> {
+        let due = due(tx).unwrap();
+        for (task, _, revision, ..) in &due {
+            tx.execute(
+                "INSERT INTO report_posts (task, revision) VALUES (?1, ?2)",
+                params![task, revision],
+            )
+            .unwrap();
+        }
+        due.into_iter().map(|(task, ..)| task).collect()
+    }
+
+    #[test]
+    fn history_posts_3_reports_a_minute_newest_first_and_30_in_all() {
+        let mut db = crate::state::memory();
+        let tx = db.transaction().unwrap();
+        history(&tx, 40);
+
+        let first = tick(&tx);
+        let again = tick(&tx);
+        let mut ticks = vec![first.clone()];
+        loop {
+            tx.execute("UPDATE report_history SET next = 0", [])
+                .unwrap();
+            let posted = tick(&tx);
+            if posted.is_empty() {
+                break;
+            }
+            ticks.push(posted);
+        }
+
+        assert_eq!((first, again), (vec![1, 2, 3], vec![]));
+        assert!(ticks.iter().all(|posted| posted.len() <= 3), "{ticks:?}");
+        assert_eq!(ticks.concat(), (1..=30).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_report_written_after_posting_began_posts_at_once_beside_the_paced_history() {
+        let mut db = crate::state::memory();
+        let tx = db.transaction().unwrap();
+        history(&tx, 5);
+        tx.execute("UPDATE report_history SET next = unixepoch('now') + 60", [])
+            .unwrap();
+        tx.execute(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+             VALUES (9, 'cli:9', 'w', 's', 'done', 't', 'e')",
+            [],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO reports (task, revision, report, put)
+             VALUES (9, 1, '{}', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 second'))",
+            [],
+        )
+        .unwrap();
+
+        assert_eq!(tick(&tx), [9]);
+    }
+
+    /// How many parts wait in `report_parts`, by revision.
+    fn waiting(tx: &Transaction) -> Vec<(i64, i64)> {
+        tx.prepare(
+            "SELECT revision, count(*) FROM report_parts GROUP BY revision ORDER BY revision",
+        )
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    }
+
+    #[test]
+    fn a_part_bigger_than_a_runner_posts_and_parts_past_512_kb_in_all_are_dropped() {
+        let mut db = crate::state::memory();
+        let tx = db.transaction().unwrap();
+        let full = "x".repeat(PART);
+
+        let oversize = assembled(&tx, "a", 1, 1, 0, 2, &"x".repeat(PART + 1)).unwrap();
+        let kept = waiting(&tx);
+        for part in 0..8 {
+            assembled(&tx, "a", 1, 2, part, 16, &full).unwrap();
+        }
+        let eight = waiting(&tx);
+        let ninth = assembled(&tx, "a", 1, 2, 8, 16, &full).unwrap();
+
+        assert_eq!(
+            (oversize, kept, eight, ninth, waiting(&tx)),
+            (None, vec![], vec![(2, 8)], None, vec![])
+        );
+    }
+
+    #[test]
+    fn parts_of_a_revision_that_never_completes_go_after_an_hour_or_at_a_newer_revision() {
+        let mut db = crate::state::memory();
+        let tx = db.transaction().unwrap();
+
+        assembled(&tx, "a", 1, 2, 0, 2, "{").unwrap();
+        assembled(&tx, "a", 1, 3, 0, 2, "{").unwrap();
+        let superseded = waiting(&tx);
+        let older = assembled(&tx, "a", 1, 2, 1, 2, "}").unwrap();
+        tx.execute(
+            "UPDATE report_parts SET received = received - ?1 - 1",
+            [STALE],
+        )
+        .unwrap();
+        prune(&tx).unwrap();
+
+        assert_eq!(
+            (superseded, older, waiting(&tx)),
+            (vec![(3, 1)], None, vec![])
         );
     }
 }

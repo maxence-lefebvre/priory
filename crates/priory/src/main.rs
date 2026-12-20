@@ -2151,9 +2151,30 @@ fn report_put(args: &[String]) -> ExitCode {
     exit("report put", put)
 }
 
-/// Sends `priory report pick PICK OPTION --expected REVISION` to the daemon, which applies it.
+/// `args` without `--task TASK`, and the report `TASK` names: a number for this machine's,
+/// `RUNNER:TASK` for another runner's. None when `--task` has no value.
+fn report_named(args: &[String]) -> Option<(Vec<String>, Option<String>)> {
+    let Some(at) = args.iter().position(|arg| arg == "--task") else {
+        return Some((args.to_vec(), None));
+    };
+    let task = args.get(at + 1)?.clone();
+    let mut rest = args.to_vec();
+    rest.drain(at..at + 2);
+    Some((rest, Some(task)))
+}
+
+/// Refuses a write on another runner from inside a run, as the daemon refuses `line` from one.
+fn from_run(verb: &str, line: priory_factory::outside::SocketLine) -> Result<(), ExitCode> {
+    sections::remote::from_run(line).map_err(|why| exit(verb, Err(why)))
+}
+
+/// Sends `priory report pick PICK OPTION --expected REVISION [--task TASK]` to the daemon, which
+/// applies it, or to the runner whose report holds the pick.
 fn report_pick(args: &[String]) -> ExitCode {
-    let [pick, option, flag, expected] = args else {
+    let Some((args, report)) = report_named(args) else {
+        return usage();
+    };
+    let [pick, option, flag, expected] = &args[..] else {
         return usage();
     };
     let (true, Ok(expected)) = (flag == "--expected", expected.parse()) else {
@@ -2163,9 +2184,14 @@ fn report_pick(args: &[String]) -> ExitCode {
         pick: pick.clone(),
         option: option.clone(),
         expected,
+        report,
+    };
+    let log = || {
+        sections::remote::from_run(priory_factory::outside::SocketLine::Choice)?;
+        report_log()
     };
     if let Some(db) = state::current()
-        && let Some(sent) = sections::remote::pick(&db, report_log, &choice, "cli")
+        && let Some(sent) = sections::remote::pick(&db, log, &choice, "cli")
     {
         return report_sent("report pick", sent, |sent| {
             sections::remote::wait(&db, sent)
@@ -2217,7 +2243,10 @@ fn report_sent(
 /// `resolve COMMENT` or `reopen COMMENT` to the daemon. A run's pane sets `PRIORY_SESSION`, which
 /// tells the daemon an agent wrote it.
 fn report_comment(verb: &str, args: &[String]) -> ExitCode {
-    let (remark, on, text, expected) = match (verb, args) {
+    let Some((args, report)) = report_named(args) else {
+        return usage();
+    };
+    let (remark, on, text, expected) = match (verb, &args[..]) {
         ("comment", [row, flag, expected, text]) if flag == "--expected" => {
             let Ok(expected) = expected.parse() else {
                 return usage();
@@ -2237,12 +2266,17 @@ fn report_comment(verb: &str, args: &[String]) -> ExitCode {
         session: std::env::var("PRIORY_SESSION")
             .ok()
             .filter(|id| !id.is_empty()),
+        report,
     };
     let verb = format!("report {verb}");
+    let log = || {
+        sections::remote::from_run(priory_factory::outside::SocketLine::Comment)?;
+        report_log()
+    };
     // A run comments only on its own task's report, which is on its own runner.
     if comment.session.is_none()
         && let Some(db) = state::current()
-        && let Some(sent) = sections::remote::comment(&db, report_log, &comment, "cli")
+        && let Some(sent) = sections::remote::comment(&db, log, &comment, "cli")
     {
         return report_sent(&verb, sent, |sent| sections::remote::wait(&db, sent));
     }
@@ -4623,6 +4657,9 @@ fn answer(mut args: Vec<String>) -> ExitCode {
         comments,
     };
     if let Some((runner, _)) = remote {
+        if let Err(code) = from_run("answer", priory_factory::outside::SocketLine::Answer) {
+            return code;
+        }
         let Some(factory) = load(&factory::folder(dir)) else {
             return ExitCode::FAILURE;
         };
@@ -5243,6 +5280,9 @@ fn dismiss(args: Vec<String>) -> ExitCode {
                 format!("priory dismiss --revision {revision} {}", words(&rest))
             });
         };
+        if let Err(code) = from_run("dismiss", priory_factory::outside::SocketLine::Dismiss) {
+            return code;
+        }
         let Some(factory) = load(&factory::folder(dir)) else {
             return ExitCode::FAILURE;
         };
