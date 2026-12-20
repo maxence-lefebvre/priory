@@ -1,7 +1,7 @@
 # Review requests
 
 The intake turns review requests into events: a pull request that asks a person for a review, and
-one that stops asking. It reads them in every repository the `gh` user can see, not only the ones a
+one that stops asking. It reads them in every repository its token can see, not only the ones a
 trigger names.
 
 ## What it watches
@@ -33,6 +33,28 @@ It takes no `repo`: each task works in its pull request's repository, which the 
 in `repo`. A request to a team in `teams` starts a task keyed by `reviewer`, as a direct request
 does. The reviews query reads only the reviewer's own reviews, so a team request that leaves the
 search after a teammate's review says `reviewed: false`, and the reviewer's task is dropped.
+
+## Token
+
+The search reads no repository, so the intake cannot pick its token by owner, as it does for the
+other calls ([github-polling.md](github-polling.md#tokens)). Without `[intake] github_tokens`, the
+search runs with the intake's own `GH_TOKEN`. With it, the search runs with one entry's token:
+
+1. The entry that the trigger's `owner` names, when it sets one.
+2. Otherwise, the entry for the `reviewer` login itself, such as a token the reviewer made.
+
+`priory check` refuses a trigger that resolves neither, and two triggers for one reviewer that
+resolve different entries, since one search reads each reviewer's requests. Every team search of
+the reviewer runs with the same token.
+
+GitHub search returns only what its token can read. A token that covers one organization finds no
+request in another, and the intake cannot tell that set from an empty one. Choose a token that
+reads every organization whose requests the reviewer wants, such as the reviewer's own classic
+token.
+
+When a request leaves the search, its reviews query reads the pull request's repository. It runs
+with that owner's entry when `github_tokens` has one, and with the search's token otherwise, since
+that token found the pull request.
 
 ## Events
 
@@ -129,6 +151,6 @@ exits non-zero.
   pages then hold more or fewer results than `total_count`, the poll fails and the next one reads
   again. A shift the counts do not show can miss one pull request for a poll: it publishes as
   removed, and as requested again at the next poll.
-- A pull request the `gh` user can no longer read leaves the search, and GitHub answers its reviews
+- A pull request the search's token can no longer read leaves the search, and GitHub answers its reviews
   query with `Could not resolve`. The intake then publishes it with `reviewed: false`, so its task
   is dropped.

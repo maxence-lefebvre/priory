@@ -439,6 +439,8 @@ pub(crate) fn route_in(
         Decision::Keep(id) if message.kind == priory_intake::request::REQUESTED => {
             (Some(id), "said")
         }
+        // `priory abbot say` publishes the text, then a task request that the text already reached.
+        Decision::Keep(id) if heard_from_source(tx, id, message)? => (Some(id), "coalesced"),
         Decision::Keep(id) => (Some(id), "kept"),
         Decision::Ignore => (None, "ignored"),
     };
@@ -803,6 +805,24 @@ fn delivered(
 
 /// The line a task's prompt carries for `message`, and for feedback on a merged or closed pull
 /// request, the line that says so.
+/// Whether `message` is a task request whose CLI source event was already routed to `task`.
+fn heard_from_source(tx: &Transaction, task: i64, message: &Message) -> rusqlite::Result<bool> {
+    let Some(source) = message.data["source"]
+        .as_str()
+        .filter(|_| route::requests(message))
+    else {
+        return Ok(false);
+    };
+    Ok(tx
+        .query_row(
+            "SELECT 1 FROM inbox WHERE id = ?1 AND type = ?2 AND task = ?3",
+            params![source, priory_intake::request::REQUESTED, task],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
 fn heard_line(message: &Message) -> String {
     let text = line(
         &message.kind,

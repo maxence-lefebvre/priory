@@ -341,6 +341,9 @@ fn prepared(
             task,
             abbot: Some(abbot),
         } => {
+            if let Some(retired) = crate::abbots::states::worker_refused(db, &abbot, task)? {
+                return Ok(Err(format!("add refused: {retired}")));
+            }
             let mut worker = add.clone();
             worker.relates.push(request::Relation {
                 kind: "relates".to_owned(),

@@ -209,13 +209,17 @@ An abbot is in one of four states, and a message wakes it from each:
 
 | State | Meaning | A message |
 | ----- | ------- | --------- |
-| Asleep | no wake runs | starts a wake |
-| Awake | a wake runs | queues behind it, or reaches it with `say` when the wake came from a message |
+| Asleep | no wake works: none runs, or each waits on a person's ask or a wait | starts a wake |
+| Awake | a wake works | queues behind it, or reaches it with `say` when the wake came from a message |
 | Paused | its breaker tripped | starts a wake only once a person answers the breaker's ask |
 | Retired | `priory abbot retire ID`: its triggers fire no more | starts a wake; the journal is kept |
 
-Retiring keeps the abbot addressable. It costs nothing, since no trigger fires, and `priory abbot
-resume ID` turns its triggers back on.
+A wake that asked a person does not keep its abbot awake, so a message gets its own wake and an
+answer while the ask stays open. A message wake and another wake never work at once: each waits for
+the other to end or to ask.
+
+Retiring keeps the abbot addressable. It costs nothing, since no trigger fires and only a message
+wake starts workers, and `priory abbot resume ID` turns its triggers back on.
 
 ### Projects
 
@@ -294,7 +298,9 @@ The first version's standing task, shared session and per-trigger journals are d
 4. **Messages and states.** Built. The `abbot-<id>` trigger, `priory abbot say`, `retire` and
    `resume`. Tests: a message to a retired abbot starts a wake; a retired abbot's schedule fires
    nothing; a message while awake queues; a message while paused waits for the breaker's answer;
-   a message is never deduped or ignored; resume turns the triggers back on.
+   a message is never deduped or ignored; resume turns the triggers back on; a wake queued
+   before a retire is dropped; a waiting message holds new wakes; a message reaches a running
+   wake once.
    Later: the 30-minute window a message wake stays asleep after its reply.
 5. **The panel.** Partly built: the Control room's Needs you, Closed and Watching, and the
    Conversation from its `note` replies and open asks. The budget meter, state, workers, wakes, the message box and the
