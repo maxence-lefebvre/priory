@@ -134,8 +134,10 @@ owner: the intake finds it in the `repos/<owner>/<name>` path or the GraphQL `ow
 `GH_TOKEN` from that owner's variable on that call alone. The token is the same for a trigger's
 repository and for a repository that only a runner's wait, hold, subscription or task branch names.
 The review-request search reads no repository, so it runs with its trigger's token instead (see
-[review-requests.md](review-requests.md#token)). Other calls that read no repository, and owners
-not listed, use the intake's own `GH_TOKEN`.
+[review-requests.md](review-requests.md#token)). A repository whose owner is not listed, but that a
+review request trigger's `repos` lists, uses that trigger's entry: the first trigger by name when
+several list it. Other calls that read no repository, and the other repositories of owners not
+listed, use the intake's own `GH_TOKEN`.
 
 No `gh` call gets another owner's variable: the intake removes every variable that
 `github_tokens` names from each call. A call with an owner's token also loses `GITHUB_TOKEN`,

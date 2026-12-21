@@ -292,6 +292,48 @@ fn a_review_request_trigger_names_the_owner_whose_token_searches() {
 }
 
 #[test]
+fn a_watched_repository_without_a_token_reads_with_the_review_owner_that_lists_it() {
+    let trigger = "source = \"github\"\non = \"pull_request.review_requested\"\nreviewer = \"sam\"\nowner = \"acme\"\nrepos = [\"Other/Lib\"]\nworkflow = \"implement\"\n";
+    let (setup, log) = review_tokens("review-tokens-watch", "{ acme = \"TOKEN_A\" }", trigger);
+    searched(&setup, &[]);
+    let poll = || {
+        let output = setup
+            .command()
+            .env_remove("PRIORY_DB")
+            .env("GH_TOKEN", "ambient")
+            .env("TOKEN_A", "marker-a")
+            .output()
+            .unwrap();
+        succeeded(&output);
+    };
+    poll();
+    // A runner's waits on a repository the trigger lists and on one it does not.
+    let watch = Message::new(
+        "priory.watch.posted",
+        json!({
+            "runner": "desktop",
+            "watches": [
+                { "resource": "github:other/lib#7", "since": "2026-11-17T10:00:00Z", "rank": 0 },
+                { "resource": "github:third/app#3", "since": "2026-11-17T10:00:00Z", "rank": 1 }
+            ]
+        }),
+    );
+    Bus::open(&setup.dir.join("bus.db"))
+        .unwrap()
+        .publish("factory.intake", &watch)
+        .unwrap();
+
+    poll();
+
+    let log = fs::read_to_string(&log).unwrap();
+    for (owner, marker) in [("other", "marker-a"), ("third", "ambient")] {
+        let mut tokens = tokens_of(&log, &format!("repos/{owner}/"));
+        tokens.extend(tokens_of(&log, &format!("owner={owner}")));
+        assert_eq!(tokens, BTreeSet::from([marker]), "{owner}: {log}");
+    }
+}
+
+#[test]
 fn a_gh_call_sees_only_its_own_owners_token_variable() {
     let setup = Setup::new("github-tokens-scope", &[]);
     write(
