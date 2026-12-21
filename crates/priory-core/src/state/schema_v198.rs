@@ -219,3 +219,19 @@ INSERT INTO abbot_status_replay (pending)
     bumps!("remote_abbot_status"),
     "PRAGMA user_version = 208;\n"
 );
+
+// `result_links` and `ask_links` hold the links a result and an ask's current revision carry, as
+// a JSON list (docs/design/attachments.md). A report keeps its links in its own JSON.
+pub(super) const SCHEMA_209: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS result_links (
+  run   INTEGER PRIMARY KEY,
+  links TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ask_links (
+  ask   INTEGER PRIMARY KEY,
+  links TEXT NOT NULL
+);
+",
+    bumps!("result_links", "ask_links"),
+    "PRAGMA user_version = 209;\n"
+);

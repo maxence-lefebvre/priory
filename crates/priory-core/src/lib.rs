@@ -45,6 +45,7 @@ pub mod keyboard;
 mod kit;
 pub mod label;
 pub mod link;
+pub mod links;
 pub mod listing;
 pub mod memories;
 pub mod memory;

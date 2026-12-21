@@ -142,6 +142,33 @@
         }
       ]
     },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A titled `https:` link to something a person reads outside Priory.",
+      "properties": {
+        "kind": {
+          "default": null,
+          "description": "artifact, image, doc or page. Without it, a claude.ai artifact address is artifact, and\nanything else is page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "One line, 1 to 120 characters, shown as text.",
+          "type": "string"
+        },
+        "url": {
+          "description": "An `https:` URL of at most 2,048 bytes, with no user name or password.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "url"
+      ],
+      "type": "object"
+    },
     "OneOrMany_After": {
       "anyOf": [
         {
@@ -474,6 +501,13 @@
     "greeting": {
       "description": "The line the report opens with.",
       "type": "string"
+    },
+    "links": {
+      "description": "Up to 10 links to what the report's agent made for a person to read, drawn under the\nheader.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
     },
     "sections": {
       "description": "The sections, in the order a front end draws them.",

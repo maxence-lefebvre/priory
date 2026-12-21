@@ -1,5 +1,5 @@
 // The task page (DESIGN.md, Task detail): a pinned head of state, title and section tabs, then the
-// reason, asks, actions, a box to say something to its agent, its brief, plan, pull request, activity and terminal.
+// reason, asks, actions, a box to say something to its agent, its brief, plan, links, pull request, activity and terminal.
 import { memo, useEffect, useMemo } from "react";
 import { ENDED, acts, draft, writeTask } from "../acts.js";
 import { activityOf, queuedPrompts } from "../activity.js";
@@ -9,7 +9,7 @@ import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { RemoteActs } from "../components/RemoteActs.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
-import { IssueTitle, Section, TaskSections, sectionsOf } from "../components/TaskSections.jsx";
+import { IssueTitle, Section, TaskSections, linkCount, sectionsOf } from "../components/TaskSections.jsx";
 import { Linked, Time } from "../components/Text.jsx";
 import { useAsks, useStore, useTask, useTasks } from "../hooks/useData.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
@@ -110,6 +110,7 @@ export function taskTabs(task, tasks, open, wide) {
     ["task", "Task"],
     (task.brief?.description || task.brief?.issue_state) && ["issue", "Issue"],
     (open || answeredAsks(task.asks || [], task.id).length) && ["asks", "Asks", open || null, "t-wait"],
+    linkCount(task) > 0 && ["links", "Links", linkCount(task), "t-dim"],
     pr && ["pr", pr[1], ran.length ? `${passed}/${ran.length}` : null, sum && `t-${STATES[sum.state][0]}`, ran.length ? `${pr[1]}, ${passed} of ${ran.length} checks passed` : null],
     activity > 0 && ["activity", "Activity", activity, "t-dim"],
     task.runs?.length > 0 && [`run-${task.runs.at(-1).id}`, "Runs", task.runs.length, "t-dim"],
@@ -137,7 +138,7 @@ export const TaskHead = memo(function TaskHead({ task, tabs, lit }) {
 });
 
 // The task page draws its inbox and runs in the Activity timeline; the ask detail keeps them apart.
-const PARTS = ["issue", "brief", "progress", "plan", "steps", "pr"];
+const PARTS = ["issue", "brief", "progress", "plan", "links", "steps", "pr"];
 
 /**
  * The task's open asks: from the asks listing for a task here, from its post for another runner's,

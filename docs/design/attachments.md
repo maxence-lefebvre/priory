@@ -6,7 +6,7 @@ Every web view would show those links as cards, the phone included. The page bui
 holds the model, one slice with its tests, the alternatives weighed, and the open questions with a
 recommendation for each.
 
-Status: designed. The slice is not on `main`. The design of the cards is the
+Status: built. The slice is on `main`. The design of the cards is the
 [link cards artifact](https://claude.ai/artifact/4BEj1nXV52ZFDcaAvzvDZq), which a person reviews
 before any web view code.
 

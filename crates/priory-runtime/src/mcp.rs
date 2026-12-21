@@ -459,6 +459,24 @@ pub(crate) fn tools() -> Value {
         },
         "required": ["type"],
     });
+    let links = json!({
+        "type": "array",
+        "maxItems": 10,
+        "description": "Up to 10 links to what you made for a person to read, such as a Claude artifact with your review and screenshots. Each shows as a card. Only https: URLs.",
+        "items": {
+            "type": "object",
+            "properties": {
+                "title": text("One line of at most 120 characters, shown as the card's text."),
+                "url": text("An https: URL of at most 2,048 bytes, with no user name or password."),
+                "kind": {
+                    "enum": ["artifact", "image", "doc", "page"],
+                    "description": "What it points at. Default: artifact for a claude.ai artifact address, else page.",
+                },
+            },
+            "required": ["title", "url"],
+            "additionalProperties": false,
+        },
+    });
     let batch = json!({
         "type": "object",
         "description": "For a batch's plan step: the plan. Every issue of the batch is in one entry or one close. entries run in this order; each entry starts after the entries in its after merge. Leave out an issue another task already holds.",
@@ -555,6 +573,7 @@ pub(crate) fn tools() -> Value {
                         "description": "For a stack of pull requests: its branches, bottom first, ending with your task's branch. Name each lower one after it: priory/7-api. open-pr opens one pull request per branch, each based on the one below.",
                     },
                     "batch": batch,
+                    "links": links,
                 },
                 "required": ["outcome", "summary"],
             },
@@ -589,6 +608,7 @@ pub(crate) fn tools() -> Value {
                         "required": ["argv"],
                         "additionalProperties": false,
                     },
+                    "links": links,
                 },
                 "required": ["question", "options", "recommendation", "tradeoff"],
             },
@@ -803,6 +823,7 @@ pub(crate) fn tools() -> Value {
                         "description": "In order. Each: {id, title, count?, rows}. A row: {text, id?, key?, meta?, state?, owner?, time?, pick?, comments: []}. A pick: {id, options, recommended?, applied?, requests?}, where requests maps an option to a task request {workflow, key, text, band?, lane?, repo?, tldr?, hold?} that Priory starts instead of waking you.",
                         "items": { "type": "object" },
                     },
+                    "links": links,
                 },
                 "required": ["date", "since", "greeting", "sections"],
             },
