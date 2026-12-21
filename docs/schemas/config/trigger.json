@@ -613,6 +613,16 @@
         "null"
       ]
     },
+    "repos": {
+      "description": "The repositories, each `owner/name`, whose review requests a\n`pull_request.review_requested` trigger starts tasks for; every repository when unset.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
     "reviewer": {
       "description": "The GitHub login whose review requests a `pull_request.review_requested` trigger polls.",
       "type": [
