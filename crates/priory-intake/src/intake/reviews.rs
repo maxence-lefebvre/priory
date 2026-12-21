@@ -141,7 +141,8 @@ impl<'a> Reviews<'a> {
                 data["reviewer"] = json!(reviewer);
                 data["time"] = json!(now.to_string());
                 data["baseline"] = json!(baseline);
-                data["triggers"] = json!(self.matching(kind, reviewer, baseline));
+                let repo = data["repo"].as_str().unwrap_or_default();
+                data["triggers"] = json!(self.matching(kind, reviewer, repo, baseline));
                 let url = data["url"].as_str().unwrap_or_default().to_string();
                 Message::new(kind, data)
                     .id(id(&format!("{stream}:{version}:{key}:{kind}")))
@@ -158,13 +159,18 @@ impl<'a> Reviews<'a> {
         Ok(Some((events, marker)))
     }
 
-    fn matching(&self, kind: &str, reviewer: &str, baseline: bool) -> Vec<&'a str> {
+    /// The triggers a `kind` event of `reviewer` on `repo` starts tasks for: those whose `repos`,
+    /// when set, lists `repo`.
+    fn matching(&self, kind: &str, reviewer: &str, repo: &str, baseline: bool) -> Vec<&'a str> {
         self.triggers
             .iter()
             .filter(|(_, trigger)| {
                 format!("github.{}", trigger.on) == kind
                     && trigger.reviewer.as_deref() == Some(reviewer)
                     && (!baseline || trigger.backfill == Some(true))
+                    && trigger.repos.as_ref().is_none_or(|repos| {
+                        repos.iter().any(|listed| listed.eq_ignore_ascii_case(repo))
+                    })
             })
             .map(|(name, _)| *name)
             .collect()

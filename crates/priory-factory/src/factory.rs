@@ -2120,6 +2120,9 @@ pub struct Trigger {
     /// The `[intake] github_tokens` entry whose token a `pull_request.review_requested` trigger
     /// searches with; the reviewer's own entry when unset.
     pub owner: Option<String>,
+    /// The repositories, each `owner/name`, whose review requests a
+    /// `pull_request.review_requested` trigger starts tasks for; every repository when unset.
+    pub repos: Option<Vec<String>>,
     /// The saved Linear view a `linear.view` trigger reads: its id, or the slug id ending its URL.
     pub view: Option<String>,
     /// The Linear project a `linear.project` trigger reads: its UUID or its slug id.
