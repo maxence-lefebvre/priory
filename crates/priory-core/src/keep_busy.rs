@@ -464,9 +464,7 @@ fn skipped(
     if let Some(task) = active {
         return Ok(Some(Skip::Other(format!("task {task} has its key"))));
     }
-    // The zone known without a read: the picker reads a green item's zone only as it picks it.
-    let zone = Zone::named(Some(item.read_zone.as_deref().unwrap_or(&item.zone)));
-    if let Some(skip) = subject_skip(db, item, zones.run(zone))? {
+    if let Some(skip) = subject_skip(db, item)? {
         return Ok(Some(skip));
     }
     let open: Option<String> = db
@@ -606,31 +604,54 @@ fn record_read(db: &Connection, item: &Item, zone: Option<Zone>) -> rusqlite::Re
     .map(drop)
 }
 
-/// Why the picker passes over `item` picked as `run`: an active task or claim of one of its subjects
-/// in the workflow its request would name.
-fn subject_skip(db: &Connection, item: &Item, run: Option<Run>) -> rusqlite::Result<Option<Skip>> {
-    let subjects = subjects(item);
-    let workflow = workflow(item, run);
-    if let Some((task, subject, key)) = crate::subjects::active(db, &subjects, workflow)? {
+/// Why the picker passes over `item`: an active task of one of its subjects here, or a claim not
+/// ended of its key or subjects on another runner, in any workflow.
+fn subject_skip(db: &Connection, item: &Item) -> rusqlite::Result<Option<Skip>> {
+    let subjects = serde_json::to_string(&subjects(item)).expect("subjects serialize");
+    let local: Option<(i64, String, String, String)> = db
+        .query_row(
+            "SELECT tasks.id, task_subjects.subject, tasks.key, tasks.workflow FROM task_subjects
+             JOIN tasks ON tasks.id = task_subjects.task
+             WHERE task_subjects.subject IN (SELECT value FROM json_each(?1))
+               AND tasks.state NOT IN ('done', 'failed', 'dropped')
+             ORDER BY tasks.id LIMIT 1",
+            [&subjects],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
+    if let Some((task, subject, key, workflow)) = local {
         return Ok(Some(Skip::Other(format!(
-            "task {} has its subject: {subject} is active as {key}",
-            task.id
+            "task {task} has its subject: {subject} is active as {key} in {workflow}"
         ))));
     }
-    if let Some((key, runner, subject)) =
-        crate::subjects::claimed(db, &item.key, &subjects, workflow)?
-    {
-        return Ok(Some(Skip::Other(format!(
-            "{subject} is active as {key} on runner {runner}"
-        ))));
-    }
-    Ok(None)
-}
-
-/// The workflow the picker's request for `item` picked as `run` names, as `request` sets it.
-fn workflow<'a>(item: &'a Item, run: Option<Run<'a>>) -> &'a str {
-    run.and_then(|run| run.workflow)
-        .unwrap_or_else(|| crate::subjects::workflow(&item.request))
+    let Some(me) = crate::runners::me(db)? else {
+        return Ok(None);
+    };
+    let remote: Option<(String, String, String, Option<String>)> = db
+        .query_row(
+            "SELECT coalesce((SELECT subject FROM claim_subjects AS about
+                 WHERE about.key = claims.key AND about.subject IN (SELECT value FROM json_each(?1))
+                 ORDER BY subject LIMIT 1), claims.key),
+               claims.key, claims.runner,
+               json_extract(inbox.data, '$.workflow')
+             FROM claims LEFT JOIN inbox ON inbox.id = claims.request
+             WHERE claims.hold != 'ended' AND claims.runner != ?3
+               AND (claims.key = ?2 OR EXISTS (SELECT 1 FROM claim_subjects AS about
+                 WHERE about.key = claims.key
+                   AND about.subject IN (SELECT value FROM json_each(?1))))
+             ORDER BY claims.won LIMIT 1",
+            params![subjects, item.key, me],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
+    Ok(remote.map(|(subject, key, runner, workflow)| {
+        let workflow = workflow
+            .map(|name| format!(" in {name}"))
+            .unwrap_or_default();
+        Skip::Other(format!(
+            "{subject} is active as {key}{workflow} on runner {runner}"
+        ))
+    }))
 }
 
 /// What the picker would request for `item` of a pool whose band is `band`, picked in `zone`.

@@ -360,9 +360,13 @@ when:
 
 - its zone is red, none, two zones or an unknown zone, or green without `[zones.green]`;
 - an active task has its key, or an open pull request of a task with its key exists;
-- an active task has its subject, on this runner or another, in the workflow the pick would run:
-  its zone's `workflow`, else its request's. The reason reads `linear:ENG-7 is active as
-  cli:ENG-7` (see [Subjects](../intake/task-requests.md#subjects));
+- an active task has its subject, in any workflow, on this runner. The reason names the task, its
+  key and its workflow: `task 3 has its subject: linear:ENG-7 is active as cli:ENG-7 in groom`
+  (see [Subjects](../intake/task-requests.md#subjects));
+- another runner holds a claim of its key or its subject that has not ended, in any workflow. The
+  reason names the runner: `linear:ENG-7 is active as linear:ENG-7 in groom on runner a`. A groom
+  that runner a started from an intake trigger keeps runner b from picking an `implement` of the
+  same issue. The item comes back once that claim's hold is `ended`;
 - an open pull request names the issue in its title, body or branch. Before each pick, the picker
   runs `gh pr list --search` on the quoted id, and when no hit names the id, reads the branches of
   the 200 newest open pull requests. It re-checks each search hit against its title, body and
