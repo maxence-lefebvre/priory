@@ -41,6 +41,7 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 - [GitHub's interaction patterns in the web view](github-patterns.md)
 - [Scripts before and after a task](intake-scripts.md)
 - [Keep busy](keep-busy.md)
+- [Identity and ownership](ownership.md)
 - [Comments on a plan](plan-comments.md)
 - [Pre-review against past rejections](pre-review.md)
 - [A Priory plugin for a person's own sessions](priory-plugin.md)
