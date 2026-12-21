@@ -607,7 +607,7 @@ fn record_read(db: &Connection, item: &Item, zone: Option<Zone>) -> rusqlite::Re
 }
 
 /// Why the picker passes over `item` picked as `run`: an active task or claim of one of its subjects
-/// in the workflow its request would name.
+/// in the workflow its request would name, or an active task of another workflow on one.
 fn subject_skip(db: &Connection, item: &Item, run: Option<Run>) -> rusqlite::Result<Option<Skip>> {
     let subjects = subjects(item);
     let workflow = workflow(item, run);
@@ -622,6 +622,12 @@ fn subject_skip(db: &Connection, item: &Item, run: Option<Run>) -> rusqlite::Res
     {
         return Ok(Some(Skip::Other(format!(
             "{subject} is active as {key} on runner {runner}"
+        ))));
+    }
+    if let Some(holder) = crate::subjects::holder(db, &item.key, &subjects, workflow)? {
+        return Ok(Some(Skip::Other(format!(
+            "{} is held by {holder}",
+            holder.subject
         ))));
     }
     Ok(None)

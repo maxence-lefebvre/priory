@@ -889,6 +889,9 @@ fn requested(
             Ok(Some(("elsewhere", None)))
         }
         _ => {
+            if let Some(holder) = crate::subjects::stopped_by(tx, message, &key, &subjects)? {
+                return Ok(Some(("skipped", Some(holder.reason()))));
+            }
             let now = intake::now().unwrap_or_else(|_| Timestamp::now());
             let Some(me) = trace
                 .runner

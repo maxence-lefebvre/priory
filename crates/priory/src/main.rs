@@ -3623,6 +3623,10 @@ fn request(args: Vec<String>) -> ExitCode {
         eprintln!("priory request: {error}");
         return ExitCode::FAILURE;
     }
+    if let Some(error) = held_elsewhere(&request.about(&factory)) {
+        eprintln!("priory request: {error}");
+        return ExitCode::FAILURE;
+    }
     match request::run_screened(&factory, &request) {
         Ok(published) => {
             if let Some(failed) = published.failed {
@@ -3638,6 +3642,22 @@ fn request(args: Vec<String>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Why the request `about` starts nothing: an active task of another workflow holds one of its
+/// subjects, on this runner or another. A state file this machine cannot open lets it through, and
+/// the daemon decides.
+fn held_elsewhere(about: &request::About) -> Option<String> {
+    if about.alongside || about.subjects.is_empty() {
+        return None;
+    }
+    let db = state::open().ok()?;
+    let holder =
+        priory_core::subjects::holder(&db, &about.key, &about.subjects, &about.workflow).ok()??;
+    Some(format!(
+        "{} is held by {holder}, so nothing was requested; pass --alongside to start the {} task too",
+        holder.subject, about.workflow
+    ))
 }
 
 /// `priory trigger try [DIR] NAME` polls trigger `NAME` once and requests one staged task from the
@@ -3789,6 +3809,11 @@ fn add(args: Vec<String>) -> ExitCode {
         return ExitCode::FAILURE;
     };
     if let Err(error) = related(&add.relates) {
+        eprintln!("priory add: {error}");
+        return ExitCode::FAILURE;
+    }
+    if let Some(error) = request::add_about(&factory, &add).and_then(|about| held_elsewhere(&about))
+    {
         eprintln!("priory add: {error}");
         return ExitCode::FAILURE;
     }

@@ -1,6 +1,7 @@
 # A task's subjects join its requests under any key
 
-Date: 2026-12-19. Status: accepted. Amends
+Date: 2026-12-19. Status: accepted, amended by
+[ADR 0008](0008-a-request-about-an-issue-another-workflow-holds-starts-nothing.md). Amends
 [ADR 0003](0003-runners-own-tasks-through-claims-and-leases-on-the-shared-log.md).
 
 ## Context

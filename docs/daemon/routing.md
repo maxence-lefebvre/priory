@@ -172,6 +172,7 @@ Each inbox entry gets one of these outcomes:
 | Any other, that a subscription of a task asleep at a model step delivers, with no wait fired and no gate holding its result | `woke` | that task, now `ready` |
 | Any other, with an active task owning a resource it names | `kept` | that task |
 | `factory.task.requested`, no active task | `created` | a new task, `queued` at its workflow's start |
+| `factory.task.requested` without `alongside`, about a subject that an active task of another workflow holds, on any runner | `skipped`, with the reason `held: <subject> is active as <key> in workflow <workflow>` | none; on one runner, a `dropped` task row with that reason and no run |
 | `factory.task.requested`, malformed | `ignored` | none |
 | A GitHub comment or review whose `association` is not `OWNER`, `MEMBER` or `COLLABORATOR` | `outsider` | none |
 | A source event with `trial: true`, from `priory trigger try` | `ignored` | none, though its staged request's task keeps it as its source |

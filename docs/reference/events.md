@@ -1037,6 +1037,7 @@ keep-busy picker takes from a pool. Only this message creates a task. Subject: t
 | `key` | string | Which events are the same work, such as `github:owner/name#42` or `linear:ENG-7` |
 | `subjects` | array of strings, optional | The tracker items the task is about, such as `linear:ENG-7`. A second request of the same workflow that shares one joins the active task, and a pool's refill after its issue left the view settles with no run when the subject's last task in that workflow ended done. Absent means no join. See [Subjects](../intake/task-requests.md#subjects) |
 | `again` | boolean, optional | True from `priory request --again`: the request was sent anew, though an earlier one had its key and text |
+| `alongside` | boolean, optional | True from `priory request --alongside` or `priory add --alongside`: the task starts though an active task of another workflow holds one of its subjects |
 | `band` | string or null | The trigger's or request's band |
 | `lane` | string or null | The trigger's or request's lane; null when `lanes.toml` derives it |
 | `trigger` | string | The trigger's name, or `cli` |

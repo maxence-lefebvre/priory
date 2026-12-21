@@ -78,6 +78,121 @@ pub(crate) fn claimed(
     .optional()
 }
 
+/// An active task of another workflow about a subject of a request, on this runner or another.
+#[derive(Debug, PartialEq)]
+pub struct Holder {
+    pub subject: String,
+    pub key: String,
+    pub workflow: String,
+    pub step: Option<String>,
+    pub runner: Option<String>,
+    /// Its id, when it runs on this runner.
+    pub task: Option<i64>,
+}
+
+impl Holder {
+    /// Why a request about the holder's subject started nothing.
+    pub fn reason(&self) -> String {
+        format!(
+            "held: {} is active as {} in workflow {}",
+            self.subject, self.key, self.workflow
+        )
+    }
+}
+
+impl std::fmt::Display for Holder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.task {
+            Some(id) => write!(f, "task {id} ({})", self.key)?,
+            None => write!(f, "task {}", self.key)?,
+        }
+        write!(f, " of workflow {}", self.workflow)?;
+        if let Some(step) = &self.step {
+            write!(f, ", at step {step}")?;
+        }
+        if let Some(runner) = &self.runner {
+            write!(f, ", on runner {runner}")?;
+        }
+        Ok(())
+    }
+}
+
+/// The active task of a workflow other than `workflow`, under a key other than `key`, about any of
+/// `subjects`: this runner's first, then another runner's claim that has not ended.
+pub fn holder(
+    db: &Connection,
+    key: &str,
+    subjects: &[String],
+    workflow: &str,
+) -> rusqlite::Result<Option<Holder>> {
+    if subjects.is_empty() {
+        return Ok(None);
+    }
+    let me = crate::runners::me(db)?;
+    let subjects = serde_json::to_string(subjects).expect("subjects serialize");
+    let here = db
+        .query_row(
+            "SELECT tasks.id, task_subjects.subject, tasks.key, tasks.workflow, tasks.step
+             FROM task_subjects JOIN tasks ON tasks.id = task_subjects.task
+             WHERE task_subjects.subject IN (SELECT value FROM json_each(?1))
+               AND tasks.workflow != ?2 AND tasks.key != ?3
+               AND tasks.state NOT IN ('done', 'failed', 'dropped')
+             ORDER BY tasks.id LIMIT 1",
+            params![subjects, workflow, key],
+            |row| {
+                Ok(Holder {
+                    task: row.get(0)?,
+                    subject: row.get(1)?,
+                    key: row.get(2)?,
+                    workflow: row.get(3)?,
+                    step: row.get(4)?,
+                    runner: me.clone(),
+                })
+            },
+        )
+        .optional()?;
+    if here.is_some() {
+        return Ok(here);
+    }
+    db.query_row(
+        "SELECT claim_subjects.subject, claims.key, claim_subjects.workflow, held_states.step,
+           claims.runner
+         FROM claim_subjects JOIN claims ON claims.key = claim_subjects.key
+           LEFT JOIN held_states ON held_states.key = claims.key
+             AND held_states.runner = claims.runner
+         WHERE claim_subjects.subject IN (SELECT value FROM json_each(?1))
+           AND claim_subjects.workflow != ?2 AND claims.key != ?3 AND claims.hold != 'ended'
+           AND claims.runner IS NOT ?4
+         ORDER BY claims.won LIMIT 1",
+        params![subjects, workflow, key, me],
+        |row| {
+            Ok(Holder {
+                subject: row.get(0)?,
+                key: row.get(1)?,
+                workflow: row.get(2)?,
+                step: row.get(3)?,
+                runner: row.get(4)?,
+                task: None,
+            })
+        },
+    )
+    .optional()
+}
+
+/// The holder that stops the task request `message` about `subjects` under `key`, unless it says
+/// `alongside`, which a person passes to start a task of its workflow anyway.
+pub(crate) fn stopped_by(
+    db: &Connection,
+    message: &Message,
+    key: &str,
+    subjects: &[String],
+) -> rusqlite::Result<Option<Holder>> {
+    if message.data["alongside"] == true {
+        return Ok(None);
+    }
+    holder(db, key, subjects, workflow(&message.data))
+}
+
 /// Whether the request `id` already has a task here, or was kept by one or created one.
 pub(crate) fn routed(tx: &Connection, id: &str) -> rusqlite::Result<bool> {
     Ok(tx
@@ -286,8 +401,8 @@ fn refill(tx: &Connection, data: &Value) -> rusqlite::Result<bool> {
 /// One end of a task: its subject, key, state, reason and when it changed.
 type End = (String, String, String, Option<String>, Option<String>);
 
-/// The last end of any of `subjects` in `workflow`, here or on another runner. A settled repeat is
-/// not an end of its own.
+/// The last end of any of `subjects` in `workflow`, here or on another runner. A settled repeat, or
+/// a request another workflow's task held, is not an end of its own.
 fn subject_ends(
     tx: &Connection,
     subjects: &[String],
@@ -304,6 +419,7 @@ fn subject_ends(
            WHERE task_subjects.subject IN (SELECT value FROM json_each(?1))
              AND tasks.workflow = ?2 AND tasks.state IN ('done', 'failed', 'dropped')
              AND coalesce(tasks.reason, '') NOT LIKE 'settled: %'
+             AND coalesce(tasks.reason, '') NOT LIKE 'held: %'
            UNION ALL
            SELECT claim_subjects.subject, claims.key,
              CASE ends.outcome WHEN 'done' THEN 'done' WHEN 'failed' THEN 'failed'

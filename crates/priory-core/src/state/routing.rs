@@ -330,7 +330,13 @@ pub(crate) fn route_in(
             (keyed.as_ref().map(|task| task.id), "withdrew")
         }
         Decision::Create(new) => {
-            let repeat = crate::subjects::settles(tx, message, &new)?;
+            // Another workflow's active task on its subject, or a repeat that brings nothing new,
+            // ends the task as it is created, with no run.
+            let stops = match crate::subjects::stopped_by(tx, message, &new.key, &new.subjects)? {
+                Some(holder) => Some(("dropped", holder.reason(), "skipped")),
+                None => crate::subjects::settles(tx, message, &new)?
+                    .map(|reason| ("done", reason, "settled")),
+            };
             tx.execute(
                 "INSERT INTO tasks
                    (key, workflow, step, state, band, lane, team, project, lane_derived, trigger, source, repo, entered, tldr, intervention, lead,
@@ -370,17 +376,16 @@ pub(crate) fn route_in(
             )?;
             let id = tx.last_insert_rowid();
             crate::subjects::created(tx, id, &new.subjects)?;
-            // A repeat that brings nothing new runs nothing: its task ends as it is created.
-            if let Some(reason) = repeat {
+            if let Some((state, reason, outcome)) = stops {
                 tx.execute(
-                    "UPDATE tasks SET state = 'done', reason = ?2 WHERE id = ?1",
-                    params![id, reason],
+                    "UPDATE tasks SET state = ?3, reason = ?2 WHERE id = ?1",
+                    params![id, reason, state],
                 )?;
                 tx.execute(
                     "INSERT INTO owns (task, resource) VALUES (?1, ?2)",
                     params![id, new.key],
                 )?;
-                record(tx, message, Some(id), "settled", None)?;
+                record(tx, message, Some(id), outcome, None)?;
                 crate::keep_busy::routed(tx, message, Some(id))?;
                 return Ok(settled);
             }
