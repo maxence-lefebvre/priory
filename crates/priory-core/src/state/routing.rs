@@ -333,7 +333,10 @@ pub(crate) fn route_in(
             // Another workflow's active task on its subject, or a repeat that brings nothing new,
             // ends the task as it is created, with no run.
             let stops = match crate::subjects::stopped_by(tx, message, &new.key, &new.subjects)? {
-                Some(holder) => Some(("dropped", holder.reason(), "skipped")),
+                Some(holder) => {
+                    crate::subjects::skipped(tx, message, &holder)?;
+                    Some(("dropped", holder.reason(), "skipped"))
+                }
                 None => crate::subjects::settles(tx, message, &new)?
                     .map(|reason| ("done", reason, "settled")),
             };
@@ -385,7 +388,14 @@ pub(crate) fn route_in(
                     "INSERT INTO owns (task, resource) VALUES (?1, ?2)",
                     params![id, new.key],
                 )?;
-                record(tx, message, Some(id), outcome, None)?;
+                let seq = record(tx, message, Some(id), outcome, None)?;
+                // A skipped request keeps its holder in its reason, which `reoffer` matches.
+                if outcome == "skipped" {
+                    tx.execute(
+                        "UPDATE inbox SET reason = ?2 WHERE seq = ?1",
+                        params![seq, reason],
+                    )?;
+                }
                 crate::keep_busy::routed(tx, message, Some(id))?;
                 return Ok(settled);
             }

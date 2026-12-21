@@ -110,12 +110,17 @@ The daemon reads them in four places:
    `joined: linear:ENG-7 is active as cli:ENG-7`. In a factory of several runners, the runner that
    holds the subject joins it (see [runners.md](../daemon/runners.md#claims)).
 2. **Holding.** A request about a subject that an active task of another workflow holds, on any
-   runner, starts nothing. Its inbox row reads `skipped`, with the reason
-   `held: linear:ENG-7 is active as cli:ENG-7 in workflow groom`. This applies to a trigger's
-   request and a keep-busy pick too. `priory request` and `priory add` refuse such a request
-   before they publish it, and exit non-zero with a line that names the holding task, its
-   workflow, its step and its runner. With `--alongside`, the request carries `alongside: true`
-   and starts its task anyway.
+   runner, starts nothing, unless an active task or claim of its own workflow joins it first. Its
+   inbox row reads `skipped`, with the reason
+   `skipped: linear:ENG-7 is held by cli:ENG-7 in workflow groom`. This applies to a trigger's
+   request and a keep-busy pick too. A skipped trigger's request posts a report line to the desk
+   that names the request, the subject and the holding task. When the holding task ends `failed`
+   or `dropped`, the request is offered again and can start its task; when it ends `done`, the
+   request stays skipped. `priory request` and `priory add` refuse such a request before they
+   publish it, and exit non-zero with a line that names the holding task, its workflow, its step
+   and its runner. They check the request as given, before the `pre` script of
+   `triggers/cli.toml` runs; the daemon checks the request the script leaves. With
+   `--alongside`, the request carries `alongside: true` and starts its task anyway.
    [ADR 0008](../adr/0008-a-request-about-an-issue-another-workflow-holds-starts-nothing.md) says
    why.
 3. **Settling.** A repeat that brings nothing new settles: its task ends `done` as it is created,

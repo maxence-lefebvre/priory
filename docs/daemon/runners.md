@@ -94,8 +94,11 @@ holding claim's hold is `ended`. Every runner then offers it again, as a fresh r
 
 A request about a subject that a claim of another workflow holds, while that claim's hold has not
 ended, claims nothing. Every runner records it as `skipped`, with the reason
-`held: linear:ENG-7 is active as cli:ENG-7 in workflow groom`, unless the request carries
-`alongside: true` (see [Subjects](../intake/task-requests.md#subjects)).
+`skipped: linear:ENG-7 is held by cli:ENG-7 in workflow groom`, unless the request carries
+`alongside: true` (see [Subjects](../intake/task-requests.md#subjects)). Every runner reads the
+holding task from its claim, the holder's own runner too, so all record the same outcome. Once
+the holding claim's hold is `ended` with the outcome `failed` or a drop, every runner offers the
+request again, as a request that waited; after `done`, it stays skipped.
 
 A claim without `subjects`, as an older build sends, never loses by subject. Upgrade every runner
 together, or an older one can start a task a newer one refused.

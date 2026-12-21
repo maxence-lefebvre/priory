@@ -3645,15 +3645,19 @@ fn request(args: Vec<String>) -> ExitCode {
 }
 
 /// Why the request `about` starts nothing: an active task of another workflow holds one of its
-/// subjects, on this runner or another. A state file this machine cannot open lets it through, and
-/// the daemon decides.
+/// subjects, on this runner or another, and no active task or claim of its own workflow joins it,
+/// as the daemon decides. A state file that is missing, of another schema or held by an upgrade
+/// lets it through untouched, and the daemon decides.
 fn held_elsewhere(about: &request::About) -> Option<String> {
     if about.alongside || about.subjects.is_empty() {
         return None;
     }
-    let db = state::open().ok()?;
-    let holder =
-        priory_core::subjects::holder(&db, &about.key, &about.subjects, &about.workflow).ok()??;
+    let db = state::current()?;
+    let standing =
+        priory_core::subjects::standing(&db, &about.key, &about.subjects, &about.workflow, false);
+    let Ok(priory_core::subjects::Standing::Held(holder)) = standing else {
+        return None;
+    };
     Some(format!(
         "{} is held by {holder}, so nothing was requested; pass --alongside to start the {} task too",
         holder.subject, about.workflow

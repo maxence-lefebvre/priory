@@ -4,6 +4,7 @@
 
 use crate::route::TASK_REQUESTED;
 use crate::starts::{Checks, Start, Who};
+use crate::subjects::Standing;
 use herdr_bus::Message;
 use priory_factory::factory::{Agent, Factory};
 use priory_factory::filters::Labels;
@@ -611,26 +612,19 @@ fn record_read(db: &Connection, item: &Item, zone: Option<Zone>) -> rusqlite::Re
 fn subject_skip(db: &Connection, item: &Item, run: Option<Run>) -> rusqlite::Result<Option<Skip>> {
     let subjects = subjects(item);
     let workflow = workflow(item, run);
-    if let Some((task, subject, key)) = crate::subjects::active(db, &subjects, workflow)? {
-        return Ok(Some(Skip::Other(format!(
-            "task {} has its subject: {subject} is active as {key}",
-            task.id
-        ))));
-    }
-    if let Some((key, runner, subject)) =
-        crate::subjects::claimed(db, &item.key, &subjects, workflow)?
-    {
-        return Ok(Some(Skip::Other(format!(
-            "{subject} is active as {key} on runner {runner}"
-        ))));
-    }
-    if let Some(holder) = crate::subjects::holder(db, &item.key, &subjects, workflow)? {
-        return Ok(Some(Skip::Other(format!(
-            "{} is held by {holder}",
-            holder.subject
-        ))));
-    }
-    Ok(None)
+    let why = match crate::subjects::standing(db, &item.key, &subjects, workflow, false)? {
+        Standing::Active { task, subject, key } => {
+            format!("task {task} has its subject: {subject} is active as {key}")
+        }
+        Standing::Claimed {
+            key,
+            runner,
+            subject,
+        } => format!("{subject} is active as {key} on runner {runner}"),
+        Standing::Held(holder) => format!("{} is held by {holder}", holder.subject),
+        Standing::Free => return Ok(None),
+    };
+    Ok(Some(Skip::Other(why)))
 }
 
 /// The workflow the picker's request for `item` picked as `run` names, as `request` sets it.

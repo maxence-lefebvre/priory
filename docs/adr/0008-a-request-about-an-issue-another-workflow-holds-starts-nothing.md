@@ -20,20 +20,27 @@ machine, can see every runner's active task about a subject.
 A request about a subject that an active task of another workflow holds, on any runner, starts
 nothing by default.
 
-- `priory request` and `priory add` read the state file before they publish. When an active task
-  of another workflow, under another key, holds one of the request's subjects, they publish
-  nothing and exit non-zero. The line names the holding task, its key, workflow, step and
+- `priory request` and `priory add` read the state file before they publish, when it is there
+  and current. They decide as the daemon does, in one priory-core function: an active task or
+  claim of the request's own workflow joins it first. Otherwise, when an active task of another
+  workflow, under another key, holds one of the request's subjects, they publish nothing and exit
+  non-zero. They check the request before the `pre` script runs. The line names the holding task, its key, workflow, step and
   runner, and names `--alongside`.
 - `--alongside` sets `alongside: true` on the task request, which then starts its task as before.
   `--again` stays the flag that resends a request with an earlier one's key and text.
 - The daemon applies the same rule to every task request without `alongside`: a trigger's
   request, a keep-busy pick, and a CLI request that raced the state file. It records the request
-  as `skipped` with the reason `held: linear:ENG-7 is active as cli:ENG-7 in workflow groom`, and
-  claims nothing. Every runner reads one log order, so all record the same outcome. When the rule
+  as `skipped` with the reason `skipped: linear:ENG-7 is held by cli:ENG-7 in workflow groom`,
+  and claims nothing. In a factory of several runners, every runner, the holder's own too, reads
+  the holding task from its claim's hold, which changes only as the log is read, so all record
+  the same outcome. A factory of one runner reads its tasks, which have no claims. When the rule
   first applies as a task is created, on one runner, the task ends `dropped` with that reason and
   no run, as a settled repeat ends `done`.
-- A skipped trigger request is not offered again when the holder ends. A request that waited
-  would still build the issue a second time after a task that built it. A person who wants both
+- A skipped trigger's request posts a report line to the desk that names the request, the subject
+  and the holding task, so its work is never lost unseen.
+- A skipped request is offered again once its holder ends `failed` or `dropped`, as a request
+  that waits for a claim is: the holder did not do the work. A holder that ends `done` keeps the
+  request skipped, since running it would build the issue a second time. A person who wants both
   tasks requests the second one with `--alongside`.
 - A request of the same workflow keeps joining the active task, as ADR 0007 says.
 
@@ -41,9 +48,12 @@ nothing by default.
 
 - **Refuse on the CLI only.** It fixes the person's case but leaves triggers and picks able to
   start the second build.
-- **Make a trigger's request wait for the holder to end.** ADR 0007 already reoffers a request
-  that waits for a claim of its own workflow. Reused here, it would still start the second build
-  once the first task ends, which is the duplicate this decision removes.
+- **Make a trigger's request wait for the holder to end, whatever its outcome.** ADR 0007 already
+  reoffers a request that waits for a claim of its own workflow. Reused as is, it would start the
+  second build after a holder that ended `done`, which is the duplicate this decision removes.
+  This decision reoffers only after `failed` or `dropped`.
+- **Drop a skipped request for good.** A trigger that fires while another workflow's task holds
+  the issue would then lose its work with no signal, even when that task fails.
 
 ## Consequences
 

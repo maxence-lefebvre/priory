@@ -131,6 +131,42 @@ impl Machine {
         .unwrap()
     }
 
+    /// Ends the task of `key` as `state`, as its workflow would.
+    fn end(&self, key: &str, state: &str) {
+        let db = rusqlite::Connection::open(self.dir.join("priory.db")).unwrap();
+        db.execute(
+            "UPDATE tasks SET state = ?2, changed = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+             WHERE key = ?1",
+            [key, state],
+        )
+        .unwrap();
+    }
+
+    /// The outcome and reason of the request `id` here.
+    fn outcome(&self, id: &str) -> (String, String) {
+        let db = rusqlite::Connection::open(self.dir.join("priory.db")).unwrap();
+        db.query_row(
+            "SELECT outcome, coalesce(reason, '-') FROM inbox WHERE id = ?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap()
+    }
+
+    /// The desk's report lines here, oldest first.
+    fn lines(&self) -> Vec<String> {
+        let db = rusqlite::Connection::open(self.dir.join("priory.db")).unwrap();
+        db.prepare(
+            "SELECT json_extract(data, '$.line') FROM inbox WHERE type = 'priory.report'
+             ORDER BY seq",
+        )
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    }
+
     fn requests(&self) -> usize {
         let bus = Bus::open(&self.bus).unwrap();
         let query = MessageQuery {
@@ -254,19 +290,150 @@ fn a_holder_on_another_runner_refuses_a_request_and_skips_a_triggers_on_every_ru
     server.daemon();
     let skipped = (
         "skipped".to_owned(),
-        "held: linear:ENG-7 is active as cli:groom-7 in workflow groom".to_owned(),
+        "skipped: linear:ENG-7 is held by cli:groom-7 in workflow groom".to_owned(),
     );
     for machine in [&desktop, &server] {
-        let db = rusqlite::Connection::open(machine.dir.join("priory.db")).unwrap();
-        let routed: (String, String) = db
-            .query_row(
-                "SELECT outcome, coalesce(reason, '-') FROM inbox WHERE id = ?1",
-                [trigger.id.to_string()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(routed, skipped);
+        assert_eq!(machine.outcome(&trigger.id.to_string()), skipped);
+        let lines = machine.lines();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            lines[0].starts_with(
+                "Skipped the implement request of trigger linear for linear:ENG-7: linear:ENG-7 \
+                 is held by task "
+            ),
+            "{lines:?}"
+        );
     }
     assert!(desktop.tasks().is_empty(), "{:?}", desktop.tasks());
     assert_eq!(server.tasks().len(), 1, "{:?}", server.tasks());
+}
+
+#[test]
+fn a_request_of_a_workflow_with_an_active_task_joins_it_while_another_workflow_holds_the_issue() {
+    let desktop = Machine::new("joins", "desktop", &[], None);
+    succeeded(&desktop.request("groom", "groom-7", &[]));
+    desktop.daemon();
+    succeeded(&desktop.request("implement", "build-7", &["--alongside"]));
+    desktop.daemon();
+
+    succeeded(&desktop.request("implement", "more-7", &[]));
+    desktop.daemon();
+
+    assert_eq!(
+        desktop.routed("cli:more-7").1,
+        "joined: linear:ENG-7 is active as cli:build-7"
+    );
+    assert_eq!(desktop.tasks().len(), 2, "{:?}", desktop.tasks());
+}
+
+/// A factory of one runner whose trigger requested `implement` about `ENG-7` while the `groom`
+/// task `cli:groom-7` held it, then whose groom task ended `state`.
+fn skipped_then_ended(test: &str, state: &str) -> (Machine, Message) {
+    let desktop = Machine::new(test, "desktop", &[], None);
+    succeeded(&desktop.request("groom", "groom-7", &[]));
+    desktop.daemon();
+    let trigger = triggered("implement");
+    desktop.publish(&trigger);
+    desktop.daemon();
+    assert_eq!(
+        desktop.outcome(&trigger.id.to_string()),
+        (
+            "skipped".to_owned(),
+            "skipped: linear:ENG-7 is held by cli:groom-7 in workflow groom".to_owned()
+        )
+    );
+    assert_eq!(
+        desktop.lines(),
+        [
+            "Skipped the implement request of trigger linear for linear:ENG-7: linear:ENG-7 is held \
+          by task 1 (cli:groom-7) of workflow groom, at step groom. It runs if that task fails or \
+          is dropped."
+        ]
+    );
+    desktop.end("cli:groom-7", state);
+    desktop.daemon();
+    (desktop, trigger)
+}
+
+#[test]
+fn a_skipped_trigger_request_runs_once_its_holder_fails_or_is_dropped() {
+    for state in ["failed", "dropped"] {
+        let (desktop, trigger) = skipped_then_ended(&format!("reoffered-{state}"), state);
+
+        assert_eq!(desktop.outcome(&trigger.id.to_string()).0, "created");
+        let implement: Vec<_> = desktop
+            .tasks()
+            .into_iter()
+            .filter(|(_, workflow, task, _)| workflow == "implement" && task == "queued")
+            .map(|(key, ..)| key)
+            .collect();
+        assert_eq!(implement, ["linear:ENG-7"], "{state}");
+    }
+}
+
+#[test]
+fn a_skipped_trigger_request_stays_skipped_once_its_holder_is_done() {
+    let (desktop, trigger) = skipped_then_ended("kept-skipped", "done");
+
+    assert_eq!(desktop.outcome(&trigger.id.to_string()).0, "skipped");
+    assert!(
+        desktop
+            .tasks()
+            .iter()
+            .all(|(_, workflow, state, _)| workflow != "implement" || state == "dropped"),
+        "{:?}",
+        desktop.tasks()
+    );
+}
+
+#[test]
+fn a_skipped_trigger_request_runs_on_one_runner_once_its_holder_on_another_fails() {
+    let runners = ["desktop", "server"];
+    let server = Machine::new("reoffered-remote", "server", &runners, None);
+    let desktop = Machine::new("reoffered-remote", "desktop", &runners, Some(&server));
+    succeeded(&server.request("groom", "groom-7", &[]));
+    for _ in 0..3 {
+        server.daemon();
+    }
+    let trigger = triggered("implement");
+    desktop.publish(&trigger);
+    desktop.daemon();
+    assert_eq!(desktop.outcome(&trigger.id.to_string()).0, "skipped");
+
+    // The groom task fails on the server, which says so on the log.
+    let ended = json!({
+        "key": "cli:groom-7",
+        "runner": "server",
+        "hold": "ended",
+        "generation": 2,
+        "outcome": "failed",
+        "by": "groom/groom",
+        "changed": herdr_bus::Timestamp::now().to_string(),
+    });
+    desktop.publish(&Message::new("priory.task.held", ended).subject("cli:groom-7"));
+    for _ in 0..3 {
+        desktop.daemon();
+    }
+
+    let implement: Vec<_> = desktop
+        .tasks()
+        .into_iter()
+        .filter(|(_, workflow, state, _)| workflow == "implement" && state == "queued")
+        .map(|(key, ..)| key)
+        .collect();
+    assert_eq!(
+        implement,
+        ["linear:ENG-7"],
+        "{:?}",
+        desktop.outcome(&trigger.id.to_string())
+    );
+}
+
+#[test]
+fn a_request_with_no_state_file_creates_none() {
+    let desktop = Machine::new("no-state", "desktop", &[], None);
+
+    succeeded(&desktop.request("implement", "ENG-7", &[]));
+
+    assert!(!desktop.dir.join("priory.db").exists());
 }
