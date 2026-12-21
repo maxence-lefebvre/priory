@@ -364,9 +364,9 @@ impl Harness for ClaudeCode {
         }
         args.extend(["--settings".to_owned(), settings(exe, &permissions)]);
         // Without the flag, every server of the person's own Claude config would reach the run too.
-        // Under it Claude Code loads no claude.ai connector, so a run with connectors goes without
-        // it and denies the other servers by rule and in the tool guard instead.
-        if launch.servers.connectors.is_empty() {
+        // Under it Claude Code loads no claude.ai connector and no server it provides itself, so a
+        // run with one goes without it and denies the other servers by rule and in the tool guard.
+        if !launch.servers.open() {
             args.push("--strict-mcp-config".to_owned());
         }
         let (file, _) = self
