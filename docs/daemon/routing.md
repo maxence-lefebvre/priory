@@ -173,7 +173,7 @@ Each inbox entry gets one of these outcomes:
 | Any other, with an active task owning a resource it names | `kept` | that task |
 | `factory.task.requested`, no active task | `created` | a new task, `queued` at its workflow's start |
 | `factory.task.requested`, malformed | `ignored` | none |
-| A GitHub comment or review whose `association` is not `OWNER`, `MEMBER` or `COLLABORATOR` | `outsider` | none |
+| A GitHub comment or review whose author lacks write access to the repository, with `write_access: false` | `outsider` | none |
 | A source event with `trial: true`, from `priory trigger try` | `ignored` | none, though its staged request's task keeps it as its source |
 | A task request with `staged: true` on an active task's key | `ignored` | none: a trial joins no task that could write |
 | A task request whose key no runner holds, with several runners | `claiming` | none until this runner's claim wins (see [runners.md](runners.md)) |
@@ -411,8 +411,24 @@ A polled GitHub issue comment carries no `open`, so an issue closed and reopened
 until a webhook event says it is open. The intake hears a done task's Linear issue or Slack thread
 only while something watches it (see [watches.md](../intake/watches.md)). It publishes no bot's
 comment, but a person who comments as the account Priory acts as reopens the task like anyone
-else. Only an author whose `author_association` is `OWNER`, `MEMBER` or `COLLABORATOR` reopens or
-wakes a task. A stranger's comment stays `outsider`, and no factory setting lets it through.
+else. Only an author with write access to the repository reopens or wakes a task. A stranger's
+comment stays `outsider`, and no factory setting lets it through.
+
+The intake decides write access and publishes it as `write_access`. An `author_association` of
+`OWNER`, `MEMBER` or `COLLABORATOR` means write access. That association depends on the token that
+reads it, though: a GitHub App's token sees an organization member whose membership is private as
+`CONTRIBUTOR` or `NONE`. For any other association, the intake asks GitHub for the login's
+permission on the repository, with the repository's token. `admin` and `write` count, which
+covers the `maintain` role. `read` and `triage` do not. Each answer holds for an hour, so a busy
+pull request costs one call per login.
+
+When that call fails, the author stays an outsider, and the intake logs one line naming the
+repository, the login and the error. The intake tries the call once, with no retry. A 404, or a
+403 that is not a rate limit, holds for an hour: a token that may not read the permission, as a
+GitHub App without the repository `metadata` permission, logs that line once an hour per login.
+Any other failure, as a rate limit or a GitHub outage, holds for 5 minutes, so the author counts
+again soon after GitHub recovers. A comment already published asks nothing. An event from
+an older intake, with no `write_access`, counts its `association` alone.
 
 ## Feedback on a merged or closed pull request
 
