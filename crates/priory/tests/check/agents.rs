@@ -247,6 +247,66 @@ fn a_codex_agent_cannot_name_a_connector() {
     );
 }
 
+/// The valid factory with its implementer's `mcpServers` set to `list`, on `harness`.
+fn with_mcp_servers(name: &str, harness: &str, list: &str) -> Outcome {
+    let agent = AGENT.replace("claude-code", harness).replace(
+        "mcpServers = [\"github\"]\n",
+        &format!("mcpServers = {list}\n"),
+    );
+    check(&factory(name, &with("agents/implementer/agent.md", &agent)))
+}
+
+#[test]
+fn an_agent_that_names_a_server_claude_code_provides_passes_and_only_a_near_miss_of_one_fails() {
+    let passed = with_mcp_servers(
+        "provided",
+        "claude-code",
+        "[\"github\", \"claude-artifacts\"]",
+    );
+    let misspelled = with_mcp_servers(
+        "provided-misspelled",
+        "claude-code",
+        "[\"claude-artifact\"]",
+    );
+    let codex = with_mcp_servers("provided-codex", "codex", "[\"claude-artifacts\"]");
+    let underscored = with_mcp_servers(
+        "provided-underscored",
+        "claude-code",
+        "[\"claude_artifacts\"]",
+    );
+    let flow = with_mcp_servers("provided-flow", "claude-code", "[\"claude-flow\"]");
+    let codex_claude = with_mcp_servers("provided-codex-claude", "codex", "[\"claude\"]");
+
+    assert_eq!((passed.code, passed.stderr.as_str()), (0, ""));
+    assert_eq!(
+        (misspelled.code, misspelled.stderr.as_str()),
+        (
+            1,
+            "agents/implementer/agent.md:5: `mcpServers` names `claude-artifact`, which Claude Code does not provide: the servers it provides are claude-artifacts\n"
+        )
+    );
+    assert_eq!(
+        (underscored.code, underscored.stderr.as_str()),
+        (
+            1,
+            "agents/implementer/agent.md:5: `mcpServers` names `claude_artifacts`, which Claude Code does not provide: the servers it provides are claude-artifacts\n"
+        )
+    );
+    assert_eq!((flow.code, flow.stderr.as_str()), (0, ""));
+    assert!(
+        !codex_claude.stderr.contains("mcpServers"),
+        "a codex agent may name a server of its own called claude: {}",
+        codex_claude.stderr
+    );
+    assert_eq!(codex.code, 1);
+    assert!(
+        codex.stderr.lines().any(|line| line
+            == "agents/implementer/agent.md:5: a codex agent cannot take `claude-artifacts` in `mcpServers`: Claude Code provides it"),
+        "{}",
+        codex.stderr
+    );
+}
+
 #[test]
 fn an_investigator_names_a_connector_only_with_a_read_only_sentence_and_its_tools_allowed() {
     let agent = INVESTIGATOR

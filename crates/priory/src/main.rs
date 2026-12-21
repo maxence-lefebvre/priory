@@ -7041,7 +7041,7 @@ fn private_terms(
 }
 
 /// The denial of an MCP tool whose server is none of `servers`, the comma-separated servers a run
-/// with claude.ai connectors gets, as its tools name them. Such a run starts without
+/// with claude.ai connectors or a server Claude Code provides gets, as its tools name them. It starts without
 /// `--strict-mcp-config`, so every connector of the person's account and every plugin's server
 /// load too, and no permission rule can name the ones Priory cannot list.
 fn unnamed_server(tool: &str, servers: Option<&str>) -> Option<String> {
