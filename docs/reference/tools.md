@@ -246,10 +246,11 @@ the person: the agent said it does not know, and a lead's guess is not a person'
 ### Review asks
 
 An ask with `review: true` goes to the person, whatever its confidence and its task's level. No
-`auto_answer` level, decision model, autopilot window or `hands-off` lead answers it, so the desk
-shows it waiting for a person, as a `low` ask. Autopilot leaves it with `it asks a person to review
-something`. The tool refuses a `review` that is not `true` or `false`, with `review must be true or
-false`. An ask without `review` behaves as one did before.
+`auto_answer` level, decision model, autopilot window or `hands-off` lead answers it. Like a `low`
+ask, it skips the lead and waits on the desk for a person, and `priory handover` refuses it.
+Autopilot leaves it with `it asks a person to review something`. The tool refuses a `review` that is
+not `true` or `false`, with `review must be true or false`. An ask without `review` behaves as one
+did before.
 
 ### Commands an answer runs
 
