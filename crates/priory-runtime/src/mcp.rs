@@ -329,10 +329,12 @@ pub fn outside_tools() -> Value {
         .map(|tool| tool["inputSchema"].clone())
         .expect("the run's server has an ask tool");
     let mut ask_properties = ask["properties"].clone();
-    ask_properties
+    let properties = ask_properties
         .as_object_mut()
-        .expect("properties are an object")
-        .remove("command");
+        .expect("properties are an object");
+    // An outside ask always goes to the person, so it takes no command and needs no review flag.
+    properties.remove("command");
+    properties.remove("review");
     ask_properties["id"] = text(
         "A name for the ask, unique to this question, such as cache.ship: 1 to 100 letters, digits, '.', '_' or '-'. Asking under the same id again revises the ask.",
     );
