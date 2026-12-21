@@ -425,7 +425,7 @@ fn claims_of_three_runners_that_crossed_reach_the_running_task_of_their_issue_on
 }
 
 #[test]
-fn a_pick_is_skipped_by_the_workflow_its_zone_runs_while_a_task_of_its_issue_is_active() {
+fn a_pick_in_a_zone_with_a_workflow_is_skipped_while_another_keys_task_of_its_issue_is_active() {
     let mut setup = zoned(
         "subject-zone-workflow",
         "[zones.yellow]\nworkflow = \"ship\"\n",

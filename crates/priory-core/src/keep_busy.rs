@@ -415,6 +415,16 @@ impl Skip {
     }
 }
 
+/// The first claim, not ended, of another key and another runner about one of the subjects in
+/// `?1`, a JSON array, beside key `?2` and this runner `?3`. It starts from the subject index, so
+/// its cost does not grow with the claims ever won.
+pub(crate) const ELSEWHERE: &str =
+    "SELECT claim_subjects.subject, claims.key, claims.runner, claim_subjects.workflow
+     FROM claim_subjects JOIN claims ON claims.key = claim_subjects.key
+     WHERE claim_subjects.subject IN (SELECT value FROM json_each(?1))
+       AND claims.key != ?2 AND claims.hold != 'ended' AND claims.runner != ?3
+     ORDER BY claims.won, claim_subjects.subject LIMIT 1";
+
 /// Why the picker passes over `item` of `pool`, if it does.
 fn skipped(
     db: &Connection,
@@ -629,21 +639,9 @@ fn subject_skip(db: &Connection, item: &Item) -> rusqlite::Result<Option<Skip>> 
         return Ok(None);
     };
     let remote: Option<(String, String, String, Option<String>)> = db
-        .query_row(
-            "SELECT (SELECT subject FROM claim_subjects AS about
-                 WHERE about.key = claims.key AND about.subject IN (SELECT value FROM json_each(?1))
-                 ORDER BY subject LIMIT 1),
-               claims.key, claims.runner,
-               json_extract(inbox.data, '$.workflow')
-             FROM claims LEFT JOIN inbox ON inbox.id = claims.request
-             WHERE claims.hold != 'ended' AND claims.runner != ?3
-               AND claims.key != ?2 AND EXISTS (SELECT 1 FROM claim_subjects AS about
-                 WHERE about.key = claims.key
-                   AND about.subject IN (SELECT value FROM json_each(?1)))
-             ORDER BY claims.won LIMIT 1",
-            params![subjects, item.key, me],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        )
+        .query_row(ELSEWHERE, params![subjects, item.key, me], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
         .optional()?;
     Ok(remote.map(|(subject, key, runner, workflow)| {
         let workflow = workflow

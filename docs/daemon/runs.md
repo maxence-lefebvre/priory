@@ -366,7 +366,10 @@ when:
   (see [Subjects](../intake/task-requests.md#subjects));
 - another runner holds a claim of another key about its subject that has not ended, in any
   workflow. The reason names the runner: `linear:ENG-7 is active as cli:ENG-7 in groom on runner
-  a`. The item comes back once that claim's hold is `ended`. A claim of the item's own key needs no
+  a`. The item comes back once that claim's hold is `ended`. The skip reads no lease, so the claim
+  of a runner that never comes back keeps the item skipped. To end it, give the key to a live runner
+  with `priory give KEY RUNNER --force`, then cancel the task there (see
+  [runners.md](runners.md#giving-a-task-to-another-runner)). A claim of the item's own key needs no
   skip: the pick goes to the claim's runner, which joins it to its task in any workflow (see
   [runners.md](runners.md#claims));
 - an open pull request names the issue in its title, body or branch. Before each pick, the picker
