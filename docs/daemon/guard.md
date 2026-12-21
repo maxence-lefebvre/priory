@@ -238,10 +238,11 @@ Each denial also adds a to-do, `Sign in to <connector>`, to the desk, unless one
 
 ## Servers a connector run does not name
 
-A run whose agent names claude.ai `connectors` starts without `--strict-mcp-config`, so it loads
-every server and connector of the person's (see [agents.md](../reference/agents.md#connectors)).
-Its pane gets `PRIORY_MCP_SERVERS`, the servers its agent names, such as
-`priory,sentry,claude_ai_Linear`. The guard denies a call of any other MCP tool, without asking the
+A run whose agent names claude.ai `connectors`, or a server Claude Code provides itself such as
+`claude-artifacts`, starts without `--strict-mcp-config`. So it loads every server and connector
+of the person's (see [agents.md](../reference/agents.md#connectors)). Its pane gets
+`PRIORY_MCP_SERVERS`, the servers its agent names, such as
+`priory,sentry,claude-artifacts,claude_ai_Linear`. The guard denies a call of any other MCP tool, without asking the
 daemon, and before the sign-in guard, so a connector the agent does not name never adds a sign-in
 to-do.
 
