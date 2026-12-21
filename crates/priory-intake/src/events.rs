@@ -959,6 +959,15 @@ pub struct TaskRequested {
     pub workflow: String,
     /// Which events are the same work, such as `github:owner/name#42` or `linear:ENG-7`.
     pub key: String,
+    /// The tracker items the task is about, such as `linear:ENG-7`: a second request of the same
+    /// workflow that shares one joins the active task, and a pool's refill settles against the last
+    /// one. Absent from older binaries, and for a key that names no tracker item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subjects: Option<Vec<String>>,
+    /// True from `priory request --again`: the request was sent anew, though an earlier one had
+    /// its key and text. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub again: Option<bool>,
     /// The trigger's or the request's band.
     pub band: Option<String>,
     /// The trigger's or the request's lane; null when `lanes.toml` derives it.
@@ -1024,6 +1033,9 @@ pub struct TaskRequested {
     /// The trigger's `prompt`, or null without one. Schedule sources only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt: Option<Option<String>>,
+    /// The group of a debounced trigger that started the task. Debounced triggers only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub debounce: Option<RequestDebounce>,
     /// The task's title, in place of the source event's, from the trigger's `pre` script.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 200))]
@@ -1203,6 +1215,10 @@ pub struct TaskClaimed {
     /// only marks its request as handled.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended: Option<bool>,
+    /// The request's `subjects`. A fresh claim loses when an earlier claim of another key that has
+    /// not ended holds one of them. Absent from older binaries, and for a request without subjects.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subjects: Option<Vec<String>>,
 }
 
 /// What another runner may do with a task, as its owner says it each time it changes: `waiting`
@@ -1234,6 +1250,15 @@ pub struct TaskHeld {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(extend("format" = "date-time"))]
     pub changed: Option<String>,
+    /// How an `ended` task ended: `done`, `failed`, `workflow` (dropped by its workflow), `person`
+    /// (dropped by a person) or `moved` (dropped because another runner took its key). Ended holds
+    /// only; a build before it sends none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// Who decided the end: `person` for a person's drop, else the task's workflow and step as
+    /// `<workflow>/<step>`. Ended holds only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
 /// A task's open hold, as the runner it moves to takes it.
@@ -1825,6 +1850,114 @@ pub struct TaskApplied {
     pub why: Option<String>,
 }
 
+/// A runner posts one of its tasks' reports each time the report's revision moves: a write by its
+/// agent, a pick or a comment verb. Every other machine keeps the post with the highest `revision`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReportPosted {
+    /// The runner that holds the report.
+    pub runner: String,
+    /// The report's task, by its number on that runner.
+    pub task: i64,
+    /// The task's key.
+    pub key: String,
+    /// The report's revision, raised by each write, pick and comment verb.
+    pub revision: i64,
+    /// The revision its agent wrote last, which a pick on an open option may name.
+    pub written: i64,
+    /// When its agent wrote it last.
+    pub put: String,
+    /// The report as `priory report show --json` prints it on that runner, with each row's
+    /// threads. Its `sections` are empty when `cut` is set. A report over 60 KB comes in parts
+    /// instead, in `body`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report: Option<serde_json::Value>,
+    /// The report's size in bytes, when it is over 512 KB: the post then carries no sections.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut: Option<i64>,
+    /// This post's place among the report's parts, from 0, when the report is over 60 KB.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<i64>,
+    /// How many parts the report's revision takes. A machine shows the revision once it has
+    /// them all, and the older revision until then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parts: Option<i64>,
+    /// This part of the report's JSON text. The parts, joined in order, are the report.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+}
+
+/// A person on another machine picks an option on a runner's report. Only that runner applies it,
+/// with the checks of `priory report pick`, and says what became of it in `priory.report.applied`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReportPicked {
+    /// The runner that holds the report.
+    pub runner: String,
+    /// The report's task, by its number on that runner.
+    pub task: i64,
+    /// The pick's id.
+    pub pick: String,
+    /// The option picked.
+    pub option: String,
+    /// The report's revision the person saw.
+    pub expected: i64,
+    /// Where it came from: `cli` or `serve`.
+    pub by: String,
+    /// The message's own id, which `priory.report.applied` names.
+    #[schemars(extend("format" = "uuid"))]
+    pub submission: String,
+}
+
+/// A person on another machine comments on a row of a runner's report, or replies in, resolves or
+/// reopens one of its threads. Only that runner applies it, with the checks of the same
+/// `priory report` verb, and says what became of it in `priory.report.applied`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReportCommented {
+    /// The runner that holds the report.
+    pub runner: String,
+    /// The report's task, by its number on that runner.
+    pub task: i64,
+    /// `comment`, `reply`, `resolve` or `reopen`.
+    pub comment: String,
+    /// The row's id or key for `comment`, else the comment's number on that runner.
+    pub on: String,
+    /// The text of a comment or a reply.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// The report's revision the person saw, for `comment`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected: Option<i64>,
+    /// Where it came from: `cli` or `serve`.
+    pub by: String,
+    /// The message's own id, which `priory.report.applied` names.
+    #[schemars(extend("format" = "uuid"))]
+    pub submission: String,
+}
+
+/// A runner applied or refused a pick or comment verb that another machine sent to one of its
+/// reports.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReportApplied {
+    /// The runner that holds the report.
+    pub runner: String,
+    /// The report's task the write named, by its number on that runner.
+    pub task: i64,
+    /// The `submission` of the pick or comment verb.
+    #[schemars(extend("format" = "uuid"))]
+    pub submission: String,
+    /// `applied` or `refused`.
+    pub outcome: String,
+    /// What the local verb prints, once applied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
+    /// Why it was refused, as the local verb says it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
 /// A person drops the requests of a key that no runner claimed, with `priory cancel KEY`. Every
 /// machine drops the ones it holds as `unaccepted`. A claim on its way still wins.
 #[derive(JsonSchema)]
@@ -1896,8 +2029,11 @@ pub struct MemoryDropped {
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JournalAppended {
-    /// The trigger whose journal holds the entry.
+    /// The trigger that requested the task whose run wrote it.
     pub trigger: String,
+    /// The journal that holds it, `abbot-<id>` for an abbot's wake; the trigger's own when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal: Option<String>,
     /// What the entry is, such as `run`, `note` or `handover`.
     pub kind: String,
     /// The entry: a JSON value, or a string of Markdown.
@@ -1922,8 +2058,11 @@ pub struct JournalAppended {
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JournalPut {
-    /// The trigger whose journal holds the document.
+    /// The trigger that requested the task whose run wrote it.
     pub trigger: String,
+    /// The journal that holds it, `abbot-<id>` for an abbot's wake; the trigger's own when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal: Option<String>,
     /// The document's name.
     pub name: String,
     /// The document: a JSON value, or a string of Markdown.
@@ -1940,6 +2079,27 @@ pub struct JournalPut {
     /// Absent from a message older than retention.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keep: Option<JournalKeep>,
+    /// For the `digest` of an abbot's journal: the log position of the newest entry its writer had
+    /// read, or -1 for none. A wake reads the entries after it. Absent, the digest covers every
+    /// entry before its own position.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub covers: Option<i64>,
+}
+
+/// An abbot's wake saw again an alert its journal holds, so it adds one to that entry's count and
+/// starts no triage. Every runner applies it when a task the trigger requested sent it and the
+/// entry is in the task's journal.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JournalCounted {
+    /// The trigger that requested the wake.
+    pub trigger: String,
+    /// The abbot's journal, `abbot-<id>`.
+    pub journal: String,
+    /// The wake's task key.
+    pub task: String,
+    /// The id of the entry whose count goes up by one.
+    pub entry: String,
 }
 
 /// A person applies a trigger's `keep` at once with `priory journal prune`. Every runner applies it
@@ -1983,6 +2143,54 @@ pub struct AutopilotSet {
     /// The lanes it covers; every lane when empty or absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lanes: Option<Vec<String>>,
+}
+
+/// A person retires or resumes an abbot with `priory abbot retire` or `resume`. Every runner
+/// applies it in log order, and the last one wins.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AbbotSet {
+    /// The abbot's id.
+    pub abbot: String,
+    /// `true` to retire it, `false` to resume it.
+    pub retired: bool,
+    /// Who ran the command, from `USER`.
+    pub person: Option<String>,
+}
+
+/// The runner that runs an abbot's wakes posts what its panel shows of them, when it changes and
+/// at most once every 30 seconds, once as it starts, and again 5 minutes after its last post. Every
+/// other machine keeps the post with the highest `epoch` and `version` per runner and abbot, and
+/// serves the one whose wakes are newest.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AbbotStatus {
+    /// The runner that posts it.
+    pub runner: String,
+    /// The abbot's id.
+    pub abbot: String,
+    /// When, in Unix seconds, that runner's state file first posted this abbot. A newer epoch
+    /// replaces any version, so a recreated state file that starts again at version 1 is kept.
+    pub epoch: i64,
+    /// Raised by each post of this abbot on that runner, within its epoch.
+    pub version: i64,
+    /// When the runner read it.
+    pub at: String,
+    /// `paused`, `capped`, `awake`, `retired` or `asleep`.
+    pub state: String,
+    /// When its state started, or null.
+    pub state_since: Option<String>,
+    /// When its state ends by itself, or null.
+    pub state_until: Option<String>,
+    /// The breaker's ask that waits on a person, as `{ask, task}` with `ask` as `<runner>:<ask>`
+    /// and `task` as `<runner>:<key>`, or null.
+    pub breaker: Option<serde_json::Value>,
+    /// What its caps count, in dollars, as `/api/abbots/{id}` serves it.
+    pub spend: serde_json::Value,
+    /// Its workers, at most 20, each with `id` as `<runner>:<key>`.
+    pub workers: Vec<serde_json::Value>,
+    /// Its newest wakes, at most 10, each with `id` as `<runner>:<key>`.
+    pub wakes: Vec<serde_json::Value>,
 }
 
 /// A person adds, edits or removes an operational step of a batch's runbook, with `priory runbook`.
@@ -2143,6 +2351,70 @@ pub enum Members {
 pub enum Position {
     Number(u64),
     Text(String),
+}
+
+/// How a debounced trigger's group started a task: on its first event, or once it closed.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RequestDebounce {
+    /// The id of the group's first source event.
+    #[schemars(extend("format" = "uuid"))]
+    pub group: String,
+    /// `leading` for the first event, `trailing` once the group closed.
+    #[schemars(regex(pattern = "^(leading|trailing)$"))]
+    pub edge: String,
+    /// Whether the group may still start a trailing task. Leading requests only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trailing: Option<bool>,
+    /// How many events the trailing task folds: every event of the group but a leading one.
+    /// Trailing requests only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    pub folded: Option<u32>,
+    /// The `id` of the group's latest source event, which the trailing task starts from.
+    /// Trailing requests only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "uuid"))]
+    pub latest: Option<String>,
+}
+
+/// A debounced trigger's `pre` script kept an event, and the trigger took it into a group. Its id
+/// comes from the trigger and the source event's, so an event joins one group once. Each record
+/// copies the group's `first`, `last` and `folded`, so the group outlives its first records. A
+/// `carried` record copies a whole group, so a quiet group outlives every record of its events.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IntakeDebounced {
+    /// The trigger's name.
+    pub trigger: String,
+    /// The group's key, from the trigger's `debounce.key`, else the task key.
+    pub key: String,
+    /// The id of the group's first source event.
+    #[schemars(extend("format" = "uuid"))]
+    pub group: String,
+    /// `leading` when the event opened the group and started a task, `folded` when it joined an
+    /// open group or opened one without a leading task, `carried` for a copy of the group.
+    #[schemars(regex(pattern = "^(leading|folded|carried)$"))]
+    pub edge: String,
+    /// The source event's whole message: the group's latest event, on a `carried` record.
+    pub source: serde_json::Value,
+    /// The task request the trigger and its `pre` script decided for `source`, whole. A leading
+    /// record's is the leading task's request; a trailing task starts from the latest one's.
+    pub request: serde_json::Value,
+    /// When the group's first event arrived. Absent on a leading or folded record from an older
+    /// version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "date-time"))]
+    pub first: Option<String>,
+    /// When the group's latest event arrived. Absent on a leading or folded record from an older
+    /// version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "date-time"))]
+    pub last: Option<String>,
+    /// How many events the group's trailing task folds so far. Absent on a leading or folded
+    /// record from an older version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folded: Option<u32>,
 }
 
 /// The issues a batch's planning task plans, as task keys, and the workflow of its entries' tasks.

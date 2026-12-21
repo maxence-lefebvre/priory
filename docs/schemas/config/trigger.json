@@ -15,6 +15,16 @@
       ],
       "description": "What a hold's `after` waits for: another task to end, or a Linear issue to close."
     },
+    "ClosedIssues": {
+      "description": "What a trigger's task does when its Linear issue is already closed before its first step.",
+      "oneOf": [
+        {
+          "const": "run",
+          "description": "The task runs.",
+          "type": "string"
+        }
+      ]
+    },
     "Confidence": {
       "description": "How sure an agent is that its recommendation is what the person would pick, and the lowest\nsuch confidence a task's `auto_answer` lets the daemon act on.",
       "enum": [
@@ -23,6 +33,58 @@
         "high"
       ],
       "type": "string"
+    },
+    "Debounce": {
+      "additionalProperties": false,
+      "description": "Folds a burst of matching events into a leading start, a trailing start, or both.",
+      "properties": {
+        "edges": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Edges"
+            }
+          ],
+          "description": "Which edges of a group start a task: `leading`, `trailing` or `both`; `both` when unset."
+        },
+        "key": {
+          "description": "Which events are one group: a dotted field path of the event's data, such as `name`, or a\ntemplate of paths in braces, such as `{channel}:{thread}`. The task key when unset.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "max_wait": {
+          "default": null,
+          "description": "The longest a group stays open from its first event, quiet or not; `1h` when unset.",
+          "pattern": "^0*[1-9][0-9]*[smhd]$",
+          "type": "string"
+        },
+        "quiet": {
+          "default": null,
+          "description": "How long a group waits with no new event before it closes; `10m` when unset.",
+          "pattern": "^0*[1-9][0-9]*[smhd]$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Edges": {
+      "description": "Which edges of a group start a task.",
+      "oneOf": [
+        {
+          "const": "leading",
+          "description": "The first event starts a task at once; the rest of the group starts none.",
+          "type": "string"
+        },
+        {
+          "const": "trailing",
+          "description": "The group starts one task when it closes, from its latest event.",
+          "type": "string"
+        },
+        {
+          "const": "both",
+          "description": "The first event starts a task at once, and the group starts one more when it closes if\nanother event arrived after the first.",
+          "type": "string"
+        }
+      ]
     },
     "FilterValue": {
       "anyOf": [
@@ -337,6 +399,17 @@
         "null"
       ]
     },
+    "closed_issues": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/ClosedIssues"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "`run`: a task it starts on a Linear issue that is already completed or canceled runs; it\nsettles before its first step when unset, unless the trigger admits closed issues."
+    },
     "days": {
       "description": "The weekdays a schedule fires on; every day when unset.",
       "items": {
@@ -352,6 +425,17 @@
       },
       "minItems": 1,
       "type": "array"
+    },
+    "debounce": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Debounce"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Folds a burst of its matching events into a leading start, a trailing start, or both."
     },
     "decision": {
       "anyOf": [
@@ -483,6 +567,13 @@
       "description": "The event that starts a task, such as `issues.labeled`; depends on `source`.",
       "type": "string"
     },
+    "owner": {
+      "description": "The `[intake] github_tokens` entry whose token a `pull_request.review_requested` trigger\nsearches with; the reviewer's own entry when unset.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "pool": {
       "description": "The pool of `keep-busy.toml` its matching events fill, in place of requesting a task at once.",
       "type": [
@@ -519,6 +610,16 @@
       "description": "The repository the trigger's tasks work in, a GitHub `owner/name` with no `.` or `..` name;\nthe polled one for `github`.",
       "type": [
         "string",
+        "null"
+      ]
+    },
+    "repos": {
+      "description": "The repositories, each `owner/name`, whose review requests a\n`pull_request.review_requested` trigger starts tasks for; every repository when unset.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
         "null"
       ]
     },

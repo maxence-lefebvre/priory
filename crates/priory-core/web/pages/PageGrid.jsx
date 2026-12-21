@@ -13,8 +13,8 @@ const Slot = memo(function Slot({ kind, name, id, panels }) {
 });
 
 // The view file's tree, for a layout that is not a plain set of tabs. Its first
-// panel is the main slot's, which a smaller screen draws alone. A view file's Runs tab, which the
-// Herdr layout keeps, draws no tab here.
+// panel is the main slot's, which a smaller screen draws alone. A view file's Runs tab draws no tab
+// here.
 const Tree = memo(function Tree({ node, list }) {
   if (node.panel) return <Slot kind="list" name={node.panel} />;
   const [kind, children] = Object.entries(node)[0];

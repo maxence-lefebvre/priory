@@ -14,7 +14,7 @@ priory request ./factory --workflow implement --key docs-1 --repo owner/repo "Fi
 priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>]
                [--repo <owner/name>] [--tldr <text>] [--intervention plan|hands-off]
                [--auto-answer high|medium] [--relates <kind>:<task>]... [--label <key>=<value>]...
-               [--issue <ID>]
+               [--issue <ID>] [--again]
                [--hold <reason> [--until <time>] [--after <task-or-issue>]... [--merge <pr>]...
                                [--if-closed release|drop|ask] [--blockers]]
                [--] <text>
@@ -24,7 +24,7 @@ priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane
 | -------- | ------- |
 | `DIR` | The factory folder; `.` by default |
 | `--workflow` | The workflow the task starts. Required |
-| `--key` | The task key, without its `cli:` prefix. A key that names a GitHub issue or pull request, `github:owner/name#42`, is the task key as given, and the task subscribes to that issue or pull request. Required |
+| `--key` | The task key, without its `cli:` prefix. A key that names a GitHub issue or pull request, `github:owner/name#42`, is the task key as given, and the task subscribes to that issue or pull request. A key that names a tracker item, such as `ENG-7` when a Linear trigger watches team `ENG`, also sets the request's [subjects](task-requests.md#subjects), so it joins that issue's active task under any key. Required |
 | `--band`, `--lane` | The task's band and lane |
 | `--repo` | The repository the task works in, `owner/name` |
 | `--tldr` | The task's TL;DR, so the summarizer skips it (see [search.md](../daemon/search.md)) |
@@ -32,7 +32,8 @@ priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane
 | `--auto-answer` | The lowest confidence at which the daemon answers the task's asks with their recommendation, `high` or `medium`; `auto_answer` in `triggers/cli.toml` when unset (see [triggers.md](../reference/triggers.md#auto_answer)). Another value is a usage error |
 | `--relates` | How the new task relates to an existing one, such as `builds-on:7`. The kind is `builds-on`, `fixes`, `takes-up` or `relates`. It repeats (see [relations.md](../daemon/relations.md)) |
 | `--label` | A label of the task, such as `project=oss`, which [runner filters](../reference/runners.md#filters) match. It repeats. A key is lower case letters, digits, `_`, `.` and `-`. A value is letters, digits, `_`, `.`, `:`, `/` and `-` |
-| `--issue` | The Linear issue the task is about, such as `ENG-7`; `eng-7` reads as `ENG-7`. The task hears the issue's comments and state changes as a task keyed `linear:ENG-7` does, and drops when the issue closes (see [linear.md](linear.md#closed-issues)). The key does not name the issue: the daemon reads no issue from `--key OPS-12` |
+| `--issue` | The Linear issue the task is about, such as `ENG-7`; `eng-7` reads as `ENG-7`. The task hears the issue's comments and state changes as a task keyed `linear:ENG-7` does, and drops when the issue closes (see [linear.md](linear.md#closed-issues)). The key alone ties the task to no issue's events or close, even when it names one. It also sets the subject `linear:ENG-7` |
+| `--again` | Sends the request anew, though an earlier request had its key and text: without it, the log reads the two as one request, and the second starts nothing. An active task of the key or subject still takes the request |
 | `--hold` | Files the task held, with the conditions that follow it (see [`hold`](task-requests.md#hold)). `--after` and `--merge` repeat |
 | `text` | The request |
 
@@ -89,8 +90,8 @@ It differs from the script of other sources in these ways:
   and key. A `priory request --key github:owner/name#1` keeps its own key, `github:owner/name#1`.
 - The names in `env` are copied from the shell that ran the command, not from the daemon's
   environment.
-- Only these two commands run the script. `POST /api/request`, the MCP `add` tool, the web and
-  Herdr Add controls, report picks, the Slack shortcut and `priory batch add` publish without it.
+- Only these two commands run the script. `POST /api/request`, the MCP `add` tool, the web Add
+  control, report picks, the Slack shortcut and `priory batch add` publish without it.
 - `priory intake pre cli` refuses the trigger: a request's flags are not in its source event, so no
   event rebuilds the request the script reads.
 
@@ -98,9 +99,9 @@ It differs from the script of other sources in these ways:
 
 `priory add` is the quick form of `priory request`. It takes the workflow and band from the
 factory's [`[request]`](../reference/factory.md#request) table, makes up the key, and prints it.
-`POST /api/request` does the same (see [serve.md](../reference/serve.md#writes)), and so do the
-web view's Add control and the Add action of the Herdr Desk and Queue panels.
-Those controls leave out a workflow with
+`POST /api/request` does the same (see [serve.md](../reference/serve.md#writes)), and so does the
+web view's Add control.
+That control leave out a workflow with
 [`requestable = false`](../reference/workflows.md#top-level-keys), and `POST /api/request` refuses
 it with `400`. `priory add --workflow`, `priory request` and the MCP `add` tool are not limited:
 whoever runs them names the workflow on purpose.

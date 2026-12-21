@@ -88,7 +88,7 @@ The Warp column comes from Warp's public page and is blank where that page says 
 | Autopilot  | A window in which the daemon answers eligible asks in a person's place    |              |                  |
 | Result     | The immutable record of a run's outcome and its evidence                  |              | result           |
 | Trace      | One record per step: decider, effect, outcome, tokens and time; exported as OpenTelemetry spans | |                  |
-| View       | A layout of panels that shows the factory and acts on it                  |              | Herdr mods       |
+| View       | A layout of panels that shows the factory and acts on it                  |              | web view         |
 | Queue      | The tasks waiting for a run, in band order, then a person's order, then age |              | queue            |
 | Lane       | A `<team>/<theme>` label that groups tasks in views and reports           |              | lane             |
 | Relation   | How one task relates to another: builds on, fixes, takes up or relates to |              |                  |
@@ -98,7 +98,7 @@ The Warp column comes from Warp's public page and is blank where that page says 
 | Runner filter | A runner's rule on labels, with optional days and hours, for the tasks it takes |       |                  |
 | Diocese    | The always-on VM that holds the log, intake and traces every runner shares |              |                  |
 | Journal    | The entries and documents one trigger keeps between its runs, on the log |              |                  |
-| Abbot      | A named agent with an avatar that works one lane, owns its triggers and talks to a person through `say` and asks |              |                  |
+| Abbot      | An unattended assistant that Priory wakes on its intakes, that acts on reversible work and asks before the rest, within its own spend caps |              |                  |
 
 ## Configuration
 
@@ -114,6 +114,7 @@ prices.toml                  # or prices.yaml: dollars per million tokens, by mo
 skills/<name>/SKILL.md
 instructions.md              # text before every agent's own prompt
 memories/<name>.md           # one fact per file, which every run gets in an index
+abbots/<name>.toml           # an unattended assistant: its face, lane, triggers and caps
 webhooks/  scorers/  benchmarks/
 ```
 
@@ -552,7 +553,7 @@ Priory serves these as MCP tools.
   reports. A panel reads the factory's state and acts through the same commands as the CLI. M2
 - R8.4 Views render in a browser and work on a phone. M2
 - R8.5 Any machine of the factory can serve the views and act on the factory's state. M3
-- R8.6 A second view host, such as a Herdr layout, renders the same view files as an adapter. M3
+- R8.6 A second view host renders the same view files as an adapter. M3
 
 ### R9. Several machines
 
@@ -669,8 +670,8 @@ MIT.
 - Kubernetes.
 - Merging pull requests by default. A factory can allow it per workflow, with a reason.
 - Replacing CI.
-- A general chat assistant. A person talks to an abbot about its factory's work through `say` and
-  asks. Every trigger it adds or changes still waits on a person's answer.
+- A general chat assistant. A person messages an abbot about its factory's work, and it answers
+  through notes and asks. Every external or irreversible act it proposes waits on a person.
 
 ## Open questions
 

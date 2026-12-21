@@ -281,3 +281,43 @@ fn a_review_request_a_crash_left_without_its_marker_still_leaves_and_asks_again(
     assert_eq!(published[1].message.data["key"], REVIEW_KEY);
     assert_eq!(published[2].message.data["since"], "2026-11-20T09:00:00Z");
 }
+
+#[test]
+fn a_review_request_trigger_with_repos_starts_tasks_only_in_those_repositories() {
+    let setup = Setup::new("review-repos", &[]);
+    fs::remove_file(setup.dir.join("factory/triggers/agent-label.toml")).unwrap();
+    write(
+        &setup.dir.join("factory/triggers/review.toml"),
+        &format!("{REVIEW_TRIGGER}backfill = true\nrepos = [\"Acme/Widgets\"]\n"),
+    );
+    setup.requested(&[("acme/widgets", 1), ("other/thing", 2)]);
+    succeeded(&setup.intake());
+    setup.requested(&[
+        ("acme/widgets", 1),
+        ("acme/widgets", 3),
+        ("other/thing", 2),
+        ("other/thing", 4),
+    ]);
+
+    succeeded(&setup.intake());
+
+    let tasks: Vec<_> = setup
+        .published()
+        .iter()
+        .filter(|stored| stored.message.kind == "factory.task.requested")
+        .map(|stored| stored.message.data["key"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        tasks,
+        [
+            "github:acme/widgets:pulls/1:review:sam",
+            "github:acme/widgets:pulls/3:review:sam"
+        ]
+    );
+    let requests = setup
+        .published()
+        .iter()
+        .filter(|stored| stored.message.kind == "github.pull_request.review_requested")
+        .count();
+    assert_eq!(requests, 4);
+}

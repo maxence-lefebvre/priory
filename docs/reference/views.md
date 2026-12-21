@@ -53,8 +53,8 @@ the batch. A task's page lists each of its runs in its Activity timeline, with t
 outcome, minutes and tokens, and `/tasks/<task>#run-<id>` opens the page at one run. The web nav
 does not offer the Runs panel. `/runs` still lists the runs of the last 7 days, filtered by
 outcome, agent or step, and `/runs/<id>` opens that run on its task's page. `priory tasks` and `priory runs` print the
-same tasks and runs, and the Herdr Tasks and Runs panels show them too. In a factory of several
-runners, both Tasks panels also list the tasks the other runners hold and filter by runner. Such a
+same tasks and runs. In a factory of several
+runners, the Tasks panel also lists the tasks the other runners hold and filter by runner. Such a
 task's page stays on its runner, so a tap opens its row in place, with the actions its hold allows:
 Resume, Cancel, Release and Say for a `kept` task, Cancel for a `waiting` one. Each goes to its
 runner through the log, and the row then shows "Sent to laptop: cancel", or what laptop did with it.
@@ -67,7 +67,7 @@ runner through the log, and the row then shows "Sent to laptop: cancel", or what
 
 ![Running now on a phone in dark mode.](../images/web-view-tasks-running-390-dark.png)
 
-The `inbox` panel, Unrouted events, opens from the Desk's Unrouted, Unheard and Dropped rows: the web view's nav does not offer it, and the Herdr layout keeps it as a tab. It groups unrouted events by resource and offers actions to subscribe an existing task or request a new one. Above them, it lists the events a sleeping task kept that no agent read, with a Say that tells the task to read them. Then it lists the requests a trigger's `pre` script dropped, each with why.
+The `inbox` panel, Unrouted events, opens from the Desk's Unrouted, Unheard and Dropped rows: the web view's nav does not offer it. It groups unrouted events by resource and offers actions to subscribe an existing task or request a new one. Above them, it lists the events a sleeping task kept that no agent read, with a Say that tells the task to read them. Then it lists the requests a trigger's `pre` script dropped, each with why.
 
 ![Unrouted events, then called the Inbox, on a 1440 px screen in light mode: first the events sleeping tasks kept that no agent read, each task with a Say or a route button, then the unrouted events grouped by resource.](../images/web-view-inbox-1440-light.png)
 
@@ -95,9 +95,9 @@ The web view's Costs panel shows what the factory spent this week against last w
 split by workflow, agent, model, machine, repository or lane, as `priory costs` prints it. Beside it,
 Attention shows the minutes of your attention per merged pull request, how long asks waited for
 you, and where each task's time went, as `priory report attention` prints it. On a phone, both sit
-under More. The Herdr Costs panel shows the same. See [docs/daemon/trace.md](../daemon/trace.md#costs).
+under More. See [docs/daemon/trace.md](../daemon/trace.md#costs).
 Once you grade runs with `priory score`, the Costs panel adds each scorer's pass rate under the
-split, and a task's page lists each run's scores under it. Herdr's Costs and Task panels show the same. See
+split, and a task's page lists each run's scores under it. See
 [docs/daemon/score.md](../daemon/score.md#where-scores-show).
 
 ![The implement workflow in Flows on a phone in dark mode.](../images/web-view-flows-390-dark.png)
@@ -113,6 +113,13 @@ get` print them. It only reads. See [serve.md's Journals](serve.md#journals) and
 ![A trigger's journal near its 8 MB limit, on a 1440 px screen in light mode.](../images/web-view-journal-1440-light.png)
 
 ![A trigger's documents on a phone in light mode.](../images/web-view-journal-documents-390-light.png)
+
+The web view's abbot page is no panel of a view either. Each [abbot](abbots.md) gets one at
+`/abbots/<id>`, and an item on the rail under the default view's panels, or a row under More on a
+phone. Its Control room shows the open asks and stopped tasks of its items, its items closed in the
+last 7 days, and the triggers it owns with each schedule's next firing. Its Conversation shows the
+same items as messages. It only reads: a row opens the ask or the task, as the Desk's rows do. See
+[serve.md's Abbots](serve.md#abbots).
 
 The web view's Runbooks page is no panel of a view either: it sits under More on a phone and above
 Journals on the rail. It shows one tab per going batch, with how many of its steps are done, and
@@ -175,5 +182,4 @@ row = [
 
 `priory views [DIR] --json` prints the resolved views as `GET /api/views` serves them: the views
 Priory ships, each replaced by the factory's view of the same name, then the factory's other views.
-See [serve.md](serve.md#views). The [Herdr adapter](../installing-the-herdr-adapter.md#1-install-the-mods-and-layouts) builds one
-layout per view from this output.
+See [serve.md](serve.md#views).

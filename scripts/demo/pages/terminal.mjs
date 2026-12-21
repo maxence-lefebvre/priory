@@ -1,6 +1,6 @@
 // The panel reads the tasks alone; the pane polls a live run's screen, and only in a shown tab.
 export const reads = [
-  ["/terminal", "/api/desk /api/tasks"],
+  ["/terminal", "/api/abbots/order /api/desk /api/tasks"],
 ];
 
 const TAB = (off) => `globalThis.hidden = ${off}; document.dispatchEvent(new Event("visibilitychange"))`;

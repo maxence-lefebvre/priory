@@ -251,7 +251,7 @@ rows that exist:
 - **`--json`**: the head's queue item carries `stops`, the marked tasks, and `protected`, each
   protected task with its reason.
 
-The web and Herdr Desks print the same reasons with no change. A badge or a count on the Desk is
+The web Desk prints the same reasons with no change. A badge or a count on the Desk is
 later slice 4, and starts from a design a person reviewed.
 
 ## The first slice: stop a lower run at its turn end
@@ -319,7 +319,7 @@ steers the room:
 2. Built. `wake_band` on a workflow, as [Which band a source gets](#which-band-a-source-gets) says.
    See [runs.md](../daemon/runs.md#wake-band).
 3. Not built. A stop inside a turn, after the head has waited a set time. See open question 1.
-4. Not built. A count of stops on the web and Herdr Desks, from a design a person reviewed.
+4. Not built. A count of stops on the web Desk, from a design a person reviewed.
 5. Not built. A hand-over in a factory of several runners: give the head to a runner with room
    before stopping a run here. See open question 6.
 

@@ -272,7 +272,7 @@ start runs no command. Each new run starts a new tmux session and runs the comma
 inside a run starts no new run, so it runs none.
 
 The command runs at every run, so it opens a view once per task when the view lasts across runs, as
-`priory attach TASK --read-only --follow` does. The view host's adapter decides: the Herdr one
+`priory attach TASK --read-only --follow` does. The command decides: `adapters/herdr/attach`
 opens nothing for a task that already has a live terminal. Nothing closes a view that follows its
 task until the task ends. A daemon that restarts while a command runs does not check or stop it, nor clean up its log,
 `attach/<run>.log` in Priory home.

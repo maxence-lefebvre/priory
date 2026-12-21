@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClientProvider } from "@tanstack/react-query";
-import fixture from "../../../../adapters/herdr/test/fixtures/report.json";
+import fixture from "../fixtures/report.json";
 
 // The data modules, whose store of what to read this page shares, read these as they load.
 const element = { addEventListener() {}, open: false };
@@ -69,6 +69,15 @@ test("a row's threads take a reply, a resolve or a reopen, and the newest report
   assert.match(html, /<p class="note rresolved"><svg[^>]*>.*?<\/svg><span>Resolved: seen<\/span><button type="button" id="reopen-7" class="ghost" aria-disabled="false">Reopen<\/button><\/p>/);
   assert.equal(html.match(/>Comment<\/button>/g).length, 2, "each row with its own id");
   assert.ok(!draw(t, { shown: 0 }).includes(">Comment</button>"), "an older report takes replies only");
+});
+
+test("another runner's report links to its task there, and one cut on the log says where its sections are", (t) => {
+  const remote = structuredClone({ ...READ, report: { ...READ.report, task: "desktop:41", runner: "desktop", key: "schedule:bonjour" } });
+  const html = draw(t, { read: remote, reports: [{ task: "desktop:41" }] });
+  assert.match(html, /<p class="meta">Nov 20, <a class="mono" href="\/tasks\/desktop:schedule%3Abonjour" title="task desktop:41">schedule:bonjour<\/a>\. Since /);
+  assert.ok(!html.includes("more than the log carries"));
+  const cut = structuredClone({ ...remote, report: { ...remote.report, sections: [], cut: 82000 } });
+  assert.match(draw(t, { read: cut, reports: [{ task: "desktop:41" }] }), /<p class="empty">This report is 81 KB, more than the log carries, so its sections are only on runner desktop\.<\/p>/);
 });
 
 test("offline, nothing can be picked, changed or sent", (t) => {

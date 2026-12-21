@@ -199,6 +199,8 @@ pub(super) fn tend(
         runtime::kill(&tmux);
     }
     crate::plan_usage::probe::tick(db, factory, home)?;
+    let at = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    crate::abbots::caps::tick(db, factory, home, at)?;
     // Before admission, so a run's slow start never delays another run's Enter.
     entering.tick(db)?;
     // The last measurement of this tick, for the metrics.
@@ -249,7 +251,7 @@ pub(super) fn tend(
                 None => break (pass.promised, None),
             }
         }
-        if crate::keep_busy::recheck(db, admission.task)? {
+        if crate::keep_busy::recheck(db, factory, admission.task)? {
             continue;
         }
         if admission.kept {
@@ -260,6 +262,9 @@ pub(super) fn tend(
             }
             // Its pane died while it slept: the task resumes its session in a new process.
             crate::kept::stop(db, trace, admission.task, crate::kept::Stop::Pane, None)?;
+        }
+        if crate::abbots::wakes::repeated(db, trace, &admission)? {
+            continue;
         }
         if let Err(reason) = start(
             db,

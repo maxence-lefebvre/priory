@@ -115,8 +115,8 @@ and the person sits in front of it, so it gets what a lead gets and no more.
 - Both tools take the ask's `revision`, as `priory answer --expected` does, and refuse a stale one.
 - The decision is recorded as the session's, never a person's: `answered_by` is
   `session:<session>`, the trace gets `factory.ask.session_answered` or
-  `factory.ask.session_dismissed`, Since you looked names the session, and the web view and the
-  Herdr panels say "by session <session>", as they say "by auto" for an auto answer.
+  `factory.ask.session_dismissed`, Since you looked names the session, and the web view says
+  "by session <session>", as they say "by auto" for an auto answer.
 - The outside server is not a run: it still refuses to start where `PRIORY_SESSION` is set, and the
   hook still denies `priory answer` typed by the model, which would be recorded as a person's.
 
@@ -172,8 +172,7 @@ Delivery to a Codex session and to a terminal outside hc is later slice 2.
 ### What the plugin is not
 
 - Not a way to run a task. A person's session that wants work done calls `add`, and a run does it.
-- Not a second desk. The web view and the Herdr panels stay the place to answer what a person
-  must.
+- Not a second desk. The web view stays the place to answer what a person must.
 - Not a way for a run to gain tools. `--outside` and `--session` never mix.
 
 ## The first slice: `priory mcp --outside` and the plugin folder

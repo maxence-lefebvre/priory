@@ -60,6 +60,14 @@ does and the page that describes it.
   [serve.md](serve.md#flows).
 - `priory views [DIR] --json`: prints the resolved views. See [views.md](views.md).
 - `priory links [DIR] [--json]`: prints the factory's link rules. See [factory.md](factory.md#links).
+- `priory abbots [DIR] [--json]`: prints each abbot with what needs you, what it closed in the last
+  7 days and its automations. See [abbots.md](abbots.md) and [serve.md](serve.md#abbots).
+- `priory abbot [DIR] say ID TEXT`: publishes TEXT as a person's message to the abbot ID. A wake of
+  its messages that is active hears it; else it starts a wake through the abbot's triage. See
+  [abbots.md](abbots.md#messages).
+- `priory abbot [DIR] retire ID` and `priory abbot [DIR] resume ID`: turn off every trigger of the
+  abbot but its messages, its schedules included, or turn them back on. Every runner applies it as
+  it reads the log. See [abbots.md](abbots.md#retiring).
 - `priory schedules [DIR] [--json]`: prints each schedule trigger with its next firing. See
   [schedule.md](../intake/schedule.md#next-firing).
 - `priory cloud setup-script [DIR] [--agent NAME]`: prints a bash script for a Claude cloud
@@ -168,9 +176,14 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 
 - `priory add [DIR] [--workflow <name>] [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... <text>`:
   asks for a task from one line of text and prints its key. Runs the `pre` script of
-  `triggers/cli.toml` first, if it has one. See [cli.md](../intake/cli.md).
-- `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--hold <reason> [CONDITION]...] <text>`:
-  asks for a task with a key of your own, and every field as a flag. Runs the `pre` script of
+  `triggers/cli.toml` first, if it has one. Inside a run, the daemon adds it, reads the run from
+  the process tree, and runs the script on a thread of its own. Off Linux, where the daemon cannot
+  read the process, it refuses an add from inside a run. In the pane of an abbot's wake, it starts the abbot's worker, labelled
+  `abbot=<id>` ([abbots.md](abbots.md#wakes)). See [cli.md](../intake/cli.md).
+- `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--hold <reason> [CONDITION]...] <text>`:
+  asks for a task with a key of your own, and every field as a flag. A request about an issue
+  whose active task of the same workflow has another key joins that task. A second request with the
+  key and text of an earlier one starts nothing, and `--again` sends it anew. Runs the `pre` script of
   `triggers/cli.toml` first, if it has one. See [cli.md](../intake/cli.md).
 - `priory adopt [DIR] TRIGGER [PR...]`: parks a task on each open pull request of a comment or
   review trigger's `author` that no task owns in any state and whose head branch no active
@@ -462,12 +475,19 @@ See [Columns](#columns).
 ## Reports and measures
 
 - `priory report put TASK FILE|-`, `priory report show [TASK] [--json]`, `priory report list [--json]`:
-  stores a report a workflow wrote, prints the last one, or lists them. See
+  stores a report a workflow wrote, prints the last one, or lists them. They include every runner's
+  reports, and `TASK` is `<runner>:<number>` for another runner's. See
   [reports.md](../daemon/reports.md).
-- `priory report pick PICK OPTION --expected REVISION`,
-  `priory report comment ROW --expected REVISION TEXT`,
-  `priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT)`: picks an option of a
-  report, comments on a row, or answers, resolves or reopens a comment.
+- `priory report pick PICK OPTION --expected REVISION [--task TASK]`,
+  `priory report comment ROW --expected REVISION TEXT [--task TASK]`,
+  `priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT) [--task TASK]`: picks an
+  option of a report, comments on a row, or answers, resolves or reopens a comment. `--task` names
+  the report: a number for this machine's, `<runner>:<number>` for another runner's. It is needed
+  when reports of more than one machine hold the pick or row. On another runner's report,
+  `COMMENT` is `<runner>:<id>`, and the write goes to that runner through the log of the factory
+  that `PRIORY_FACTORY` or the current folder holds. A run cannot write on another runner's
+  report. See
+  [runners.md](../daemon/runners.md#picking-and-commenting-on-another-runners-report).
 - `priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]`:
   prints outcome counts and rates per step, then the results the pre-review sent back, or tokens
   and cost. See
@@ -665,6 +685,12 @@ and since when, or `an ask`. `priory queue DIR` reads the factory in `DIR` too, 
 includes schedule firings. After a blank line, it prints one line for each lane with a
 `max_running`, such as `lane OSS/priory: 2 of 2 running; max_running 2 mon-fri 08:00-18:00, no
 cap outside`. Outside the window, the line reads `3 running, no cap now` or `3 of 6 running`.
+
+`priory abbots [DIR]` prints each abbot: its id, name, lane, state, spend today (`$1.20 of $4.00`
+with a `day` cap), how many of its items need you, how many it closed in the last 7 days, and its
+triggers, a schedule's with its next firing. When no rate prices a percent cap, it ends with `caps:
+no rate, percent caps hold nothing`. With `--json`, each abbot carries its `state` and `spend`,
+with `spend.unpriced` true in that case ([serve.md](serve.md#abbots)).
 
 `priory schedules [DIR]` prints each schedule trigger: its name, next firing, key, task and
 workflow.

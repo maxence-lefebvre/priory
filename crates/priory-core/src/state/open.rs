@@ -202,11 +202,14 @@ pub(super) fn schema(db: &Connection) -> rusqlite::Result<Schema> {
     )
 }
 
-/// Opens the file `path` in WAL mode, with foreign keys off, whatever its schema.
+/// Opens the file `path` in WAL mode, with foreign keys off and immediate transactions, whatever
+/// its schema.
 fn connect(path: &std::path::Path) -> Result<Connection, String> {
     let at = |error: rusqlite::Error| format!("{}: {error}", path.display());
-    let db = Connection::open(path).map_err(at)?;
+    let mut db = Connection::open(path).map_err(at)?;
     db.busy_timeout(Duration::from_secs(5)).map_err(at)?;
+    // A deferred transaction that reads, then writes, fails at once when another writer went first.
+    db.set_transaction_behavior(TransactionBehavior::Immediate);
     // Setting the mode takes a lock that a crashed daemon's WAL recovery can hold past the timeout.
     let mode: String = db
         .pragma_query_value(None, "journal_mode", |row| row.get(0))
@@ -222,6 +225,7 @@ fn connect(path: &std::path::Path) -> Result<Connection, String> {
 /// A state in memory with every migration applied, as a replay of the log folds into.
 pub(crate) fn in_memory() -> Result<Connection, String> {
     let mut db = Connection::open_in_memory().map_err(|error| error.to_string())?;
+    db.set_transaction_behavior(TransactionBehavior::Immediate);
     apply(&mut db, false)?;
     Ok(db)
 }
@@ -327,4 +331,37 @@ pub fn read_only() -> Result<Connection, String> {
         ));
     }
     Ok(db)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_write_connections_transaction_holds_the_write_lock_from_its_start() {
+        let dir = std::env::temp_dir().join(format!("priory-immediate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.db");
+        let _ = std::fs::remove_file(&path);
+        let mut daemon = migrate_at(&path).unwrap();
+        let cli = open_at(&path).unwrap();
+        cli.busy_timeout(Duration::ZERO).unwrap();
+
+        let tx = daemon.transaction().unwrap();
+        let read: i64 = tx
+            .query_row("SELECT count(*) FROM tasks", [], |row| row.get(0))
+            .unwrap();
+        let other = cli.execute_batch("BEGIN IMMEDIATE");
+        tx.execute(
+            "INSERT INTO pause (id, reason, since) VALUES (1, 'held', 'now')",
+            [],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+
+        assert_eq!(read, 0);
+        let code = other.unwrap_err().sqlite_error_code();
+        assert_eq!(code, Some(rusqlite::ErrorCode::DatabaseBusy));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

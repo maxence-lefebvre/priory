@@ -13,9 +13,10 @@ from a first install to an upgrade.
 ## 1. Install the units
 
 `contrib/systemd/` holds two user units: `priory-daemon.service` runs `priory daemon` and
-`priory-intake.service` runs `priory intake`. Both restart 5 seconds after a failure. They share one
-environment file, `~/.config/priory/env`, so you set the factory folder and state paths once. Each
-unit starts only once that file exists.
+`priory-intake.service` runs `priory intake`. Both restart 5 seconds after a failure. Keep that
+restart: the daemon ends when another writer holds its state too long, and only a start recovers
+what it left running. They share one environment file, `~/.config/priory/env`, so you set the
+factory folder and state paths once. Each unit starts only once that file exists.
 
 Install the binary where the units look, `~/.cargo/bin/priory`. Then install the units, from your
 clone:

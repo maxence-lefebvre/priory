@@ -1,4 +1,4 @@
-use priory_factory::factory::Factory;
+use priory_factory::factory::{Factory, GH_TOKEN_VARIABLES};
 use priory_runtime::runtime::{command_timeout, output_within};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -37,14 +37,21 @@ fn owner_of<'a>(path: &'a str, fields: &[&'a str]) -> Option<&'a str> {
     }
 }
 
-/// The token of the owner a call reads, when `[intake] github_tokens` names a variable for it:
-/// the variable's value, or the file it names as `@<path>`. It is read at each call, so a rotated
-/// token takes effect without a restart. An error names the variable or the path, never a value.
-fn token(path: &str, fields: &[&str]) -> Result<Option<String>, String> {
-    let Some(owner) = owner_of(path, fields).map(str::to_ascii_lowercase) else {
-        return Ok(None);
-    };
-    let Some(variable) = TOKENS.get().and_then(|tokens| tokens.get(&owner)) else {
+/// The token of the owner a call reads, when `[intake] github_tokens` names a variable for it, else
+/// `fallback`'s: the variable's value, or the file it names as `@<path>`. It is read at each call,
+/// so a rotated token takes effect without a restart. An error names the variable or the path,
+/// never a value.
+fn token(path: &str, fields: &[&str], fallback: Option<&str>) -> Result<Option<String>, String> {
+    let tokens = TOKENS.get();
+    let Some((owner, variable)) = [owner_of(path, fields), fallback]
+        .into_iter()
+        .flatten()
+        .map(str::to_ascii_lowercase)
+        .find_map(|owner| {
+            let variable = tokens?.get(&owner)?;
+            Some((owner, variable))
+        })
+    else {
         return Ok(None);
     };
     let value = std::env::var(variable).unwrap_or_default();
@@ -63,6 +70,36 @@ fn token(path: &str, fields: &[&str]) -> Result<Option<String>, String> {
         )),
         token => Ok(Some(token.to_owned())),
     }
+}
+
+/// Leaves `command` no owner's token variable from `[intake] github_tokens`. With an owner's
+/// `token`, it is the call's only token; without one, the intake's own `GH_TOKEN` stays.
+fn scope(command: &mut Command, token: Option<String>) {
+    for variable in TOKENS.get().into_iter().flat_map(BTreeMap::values) {
+        if token.is_some() || variable != "GH_TOKEN" {
+            command.env_remove(variable);
+        }
+    }
+    if let Some(token) = token {
+        for variable in GH_TOKEN_VARIABLES {
+            command.env_remove(variable);
+        }
+        if std::env::var("GH_HOST").is_ok_and(|host| enterprise(&host)) {
+            command.env("GH_ENTERPRISE_TOKEN", &token);
+        }
+        command.env("GH_TOKEN", token);
+    }
+}
+
+/// Whether `gh` reads only `GH_ENTERPRISE_TOKEN` for `host`: any host but github.com and a
+/// `*.ghe.com` tenancy.
+fn enterprise(host: &str) -> bool {
+    let host = host.trim().to_ascii_lowercase();
+    !(host.is_empty()
+        || host == "github.com"
+        || host.ends_with(".github.com")
+        || host == "github.localhost"
+        || host.ends_with(".ghe.com"))
 }
 
 /// The login `gh` runs as, which a worker's `gh` posts as too. Kept once `gh` answers; a failed
@@ -108,7 +145,17 @@ pub(super) fn pages<T: DeserializeOwned>(
 pub(super) const BACKOFF: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
 
 pub(super) fn gh<T: DeserializeOwned>(path: &str, fields: &[&str]) -> Result<T, String> {
-    gh_within(path, fields, &BACKOFF).map_err(Failed::text)
+    gh_as(None, path, fields)
+}
+
+/// As `gh`, with `fallback`'s token when the repository the call reads has none, or the call reads
+/// no repository, as a search does.
+pub(super) fn gh_as<T: DeserializeOwned>(
+    fallback: Option<&str>,
+    path: &str,
+    fields: &[&str],
+) -> Result<T, String> {
+    retried(fallback, path, fields, &BACKOFF).map_err(Failed::text)
 }
 
 /// What `gh` answers, tried again after each of `waits` while it fails with a transient error.
@@ -117,9 +164,18 @@ pub(super) fn gh_within<T: DeserializeOwned>(
     fields: &[&str],
     waits: &[Duration],
 ) -> Result<T, Failed> {
+    retried(None, path, fields, waits)
+}
+
+fn retried<T: DeserializeOwned>(
+    fallback: Option<&str>,
+    path: &str,
+    fields: &[&str],
+    waits: &[Duration],
+) -> Result<T, Failed> {
     let mut waits = waits.iter();
     loop {
-        match call(path, fields) {
+        match call(fallback, path, fields) {
             Err(Failed::Transient(error)) => match waits.next() {
                 Some(wait) => std::thread::sleep(*wait),
                 None => return Err(Failed::Transient(error)),
@@ -145,15 +201,16 @@ impl Failed {
     }
 }
 
-fn call<T: DeserializeOwned>(path: &str, fields: &[&str]) -> Result<T, Failed> {
+fn call<T: DeserializeOwned>(
+    fallback: Option<&str>,
+    path: &str,
+    fields: &[&str],
+) -> Result<T, Failed> {
     let mut command = Command::new("gh");
     command.args(["api", path]).args(fields);
-    let token =
-        token(path, fields).map_err(|error| Failed::Other(format!("gh api {path}: {error}")))?;
-    if let Some(token) = token {
-        // The owner's own token replaces the intake's, so no other owner's token reaches the call.
-        command.env("GH_TOKEN", token);
-    }
+    let token = token(path, fields, fallback)
+        .map_err(|error| Failed::Other(format!("gh api {path}: {error}")))?;
+    scope(&mut command, token);
     let output = output_within(&mut command)
         .map_err(|error| Failed::Other(format!("gh api {path}: {error}")))?
         .ok_or_else(|| {

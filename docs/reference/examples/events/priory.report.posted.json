@@ -1,0 +1,23 @@
+{
+  "id": "2c9e4f71-6a3b-5d82-9e10-4b7c3d2a1f58",
+  "type": "priory.report.posted",
+  "subject": "schedule:bonjour",
+  "time": "2026-11-21T07:02:11Z",
+  "data": {
+    "runner": "desktop",
+    "task": 41,
+    "key": "schedule:bonjour",
+    "revision": 3,
+    "written": 1,
+    "put": "2026-11-21T07:00:40.512Z",
+    "report": {
+      "date": "2026-11-21",
+      "since": "2026-11-20T18:00:00+01:00",
+      "greeting": "Good morning",
+      "sections": [],
+      "task": 41,
+      "revision": 3
+    }
+  },
+  "links": []
+}

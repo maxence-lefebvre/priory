@@ -46,11 +46,13 @@ cannot tell which keys a source refuses; `priory check` does.
 | `max_running` | integer | no | no cap | The most of its tasks that may have a live run at once, 1 or more. New starts past it wait, in every band. See [runs.md](../daemon/runs.md#at-most-so-many-running) | `3` |
 | `caps` | table | no | no cap | Spend caps in dollars for its tasks: `task`, `day` and `week`, each above zero. See [spend.md](../daemon/spend.md) | `{ task = 2.0, day = 10.0 }` |
 | `pre` | table | no | | A script that runs on each matching event before its task request, and can drop or change it. See [`pre`](#pre) | `{ argv = ["scripts/sentry-pre"] }` |
+| `debounce` | table | no | every event starts a task | Folds a burst of matching events into a leading start, a trailing start, or both. Not on a `schedule` or `cli` trigger. See [`debounce`](#debounce) | `{ key = "name", quiet = "10m" }` |
 | `staged` | boolean | no | `false` | Whether its tasks are a trial: model steps run, and each task blocks at its first irreversible step with what that step would have done. An irreversible model step runs, and the guard records its writes instead of making them. See [Staged tasks](../daemon/tools.md#staged-tasks) | `true` |
 | `intent` | string | no | | One sentence, on one line, on the outcome the trigger exists for. See [`intent` and `noop`](#intent-and-noop) | `"Fix each labeled bug with a reviewed pull request."` |
 | `noop` | list of strings | no | `[]` | The cases that must create no ask and no write. See [`intent` and `noop`](#intent-and-noop) | `["The issue is a question, not a bug."]` |
 | `decision` | `intake` | no | | The decision point that may drop its requests as noise or set their band, after `pre`. Needs [`[decisions.intake]`](factory.md#decisionsintake). `triggers/cli.toml` takes none. See [decisions.md](../daemon/decisions.md#intake) | `"intake"` |
 | `pool` | string | no | | The pool of [`keep-busy.toml`](keep-busy.md) its matching events fill. Each event's item waits there until the picker requests its task. Needs `key` | `"backlog"` |
+| `closed_issues` | `run` | no | a task on a closed Linear issue settles | `run`: a task it starts on a Linear issue that is already `completed` or `canceled` runs anyway. See [Closed issues](../intake/linear.md#closed-issues) | `"run"` |
 | `journal` | table | no | `keep = "90d"`, no `reads` | How long its journal keeps entries, and which other triggers' journals its runs may read. See [`journal`](#journal) | `{ keep = 500, reads = ["daily-report"] }` |
 
 Without a `repo`, a Linear, Sentry, Honeycomb, Intercom or Slack trigger's tasks block before their first run.
@@ -125,15 +127,17 @@ band = "today"
 ### Review requests
 
 A `github` trigger with `on = "pull_request.review_requested"` starts a task when someone asks
-`reviewer`, or one of its `teams`, for a review of an open pull request, in any repository `gh` can read. It polls
-no repository and takes no `repo`, `filter` or `key`: its tasks work in the pull request's
-repository. See [review-requests.md](../intake/review-requests.md).
+`reviewer`, or one of its `teams`, for a review of an open pull request, in any repository its token can read, or only in
+its `repos`. It polls no repository and takes no `repo`, `filter` or `key`: its tasks work in the
+pull request's repository. See [review-requests.md](../intake/review-requests.md).
 
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `on` | string | yes | | `pull_request.review_requested` | `"pull_request.review_requested"` |
 | `reviewer` | string | yes | | The GitHub login asked for reviews. The task key is `github:owner/name:pulls/43:review:octocat` | `"octocat"` |
 | `teams` | list of strings | no | | GitHub teams, as `org/team`, whose review requests start a task for `reviewer` too, keyed by `reviewer` as a direct request is. `priory check` refuses a team that is not an organization login and a team slug | `["acme/core"]` |
+| `owner` | string | no | the `reviewer`'s entry | The `[intake] github_tokens` entry whose token searches the requests. `priory check` refuses one that `github_tokens` does not name. With `github_tokens` set, it refuses a trigger with neither `owner` nor an entry for `reviewer`. See [review-requests.md](../intake/review-requests.md#token) | `"acme"` |
+| `repos` | list of strings | no | every repository | The repositories, each `owner/name`, whose requests start tasks, matched without case. A request elsewhere still publishes its event and starts no task. `priory check` refuses an empty list and an entry that is not `owner/name` | `["acme/widgets"]` |
 | `backfill` | boolean | no | `false` | Whether the requests open at the first poll start tasks too | `true` |
 
 <!-- example: factory/triggers/review-requests.toml -->
@@ -523,7 +527,7 @@ auto_answer = "high"
 request is published. Its exit passes the request (0), drops it (1) or files it held on an ask to a
 person (3), as [pre.md](../intake/pre.md#what-its-exit-decides) describes. Every source takes it. On `triggers/cli.toml`, `priory request` and
 `priory add` run it, as [cli.md](../intake/cli.md#the-pre-script) describes. `POST /api/request`,
-the MCP `add` tool, the web and Herdr Add controls, report picks, the Slack shortcut and
+the MCP `add` tool, the web Add control, report picks, the Slack shortcut and
 `priory batch add` publish a `cli` request without it.
 
 | Key | Type | Required | Default | Meaning | Example |
@@ -546,6 +550,40 @@ key = "issue.id"
 argv = ["scripts/sentry-pre", "--min-level", "error"]
 timeout = "10s"
 env = ["AMPLITUDE_READ_TOKEN"]
+```
+
+## `debounce`
+
+`[debounce]` groups the trigger's matching events by a key, and starts tasks on a group's edges
+instead of on each event. Every source but `schedule` and `cli` takes it. Only an event the
+trigger's `pre` script keeps joins a group. A group closes once no
+event arrived for `quiet`, or `max_wait` after its first event. [debounce.md](../intake/debounce.md)
+explains how groups open, fold, close and survive a restart.
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `key` | string | no | the task key | Which events are one group: a dotted field path of the event's `data`, or a template of paths in braces. An event whose path is missing or null starts its task at once | `"name"`, `"{channel}:{thread}"` |
+| `quiet` | duration | no | `10m` | How long a group waits with no new event before it closes | `"10m"` |
+| `edges` | `leading`, `trailing` or `both` | no | `both` | `leading`: the first event starts a task, the rest start none. `trailing`: the group starts one task when it closes. `both`: the first event starts a task, and the group starts one more when it closes if another event arrived | `"both"` |
+| `max_wait` | duration | no | `1h` | The longest a group stays open from its first event, so a group that never goes quiet still starts its trailing task. At least `quiet`, at most `7d` | `"1h"` |
+
+The field paths are those of the source's type in [events.md](events.md), such as `name` for
+`cloudwatch.alarm.state_changed`, `trigger` for `honeycomb.trigger.fired`, `channel` and `thread`
+for a Slack event, or `issue` for a Linear one.
+
+```toml
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/trigger.json
+source = "cloudwatch"
+on = "alarm.state_changed"
+filter = { state = "ALARM" }
+repo = "owner/name"
+workflow = "ops-watch"
+
+[debounce]
+key = "name"
+quiet = "10m"
+edges = "both"
+max_wait = "1h"
 ```
 
 ## `intent` and `noop`
@@ -632,7 +670,10 @@ reads = ["daily-report"]
 | `` a `pull_request.review_requested` trigger needs `reviewer = "<GitHub login>"` `` | No `reviewer`, or one that is not letters, digits and dashes |
 | `` a `pull_request.review_requested` trigger takes no `<key>`: ... `` | `repo`, `filter` or `key` on a review request trigger |
 | `` team `<team>` is not `org/team`, a GitHub organization and team slug `` | An entry of `teams` that is not an organization, a `/` and a team slug |
-| `` only a GitHub `pull_request.review_requested` trigger names a `reviewer` `` | `reviewer` on another trigger. `teams` gets the same with `` names `teams` `` |
+| `` `owner` is `<owner>`, which `[intake] github_tokens` does not name `` | An `owner` with no `github_tokens` entry, case aside |
+| `` `[intake] github_tokens` has no entry for `<reviewer>`: add one, or set `owner` to the entry whose token searches `<reviewer>`'s review requests `` | A review request trigger with no token to search with, while `github_tokens` is set |
+| `` `owner` is `<owner>`, but the trigger `<name>` searches `<reviewer>`'s review requests with the token of `<other>`: ... `` | Two review request triggers for one reviewer that resolve different entries |
+| `` only a GitHub `pull_request.review_requested` trigger names a `reviewer` `` | `reviewer` on another trigger. `teams` gets the same with `` names `teams` ``, and `owner` with `` names an `owner` `` |
 | `` `filter` works only with `on = "*.labeled"`, on `label` `` | A GitHub `filter` on another event or key, except a comment or review trigger's |
 | `` a GitHub trigger's `key` is `issue.number` `` | Another `key`. `pull_request.number` for a pull request event |
 | `` a `linear.view` trigger, and only it, names a `view` `` | `view` missing on `linear.view`, or set on `linear` |

@@ -167,30 +167,37 @@ pub(crate) fn apply(
     }
     if let Some(beside) = &context.beside {
         if beside.decided().insert(request.id) {
-            queue(beside, name, pre, source, request);
+            queue(beside, name, trigger, source, request);
         }
         return Ok(None);
     }
     Ok(Some(run(context, name, pre, source, request)))
 }
 
-fn queue(beside: &'static Beside, name: &str, pre: &Pre, source: &Message, request: Message) {
+fn queue(
+    beside: &'static Beside,
+    name: &str,
+    trigger: &Trigger,
+    source: &Message,
+    request: Message,
+) {
     let key = name.to_owned();
-    let (name, pre, source) = (name.to_owned(), pre.clone(), source.clone());
+    let (name, trigger, source) = (name.to_owned(), trigger.clone(), source.clone());
     let job = move || {
         let id = request.id;
         let context = CONTEXT.get().expect("a configured process queues scripts");
-        let decided = run(context, &name, &pre, &source, request);
+        let pre = trigger
+            .pre
+            .as_ref()
+            .expect("a queued request's trigger has a script");
+        let decided = run(context, &name, pre, &source, request);
         let published = crate::log::open(&beside.log)
             .map_err(|error| error.to_string())
-            .and_then(|bus| {
-                bus.publish(crate::intake::OUTPUT, &decided)
-                    .map_err(|error| format!("publish on {}: {error}", crate::intake::OUTPUT))
-            });
+            .and_then(|bus| crate::intake::decided(&*bus, &name, Some(&trigger), &source, decided));
         if published.is_err() {
             beside.decided().remove(&id);
         }
-        published.map(drop)
+        published
     };
     beside.pool.submit(&key, Box::new(job));
 }
@@ -211,13 +218,21 @@ pub fn run_pending(pending: &Pending, trigger: &Trigger) -> Result<Message, Stri
 }
 
 fn run(context: &Context, name: &str, pre: &Pre, source: &Message, request: Message) -> Message {
-    let decided = decide(&context.dir, &context.bands, name, pre, source, request);
+    let decided = decide(
+        &context.dir,
+        &context.bands,
+        name,
+        pre,
+        source,
+        request,
+        &script::Cancel::default(),
+    );
     (context.report)(name, decided.failure.as_deref());
     decided.message
 }
 
 /// Runs `pre` on `source` and `request`, in `dir`, and returns what it decided. It publishes and
-/// records nothing.
+/// records nothing. A `cancel` ends the script at once.
 pub fn decide(
     dir: &Path,
     bands: &[String],
@@ -225,6 +240,7 @@ pub fn decide(
     pre: &Pre,
     source: &Message,
     request: Message,
+    cancel: &script::Cancel,
 ) -> Decided {
     let input = json!({
         "event": {
@@ -249,6 +265,7 @@ pub fn decide(
         input.to_string().as_bytes(),
         pre.timeout(),
         CAP,
+        cancel,
     );
     judge(bands, name, pre, source, request, &ran)
 }

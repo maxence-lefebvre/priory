@@ -7,6 +7,8 @@ revision, so a workflow that runs each morning in a new task leaves one report p
 This report is not `priory report --workflow`, which sums trace records ([trace.md](trace.md)), nor
 a report line that `priory post` puts on the desk ([desk.md](desk.md)). [cli.md](../reference/cli.md)
 lists the `priory report` verbs, and [serve.md](../reference/serve.md#report) the report's JSON.
+In a factory of several runners, every machine shows every runner's reports and takes picks and
+comments on them, as [runners.md](runners.md#every-runners-reports) explains.
 
 ## Write a report
 

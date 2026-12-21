@@ -1035,6 +1035,8 @@ keep-busy picker takes from a pool. Only this message creates a task. Subject: t
 | ----- | ---- | ------- |
 | `workflow` | string | The workflow the task starts |
 | `key` | string | Which events are the same work, such as `github:owner/name#42` or `linear:ENG-7` |
+| `subjects` | array of strings, optional | The tracker items the task is about, such as `linear:ENG-7`. A second request of the same workflow that shares one joins the active task, and a pool's refill after its issue left the view settles with no run when the subject's last task in that workflow ended done. Absent means no join. See [Subjects](../intake/task-requests.md#subjects) |
+| `again` | boolean, optional | True from `priory request --again`: the request was sent anew, though an earlier one had its key and text |
 | `band` | string or null | The trigger's or request's band |
 | `lane` | string or null | The trigger's or request's lane; null when `lanes.toml` derives it |
 | `trigger` | string | The trigger's name, or `cli` |
@@ -1060,6 +1062,7 @@ keep-busy picker takes from a pool. Only this message creates a task. Subject: t
 | `staged` | boolean, optional | True from [`priory trigger try`](cli.md#asking-for-work): no irreversible step of the task runs, whatever its trigger says. See [tools.md](../daemon/tools.md#staged-tasks) |
 | `picked` | boolean, optional | True when the keep-busy picker requests the task for an item of a pool: the daemon creates the task instead of keeping the request in the pool again |
 | `runner` | string, optional | The runner whose pool the picker took the item from, in a factory of several runners. Only that runner claims the task. Picked requests only |
+| `debounce` | object, optional | How a [debounced trigger](triggers.md#debounce)'s group started the task, below. Debounced triggers only |
 | `pool_item` | UUID string, optional | The `id` of the trigger's request that put the item in its pool. Every runner of a shared pool takes the item out when it reads the pick, and puts it back from this request when a [`priory.pool.released`](#priorypoolreleased) releases the pick. Picked requests only |
 
 `pre` holds `script`, the trigger's `argv[0]`, and nothing else when the script changed nothing and
@@ -1075,14 +1078,97 @@ Otherwise it adds:
 | `failed` | string | How the script failed, such as `exit 2: <stderr tail>` or `timed out`. The request is then the one the trigger built, held on an ask when the script exited 3 |
 | `asked` | string | The question the script asks a person, when it exited 3. The task is created held on an ask with `release` and `drop`. See [pre.md](../intake/pre.md#asking-a-person) |
 
+`debounce` holds:
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `group` | UUID string | The `id` of the group's first source event |
+| `edge` | `leading` or `trailing` | `leading` for the group's first event, `trailing` once the group closed |
+| `trailing` | boolean, optional | Whether later events of the group may fold into a trailing task. Leading requests only |
+| `folded` | integer, optional | How many events the trailing task folds: every event of the group but a leading one. Trailing requests only |
+| `latest` | UUID string, optional | The `id` of the group's latest source event, which is the trailing request's `source`. Trailing requests only |
+
 ```json
 {
   "workflow": "implement",
   "key": "github:acme/widgets#42",
+  "subjects": ["github:acme/widgets#42"],
   "band": "today",
   "lane": "core/intake",
   "trigger": "agent-label",
   "source": "98c30eca-6e69-591d-b9ab-d4731abf371a"
+}
+```
+
+### `factory.intake.debounced`
+
+A [debounced trigger](triggers.md#debounce) took a source event that its `pre` script kept into a
+group. Its id comes from the trigger and the source event's id, so an event joins one group once.
+Each record copies the group's `first`, `last` and `folded`, so a group outlives its first records
+in the window the intake reads back. A `carried` record copies a whole group, so a group that is
+still open, or still owes its trailing task, outlives every record of its events. Its `time` is when the group
+took the event, which the group's `quiet` and `max_wait` count from. Subject: the group's key. See
+[debounce.md](../intake/debounce.md).
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `trigger` | string | The trigger's name |
+| `key` | string | The group's key: the trigger's `debounce.key`, else the task key |
+| `group` | UUID string | The `id` of the group's first source event |
+| `edge` | `leading`, `folded` or `carried` | `leading` when the event opened the group and started a task at once, `folded` when it joined an open group or opened one without a leading task, `carried` for a copy of the group |
+| `source` | object | The source event's whole message. On a `carried` record, the group's latest event |
+| `request` | object | The task request the trigger and its `pre` script decided for `source`, whole. A leading record's is the leading task's request, which a restart publishes if a stop lost it. A trailing task starts from the latest record's |
+| `first`, `last` | timestamp string, optional | When the group's first and latest events arrived. Absent on a leading or folded record from an older version |
+| `folded` | integer, optional | How many events the group's trailing task folds so far, this record's event included. Absent on a leading or folded record from an older version |
+
+```json
+{
+  "id": "0b6f7e2d-8c4a-5d19-a3e7-41c2f9b8d605",
+  "type": "factory.intake.debounced",
+  "subject": "ServerCpuTooHigh",
+  "time": "2026-11-17T17:09:12Z",
+  "data": {
+    "trigger": "cloudwatch-alarms",
+    "key": "ServerCpuTooHigh",
+    "group": "5f0e8c1a-3b7d-5c2e-9a41-6d8b0f2e7c13",
+    "edge": "folded",
+    "source": {
+      "id": "7a1d3c5e-9b2f-5e48-8c60-2f4a6b8d0e19",
+      "type": "cloudwatch.alarm.state_changed",
+      "subject": "ServerCpuTooHigh",
+      "time": "2026-11-17T17:09:10Z",
+      "data": {
+        "alarm": "arn:aws:cloudwatch:us-east-1:123456789012:alarm:ServerCpuTooHigh",
+        "name": "ServerCpuTooHigh",
+        "state": "ALARM",
+        "previous_state": "OK",
+        "delivery": "d81e5a7b-2c94-4f03-b6e1-9a7c3d5f8b20",
+        "baseline": false,
+        "triggers": [
+          "cloudwatch-alarms"
+        ]
+      },
+      "links": []
+    },
+    "request": {
+      "id": "3c9b2e71-5d0a-5f86-b4c2-8e1f6a7d9b30",
+      "type": "factory.task.requested",
+      "subject": "ServerCpuTooHigh",
+      "time": "2026-11-17T17:09:11Z",
+      "data": {
+        "workflow": "triage",
+        "key": "cloudwatch:ServerCpuTooHigh",
+        "band": "today",
+        "trigger": "cloudwatch-alarms",
+        "source": "7a1d3c5e-9b2f-5e48-8c60-2f4a6b8d0e19"
+      },
+      "links": []
+    },
+    "first": "2026-11-17T17:02:40Z",
+    "last": "2026-11-17T17:09:12Z",
+    "folded": 3
+  },
+  "links": []
 }
 ```
 
@@ -1209,6 +1295,7 @@ order that wins a key makes its runner the owner. Subject: the key.
 | `from` | string, optional | The runner it takes the key from, for a takeover or a gift |
 | `given` | boolean, optional | True when a person gave the task with `priory give` |
 | `ended` | boolean, optional | True when the runner's task of the key ended before the factory had runners, so the claim only marks its request as handled |
+| `subjects` | array of strings, optional | The request's `subjects`. A fresh claim loses when an earlier claim of another key, whose task has not ended, holds one of them |
 
 ```json
 {
@@ -1236,6 +1323,8 @@ key.
 | `state` | string, optional | The task's state, such as `queued`, `running`, `asleep`, `done` or `dropped`. The owner publishes it again when the state or the step changes. Every other machine shows the task in this state, and lists it as ended once it is `done`, `failed` or `dropped`. A build before it sends none |
 | `step` | string, optional | The task's step. Left out before its first |
 | `changed` | string, optional | When the task's state last changed, RFC 3339. An ended task counts as ended at this time |
+| `outcome` | string, optional | How an `ended` task ended: `done`, `failed`, `workflow` (dropped by its workflow), `person` (dropped by a person) or `moved` (dropped because another runner took its key). Ended holds only |
+| `by` | string, optional | Who decided the end: `person`, `settled` for a [settled repeat](../intake/task-requests.md#subjects), else the task's workflow and step as `<workflow>/<step>`. Ended holds only |
 
 ```json
 {
@@ -1841,6 +1930,129 @@ A runner applied or refused an action that another machine sent to one of its ta
 }
 ```
 
+### `priory.report.posted`
+
+A runner posts one of its tasks' [reports](../daemon/reports.md) each time the report's revision
+moves: a write by its agent, a pick or a comment verb. Every other machine keeps the post with the
+highest `revision` per runner and task, and lists it as `<runner>:<task>`. On a first tick after
+the upgrade, a runner posts each report written in the last 30 days. See
+[runners.md](../daemon/runners.md#every-runners-reports). Subject: the task's key.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that holds the report |
+| `task` | integer | The report's task, by its number on that runner |
+| `key` | string | The task's key |
+| `revision` | integer | The report's revision, raised by each write, pick and comment verb |
+| `written` | integer | The revision its agent wrote last, which a pick on an open option may name |
+| `put` | string | When its agent wrote it last |
+| `report` | object, optional | The report as `priory report show --json` prints it on that runner, with each row's threads. Its `sections` are empty when `cut` is set. A report over 60 KB comes in parts instead |
+| `cut` | integer, optional | The report's size in bytes, when it is over 512 KB: the post then carries no sections |
+| `part` | integer, optional | For a report over 60 KB: this post's place among its parts, from 0 |
+| `parts` | integer, optional | For a report over 60 KB: how many posts its revision takes. A machine shows the revision once it has them all, and the older revision until then |
+| `body` | string, optional | For a report over 60 KB: this part of the report's JSON text. The parts, joined in order, are the report |
+
+```json
+{
+  "runner": "desktop",
+  "task": 41,
+  "key": "schedule:bonjour",
+  "revision": 3,
+  "written": 1,
+  "put": "2026-11-21T07:00:40.512Z",
+  "report": {
+    "date": "2026-11-21",
+    "since": "2026-11-20T18:00:00+01:00",
+    "greeting": "Good morning",
+    "sections": [],
+    "task": 41,
+    "revision": 3
+  }
+}
+```
+
+### `priory.report.picked`
+
+A person on another machine picked an option on a runner's report, with `priory report pick` or
+`POST /api/reports/pick`. Only that runner applies it, with the checks of the local pick, and says
+what became of it in `priory.report.applied`. Subject: `<runner>:<task>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that holds the report |
+| `task` | integer | The report's task, by its number on that runner |
+| `pick` | string | The pick's id |
+| `option` | string | The option picked |
+| `expected` | integer | The report's revision the person saw |
+| `by` | string | `cli` or `serve` |
+| `submission` | UUID string | The message's own `id`, which `priory.report.applied` names |
+
+```json
+{
+  "runner": "desktop",
+  "task": 41,
+  "pick": "2026-11-21_errors_err-101",
+  "option": "Take",
+  "expected": 3,
+  "by": "serve",
+  "submission": "0196f1c7-5f60-7182-9d3e-4f5a6b7c8d9e"
+}
+```
+
+### `priory.report.commented`
+
+A person on another machine commented on a row of a runner's report, or replied in, resolved or
+reopened one of its threads. Only that runner applies it, with the checks of the same local verb,
+and says what became of it in `priory.report.applied`. Subject: `<runner>:<task>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that holds the report |
+| `task` | integer | The report's task, by its number on that runner |
+| `comment` | `comment`, `reply`, `resolve` or `reopen` | The verb |
+| `on` | string | The row's id or key for `comment`, else the comment's number on that runner |
+| `text` | string, optional | The text of a comment or a reply |
+| `expected` | integer, optional | The report's revision the person saw, for `comment` |
+| `by` | string | `cli` or `serve` |
+| `submission` | UUID string | The message's own `id`, which `priory.report.applied` names |
+
+```json
+{
+  "runner": "desktop",
+  "task": 41,
+  "comment": "comment",
+  "on": "err-101",
+  "text": "Check the release branch first",
+  "expected": 4,
+  "by": "cli",
+  "submission": "0196f1c8-6071-7293-ae4f-5a6b7c8d9e0f"
+}
+```
+
+### `priory.report.applied`
+
+A runner applied or refused a pick or comment verb that another machine sent to one of its
+reports. Subject: `<runner>:<task>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that holds the report |
+| `task` | integer | The report's task the write named |
+| `submission` | UUID string | The `submission` of the pick or comment verb |
+| `outcome` | `applied` or `refused` | What became of it |
+| `line` | string, optional | What the local verb prints, once applied |
+| `why` | string, optional | Why it was refused, as the local verb says it |
+
+```json
+{
+  "runner": "desktop",
+  "task": 41,
+  "submission": "0196f1c7-5f60-7182-9d3e-4f5a6b7c8d9e",
+  "outcome": "applied",
+  "line": "pick 2026-11-21_errors_err-101 is Take at revision 4"
+}
+```
+
 ### `priory.task.dropped`
 
 A person dropped the requests of a key that no runner claimed, with `priory cancel [DIR] KEY`. Every
@@ -1873,6 +2085,94 @@ while its own is unread. Subject: `autopilot`.
 
 ```json
 { "until": "2026-11-25T07:00:00Z", "level": "high", "lanes": [] }
+```
+
+### `priory.abbot.set`
+
+A person retires or resumes an abbot with `priory abbot retire` or `resume`. Each runner applies
+it in log order, and the last one wins. It is recorded as `refused` when `abbot` is missing or
+empty, or `retired` is not a boolean. Subject: `abbot:<id>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `abbot` | string | The abbot's id |
+| `retired` | boolean | `true` to retire it, `false` to resume it |
+| `person` | string or null | Who ran the command |
+
+```json
+{ "abbot": "lookout", "retired": true, "person": null }
+```
+
+### `priory.abbot.status`
+
+The runner that runs an abbot's wakes posts what the abbot's panel shows of them: when its state,
+spend, workers or wakes change, at most once every 30 seconds, once as it starts, and again 5
+minutes after its last post. A runner posts only for an abbot with a task on it. Every other
+machine, runner or view-only, keeps the post with the highest `epoch`, then `version`, per runner
+and abbot, and `/api/abbots/{id}` serves the one whose wakes are newest. It drops a post of the
+wrong shape, or with a time more than 5 minutes ahead of its clock. The inbox keeps none. See
+[runners.md](../daemon/runners.md#every-runners-abbots). Subject: `abbot:<id>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that posts it |
+| `abbot` | string | The abbot's id |
+| `epoch` | integer | When, in Unix seconds, that runner's state file first posted this abbot. A newer epoch replaces any version |
+| `version` | integer | Raised by each post of this abbot on that runner, within its epoch |
+| `at` | string | When the runner read it |
+| `state` | string | `paused`, `capped`, `awake`, `retired` or `asleep` |
+| `state_since` | string or null | When its state started |
+| `state_until` | string or null | When its state ends by itself |
+| `breaker` | object or null | The breaker's ask that waits on a person, as `{ask, task}`, with `ask` as `<runner>:<ask>` and `task` as `<runner>:<key>` |
+| `spend` | object | What its caps count, in dollars, as `/api/abbots/{id}` serves it |
+| `workers` | array | Its workers, at most 20, each with `id` as `<runner>:<key>` |
+| `wakes` | array | Its newest wakes, at most 10, each with `id` as `<runner>:<key>` |
+
+```json
+{
+  "runner": "desktop",
+  "abbot": "lookout",
+  "epoch": 1796112000,
+  "version": 12,
+  "at": "2026-12-20T09:14:30Z",
+  "state": "awake",
+  "state_since": "2026-12-20T09:12:04Z",
+  "state_until": null,
+  "breaker": null,
+  "spend": {
+    "today": 1.2,
+    "day": 3.0,
+    "hour": 0.4,
+    "burn": 1.0,
+    "rate": null,
+    "workers": 1,
+    "unpriced": false
+  },
+  "workers": [
+    {
+      "id": "desktop:cli:rollback-api",
+      "key": "cli:rollback-api",
+      "title": "Roll back the API deploy",
+      "workflow": "implement",
+      "state": "running",
+      "since": "2026-12-20T09:14:00Z",
+      "cost": 0.62
+    }
+  ],
+  "wakes": [
+    {
+      "id": "desktop:slack:alerts-981",
+      "key": "slack:alerts-981",
+      "at": "2026-12-20T09:12:04Z",
+      "state": "running",
+      "trigger": "alerts",
+      "source": "slack",
+      "what": "API 5xx rate over 2%",
+      "verdict": "act",
+      "cost": 0.21
+    }
+  ]
+}
 ```
 
 ## Run grants
@@ -2040,15 +2340,18 @@ drop without `retire` of one already accepted, or a drop of one already dropped,
 ## Journals
 
 Every daemon publishes `priory.journal.appended` and `priory.journal.put` when a run calls
-`journal_append` or `journal_put`, in a factory of one runner too. `priory journal import` publishes
-them with a `person` and no `task`, and `priory journal prune` publishes `priory.journal.pruned`.
-Subject: the trigger.
+`journal_append`, `journal_put` or `note`, in a factory of one runner too. `priory journal import`
+publishes them with a `person` and no `task`, and `priory journal prune` publishes
+`priory.journal.pruned`. A daemon publishes `priory.journal.counted` when an abbot's wake saw an
+alert its journal holds. Subject: the journal.
 
 Every runner reads them in log order into its tables of the trigger's journal. A runner records as
 `refused` a write with no trigger or body, one over its size limit, one that would take its
 trigger's journal past 8 MB, one whose `keep` is no count or duration, or one whose `task` no
 earlier `factory.task.requested` of its `trigger` names. Each check reads only the message and the
-log before it, so every runner applies the same messages. A daemon that recorded journal messages
+log before it, so every runner applies the same messages. A write with a `journal` other than its
+`trigger` applies only when that request carried the label `abbot=<id>` and the journal is
+`abbot-<id>`. A daemon that recorded journal messages
 before it could read them applies them, in log order, when it upgrades.
 
 Each runner deletes the entries past their trigger's [`keep`](triggers.md#journal), as the trigger's
@@ -2063,7 +2366,8 @@ The two writes carry these:
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `trigger` | string | The trigger whose journal holds it |
+| `trigger` | string | The trigger that requested the task whose run wrote it |
+| `journal` | string, optional | The journal that holds it, `abbot-<id>` for an abbot's wake; the trigger's own when absent |
 | `body` | any JSON value | A JSON value, or a string of Markdown |
 | `task` | string, absent from an import | The key of the task whose run wrote it |
 | `person` | string, absent from a run's write | The person who wrote it with `priory journal import` |
@@ -2099,6 +2403,7 @@ is not one line of at most 200 bytes.
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `name` | string | The document's name |
+| `covers` | integer, optional | For the `digest` of an abbot's journal: the log position of the newest entry its writer had read, or -1 for none. A wake reads the entries after it. Absent, the digest covers every entry before its own position |
 
 ```json
 {
@@ -2127,6 +2432,28 @@ records as `refused` one with no `trigger` or `person`, a `before` that is no RF
 
 ```json
 { "trigger": "daily-report", "before": "2026-08-28T09:00:00Z", "person": "a-person", "keep": "90d" }
+```
+
+### `priory.journal.counted`
+
+An abbot's wake saw again an alert whose `triage` entry its journal holds since the digest, so it
+started no triage. Every runner adds one to that entry's `count`, when a `factory.task.requested`
+of `trigger` names `task` with the label of the journal's abbot, and the entry is in the journal.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `trigger` | string | The trigger that requested the wake |
+| `journal` | string | The abbot's journal, `abbot-<id>` |
+| `task` | string | The wake's task key |
+| `entry` | string | The id of the entry whose count goes up |
+
+```json
+{
+  "trigger": "alerts-slack",
+  "journal": "abbot-lookout",
+  "task": "slack:C0123:1766130000.000100",
+  "entry": "0193f1c2-7a4e-7cc1-9b1e-2f6d1c0a9e11"
+}
 ```
 
 ## Runbooks

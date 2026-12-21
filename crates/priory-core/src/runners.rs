@@ -8,10 +8,10 @@ use priory_factory::filters::{self, Labels};
 use priory_intake::intake::{
     self, ASK_ANSWERED as ANSWERED, ASK_APPLIED as APPLIED, ASK_COMMENTED as COMMENTED,
     ASK_DISMISSED as DISMISSED, ASK_POSTED as POSTED, ASK_UNCOMMENTED as UNCOMMENTED,
-    DIOCESE_ALIVE, JAM_POSTED, NOTIFY_POSTED, NOTIFY_READ, OUTPUT, POOL_RELEASED,
-    REQUEST_SETTLED as SETTLED, RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED,
-    TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED,
-    TASK_HELD as HELD, TASK_POSTED,
+    DIOCESE_ALIVE, JAM_POSTED, NOTIFY_POSTED, NOTIFY_READ, OUTPUT, POOL_RELEASED, REPORT_APPLIED,
+    REPORT_COMMENTED, REPORT_PICKED, REPORT_POSTED, REQUEST_SETTLED as SETTLED,
+    RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED, TASK_APPLIED as ACT_APPLIED,
+    TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED, TASK_HELD as HELD, TASK_POSTED,
 };
 use priory_intake::log::Log;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -19,8 +19,10 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+pub(crate) mod abbots;
 mod costs;
 mod posts;
+pub(crate) mod reports;
 mod settled;
 pub(crate) mod stories;
 
@@ -116,6 +118,14 @@ pub(crate) fn view(
         stories::mirror(&tx, message, trace)?;
         return Ok(tx.commit()?);
     }
+    if message.kind == REPORT_POSTED {
+        reports::mirror(&tx, &message.data, None, trace.factory)?;
+        return Ok(tx.commit()?);
+    }
+    if message.kind == intake::ABBOT_STATUS {
+        abbots::mirror(&tx, &message.data, None, trace.factory)?;
+        return Ok(tx.commit()?);
+    }
     let seen = tx
         .query_row(
             "SELECT 1 FROM inbox WHERE id = ?1",
@@ -151,7 +161,7 @@ pub(crate) fn view(
 }
 
 /// The messages that name the runner they come from or go to, refused for a runner without a file.
-const NAMED: [&str; 17] = [
+const NAMED: [&str; 20] = [
     intake::RUN_POSTED,
     intake::PR_MERGED,
     ALIVE,
@@ -169,6 +179,9 @@ const NAMED: [&str; 17] = [
     ACT_APPLIED,
     POOL_RELEASED,
     SETTLED,
+    REPORT_PICKED,
+    REPORT_COMMENTED,
+    REPORT_APPLIED,
 ];
 
 /// Handles `message` when ownership decides it, and returns the tmux sessions to kill. `None` leaves
@@ -188,6 +201,7 @@ pub(crate) fn handle(
         return Ok(Some(Vec::new()));
     }
     let mut kill = Vec::new();
+    let mut waits = None;
     let outcome = match kind {
         ALIVE => {
             silence(tx, message.time)?;
@@ -229,6 +243,11 @@ pub(crate) fn handle(
                     message.data["generation"].as_i64()
                 ],
             )?;
+            crate::subjects::held(tx, &message.data)?;
+            // A request that waited for this claim of its subject goes back to the claims.
+            if text("hold") == "ended" && crate::subjects::reoffer(tx)? > 0 {
+                offer(tx, trace.runner.as_deref(), trace.factory, message.time)?;
+            }
             renew(tx, text("runner"), message.time)?;
             // A build before held states sends none: another runner's task then shows no state.
             if text("runner") != me && message.data.get("state").is_some() {
@@ -329,6 +348,14 @@ pub(crate) fn handle(
             acted_outcome(tx, message)?;
             "noted"
         }
+        REPORT_APPLIED => {
+            reports::outcome(tx, message)?;
+            "noted"
+        }
+        REPORT_PICKED | REPORT_COMMENTED => match text("runner") == me {
+            true => reports::apply(tx, message, me, trace)?,
+            false => "elsewhere",
+        },
         ACTED => {
             acted(tx, message)?;
             if text("runner") != me {
@@ -344,7 +371,10 @@ pub(crate) fn handle(
             _ => "noted",
         },
         _ if crate::route::requests(message) => match requested(tx, message, trace)? {
-            Some(outcome) => outcome,
+            Some((outcome, reason)) => {
+                waits = reason;
+                outcome
+            }
             None => return Ok(None),
         },
         _ => {
@@ -353,6 +383,12 @@ pub(crate) fn handle(
         }
     };
     crate::state::record(tx, message, None, outcome, None)?;
+    if let Some(reason) = waits {
+        tx.execute(
+            "UPDATE inbox SET reason = ?2 WHERE id = ?1",
+            params![message.id.to_string(), reason],
+        )?;
+    }
     if crate::route::requests(message) {
         // The key names the row everywhere, whatever subject its sender set.
         tx.execute(
@@ -790,12 +826,13 @@ fn post(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Result<()> {
 }
 
 /// A request for a key no local task has: routed when this runner owns the key, else claimed when
-/// this runner's filters accept it. A view-only machine claims none.
+/// this runner's filters accept it. A view-only machine claims none. With the outcome comes the
+/// reason a request waits for another key's claim of its subject.
 fn requested(
     tx: &Transaction,
     message: &Message,
     trace: &Trace,
-) -> rusqlite::Result<Option<&'static str>> {
+) -> rusqlite::Result<Option<(&'static str, Option<String>)>> {
     let Some(key) = crate::route::resources(message).into_iter().next() else {
         return Ok(None);
     };
@@ -804,7 +841,10 @@ fn requested(
             owner.hold != Hold::Ended && Some(owner.runner.as_str()) == trace.runner.as_deref()
         })
     };
-    if crate::state::keyed(tx, Some(&key))?.is_some() {
+    let subjects = crate::subjects::of(message);
+    let workflow = crate::subjects::workflow(&message.data);
+    let joins_here = crate::subjects::active(tx, &subjects, workflow)?.is_some();
+    if joins_here || crate::state::keyed(tx, Some(&key))?.is_some() {
         // A key this runner holds needs no settle: its claim tells the others.
         if let Some(me) = trace.runner.as_deref()
             && !held_here(owner(tx, &key)?)
@@ -818,7 +858,13 @@ fn requested(
         && let Some(picker) = message.data["runner"].as_str()
         && Some(picker) != trace.runner.as_deref()
     {
-        return Ok(Some("elsewhere"));
+        return Ok(Some(("elsewhere", None)));
+    }
+    // Another key's active claim of one of its subjects owns it: its runner joins it there, else
+    // it waits until that claim ends, and every runner offers it again.
+    if let Some((holder, _, subject)) = crate::subjects::claimed(tx, &key, &subjects, workflow)? {
+        let reason = crate::subjects::waiting(&subject, &holder);
+        return Ok(Some(("elsewhere", Some(reason))));
     }
     match owner(tx, &key)? {
         Some(owner)
@@ -827,7 +873,7 @@ fn requested(
         {
             Ok(None)
         }
-        Some(owner) if owner.hold != Hold::Ended => Ok(Some("elsewhere")),
+        Some(owner) if owner.hold != Hold::Ended => Ok(Some(("elsewhere", None))),
         // A comment on a pull request a task owns goes to that task, on whichever runner holds it.
         _ if crate::route::feedback(message, trace.factory)
             && crate::state::joins(tx, message, trace.factory)? =>
@@ -840,7 +886,7 @@ fn requested(
         _ if crate::route::feedback(message, trace.factory)
             && watched_elsewhere(tx, message, &key)? =>
         {
-            Ok(Some("elsewhere"))
+            Ok(Some(("elsewhere", None)))
         }
         _ => {
             let now = intake::now().unwrap_or_else(|_| Timestamp::now());
@@ -849,10 +895,16 @@ fn requested(
                 .as_deref()
                 .filter(|me| refusal(trace.factory, me, &labels(&message.data), now).is_none())
             else {
-                return Ok(Some(UNACCEPTED));
+                return Ok(Some((UNACCEPTED, None)));
             };
-            claim(tx, me, &key, &message.id.to_string())?;
-            Ok(Some("claiming"))
+            claim(
+                tx,
+                me,
+                &key,
+                &message.id.to_string(),
+                &message.data["subjects"],
+            )?;
+            Ok(Some(("claiming", None)))
         }
     }
 }
@@ -899,9 +951,22 @@ fn watched_elsewhere(tx: &Transaction, message: &Message, key: &str) -> rusqlite
     )
 }
 
-/// Publishes this runner's claim of `key` for its request `request`.
-fn claim(tx: &Transaction, me: &str, key: &str, request: &str) -> rusqlite::Result<()> {
-    let claim = json!({ "key": key, "runner": me, "request": request });
+/// Publishes this runner's claim of `key` for its request `request`, about the request's
+/// `subjects` when it names any.
+fn claim(
+    tx: &Transaction,
+    me: &str,
+    key: &str,
+    request: &str,
+    subjects: &Value,
+) -> rusqlite::Result<()> {
+    let mut claim = json!({ "key": key, "runner": me, "request": request });
+    if subjects
+        .as_array()
+        .is_some_and(|subjects| !subjects.is_empty())
+    {
+        claim["subjects"] = subjects.clone();
+    }
     let id = format!("claim/{request}/{me}");
     send(tx, &stamped(CLAIMED, claim, &id).subject(key))
 }
@@ -1076,27 +1141,30 @@ fn offer(
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut keys: BTreeMap<String, Vec<(String, Labels)>> = BTreeMap::new();
+    let mut keys: BTreeMap<String, Vec<(String, Labels, Value)>> = BTreeMap::new();
     for (id, key, data) in waiting {
-        let labels = labels(&serde_json::from_str(&data).unwrap_or_default());
-        keys.entry(key).or_default().push((id, labels));
+        let data: Value = serde_json::from_str(&data).unwrap_or_default();
+        let labels = labels(&data);
+        keys.entry(key)
+            .or_default()
+            .push((id, labels, data["subjects"].clone()));
     }
     for (key, requests) in keys {
         let accepted = me.and_then(|me| {
-            let (id, _) = requests
+            let (id, _, subjects) = requests
                 .iter()
-                .find(|(_, labels)| refusal(factory, me, labels, at).is_none())?;
-            Some((me, id))
+                .find(|(_, labels, _)| refusal(factory, me, labels, at).is_none())?;
+            Some((me, id, subjects))
         });
-        if let Some((me, id)) = accepted {
-            claim(tx, me, &key, id)?;
+        if let Some((me, id, subjects)) = accepted {
+            claim(tx, me, &key, id, subjects)?;
             tx.execute(
                 "UPDATE inbox SET outcome = 'claiming', reason = NULL WHERE id = ?1",
                 [id],
             )?;
             continue;
         }
-        let labels: Vec<_> = requests.into_iter().map(|(_, labels)| labels).collect();
+        let labels: Vec<_> = requests.into_iter().map(|(_, labels, _)| labels).collect();
         tx.execute(
             "UPDATE inbox SET reason = ?2
              WHERE subject = ?1 AND outcome = 'unaccepted' AND reason IS NOT ?2",
@@ -1270,6 +1338,30 @@ fn claimed(
         hold: current.hold,
         alive,
     });
+    // A breaker's ask's task is this runner's own and never runs, so no claim takes its key.
+    if crate::abbots::caps::hosts_key(tx, key)? {
+        crate::state::record(tx, message, None, "refused", None)?;
+        return Ok(Vec::new());
+    }
+    if claim.from.is_none() && claim.fresh && crate::subjects::loses(tx, key, request, data)? {
+        crate::state::record(tx, message, None, "refused", None)?;
+        // The runner whose task has its subject joins the request to it, as had it come first.
+        let Some(stored) = stored(tx, request)? else {
+            return Ok(Vec::new());
+        };
+        // Each runner that read the request before the winning claim claims it too: join it once.
+        if crate::subjects::routed(tx, request)? {
+            return Ok(Vec::new());
+        }
+        let subjects = crate::subjects::of(&stored);
+        let workflow = crate::subjects::workflow(&stored.data);
+        if crate::subjects::active(tx, &subjects, workflow)?.is_none() {
+            return Ok(Vec::new());
+        }
+        let kill = crate::state::route_in(tx, &stored, trace, counter)?;
+        served(tx, me, &stored)?;
+        return Ok(kill);
+    }
     if !trace.factory.runners.contains_key(runner) || !wins(&claim, held.as_ref()) {
         crate::state::record(tx, message, None, "refused", None)?;
         // A copy here whose own claim lost can never run: the log gives its key to another runner.
@@ -1319,6 +1411,7 @@ fn claimed(
             }
         ],
     )?;
+    crate::subjects::won(tx, key, data)?;
     // The request, then each later one of the key that no task here took, and each one no filter
     // let this runner claim, are this task's.
     let mut pending: Vec<String> = tx
@@ -1670,7 +1763,6 @@ pub(crate) fn tick(
     costs::backfill(&tx, me)?;
     posts::runs(&tx, me)?;
     posts::merges(&tx, me)?;
-    stories::tasks(&tx, me, now)?;
     let minute = now.as_second().div_euclid(60);
     if *said != Some(minute) {
         let alive = stamped(
@@ -1717,7 +1809,6 @@ pub(crate) fn tick(
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    post(&tx, me, now)?;
     for (
         key,
         hold,
@@ -1762,10 +1853,15 @@ pub(crate) fn tick(
             continue;
         }
         let spec = spec.unwrap_or(Value::Null);
-        let held = json!({
+        let mut held = json!({
             "key": key, "runner": me, "hold": hold.as_str(), "generation": generation, "spec": spec,
             "state": said.state, "step": said.step, "changed": said.changed,
         });
+        if hold == Hold::Ended {
+            let (outcome, by) = crate::subjects::ended(&tx, task)?;
+            held["outcome"] = json!(outcome);
+            held["by"] = json!(by);
+        }
         send(&tx, &Message::new(HELD, held).subject(&key).time(now))?;
         tx.execute(
             "UPDATE claims SET published = ?2, published_generation = ?3 WHERE key = ?1",
@@ -1783,6 +1879,11 @@ pub(crate) fn tick(
             params![key, me, said.state, said.step],
         )?;
     }
+    // A post follows the holds, so a runner that reads a post already holds the hold it reflects.
+    stories::tasks(&tx, me, now)?;
+    reports::post(&tx, me, factory)?;
+    abbots::post(&tx, me, factory, now, said.is_none())?;
+    post(&tx, me, now)?;
     tx.commit()?;
     *said = Some(minute);
     Ok(())
@@ -2058,7 +2159,7 @@ pub(crate) fn called(call: uuid::Uuid, kind: &str, subject: &str, data: &Value) 
 
 /// Publishes a write for runner `runner` about `subject`, with its own message id as its
 /// submission.
-fn send_to(
+pub(crate) fn send_to(
     log: &EventLog,
     kind: &str,
     runner: &str,
@@ -2107,6 +2208,8 @@ pub(crate) fn replay_ignored(
 ) -> rusqlite::Result<()> {
     let tx = db.transaction()?;
     settled::replay(&tx, viewer)?;
+    reports::replay(&tx, None, factory)?;
+    abbots::replay(&tx, None, factory)?;
     crate::runbook::fold::replay_in(&tx, factory)?;
     tx.commit()
 }

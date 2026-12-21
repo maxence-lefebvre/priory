@@ -546,3 +546,50 @@ fn a_typed_request_and_an_outsiders_request_route_without_the_intake_model() {
     assert_eq!(calls(&setup), 10);
     assert_eq!(setup.decided(), Vec::<serde_json::Value>::new());
 }
+
+#[test]
+fn a_request_of_an_issue_whose_first_request_is_being_decided_joins_its_task_once_created() {
+    let mut a = runner("intake-subject-wait", "a", None);
+    deciding_in(&a, Some(ANSWERS), "Crash\tsleep\t3\t-\n", |_| {});
+    let mut first = titled(43, "Crash in /divide");
+    first.data["subjects"] = json!(["linear:ENG-7"]);
+    let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
+    a.start_with(exe, &[KEY, ("PRIORY_NOW", T0)]);
+    a.publish(&first);
+    until_outcome_of(&a, &first, "deciding");
+
+    let later = Message::new(
+        "factory.task.requested",
+        json!({
+            "workflow": "implement",
+            "key": "cli:ENG-7",
+            "band": null,
+            "lane": null,
+            "trigger": "cli",
+            "source": "source",
+            "subjects": ["linear:ENG-7"],
+        }),
+    )
+    .subject("cli:ENG-7");
+    a.publish(&later);
+    until_outcome_of(&a, &later, "elsewhere");
+
+    until_outcome_of(&a, &later, "kept");
+    let db = rusqlite::Connection::open(a.dir.join("priory.db")).unwrap();
+    let (task, reason): (Option<i64>, String) = db
+        .query_row(
+            "SELECT task, reason FROM inbox WHERE id = ?1",
+            [later.id.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(task, routed(&a, &first).2);
+    assert_eq!(
+        reason,
+        "joined: linear:ENG-7 is active as github:owner/repo#43"
+    );
+    let tasks: i64 = db
+        .query_row("SELECT count(*) FROM tasks", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(tasks, 1);
+}

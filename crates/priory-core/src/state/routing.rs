@@ -55,6 +55,16 @@ pub(crate) fn handle_in(
         crate::runners::stories::mirror(tx, message, trace)?;
         return Ok(Vec::new());
     }
+    if message.kind == priory_intake::intake::REPORT_POSTED {
+        let me = trace.runner.as_deref();
+        crate::runners::reports::mirror(tx, &message.data, me, trace.factory)?;
+        return Ok(Vec::new());
+    }
+    if message.kind == priory_intake::intake::ABBOT_STATUS {
+        let me = trace.runner.as_deref();
+        crate::runners::abbots::mirror(tx, &message.data, me, trace.factory)?;
+        return Ok(Vec::new());
+    }
     let seen = tx
         .query_row(
             "SELECT 1 FROM inbox WHERE id = ?1",
@@ -116,7 +126,19 @@ pub(crate) fn renamed(
         return Ok(());
     }
     // Every runner and view reads the move, so each renames its own copy of who owns the key.
-    for table in ["tasks", "claims", "remote_task_submissions"] {
+    for table in ["task_subjects", "claim_subjects"] {
+        tx.execute(
+            &format!("UPDATE OR IGNORE {table} SET subject = ?2 WHERE subject = ?1"),
+            params![from, to],
+        )?;
+    }
+    for table in [
+        "tasks",
+        "claims",
+        "claim_subjects",
+        "claim_ends",
+        "remote_task_submissions",
+    ] {
         tx.execute(
             &format!(
                 "UPDATE OR IGNORE {table} SET key = ?2 || substr(key, length(?1) + 1)
@@ -193,6 +215,8 @@ pub(crate) fn route_in(
         || crate::journals::handle(tx, message)?.is_some()
         || crate::autopilot::handle(tx, message, trace.runner.is_some())?.is_some()
         || crate::person_claims::handle(tx, message)?.is_some()
+        || crate::abbots::states::handle(tx, message)?.is_some()
+        || crate::abbots::states::refused(tx, factory, message)?
     {
         return Ok(Vec::new());
     }
@@ -255,12 +279,29 @@ pub(crate) fn route_in(
     // A review event goes to its review task first, even when an older task is keyed by its PR.
     // A comment's task request joins the task its comment reached, or one that owns its pull request.
     let feedback = route::feedback(message, factory);
+    let subjects = crate::subjects::of(message);
+    let mut joining = None;
     let (keyed, owners) = match (route::requests(message), route::review(message)) {
         (true, _) if feedback => (
             keyed(tx, resources.first())?,
             joined(tx, message, &resources)?,
         ),
-        (true, _) => (keyed(tx, resources.first())?, Vec::new()),
+        (true, _) => {
+            let by_key = keyed(tx, resources.first())?;
+            let by_subject = match by_key {
+                Some(_) => None,
+                None => crate::subjects::active(
+                    tx,
+                    &subjects,
+                    crate::subjects::workflow(&message.data),
+                )?,
+            };
+            let by_subject = by_subject.map(|(task, subject, key)| {
+                joining = Some(format!("joined: {subject} is active as {key}"));
+                task
+            });
+            (by_key.or(by_subject), Vec::new())
+        }
         (false, Some(review)) => (keyed(tx, Some(&review))?, owners(tx, &resources)?),
         (false, None) => (None, owners(tx, &resources)?),
     };
@@ -289,6 +330,7 @@ pub(crate) fn route_in(
             (keyed.as_ref().map(|task| task.id), "withdrew")
         }
         Decision::Create(new) => {
+            let repeat = crate::subjects::settles(tx, message, &new)?;
             tx.execute(
                 "INSERT INTO tasks
                    (key, workflow, step, state, band, lane, team, project, lane_derived, trigger, source, repo, entered, tldr, intervention, lead,
@@ -327,6 +369,21 @@ pub(crate) fn route_in(
                 ],
             )?;
             let id = tx.last_insert_rowid();
+            crate::subjects::created(tx, id, &new.subjects)?;
+            // A repeat that brings nothing new runs nothing: its task ends as it is created.
+            if let Some(reason) = repeat {
+                tx.execute(
+                    "UPDATE tasks SET state = 'done', reason = ?2 WHERE id = ?1",
+                    params![id, reason],
+                )?;
+                tx.execute(
+                    "INSERT INTO owns (task, resource) VALUES (?1, ?2)",
+                    params![id, new.key],
+                )?;
+                record(tx, message, Some(id), "settled", None)?;
+                crate::keep_busy::routed(tx, message, Some(id))?;
+                return Ok(settled);
+            }
             if new.staged {
                 tx.execute("INSERT INTO staged_tasks (task) VALUES (?1)", [id])?;
             }
@@ -392,6 +449,8 @@ pub(crate) fn route_in(
         Decision::Keep(id) if message.kind == priory_intake::request::REQUESTED => {
             (Some(id), "said")
         }
+        // `priory abbot say` publishes the text, then a task request that the text already reached.
+        Decision::Keep(id) if heard_from_source(tx, id, message)? => (Some(id), "coalesced"),
         Decision::Keep(id) => (Some(id), "kept"),
         Decision::Ignore => (None, "ignored"),
     };
@@ -429,6 +488,12 @@ pub(crate) fn route_in(
         None
     };
     let seq = record(tx, message, task, outcome, outbox)?;
+    if let Some(line) = joining.filter(|_| outcome == "kept") {
+        tx.execute(
+            "UPDATE inbox SET reason = ?2 WHERE seq = ?1",
+            params![seq, line],
+        )?;
+    }
     if outcome == "ignored"
         && let Some(line) = crate::tools::unheard(tx, message)?
     {
@@ -566,6 +631,9 @@ pub(crate) fn route_in(
     }
     // After the delivery above, which may have woken the task it drops.
     kill.extend(crate::closed_issue::closed(tx, message)?);
+    if let (Some(task), "created", Some(_)) = (task, outcome, trace.runner.as_deref()) {
+        kill.extend(crate::subjects::join_waiting(tx, task, trace, counter)?);
+    }
     Ok(kill)
 }
 
@@ -750,6 +818,24 @@ fn delivered(
 
 /// The line a task's prompt carries for `message`, and for feedback on a merged or closed pull
 /// request, the line that says so.
+/// Whether `message` is a task request whose CLI source event was already routed to `task`.
+fn heard_from_source(tx: &Transaction, task: i64, message: &Message) -> rusqlite::Result<bool> {
+    let Some(source) = message.data["source"]
+        .as_str()
+        .filter(|_| route::requests(message))
+    else {
+        return Ok(false);
+    };
+    Ok(tx
+        .query_row(
+            "SELECT 1 FROM inbox WHERE id = ?1 AND type = ?2 AND task = ?3",
+            params![source, priory_intake::request::REQUESTED, task],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
 fn heard_line(message: &Message) -> String {
     let text = line(
         &message.kind,

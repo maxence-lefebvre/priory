@@ -160,3 +160,234 @@ fn an_unset_token_variable_fails_the_poll_and_names_the_variable_in_the_health()
     let banner = setup.desk()["intake"].as_str().unwrap().to_owned();
     assert!(banner.ends_with(&format!(": {error}")), "{banner}");
 }
+
+/// A factory with only `github_tokens` and a review request trigger for `sam`, whose fake `gh`
+/// logs the token of each call and answers the search with `search.json`.
+fn review_tokens(name: &str, tokens: &str, trigger: &str) -> (Setup, PathBuf) {
+    let setup = Setup::new(name, &[]);
+    fs::remove_file(setup.dir.join("factory/triggers/agent-label.toml")).unwrap();
+    write(
+        &setup.dir.join("factory/factory.toml"),
+        &format!("name = \"demo\"\n\n[intake]\ngithub_tokens = {tokens}\n"),
+    );
+    write(&setup.dir.join("factory/triggers/review.toml"), trigger);
+    let log = setup.dir.join("tokens.log");
+    let search = setup.dir.join("search.json");
+    let reviews =
+        json!({ "data": { "repository": { "pullRequest": { "reviews": { "nodes": [] } } } } });
+    Setup::fake_gh(
+        &setup.dir,
+        &format!(
+            "#!/bin/sh\necho \"$GH_TOKEN $*\" >> '{}'\ncase \"$*\" in\n  *search/issues*) cat '{}' ;;\n  *graphql*) echo '{reviews}' ;;\n  *) echo '[]' ;;\nesac\n",
+            log.display(),
+            search.display()
+        ),
+    );
+    (setup, log)
+}
+
+/// The search's answer: `pulls`, each `owner/name` and number.
+fn searched(setup: &Setup, pulls: &[(&str, u64)]) {
+    let items: Vec<serde_json::Value> = pulls
+        .iter()
+        .map(|(repo, number)| {
+            json!({
+                "number": number,
+                "title": "Tidy the parser",
+                "html_url": format!("https://github.com/{repo}/pull/{number}"),
+                "repository_url": format!("https://api.github.com/repos/{repo}"),
+                "user": { "login": "alice" },
+            })
+        })
+        .collect();
+    let answer = json!({ "total_count": items.len(), "incomplete_results": false, "items": items });
+    write(&setup.dir.join("search.json"), &answer.to_string());
+}
+
+/// The tokens of the logged calls whose arguments contain `part`.
+fn tokens_of<'a>(log: &'a str, part: &str) -> BTreeSet<&'a str> {
+    log.lines()
+        .filter_map(|line| line.split_once(' '))
+        .filter(|(_, args)| args.contains(part))
+        .map(|(token, _)| token)
+        .collect()
+}
+
+#[test]
+fn a_review_request_search_runs_with_the_reviewers_own_token() {
+    let trigger = "source = \"github\"\non = \"pull_request.review_requested\"\nreviewer = \"sam\"\nteams = [\"other/core\"]\nworkflow = \"implement\"\n";
+    let (setup, log) = review_tokens(
+        "review-tokens-reviewer",
+        "{ Sam = \"TOKEN_SAM\", acme = \"TOKEN_A\" }",
+        trigger,
+    );
+    let poll = || {
+        setup
+            .command()
+            .env_remove("GH_TOKEN")
+            .env("TOKEN_SAM", "marker-sam")
+            .env("TOKEN_A", "marker-a")
+            .output()
+            .unwrap()
+    };
+    searched(&setup, &[("acme/app", 7), ("other/lib", 8)]);
+    let first = poll();
+    // Both requests leave, so the intake reads the reviews of each.
+    searched(&setup, &[]);
+    let second = poll();
+
+    let log = fs::read_to_string(&log).unwrap();
+    assert_eq!(
+        tokens_of(&log, "search/issues"),
+        BTreeSet::from(["marker-sam"]),
+        "{log}"
+    );
+    assert!(
+        log.contains("team-review-requested%3Aother%2Fcore"),
+        "{log}"
+    );
+    assert_eq!(
+        tokens_of(&log, "owner=acme"),
+        BTreeSet::from(["marker-a"]),
+        "{log}"
+    );
+    assert_eq!(
+        tokens_of(&log, "owner=other"),
+        BTreeSet::from(["marker-sam"]),
+        "{log}"
+    );
+    for output in [first, second] {
+        succeeded(&output);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!stderr.contains("marker-"), "{stderr}");
+    }
+    assert!(!setup.desk().to_string().contains("marker-"));
+}
+
+#[test]
+fn a_review_request_trigger_names_the_owner_whose_token_searches() {
+    let trigger = "source = \"github\"\non = \"pull_request.review_requested\"\nreviewer = \"sam\"\nowner = \"acme\"\nworkflow = \"implement\"\n";
+    let (setup, log) = review_tokens(
+        "review-tokens-owner",
+        "{ acme = \"TOKEN_A\", sam = \"TOKEN_SAM\" }",
+        trigger,
+    );
+    searched(&setup, &[("acme/app", 7)]);
+
+    let output = setup
+        .command()
+        .env_remove("GH_TOKEN")
+        .env("TOKEN_A", "marker-a")
+        .env("TOKEN_SAM", "marker-sam")
+        .output()
+        .unwrap();
+
+    succeeded(&output);
+    let log = fs::read_to_string(&log).unwrap();
+    assert_eq!(
+        tokens_of(&log, "search/issues"),
+        BTreeSet::from(["marker-a"]),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_gh_call_sees_only_its_own_owners_token_variable() {
+    let setup = Setup::new("github-tokens-scope", &[]);
+    write(
+        &setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"TOKEN_A\", other = \"TOKEN_B\" }\n",
+    );
+    write(
+        &setup.dir.join("factory/triggers/agent-label.toml"),
+        &TRIGGER.replace("owner/repo", "acme/app"),
+    );
+    write(
+        &setup.dir.join("factory/triggers/unlisted.toml"),
+        &TRIGGER.replace("owner/repo", "third/app"),
+    );
+    let log = setup.dir.join("names.log");
+    // The script logs the names it sees, never a value.
+    Setup::fake_gh(
+        &setup.dir,
+        &format!(
+            "#!/bin/sh\nfor name in GH_TOKEN PATH HOME TOKEN_A TOKEN_B GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN; do\n  if printenv \"$name\" > /dev/null; then printf '%s ' \"$name\" >> '{log}'; fi\ndone\necho \"| $*\" >> '{log}'\necho '[]'\n",
+            log = log.display()
+        ),
+    );
+
+    let output = setup
+        .command()
+        .env_remove("PRIORY_DB")
+        .env("GH_TOKEN", "ambient")
+        .env("TOKEN_A", "marker-a")
+        .env("TOKEN_B", "marker-b")
+        .env("GITHUB_TOKEN", "marker-github")
+        .env("GH_ENTERPRISE_TOKEN", "marker-enterprise")
+        .output()
+        .unwrap();
+    succeeded(&output);
+
+    let log = fs::read_to_string(&log).unwrap();
+    for (owner, seen) in [
+        ("acme", "GH_TOKEN PATH HOME"),
+        // An owner with no entry keeps the intake's own tokens, and sees no owner's variable.
+        (
+            "third",
+            "GH_TOKEN PATH HOME GITHUB_TOKEN GH_ENTERPRISE_TOKEN",
+        ),
+    ] {
+        let calls: Vec<&str> = log
+            .lines()
+            .filter(|line| line.contains(&format!("repos/{owner}/")))
+            .collect();
+        assert!(!calls.is_empty(), "{log}");
+        for call in calls {
+            let (names, _) = call.split_once('|').unwrap();
+            assert_eq!(names.trim(), seen, "{log}");
+        }
+    }
+}
+
+#[test]
+fn on_an_enterprise_host_a_gh_call_gets_its_owners_token_as_the_enterprise_token() {
+    let setup = Setup::new("github-tokens-enterprise", &[]);
+    write(
+        &setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[intake]\ngithub_tokens = { acme = \"TOKEN_A\" }\n",
+    );
+    write(
+        &setup.dir.join("factory/triggers/agent-label.toml"),
+        &TRIGGER.replace("owner/repo", "acme/app"),
+    );
+    let log = setup.dir.join("enterprise.log");
+    // The script logs whether each variable holds the owner's token, never a value.
+    Setup::fake_gh(
+        &setup.dir,
+        &format!(
+            "#!/bin/sh\nfor name in GH_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN; do\n  [ \"$(printenv \"$name\")\" = marker-a ] && printf '%s ' \"$name\" >> '{log}'\ndone\necho \"| $*\" >> '{log}'\necho '[]'\n",
+            log = log.display()
+        ),
+    );
+
+    let output = setup
+        .command()
+        .env_remove("PRIORY_DB")
+        .env("GH_HOST", "ghe.example.com")
+        .env("GH_ENTERPRISE_TOKEN", "ambient")
+        .env("TOKEN_A", "marker-a")
+        .output()
+        .unwrap();
+    succeeded(&output);
+
+    let log = fs::read_to_string(&log).unwrap();
+    let calls: Vec<&str> = log
+        .lines()
+        .filter(|line| line.contains("repos/acme/"))
+        .collect();
+    assert!(!calls.is_empty(), "{log}");
+    for call in calls {
+        let (names, _) = call.split_once('|').unwrap();
+        assert_eq!(names.trim(), "GH_TOKEN GH_ENTERPRISE_TOKEN", "{log}");
+    }
+}

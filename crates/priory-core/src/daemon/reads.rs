@@ -319,12 +319,21 @@ fn take_line(
             None,
         )),
         Ok(Input::Deliver(line)) => Ok((replied(deliver::act(db, &line)?), None)),
-        Ok(Input::Add(line)) => Ok((replied(add(db, &line.add, trace, counter)?), None)),
+        Ok(Input::Add(line)) => {
+            let added = match adder(db, peer, line.run.as_deref())? {
+                Ok(adder) => add(db, &line.add, adder, trace, counter)?,
+                Err(refused) => Err(refused),
+            };
+            Ok((replied(added), None))
+        }
         Ok(Input::Outside(line)) => {
             let call = &line.outside;
             let reply = match OutsideTool::parse(&call.tool) {
                 Some(OutsideTool::Add) => match crate::outside::request(call) {
-                    Ok(request) => add(db, &request, trace, counter)?,
+                    Ok(request) => match adder(db, peer, None)? {
+                        Ok(adder) => add(db, &request, adder, trace, counter)?,
+                        Err(refused) => Err(refused),
+                    },
                     Err(refused) => Err(refused),
                 },
                 Some(OutsideTool::Answer | OutsideTool::Dismiss) => {
@@ -407,7 +416,12 @@ fn take_line(
             replied(crate::memories::write(db, &call, trace, kit)?),
             None,
         )),
-        Ok(Input::Call(call)) if matches!(call.tool.as_str(), "journal_append" | "journal_put") => {
+        Ok(Input::Call(call))
+            if matches!(
+                call.tool.as_str(),
+                "journal_append" | "journal_put" | "note"
+            ) =>
+        {
             Ok((replied(crate::journals::write(db, &call, trace)?), None))
         }
         Ok(Input::Call(call)) if matches!(call.tool.as_str(), "journal_read" | "journal_get") => {
@@ -461,6 +475,7 @@ fn take_line(
         Ok(Input::Push(line)) => person(db, Person::Push(line)),
         Ok(Input::Read(line)) => person(db, Person::Read(line)),
         Ok(Input::Seen(line)) => person(db, Person::Seen(line)),
+        Ok(Input::AbbotOrder(line)) => person(db, Person::AbbotOrder(line)),
         Ok(Input::AutopilotOff(_)) => person(db, Person::AutopilotOff),
         Ok(Input::Gate(gate)) => {
             let share = Share::of(trace.factory, trace.machine.as_deref());
@@ -652,11 +667,7 @@ mod tests {
              INSERT INTO grant_owners (grant_id, session) VALUES (1, 's1');",
         )
         .unwrap();
-        let mut sender = std::process::Command::new("sleep")
-            .arg("30")
-            .env("PRIORY_SESSION", "s2")
-            .spawn()
-            .unwrap();
+        let mut sender = crate::panes::pane("s2");
         let line = r#"{"memory":"release","grant":1}"#;
 
         let taken = peer::with_server(std::process::id(), || {

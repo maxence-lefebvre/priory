@@ -84,7 +84,7 @@ Priory never records the decision as a person's. The ask's `answered_by` is `ses
 `session:outside` without an hc terminal. The daemon appends `factory.ask.session_answered` or
 `factory.ask.session_dismissed` to the trace
 ([trace-schema.md](../trace-schema.md#factoryasksession_answered-and-factoryasksession_dismissed)),
-and the desk, the web view and the Herdr panels show "by session t9 8f3c2a10". The [outside
+and the desk and the web view show "by session t9 8f3c2a10". The [outside
 hook](#the-outside-hook) still denies `priory answer` typed by the model.
 
 ### The outside hook
@@ -128,7 +128,7 @@ reply, as `answer:` or `move:`. Every line on the socket is a run's, a person's 
 | Sender | Lines |
 |---|---|
 | A run | `guard`, `private`, `evidence`, `connector_used`, `usage`, `scoped`, `news`, `gauge`, `budget`, a hook's signal, a tool call, `proof` |
-| A person | `answer`, `dismiss`, `act`, `overturn`, `lane_act`, `autopilot_off`, `seen`, `read`, `snooze`, `ack`, a report pick and comment, `plan_comment`, `plan_uncomment`, `push`, `subscribe`, `unsubscribe`, `todo`, `label`, `batch_edit`, `move`, `handover`, `deliver`, `keyboard`, `keyboard_return`, `keys`, `attach_issued` |
+| A person | `answer`, `dismiss`, `act`, `overturn`, `lane_act`, `autopilot_off`, `seen`, `abbot_order`, `read`, `snooze`, `ack`, a report pick and comment, `plan_comment`, `plan_uncomment`, `push`, `subscribe`, `unsubscribe`, `todo`, `label`, `batch_edit`, `move`, `handover`, `deliver`, `keyboard`, `keyboard_return`, `keys`, `attach_issued` |
 | Either | `version`, `progress`, a [memory gate](memory-gate.md#who-owns-a-grant), `add`, `outside` (each tool by its own rule) |
 
 A run hands an ask over with its `hand_over` tool, which is a tool call, so the refused `handover`

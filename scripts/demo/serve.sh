@@ -21,12 +21,28 @@ mkdir -p "$dir/factory/memories"
 printf -- '---\nname: release-day\ndescription: When releases go out. Read it before you plan or merge a change near a release.\n---\nReleases go out on Tuesdays. Merge nothing risky on a Monday afternoon.\n' > "$dir/factory/memories/release-day.md"
 # the triggers whose journals seed.sql fills
 schedule='source = "schedule"\nrepo = "acme/shop"\nworkflow = "implement"\n'
-printf "$schedule"'at = "07:00"\n\n[journal]\nkeep = "60d"\nreads = ["weekly-retro"]\n' > "$dir/factory/triggers/daily-report.toml"
+# the abbot's triggers start its wake, whose first step is a triage
+wake='source = "schedule"\nrepo = "acme/shop"\nworkflow = "wake"\n'
+printf "$wake"'at = "07:00"\n\n[journal]\nkeep = "60d"\nreads = ["weekly-retro"]\n' > "$dir/factory/triggers/daily-report.toml"
 printf "$schedule"'at = "16:00"\n' > "$dir/factory/triggers/weekly-retro.toml"
-printf "$schedule"'at = "06:00"\n\n[journal]\nkeep = 200\n' > "$dir/factory/triggers/deps-upgrade.toml"
+printf "$wake"'at = "06:00"\n\n[journal]\nkeep = 200\n' > "$dir/factory/triggers/deps-upgrade.toml"
+# the abbot whose page seed.sql's labels fill
+mkdir -p "$dir/factory/agents/lookout" "$dir/factory/agents/lookout-triage" "$dir/factory/abbots"
+printf '+++\ndescription = "Watches the reports."\nharness = "claude-code"\n+++\nYou watch the reports.\n' > "$dir/factory/agents/lookout/agent.md"
+printf '+++\ndescription = "Sorts the reports."\nharness = "claude-code"\nmodel = "haiku"\n+++\nYou sort one report.\n' > "$dir/factory/agents/lookout-triage/agent.md"
+printf 'start = "triage"\n\n[[steps]]\nid = "triage"\ndecides = "model"\nagent = "lookout-triage"\nprompt = "Sort the report."\neffect = "read"\nnext = { ignore = "done", note = "done", act = "act", ask = "act" }\n\n[[steps]]\nid = "act"\ndecides = "model"\nagent = "lookout"\nprompt = "Act on the report."\neffect = "reversible"\nnext = { acted = "done", failed = "stop" }\n' > "$dir/factory/workflows/wake.toml"
+printf 'name = "Lookout"\ndescription = "Watches the daily report and the deps upgrade."\nagent = "lookout"\nlane = "ops/reports"\ntriggers = ["daily-report", "deps-upgrade"]\navatar = "abbots/lookout.svg"\n\n[caps]\nday = 5.0\nburn = 1.0\nworkers = 2\n\n[projects.reports]\nname = "Report cleanup"\nsource = { label = "team=ops" }\ngoal = "Every morning report lands with no open picks."\nworkers = 1\n' > "$dir/factory/abbots/lookout.toml"
+# two more abbots, so the rail and More have an order to change
+printf "$wake"'at = "08:00"\n' > "$dir/factory/triggers/standup.toml"
+printf "$wake"'at = "17:00"\ndays = ["fri"]\n' > "$dir/factory/triggers/retro.toml"
+printf 'name = "Bonjour"\ndescription = "Runs the morning standup."\nagent = "lookout"\nlane = "ops/reports"\ntriggers = ["standup"]\n' > "$dir/factory/abbots/bonjour.toml"
+printf 'name = "Scribe"\ndescription = "Writes the weekly retro."\nagent = "lookout"\nlane = "ops/reports"\ntriggers = ["retro"]\n' > "$dir/factory/abbots/scribe.toml"
+# its avatar: a 64 by 64 viewBox with no width or height, as an abbot's SVG usually is
+printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#2f6f73"/><circle cx="32" cy="27" r="11" fill="#f2efe6"/><path d="M14 56c3-11 10-16 18-16s15 5 18 16z" fill="#f2efe6"/></svg>\n' > "$dir/factory/abbots/lookout.svg"
 printf '\n[serve]\nlisten = "127.0.0.1:7391"\ntoken_env = "PRIORY_TOKEN"\n' >> "$dir/factory/factory.toml"
 export PRIORY_DB="$dir/state.db" PRIORY_HOME="$dir/home" PRIORY_TOKEN=demo-token
 [ ! -e "$PRIORY_DB" ] || { echo "serve.sh: $PRIORY_DB exists; give a new folder" >&2; exit 1; }
 "$bin" tasks --json > /dev/null # any verb creates and migrates the state
 sqlite3 "$PRIORY_DB" < "$here/seed.sql"
+sqlite3 "$PRIORY_DB" "UPDATE tasks SET labels = '{\"abbot\":\"lookout\"}' WHERE id IN (1, 5, 6)"
 exec timeout 900 "$bin" serve "$dir/factory"

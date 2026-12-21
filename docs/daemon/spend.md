@@ -83,6 +83,13 @@ let it pass. It would spend past the cap, and the task it answers could not use 
 consult whose deadline passes in the wait wakes its task with no report. See
 [runs.md](runs.md#work-already-running).
 
+### An abbot's caps
+
+An abbot's `[caps]` count its wakes and its workers together, by the label `abbot=<id>`, from the
+same priced records. Its `day` makes their new runs wait, and its `burn` trips a breaker with one
+ask. Either can be a percent of the seven-day window, priced at the factory's own dollars per
+point. [abbots.md](../reference/abbots.md#caps) lists the keys and what each does past its cap.
+
 ## Usage caps
 
 A Claude subscription has no dollar bill per run. It has windows that fill up, a five-hour one and
@@ -184,15 +191,13 @@ place, and `priory unpause` leaves the budget hold in place.
 
 - `priory desk` prints one line per `day` or `week` cap reached, such as `spend cap reached: lane
   core/intake spent $12.40 of its day cap of $10.00; its new runs wait for the next day`, and one
-  per usage cap that holds new runs. The web view's Desk and the Herdr Desk show each as a banner,
+  per usage cap that holds new runs. The web view's Desk shows each as a banner,
   and a browser [subscribed to notifications](serve.md#notifications) gets one when it first shows.
 - `priory costs` ends with a table of every cap, its limit and what it spent. A `task` cap shows the
   most an active task under it spent, and which task. Its `--json` also lists each task held at a
   cap (see [serve.md](../reference/serve.md#costs)).
 - `GET /api/usage` gives each plan window's reading, its cap, its pace and whether the reading is
   fresh (see [serve.md](../reference/serve.md#usage)).
-- The Herdr adapter's [usage line](../reference/herdr-panels.md#the-usage-line) shows today's and
-  this week's spend against the factory's caps, and how many tasks are held at a cap.
 
 ## Known limits
 

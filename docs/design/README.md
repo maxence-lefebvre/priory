@@ -7,13 +7,13 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 - **Built**: every slice of the note is on `main`.
 - **Partly built**: some slices are on `main`, and the note marks each slice Built or Not built.
 - **Designed**: no slice is on `main` yet.
+- **Removed**: the note's slices were built, then taken off `main`.
 
 ## Built
 
 - [Agent terminals](agent-terminals.md)
 - [Batches](batches.md)
 - [The diocese](diocese.md)
-- [Herdr from view files](herdr-from-view-files.md)
 - [Intake sources after V1](intakes-after-v1.md)
 - [Journals](journals.md)
 - [Metrics over OpenTelemetry](metrics.md)
@@ -63,6 +63,12 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 - [Credentials of a staged run](staged-credentials.md)
 - [Desk alerts](desk-alerts.md)
 - [Kept runs](kept-sessions.md)
+- [Links on results, reports and asks](attachments.md)
 - [One factory record, pulled by every machine](factory-sync.md)
 - [Priory v2: what we would build again, and how](v2.md)
 - [Self-improving workflows](self-improving-workflows.md)
+- [Task handoff between runners](task-handoff.md)
+
+## Removed
+
+- [Herdr from view files](herdr-from-view-files.md)

@@ -10,7 +10,7 @@ its agent fixes what the checks find before the task ends.
 The drawing follows one ask, from the agent's `ask` call to the prompt that carries the answer.
 [Snoozing](desk.md#snooze) the ask is optional.
 
-![The life of an ask, between the agent, the daemon and a person. The agent calls ask with a question, options and a recommendation, and the task sleeps with no process. The desk lists the ask in the web view, Herdr and priory desk. The person can snooze it, say for an hour, and it comes back when the time is up. The person answers with an option or a text at the ask's revision. The first answer stands, and the next run resumes the agent's session and types the answer as a prompt.](../images/diagrams/ask.svg)
+![The life of an ask, between the agent, the daemon and a person. The agent calls ask with a question, options and a recommendation, and the task sleeps with no process. The desk lists the ask in the web view and priory desk. The person can snooze it, say for an hour, and it comes back when the time is up. The person answers with an option or a text at the ask's revision. The first answer stands, and the next run resumes the agent's session and types the answer as a prompt.](../images/diagrams/ask.svg)
 
 `priory asks`, `priory answer` and `priory dismiss` list, answer and close asks
 ([cli.md](../reference/cli.md)). An answer names the ask's revision, and the first answer to that
@@ -43,7 +43,7 @@ What an answer does depends on who asked:
   that step's prompt, and its next run resumes that agent's session. The step's trace record has
   the outcome `written`. With no such step, the answer is refused:
   `ask 12 takes one of: approved, rejected; no earlier model step reads a written answer`.
-  `priory asks --json` lists such an ask with `takes_text` false, so the web view, Herdr and the
+  `priory asks --json` lists such an ask with `takes_text` false, so the web view and the
   GitHub extension disable Write an answer on it and say "This ask takes only a choice." The
   listing finds the model step with the same query the answer path runs. Its checks for a hold's
   ask and a plan gate restate the answer path's rules in SQL. The refusal stays for a view that
@@ -316,9 +316,11 @@ wait that is asked or set again clears all three. The reason is one of:
 
 ## Done and checks
 
-A task owns a pull request when its `open-pr` opened it, when one of its waits named it, when an
-event it kept or that woke it comes from a pull request on its branch, or when its key names one:
-a pull request event created it, or `priory adopt` parked it on one. One the task opened, one on
+A task owns a pull request when its `open-pr` opened it, when one of its `checks` or `review`
+waits named it, even a withdrawn one, when an event it kept or that woke it comes from a pull
+request on its branch, or when its key names one: a pull request event created it, or
+`priory adopt` parked it on one. A `pull_request` wait names a pull request the task waits on, such
+as another task's, so it gives no ownership for the gate. One the task opened, one on
 its branch, or its key comes first while an event reads it open, so a task whose work moved to a
 new pull request owns that one. A waited one never jumps ahead, since a task may wait on another
 task's pull request. Then an opened one comes first, then a waited one, then the latest from its

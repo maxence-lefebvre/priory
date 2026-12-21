@@ -73,7 +73,7 @@ step. See [waits.md](daemon/waits.md).
 reads them, and the daemon can export them as OpenTelemetry spans. See [trace.md](daemon/trace.md)
 and [trace-schema.md](trace-schema.md).
 
-**View.** A layout of panels that shows the factory and acts on it, in the web view or Herdr. See
+**View.** A layout of panels that shows the factory and acts on it, in the web view. See
 [views.md](reference/views.md).
 
 **Queue.** The tasks waiting for a run, in band order (`blocker`, `now`, `today`, `later`), then a
@@ -106,8 +106,8 @@ and an MCP gateway for cloud runs. It runs no agent. See [diocese.md](design/dio
 **Journal.** The entries and documents one trigger keeps between its runs, on the log, so the next
 run finds them on any runner. See [docs/journals.md](journals.md).
 
-**Abbot.** A named agent with an avatar that works one lane, owns its triggers and talks to a
-person through `say` and asks. See [abbots.md](design/abbots.md).
+**Abbot.** An unattended assistant with a name and an avatar. Priory wakes it on its intakes,
+it acts on reversible work and asks before the rest, within its own spend caps. See [abbots.md](design/abbots.md).
 
 ## Terms that build on them
 

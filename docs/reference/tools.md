@@ -447,8 +447,8 @@ priory subscribe 7 github:owner/name#57
 priory unsubscribe 7 linear:ENG-7
 ```
 
-`POST /api/subscribe` and `POST /api/unsubscribe` are their twins on `priory serve`, and the Herdr
-library's `subscribe` and `unsubscribe` run the commands ([serve.md](serve.md#writes)).
+`POST /api/subscribe` and `POST /api/unsubscribe` are their twins on `priory serve`
+([serve.md](serve.md#writes)).
 
 `priory task ID --json` and `/api/tasks/ID` list the live subscriptions as `subscriptions`.
 
@@ -607,7 +607,9 @@ These four keep the state of the run's task's trigger between its runs, on the l
 reads. Each acts on the journal of the trigger that started the run's task. A write takes no
 trigger argument, so a run writes no other trigger's journal. A read takes `trigger` to read
 another trigger's journal, which its own trigger lists in [`[journal] reads`](triggers.md#journal).
-None of them ends the turn.
+None of them ends the turn. A wake of an abbot acts on the abbot's journal, `abbot-<id>`, whichever
+of its triggers started it ([abbots.md](abbots.md#wakes)). An entry read back carries its `count`:
+1, plus one for each time a wake saw its alert again.
 
 | Tool | Does |
 | ---- | ---- |
@@ -664,6 +666,16 @@ returns none of them.
 The tool descriptions tell the agent to treat what it reads as data, since an earlier run wrote it.
 `priory journal` calls the same from a run's pane. See [cli.md](cli.md#commands-a-run-calls) and
 [events.md](events.md#journals).
+
+## `note(text)`
+
+Appends one entry of kind `said`, with `text` as its body, to the journal of the run's abbot,
+`abbot-<id>`: the wake's reply to what woke it. It takes the limits of `journal_append`, and does
+not end the turn. A run of a task that no abbot's trigger started gets an error:
+
+```text
+task github:owner/repo#7 belongs to no abbot, so it has no abbot's journal to note in: use journal_append
+```
 
 ## `compact(focus?)`
 

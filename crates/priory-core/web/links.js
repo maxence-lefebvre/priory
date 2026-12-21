@@ -1,5 +1,4 @@
 // Autolinks: `GET /api/links` rules applied to text on render. The text itself never changes.
-// adapters/herdr/lib/priory.js keeps the same `autolink`; a test there compares the two.
 
 /**
  * Splits `text` into spans, each `{ text }` or `{ text, url }`. At each point the earliest match

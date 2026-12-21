@@ -39,9 +39,9 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/request` | | what the web view's Add prefills: `workflow` and `band`, the [`[request]`](factory.md#request) defaults, each `null` when unset; `workflows`, the names of its [requestable](workflows.md#top-level-keys) workflows, sorted; `opted_out`, the names of its other workflows, sorted; and `bands`, its bands in order |
 | `/api/links` | `priory links --json` | an object: [Links](#links) |
 | `/api/flows` | `priory flows --json` | an object: [Flows](#flows) |
-| `/api/reports` | `priory report list --json` | `reports`: each task's report as `task`, `date`, `greeting` and `put`, newest first |
-| `/api/reports/latest` | `priory report show --json` | the [report](#report) written last. With no report yet it answers `200` with `report` set to `null` and the state's `revision`, where `priory report show` fails; the web view draws an empty Reports panel |
-| `/api/reports/{task}` | `priory report show TASK --json` | the task's [report](#report) |
+| `/api/reports` | `priory report list --json` | `reports`: each task's report on any runner as `task`, `date`, `greeting`, `put`, `runner` and `key`, newest first. A report of this machine has its task's number as `task` and null `runner` and `key`; another runner's has `<runner>:<number>`. See [runners.md](../daemon/runners.md#every-runners-reports) |
+| `/api/reports/latest` | `priory report show --json` | the [report](#report) written last on any runner, this machine's on a tie. With no report yet it answers `200` with `report` set to `null` and the state's `revision`, where `priory report show` fails; the web view draws an empty Reports panel |
+| `/api/reports/{task}` | `priory report show TASK --json` | the task's [report](#report). `task` is a number of this machine, or `<runner>:<number>` for another runner's report |
 | `/api/usage` | | `accounts`: the daemon's Claude account with its plan windows against the factory's usage caps. See [Usage](#usage) |
 | `/api/costs?since=WINDOW&by=SPLIT` | `priory costs --json --since WINDOW --by SPLIT` | an object: [Costs](#costs) |
 | `/api/grades?since=WINDOW` | `priory grades --json --since WINDOW` | an object: [Grades](#grades) |
@@ -50,6 +50,9 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/journals/{trigger}?before=SEQ&kind=KIND` | `priory journal read --trigger NAME --json` | a page of the trigger's entries, newest first. See [Journals](#journals) |
 | `/api/journals/{trigger}/documents` | `priory journal get --trigger NAME --json` | the trigger's documents, without their bodies. See [Journals](#journals) |
 | `/api/journals/{trigger}/documents/{name}` | `priory journal get NAME --trigger NAME --json` | one document with its body. See [Journals](#journals) |
+| `/api/abbots/order` | | `order`: the abbot ids `me` saved, in their order. See [Abbot order](#abbot-order) |
+| `/api/abbots/{id}` | `priory abbots --json` | one abbot with what needs you, what it closed and its automations. See [Abbots](#abbots) |
+| `/api/abbots/{id}/avatar` | | the abbot's avatar, a PNG or an SVG. See [Abbots](#abbots) |
 | `/api/evidence/{id}` | | the evidence item's file. See [Evidence](#evidence) |
 | `/api/runs/{id}/screen?have=HASH&history=N` | `priory screen [DIR] --run ID --history N --json` | the run's screen in colour, after up to 2,000 rows of scrollback, with secrets hidden. See [Run screen](#run-screen) |
 | `/api/events?since=REV` | `priory wait --since REV` | `{"revision": N}` once it differs from `REV`. See [below](#apievents) |
@@ -78,10 +81,11 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `POST /api/todos` | `priory todo add TEXT [--band B] [--due TIME]` | See [Writes](#writes) |
 | `POST /api/todos/{id}/done` | `priory todo done ID` | See [Writes](#writes) |
 | `POST /api/seen` | `priory seen --at TIME` | See [Writes](#writes) |
+| `POST /api/abbots/order` | | `{"ok": ...}`. See [Abbot order](#abbot-order) |
 | `POST /api/autopilot/off` | `priory autopilot off` | `{"ok", "untold"}`. See [Writes](#writes) |
 | `POST /api/push/subscribe`, `POST /api/push/unsubscribe` | | See [Notifications](#notifications) |
 | `POST /api/batches/{id}/edit` | `priory batch edit ID --expected N ...` | as above |
-| `POST /api/reports/pick` | `priory report pick PICK OPTION --expected N` | `{"ok": "<what the CLI prints>"}` |
+| `POST /api/reports/pick` | `priory report pick PICK OPTION --expected N [--task TASK]` | `{"ok": "<what the CLI prints>"}`, or `202` `{"sent", "submission"}` on another runner's report |
 | `POST /api/reports/comment` | `priory report comment ROW --expected N TEXT` | as above |
 | `POST /api/reports/reply` | `priory report reply COMMENT TEXT` | as above |
 | `POST /api/reports/resolve` | `priory report resolve COMMENT` | as above |
@@ -110,7 +114,7 @@ or a reason, is untrusted: render it as text.
 | `400` | The request does not parse, or its target does not start with `/`; `/api/events` lacks `since` or has a parameter out of range; `/api/desk` has a parameter other than `person`, or a broken escape; `/api/asks` has a parameter other than `band`, `risk` and `all=1`, a band the factory does not have, or a risk other than the eight [below](#asks); `/api/tasks` has a parameter other than `all=1`, or a `pr` that is not a pull request such as `github:owner/repo#7`; `/api/runs` has a parameter other than `all=1`; a run screen's `history` is not a whole number; `/api/costs` has a parameter other than `since` and `by`, a broken escape, a `since` that cannot form a window (see [trace.md](../daemon/trace.md#costs)), or a `by` other than the six [below](#costs); `/api/grades` has a parameter other than `since`, a broken escape, or a `since` that does not parse; `/api/attention` has the same faults, with a `by` other than the three [below](#attention); `/api/journals/{trigger}` has a parameter other than `before` and `kind`, a `before` that is not a whole number, or a broken escape; a journal's documents path has any parameter; a write's body is not the shape [below](#writes); a keys body whose text or key the [Keyboard](#keyboard) section refuses; for a webhook, it sends two `Content-Length`, or its payload lacks a field its event needs |
 | `401` | The token is missing or wrong on a path under `/api`; for a webhook, the signature is |
 | `403` | A `POST` carries an `Origin` whose host and port differ from its `Host`, such as a page on another site, and that is not one of [`[serve] extension_origins`](factory.md#serve). Or a keys or keyboard return request whose secret matches no open grant of the run |
-| `404` | No such path, task, report, ask, batch, memory candidate, evidence item or web view file; a run screen whose run ended or does not exist; any run screen with `[serve] terminal = "off"`; any [keyboard](#keyboard) path, for any method, unless `[serve] terminal = "type"` |
+| `404` | No such path, task, report, ask, batch, memory candidate, evidence item, abbot, avatar or web view file; a run screen whose run ended or does not exist; any run screen with `[serve] terminal = "off"`; any [keyboard](#keyboard) path, for any method, unless `[serve] terminal = "type"` |
 | `405` | `POST` on a path that reads, or `GET` on a write. The `Allow` header names the method |
 | `408` | The request sent no byte within 1 second, or took over 5 seconds in all |
 | `409` | A write names an ask whose revision moved or that closed. The body adds the ask as `/api/asks` lists it. Or `/api/request` repeats a text already sent for the same linked issue. Or a cancel's, release's, move's or subscribe's `revision` is no longer the state's. Or a pick's report moved past its `revision`, or the pick already holds that choice or an applied one. Or a batch edit's `revision` is no longer the plan's revision. Or a memory candidate is not on the log yet, or a person already decided it |
@@ -229,11 +233,12 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | `POST /api/tasks/{id}/label` | `evidence`, an `http://` or `https://` URL, and optionally `happened`, an RFC 3339 instant or a date such as `2026-10-02`, to mark the task wrong; or `"clear": true` alone to withdraw its marks. As `priory label TASK wrong --evidence URL [--happened DATE]` and `--clear` (see [label.md](label.md)). A body with both or neither gets `400`, a missing task `404`, and evidence that is not a URL, a date after now or a clear with no mark `422` |
 | `POST /api/batches/{id}/edit` | `revision`, the plan revision the client showed, then one edit: `drop`, an entry id, with optionally `"with_successors": true`; or `move`, an entry id, with one of `"top": true`, `before` or `after`, an entry id; or `moment`, an object of `entry`, `other` and `moment`, which sets the moment of the edge from `entry` to `other`. A body with no edit, two edits, or a field its edit does not take gets `400`, a plan whose revision moved `409`, and an edit the plan refuses `422`. See [batches.md](../daemon/batches.md#editing-a-plan) |
 | `POST /api/inbox/{seq}/read` | `{}`: marks the report read, so its row leaves the desk. A sequence number that is not a report gets `422` |
+| `POST /api/abbots/{id}/say` | `text`, a string that is not blank: a person's message to the abbot, as `priory abbot say ID TEXT`, and optionally `key`, a random (version 4) UUID the client picks once per message. The server publishes it on the factory's log itself, so it needs no daemon. With `key`, the `heard` entry's id is `key`, so a retry of the same message is the same message: a `key` this machine already holds publishes nothing and answers the same `heard`. It answers `{"ok": "<what the CLI prints>", "heard": "<id>"}`, where `heard` is the id of the `heard` entry the abbot's journal lists once a runner applies the message. An unknown abbot gets `404`, a blank text, a `key` of another UUID version or an abbot with no message trigger `400`, and a log that cannot be reached `500`. See [abbots.md](abbots.md#messages) |
 | `POST /api/memories/{id}/accept`, `POST /api/memories/{id}/drop` | `{}`. The server publishes the verdict on the factory's log itself, as the CLI does, so it needs no daemon; every runner's daemon applies it as it reads the log, and the candidate stays on the desk until then. `drop` of an accepted candidate retires it. A candidate this runner never read gets `404`, one not on the log yet or already decided `409`, and a log that cannot be reached `503`. A publish that failed gets `504`: the log may hold the verdict, so read the candidates before you retry. See [memories.md](memories.md#candidates) |
-| `POST /api/reports/pick` | `pick`, the pick's id, `option`, one of its options, and `revision`, the report's revision the client showed |
+| `POST /api/reports/pick` | `pick`, the pick's id, `option`, one of its options, `revision`, the report's revision the client showed, and optionally `report`, the report's `task` as a string. Each report verb takes `report`. Name the report with it whenever the client knows it. Ids are unique on one machine only, so without it, a pick or row on reports of more than one machine gets `422` |
 | `POST /api/reports/comment` | `row`, the row's id, `text`, a string, and `revision`, the report's revision the client showed. A comment verb takes `text` only with `comment` and `reply`, and `revision` only with `comment` |
-| `POST /api/reports/reply` | `comment`, an integer, and `text`, a string |
-| `POST /api/reports/resolve`, `POST /api/reports/reopen` | `comment`, an integer |
+| `POST /api/reports/reply` | `comment`, an integer, or `<runner>:<id>` for a comment on another runner's report, and `text`, a string |
+| `POST /api/reports/resolve`, `POST /api/reports/reopen` | `comment`, an integer, or `<runner>:<id>` as for `reply` |
 | `POST /api/push/subscribe` | the browser's `PushSubscription.toJSON()`: `endpoint`, a string, `keys`, an object of `p256dh` and `auth`, base64url strings, and optionally `expirationTime`, which is ignored, and `kinds`, an object of booleans. An unknown kind gets `400`. See [Notifications](#notifications) |
 | `POST /api/push/unsubscribe` | `endpoint`, a string |
 | `POST /api/todos` | `text`, one line, then optionally `band`, one of the factory's bands, and `due`, an RFC 3339 time, as `priory todo add`. The reply's `ok` is the new to-do's id |
@@ -277,7 +282,7 @@ curl -X POST http://127.0.0.1:7340/api/asks/42/answer -H "Authorization: Bearer 
 | Reply | When |
 | ----- | ---- |
 | `200` `{"ok": "ask 42 answered"}` | The daemon applied it |
-| `202` `{"sent": "desktop", "submission": "<id>"}` | For another runner's ask or task: the write is on the log for that runner, which applies it when it reads it. `submission` names it in the ask's or task's `submissions` |
+| `202` `{"sent": "desktop", "submission": "<id>"}` | For another runner's ask or task: the write is on the log for that runner, which applies it when it reads it. `submission` names it in the ask's or task's `submissions`. For another runner's report: the pick or comment verb is on the log for that runner, which applies it or refuses it when it reads it. The server waits for neither: an applied write shows as the report's next revision |
 | `200` `{"key": "cli:2026-11-20-1", "id": 7, "outcome": "created"}` | For `/api/request`: the daemon published the request and task `id` holds `key`. `id` is `null` when no task took the key. `outcome` is `created` for a new task; `said` when the text joined an active task that hears it now, or that shows it on its open step's ask; `kept` when it joined a task with no run yet, which reads it in its first prompt; `null` while the log has not handed the request back |
 | `200` `{"key": "cli:2026-11-20-1", "id": null, "outcome": "published"}` | For `/api/request` on a [view-only daemon](../daemon/runners.md#a-machine-that-only-views): the daemon published the request, and the runner whose filters accept it claims it. `reason`, such as `no runner accepts it until 18:00`, says when no runner accepts it yet |
 | `409` `{"error", "ask"}` | The ask's revision is no longer the one sent, or it was answered, dismissed or withdrawn. `ask` is its current state |
@@ -419,7 +424,7 @@ conversation that lacks its `id` or `created_at`, gets `400`.
 | `spend_caps` | array of objects | One per day or week spend cap reached: `cap`, its id, such as `lane:core/intake.day`; `line`, the same text as its line in `caps`; and `folded`, the `queue` items of the tasks that wait on it, which then leave `items`. See [spend.md](../daemon/spend.md#new-runs-wait) |
 | `reviews` | array of strings | One line per lane or batch whose review limit holds a queued task, such as `review limit reached: lane core/intake has 5 pull requests waiting for a person, at the limit of 5; its new runs wait` (see [runs.md](../daemon/runs.md#review-limit)), then one per batch whose rollout window holds one, such as `rollout window reached: batch 4 opened 3 pull requests in the last day, at the window of 3; its new runs wait` (see [runs.md](../daemon/runs.md#rollout-window)) |
 | `keep_busy` | object or null | The picker's last pass, from the last 5 minutes: `items` and `pools`, the items that wait in the pools that are on and how many pools hold them; `idle`, why the picker requested nothing, or null; `skipped_pools`, each pool off or down as `name`, `reason` and `folded`, where a down pool's source has failed its polls for longer than `[intake] alarm_after` and `folded` holds that pool's `waiting` entry; `waiting`, one entry per pool in the walk that holds items, as `pool` and `items`; `green`, who `[zones.green]` trusts, `person` or `any`, or null without `[zones.green]`; and `lines`, what `priory desk` prints, such as `keep busy: 14 items wait in 2 pools; idle: priory is paused`. Null without `keep-busy.toml`, or while no line applies and green does not trust `any`. See [runs.md](../daemon/runs.md#keep-busy) |
-| `banner` | string or null | `stalled since <time>: short of <resource> by <missing>; task <task> waits for room` while the queue is stalled, else null. The `stall` item in `items` stands for the stall: `priory desk`, the web Desk and the Herdr Desk show that row and not this line. The Herdr Queue reads it to say why the waiting task waits |
+| `banner` | string or null | `stalled since <time>: short of <resource> by <missing>; task <task> waits for room` while the queue is stalled, else null. The `stall` item in `items` stands for the stall: `priory desk` and the web Desk show that row and not this line |
 | `reclaim` | string or null | `reclaimed <n> GB of build output from <n> folders in the last 24 hours, last at <time>` when the sweep deleted build output in the 24 hours before now (`PRIORY_NOW` when set), else null. See [sweep.md](../daemon/sweep.md#reclaiming-build-output) |
 | `intake` | string or null | The intake banner: `the intake has not polled since <time>: ...` when no source polled in the last 5 minutes, else `the intake on <host> fails to poll <source> since <time>: <error>` for each source that reported, or `the intake on <host> retries <source> since <time>: <error>` for one that has failed for less than `[intake] alarm_after`, joined by `; `. It also carries, joined by `; `, the log's, the kit's and the memories repository's fetch failures, clones that fail to fetch, the agents slice's limits, what a stop of the daemon's unit would kill, a removal that moved files, and the last long tick. Null while none applies. See [desk.md](../daemon/desk.md#intake-banner) |
 | `counts.asleep` | integer | Tasks asleep on a wait |
@@ -1043,7 +1048,8 @@ read: any other method than `GET` gets `405`, and nothing changes.
 
 `/api/journals/{trigger}` returns `trigger`, `kinds` (each kind its entries use, sorted), `entries`
 and `next`. `entries` holds up to 50 entries, newest first, each with `id`, `kind`, `body`, `task`
-(empty for a person's import), `runner`, `written` and `task_id`: the number of this runner's
+(empty for a person's import), `runner`, `written`, `seq` (its place in the log, the same on every
+machine, or `null` while the log has yet to carry it back) and `task_id`: the number of this runner's
 newest task with that key, or `null`. `kind=KIND` keeps the entries of that kind. This runner's own entries that the log has yet
 to carry back come first, then the applied ones. `next` is the `before` of the next page, or `null`
 on the last one: a log position, or a negative number while the pages still list this runner's own
@@ -1054,12 +1060,72 @@ entries.
 returns `trigger`, `name` and `body`, or `404` when the journal has no such document. Percent-encode
 a `/` in a trigger or document name.
 
+## Abbots
+
+The web view's abbot panel reads `/api/abbots/{id}`, where `id` is the abbot's file name
+([abbots.md](abbots.md)). It returns `404` for an id the factory has no abbot for. Its fields:
+
+| Field | Meaning |
+| ----- | ------- |
+| `id`, `name`, `description`, `lane`, `agent` | As the abbot's file sets them |
+| `avatar` | `/api/abbots/{id}/avatar` when the abbot has a valid avatar, else `null` |
+| `needs` | The open asks and stopped tasks of its items, oldest first, as [Desk](#desk) items of kind `ask`, `blocked`, `failed` or `prompt` |
+| `closed` | Its items done or dropped in the last 7 days, newest first, at most 5, as [Tasks](#tasks) rows |
+| `closed_count` | How many items it closed in the last 7 days |
+| `automations` | Each trigger it owns, in the file's order |
+| `state` | `paused` while its breaker holds it, `capped` past its `day`, `awake` while a wake runs, `retired` once a person retired it, else `asleep`. See `from` for a view-only machine |
+| `breaker` | The breaker's ask that waits on a person, as `{ask, task}`, else `null`. It is `null` once the ask is answered, even while `stay paused until` holds the abbot |
+| `spend` | What its caps count, in dollars: `today` since the budget day started, `hour` over the last 60 minutes, `day` and `burn` as its caps in dollars or `null`, `rate` the dollars per point of the seven-day window or `null`, `workers` its workers running, and `unpriced` true when a percent cap is set and no rate prices it. See [abbots.md](abbots.md#caps) |
+| `state_since` | When its state started, as a stored moment: when its breaker tripped, its wake started, a person retired it, or, asleep, its last wake ended. `null` when capped, when it never woke, while a wake has not ended, such as one that waits on an ask |
+| `state_until` | When its state ends by itself: the next budget day when `capped`, the time `stay paused until` names when `paused`, else `null` |
+| `workers` | Its tasks with trigger `cli`: those not ended first, then those ended in the last 24 hours, newest first, at most 10. Each is `{id, key, title, workflow, state, since, cost}` |
+| `wakes` | Its other tasks, newest first by their first run's start, at most 10. Each is `{id, key, at, state, trigger, source, what, verdict, cost}`: `source` is its trigger's source, `message` for a person's message, or `null` for a trigger it does not own; `what` is its title; `verdict` is the outcome its triage entry left in the journal, else `null` |
+| `journal` | Its journal's name, `abbot-<id>`, which every wake writes |
+| `from` | `null` when `state`, `state_since`, `state_until`, `breaker`, `spend`, `workers` and `wakes` are this machine's own. Else `{runner, at}`: they come from the newest [status post](events.md#prioryabbotstatus) of the runner whose wakes are newest, read there at `at`. A worker's or wake's `id` is then `<runner>:<key>`, and the breaker's `ask` is `<runner>:<ask>`. A view-only machine that holds no post yet serves all seven as `null`, and so does `from` |
+| `projects` | Each of its projects, by key: `{key, name, goal, source, workers, next_wake, journal, progress, next, plan_text}`. `source` is `{linear}` or `{label}`; `workers` is `{running, max}`, its workers that run or sleep and its cap, with `running` `null` on a view-only machine; `next_wake` is when its daily wake fires next; `journal` is `abbot-<id>.<key>`. From its `plan` document, `progress` is `{done, planned}` and `next` its first 3 issues not done, each `{id, title, waits}`; a plan that is no issue list gives `progress` `null`, `next` `[]` and its text in `plan_text`. See [abbots.md](abbots.md#projects) |
+
+Each `cost` is in dollars, priced as the `task` spend cap prices a task: its recorded model steps and calls, and the step an active task is at. `spend` and `state` come from the same caps ledger the daemon holds new wakes and workers with.
+
+An item of an abbot is a task with the label `abbot=<id>`. Each automation has:
+
+| Field | Meaning |
+| ----- | ------- |
+| `trigger`, `source`, `on`, `workflow` | As the trigger's file sets them |
+| `when` | When it fires, in words: `Weekdays at 07:00` for a schedule, `on github issues.labeled` for another source |
+| `next` | A schedule's next firing, as `priory schedules` prints it, else `null` |
+| `held` | Whether the trigger's `hold` holds each task it starts |
+| `paused` | Whether the factory is paused |
+| `journal` | Whether the trigger's journal holds an entry or a document |
+
+`priory abbots --json` prints `abbots`, a list of these objects, with `needs` as a count.
+
+`/api/abbots/{id}/avatar` returns the avatar's bytes with `Content-Type: image/png` or
+`image/svg+xml`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src
+'none'; style-src 'unsafe-inline'; sandbox`, so an SVG runs no script, even opened alone. It
+returns `404` when the abbot has no avatar, or when the file grew past 64 KB after `priory check`.
+
+### Abbot order
+
+The rail and the phone's More page draw the abbots in the order the person saved, so every device
+shows the same order. The state database keeps one list of ids for `me`.
+
+| Endpoint | Body | Answer |
+| -------- | ---- | ------ |
+| `GET /api/abbots/order` | | `{"order": [ids]}`: the saved ids the factory still has, in their order, or `[]` |
+| `POST /api/abbots/order` | `{"order": [ids]}`, a list of abbot ids | `{"ok": "me saved the abbots' order"}`. It drops ids the factory has no abbot for and repeats, then replaces the saved list. A body that is not a list of strings, or has another field, gets `400` |
+
+The write goes through the daemon, as every write does: with none listening it gets `503`. A
+[view-only daemon](../daemon/runners.md#a-machine-that-only-views) takes it too, and keeps its own
+order. The view sorts the abbots by the list and puts each abbot the
+list lacks after them, in factory order.
+
 ## Views
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `factory` | string | The factory's name |
 | `views` | object | Each view by name: the views Priory ships, each replaced by the factory's view of the same name, then the factory's other views. Each is the file's tree as JSON, such as `{ "layout": { "tabs": [{ "panel": "desk" }] } }`. See [views.md](views.md) |
+| `abbots` | list | Each abbot as `id`, `name` and `avatar`, the path of its avatar or `null`, by id. The rail and More list one item each. See [Abbots](#abbots) |
 
 The server reads the views when it starts and on each [reload](../daemon/reload.md). `priory views [DIR] --json` prints the same object from
 the factory's files, with no server running.
@@ -1084,7 +1150,7 @@ The same object as `priory check --explain --json` (see
 [workflows.md](workflows.md#irreversible-steps-and-their-gates)), with `workflows` added for the
 web view's Flows panel. The server reads the factory when it starts and on each
 [reload](../daemon/reload.md), and the state on each request.
-`priory flows [DIR] --json` prints the same object, for the Herdr adapter's Flows panel.
+`priory flows [DIR] --json` prints the same object.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
@@ -1150,9 +1216,10 @@ An unknown file under `/fonts/` or `/tokens/`, or at the top level with a `.` in
 `/nothing.js`, gets `404`.
 
 Every file carries `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src
-'self'; font-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src
+'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src
 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The
-page loads nothing from another host.
+page loads nothing from another host. `blob:` admits the object URLs the page makes from the
+avatars it reads with its token.
 
 ## Notifications
 
@@ -1208,7 +1275,36 @@ The report a workflow wrote, in the shape of `docs/schemas/report.json`, with tw
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `task` | integer | The task that wrote it |
+| `task` | integer or string | The task that wrote it: its number, or `<runner>:<number>` for another runner's report |
+| `runner`, `key` | string | Only on another runner's report: that runner, and the task's key |
+| `cut` | integer | Only on another runner's report over 512 KB, too big for the log: its size in bytes. Its `sections` are then empty, and only its runner shows them |
 | `revision` | integer | Raised by each write, pick and comment verb; `priory report pick --expected` and `priory report comment --expected` take it |
 | `date`, `since`, `greeting` | string | As written |
 | `sections` | array | In the order written. Each row's `comments` holds its threads, as [reports.md](../daemon/reports.md#comment-on-a-row) shows |
+
+## Another view host
+
+A second view host (R8.6), such as the GitHub extension, reads and acts through the same surface
+as the web view:
+
+- JSON: `priory desk`, `asks`, `tasks`, `queue`, `schedules` and `report show` take `--json`, and
+  this page lists each field.
+- HTTP: `priory serve` serves the same JSON, and [`/api/events`](#apievents) waits for a change
+  (R8.5).
+- Writes: only Priory's verbs, each with the revision the person read, so a changed question
+  refuses the answer (R6.3). See [Writes](#writes).
+- Snooze: `priory snooze` and the snooze fields; see [desk.md](../daemon/desk.md#snooze).
+- Visits: `priory seen` stores a visit; see [desk.md](../daemon/desk.md#visits-and-changed-marks).
+- Up next: each schedule's [next firing](../intake/schedule.md#next-firing), in `priory queue
+  --json`.
+- Queue: each row's `title`, the factory's `bands`, and `--expected` on `move`, `hold`, `release`
+  and `cancel`; see [Queue](#queue) and [runs.md](../daemon/runs.md#queue).
+- Reports, picks and comments on rows: [reports.md](../daemon/reports.md).
+- Ask fields: `what_waits`, `next_action`, `title` and a Markdown `text`, in
+  [tools.md](tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-title-text-whatwaits-nextaction-command).
+- Ask history: each ask's `revisions` and `refused` answers, in `priory asks --json`.
+- Task detail: `priory task ID --json` prints a task's `brief`, `plan`, `pull_request` and runs.
+
+A host treats agent text in these fields as untrusted, and renders it as text or sanitized
+Markdown. It draws with the tokens in `design/tokens/` and keeps DESIGN.md's structure, state words
+and copy. It lives in its own folder under `adapters/`, outside the Cargo workspace.

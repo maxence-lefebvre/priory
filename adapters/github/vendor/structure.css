@@ -16,7 +16,7 @@
 
   /* Radii: 6 px for controls, 10 px for panels and options; a full radius only for dots. */
   --radius-sm: 4px;      /* tags, kbd hints */
-  --radius-tile: 8px;    /* a Herdr pane's state tile */
+  --radius-tile: 8px;    /* a pane's state tile */
   --radius-md: 6px;      /* buttons, chips, inputs, segmented control, terminal */
   --radius-card: 10px;   /* banners, the next-ask card, option buttons, the Answer capsule, sheets, theme cards */
   --radius-full: 999px;  /* live dots */
@@ -39,7 +39,7 @@
   --drawer: 640px;           /* the ask or task drawer on wide screens */
   --measure: 68ch;           /* the longest line of Markdown */
 
-  /* Herdr panes (DESIGN.md, "Herdr adapter"): a fine pointer, so desktop density */
+  /* Panes (DESIGN.md, "Panes"): a fine pointer, so desktop density */
   --pane-narrow: 420px;      /* the side-pane width every panel works at */
   --pane-split: 720px;       /* from this width a panel shows its list and detail side by side */
   --pane-head: 44px;         /* the panel header */
@@ -67,20 +67,22 @@
   --type-mono: 12.5px/19px;   /* keys, ids, shas, terminal on wide screens, mono role */
   --type-mono-compact: 12px/16px; /* the terminal on compact screens, mono role */
   --type-tab: 11px/14px;      /* tab bar labels, UI role */
-  --type-pane-question: 18px/24px; /* an ask's question in a Herdr pane, display role */
-  --type-pane-count: 40px/1;  /* the desk count in a Herdr pane, display role */
+  --type-pane-question: 18px/24px; /* an ask's question in a pane, display role */
+  --type-pane-count: 40px/1;  /* the desk count in a pane, display role */
 
   /* Elevation: hairlines separate; only a sheet or a menu casts a shadow. */
   --shadow-sheet: 0 -8px 32px rgba(0, 0, 0, 0.24); /* sheets, over the theme's --scrim */
 
   /* Motion */
-  --dur-1: 100ms;  /* press, toggle */
-  --dur-2: 160ms;  /* expand, collapse, fade */
-  --dur-3: 240ms;  /* sheet in, page push */
-  --ease-out: cubic-bezier(0.2, 0, 0, 1);
-  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --dur-1: 100ms;  /* press: a button dims, a chevron turns, a menu opens */
+  --dur-2: 160ms;  /* fade or fold: a section opens, a row folds away, a sheet closes, a modal opens */
+  --dur-3: 200ms;  /* a sheet rises on a phone */
+  --dur-wash: 1200ms;   /* a new row's --action-soft background fades out; a color, not movement */
+  --busy-delay: 300ms;  /* a pending button waits this long before it shows its ring */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1); /* what enters or opens */
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);  /* what leaves or closes */
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root { --dur-1: 0ms; --dur-2: 0ms; --dur-3: 0ms; }
+  :root { --dur-1: 0ms; --dur-2: 0ms; --dur-3: 0ms; --dur-wash: 0ms; }
 }

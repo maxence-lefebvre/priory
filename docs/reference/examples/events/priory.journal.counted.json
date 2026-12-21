@@ -1,0 +1,13 @@
+{
+  "id": "0196f1d2-8e9f-7a0b-9c1d-3e4f5a6b7c91",
+  "type": "priory.journal.counted",
+  "subject": "abbot-lookout",
+  "time": "2026-12-19T09:00:00Z",
+  "data": {
+    "trigger": "alerts-slack",
+    "journal": "abbot-lookout",
+    "task": "slack:C0123:1766130000.000100",
+    "entry": "0193f1c2-7a4e-7cc1-9b1e-2f6d1c0a9e11"
+  },
+  "links": []
+}

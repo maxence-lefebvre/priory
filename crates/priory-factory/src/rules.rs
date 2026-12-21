@@ -94,6 +94,7 @@ pub fn check(factory: &Factory) -> Vec<Problem> {
 fn check_with(factory: &Factory, kit: Option<&KitFiles>) -> Vec<Problem> {
     let known = Known::new(factory, kit);
     let mut problems = Vec::new();
+    crate::abbots::check(factory, &mut problems);
     // Each machine shows when the others' windows lift, so none may mean its own local zone.
     for runner in factory
         .runners
@@ -755,6 +756,7 @@ would turn the overlap hold off: set `overlap = false` instead"
         }
     }
     check_github_tokens(factory, &mut problems);
+    crate::review_tokens::check(factory, &mut problems);
     // `cli` is priory-intake's `request::TRIGGER`, which this crate cannot name.
     if let Some(cli) = factory.triggers.get("cli")
         && cli.value.decision.is_some()
@@ -796,6 +798,7 @@ would turn the overlap hold off: set `overlap = false` instead"
         check_lead(factory, trigger, &mut problems);
         check_auto_answer(trigger, &mut problems);
         check_pre(factory, trigger, &mut problems);
+        check_debounce(trigger, &mut problems);
         check_intent(trigger, &mut problems);
         if trigger.value.decision.is_some() && factory.intake().is_none() {
             problems.push(problem(
@@ -918,6 +921,8 @@ would turn the overlap hold off: set `overlap = false` instead"
         for (field, set, what) in [
             ("reviewer", trigger.value.reviewer.is_some(), "a `reviewer`"),
             ("teams", trigger.value.teams.is_some(), "`teams`"),
+            ("owner", trigger.value.owner.is_some(), "an `owner`"),
+            ("repos", trigger.value.repos.is_some(), "`repos`"),
         ] {
             if !reviews && set {
                 problems.push(problem(
@@ -2576,7 +2581,7 @@ fn check_schedule(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) {
     }
 }
 
-const REVIEW_REQUESTED: &str = "pull_request.review_requested";
+pub(crate) const REVIEW_REQUESTED: &str = "pull_request.review_requested";
 
 /// The comments and reviews on a pull request a GitHub trigger can start a task from.
 pub const FEEDBACK: [&str; 3] = [
@@ -2586,7 +2591,7 @@ pub const FEEDBACK: [&str; 3] = [
 ];
 
 /// A review request trigger polls one person's requests in every repository, so it names that
-/// person and no repository, filter or key.
+/// person and no repository, filter or key; `repos` only narrows which requests start tasks.
 fn check_review_request(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) {
     let value = &trigger.value;
     let mut report = |field: &str, message: &str| {
@@ -2622,6 +2627,21 @@ fn check_review_request(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) 
             );
         }
     }
+    match value.repos.as_deref() {
+        Some([]) => report(
+            "repos",
+            "`repos` is empty, so the trigger starts no task: list an `owner/name`, or leave `repos` out for every repository",
+        ),
+        Some(repos) => {
+            for repo in repos.iter().filter(|repo| !owner_name(repo)) {
+                report(
+                    "repos",
+                    &format!("`repos` names `{repo}`: a GitHub `owner/name`"),
+                );
+            }
+        }
+        None => {}
+    }
     for (field, set) in [
         ("repo", value.repo.is_some()),
         ("filter", value.filter.is_some()),
@@ -2656,7 +2676,7 @@ fn recipe_problem(guards: &crate::guard::Guards, name: &str, recipe: &Recipe) ->
     }
     let command = recipe.command();
     let hit = guards
-        .hits("Bash", Some(&command), &|_, _| None)
+        .hits("Bash", Some(&command), &|_, _| None, &|_| None)
         .into_iter()
         .next()?;
     Some(format!(
@@ -2677,10 +2697,29 @@ fn check_github_tokens(factory: &Factory, problems: &mut Vec<Problem>) {
             format!(
                 "`[intake] github_tokens.{owner}` is `{variable}`: an environment variable name, such as `GH_TOKEN_ACME`"
             )
+        } else if crate::factory::GH_TOKEN_VARIABLES.contains(&variable.as_str()) {
+            format!(
+                "`[intake] github_tokens.{owner}` is `{variable}`, which `gh` reads for every call: name a variable of its own, such as `GH_TOKEN_ACME`"
+            )
         } else {
             continue;
         };
         problems.push(problem(settings, settings.lines.field("intake"), message));
+    }
+    let owners: Vec<&String> = settings.value.intake.github_tokens.keys().collect();
+    for (index, owner) in owners.iter().enumerate() {
+        if let Some(first) = owners[..index]
+            .iter()
+            .find(|other| other.eq_ignore_ascii_case(owner))
+        {
+            problems.push(problem(
+                settings,
+                settings.lines.field("intake"),
+                format!(
+                    "`[intake] github_tokens` names `{first}` and `{owner}`, which differ only in case: GitHub owners match without case, so keep one"
+                ),
+            ));
+        }
     }
     if let Some(host) = &settings.value.intake.host
         && !host_name(host)
@@ -3077,6 +3116,35 @@ fn check_pre(factory: &Factory, trigger: &Loaded<Trigger>, problems: &mut Vec<Pr
     }
     for name in pre.env.iter().filter(|name| !variable(name)) {
         report(format!("`[pre] env`: `{name}` is not a variable name"));
+    }
+}
+
+/// A `debounce` table needs events to fold, and a `max_wait` from `quiet` to 7 days.
+fn check_debounce(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) {
+    let Some(debounce) = &trigger.value.debounce else {
+        return;
+    };
+    let mut report = |message: String| {
+        problems.push(problem(trigger, trigger.lines.field("debounce"), message));
+    };
+    if ["schedule", "cli"].contains(&trigger.value.source.as_str()) {
+        report(
+            "a schedule or `priory request` has no burst to fold, so it takes no `debounce`".into(),
+        );
+    }
+    let (quiet, max_wait) = (debounce.quiet(), debounce.max_wait());
+    if max_wait < quiet {
+        report(format!(
+            "`debounce.max_wait` is {}s, shorter than its `quiet` of {}s",
+            max_wait.as_secs(),
+            quiet.as_secs()
+        ));
+    }
+    if max_wait > crate::debounce::Debounce::MAX_WAIT_LIMIT {
+        report(format!(
+            "`debounce.max_wait` is {}s: the intake reads back a group at most 7 days",
+            max_wait.as_secs()
+        ));
     }
 }
 

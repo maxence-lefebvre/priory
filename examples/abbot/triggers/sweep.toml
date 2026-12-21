@@ -1,0 +1,8 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/trigger.json
+# Lookout owns this trigger: its tasks get the lane me/lookout and the label abbot=lookout.
+source = "schedule"
+repo = "owner/repo"            # the repository its runs work in
+at = "08:00"
+days = ["mon", "tue", "wed", "thu", "fri"]
+workflow = "wake"
+prompt = "Sweep the desk and the journal's open items: what needs the person this morning?"

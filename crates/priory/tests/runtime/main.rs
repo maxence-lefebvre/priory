@@ -29,6 +29,9 @@ mod sandbox;
 #[path = "../tmux_dir/mod.rs"]
 mod tmux_dir;
 
+mod abbot_messages;
+mod abbot_projects;
+mod abbot_wakes;
 mod acquire;
 mod actions;
 mod admission;
@@ -105,8 +108,10 @@ mod private_terms;
 mod prompts;
 mod queue;
 mod red_base;
+mod remote_abbots;
 mod remote_counts;
 mod remote_notes;
+mod remote_reports;
 mod remote_tasks;
 mod reports;
 mod rereads;

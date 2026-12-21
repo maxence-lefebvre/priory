@@ -40,7 +40,7 @@ Built. See [runs.md](../daemon/runs.md#review-limit).
    See [runs.md](../daemon/runs.md#rollout-window).
 5. Not built. A preview of the difference between a batch's applied plan and an edited one, before
    the go.
-6. Not built. The desk line on the web and Herdr Desks, from a design a person reviewed.
+6. Not built. The desk line on the web Desk, from a design a person reviewed.
 7. Built. A notice when the count stays at the limit for a long time: `[queue]
    review_limit_notice`, one day by default, puts one `review` row on the desk. The daemon records
    when each lane or batch reaches its limit and drops below it. See

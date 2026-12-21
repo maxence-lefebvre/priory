@@ -1,6 +1,6 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/inbox", "/api/desk /api/inbox?unrouted=1"],
+  ["/inbox", "/api/abbots/order /api/desk /api/inbox?unrouted=1"],
 ];
 
 // A Subscribe's note, the list's scroll and the button's element outlive a refresh.

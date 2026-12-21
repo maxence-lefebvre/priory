@@ -24,6 +24,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 mod relay;
+mod reports;
 
 const GITHUB: &str = "/hooks/github";
 const LINEAR: &str = "/hooks/linear";
@@ -149,9 +150,10 @@ const WEB: &[(&str, &str, &[u8])] = &[
     ),
 ];
 
-/// Agent text reaches the page, so the page runs and loads only its own files.
+/// Agent text reaches the page, so the page runs and loads only its own files. `blob:` images
+/// are the avatars the page reads with its token.
 const WEB_HEADERS: &str = "Content-Security-Policy: default-src 'none'; script-src 'self'; \
-    style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; \
+    style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; \
     worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\nX-Content-Type-Options: nosniff\r\n\
     Referrer-Policy: no-referrer\r\n";
 
@@ -492,6 +494,10 @@ struct Served {
     memories: BTreeMap<String, String>,
     /// Each trigger's journal `keep` and `reads`, for `GET /api/journals`.
     journals: BTreeMap<String, serde_json::Value>,
+    /// The factory's abbots, for `GET /api/abbots/{id}`.
+    abbots: crate::abbots::Abbots,
+    /// Each abbot's message trigger, if it has one, for `POST /api/abbots/{id}/say`.
+    messages: BTreeMap<String, Option<Trigger>>,
 }
 
 impl Served {
@@ -536,6 +542,15 @@ impl Served {
                         "reads": trigger.value.reads(),
                     });
                     (name.clone(), journal)
+                })
+                .collect(),
+            abbots: crate::abbots::Abbots::of(factory),
+            messages: factory
+                .abbots
+                .keys()
+                .map(|id| {
+                    let trigger = factory.triggers.get(&priory_factory::abbots::messages(id));
+                    (id.clone(), trigger.map(|trigger| trigger.value.clone()))
                 })
                 .collect(),
         }
@@ -603,7 +618,9 @@ fn route(
             None => Reply::error(503, "no key yet: start `priory daemon` once to make it"),
         };
     }
-    if Write::of(path).is_some() || Typing::of(path).is_some() {
+    // The abbots' order is read and written on one path.
+    let written = Write::of(path).is_some_and(|write| !matches!(write, Write::AbbotOrder));
+    if written || Typing::of(path).is_some() {
         return Reply {
             headers: Cow::Borrowed("Allow: POST\r\n"),
             ..Reply::error(405, "only POST is served")
@@ -647,6 +664,12 @@ fn route(
     }
     if let Some(id) = path.strip_prefix("/api/evidence/") {
         return evidence(db, home, id);
+    }
+    if matches!(Write::of(path), Some(Write::AbbotOrder)) {
+        return abbots_order(db, served);
+    }
+    if let Some(id) = path.strip_prefix("/api/abbots/") {
+        return abbot(db, home, served, id);
     }
     let read = match path {
         "/api/batches" => return batches(db, None),
@@ -798,12 +821,10 @@ fn route(
         }
         _ => match (
             path.strip_prefix("/api/tasks/").map(str::parse),
-            path.strip_prefix("/api/reports/").map(str::parse),
+            path.strip_prefix("/api/reports/").and_then(decode),
         ) {
             (Some(Ok(id)), _) => listing::revised(db, "task", |db| listing::task(db, id)),
-            (_, Some(Ok(task))) => {
-                listing::revised(db, "report", |db| sections::show(db, Some(task)))
-            }
+            (_, Some(task)) => listing::revised(db, "report", |db| sections::show(db, Some(&task))),
             _ => return Reply::error(404, "no such path"),
         },
     };
@@ -836,6 +857,126 @@ fn evidence(db: &Connection, home: &Path, id: &str) -> Reply {
             body: body.into(),
         },
         Ok(None) => Reply::error(404, "no such evidence"),
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
+/// An avatar is an image, never a page: it runs no script, even opened alone.
+const AVATAR: &str = "X-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox\r\n";
+
+/// `GET /api/abbots/{id}`, the abbot's panel, and `GET /api/abbots/{id}/avatar`, its image.
+fn abbot(db: &Connection, home: &Path, served: &Served, rest: &str) -> Reply {
+    if let Some(id) = rest.strip_suffix("/avatar") {
+        return match served.abbots.avatar(id) {
+            None => Reply::error(404, "no such avatar"),
+            Some(Ok((body, kind))) => Reply {
+                status: 200,
+                kind,
+                headers: Cow::Borrowed(AVATAR),
+                body: body.into(),
+            },
+            Some(Err(why)) => Reply::error(404, &why),
+        };
+    }
+    let now = match intake::now() {
+        Ok(now) => now,
+        Err(error) => return Reply::error(500, &error),
+    };
+    let read = listing::revised(db, "abbot", |db| served.abbots.show(db, home, rest, now));
+    match read {
+        Ok(Some(body)) => crate::shared::tagged(body),
+        Ok(None) => Reply::error(404, "no such abbot"),
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SayBody {
+    text: String,
+    #[serde(default)]
+    key: Option<uuid::Uuid>,
+}
+
+/// `POST /api/abbots/{id}/say`: publishes a person's message to the abbot `id`, as
+/// `priory abbot say` does. A `key` this machine already holds publishes nothing again.
+fn abbot_say(db: &Connection, served: &Served, remote: &Remote, id: &str, body: &[u8]) -> Reply {
+    let Some(trigger) = served.messages.get(id) else {
+        return Reply::error(404, "no such abbot");
+    };
+    let body: SayBody = match serde_json::from_slice(body) {
+        Ok(body) => body,
+        Err(error) => return Reply::error(400, &error.to_string()),
+    };
+    // Other messages derive their ids by name (v5), so a key of another version could take one.
+    if body
+        .key
+        .is_some_and(|key| key.get_version() != Some(uuid::Version::Random))
+    {
+        return Reply::error(400, "the key must be a random (version 4) UUID");
+    }
+    if let Some(key) = body.key {
+        match heard_before(db, &key.to_string()) {
+            Ok(false) => {}
+            Ok(true) => {
+                let line = format!(
+                    "said to abbot {id}, on task key {}",
+                    priory_factory::abbots::message_key(id)
+                );
+                return Reply::json(
+                    200,
+                    serde_json::json!({ "ok": line, "heard": key.to_string() }).to_string(),
+                );
+            }
+            Err(error) => return Reply::error(500, &error.to_string()),
+        }
+    }
+    match priory_intake::abbot::say_on(&remote.log, id, trigger.as_ref(), &body.text, body.key) {
+        Ok(said) => Reply::json(
+            200,
+            serde_json::json!({ "ok": said.line, "heard": said.heard }).to_string(),
+        ),
+        Err(why) if body.text.trim().is_empty() || trigger.is_none() => Reply::error(400, &why),
+        Err(why) => Reply::error(500, &why),
+    }
+}
+
+/// Whether the message `id` reached this machine: in the inbox, or applied to a journal.
+fn heard_before(db: &Connection, id: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM inbox WHERE id = ?1)
+           OR EXISTS (SELECT 1 FROM journal_entries WHERE id = ?1)",
+        [id],
+        |row| row.get(0),
+    )
+}
+
+/// `POST /api/abbots/order`'s body: the abbot ids in the order the person keeps them.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OrderBody {
+    order: Vec<String>,
+}
+
+/// The line that saves `me`'s abbots in `body`'s order, with the ids the factory lacks and the
+/// repeats dropped.
+fn abbot_order(served: &Served, body: &[u8]) -> Result<String, Reply> {
+    let body: OrderBody =
+        serde_json::from_slice(body).map_err(|error| Reply::error(400, &error.to_string()))?;
+    let order = crate::abbots::order::Order {
+        person: listing::ME.to_owned(),
+        ids: crate::abbots::order::known(body.order, |id| served.abbots.knows(id)),
+    };
+    Ok(line(&crate::abbots::order::Line { abbot_order: order }))
+}
+
+/// `GET /api/abbots/order`: the ids `me` saved that the factory still has, `[]` for none.
+fn abbots_order(db: &Connection, served: &Served) -> Reply {
+    match crate::abbots::order::get(db, listing::ME) {
+        Ok(ids) => {
+            let order = crate::abbots::order::known(ids, |id| served.abbots.knows(id));
+            Reply::json(200, serde_json::json!({ "order": order }).to_string())
+        }
         Err(error) => Reply::error(500, &error.to_string()),
     }
 }
@@ -926,6 +1067,10 @@ enum Write<'a> {
     Move(&'a str),
     /// A person's accept (`true`) or drop of a memory candidate.
     Memory(&'a str, bool),
+    /// A person's message to an abbot, by its id.
+    AbbotSay(&'a str),
+    /// The order a person keeps the abbots in.
+    AbbotOrder,
 }
 
 impl<'a> Write<'a> {
@@ -945,8 +1090,15 @@ impl<'a> Write<'a> {
             "/api/unsubscribe" => return Some(Write::Unfollow),
             "/api/todos" => return Some(Write::TodoAdd),
             "/api/seen" => return Some(Write::Seen),
+            "/api/abbots/order" => return Some(Write::AbbotOrder),
             "/api/autopilot/off" => return Some(Write::AutopilotOff),
             _ => {}
+        }
+        if let Some(id) = path
+            .strip_prefix("/api/abbots/")
+            .and_then(|rest| rest.strip_suffix("/say"))
+        {
+            return Some(Write::AbbotSay(id));
         }
         if let Some(id) = path
             .strip_prefix("/api/todos/")
@@ -1108,6 +1260,7 @@ struct PickBody {
     pick: String,
     option: String,
     revision: i64,
+    report: Option<String>,
 }
 
 /// A comment endpoint's body: `row` for a new thread, else `comment`; `revision` as `--expected`.
@@ -1115,9 +1268,55 @@ struct PickBody {
 #[serde(deny_unknown_fields)]
 struct CommentBody {
     row: Option<String>,
-    comment: Option<i64>,
+    comment: Option<SnoozeId>,
     text: Option<String>,
     revision: Option<i64>,
+    report: Option<String>,
+}
+
+/// The comment line a comment endpoint's body sends: `comment` is a number of this machine, or
+/// `<runner>:<number>` on another runner's report.
+fn remark_of(remark: sections::Remark, body: &[u8]) -> Result<sections::Comment, Reply> {
+    let body: CommentBody =
+        serde_json::from_slice(body).map_err(|error| Reply::error(400, &error.to_string()))?;
+    let new = remark == sections::Remark::Comment;
+    let on = match (new, body.row, body.comment) {
+        (true, Some(row), None) => row,
+        (false, None, Some(SnoozeId::Number(comment))) => comment.to_string(),
+        (false, None, Some(SnoozeId::Name(comment))) => comment,
+        (true, ..) => return Err(Reply::error(400, "send the row, not a comment")),
+        (false, ..) => return Err(Reply::error(400, "send the comment, not a row")),
+    };
+    if new != body.revision.is_some() {
+        return Err(Reply::error(400, "send revision with a new comment only"));
+    }
+    let writes = matches!(remark, sections::Remark::Comment | sections::Remark::Reply);
+    if writes != body.text.is_some() {
+        return Err(Reply::error(
+            400,
+            "send text with a comment or a reply only",
+        ));
+    }
+    Ok(sections::Comment {
+        comment: remark,
+        on,
+        text: body.text,
+        expected: body.revision,
+        session: None,
+        report: body.report,
+    })
+}
+
+/// The choice the pick endpoint's body sends.
+fn choice_of(body: &[u8]) -> Result<sections::Choice, Reply> {
+    let body: PickBody =
+        serde_json::from_slice(body).map_err(|error| Reply::error(400, &error.to_string()))?;
+    Ok(sections::Choice {
+        pick: body.pick,
+        option: body.option,
+        expected: body.revision,
+        report: body.report,
+    })
 }
 
 /// The body of `POST /api/todos/{id}/done`: nothing.
@@ -1207,13 +1406,21 @@ fn write(
     };
     if let Some(reply) = remote_write(db, remote, &write, request.body)
         .or_else(|| relay::remote_comment(db, remote, &write, request.body))
+        .or_else(|| reports::remote(db, remote, &write, request.body))
     {
         return reply;
     }
     if let Write::Memory(id, accept) = write {
         return decide_memory(db, remote, id, accept, request.body);
     }
-    let (line, sent) = match write_line(db, &write, request.body, &served.opted_out) {
+    if let Write::AbbotSay(id) = write {
+        return abbot_say(db, served, remote, id, request.body);
+    }
+    let line = match write {
+        Write::AbbotOrder => abbot_order(served, request.body).map(|line| (line, Sent::Nothing)),
+        _ => write_line(db, &write, request.body, &served.opted_out),
+    };
+    let (line, sent) = match line {
         Ok(line) => line,
         Err(reply) => return reply,
     };
@@ -1765,41 +1972,9 @@ fn write_line(
             };
             Ok((line(&ack), Sent::Nothing))
         }
-        Write::Comment(remark) => {
-            let body: CommentBody = serde_json::from_slice(body).map_err(bad)?;
-            let new = *remark == sections::Remark::Comment;
-            let on = match (new, body.row, body.comment) {
-                (true, Some(row), None) => row,
-                (false, None, Some(comment)) => comment.to_string(),
-                (true, ..) => return Err(Reply::error(400, "send the row, not a comment")),
-                (false, ..) => return Err(Reply::error(400, "send the comment, not a row")),
-            };
-            if new != body.revision.is_some() {
-                return Err(Reply::error(400, "send revision with a new comment only"));
-            }
-            let writes = matches!(remark, sections::Remark::Comment | sections::Remark::Reply);
-            if writes != body.text.is_some() {
-                return Err(Reply::error(
-                    400,
-                    "send text with a comment or a reply only",
-                ));
-            }
-            let comment = sections::Comment {
-                comment: *remark,
-                on,
-                text: body.text,
-                expected: body.revision,
-                session: None,
-            };
-            Ok((line(&comment), Sent::Nothing))
-        }
+        Write::Comment(remark) => Ok((line(&remark_of(*remark, body)?), Sent::Nothing)),
         Write::Pick => {
-            let body: PickBody = serde_json::from_slice(body).map_err(bad)?;
-            let choice = sections::Choice {
-                pick: body.pick,
-                option: body.option,
-                expected: body.revision,
-            };
+            let choice = choice_of(body)?;
             let sent = Sent::Pick(choice.pick.clone(), choice.option.clone(), choice.expected);
             Ok((line(&choice), sent))
         }
@@ -1847,6 +2022,8 @@ fn write_line(
             Ok((line(&act), Sent::Task(act.task, act.expected)))
         }
         Write::Memory(..) => unreachable!("write publishes a memory verdict on the log itself"),
+        Write::AbbotSay(_) => unreachable!("write publishes an abbot's message on the log itself"),
+        Write::AbbotOrder => unreachable!("write checks the abbots' order against the factory"),
         Write::Move(task) => {
             let body: MoveBody = serde_json::from_slice(body).map_err(bad)?;
             let place = match (body.top, body.before, body.after) {
