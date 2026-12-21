@@ -9,11 +9,17 @@ use std::time::{Duration, Instant};
 /// The `author_association` values that always mean write access.
 pub(super) const TRUSTED: [&str; 3] = ["OWNER", "MEMBER", "COLLABORATOR"];
 
-/// How long an answer holds, so a busy pull request costs one call per login.
+/// How long an answer holds, so a busy pull request costs one call per login. A 404, or a 403
+/// that is no rate limit, holds as long: the next call would answer the same.
 const KEPT: Duration = Duration::from_secs(60 * 60);
 
-/// Each answer by repository and login, with when it was read.
-static KNOWN: Mutex<BTreeMap<(String, String), (Instant, bool)>> = Mutex::new(BTreeMap::new());
+/// How long any other failure holds, as a rate limit or a GitHub outage: long enough that a poll
+/// does not ask again, short enough that a teammate soon counts again.
+const RETRY: Duration = Duration::from_secs(5 * 60);
+
+/// Each answer by lowercase repository and login, with when it was read and how long it holds.
+static KNOWN: Mutex<BTreeMap<(String, String), (Instant, Duration, bool)>> =
+    Mutex::new(BTreeMap::new());
 
 #[derive(Deserialize)]
 struct Permission {
@@ -32,31 +38,36 @@ pub(super) fn write_access(repo: &str, login: &str, association: &str) -> bool {
     if !is_login(login) {
         return false;
     }
-    let key = (repo.to_owned(), login.to_owned());
-    let known = |known: &BTreeMap<_, (Instant, bool)>| {
-        let (read, answer) = known.get(&key)?;
-        (read.elapsed() < KEPT).then_some(*answer)
+    // A webhook and a poll may spell the repository in different cases; GitHub ignores case.
+    let key = (repo.to_ascii_lowercase(), login.to_ascii_lowercase());
+    let known = |known: &BTreeMap<_, (Instant, Duration, bool)>| {
+        let (read, kept, answer) = known.get(&key)?;
+        (read.elapsed() < *kept).then_some(*answer)
     };
     if let Some(answer) = known(&KNOWN.lock().unwrap_or_else(PoisonError::into_inner)) {
         return answer;
     }
     let path = format!("repos/{repo}/collaborators/{login}/permission");
-    let answer = match lookup(&path) {
-        Ok(found) => matches!(found.permission.as_str(), "admin" | "write"),
+    let (kept, answer) = match lookup(&path) {
+        Ok(found) => (KEPT, matches!(found.permission.as_str(), "admin" | "write")),
         Err(error) => {
             eprintln!("permission of {login} on {repo}: {error}");
-            // A 4xx answers the same on the next poll: keep it, so it logs once an hour.
-            if !error.contains("(HTTP 4") {
-                return false;
-            }
-            false
+            (held(&error), false)
         }
     };
     KNOWN
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .insert(key, (Instant::now(), answer));
+        .insert(key, (Instant::now(), kept, answer));
     answer
+}
+
+/// How long a lookup that failed with `error` holds its no: an hour for a 404, or a 403 that is no
+/// rate limit, since GitHub answers the same next time; a few minutes for anything else.
+fn held(error: &str) -> Duration {
+    let limited = error.to_ascii_lowercase().contains("rate limit");
+    let refused = error.contains("HTTP 404") || error.contains("HTTP 403") && !limited;
+    if refused { KEPT } else { RETRY }
 }
 
 /// Whether `login` is a GitHub user login, which a URL path takes as it is.
@@ -67,14 +78,28 @@ fn is_login(login: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
+/// One call with no retry: a GitHub outage must not hold each poll for seconds per login.
 #[cfg(not(test))]
 fn lookup(path: &str) -> Result<Permission, String> {
-    super::gh::gh(path, &[])
+    super::gh::gh_within(path, &[], &[]).map_err(super::gh::Failed::text)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many lookups this test thread made.
+    static LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many lookups this test thread made.
+#[cfg(test)]
+pub(super) fn lookups() -> usize {
+    LOOKUPS.get()
 }
 
 /// Unit tests reach no network: every lookup fails as a 404 would.
 #[cfg(test)]
 fn lookup(path: &str) -> Result<Permission, String> {
+    LOOKUPS.set(LOOKUPS.get() + 1);
     Err(format!("gh api {path} failed: Not Found (HTTP 404)"))
 }
 
@@ -88,5 +113,29 @@ mod tests {
         assert!(!write_access("owner/repo", "eve", "CONTRIBUTOR"));
         assert!(!write_access("owner/repo", "acme-bot[bot]", "NONE"));
         assert!(!write_access("owner/repo", "../x", "NONE"));
+    }
+
+    #[test]
+    fn a_repository_and_a_login_in_another_case_share_one_answer() {
+        let before = lookups();
+        assert!(!write_access("Owner/Repo", "Kit", "NONE"));
+        assert!(!write_access("owner/repo", "kit", "CONTRIBUTOR"));
+        assert_eq!(lookups() - before, 1);
+    }
+
+    #[test]
+    fn a_404_or_a_refusal_holds_an_hour_and_a_rate_limit_or_an_outage_a_few_minutes() {
+        assert_eq!(held("gh api x failed: gh: Not Found (HTTP 404)"), KEPT);
+        assert_eq!(
+            held("gh api x failed: HTTP 403: Resource not accessible by integration"),
+            KEPT
+        );
+        let limit = "gh api x failed: API rate limit exceeded for installation (HTTP 403)";
+        assert_eq!(held(limit), RETRY);
+        let secondary = "HTTP 403: You have exceeded a secondary rate limit";
+        assert_eq!(held(secondary), RETRY);
+        assert_eq!(held("gh api x failed: HTTP 429: Too Many Requests"), RETRY);
+        assert_eq!(held("gh api x failed: HTTP 502: Bad Gateway"), RETRY);
+        assert_eq!(held("gh api x timed out after 30s"), RETRY);
     }
 }

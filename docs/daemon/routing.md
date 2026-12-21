@@ -423,8 +423,11 @@ covers the `maintain` role. `read` and `triage` do not. Each answer holds for an
 pull request costs one call per login.
 
 When that call fails, the author stays an outsider, and the intake logs one line naming the
-repository, the login and the error. A token that may not read the permission, as a GitHub App
-without the repository `metadata` permission, logs that line once an hour per login. An event from
+repository, the login and the error. The intake tries the call once, with no retry. A 404, or a
+403 that is not a rate limit, holds for an hour: a token that may not read the permission, as a
+GitHub App without the repository `metadata` permission, logs that line once an hour per login.
+Any other failure, as a rate limit or a GitHub outage, holds for 5 minutes, so the author counts
+again soon after GitHub recovers. A comment already published asks nothing. An event from
 an older intake, with no `write_access`, counts its `association` alone.
 
 ## Feedback on a merged or closed pull request

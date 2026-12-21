@@ -256,6 +256,51 @@ fn old_or_outsiders_comments_on_a_closed_pull_request_publish_nothing_and_query_
 }
 
 #[test]
+fn a_private_members_comment_on_a_merged_pull_request_reaches_its_task() {
+    let setup = Setup::baseline("pr-merged-private-member");
+    pr_trigger(
+        &setup,
+        "my-prs",
+        "on = \"pull_request.comment\"\nfilter = { author = \"sam\" }\n",
+    );
+    let mut merged = pull(43, true, json!([]), json!([]));
+    merged["author"] = json!({ "login": "sam" });
+    // A member whose membership is private shows as a contributor to an App's token.
+    merged["comments"] = json!({ "nodes": [pull_comment(904, "wes", "User", "CONTRIBUTOR")] });
+    let mut comment = issue_comment(904, 43, "pull", "User");
+    comment["user"]["login"] = json!("wes");
+    comment["author_association"] = json!("CONTRIBUTOR");
+    setup.answer(&[
+        ("user", json!({ "login": "sam" })),
+        (PULLS, pulls(&[merged])),
+        (ISSUE_COMMENTS, json!([comment])),
+        (
+            &format!("{PERMISSION}/wes/permission"),
+            json!({ "permission": "write", "role_name": "write" }),
+        ),
+    ]);
+    setup.count(&format!("{PERMISSION}/wes/permission"), 0, "");
+
+    // 1 day after the comment.
+    succeeded(&setup.intake_at("2026-11-18T12:00:00Z"));
+
+    let published = setup.published();
+    let comment = published
+        .iter()
+        .find(|stored| stored.message.data["github_id"] == 904)
+        .expect("the comment on the merged pull request publishes");
+    let data = &comment.message.data;
+    assert_eq!(
+        [&data["pull_state"], &data["write_access"]],
+        [&json!("merged"), &json!(true)]
+    );
+    let task = ("my-prs".to_owned(), "github:owner/repo#43".to_owned());
+    assert_eq!(requests(&setup), [task]);
+    // The poll's filter and the comment share one lookup.
+    assert_eq!(setup.calls(&format!("{PERMISSION}/wes/permission")), 1);
+}
+
+#[test]
 fn a_review_with_no_comment_on_a_watched_closed_pull_request_publishes() {
     let setup = Setup::baseline("pr-closed-review");
     let mut closed = pull(43, false, json!([]), json!([]));

@@ -148,19 +148,20 @@ pub(crate) fn resources(message: &Message) -> Vec<String> {
 }
 
 /// Whether `message` is a GitHub comment or review by someone without write access to the
-/// repository, as the intake's `write_access` says. An event from before that field counts its
-/// `association` when it names neither the owner, a member nor a collaborator. Such text wakes,
-/// reopens and reaches no task. An event without either, as `priory publish` sends one, is a
-/// person's.
+/// repository, as `write_access` says. Such text wakes, reopens and reaches no task. An event
+/// without an answer, as `priory publish` sends one, is a person's.
 pub(crate) fn outsider(message: &Message) -> bool {
-    let data = &message.data;
-    message.kind.starts_with("github.")
-        && match data["write_access"].as_bool() {
-            Some(write_access) => !write_access,
-            None => data["association"].as_str().is_some_and(|association| {
-                !["OWNER", "MEMBER", "COLLABORATOR"].contains(&association)
-            }),
-        }
+    message.kind.starts_with("github.") && write_access(&message.data) == Some(false)
+}
+
+/// Whether the author of the GitHub comment or review in `data` has write access to its
+/// repository: the intake's `write_access`, or for an event from before that field, whether its
+/// `association` names the owner, a member or a collaborator. `None` when the event has neither.
+pub(crate) fn write_access(data: &serde_json::Value) -> Option<bool> {
+    data["write_access"].as_bool().or_else(|| {
+        let association = data["association"].as_str()?;
+        Some(["OWNER", "MEMBER", "COLLABORATOR"].contains(&association))
+    })
 }
 
 /// The key of the review task a review request event is about.
@@ -408,5 +409,7 @@ mod tests {
         assert!(!comment(json!({})));
         let published = Message::new("priory.note", json!({ "write_access": false }));
         assert!(!outsider(&published));
+        assert_eq!(write_access(&json!({ "association": "NONE" })), Some(false));
+        assert_eq!(write_access(&json!({ "association": null })), None);
     }
 }
