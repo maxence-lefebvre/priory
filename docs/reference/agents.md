@@ -69,8 +69,27 @@ or the trace.
 | Claude Code | `mcpServers` of `$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json`: the user scope, as `claude mcp add --scope user` writes it | `--strict-mcp-config`, and the definitions in the `--mcp-config` file. See [runs.md](../daemon/runs.md) |
 | Codex | `mcp_servers` of `$CODEX_HOME/config.toml`, else `~/.codex/config.toml`, or of the worktree's `.codex/config.toml` | `-c mcp_servers.<name>.enabled=false` for each other server of those files. See [codex.md](../daemon/codex.md) |
 
-`priory check` does not read these files, since each runner has its own. The daemon refuses the
-run instead, and blocks its task with one of the errors below.
+A name can also be a server Claude Code provides itself, which no config file defines. Priory
+knows one: `claude-artifacts`, whose tools are `mcp__claude-artifacts__<tool>`. The daemon copies
+no definition for it, since Claude Code defines it. Claude Code loads it only without
+`--strict-mcp-config`, so a run that names it starts the way a run with a connector does: the
+other servers of the person's config load too, and their tools are denied (see
+[connectors](#connectors)). A Codex run cannot reach it.
+
+```toml
+mcpServers = ["sentry", "claude-artifacts"]
+```
+
+`priory check` does not read the config files, since each runner has its own. It refuses a name
+it can tell is wrong:
+
+| Message | Cause |
+| ------- | ----- |
+| `` `mcpServers` names `<name>`, which Claude Code does not provide: the servers it provides are claude-artifacts `` | A Claude Code agent names a near miss of a server Claude Code provides: ignoring case, `-` and `_`, the same name, a prefix of it, or it followed by more characters, such as `claude_artifacts` or `claude-artifact`. `claude-flow` passes |
+| `` a codex agent cannot take `claude-artifacts` in `mcpServers`: Claude Code provides it `` | A Codex agent names a server Claude Code provides |
+
+The daemon refuses a run whose other names the config does not define, and blocks its task with
+one of the errors below.
 
 | Message | Cause |
 | ------- | ----- |
