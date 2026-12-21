@@ -78,7 +78,8 @@ fn a_results_links_on_runner_a_show_with_their_kinds_on_a_view_only_machine() {
         refused.iter().map(|link| result(json!([link]))).collect();
     calls.push(result(json!(vec![bench(); 11])));
     calls.push(result(json!([review(), bench()])));
-    let (a, _laptop, address) = linked("links-result", &calls);
+    // One turn calls them in turn: a refused result ends no turn of its own.
+    let (a, _laptop, address) = linked("links-result", &[json!(calls)]);
 
     let replies: Vec<(String, bool)> = a.replies().iter().map(reply).collect();
     assert_eq!(
