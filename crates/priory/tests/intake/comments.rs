@@ -261,7 +261,7 @@ fn a_private_members_comment_on_a_merged_pull_request_reaches_its_task() {
     pr_trigger(
         &setup,
         "my-prs",
-        "on = \"pull_request.comment\"\nfilter = { author = \"sam\" }\n",
+        "on = \"pull_request.comment\"\nclosed = true\nfilter = { author = \"sam\" }\n",
     );
     let mut merged = pull(43, true, json!([]), json!([]));
     merged["author"] = json!({ "login": "sam" });
