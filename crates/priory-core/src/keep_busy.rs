@@ -604,8 +604,9 @@ fn record_read(db: &Connection, item: &Item, zone: Option<Zone>) -> rusqlite::Re
     .map(drop)
 }
 
-/// Why the picker passes over `item`: an active task of one of its subjects here, or a claim not
-/// ended of its key or subjects on another runner, in any workflow.
+/// Why the picker passes over `item`: an active task of one of its subjects here, or another
+/// runner's claim, not ended, of another key about one of them, in any workflow. A claim of the
+/// item's own key needs no skip: the log joins the pick to that claim's task.
 fn subject_skip(db: &Connection, item: &Item) -> rusqlite::Result<Option<Skip>> {
     let subjects = serde_json::to_string(&subjects(item)).expect("subjects serialize");
     let local: Option<(i64, String, String, String)> = db
@@ -629,16 +630,16 @@ fn subject_skip(db: &Connection, item: &Item) -> rusqlite::Result<Option<Skip>> 
     };
     let remote: Option<(String, String, String, Option<String>)> = db
         .query_row(
-            "SELECT coalesce((SELECT subject FROM claim_subjects AS about
+            "SELECT (SELECT subject FROM claim_subjects AS about
                  WHERE about.key = claims.key AND about.subject IN (SELECT value FROM json_each(?1))
-                 ORDER BY subject LIMIT 1), claims.key),
+                 ORDER BY subject LIMIT 1),
                claims.key, claims.runner,
                json_extract(inbox.data, '$.workflow')
              FROM claims LEFT JOIN inbox ON inbox.id = claims.request
              WHERE claims.hold != 'ended' AND claims.runner != ?3
-               AND (claims.key = ?2 OR EXISTS (SELECT 1 FROM claim_subjects AS about
+               AND claims.key != ?2 AND EXISTS (SELECT 1 FROM claim_subjects AS about
                  WHERE about.key = claims.key
-                   AND about.subject IN (SELECT value FROM json_each(?1))))
+                   AND about.subject IN (SELECT value FROM json_each(?1)))
              ORDER BY claims.won LIMIT 1",
             params![subjects, item.key, me],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),

@@ -96,8 +96,9 @@ A claim without `subjects`, as an older build sends, never loses by subject. Upg
 together, or an older one can start a task a newer one refused.
 
 A keep-busy pick names the runner that picked it, and only that runner claims its key. Before it
-picks, the picker passes over an item whose key or subject another runner's claim holds, in any
-workflow, until that claim ends (see [runs.md](runs.md#keep-busy)).
+picks, the picker passes over an item whose subject another runner's claim of another key holds,
+in any workflow, until that claim ends (see [runs.md](runs.md#keep-busy)). A pick of a key another
+runner holds goes to that runner, as any request of the key does.
 [runs.md](runs.md#several-runners-and-one-pool) explains how runners share a pool.
 
 ### Comments on pull requests
