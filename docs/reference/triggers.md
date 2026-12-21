@@ -95,7 +95,7 @@ Its task is keyed to the pull request and subscribes to it, so later comments re
 A pull request that an active task already owns gets no new task: its comments go to that task (see
 [routing.md](../daemon/routing.md#comments-on-a-pull-request-no-task-owns)). A bot's review starts
 a task only when `commenter` names the bot. A comment from someone without write access starts no
-task. Neither does an agent's comment, one by the login `gh` runs as whose body holds
+task (see [routing.md](../daemon/routing.md#feedback-reopens-a-done-task)). Neither does an agent's comment, one by the login `gh` runs as whose body holds
 `<!-- agent-comment -->`, marked `agent` (see
 [routing.md](../daemon/routing.md#an-agents-own-comments)). Your own comments on your pull requests
 carry no marker, so they start a task like anyone else's. A pull request whose newest task failed
