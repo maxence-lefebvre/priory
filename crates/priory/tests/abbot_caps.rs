@@ -138,10 +138,7 @@ impl Setup {
     }
 
     fn db(&self) -> rusqlite::Connection {
-        let db = rusqlite::Connection::open(self.dir.join("priory.db")).unwrap();
-        // As the daemon's own, so a test's write waits out a daemon write in flight.
-        db.busy_timeout(Duration::from_secs(5)).unwrap();
-        db
+        rusqlite::Connection::open(self.dir.join("priory.db")).unwrap()
     }
 
     /// Task `id` of Lookout in `state`: a wake, or a worker, which `priory add` starts as `cli`.
