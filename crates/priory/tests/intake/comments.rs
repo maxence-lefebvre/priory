@@ -534,10 +534,11 @@ fn a_commenter_outside_the_three_associations_starts_a_task_only_with_write_perm
     let task = ("my-prs".to_owned(), "github:owner/repo#43".to_owned());
     assert_eq!(requests(&setup), [task.clone(), task]);
     let write_access = |id: u64| {
-        let stored = setup.published().into_iter();
-        let comment = stored.map(|stored| stored.message.data);
-        let comment = comment.filter(|data| data["github_id"] == id).last();
-        let comment = comment.unwrap();
+        let mut published = setup
+            .published()
+            .into_iter()
+            .map(|stored| stored.message.data);
+        let comment = published.find(|data| data["github_id"] == id).unwrap();
         (comment["write_access"].clone(), comment["triggers"].clone())
     };
     assert_eq!(write_access(711), (json!(true), json!(["my-prs"])));
