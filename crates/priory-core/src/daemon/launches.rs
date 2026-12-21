@@ -137,8 +137,8 @@ pub(super) fn servers(
 }
 
 /// `PRIORY_MCP_SERVERS` for a run with claude.ai connectors or a server Claude Code provides: the
-/// servers its tool guard lets through, as their tools name them. Such a run loads every server and connector of the person's,
-/// and the guard denies a tool of any other.
+/// servers its tool guard lets through, as their tools name them. Such a run loads every server
+/// and connector of the person's, and the guard denies a tool of any other.
 pub(super) fn servers_env(
     agent: &factory::Agent,
     servers: &priory_runtime::servers::Servers,
@@ -344,7 +344,9 @@ pub(super) fn compact_idle(
             confined: false,
             jam: false,
         };
-        let env: Vec<String> = guard_env(trace.factory).collect();
+        let env: Vec<String> = guard_env(trace.factory)
+            .chain(servers_env(&agent.value, &servers))
+            .collect();
         if let Err(error) = launch(
             trace.factory,
             &agent.value,

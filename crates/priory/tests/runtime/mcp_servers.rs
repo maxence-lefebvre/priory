@@ -299,6 +299,34 @@ fn a_claude_run_that_names_claude_artifacts_alone_starts_without_strict_mcp_conf
     );
 }
 
+#[test]
+fn an_idle_compaction_of_a_session_that_names_claude_artifacts_keeps_its_guards_servers() {
+    let mut setup = idle_compacted("artifacts-idle-compact");
+    plant_claude_servers(&setup);
+    let path = setup.dir.join("factory/agents/implementer/agent.md");
+    let agent = fs::read_to_string(&path).unwrap().replace(
+        "idleCompactAt = 5000\n",
+        "idleCompactAt = 5000\nmcpServers = [\"claude-artifacts\"]\n",
+    );
+    fs::write(&path, agent).unwrap();
+    setup.contexts(&[6000]);
+    setup.calls(&[result("passed")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| with(rows, 7, "done") == 1);
+    fs::remove_file(setup.dir.join("fake/env.log")).unwrap();
+
+    setup.idle_for(56);
+
+    setup.until_compactions(1);
+    assert!(launched(&setup).iter().any(|arg| arg == "--resume"));
+    let env = fs::read_to_string(setup.dir.join("fake/env.log")).unwrap();
+    assert!(
+        env.lines().any(|name| name == "PRIORY_MCP_SERVERS"),
+        "the resumed session's guard must check servers: {env}"
+    );
+}
+
 /// The MCP servers the real `claude -p` reports in its init message, with `flags` before the prompt.
 fn real_claude_servers(dir: &Path, flags: &[&str]) -> Vec<String> {
     let output = harness::command("claude")

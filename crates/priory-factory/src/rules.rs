@@ -1990,30 +1990,31 @@ fn check_connectors(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
     }
 }
 
-/// Refuses a `mcpServers` name in Claude Code's own `claude` namespace that is not a server it
-/// provides, and a server it provides on a Codex agent. A cloud agent's are refused with its other keys.
+/// Refuses a server Claude Code provides on a Codex agent, and a near miss of one on a Claude Code
+/// agent: a name equal to a provided one, or a prefix of one, once lowercased without `-` and `_`.
+/// A cloud agent's are refused with its other keys.
 fn check_provided(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
-    if matches!(agent.value.harness, Harness::ClaudeCloud) {
-        return;
-    }
+    let norm = |name: &str| name.to_lowercase().replace(['-', '_'], "");
     let line = agent.lines.field("mcpServers");
     for name in &agent.value.mcp_servers {
-        let message = if servers::PROVIDED.contains(&name.as_str()) {
-            if !matches!(agent.value.harness, Harness::Codex) {
-                continue;
+        let provided = servers::PROVIDED.contains(&name.as_str());
+        let message = match agent.value.harness {
+            Harness::Codex if provided => format!(
+                "a codex agent cannot take `{name}` in `mcpServers`: Claude Code provides it"
+            ),
+            Harness::ClaudeCode
+                if !provided
+                    && servers::PROVIDED.iter().any(|known| {
+                        let (name, known) = (norm(name), norm(known));
+                        name.starts_with(&known) || known.starts_with(&name)
+                    }) =>
+            {
+                format!(
+                    "`mcpServers` names `{name}`, which Claude Code does not provide: the servers it provides are {}",
+                    servers::PROVIDED.join(", ")
+                )
             }
-            format!("a codex agent cannot take `{name}` in `mcpServers`: Claude Code provides it")
-        } else if name
-            .to_lowercase()
-            .replace(['-', '_'], "")
-            .starts_with("claude")
-        {
-            format!(
-                "`mcpServers` names `{name}`, which Claude Code does not provide: the servers it provides are {}",
-                servers::PROVIDED.join(", ")
-            )
-        } else {
-            continue;
+            _ => continue,
         };
         problems.push(problem(agent, line, message));
     }

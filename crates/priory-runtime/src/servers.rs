@@ -114,8 +114,9 @@ pub(crate) fn home() -> PathBuf {
 }
 
 /// Copies each of `names` from the user-scope `mcpServers` of the person's Claude Code config,
-/// except one Claude Code provides. With `connectors` or such a name, a run in the worktree `dir` also gets a rule that denies each other server of
-/// that config, of `dir`'s `.mcp.json`, of the machine's managed config and of each enabled plugin.
+/// except one Claude Code provides. With `connectors` or such a name, a run in the worktree `dir`
+/// also gets a rule that denies each other server of that config, of `dir`'s `.mcp.json`, of the
+/// machine's managed config and of each enabled plugin.
 pub fn claude(names: &[String], connectors: &[String], dir: &Path) -> Result<Servers, String> {
     let path = claude_config();
     let text = read(&path)?;

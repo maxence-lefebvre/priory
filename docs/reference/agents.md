@@ -85,7 +85,7 @@ it can tell is wrong:
 
 | Message | Cause |
 | ------- | ----- |
-| `` `mcpServers` names `<name>`, which Claude Code does not provide: the servers it provides are claude-artifacts `` | A name that starts with `claude`, ignoring case, `-` and `_`, other than a server Claude Code provides, such as `claude-artifact` |
+| `` `mcpServers` names `<name>`, which Claude Code does not provide: the servers it provides are claude-artifacts `` | A Claude Code agent names a near miss of a server Claude Code provides: ignoring case, `-` and `_`, the same name, a prefix of it, or it followed by more characters, such as `claude_artifacts` or `claude-artifact`. `claude-flow` passes |
 | `` a codex agent cannot take `claude-artifacts` in `mcpServers`: Claude Code provides it `` | A Codex agent names a server Claude Code provides |
 
 The daemon refuses a run whose other names the config does not define, and blocks its task with

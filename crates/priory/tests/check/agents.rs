@@ -257,7 +257,7 @@ fn with_mcp_servers(name: &str, harness: &str, list: &str) -> Outcome {
 }
 
 #[test]
-fn an_agent_that_names_a_server_claude_code_provides_passes_and_a_misspelled_one_fails() {
+fn an_agent_that_names_a_server_claude_code_provides_passes_and_only_a_near_miss_of_one_fails() {
     let passed = with_mcp_servers(
         "provided",
         "claude-code",
@@ -269,6 +269,13 @@ fn an_agent_that_names_a_server_claude_code_provides_passes_and_a_misspelled_one
         "[\"claude-artifact\"]",
     );
     let codex = with_mcp_servers("provided-codex", "codex", "[\"claude-artifacts\"]");
+    let underscored = with_mcp_servers(
+        "provided-underscored",
+        "claude-code",
+        "[\"claude_artifacts\"]",
+    );
+    let flow = with_mcp_servers("provided-flow", "claude-code", "[\"claude-flow\"]");
+    let codex_claude = with_mcp_servers("provided-codex-claude", "codex", "[\"claude\"]");
 
     assert_eq!((passed.code, passed.stderr.as_str()), (0, ""));
     assert_eq!(
@@ -277,6 +284,19 @@ fn an_agent_that_names_a_server_claude_code_provides_passes_and_a_misspelled_one
             1,
             "agents/implementer/agent.md:5: `mcpServers` names `claude-artifact`, which Claude Code does not provide: the servers it provides are claude-artifacts\n"
         )
+    );
+    assert_eq!(
+        (underscored.code, underscored.stderr.as_str()),
+        (
+            1,
+            "agents/implementer/agent.md:5: `mcpServers` names `claude_artifacts`, which Claude Code does not provide: the servers it provides are claude-artifacts\n"
+        )
+    );
+    assert_eq!((flow.code, flow.stderr.as_str()), (0, ""));
+    assert!(
+        !codex_claude.stderr.contains("mcpServers"),
+        "a codex agent may name a server of its own called claude: {}",
+        codex_claude.stderr
     );
     assert_eq!(codex.code, 1);
     assert!(
