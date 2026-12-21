@@ -138,7 +138,10 @@ impl Setup {
     }
 
     fn db(&self) -> rusqlite::Connection {
-        rusqlite::Connection::open(self.dir.join("priory.db")).unwrap()
+        let db = rusqlite::Connection::open(self.dir.join("priory.db")).unwrap();
+        // As the daemon's own, so a test's write waits out a daemon write in flight.
+        db.busy_timeout(Duration::from_secs(5)).unwrap();
+        db
     }
 
     /// Task `id` of Lookout in `state`: a wake, or a worker, which `priory add` starts as `cli`.
@@ -679,9 +682,13 @@ fn a_write_held_past_the_busy_timeout_ends_the_daemon_and_a_restart_applies_the_
     let mut setup = burst("held-past-timeout");
     let asks = setup.asks();
 
-    hold(&setup, Duration::from_secs(7)).join().unwrap();
+    // Held until the daemon ends, since its next write may begin late in a fixed hold and outlast it.
+    let held = setup.db();
+    held.execute_batch("BEGIN IMMEDIATE").unwrap();
+    queue(&held, 10, false, "queued");
 
     let status = setup.ended();
+    held.execute_batch("COMMIT").unwrap();
     let log = setup.log();
     assert!(!status.success(), "{log}");
     assert!(log.contains("database is locked"), "{log}");

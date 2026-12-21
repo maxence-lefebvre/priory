@@ -510,7 +510,9 @@ fn a_say_whose_run_ends_before_its_enter_takes_is_uncertain() {
         rows.iter()
             .any(|row| row[3] == "uncertain" && row[4].starts_with("A person says:"))
     });
-    assert_eq!(with(&outbox, 3, "attempted"), 0, "{outbox:?}");
+    // The repaired run 2 may already be typing its own prompts.
+    let ended: Vec<_> = outbox.iter().filter(|row| row[2] == "1").cloned().collect();
+    assert_eq!(with(&ended, 3, "attempted"), 0, "{outbox:?}");
 }
 
 #[test]
