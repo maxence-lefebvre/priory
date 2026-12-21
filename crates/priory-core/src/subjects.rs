@@ -388,30 +388,36 @@ pub(crate) fn reoffer(tx: &Transaction) -> rusqlite::Result<usize> {
     Ok(waited + held)
 }
 
-/// Routes again each request another workflow's task here held, in a factory with no runners,
-/// once that task ended failed or dropped and no task of its key is active. A holder that ended
+/// The requests another workflow's task here held, in a factory with no runners, whose holder
+/// then ended failed or dropped: each made a `dropped` task as it was skipped. A holder that ended
 /// done leaves its request skipped.
+pub(crate) fn skipped_here(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    db.prepare(
+        "SELECT inbox.id FROM tasks AS skipped JOIN inbox ON inbox.task = skipped.id
+         WHERE skipped.state = 'dropped'
+           AND skipped.reason LIKE 'skipped: % is held by % in workflow %'
+           AND inbox.outcome = 'skipped'
+           AND EXISTS (SELECT 1 FROM tasks JOIN task_subjects ON task_subjects.task = tasks.id
+             WHERE tasks.id = (SELECT max(id) FROM tasks AS last WHERE last.key = tasks.key)
+               AND tasks.state IN ('failed', 'dropped')
+               AND skipped.reason = 'skipped: ' || task_subjects.subject || ' is held by '
+                 || tasks.key || ' in workflow ' || tasks.workflow)
+         ORDER BY inbox.seq",
+    )?
+    .query_map([], |row| row.get::<_, String>(0))?
+    .collect()
+}
+
+/// Routes the requests `skipped_here` found again, and returns the tmux sessions to kill.
 pub(crate) fn reoffer_here(
     tx: &Transaction,
+    requests: &[String],
     trace: &crate::trace::Trace,
     counter: Option<&crate::embed::Counter>,
 ) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    let held = tx
-        .prepare(
-            "SELECT inbox.id FROM inbox WHERE inbox.outcome = 'skipped'
-               AND inbox.reason LIKE 'skipped: % is held by % in workflow %'
-               AND EXISTS (SELECT 1 FROM tasks JOIN task_subjects ON task_subjects.task = tasks.id
-                 WHERE tasks.id = (SELECT max(id) FROM tasks AS last WHERE last.key = tasks.key)
-                   AND tasks.state IN ('failed', 'dropped')
-                   AND inbox.reason = 'skipped: ' || task_subjects.subject || ' is held by '
-                     || tasks.key || ' in workflow ' || tasks.workflow)
-             ORDER BY inbox.seq",
-        )?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut kill = Vec::new();
-    for id in held {
-        if let Some(stored) = crate::runners::stored(tx, &id)? {
+    for id in requests {
+        if let Some(stored) = crate::runners::stored(tx, id)? {
             kill.extend(crate::state::route_in(tx, &stored, trace, counter)?);
         }
     }

@@ -780,8 +780,13 @@ fn reoffer_skipped(
     if !trace.factory.runners.is_empty() {
         return Ok(());
     }
+    // A read first, so a loop with nothing to offer takes no write lock.
+    let requests = crate::subjects::skipped_here(db)?;
+    if requests.is_empty() {
+        return Ok(());
+    }
     let tx = db.transaction()?;
-    let kill = crate::subjects::reoffer_here(&tx, trace, counter)?;
+    let kill = crate::subjects::reoffer_here(&tx, &requests, trace, counter)?;
     tx.commit()?;
     for tmux in kill {
         runtime::kill(&tmux);
