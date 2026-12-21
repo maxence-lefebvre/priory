@@ -828,3 +828,27 @@ fn a_trigger_takes_closed_issues_run_and_no_other_value() {
         assert_eq!(outcome.code, code, "{value}");
     }
 }
+
+#[test]
+fn a_review_request_trigger_names_its_repos_as_owner_slash_name() {
+    let review = "source = \"github\"\non = \"pull_request.review_requested\"\nreviewer = \"sam\"\nworkflow = \"implement\"\n";
+    let good = format!("{review}repos = [\"acme/widgets\", \"Acme/Tools\"]\n");
+    let wrong = format!("{review}repos = [\"widgets\", \"a/b/c\"]\n");
+    let empty = format!("{review}repos = []\n");
+    let stray = "source = \"github\"\nrepo = \"owner/name\"\non = \"issues.opened\"\nrepos = [\"acme/widgets\"]\nworkflow = \"implement\"\n";
+    let mut files = with("triggers/agent-label.toml", &good);
+    files.push(("triggers/wrong.toml", &wrong));
+    files.push(("triggers/empty.toml", &empty));
+    files.push(("triggers/stray.toml", stray));
+
+    let outcome = check(&factory("review-repos", &files));
+
+    assert_eq!(outcome.code, 1);
+    assert_eq!(
+        outcome.stderr,
+        "triggers/empty.toml:5: `repos` is empty, so the trigger starts no task: list an `owner/name`, or leave `repos` out for every repository\n\
+         triggers/stray.toml:4: only a GitHub `pull_request.review_requested` trigger names `repos`\n\
+         triggers/wrong.toml:5: `repos` names `widgets`: a GitHub `owner/name`\n\
+         triggers/wrong.toml:5: `repos` names `a/b/c`: a GitHub `owner/name`\n"
+    );
+}

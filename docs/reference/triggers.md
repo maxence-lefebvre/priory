@@ -127,9 +127,9 @@ band = "today"
 ### Review requests
 
 A `github` trigger with `on = "pull_request.review_requested"` starts a task when someone asks
-`reviewer`, or one of its `teams`, for a review of an open pull request, in any repository its token can read. It polls
-no repository and takes no `repo`, `filter` or `key`: its tasks work in the pull request's
-repository. See [review-requests.md](../intake/review-requests.md).
+`reviewer`, or one of its `teams`, for a review of an open pull request, in any repository its token can read, or only in
+its `repos`. It polls no repository and takes no `repo`, `filter` or `key`: its tasks work in the
+pull request's repository. See [review-requests.md](../intake/review-requests.md).
 
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
@@ -137,6 +137,7 @@ repository. See [review-requests.md](../intake/review-requests.md).
 | `reviewer` | string | yes | | The GitHub login asked for reviews. The task key is `github:owner/name:pulls/43:review:octocat` | `"octocat"` |
 | `teams` | list of strings | no | | GitHub teams, as `org/team`, whose review requests start a task for `reviewer` too, keyed by `reviewer` as a direct request is. `priory check` refuses a team that is not an organization login and a team slug | `["acme/core"]` |
 | `owner` | string | no | the `reviewer`'s entry | The `[intake] github_tokens` entry whose token searches the requests. `priory check` refuses one that `github_tokens` does not name. With `github_tokens` set, it refuses a trigger with neither `owner` nor an entry for `reviewer`. See [review-requests.md](../intake/review-requests.md#token) | `"acme"` |
+| `repos` | list of strings | no | every repository | The repositories, each `owner/name`, whose requests start tasks, matched without case. A request elsewhere still publishes its event and starts no task. `priory check` refuses an empty list and an entry that is not `owner/name` | `["acme/widgets"]` |
 | `backfill` | boolean | no | `false` | Whether the requests open at the first poll start tasks too | `true` |
 
 <!-- example: factory/triggers/review-requests.toml -->

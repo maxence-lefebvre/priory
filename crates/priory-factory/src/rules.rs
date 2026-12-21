@@ -922,6 +922,7 @@ would turn the overlap hold off: set `overlap = false` instead"
             ("reviewer", trigger.value.reviewer.is_some(), "a `reviewer`"),
             ("teams", trigger.value.teams.is_some(), "`teams`"),
             ("owner", trigger.value.owner.is_some(), "an `owner`"),
+            ("repos", trigger.value.repos.is_some(), "`repos`"),
         ] {
             if !reviews && set {
                 problems.push(problem(
@@ -964,6 +965,7 @@ would turn the overlap hold off: set `overlap = false` instead"
         check_cloud(agent, &mut problems);
         check_skills(known, agent, &mut problems);
         check_connectors(agent, &mut problems);
+        check_provided(agent, &mut problems);
     }
     problems.extend(crate::secrets::problems(factory));
     for workflow in factory.workflows.values() {
@@ -1988,6 +1990,36 @@ fn check_connectors(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
     }
 }
 
+/// Refuses a server Claude Code provides on a Codex agent, and a near miss of one on a Claude Code
+/// agent: a name equal to a provided one, or a prefix of one, once lowercased without `-` and `_`.
+/// A cloud agent's are refused with its other keys.
+fn check_provided(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
+    let norm = |name: &str| name.to_lowercase().replace(['-', '_'], "");
+    let line = agent.lines.field("mcpServers");
+    for name in &agent.value.mcp_servers {
+        let provided = servers::PROVIDED.contains(&name.as_str());
+        let message = match agent.value.harness {
+            Harness::Codex if provided => format!(
+                "a codex agent cannot take `{name}` in `mcpServers`: Claude Code provides it"
+            ),
+            Harness::ClaudeCode
+                if !provided
+                    && servers::PROVIDED.iter().any(|known| {
+                        let (name, known) = (norm(name), norm(known));
+                        name.starts_with(&known) || known.starts_with(&name)
+                    }) =>
+            {
+                format!(
+                    "`mcpServers` names `{name}`, which Claude Code does not provide: the servers it provides are {}",
+                    servers::PROVIDED.join(", ")
+                )
+            }
+            _ => continue,
+        };
+        problems.push(problem(agent, line, message));
+    }
+}
+
 /// Refuses a `contextGauge` past 100, and the gauge's keys on a Codex agent, whose transcript
 /// Priory reads apart from Claude's. A cloud agent's are refused with its other keys.
 fn check_gauge(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
@@ -2590,7 +2622,7 @@ pub const FEEDBACK: [&str; 3] = [
 ];
 
 /// A review request trigger polls one person's requests in every repository, so it names that
-/// person and no repository, filter or key.
+/// person and no repository, filter or key; `repos` only narrows which requests start tasks.
 fn check_review_request(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) {
     let value = &trigger.value;
     let mut report = |field: &str, message: &str| {
@@ -2625,6 +2657,21 @@ fn check_review_request(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) 
                 &format!("team `{team}` is not `org/team`, a GitHub organization and team slug"),
             );
         }
+    }
+    match value.repos.as_deref() {
+        Some([]) => report(
+            "repos",
+            "`repos` is empty, so the trigger starts no task: list an `owner/name`, or leave `repos` out for every repository",
+        ),
+        Some(repos) => {
+            for repo in repos.iter().filter(|repo| !owner_name(repo)) {
+                report(
+                    "repos",
+                    &format!("`repos` names `{repo}`: a GitHub `owner/name`"),
+                );
+            }
+        }
+        None => {}
     }
     for (field, set) in [
         ("repo", value.repo.is_some()),

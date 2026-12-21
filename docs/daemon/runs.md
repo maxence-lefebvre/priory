@@ -45,10 +45,11 @@ harness, so one workflow can mix `claude-code` and [`codex`](codex.md). `claude`
   command line or in a log. A name the config lacks blocks the task (see
   [agents.md](../reference/agents.md#mcpservers)).
 - `--strict-mcp-config`, so the run loads no other MCP server of the person's config. Claude Code
-  loads no claude.ai connector under it, so a run whose agent names
-  [`connectors`](../reference/agents.md#connectors) goes without the flag: its `--settings` deny
-  every other server of the person's config and of their enabled plugins, and its tool guard
-  denies a tool of any server or connector it does not name.
+  loads no claude.ai connector and none of its own servers under it, so a run with
+  [`connectors`](../reference/agents.md#connectors) or a server Claude Code provides, such as
+  `claude-artifacts`, goes without the flag: its `--settings` deny every other server of the
+  person's config and of their enabled plugins, and its tool guard denies a tool of any server or
+  connector it does not name.
 
 The same tmux command tags the new pane with the option `@priory`, set to the harness session id.
 The daemon types only into that pane, even when a person opens other panes in the session. Each
