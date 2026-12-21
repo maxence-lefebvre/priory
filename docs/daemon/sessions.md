@@ -359,9 +359,9 @@ Codex's `.codex/config.toml`. The daemon does not check those files as it does a
 agent wrote into `.claude/settings.json` run in the next run on the same worktree, or on a branch
 stacked on it, outside the tool guard, and a hostile one may weaken the guard, for example with
 `disableAllHooks`. So turning the key on vouches for every repository the factory names. A run
-without claude.ai connectors gets `--strict-mcp-config`, which keeps `.mcp.json` servers out. A run
-with connectors goes without it, and its guard denies the tools of every server its agent does not
-name. Investigators load no project settings.
+without claude.ai connectors or a server Claude Code provides gets `--strict-mcp-config`, which keeps
+`.mcp.json` servers out. A run with connectors or a server Claude Code provides goes without it, and
+its guard denies the tools of every server its agent does not name. Investigators load no project settings.
 
 When a harness shows its dialog although the run's grant was `granted` or `present`, the daemon
 reads the harness's config again:
