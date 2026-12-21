@@ -489,3 +489,67 @@ fn a_bot_review_starts_a_task_only_when_the_commenter_filter_names_the_bot() {
     assert_eq!(bot.message.data["bot"], true);
     assert_eq!(bot.message.data["triggers"], json!(["bot-reviews"]));
 }
+
+const PERMISSION: &str = "repos/owner/repo/collaborators";
+
+#[test]
+fn a_commenter_outside_the_three_associations_starts_a_task_only_with_write_permission() {
+    let setup = Setup::baseline("pr-comment-permission");
+    pr_trigger(
+        &setup,
+        "my-prs",
+        "on = \"pull_request.comment\"\nfilter = { author = \"sam\" }\n",
+    );
+    let mut mine = pull(43, false, json!([]), json!([]));
+    mine["author"] = json!({ "login": "sam" });
+    mine["comments"] = json!({ "nodes": [
+        // A member whose membership is private shows as a contributor to an App's token.
+        pull_comment(711, "wes", "User", "CONTRIBUTOR"),
+        pull_comment(712, "rae", "User", "CONTRIBUTOR"),
+        pull_comment(713, "wes", "User", "NONE"),
+        pull_comment(714, "fay", "User", "NONE"),
+    ] });
+    setup.answer(&[
+        ("user", json!({ "login": "sam" })),
+        (OPEN_PULLS, open_pulls(&[mine])),
+        (
+            &format!("{PERMISSION}/wes/permission"),
+            json!({ "permission": "write", "role_name": "maintain" }),
+        ),
+        (
+            &format!("{PERMISSION}/rae/permission"),
+            json!({ "permission": "read", "role_name": "triage" }),
+        ),
+    ]);
+    setup.count(&format!("{PERMISSION}/wes/permission"), 0, "");
+    setup.count(
+        &format!("{PERMISSION}/fay/permission"),
+        1,
+        "gh: Not Found (HTTP 404)",
+    );
+
+    let output = setup.intake();
+    succeeded(&output);
+
+    let task = ("my-prs".to_owned(), "github:owner/repo#43".to_owned());
+    assert_eq!(requests(&setup), [task.clone(), task]);
+    let write_access = |id: u64| {
+        let stored = setup.published().into_iter();
+        let comment = stored.map(|stored| stored.message.data);
+        let comment = comment.filter(|data| data["github_id"] == id).last();
+        let comment = comment.unwrap();
+        (comment["write_access"].clone(), comment["triggers"].clone())
+    };
+    assert_eq!(write_access(711), (json!(true), json!(["my-prs"])));
+    assert_eq!(write_access(712), (json!(false), json!([])));
+    assert_eq!(write_access(713), (json!(true), json!(["my-prs"])));
+    assert_eq!(write_access(714), (json!(false), json!([])));
+    // One lookup answers both of wes's comments.
+    assert_eq!(setup.calls(&format!("{PERMISSION}/wes/permission")), 1);
+    assert_eq!(setup.calls(&format!("{PERMISSION}/fay/permission")), 1);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("permission of fay on owner/repo: gh api repos/owner/repo/collaborators/fay/permission failed: gh: Not Found (HTTP 404)"),
+        "{stderr}"
+    );
+}

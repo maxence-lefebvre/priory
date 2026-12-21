@@ -18,6 +18,7 @@ mod linear_blockers;
 mod linear_claims;
 mod linear_webhook;
 mod linear_zone;
+mod permission;
 mod pulls;
 mod reviews;
 pub mod schedule;
@@ -1546,6 +1547,10 @@ impl Observed {
             .map_err(|error| format!("GitHub time `{raw}`: {error}"))?;
         let mut data = self.data.clone();
         data["baseline"] = json!(self.baseline);
+        let write_access = self.write_access();
+        if let Some(write_access) = write_access {
+            data["write_access"] = json!(write_access);
+        }
         let url = self.data["url"].as_str().unwrap_or_default().to_string();
         let (link, subject) = match self.kind {
             BRANCH_CHECKS => (
@@ -1569,14 +1574,29 @@ impl Observed {
         mark_own(&mut message, viewer, thread);
         // An agent's comment must not start a task, or its task could restart itself.
         let agent = message.data["agent"] == true;
-        message.data["triggers"] = json!(self.matching(triggers, agent));
+        let outsider = write_access == Some(false);
+        message.data["triggers"] = json!(self.matching(triggers, agent, outsider));
         Ok(message)
     }
 
-    fn matching<'a>(&self, triggers: &[(&'a str, &Trigger)], agent: bool) -> Vec<&'a str> {
+    /// Whether the author of a comment or review has write access to the repository, when GitHub
+    /// gave its `association`. A bot keeps the association's answer, with no lookup.
+    fn write_access(&self) -> Option<bool> {
+        let association = self.data["association"].as_str()?;
+        if self.data["bot"] == true {
+            return Some(permission::TRUSTED.contains(&association));
+        }
+        let actor = self.data["actor"].as_str().unwrap_or_default();
+        Some(permission::write_access(&self.repo, actor, association))
+    }
+
+    fn matching<'a>(
+        &self,
+        triggers: &[(&'a str, &Trigger)],
+        agent: bool,
+        outsider: bool,
+    ) -> Vec<&'a str> {
         let field = |name: &str| self.data[name].as_str();
-        let outsider = field("association")
-            .is_some_and(|association| !["OWNER", "MEMBER", "COLLABORATOR"].contains(&association));
         let matches = |trigger: &Trigger| {
             let filter = |key: &str| {
                 let value = trigger.filter.as_ref().and_then(|filter| filter.get(key));
