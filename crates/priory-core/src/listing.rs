@@ -446,6 +446,7 @@ fn asks_query() -> String {
      CASE WHEN asks.answer IS NULL AND asks.withdrawn IS NULL THEN {takes_text} ELSE 0 END
        AS takes_text,
      EXISTS (SELECT 1 FROM ask_plans WHERE ask_plans.ask = asks.id) AS approves_plan,
+     EXISTS (SELECT 1 FROM ask_reviews WHERE ask_reviews.ask = asks.id) AS review,
      EXISTS (SELECT 1 FROM redirects WHERE redirects.ask = asks.id) AS redirected, {}
    FROM asks LEFT JOIN tasks ON tasks.id = asks.task
    LEFT JOIN snoozes ON snoozes.kind = 'ask' AND snoozes.item = asks.id
@@ -1309,6 +1310,8 @@ fn asks_of(
         object.insert("takes_text".to_owned(), takes_text.into());
         let approves_plan = object["approves_plan"].as_i64() == Some(1);
         object.insert("approves_plan".to_owned(), approves_plan.into());
+        let review = object["review"].as_i64() == Some(1);
+        object.insert("review".to_owned(), review.into());
         let redirected = object["redirected"].as_i64() == Some(1);
         object.insert("redirected".to_owned(), redirected.into());
         let audit = object["audit"].as_i64() == Some(1);

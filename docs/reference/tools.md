@@ -198,7 +198,7 @@ low` lists the asks of tasks graded low. `priory asks` prints the five lines in 
 `merge_risk`. A human step's ask also takes the verdict and the five lines as its `text`, which the
 web view and a routed ask's lead read.
 
-## `ask(question, options, recommendation, tradeoff, confidence?, rationale?, title?, text?, whatWaits?, nextAction?, command?)`
+## `ask(question, options, recommendation, tradeoff, confidence?, rationale?, review?, title?, text?, whatWaits?, nextAction?, command?)`
 
 `ask` puts a question on the desk and stores it as an ask at revision 1. The agent then ends its
 turn and sleeps with no process. The person's answer arrives as its next prompt (see
@@ -224,10 +224,11 @@ turn and sleeps with no process. The person's answer arrives as its next prompt 
 | `command`    | An object: a command that an answer runs (see Commands an answer runs) |
 | `confidence` | `high`, `medium` or `low`: how sure the agent is that its recommendation is what the person would pick (see Confidence) |
 | `rationale`  | Why, in one line of at most 200 characters a person can check later |
+| `review`     | A boolean: `true` when the ask asks a person to look at a design, an artifact, screenshots or a recording (see Review asks) |
 
 `priory asks` and `priory asks --json` show them, the JSON as `title`, `text`, `what_waits`,
 `next_action` and `command`. `priory asks --all --json`, `/api/asks` and the task page's API carry
-`confidence`, `rationale` and `answered_by`.
+`confidence`, `rationale`, `review` and `answered_by`.
 
 ### Confidence
 
@@ -241,6 +242,14 @@ with its recommendation in the transaction that stores it (see
 [waits.md](../daemon/waits.md#answered-by-auto)). The tool's reply is the same either way, and the
 agent is never told its task's level. A `low` ask of a `hands-off` task skips the lead and goes to
 the person: the agent said it does not know, and a lead's guess is not a person's answer.
+
+### Review asks
+
+An ask with `review: true` goes to the person, whatever its confidence and its task's level. No
+`auto_answer` level, decision model, autopilot window or `hands-off` lead answers it, so the desk
+shows it waiting for a person, as a `low` ask. Autopilot leaves it with `it asks a person to review
+something`. The tool refuses a `review` that is not `true` or `false`, with `review must be true or
+false`. An ask without `review` behaves as one did before.
 
 ### Commands an answer runs
 
