@@ -216,6 +216,89 @@ fn a_claude_run_whose_agent_names_a_connector_gets_it_and_no_other_server_or_con
     assert_no_token(&setup, &["fake/args.log", "daemon.log"]);
 }
 
+#[test]
+fn a_claude_run_with_a_connector_gets_claude_artifacts_and_no_server_named_like_it() {
+    let mut setup = Setup::new("artifacts-connector");
+    plant_connectors(&setup, &["claude.ai Linear"]);
+    fs::write(
+        setup.dir.join("factory/agents/implementer/agent.md"),
+        with_connectors("[\"Linear\"]").replacen(
+            "mcpServers = [\"sentry\"]",
+            "mcpServers = [\"sentry\", \"claude-artifacts\"]",
+            1,
+        ),
+    )
+    .unwrap();
+    setup.calls(&[json!([
+        mcp("mcp__claude-artifacts__publish_version"),
+        mcp("mcp__claude-artifacts2__x"),
+        mcp("mcp__other__x"),
+    ])]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let replies = setup.replied(3);
+    let (_, _, config) = claude_mcp(&setup);
+    let names: Vec<&String> = config["mcpServers"].as_object().unwrap().keys().collect();
+    assert_eq!(names, ["priory", "sentry"], "Claude Code defines it itself");
+    assert_eq!(
+        replies[0],
+        json!({"passed": "mcp__claude-artifacts__publish_version"})
+    );
+    for (reply, server) in [(&replies[1], "claude-artifacts2"), (&replies[2], "other")] {
+        let reason = guard_denied(reply).unwrap_or_else(|| panic!("{reply}"));
+        assert!(
+            reason.contains(&format!(
+                "(priory, sentry, claude-artifacts, claude_ai_Linear), and `{server}` is none of them"
+            )),
+            "{reason}"
+        );
+    }
+}
+
+#[test]
+fn a_claude_run_that_names_claude_artifacts_alone_starts_without_strict_mcp_config() {
+    let mut setup = Setup::new("artifacts-alone");
+    plant_claude_servers(&setup);
+    fs::write(
+        setup.dir.join("factory/agents/implementer/agent.md"),
+        with_servers(AGENT, "[\"claude-artifacts\"]"),
+    )
+    .unwrap();
+    setup.calls(&[json!([
+        mcp("mcp__claude-artifacts__guide"),
+        mcp("mcp__sentry__get_issue"),
+    ])]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let replies = setup.replied(2);
+    let (args, _, config) = claude_mcp(&setup);
+    assert!(
+        !args.iter().any(|arg| arg == "--strict-mcp-config"),
+        "Claude Code loads claude-artifacts only without --strict-mcp-config: {args:?}"
+    );
+    let names: Vec<&String> = config["mcpServers"].as_object().unwrap().keys().collect();
+    assert_eq!(names, ["priory"]);
+    let settings = &args[args.iter().position(|arg| arg == "--settings").unwrap() + 1];
+    let settings: serde_json::Value = serde_json::from_str(settings).unwrap();
+    assert_eq!(
+        settings["permissions"]["deny"],
+        json!(["Bash(git push:*)", "mcp__linear", "mcp__sentry"])
+    );
+    assert_eq!(
+        replies[0],
+        json!({"passed": "mcp__claude-artifacts__guide"})
+    );
+    let reason = guard_denied(&replies[1]).unwrap_or_else(|| panic!("{}", replies[1]));
+    assert!(
+        reason.contains("(priory, claude-artifacts), and `sentry` is none of them"),
+        "{reason}"
+    );
+}
+
 /// The MCP servers the real `claude -p` reports in its init message, with `flags` before the prompt.
 fn real_claude_servers(dir: &Path, flags: &[&str]) -> Vec<String> {
     let output = harness::command("claude")

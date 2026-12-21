@@ -19,6 +19,9 @@ pub struct Servers {
     /// `claude.ai <name>`. A run with one starts without `--strict-mcp-config`, since Claude Code
     /// loads no connector under it.
     pub connectors: Vec<String>,
+    /// The servers of [`PROVIDED`] its agent names. Claude Code loads none of them under
+    /// `--strict-mcp-config`, so a run with one starts without it, as a run with a connector does.
+    pub provided: Vec<String>,
     /// For a run with connectors: a permission rule `mcp__<server>` for each other server of the
     /// person's Claude Code config and enabled plugins, which that run would load too.
     pub denied: Vec<String>,
@@ -26,6 +29,17 @@ pub struct Servers {
     /// tool guard alone denies its servers.
     pub warnings: Vec<String>,
 }
+
+impl Servers {
+    /// Whether the run starts without `--strict-mcp-config`, so it loads every server of the
+    /// person's and the tool guard denies the ones its agent does not name.
+    pub fn open(&self) -> bool {
+        !self.connectors.is_empty() || !self.provided.is_empty()
+    }
+}
+
+/// The servers Claude Code provides itself, which no config of the person's defines.
+pub const PROVIDED: &[&str] = &["claude-artifacts"];
 
 /// What Claude Code puts before a claude.ai connector's name to make its server's name.
 pub const CONNECTOR: &str = "claude.ai ";
@@ -99,14 +113,14 @@ pub(crate) fn home() -> PathBuf {
     std::env::var_os("HOME").map_or_else(PathBuf::new, PathBuf::from)
 }
 
-/// Copies each of `names` from the user-scope `mcpServers` of the person's Claude Code config.
-/// With `connectors`, a run in the worktree `dir` also gets a rule that denies each other server of
+/// Copies each of `names` from the user-scope `mcpServers` of the person's Claude Code config,
+/// except one Claude Code provides. With `connectors` or such a name, a run in the worktree `dir` also gets a rule that denies each other server of
 /// that config, of `dir`'s `.mcp.json`, of the machine's managed config and of each enabled plugin.
 pub fn claude(names: &[String], connectors: &[String], dir: &Path) -> Result<Servers, String> {
     let path = claude_config();
     let text = read(&path)?;
     let mut servers = claude_from(&text, &path, names)?;
-    if connectors.is_empty() {
+    if connectors.is_empty() && servers.provided.is_empty() {
         return Ok(servers);
     }
     let mut configs = vec![parse(&text, &path)?];
@@ -249,7 +263,12 @@ fn claude_from(text: &str, path: &Path, names: &[String]) -> Result<Servers, Str
     reserved(names)?;
     let config = parse(text, path)?;
     let mut defined = Map::new();
+    let mut provided = Vec::new();
     for name in names {
+        if PROVIDED.contains(&name.as_str()) {
+            provided.push(name.clone());
+            continue;
+        }
         let Some(server) = config
             .get("mcpServers")
             .and_then(|servers| servers.get(name))
@@ -264,6 +283,7 @@ fn claude_from(text: &str, path: &Path, names: &[String]) -> Result<Servers, Str
     }
     Ok(Servers {
         defined,
+        provided,
         ..Servers::default()
     })
 }
@@ -306,6 +326,17 @@ mod tests {
 
     fn names(names: &[&str]) -> Vec<String> {
         names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    #[test]
+    fn claude_takes_a_server_claude_code_provides_without_the_persons_config_defining_it() {
+        let text = r#"{"mcpServers": {"sentry": {"url": "u"}}}"#;
+        let path = Path::new("/c/.claude.json");
+        let found = claude_from(text, path, &names(&["sentry", "claude-artifacts"])).unwrap();
+        assert_eq!(found.defined.keys().collect::<Vec<_>>(), ["sentry"]);
+        assert_eq!(found.provided, ["claude-artifacts"]);
+        assert!(found.open());
+        assert!(claude_from(text, path, &names(&["claude-artifacts2"])).is_err());
     }
 
     #[test]

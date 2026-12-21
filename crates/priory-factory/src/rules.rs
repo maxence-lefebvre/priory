@@ -964,6 +964,7 @@ would turn the overlap hold off: set `overlap = false` instead"
         check_cloud(agent, &mut problems);
         check_skills(known, agent, &mut problems);
         check_connectors(agent, &mut problems);
+        check_provided(agent, &mut problems);
     }
     problems.extend(crate::secrets::problems(factory));
     for workflow in factory.workflows.values() {
@@ -1982,6 +1983,35 @@ fn check_connectors(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
             )
         } else {
             seen.push((name, tools));
+            continue;
+        };
+        problems.push(problem(agent, line, message));
+    }
+}
+
+/// Refuses a `mcpServers` name in Claude Code's own `claude` namespace that is not a server it
+/// provides, and a server it provides on a Codex agent. A cloud agent's are refused with its other keys.
+fn check_provided(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
+    if matches!(agent.value.harness, Harness::ClaudeCloud) {
+        return;
+    }
+    let line = agent.lines.field("mcpServers");
+    for name in &agent.value.mcp_servers {
+        let message = if servers::PROVIDED.contains(&name.as_str()) {
+            if !matches!(agent.value.harness, Harness::Codex) {
+                continue;
+            }
+            format!("a codex agent cannot take `{name}` in `mcpServers`: Claude Code provides it")
+        } else if name
+            .to_lowercase()
+            .replace(['-', '_'], "")
+            .starts_with("claude")
+        {
+            format!(
+                "`mcpServers` names `{name}`, which Claude Code does not provide: the servers it provides are {}",
+                servers::PROVIDED.join(", ")
+            )
+        } else {
             continue;
         };
         problems.push(problem(agent, line, message));
