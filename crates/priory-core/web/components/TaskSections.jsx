@@ -116,8 +116,11 @@ const PlanPart = memo(function PlanPart({ part, body }) {
   return <><div className="sh"><Icon name="check" size="s15" />Plan<span className="meta"><PlanMeta part={part} /></span></div>{body(part)}</>;
 });
 
-/** How many links a task's results carry, and how many its runner's post dropped. */
+/** How many links a task's results carry. */
 export const linkCount = (task) => (task.results || []).reduce((sum, result) => sum + (result.links?.length || 0), 0);
+
+/** Whether a task has a Links section, and so a Links tab: a result's link, or a link its runner's post dropped. */
+export const hasLinks = (task) => linkCount(task) > 0 || task.dropped?.links > 0;
 
 // Every result's links, newest first, each under its step's name.
 const Links = memo(function Links({ task }) {
@@ -271,7 +274,7 @@ export function sectionsOf(task, tasks) {
     (task.brief?.request || task.brief?.result) && ["brief", "Brief"],
     progressView(task.progress) && ["progress", "Progress"],
     (task.plan_file || task.plan) && ["plan", "Plan"],
-    (linkCount(task) > 0 || task.dropped?.links > 0) && ["links", "Links"],
+    hasLinks(task) && ["links", "Links"],
     task.results?.length > 0 && ["steps", "Steps"],
     pr && ["pr", pr],
     task.inbox?.length > 0 && ["inbox", "Inbox"],

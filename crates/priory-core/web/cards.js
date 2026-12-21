@@ -21,7 +21,8 @@ export function linkCard(link) {
   }
   if (!url || url.protocol !== "https:" || url.username || url.password || !url.hostname) return { title, unsafe: true };
   const claude = claudeArtifact(url);
-  const [icon, label] = KINDS[link.kind] ?? KINDS[claude ? "artifact" : "page"];
+  // Own keys only: a kind such as "constructor" or "__proto__" names no kind.
+  const [icon, label] = KINDS[Object.hasOwn(KINDS, link.kind) ? link.kind : claude ? "artifact" : "page"];
   return { title, url: url.href, icon, caption: `${claude ? "Claude artifact" : label}, ${url.hostname}` };
 }
 

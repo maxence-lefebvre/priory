@@ -29,3 +29,10 @@ test("a task's links group by result, newest first, and an older build's result 
   assert.deepEqual(groups.map((group) => [group.step, group.links.length]), [["review", 2], ["build", 1]]);
   assert.deepEqual(resultLinks(undefined), []);
 });
+
+test("a kind named like an Object.prototype key takes the default kind and never throws", () => {
+  for (const kind of ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"]) {
+    assert.equal(linkCard({ title: "x", url: "https://a.com/", kind }).caption, "Page, a.com", kind);
+    assert.equal(linkCard({ title: "x", url: "https://claude.ai/artifact/a", kind }).icon, "panels-top-left", kind);
+  }
+});

@@ -9,7 +9,7 @@ import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { RemoteActs } from "../components/RemoteActs.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
-import { IssueTitle, Section, TaskSections, linkCount, sectionsOf } from "../components/TaskSections.jsx";
+import { IssueTitle, Section, TaskSections, hasLinks, linkCount, sectionsOf } from "../components/TaskSections.jsx";
 import { Linked, Time } from "../components/Text.jsx";
 import { useAsks, useStore, useTask, useTasks } from "../hooks/useData.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
@@ -110,7 +110,7 @@ export function taskTabs(task, tasks, open, wide) {
     ["task", "Task"],
     (task.brief?.description || task.brief?.issue_state) && ["issue", "Issue"],
     (open || answeredAsks(task.asks || [], task.id).length) && ["asks", "Asks", open || null, "t-wait"],
-    linkCount(task) > 0 && ["links", "Links", linkCount(task), "t-dim"],
+    hasLinks(task) && ["links", "Links", linkCount(task) || null, "t-dim"],
     pr && ["pr", pr[1], ran.length ? `${passed}/${ran.length}` : null, sum && `t-${STATES[sum.state][0]}`, ran.length ? `${pr[1]}, ${passed} of ${ran.length} checks passed` : null],
     activity > 0 && ["activity", "Activity", activity, "t-dim"],
     task.runs?.length > 0 && [`run-${task.runs.at(-1).id}`, "Runs", task.runs.length, "t-dim"],

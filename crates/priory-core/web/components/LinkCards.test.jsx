@@ -34,3 +34,10 @@ test("no links draw nothing, one link takes no heading, and a dropped count name
   assert.match(draw({ links: [review, review], heading: "Open these before you answer" }), /<h3 class="lhead3">Open these before you answer<\/h3>/);
   assert.match(draw({ links: [review], more: 2, runner: "laptop" }), /2 more links are only on laptop\./);
 });
+
+test("links that are not a list draw nothing, or only the dropped count", () => {
+  for (const links of ["https://a.com", { 0: review, length: 1 }, null, 7]) {
+    assert.equal(draw({ links }), "", JSON.stringify(links));
+    assert.match(draw({ links, more: 1, runner: "laptop" }), /<ul aria-label="Links"><\/ul><p class="note">1 more link is only on laptop\.<\/p>/, JSON.stringify(links));
+  }
+});

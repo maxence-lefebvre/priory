@@ -912,9 +912,11 @@ as cards, a view-only machine's too, and never fetches or embeds what they point
 
 The tool refuses the call and names the link and the rule, such as `link 2: only https: URLs are
 allowed, not javascript:`, or `a list holds at most 10 links, not 11`. A title or URL that holds the
-value of a factory secret is refused with its variable's name. A result's links never change. An
-ask's and a report's change with their next revision. `priory ask` and `priory report put` take
-`--link TITLE=URL` ([cli.md](cli.md)), and the APIs serve them as `links` ([serve.md](serve.md)).
+value of a factory secret is refused with its variable's name. The CLI checks only the secrets of
+the factory its own environment's `PRIORY_FACTORY` names, and warns on stderr when that names no
+factory that loads. A result's links never change. An ask's and a report's change with their next
+revision. `priory ask` and `priory report put` take `--link TITLE=URL` ([cli.md](cli.md)), and the
+APIs serve them as `links` ([serve.md](serve.md)).
 
 ## Tools of the gateway
 

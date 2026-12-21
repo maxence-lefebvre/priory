@@ -16,7 +16,7 @@ const Card = memo(function Card({ link }) {
 
 /** `heading` titles the cards when there are two or more; `more` counts the links a post dropped, which are only on `runner`. */
 export const LinkCards = memo(function LinkCards({ links, heading, label = "Links", more = 0, runner }) {
-  const list = links || [];
+  const list = Array.isArray(links) ? links : [];
   if (!list.length && !more) return null;
   return (
     <div className="lcards">

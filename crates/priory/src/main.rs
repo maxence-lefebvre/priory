@@ -2155,7 +2155,7 @@ fn report_put(args: &[String]) -> ExitCode {
             serde_json::from_str(&text).map_err(|error| format!("the report is refused: {error}"))
         })
         .and_then(|report| with_links(report, &links))
-        .and_then(|report| sections::checked(&report, &known_secrets()))
+        .and_then(|report| sections::checked(&report, &known_secrets("report put", &report)))
         .and_then(|report| state::open().and_then(|mut db| sections::put(&mut db, task, report)))
         .map(|done| println!("{done}"));
     exit("report put", put)
@@ -5490,13 +5490,28 @@ fn with_links(
     Ok(fields)
 }
 
-/// The secrets of the factory `PRIORY_FACTORY` names, which a link may not hold. None when it
-/// names no factory that loads.
-fn known_secrets() -> Vec<priory_core::evidence::Secret> {
-    factory::named_folder(None)
-        .and_then(|dir| rules::validated(&dir).ok())
-        .map(|factory| priory_core::evidence::secrets(&factory))
-        .unwrap_or_default()
+/// The secrets of the factory `PRIORY_FACTORY` names, which the links of `value` may not hold.
+/// None when it names no factory that loads, which `command` then says on stderr if `value`
+/// carries links, since they go unchecked for secrets.
+fn known_secrets(command: &str, value: &Value) -> Vec<priory_core::evidence::Secret> {
+    let named = factory::named_folder(None);
+    let loaded = named.as_deref().and_then(|dir| rules::validated(dir).ok());
+    let linked = value["links"]
+        .as_array()
+        .is_some_and(|links| !links.is_empty());
+    match (loaded, named) {
+        (Some(factory), _) => priory_core::evidence::secrets(&factory),
+        (None, named) => {
+            if linked {
+                let why = named.map_or_else(
+                    || "PRIORY_FACTORY is unset".to_owned(),
+                    |dir| format!("the factory at {} does not load", dir.display()),
+                );
+                eprintln!("priory {command}: {why}, so the links are checked against no secrets");
+            }
+            Vec::new()
+        }
+    }
 }
 
 /// Stores or revises an ask from a session Priory did not start, from Fleet's JSON shape.
@@ -5512,7 +5527,7 @@ fn ask(name: &str, fields: &str, links: &[String]) -> ExitCode {
         .and_then(|fields| with_links(fields, links))
         .and_then(|fields| {
             let mut db = state::open()?;
-            tools::ask_outside(&mut db, name, &fields, &known_secrets())
+            tools::ask_outside(&mut db, name, &fields, &known_secrets("ask", &fields))
                 .map_err(|error| error.to_string())?
         })
         .map(|ignored| {
