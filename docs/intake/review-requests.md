@@ -1,8 +1,8 @@
 # Review requests
 
 The intake turns review requests into events: a pull request that asks a person for a review, and
-one that stops asking. It reads them in every repository its token can see, not only the ones a
-trigger names.
+one that stops asking. It reads them in every repository its token can see. A trigger's `repos`
+narrows only which of them start tasks.
 
 ## What it watches
 
@@ -31,7 +31,15 @@ workflow = "review"
 
 It takes no `repo`: each task works in its pull request's repository, which the task request carries
 in `repo`. A request to a team in `teams` starts a task keyed by `reviewer`, as a direct request
-does. The reviews query reads only the reviewer's own reviews, so a team request that leaves the
+does.
+
+With `repos = ["acme/widgets"]`, only requests in the repositories listed start tasks, at the
+baseline with `backfill = true` and after it. The stream is the reviewer's, shared by all of their
+triggers, so a request elsewhere still publishes its event, with that trigger missing from its
+`triggers`. It starts no task, so no runner clones that repository for it and the intake polls no
+events of that repository for it. Leave `repos` out to keep the requests of every repository.
+
+The reviews query reads only the reviewer's own reviews, so a team request that leaves the
 search after a teammate's review says `reviewed: false`, and the reviewer's task is dropped.
 
 ## Token

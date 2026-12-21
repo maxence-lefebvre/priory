@@ -922,6 +922,7 @@ would turn the overlap hold off: set `overlap = false` instead"
             ("reviewer", trigger.value.reviewer.is_some(), "a `reviewer`"),
             ("teams", trigger.value.teams.is_some(), "`teams`"),
             ("owner", trigger.value.owner.is_some(), "an `owner`"),
+            ("repos", trigger.value.repos.is_some(), "`repos`"),
         ] {
             if !reviews && set {
                 problems.push(problem(
@@ -2620,7 +2621,7 @@ pub const FEEDBACK: [&str; 3] = [
 ];
 
 /// A review request trigger polls one person's requests in every repository, so it names that
-/// person and no repository, filter or key.
+/// person and no repository, filter or key; `repos` only narrows which requests start tasks.
 fn check_review_request(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) {
     let value = &trigger.value;
     let mut report = |field: &str, message: &str| {
@@ -2655,6 +2656,21 @@ fn check_review_request(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) 
                 &format!("team `{team}` is not `org/team`, a GitHub organization and team slug"),
             );
         }
+    }
+    match value.repos.as_deref() {
+        Some([]) => report(
+            "repos",
+            "`repos` is empty, so the trigger starts no task: list an `owner/name`, or leave `repos` out for every repository",
+        ),
+        Some(repos) => {
+            for repo in repos.iter().filter(|repo| !owner_name(repo)) {
+                report(
+                    "repos",
+                    &format!("`repos` names `{repo}`: a GitHub `owner/name`"),
+                );
+            }
+        }
+        None => {}
     }
     for (field, set) in [
         ("repo", value.repo.is_some()),
