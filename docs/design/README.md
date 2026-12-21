@@ -62,6 +62,7 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 - [Costs across every runner](diocese-costs.md)
 - [Credentials of a staged run](staged-credentials.md)
 - [Desk alerts](desk-alerts.md)
+- [The keep-busy picker in the intake](intake-keep-busy.md)
 - [Kept runs](kept-sessions.md)
 - [Links on results, reports and asks](attachments.md)
 - [One factory record, pulled by every machine](factory-sync.md)
