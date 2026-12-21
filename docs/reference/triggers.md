@@ -129,13 +129,14 @@ band = "today"
 A `github` trigger with `on = "pull_request.review_requested"` starts a task when someone asks
 `reviewer`, or one of its `teams`, for a review of an open pull request, in any repository its token can read, or only in
 its `repos`. It polls no repository and takes no `repo`, `filter` or `key`: its tasks work in the
-pull request's repository. See [review-requests.md](../intake/review-requests.md).
+pull request's repository. `priory check` refuses `reviewer`, `teams`, `owner` and `repos` on any
+other trigger. See [review-requests.md](../intake/review-requests.md).
 
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `on` | string | yes | | `pull_request.review_requested` | `"pull_request.review_requested"` |
 | `reviewer` | string | yes | | The GitHub login asked for reviews. The task key is `github:owner/name:pulls/43:review:octocat` | `"octocat"` |
-| `teams` | list of strings | no | | GitHub teams, as `org/team`, whose review requests start a task for `reviewer` too, keyed by `reviewer` as a direct request is. `priory check` refuses a team that is not an organization login and a team slug | `["acme/core"]` |
+| `teams` | list of strings | no | | GitHub teams, as `org/team`, whose review requests start a task for `reviewer` too, keyed by `reviewer` as a direct request is. `priory check` refuses an empty list and a team that is not an organization login and a team slug | `["acme/core"]` |
 | `owner` | string | no | the `reviewer`'s entry | The `[intake] github_tokens` entry whose token searches the requests. `priory check` refuses one that `github_tokens` does not name. With `github_tokens` set, it refuses a trigger with neither `owner` nor an entry for `reviewer`. See [review-requests.md](../intake/review-requests.md#token) | `"acme"` |
 | `repos` | list of strings | no | every repository | The repositories, each `owner/name`, whose requests start tasks, matched without case. A request elsewhere still publishes its event and starts no task. `priory check` refuses an empty list and an entry that is not `owner/name` | `["acme/widgets"]` |
 | `backfill` | boolean | no | `false` | Whether the requests open at the first poll start tasks too | `true` |
@@ -668,12 +669,15 @@ reads = ["daily-report"]
 | `` a GitHub trigger handles `issues.labeled`, `issues.opened`, `pull_request.labeled`, `pull_request.opened`, `pull_request.comment`, `pull_request_review_comment`, `pull_request_review.submitted` or `pull_request.review_requested`, not `<on>` `` | A bad `on` |
 | `` a `<on>` trigger needs `filter = { author = "<GitHub login>" }`, and takes `commenter` too `` | A comment or review trigger without `author` in its `filter`, or with another key there |
 | `` a `pull_request.review_requested` trigger needs `reviewer = "<GitHub login>"` `` | No `reviewer`, or one that is not letters, digits and dashes |
-| `` a `pull_request.review_requested` trigger takes no `<key>`: ... `` | `repo`, `filter` or `key` on a review request trigger |
+| `` a `pull_request.review_requested` trigger takes no `<key>`: ... `` | `repo`, `filter` or `key` on a review request trigger. For `repo`, it adds `` ; list repositories in `repos` to start tasks only there `` |
+| `` `teams` is empty: list an `org/team`, or leave `teams` out for the reviewer's own requests `` | `teams = []` on a review request trigger |
+| `` `repos` is empty, so the trigger starts no task: ... `` | `repos = []` on a review request trigger |
+| `` `repos` names `<repo>`: a GitHub `owner/name` `` | An entry of `repos` that is not `owner/name` |
 | `` team `<team>` is not `org/team`, a GitHub organization and team slug `` | An entry of `teams` that is not an organization, a `/` and a team slug |
 | `` `owner` is `<owner>`, which `[intake] github_tokens` does not name `` | An `owner` with no `github_tokens` entry, case aside |
 | `` `[intake] github_tokens` has no entry for `<reviewer>`: add one, or set `owner` to the entry whose token searches `<reviewer>`'s review requests `` | A review request trigger with no token to search with, while `github_tokens` is set |
 | `` `owner` is `<owner>`, but the trigger `<name>` searches `<reviewer>`'s review requests with the token of `<other>`: ... `` | Two review request triggers for one reviewer that resolve different entries |
-| `` only a GitHub `pull_request.review_requested` trigger names a `reviewer` `` | `reviewer` on another trigger. `teams` gets the same with `` names `teams` ``, and `owner` with `` names an `owner` `` |
+| `` only a GitHub `pull_request.review_requested` trigger names a `reviewer` `` | `reviewer` on another trigger. `teams` gets the same with `` names `teams` ``, `owner` with `` names an `owner` ``, and `repos` with `` names `repos` `` |
 | `` `filter` works only with `on = "*.labeled"`, on `label` `` | A GitHub `filter` on another event or key, except a comment or review trigger's |
 | `` a GitHub trigger's `key` is `issue.number` `` | Another `key`. `pull_request.number` for a pull request event |
 | `` a `linear.view` trigger, and only it, names a `view` `` | `view` missing on `linear.view`, or set on `linear` |
