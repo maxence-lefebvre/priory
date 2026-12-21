@@ -17,9 +17,11 @@ const KEPT: Duration = Duration::from_secs(60 * 60);
 /// does not ask again, short enough that a teammate soon counts again.
 const RETRY: Duration = Duration::from_secs(5 * 60);
 
-/// Each answer by lowercase repository and login, with when it was read and how long it holds.
-static KNOWN: Mutex<BTreeMap<(String, String), (Instant, Duration, bool)>> =
-    Mutex::new(BTreeMap::new());
+/// An answer: when it was read, how long it holds, and whether the login has write access.
+type Answer = (Instant, Duration, bool);
+
+/// Each answer by lowercase repository and login.
+static KNOWN: Mutex<BTreeMap<(String, String), Answer>> = Mutex::new(BTreeMap::new());
 
 #[derive(Deserialize)]
 struct Permission {
@@ -40,7 +42,7 @@ pub(super) fn write_access(repo: &str, login: &str, association: &str) -> bool {
     }
     // A webhook and a poll may spell the repository in different cases; GitHub ignores case.
     let key = (repo.to_ascii_lowercase(), login.to_ascii_lowercase());
-    let known = |known: &BTreeMap<_, (Instant, Duration, bool)>| {
+    let known = |known: &BTreeMap<_, Answer>| {
         let (read, kept, answer) = known.get(&key)?;
         (read.elapsed() < *kept).then_some(*answer)
     };
