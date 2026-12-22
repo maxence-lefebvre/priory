@@ -216,8 +216,9 @@ fn naming(repo: &str, term: &str) -> Result<Option<String>, String> {
     Ok(branches.iter().find(named).map(url))
 }
 
-/// GitHub's closing keywords and Linear's, which adds the `-ing` forms and `complete`.
-const CLOSING: [&str; 16] = [
+/// The closing keywords of GitHub and of Linear's GitHub integration, which adds the `-ing` forms,
+/// `complete`, `implement` and `linear issue`.
+const CLOSING: [&str; 20] = [
     "close",
     "closes",
     "closed",
@@ -234,20 +235,112 @@ const CLOSING: [&str; 16] = [
     "completes",
     "completed",
     "completing",
+    "implement",
+    "implements",
+    "implemented",
+    "implementing",
 ];
 
 /// Whether a pull request with `title`, `body` and head `branch` covers issue `id`: its title or
-/// branch names it, or its body closes it, as in `Fixes ENG-6` or `Closes:
-/// https://linear.app/team/issue/ENG-6/login`. A body that only mentions it does not cover it.
+/// branch names it, or a line of its body closes it. A body that only mentions it does not.
 pub(super) fn covers(title: &str, body: &str, branch: &str, id: &str) -> bool {
-    let words: Vec<&str> = body.split_whitespace().collect();
-    let closes = words.windows(2).any(|pair| {
-        let keyword = pair[0]
-            .trim_matches(|c: char| !c.is_alphanumeric())
-            .to_lowercase();
-        CLOSING.contains(&keyword.as_str()) && names_id(pair[1], id)
-    });
-    names_id(title, id) || names_id(branch, id) || closes
+    names_id(title, id) || names_id(branch, id) || body.lines().any(|line| closes(line, id))
+}
+
+/// Whether `line` closes `id`: a closing keyword, or a `Linear:` or `Issue:` label that starts the
+/// line, then a list of ids or Linear links that holds it, as in `Fixes ENG-5, ENG-6 and ENG-7`.
+fn closes(line: &str, id: &str) -> bool {
+    let words: Vec<&str> = line.split_whitespace().flat_map(split_keyword).collect();
+    let is_issue = |at: usize| {
+        words
+            .get(at)
+            .is_some_and(|word| label(word) == ("issue", false))
+    };
+    (0..words.len()).any(|at| {
+        let first = match label(words[at]) {
+            ("linear" | "issue", true) if at == 0 => at + 1,
+            ("linear", false) if is_issue(at + 1) => at + 2,
+            (keyword, _) if CLOSING.contains(&keyword) && is_issue(at + 1) => at + 2,
+            (keyword, _) if CLOSING.contains(&keyword) => at + 1,
+            _ => return false,
+        };
+        lists(&words[first..], id)
+    })
+}
+
+/// `Fixes:ENG-6` as `Fixes:` and `ENG-6`; any other word as it is.
+fn split_keyword(word: &str) -> Vec<&str> {
+    match word.find(':') {
+        Some(at) if at + 1 < word.len() && CLOSING.contains(&label(&word[..=at]).0) => {
+            vec![&word[..=at], &word[at + 1..]]
+        }
+        _ => vec![word],
+    }
+}
+
+/// A word as a keyword: lowercase, without markdown emphasis, and whether a `:` ends it.
+fn label(word: &str) -> (&'static str, bool) {
+    let emphasis = |c: char| c == '*' || c == '_';
+    let word = word.trim_start_matches(emphasis).trim_end_matches(emphasis);
+    let colon = word.ends_with(':');
+    let word = word
+        .strip_suffix(':')
+        .unwrap_or(word)
+        .trim_end_matches(emphasis)
+        .to_lowercase();
+    let known = CLOSING
+        .iter()
+        .chain(&["linear", "issue"])
+        .find(|keyword| **keyword == word);
+    (known.copied().unwrap_or(""), colon)
+}
+
+/// Whether the list of ids that starts `words` holds `id`. Commas, `and` and `&` join ids; any
+/// other word, or a sentence's end, ends the list.
+fn lists(words: &[&str], id: &str) -> bool {
+    for word in words {
+        let core = word
+            .trim_start_matches(['(', '[', '*', '_', '`'])
+            .trim_end_matches([')', ']', '*', '_', '`', ',', '.', ';', '!', '?']);
+        if core.eq_ignore_ascii_case("and") || core == "&" {
+            continue;
+        }
+        let linked = linear_link(core);
+        if core.eq_ignore_ascii_case(id)
+            || linked.is_some_and(|linked| linked.eq_ignore_ascii_case(id))
+        {
+            return true;
+        }
+        let sentence_ends = word
+            .trim_end_matches([')', ']', '*', '_', '`'])
+            .ends_with(['.', ';', '!', '?']);
+        if !(is_id(core) || linked.is_some()) || sentence_ends {
+            return false;
+        }
+    }
+    false
+}
+
+/// Whether `word` is an issue id such as `ENG-6`.
+fn is_id(word: &str) -> bool {
+    word.split_once('-').is_some_and(|(team, number)| {
+        team.starts_with(|c: char| c.is_ascii_alphabetic())
+            && team.chars().all(|c| c.is_ascii_alphanumeric())
+            && !number.is_empty()
+            && number.chars().all(|c| c.is_ascii_digit())
+    })
+}
+
+/// The id of a Linear issue link, `https://linear.app/team/issue/ENG-6/login` gives `ENG-6`. The
+/// slug after it does not count.
+fn linear_link(word: &str) -> Option<&str> {
+    let path = word
+        .strip_prefix("https://")
+        .or_else(|| word.strip_prefix("http://"))?
+        .strip_prefix("linear.app/")?;
+    let mut segments = path.split('/');
+    segments.find(|segment| *segment == "issue")?;
+    segments.next().filter(|id| is_id(id))
 }
 
 /// Whether `text` names `id`, ignoring case: an occurrence with the start, the end or a character

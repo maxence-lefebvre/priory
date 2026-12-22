@@ -23,7 +23,7 @@ fn an_id_is_named_only_where_it_stands_alone() {
 }
 
 #[test]
-fn a_pull_request_covers_an_issue_by_title_branch_or_a_closing_keyword() {
+fn a_pull_request_covers_an_issue_by_title_branch_or_a_closing_line() {
     assert!(covers("Fix ENG-6 login", "", "", "ENG-6"));
     assert!(covers("Login", "", "max/eng-6-login", "ENG-6"));
     for (body, covered) in [
@@ -38,7 +38,21 @@ fn a_pull_request_covers_an_issue_by_title_branch_or_a_closing_keyword() {
         ("Resolves https://linear.app/team/issue/ENG-6/login", true),
         ("Fixes ENG-60", false),
         ("prefixes ENG-6", false),
-        ("Fixes\nENG-6", true),
+        ("Fixes ENG-5, ENG-6 and ENG-7", true),
+        ("Fixes ENG-5, DES-5, and ENG-6.", true),
+        ("Fixes ENG-5 and the ENG-6 page", false),
+        ("Closes issue ENG-6", true),
+        ("Fixes:ENG-6", true),
+        ("Linear issue ENG-6", true),
+        ("Linear: ENG-6", true),
+        ("**Issue:** https://linear.app/team/issue/ENG-6/login", true),
+        ("See Linear: ENG-6", false),
+        ("The login is fixed. ENG-6 is still open.", false),
+        ("Fixes ENG-5. ENG-6 is next.", false),
+        (
+            "Fixes https://linear.app/t/issue/ENG-5/follow-up-of-eng-6",
+            false,
+        ),
     ] {
         assert_eq!(covers("Login", body, "login", "ENG-6"), covered, "{body:?}");
     }
@@ -59,9 +73,20 @@ fn a_pull_request_covers_an_issue_by_title_branch_or_a_closing_keyword() {
         "completes",
         "completed",
         "completing",
+        "implement",
+        "implements",
+        "implemented",
+        "implementing",
     ] {
         let body = format!("Some work.\n\n{keyword} eng-6");
         assert!(covers("Login", &body, "login", "ENG-6"), "{keyword}");
+    }
+}
+
+proptest::proptest! {
+    #[test]
+    fn covers_returns_for_any_body(body in "(\\PC|[ :,.*_]|fixes|linear|issue|eng-6|https://linear.app/t/issue/)*") {
+        let _ = covers("", &body, "", "ENG-6");
     }
 }
 

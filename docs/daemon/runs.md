@@ -372,12 +372,18 @@ when:
   [runners.md](runners.md#giving-a-task-to-another-runner)). A claim of the item's own key needs no
   skip: the pick goes to the claim's runner, which joins it to its task in any workflow (see
   [runners.md](runners.md#claims));
-- an open pull request covers the issue: its title or branch names the id, or its body closes it.
-  A body closes it with a closing keyword, an optional colon, then the id or a link that ends in
-  it: `Fixes ENG-6`, `Closes: https://linear.app/team/issue/ENG-6/login`. The keywords are
-  GitHub's close, closes, closed, fix, fixes, fixed, resolve, resolves and resolved, and Linear's
-  closing, fixing, resolving, complete, completes, completed and completing, ignoring case. A body
-  that only mentions the id, such as `Follow-ups: ENG-6` or `Refs ENG-6`, does not cover it, so
+- an open pull request covers the issue: its title or branch names the id, or a line of its body
+  closes it. A line closes it with a closing keyword, then a list of ids or Linear issue links that
+  holds it: `Fixes ENG-6`, `Fixes: ENG-5, ENG-6 and ENG-7`, `Closes issue ENG-6`,
+  `Resolves https://linear.app/team/issue/ENG-6/login`. A line that starts with `Linear:` or
+  `Issue:` followed by such a list closes it too. The keywords are those of GitHub and of Linear's
+  GitHub integration, ignoring case: close, closes, closed, closing, fix, fixes, fixed, fixing,
+  resolve, resolves, resolved, resolving, complete, completes, completed, completing, implement,
+  implements, implemented, implementing, and `linear issue`. A colon and markdown emphasis may
+  follow a keyword, and no other punctuation: `The login is fixed. ENG-6 is next.` does not close
+  ENG-6. Commas, `and` and `&` join a list, and any other word or a sentence's end stops it. A
+  link's slug after the id does not count. A body that only mentions the id, such as
+  `Follow-ups: ENG-6`, `Refs ENG-6` or `Part of ENG-6`, does not cover it, so
   the picker still takes the issue. Before each pick, the picker runs `gh pr list --search` on the
   quoted id, and when no hit covers the issue, reads the branches of the 200 newest open pull
   requests. It re-checks each search hit against its title, body and branch, since the search also
