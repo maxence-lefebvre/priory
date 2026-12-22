@@ -7,13 +7,14 @@ Untitled UI on the Tasks screen, the ask sheet and the abbot rail, in every them
 1280 px, light and dark. They also chose plain dim overlays with no backdrop blur, and approved
 shadcn's stock Slate palette as a theme.
 
-Status: designed. No slice is on `main`. Every new package below waits on the owner's approval.
+Status: designed. No slice is on `main`. The maintainer approved `@dnd-kit/react`. Every other new
+package, and every `pnpm patch`, waits on the owner's approval.
 
 ## Why
 
 The web view draws every control by hand: buttons, inputs, segmented controls, radio cards and
 two kinds of sheet. Each one carries its own focus, keyboard and ARIA code in
-`crates/priory-core/web/components/` and its own rules in the 1,228 lines of `app.css`. Radix
+`crates/priory-core/web/components/` and its own rules in the 1,243 lines of `app.css`. Radix
 primitives bring the focus traps, roving focus, portals and dismiss rules that the sheets and
 radio groups already need, and they are tested on many more screens than ours. shadcn gives those
 primitives as source files that we copy into the repository and own, so they stay readable and
@@ -24,10 +25,10 @@ in.
 
 | What | Number | How |
 | --- | --- | --- |
-| `dist/app.js` | 683,670 B raw, 214,026 B gzip -9 | `wc -c` and `gzip -9c` on `main` at 6f559994. The brief quoted 214,555 B from an earlier build. |
-| `app.js` budget | 684,032 B (668 KiB) raw, so 362 B of headroom | `BUDGET` in `crates/priory-core/web/build.mjs` |
-| `app.css` | 112,170 B raw, 20,453 B gzip -9 | served beside the bundle by `serve.rs`, fonts excluded |
-| GitHub extension `dist/frame.js` | 274,522 B raw, 85,220 B gzip -9 | it imports `store.js`, `AskOption.jsx` and `Icon.jsx` from the web view |
+| `dist/app.js` | 686,885 B raw, 215,113 B gzip -9 | `wc -c` and `gzip -9c` after merging `main` on 2026-12-22. The brief quoted 214,555 B from an earlier build. |
+| `app.js` budget | 687,104 B (671 KiB) raw, so 219 B of headroom | `BUDGET` in `crates/priory-core/web/build.mjs` |
+| `app.css` | 113,518 B raw, 20,681 B gzip -9 | served beside the bundle by `serve.rs`, fonts excluded |
+| GitHub extension `dist/frame.js` | 275,026 B raw, 85,353 B gzip -9 | it imports `store.js`, `AskOption.jsx` and `Icon.jsx` from the web view |
 | Prototype, current components | JS 76,044 B gzip -9 | three screens only, so smaller than the real bundle |
 | Prototype, shadcn variant | JS 152,241 B gzip -9, CSS 10,736 B gzip -9 without its inlined fonts | the same three screens |
 | Slate, stock, against DESIGN.md's contrast pairs | 13 of 68 pairs fail | the prototype's contrast script; the five shipped themes fail 0 |
@@ -161,7 +162,7 @@ its specificity. `app.css` has no layer today, and it holds global element rules
 
 - `*, *::before, *::after { margin: 0; padding: 0; }` at line 16.
 - The `button` reset at line 19, which sets `border: 0` and `background: none`.
-- `input` at line 62 and `textarea` at line 348, which set the height, padding, border and radius.
+- `input` at line 62 and `textarea` at line 363, which set the height, padding, border and radius.
 
 Left unlayered, these rules would beat `tw:p-*`, `tw:m-*`, `tw:border` and `tw:h-*` on every
 copied shadcn control, and the controls would draw without their padding, edge or height. So
@@ -187,7 +188,8 @@ demo page, in Graphite light and dark, before and after the move, and they must 
 pixel.
 
 `adapters/github/frame.css` has the same kind of rules: the `*` reset at line 6 and the `button`,
-`textarea` and `input` rules at lines 9 to 11. It moves them into `@layer base` in the slice that
+`textarea` and `input` rules at lines 9 and 10. Its `:focus-visible` rule at line 11 stays
+outside any layer, as `app.css`'s does. It moves them into `@layer base` in the slice that
 gives the extension its own Tailwind build (section 6), checked with the extension's frames
 before and after.
 
@@ -370,16 +372,16 @@ file does today.
 
 | # | Slice | Packages it adds | `app.js` gzip growth, at most | CSS gzip growth, at most |
 | --- | --- | --- | --- | --- |
-| 0 | The abbot rail on dnd-kit | `@dnd-kit/react` | 37,000 B, the package less the hand-written drag it deletes | 1,000 B for dnd-kit's copied rules |
+| 0 | The abbot rail on dnd-kit | `@dnd-kit/react` | 37,000 B, the package and `HoldThenMove`, less the hand-written drag it deletes | 0 B: it copies no rules, and `app.css` loses the drag's rules |
 | 1 | Tooling and the generated variables | `tailwindcss`, `@tailwindcss/cli` (dev) | 0 B | 4,000 B for `dist/tw.css` and `shadcn.css` |
 | 2 | Slate as a theme | none | 500 B | 1,800 B for `themes.css` |
 | 3.1 | Leaf controls: Settings | `radix-ui`, `class-variance-authority`, `clsx`, `tailwind-merge` | 22,000 B | 3,000 B |
 | 3.2 to 3.8 | Leaf controls: the seven later pull requests | none | 2,000 B each, 14,000 B in all | 1,500 B each, less as `app.css` shrinks |
 | 4 | Every modal sheet on Dialog and Drawer | `vaul` | 21,000 B | 3,000 B, with vaul's copied rules |
 
-All slices together add at most 94,500 B: 214,026 B gzipped today becomes at most 308,526 B, and
+All slices together add at most 94,500 B: 215,113 B gzipped today becomes at most 309,613 B, and
 the ceiling is 312,000 B. In raw bytes, the packages add about 250,700 B, of which 115,976 B is
-`@dnd-kit/react`, so `BUDGET` in `build.mjs` rises from 668 KiB to about 945 KiB over the slices.
+`@dnd-kit/react`, so `BUDGET` in `build.mjs` rises from 671 KiB to about 945 KiB over the slices.
 The prototype grew 76,197 B with nearly the same packages: it had the `cn` helper and
 `lucide-react` in place of `clsx` and `tailwind-merge`.
 
@@ -390,21 +392,35 @@ then follow in order.
 
 The maintainer asked for `@dnd-kit/react` because the rail's drag does not feel smooth, and
 approved it at 36,718 B gzipped. The slice moves the rail in `RailAbbots.jsx` onto its sortable
-preset, `useSortable` inside a `DragDropProvider`, and deletes the hand-written drag: the press
-timer, the pointer capture, the `touchmove` guard, the drop slot math at the top of
-`RailAbbots.jsx`, `pressPhase` and `SLOP` in `abbots.js`, and the `.lifted`, `.drop-before` and
-`.drop-after` rules in `app.css`. `moveId`, `movedLine` and `stepOf` stay, since the keyboard
-reordering and its announcement use them. The order still saves through
+preset, `useSortable` inside a `DragDropProvider`, and deletes the hand-written drag: the pointer
+capture, the `touchmove` guard, the drop slot math at the top of `RailAbbots.jsx`, and the
+`.lifted`, `.drop-before` and `.drop-after` rules in `app.css`. `moveId`, `movedLine` and
+`stepOf` in `abbots.js` stay, since the keyboard reordering and its announcement use them.
+`pressPhase` and `SLOP` stay too, for the hold below. The order still saves through
 `useSaveOrder`, on each drop.
 
 What it keeps:
 
-- **The 150 ms hold.** The pointer sensor takes
-  `PointerActivationConstraints.Delay({ value: 150, tolerance: 5 })` for every pointer, as the
-  rail's `HOLD` does today. A quick swipe still scrolls the rail and moves nothing.
+- **The 150 ms hold, and a release that opens the abbot.** Today a press held 150 ms only arms
+  the drag, and the row lifts at the first move after that. A release with no move opens the
+  abbot, however long the press (DESIGN.md, Abbot panel). dnd-kit's `Delay` constraint is not
+  the same: it starts the drag when its timer fires, and dnd-kit then prevents the click, so a
+  long press with no move would open nothing. dnd-kit also activates on the first of several
+  constraints that fires, so `Delay` and `Distance` together cannot express "hold, then move".
+  The slice writes one constraint instead, `HoldThenMove`, a subclass of `ActivationConstraint`
+  from `@dnd-kit/abstract`. It records the press, arms after 150 ms, aborts on a move of more
+  than 5 px before it arms, so a quick swipe still scrolls the rail, and activates on the first
+  move of more than `SLOP` (4 px) after it arms. It reads the phases from `pressPhase` in
+  `abbots.js`, the logic the rail uses today. A release before that move starts no drag, so the
+  browser's click opens the abbot.
 - **Keyboard reordering.** Alt+Up and Alt+Down still move the focused abbot and save at once,
-  through the rail's own key handler. The slice leaves dnd-kit's keyboard sensor out, so Space and
-  Enter on a rail link still open the abbot.
+  through the rail's own key handler, and Escape still puts a lifted abbot back. The slice leaves
+  dnd-kit's keyboard sensor out, so Space and Enter on a rail link still open the abbot.
+- **The rail's own announcement.** The slice leaves out dnd-kit's `Accessibility` plugin. Its
+  default adds a description that tells a screen reader to press Space, which the rail does not
+  use with the keyboard sensor left out, and a second live region that announces raw ids. The
+  rail's live region keeps saying "NAME moved to position N of M." The slice passes
+  `plugins: (defaults) => defaults.filter((plugin) => plugin !== Accessibility)`.
 
 What it adds, which the hand-written drag lacks:
 
@@ -421,31 +437,72 @@ The slice changes DESIGN.md's Motion row for the rail to say the other rows slid
 Abbot panel text to drop the 2 px line. It starts from a design reviewed by a person, as every web
 view change does.
 
-**The content security policy.** dnd-kit writes two kinds of style:
+**The content security policy.** dnd-kit writes styles three ways:
 
 - It sets each dragged row's position through `element.style.setProperty`, with variables such
   as `--dnd-translate`, and slides rows with the Web Animations API. A script that writes
   `element.style` or calls `element.animate()` is not inline style under the policy, so
   `style-src 'self'` lets both through.
-- Its `StyleInjector` plugin inserts a `<style>` element at the top of `<head>`, with the rules
-  its Feedback and PreventSelection plugins register: `position: fixed` and the variables on
-  `[data-dnd-dragging]`, the placeholder rules, and `user-select: none` while a drag runs. The
-  policy blocks that element. Without those rules the lifted row would not follow the pointer.
-  dnd-kit's manager always adds `StyleInjector`, so no option turns it off, and its `nonce`
-  option would need a nonce in the policy.
+- For a shadow root, its `StyleInjector` plugin adds a constructed `CSSStyleSheet` to
+  `adoptedStyleSheets` (`@dnd-kit/dom`'s `index.js`, near line 523).
+- For the document, it prepends a `<style>` element to `<head>` instead (line 466 picks the
+  path). The policy blocks that element.
 
-The policy stays as it is. The slice copies the two rule sets from the pinned `@dnd-kit/dom` into
-`app.css`, under a comment that carries dnd-kit's MIT notice. Slice 0 comes before Tailwind, so
-`app.css` is where the view's own rules live then. A `pnpm patch` on `@dnd-kit/dom` turns the
-`<style>` insert into a no-op, so the console logs no blocked insert. A test compares the copied
-rules with the pinned package's own, so an upgrade cannot leave them stale. The patch is a change to
-a dependency, so it goes into the slice's pull request for the owner's approval with the package.
+The rules it registers matter only during a drag, and some would break the page if they stayed:
+`position: fixed` and the variables on `[data-dnd-dragging]` from the Feedback plugin,
+`* { user-select: none !important; }` from PreventSelection, and
+`* { cursor: grabbing !important; }` from Cursor. `StyleInjector` adds them when a drag starts and
+removes them when it ends. So the slice copies none of them into `app.css`: a copy would make all
+text unselectable and every cursor a grab, for good.
 
-The slice's tests in `RailAbbots.test.jsx` cover: a hold then a move reorders and saves; a quick
-swipe moves nothing; Alt+Up and Alt+Down reorder; and the moves take zero time under reduced
-motion. `scripts/demo/serve.sh` serves the real daemon with its policy, and the slice drags a row
-there with touch events at 390 px, as the prototype's touch check did, and checks the console for
-a policy error.
+The policy stays as it is. dnd-kit exports no option that sends the document down the
+constructed sheet path, and its manager always adds `StyleInjector`. So the slice adds the
+smallest `pnpm patch` on `@dnd-kit/dom`, two lines in `index.js`:
+
+1. Line 466 calls `injectAdoptedSheet_fn` for every root, the document included.
+2. The cleanup of an adopted sheet, near line 549, removes the sheet only for a shadow root whose
+   host is attached. The patch removes it for the document too. Without this line, the first drag
+   would leave `user-select: none` on the page for good.
+
+A constructed sheet comes after the document's own sheets in the cascade, so its `@layer dnd-kit`
+ranks above any layer that `app.css` declares. `app.css`'s class rules have no layer, so they
+still win, and the rail keeps them.
+
+A browser check against the real daemon confirmed the path. `scripts/demo/serve.sh` served the
+view with the daemon's own header, `default-src 'none'; script-src 'self'; style-src 'self'; ...`.
+In headless Chromium 159 on that page:
+
+- A `<style>` element prepended to `<head>` with `body { outline: 7px solid red !important; }`
+  did not apply. The body's outline stayed 3 px.
+- A constructed sheet added to `document.adoptedStyleSheets`, holding `body { letter-spacing: 2px
+  !important; }` and the same rule inside `@layer dnd-kit`, applied: 2 px, and the layered rule
+  applied too.
+- Taking the sheet out of `adoptedStyleSheets` returned the letter spacing to `normal`.
+- `element.style.setProperty("--dnd-probe", "5px")` applied.
+
+Firefox and Safari were not checked: `Document.adoptedStyleSheets` needs Firefox 101 and Safari
+16.4. Slice 0 checks both before it merges. If a browser blocks the constructed sheet, the
+fallback is scoped copies: each rule copied under a selector that matches only during a drag,
+such as `html:has([data-dnd-dragging]) *`, and never a bare `*`.
+
+**Tests.** `RailAbbots.test.jsx` draws with `renderToStaticMarkup`, and the package has no DOM
+library, so the interaction tests go in a demo browser check, `scripts/demo/rail.mjs`. It drives
+the page that `serve.sh` serves, through Playwright as `shoot.mjs` does, and adds no dependency.
+It checks:
+
+- A press held 300 ms and released with no move opens the abbot's page.
+- A press held 150 ms then moved lifts the row, the rows between slide aside, and the drop saves
+  the new order.
+- A quick swipe, a move within the first 150 ms, scrolls the rail and saves nothing.
+- Alt+Up and Alt+Down reorder, and Escape during a drag puts the row back.
+- Each of these with touch events at 390 px, and with a mouse at 1280 px.
+- With reduced motion emulated, the rows reach their places with no transition.
+- After a drop, `document.adoptedStyleSheets` is back to its length before the drag, and text on
+  the page can be selected again.
+- The console shows no policy error.
+
+A node test feeds `HoldThenMove` plain event objects with mocked timers, to check its phases
+without a browser. `RailAbbots.test.jsx` keeps its markup tests.
 
 ### Slice 1: tooling and the generated variables
 
@@ -462,8 +519,10 @@ a policy error.
 - Teach `scripts/demo/refresh.mjs`, `shoot.mjs` and `audit.mjs` to serve `dist/tw.css` from
   `$WEB`, beside `app.css` and `dist/app.js`. Without it, a check with `$WEB` set would draw the
   server's old `tw.css`.
-- Link `/tokens/shadcn.css` and `dist/tw.css` from Storybook's `.storybook/preview-head.html`,
-  beside the token links it already has.
+- Give Storybook both files. `/tokens/shadcn.css` is already served by the `design/tokens`
+  entry in `staticDirs` in `.storybook/main.js`, so `preview-head.html` links it beside the two
+  token links it has. `dist/tw.css` is not in any static folder, so `.storybook/preview.jsx`
+  imports it with `import "../dist/tw.css";`, which Storybook's Vite build loads.
 - Move `app.css`'s reset and element rules into `@layer base`, with screenshots before and after
   that match, as section 1 says.
 - Add `components.json`, set to the radix base, no TypeScript, the `tw` prefix and our paths.
@@ -525,10 +584,10 @@ Accessibility section asks for. Two limits on them:
 The slice moves every modal sheet in the view. Each is a native `<dialog>` opened with
 `showModal()` today:
 
-- the answer sheet, `Asks.jsx` line 628;
+- the answer sheet, `Asks.jsx` line 629;
 - Add, `AddSheet.jsx`;
 - the shortcuts sheet, `KeysSheet.jsx`;
-- the Desk's note sheet, `NoteSheet` in `Desk.jsx`, lines 309 to 336;
+- the Desk's note sheet, `NoteSheet` in `Desk.jsx`, lines 307 to 338;
 - the confirm sheet for "Take the keyboard", `TerminalPane.jsx` line 193.
 
 - Below 600 px, the answer sheet and Add rise from the bottom edge as a `vaul` Drawer. From 600 px,
@@ -549,8 +608,10 @@ The slice moves every modal sheet in the view. Each is a native `<dialog>` opene
 `role="dialog"` and `data-state="open"`, not a `<dialog>`, so that check would miss them, and keys
 such as 1 to 9 would act on the page behind an open sheet. Radix sets no `aria-modal`, so the
 check cannot key on it. Slice 4 changes the check to
-`dialog[open], [role="dialog"][data-state="open"]`. A test opens each of the five sheets, presses
-1, and expects the page behind to keep its state.
+`dialog[open], [role="dialog"][data-state="open"]`. The test goes in a demo browser check,
+`scripts/demo/sheets.mjs`, since the package has no DOM library: it opens each of the five sheets
+on the page `serve.sh` serves, presses 1, and expects the page behind to keep its state. The same
+check opens and closes each sheet with the daemon's policy in force.
 
 **The content security policy.** The daemon sends `style-src 'self'` (`serve.rs`, line 156), so
 the browser refuses any `<style>` element a script adds. Two of the new packages add one:
@@ -594,15 +655,15 @@ The abbot rail keeps its own markup and styles. Only its drag moves to dnd-kit, 
 
 | | Today | Prototype, shadcn | Ceiling after slice 4 |
 | --- | --- | --- | --- |
-| `app.js`, gzip -9 | 214,026 B | 152,241 B for three screens, +76,197 B over those screens today | 312,000 B |
-| `app.css` and `dist/tw.css`, gzip -9 | 20,453 B | 10,736 B for three screens | 35,000 B, falling as `app.css` loses each moved panel |
-| `frame.js`, raw | 274,522 B | not built | 302,080 B, the 295 KiB `BUDGET` in `adapters/github/build.mjs`, unchanged |
-| `frame.js`, gzip -9 | 85,220 B | not built | 87,000 B |
+| `app.js`, gzip -9 | 215,113 B | 152,241 B for three screens, +76,197 B over those screens today | 312,000 B |
+| `app.css` and `dist/tw.css`, gzip -9 | 20,681 B | 10,736 B for three screens | 35,000 B, falling as `app.css` loses each moved panel |
+| `frame.js`, raw | 275,026 B | not built | 302,080 B, the 295 KiB `BUDGET` in `adapters/github/build.mjs`, unchanged |
+| `frame.js`, gzip -9 | 85,353 B | not built | 87,000 B |
 
 `react-dom` was 206 KB minified in every prototype variant, so React itself does not change. The
 ceiling leaves about 20 KB above the weighed 77.3 KB of packages, `@dnd-kit/react` included, for
 each slice's own code. `frame.js` does not draw the rail, so slice 0 does not change it. The
-extension's budget leaves 27,558 B raw today, less than `tailwind-merge` alone (29,353 B raw).
+extension's budget leaves 27,054 B raw today, less than `tailwind-merge` alone (29,353 B raw).
 Section 6 keeps `frame.js` under it.
 
 ## 6. The GitHub extension
@@ -646,8 +707,18 @@ approved. No other package is added until the owner approves it.
 | `class-variance-authority` | Apache-2.0 | 0.7.1 | 2024-11-26 | no, slice 3 | The variant tables in shadcn's Button, Badge and Toggle. 535 B gzipped with `clsx`. |
 | `clsx` | MIT | 2.1.1 | 2024-04-23 | no, slice 3 | Joins class names in `cn()`. |
 | `tailwind-merge` | MIT | 3.7.3 | 2026-12-01 | no, slice 3 | Lets a caller's class override a component's own class in `cn()`. 8,946 B gzipped. |
-| `@dnd-kit/react` | MIT | 0.5.4 | 2026-12-12 | no, slice 0, approved | The abbot rail's drag: rows that make way, edge scrolling on touch, and a drop that settles every moved row. 36,718 B gzipped with its sortable entry. It brings `@dnd-kit/dom`, `@dnd-kit/abstract`, `@dnd-kit/state`, `@dnd-kit/geometry` and `@dnd-kit/collision`, all MIT and 0.5.4, and `tslib` (0BSD). It needs a `pnpm patch` on `@dnd-kit/dom` that removes its style insert (slice 0). |
+| `@dnd-kit/abstract` | MIT | 0.5.4 | 2026-12-12 | no, slice 0 | Already a dependency of `@dnd-kit/react`. `HoldThenMove` imports its `ActivationConstraint`, so the web view lists it directly, at the same version. |
+| `@dnd-kit/react` | MIT | 0.5.4 | 2026-12-12 | no, slice 0, approved | The abbot rail's drag: rows that make way, edge scrolling on touch, and a drop that settles every moved row. 36,718 B gzipped with its sortable entry. It brings `@dnd-kit/dom`, `@dnd-kit/abstract`, `@dnd-kit/state`, `@dnd-kit/geometry` and `@dnd-kit/collision`, all MIT and 0.5.4, and `tslib` (0BSD). It needs a `pnpm patch` on `@dnd-kit/dom` that sends its document styles through a constructed sheet (slice 0). |
 | `vaul` | MIT | 1.1.2 | 2024-12-14 | no, slice 4, only if the owner allows swipe to close | The phone drawer: drag to close, and a snap that follows the keyboard. It depends on `@radix-ui/react-dialog`. It needs a `pnpm patch` that removes its style insert (section 4). |
+
+Patches to approve. Each is a `pnpm patch`, recorded under `pnpm.patchedDependencies` in the
+root `package.json`, and pinned to the exact version it patches:
+
+| Package | Version | Slice | What the patch changes | Why |
+| --- | --- | --- | --- | --- |
+| `@dnd-kit/dom` | 0.5.4 | 0 | Two lines in `index.js`: `StyleInjector` adds a constructed sheet for the document too, and removes it again when the drag ends. | The policy blocks the `<style>` element it inserts for the document today. |
+| `vaul` | 1.1.2 | 4 | Removes the `__insertCSS` call that runs when the module loads. | The policy blocks its `<style>` element, and the rules move to `vendor/vaul.css`. |
+| `react-style-singleton` | the version Radix pins | 4, optional | Skips its `<style>` insert. | Only to silence the policy error the scroll lock logs. The slice can accept the error instead. |
 
 Considered and not proposed:
 
