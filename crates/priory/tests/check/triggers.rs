@@ -689,7 +689,7 @@ fn a_review_request_trigger_names_a_reviewer_and_no_repository() {
         outcome.stderr,
         "triggers/stray.toml:4: only a GitHub `pull_request.review_requested` trigger names a `reviewer`\n\
          triggers/wrong.toml:3: a `pull_request.review_requested` trigger needs `reviewer = \"<GitHub login>\"`\n\
-         triggers/wrong.toml:4: a `pull_request.review_requested` trigger takes no `repo`: its tasks work in the pull request's repository, keyed by it and the reviewer\n\
+         triggers/wrong.toml:4: a `pull_request.review_requested` trigger takes no `repo`: its tasks work in the pull request's repository, keyed by it and the reviewer; list repositories in `repos` to start tasks only there\n\
          triggers/wrong.toml:6: a `pull_request.review_requested` trigger takes no `key`: its tasks work in the pull request's repository, keyed by it and the reviewer\n"
     );
 }
@@ -701,14 +701,17 @@ fn a_review_request_trigger_names_its_teams_as_org_slash_team() {
     let stray = "source = \"github\"\nrepo = \"owner/name\"\non = \"issues.opened\"\nteams = [\"acme/core\"]\nworkflow = \"implement\"\n";
     let mut files = with("triggers/agent-label.toml", good);
     files.push(("triggers/wrong.toml", wrong));
+    let empty = "source = \"github\"\non = \"pull_request.review_requested\"\nreviewer = \"sam\"\nteams = []\nworkflow = \"implement\"\n";
     files.push(("triggers/stray.toml", stray));
+    files.push(("triggers/empty.toml", empty));
 
     let outcome = check(&factory("review-teams", &files));
 
     assert_eq!(outcome.code, 1);
     assert_eq!(
         outcome.stderr,
-        "triggers/stray.toml:4: only a GitHub `pull_request.review_requested` trigger names `teams`\n\
+        "triggers/empty.toml:4: `teams` is empty: list an `org/team`, or leave `teams` out for the reviewer's own requests\n\
+         triggers/stray.toml:4: only a GitHub `pull_request.review_requested` trigger names `teams`\n\
          triggers/wrong.toml:4: team `core` is not `org/team`, a GitHub organization and team slug\n\
          triggers/wrong.toml:4: team `acme/a+b` is not `org/team`, a GitHub organization and team slug\n"
     );

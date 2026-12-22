@@ -293,8 +293,11 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   naming the rule. See [tools.md](../daemon/tools.md#hand-an-ask-to-the-lead).
 - `priory deliver ASK (--retry | --clear)`: sends a failed answer delivery again, or clears it from
   the desk. See [asks.md](../daemon/asks.md).
-- `priory ask ID JSON`: stores an ask from a session Priory did not start. See
-  [tools.md](tools.md#asks-from-outside-priory).
+- `priory ask ID JSON [--link TITLE=URL]...`: stores an ask from a session Priory did not start.
+  Each `--link` adds a link after the ones `links` in `JSON` lists, split at the first `=`, its kind
+  inferred. It checks the links only against the secrets of the factory its own `PRIORY_FACTORY`
+  names, and warns on stderr when that names no factory that loads. See
+  [tools.md](tools.md#asks-from-outside-priory) and [Links](tools.md#links).
 - `priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION`: asks the investigator `AGENT` one
   question, waits for its report, and prints it. It exits 0 with the report, and 1 with the line
   that says why no report came. The investigator works in an empty folder of its own. Its task
@@ -492,10 +495,11 @@ See [Columns](#columns).
 
 ## Reports and measures
 
-- `priory report put TASK FILE|-`, `priory report show [TASK] [--json]`, `priory report list [--json]`:
-  stores a report a workflow wrote, prints the last one, or lists them. They include every runner's
-  reports, and `TASK` is `<runner>:<number>` for another runner's. See
-  [reports.md](../daemon/reports.md).
+- `priory report put TASK FILE|- [--link TITLE=URL]...`, `priory report show [TASK] [--json]`,
+  `priory report list [--json]`: stores a report a workflow wrote, prints the last one, or lists
+  them. They include every runner's reports, and `TASK` is `<runner>:<number>` for another
+  runner's. Each `--link` adds a link to the report's `links`, checked and warned on as
+  `priory ask` does (see [Links](tools.md#links)). See [reports.md](../daemon/reports.md).
 - `priory report pick PICK OPTION --expected REVISION [--task TASK]`,
   `priory report comment ROW --expected REVISION TEXT [--task TASK]`,
   `priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT) [--task TASK]`: picks an

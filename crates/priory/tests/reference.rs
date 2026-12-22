@@ -186,9 +186,29 @@ fn the_config_schemas_accept_the_values_the_loader_accepts() {
             format!("+++\ndescription = \"d\"\nharness = \"codex\"\nmemory = \"{value}\"\n+++\n");
         ("agents/edge/agent.md", "agent", text)
     });
+    let review = "source = \"github\"\non = \"pull_request.review_requested\"\nreviewer = \"sam\"\nworkflow = \"implement\"\n";
+    let scopes = [
+        ("repos", "acme/widgets"),
+        ("repos", "acme/.github"),
+        ("repos", "acme/..x"),
+        ("repos", "acme/."),
+        ("repos", "acme/.."),
+        ("repos", "acme/-x"),
+        ("repos", "-acme/x"),
+        ("repos", "acme"),
+        ("teams", "acme/core"),
+        ("teams", "acme/core_team"),
+        ("teams", "acme/-core"),
+        ("teams", "acme/co.re"),
+        ("teams", "acme"),
+    ]
+    .map(|(key, value)| {
+        let text = format!("{review}{key} = [\"{value}\"]\n");
+        ("triggers/edge.toml", "trigger", text)
+    });
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("reference-edge");
     let mut disagree = Vec::new();
-    for (file, schema, text) in cases.into_iter().chain(shares).chain(sizes) {
+    for (file, schema, text) in cases.into_iter().chain(scopes).chain(shares).chain(sizes) {
         example_factory(&dir);
         fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
         fs::write(dir.join(file), &text).unwrap();

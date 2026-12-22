@@ -321,3 +321,57 @@ fn a_review_request_trigger_with_repos_starts_tasks_only_in_those_repositories()
         .count();
     assert_eq!(requests, 4);
 }
+
+#[test]
+fn a_team_review_request_outside_the_triggers_repos_starts_no_task() {
+    let setup = Setup::new("review-team-repos", &[]);
+    fs::remove_file(setup.dir.join("factory/triggers/agent-label.toml")).unwrap();
+    write(
+        &setup.dir.join("factory/triggers/review.toml"),
+        &format!("{REVIEW_TRIGGER}teams = [\"acme/core\"]\nrepos = [\"acme/widgets\"]\n"),
+    );
+    let team = "search/issues?q=is%3Apr+is%3Aopen+team-review-requested%3Aacme%2Fcore&per_page=100";
+    let page = |pulls: &[(&str, u64)]| {
+        let items: Vec<_> = pulls
+            .iter()
+            .map(|(repo, number)| {
+                json!({
+                    "number": number,
+                    "title": "Tidy the parser",
+                    "html_url": format!("https://github.com/{repo}/pull/{number}"),
+                    "repository_url": format!("https://api.github.com/repos/{repo}"),
+                    "user": { "login": "alice" },
+                })
+            })
+            .collect();
+        json!({ "total_count": items.len(), "incomplete_results": false, "items": items })
+    };
+    let reviews =
+        json!({ "data": { "repository": { "pullRequest": { "reviews": { "nodes": [] } } } } });
+    setup.answer(&[
+        (team, page(&[])),
+        (REVIEW_SEARCH, page(&[])),
+        ("graphql", reviews.clone()),
+    ]);
+    succeeded(&setup.intake());
+    setup.answer(&[
+        (team, page(&[("other/thing", 2), ("acme/widgets", 1)])),
+        (REVIEW_SEARCH, page(&[])),
+        ("graphql", reviews),
+    ]);
+
+    succeeded(&setup.intake());
+
+    let published = setup.published();
+    let tasks: Vec<_> = published
+        .iter()
+        .filter(|stored| stored.message.kind == "factory.task.requested")
+        .map(|stored| stored.message.data["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(tasks, ["github:acme/widgets:pulls/1:review:sam"]);
+    let requests = published
+        .iter()
+        .filter(|stored| stored.message.kind == "github.pull_request.review_requested")
+        .count();
+    assert_eq!(requests, 2);
+}
