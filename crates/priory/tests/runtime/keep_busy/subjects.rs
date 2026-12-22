@@ -225,7 +225,7 @@ fn a_trigger_request_in_another_workflow_runs_after_a_done_task_of_its_issue() {
 }
 
 #[test]
-fn a_cli_follow_up_in_another_workflow_about_an_active_issue_starts_its_own_task() {
+fn a_cli_follow_up_in_another_workflow_about_an_active_issue_starts_its_own_task_alongside() {
     let mut setup = Setup::pooled("subject-follow-up");
     with_rebase(&setup);
     let held = json!({ "hold": { "reason": "waits for a person" } });
@@ -237,7 +237,7 @@ fn a_cli_follow_up_in_another_workflow_about_an_active_issue_starts_its_own_task
         &setup,
         "rebase",
         "ENG-5-rebase",
-        &["--issue", "ENG-5", "--hold", "waits"],
+        &["--issue", "ENG-5", "--alongside", "--hold", "waits"],
         "Rebase it",
     );
 

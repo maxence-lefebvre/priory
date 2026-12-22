@@ -91,6 +91,9 @@ pub struct Request {
     /// Starts a fresh task even when the last task of its subject ended done.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     again: bool,
+    /// Starts the task even while an active task of another workflow holds its subject.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    alongside: bool,
     /// The tracker items its key or `issue` names, once resolved against the factory.
     #[serde(skip)]
     subjects: Vec<String>,
@@ -102,7 +105,7 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
     let (mut reason, mut until, mut if_closed) = (None, None, None);
     let (mut after, mut merge, mut relates) = (vec![], vec![], vec![]);
     let mut labels = vec![];
-    let (mut blockers, mut again) = (false, false);
+    let (mut blockers, mut again, mut alongside) = (false, false, false);
     let mut positional = vec![];
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -147,6 +150,10 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
                 again = true;
                 continue;
             }
+            "--alongside" => {
+                alongside = true;
+                continue;
+            }
             _ => {
                 positional.push(arg);
                 continue;
@@ -186,6 +193,7 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
         batch: None,
         session: None,
         again,
+        alongside,
         subjects: Vec::new(),
     };
     Some((dir, request))
@@ -241,15 +249,22 @@ pub struct Add {
     /// The task's labels, each `key=value`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<String>,
+    /// Starts the task even while an active task of another workflow holds its subject.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alongside: bool,
 }
 
 pub fn parse_add(args: Vec<String>) -> Option<(PathBuf, Add)> {
     let (mut workflow, mut band, mut lane, mut repo) = (None, None, None, None);
     let (mut positional, mut relates, mut labels) = (vec![], vec![], vec![]);
-    let (mut intervention, mut auto_answer) = (None, None);
+    let (mut intervention, mut auto_answer, mut alongside) = (None, None, false);
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let flag = match arg.as_str() {
+            "--alongside" => {
+                alongside = true;
+                continue;
+            }
             "--intervention" => &mut intervention,
             "--auto-answer" => &mut auto_answer,
             "--" => {
@@ -287,6 +302,7 @@ pub fn parse_add(args: Vec<String>) -> Option<(PathBuf, Add)> {
         session: None,
         auto_answer: auto_answer_of(auto_answer)?,
         labels,
+        alongside,
     };
     Some((dir, add))
 }
@@ -615,6 +631,7 @@ pub fn add_batch(factory: &Factory, batch: &Batch) -> Result<String, Refused> {
         session: None,
         auto_answer: None,
         labels: Vec::new(),
+        alongside: false,
     };
     let mut request = quick(factory, &add, repo)?;
     request.batch = Some(crate::events::BatchRequest {
@@ -741,6 +758,7 @@ fn quick(factory: &Factory, add: &Add, repo: Option<String>) -> Result<Request, 
         batch: None,
         session: add.session.clone(),
         again: false,
+        alongside: add.alongside,
         subjects: Vec::new(),
     };
     check(factory, &request)?;
@@ -924,6 +942,27 @@ impl Request {
         }
     }
 
+    /// What a person who runs the request learns before it publishes: its task key, workflow and
+    /// the tracker items it is about, and whether it starts alongside another workflow's task.
+    pub fn about(&self, factory: &Factory) -> About {
+        let key = self.task_key();
+        About {
+            subjects: self.resolved(factory).subjects_under(&key),
+            key,
+            workflow: self.workflow.clone(),
+            alongside: self.alongside,
+        }
+    }
+
+    /// The tracker items the request is about under the task key `key`.
+    fn subjects_under(&self, key: &str) -> Vec<String> {
+        let mut subjects = self.subjects.clone();
+        subjects.extend(crate::subjects::of_key(key));
+        subjects.sort();
+        subjects.dedup();
+        subjects
+    }
+
     /// The new task's key: the given key when it names a GitHub issue or pull request, so the task
     /// subscribes to it, else `cli:` and the given key without a `cli:` of its own.
     pub fn task_key(&self) -> String {
@@ -966,6 +1005,30 @@ impl Request {
             self.text
         )
     }
+}
+
+/// A request's task key, workflow and tracker items, and whether it passed `--alongside`.
+pub struct About {
+    pub key: String,
+    pub workflow: String,
+    pub subjects: Vec<String>,
+    pub alongside: bool,
+}
+
+/// What `priory add` would request, when its text links one tracker item: `None` otherwise, or
+/// when the request does not hold, which publishing then reports.
+pub fn add_about(factory: &Factory, add: &Add) -> Option<About> {
+    let (keys, repos) = linked(factory, &add.text);
+    let [key] = &keys[..] else {
+        return None;
+    };
+    let request = quick(factory, add, repos.into_iter().next()).ok()?;
+    Some(About {
+        subjects: request.subjects_under(key),
+        key: key.clone(),
+        workflow: request.workflow,
+        alongside: add.alongside,
+    })
 }
 
 /// Why `factory` refuses `request`, if it does.
@@ -1055,6 +1118,7 @@ pub fn adopt(
         batch: None,
         session: None,
         again: false,
+        alongside: false,
         subjects: Vec::new(),
     };
     run(factory, &request, None)?;
@@ -1164,15 +1228,15 @@ fn task(request: &Request, key: &str, source: &Message) -> Message {
     if let Some(session) = &request.session {
         data["session"] = json!(session);
     }
-    let mut subjects = request.subjects.clone();
-    subjects.extend(crate::subjects::of_key(key));
-    subjects.sort();
-    subjects.dedup();
+    let subjects = request.subjects_under(key);
     if !subjects.is_empty() {
         data["subjects"] = json!(subjects);
     }
     if request.again {
         data["again"] = json!(true);
+    }
+    if request.alongside {
+        data["alongside"] = json!(true);
     }
     Message::new(TASK_REQUESTED, data)
         .id(task_id(source))
