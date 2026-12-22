@@ -91,7 +91,8 @@ fn a_request_that_claims_a_runs_session_outside_its_pane_is_refused() {
 
     assert!(!claimed.status.success(), "{claimed:?}");
     assert!(
-        stderr(&claimed).contains("request refused: it comes from inside a run"),
+        stderr(&claimed).contains("request refused: process ")
+            && stderr(&claimed).contains("sets PRIORY_SESSION outside a pane"),
         "{}",
         stderr(&claimed)
     );
