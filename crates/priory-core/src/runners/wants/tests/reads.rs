@@ -162,3 +162,31 @@ fn runners_shows_the_room_as_unknown_on_a_view_only_machine_and_in_a_factory_of_
     assert_eq!(listed["unknown"], "a factory of one runner sends no wants");
     assert_eq!(listed["runners"][0]["room"], Value::Null);
 }
+
+#[test]
+fn runners_counts_ages_from_now_while_the_daemon_runs_cut_off_from_the_log() {
+    let mut fixture = Fixture::new();
+    fixture.read(&want("a", 0));
+    fixture.read(&alive("b", 60, json!({})));
+    fixture
+        .db
+        .execute(
+            "INSERT INTO log_link (id, since, error) VALUES (1, '2026-12-22T10:01:00Z', 'down')",
+            [],
+        )
+        .unwrap();
+    let cut = Here {
+        runner: Some("b"),
+        daemon: true,
+        now: at(8 * 3600),
+    };
+
+    let row = fixture.listed_on("a", &cut);
+
+    assert_eq!(row["room"], false);
+    assert_eq!(row["want"]["age_seconds"], 8 * 3600);
+    assert_eq!(
+        fixture.listed_on("b", &cut)["alive_age_seconds"],
+        8 * 3600 - 60
+    );
+}

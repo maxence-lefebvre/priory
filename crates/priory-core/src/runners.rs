@@ -2052,9 +2052,11 @@ pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
             .map(|(id, _)| *id)
     };
     let fresh_want = newest(WANTED).filter(|id| {
-        queued
-            .iter()
-            .any(|(at, message)| at == id && now.duration_since(message.time) < wants::LIFE)
+        queued.iter().any(|(at, message)| {
+            // A want dated ahead of now comes from a clock that stepped back, and says nothing.
+            let age = now.duration_since(message.time);
+            at == id && age >= SignedDuration::ZERO && age < wants::LIFE
+        })
     });
     db.execute(
         "DELETE FROM sends WHERE id < ?1 AND json_extract(message, '$.type') = ?2",

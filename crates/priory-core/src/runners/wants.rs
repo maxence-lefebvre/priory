@@ -37,11 +37,13 @@ pub(crate) struct Now<'a> {
 
 impl Wanting {
     /// Whether a want may go out at `at`: the factory has several runners, the last want is `RENEW`
-    /// old, and the checks did not fail in the last `RETRY`.
+    /// old, and the checks did not fail in the last `RETRY`. A time later than `at` means the clock
+    /// stepped back, so it holds nothing back.
     pub(crate) fn due(&self, factory: &Factory, at: Timestamp) -> bool {
+        let past = |since: Timestamp, wait: SignedDuration| since > at || at >= since + wait;
         factory.runners.len() > 1
-            && self.last.is_none_or(|last| at >= last + RENEW)
-            && self.failed.is_none_or(|failed| at >= failed + RETRY)
+            && self.last.is_none_or(|last| past(last, RENEW))
+            && self.failed.is_none_or(|failed| past(failed, RETRY))
     }
 
     /// Queues a want for `me` when the queue started nothing, no task waits for room, the default
@@ -63,8 +65,9 @@ impl Wanting {
             self.failed = Some(at);
             return Ok(false);
         };
-        let slot = at.as_second().div_euclid(RENEW.as_secs());
-        let id = uuid::Uuid::new_v5(&super::IDS, format!("want/{me}/{slot}").as_bytes());
+        // Named by the second, so a daemon that restarts sends a want the log keeps.
+        let second = at.as_second();
+        let id = uuid::Uuid::new_v5(&super::IDS, format!("want/{me}/{second}").as_bytes());
         let data = json!({
             "runner": me,
             "want": id.to_string(),
@@ -75,7 +78,7 @@ impl Wanting {
         let tx = db.transaction()?;
         send(
             &tx,
-            &stamped(WANTED, data, &format!("wanted/{me}/{slot}"))
+            &stamped(WANTED, data, &format!("wanted/{me}/{second}"))
                 .subject(me)
                 .time(at),
         )?;
@@ -292,12 +295,15 @@ fn unknown(factory: &Factory, here: &Here) -> Option<&'static str> {
 }
 
 /// Every runner file's lease, features and newest want, for `priory runners`. Ages count from log
-/// time, the newest alive message this machine read, while its daemon runs, and from now while it
-/// is stopped. A want `LIFE` old or older reads as no room. `room` is null where this machine cannot
+/// time, the newest alive message this machine read, while its daemon runs and reaches the log, and
+/// from now otherwise: log time stops while the log is cut. A want `LIFE` old or older reads as no room. `room` is null where this machine cannot
 /// tell, with the reason in `unknown`.
 pub fn listing(db: &Connection, factory: &Factory, here: &Here) -> rusqlite::Result<Value> {
     let log: Option<i64> = db.query_row("SELECT max(alive) FROM leases", [], |row| row.get(0))?;
-    let now = match here.daemon {
+    let cut: bool = db.query_row("SELECT EXISTS (SELECT 1 FROM log_link)", [], |row| {
+        row.get(0)
+    })?;
+    let now = match here.daemon && !cut {
         true => log,
         false => Some(here.now.as_second()),
     };

@@ -630,7 +630,8 @@ the newest, and none when that one is 3 minutes old or older.
 Every other runner keeps only each runner's newest want, in one row that each later want replaces.
 It writes no inbox row for a want, and no want reaches a task, a trigger or an agent. A view-only
 machine drops wants. A build older than wants records each one as an `ignored` inbox row, which its
-prune never deletes. Once that machine upgrades, its hourly prune deletes them.
+prune never deletes. Once a runner upgrades, its hourly prune deletes them. A view-only machine
+does not prune them, so its old rows stay.
 
 A want counts while it is less than 3 minutes old in log time, which is the newest alive message
 this machine read. The life is longer than the 2 minutes between wants, so a runner whose room holds
@@ -644,8 +645,9 @@ and a message without the list names none.
 
 `priory runners` shows each runner's last alive message, its features, its room from its newest
 want, and the want's age, in tab-separated columns. Ages count from log time while this machine's
-daemon runs, and from now while it is stopped. A view-only machine and a factory of one runner keep
-no wants, so they show every room as `unknown`. A listing looks like this:
+daemon runs and reaches the log, and from now while the daemon is stopped or cut off, since log
+time stops moving then. A view-only machine and a factory of one runner keep no wants, so they show
+every room as `unknown`. A listing looks like this:
 
 ```text
 runner  alive  features  room  full

@@ -410,4 +410,48 @@ fn a_runner_back_from_an_8_hour_cut_publishes_its_newest_want_only_and_a_stale_o
     assert_eq!(published(&db), [(ALIVE.to_owned(), Value::Null)]);
 }
 
+#[test]
+fn a_daemon_that_restarts_within_2_minutes_sends_a_want_the_log_keeps() {
+    let mut fixture = Fixture::new();
+
+    assert!(fixture.tick(&mut Wanting::default(), 0, &[]));
+    assert!(fixture.tick(&mut Wanting::default(), 60, &[]));
+
+    let sent = fixture.wants_sent();
+    assert_eq!(sent.len(), 2);
+    assert_ne!(sent[0]["id"], sent[1]["id"]);
+    assert_ne!(sent[0]["data"]["want"], sent[1]["data"]["want"]);
+}
+
+#[test]
+fn a_clock_that_steps_back_holds_no_want_back() {
+    let mut fixture = Fixture::new();
+    let mut wanting = Wanting::default();
+    assert!(fixture.tick(&mut wanting, 600, &[]));
+
+    assert!(wanting.due(&fixture.factory, at(0)));
+
+    let mut failing = Wanting::default();
+    assert!(!fixture.tick(&mut failing, 600, &[("memory", 1)]));
+    assert!(failing.due(&fixture.factory, at(0)));
+}
+
+#[test]
+fn a_want_dated_ahead_of_now_is_not_published() {
+    use crate::runners::{flush, send, stamped};
+    let db = crate::state::memory();
+    let ahead = Timestamp::now() + SignedDuration::from_secs(60);
+    let data = json!({ "runner": "b", "want": "ahead" });
+    send(&db, &stamped(WANTED, data, "wanted/b/ahead").time(ahead)).unwrap();
+
+    let log = crate::runners::tests::Published::default();
+    flush(&db, &log).unwrap();
+
+    assert!(log.0.borrow().is_empty());
+    let left: i64 = db
+        .query_row("SELECT count(*) FROM sends", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
 mod reads;
