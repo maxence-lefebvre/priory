@@ -371,39 +371,46 @@ fn prepared(
     }
     let prepared = match adder {
         Adder::Person => request::prepare(factory, add, false, None),
-        Adder::Unread | Adder::Run { abbot: None, .. } => {
-            request::prepare(factory, add, true, None)
-        }
-        // The relation tells the wake's later alerts that this worker is still on it.
+        Adder::Unread => request::prepare(factory, add, true, None),
         Adder::Run {
             task,
-            abbot: Some(abbot),
+            abbot,
             project,
-        } => {
-            if let Some(retired) = crate::abbots::states::worker_refused(db, &abbot, task)? {
-                return Ok(Err(format!("add refused: {retired}")));
-            }
-            let mut worker = add.clone();
-            worker.relates.push(request::Relation {
-                kind: "relates".to_owned(),
-                task,
-            });
-            // A project's worker counts against the project's `workers`, and its own wakes see it.
-            let label = priory_factory::abbots::projects::LABEL;
-            worker
-                .labels
-                .retain(|flag| !flag.starts_with(&format!("{label}=")));
-            if let Some(project) = project {
-                let at = (abbot.as_str(), project.as_str());
-                if let Some(full) = crate::abbots::projects::adds_refused(db, factory, at, task)? {
-                    return Ok(Err(format!("add refused: {full}")));
-                }
-                worker.labels.push(format!("{label}={project}"));
-            }
-            request::prepare(factory, &worker, true, Some(&abbot))
-        }
+        } => match worker_of(db, factory, task, abbot, project, "add")? {
+            Ok(worker) => request::prepare(factory, add, true, worker.as_ref()),
+            Err(refused) => return Ok(Err(refused)),
+        },
     };
     Ok(prepared.map_err(|refused| refused.to_string()))
+}
+
+/// The worker that a run of task `task` starts when an abbot's wake runs it, or why the abbot's
+/// state or its project's `workers` refuses the `verb` line. None for any other run.
+fn worker_of(
+    db: &Connection,
+    factory: &Factory,
+    task: i64,
+    abbot: Option<String>,
+    project: Option<String>,
+    verb: &str,
+) -> Result<Result<Option<request::Worker>, String>, Error> {
+    let Some(abbot) = abbot else {
+        return Ok(Ok(None));
+    };
+    if let Some(retired) = crate::abbots::states::worker_refused(db, &abbot, task)? {
+        return Ok(Err(format!("{verb} refused: {retired}")));
+    }
+    if let Some(project) = &project {
+        let at = (abbot.as_str(), project.as_str());
+        if let Some(full) = crate::abbots::projects::adds_refused(db, factory, at, task)? {
+            return Ok(Err(format!("{verb} refused: {full}")));
+        }
+    }
+    Ok(Ok(Some(request::Worker {
+        abbot,
+        task,
+        project,
+    })))
 }
 
 /// A run's `request` line checked as `priory request` checks it, or why it is refused: only a run
@@ -414,7 +421,12 @@ fn run_request(
     adder: Adder,
     factory: &Factory,
 ) -> Result<Result<Prepared, String>, Error> {
-    let Adder::Run { task, .. } = adder else {
+    let Adder::Run {
+        task,
+        abbot,
+        project,
+    } = adder
+    else {
         return Ok(Err(
             "request refused: only a run sends it; outside a run, priory request publishes with the log's connection string".to_owned(),
         ));
@@ -437,7 +449,12 @@ fn run_request(
     if let Some(held) = crate::subjects::held_elsewhere(db, &request.about(factory))? {
         return Ok(Err(held));
     }
-    let prepared = request::prepare_request(factory, request, task, line.person.as_deref());
+    let worker = match worker_of(db, factory, task, abbot, project, "request")? {
+        Ok(worker) => worker,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let person = line.person.as_deref();
+    let prepared = request::prepare_request(factory, request, task, person, worker.as_ref());
     Ok(prepared.map_err(|refused| refused.to_string()))
 }
 

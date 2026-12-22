@@ -79,11 +79,19 @@ socket. The daemon finds the run from the process that sent it, checks the reque
 does, then publishes it on the log. A request refuses with `request refused: ...` in these cases:
 
 - It comes from a process outside every run's pane, so the daemon cannot tell which run sent it.
+- Off Linux, the daemon cannot read which process sent it, so it refuses every request from a run.
 - It names a factory folder other than the daemon's own.
 - An active task of another workflow holds its issue, and it does not pass `--alongside`.
+- It parks its task, which no flag of `priory request` does.
+- A run of an abbot's wake breaks the abbot's worker rules, as `priory add` would (see
+  [abbots.md](../reference/abbots.md#wakes)).
 
-The request's source event names the run's task as `task`. On a herdr-bus log, a run's
-`priory request` publishes directly, as a person's does.
+A run of an abbot's wake starts a worker, as its `priory add` does. The worker carries the
+abbot's label and the wake's project label, and relates to the wake's task.
+
+The daemon stamps the source event's `task` with the run's task, which it reads from the process
+that sent the line. The event's `person` is the `$USER` of the run's process, which the CLI sends.
+On a herdr-bus log, a run's `priory request` publishes directly, as a person's does.
 
 ## Recipes
 

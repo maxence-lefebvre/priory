@@ -337,34 +337,67 @@ impl std::fmt::Display for Refused {
 /// Publishes `add` as a request, with the factory's defaults for what it leaves unset, under the
 /// next free key of the day, `cli:<YYYY-MM-DD>-<n>`, and returns that key.
 pub fn add(factory: &Factory, add: &Add) -> Result<String, Refused> {
-    added(factory, add, false, None).map(|published| published.key)
+    added(factory, add, false).map(|published| published.key)
 }
 
 /// As `add`, once the `pre` script of `triggers/cli.toml`, if any, let the request through.
 pub fn add_screened(factory: &Factory, add: &Add) -> Result<Published, Refused> {
-    added(factory, add, true, None)
+    added(factory, add, true)
 }
 
-/// Why the abbot `id` may not start `request` as its worker, if it may not.
-fn worker(factory: &Factory, add: &Add, request: &Request, id: &str) -> Result<(), String> {
+/// The worker that a run of task `task`, of a wake of the abbot `abbot`, starts, in the abbot's
+/// project `project` when the wake's task carries one.
+pub struct Worker {
+    pub abbot: String,
+    pub task: i64,
+    pub project: Option<String>,
+}
+
+impl Worker {
+    /// Makes `request` this worker's, once the abbot's rules allow it: `answers` says whether it
+    /// sets `--intervention` or `--auto-answer`. The worker relates to the run's task, so the
+    /// wake's later alerts see it still on it, and carries the abbot's label and only the wake's
+    /// project label, so it counts against the project's `workers`.
+    fn apply(&self, factory: &Factory, request: &mut Request, answers: bool) -> Result<(), String> {
+        worker(factory, answers, &request.workflow, &self.abbot)?;
+        request.relates.push(Relation {
+            kind: "relates".to_owned(),
+            task: self.task,
+        });
+        let project = priory_factory::abbots::projects::LABEL;
+        request
+            .labels
+            .retain(|flag| !flag.starts_with(&format!("{project}=")));
+        if let Some(name) = &self.project {
+            request.labels.push(format!("{project}={name}"));
+        }
+        request
+            .labels
+            .push(format!("{}={}", priory_factory::abbots::LABEL, self.abbot));
+        Ok(())
+    }
+}
+
+/// Why the abbot `id` may not start a worker of `workflow`, if it may not; `answers` says whether
+/// the request sets `--intervention` or `--auto-answer`.
+fn worker(factory: &Factory, answers: bool, workflow: &str, id: &str) -> Result<(), String> {
     let Some(abbot) = factory.abbots.get(id) else {
         return Err(format!(
             "this run's task belongs to the abbot {id}, which the factory no longer has"
         ));
     };
-    if add.intervention.is_some() || add.auto_answer.is_some() {
+    if answers {
         return Err(format!(
             "a worker of the abbot {id} takes no --intervention or --auto-answer: its asks reach the person"
         ));
     }
-    if !abbot.value.workflows.contains(&request.workflow) {
+    if !abbot.value.workflows.iter().any(|name| name == workflow) {
         let listed = match abbot.value.workflows.as_slice() {
             [] => "none".to_owned(),
             names => names.join(", "),
         };
         return Err(format!(
-            "the abbot {id} starts workers only with its `workflows` ({listed}), not {}",
-            request.workflow
+            "the abbot {id} starts workers only with its `workflows` ({listed}), not {workflow}"
         ));
     }
     Ok(())
@@ -388,13 +421,8 @@ fn held(task: &Message) -> Option<String> {
     ))
 }
 
-fn added(
-    factory: &Factory,
-    add: &Add,
-    screened: bool,
-    abbot: Option<&str>,
-) -> Result<Published, Refused> {
-    prepare(factory, add, screened, abbot)?.publish(&Cancel::default())
+fn added(factory: &Factory, add: &Add, screened: bool) -> Result<Published, Refused> {
+    prepare(factory, add, screened, None)?.publish(&Cancel::default())
 }
 
 /// A request that passed every check, with the `pre` script that still screens it. It holds no
@@ -421,14 +449,13 @@ enum Publish {
 }
 
 /// Checks `add` as `add_screened` does when `screened`, and runs no script: `Prepared::publish`
-/// runs the `pre` script and publishes. A worker that a wake of the abbot `abbot` starts carries
-/// the label `abbot=<abbot>`, and takes only a workflow of the abbot's `workflows`, with no
-/// `--intervention` or `--auto-answer`.
+/// runs the `pre` script and publishes. A `worker` takes only a workflow of its abbot's
+/// `workflows`, with no `--intervention` or `--auto-answer` (see `Worker::apply`).
 pub fn prepare(
     factory: &Factory,
     add: &Add,
     screened: bool,
-    abbot: Option<&str>,
+    worker: Option<&Worker>,
 ) -> Result<Prepared, Refused> {
     let (keys, repos) = linked(factory, &add.text);
     let repo = match &repos[..] {
@@ -437,11 +464,9 @@ pub fn prepare(
     };
     person_labels(&add.labels)?;
     let mut request = quick(factory, add, repo)?;
-    if let Some(abbot) = abbot {
-        worker(factory, add, &request, abbot)?;
-        request
-            .labels
-            .push(format!("{}={abbot}", priory_factory::abbots::LABEL));
+    if let Some(worker) = worker {
+        let answers = add.intervention.is_some() || add.auto_answer.is_some();
+        worker.apply(factory, &mut request, answers)?;
     }
     Ok(Prepared {
         publish: Publish::Quick {
@@ -455,15 +480,29 @@ pub fn prepare(
 }
 
 /// Checks `request` as `priory request` does, for the daemon to publish on behalf of a run of task
-/// `task`: the source event names that task, and `person`, the `$USER` the run's CLI sent.
+/// `task`: the source event names that task, and `person`, the `$USER` the run's CLI sent. A run
+/// of an abbot's wake starts its `worker`, as `prepare` does, and no request parks a task.
 pub fn prepare_request(
     factory: &Factory,
     request: &Request,
     task: i64,
     person: Option<&str>,
+    worker: Option<&Worker>,
 ) -> Result<Prepared, Refused> {
+    if request.hold.as_ref().is_some_and(|hold| hold.parked) {
+        return Err(
+            "a request parks no task: no flag of priory request sets `parked`"
+                .to_owned()
+                .into(),
+        );
+    }
     person_labels(&request.labels)?;
-    check(factory, request)?;
+    let mut request = request.clone();
+    if let Some(worker) = worker {
+        let answers = request.intervention.is_some() || request.auto_answer.is_some();
+        worker.apply(factory, &mut request, answers)?;
+    }
+    check(factory, &request)?;
     let request = request.resolved(factory);
     let (key, mut source) = sourced(&request, None);
     source.data["person"] = json!(person);
@@ -1427,6 +1466,27 @@ mod tests {
 
             assert_eq!(request.task_key(), "cli:OPS-12", "{key}");
         }
+    }
+
+    #[test]
+    fn a_runs_request_that_parks_its_task_is_refused() {
+        // A run can write the socket line itself, with a field no flag of `priory request` sets.
+        let request: Request = serde_json::from_value(json!({
+            "workflow": "w", "key": "parked", "text": "Park it.",
+            "hold": { "reason": "parked", "parked": true },
+        }))
+        .unwrap();
+        let (factory, _) = factory::load(std::path::Path::new("/nonexistent-factory"));
+
+        let refused = match prepare_request(&factory, &request, 1, None, None) {
+            Ok(_) => panic!("a parked request was prepared"),
+            Err(refused) => refused.to_string(),
+        };
+
+        assert_eq!(
+            refused,
+            "a request parks no task: no flag of priory request sets `parked`"
+        );
     }
 
     #[test]

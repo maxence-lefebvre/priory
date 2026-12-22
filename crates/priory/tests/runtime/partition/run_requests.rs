@@ -1,5 +1,5 @@
 //! A run's `priory request` on a Postgres log: the run starts without the log's connection string,
-//! so its daemon publishes the request for it (docs/daemon/sessions.md).
+//! so its daemon publishes the request for it (docs/daemon/runs.md).
 
 use super::*;
 
@@ -52,6 +52,67 @@ fn a_runs_request_without_the_logs_url_lands_on_the_log_and_starts_a_task() {
     assert_eq!(tasks.len(), 2);
     let source = json!({ "task": task.parse::<i64>().unwrap() });
     database.logged(&setup, "priory.task.requested.cli", source);
+}
+
+#[test]
+fn an_abbot_wakes_request_starts_a_worker_under_the_abbots_rules() {
+    let Some(database) = Database::new("run_request_abbot") else {
+        return;
+    };
+    let mut setup = crate::abbot_wakes::lookout("run-request-abbot");
+    let factory = setup.dir.join("factory");
+    let toml = "name = \"demo\"\n[log]\nbackend = \"postgres\"\ntimeout = \"2s\"\n";
+    fs::write(factory.join("factory.toml"), toml).unwrap();
+    setup.log_url = Some(database.url(&database.url));
+    database.publish(&crate::abbot_wakes::woken(1));
+    setup.calls(&[ask()]);
+    setup.start();
+    let runs = setup.until("runs", |rows| {
+        rows.first().is_some_and(|run| run[7] == "asleep")
+    });
+    let session = runs[0][4].clone();
+    let wake = setup.rows("tasks")[0][0].clone();
+    let request = |workflow: &str, key: &str, extra: &[&str]| {
+        let mut request = requesting(&setup, &factory, key);
+        request.args(["--workflow", workflow, "--label", "project=elsewhere"]);
+        request.args(extra);
+        setup.in_pane(&session, &request).output()
+    };
+
+    let other = request("other", "worker-other", &[]);
+    let answered = request("implement", "worker-answered", &["--auto-answer", "high"]);
+    let worker = request("implement", "worker", &[]);
+
+    assert!(
+        stderr(&other).contains(
+            "the abbot lookout starts workers only with its `workflows` (implement), not other"
+        ),
+        "{}",
+        stderr(&other)
+    );
+    assert!(
+        stderr(&answered).contains("takes no --intervention or --auto-answer"),
+        "{}",
+        stderr(&answered)
+    );
+    assert!(worker.status.success(), "{}", stderr(&worker));
+    setup.until("tasks", |rows| {
+        rows.iter()
+            .any(|row| row.contains(&"cli:worker".to_owned()))
+    });
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let (labels, relates): (String, i64) = db
+        .query_row(
+            "SELECT labels, (SELECT count(*) FROM relations WHERE relations.task = tasks.id AND relations.other = ?1)
+             FROM tasks WHERE key = 'cli:worker'",
+            [wake.parse::<i64>().unwrap()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    let labels: serde_json::Value = serde_json::from_str(&labels).unwrap();
+    assert_eq!(labels, json!({ "abbot": "lookout" }));
+    assert_eq!(relates, 1);
+    assert_eq!(setup.rows("tasks").len(), 2);
 }
 
 #[test]
