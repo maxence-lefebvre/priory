@@ -181,8 +181,8 @@ pub fn revision(dir: &Path) -> Option<String> {
         .filter(|commit| !commit.is_empty())
 }
 
-/// The URL of an open pull request of `repo` whose title, body or branch names `term` as
-/// `names_id` reads it, if one does. GitHub's search for the quoted term finds the candidates by
+/// The URL of an open pull request of `repo` that covers issue `term` as `covers` reads it, if one
+/// does. GitHub's search for the quoted term finds the candidates by
 /// title and body, since it splits a bare `ENG-6` into `ENG` and `6`; the branches come from the
 /// 200 newest open ones. Both reads share the daemon loop's timeout.
 pub fn pull_request_naming(repo: &str, term: &str) -> Result<Option<String>, String> {
@@ -203,11 +203,8 @@ fn naming(repo: &str, term: &str) -> Result<Option<String>, String> {
         None => format!("{repo}#{}", pull["number"]),
     };
     let named = |pull: &&serde_json::Value| {
-        ["title", "body", "headRefName"].iter().any(|field| {
-            pull[field]
-                .as_str()
-                .is_some_and(|text| names_id(text, term))
-        })
+        let field = |name: &str| pull[name].as_str().unwrap_or_default();
+        covers(field("title"), field("body"), field("headRefName"), term)
     };
     let fields = "number,url,title,body,headRefName";
     let phrase = format!("\"{term}\"");
@@ -217,6 +214,172 @@ fn naming(repo: &str, term: &str) -> Result<Option<String>, String> {
     }
     let branches = list(&["--json", "number,url,headRefName", "--limit", "200"])?;
     Ok(branches.iter().find(named).map(url))
+}
+
+/// The closing keywords of GitHub and of Linear's GitHub integration, which adds the `-ing` forms,
+/// `complete`, `implement` and `linear issue`.
+const CLOSING: [&str; 20] = [
+    "close",
+    "closes",
+    "closed",
+    "closing",
+    "fix",
+    "fixes",
+    "fixed",
+    "fixing",
+    "resolve",
+    "resolves",
+    "resolved",
+    "resolving",
+    "complete",
+    "completes",
+    "completed",
+    "completing",
+    "implement",
+    "implements",
+    "implemented",
+    "implementing",
+];
+
+/// Whether a pull request with `title`, `body` and head `branch` covers issue `id`: its title or
+/// branch names it, or its body closes it. A body that only mentions it does not.
+pub(super) fn covers(title: &str, body: &str, branch: &str, id: &str) -> bool {
+    names_id(title, id) || names_id(branch, id) || closes(&tokens(&unlink(body)), id)
+}
+
+#[derive(PartialEq)]
+enum Token {
+    Word(String),
+    Colon,
+    Stop,
+    Line,
+}
+
+/// Whether `tokens` close `id`: a closing keyword, or a `Linear:` or `Issue:` label that starts a
+/// line, then a list of ids that holds it, as in `Fixes ENG-5, ENG-6 and ENG-7`. The list ends at
+/// another word or a sentence's end, and at the line's end unless a colon starts it.
+fn closes(tokens: &[Token], id: &str) -> bool {
+    let word = |at: usize| match tokens.get(at) {
+        Some(Token::Word(word)) => word.as_str(),
+        _ => "",
+    };
+    (0..tokens.len()).any(|at| {
+        let line_starts = at == 0 || tokens[at - 1] == Token::Line;
+        let mut first = match word(at) {
+            "linear" | "issue" if line_starts && tokens.get(at + 1) == Some(&Token::Colon) => {
+                at + 1
+            }
+            "linear" if word(at + 1) == "issue" => at + 2,
+            keyword if CLOSING.contains(&keyword) && word(at + 1) == "issue" => at + 2,
+            keyword if CLOSING.contains(&keyword) => at + 1,
+            _ => return false,
+        };
+        let colon = tokens.get(first) == Some(&Token::Colon);
+        first += usize::from(colon);
+        for token in &tokens[first..] {
+            match token {
+                Token::Line if colon => {}
+                Token::Colon => {}
+                Token::Word(word) if word == "and" || is_id(word) => {
+                    if word.eq_ignore_ascii_case(id) {
+                        return true;
+                    }
+                }
+                _ => return false,
+            }
+        }
+        false
+    })
+}
+
+/// `text` as lowercase words of letters, digits and inner `-`, with the colons, sentence ends and
+/// line breaks between them. Any other character only separates words.
+fn tokens(text: &str) -> Vec<Token> {
+    let mut tokens = Vec::new();
+    let mut word = String::new();
+    let end = |word: &mut String, tokens: &mut Vec<Token>| {
+        let trimmed = word.trim_matches('-');
+        if !trimmed.is_empty() {
+            tokens.push(Token::Word(trimmed.to_lowercase()));
+        }
+        word.clear();
+    };
+    for c in text.chars() {
+        if c.is_alphanumeric() || c == '-' {
+            word.push(c);
+            continue;
+        }
+        end(&mut word, &mut tokens);
+        match c {
+            ':' => tokens.push(Token::Colon),
+            '.' | '!' | '?' | ';' => tokens.push(Token::Stop),
+            '\n' => tokens.push(Token::Line),
+            _ => {}
+        }
+    }
+    end(&mut word, &mut tokens);
+    tokens
+}
+
+/// `text` with each markdown link as its Linear issue id, or else its text, and each bare link as
+/// its Linear issue id, or else `link`. A link's slug after the id does not count.
+fn unlink(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('[') {
+        let link = rest[open + 1..]
+            .split_once("](")
+            .and_then(|(label, after)| {
+                let (url, after) = after.split_once(')')?;
+                (!label.contains(['[', ']', '\n'])).then_some((label, url, after))
+            });
+        let Some((label, url, after)) = link else {
+            out.push_str(&rest[..=open]);
+            rest = &rest[open + 1..];
+            continue;
+        };
+        out.push_str(&rest[..open]);
+        out.push_str(linear_id(url).unwrap_or(label));
+        rest = after;
+    }
+    out.push_str(rest);
+    out.split_inclusive(char::is_whitespace)
+        .map(unlink_bare)
+        .collect()
+}
+
+/// `word` with the link in it, if any, as its Linear issue id, or else `link`.
+fn unlink_bare(word: &str) -> String {
+    let Some(start) = word.find("http").filter(|_| word.contains("://")) else {
+        return word.to_owned();
+    };
+    let length = word[start..]
+        .find(|c: char| c.is_whitespace() || "<>()[]\"'`".contains(c))
+        .unwrap_or(word.len() - start);
+    let url = word[start..start + length].trim_end_matches(['.', ',', ';', ':', '!', '?']);
+    let id = linear_id(url).unwrap_or("link");
+    format!("{}{id}{}", &word[..start], &word[start + url.len()..])
+}
+
+/// Whether `word` is an issue id such as `ENG-6`.
+fn is_id(word: &str) -> bool {
+    word.split_once('-').is_some_and(|(team, number)| {
+        team.starts_with(|c: char| c.is_alphabetic())
+            && team.chars().all(char::is_alphanumeric)
+            && !number.is_empty()
+            && number.chars().all(|c| c.is_ascii_digit())
+    })
+}
+
+/// The id of a Linear issue link: `https://linear.app/team/issue/ENG-6/login` gives `ENG-6`.
+fn linear_id(url: &str) -> Option<&str> {
+    let path = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?
+        .strip_prefix("linear.app/")?;
+    let mut segments = path.split(['/', '?', '#']);
+    segments.find(|segment| *segment == "issue")?;
+    segments.next().filter(|id| is_id(id))
 }
 
 /// Whether `text` names `id`, ignoring case: an occurrence with the start, the end or a character
