@@ -186,7 +186,7 @@ pub fn secrets(factory: &Factory) -> Vec<Secret> {
 }
 
 /// The variable of the first secret that `texts` holds.
-fn holds<'s>(texts: &[&[u8]], secrets: &'s [Secret]) -> Option<&'s str> {
+pub(crate) fn holds<'s>(texts: &[&[u8]], secrets: &'s [Secret]) -> Option<&'s str> {
     secrets
         .iter()
         .find(|secret| {

@@ -5,7 +5,7 @@ sleep until an event. This page lists each tool with its arguments, and with its
 refusals where it has them. [Tools](../daemon/tools.md) explains how a run uses them: which tools end a turn, how a
 subscription carries events, and how the task moves on.
 
-## `result(outcome, summary, evidence?, commit?, reason?, confidence?, rationale?, branches?, risk?, goal?, testing?, brief?, verification?, feedback?, replies?, batch?)`
+## `result(outcome, summary, evidence?, commit?, reason?, confidence?, rationale?, branches?, risk?, goal?, testing?, brief?, verification?, feedback?, replies?, batch?, links?)`
 
 `result` stores the run's result and ends the step. Nothing can change or delete a stored result.
 When the step names a `record` command, the daemon then runs it and adds the files it makes to the
@@ -17,6 +17,8 @@ that maps each comment's number, as the answer's block gives it, to the reply, a
 KB. A later reply to the same comment replaces the earlier one. A number that no answer to the
 task's asks carried refuses the result. See
 [Comments on a plan](../daemon/asks.md#comments-on-a-plan).
+
+`links` lists up to 10 links to what the agent made for a person to read. See Links.
 
 `batch` is a batch's plan, sent by its planning task. The daemon checks it and stores it with the
 batch, or refuses the result with what to fix; [batches.md](../daemon/batches.md) lists the checks.
@@ -198,7 +200,7 @@ low` lists the asks of tasks graded low. `priory asks` prints the five lines in 
 `merge_risk`. A human step's ask also takes the verdict and the five lines as its `text`, which the
 web view and a routed ask's lead read.
 
-## `ask(question, options, recommendation, tradeoff, confidence?, rationale?, title?, text?, whatWaits?, nextAction?, command?)`
+## `ask(question, options, recommendation, tradeoff, confidence?, rationale?, review?, title?, text?, whatWaits?, nextAction?, command?, links?)`
 
 `ask` puts a question on the desk and stores it as an ask at revision 1. The agent then ends its
 turn and sleeps with no process. The person's answer arrives as its next prompt (see
@@ -224,10 +226,12 @@ turn and sleeps with no process. The person's answer arrives as its next prompt 
 | `command`    | An object: a command that an answer runs (see Commands an answer runs) |
 | `confidence` | `high`, `medium` or `low`: how sure the agent is that its recommendation is what the person would pick (see Confidence) |
 | `rationale`  | Why, in one line of at most 200 characters a person can check later |
+| `review`     | A boolean: `true` when the ask asks a person to look at a design, an artifact, screenshots or a recording (see Review asks) |
+| `links`      | Up to 10 links a person opens before answering (see Links)          |
 
 `priory asks` and `priory asks --json` show them, the JSON as `title`, `text`, `what_waits`,
 `next_action` and `command`. `priory asks --all --json`, `/api/asks` and the task page's API carry
-`confidence`, `rationale` and `answered_by`.
+`confidence`, `rationale`, `review` and `answered_by`.
 
 ### Confidence
 
@@ -241,6 +245,15 @@ with its recommendation in the transaction that stores it (see
 [waits.md](../daemon/waits.md#answered-by-auto)). The tool's reply is the same either way, and the
 agent is never told its task's level. A `low` ask of a `hands-off` task skips the lead and goes to
 the person: the agent said it does not know, and a lead's guess is not a person's answer.
+
+### Review asks
+
+An ask with `review: true` goes to the person, whatever its confidence and its task's level. No
+`auto_answer` level, decision model, autopilot window or `hands-off` lead answers it. Like a `low`
+ask, it skips the lead and waits on the desk for a person, and `priory handover` refuses it.
+Autopilot leaves it with `it asks a person to review something`. The tool refuses a `review` that is
+not `true` or `false`, with `review must be true or false`. An ask without `review` behaves as one
+did before.
 
 ### Commands an answer runs
 
@@ -352,7 +365,7 @@ server](../daemon/tools.md#the-outside-server) explains how it reaches the daemo
 | `desk()` | lists what waits on the person | `priory desk --json` |
 | `asks(all?)` | lists the open asks, or every ask with `all` true | `priory asks --json` |
 | `task(id)` | one task in detail | `priory task ID --json` |
-| `ask(id, question, options, recommendation, tradeoff, confidence?, rationale?, title?, text?, whatWaits?, nextAction?)` | stores an outside ask under `id`. It takes the run's `ask` arguments but `command` | `priory ask ID JSON` |
+| `ask(id, question, options, recommendation, tradeoff, confidence?, rationale?, title?, text?, whatWaits?, nextAction?, links?)` | stores an outside ask under `id`. It takes the run's `ask` arguments but `command` | `priory ask ID JSON` |
 | `add(text, workflow?, band?, lane?, repo?)` | asks for a task | `priory add` |
 | `claim(key, for?, release?)` | claims `key` for this session, for `for` such as `2h` (4 hours by default, at most 7 days), or releases it with `release` true. The claim names the session as `session:<session>` | `priory claim KEY --for DURATION` |
 | `answer(ask, revision, answer)` | answers an ask a lead could answer, as this session | `priory answer --expected REVISION ASK ANSWER` |
@@ -883,12 +896,37 @@ its next tool call. The tool refuses a task without a live run that holds a gran
 task, and a seventh ask of one task within an hour. The note's title is `The jam agent asked task
 <id> to release its <memory> grant`. The reply is `task 1 has your message; a person gets a note`.
 
-## `report(date, since, greeting, sections)`
+## `report(date, since, greeting, sections, links?)`
 
 `report` stores the task's report: ordered sections of rows, some with a pick. It replaces the
 task's report and keeps the choices already made. It does not end the turn. A pick or a comment on
 a row arrives as the next prompt; the agent answers a comment with `priory report reply`. See
-[reports.md](../daemon/reports.md).
+[reports.md](../daemon/reports.md). `links` lists up to 10 links, which the report page draws under
+its header (see Links).
+
+## Links
+
+`result`, `ask` and `report` take `links`: a list of up to 10 links to what the agent made for a
+person to read, such as a Claude artifact with a review and screenshots. Every web view draws them
+as cards, a view-only machine's too, and never fetches or embeds what they point at.
+
+```json
+{ "links": [{ "title": "Review and screenshots", "url": "https://claude.ai/artifact/abc", "kind": "artifact" }] }
+```
+
+| Field   | Rule |
+| ------- | ---- |
+| `title` | One line of 1 to 120 characters, with no control characters |
+| `url`   | At most 2,048 bytes. It starts with `https://`, names a host, and has no user name or password. `javascript:`, `data:`, `http:` and every other scheme are refused |
+| `kind`  | `artifact`, `image`, `doc` or `page`. Optional: a `claude.ai` address under `/artifact/` or `/code/artifact/` is `artifact`, and any other is `page` |
+
+The tool refuses the call and names the link and the rule, such as `link 2: only https: URLs are
+allowed, not javascript:`, or `a list holds at most 10 links, not 11`. A title or URL that holds the
+value of a factory secret is refused with its variable's name. The CLI checks only the secrets of
+the factory its own environment's `PRIORY_FACTORY` names, and warns on stderr when that names no
+factory that loads. A result's links never change. An ask's and a report's change with their next
+revision. `priory ask` and `priory report put` take `--link TITLE=URL` ([cli.md](cli.md)), and the
+APIs serve them as `links` ([serve.md](serve.md)).
 
 ## Tools of the gateway
 

@@ -129,6 +129,10 @@ fn story(task: &Value) -> Value {
             && items.len() > NEWEST
         {
             dropped.insert(part.to_owned(), json!(items.len() - NEWEST));
+            if part == "results" {
+                let links = items[..items.len() - NEWEST].iter().map(links_of).sum();
+                count(&mut dropped, "links", links);
+            }
         }
         let mut briefs = Vec::new();
         if part == "brief"
@@ -173,7 +177,8 @@ fn named(result: &mut Value) {
 
 /// Drops the oldest results, then asks, then steps, then the plan's and the brief result's
 /// `data`, then cuts their texts, until `story` serializes to at most `POST` bytes with room for
-/// `dropped`. Counts each list's drops there, and names what each result lost.
+/// `dropped`. Counts each list's drops there, and the links of the results it drops, and names
+/// what each result lost.
 fn fit(story: &mut Value, dropped: &mut Map<String, Value>) {
     let size = |value: &Value| serde_json::to_vec(value).map_or(0, |bytes| bytes.len());
     let mut total = size(story) + MARGIN;
@@ -181,15 +186,19 @@ fn fit(story: &mut Value, dropped: &mut Map<String, Value>) {
         let Some(Value::Array(items)) = story.get_mut(part) else {
             continue;
         };
-        let mut gone = 0;
+        let (mut gone, mut links) = (0, 0);
         while total > POST && !items.is_empty() {
-            total -= size(&items.remove(0)) + 1;
+            let item = items.remove(0);
+            total -= size(&item) + 1;
             gone += 1;
+            links += if part == "results" {
+                links_of(&item)
+            } else {
+                0
+            };
         }
-        if gone > 0 {
-            let before = dropped.get(part).and_then(Value::as_u64).unwrap_or(0);
-            dropped.insert(part.to_owned(), json!(before + gone));
-        }
+        count(dropped, part, gone);
+        count(dropped, "links", links);
     }
     for lost in ["data", "texts"] {
         for (place, name) in SHRINKS {
@@ -205,7 +214,14 @@ fn fit(story: &mut Value, dropped: &mut Map<String, Value>) {
                     .as_object_mut()
                     .and_then(|fields| fields.remove("data"));
             } else {
+                // A URL is never cut: a link stays whole or goes with its result.
+                let links = result
+                    .as_object_mut()
+                    .and_then(|fields| fields.remove("links"));
                 cut(result, SHORT);
+                if let Some(links) = links {
+                    result["links"] = links;
+                }
             }
             if size(result) < before {
                 let losses = dropped.entry(name).or_insert_with(|| json!([]));
@@ -215,6 +231,21 @@ fn fit(story: &mut Value, dropped: &mut Map<String, Value>) {
                     .for_each(|losses| losses.push(json!(lost)));
             }
         }
+    }
+}
+
+/// How many links `result` carries.
+fn links_of(result: &Value) -> u64 {
+    result["links"]
+        .as_array()
+        .map_or(0, |links| links.len() as u64)
+}
+
+/// Adds `more` to the count of `part` under `dropped`, when it is more than none.
+fn count(dropped: &mut Map<String, Value>, part: &str, more: u64) {
+    if more > 0 {
+        let before = dropped.get(part).and_then(Value::as_u64).unwrap_or(0);
+        dropped.insert(part.to_owned(), json!(before + more));
     }
 }
 

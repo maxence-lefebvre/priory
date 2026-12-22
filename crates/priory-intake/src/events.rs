@@ -149,9 +149,14 @@ pub struct IssueComment {
     /// GitHub's comment id.
     pub github_id: u64,
     /// GitHub's `author_association` of the author, such as `OWNER`, `COLLABORATOR` or `NONE`.
-    /// Feedback from anyone but the owner, a member or a collaborator reaches no task.
+    /// It depends on the token that read it: `write_access` says who may reach a task.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub association: Option<String>,
+    /// Whether the author has write access to the repository: the association is `OWNER`,
+    /// `MEMBER` or `COLLABORATOR`, or GitHub gives the login `admin` or `write` permission. Absent
+    /// when `association` is, and from an older intake's events. `false` reaches no task.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub write_access: Option<bool>,
     /// Whether the login `gh api user` names wrote it, the login a worker posts as; absent while
     /// `gh` cannot say. A comment another login wrote wakes its task even when it was written
     /// during the agent's turn.
@@ -292,9 +297,14 @@ pub struct ReviewSubmitted {
     /// GitHub's review id.
     pub github_id: u64,
     /// GitHub's `author_association` of the author, such as `OWNER`, `COLLABORATOR` or `NONE`.
-    /// Feedback from anyone but the owner, a member or a collaborator reaches no task.
+    /// It depends on the token that read it: `write_access` says who may reach a task.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub association: Option<String>,
+    /// Whether the author has write access to the repository: the association is `OWNER`,
+    /// `MEMBER` or `COLLABORATOR`, or GitHub gives the login `admin` or `write` permission. Absent
+    /// when `association` is, and from an older intake's events. `false` reaches no task.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub write_access: Option<bool>,
     /// Whether the login `gh api user` names wrote it, the login a worker posts as; absent while
     /// `gh` cannot say. A comment another login wrote wakes its task even when it was written
     /// during the agent's turn.
@@ -337,9 +347,14 @@ pub struct PullRequestComment {
     /// GitHub's comment id.
     pub github_id: u64,
     /// GitHub's `author_association` of the author, such as `OWNER`, `COLLABORATOR` or `NONE`.
-    /// Feedback from anyone but the owner, a member or a collaborator reaches no task.
+    /// It depends on the token that read it: `write_access` says who may reach a task.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub association: Option<String>,
+    /// Whether the author has write access to the repository: the association is `OWNER`,
+    /// `MEMBER` or `COLLABORATOR`, or GitHub gives the login `admin` or `write` permission. Absent
+    /// when `association` is, and from an older intake's events. `false` reaches no task.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub write_access: Option<bool>,
     /// Whether the login `gh api user` names wrote it, the login a worker posts as; absent while
     /// `gh` cannot say. A comment another login wrote wakes its task even when it was written
     /// during the agent's turn.
@@ -387,9 +402,14 @@ pub struct ReviewThreadComment {
     /// GitHub's comment id.
     pub github_id: u64,
     /// GitHub's `author_association` of the author, such as `OWNER`, `COLLABORATOR` or `NONE`.
-    /// Feedback from anyone but the owner, a member or a collaborator reaches no task.
+    /// It depends on the token that read it: `write_access` says who may reach a task.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub association: Option<String>,
+    /// Whether the author has write access to the repository: the association is `OWNER`,
+    /// `MEMBER` or `COLLABORATOR`, or GitHub gives the login `admin` or `write` permission. Absent
+    /// when `association` is, and from an older intake's events. `false` reaches no task.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub write_access: Option<bool>,
     /// Whether the login `gh api user` names wrote it, the login a worker posts as; absent while
     /// `gh` cannot say. A comment another login wrote wakes its task even when it was written
     /// during the agent's turn.
@@ -960,14 +980,19 @@ pub struct TaskRequested {
     /// Which events are the same work, such as `github:owner/name#42` or `linear:ENG-7`.
     pub key: String,
     /// The tracker items the task is about, such as `linear:ENG-7`: a second request of the same
-    /// workflow that shares one joins the active task, and a pool's refill settles against the last
-    /// one. Absent from older binaries, and for a key that names no tracker item.
+    /// workflow that shares one joins the active task, a request of another workflow starts nothing
+    /// while one is active, and a pool's refill settles against the last one. Absent from older
+    /// binaries, and for a key that names no tracker item.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subjects: Option<Vec<String>>,
     /// True from `priory request --again`: the request was sent anew, though an earlier one had
     /// its key and text. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub again: Option<bool>,
+    /// True from `priory request --alongside` or `priory add --alongside`: the task starts though
+    /// an active task of another workflow holds one of its subjects. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alongside: Option<bool>,
     /// The trigger's or the request's band.
     pub band: Option<String>,
     /// The trigger's or the request's lane; null when `lanes.toml` derives it.

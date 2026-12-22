@@ -280,10 +280,13 @@ fn main() -> ExitCode {
         Some("dismiss") => dismiss(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("handover") => handover(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("consult") => consult(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
-        Some("ask") => match (args.next(), args.next(), args.next()) {
-            (Some(name), Some(fields), None) => ask(&name.to_string_lossy(), &fields.to_string_lossy()),
-            _ => usage(),
-        },
+        Some("ask") => {
+            let args: Vec<String> = args.map(|arg| arg.to_string_lossy().into_owned()).collect();
+            match linked(&args) {
+                Some((rest, links)) if rest.len() == 2 => ask(&rest[0], &rest[1], &links),
+                _ => usage(),
+            }
+        }
         Some("mcp") => match (args.next(), args.next(), args.next()) {
             (Some(flag), None, None) if flag == "--outside" => outside_mcp(),
             (Some(flag), Some(session), first) if flag == "--session" => {
@@ -2132,7 +2135,10 @@ fn report(args: Vec<String>) -> ExitCode {
 
 /// Stores a task's report from a file, or from stdin with `-`: `priory report put TASK FILE|-`.
 fn report_put(args: &[String]) -> ExitCode {
-    let [task, file] = args else {
+    let Some((args, links)) = linked(args) else {
+        return usage();
+    };
+    let [task, file] = args.as_slice() else {
         return usage();
     };
     let Ok(task) = task.parse() else {
@@ -2145,7 +2151,11 @@ fn report_put(args: &[String]) -> ExitCode {
     };
     let put = text
         .map_err(|error| format!("{file}: {error}"))
-        .and_then(|text| sections::parse(&text))
+        .and_then(|text| {
+            serde_json::from_str(&text).map_err(|error| format!("the report is refused: {error}"))
+        })
+        .and_then(|report| with_links(report, &links))
+        .and_then(|report| sections::checked(&report, &known_secrets("report put", &report)))
         .and_then(|report| state::open().and_then(|mut db| sections::put(&mut db, task, report)))
         .map(|done| println!("{done}"));
     exit("report put", put)
@@ -3623,6 +3633,10 @@ fn request(args: Vec<String>) -> ExitCode {
         eprintln!("priory request: {error}");
         return ExitCode::FAILURE;
     }
+    if let Some(error) = held_elsewhere(&request.about(&factory)) {
+        eprintln!("priory request: {error}");
+        return ExitCode::FAILURE;
+    }
     match request::run_screened(&factory, &request) {
         Ok(published) => {
             if let Some(failed) = published.failed {
@@ -3638,6 +3652,26 @@ fn request(args: Vec<String>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Why the request `about` starts nothing: an active task of another workflow holds one of its
+/// subjects, on this runner or another, and no active task or claim of its own workflow joins it,
+/// as the daemon decides. A state file that is missing, of another schema or held by an upgrade
+/// lets it through untouched, and the daemon decides.
+fn held_elsewhere(about: &request::About) -> Option<String> {
+    if about.alongside || about.subjects.is_empty() {
+        return None;
+    }
+    let db = state::current()?;
+    let standing =
+        priory_core::subjects::standing(&db, &about.key, &about.subjects, &about.workflow, false);
+    let Ok(priory_core::subjects::Standing::Held(holder)) = standing else {
+        return None;
+    };
+    Some(format!(
+        "{} is held by {holder}, so nothing was requested; pass --alongside to start the {} task too",
+        holder.subject, about.workflow
+    ))
 }
 
 /// `priory trigger try [DIR] NAME` polls trigger `NAME` once and requests one staged task from the
@@ -3789,6 +3823,11 @@ fn add(args: Vec<String>) -> ExitCode {
         return ExitCode::FAILURE;
     };
     if let Err(error) = related(&add.relates) {
+        eprintln!("priory add: {error}");
+        return ExitCode::FAILURE;
+    }
+    if let Some(error) = request::add_about(&factory, &add).and_then(|about| held_elsewhere(&about))
+    {
         eprintln!("priory add: {error}");
         return ExitCode::FAILURE;
     }
@@ -5443,8 +5482,69 @@ fn ask_id(ask: &str) -> Result<i64, String> {
     tools::ask_named(&db, ask)
 }
 
+/// `args` without its `--link TITLE=URL` flags, and the links they name. None when a `--link`
+/// has no value.
+fn linked(args: &[String]) -> Option<(Vec<String>, Vec<String>)> {
+    let (mut rest, mut links) = (Vec::new(), Vec::new());
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--link" => links.push(args.next()?.clone()),
+            _ => rest.push(arg.clone()),
+        }
+    }
+    Some((rest, links))
+}
+
+/// `fields` with the `--link` flags `links` added after the links it lists.
+fn with_links(
+    mut fields: serde_json::Value,
+    links: &[String],
+) -> Result<serde_json::Value, String> {
+    if links.is_empty() {
+        return Ok(fields);
+    }
+    let mut all = match fields.get("links") {
+        Some(serde_json::Value::Array(listed)) => listed.clone(),
+        None | Some(serde_json::Value::Null) => Vec::new(),
+        Some(_) => return Err("links must be a list of {title, url, kind}".to_owned()),
+    };
+    for link in links {
+        all.push(priory_core::links::flag(link)?);
+    }
+    let Some(object) = fields.as_object_mut() else {
+        return Err("the fields must be a JSON object".to_owned());
+    };
+    object.insert("links".to_owned(), all.into());
+    Ok(fields)
+}
+
+/// The secrets of the factory `PRIORY_FACTORY` names, which the links of `value` may not hold.
+/// None when it names no factory that loads, which `command` then says on stderr if `value`
+/// carries links, since they go unchecked for secrets.
+fn known_secrets(command: &str, value: &Value) -> Vec<priory_core::evidence::Secret> {
+    let named = factory::named_folder(None);
+    let loaded = named.as_deref().and_then(|dir| rules::validated(dir).ok());
+    let linked = value["links"]
+        .as_array()
+        .is_some_and(|links| !links.is_empty());
+    match (loaded, named) {
+        (Some(factory), _) => priory_core::evidence::secrets(&factory),
+        (None, named) => {
+            if linked {
+                let why = named.map_or_else(
+                    || "PRIORY_FACTORY is unset".to_owned(),
+                    |dir| format!("the factory at {} does not load", dir.display()),
+                );
+                eprintln!("priory {command}: {why}, so the links are checked against no secrets");
+            }
+            Vec::new()
+        }
+    }
+}
+
 /// Stores or revises an ask from a session Priory did not start, from Fleet's JSON shape.
-fn ask(name: &str, fields: &str) -> ExitCode {
+fn ask(name: &str, fields: &str, links: &[String]) -> ExitCode {
     let stored = serde_json::from_str(fields)
         .map_err(|error| format!("ask fields must be a JSON object: {error}"))
         .map(|mut fields: serde_json::Value| {
@@ -5453,9 +5553,11 @@ fn ask(name: &str, fields: &str) -> ExitCode {
             }
             fields
         })
+        .and_then(|fields| with_links(fields, links))
         .and_then(|fields| {
             let mut db = state::open()?;
-            tools::ask_outside(&mut db, name, &fields).map_err(|error| error.to_string())?
+            tools::ask_outside(&mut db, name, &fields, &known_secrets("ask", &fields))
+                .map_err(|error| error.to_string())?
         })
         .map(|ignored| {
             for field in ignored {

@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 # Runs the real tmux, found on PATH after this directory. FAKE_DIR/tmux-hang makes `load-buffer` hang
 # in a helper that ignores TERM and keeps stdout open. FAKE_DIR/tmux-hang-panes makes `list-panes` hang the same way.
-# FAKE_DIR/tmux-fail-clients makes `list-clients` fail.
+# FAKE_DIR/tmux-fail-clients makes `list-clients` fail. FAKE_DIR/tmux-fail-enter makes the next
+# `send-keys` of Enter deliver it and then fail, as one that times out after tmux took it.
 if [ "$1" = load-buffer ] && [ -e "$FAKE_DIR/tmux-hang" ]; then (trap '' TERM; sleep 60) & sleep 60; fi
 if [ "$1" = list-panes ] && [ -e "$FAKE_DIR/tmux-hang-panes" ]; then (trap '' TERM; sleep 60) & sleep 60; fi
 if [ "$1" = list-clients ] && [ -e "$FAKE_DIR/tmux-fail-clients" ]; then echo "tmux: failed" >&2; exit 1; fi
+if [ "$1" = send-keys ] && [ "${!#}" = Enter ] && [ -e "$FAKE_DIR/tmux-fail-enter" ]; then
+  rm "$FAKE_DIR/tmux-fail-enter"
+  "$(PATH=${PATH#*:} command -v tmux)" "$@"
+  echo "tmux: timed out" >&2
+  exit 1
+fi
 exec "$(PATH=${PATH#*:} command -v tmux)" "$@"

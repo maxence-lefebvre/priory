@@ -1,4 +1,4 @@
-// Issue, Brief, Progress, Plan, Steps, PR, Inbox and Trace of a task, each left out when the task lacks it.
+// Issue, Brief, Progress, Plan, Links, Steps, PR, Inbox and Trace of a task, each left out when the task lacks it.
 import { memo } from "react";
 import { lostComments, planParts } from "../asks.js";
 import { progressView } from "../desk.js";
@@ -8,8 +8,10 @@ import { tokenText } from "../runs.js";
 import { prStack, stateWords } from "../stack.js";
 import { taskLabel, triageWords } from "../tasks.js";
 import { useMinute } from "../hooks/useScreen.js";
+import { resultLinks } from "../cards.js";
 import { Checks } from "./Checks.jsx";
 import { Icon, Tile } from "./Icon.jsx";
+import { LinkCards } from "./LinkCards.jsx";
 import { CommentedPart, Resolved } from "./PlanComments.jsx";
 import { Linked, Markdown, Time } from "./Text.jsx";
 
@@ -112,6 +114,27 @@ const Plan = memo(function Plan({ task, ask }) {
 
 const PlanPart = memo(function PlanPart({ part, body }) {
   return <><div className="sh"><Icon name="check" size="s15" />Plan<span className="meta"><PlanMeta part={part} /></span></div>{body(part)}</>;
+});
+
+/** How many links a task's results carry. */
+export const linkCount = (task) => (task.results || []).reduce((sum, result) => sum + (result.links?.length || 0), 0);
+
+/** Whether a task has a Links section, and so a Links tab: a result's link, or a link its runner's post dropped. */
+export const hasLinks = (task) => linkCount(task) > 0 || task.dropped?.links > 0;
+
+// Every result's links, newest first, each under its step's name.
+const Links = memo(function Links({ task }) {
+  const groups = resultLinks(task.results);
+  const more = task.dropped?.links || 0;
+  if (!groups.length && !more) return null;
+  return (
+    <Section id="links" icon="external-link" title="Links" meta="newest first">
+      {groups.map((group) => (
+        <div className="lgroup" key={group.key}><h3>{group.step}<Time iso={group.at} /></h3><LinkCards links={group.links} label={`Links of ${group.step}`} /></div>
+      ))}
+      {more ? <LinkCards links={[]} more={more} runner={task.runner} /> : null}
+    </Section>
+  );
 });
 
 const PULL_TILES = { merged: "done", closed: "dropped" };
@@ -251,6 +274,7 @@ export function sectionsOf(task, tasks) {
     (task.brief?.request || task.brief?.result) && ["brief", "Brief"],
     progressView(task.progress) && ["progress", "Progress"],
     (task.plan_file || task.plan) && ["plan", "Plan"],
+    hasLinks(task) && ["links", "Links"],
     task.results?.length > 0 && ["steps", "Steps"],
     pr && ["pr", pr],
     task.inbox?.length > 0 && ["inbox", "Inbox"],
@@ -263,5 +287,5 @@ export function sectionsOf(task, tasks) {
 export const TaskSections = memo(function TaskSections({ task, tasks, only, ask }) {
   const stack = stackOf(task, tasks);
   const shows = (key) => !only || only.includes(key);
-  return <>{shows("issue") ? <Issue task={task} /> : null}{shows("brief") ? <Brief task={task} /> : null}{shows("progress") ? <Progress task={task} /> : null}{shows("plan") ? <Plan task={task} ask={ask} /> : null}{shows("steps") ? <Steps task={task} /> : null}{shows("pr") ? <PullRequest task={task} stack={stack} /> : null}{shows("inbox") ? <Inbox task={task} tasks={tasks} /> : null}{shows("trace") ? <Trace task={task} /> : null}</>;
+  return <>{shows("issue") ? <Issue task={task} /> : null}{shows("brief") ? <Brief task={task} /> : null}{shows("progress") ? <Progress task={task} /> : null}{shows("plan") ? <Plan task={task} ask={ask} /> : null}{shows("links") ? <Links task={task} /> : null}{shows("steps") ? <Steps task={task} /> : null}{shows("pr") ? <PullRequest task={task} stack={stack} /> : null}{shows("inbox") ? <Inbox task={task} tasks={tasks} /> : null}{shows("trace") ? <Trace task={task} /> : null}</>;
 });

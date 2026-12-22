@@ -74,6 +74,12 @@ pub(super) fn ask(
             .ok_or("options must be an array of strings")?;
         let recommendation = text(arguments, "recommendation")?;
         let stated = confidence(arguments, &options, &recommendation)?;
+        let links = crate::links::check(&arguments["links"], &crate::evidence::secrets(factory))?;
+        let review = match &arguments["review"] {
+            Value::Null => false,
+            Value::Bool(review) => *review,
+            _ => return Err("review must be true or false".to_owned()),
+        };
         let command = match &arguments["command"] {
             Value::Null => None,
             command => {
@@ -90,21 +96,30 @@ pub(super) fn ask(
             described(arguments)?,
             command,
             stated,
+            links,
+            review,
         ))
     })();
-    let (question, options, recommendation, tradeoff, described, command, stated) = match fields {
-        Ok(fields) => fields,
-        Err(error) => return Ok(Err(error)),
-    };
+    let (question, options, recommendation, tradeoff, described, command, stated, links, review) =
+        match fields {
+            Ok(fields) => fields,
+            Err(error) => return Ok(Err(error)),
+        };
     let [title, body, what_waits, next_action] = described;
     let (confidence, rationale) = stated;
     let level = level.as_deref().and_then(Confidence::parse);
-    let eligible = factory.workflows.get(&run.workflow).is_some_and(|flow| {
-        explain::auto_answerable(&flow.value, &run.step, command.is_some(), level, confidence)
-    });
+    // An ask for a person's review goes to that person, whatever its confidence.
+    let eligible = !review
+        && factory.workflows.get(&run.workflow).is_some_and(|flow| {
+            explain::auto_answerable(&flow.value, &run.step, command.is_some(), level, confidence)
+        });
     let audited = eligible && crate::audit::samples(tx, factory.audit(), run.task)?;
     let auto = eligible && !audited;
-    let pilot = match factory.workflows.get(&run.workflow).filter(|_| !eligible) {
+    let pilot = match factory
+        .workflows
+        .get(&run.workflow)
+        .filter(|_| !eligible && !review)
+    {
         Some(flow) => crate::autopilot::answers(
             tx,
             &flow.value,
@@ -115,8 +130,8 @@ pub(super) fn ask(
         )?,
         None => None,
     };
-    // A low confidence is the agent saying it does not know: a lead's guess is no person's answer.
-    let lead = match eligible || pilot.is_some() || confidence == Some(Confidence::Low) {
+    // A low confidence or a review is the agent saying a person must look: a lead's guess is no answer.
+    let lead = match eligible || pilot.is_some() || review || confidence == Some(Confidence::Low) {
         true => None,
         false => lead_of(
             tx,
@@ -149,6 +164,10 @@ pub(super) fn ask(
         ],
     )?;
     let id = tx.last_insert_rowid();
+    store_links(tx, id, &links)?;
+    if review {
+        tx.execute("INSERT INTO ask_reviews (ask) VALUES (?1)", [id])?;
+    }
     if audited {
         crate::audit::mark(tx, id)?;
     }
@@ -177,8 +196,21 @@ pub(super) fn ask(
     )))
 }
 
+/// Stores `links` as ask `id`'s, in place of the ones it had.
+fn store_links(tx: &Transaction, id: i64, links: &[crate::links::Link]) -> rusqlite::Result<()> {
+    tx.execute("DELETE FROM ask_links WHERE ask = ?1", [id])?;
+    if let Some(links) = crate::links::stored(links) {
+        tx.execute(
+            "INSERT INTO ask_links (ask, links) VALUES (?1, ?2)",
+            params![id, links],
+        )?;
+    }
+    Ok(())
+}
+
 /// The fields `priory ask` stores, as Fleet's `priory ask` names them.
-const OUTSIDE_FIELDS: [&str; 13] = [
+const OUTSIDE_FIELDS: [&str; 14] = [
+    "links",
     "question",
     "options",
     "recommendation",
@@ -201,6 +233,7 @@ pub fn ask_outside(
     db: &mut Connection,
     name: &str,
     arguments: &Value,
+    secrets: &[crate::evidence::Secret],
 ) -> rusqlite::Result<Result<Vec<String>, String>> {
     let named = (1..=100).contains(&name.len())
         && name
@@ -230,7 +263,7 @@ pub fn ask_outside(
                 .ok_or("options must be an array of strings")?,
         };
         let mut texts = Vec::new();
-        for field in OUTSIDE_FIELDS.iter().skip(2) {
+        for field in OUTSIDE_FIELDS.iter().skip(3) {
             texts.push(optional(arguments, field)?);
         }
         // A Fleet-shaped ask names its question `title`.
@@ -241,9 +274,10 @@ pub fn ask_outside(
             question,
             serde_json::to_string(&options).expect("options serialize"),
             texts,
+            crate::links::check(&arguments["links"], secrets)?,
         ))
     })();
-    let (question, options, texts) = match parsed {
+    let (question, options, texts, links) = match parsed {
         Ok(parsed) => parsed,
         Err(error) => return Ok(Err(error)),
     };
@@ -264,13 +298,19 @@ pub fn ask_outside(
            IS NOT (excluded.question, excluded.options, excluded.recommendation,
            excluded.tradeoff, excluded.title, excluded.text, excluded.what_waits,
            excluded.next_action, excluded.command, excluded.coordinator, excluded.key,
-           excluded.run_id, excluded.session)",
+           excluded.run_id, excluded.session)
+           OR (SELECT links FROM ask_links WHERE ask = asks.id) IS NOT ?15",
         rusqlite::params_from_iter(
             [Some(name.to_owned()), Some(question), Some(options)]
                 .into_iter()
-                .chain(texts),
+                .chain(texts)
+                .chain([crate::links::stored(&links)]),
         ),
     )?;
+    let id: i64 = tx.query_row("SELECT id FROM asks WHERE name = ?1", [name], |row| {
+        row.get(0)
+    })?;
+    store_links(&tx, id, &links)?;
     tx.commit()?;
     Ok(Ok(fields
         .keys()

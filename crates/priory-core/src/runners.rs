@@ -1,5 +1,6 @@
 //! Which runner owns each task: claims, holds and leases read from the shared log.
 
+use crate::subjects::Standing;
 use crate::trace::Trace;
 use herdr_bus::Message;
 use jiff::{SignedDuration, Timestamp};
@@ -843,7 +844,9 @@ fn requested(
     };
     let subjects = crate::subjects::of(message);
     let workflow = crate::subjects::workflow(&message.data);
-    let joins_here = crate::subjects::active(tx, &subjects, workflow)?.is_some();
+    let alongside = message.data["alongside"] == true;
+    let standing = crate::subjects::standing(tx, &key, &subjects, workflow, alongside)?;
+    let joins_here = matches!(standing, Standing::Active { .. });
     if joins_here || crate::state::keyed(tx, Some(&key))?.is_some() {
         // A key this runner holds needs no settle: its claim tells the others.
         if let Some(me) = trace.runner.as_deref()
@@ -862,8 +865,13 @@ fn requested(
     }
     // Another key's active claim of one of its subjects owns it: its runner joins it there, else
     // it waits until that claim ends, and every runner offers it again.
-    if let Some((holder, _, subject)) = crate::subjects::claimed(tx, &key, &subjects, workflow)? {
-        let reason = crate::subjects::waiting(&subject, &holder);
+    if let Standing::Claimed {
+        key: holder,
+        subject,
+        ..
+    } = &standing
+    {
+        let reason = crate::subjects::waiting(subject, holder);
         return Ok(Some(("elsewhere", Some(reason))));
     }
     match owner(tx, &key)? {
@@ -889,6 +897,10 @@ fn requested(
             Ok(Some(("elsewhere", None)))
         }
         _ => {
+            if let Standing::Held(holder) = &standing {
+                crate::subjects::skipped(tx, message, holder)?;
+                return Ok(Some(("skipped", Some(holder.reason()))));
+            }
             let now = intake::now().unwrap_or_else(|_| Timestamp::now());
             let Some(me) = trace
                 .runner

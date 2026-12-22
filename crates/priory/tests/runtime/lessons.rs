@@ -408,14 +408,20 @@ fn a_bots_an_agents_an_outsiders_an_unknown_authors_an_approving_or_an_empty_rev
         json!({ "github_id": 306, "body": " " }),
         json!({ "github_id": 308, "association": null }),
         json!({ "github_id": 309, "agent": null }),
+        json!({ "github_id": 310, "association": "MEMBER", "write_access": false }),
     ];
     for extra in refused {
         setup.publish(&review_of_7(extra));
     }
-    setup.publish(&review_of_7(json!({ "github_id": 307 })));
+    // A member whose membership is private shows as a contributor, with write access.
+    setup.publish(&review_of_7(json!({
+        "github_id": 307,
+        "association": "CONTRIBUTOR",
+        "write_access": true,
+    })));
 
     let candidates = setup.until_candidates(|candidates| !candidates.is_empty());
-    setup.until("inbox", |rows| rows.len() == 10);
+    setup.until("inbox", |rows| rows.len() == 11);
 
     let names: Vec<&serde_json::Value> = candidates.iter().map(|c| &c["name"]).collect();
     assert_eq!(names, [&json!("lesson-approve-pr-review-307-task-1")]);

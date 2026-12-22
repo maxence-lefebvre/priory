@@ -329,10 +329,12 @@ pub fn outside_tools() -> Value {
         .map(|tool| tool["inputSchema"].clone())
         .expect("the run's server has an ask tool");
     let mut ask_properties = ask["properties"].clone();
-    ask_properties
+    let properties = ask_properties
         .as_object_mut()
-        .expect("properties are an object")
-        .remove("command");
+        .expect("properties are an object");
+    // An outside ask always goes to the person, so it takes no command and needs no review flag.
+    properties.remove("command");
+    properties.remove("review");
     ask_properties["id"] = text(
         "A name for the ask, unique to this question, such as cache.ship: 1 to 100 letters, digits, '.', '_' or '-'. Asking under the same id again revises the ask.",
     );
@@ -459,6 +461,24 @@ pub(crate) fn tools() -> Value {
         },
         "required": ["type"],
     });
+    let links = json!({
+        "type": "array",
+        "maxItems": 10,
+        "description": "Up to 10 links to what you made for a person to read, such as a Claude artifact with your review and screenshots. Each shows as a card. Only https: URLs.",
+        "items": {
+            "type": "object",
+            "properties": {
+                "title": text("One line of at most 120 characters, shown as the card's text."),
+                "url": text("An https: URL of at most 2,048 bytes, with no user name or password."),
+                "kind": {
+                    "enum": ["artifact", "image", "doc", "page"],
+                    "description": "What it points at. Default: artifact for a claude.ai artifact address, else page.",
+                },
+            },
+            "required": ["title", "url"],
+            "additionalProperties": false,
+        },
+    });
     let batch = json!({
         "type": "object",
         "description": "For a batch's plan step: the plan. Every issue of the batch is in one entry or one close. entries run in this order; each entry starts after the entries in its after merge. Leave out an issue another task already holds.",
@@ -555,13 +575,14 @@ pub(crate) fn tools() -> Value {
                         "description": "For a stack of pull requests: its branches, bottom first, ending with your task's branch. Name each lower one after it: priory/7-api. open-pr opens one pull request per branch, each based on the one below.",
                     },
                     "batch": batch,
+                    "links": links,
                 },
                 "required": ["outcome", "summary"],
             },
         },
         {
             "name": "ask",
-            "description": "Ask a person a question, then end your turn. Priory puts you to sleep; the answer arrives as your next prompt. You may also call wait in the same turn: an answer withdraws the wait, and an event wakes you with the ask still open.",
+            "description": "Ask a person a question, then end your turn. Priory puts you to sleep; the answer arrives as your next prompt. You may also call wait in the same turn: an answer withdraws the wait, and an event wakes you with the ask still open. Set review to true when you ask a person to review a design, an artifact, screenshots or a recording.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -574,6 +595,10 @@ pub(crate) fn tools() -> Value {
                         "description": "How sure you are that the person would pick your recommendation. With it, recommendation is exactly one of options, and rationale says why. Leave it out when you cannot say.",
                     },
                     "rationale": text("With confidence: why, in one line of at most 200 characters a person can check later."),
+                    "review": {
+                        "type": "boolean",
+                        "description": "True when you ask a person to look at a design, an artifact, screenshots or a recording. Priory then never answers the ask itself, whatever your confidence: only a person does.",
+                    },
                     "title": text("The question in one line, for the desk."),
                     "text": text("The context a person needs to answer, in Markdown: short paragraphs of one idea each, separated by a blank line, and lists for files, steps or options."),
                     "whatWaits": text("What waits on the answer."),
@@ -589,6 +614,7 @@ pub(crate) fn tools() -> Value {
                         "required": ["argv"],
                         "additionalProperties": false,
                     },
+                    "links": links,
                 },
                 "required": ["question", "options", "recommendation", "tradeoff"],
             },
@@ -803,6 +829,7 @@ pub(crate) fn tools() -> Value {
                         "description": "In order. Each: {id, title, count?, rows}. A row: {text, id?, key?, meta?, state?, owner?, time?, pick?, comments: []}. A pick: {id, options, recommended?, applied?, requests?}, where requests maps an option to a task request {workflow, key, text, band?, lane?, repo?, tldr?, hold?} that Priory starts instead of waking you.",
                         "items": { "type": "object" },
                     },
+                    "links": links,
                 },
                 "required": ["date", "since", "greeting", "sections"],
             },

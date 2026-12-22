@@ -219,3 +219,26 @@ INSERT INTO abbot_status_replay (pending)
     bumps!("remote_abbot_status"),
     "PRAGMA user_version = 208;\n"
 );
+
+// Each agent ask that asks a person to review something, which nothing answers but a person.
+pub(super) const SCHEMA_209: &str = "CREATE TABLE IF NOT EXISTS ask_reviews (
+  ask INTEGER PRIMARY KEY
+);
+PRAGMA user_version = 209;
+";
+
+// `result_links` and `ask_links` hold the links a result and an ask's current revision carry, as
+// a JSON list (docs/design/attachments.md). A report keeps its links in its own JSON.
+pub(super) const SCHEMA_210: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS result_links (
+  run   INTEGER PRIMARY KEY,
+  links TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ask_links (
+  ask   INTEGER PRIMARY KEY,
+  links TEXT NOT NULL
+);
+",
+    bumps!("result_links", "ask_links"),
+    "PRAGMA user_version = 210;\n"
+);

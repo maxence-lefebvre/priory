@@ -13,7 +13,7 @@ comments on them, as [runners.md](runners.md#every-runners-reports) explains.
 ## Write a report
 
 An agent step calls the `report` tool
-([tools.md](../reference/tools.md#reportdate-since-greeting-sections)). A code step or a script
+([tools.md](../reference/tools.md#reportdate-since-greeting-sections-links)). A code step or a script
 runs `priory report put TASK FILE`, or `-` for stdin. `docs/schemas/report.json` is the JSON Schema
 of the shape. A short example:
 
