@@ -14,6 +14,8 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+mod last_firing;
+
 /// An ask's id in every listing, on the desk, in `/api/asks` and on its web view page: its name
 /// when it has one, as an outside ask or a daemon's ask does, else its row.
 macro_rules! ask_id {
@@ -1763,8 +1765,8 @@ fn up_next(
     Ok(next.into_iter().take(3).map(|(_, entry)| entry).collect())
 }
 
-/// Each schedule trigger by name with its next firing after `now`, its fixed key, and the live task
-/// that key names, which a firing wakes or coalesces into.
+/// Each schedule trigger by name with its next firing after `now`, its fixed key, the live task
+/// that key names, which a firing wakes or coalesces into, and its last firing.
 pub fn schedules(
     db: &Connection,
     schedules: &[(String, Trigger)],
@@ -1772,16 +1774,23 @@ pub fn schedules(
 ) -> rusqlite::Result<Value> {
     let listed = firings(db, schedules, now)?.into_iter().map(|firing| {
         let (task, task_state) = firing.task.unzip();
-        json!({
+        let mut entry = json!({
             "trigger": firing.name,
             "workflow": firing.trigger.workflow,
             "next": firing.next.map(|next| next.to_string()),
             "key": firing.key,
             "task": task,
             "task_state": task_state,
-        })
+        });
+        let last = last_firing::of(db, firing.name)?;
+        for (field, value) in last.as_object().into_iter().flatten() {
+            entry[field] = value.clone();
+        }
+        Ok(entry)
     });
-    Ok(listed.collect())
+    listed
+        .collect::<rusqlite::Result<Vec<Value>>>()
+        .map(Value::from)
 }
 
 struct Firing<'a> {
