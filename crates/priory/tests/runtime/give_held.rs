@@ -1,9 +1,9 @@
 use super::*;
 
-const KEY: &str = "github:owner/repo#1";
+pub(crate) const KEY: &str = "github:owner/repo#1";
 
 /// Runners `a` and `b` with no room to run, and `a` owning the tasks of `issues`, queued.
-fn queued_on_a(test: &str, issues: &[u64]) -> (Setup, Setup) {
+pub(crate) fn queued_on_a(test: &str, issues: &[u64]) -> (Setup, Setup) {
     let mut a = runner(test, "a", None);
     let mut b = runner(test, "b", Some(&a));
     for issue in issues {

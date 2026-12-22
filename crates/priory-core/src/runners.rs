@@ -21,11 +21,13 @@ use uuid::Uuid;
 
 pub(crate) mod abbots;
 mod costs;
+mod named;
 mod posts;
 pub(crate) mod reports;
 mod settled;
 pub(crate) mod stories;
 
+pub use named::{Named, named};
 pub(crate) use posts::{remote_runs, remote_tasks_in};
 
 pub(crate) use settled::served;
@@ -2399,11 +2401,7 @@ fn request_title(request: &str) -> String {
 /// Task `key` of `runner` as its page shows it: its newest post, else its claim alone, with its
 /// runner, hold, `last_seen` and submissions, the runs it posted, oldest first, and its asks named
 /// `<runner>:<ask>`. This runner's own task is its detail. None when no post or claim names it.
-pub(crate) fn remote_task(
-    db: &Connection,
-    runner: &str,
-    key: &str,
-) -> rusqlite::Result<Option<Value>> {
+pub fn remote_task(db: &Connection, runner: &str, key: &str) -> rusqlite::Result<Option<Value>> {
     if me(db)?.as_deref() == Some(runner) {
         let id = db.query_row("SELECT max(id) FROM tasks WHERE key = ?1", [key], |row| {
             row.get::<_, Option<i64>>(0)
@@ -2430,6 +2428,8 @@ pub(crate) fn remote_task(
         "generation",
         "submissions",
         "title",
+        "reason",
+        "conditions",
     ] {
         if !claim[field].is_null() {
             task[field] = claim[field].clone();
@@ -2489,33 +2489,34 @@ pub(crate) fn with_remote_tasks(
                json_extract(request.data, '$.workflow'), json_extract(request.data, '$.band'),
                json_extract(request.data, '$.lane'), {title},
                claims.generation, coalesce(json_extract(request.data, '$.labels'), '{{}}'),
-               said.state, said.step
+               said.state, said.step, holds.spec
              FROM claims LEFT JOIN inbox AS claim ON claim.seq = claims.won
                LEFT JOIN inbox AS request ON request.id = claims.request
                LEFT JOIN held_states AS said ON said.key = claims.key
                  AND said.runner = claims.runner
+               LEFT JOIN claim_holds AS holds ON holds.key = claims.key
+                 AND holds.runner = claims.runner
              WHERE claims.runner != ?1 AND (claims.hold != 'ended' OR (said.state IS NOT NULL
                AND (?2 IS NULL OR julianday(said.changed) >= julianday(?2))))
              ORDER BY claim.seq, claims.key",
             title = request_title("request")
         ))?
         .query_map(params![&me, since], |row| {
-            Ok((
-                row.get::<_, String>(1)?,
-                json!({
-                    "id": null, "key": row.get::<_, String>(0)?, "runner": row.get::<_, String>(1)?,
-                    "hold": row.get::<_, String>(2)?, "since": row.get::<_, Option<String>>(3)?,
-                    "workflow": row.get::<_, Option<String>>(4)?,
-                    "band": row.get::<_, Option<String>>(5)?,
-                    "lane": row.get::<_, Option<String>>(6)?,
-                    "title": row.get::<_, Option<String>>(7)?,
-                    "generation": row.get::<_, Option<i64>>(8)?,
-                    "labels": serde_json::from_str::<Value>(&row.get::<_, String>(9)?)
-                        .unwrap_or_default(),
-                    "state": row.get::<_, Option<String>>(10)?,
-                    "step": row.get::<_, Option<String>>(11)?,
-                }),
-            ))
+            let mut task = json!({
+                "id": null, "key": row.get::<_, String>(0)?, "runner": row.get::<_, String>(1)?,
+                "hold": row.get::<_, String>(2)?, "since": row.get::<_, Option<String>>(3)?,
+                "workflow": row.get::<_, Option<String>>(4)?,
+                "band": row.get::<_, Option<String>>(5)?,
+                "lane": row.get::<_, Option<String>>(6)?,
+                "title": row.get::<_, Option<String>>(7)?,
+                "generation": row.get::<_, Option<i64>>(8)?,
+                "labels": serde_json::from_str::<Value>(&row.get::<_, String>(9)?)
+                    .unwrap_or_default(),
+                "state": row.get::<_, Option<String>>(10)?,
+                "step": row.get::<_, Option<String>>(11)?,
+            });
+            crate::hold::remote::show(&mut task, row.get::<_, Option<String>>(12)?.as_deref());
+            Ok((row.get::<_, String>(1)?, task))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (runner, task) in &mut remote {

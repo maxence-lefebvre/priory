@@ -110,6 +110,7 @@ mod queue;
 mod red_base;
 mod remote_abbots;
 mod remote_counts;
+mod remote_holds;
 mod remote_notes;
 mod remote_reports;
 mod remote_tasks;
