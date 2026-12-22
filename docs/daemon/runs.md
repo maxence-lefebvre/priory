@@ -361,9 +361,17 @@ when:
 
 - its zone is red, none, two zones or an unknown zone, or green without `[zones.green]`;
 - an active task has its key, or an open pull request of a task with its key exists;
-- an active task has its subject, on this runner or another, in the workflow the pick would run:
-  its zone's `workflow`, else its request's. The reason reads `linear:ENG-7 is active as
-  cli:ENG-7` (see [Subjects](../intake/task-requests.md#subjects));
+- an active task has its subject, in any workflow, on this runner. The reason names the task, its
+  key and its workflow: `task 3 has its subject: linear:ENG-7 is active as cli:ENG-7 in groom`
+  (see [Subjects](../intake/task-requests.md#subjects));
+- another runner holds a claim of another key about its subject that has not ended, in any
+  workflow. The reason names the runner: `linear:ENG-7 is active as cli:ENG-7 in groom on runner
+  a`. The item comes back once that claim's hold is `ended`. The skip reads no lease, so the claim
+  of a runner that never comes back keeps the item skipped. To end it, give the key to a live runner
+  with `priory give KEY RUNNER --force`, then cancel the task there (see
+  [runners.md](runners.md#giving-a-task-to-another-runner)). A claim of the item's own key needs no
+  skip: the pick goes to the claim's runner, which joins it to its task in any workflow (see
+  [runners.md](runners.md#claims));
 - an open pull request names the issue in its title, body or branch. Before each pick, the picker
   runs `gh pr list --search` on the quoted id, and when no hit names the id, reads the branches of
   the 200 newest open pull requests. It re-checks each search hit against its title, body and

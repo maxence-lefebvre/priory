@@ -416,6 +416,16 @@ impl Skip {
     }
 }
 
+/// The first claim, not ended, of another key and another runner about one of the subjects in
+/// `?1`, a JSON array, beside key `?2` and this runner `?3`. It starts from the subject index, so
+/// its cost does not grow with the claims ever won.
+pub(crate) const ELSEWHERE: &str =
+    "SELECT claim_subjects.subject, claims.key, claims.runner, claim_subjects.workflow
+     FROM claim_subjects JOIN claims ON claims.key = claim_subjects.key
+     WHERE claim_subjects.subject IN (SELECT value FROM json_each(?1))
+       AND claims.key != ?2 AND claims.hold != 'ended' AND claims.runner != ?3
+     ORDER BY claims.won, claim_subjects.subject LIMIT 1";
+
 /// Why the picker passes over `item` of `pool`, if it does.
 fn skipped(
     db: &Connection,
@@ -608,23 +618,82 @@ fn record_read(db: &Connection, item: &Item, zone: Option<Zone>) -> rusqlite::Re
 }
 
 /// Why the picker passes over `item` picked as `run`: an active task or claim of one of its subjects
-/// in the workflow its request would name, or an active task of another workflow on one.
+/// in the workflow its request would name, then another workflow's active task on one, as
+/// `standing` orders them; else, in any workflow, an active task here of one of its subjects or
+/// another runner's claim, not ended, of another key about one. A claim of the item's own key
+/// needs no skip: the log joins the pick to that claim's task.
 fn subject_skip(db: &Connection, item: &Item, run: Option<Run>) -> rusqlite::Result<Option<Skip>> {
     let subjects = subjects(item);
     let workflow = workflow(item, run);
     let why = match crate::subjects::standing(db, &item.key, &subjects, workflow, false)? {
-        Standing::Active { task, subject, key } => {
-            format!("task {task} has its subject: {subject} is active as {key}")
-        }
+        Standing::Active { task, subject, key } => here(task, &subject, &key, workflow),
         Standing::Claimed {
             key,
             runner,
             subject,
-        } => format!("{subject} is active as {key} on runner {runner}"),
-        Standing::Held(holder) => format!("{} is held by {holder}", holder.subject),
-        Standing::Free => return Ok(None),
+        } => elsewhere(&subject, &key, Some(workflow), &runner),
+        Standing::Held(holder) => match (holder.task, &holder.runner) {
+            (None, Some(runner)) => {
+                elsewhere(&holder.subject, &holder.key, Some(&holder.workflow), runner)
+            }
+            (Some(task), _) => here(task, &holder.subject, &holder.key, &holder.workflow),
+            (None, None) => format!(
+                "{} is active as {} in {}",
+                holder.subject, holder.key, holder.workflow
+            ),
+        },
+        Standing::Free => return any_workflow(db, item, &subjects),
     };
     Ok(Some(Skip::Other(why)))
+}
+
+/// The skip reason of an active task here about `subject`.
+fn here(task: i64, subject: &str, key: &str, workflow: &str) -> String {
+    format!("task {task} has its subject: {subject} is active as {key} in {workflow}")
+}
+
+/// The skip reason of `runner`'s claim of `key` about `subject`, which names its workflow if known.
+fn elsewhere(subject: &str, key: &str, workflow: Option<&str>, runner: &str) -> String {
+    let workflow = workflow
+        .map(|name| format!(" in {name}"))
+        .unwrap_or_default();
+    format!("{subject} is active as {key}{workflow} on runner {runner}")
+}
+
+/// What `standing` leaves out, read from the subject index: an active task here of any workflow
+/// about one of `subjects`, as when its claim ended, or another runner's claim of another key with
+/// no workflow, from a build before claims named one.
+fn any_workflow(
+    db: &Connection,
+    item: &Item,
+    subjects: &[String],
+) -> rusqlite::Result<Option<Skip>> {
+    let subjects = serde_json::to_string(subjects).expect("subjects serialize");
+    let local: Option<(i64, String, String, String)> = db
+        .query_row(
+            "SELECT tasks.id, task_subjects.subject, tasks.key, tasks.workflow FROM task_subjects
+             JOIN tasks ON tasks.id = task_subjects.task
+             WHERE task_subjects.subject IN (SELECT value FROM json_each(?1))
+               AND tasks.state NOT IN ('done', 'failed', 'dropped')
+             ORDER BY tasks.id LIMIT 1",
+            [&subjects],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
+    if let Some((task, subject, key, workflow)) = local {
+        return Ok(Some(Skip::Other(here(task, &subject, &key, &workflow))));
+    }
+    let Some(me) = crate::runners::me(db)? else {
+        return Ok(None);
+    };
+    let remote: Option<(String, String, String, Option<String>)> = db
+        .query_row(ELSEWHERE, params![subjects, item.key, me], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .optional()?;
+    Ok(remote.map(|(subject, key, runner, workflow)| {
+        Skip::Other(elsewhere(&subject, &key, workflow.as_deref(), &runner))
+    }))
 }
 
 /// The workflow the picker's request for `item` picked as `run` names, as `request` sets it.

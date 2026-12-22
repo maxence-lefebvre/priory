@@ -139,9 +139,8 @@ The daemon reads them in four places:
    task failed, or was dropped by a person. A drop counts as a person's when its reason is
    `cancelled from the desk`, `dropped by a person`, `dropped: its issue …`, `duplicate: a person
    moved …` or `review request removed`.
-4. **The keep-busy picker** passes over an item whose subject an active task has, in any
-   workflow (see
-   [runs.md](../daemon/runs.md#keep-busy)).
+4. **The keep-busy picker** passes over an item whose subject another key's task or claim holds,
+   in any workflow (see [runs.md](../daemon/runs.md#keep-busy)).
 
 A request without `subjects`, such as one from a build before them, joins and settles nothing.
 
