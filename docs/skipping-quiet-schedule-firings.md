@@ -14,6 +14,10 @@ finds work becomes a task.
 - [pre.md](intake/pre.md) for how the intake runs the script, and
   [schedule.md](intake/schedule.md) for the schedule's keys.
 
+The script, the trigger file and the tokens the script reads belong on the machine that runs
+`priory intake`, the one `[intake] host` names when it is set. `priory schedules` reads the state
+database, so run it where a daemon runs.
+
 ## 1. Write the check as a script
 
 Put an executable file in the factory folder, such as `scripts/main-broke`. The intake runs it at
@@ -24,21 +28,28 @@ each firing and reads its exit code:
 - Exit 2 when the check itself cannot run. The firing then goes through as a task, so a broken
   check is never silent.
 
-Exit 1 means a drop, so a command that fails must not exit 1. This script maps a failed `gh` to
-exit 2:
+Exit 1 means a drop, so a command that fails must not exit 1. This script reads the latest
+completed run of one workflow on `main`, and maps a failed `gh` to exit 2:
 
 ```sh
 #!/bin/sh
-# Lets the firing through only when the latest CI run on main failed.
+# Lets the firing through only when the latest completed CI run on main broke.
 cat >/dev/null
-conclusion=$(gh run list --repo owner/name --branch main --limit 1 \
-  --json conclusion --jq '.[0].conclusion') || exit 2
-if [ "$conclusion" != "failure" ]; then
-  echo "main is ${conclusion:-running}"
-  exit 1
-fi
-printf '%s\n' '{"context": "The latest CI run on main failed."}'
+run=$(gh run list --repo owner/name --workflow ci.yml --branch main --status completed \
+  --limit 1 --json conclusion,headSha --jq '.[0] | "\(.conclusion) \(.headSha)"') || exit 2
+conclusion=${run%% *}
+sha=${run#* }
+case "$conclusion" in
+  failure|timed_out|startup_failure) ;;
+  *) echo "main is ${conclusion:-without a completed run}"; exit 1 ;;
+esac
+printf '{"context": "CI on main ended %s at %s."}\n' "$conclusion" "$sha"
 ```
+
+Name the workflow with `--workflow`. Without it, the newest run of any workflow counts, so a green
+docs run hides a red CI run. `--status completed` skips the runs still in progress. The script
+counts `failure`, `timed_out` and `startup_failure` as broken. Every other conclusion, such as
+`success`, `cancelled` or `skipped`, drops the firing.
 
 Keep every effect in the workflow: the post, the fix task's request and any file the poll writes.
 The intake can run the script twice for one firing and keeps the first answer.
@@ -54,23 +65,42 @@ chmod +x scripts/main-broke
 The script runs in the intake, not the daemon, so the factory's `[secrets]` never reach it. It
 gets only `PATH`, `LANG`, `HOME` and the variables its `env` names:
 
-- `gh` reads its sign-in from `HOME`, so a signed-in `gh` works as it is.
-- For a token, export it to the intake's process, such as in its service file, and name it in
-  `env`.
+- A `gh` signed in with `gh auth login` reads its sign-in from `HOME`, so it works as it is.
+- An intake that signs in with `GH_TOKEN` or `[intake] github_tokens` passes neither to the
+  script. Set `GH_TOKEN` to the token itself in the intake's environment, and name it in `env`.
+- A value that starts with `@`, such as `@/path/to/token`, names a file only for the intake's own
+  calls. In the script it stays the text `@/path/to/token`, which `gh` refuses.
 
 ## 3. Name it in the trigger
 
-Add a `[pre]` table to the schedule's trigger file:
+Add a `[pre]` table to the schedule's trigger file, and give the trigger a fixed `key`:
 
 ```toml
+key = "main-broke"
+
 [pre]
 argv = ["scripts/main-broke"]
 timeout = "30s"
-env = ["CI_READ_TOKEN"]
+env = ["GH_TOKEN"]
 ```
 
 Leave `on_error` at `pass`, its default, so a check that fails still creates a task. Then remove
 the check from the workflow, or let the workflow read the `context` the script printed.
+
+Set `key`, since `main` can stay red for many firings:
+
+- Without a fixed `key`, each firing names its own task, so a red `main` starts a new task every 5
+  minutes.
+- With one, a firing coalesces into the task its key names while that task runs, and a new task
+  starts once the last one is done.
+
+So keep the workflow's check that it already reported this commit, and end the task without a
+post when it did. The script can name the commit in its `context`, as the one above does.
+
+A fixed `key` also keeps the drops off the Desk. The Desk's dropped count lists each drop of the
+last 24 hours whose key no task has ever had. Without a fixed key each firing has a key of its
+own, so each quiet firing adds one, up to 288 a day. With a fixed key the drops count only until
+the key's first task.
 
 ## 4. Check the factory and try the script
 
@@ -89,9 +119,10 @@ priory intake pre . main-broke < firing.json
 It prints the message the intake would publish, with `outcome` `dropped` or `published`, and
 `failed`. It publishes nothing.
 
-## 5. Restart the intake
+## 5. Restart the intake for a new variable
 
-Restart `priory intake`. It reads the trigger file at start.
+The intake reads the trigger file and the script again without a restart. Restart `priory intake`
+only when you added a variable to its environment, such as `GH_TOKEN`, so the script can get it.
 
 ## 6. Watch the schedule
 

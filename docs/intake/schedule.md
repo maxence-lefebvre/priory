@@ -81,8 +81,8 @@ with these fields in each entry:
 | `task` | integer or null | The task not done, failed or dropped that the key names, which the firing wakes or coalesces into |
 | `task_state` | string or null | That task's state. Only an `asleep` task wakes |
 | `last` | string or null | The slot of the latest firing the daemon read, in UTC. Null before the first |
-| `last_outcome` | string or null | `dropped` when the trigger's `pre` script dropped it, `pending` while the script runs, else the request's [routing outcome](../daemon/routing.md#outcomes), such as `created` or `coalesced` |
-| `last_reason` | string or null | The drop's reason, or the reason of the task it reached |
+| `last_outcome` | string or null | `pending` while the trigger's `pre` script runs, `dropped` when the script dropped it, else the request's [routing outcome](../daemon/routing.md#outcomes), such as `created`, `coalesced` or `skipped`. That outcome is `dropped` too when the intake's decision model or a person dropped the request |
+| `last_reason` | string or null | The reason the script, routing or the decision model gave the firing, such as a skip's or `noise at 0.97`, else the reason of the task it reached. A person's drop gives none |
 | `last_task` | integer or null | The task the firing created, woke or coalesced into |
 | `last_task_state` | string or null | That task's state now, such as `failed` |
 | `last_failed` | string or null | How the `pre` script failed, such as `exit 2: <its stderr>` |

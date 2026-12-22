@@ -53,29 +53,42 @@ fn read(db: &Connection, name: &str) -> rusqlite::Result<Last> {
         return Ok(last);
     };
     // A request and the drop of it by a `pre` script share one id.
-    let decided: Option<(String, String, Option<i64>, String)> = db
+    let request = request_id(name, source).to_string();
+    let decided: Option<(String, String, Option<i64>, String, Option<String>)> = db
         .query_row(
-            "SELECT type, data, task, outcome FROM inbox WHERE id = ?1",
-            [request_id(name, source).to_string()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            "SELECT type, data, task, outcome, reason FROM inbox WHERE id = ?1",
+            [&request],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
         )
         .optional()?;
-    let Some((kind, data, task, outcome)) = decided else {
+    let Some((kind, data, task, outcome, routed)) = decided else {
         last.outcome = Some("pending".into());
         return Ok(last);
     };
     let data: Value = serde_json::from_str(&data).unwrap_or(Value::Null);
     if kind == DROPPED {
         last.outcome = Some("dropped".into());
-        last.reason = data["reason"].as_str().map(str::to_owned);
+        last.reason = data["reason"].as_str().map(str::to_owned).or(routed);
         last.failed = data["failed"].as_str().map(str::to_owned);
         return Ok(last);
     }
-    last.outcome = Some(outcome);
     last.failed = data["pre"]["failed"].as_str().map(str::to_owned);
     last.task = task;
+    last.reason = match routed {
+        None if outcome == "dropped" => model_drop(db, &request)?,
+        routed => routed,
+    };
+    last.outcome = Some(outcome);
     if let Some(task) = task {
-        (last.state, last.reason) = db
+        let (state, reason): (Option<String>, Option<String>) = db
             .query_row(
                 "SELECT state, reason FROM tasks WHERE id = ?1",
                 [task],
@@ -83,6 +96,24 @@ fn read(db: &Connection, name: &str) -> rusqlite::Result<Last> {
             )
             .optional()?
             .unwrap_or_default();
+        last.state = state;
+        // The reason routing gave this firing, such as a skip, wins over the task's own.
+        last.reason = last.reason.or(reason);
     }
     Ok(last)
+}
+
+/// The reason of the intake model's drop of `request`, such as `noise at 0.97`. A person's drop
+/// stores none.
+fn model_drop(db: &Connection, request: &str) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        "SELECT json_extract(data, '$.reason') FROM inbox
+         WHERE type = ?1 AND json_extract(data, '$.request') = ?2
+           AND subject = (SELECT subject FROM inbox WHERE id = ?2)
+         ORDER BY seq DESC LIMIT 1",
+        [DROPPED, request],
+        |row| row.get(0),
+    )
+    .optional()
+    .map(Option::flatten)
 }

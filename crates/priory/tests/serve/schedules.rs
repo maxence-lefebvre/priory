@@ -323,3 +323,58 @@ fn a_firing_its_pre_check_passes_creates_a_task_that_a_later_drop_keeps() {
     assert_eq!(green["task"], 1, "the drop leaves the key's live task");
     assert_eq!(setup.task_count(), 1);
 }
+
+#[test]
+fn a_firing_routing_skipped_or_the_intake_model_dropped_shows_that_reason() {
+    let setup = Setup::new("schedules-routed-reason", SERVE);
+    setup.polling("exit 0\n");
+    setup.fire_at("2026-11-17T09:02:00Z");
+    let factory = setup.factory();
+    let entry = || {
+        setup.json_at("2026-11-17T09:03:00Z", &["schedules", &factory, "--json"])["schedules"][0]
+            .clone()
+    };
+    let db = setup.db();
+    // As a skip leaves a request whose subject another workflow's task holds.
+    db.execute(
+        "UPDATE inbox SET outcome = 'skipped', task = NULL,
+           reason = 'skipped: github:owner/repo is held by cli:docs-1 in workflow implement'
+         WHERE type = 'factory.task.requested'",
+        [],
+    )
+    .unwrap();
+    let skipped = entry();
+    // As the intake model's drop leaves it: the request `dropped`, its reason on its own message.
+    db.execute_batch(
+        "UPDATE inbox SET outcome = 'dropped', reason = NULL WHERE type = 'factory.task.requested';
+         INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+         SELECT 'model-drop', 'factory.intake.dropped', subject, time,
+           json_object('trigger', 'poll', 'script', 'decision model m', 'reason', 'noise at 0.97',
+             'request', id),
+           '[]', 'ignored'
+         FROM inbox WHERE type = 'factory.task.requested';",
+    )
+    .unwrap();
+    let dropped = entry();
+
+    assert_eq!(
+        last(&skipped),
+        json!([
+            "2026-11-17T09:00:00Z",
+            "skipped",
+            "skipped: github:owner/repo is held by cli:docs-1 in workflow implement",
+            null,
+            null
+        ])
+    );
+    assert_eq!(
+        last(&dropped),
+        json!([
+            "2026-11-17T09:00:00Z",
+            "dropped",
+            "noise at 0.97",
+            null,
+            null
+        ])
+    );
+}
