@@ -20,7 +20,8 @@ static TOKENS: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLo
 static REVIEW_OWNERS: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLock::new();
 
 /// Sets the variable that holds each owner's GitHub token, the review owner of each listed
-/// repository, and the login the runners post as, once per process. A set login is the viewer, so `gh` is never asked: a GitHub App's would differ.
+/// repository, and the login the runners post as, once per process. A set login is the viewer,
+/// so `gh` is never asked: a GitHub App's would differ.
 pub(super) fn configure(factory: &Factory) {
     let variables = factory.github_tokens().into_iter().flatten();
     let _ = TOKENS.set(
@@ -82,16 +83,17 @@ fn repo_of(path: &str, fields: &[&str]) -> Option<String> {
     Some(format!("{owner}/{name}").to_ascii_lowercase())
 }
 
-/// The token of the owner a call reads, when `[intake] github_tokens` names a variable for it, else
-/// that of the review request trigger whose `repos` lists the repository, else `fallback`'s: the variable's value, or the file it names as `@<path>`. It is read at each call,
-/// so a rotated token takes effect without a restart. An error names the variable or the path,
-/// never a value.
+/// The token of the owner a call reads, when `[intake] github_tokens` names a variable for it,
+/// else `fallback`'s, such as the owner whose search found the pull request, else that of the
+/// review request trigger whose `repos` lists the repository. It is the variable's value, or the
+/// file it names as `@<path>`, read at each call, so a rotated token takes effect without a
+/// restart. An error names the variable or the path, never a value.
 fn token(path: &str, fields: &[&str], fallback: Option<&str>) -> Result<Option<String>, String> {
     let tokens = TOKENS.get();
     let review_owner = repo_of(path, fields)
         .and_then(|repo| REVIEW_OWNERS.get()?.get(&repo))
         .map(String::as_str);
-    let Some((owner, variable)) = [owner_of(path, fields), review_owner, fallback]
+    let Some((owner, variable)) = [owner_of(path, fields), fallback, review_owner]
         .into_iter()
         .flatten()
         .map(str::to_ascii_lowercase)

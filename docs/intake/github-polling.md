@@ -138,7 +138,8 @@ repository and for a repository that only a runner's wait, hold, subscription or
 The review-request search reads no repository, so it runs with its trigger's token instead (see
 [review-requests.md](review-requests.md#token)). A repository whose owner is not listed, but that a
 review request trigger's `repos` lists, uses that trigger's entry: the first trigger by name when
-several list it. Other calls that read no repository, and the other repositories of owners not
+several list it. A trigger's reviews query keeps its own search's token over that entry, since that
+search found the pull request. Other calls that read no repository, and the other repositories of owners not
 listed, use the intake's own `GH_TOKEN`.
 
 No `gh` call gets another owner's variable: the intake removes every variable that
