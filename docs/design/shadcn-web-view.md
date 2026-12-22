@@ -105,9 +105,12 @@ is a pair DESIGN.md already checks at 4.5:1 in every theme and mode.
 
 - `shadcn.css` differs from what the map gives, so the file is never edited by hand.
 - A token in the map is missing from any theme block in `themes.css`.
-- A theme block sets a property that is neither a color token from DESIGN.md's Theme tokens nor
-  one of the font role properties. This is DESIGN.md rule 7, "A theme changes colors and the three
-  font roles, nothing else", made into a check.
+- A theme block sets a property that is neither a color token from DESIGN.md's Theme tokens, nor
+  one of the three font roles (`--font-display`, `--font-ui`, `--font-mono`), nor one of the five
+  tuning tokens that DESIGN.md lets a font role carry: `--display-stretch`, `--display-weight`,
+  `--count-stretch`, `--count-weight` and `--count-tracking`. Every shipped theme sets those five,
+  so a check without them would fail all five themes. This is DESIGN.md rule 7, "A theme changes
+  colors and the three font roles, nothing else", made into a check.
 
 `shadcn.css` holds no theme selector, and Tailwind's theme layer holds no color value. So a new
 theme, Slate included, is still one block in `themes.css` and nothing else.
@@ -138,10 +141,30 @@ The web view builds with esbuild, and Tailwind has no esbuild plugin. The Tailwi
 `@source` and turns off automatic detection with `source(none)`, so the output depends only on
 the web view's files.
 
-Slice 1 leaves out Tailwind's preflight reset, so `app.css` keeps drawing every page as it does
-today. Tailwind's rules sit in cascade layers, and `app.css` has no layer, so a hand-written rule
-still wins over a utility on the same element. A slice that moves a component deletes that
-component's rules from `app.css` in the same pull request.
+Slice 1 leaves out Tailwind's preflight reset, and keeps `app.css` as the reset. Tailwind's
+utilities sit in a cascade layer, and a rule outside any layer beats every layered rule, whatever
+its specificity. `app.css` has no layer today, and it holds global element rules:
+
+- `*, *::before, *::after { margin: 0; padding: 0; }` at line 16.
+- The `button` reset at line 19, which sets `border: 0` and `background: none`.
+- `input` at line 62 and `textarea` at line 348, which set the height, padding, border and radius.
+
+Left unlayered, these rules would beat `tw:p-*`, `tw:m-*`, `tw:border` and `tw:h-*` on every
+copied shadcn control, and the controls would draw without their padding, edge or height. So
+slice 1 also moves `app.css`'s reset and element rules into `@layer base`, declared before
+Tailwind's `utilities` layer with `@layer base, utilities;`. Class rules in `app.css` stay outside
+any layer, so a hand-written class still wins over a utility on the same element until its slice
+deletes it. The move must change nothing on screen: slice 1 takes the 390 px and 1280 px
+screenshots of every demo page, in Graphite light and dark, before and after the move, and they
+must match pixel for pixel.
+
+`adapters/github/frame.css` has the same kind of rules: the `*` reset at line 6 and the `button`,
+`textarea` and `input` rules at lines 9 to 11. It moves them into `@layer base` in the slice that
+gives the extension its own Tailwind build (section 6), checked with the extension's frames
+before and after.
+
+A slice that moves a component deletes that component's class rules from `app.css` in the same
+pull request.
 
 ## 2. Slate, a sixth theme
 
@@ -185,13 +208,17 @@ Three notes on the choices:
 
 ### Slate's tokens
 
-The block the Slate slice adds to `themes.css`. The seven changed lines end in `fixed`.
+The block the Slate slice adds to `themes.css`. The seven changed lines end in `fixed`. The block
+sets the five font tuning tokens itself, with Graphite's values, as every shipped theme does. Left
+out, Slate would still take Graphite's values, since Graphite's block also matches `:root`, but it
+would then depend on Graphite's block for part of its type.
 
 ```css
 [data-theme="slate"] {
   --font-display: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --font-ui: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --display-stretch: 100%; --count-stretch: 100%; --count-weight: 600; --count-tracking: 0px; --display-weight: 600;
 
   --bg:           light-dark(oklch(1 0 0), oklch(0.129 0.042 264.695));
   --surface:      light-dark(oklch(1 0 0), oklch(0.208 0.042 265.755));
@@ -242,7 +269,13 @@ The block the Slate slice adds to `themes.css`. The seven changed lines end in `
 
 Slate's font roles are Tailwind's default stacks, which shadcn uses when it sets no font. They
 draw the platform's own faces, so Slate needs no `woff2` file and works on a factory with no
-internet. They are also the one theme whose type changes from one machine to the next. The
+internet. They are also the one theme whose type changes from one machine to the next.
+
+This changes a DESIGN.md rule, and the owner decides it. DESIGN.md's Fonts bullet says to ship
+every family's `woff2` files with the daemon and serve them from the view. Slate would be the first
+theme that ships no font file. The other choice keeps the rule: give Slate one of the eight
+shipped families, such as Instrument Sans, and accept that Slate's type then differs from stock
+shadcn. The
 prototype's stock overlay was black at 10%. The block above gives Slate Graphite's `--scrim`
 instead, because DESIGN.md's scrim "dims and disables everything behind it" and 10% barely dims.
 See the open questions.
@@ -264,7 +297,8 @@ not change `DESIGN.md` itself.
 - A new bullet beside "Amber marks only what waits on a person": "**Orange marks only what waits
   on a person.** In Slate, `--wait` and `--count` are orange-600 light and amber-500 dark. The
   Desk badge takes the darker orange-700 in light mode, so its white count reads at 4.5:1."
-- The Fonts bullet adds: "Slate uses the platform's own faces and loads no font."
+- If the owner accepts the font rule change below, the Fonts bullet adds: "Slate uses the
+  platform's own faces and loads no font."
 - The Appearance screen lists Slate's card last: Graphite, Indigo, Ink, Parchment, Abbey, Slate.
 
 ## 3. Overlays
@@ -279,7 +313,8 @@ The overlay slice adds this rule to DESIGN.md's Principles, and the same text un
 > `backdrop-filter`, and no `backdrop-blur` class, anywhere in the view or the GitHub extension.
 
 `web:check` enforces it with a search of the web view's sources, `app.css` and `dist/tw.css` for
-`backdrop-filter` and `backdrop-blur`.
+`backdrop-filter` and `backdrop-blur`. `github:check` runs the same search on the extension's
+sources, `frame.css` and its own built CSS, since the rule covers the extension too.
 
 ## 4. Slices
 
@@ -308,6 +343,8 @@ slice adds.
 - Add `crates/priory-core/web/tw.css`, with the prefix and the cleared theme, and build it into
   the committed `dist/tw.css` from `web:build`. Serve it from `serve.rs`, and link it from
   `index.html` before `app.css`.
+- Move `app.css`'s reset and element rules into `@layer base`, with screenshots before and after
+  that match, as section 1 says.
 - Add `components.json`, set to the radix base, no TypeScript, the `tw` prefix and our paths.
 - No component changes, so every page draws as it does today. Check it with
   `scripts/demo/refresh.mjs` and the screenshots.
@@ -393,7 +430,8 @@ and its frames load `vendor/structure.css`, `vendor/themes.css` and `frame.css`,
 - Slice 3 leaves `AskOption.jsx` for last. When it moves, the extension needs the Tailwind classes
   that the component uses. The extension then gets its own Tailwind input,
   `adapters/github/tw.css`, with sources limited to `frame.jsx` and the web view components it
-  imports. Its output joins `dist/` and the stale check in `github:check`. The frames are their own
+  imports. The same pull request moves `frame.css`'s reset and element rules into `@layer base`,
+  as section 1 says. Its output joins `dist/` and the stale check in `github:check`. The frames are their own
   documents, so the classes cannot leak into GitHub's page.
 - `frame.js` grows by the leaf set and `tailwind-merge`, at most 25,000 B gzipped.
 - `Icon.jsx` stays as it is. `store.js` has no UI.
@@ -432,8 +470,8 @@ Considered and not proposed:
   but only in one Chromium. Slice 1 checks one such class in Chromium, Firefox and Safari before
   slice 3 relies on it.
 - **The `tw` prefix.** Slice 1 confirms that the prefix renames Tailwind's theme variables as well
-  as its classes, so `--tw-radius-sm` and Priory's `--radius-sm` never meet. shadcn's CLI writes prefixed classes, but a component copied by hand from
-  the docs would not have them. The generator's check can search for unprefixed classes in
+  as its classes, so `--tw-radius-sm` and Priory's `--radius-sm` never meet. shadcn's CLI writes
+  prefixed classes, but a component copied by hand from the docs would not have them. The generator's check can search for unprefixed classes in
   `components/ui/`.
 - **`vaul`'s last release is two years old.** If it stops working with a React release, Radix
   Dialog alone can draw the phone sheet without drag to close, for 7,565 B less gzipped. Slice 4
@@ -453,6 +491,8 @@ Considered and not proposed:
 3. Is the `tw:` prefix acceptable in the markup, or should Priory rename its `--font-*` and
    `--radius-*` tokens so Tailwind can run unprefixed? The rename touches every CSS file and the
    extension's.
+4. Should Slate draw the platform's own faces, which changes DESIGN.md's rule to ship every
+   theme's `woff2` files, or take one of the eight shipped families?
 
 ## Later slices
 
