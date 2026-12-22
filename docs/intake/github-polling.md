@@ -25,8 +25,10 @@ After that, the repository stops being polled once nothing else names it, and on
 delivers that feedback. An active task's branch still names it until the task is done.
 
 A comment among the newest 100 that names a pull request no other query reads makes the poll read
-that pull request too. The poll skips a comment from an author who is not `OWNER`, `MEMBER` or
-`COLLABORATOR`, or one written 7 days or more before the poll, since neither reaches a task. Feedback
+that pull request too. The poll skips a comment written 7 days or more before the poll, or one
+whose author lacks write access to the repository, since neither reaches a task. It decides write
+access as for every comment (see [routing.md](../daemon/routing.md)), so a member whose membership
+is private still counts. Feedback
 on a pull request that closed before the poll, written 7 days or more before it, publishes nothing.
 
 A polled repository has four streams, each named after a type:

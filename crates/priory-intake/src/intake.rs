@@ -18,6 +18,7 @@ mod linear_blockers;
 mod linear_claims;
 mod linear_webhook;
 mod linear_zone;
+mod permission;
 mod pulls;
 mod reviews;
 pub mod schedule;
@@ -1049,12 +1050,13 @@ fn judge<'t>(
     if let Some(stored) = threads.stored(&id) {
         return Ok(Judged::Stored(stored));
     }
-    let thread = threads.thread(&id);
-    let source = event.message(triggers, viewer, thread)?;
-    // herdr-bus would drop a repeat too.
-    if published.contains(&source.id) {
+    // Before `message`, so a comment already published asks GitHub nothing. herdr-bus would drop
+    // a repeat too.
+    if published.contains(&id) {
         return Ok(Judged::Published);
     }
+    let thread = threads.thread(&id);
+    let source = event.message(triggers, viewer, thread)?;
     let said = |comment: &Uuid| published.contains(comment) || threads.said(comment);
     // `--once` forgets a drop, so an unfinished baseline publishes repeats to make progress.
     let kept = event.baseline && unread;
@@ -1546,6 +1548,10 @@ impl Observed {
             .map_err(|error| format!("GitHub time `{raw}`: {error}"))?;
         let mut data = self.data.clone();
         data["baseline"] = json!(self.baseline);
+        let write_access = self.write_access();
+        if let Some(write_access) = write_access {
+            data["write_access"] = json!(write_access);
+        }
         let url = self.data["url"].as_str().unwrap_or_default().to_string();
         let (link, subject) = match self.kind {
             BRANCH_CHECKS => (
@@ -1569,14 +1575,29 @@ impl Observed {
         mark_own(&mut message, viewer, thread);
         // An agent's comment must not start a task, or its task could restart itself.
         let agent = message.data["agent"] == true;
-        message.data["triggers"] = json!(self.matching(triggers, agent));
+        let outsider = write_access == Some(false);
+        message.data["triggers"] = json!(self.matching(triggers, agent, outsider));
         Ok(message)
     }
 
-    fn matching<'a>(&self, triggers: &[(&'a str, &Trigger)], agent: bool) -> Vec<&'a str> {
+    /// Whether the author of a comment or review has write access to the repository, when GitHub
+    /// gave its `association`. A bot keeps the association's answer, with no lookup.
+    fn write_access(&self) -> Option<bool> {
+        let association = self.data["association"].as_str()?;
+        if self.data["bot"] == true {
+            return Some(permission::TRUSTED.contains(&association));
+        }
+        let actor = self.data["actor"].as_str().unwrap_or_default();
+        Some(permission::write_access(&self.repo, actor, association))
+    }
+
+    fn matching<'a>(
+        &self,
+        triggers: &[(&'a str, &Trigger)],
+        agent: bool,
+        outsider: bool,
+    ) -> Vec<&'a str> {
         let field = |name: &str| self.data[name].as_str();
-        let outsider = field("association")
-            .is_some_and(|association| !["OWNER", "MEMBER", "COLLABORATOR"].contains(&association));
         let matches = |trigger: &Trigger| {
             let filter = |key: &str| {
                 let value = trigger.filter.as_ref().and_then(|filter| filter.get(key));
@@ -1660,6 +1681,33 @@ pub(crate) fn id(name: &str) -> Uuid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_published_comment_is_judged_with_no_permission_lookup() {
+        let comment = Observed {
+            kind: COMMENTED,
+            name: "github:owner/repo:issues/comments:9101".to_owned(),
+            repo: "owner/repo".to_owned(),
+            number: 43,
+            label: None,
+            baseline: false,
+            data: json!({
+                "time": "2026-12-03T07:55:38Z",
+                "actor": "published-judge",
+                "association": "CONTRIBUTOR",
+                "github_id": 9101,
+            }),
+        };
+        let threads = threads::Threads::new(HashMap::new());
+        let before = permission::lookups();
+        let published = HashSet::from([id(&comment.name)]);
+        let judged = judge(&comment, &[], None, &threads, &published, false).unwrap();
+        assert!(matches!(judged, Judged::Published));
+        assert_eq!(permission::lookups(), before);
+        let judged = judge(&comment, &[], None, &threads, &HashSet::new(), false).unwrap();
+        assert!(matches!(judged, Judged::New(_)));
+        assert_eq!(permission::lookups(), before + 1);
+    }
 
     #[test]
     fn only_an_intake_on_a_postgres_log_publishes_its_polls() {

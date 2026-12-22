@@ -33,8 +33,8 @@ A `github` trigger can start a task from five pull request events. Its keys are 
 A comment or review matches a trigger when its pull request is open, or the trigger sets
 `closed = true`, and the pull request's `author` is the filter's `author`.
 With `commenter`, the comment's `actor` must be that login too. Without it, a bot's review matches
-no trigger. A comment or review by someone without write access, whose `association` is not
-`OWNER`, `MEMBER` or `COLLABORATOR`, matches no trigger either, and neither does one marked `agent`.
+no trigger. A comment or review by someone without write access, published with `write_access: false`,
+matches no trigger either, and neither does one marked `agent`.
 Its task request starts a task only
 when no active task owns the pull request (see
 [routing.md](../daemon/routing.md#comments-on-a-pull-request-no-task-owns)).
