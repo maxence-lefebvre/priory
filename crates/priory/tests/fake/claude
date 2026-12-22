@@ -10,6 +10,8 @@
 # silent-resume (the same, only when launched with --resume, as Claude 2.1.330 on some resumes), and
 # die (show its content and exit before any hook, as a harness that fails to start), and
 # crash (exit before the turn's Stop, leaving a dead pane as a tmux with remain-on-exit does).
+# input-row draws Claude's empty input row once a prompt is submitted. empty-enter.log gets one
+# line per Enter on an empty input.
 # A prompt after `--` is the first turn. FAKE_LAZY_START fires SessionStart with the first turn, as
 # Codex 0.170 does, rather than at startup.
 # Each turn pops the first line of FAKE_DIR/calls, if any: a tools/call params object such as
@@ -384,7 +386,7 @@ while :; do
     ended=''
     while IFS= read -r line || exit 0; do
       # An Enter on an empty input submits nothing, as in Claude.
-      [ -z "$prompt" ] && [ -z "$line" ] && continue
+      [ -z "$prompt" ] && [ -z "$line" ] && { echo >> "$FAKE_DIR/empty-enter.log"; continue; }
       if [ -z "$ended" ]; then
         prompt+="$line"$'\n'
         [[ $line == *$'\e[201~'* ]] || continue
@@ -403,6 +405,7 @@ while :; do
       dropped || break
     done
   fi
+  [ -e "$FAKE_DIR/input-row" ] && printf '\n────────────────\n❯ \n'
   prompt=${prompt//$'\e[200~'/}
   prompt=${prompt//$'\e[201~'/}
   start

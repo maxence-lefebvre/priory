@@ -15,9 +15,10 @@ fn a_prompt_reaches_the_agent_pane_when_a_person_opened_another_pane() {
     );
     setup.publish(&labeled(42));
 
+    // The event follows the nudge in one prompt when the agent's silent turn ends after it queued.
     setup.until("outbox", |rows| {
         rows.iter()
-            .any(|row| row[3] == "confirmed" && row[4].starts_with("github.issues.labeled"))
+            .any(|row| row[3] == "confirmed" && row[4].contains("github.issues.labeled"))
     });
     let events = setup
         .typed()
