@@ -50,6 +50,8 @@ fn a_written_answer_on_a_human_step_sends_the_task_back_to_the_model_step_before
     });
     setup.calls(&[result("unsure")]);
     assert!(takes_text(&setup, 1));
+    // The plan run's result would move the task on to approve before its step is read.
+    setup.hold("hold-call");
 
     let answered = setup.priory(&["answer", "1", "split the migration out", "--revision", "1"]);
 
@@ -67,6 +69,7 @@ fn a_written_answer_on_a_human_step_sends_the_task_back_to_the_model_step_before
     let task = setup.priory(&["task", "1", "--json"]);
     let task: serde_json::Value = serde_json::from_slice(&task.stdout).unwrap();
     assert_eq!(task["step"], "plan");
+    setup.release("hold-call");
     let asks = setup.priory(&["asks", "--all", "--json"]);
     let asks: serde_json::Value = serde_json::from_slice(&asks.stdout).unwrap();
     assert_eq!(asks["asks"][0]["answer"], "split the migration out");

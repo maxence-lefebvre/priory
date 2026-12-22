@@ -298,6 +298,18 @@ fn a_day_cap_reached_pushes_its_line_once() {
     let address = setup.start(&["daemon", &setup.factory()]);
     let phone = setup.subscribe(&address, "https://web.push.apple.com/phone");
     let db = setup.db();
+    // The daemon counts the spend in its day, so the spend and that read must fall in one day.
+    let left: i64 = db
+        .query_row(
+            "SELECT strftime('%s', 'now', 'localtime', 'start of day', '+1 day', 'utc')
+               - strftime('%s', 'now')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    if left < 60 {
+        std::thread::sleep(Duration::from_secs(left.unsigned_abs() + 1));
+    }
 
     // Two million input tokens at a dollar per million: $2.00 of today's $1.00.
     db.execute(

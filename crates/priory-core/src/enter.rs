@@ -18,6 +18,9 @@ pub(crate) const UNCONFIRMED: Duration = Duration::from_secs(10);
 #[derive(Clone, Copy, PartialEq)]
 enum Stage {
     Pasted,
+    /// The first Enter's press failed. tmux may have delivered it anyway, as when `send-keys` timed
+    /// out after it did.
+    Unpressed,
     Entered,
     Again,
 }
@@ -34,7 +37,7 @@ struct Pasted {
 impl Pasted {
     fn wait(&self) -> Duration {
         match self.stage {
-            Stage::Pasted => GAP,
+            Stage::Pasted | Stage::Unpressed => GAP,
             Stage::Entered => AGAIN,
             Stage::Again => UNCONFIRMED,
         }
@@ -66,7 +69,8 @@ impl Entering {
             .min()
     }
 
-    /// Presses Enter on each prompt pasted `GAP` ago, presses it once more on each that got no
+    /// Presses Enter on each prompt pasted `GAP` ago, again every `GAP` while that press fails and
+    /// the paste may still show, presses it once more on each that got no
     /// `UserPromptSubmit` within `AGAIN` while its paste still shows, and marks `uncertain` each
     /// still without one `UNCONFIRMED` later, or whose run ended first. A `/compact` gets one Enter:
     /// its end is a `SessionStart`, which can take minutes. While a person holds the run's keyboard,
@@ -101,11 +105,23 @@ impl Entering {
                     kept.push(pasted);
                 }
                 (Delivery::Idle, Stage::Pasted) => {
-                    if press(&pasted) {
+                    pasted.stage = if press(&pasted) {
+                        Stage::Entered
+                    } else {
+                        Stage::Unpressed
+                    };
+                    pasted.at = Instant::now();
+                    kept.push(pasted);
+                }
+                (Delivery::Idle, Stage::Unpressed) => {
+                    // An empty input row means the failed press delivered its Enter after all.
+                    if runtime::holds_paste(&pasted.pane, &pasted.text) == Some(false)
+                        || press(&pasted)
+                    {
                         pasted.stage = Stage::Entered;
-                        pasted.at = Instant::now();
-                        kept.push(pasted);
                     }
+                    pasted.at = Instant::now();
+                    kept.push(pasted);
                 }
                 (Delivery::Idle, Stage::Entered) => {
                     // An empty input row means the first Enter took it, and its submit is late.
@@ -113,9 +129,9 @@ impl Entering {
                         || press(&pasted)
                     {
                         pasted.stage = Stage::Again;
-                        pasted.at = Instant::now();
-                        kept.push(pasted);
                     }
+                    pasted.at = Instant::now();
+                    kept.push(pasted);
                 }
                 (Delivery::Idle, Stage::Again) => {
                     let why = match runtime::holds_paste(&pasted.pane, &pasted.text) {
@@ -135,7 +151,8 @@ impl Entering {
     }
 }
 
-/// Presses Enter in the prompt's pane. A pane that is gone is the health check's to handle.
+/// Presses Enter in the prompt's pane. A failed press keeps the prompt waiting, so a run that ends
+/// meanwhile, as one whose tmux server is gone does, marks it `uncertain`.
 fn press(pasted: &Pasted) -> bool {
     match runtime::press(&pasted.pane, "Enter") {
         Ok(()) => true,
@@ -146,5 +163,67 @@ fn press(pasted: &Pasted) -> bool {
             );
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(db: &Connection, outbox: i64) -> String {
+        db.query_row("SELECT state FROM outbox WHERE id = ?1", [outbox], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    }
+
+    /// Lets the next tick find every entry due.
+    fn due(entering: &mut Entering) {
+        for pasted in &mut entering.0 {
+            pasted.at = Instant::now() - UNCONFIRMED;
+        }
+    }
+
+    #[test]
+    fn a_prompt_whose_enter_fails_turns_uncertain_once_its_run_ends() {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered, branch)
+             VALUES ('cli:a', 'build', 'implement', 'running', 'now', 'cli', 0, 'cli', 'a',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'priory/1');
+             INSERT INTO runs (task, step, agent, tmux, session)
+             VALUES (1, 'implement', 'implementer', 'priory-no-such-session', 's');
+             INSERT INTO outbox (task, run, text, state, attempted)
+             VALUES (1, 1, 'A person says: push.', 'attempted', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));",
+        )
+        .unwrap();
+        let mut entering = Entering::default();
+        entering.pasted(
+            1,
+            "priory-no-such-session:0".into(),
+            "A person says: push.".into(),
+            false,
+        );
+
+        due(&mut entering);
+        entering.tick(&db).unwrap();
+
+        assert!(
+            entering.0[0].stage == Stage::Unpressed,
+            "a failed Enter keeps the prompt"
+        );
+        assert_eq!(state(&db, 1), "attempted");
+
+        db.execute(
+            "UPDATE runs SET ended = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+            [],
+        )
+        .unwrap();
+        due(&mut entering);
+        entering.tick(&db).unwrap();
+
+        assert_eq!(state(&db, 1), "uncertain");
+        assert!(entering.due().is_none());
     }
 }
