@@ -7,8 +7,9 @@ Untitled UI on the Tasks screen, the ask sheet and the abbot rail, in every them
 1280 px, light and dark. They also chose plain dim overlays with no backdrop blur, and approved
 shadcn's stock Slate palette as a theme.
 
-Status: designed. No slice is on `main`. The maintainer approved `@dnd-kit/react`. Every other new
-package, and every `pnpm patch`, waits on the owner's approval.
+Status: slice 0 is built. Slices 1 to 4 are designed. The maintainer approved `@dnd-kit/react`, and
+slice 0's three-line patch to `@dnd-kit/dom`. Every other new package, and every other
+`pnpm patch`, waits on the owner's approval.
 
 ## Why
 
@@ -372,7 +373,7 @@ file does today.
 
 | # | Slice | Packages it adds | `app.js` gzip growth, at most | CSS gzip growth, at most |
 | --- | --- | --- | --- | --- |
-| 0 | The abbot rail on dnd-kit | `@dnd-kit/react` | 37,000 B, the package and `HoldThenMove`, less the hand-written drag it deletes | 0 B: it copies no rules, and `app.css` loses the drag's rules |
+| 0 | The abbot rail on dnd-kit | `@dnd-kit/react`, `@dnd-kit/abstract`, `@dnd-kit/dom` | 37,000 B planned. Built: 39,330 B, since dnd-kit 0.5.4 alone weighs 38,996 B in this bundle's build | 0 B. Built: 77 B less, as `app.css` loses the drag's rules |
 | 1 | Tooling and the generated variables | `tailwindcss`, `@tailwindcss/cli` (dev) | 0 B | 4,000 B for `dist/tw.css` and `shadcn.css` |
 | 2 | Slate as a theme | none | 500 B | 1,800 B for `themes.css` |
 | 3.1 | Leaf controls: Settings | `radix-ui`, `class-variance-authority`, `clsx`, `tailwind-merge` | 22,000 B | 3,000 B |
@@ -424,6 +425,10 @@ What it keeps:
 
 What it adds, which the hand-written drag lacks:
 
+- **A rail that scrolls.** `.rail` takes `overflow-y: auto`, so a quick swipe scrolls a long rail and
+  dnd-kit's scroller has a box to scroll. Its items keep their height, and a long name ends in an
+  ellipsis on one line.
+
 - **The other rows make way.** As the lifted row passes, the rows between its start and its slot
   slide aside with `--dur-2` and `--ease-out`, and the 2 px drop line goes away. The rows it
   passed settle with it on the drop, not only the dropped row.
@@ -457,12 +462,23 @@ text unselectable and every cursor a grab, for good.
 
 The policy stays as it is. dnd-kit exports no option that sends the document down the
 constructed sheet path, and its manager always adds `StyleInjector`. So the slice adds the
-smallest `pnpm patch` on `@dnd-kit/dom`, two lines in `index.js`:
+smallest `pnpm patch` on `@dnd-kit/dom`, three lines in `index.js`:
 
 1. Line 466 calls `injectAdoptedSheet_fn` for every root, the document included.
-2. The cleanup of an adopted sheet, near line 549, removes the sheet only for a shadow root whose
+2. Line 532 finds the window through `root.ownerDocument`, which is null for a document. The patch
+   reads the document's own `defaultView`. Without this line, the first drag throws.
+3. The cleanup of an adopted sheet, near line 549, removes the sheet only for a shadow root whose
    host is attached. The patch removes it for the document too. Without this line, the first drag
    would leave `user-select: none` on the page for good.
+
+The Feedback plugin registers its rules with `retain: true`, so their sheet stays after the first
+drag ends. Each of its rules matches only an element with a `data-dnd-*` attribute, so it changes
+nothing between drags. The sheets of PreventSelection and Cursor go when the drag ends.
+
+The rail imports `Accessibility` and `Feedback` from `@dnd-kit/dom`, to drop the first and to give
+the second the rail's drop animation. `@dnd-kit/react` does not export them, and the build's minified
+names rule out matching them by name, so `@dnd-kit/dom` 0.5.4 is a direct dependency. It adds no
+bytes: `@dnd-kit/react` already brings the same patched copy.
 
 A constructed sheet comes after the document's own sheets in the cascade, so its `@layer dnd-kit`
 ranks above any layer that `app.css` declares. `app.css`'s class rules have no layer, so they
@@ -480,10 +496,18 @@ In headless Chromium 159 on that page:
 - Taking the sheet out of `adoptedStyleSheets` returned the letter spacing to `normal`.
 - `element.style.setProperty("--dnd-probe", "5px")` applied.
 
-Firefox and Safari were not checked: `Document.adoptedStyleSheets` needs Firefox 101 and Safari
-16.4. Slice 0 checks both before it merges. If a browser blocks the constructed sheet, the
-fallback is scoped copies: each rule copied under a selector that matches only during a drag,
-such as `html:has([data-dnd-dragging]) *`, and never a bare `*`.
+`Document.adoptedStyleSheets` needs Firefox 101 and Safari 16.4. Slice 0 ran `scripts/demo/rail.mjs`
+in Playwright 1.66's Firefox and WebKit against the same daemon, so the scoped fallback was not
+needed. That fallback copies each rule under a selector that matches only during a drag, such as
+`html:has([data-dnd-dragging]) *`, and never a bare `*`.
+
+- In both, the constructed sheets applied during a drag, logged no policy error, and left no
+  page-wide rule after the drop.
+- Firefox passed every check.
+- Headless WebKit passed every check but one: on the first drag after a page loads, the lifted row
+  stops after its first move, so the rows do not slide aside. Every later drag works. dnd-kit
+  0.5.4 behaves the same there unpatched, with its default pointer sensor and with no policy, so
+  the cause is upstream, not the patch or `HoldThenMove`. A real Safari was not checked.
 
 **Tests.** `RailAbbots.test.jsx` draws with `renderToStaticMarkup`, and the package has no DOM
 library, so the interaction tests go in a demo browser check, `scripts/demo/rail.mjs`. It drives
@@ -495,10 +519,14 @@ It checks:
   the new order.
 - A quick swipe, a move within the first 150 ms, scrolls the rail and saves nothing.
 - Alt+Up and Alt+Down reorder, and Escape during a drag puts the row back.
-- Each of these with touch events at 390 px, and with a mouse at 1280 px.
+- Each of these with touch events at 1024 px, the narrowest width with a rail, and with a mouse
+  at 1280 px. At 390 px the view draws no rail, and More keeps its Edit order button.
+- A quick swipe and a drag near the rail's bottom edge each scroll the rail, in a window short
+  enough for it to overflow.
 - With reduced motion emulated, the rows reach their places with no transition.
-- After a drop, `document.adoptedStyleSheets` is back to its length before the drag, and text on
-  the page can be selected again.
+- During a drag, the page holds dnd-kit's page-wide rules. After a drop, none is left,
+  `document.adoptedStyleSheets` stops growing after the first drag, and text on the page can be
+  selected again.
 - The console shows no policy error.
 
 A node test feeds `HoldThenMove` plain event objects with mocked timers, to check its phases
@@ -765,7 +793,7 @@ Considered and not proposed:
 
 ## Later slices
 
-- [ ] 0. The abbot rail on dnd-kit. Not built.
+- [x] 0. The abbot rail on dnd-kit.
 - [ ] 1. Tooling and the generated variables. Not built.
 - [ ] 2. Slate as a theme. Not built.
 - [ ] 3. Leaf controls, one panel at a time. Not built.
