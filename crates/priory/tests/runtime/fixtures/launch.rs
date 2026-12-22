@@ -35,6 +35,15 @@ pub(crate) fn compact(focus: &str) -> serde_json::Value {
 }
 
 impl Setup {
+    /// Makes every git, gh and tmux command time out after 5 seconds, so a hung press ends soon.
+    pub(crate) fn bound_commands(&self) {
+        fs::write(
+            self.dir.join("factory/factory.toml"),
+            "name = \"demo\"\ncommand_timeout = \"5s\"\n",
+        )
+        .unwrap();
+    }
+
     /// Sets the implementer's `compactAt`, and the context size the fake reports on each turn.
     pub(crate) fn compact_at(&self, tokens: u64, contexts: &[u64]) {
         let agent = AGENT.replace(
