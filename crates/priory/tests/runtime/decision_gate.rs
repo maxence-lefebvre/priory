@@ -255,7 +255,13 @@ fn a_model_past_its_timeout_holds_the_result_and_asks_to_check_the_model() {
 
 #[test]
 fn two_gates_at_the_daily_cap_minus_one_make_one_call_and_the_other_holds() {
-    let mut setup = gated("decision-gate-cap", "daily_calls = 1\n", true);
+    // Task 1's call stays open while task 2 runs and asks. A slow machine can take longer than the
+    // 5s default, so the call gets the most a decision scorer allows.
+    let mut setup = gated(
+        "decision-gate-cap",
+        "daily_calls = 1\ntimeout = \"30s\"\n",
+        true,
+    );
     answer(&setup, "gated.json", "yes", 0.97);
     fs::write(setup.dir.join("factory/wait"), "").unwrap();
     send(&mut setup, 1, 42, "a.txt");
