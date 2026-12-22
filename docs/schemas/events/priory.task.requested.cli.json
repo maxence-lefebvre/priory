@@ -21,6 +21,21 @@
             "null"
           ]
         },
+        "runner": {
+          "description": "The runner that holds `task`, in a factory with runners.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task": {
+          "description": "The task whose run asked for it, by its number on `runner`, when the daemon published it\nfor that run.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "text": {
           "description": "The request, as typed.",
           "type": "string"
