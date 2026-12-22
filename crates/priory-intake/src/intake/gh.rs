@@ -1,4 +1,5 @@
 use priory_factory::factory::{Factory, GH_TOKEN_VARIABLES};
+use priory_factory::review_tokens::token_owner;
 use priory_runtime::runtime::{command_timeout, output_within};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -14,8 +15,13 @@ static VIEWER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 /// `[intake] github_tokens`.
 static TOKENS: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLock::new();
 
-/// Sets the variable that holds each owner's GitHub token, and the login the runners post as, once
-/// per process. A set login is the viewer, so `gh` is never asked: a GitHub App's would differ.
+/// The `[intake] github_tokens` entry of the review request trigger whose `repos` lists each
+/// repository, by lowercase `owner/name`: the first trigger by name, when several list it.
+static REVIEW_OWNERS: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLock::new();
+
+/// Sets the variable that holds each owner's GitHub token, the review owner of each listed
+/// repository, and the login the runners post as, once per process. A set login is the viewer,
+/// so `gh` is never asked: a GitHub App's would differ.
 pub(super) fn configure(factory: &Factory) {
     let variables = factory.github_tokens().into_iter().flatten();
     let _ = TOKENS.set(
@@ -23,6 +29,26 @@ pub(super) fn configure(factory: &Factory) {
             .map(|(owner, variable)| (owner.to_ascii_lowercase(), variable.clone()))
             .collect(),
     );
+    let mut owners = BTreeMap::new();
+    for loaded in factory.triggers.values() {
+        let trigger = &loaded.value;
+        // As the intake picks its review request triggers: the GitHub ones that name a reviewer.
+        if trigger.source != "github" || trigger.reviewer.is_none() {
+            continue;
+        }
+        let Some(owner) = factory
+            .github_tokens()
+            .and_then(|tokens| token_owner(tokens, trigger))
+        else {
+            continue;
+        };
+        for repo in trigger.repos.iter().flatten() {
+            owners
+                .entry(repo.to_ascii_lowercase())
+                .or_insert_with(|| owner.to_ascii_lowercase());
+        }
+    }
+    let _ = REVIEW_OWNERS.set(owners);
     if let Some(login) = factory.github_login() {
         let _ = VIEWER.set(login.to_owned());
     }
@@ -37,13 +63,37 @@ fn owner_of<'a>(path: &'a str, fields: &[&'a str]) -> Option<&'a str> {
     }
 }
 
-/// The token of the owner a call reads, when `[intake] github_tokens` names a variable for it, else
-/// `fallback`'s: the variable's value, or the file it names as `@<path>`. It is read at each call,
-/// so a rotated token takes effect without a restart. An error names the variable or the path,
-/// never a value.
+/// The `owner/name` a call reads: from a `repos/<owner>/<name>` path, or the `owner=` and `name=`
+/// fields of a GraphQL query.
+fn repo_of(path: &str, fields: &[&str]) -> Option<String> {
+    let (owner, name) = match path.strip_prefix("repos/") {
+        Some(rest) => {
+            let mut parts = rest.split('?').next()?.split('/');
+            (parts.next()?, parts.next()?)
+        }
+        None => (
+            fields
+                .iter()
+                .find_map(|field| field.strip_prefix("owner="))?,
+            fields
+                .iter()
+                .find_map(|field| field.strip_prefix("name="))?,
+        ),
+    };
+    Some(format!("{owner}/{name}").to_ascii_lowercase())
+}
+
+/// The token of the owner a call reads, when `[intake] github_tokens` names a variable for it,
+/// else `fallback`'s, such as the owner whose search found the pull request, else that of the
+/// review request trigger whose `repos` lists the repository. It is the variable's value, or the
+/// file it names as `@<path>`, read at each call, so a rotated token takes effect without a
+/// restart. An error names the variable or the path, never a value.
 fn token(path: &str, fields: &[&str], fallback: Option<&str>) -> Result<Option<String>, String> {
     let tokens = TOKENS.get();
-    let Some((owner, variable)) = [owner_of(path, fields), fallback]
+    let review_owner = repo_of(path, fields)
+        .and_then(|repo| REVIEW_OWNERS.get()?.get(&repo))
+        .map(String::as_str);
+    let Some((owner, variable)) = [owner_of(path, fields), fallback, review_owner]
         .into_iter()
         .flatten()
         .map(str::to_ascii_lowercase)
@@ -256,7 +306,7 @@ fn transient(stderr: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{owner_of, transient};
+    use super::{owner_of, repo_of, transient};
     use proptest::prelude::*;
 
     #[test]
@@ -279,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn a_call_names_its_owner_by_path_or_by_graphql_fields() {
+    fn a_call_names_its_owner_and_repository_by_path_or_by_graphql_fields() {
         let graphql = [
             "-f",
             "owner=acme",
@@ -297,6 +347,13 @@ mod tests {
         assert_eq!(owner_of("graphql", &["-f", "query=q"]), None);
         assert_eq!(owner_of("user", &[]), None);
         assert_eq!(owner_of("search/issues?q=is%3Apr", &[]), None);
+        assert_eq!(
+            repo_of("repos/Acme/App/issues/events?per_page=100", &[]).as_deref(),
+            Some("acme/app")
+        );
+        assert_eq!(repo_of("graphql", &graphql).as_deref(), Some("acme/app"));
+        assert_eq!(repo_of("repos/acme?x=1", &[]), None);
+        assert_eq!(repo_of("search/issues?q=is%3Apr", &[]), None);
     }
 
     proptest! {

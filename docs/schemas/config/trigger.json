@@ -616,8 +616,10 @@
     "repos": {
       "description": "The repositories, each `owner/name`, whose review requests a\n`pull_request.review_requested` trigger starts tasks for; every repository when unset.",
       "items": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/([A-Za-z0-9_][A-Za-z0-9_.-]*|\\.[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.\\.[A-Za-z0-9_.-]+)$",
         "type": "string"
       },
+      "minItems": 1,
       "type": [
         "array",
         "null"
@@ -644,8 +646,10 @@
     "teams": {
       "description": "The GitHub teams, as `org/team`, whose review requests start tasks for `reviewer` too.",
       "items": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_-]*$",
         "type": "string"
       },
+      "minItems": 1,
       "type": [
         "array",
         "null"
