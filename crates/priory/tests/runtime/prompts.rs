@@ -430,6 +430,38 @@ fn say_types_its_text_into_an_idle_run() {
     );
 }
 
+#[test]
+fn a_say_whose_enter_fails_after_tmux_delivered_it_gets_no_second_enter() {
+    let mut setup = Setup::new("say-enter-fails");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    setup.hold("input-row");
+    setup.hold("tmux-fail-enter");
+    // The submit waits, so only the empty input row shows that the failed press took.
+    setup.hold("hold-submit");
+    let _ = fs::remove_file(setup.dir.join("fake/empty-enter.log"));
+
+    let said = setup.priory(&["say", "1", "Also fix the typo in the README."]);
+
+    assert!(said.status.success(), "{said:?}");
+    setup.logged("tmux: timed out");
+    // The old retry pressed Enter 300 ms after the failed press.
+    std::thread::sleep(Duration::from_secs(2));
+    setup.release("hold-submit");
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    // The agent reads a second Enter, sent before this say, before it reads this say.
+    setup.release("input-row");
+    let said = setup.priory(&["say", "1", "Then push."]);
+    assert!(said.status.success(), "{said:?}");
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 4);
+    assert!(setup.typed()[2].starts_with("A person says: Also fix the typo in the README.\n"));
+    assert!(
+        !setup.dir.join("fake/empty-enter.log").exists(),
+        "a second Enter reached the agent's empty input"
+    );
+}
+
 /// Says `text` to an idle run whose agent, as the say is pasted, starts a turn of its own for a
 /// finished background task, one that outlasts the daemon's second Enter.
 fn say_into_a_turn_of_its_own(name: &str, text: &str) -> Setup {
@@ -510,7 +542,9 @@ fn a_say_whose_run_ends_before_its_enter_takes_is_uncertain() {
         rows.iter()
             .any(|row| row[3] == "uncertain" && row[4].starts_with("A person says:"))
     });
-    assert_eq!(with(&outbox, 3, "attempted"), 0, "{outbox:?}");
+    // The repaired run 2 may already be typing its own prompts.
+    let ended: Vec<_> = outbox.iter().filter(|row| row[2] == "1").cloned().collect();
+    assert_eq!(with(&ended, 3, "attempted"), 0, "{outbox:?}");
 }
 
 #[test]
