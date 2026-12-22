@@ -107,7 +107,7 @@ mod stacked;
 pub mod stall;
 mod starts;
 pub mod state;
-mod subjects;
+pub mod subjects;
 pub mod subscribe;
 mod summary;
 mod suppress;

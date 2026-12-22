@@ -73,6 +73,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     }
     if once {
         drain(&*bus, &consumer, &mut db, &trace, counting.get(&home))?;
+        reoffer_skipped(&mut db, &trace, counting.get(&home))?;
         if let Some(poster) = &poster {
             crate::watches::post(&mut db, poster, intake::now()?, &mut posted)?;
         }
@@ -527,6 +528,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         lines.people(&mut db, &trace)?;
         snooze::tick(&mut db, &trace)?;
         state::age_queue(&db, &mut aged)?;
+        reoffer_skipped(&mut db, &trace, counting.get(&home))?;
         read_states(&mut db, &mut reads, &trace)?;
         // The rest of the log may hold an outcome already, as it does on a replay.
         if !behind {
@@ -767,6 +769,30 @@ impl<'a> Live<'a> {
 
 /// How often the daemon looks again for a tokenizer it could not load.
 const COUNTER_RETRY: Duration = Duration::from_secs(10);
+
+/// Routes again each request another workflow's task held in a factory with no runners, once that
+/// task failed or was dropped. With runners, the end of the holder's claim offers it again.
+fn reoffer_skipped(
+    db: &mut Connection,
+    trace: &Trace,
+    counter: Option<&crate::embed::Counter>,
+) -> Result<(), Error> {
+    if !trace.factory.runners.is_empty() {
+        return Ok(());
+    }
+    // A read first, so a loop with nothing to offer takes no write lock.
+    let requests = crate::subjects::skipped_here(db)?;
+    if requests.is_empty() {
+        return Ok(());
+    }
+    let tx = db.transaction()?;
+    let kill = crate::subjects::reoffer_here(&tx, &requests, trace, counter)?;
+    tx.commit()?;
+    for tmux in kill {
+        runtime::kill(&tmux);
+    }
+    Ok(())
+}
 
 /// The token counter of the factory's embedder, loaded from what the embedding thread downloaded.
 /// The daemon's own thread never downloads: until the tokenizer is on disk, TL;DRs count words.
