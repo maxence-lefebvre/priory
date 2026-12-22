@@ -449,7 +449,8 @@ fn asks_query() -> String {
        AS takes_text,
      EXISTS (SELECT 1 FROM ask_plans WHERE ask_plans.ask = asks.id) AS approves_plan,
      EXISTS (SELECT 1 FROM ask_reviews WHERE ask_reviews.ask = asks.id) AS review,
-     EXISTS (SELECT 1 FROM redirects WHERE redirects.ask = asks.id) AS redirected, {}
+     EXISTS (SELECT 1 FROM redirects WHERE redirects.ask = asks.id) AS redirected,
+     (SELECT links FROM ask_links WHERE ask_links.ask = asks.id) AS links, {}
    FROM asks LEFT JOIN tasks ON tasks.id = asks.task
    LEFT JOIN snoozes ON snoozes.kind = 'ask' AND snoozes.item = asks.id
    WHERE (?1 IS NULL OR asks.task = ?1
@@ -1293,6 +1294,7 @@ fn asks_of(
         {
             ask["command"] = command;
         }
+        ask["links"] = crate::links::listed(ask["links"].as_str().map(str::to_owned));
         parse_back_early(ask);
         let object = ask.as_object_mut().expect("rows are objects");
         let irreversible = object
@@ -2256,7 +2258,8 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
         ),
         (
             "results",
-            "SELECT run, step, outcome, summary, evidence, commit_sha, reason, merge_risk, created
+            "SELECT run, step, outcome, summary, evidence, commit_sha, reason, merge_risk, created,
+               (SELECT links FROM result_links WHERE result_links.run = results.run) AS links
              FROM results WHERE task = ?1 ORDER BY run",
         ),
         (
@@ -2350,6 +2353,7 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
     parse(&mut task["merge_risk"]);
     for result in task["results"].as_array_mut().expect("rows are an array") {
         parse(&mut result["merge_risk"]);
+        result["links"] = crate::links::listed(result["links"].as_str().map(str::to_owned));
     }
     crate::evidence::attach(db, id, &mut task["results"])?;
     let first = |rows: Value| rows.as_array().and_then(|rows| rows.first()).cloned();

@@ -863,6 +863,36 @@ Ask text, briefs and plans render as sanitized Markdown, never as HTML (principl
   as "4 criteria". A brief opens with Goal and Scope expanded and the rest collapsed.
 - Links show their host after the text. Images do not load; they show their alt text and host.
 
+### Link cards
+
+A result, a report and an ask carry up to 10 links to what an agent made for a person to read
+(see [tools.md](docs/reference/tools.md#links)). `LinkCards` draws them on three pages.
+
+- **A card** is an `<a href>` with `target="_blank"` and `rel="noopener noreferrer"`, at least 44 px
+  tall, on `--surface` with a `--line` border and `--radius-md`. It shows the kind's icon in
+  `--text-2` (`panels-top-left` for an artifact, `image`, `file-text` for a doc, `globe` for a
+  page), the title in `--type-body` weight 500, a caption in `--type-caption` and `--text-3`, and
+  an `external-link` icon in `--text-3`. A long title wraps inside the card.
+- **The caption** is the label and the URL's host: "Claude artifact, claude.ai" or "Page,
+  github.com". Only a `claude.ai` URL under `/artifact/` or `/code/artifact/` reads "Claude
+  artifact", so a title cannot hide another site.
+- **The layout** is a grid of two from 600 px and one per row below it. The ask detail keeps one
+  per row.
+- **The task page** has a Links section after the Plan, with a tab and a count. It lists each
+  result's links, newest first, under its step's name and age.
+- **The report page** shows its links under the header, before the section chips.
+- **The ask detail** shows its links right after the options, under "Open these before you answer"
+  when there are two or more.
+- Nothing is embedded, previewed or fetched: no iframe, thumbnail or favicon. An `image` link is a
+  card, not an image.
+
+| State | What shows |
+| ----- | ---------- |
+| none | Nothing: the section and its tab are hidden |
+| another runner's task | The same cards, from the post on the log |
+| a dropped link | "2 more links are only on laptop." under the cards, in `.note` |
+| a link that fails the check again | A card with no link: `triangle-alert` and the title, then "Not a safe link: only https: opens." in `--warn-text` |
+
 ### Pull request summary
 
 The pull request's title, then a line of branch, base, additions in `--ok-text`, deletions in

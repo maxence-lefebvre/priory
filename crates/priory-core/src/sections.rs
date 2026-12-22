@@ -22,6 +22,10 @@ pub struct Report {
     pub greeting: String,
     /// The sections, in the order a front end draws them.
     pub sections: Vec<Section>,
+    /// Up to 10 links to what the report's agent made for a person to read, drawn under the
+    /// header.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<crate::links::Link>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -100,9 +104,19 @@ pub enum AskAct {
 
 /// The report in `text`, or why its shape is refused.
 pub fn parse(text: &str) -> Result<Report, String> {
-    let report: Report =
+    let value: Value =
         serde_json::from_str(text).map_err(|error| format!("the report is refused: {error}"))?;
-    check(&report).map_err(|error| format!("the report is refused: {error}"))?;
+    checked(&value, &[])
+}
+
+/// The report in `value`, with its links' kinds, or why it is refused, as when a link holds one of
+/// `secrets`.
+pub fn checked(value: &Value, secrets: &[crate::evidence::Secret]) -> Result<Report, String> {
+    let refused = |error: String| format!("the report is refused: {error}");
+    let mut report: Report =
+        serde_json::from_value(value.clone()).map_err(|error| refused(error.to_string()))?;
+    check(&report).map_err(refused)?;
+    report.links = crate::links::check(&value["links"], secrets).map_err(refused)?;
     Ok(report)
 }
 
@@ -372,8 +386,9 @@ pub(crate) fn tool(
     db: &mut Connection,
     session: &str,
     arguments: &Value,
+    secrets: &[crate::evidence::Secret],
 ) -> Result<String, String> {
-    parse(&arguments.to_string()).and_then(|report| {
+    checked(arguments, secrets).and_then(|report| {
         let task = db
             .query_row(
                 "SELECT task FROM runs WHERE ended IS NULL AND session = ?1",
