@@ -225,7 +225,7 @@ fn a_trigger_request_in_another_workflow_runs_after_a_done_task_of_its_issue() {
 }
 
 #[test]
-fn a_cli_follow_up_in_another_workflow_about_an_active_issue_starts_its_own_task() {
+fn a_cli_follow_up_in_another_workflow_about_an_active_issue_starts_its_own_task_alongside() {
     let mut setup = Setup::pooled("subject-follow-up");
     with_rebase(&setup);
     let held = json!({ "hold": { "reason": "waits for a person" } });
@@ -237,7 +237,7 @@ fn a_cli_follow_up_in_another_workflow_about_an_active_issue_starts_its_own_task
         &setup,
         "rebase",
         "ENG-5-rebase",
-        &["--issue", "ENG-5", "--hold", "waits"],
+        &["--issue", "ENG-5", "--alongside", "--hold", "waits"],
         "Rebase it",
     );
 
@@ -425,7 +425,7 @@ fn claims_of_three_runners_that_crossed_reach_the_running_task_of_their_issue_on
 }
 
 #[test]
-fn a_pick_is_skipped_by_the_workflow_its_zone_runs_while_a_task_of_its_issue_is_active() {
+fn a_pick_in_a_zone_with_a_workflow_is_skipped_while_another_keys_task_of_its_issue_is_active() {
     let mut setup = zoned(
         "subject-zone-workflow",
         "[zones.yellow]\nworkflow = \"ship\"\n",
@@ -443,7 +443,116 @@ fn a_pick_is_skipped_by_the_workflow_its_zone_runs_while_a_task_of_its_issue_is_
     let items = setup.until_items(|items| items.len() == 1 && items[0].1 != "-");
     assert_eq!(
         items[0].1,
-        "task 1 has its subject: linear:ENG-5 is active as cli:ENG-5-ship"
+        "task 1 has its subject: linear:ENG-5 is active as cli:ENG-5-ship in ship"
     );
     setup.keys_stay(&["cli:ENG-5-ship"]);
+}
+
+#[test]
+fn a_pick_is_skipped_while_a_task_of_its_issue_is_active_here_in_another_workflow() {
+    let mut setup = zoned("subject-any-workflow", "");
+    fs::write(setup.dir.join("factory/workflows/groom.toml"), WORKFLOW).unwrap();
+    request_in(
+        &setup,
+        "groom",
+        "ENG-7",
+        &["--issue", "ENG-7", "--hold", "waits"],
+        "Groom it",
+    );
+    setup.enter("ENG-7", &["zone:yellow"], json!({}));
+    setup.start();
+
+    let items = setup.until_items(|items| items.len() == 1 && items[0].1 != "-");
+    assert_eq!(
+        items[0].1,
+        "task 1 has its subject: linear:ENG-7 is active as cli:ENG-7 in groom"
+    );
+    setup.keys_stay(&["cli:ENG-7"]);
+}
+
+#[test]
+fn a_pick_waits_for_another_runners_claim_of_its_issue_in_another_workflow_until_it_ends() {
+    let plain = "platform = { os = \"linux\" }\n";
+    let mut desktop = placed("subject-remote", "desktop", plain, plain, None);
+    super::shared::shared_pool(&desktop);
+    fs::write(desktop.dir.join("factory/workflows/groom.toml"), WORKFLOW).unwrap();
+    desktop.calls(&[result("passed")]);
+    let groom = raw(
+        "cli:ENG-7",
+        json!({ "workflow": "groom", "subjects": ["linear:ENG-7"] }),
+    );
+    let server_says = |kind: &str, fields: serde_json::Value| {
+        let mut data = json!({ "key": "cli:ENG-7", "runner": "server" });
+        data.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        Message::new(kind, data).subject("cli:ENG-7")
+    };
+    desktop.publish(&groom);
+    desktop.publish(&server_says(
+        "priory.task.claimed",
+        json!({ "request": groom.id.to_string(), "subjects": ["linear:ENG-7"] }),
+    ));
+    desktop.publish(&server_says(
+        "priory.task.held",
+        json!({ "hold": "kept", "generation": 1 }),
+    ));
+    desktop.enter("ENG-7", &["zone:yellow"], json!({}));
+    desktop.start();
+
+    let items = desktop.until_items(|items| items.len() == 1 && items[0].1 != "-");
+    assert_eq!(
+        items[0].1,
+        "linear:ENG-7 is active as cli:ENG-7 in groom on runner server"
+    );
+    desktop.keys_stay(&[]);
+
+    desktop.publish(&server_says(
+        "priory.task.held",
+        json!({
+        "hold": "ended",
+        "generation": 2,
+        "outcome": "done",
+        "by": "groom/groom",
+            "changed": herdr_bus::Timestamp::now().to_string(),
+        }),
+    ));
+    desktop.until_keys(|keys| keys == ["linear:ENG-7"]);
+    desktop.crash();
+}
+
+#[test]
+fn a_pick_of_a_key_another_runner_holds_in_another_workflow_goes_to_that_runner() {
+    let plain = "platform = { os = \"linux\" }\n";
+    let mut desktop = placed("subject-same-key", "desktop", plain, plain, None);
+    super::shared::shared_pool(&desktop);
+    fs::write(desktop.dir.join("factory/workflows/groom.toml"), WORKFLOW).unwrap();
+    let groom = raw("linear:ENG-7", json!({ "workflow": "groom" }));
+    let server_says = |kind: &str, fields: serde_json::Value| {
+        let mut data = json!({ "key": "linear:ENG-7", "runner": "server" });
+        data.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        Message::new(kind, data).subject("linear:ENG-7")
+    };
+    desktop.publish(&groom);
+    desktop.publish(&server_says(
+        "priory.task.claimed",
+        json!({ "request": groom.id.to_string(), "subjects": ["linear:ENG-7"] }),
+    ));
+    desktop.publish(&server_says(
+        "priory.task.held",
+        json!({ "hold": "kept", "generation": 1 }),
+    ));
+    desktop.enter("ENG-7", &["zone:yellow"], json!({}));
+    desktop.start();
+
+    desktop.until("inbox", |rows| {
+        rows.iter().any(|row| {
+            row[1] == "factory.task.requested" && row[2] == "linear:ENG-7" && row[4] == "elsewhere"
+        })
+    });
+    desktop.until_items(|items| items.is_empty());
+    desktop.keys_stay(&[]);
+    desktop.crash();
 }

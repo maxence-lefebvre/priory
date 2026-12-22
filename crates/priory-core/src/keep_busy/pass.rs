@@ -51,10 +51,6 @@ pub(super) fn walk(
             let Some(run) = zones.run(zone) else {
                 continue;
             };
-            // A green item read as yellow may run another workflow, with a task of its subject.
-            if subject_skip(db, &item, Some(run))?.is_some() {
-                continue;
-            }
             let mut data = request(factory, &item, pool.band(), zone, run);
             // Only the runner that picked it claims it, so its own checks are the ones that held.
             if factory.runners.len() > 1 {

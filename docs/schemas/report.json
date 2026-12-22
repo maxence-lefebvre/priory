@@ -283,6 +283,10 @@
           "description": "Starts a fresh task even when the last task of its subject ended done.",
           "type": "boolean"
         },
+        "alongside": {
+          "description": "Starts the task even while an active task of another workflow holds its subject.",
+          "type": "boolean"
+        },
         "auto_answer": {
           "anyOf": [
             {

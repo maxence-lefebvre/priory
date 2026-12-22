@@ -67,6 +67,7 @@ pub fn request(call: &Call) -> Result<priory_intake::request::Add, String> {
         intervention: None,
         auto_answer: None,
         labels: Vec::new(),
+        alongside: false,
         session: Some(call.session.clone().unwrap_or_else(|| ANONYMOUS.to_owned())),
     })
 }

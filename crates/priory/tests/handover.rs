@@ -80,9 +80,11 @@ INSERT INTO asks (id, task, run, step, kind, question, options, confidence, answ
   (4, 4, NULL, 'approve-pr', 'step', 'Open it?', '[\"open\",\"stop\"]', NULL, NULL, '2026-11-17T10:04:00Z'),
   (5, 5, NULL, 'implement', 'agent', 'Raise the cap?', '[\"yes\",\"no\"]', NULL, NULL, '2026-11-17T10:05:00Z'),
   (6, 5, 1, 'implement', 'agent', 'Which way?', '[\"left\",\"right\"]', 'low', NULL, '2026-11-17T10:06:00Z'),
+  (9, 5, 1, 'implement', 'agent', 'Does the design read well?', '[\"yes\",\"no\"]', 'high', NULL, '2026-11-17T10:09:00Z'),
   (7, 6, NULL, 'review', 'step', 'Ship it?', '[\"ship\",\"rework\"]', NULL, 'ship', '2026-11-17T10:07:00Z');
 INSERT INTO asks (id, kind, question, options, name, session, created) VALUES
   (8, 'outside', 'Go on?', '[\"yes\"]', 'outside-8', 'sess', '2026-11-17T10:08:00Z');
+INSERT INTO ask_reviews (ask) VALUES (9);
 ";
 
 /// A factory whose trigger names lead `lead`, a state file with `SEED`, and a running daemon
@@ -324,6 +326,10 @@ fn an_ask_the_hands_off_rules_keep_for_a_person_is_refused() {
         (
             "6",
             "ask 6 cannot go to a lead: its agent asked it at low confidence, so a person answers",
+        ),
+        (
+            "9",
+            "ask 9 cannot go to a lead: its agent asks a person to review something, so a person answers",
         ),
     ] {
         assert_eq!(
