@@ -99,6 +99,11 @@ checks still pass. Every reader keeps only each runner's newest want, and only w
 runner checks its room again before it starts anything a want brought it: a moved or picked task
 passes the queue's start checks like any task.
 
+On herdr-bus, a message keeps its sender's time, so a want's age compares the wanting runner's
+clock with the reader's ([runners.md](../daemon/runners.md#holds-and-leases)). Clock skew only
+lengthens or shortens a want's life. It costs a decline at worst, never a double run, since the
+runner checks its room again and the claim rules below read log order, not times.
+
 ### One answer per want
 
 A want is answered by an offer or by a pick. Each names the want's id. The first answer in log
@@ -137,7 +142,8 @@ moves first.
 
 - A task picked from a pool with `runner` set, which a person pinned to this runner.
 - A task a person gave to this runner with `priory give`: the person chose the runner.
-- A lead, consult or investigator task, which stays on the runner of the ask or consult it answers.
+- A lead, consult, investigator or sweeper task, which stays on the runner of the ask, consult or
+  stall it serves.
 - A held batch entry whose edge to another entry stays on this runner.
 - A started task, unless it meets [Move at a step boundary](#move-at-a-step-boundary).
 
@@ -155,18 +161,34 @@ The offer is targeted. Only `to` claims, as only the named runner claims a targe
 clock, its room, and that it would start the task at once. If any check fails, it publishes
 `priory.task.declined` with the reason, and the owner may offer the task to the next want.
 
-The claim rule gets one more case. A claim of a key wins when the key is still `waiting` or
-`parked` at the offer's generation at the claim's place in the log, and the offer is the newest
-message about the key before the claim. That replaces the lapsed lease of a takeover with the
-owner's consent. Everything else stays:
+A claim that answers an offer does not move the key by itself. The owner's consent, on the log,
+hands the task over:
 
-- The owner still starts a run only after it reads its own `kept` back. If room comes back before
-  the claim lands, it publishes `kept`. Whichever of `kept` and the claim is first in the log wins,
-  and the loser drops its copy. So no task runs twice, as today.
-- An offer lapses when the owner publishes any hold of the key after it, so a stale offer never
-  lets a late claim take a task that started.
-- The old owner ends its copy with an `ended` hold, outcome `moved`, and the reason
-  `moved to runner b: no room on a for 10 minutes`.
+1. **The claim.** `to` claims the key, naming the offer. The claim is valid when the key is still
+   `waiting` or `parked` at the offer's generation at the claim's place in the log, and no message
+   that voids the offer comes between them.
+2. **The owner's consent.** The owner reads the claim. If no `kept` of its own comes before the
+   claim in the log, it publishes an `ended` hold for that generation, outcome `moved`, with the
+   reason `moved to runner b: no room on a for 10 minutes`, and drops its copy. If its `kept` came
+   first, the claim loses and the owner keeps the task.
+3. **The destination's first run.** `to` owns the key from the owner's `moved` hold on. It publishes
+   its own `kept` after that hold, and starts the first run only once it reads that `kept` back, as
+   for any task.
+
+These messages void an offer: any `priory.task.held` of the key, from any runner, and any other
+`priory.task.claimed` of the key, such as a takeover, a gift or another runner's claim of a new
+request. A later offer of the key replaces it. Other messages about the key never void it: a
+`priory.task.requested` of the same key joins the task wherever it ends up, and task posts, asks and
+answers change no ownership.
+
+Why no task runs twice: a run starts only after its runner reads its own `kept` back, and the
+destination publishes `kept` only after the owner's `moved`. An owner that published `ended` never
+runs the task again, so the owner's consent on the log takes the place of the lapsed lease in
+[Why no task runs twice](../daemon/runners.md#why-no-task-runs-twice). That page names one way for
+a waiting key to change hands, a takeover after a lapsed lease. A move adds a second: the owner's
+own `moved` hold, which the new owner reads before its first `kept`. A runner cut off from the log
+cannot read the hold it waits for, so it starts nothing in the meantime, whichever side of the move
+it is on.
 
 ## Move at a step boundary
 
@@ -287,21 +309,21 @@ only its machine knows: its room, its filters, its claims and its tasks.
 
 ### What the intake learns about room
 
-The intake reads the same wants that offers read ([A runner's room on the log](#a-runners-room-on-the-log)).
-It answers only the newest want of each runner, and only while it is less than 2 minutes old in log
-time, so a pick rests on room at most 2 minutes old. It reads the log once a second for wants and
-claims, apart from its source polls, so a want is answered within a few seconds. A runner that
-sends no want gets no pick.
+The intake reads the same wants that offers read ([A runner's room on the
+log](#a-runners-room-on-the-log)). It answers only the newest want of each runner, and only while it
+is less than 2 minutes old in log time, so a pick rests on room at most 2 minutes old. It reads the
+log once a second for wants and claims, apart from its source polls, so a want is answered within a
+few seconds. A runner that sends no want gets no pick.
 
 When several runners want, the intake walks the pools once per want, in log order of the wants. A
-pool item goes to the first want whose `full` and filters let it start, so a lower pool's item can go
-to a runner whose lane for the higher pool is full.
+pool item goes to the first want whose `full` and filters let it start, so a lower pool's item can
+go to a runner whose lane for the higher pool is full.
 
 ### Targeted picks
 
-A pick names the runner of the want it answers, in the picked request's `runner` field, and only that
-runner claims its key. The claim rule does not change. A pick's id derives from the want's id, so two
-intakes that answer one want during a move publish one pick.
+A pick names the runner of the want it answers, in the picked request's `runner` field, and only
+that runner claims its key. The claim rule does not change. A pick's id derives from the want's id,
+so two intakes that answer one want during a move publish one pick.
 
 Rejected: a pick open to the first claim. The intake would pick before it knew which runner could
 start the task, so a runner with a full lane or no room could win the claim and queue the task
@@ -341,8 +363,8 @@ fallback would bring back pickers that cannot see each other's room.
 
 ### Upgrade path
 
-The move is a switch, `picker = "intake"` in `keep-busy.toml`, that a person sets once every
-machine runs a build that knows it:
+The move is a switch, `picker = "intake"` in `keep-busy.toml`, that a person sets once the intake
+and the runners meant to take its picks run a build that knows it:
 
 1. **Upgrade the intake.** With `picker` unset, it fills its pools and walks them in shadow for each
    pick a runner makes, and publishes nothing. `priory pools --intake` lists where the two differ.
@@ -351,7 +373,8 @@ machine runs a build that knows it:
    while `picker` is unset.
 3. **Set `picker = "intake"`.** Each new runner stops its own walk and sends wants.
 
-A runner left on an old build sends no wants and keeps picking by itself, as today. The intake's desk
+A runner still on an old build when the switch is set sends no wants and keeps picking by itself,
+as today, so the switch never stops a runner's work. The intake's desk
 line names it: `keep busy: runner b picks by itself: upgrade it`. Rolling back is unsetting
 `picker`.
 
@@ -363,29 +386,33 @@ line names it: `keep busy: runner b picks by itself: upgrade it`. Rolling back i
 - **A destination declines.** It publishes `priory.task.declined` with its reason, and the owner
   offers the task to the next live want. The same destination's wants get no offer of that task for
   an hour.
-- **A destination goes away after its claim.** It holds the key `waiting` and never started it, so
-  the [lapsed-lease takeover](../daemon/runners.md#holds-and-leases) moves it 30 minutes after the
-  destination's last alive message, as for any waiting task. A started task's handoff message is
-  still on the log, so its next owner resumes at the step. A destination cut off from the log
-  cannot read its `kept` back, so it never starts the task meanwhile.
+- **A destination goes away after the owner's `moved`.** It owns the key `waiting` and never started
+  it, so the [lapsed-lease takeover](../daemon/runners.md#holds-and-leases) moves it 30 minutes
+  after the destination's last alive message, as for any waiting task. A started task's handoff
+  message is still on the log, so its next owner resumes at the step. A destination cut off from the
+  log cannot read its `kept` back, so it never starts the task meanwhile.
 - **A destination goes away after its first run.** The task is `kept` there, as any started task
   on a runner that stopped, and moves only through task handoff or `priory give`.
-- **An owner goes away after its offer.** The offer stands until a hold of the key follows it, so
-  the destination may still claim. If the owner comes back and reads the claim first, it drops its
-  copy, as after a takeover.
-- **An old build that does not know offers.** Every machine computes each key's owner from the log
-  in the same order, and an old build would read a claim after an offer as a loss, since the
-  owner's lease is live. The two builds would disagree on who owns the task. So an owner offers only
-  while every runner's newest alive message lists `offers` in its `features`. A runner that never
-  sent one, or whose newest alive message predates the field, turns offers off for the factory, and
-  the desk says `moves are off: runner b runs a build without offers`.
-- **Both versions running.** Upgrades go runner by runner. Until the last runner lists `offers`, no
-  task moves for room, and tasks wait as today. A runner that rolls back to an old build sends
-  alive messages without `offers`, and moves stop again from its next alive message. An offer
-  already on the log before then still resolves by the new rule on new builds. The rolled back
-  runner may read it differently, so the desk names every task that moved during the last hour
-  before the rollback for a person to check. A view-only machine sends no alive message and runs
-  nothing, so an old one only shows the old owner until it upgrades.
+- **An owner goes away after its offer.** The destination may still claim, and then waits for the
+  owner's `moved`. If the owner comes back and reads the claim before any `kept` of its own, it
+  publishes `moved`, and the move goes on. If its lease ends first, the destination takes the key
+  over by the lapsed-lease rule, as any runner would.
+- **An old build that does not know offers.** An old build never sends `moved`, so a task it owns
+  never moves, whatever claims it reads. A destination whose claim gets no `moved` drops the claim
+  once it reads the owner's `kept` after it, with the reason `runner a kept linear:ENG-7`, or takes
+  the key over once the owner's lease ends. So the safety of a move needs no gate.
+- **Agreement while both versions run.** An old build reads a claim after an offer as a loss and
+  the `moved` hold as the task's end, so its views show the task as ended on its old runner, and
+  it runs none of it. To keep every view in step, an owner offers only while every runner whose
+  lease is live lists `offers` in the `features` of its newest alive message. A runner file whose
+  machine sends no alive message, or whose lease ended, does not hold offers off, so a machine that
+  was retired without its file being removed does not turn moves off for good. When a live runner
+  lacks `offers`, the desk says `moves are off: runner b runs a build without offers`.
+- **A rollback.** A runner that rolls back to an old build stops sending `offers`, and owners stop
+  offering from its next alive message. An offer it made before the rollback moves nothing: the
+  rolled back owner never sends `moved`, so the destination never starts the task, and the old
+  build runs it alone once it reads its own `kept` back. A view-only machine sends no alive message
+  and runs nothing, so an old one only shows the old owner until it upgrades.
 
 ## Options rejected
 
@@ -424,22 +451,24 @@ Each slice ships alone, and rolling one back is a revert of its pull request.
 1. **Features on the alive message.** Not built. `priory.runner.alive` gets an optional `features`
    list, empty for now, and `priory runners` shows each runner's list. Tests: an alive message
    without the field reads as no features; an old runner's message still passes its schema.
-2. **Wants.** Not built. `priory.runner.wanted` with `room`, `full` and `clones`, sent and renewed as
-   [The want](#the-want) says, and shown in `priory runners`. Nothing answers it yet. Tests: a
+2. **Wants.** Not built. `priory.runner.wanted` with `room`, `full` and `clones`, sent and renewed
+   as [The want](#the-want) says, and shown in `priory runners`. Nothing answers it yet. Tests: a
    runner with room sends a want; a runner with a task waiting for room sends none; a want older
    than 2 minutes reads as no room.
 3. **Offers of never-started tasks.** Not built. `priory.task.offered`, `priory.task.declined`, the
-   new claim case, `offer_after`, the `offers` feature gate, and the `moved` reason. Tests: a task
-   that waits for room for 10 minutes moves to a runner with a live want and runs there once; a
-   `kept` that lands before the claim keeps the task on its owner; a runner whose filters refuse the
-   task declines it; one runner without `offers` keeps every task in place; a pinned pool's task is
-   never offered.
+   claim that answers an offer, the owner's `moved` hold as its consent, `offer_after`, and the
+   `offers` feature gate over live runners. Tests: a task that waits for room for 10 minutes moves
+   to a runner with a live want and runs there once; a `kept` that lands before the claim keeps the
+   task on its owner; a destination whose claim gets no `moved` never starts the task; a held
+   message between the offer and the claim voids the offer, and a task request does not; a runner
+   whose filters refuse the task declines it; a live runner without `offers` keeps every task in
+   place, and a runner file with no alive message does not; a pinned pool's task is never offered.
 4. **The cost rule.** Not built. The `[moves]` table and its runner-file override, `prefer_clones`,
    and the desk line of each move with its wait. Tests: a want with a clone gets the offer before
    one without; `offer_after = "30m"` keeps a task 30 minutes.
 5. **The intake's pools in shadow.** Not built. The pool verbs as log messages, the intake's pool
-   state rebuilt from the log, and the shadow walk with `priory pools --intake`. Tests: a skip on one
-   runner keeps the item out on the other; the shadow walk on two runners' picks names the same
+   state rebuilt from the log, and the shadow walk with `priory pools --intake`. Tests: a skip on
+   one runner keeps the item out on the other; the shadow walk on two runners' picks names the same
    item.
 6. **Targeted picks.** Not built. `picker = "intake"`, the intake's answer to each want, one answer
    per want, a runner's release with a reason, and the desk lines for a silent intake and an old
@@ -470,5 +499,5 @@ Each question has a recommendation, and stays open for the maintainer.
 4. **Should cloud overflow be a pick target too,** so the intake picks for a runner that has no
    machine room but has an overflow agent? Recommendation: not yet. Measure overflow on queued tasks
    first, since a pick for the cloud spends the person's cloud usage without a person's request.
-5. **Where does `[moves]` live,** in `factory.toml` or only in runner files? Recommendation: both, as
-   `[memory]` does, so a factory sets one default and a laptop keeps its tasks.
+5. **Where does `[moves]` live,** in `factory.toml` or only in runner files? Recommendation: both,
+   as `[memory]` does, so a factory sets one default and a laptop keeps its tasks.
