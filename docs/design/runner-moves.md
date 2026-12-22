@@ -43,6 +43,27 @@ runner with the most room.
   runner's *want* and targeted picks. Its premise, that several pickers make duplicate tasks, was
   wrong: the log already merges duplicate picks. Its room model is kept here, for placement.
 
+## Non-goals
+
+The design takes the smallest step past today: a busy runner offers waiting work, a task can move
+at a step boundary, and the intake picks for room. It leaves out what a general scheduler does,
+since a factory runs on a few machines a person owns, laptops sleep, and an agent session holds
+state that does not travel.
+
+- **Preemption.** No task stops another to take its room. A stopped agent loses its turn's work
+  and its prompt cache, and the factory has no task whose deadline is worth that. An [urgent
+  wake](urgent-wakes.md) already stops runs at a turn end on one machine when a person needs it.
+- **Bin packing by resources.** No placement fits tasks to machines by their declared memory, disk
+  and CPU. Agents' `memory` is an estimate, a build's peak is unknown until it runs, and the
+  [memory gate](../daemon/memory-gate.md) admits each heavy command on its own machine. A want only
+  says that one more task fits now, which is all a few machines need.
+- **Live migration of a running session.** A running turn never moves. Its process, transcript,
+  open files and environment belong to one machine, and a step boundary carries what matters
+  through the log and git ([Options rejected](#options-rejected)).
+- **Autoscaling.** No runner is started or stopped to meet the queue. The machines are a person's
+  own: a laptop sleeps when its owner closes it, and a desktop is on when its owner wants it.
+  Extra capacity on demand is a [cloud run](#cloud-overflow), which needs no machine at all.
+
 ## New terms
 
 | Term | Meaning |
@@ -372,6 +393,15 @@ line names it: `keep busy: runner b picks by itself: upgrade it`. Rolling back i
   every runner would wait for it. A runner cut off from the intake could start nothing, against
   R9.2: a runner keeps its tasks going while the other machines are offline. The owner's consent,
   given through the log, keeps placement where the knowledge of the queue is.
+- **Running the runners as a Kubernetes or Nomad cluster.** A cluster scheduler would place each
+  run by its resources and restart it elsewhere when a node goes away. It needs a control plane
+  that is always reachable, and a node that sleeps or loses the network reads as failed, so its
+  work is rescheduled while the agent may still run there, which is the double run ADR 0003
+  exists to prevent. Each run would be a container, so a person's own tools, logins, Claude Code
+  trust and `direnv` environments on their machine would move into images. A rescheduled pod
+  starts over, and an agent session's state is lost the same way it is in a move. Priory's runners
+  already agree on owners through the log, with no coordinator, and keep working while cut off.
+  The want and the offer add placement to that without a control plane.
 - **Moving a running process.** Freezing a tmux session and its process tree on one machine and
   restoring it on another would carry open files, sockets, a transcript path, credentials in the
   environment and build output of a different size. It needs the same kernel and the same paths on
