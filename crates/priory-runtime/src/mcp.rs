@@ -329,10 +329,12 @@ pub fn outside_tools() -> Value {
         .map(|tool| tool["inputSchema"].clone())
         .expect("the run's server has an ask tool");
     let mut ask_properties = ask["properties"].clone();
-    ask_properties
+    let properties = ask_properties
         .as_object_mut()
-        .expect("properties are an object")
-        .remove("command");
+        .expect("properties are an object");
+    // An outside ask always goes to the person, so it takes no command and needs no review flag.
+    properties.remove("command");
+    properties.remove("review");
     ask_properties["id"] = text(
         "A name for the ask, unique to this question, such as cache.ship: 1 to 100 letters, digits, '.', '_' or '-'. Asking under the same id again revises the ask.",
     );
@@ -561,7 +563,7 @@ pub(crate) fn tools() -> Value {
         },
         {
             "name": "ask",
-            "description": "Ask a person a question, then end your turn. Priory puts you to sleep; the answer arrives as your next prompt. You may also call wait in the same turn: an answer withdraws the wait, and an event wakes you with the ask still open.",
+            "description": "Ask a person a question, then end your turn. Priory puts you to sleep; the answer arrives as your next prompt. You may also call wait in the same turn: an answer withdraws the wait, and an event wakes you with the ask still open. Set review to true when you ask a person to review a design, an artifact, screenshots or a recording.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -574,6 +576,10 @@ pub(crate) fn tools() -> Value {
                         "description": "How sure you are that the person would pick your recommendation. With it, recommendation is exactly one of options, and rationale says why. Leave it out when you cannot say.",
                     },
                     "rationale": text("With confidence: why, in one line of at most 200 characters a person can check later."),
+                    "review": {
+                        "type": "boolean",
+                        "description": "True when you ask a person to look at a design, an artifact, screenshots or a recording. Priory then never answers the ask itself, whatever your confidence: only a person does.",
+                    },
                     "title": text("The question in one line, for the desk."),
                     "text": text("The context a person needs to answer, in Markdown: short paragraphs of one idea each, separated by a blank line, and lists for files, steps or options."),
                     "whatWaits": text("What waits on the answer."),

@@ -103,14 +103,27 @@ says which events are the same work; the subjects say which issue that work is f
 | keep-busy pick | its item's request's, else the item's key |
 | any other | none |
 
-The daemon reads them in three places:
+The daemon reads them in four places:
 
 1. **Routing.** A request whose key no active task has joins the active task of its workflow
-   about one of its subjects, as a second request of a key does. A request of another workflow
-   starts its own task. Its inbox row reads
+   about one of its subjects, as a second request of a key does. Its inbox row reads
    `joined: linear:ENG-7 is active as cli:ENG-7`. In a factory of several runners, the runner that
    holds the subject joins it (see [runners.md](../daemon/runners.md#claims)).
-2. **Settling.** A repeat that brings nothing new settles: its task ends `done` as it is created,
+2. **Holding.** A request about a subject that an active task of another workflow holds, on any
+   runner, starts nothing, unless an active task or claim of its own workflow joins it first. Its
+   inbox row reads `skipped`, with the reason
+   `skipped: linear:ENG-7 is held by cli:ENG-7 in workflow groom`. This applies to a trigger's
+   request and a keep-busy pick too. A skipped trigger's request posts a report line to the desk
+   that names the request, the subject and the holding task. When the holding task ends `failed`
+   or `dropped`, the request is offered again and can start its task; when it ends `done`, the
+   request stays skipped. `priory request` and `priory add` refuse such a request before they
+   publish it, and exit non-zero with a line that names the holding task, its workflow, its step
+   and its runner. They check the request as given, before the `pre` script of
+   `triggers/cli.toml` runs; the daemon checks the request the script leaves. With
+   `--alongside`, the request carries `alongside: true` and starts its task anyway.
+   [ADR 0008](../adr/0008-a-request-about-an-issue-another-workflow-holds-starts-nothing.md) says
+   why.
+3. **Settling.** A repeat that brings nothing new settles: its task ends `done` as it is created,
    with no run, no ask and the reason `settled: linear:ENG-7 ended done as cli:ENG-7 on 2026-12-18`.
    The one such repeat is a keep-busy pick of an item that its pool trigger put back after the
    issue left the view, when the last task of its subjects in the pick's workflow ended done, here
@@ -126,7 +139,7 @@ The daemon reads them in three places:
    task failed, or was dropped by a person. A drop counts as a person's when its reason is
    `cancelled from the desk`, `dropped by a person`, `dropped: its issue …`, `duplicate: a person
    moved …` or `review request removed`.
-3. **The keep-busy picker** passes over an item whose subject another key's task or claim holds,
+4. **The keep-busy picker** passes over an item whose subject another key's task or claim holds,
    in any workflow (see [runs.md](../daemon/runs.md#keep-busy)).
 
 A request without `subjects`, such as one from a build before them, joins and settles nothing.

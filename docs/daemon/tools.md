@@ -507,7 +507,7 @@ The daemon refuses, naming the rule:
 - an outside ask, and an ask whose task's trigger names no lead or a lead no trigger names any more;
 - every ask the list above keeps for a person, and those a person's own session may not decide:
   Priory's own asks, an audit sample, a graded plan's approval and a debate's pick;
-- an ask stated at `low` confidence.
+- an ask stated at `low` confidence, and an ask that asks a person to review something.
 
 Only a person runs `handover`: a run's shell is refused. Another runner's ask is refused too, since
 only that runner routes it.

@@ -558,6 +558,7 @@ struct Open {
     lane: Option<String>,
     grade: Option<String>,
     snoozed: bool,
+    review: bool,
 }
 
 fn open(db: &Connection, ask: i64) -> rusqlite::Result<Option<Open>> {
@@ -566,7 +567,8 @@ fn open(db: &Connection, ask: i64) -> rusqlite::Result<Option<Open>> {
            asks.options, asks.recommendation, asks.command IS NOT NULL, asks.routed, asks.confidence,
            asks.rationale, coalesce(tasks.workflow, ''), tasks.lane, tasks.grade,
            EXISTS (SELECT 1 FROM snoozes WHERE snoozes.kind = 'ask' AND snoozes.item = asks.id
-             AND snoozes.back IS NULL AND snoozes.until > strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+             AND snoozes.back IS NULL AND snoozes.until > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+           EXISTS (SELECT 1 FROM ask_reviews WHERE ask_reviews.ask = asks.id)
          FROM asks LEFT JOIN tasks ON tasks.id = asks.task
          WHERE asks.id = ?1 AND asks.answer IS NULL AND asks.withdrawn IS NULL
            AND coalesce(tasks.state, '') NOT IN ('done', 'failed', 'dropped')",
@@ -592,6 +594,7 @@ fn open(db: &Connection, ask: i64) -> rusqlite::Result<Option<Open>> {
                 lane: row.get(13)?,
                 grade: row.get(14)?,
                 snoozed: row.get(15)?,
+                review: row.get(16)?,
             })
         },
     )
@@ -631,6 +634,9 @@ fn verdict(
     }
     if held(tx, task)? {
         return Ok(Err("its task is held".to_owned()));
+    }
+    if ask.review {
+        return Ok(Err("it asks a person to review something".to_owned()));
     }
     if crate::audit::of(tx, ask.id)? {
         return Ok(Err("it is an audit sample of auto_answer".to_owned()));
