@@ -272,3 +272,22 @@ fn a_tick_says_a_tasks_hold_before_it_posts_the_page_that_reflects_it() {
         "a reader of the post would see the old hold: {sent:?}"
     );
 }
+
+#[test]
+fn a_post_over_64_kb_drops_whole_links_with_their_results_and_counts_them() {
+    let url = format!("https://example.com/{}", text(2000));
+    let link = json!({ "title": "Review", "url": url, "kind": "page" });
+    let results: Vec<Value> = (1..=12)
+        .map(|run| json!({ "run": run, "summary": text(3 * 1024), "links": vec![link.clone(); 2] }))
+        .collect();
+    let story = story(&json!({ "results": results }));
+    assert!(size(&story) <= POST);
+    let kept = story["results"].as_array().unwrap();
+    let gone = 12 - kept.len() as u64;
+    assert!(gone > 0, "the post is over 64 KB");
+    assert_eq!(story["dropped"]["results"], gone);
+    assert_eq!(story["dropped"]["links"], gone * 2);
+    for result in kept {
+        assert_eq!(result["links"], json!([link, link]), "a kept link is whole");
+    }
+}

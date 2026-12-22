@@ -209,3 +209,14 @@ test("an ask without a task title or description draws neither", (t) => {
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" } });
   assert.doesNotMatch(html, /issuetitle|id="issue"|href="#issue"/);
 });
+
+test("an open ask with links asks to open them first, and a decided one shows them without that heading", (t) => {
+  const links = [{ title: "Review", url: "https://claude.ai/artifact/a" }, { title: "Notes", url: "https://docs.example.com/n" }];
+  const asks = [ask(3, { links }), ask(7, { links, state: "answered", answer: "skip", answered_at: "2026-11-25T09:00:00Z" }), ask(8, { links, state: "withdrawn", withdrawn_why: "done" })];
+  assert.match(draw(t, AskPage, { ask: "3", asks, props: { id: "3" } }), /<h3 class="lhead3">Open these before you answer<\/h3>/);
+  for (const id of ["7", "8"]) {
+    const html = draw(t, AskPage, { ask: id, asks, props: { id } });
+    assert.match(html, /<span class="ltitle">Review<\/span>/, id);
+    assert.doesNotMatch(html, /Open these before you answer/, id);
+  }
+});

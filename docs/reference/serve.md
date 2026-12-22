@@ -573,6 +573,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `audit` | boolean | Whether the ask was an audit sample of `auto_answer`. False while it is open, so an open sample lists as any other ask; its `confidence` and `rationale` read as null until it is answered. See [The audit sample](../daemon/waits.md#the-audit-sample) |
 | `plan_file` | object or null, absent | Another runner's ask only: the plan its runner posted with it, shaped as [the task's](#task-in-detail) `plan_file`. Null once the ask closes or when it approves no plan. Absent when its runner is older and posts no plan: the plan is then on that runner's view |
 | `recommendation`, `tradeoff` | string or null | What the agent recommends, and the trade-off |
+| `links` | array, absent | The ask's [links](tools.md#links), each `title`, `url` and `kind`, or empty. Absent on another runner's ask when its runner is older |
 | `title`, `text` | string or null | The ask's title and its Markdown body. A human step's ask has the task's [merge risk](tools.md#merge-risk) as its body, when it has one |
 | `task_title` | string or null | Its task's request title, as the task's `brief.title`, such as the title of the issue it came from. Null when it has none or no task. Absent from another runner's ask |
 | `what_waits`, `next_action` | string or null | What waits on the answer, and what the agent does next |
@@ -740,7 +741,7 @@ The fields of [Tasks](#tasks) but `title` and `changed`, plus `repo`, `branch`, 
 first created from, or null for a task with no worktree yet or one created before Priory kept it), `intervention` (`plan`, `hands-off` or null),
 `auto_answer` (`high`, `medium` or null; see [triggers.md](triggers.md#auto_answer)), `lead` (the agent that answers a `hands-off` task's asks, or null), `merge_risk` (as in
 [Asks](#asks)), `plan_goal`, `plan_testing`, `plan_brief` and `verification` (what the latest result that gave
-them sent as its `goal`, `testing`, `brief` and `verification`, else null; see [`result`](tools.md#resultoutcome-summary-evidence-commit-reason-confidence-rationale-branches-risk-goal-testing-brief-verification-feedback-replies-batch)),
+them sent as its `goal`, `testing`, `brief` and `verification`, else null; see [`result`](tools.md#resultoutcome-summary-evidence-commit-reason-confidence-rationale-branches-risk-goal-testing-brief-verification-feedback-replies-batch-links)),
 and these arrays, oldest first unless the table says otherwise:
 
 | Field | Each entry |
@@ -749,7 +750,7 @@ and these arrays, oldest first unless the table says otherwise:
 | `steps` | A code step's action: `id`, `step`, `action`, `status`, `pull_request`, `commit_sha`, `error`, `stdout`, `stderr`, `created` |
 | `asks` | An ask, as in [Asks](#asks): the task's own, and the open ask of another task that a gate holds this task's result on |
 | `waits` | `id`, `run`, `kind`, `resource`, `until`, `target`, `created`, `fired`, `withdrawn` (1 once withdrawn, else null), `withdrawn_reason` (see [withdrawal reasons](../daemon/waits.md#why-an-ask-or-wait-was-withdrawn)), `withdrawn_at` (when, in UTC; null for a wait withdrawn before Priory kept the time) |
-| `results` | `run`, `step`, `outcome`, `summary`, `evidence`, `commit_sha`, `reason`, `merge_risk` (a risk step's verdict and lines, else null), `created`, `attachments` and `record`. `attachments` lists the run's [evidence items](#evidence), oldest first. `record` is null when the step has no `record` command, else its run: `state` (`queued`, `recorded`, `refused` or `failed`), `reason` (why nothing was recorded, or which files were left out and why, else null), `commit_sha`, `created` and `ended` |
+| `results` | `run`, `step`, `outcome`, `summary`, `evidence`, `commit_sha`, `reason`, `merge_risk` (a risk step's verdict and lines, else null), `created`, `links`, `attachments` and `record`. `links` lists the result's [links](tools.md#links), each `title`, `url` and `kind`, or is empty. `attachments` lists the run's [evidence items](#evidence), oldest first. `record` is null when the step has no `record` command, else its run: `state` (`queued`, `recorded`, `refused` or `failed`), `reason` (why nothing was recorded, or which files were left out and why, else null), `commit_sha`, `created` and `ended` |
 | `cloud_branches` | `branch`, `why`: each `claude/priory-<task>-*` branch the last sweep kept on `origin`. See [cloud.md](../daemon/cloud.md#branch-cleanup) |
 | `subscriptions` | `resource`, `created`: what the task subscribes to now. Empty once it fails or is dropped |
 | `inbox` | Every event routed to the task, newest first: its source event, the events routing gave it, and those another task took that fired one of its waits or that its subscription delivered to it. Each has `seq`, `type`, `subject`, `time`, `task` (the task routing gave it, or null), `outcome` (as [routing](../daemon/routing.md#outcomes) recorded it, or for an event a subscription delivered beside another task, `woke` or `kept` for this task), `prompt` (the state of this task's prompt that carries the event: `queued`, `attempted`, `uncertain`, `confirmed`, `withdrawn`, or null when none does) and `wait` (the id of this task's wait it fired, or null). See [The task's inbox](../daemon/routing.md#the-tasks-inbox) |
@@ -778,7 +779,9 @@ And these objects:
 newest [`priory.task.posted`](events.md#priorytaskposted) of that key: its `key`, `workflow`,
 `step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`,
 `plan`, `results`, `asks`, `steps` and `pull_request`, as in [Task in detail](#task-in-detail),
-and `posted`, when that runner posted it, and `dropped` when the post lost its oldest items. The
+and `posted`, when that runner posted it, and `dropped` when the post lost its oldest items.
+`dropped.links` counts the links of the results it dropped. A result from an older runner has no
+`links`. The
 post's [limits](events.md#priorytaskposted) apply. Then:
 
 | Field | Meaning |
@@ -1282,6 +1285,7 @@ The report a workflow wrote, in the shape of `docs/schemas/report.json`, with tw
 | `revision` | integer | Raised by each write, pick and comment verb; `priory report pick --expected` and `priory report comment --expected` take it |
 | `date`, `since`, `greeting` | string | As written |
 | `sections` | array | In the order written. Each row's `comments` holds its threads, as [reports.md](../daemon/reports.md#comment-on-a-row) shows |
+| `links` | array, absent | The report's [links](tools.md#links), each `title`, `url` and `kind`. Absent when it has none |
 
 ## Another view host
 
@@ -1302,10 +1306,11 @@ as the web view:
   and `cancel`; see [Queue](#queue) and [runs.md](../daemon/runs.md#queue).
 - Reports, picks and comments on rows: [reports.md](../daemon/reports.md).
 - Ask fields: `what_waits`, `next_action`, `title` and a Markdown `text`, in
-  [tools.md](tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-review-title-text-whatwaits-nextaction-command).
+  [tools.md](tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-review-title-text-whatwaits-nextaction-command-links).
 - Ask history: each ask's `revisions` and `refused` answers, in `priory asks --json`.
 - Task detail: `priory task ID --json` prints a task's `brief`, `plan`, `pull_request` and runs.
 
 A host treats agent text in these fields as untrusted, and renders it as text or sanitized
-Markdown. It draws with the tokens in `design/tokens/` and keeps DESIGN.md's structure, state words
+Markdown. It opens a link only when its `url` is `https:`, checked again, in a new tab with
+`rel="noopener noreferrer"`, and never embeds or fetches it. It draws with the tokens in `design/tokens/` and keeps DESIGN.md's structure, state words
 and copy. It lives in its own folder under `adapters/`, outside the Cargo workspace.

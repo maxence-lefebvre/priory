@@ -35,9 +35,12 @@ pub const COMMANDS: &[Command] = &[
     Command {
         verb: "ask",
         summary: "Stores an ask from a session Priory did not start",
-        usage: &["priory ask ID JSON"],
+        usage: &["priory ask ID JSON [--link TITLE=URL]..."],
         about: "Stores an ask from a session Priory did not start.",
-        flags: &[],
+        flags: &[(
+            "--link TITLE=URL",
+            "adds a link to the ask, its kind inferred",
+        )],
     },
     Command {
         verb: "journal",
