@@ -43,10 +43,12 @@ pub(crate) fn text(listed: &Value) -> String {
 
 /// Such as `45s`, `3m` or `2h`.
 fn age_text(seconds: i64) -> String {
-    match seconds {
-        ..120 => format!("{seconds}s"),
-        ..7200 => format!("{}m", seconds / 60),
-        _ => format!("{}h", seconds / 3600),
+    if seconds < 120 {
+        format!("{seconds}s")
+    } else if seconds < 7200 {
+        format!("{}m", seconds / 60)
+    } else {
+        format!("{}h", seconds / 3600)
     }
 }
 
