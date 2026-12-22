@@ -9,12 +9,12 @@ export const reads = [
 const DRAWN = `[...document.querySelectorAll(".theme .preview > div")].filter((part) => part.querySelector(".panel .scroll")).length`;
 export async function check({ hooked, evaluate, until, sleep, change }) {
   await hooked("each theme previews the Desk, light and dark, cold and through a refresh", "/settings/appearance", 'document.querySelector(".themes")', { cold: true }, async () => {
-    await until(`${DRAWN} === 10`, "the theme previews");
+    await until(`${DRAWN} === 12`, "the theme previews");
     await evaluate('globalThis.panels = [...document.querySelectorAll(".theme .preview .panel")]; reads.length = 0');
     change();
     await until('reads.includes("/api/asks")', "the previews to read again");
     await sleep(1000);
-    const kept = await evaluate(`${DRAWN} === 10 && [...document.querySelectorAll(".theme .preview .panel")].every((panel, at) => panel === panels[at])`);
+    const kept = await evaluate(`${DRAWN} === 12 && [...document.querySelectorAll(".theme .preview .panel")].every((panel, at) => panel === panels[at])`);
     return kept || "a preview drawn again";
   });
 }

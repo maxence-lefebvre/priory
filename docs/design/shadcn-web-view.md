@@ -7,7 +7,7 @@ Untitled UI on the Tasks screen, the ask sheet and the abbot rail, in every them
 1280 px, light and dark. They also chose plain dim overlays with no backdrop blur, and approved
 shadcn's stock Slate palette as a theme.
 
-Status: designed. No slice is on `main`. The maintainer approved `@dnd-kit/react`. Every other new
+Status: slice 2, Slate, is on `main`. No other slice is. The maintainer approved `@dnd-kit/react`. Every other new
 package, and every `pnpm patch`, waits on the owner's approval.
 
 ## Why
@@ -312,15 +312,12 @@ Slate's font roles are Tailwind's default stacks, which shadcn uses when it sets
 draw the platform's own faces, so Slate needs no `woff2` file and works on a factory with no
 internet. They are also the one theme whose type changes from one machine to the next.
 
-This changes a DESIGN.md rule, and the owner decides it. DESIGN.md's Fonts bullet says to ship
-every family's `woff2` files with the daemon and serve them from the view. Slate would be the first
-theme that ships no font file. The other choice keeps the rule: give Slate one of the eight
-shipped families, such as Instrument Sans, and accept that Slate's type then differs from stock
-shadcn.
+Slate is the first theme that ships no font file. The owner chose the platform's faces over one
+of the eight shipped families, such as Instrument Sans, so Slate's type matches stock shadcn.
+DESIGN.md's Fonts bullet says so.
 
-The prototype's stock overlay was black at 10%. The block above gives Slate Graphite's `--scrim`
+The prototype's stock overlay was black at 10%. The owner gave Slate Graphite's `--scrim`
 instead, because DESIGN.md's scrim "dims and disables everything behind it" and 10% barely dims.
-See the open questions.
 
 ### The DESIGN.md text the Slate slice adds
 
@@ -343,8 +340,7 @@ not change `DESIGN.md` itself.
 - The Type scale's display weight bullet reads "600 in Graphite and Slate, 700 elsewhere".
 - The contrast paragraph says the count reaches 4.5:1 "in Graphite and Slate, where it is also a
   word", on `--bg`, `--bar` and `--raised`.
-- If the owner accepts the font rule change below, the Fonts bullet adds: "Slate uses the
-  platform's own faces and loads no font."
+- The Fonts bullet adds: "Slate uses the platform's own faces and loads no font."
 - The Appearance screen lists Slate's card last: Graphite, Indigo, Ink, Parchment, Abbey, Slate.
 
 ## 3. Overlays
@@ -752,14 +748,12 @@ Considered and not proposed:
 
 ## Open questions
 
-1. Should Slate keep shadcn's stock overlay, black at 10%, or take Graphite's `--scrim` as
-   proposed?
-2. Should Slate ship before the tooling? Slice 2 needs no shadcn code.
+1. Closed: Slate takes Graphite's `--scrim`, a plain dim with no backdrop blur.
+2. Closed: Slate shipped first, before the tooling.
 3. Is the `tw:` prefix acceptable in the markup, or should Priory rename its `--font-*` and
    `--radius-*` tokens so Tailwind can run unprefixed? The rename touches every CSS file and the
    extension's.
-4. Should Slate draw the platform's own faces, which changes DESIGN.md's rule to ship every
-   theme's `woff2` files, or take one of the eight shipped families?
+4. Closed: Slate draws the platform's own faces, and DESIGN.md's Fonts bullet says so.
 5. Should DESIGN.md's gestures allow a swipe down to close a sheet on a phone? If not, slice 4
    drops `vaul` and uses Radix Dialog alone.
 
@@ -767,6 +761,6 @@ Considered and not proposed:
 
 - [ ] 0. The abbot rail on dnd-kit. Not built.
 - [ ] 1. Tooling and the generated variables. Not built.
-- [ ] 2. Slate as a theme. Not built.
+- [x] 2. Slate as a theme.
 - [ ] 3. Leaf controls, one panel at a time. Not built.
 - [ ] 4. Every modal sheet on Dialog and Drawer. Not built.
