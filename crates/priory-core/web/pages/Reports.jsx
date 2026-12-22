@@ -16,6 +16,7 @@ import { Linked, Markdown } from "../components/Text.jsx";
 import { useReport, useReports, useStore, useTasks } from "../hooks/useData.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { listClass, usePlace } from "./place.js";
+import { LinkCards } from "../components/LinkCards.jsx";
 
 // What the page holds beyond the reads, kept from one visit to the next: each row's pick waiting
 // out its Undo, then in flight; each row's last refusal; the search text, null while it is closed; the row
@@ -331,7 +332,7 @@ const Report = memo(function Report({ read, reports, tasks }) {
       <div className="scroll" data-sections="" ref={scroller}>
         <header className="rhead"><p className="greet">{model.greeting}</p><p className="meta">{`${model.date}, `}<a className="mono" href={runner ? taskHref(null, key, runner) : `/tasks/${model.task}`} title={`task ${model.task}`}>{name}</a>{`. ${model.since}`}</p>
           {held.flash ? <p className="warnline" role="status">{held.flash}</p> : null}
-          {total ? <p className="prog"><progress max={total} value={agreed} aria-label="Picks agreed" /><span className="num">{label}</span></p> : null}</header>
+          {total ? <p className="prog"><progress max={total} value={agreed} aria-label="Picks agreed" /><span className="num">{label}</span></p> : null}<LinkCards links={read.report.links} /></header>
         <div className="rbody"><nav className="jump" aria-label="Sections" ref={strip}>{model.sections.map((section, i) => <a key={section.id} href={`#report-${i}`} aria-current={i === lit ? "true" : "false"}>{section.title}<span className="num">{section.count}</span></a>)}</nav>
           <div>{cut ? <p className="empty">{`This report is ${Math.ceil(cut / 1024)} KB, more than the log carries, so its sections are only on runner ${runner}.`}</p> : null}
             {model.found === 0 ? <p className="empty">{`Nothing in this report holds “${held.query.trim()}”.`}</p> : null}
