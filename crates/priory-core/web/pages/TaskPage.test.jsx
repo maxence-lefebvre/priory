@@ -256,3 +256,12 @@ test("another runner's task page says when its post dropped older results, asks 
   assert.match(draw(t, { ...REMOTE, dropped: { results: 3 } }), /<p class="note">As laptop last posted it, <time[^>]*>[^<]*<\/time>\. Its older results, asks and steps are only on its runner\.<\/p>/);
   assert.match(draw(t, REMOTE), /<p class="note">As laptop last posted it, <time[^>]*>[^<]*<\/time>\.<\/p>/);
 });
+
+test("the Links tab shows whenever the Links section does, also when only the runner's post dropped links", (t) => {
+  const tab = (task) => taskTabs({ ...TASK, ...task }, [], 0, true).find(([key]) => key === "links");
+  assert.equal(tab({}), undefined);
+  assert.deepEqual(tab({ results: [{ run: 1, step: "build", links: [{ title: "a", url: "https://a.com" }] }] }).slice(0, 3), ["links", "Links", 1]);
+  const dropped = { id: null, runner: "laptop", dropped: { links: 2 } };
+  assert.deepEqual(tab(dropped).slice(0, 3), ["links", "Links", null]);
+  assert.match(draw(t, dropped), /id="links"/);
+});

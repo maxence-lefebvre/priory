@@ -328,6 +328,13 @@ the Tasks panels list each task another runner holds, from its claim: its key, i
 `last_seen`, and the workflow, band, lane and title of its request. A task whose hold is `ended`
 leaves the list.
 
+A held task's hold message also carries its hold: its reason and the conditions that release it.
+So `priory queue`, `priory tasks`, their JSON and the task's page show another runner's held task
+with the same `reason` and `conditions` as a local one, such as
+`held: later, until a person releases it`. A
+`task` condition names the other task's key. The reason has no release note for an issue's
+blockers, and a runner on a build that sends no hold shows none.
+
 The task's `id` stays null here, since its number is its runner's. Its row opens its page at
 `/tasks/<runner>:<key>`, which `/api/tasks/<runner>:<key>` serves from what crosses the log:
 

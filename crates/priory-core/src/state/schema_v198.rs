@@ -227,9 +227,25 @@ pub(super) const SCHEMA_209: &str = "CREATE TABLE IF NOT EXISTS ask_reviews (
 PRAGMA user_version = 209;
 ";
 
+// `result_links` and `ask_links` hold the links a result and an ask's current revision carry, as
+// a JSON list (docs/design/attachments.md). A report keeps its links in its own JSON.
+pub(super) const SCHEMA_210: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS result_links (
+  run   INTEGER PRIMARY KEY,
+  links TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ask_links (
+  ask   INTEGER PRIMARY KEY,
+  links TEXT NOT NULL
+);
+",
+    bumps!("result_links", "ask_links"),
+    "PRAGMA user_version = 210;\n"
+);
+
 // Each runner's features from its newest alive message, and its newest want, for `priory runners`.
 // One row per runner, which each newer message replaces.
-pub(super) const SCHEMA_210: &str = "CREATE TABLE IF NOT EXISTS runner_features (
+pub(super) const SCHEMA_211: &str = "CREATE TABLE IF NOT EXISTS runner_features (
   runner   TEXT PRIMARY KEY,
   features TEXT NOT NULL
 );
@@ -239,5 +255,5 @@ CREATE TABLE IF NOT EXISTS runner_wants (
   time   TEXT NOT NULL,
   data   TEXT NOT NULL
 );
-PRAGMA user_version = 210;
+PRAGMA user_version = 211;
 ";

@@ -36,7 +36,7 @@ pub const COMMANDS: &[Command] = &[
         verb: "task",
         summary: "Prints one task with its events",
         usage: &["priory task TASK [--json]"],
-        about: "Prints one task with the events routed to it.",
+        about: "Prints one task with the events routed to it. TASK is its number, its key or RUNNER:KEY; another runner's task prints its owner, state and hold.",
         flags: &[(
             "--json",
             "adds its brief, plan, pull request, runs, asks and consults",
