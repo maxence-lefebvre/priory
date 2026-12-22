@@ -92,10 +92,21 @@ A request that waits and that no runner joined, because the holder's task had ju
 intake model dropped the first request, goes back to the requests that wait for a claim once the
 holding claim's hold is `ended`. Every runner then offers it again, as a fresh request.
 
+A request about a subject that a claim of another workflow holds, while that claim's hold has not
+ended, claims nothing. Every runner records it as `skipped`, with the reason
+`skipped: linear:ENG-7 is held by cli:ENG-7 in workflow groom`, unless the request carries
+`alongside: true` (see [Subjects](../intake/task-requests.md#subjects)). Every runner reads the
+holding task from its claim, the holder's own runner too, so all record the same outcome. Once
+the holding claim's hold is `ended` with the outcome `failed` or a drop, every runner offers the
+request again, as a request that waited; after `done`, it stays skipped.
+
 A claim without `subjects`, as an older build sends, never loses by subject. Upgrade every runner
 together, or an older one can start a task a newer one refused.
 
-A keep-busy pick names the runner that picked it, and only that runner claims its key.
+A keep-busy pick names the runner that picked it, and only that runner claims its key. Before it
+picks, the picker passes over an item whose subject another runner's claim of another key holds,
+in any workflow, until that claim ends (see [runs.md](runs.md#keep-busy)). A pick of a key another
+runner holds goes to that runner, as any request of the key does.
 [runs.md](runs.md#several-runners-and-one-pool) explains how runners share a pool.
 
 ### Comments on pull requests

@@ -59,7 +59,8 @@ Feedback, on an issue too, carries these:
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `association` | string, optional | GitHub's `author_association`, such as `OWNER`, `COLLABORATOR` or `NONE`. Feedback from anyone but `OWNER`, `MEMBER` or `COLLABORATOR` reaches no task (see [routing.md](../daemon/routing.md#outcomes)) |
+| `association` | string, optional | GitHub's `author_association`, such as `OWNER`, `COLLABORATOR` or `NONE`, as the intake's token sees it |
+| `write_access` | boolean, optional | Whether the author has write access to the repository: the association is `OWNER`, `MEMBER` or `COLLABORATOR`, or GitHub gives the login `admin` or `write` permission. Absent when `association` is, and from an older intake's events, whose `association` decides. `false` reaches no task (see [routing.md](../daemon/routing.md#outcomes)) |
 | `own` | boolean, optional | Whether the login `gh api user` names wrote it; absent while `gh` cannot say. `false` wakes a task even when written during its agent's turn (see [Subscriptions](../daemon/tools.md#subscriptions)) |
 | `agent` | boolean, optional | Whether an agent wrote it: `own`, and its body holds `<!-- agent-comment -->`; for a review, also when its body is empty and every thread comment it wraps holds that. Absent while `gh` cannot say. `true` starts no task, and `false` wakes a task even when written during its agent's turn (see [routing.md](../daemon/routing.md#an-agents-own-comments)) |
 
@@ -174,7 +175,7 @@ One message per issue closed, read from the issue events. A closed pull request 
 
 One message per comment on an issue, from a person; bots' comments are skipped. A comment on a pull
 request is [`github.pull_request.comment`](#githubpull_requestcomment). It carries `association`,
-`own` and `agent`.
+`write_access`, `own` and `agent`.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
@@ -1037,6 +1038,7 @@ keep-busy picker takes from a pool. Only this message creates a task. Subject: t
 | `key` | string | Which events are the same work, such as `github:owner/name#42` or `linear:ENG-7` |
 | `subjects` | array of strings, optional | The tracker items the task is about, such as `linear:ENG-7`. A second request of the same workflow that shares one joins the active task, and a pool's refill after its issue left the view settles with no run when the subject's last task in that workflow ended done. Absent means no join. See [Subjects](../intake/task-requests.md#subjects) |
 | `again` | boolean, optional | True from `priory request --again`: the request was sent anew, though an earlier one had its key and text |
+| `alongside` | boolean, optional | True from `priory request --alongside` or `priory add --alongside`: the task starts though an active task of another workflow holds one of its subjects |
 | `band` | string or null | The trigger's or request's band |
 | `lane` | string or null | The trigger's or request's lane; null when `lanes.toml` derives it |
 | `trigger` | string | The trigger's name, or `cli` |

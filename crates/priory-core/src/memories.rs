@@ -241,9 +241,9 @@ fn framed(what: &str, words: &str) -> String {
 
 /// Proposes a lesson from a person's review that requests changes on a pull request, when `message`
 /// is one: for each task that wrote the pull request, scoped to the approval step of the task's
-/// latest approval. A review by a bot, an agent or an outsider, or with no body, proposes none, nor
-/// does one whose author's `association` or agent mark is missing, as when `gh` cannot say who the
-/// agent is.
+/// latest approval. A review by a bot, an agent or an author without write access, or with no
+/// body, proposes none, nor does one that says neither `write_access` nor `association`, or lacks
+/// its agent mark, as when `gh` cannot say who the agent is.
 pub(crate) fn reviewed(tx: &Transaction, trace: &Trace, message: &Message) -> rusqlite::Result<()> {
     let data = &message.data;
     let body = data["body"].as_str().unwrap_or_default().trim();
@@ -262,9 +262,7 @@ pub(crate) fn reviewed(tx: &Transaction, trace: &Trace, message: &Message) -> ru
         || data["actor"]
             .as_str()
             .is_some_and(|actor| actor.ends_with("[bot]"))
-        || !data["association"]
-            .as_str()
-            .is_some_and(|association| ["OWNER", "MEMBER", "COLLABORATOR"].contains(&association))
+        || crate::route::write_access(data) != Some(true)
     {
         return Ok(());
     }
