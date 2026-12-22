@@ -63,16 +63,21 @@ prompt:
 
 A press of Enter can fail in two ways:
 
-- tmux ends with an error. It checks the pane, the key and the client before it sends one key, so
-  it sent nothing, and the daemon presses Enter again 0.3 seconds later.
-- tmux runs past the `command_timeout`. It may have sent the key before it hung. 0.3 seconds later,
-  the daemon reads Claude's input row. An empty row means the Enter took, so the prompt waits for
-  its submit. A row that still shows the paste gets another Enter. A pane with no input row, as
-  Codex draws, gives no answer, and the daemon presses no second Enter: one could answer whatever
-  dialog the first Enter opened. The prompt waits 10 seconds for its submit, then becomes
+- tmux never starts, or it exits with an error. It checks the pane, the key and the client before
+  it sends one key, so it sent nothing. The daemon presses Enter again 0.3 seconds later, whatever
+  the input row shows, since a paste can be drawn late.
+- tmux runs past the `command_timeout`, or a signal kills it. It may have sent the key first. 0.3
+  seconds later, the daemon reads Claude's input row. An empty row means the Enter took, so the
+  prompt waits for its submit. A row that still shows the paste gets another Enter. When tmux
+  cannot capture the pane, the daemon reads the row again 0.3 seconds later. A pane with no input
+  row, as Codex draws, gives no answer, and the daemon presses no second Enter: one could answer
+  whatever dialog the first Enter opened. The prompt waits 10 seconds for its submit, then becomes
   `uncertain`.
 
-The daemon logs each failed press and the reason a prompt became `uncertain`.
+A retried Enter takes the place of the press that failed, so a prompt never gets more than two
+Enters that went through. When the presses keep failing, or the row stays unread, for a minute, the
+prompt becomes `uncertain` with the last failure as its reason. The daemon logs the first failure of
+a run of them, each new reason, and the reason a prompt became `uncertain`.
 
 Claude can start a turn of its own right after a `Stop`, such as for a background task that just
 finished. That turn fires a `UserPromptSubmit` with other words, and an Enter pressed during it does
@@ -84,8 +89,8 @@ paste, Enter included, so the prompt would sit unsent. The wait and the separate
 that, and an Enter on an empty input submits nothing. A `/compact` gets one Enter only, since its
 end can take minutes. When that press fails, the `/compact` follows the same rules, without the
 10-second wait: it gets another Enter, or it becomes `uncertain`. Its `SessionStart` or
-`PostCompact` still confirms an `uncertain` `/compact`. The control characters go because an escape sequence could end the paste
-and reach the terminal as keystrokes. The outbox keeps the text as it came.
+`PostCompact` still confirms an `uncertain` `/compact`. The control characters go because an
+escape sequence could end the paste and reach the terminal as keystrokes. The outbox keeps the text as it came.
 
 A task with an `attempted` or `uncertain` prompt gets no further prompt while the run it went to is
 live, since the text may still sit in the agent's input. A run carried into the next step takes

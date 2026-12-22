@@ -433,11 +433,12 @@ fn say_types_its_text_into_an_idle_run() {
 #[test]
 fn a_say_whose_enter_fails_after_tmux_delivered_it_gets_no_second_enter() {
     let mut setup = Setup::new("say-enter-fails");
+    setup.bound_commands();
     setup.publish(&requested(42));
     setup.start();
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     setup.hold("input-row");
-    setup.hold("tmux-fail-enter");
+    setup.hold("tmux-hang-enter");
     // The submit waits, so only the empty input row shows that the failed press took.
     setup.hold("hold-submit");
     let _ = fs::remove_file(setup.dir.join("fake/empty-enter.log"));
@@ -445,7 +446,7 @@ fn a_say_whose_enter_fails_after_tmux_delivered_it_gets_no_second_enter() {
     let said = setup.priory(&["say", "1", "Also fix the typo in the README."]);
 
     assert!(said.status.success(), "{said:?}");
-    setup.logged("tmux: timed out");
+    setup.logged("timed out after");
     // The old retry pressed Enter 300 ms after the failed press.
     std::thread::sleep(Duration::from_secs(2));
     setup.release("hold-submit");
@@ -459,6 +460,35 @@ fn a_say_whose_enter_fails_after_tmux_delivered_it_gets_no_second_enter() {
     assert!(
         !setup.dir.join("fake/empty-enter.log").exists(),
         "a second Enter reached the agent's empty input"
+    );
+}
+
+#[test]
+fn a_say_whose_input_row_cannot_be_read_after_a_timed_out_enter_waits_to_read_it_again() {
+    let mut setup = Setup::new("say-capture-fails");
+    setup.bound_commands();
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    setup.hold("input-row");
+    setup.hold("tmux-hang-enter");
+    setup.hold("hold-submit");
+    setup.hold("tmux-fail-capture");
+
+    let said = setup.priory(&["say", "1", "Also fix the typo in the README."]);
+
+    assert!(said.status.success(), "{said:?}");
+    setup.logged("cannot read its input row");
+    setup.release("tmux-fail-capture");
+    setup.release("hold-submit");
+    let outbox = setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[3] == "confirmed" && row[4].starts_with("A person says: Also"))
+    });
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default();
+    assert!(
+        !log.contains("gets no second Enter") && !log.contains("is uncertain"),
+        "an unread row passed for no row: {outbox:?}\n{log}"
     );
 }
 

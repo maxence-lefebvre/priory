@@ -14,18 +14,37 @@ pub(crate) const GAP: Duration = Duration::from_millis(300);
 pub(crate) const AGAIN: Duration = Duration::from_secs(5);
 /// How long the second Enter waits before the prompt is `uncertain`.
 pub(crate) const UNCONFIRMED: Duration = Duration::from_secs(10);
+/// How long a prompt's presses may keep failing, or its input row stay unread, before it is
+/// `uncertain`.
+pub(crate) const FAILING: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Stage {
     Pasted,
-    /// The last Enter's press failed. An unsure one may have reached the agent anyway, as when
-    /// `send-keys` timed out after tmux sent it.
-    Unpressed(Failure),
+    /// The press meant to move the prompt to the stage `Pressed` names failed. An unsure one may
+    /// have reached the agent anyway, as when `send-keys` timed out after tmux sent it.
+    Unpressed(Failure, Pressed),
     Entered,
     Again,
     /// An unsure press into a pane without an input row. No Enter follows, since one could answer
     /// whatever dialog the first opened.
     Unseen,
+}
+
+/// The stage a press moves a prompt to.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Pressed {
+    Entered,
+    Again,
+}
+
+impl Pressed {
+    fn stage(self) -> Stage {
+        match self {
+            Pressed::Entered => Stage::Entered,
+            Pressed::Again => Stage::Again,
+        }
+    }
 }
 
 /// How an Enter's press failed.
@@ -39,11 +58,19 @@ enum Failure {
 
 /// What a prompt whose press failed gets next.
 enum Retry {
-    /// Its input row is empty, so the failed press delivered its Enter after all.
+    /// Its input row is empty, so the unsure press delivered its Enter.
     Took,
     Press,
     /// Nothing tells whether the unsure press took.
     Unseen,
+    /// tmux could not capture the pane, so its input row is read again later.
+    Unread(String),
+}
+
+/// Since when a prompt's presses fail, or its input row stays unread, and the latest reason.
+struct Failing {
+    since: Instant,
+    why: String,
 }
 
 struct Pasted {
@@ -53,34 +80,83 @@ struct Pasted {
     compact: bool,
     stage: Stage,
     at: Instant,
+    failing: Option<Failing>,
 }
 
 impl Pasted {
     fn wait(&self) -> Duration {
         match self.stage {
-            Stage::Pasted | Stage::Unpressed(_) => GAP,
+            Stage::Pasted | Stage::Unpressed(..) => GAP,
             Stage::Entered => AGAIN,
             Stage::Again | Stage::Unseen => UNCONFIRMED,
         }
     }
 
-    /// What this prompt, whose press failed with `failure`, gets next. A paste still in the input
-    /// row gets another press: an Enter there submits it.
+    /// What this prompt, whose press failed with `failure`, gets next. A refused press sent
+    /// nothing, so it is pressed again whatever the row shows. After an unsure one, a paste still
+    /// in the input row gets another press: an Enter there submits it.
     fn retry(&self, failure: Failure) -> Retry {
-        match (runtime::holds_paste(&self.pane, &self.text), failure) {
-            (Some(false), _) => Retry::Took,
-            (Some(true), _) | (None, Failure::Refused) => Retry::Press,
-            (None, Failure::Unsure) => Retry::Unseen,
+        if failure == Failure::Refused {
+            return Retry::Press;
+        }
+        match runtime::holds_paste(&self.pane, &self.text) {
+            Err(error) => Retry::Unread(error),
+            Ok(Some(false)) => Retry::Took,
+            Ok(Some(true)) => Retry::Press,
+            Ok(None) => Retry::Unseen,
         }
     }
 
-    /// Presses Enter, then moves to `pressed`, or to `Unpressed` when the press fails.
-    fn press(&mut self, pressed: Stage) {
-        self.stage = match press(self) {
-            Ok(()) => pressed,
-            Err(failure) => Stage::Unpressed(failure),
+    /// Presses Enter, then moves to the stage `pressed` names, or to `Unpressed` when the press
+    /// fails.
+    fn press(&mut self, pressed: Pressed) {
+        self.stage = match runtime::press(&self.pane, "Enter") {
+            Ok(()) => {
+                self.failing = None;
+                pressed.stage()
+            }
+            Err(error) => {
+                let failure = match error {
+                    runtime::Unpressed::Refused(_) => Failure::Refused,
+                    runtime::Unpressed::Unsure(_) => Failure::Unsure,
+                };
+                self.failed(format!("pressing Enter in {}: {error}", self.pane));
+                Stage::Unpressed(failure, pressed)
+            }
         };
         self.at = Instant::now();
+    }
+
+    /// Moves to `stage` with no failure pending.
+    fn moved(&mut self, stage: Stage) {
+        self.stage = stage;
+        self.failing = None;
+        self.at = Instant::now();
+    }
+
+    /// Notes a failure, logged when it starts a run of failures or gives another reason.
+    fn failed(&mut self, why: String) {
+        if self
+            .failing
+            .as_ref()
+            .is_none_or(|failing| failing.why != why)
+        {
+            eprintln!("priory daemon: prompt {}: {why}", self.outbox);
+        }
+        let since = self
+            .failing
+            .take()
+            .map_or_else(Instant::now, |failing| failing.since);
+        self.failing = Some(Failing { since, why });
+        self.at = Instant::now();
+    }
+
+    /// Why the prompt gives up, once its failures have lasted `FAILING`.
+    fn given_up(&self) -> Option<String> {
+        self.failing
+            .as_ref()
+            .filter(|failing| failing.since.elapsed() >= FAILING)
+            .map(|failing| format!("its Enter kept failing for a minute: {}", failing.why))
     }
 }
 
@@ -98,6 +174,7 @@ impl Entering {
             compact,
             stage: Stage::Pasted,
             at: Instant::now(),
+            failing: None,
         });
     }
 
@@ -112,10 +189,11 @@ impl Entering {
     /// Presses Enter on each prompt pasted `GAP` ago, again every `GAP` while that press fails and
     /// the paste may still show, presses it once more on each that got no
     /// `UserPromptSubmit` within `AGAIN` while its paste still shows, and marks `uncertain` each
-    /// still without one `UNCONFIRMED` later, or whose run ended first. A press that may have gone
-    /// into a pane without an input row gets no second Enter. A `/compact` leaves once its Enter is
-    /// pressed: its end is a `SessionStart`, which can take minutes. While a person holds the run's
-    /// keyboard, or the agent is in a turn of its own, each wait starts over.
+    /// still without one `UNCONFIRMED` later, whose run ended first, or whose presses kept failing
+    /// for `FAILING`. A press that may have gone into a pane without an input row gets no second
+    /// Enter. A `/compact` leaves once its Enter is pressed: its end is a `SessionStart`, which can
+    /// take minutes. While a person holds the run's keyboard, or the agent is in a turn of its own,
+    /// each wait starts over.
     pub(crate) fn tick(&mut self, db: &Connection) -> rusqlite::Result<()> {
         let mut kept = Vec::with_capacity(self.0.len());
         for mut pasted in std::mem::take(&mut self.0) {
@@ -128,6 +206,10 @@ impl Entering {
                 kept.push(pasted);
                 continue;
             }
+            if let Some(why) = pasted.given_up() {
+                uncertain(db, &pasted, &why)?;
+                continue;
+            }
             let delivery = state::delivery(db, pasted.outbox)?;
             if pasted.compact {
                 let done = match (delivery, pasted.stage) {
@@ -136,19 +218,23 @@ impl Entering {
                         uncertain(db, &pasted, ENDED)?;
                         true
                     }
-                    (_, Stage::Unpressed(failure)) => match pasted.retry(failure) {
+                    (_, Stage::Unpressed(failure, _)) => match pasted.retry(failure) {
                         Retry::Took => true,
                         Retry::Press => {
-                            pasted.press(Stage::Entered);
+                            pasted.press(Pressed::Entered);
                             pasted.stage == Stage::Entered
                         }
                         Retry::Unseen => {
                             uncertain(db, &pasted, UNSEEN)?;
                             true
                         }
+                        Retry::Unread(error) => {
+                            pasted.failed(format!("cannot read its input row: {error}"));
+                            false
+                        }
                     },
                     _ => {
-                        pasted.press(Stage::Entered);
+                        pasted.press(Pressed::Entered);
                         pasted.stage == Stage::Entered
                     }
                 };
@@ -164,34 +250,34 @@ impl Entering {
                     continue;
                 }
                 (Delivery::Busy, _) => pasted.at = Instant::now(),
-                (Delivery::Idle, Stage::Pasted) => pasted.press(Stage::Entered),
-                (Delivery::Idle, Stage::Unpressed(failure)) => match pasted.retry(failure) {
-                    Retry::Took => {
-                        pasted.stage = Stage::Entered;
-                        pasted.at = Instant::now();
+                (Delivery::Idle, Stage::Pasted) => pasted.press(Pressed::Entered),
+                (Delivery::Idle, Stage::Unpressed(failure, pressed)) => {
+                    match pasted.retry(failure) {
+                        Retry::Took => pasted.moved(pressed.stage()),
+                        Retry::Press => pasted.press(pressed),
+                        Retry::Unseen => {
+                            eprintln!(
+                                "priory daemon: prompt {} gets no second Enter: {UNSEEN}",
+                                pasted.outbox
+                            );
+                            pasted.moved(Stage::Unseen);
+                        }
+                        Retry::Unread(error) => {
+                            pasted.failed(format!("cannot read its input row: {error}"));
+                        }
                     }
-                    Retry::Press => pasted.press(Stage::Entered),
-                    Retry::Unseen => {
-                        eprintln!(
-                            "priory daemon: prompt {} gets no second Enter: {UNSEEN}",
-                            pasted.outbox
-                        );
-                        pasted.stage = Stage::Unseen;
-                        pasted.at = Instant::now();
-                    }
-                },
+                }
                 (Delivery::Idle, Stage::Entered) => {
                     // An empty input row means the first Enter took it, and its submit is late.
-                    if runtime::holds_paste(&pasted.pane, &pasted.text) == Some(false) {
-                        pasted.stage = Stage::Again;
-                        pasted.at = Instant::now();
+                    if runtime::holds_paste(&pasted.pane, &pasted.text) == Ok(Some(false)) {
+                        pasted.moved(Stage::Again);
                     } else {
-                        pasted.press(Stage::Again);
+                        pasted.press(Pressed::Again);
                     }
                 }
                 (Delivery::Idle, Stage::Again) => {
                     let why = match runtime::holds_paste(&pasted.pane, &pasted.text) {
-                        Some(true) => "two Enters left it pasted in the agent's input",
+                        Ok(Some(true)) => "two Enters left it pasted in the agent's input",
                         _ => "no UserPromptSubmit confirmed it after two Enters",
                     };
                     uncertain(db, &pasted, why)?;
@@ -220,21 +306,6 @@ fn uncertain(db: &Connection, pasted: &Pasted, why: &str) -> rusqlite::Result<()
         pasted.outbox
     );
     state::unconfirmed(db, pasted.outbox)
-}
-
-/// Presses Enter in the prompt's pane. A failed press keeps the prompt waiting, so a run that ends
-/// meanwhile, as one whose tmux server is gone does, marks it `uncertain`.
-fn press(pasted: &Pasted) -> Result<(), Failure> {
-    runtime::press(&pasted.pane, "Enter").map_err(|error| {
-        eprintln!(
-            "priory daemon: pressing Enter in {} for prompt {}: {error}",
-            pasted.pane, pasted.outbox
-        );
-        match error {
-            runtime::Unpressed::Refused(_) => Failure::Refused,
-            runtime::Unpressed::Unsure(_) => Failure::Unsure,
-        }
-    })
 }
 
 #[cfg(test)]
@@ -326,6 +397,27 @@ mod tests {
         assert_eq!(state(&db, 1), "attempted");
 
         end_run(&db);
+        due(&mut entering);
+        entering.tick(&db).unwrap();
+
+        assert_eq!(state(&db, 1), "uncertain");
+        assert!(entering.due().is_none());
+    }
+
+    #[test]
+    fn a_prompt_whose_enter_tmux_keeps_refusing_turns_uncertain_after_a_minute() {
+        let (db, mut entering) = pasted_into_a_gone_session("A person says: push.", false);
+        due(&mut entering);
+        entering.tick(&db).unwrap();
+        due(&mut entering);
+        entering.tick(&db).unwrap();
+        assert_eq!(state(&db, 1), "attempted");
+
+        for pasted in &mut entering.0 {
+            if let Some(failing) = &mut pasted.failing {
+                failing.since = Instant::now() - FAILING;
+            }
+        }
         due(&mut entering);
         entering.tick(&db).unwrap();
 

@@ -292,11 +292,7 @@ fn a_workflow_with_a_claude_step_then_a_codex_step_runs_to_done() {
 fn codex_bound(name: &str) -> Setup {
     let setup = Setup::new(name);
     fs::write(setup.dir.join("factory/agents/implementer/agent.md"), CODEX).unwrap();
-    fs::write(
-        setup.dir.join("factory/factory.toml"),
-        "name = \"demo\"\ncommand_timeout = \"5s\"\n",
-    )
-    .unwrap();
+    setup.bound_commands();
     setup
 }
 
@@ -316,14 +312,44 @@ fn a_codex_say_whose_enter_times_out_after_tmux_delivered_it_gets_no_second_ente
     assert!(said.status.success(), "{said:?}");
     setup.logged("gets no second Enter");
     setup.release("hold-submit");
-    let outbox = setup.until("outbox", |rows| {
-        rows.iter()
-            .any(|row| row[3] == "confirmed" && row[4].starts_with("A person says:"))
-    });
+    // The agent reads a second Enter, sent before the nudge that follows the say's turn, before it
+    // reads that nudge. A second say would come as news during that turn and never be typed.
+    let outbox = setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 4);
     assert!(
         !setup.dir.join("fake/empty-enter.log").exists(),
         "a second Enter reached the agent's empty input: {outbox:?}"
     );
+}
+
+#[test]
+fn a_codex_say_whose_second_enter_is_refused_gets_no_third_enter() {
+    let mut setup = Setup::new("codex-again-refused");
+    fs::write(setup.dir.join("factory/agents/implementer/agent.md"), CODEX).unwrap();
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    // The submit waits, so the first Enter brings none, and the second Enter goes after 5 s.
+    setup.hold("hold-submit");
+    let enters = setup.dir.join("fake/enters.log");
+    let sent = || {
+        fs::read_to_string(&enters)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let before = sent();
+
+    let said = setup.priory(&["say", "1", "Also fix the typo in the README."]);
+
+    assert!(said.status.success(), "{said:?}");
+    setup.until("outbox", |_| sent() > before);
+    setup.hold("tmux-fail-enter");
+    setup.logged("tmux: refused");
+    let outbox = setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[3] == "uncertain" && row[4].starts_with("A person says: Also"))
+    });
+    assert_eq!(sent() - before, 2, "{outbox:?}");
 }
 
 #[test]
