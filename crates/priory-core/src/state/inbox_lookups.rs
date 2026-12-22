@@ -232,6 +232,16 @@ fn a_share_window_looks_up_the_picks_of_its_pools_by_pool() {
 }
 
 #[test]
+fn a_pick_looks_up_the_claims_of_its_subjects_by_subject() {
+    let db = memory();
+
+    let plan = query_plan(&db, crate::keep_busy::ELSEWHERE);
+
+    assert!(plan.contains("INDEX claim_subjects_by_subject "), "{plan}");
+    assert!(!plan.contains("SCAN claims"), "{plan}");
+}
+
+#[test]
 fn a_wait_looks_up_the_ignored_events_by_day_and_a_task_its_events_by_task() {
     let db = memory();
     let plan = |sql: &str| -> String {

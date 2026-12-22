@@ -167,15 +167,15 @@ pub(super) fn fetch_repo(
     let comments = issue_comments(repo)?;
     let since = super::now()? - SignedDuration::from_hours(24 * i64::from(CLOSED_FEEDBACK_DAYS));
     // Feedback on a pull request that closed before this poll comes with that pull request's query,
-    // when it could reach a task: a member wrote it within the window.
+    // when it could reach a task: someone with write access wrote it within the window.
     let late: BTreeSet<u64> = threads
         .iter()
-        .filter(|found| reaches(found, since))
+        .filter(|found| reaches(repo, found, since))
         .filter_map(thread_pull)
         .chain(
             comments
                 .iter()
-                .filter(|found| reaches(found, since))
+                .filter(|found| reaches(repo, found, since))
                 .filter_map(comment_pull),
         )
         .chain(owned_closed.iter().copied())
@@ -287,13 +287,16 @@ pub(super) fn fetch_repo(
     ])
 }
 
-/// Whether a comment from the REST API could reach a task once its pull request closed: an owner,
-/// member or collaborator wrote it at `since` or later.
-fn reaches(found: &serde_json::Value, since: Timestamp) -> bool {
-    let member = found["author_association"]
-        .as_str()
-        .is_some_and(|association| ["OWNER", "MEMBER", "COLLABORATOR"].contains(&association));
-    member && !older(&found["created_at"], since)
+/// Whether a comment from the REST API on `repo` could reach a task once its pull request closed:
+/// someone with write access wrote it at `since` or later. An older comment asks GitHub nothing.
+fn reaches(repo: &str, found: &serde_json::Value, since: Timestamp) -> bool {
+    let (Some(login), Some(association)) = (
+        found["user"]["login"].as_str(),
+        found["author_association"].as_str(),
+    ) else {
+        return false;
+    };
+    !older(&found["created_at"], since) && super::permission::write_access(repo, login, association)
 }
 
 /// Whether `time` is an RFC 3339 time before `since`.

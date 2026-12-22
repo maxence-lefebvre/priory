@@ -148,14 +148,20 @@ pub(crate) fn resources(message: &Message) -> Vec<String> {
 }
 
 /// Whether `message` is a GitHub comment or review by someone without write access to the
-/// repository: its `association` names neither the owner, a member nor a collaborator. Such text
-/// wakes, reopens and reaches no task. An event without `association`, as `priory publish` sends
-/// one, is a person's.
+/// repository, as `write_access` says. Such text wakes, reopens and reaches no task. An event
+/// without an answer, as `priory publish` sends one, is a person's.
 pub(crate) fn outsider(message: &Message) -> bool {
-    message.kind.starts_with("github.")
-        && message.data["association"]
-            .as_str()
-            .is_some_and(|association| !["OWNER", "MEMBER", "COLLABORATOR"].contains(&association))
+    message.kind.starts_with("github.") && write_access(&message.data) == Some(false)
+}
+
+/// Whether the author of the GitHub comment or review in `data` has write access to its
+/// repository: the intake's `write_access`, or for an event from before that field, whether its
+/// `association` names the owner, a member or a collaborator. `None` when the event has neither.
+pub(crate) fn write_access(data: &serde_json::Value) -> Option<bool> {
+    data["write_access"].as_bool().or_else(|| {
+        let association = data["association"].as_str()?;
+        Some(["OWNER", "MEMBER", "COLLABORATOR"].contains(&association))
+    })
 }
 
 /// The key of the review task a review request event is about.
@@ -383,3 +389,27 @@ pub(crate) const COUNTED_RED: &str = "(coalesce(json_extract(red.data, '$.conclu
         WHEN 'neutral' THEN 1 WHEN 'skipped' THEN 1 ELSE 2 END, json_extract(later.data, '$.github_id'))
       > (CASE json_extract(red.data, '$.conclusion') WHEN 'cancelled' THEN 0
         WHEN 'neutral' THEN 1 WHEN 'skipped' THEN 1 ELSE 2 END, json_extract(red.data, '$.github_id'))))";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn write_access_decides_an_outsider_and_an_older_event_falls_back_to_its_association() {
+        let comment = |data| outsider(&Message::new("github.pull_request.comment", data));
+        assert!(!comment(
+            json!({ "association": "NONE", "write_access": true })
+        ));
+        assert!(comment(
+            json!({ "association": "MEMBER", "write_access": false })
+        ));
+        assert!(comment(json!({ "association": "CONTRIBUTOR" })));
+        assert!(!comment(json!({ "association": "COLLABORATOR" })));
+        assert!(!comment(json!({})));
+        let published = Message::new("priory.note", json!({ "write_access": false }));
+        assert!(!outsider(&published));
+        assert_eq!(write_access(&json!({ "association": "NONE" })), Some(false));
+        assert_eq!(write_access(&json!({ "association": null })), None);
+    }
+}
