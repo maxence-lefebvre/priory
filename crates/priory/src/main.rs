@@ -5757,12 +5757,40 @@ fn print_unrouted(unrouted: &serde_json::Value) {
     }
 }
 
-/// `priory task ID`: the task's key, workflow, step and state, then its Inbox section.
+/// Another runner's task as the log knows it: its name, owner, state and hold, and where to read
+/// its events and runs.
+fn print_remote_task(task: &serde_json::Value) {
+    let text = |value: &serde_json::Value| value.as_str().unwrap_or("-").to_owned();
+    let (runner, key) = (text(&task["runner"]), text(&task["key"]));
+    println!(
+        "task {runner}:{key}  owned by runner {runner}, last seen {}",
+        text(&task["last_seen"])
+    );
+    println!(
+        "workflow {}, step {}, {}, hold {}",
+        text(&task["workflow"]),
+        text(&task["step"]),
+        text(&task["state"]),
+        text(&task["hold"])
+    );
+    if let Some(reason) = task["reason"].as_str() {
+        println!("{reason}");
+    }
+    println!("its events and runs are on runner {runner}: run `priory task {key}` there");
+}
+
+/// `priory task TASK`: the task's key, workflow, step and state, then its Inbox section. Another
+/// runner's task prints what the log knows of it.
 fn task_text(task: &str) -> ExitCode {
-    let Ok(id) = task.parse() else {
-        return usage();
-    };
     let shown = state::open().and_then(|db| {
+        let named = runners::named(&db, task).map_err(|error| error.to_string())?;
+        let id = match named.ok_or_else(|| format!("no task {task}"))? {
+            runners::Named::Local(id) => id,
+            runners::Named::Remote(task) => {
+                print_remote_task(&task);
+                return Ok(());
+            }
+        };
         let task = listing::revised(&db, "task", |db| listing::task(db, id))
             .map_err(|error| error.to_string())?
             .ok_or_else(|| format!("no task {id}"))?;
@@ -5853,10 +5881,15 @@ fn print_outsider(events: &serde_json::Value) {
 }
 
 fn task_json(task: &str) -> ExitCode {
-    let Ok(id) = task.parse() else {
-        return usage();
-    };
     let shown = state::open().and_then(|db| {
+        let named = runners::named(&db, task).map_err(|error| error.to_string())?;
+        let id = match named.ok_or_else(|| format!("no task {task}"))? {
+            runners::Named::Local(id) => id,
+            runners::Named::Remote(task) => {
+                state::emit(&task.to_string());
+                return Ok(());
+            }
+        };
         match listing::revised(&db, "task", |db| listing::task(db, id))
             .map_err(|error| error.to_string())?
         {

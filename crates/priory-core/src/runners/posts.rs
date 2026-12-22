@@ -277,17 +277,20 @@ pub(crate) fn remote_tasks_in(
     db.prepare(&format!(
         "SELECT claims.key, claims.runner, said.state, said.step, said.changed,
            json_extract(request.data, '$.workflow'), json_extract(request.data, '$.band'),
-           json_extract(request.data, '$.lane'), {title}, claims.hold, claims.generation
+           json_extract(request.data, '$.lane'), {title}, claims.hold, claims.generation,
+           holds.spec
          FROM claims JOIN held_states AS said ON said.key = claims.key
            AND said.runner = claims.runner
            LEFT JOIN inbox AS request ON request.id = claims.request
+           LEFT JOIN claim_holds AS holds ON holds.key = claims.key
+             AND holds.runner = claims.runner
          WHERE claims.runner != ?1 AND said.state IN (SELECT value FROM json_each(?2))
            AND (?3 IS NULL OR julianday(said.changed) >= julianday(?3))
          ORDER BY said.changed DESC, claims.key",
         title = request_title("request")
     ))?
     .query_map(params![me, states, since], |row| {
-        Ok(json!({
+        let mut task = json!({
             "id": null, "key": row.get::<_, String>(0)?, "runner": row.get::<_, String>(1)?,
             "state": row.get::<_, String>(2)?, "step": row.get::<_, Option<String>>(3)?,
             "since": row.get::<_, Option<String>>(4)?,
@@ -297,7 +300,9 @@ pub(crate) fn remote_tasks_in(
             "title": row.get::<_, Option<String>>(8)?,
             "hold": row.get::<_, String>(9)?,
             "generation": row.get::<_, Option<i64>>(10)?,
-        }))
+        });
+        crate::hold::remote::show(&mut task, row.get::<_, Option<String>>(11)?.as_deref());
+        Ok(task)
     })?
     .map(|task| {
         let mut task = task?;
