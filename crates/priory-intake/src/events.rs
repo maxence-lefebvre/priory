@@ -980,14 +980,19 @@ pub struct TaskRequested {
     /// Which events are the same work, such as `github:owner/name#42` or `linear:ENG-7`.
     pub key: String,
     /// The tracker items the task is about, such as `linear:ENG-7`: a second request of the same
-    /// workflow that shares one joins the active task, and a pool's refill settles against the last
-    /// one. Absent from older binaries, and for a key that names no tracker item.
+    /// workflow that shares one joins the active task, a request of another workflow starts nothing
+    /// while one is active, and a pool's refill settles against the last one. Absent from older
+    /// binaries, and for a key that names no tracker item.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subjects: Option<Vec<String>>,
     /// True from `priory request --again`: the request was sent anew, though an earlier one had
     /// its key and text. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub again: Option<bool>,
+    /// True from `priory request --alongside` or `priory add --alongside`: the task starts though
+    /// an active task of another workflow holds one of its subjects. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alongside: Option<bool>,
     /// The trigger's or the request's band.
     pub band: Option<String>,
     /// The trigger's or the request's lane; null when `lanes.toml` derives it.

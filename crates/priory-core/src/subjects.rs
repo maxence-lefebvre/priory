@@ -78,6 +78,203 @@ pub(crate) fn claimed(
     .optional()
 }
 
+/// An active task of another workflow about a subject of a request, on this runner or another.
+#[derive(Debug, PartialEq)]
+pub struct Holder {
+    pub subject: String,
+    pub key: String,
+    pub workflow: String,
+    pub step: Option<String>,
+    pub runner: Option<String>,
+    /// Its id, when it runs on this runner.
+    pub task: Option<i64>,
+}
+
+impl Holder {
+    /// Why a request about the holder's subject started nothing: `skipped: <subject> is held by
+    /// <key> in workflow <workflow>`, which `reoffer` matches once the holder ends.
+    pub fn reason(&self) -> String {
+        format!(
+            "{SKIPPED}{} is held by {} in workflow {}",
+            self.subject, self.key, self.workflow
+        )
+    }
+}
+
+/// The start of the reason of a request another workflow's task held. A hold of a task writes
+/// `held: `, so the two never meet.
+const SKIPPED: &str = "skipped: ";
+
+impl std::fmt::Display for Holder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.task {
+            Some(id) => write!(f, "task {id} ({})", self.key)?,
+            None => write!(f, "task {}", self.key)?,
+        }
+        write!(f, " of workflow {}", self.workflow)?;
+        if let Some(step) = &self.step {
+            write!(f, ", at step {step}")?;
+        }
+        if let Some(runner) = &self.runner {
+            write!(f, ", on runner {runner}")?;
+        }
+        Ok(())
+    }
+}
+
+/// What a task request of `workflow` under `key` about `subjects` does: join the active task or
+/// claim of its workflow on one of them, stop for another workflow's active task on one, or start.
+#[derive(Debug, PartialEq)]
+pub enum Standing {
+    /// This runner's active task `task` of its workflow is about `subject` under `key`.
+    Active {
+        task: i64,
+        subject: String,
+        key: String,
+    },
+    /// The claim of `key` by `runner`, of its workflow, has not ended and is about `subject`.
+    Claimed {
+        key: String,
+        runner: String,
+        subject: String,
+    },
+    /// An active task of another workflow holds one of its subjects.
+    Held(Holder),
+    /// Nothing stops it.
+    Free,
+}
+
+/// How a task request stands, in the order the CLI and every daemon path decide it: a join first,
+/// then a holder unless the request says `alongside`.
+pub fn standing(
+    db: &Connection,
+    key: &str,
+    subjects: &[String],
+    workflow: &str,
+    alongside: bool,
+) -> rusqlite::Result<Standing> {
+    if let Some((task, subject, key)) = active(db, subjects, workflow)? {
+        return Ok(Standing::Active {
+            task: task.id,
+            subject,
+            key,
+        });
+    }
+    if let Some((key, runner, subject)) = claimed(db, key, subjects, workflow)? {
+        return Ok(Standing::Claimed {
+            key,
+            runner,
+            subject,
+        });
+    }
+    if !alongside && let Some(holder) = holder(db, key, subjects, workflow)? {
+        return Ok(Standing::Held(holder));
+    }
+    Ok(Standing::Free)
+}
+
+/// The active task of a workflow other than `workflow`, under a key other than `key`, about any of
+/// `subjects`. A key with a claim stands as its claim's hold says, on every runner alike, its own
+/// runner too, so all read one log order and agree; a key with no claim, as in a factory with no
+/// runners, as its task here says.
+fn holder(
+    db: &Connection,
+    key: &str,
+    subjects: &[String],
+    workflow: &str,
+) -> rusqlite::Result<Option<Holder>> {
+    if subjects.is_empty() {
+        return Ok(None);
+    }
+    let me = crate::runners::me(db)?;
+    let subjects = serde_json::to_string(subjects).expect("subjects serialize");
+    let claimed = db
+        .query_row(
+            "SELECT claim_subjects.subject, claims.key, claim_subjects.workflow, held_states.step,
+               claims.runner,
+               CASE WHEN claims.runner IS ?4 THEN (SELECT max(id) FROM tasks WHERE key = claims.key)
+               END
+             FROM claim_subjects JOIN claims ON claims.key = claim_subjects.key
+               LEFT JOIN held_states ON held_states.key = claims.key
+                 AND held_states.runner = claims.runner
+             WHERE claim_subjects.subject IN (SELECT value FROM json_each(?1))
+               AND claim_subjects.workflow != ?2 AND claims.key != ?3 AND claims.hold != 'ended'
+             ORDER BY claims.won LIMIT 1",
+            params![subjects, workflow, key, me],
+            |row| {
+                Ok(Holder {
+                    subject: row.get(0)?,
+                    key: row.get(1)?,
+                    workflow: row.get(2)?,
+                    step: row.get(3)?,
+                    runner: row.get(4)?,
+                    task: row.get(5)?,
+                })
+            },
+        )
+        .optional()?;
+    if claimed.is_some() {
+        return Ok(claimed);
+    }
+    db.query_row(
+        "SELECT tasks.id, task_subjects.subject, tasks.key, tasks.workflow, tasks.step
+         FROM task_subjects JOIN tasks ON tasks.id = task_subjects.task
+         WHERE task_subjects.subject IN (SELECT value FROM json_each(?1))
+           AND tasks.workflow != ?2 AND tasks.key != ?3
+           AND tasks.state NOT IN ('done', 'failed', 'dropped')
+           AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.key = tasks.key)
+         ORDER BY tasks.id LIMIT 1",
+        params![subjects, workflow, key],
+        |row| {
+            Ok(Holder {
+                task: row.get(0)?,
+                subject: row.get(1)?,
+                key: row.get(2)?,
+                workflow: row.get(3)?,
+                step: row.get(4)?,
+                runner: me.clone(),
+            })
+        },
+    )
+    .optional()
+}
+
+/// The holder that stops the task request `message` about `subjects` under `key`, unless it says
+/// `alongside`, which a person passes to start a task of its workflow anyway.
+pub(crate) fn stopped_by(
+    db: &Connection,
+    message: &Message,
+    key: &str,
+    subjects: &[String],
+) -> rusqlite::Result<Option<Holder>> {
+    let alongside = message.data["alongside"] == true;
+    match standing(db, key, subjects, workflow(&message.data), alongside)? {
+        Standing::Held(holder) => Ok(Some(holder)),
+        _ => Ok(None),
+    }
+}
+
+/// Records that the task request `message` started nothing because `holder` holds its subject,
+/// and, for a trigger's request, posts a report line that names it, so its work is not lost
+/// unseen. `reoffer` offers it again if the holder ends failed or dropped.
+pub(crate) fn skipped(tx: &Connection, message: &Message, holder: &Holder) -> rusqlite::Result<()> {
+    let Some(trigger) = message.data["trigger"].as_str() else {
+        return Ok(());
+    };
+    let key = crate::route::resources(message)
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    let line = format!(
+        "Skipped the {} request of trigger {trigger} for {key}: {} is held by {holder}. It runs if \
+         that task fails or is dropped.",
+        workflow(&message.data),
+        holder.subject
+    );
+    crate::post::report(tx, "priory", &line)
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
+}
+
 /// Whether the request `id` already has a task here, or was kept by one or created one.
 pub(crate) fn routed(tx: &Connection, id: &str) -> rusqlite::Result<bool> {
     Ok(tx
@@ -162,10 +359,12 @@ pub(crate) fn loses(
     Ok(true)
 }
 
-/// Offers again each request that waits for a claim of its subject that has ended, and returns how
-/// many: no runner joined it, so it goes back to the requests that wait for a claim.
+/// Offers again each request that waits for a claim of its subject that has ended, and each
+/// request another workflow's claim held once that claim ended failed or dropped, and returns how
+/// many: they go back to the requests that wait for a claim. A holder that ended done leaves its
+/// request skipped, since it did the work.
 pub(crate) fn reoffer(tx: &Transaction) -> rusqlite::Result<usize> {
-    tx.execute(
+    let waited = tx.execute(
         "UPDATE inbox SET outcome = 'unaccepted', reason = NULL
          WHERE outcome = 'elsewhere' AND reason LIKE 'waiting: % is active as %'
            AND NOT EXISTS (SELECT 1 FROM claims
@@ -174,16 +373,67 @@ pub(crate) fn reoffer(tx: &Transaction) -> rusqlite::Result<usize> {
                AND inbox.reason = 'waiting: ' || claim_subjects.subject || ' is active as '
                  || claims.key)",
         [],
-    )
+    )?;
+    let held = tx.execute(
+        "UPDATE inbox SET outcome = 'unaccepted', reason = NULL, task = NULL
+         WHERE outcome = 'skipped' AND reason LIKE 'skipped: % is held by % in workflow %'
+           AND EXISTS (SELECT 1 FROM claims
+             JOIN claim_subjects ON claim_subjects.key = claims.key
+             JOIN claim_ends ON claim_ends.key = claims.key
+             WHERE claims.hold = 'ended' AND claim_ends.outcome != 'done'
+               AND inbox.reason = 'skipped: ' || claim_subjects.subject || ' is held by '
+                 || claims.key || ' in workflow ' || claim_subjects.workflow)",
+        [],
+    )?;
+    Ok(waited + held)
+}
+
+/// The requests another workflow's task here held, in a factory with no runners, whose holder
+/// then ended failed or dropped: each made a `dropped` task as it was skipped. A holder that ended
+/// done leaves its request skipped.
+pub(crate) fn skipped_here(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    db.prepare(
+        "SELECT inbox.id FROM tasks AS skipped JOIN inbox ON inbox.task = skipped.id
+         WHERE skipped.state = 'dropped'
+           AND skipped.reason LIKE 'skipped: % is held by % in workflow %'
+           AND inbox.outcome = 'skipped'
+           AND EXISTS (SELECT 1 FROM tasks JOIN task_subjects ON task_subjects.task = tasks.id
+             WHERE tasks.id = (SELECT max(id) FROM tasks AS last WHERE last.key = tasks.key)
+               AND tasks.state IN ('failed', 'dropped')
+               AND skipped.reason = 'skipped: ' || task_subjects.subject || ' is held by '
+                 || tasks.key || ' in workflow ' || tasks.workflow)
+         ORDER BY inbox.seq",
+    )?
+    .query_map([], |row| row.get::<_, String>(0))?
+    .collect()
+}
+
+/// Routes the requests `skipped_here` found again, and returns the tmux sessions to kill.
+pub(crate) fn reoffer_here(
+    tx: &Transaction,
+    requests: &[String],
+    trace: &crate::trace::Trace,
+    counter: Option<&crate::embed::Counter>,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let mut kill = Vec::new();
+    for id in requests {
+        // `record` keeps a row's reason, so the `skipped:` one would outlive the route.
+        tx.execute("UPDATE inbox SET reason = NULL WHERE id = ?1", [id])?;
+        if let Some(stored) = crate::runners::stored(tx, id)? {
+            kill.extend(crate::state::route_in(tx, &stored, trace, counter)?);
+        }
+    }
+    Ok(kill)
 }
 
 /// Keeps how a claim's task ended, from an `ended` hold message's `data`. A settled repeat keeps
-/// the end it settled against, so the next repeat names that one too.
+/// the end it settled against, so the next repeat names that one too, and a skipped task is no
+/// end of its subject.
 pub(crate) fn held(tx: &Transaction, data: &Value) -> rusqlite::Result<()> {
-    let Some(outcome) = data["outcome"]
-        .as_str()
-        .filter(|_| data["hold"] == "ended" && data["by"] != "settled")
-    else {
+    let Some(outcome) = data["outcome"].as_str().filter(|_| {
+        data["hold"] == "ended"
+            && !["settled", "skipped"].contains(&data["by"].as_str().unwrap_or_default())
+    }) else {
         return Ok(());
     };
     tx.execute(
@@ -247,7 +497,7 @@ pub(crate) fn outcome(state: &str, reason: Option<&str>) -> &'static str {
 }
 
 /// The task's `outcome` and who decided it, for its `ended` hold: `person`, `settled` for a
-/// settled repeat, else `<workflow>/<step>`.
+/// settled repeat, `skipped` for a task another workflow's task held, else `<workflow>/<step>`.
 pub(crate) fn ended(tx: &Connection, task: i64) -> rusqlite::Result<(&'static str, String)> {
     let (state, reason, workflow, step): (String, Option<String>, String, String) = tx.query_row(
         "SELECT state, reason, workflow, step FROM tasks WHERE id = ?1",
@@ -262,6 +512,12 @@ pub(crate) fn ended(tx: &Connection, task: i64) -> rusqlite::Result<(&'static st
             .is_some_and(|reason| reason.starts_with(SETTLED)) =>
         {
             "settled".to_owned()
+        }
+        _ if reason
+            .as_deref()
+            .is_some_and(|reason| reason.starts_with(SKIPPED)) =>
+        {
+            "skipped".to_owned()
         }
         _ => format!("{workflow}/{step}"),
     };
@@ -286,8 +542,8 @@ fn refill(tx: &Connection, data: &Value) -> rusqlite::Result<bool> {
 /// One end of a task: its subject, key, state, reason and when it changed.
 type End = (String, String, String, Option<String>, Option<String>);
 
-/// The last end of any of `subjects` in `workflow`, here or on another runner. A settled repeat is
-/// not an end of its own.
+/// The last end of any of `subjects` in `workflow`, here or on another runner. A settled repeat, or
+/// a request another workflow's task held, is not an end of its own.
 fn subject_ends(
     tx: &Connection,
     subjects: &[String],
@@ -304,6 +560,7 @@ fn subject_ends(
            WHERE task_subjects.subject IN (SELECT value FROM json_each(?1))
              AND tasks.workflow = ?2 AND tasks.state IN ('done', 'failed', 'dropped')
              AND coalesce(tasks.reason, '') NOT LIKE 'settled: %'
+             AND coalesce(tasks.reason, '') NOT LIKE 'skipped: % is held by %'
            UNION ALL
            SELECT claim_subjects.subject, claims.key,
              CASE ends.outcome WHEN 'done' THEN 'done' WHEN 'failed' THEN 'failed'
@@ -364,7 +621,43 @@ pub(crate) fn settles(
 
 #[cfg(test)]
 mod tests {
-    use super::outcome;
+    use super::{outcome, subject_ends};
+
+    #[test]
+    fn a_task_ended_while_held_is_an_end_of_its_subject_and_a_skipped_one_is_not() {
+        let db = crate::state::memory();
+        for (key, state, reason, changed) in [
+            (
+                "cli:cap-7",
+                "failed",
+                "held: spent past its cap, until a person raises the cap or stops the task",
+                "2026-12-01T00:00:00Z",
+            ),
+            (
+                "cli:skip-7",
+                "dropped",
+                "skipped: linear:ENG-7 is held by cli:groom-7 in workflow groom",
+                "2026-12-02T00:00:00Z",
+            ),
+        ] {
+            db.execute(
+                "INSERT INTO tasks (key, workflow, step, state, trigger, source, reason, changed)
+                 VALUES (?1, 'implement', 'implement', ?2, 'cli', 'cli', ?3, ?4)",
+                [key, state, reason, changed],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO task_subjects (task, subject) VALUES (last_insert_rowid(), 'linear:ENG-7')",
+                [],
+            )
+            .unwrap();
+        }
+
+        let ends = subject_ends(&db, &["linear:ENG-7".to_owned()], "implement").unwrap();
+
+        let keys: Vec<_> = ends.iter().map(|end| end.1.as_str()).collect();
+        assert_eq!(keys, ["cli:cap-7"]);
+    }
 
     #[test]
     fn a_drop_for_a_persons_move_close_or_removed_review_is_theirs_and_settles_nothing() {

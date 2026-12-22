@@ -79,7 +79,7 @@ Each check also reads the text before its first colon, so `aproved: ship it` get
 
 A task can have an `auto_answer` level, `high` or `medium`, from its trigger or its request (see
 [triggers.md](../reference/triggers.md#auto_answer)), kept from when it was created. The daemon
-answers an ask with its recommendation, in the transaction that stores it, when both hold:
+answers an ask with its recommendation, in the transaction that stores it, when all of these hold:
 
 1. An agent's `ask` call made it, with a [`confidence`](../reference/tools.md#confidence) at or
    above the task's level. A human step's ask, a plan's ask, a hold's ask, an approval asked again
@@ -88,6 +88,8 @@ answers an ask with its recommendation, in the transaction that stores it, when 
    answer cannot let an irreversible step run before a person decides again. Inside an irreversible
    step, it qualifies only when the step is `autonomous`. The workflow's shape decides this, never
    the confidence.
+3. Its agent did not set [`review`](../reference/tools.md#review-asks): an ask for a person to
+   look at a design, an artifact, screenshots or a recording goes to that person.
 
 A factory with [`[decisions.asks]`](decisions.md#asks) also needs a decision model to say a person
 would pick the recommendation. The daemon then answers on a thread after the ask is stored, and
@@ -142,6 +144,7 @@ The daemon answers an ask with its recommendation when all of these hold:
 3. `--lane` names its task's lane, or no lane was named.
 4. Its task is not held, nor to be held after this turn.
 5. It is neither snoozed nor with a lead. A new ask is answered before a lead is called.
+6. Its agent did not set `review`.
 
 Every other open ask stays for the person, with a desk row that starts with
 `autopilot left this (<why>): ` and `autopilot_left` in its JSON. The daemon judges each ask in a
