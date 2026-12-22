@@ -23,7 +23,7 @@ pub(crate) fn queued_on_a(test: &str, issues: &[u64]) -> (Setup, Setup) {
 }
 
 /// Gives task `KEY` to `b`, whose owner `a` is alive.
-fn give_to_b(b: &Setup) {
+pub(crate) fn give_to_b(b: &Setup) {
     let factory = b.dir.join("factory");
     let given = b.priory(&["give", factory.to_str().unwrap(), KEY, "b", "--force"]);
     assert_eq!(

@@ -636,7 +636,8 @@ The list then adds, after this runner's tasks, each task another runner holds wh
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `id`, `state`, `step` | null | The task's number, state and step stay on its runner |
+| `id` | null | The task's number stays on its runner |
+| `state`, `step` | string or null | The state and step that runner's last held message said. Null from a build that sends none |
 | `changed` | null | Another runner's task gets no changed mark yet |
 | `key` | string | The task's key |
 | `runner` | string | The runner that holds it |
@@ -647,6 +648,8 @@ The list then adds, after this runner's tasks, each task another runner holds wh
 | `title` | string or null | The request's TL;DR, else its source event's title, else the first line of that event's text, cut to 120 characters. Null when none is set: never the key |
 | `labels` | object | The request's labels |
 | `generation` | integer or null | The task's generation, as that runner last published it. Null until it does |
+| `reason` | string or null | Set only while `state` is `held`: why it is held, rebuilt from the hold its runner last published, as `held: <reason>, <conditions>` |
+| `conditions` | array or null | Set only while `state` is `held`: each condition of that hold, as [Conditions](#conditions) lists them, with `task`, `met` and `met_as` null |
 | `submissions` | array | Every resume, revive, cancel, release and say sent to it from any machine, oldest first: `submission`, `act`, `generation`, `text`, `step`, `sent`, then `outcome` (`applied` or `refused`), `why` and `applied`, null until its runner applied it |
 
 Last comes the first request of each key that [no runner's filters
@@ -784,7 +787,8 @@ post's [limits](events.md#priorytaskposted) apply. Then:
 | Field | Meaning |
 | ----- | ------- |
 | `id` | Null: the task's number is its runner's |
-| `runner`, `hold`, `last_seen`, `submissions` | From the claim, as [Tasks](#tasks) lists another runner's task |
+| `runner`, `hold`, `last_seen`, `submissions`, `conditions` | From the claim, as [Tasks](#tasks) lists another runner's task |
+| `reason` | The post's, the owner's own words. From the claim when the post has none or is older than the claim |
 | `runs` | The runs that runner posted for the key, oldest first, as [Runs](#runs) lists them, each with `id`, its run number there |
 | `asks` | Each ask's `id` is `<runner>:<ask>`, which the ask writes take, and its `task` is null |
 

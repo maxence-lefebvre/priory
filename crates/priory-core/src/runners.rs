@@ -2440,12 +2440,15 @@ pub fn remote_task(db: &Connection, runner: &str, key: &str) -> rusqlite::Result
         "generation",
         "submissions",
         "title",
-        "reason",
         "conditions",
     ] {
         if !claim[field].is_null() {
             task[field] = claim[field].clone();
         }
+    }
+    // The post carries the owner's own words; the claim's are rebuilt from its hold.
+    if task["reason"].is_null() || posted_before_claim(db, runner, key, &task["posted"])? {
+        task["reason"] = claim["reason"].clone();
     }
     task["id"] = Value::Null;
     task["runner"] = json!(runner);
@@ -2467,6 +2470,25 @@ pub fn remote_task(db: &Connection, runner: &str, key: &str) -> rusqlite::Result
         }
     }
     Ok(Some(task))
+}
+
+/// Whether `posted`, the time of `runner`'s post of task `key`, is older than the claim that gave
+/// `runner` the key.
+fn posted_before_claim(
+    db: &Connection,
+    runner: &str,
+    key: &str,
+    posted: &Value,
+) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT coalesce(julianday(?3) < julianday(claim.time), 0)
+         FROM claims JOIN inbox AS claim ON claim.seq = claims.won
+         WHERE claims.key = ?1 AND claims.runner = ?2",
+        params![key, runner, posted.as_str()],
+        |row| row.get(0),
+    )
+    .optional()
+    .map(Option::unwrap_or_default)
 }
 
 pub(crate) fn with_remote_tasks(
