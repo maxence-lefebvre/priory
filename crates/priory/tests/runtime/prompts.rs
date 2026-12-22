@@ -482,7 +482,11 @@ fn a_say_whose_input_row_cannot_be_read_after_a_timed_out_enter_waits_to_read_it
     // The daemon reads the row again every 0.3 s, and logs only the first failure.
     let fails = setup.dir.join("fake/capture-fails.log");
     setup.until("outbox", |_| {
-        fs::read_to_string(&fails).unwrap_or_default().lines().count() >= 10
+        fs::read_to_string(&fails)
+            .unwrap_or_default()
+            .lines()
+            .count()
+            >= 10
     });
     setup.release("tmux-fail-capture");
     let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default();
@@ -509,7 +513,12 @@ fn a_say_whose_input_row_cannot_be_read_after_a_good_enter_gets_no_second_enter_
     // The submit waits, so the daemon reads the row 5 s after the Enter, to choose a second one.
     setup.hold("hold-submit");
     let enters = setup.dir.join("fake/enters.log");
-    let sent = || fs::read_to_string(&enters).unwrap_or_default().lines().count();
+    let sent = || {
+        fs::read_to_string(&enters)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
     let before = sent();
 
     let said = setup.priory(&["say", "1", "Also fix the typo in the README."]);
