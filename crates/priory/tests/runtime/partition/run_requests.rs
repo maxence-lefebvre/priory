@@ -50,7 +50,7 @@ fn a_runs_request_without_the_logs_url_lands_on_the_log_and_starts_a_task() {
             .any(|row| row.contains(&"cli:run-asked".to_owned()))
     });
     assert_eq!(tasks.len(), 2);
-    let source = json!({ "task": task.parse::<i64>().unwrap() });
+    let source = json!({ "task": task.parse::<i64>().unwrap(), "runner": "a" });
     database.logged(&setup, "priory.task.requested.cli", source);
 }
 
@@ -113,6 +113,48 @@ fn an_abbot_wakes_request_starts_a_worker_under_the_abbots_rules() {
     assert_eq!(labels, json!({ "abbot": "lookout" }));
     assert_eq!(relates, 1);
     assert_eq!(setup.rows("tasks").len(), 2);
+}
+
+#[test]
+fn an_abbot_wakes_request_past_its_projects_workers_cap_is_refused() {
+    let Some(database) = Database::new("run_request_cap") else {
+        return;
+    };
+    let mut setup = crate::abbot_projects::with_project("run-request-cap");
+    let factory = setup.dir.join("factory");
+    let toml = "name = \"demo\"\n[log]\nbackend = \"postgres\"\ntimeout = \"2s\"\n";
+    fs::write(factory.join("factory.toml"), toml).unwrap();
+    setup.log_url = Some(database.url(&database.url));
+    database.publish(&crate::abbot_projects::daily(1));
+    setup.calls(&[ask(), ask()]);
+    setup.start();
+    let runs = setup.until("runs", |rows| {
+        rows.first().is_some_and(|run| run[7] == "asleep")
+    });
+    let session = runs[0][4].clone();
+    let request = |key: &str| {
+        let mut request = requesting(&setup, &factory, key);
+        request.args(["--workflow", "implement"]);
+        setup.in_pane(&session, &request).output()
+    };
+
+    let first = request("admin-shell");
+    let second = request("admin-tables");
+
+    assert!(first.status.success(), "{}", stderr(&first));
+    assert!(
+        stderr(&second).contains(
+            "request refused: project admin of abbot lookout had 1 free worker slots when this wake started, and this wake added 1"
+        ),
+        "{}",
+        stderr(&second)
+    );
+    let tasks = setup.until("tasks", |rows| rows.len() == 2);
+    assert!(
+        tasks
+            .iter()
+            .all(|row| !row.contains(&"cli:admin-tables".to_owned()))
+    );
 }
 
 #[test]

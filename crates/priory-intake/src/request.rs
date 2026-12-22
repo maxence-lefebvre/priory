@@ -480,12 +480,14 @@ pub fn prepare(
 }
 
 /// Checks `request` as `priory request` does, for the daemon to publish on behalf of a run of task
-/// `task`: the source event names that task, and `person`, the `$USER` the run's CLI sent. A run
+/// `task` on `runner`: the source event names that task and its runner, if the factory has runners,
+/// and `person`, the `$USER` the run's CLI sent. A run
 /// of an abbot's wake starts its `worker`, as `prepare` does, and no request parks a task.
 pub fn prepare_request(
     factory: &Factory,
     request: &Request,
     task: i64,
+    runner: Option<&str>,
     person: Option<&str>,
     worker: Option<&Worker>,
 ) -> Result<Prepared, Refused> {
@@ -507,6 +509,9 @@ pub fn prepare_request(
     let (key, mut source) = sourced(&request, None);
     source.data["person"] = json!(person);
     source.data["task"] = json!(task);
+    if let Some(runner) = runner {
+        source.data["runner"] = json!(runner);
+    }
     let task = self::task(&request, &key, &source);
     Ok(Prepared {
         publish: Publish::Full {
@@ -1478,7 +1483,7 @@ mod tests {
         .unwrap();
         let (factory, _) = factory::load(std::path::Path::new("/nonexistent-factory"));
 
-        let refused = match prepare_request(&factory, &request, 1, None, None) {
+        let refused = match prepare_request(&factory, &request, 1, None, None, None) {
             Ok(_) => panic!("a parked request was prepared"),
             Err(refused) => refused.to_string(),
         };

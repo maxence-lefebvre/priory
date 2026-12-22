@@ -443,19 +443,24 @@ fn run_request(
         )));
     }
     let request = &line.request;
+    let refused = |why: String| Ok(Err(format!("request refused: {why}")));
     if let Some(missing) = crate::relate::missing(db, request.relates())? {
-        return Ok(Err(missing));
+        return refused(missing);
     }
     if let Some(held) = crate::subjects::held_elsewhere(db, &request.about(factory))? {
-        return Ok(Err(held));
+        return refused(held);
     }
     let worker = match worker_of(db, factory, task, abbot, project, "request")? {
         Ok(worker) => worker,
         Err(refused) => return Ok(Err(refused)),
     };
+    let runner = crate::runners::me(db)?;
     let person = line.person.as_deref();
-    let prepared = request::prepare_request(factory, request, task, person, worker.as_ref());
-    Ok(prepared.map_err(|refused| refused.to_string()))
+    let worker = worker.as_ref();
+    match request::prepare_request(factory, request, task, runner.as_deref(), person, worker) {
+        Ok(prepared) => Ok(Ok(prepared)),
+        Err(why) => refused(why.to_string()),
+    }
 }
 
 /// The reply `add` gives once `published` says what publishing did, taking in passes of the log
