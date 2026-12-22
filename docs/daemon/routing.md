@@ -172,7 +172,7 @@ Each inbox entry gets one of these outcomes:
 | Any other, that a subscription of a task asleep at a model step delivers, with no wait fired and no gate holding its result | `woke` | that task, now `ready` |
 | Any other, with an active task owning a resource it names | `kept` | that task |
 | `factory.task.requested`, no active task | `created` | a new task, `queued` at its workflow's start |
-| `factory.task.requested` without `alongside`, about a subject that an active task of another workflow holds, on any runner | `skipped`, with the reason `skipped: <subject> is held by <key> in workflow <workflow>`, and a desk report line for a trigger's request | none; on one runner, a `dropped` task row with that reason and no run. Offered again once the holder ends `failed` or `dropped` |
+| `factory.task.requested` without `alongside`, about a subject that an active task of another workflow holds, on any runner | `skipped`, with the reason `skipped: <subject> is held by <key> in workflow <workflow>`, and a desk report line for a trigger's request | none; in a factory with no runners configured, a `dropped` task row with that reason and no run. Offered again once the holder ends `failed` or `dropped` |
 | `factory.task.requested`, malformed | `ignored` | none |
 | A GitHub comment or review whose author lacks write access to the repository, with `write_access: false` | `outsider` | none |
 | A source event with `trial: true`, from `priory trigger try` | `ignored` | none, though its staged request's task keeps it as its source |
@@ -210,7 +210,7 @@ event did:
 | `woke` or `reopened` | `confirmed` | It woke or reopened the task, and its prompt was delivered |
 | `coalesced` | null | A schedule firing, review request or CLI task request the task already covered |
 | `late` | null | A schedule firing skipped because it came later than its trigger's `late` |
-| `skipped` | null | A task request that an active task of another workflow held: the task ended `dropped` with no run. A new task takes the request if the holder ends `failed` or `dropped` |
+| `skipped` | null | A task request that an active task of another workflow held. In a factory with no runners configured, the task ended `dropped` with no run; with runners, no task row was created. A new task takes the request if the holder ends `failed` or `dropped` |
 | `released` | null | A trigger's request that released the parked task |
 | `said` | `queued` or `confirmed` | A repeated `priory request` for the task's key |
 | `ignored` | `confirmed` | The task's source event, which its first prompt carried |

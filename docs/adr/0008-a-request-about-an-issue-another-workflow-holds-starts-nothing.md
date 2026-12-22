@@ -33,8 +33,8 @@ nothing by default.
   as `skipped` with the reason `skipped: linear:ENG-7 is held by cli:ENG-7 in workflow groom`,
   and claims nothing. In a factory of several runners, every runner, the holder's own too, reads
   the holding task from its claim's hold, which changes only as the log is read, so all record
-  the same outcome. A factory of one runner reads its tasks, which have no claims. When the rule
-  first applies as a task is created, on one runner, the task ends `dropped` with that reason and
+  the same outcome. A factory with no runners configured reads its tasks, which have no claims.
+  When the rule first applies there as a task is created, the task ends `dropped` with that reason and
   no run, as a settled repeat ends `done`.
 - A skipped trigger's request posts a report line to the desk that names the request, the subject
   and the holding task, so its work is never lost unseen.

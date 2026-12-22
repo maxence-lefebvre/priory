@@ -770,7 +770,7 @@ impl<'a> Live<'a> {
 /// How often the daemon looks again for a tokenizer it could not load.
 const COUNTER_RETRY: Duration = Duration::from_secs(10);
 
-/// Routes again each request another workflow's task held in a factory of one runner, once that
+/// Routes again each request another workflow's task held in a factory with no runners, once that
 /// task failed or was dropped. With runners, the end of the holder's claim offers it again.
 fn reoffer_skipped(
     db: &mut Connection,
