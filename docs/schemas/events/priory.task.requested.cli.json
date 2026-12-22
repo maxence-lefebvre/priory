@@ -21,6 +21,14 @@
             "null"
           ]
         },
+        "task": {
+          "description": "The task whose run asked for it, when the daemon published it for that run.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "text": {
           "description": "The request, as typed.",
           "type": "string"

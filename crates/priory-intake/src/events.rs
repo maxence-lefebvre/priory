@@ -969,6 +969,9 @@ pub struct CliRequested {
     pub time: String,
     /// `--repo`, a GitHub `owner/name`: `priory request` refuses any other shape.
     pub repo: Option<String>,
+    /// The task whose run asked for it, when the daemon published it for that run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<i64>,
 }
 
 /// A request for a task. Only this message creates a task.

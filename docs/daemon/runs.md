@@ -70,6 +70,21 @@ reached `SessionStart`: then it is queued again after the one that says the run 
 A code step's [`run` action](tools.md#the-run-action) is not a run: it starts a command without
 tmux, an agent or a room check, and a restarted daemon kills that command and fails its step.
 
+## Requesting a task from a run
+
+A run starts without the factory's secret variables (see [secrets.md](secrets.md)), so it never
+holds the log's connection string. When a run's agent types `priory add`, or `priory request` on a
+factory whose `[log] backend = "postgres"`, the command sends the request to the daemon over its
+socket. The daemon finds the run from the process that sent it, checks the request as the command
+does, then publishes it on the log. A request refuses with `request refused: ...` in these cases:
+
+- It comes from a process outside every run's pane, so the daemon cannot tell which run sent it.
+- It names a factory folder other than the daemon's own.
+- An active task of another workflow holds its issue, and it does not pass `--alongside`.
+
+The request's source event names the run's task as `task`. On a herdr-bus log, a run's
+`priory request` publishes directly, as a person's does.
+
 ## Recipes
 
 A repository's recipes tell the daemon how to prepare a worktree, so no run has to find out how to

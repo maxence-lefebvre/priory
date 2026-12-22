@@ -52,7 +52,7 @@ impl Adds {
         trace: &Trace,
     ) -> Result<Option<Line>, Error> {
         let (call, text) = calls::parts(&line.text);
-        let Some((add, marker)) = add_of(&text, line.peer) else {
+        let Some((add, marker)) = asked_of(&text, line.peer) else {
             return Ok(Some(line));
         };
         if checked(&text, line.peer).is_err() {
@@ -78,7 +78,11 @@ impl Adds {
             call,
             applied: vec![line.applied],
         };
-        let prepared = match adder(db, line.peer, marker.as_deref())? {
+        let verb = match add {
+            Asked::Add(_) => "add",
+            Asked::Request(_) => "request",
+        };
+        let prepared = match adder(db, line.peer, marker.as_deref(), verb)? {
             Ok(adder) => prepared(db, &add, adder, trace.factory)?,
             Err(refused) => Err(refused),
         };
@@ -211,18 +215,28 @@ fn unapplied(db: &Connection, callers: &Callers) -> Result<(), Error> {
     Ok(())
 }
 
-/// The add that the socket line `text` from `peer` holds, with the run marker its CLI sent: an
-/// `add` line, or a call of the outside `add` tool that `take` would not refuse.
-fn add_of(text: &str, peer: Peer) -> Option<(request::Add, Option<String>)> {
+/// What a socket line asks the daemon to publish: a quick request, or a run's full request.
+pub(super) enum Asked {
+    Add(request::Add),
+    Request(RequestLine),
+}
+
+/// The request that the socket line `text` from `peer` holds, with the run marker its CLI sent: an
+/// `add` or `request` line, or a call of the outside `add` tool that `take` would not refuse.
+fn asked_of(text: &str, peer: Peer) -> Option<(Asked, Option<String>)> {
     match serde_json::from_str::<Input>(text).ok()? {
-        Input::Add(line) => Some((line.add, line.run)),
+        Input::Add(line) => Some((Asked::Add(line.add), line.run)),
+        Input::Request(line) => {
+            let run = Some(line.run.clone());
+            Some((Asked::Request(line), run))
+        }
         Input::Outside(line)
             if OutsideTool::parse(&line.outside.tool) == Some(OutsideTool::Add)
                 && crate::outside::refused(&line.outside, || peer::refusal(peer)).is_none() =>
         {
             crate::outside::request(&line.outside)
                 .ok()
-                .map(|add| (add, None))
+                .map(|add| (Asked::Add(add), None))
         }
         _ => None,
     }
@@ -236,6 +250,19 @@ pub(super) struct AddLine {
     pub(super) add: request::Add,
     #[serde(default)]
     pub(super) run: Option<String>,
+}
+
+/// `priory request`'s line from a run whose log needs the connection string the run lacks:
+/// `{"request": {...}, "run": ..., "factory": ..., "person": ...}`, with the factory folder the
+/// CLI loaded and its `$USER`.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RequestLine {
+    pub(super) request: Box<request::Request>,
+    pub(super) run: String,
+    pub(super) factory: std::path::PathBuf,
+    #[serde(default)]
+    pub(super) person: Option<String>,
 }
 
 /// Who sent an add line: a person, a person's process that the daemon cannot read, or a run of
@@ -257,9 +284,10 @@ pub(super) fn adder(
     db: &Connection,
     peer: Peer,
     marker: Option<&str>,
+    verb: &str,
 ) -> Result<Result<Adder, String>, Error> {
     if peer == Peer::Unread && !cfg!(target_os = "linux") {
-        return Ok(unread(marker));
+        return Ok(unread(marker, verb));
     }
     let Some(marker) = peer::refusal(peer) else {
         return Ok(Ok(Adder::Person));
@@ -268,10 +296,10 @@ pub(super) fn adder(
         Ok(Some(session)) => session,
         Ok(None) => {
             return Ok(Err(format!(
-                "add refused: it comes from inside a run ({marker}), and the daemon cannot tell which run"
+                "{verb} refused: it comes from inside a run ({marker}), and the daemon cannot tell which run"
             )));
         }
-        Err(why) => return Ok(Err(format!("add refused: {why}"))),
+        Err(why) => return Ok(Err(format!("{verb} refused: {why}"))),
     };
     let run = db
         .query_row(
@@ -290,17 +318,17 @@ pub(super) fn adder(
         )
         .optional()?;
     Ok(run.ok_or_else(|| {
-        format!("add refused: it comes from the pane of session {session}, which no run has")
+        format!("{verb} refused: it comes from the pane of session {session}, which no run has")
     }))
 }
 
 /// Who sent an add line off Linux, from a process the daemon cannot read: a run when the line
 /// carries the run marker its CLI found, refused since the daemon cannot tell which run, and
 /// otherwise a person, whose add the `pre` script screens as `priory add` does.
-fn unread(marker: Option<&str>) -> Result<Adder, String> {
+fn unread(marker: Option<&str>, verb: &str) -> Result<Adder, String> {
     match marker {
         Some(marker) => Err(format!(
-            "add refused: it comes from inside a run ({marker}), and the daemon cannot read which process sent it"
+            "{verb} refused: it comes from inside a run ({marker}), and the daemon cannot read which process sent it"
         )),
         None => Ok(Adder::Unread),
     }
@@ -313,7 +341,7 @@ fn unread(marker: Option<&str>) -> Result<Adder, String> {
 /// adds a worker of the abbot; `warning` and `held` say what its `pre` script did.
 pub(super) fn add(
     db: &mut Connection,
-    add: &request::Add,
+    add: &Asked,
     adder: Adder,
     trace: &Trace,
     counter: Option<&embed::Counter>,
@@ -327,13 +355,17 @@ pub(super) fn add(
     }
 }
 
-/// `add` checked for `adder`, ready for its `pre` script, or why it is refused.
+/// `asked` checked for `adder`, ready for its `pre` script, or why it is refused.
 fn prepared(
     db: &Connection,
-    add: &request::Add,
+    asked: &Asked,
     adder: Adder,
     factory: &Factory,
 ) -> Result<Result<Prepared, String>, Error> {
+    let add = match asked {
+        Asked::Add(add) => add,
+        Asked::Request(line) => return run_request(db, line, adder, factory),
+    };
     if let Some(missing) = crate::relate::missing(db, &add.relates)? {
         return Ok(Err(missing));
     }
@@ -371,6 +403,41 @@ fn prepared(
             request::prepare(factory, &worker, true, Some(&abbot))
         }
     };
+    Ok(prepared.map_err(|refused| refused.to_string()))
+}
+
+/// A run's `request` line checked as `priory request` checks it, or why it is refused: only a run
+/// of this daemon's own factory sends one.
+fn run_request(
+    db: &Connection,
+    line: &RequestLine,
+    adder: Adder,
+    factory: &Factory,
+) -> Result<Result<Prepared, String>, Error> {
+    let Adder::Run { task, .. } = adder else {
+        return Ok(Err(
+            "request refused: only a run sends it; outside a run, priory request publishes with the log's connection string".to_owned(),
+        ));
+    };
+    let own = factory
+        .dir
+        .canonicalize()
+        .unwrap_or_else(|_| factory.dir.clone());
+    if line.factory != own {
+        return Ok(Err(format!(
+            "request refused: it names the factory {}, and a run requests only on its own, {}",
+            line.factory.display(),
+            own.display()
+        )));
+    }
+    let request = &line.request;
+    if let Some(missing) = crate::relate::missing(db, request.relates())? {
+        return Ok(Err(missing));
+    }
+    if let Some(held) = crate::subjects::held_elsewhere(db, &request.about(factory))? {
+        return Ok(Err(held));
+    }
+    let prepared = request::prepare_request(factory, request, task, line.person.as_deref());
     Ok(prepared.map_err(|refused| refused.to_string()))
 }
 
@@ -474,7 +541,7 @@ mod tests {
 
     #[test]
     fn an_unread_add_with_a_run_marker_is_refused() {
-        let refused = unread(Some("PRIORY_SESSION is set")).err().unwrap();
+        let refused = unread(Some("PRIORY_SESSION is set"), "add").err().unwrap();
 
         assert_eq!(
             refused,
@@ -484,6 +551,6 @@ mod tests {
 
     #[test]
     fn an_unread_add_with_no_run_marker_is_a_person_whose_pre_script_screens_it() {
-        assert!(matches!(unread(None), Ok(Adder::Unread)));
+        assert!(matches!(unread(None, "add"), Ok(Adder::Unread)));
     }
 }

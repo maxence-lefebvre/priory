@@ -198,6 +198,11 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   `--alongside` starts the task anyway. A second request with the
   key and text of an earlier one starts nothing, and `--again` sends it anew. Runs the `pre` script of
   `triggers/cli.toml` first, if it has one. See [cli.md](../intake/cli.md).
+  Inside a run, on a Postgres log whose `url_env` the run lacks, the daemon checks and publishes
+  the request for the run's task, on the daemon's own factory only (see
+  [runs.md](../daemon/runs.md#requesting-a-task-from-a-run)). Outside a run, with that variable
+  unset, it fails with `[log] backend = "postgres" reads its connection string from
+  $PRIORY_LOG_URL, which is not set`.
 - `priory adopt [DIR] TRIGGER [PR...]`: parks a task on each open pull request of a comment or
   review trigger's `author` that no task owns in any state and whose head branch no active
   task owns, or on the ones named as `42`, `owner/name#42` or a URL. Prints `adopted <key>` or

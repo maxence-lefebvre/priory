@@ -397,14 +397,27 @@ fn added(
     prepare(factory, add, screened, abbot)?.publish(&Cancel::default())
 }
 
-/// A quick request that passed every check of `add`, with the `pre` script that still screens it.
-/// It holds no factory, so another thread can publish it.
+/// A request that passed every check, with the `pre` script that still screens it. It holds no
+/// factory, so another thread can publish it.
 pub struct Prepared {
-    keys: Vec<String>,
-    request: Request,
-    text: String,
+    publish: Publish,
     screen: Option<Screen>,
     log: EventLog,
+}
+
+/// What a prepared request publishes: a quick request, whose key its text links or the day gives,
+/// or a full request's source event and task request under `key`.
+enum Publish {
+    Quick {
+        keys: Vec<String>,
+        request: Box<Request>,
+        text: String,
+    },
+    Full {
+        key: String,
+        source: Box<Message>,
+        task: Box<Message>,
+    },
 }
 
 /// Checks `add` as `add_screened` does when `screened`, and runs no script: `Prepared::publish`
@@ -431,10 +444,38 @@ pub fn prepare(
             .push(format!("{}={abbot}", priory_factory::abbots::LABEL));
     }
     Ok(Prepared {
-        keys,
-        request,
-        text: add.text.clone(),
+        publish: Publish::Quick {
+            keys,
+            request: Box::new(request),
+            text: add.text.clone(),
+        },
         screen: Screen::of(factory, screened),
+        log: factory.log().clone(),
+    })
+}
+
+/// Checks `request` as `priory request` does, for the daemon to publish on behalf of a run of task
+/// `task`: the source event names that task, and `person`, the `$USER` the run's CLI sent.
+pub fn prepare_request(
+    factory: &Factory,
+    request: &Request,
+    task: i64,
+    person: Option<&str>,
+) -> Result<Prepared, Refused> {
+    person_labels(&request.labels)?;
+    check(factory, request)?;
+    let request = request.resolved(factory);
+    let (key, mut source) = sourced(&request, None);
+    source.data["person"] = json!(person);
+    source.data["task"] = json!(task);
+    let task = self::task(&request, &key, &source);
+    Ok(Prepared {
+        publish: Publish::Full {
+            key,
+            source: Box::new(source),
+            task: Box::new(task),
+        },
+        screen: Screen::of(factory, true),
         log: factory.log().clone(),
     })
 }
@@ -444,17 +485,33 @@ impl Prepared {
     /// it ends the script and publishes nothing.
     pub fn publish(self, cancel: &Cancel) -> Result<Published, Refused> {
         let Prepared {
-            keys,
-            request,
-            text,
+            publish: what,
             screen,
             log,
         } = self;
-        let bus = open_log(&log)?;
-        if let [key] = &keys[..] {
-            return published_as(&*bus, &request, key, &text, screen.as_ref(), cancel);
+        match what {
+            Publish::Quick {
+                keys,
+                request,
+                text,
+            } => {
+                let bus = open_log(&log)?;
+                if let [key] = &keys[..] {
+                    return published_as(&*bus, &request, key, &text, screen.as_ref(), cancel);
+                }
+                claim_daily(&*bus, &request, "cli", screen.as_ref(), cancel)
+            }
+            Publish::Full { key, source, task } => {
+                let (task, failed) = screened_by(screen.as_ref(), &source, *task, cancel)?;
+                let key = task.subject.clone().unwrap_or(key);
+                let held = held(&task);
+                let bus = open_log(&log)?;
+                for message in [&*source, &task] {
+                    publish(&*bus, message)?;
+                }
+                Ok(Published { key, failed, held })
+            }
         }
-        claim_daily(&*bus, &request, "cli", screen.as_ref(), cancel)
     }
 }
 
@@ -1145,6 +1202,20 @@ fn requested(
 ) -> Result<Published, String> {
     check(factory, request)?;
     let request = &request.resolved(factory);
+    let (key, source) = sourced(request, nonce);
+    let (task, failed) = screen(factory, screened, &source, task(request, &key, &source))?;
+    let key = task.subject.clone().unwrap_or(key);
+    let held = held(&task);
+    let bus = open(factory)?;
+    for message in [source, task] {
+        publish(&*bus, &message)?;
+    }
+    Ok(Published { key, failed, held })
+}
+
+/// The task key of the resolved `request`, and its source event, whose id a report pick's `nonce`
+/// names when it has one.
+fn sourced(request: &Request, nonce: Option<&str>) -> (String, Message) {
     let key = request.task_key();
     // `--again` sends a new request, though an earlier one had its key and text.
     let again = match request.again {
@@ -1161,14 +1232,7 @@ fn requested(
         ),
     };
     let source = source(request, &key, &name);
-    let (task, failed) = screen(factory, screened, &source, task(request, &key, &source))?;
-    let key = task.subject.clone().unwrap_or(key);
-    let held = held(&task);
-    let bus = open(factory)?;
-    for message in [source, task] {
-        publish(&*bus, &message)?;
-    }
-    Ok(Published { key, failed, held })
+    (key, source)
 }
 
 /// The source event of `request` under `key`, its id named by `name`.

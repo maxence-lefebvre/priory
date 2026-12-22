@@ -99,6 +99,7 @@ pub enum SocketLine {
     Progress,
     Gate,
     Add,
+    Request,
     Outside,
     Answer,
     Dismiss,
@@ -131,7 +132,7 @@ pub enum SocketLine {
 }
 
 impl SocketLine {
-    pub const ALL: [SocketLine; 45] = [
+    pub const ALL: [SocketLine; 46] = [
         SocketLine::Version,
         SocketLine::Guard,
         SocketLine::Private,
@@ -148,6 +149,7 @@ impl SocketLine {
         SocketLine::Progress,
         SocketLine::Gate,
         SocketLine::Add,
+        SocketLine::Request,
         SocketLine::Outside,
         SocketLine::Answer,
         SocketLine::Dismiss,
@@ -198,6 +200,7 @@ impl SocketLine {
             SocketLine::Progress => "progress",
             SocketLine::Gate => "gate",
             SocketLine::Add => "add",
+            SocketLine::Request => "request",
             SocketLine::Outside => "outside",
             SocketLine::Answer => "answer",
             SocketLine::Dismiss => "dismiss",
@@ -246,7 +249,8 @@ impl SocketLine {
             | SocketLine::Budget
             | SocketLine::Signal
             | SocketLine::Call
-            | SocketLine::Proof => Sender::Run,
+            | SocketLine::Proof
+            | SocketLine::Request => Sender::Run,
             // `Gate` waits for memory and changes nothing of a person's; `Outside` is checked per
             // tool by `OutsideTool::person`.
             SocketLine::Version

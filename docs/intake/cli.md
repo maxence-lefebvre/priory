@@ -200,7 +200,7 @@ The fields and examples are in [events.md](../reference/events.md#priorytaskrequ
 
 | Message | Data |
 | ------- | ---- |
-| `priory.task.requested.cli` | `text`, `person` (`$USER`, or null), `time` and `repo` |
+| `priory.task.requested.cli` | `text`, `person` (`$USER`, or null), `time` and `repo`, and `task` when the daemon published it for a run of that task |
 | `factory.task.requested` | `trigger` `cli`, `source` this event's id, the same key, and `band`, `lane` and `repo` from the flags, null when absent, and `intervention` and `auto_answer` when a flag sets them. The daemon adds `session` for a task that the `add` tool of [`priory mcp --outside`](../daemon/tools.md#the-outside-server) asked for |
 
 The type has no `github.` prefix because no GitHub event produced it. It ends in `.cli` because a
