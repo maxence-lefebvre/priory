@@ -401,3 +401,62 @@ fn an_approval_asked_again_at_a_new_commit_goes_to_the_desk() {
     assert_eq!(only_ask(&setup)["answered_by"], json!(null));
     assert!(traced(&setup, "factory.ask.auto_answered").is_empty());
 }
+
+/// `confident_ask("high")` that asks a person to review something.
+fn review_ask() -> serde_json::Value {
+    let mut ask = confident_ask("high");
+    ask["arguments"]["review"] = json!(true);
+    ask
+}
+
+#[test]
+fn a_review_ask_reaches_the_person_at_the_tasks_level() {
+    let mut setup = auto_answering("auto-review", WORKFLOW, "high", "");
+    setup.calls(&[review_ask()]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    let ask = waits_for_a_person(&setup);
+    assert_eq!(
+        [&ask["review"], &ask["confidence"], &ask["routed_to"]],
+        [&json!(true), &json!("high"), &json!(null)],
+        "{ask}"
+    );
+}
+
+#[test]
+fn a_review_that_is_not_a_boolean_is_refused_with_its_reason() {
+    let mut setup = auto_answering("auto-review-refused", WORKFLOW, "high", "");
+    let mut word = review_ask();
+    word["arguments"]["review"] = json!("yes");
+    setup.calls(&[json!([word, result("passed")])]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+    assert_eq!(
+        reply(&setup.replies()[0]),
+        ("review must be true or false".to_owned(), true)
+    );
+    assert!(asks_json(&setup)["asks"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn autopilot_leaves_a_review_ask_open() {
+    let mut setup = Setup::with_workflow("pilot-review", WORKFLOW);
+    setup.calls(&[review_ask()]);
+    setup.publish(&requested(42));
+    setup.start();
+    waits_for_a_person(&setup);
+
+    setup.autopilot_on(&["--for", "1h"]);
+
+    assert_eq!(
+        autopilot::left(&setup, "1"),
+        "it asks a person to review something"
+    );
+}

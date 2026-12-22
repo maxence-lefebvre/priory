@@ -568,6 +568,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `dismissable` | boolean | Whether a person may dismiss the ask. False for a step's ask and a hold's ask, which need an answer. Which asks take a written answer is in [waits.md](../daemon/waits.md#asks-and-answers) |
 | `takes_text` | boolean | Whether the ask takes a person's written answer, by the rule `priory answer` applies. False for an answered or withdrawn ask, for the ask of a debate step a model decides, for the ask of a step no longer in the factory, and for a human step's ask whose task ran no model step, in its current generation, that reads one; the views then disable Write an answer and say "This ask takes only a choice." See [waits.md](../daemon/waits.md#asks-and-answers) |
 | `approves_plan` | boolean | Whether the ask approves a plan, which `plan_file` of [the task](#task-in-detail) holds. See [The plan an ask approves](../daemon/asks.md#the-plan-an-ask-approves) |
+| `review` | boolean | Whether its agent set `review`: only a person answers it. See [Review asks](tools.md#review-asks) |
 | `redirected` | boolean | Whether a written answer sent the task back: a `plan` task's approval to its grading step (see [tools.md](../daemon/tools.md#plan)), or a score gate's ask each task it held to its gated step (see [score.md](../daemon/score.md#a-scorer-that-gave-no-score)) |
 | `audit` | boolean | Whether the ask was an audit sample of `auto_answer`. False while it is open, so an open sample lists as any other ask; its `confidence` and `rationale` read as null until it is answered. See [The audit sample](../daemon/waits.md#the-audit-sample) |
 | `plan_file` | object or null, absent | Another runner's ask only: the plan its runner posted with it, shaped as [the task's](#task-in-detail) `plan_file`. Null once the ask closes or when it approves no plan. Absent when its runner is older and posts no plan: the plan is then on that runner's view |
@@ -1301,7 +1302,7 @@ as the web view:
   and `cancel`; see [Queue](#queue) and [runs.md](../daemon/runs.md#queue).
 - Reports, picks and comments on rows: [reports.md](../daemon/reports.md).
 - Ask fields: `what_waits`, `next_action`, `title` and a Markdown `text`, in
-  [tools.md](tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-title-text-whatwaits-nextaction-command).
+  [tools.md](tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-review-title-text-whatwaits-nextaction-command).
 - Ask history: each ask's `revisions` and `refused` answers, in `priory asks --json`.
 - Task detail: `priory task ID --json` prints a task's `brief`, `plan`, `pull_request` and runs.
 
