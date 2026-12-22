@@ -41,6 +41,7 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 - [GitHub's interaction patterns in the web view](github-patterns.md)
 - [Scripts before and after a task](intake-scripts.md)
 - [Keep busy](keep-busy.md)
+- [Identity and ownership](ownership.md)
 - [Comments on a plan](plan-comments.md)
 - [Pre-review against past rejections](pre-review.md)
 - [A Priory plugin for a person's own sessions](priory-plugin.md)
@@ -66,9 +67,11 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 - [Links on results, reports and asks](attachments.md)
 - [Moving tasks to a runner with room](runner-moves.md)
 - [One factory record, pulled by every machine](factory-sync.md)
+- [Priory v2: what we would build again, and how](v2.md)
 - [Self-improving workflows](self-improving-workflows.md)
 - [System containers as runners and as run sandboxes](container-runners.md)
 - [Task handoff between runners](task-handoff.md)
+- [The web view on shadcn, with Slate](shadcn-web-view.md)
 
 ## Removed
 

@@ -3629,6 +3629,12 @@ fn request(args: Vec<String>) -> ExitCode {
     let Some(factory) = load(&dir) else {
         return ExitCode::FAILURE;
     };
+    // A run starts without the log's connection string, so its daemon publishes for it.
+    if factory.log().url_unset()
+        && let Some(marker) = priory_runtime::peer::run_marker()
+    {
+        return request_from_run(&factory, &request, &marker);
+    }
     if let Err(error) = related(request.relates()) {
         eprintln!("priory request: {error}");
         return ExitCode::FAILURE;
@@ -3654,24 +3660,58 @@ fn request(args: Vec<String>) -> ExitCode {
     }
 }
 
-/// Why the request `about` starts nothing: an active task of another workflow holds one of its
-/// subjects, on this runner or another, and no active task or claim of its own workflow joins it,
-/// as the daemon decides. A state file that is missing, of another schema or held by an upgrade
-/// lets it through untouched, and the daemon decides.
-fn held_elsewhere(about: &request::About) -> Option<String> {
-    if about.alongside || about.subjects.is_empty() {
-        return None;
-    }
-    let db = state::current()?;
-    let standing =
-        priory_core::subjects::standing(&db, &about.key, &about.subjects, &about.workflow, false);
-    let Ok(priory_core::subjects::Standing::Held(holder)) = standing else {
-        return None;
+/// `priory request` inside a run whose log needs the connection string the run lacks: the daemon
+/// checks it and publishes it on the run's task's behalf, for `factory`'s folder only.
+fn request_from_run(
+    factory: &factory::Factory,
+    request: &request::Request,
+    marker: &str,
+) -> ExitCode {
+    let folder = factory
+        .dir
+        .canonicalize()
+        .unwrap_or_else(|_| factory.dir.clone());
+    let line = json!({
+        "request": request,
+        "run": marker,
+        "factory": folder,
+        "person": std::env::var("USER").ok(),
+    });
+    let replied = runtime::call_for_run(&runtime::home(), &line.to_string(), runtime::REPLY)
+        .map_err(|error| {
+            format!(
+                "[log] backend = \"postgres\" reads its connection string from ${}, which is not set, and the daemon did not take the request: {error}",
+                factory.log().url_env()
+            )
+        })
+        .and_then(|reply| {
+            serde_json::from_str::<Result<String, String>>(&reply)
+                .map_err(|_| format!("the daemon answered {reply}"))?
+        })
+        .and_then(|reply| {
+            serde_json::from_str::<Value>(&reply).map_err(|_| format!("the daemon answered {reply}"))
+        });
+    let reply = match replied {
+        Ok(reply) => reply,
+        Err(error) => {
+            eprintln!("priory request: {error}");
+            return ExitCode::FAILURE;
+        }
     };
-    Some(format!(
-        "{} is held by {holder}, so nothing was requested; pass --alongside to start the {} task too",
-        holder.subject, about.workflow
-    ))
+    for (field, prefix) in [("warning", "warning: "), ("held", "")] {
+        if let Some(text) = reply[field].as_str() {
+            eprintln!("priory request: {prefix}{text}");
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// Why the request `about` starts nothing, as the daemon decides. A state file that is missing, of
+/// another schema or held by an upgrade lets it through untouched, and the daemon decides.
+fn held_elsewhere(about: &request::About) -> Option<String> {
+    priory_core::subjects::held_elsewhere(&state::current()?, about)
+        .ok()
+        .flatten()
 }
 
 /// `priory trigger try [DIR] NAME` polls trigger `NAME` once and requests one staged task from the
@@ -5757,12 +5797,40 @@ fn print_unrouted(unrouted: &serde_json::Value) {
     }
 }
 
-/// `priory task ID`: the task's key, workflow, step and state, then its Inbox section.
+/// Another runner's task as the log knows it: its name, owner, state and hold, and where to read
+/// its events and runs.
+fn print_remote_task(task: &serde_json::Value) {
+    let text = |value: &serde_json::Value| value.as_str().unwrap_or("-").to_owned();
+    let (runner, key) = (text(&task["runner"]), text(&task["key"]));
+    println!(
+        "task {runner}:{key}  owned by runner {runner}, last seen {}",
+        text(&task["last_seen"])
+    );
+    println!(
+        "workflow {}, step {}, {}, hold {}",
+        text(&task["workflow"]),
+        text(&task["step"]),
+        text(&task["state"]),
+        text(&task["hold"])
+    );
+    if let Some(reason) = task["reason"].as_str() {
+        println!("{reason}");
+    }
+    println!("its events and runs are on runner {runner}: run `priory task {key}` there");
+}
+
+/// `priory task TASK`: the task's key, workflow, step and state, then its Inbox section. Another
+/// runner's task prints what the log knows of it.
 fn task_text(task: &str) -> ExitCode {
-    let Ok(id) = task.parse() else {
-        return usage();
-    };
     let shown = state::open().and_then(|db| {
+        let named = runners::named(&db, task).map_err(|error| error.to_string())?;
+        let id = match named.ok_or_else(|| format!("no task {task}"))? {
+            runners::Named::Local(id) => id,
+            runners::Named::Remote(task) => {
+                print_remote_task(&task);
+                return Ok(());
+            }
+        };
         let task = listing::revised(&db, "task", |db| listing::task(db, id))
             .map_err(|error| error.to_string())?
             .ok_or_else(|| format!("no task {id}"))?;
@@ -5853,10 +5921,15 @@ fn print_outsider(events: &serde_json::Value) {
 }
 
 fn task_json(task: &str) -> ExitCode {
-    let Ok(id) = task.parse() else {
-        return usage();
-    };
     let shown = state::open().and_then(|db| {
+        let named = runners::named(&db, task).map_err(|error| error.to_string())?;
+        let id = match named.ok_or_else(|| format!("no task {task}"))? {
+            runners::Named::Local(id) => id,
+            runners::Named::Remote(task) => {
+                state::emit(&task.to_string());
+                return Ok(());
+            }
+        };
         match listing::revised(&db, "task", |db| listing::task(db, id))
             .map_err(|error| error.to_string())?
         {

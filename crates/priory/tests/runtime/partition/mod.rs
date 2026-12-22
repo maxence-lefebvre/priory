@@ -8,6 +8,7 @@ use priory_intake::log::postgres::{Postgres, client};
 
 mod give_held;
 mod pools;
+mod run_requests;
 
 const WORK: &str = r#"
 start = "work"

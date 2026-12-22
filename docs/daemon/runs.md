@@ -70,6 +70,31 @@ reached `SessionStart`: then it is queued again after the one that says the run 
 A code step's [`run` action](tools.md#the-run-action) is not a run: it starts a command without
 tmux, an agent or a room check, and a restarted daemon kills that command and fails its step.
 
+## Requesting a task from a run
+
+A run starts without the factory's secret variables (see [secrets.md](secrets.md)), so it never
+holds the log's connection string. When a run's agent types `priory add`, or `priory request` on a
+factory whose `[log] backend = "postgres"`, the command sends the request to the daemon over its
+socket. The daemon finds the run from the process that sent it, checks the request as the command
+does, then publishes it on the log. A request refuses with `request refused: ...` in these cases:
+
+- It comes from a process outside every run's pane, so the daemon cannot tell which run sent it.
+- Off Linux, the daemon cannot read which process sent it, so it refuses every request from a run.
+- It names a factory folder other than the daemon's own.
+- An active task of another workflow holds its issue, and it does not pass `--alongside`.
+- It parks its task, which no flag of `priory request` does.
+- A run of an abbot's wake breaks the abbot's worker rules or its project's `workers` cap, as
+  `priory add` would (see [abbots.md](../reference/abbots.md#wakes)).
+
+A run of an abbot's wake starts a worker, as its `priory add` does. The worker carries the
+abbot's label and the wake's project label, and relates to the wake's task.
+
+The daemon stamps the source event's `task` with the run's task, which it reads from the process
+that sent the line. In a factory with runners, `runner` names the runner that holds that task,
+since each runner numbers its own tasks. The event's `person` is the `$USER` of the run's process,
+which the CLI sends. On a herdr-bus log, a run's `priory request` publishes directly, as a
+person's does.
+
 ## Recipes
 
 A repository's recipes tell the daemon how to prepare a worktree, so no run has to find out how to
