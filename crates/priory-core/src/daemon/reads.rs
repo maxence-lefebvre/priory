@@ -359,7 +359,12 @@ fn take_line(
             Ok((replied(Err(refused)), None))
         }
         Ok(Input::Call(call)) if call.tool == "report" => Ok((
-            replied(sections::tool(db, &call.session, &call.arguments)),
+            replied(sections::tool(
+                db,
+                &call.session,
+                &call.arguments,
+                &crate::evidence::secrets(trace.factory),
+            )),
             None,
         )),
         Ok(Input::Call(call)) if call.tool == "message" => Ok((
