@@ -65,7 +65,7 @@ pub const COMMANDS: &[Command] = &[
         verb: "add",
         summary: "Asks for a task from one line of text",
         usage: &[
-            "priory add [DIR] [--workflow <name>] [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... <text>",
+            "priory add [DIR] [--workflow <name>] [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--alongside] <text>",
         ],
         about: "Asks for a task from one line of text and prints its key.",
         flags: &[
@@ -89,15 +89,19 @@ pub const COMMANDS: &[Command] = &[
                 "records a relation to another task; repeatable",
             ),
             ("--label KEY=VALUE", "sets a label; repeatable"),
+            (
+                "--alongside",
+                "starts the task though another workflow's active task holds its issue",
+            ),
         ],
     },
     Command {
         verb: "request",
         summary: "Asks for a task with a key of your own",
         usage: &[
-            "priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--hold <reason> [CONDITION]...] <text>",
+            "priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--alongside] [--hold <reason> [CONDITION]...] <text>",
         ],
-        about: "Asks for a task with a key of your own, and every field as a flag. A second request with the same key, or about the same tracker issue, reaches the same task.",
+        about: "Asks for a task with a key of your own, and every field as a flag. A second request with the same key, or about the same tracker issue, reaches the same task. A request about an issue that another workflow's active task holds starts nothing.",
         flags: &[
             ("--workflow <name>", "the workflow"),
             ("--key <key>", "the task's key"),
@@ -124,6 +128,10 @@ pub const COMMANDS: &[Command] = &[
             (
                 "--again",
                 "sends the request anew, though an earlier one had its key and text",
+            ),
+            (
+                "--alongside",
+                "starts the task though another workflow's active task holds its issue",
             ),
             (
                 "--hold <reason>",

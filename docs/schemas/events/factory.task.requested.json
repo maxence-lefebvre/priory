@@ -478,6 +478,13 @@
             "null"
           ]
         },
+        "alongside": {
+          "description": "True from `priory request --alongside` or `priory add --alongside`: the task starts though\nan active task of another workflow holds one of its subjects. Absent otherwise.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "auto_answer": {
           "anyOf": [
             {
@@ -675,7 +682,7 @@
           ]
         },
         "subjects": {
-          "description": "The tracker items the task is about, such as `linear:ENG-7`: a second request of the same\nworkflow that shares one joins the active task, and a pool's refill settles against the last\none. Absent from older binaries, and for a key that names no tracker item.",
+          "description": "The tracker items the task is about, such as `linear:ENG-7`: a second request of the same\nworkflow that shares one joins the active task, a request of another workflow starts nothing\nwhile one is active, and a pool's refill settles against the last one. Absent from older\nbinaries, and for a key that names no tracker item.",
           "items": {
             "type": "string"
           },
