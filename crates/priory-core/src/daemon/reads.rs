@@ -320,8 +320,15 @@ fn take_line(
         )),
         Ok(Input::Deliver(line)) => Ok((replied(deliver::act(db, &line)?), None)),
         Ok(Input::Add(line)) => {
-            let added = match adder(db, peer, line.run.as_deref())? {
-                Ok(adder) => add(db, &line.add, adder, trace, counter)?,
+            let added = match adder(db, peer, line.run.as_deref(), "add")? {
+                Ok(adder) => add(db, &Asked::Add(line.add), adder, trace, counter)?,
+                Err(refused) => Err(refused),
+            };
+            Ok((replied(added), None))
+        }
+        Ok(Input::Request(line)) => {
+            let added = match adder(db, peer, Some(&line.run), "request")? {
+                Ok(adder) => add(db, &Asked::Request(line), adder, trace, counter)?,
                 Err(refused) => Err(refused),
             };
             Ok((replied(added), None))
@@ -330,8 +337,8 @@ fn take_line(
             let call = &line.outside;
             let reply = match OutsideTool::parse(&call.tool) {
                 Some(OutsideTool::Add) => match crate::outside::request(call) {
-                    Ok(request) => match adder(db, peer, None)? {
-                        Ok(adder) => add(db, &request, adder, trace, counter)?,
+                    Ok(request) => match adder(db, peer, None, "add")? {
+                        Ok(adder) => add(db, &Asked::Add(request), adder, trace, counter)?,
                         Err(refused) => Err(refused),
                     },
                     Err(refused) => Err(refused),
@@ -359,7 +366,12 @@ fn take_line(
             Ok((replied(Err(refused)), None))
         }
         Ok(Input::Call(call)) if call.tool == "report" => Ok((
-            replied(sections::tool(db, &call.session, &call.arguments)),
+            replied(sections::tool(
+                db,
+                &call.session,
+                &call.arguments,
+                &crate::evidence::secrets(trace.factory),
+            )),
             None,
         )),
         Ok(Input::Call(call)) if call.tool == "message" => Ok((

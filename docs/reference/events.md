@@ -1021,6 +1021,8 @@ One message per `priory request`, and one per report pick whose option requests 
 | `person` | string or null | `$USER`, or for the Slack shortcut the user who sent the form, as `<username> (<user id>)` |
 | `time` | RFC 3339 | When the command ran |
 | `repo` | string or null | `--repo` |
+| `task` | integer, optional | The task whose run asked for it, by its number on `runner`, when the daemon published it for that run |
+| `runner` | string, optional | The runner that holds `task`, in a factory with runners |
 
 ```json
 { "text": "Fix the docs", "person": "sam", "time": "2026-11-17T18:00:00Z", "repo": "acme/widgets" }
@@ -1757,7 +1759,7 @@ as [`/api/tasks/<runner>:<key>`](serve.md#another-runners-task-in-detail). Subje
 | `runner` | string | The runner that holds the task |
 | `key` | string | The task's key |
 | `version` | integer | Raised by every task post of the runner, so a later post of the key wins |
-| `task` | object | The task as the runner's [task detail](serve.md#task-in-detail) serves it, with only `key`, `workflow`, `step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`, `plan`, `results`, `asks`, `steps` and `pull_request`. Each text is cut at 4 KB, a request or issue description at 20 KB, each list keeps its newest 40, and a result's attachments keep only their `kind` and `caption`. The whole stays under 64 KB: past that, the oldest results, then asks, then steps go, and `dropped` counts what each list lost, such as `{"results": 3}`. Then the plan's and the brief result's `data` go, then their texts are cut to 512 bytes, and `dropped` names what each lost, such as `{"plan": ["data"]}` |
+| `task` | object | The task as the runner's [task detail](serve.md#task-in-detail) serves it, with only `key`, `workflow`, `step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`, `plan`, `results`, `asks`, `steps` and `pull_request`. Each text is cut at 4 KB, a request or issue description at 20 KB, each list keeps its newest 40, and a result's attachments keep only their `kind` and `caption`. The whole stays under 64 KB: past that, the oldest results, then asks, then steps go, and `dropped` counts what each list lost, such as `{"results": 3}`, and under `links` the links of the results it dropped. A link is never cut. Then the plan's and the brief result's `data` go, then their texts are cut to 512 bytes, and `dropped` names what each lost, such as `{"plan": ["data"]}` |
 
 ```json
 {

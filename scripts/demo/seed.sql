@@ -307,3 +307,11 @@ INSERT INTO inbox (id,type,subject,time,data,links,outcome,task) VALUES
 -- ENG-224 came from a Linear issue with a description: its ask and task pages show the Issue tab
 INSERT INTO inbox (id,type,subject,time,data,links,outcome,task) VALUES
 ('seed-3','linear.issue.state_changed','ENG-224',strftime('%Y-%m-%dT%H:%M:%SZ','now','-9 hours'),json_object('issue','ENG-224','title','Search ignores product tags','url','https://linear.app/acme/issue/ENG-224','team','ENG','state','In Progress','labels',json_array('agent'),'issue_description','Searching "vegan" finds no product tagged **vegan**.'||char(10)||char(10)||'- Index each product''s tags with its name.'||char(10)||'- Reindex the catalog once.'),'[]','task',3);
+-- links: two on task 1's implement result, one on task 2's, two on ask 1 and two on the newest report
+INSERT INTO result_links (run,links) VALUES
+(102,'[{"title":"Review, screenshots and charts","url":"https://claude.ai/artifact/example","kind":"artifact"},{"title":"Bench run of 10,000 retried emails","url":"https://gist.github.com/example/1","kind":"page"}]'),
+(104,'[{"title":"The invoice PDF before and after","url":"https://files.example.com/invoice-vat.png","kind":"image"}]');
+INSERT INTO ask_links (ask,links) VALUES
+(1,'[{"title":"Review, screenshots and charts","url":"https://claude.ai/artifact/example","kind":"artifact"},{"title":"Retry design notes","url":"https://docs.example.com/retries","kind":"doc"}]');
+UPDATE reports SET report = json_set(report,'$.links',json('[{"title":"Morning dossier with screenshots","url":"https://claude.ai/artifact/example","kind":"artifact"},{"title":"Errors per day, last 14 days","url":"https://errors.example.com/chart.png","kind":"image"}]'))
+  WHERE task = (SELECT task FROM reports ORDER BY put DESC LIMIT 1);

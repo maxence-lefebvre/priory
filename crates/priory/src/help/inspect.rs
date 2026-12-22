@@ -57,7 +57,7 @@ pub const COMMANDS: &[Command] = &[
         verb: "report",
         summary: "Stores and reads reports, or measures steps",
         usage: &[
-            "priory report put TASK FILE|-",
+            "priory report put TASK FILE|- [--link TITLE=URL]...",
             "priory report show [TASK] [--json]",
             "priory report list [--json]",
             "priory report pick PICK OPTION --expected REVISION [--task TASK]",
@@ -74,6 +74,7 @@ pub const COMMANDS: &[Command] = &[
         about: "put, show and list store a report a workflow wrote, print the last one, or list them. pick, comment, reply, resolve and reopen act on a report. With --workflow, prints outcome counts and rates per step. risk prints the share of tasks judged wrong per irreversible step. attention prints the person-minutes per merged pull request and how long asks waited. asks prints, per trigger and auto_answer level, the share of auto answers overturned and of audit samples answered otherwise. intake prints, per trigger, the events matched and how many requests its pre script dropped, changed or failed on, each with its share. consults prints, per investigator, the consults that ended, the share it could not answer, their mean time, their cost and the reports it reused with no run, then the count per workflow step that asked. debates prints, per debate step, the debates that ended, the shares that agreed at the opening, agreed later or went to a person, and their cost.",
         flags: &[
             ("--json", "prints JSON"),
+            ("--link TITLE=URL", "adds a link to the report put stores"),
             (
                 "--expected REVISION",
                 "refuses it once the report's revision differs",
