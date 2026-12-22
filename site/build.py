@@ -39,6 +39,7 @@ GROUPS = [
         "docs/evaluating-a-prompt.md",
         "docs/setting-up-a-nightly-dream.md",
         "docs/filtering-and-enriching-events.md",
+        "docs/skipping-quiet-schedule-firings.md",
         "docs/using-priory-from-your-own-session.md",
         "docs/adopting-pull-requests.md",
         "docs/journals.md",

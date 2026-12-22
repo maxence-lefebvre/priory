@@ -28,6 +28,12 @@ fn a_weekday_schedule_seen_on_friday_evening_fires_on_monday_morning() {
             "key": null,
             "task": null,
             "task_state": null,
+            "last": null,
+            "last_outcome": null,
+            "last_reason": null,
+            "last_task": null,
+            "last_task_state": null,
+            "last_failed": null,
         }])
     );
 }
@@ -71,6 +77,12 @@ fn a_schedule_past_its_until_fires_next_at_the_start_of_its_next_day_and_names_i
             "key": "schedule:support-day",
             "task": 2,
             "task_state": "asleep",
+            "last": null,
+            "last_outcome": null,
+            "last_reason": null,
+            "last_task": null,
+            "last_task_state": null,
+            "last_failed": null,
         }])
     );
     assert_eq!(
@@ -181,4 +193,133 @@ fn up_next_lists_each_firing_of_a_keyless_schedule_and_none_of_a_held_one() {
             "2026-11-17T15:00:00Z"
         ]
     );
+}
+
+const POLL: &str = r#"
+source = "schedule"
+repo = "owner/repo"
+at = "09:00"
+every = "5m"
+timezone = "UTC"
+key = "poll"
+workflow = "implement"
+
+[pre]
+argv = ["scripts/check"]
+"#;
+
+impl Setup {
+    /// A 5-minute schedule whose `pre` script is `check`, a shell script.
+    fn polling(&self, check: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        self.schedule("poll", POLL);
+        let script = self.dir.join("factory/scripts/check");
+        fs::create_dir_all(script.parent().unwrap()).unwrap();
+        fs::write(&script, format!("#!/bin/sh\ncat >/dev/null\n{check}")).unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Fires the schedule's latest slot at `now`, routes it, and returns its `priory schedules`
+    /// entry.
+    fn fire_at(&self, now: &str) -> Value {
+        let factory = self.factory();
+        self.poll_at(&[], now);
+        let routed = self
+            .command()
+            .env("PRIORY_NOW", now)
+            .args(["daemon", &factory, "--once"])
+            .output()
+            .unwrap();
+        succeeded(&routed);
+        self.json_at(now, &["schedules", &factory, "--json"])["schedules"][0].clone()
+    }
+
+    fn task_count(&self) -> i64 {
+        self.db()
+            .query_row("SELECT count(*) FROM tasks", [], |row| row.get(0))
+            .unwrap()
+    }
+}
+
+fn last(entry: &Value) -> Value {
+    json!([
+        entry["last"],
+        entry["last_outcome"],
+        entry["last_reason"],
+        entry["last_task"],
+        entry["last_failed"],
+    ])
+}
+
+#[test]
+fn a_firing_its_pre_check_drops_leaves_no_task_and_shows_as_the_last_firing() {
+    let setup = Setup::new("schedules-quiet", SERVE);
+    setup.polling("echo 'the branch is green'\nexit 1\n");
+
+    let first = setup.fire_at("2026-11-17T09:02:00Z");
+    let second = setup.fire_at("2026-11-17T09:07:00Z");
+
+    assert_eq!(
+        last(&first),
+        json!([
+            "2026-11-17T09:00:00Z",
+            "dropped",
+            "the branch is green",
+            null,
+            null
+        ])
+    );
+    assert_eq!(
+        last(&second),
+        json!([
+            "2026-11-17T09:05:00Z",
+            "dropped",
+            "the branch is green",
+            null,
+            null
+        ])
+    );
+    assert_eq!(setup.task_count(), 0);
+}
+
+#[test]
+fn a_firing_whose_pre_check_fails_still_creates_a_task_and_shows_the_failure() {
+    let setup = Setup::new("schedules-check-fails", SERVE);
+    setup.polling("echo 'cannot reach the server' >&2\nexit 2\n");
+
+    let entry = setup.fire_at("2026-11-17T09:02:00Z");
+
+    assert_eq!(
+        last(&entry),
+        json!([
+            "2026-11-17T09:00:00Z",
+            "created",
+            null,
+            1,
+            "exit 2: cannot reach the server"
+        ])
+    );
+    assert_eq!(setup.task_count(), 1);
+}
+
+#[test]
+fn a_firing_its_pre_check_passes_creates_a_task_that_a_later_drop_keeps() {
+    let setup = Setup::new("schedules-check-passes", SERVE);
+    setup.polling("[ -e \"$PRIORY_FACTORY/broken\" ] && exit 0\necho green\nexit 1\n");
+    fs::write(setup.dir.join("factory/broken"), "").unwrap();
+
+    let broken = setup.fire_at("2026-11-17T09:02:00Z");
+    fs::remove_file(setup.dir.join("factory/broken")).unwrap();
+    let green = setup.fire_at("2026-11-17T09:07:00Z");
+
+    assert_eq!(
+        last(&broken),
+        json!(["2026-11-17T09:00:00Z", "created", null, 1, null])
+    );
+    assert_eq!(
+        last(&green),
+        json!(["2026-11-17T09:05:00Z", "dropped", "green", null, null])
+    );
+    assert_eq!(green["task"], 1, "the drop leaves the key's live task");
+    assert_eq!(setup.task_count(), 1);
 }

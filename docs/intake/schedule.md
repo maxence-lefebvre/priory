@@ -59,6 +59,10 @@ The daemon routes a firing to a task that already owns a fixed key by that task'
 task asleep at a model step with the trigger's `prompt`, and coalesces the firing in any other
 state, so firings never stack (see [routing.md](../daemon/routing.md)).
 
+A trigger's [`pre` script](pre.md) runs once per firing and can drop it, so a polling schedule
+whose check finds nothing creates no task. See
+[How to skip a schedule firing that finds nothing](../skipping-quiet-schedule-firings.md).
+
 A run that finds problems hands each to a fix task with the `finding` tool, and the next firing's
 prompt lists them (see [`finding`](../reference/tools.md#findingkey-title-details)).
 
@@ -76,6 +80,12 @@ with these fields in each entry:
 | `key` | string or null | `schedule:<key>` for a fixed `key` |
 | `task` | integer or null | The task not done, failed or dropped that the key names, which the firing wakes or coalesces into |
 | `task_state` | string or null | That task's state. Only an `asleep` task wakes |
+| `last` | string or null | The slot of the latest firing the daemon read, in UTC. Null before the first |
+| `last_outcome` | string or null | `dropped` when the trigger's `pre` script dropped it, `pending` while the script runs, else the request's [routing outcome](../daemon/routing.md#outcomes), such as `created` or `coalesced` |
+| `last_reason` | string or null | The drop's reason, or the reason of the task it reached |
+| `last_task` | integer or null | The task the firing created, woke or coalesced into |
+| `last_task_state` | string or null | That task's state now, such as `failed` |
+| `last_failed` | string or null | How the `pre` script failed, such as `exit 2: <its stderr>` |
 
 The next firing reads the same slots as the intake. The queue's [up next](../reference/serve.md#queue)
 lists the firings that start or wake a task.
