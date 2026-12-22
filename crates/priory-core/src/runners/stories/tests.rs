@@ -191,6 +191,23 @@ fn the_changed_tasks_look_up_each_issue_by_the_issue_index() {
 }
 
 #[test]
+fn the_changed_tasks_find_each_keys_newest_task_and_its_results_by_index() {
+    let db = crate::state::memory();
+
+    let plan = crate::state::query_plan(&db, &changed());
+
+    assert!(
+        plan.contains("INDEX tasks_by_key (key=?)"),
+        "without it each claim reads every task:\n{plan}"
+    );
+    assert!(
+        plan.contains("INDEX results_by_task (task=?)"),
+        "without it each claim reads every result:\n{plan}"
+    );
+    assert!(!plan.contains("SCAN results"), "{plan}");
+}
+
+#[test]
 fn a_posted_tasks_events_are_looked_up_without_reading_the_whole_inbox() {
     let db = crate::state::memory();
 
@@ -292,30 +309,58 @@ fn a_post_over_64_kb_drops_whole_links_with_their_results_and_counts_them() {
     }
 }
 
-/// What `minutes` of check runs cost the ticks of runner `desktop`, 33 a minute on 30 pull
-/// requests that its 40 active tasks own, over `old` check runs in the inbox and `results`
-/// results among its 1,000 tasks.
+/// A runner's state: `tasks` tasks, the first 40 active and owning 30 open pull requests and 200
+/// closed ones, `claims` of them claimed by runner `desktop`, `old` check runs in the inbox and
+/// `results` results among the tasks.
+struct Shape {
+    tasks: i64,
+    claims: i64,
+    old: i64,
+    results: i64,
+}
+
+/// What `minutes` of check runs, 33 a minute on the 30 open pull requests, cost the passes of
+/// runner `desktop`: its tick and the intake's watch list.
 struct Played {
     posts: i64,
     bytes: i64,
-    ticks: std::time::Duration,
+    passes: std::time::Duration,
     worst: std::time::Duration,
-    /// The posts of the last tick.
+    /// A pass after the last minute, with no new check run.
+    quiet: std::time::Duration,
+    /// The posts of the last busy pass.
     last: Vec<Value>,
 }
 
-fn play(old: i64, results: i64, minutes: i64) -> Played {
+fn play(shape: Shape, minutes: i64) -> Played {
+    let Shape {
+        tasks,
+        claims,
+        old,
+        results,
+    } = shape;
     let mut db = crate::state::memory();
     db.execute_batch(&format!(
-        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000)
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {tasks})
          INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
            SELECT i, 'cli:task-' || i, 'build', 'code',
              CASE WHEN i <= 40 THEN 'asleep' ELSE 'done' END, 'cli', 'e' || i FROM n;
-         INSERT INTO claims (key, runner, request) SELECT key, 'desktop', '{{}}' FROM tasks;
+         INSERT INTO claims (key, runner, request)
+           SELECT key, 'desktop', '{{}}' FROM tasks WHERE id <= {claims};
          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 30)
          INSERT INTO pull_requests (task, resource, branch, base)
            SELECT i, 'github:owner/repo#' || i, 'priory/' || i, 'main' FROM n;
          INSERT INTO owns (task, resource) SELECT task, resource FROM pull_requests;
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
+         INSERT INTO closed_subscriptions (task, resource, created)
+           SELECT i % 40 + 1, 'github:owner/repo#' || (100 + i), '2026-12-01T00:00:00Z' FROM n;
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
+         INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+           SELECT 'closed' || i, 'github.pull_request.closed', 'owner/repo#' || (100 + i),
+             '2026-12-01T00:00:00Z',
+             json_object('repo', 'owner/repo', 'pull_request', 100 + i, 'merged', true),
+             '[]', 'noted'
+           FROM n;
          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {old})
          INSERT INTO inbox (id, type, subject, time, data, links, outcome, task)
            SELECT 'old' || i, 'github.check_run.completed', 'owner/repo#' || (i % 30 + 1),
@@ -325,7 +370,7 @@ fn play(old: i64, results: i64, minutes: i64) -> Played {
            FROM n;
          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {results})
          INSERT INTO runs (id, task, step, tmux, session, ended)
-           SELECT i, i % 1000 + 1, 'code', 't', 's', '2026-12-01T00:00:00Z' FROM n;
+           SELECT i, i % {tasks} + 1, 'code', 't', 's', '2026-12-01T00:00:00Z' FROM n;
          INSERT INTO results (run, task, step, outcome, summary)
            SELECT id, task, 'code', 'passed', 'ok' FROM runs;"
     ))
@@ -339,12 +384,22 @@ fn play(old: i64, results: i64, minutes: i64) -> Played {
         usage: |_, _| None,
     };
     let now: Timestamp = "2026-12-17T08:00:00Z".parse().unwrap();
+    let pass = |db: &mut rusqlite::Connection, minute: i64| {
+        let at = now
+            .checked_add(jiff::SignedDuration::from_mins(minute))
+            .unwrap();
+        let started = std::time::Instant::now();
+        crate::runners::tick(db, "desktop", &factory, at, &mut Some(0)).unwrap();
+        crate::state::watched(db).unwrap();
+        started.elapsed()
+    };
     crate::runners::tick(&mut db, "desktop", &factory, now, &mut None).unwrap();
     let mut played = Played {
         posts: 0,
         bytes: 0,
-        ticks: Default::default(),
+        passes: Default::default(),
         worst: Default::default(),
+        quiet: Default::default(),
         last: Vec::new(),
     };
     for minute in 0..minutes {
@@ -361,13 +416,8 @@ fn play(old: i64, results: i64, minutes: i64) -> Played {
             .subject(format!("owner/repo#{number}"));
             crate::state::handle(&mut db, &check, &trace, None).unwrap();
         }
-        let at = now
-            .checked_add(jiff::SignedDuration::from_mins(minute))
-            .unwrap();
-        let started = std::time::Instant::now();
-        crate::runners::tick(&mut db, "desktop", &factory, at, &mut Some(0)).unwrap();
-        let took = started.elapsed();
-        played.ticks += took;
+        let took = pass(&mut db, minute);
+        played.passes += took;
         played.worst = played.worst.max(took);
         played.last = db
             .prepare("SELECT message FROM sends WHERE json_extract(message, '$.type') = ?1")
@@ -385,12 +435,23 @@ fn play(old: i64, results: i64, minutes: i64) -> Played {
             )
             .unwrap();
     }
+    // Twice, so the second pass has posted every page the check runs changed.
+    pass(&mut db, minutes);
+    played.quiet = pass(&mut db, minutes);
     played
 }
 
 #[test]
 fn ten_minutes_of_check_runs_repost_each_page_they_change_with_its_newest_check() {
-    let played = play(10_000, 1_000, 10);
+    let played = play(
+        Shape {
+            tasks: 1_000,
+            claims: 1_000,
+            old: 10_000,
+            results: 1_000,
+        },
+        10,
+    );
 
     assert_eq!(played.posts, 200, "the first 20 changed pages, each tick");
     let first = played
@@ -409,20 +470,30 @@ fn ten_minutes_of_check_runs_repost_each_page_they_change_with_its_newest_check(
     );
 }
 
-/// The reproduction of a busy factory's slow ticks. Run it with
+/// The reproduction of a busy factory's slow passes. Run it with
 /// `cargo test --release -p priory-core --lib an_hour_of -- --ignored --nocapture`.
 #[test]
 #[ignore = "a benchmark that takes minutes: run it with --release --ignored --nocapture"]
-fn an_hour_of_check_runs_over_300000_in_the_inbox_and_20000_results() {
-    let played = play(300_000, 20_000, 60);
+fn an_hour_of_check_runs_on_7500_tasks_860_claims_and_300000_inbox_rows() {
+    let played = play(
+        Shape {
+            tasks: 7_500,
+            claims: 860,
+            old: 300_000,
+            results: 20_000,
+        },
+        60,
+    );
 
     eprintln!(
-        "an hour: {} task posts, {} KB sent, ticks {:?} in all, {:?} at worst, {:.1}% of a CPU",
+        "a quiet pass {:?}; an hour: {} task posts, {} KB sent, passes {:?} in all, {:?} at worst, \
+         {:.1}% of a CPU",
+        played.quiet,
         played.posts,
         played.bytes / 1024,
-        played.ticks,
+        played.passes,
         played.worst,
-        played.ticks.as_secs_f64() / 36.0
+        played.passes.as_secs_f64() / 36.0
     );
-    assert_eq!(played.posts, 1_200, "the first 20 changed pages, each tick");
+    assert_eq!(played.posts, 1_200, "the first 20 changed pages, each pass");
 }

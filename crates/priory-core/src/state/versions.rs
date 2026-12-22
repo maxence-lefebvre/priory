@@ -237,7 +237,7 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 210 only adds `result_links` and `ask_links`: a release before it shows no links, as before.
     Kind::Additive,
-    // 211 only adds the index `results_by_task`.
+    // 211 only adds the indexes `results_by_task` and `tasks_by_key`.
     Kind::Additive,
 ];
 

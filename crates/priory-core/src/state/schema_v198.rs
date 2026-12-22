@@ -243,7 +243,8 @@ CREATE TABLE IF NOT EXISTS ask_links (
     "PRAGMA user_version = 210;\n"
 );
 
-// A task's results by task, which each tick's task posts read for every claim.
+// A task's results, and the tasks of a key, which each tick reads for every claim.
 pub(super) const SCHEMA_211: &str = "CREATE INDEX IF NOT EXISTS results_by_task ON results (task);
+CREATE INDEX IF NOT EXISTS tasks_by_key ON tasks (key);
 PRAGMA user_version = 211;
 ";
