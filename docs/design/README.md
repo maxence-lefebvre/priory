@@ -67,6 +67,7 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 - [One factory record, pulled by every machine](factory-sync.md)
 - [Self-improving workflows](self-improving-workflows.md)
 - [Task handoff between runners](task-handoff.md)
+- [The web view on shadcn, with Slate](shadcn-web-view.md)
 
 ## Removed
 
