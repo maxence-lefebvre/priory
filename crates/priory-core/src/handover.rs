@@ -25,7 +25,8 @@ pub(crate) fn handover(
     let found = tx
         .query_row(
             "SELECT coalesce(asks.name, CAST(asks.id AS TEXT)), asks.revision, asks.kind,
-               asks.routed, asks.confidence, asks.task, tasks.lead, tasks.key
+               asks.routed, asks.confidence, asks.task, tasks.lead, tasks.key,
+               EXISTS (SELECT 1 FROM ask_reviews WHERE ask_reviews.ask = asks.id)
              FROM asks LEFT JOIN tasks ON tasks.id = asks.task WHERE asks.id = ?1",
             [id],
             |row| {
@@ -38,6 +39,7 @@ pub(crate) fn handover(
                     task: row.get(5)?,
                     lead: row.get(6)?,
                     key: row.get(7)?,
+                    review: row.get(8)?,
                 })
             },
         )
@@ -92,6 +94,7 @@ struct Found {
     task: Option<i64>,
     lead: Option<String>,
     key: Option<String>,
+    review: bool,
 }
 
 /// The lead ask `id` goes to, or the `hands-off` rule that keeps it for a person, as a clause.
@@ -119,6 +122,11 @@ fn refusal(
     if ask.confidence.as_deref() == Some("low") {
         return Ok(Err(
             "its agent asked it at low confidence, so a person answers".to_owned(),
+        ));
+    }
+    if ask.review {
+        return Ok(Err(
+            "its agent asks a person to review something, so a person answers".to_owned(),
         ));
     }
     Ok(Ok(lead.clone()))
