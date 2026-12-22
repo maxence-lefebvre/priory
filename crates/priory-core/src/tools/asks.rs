@@ -74,6 +74,11 @@ pub(super) fn ask(
             .ok_or("options must be an array of strings")?;
         let recommendation = text(arguments, "recommendation")?;
         let stated = confidence(arguments, &options, &recommendation)?;
+        let review = match &arguments["review"] {
+            Value::Null => false,
+            Value::Bool(review) => *review,
+            _ => return Err("review must be true or false".to_owned()),
+        };
         let command = match &arguments["command"] {
             Value::Null => None,
             command => {
@@ -90,21 +95,29 @@ pub(super) fn ask(
             described(arguments)?,
             command,
             stated,
+            review,
         ))
     })();
-    let (question, options, recommendation, tradeoff, described, command, stated) = match fields {
-        Ok(fields) => fields,
-        Err(error) => return Ok(Err(error)),
-    };
+    let (question, options, recommendation, tradeoff, described, command, stated, review) =
+        match fields {
+            Ok(fields) => fields,
+            Err(error) => return Ok(Err(error)),
+        };
     let [title, body, what_waits, next_action] = described;
     let (confidence, rationale) = stated;
     let level = level.as_deref().and_then(Confidence::parse);
-    let eligible = factory.workflows.get(&run.workflow).is_some_and(|flow| {
-        explain::auto_answerable(&flow.value, &run.step, command.is_some(), level, confidence)
-    });
+    // An ask for a person's review goes to that person, whatever its confidence.
+    let eligible = !review
+        && factory.workflows.get(&run.workflow).is_some_and(|flow| {
+            explain::auto_answerable(&flow.value, &run.step, command.is_some(), level, confidence)
+        });
     let audited = eligible && crate::audit::samples(tx, factory.audit(), run.task)?;
     let auto = eligible && !audited;
-    let pilot = match factory.workflows.get(&run.workflow).filter(|_| !eligible) {
+    let pilot = match factory
+        .workflows
+        .get(&run.workflow)
+        .filter(|_| !eligible && !review)
+    {
         Some(flow) => crate::autopilot::answers(
             tx,
             &flow.value,
@@ -115,8 +128,8 @@ pub(super) fn ask(
         )?,
         None => None,
     };
-    // A low confidence is the agent saying it does not know: a lead's guess is no person's answer.
-    let lead = match eligible || pilot.is_some() || confidence == Some(Confidence::Low) {
+    // A low confidence or a review is the agent saying a person must look: a lead's guess is no answer.
+    let lead = match eligible || pilot.is_some() || review || confidence == Some(Confidence::Low) {
         true => None,
         false => lead_of(
             tx,
@@ -149,6 +162,9 @@ pub(super) fn ask(
         ],
     )?;
     let id = tx.last_insert_rowid();
+    if review {
+        tx.execute("INSERT INTO ask_reviews (ask) VALUES (?1)", [id])?;
+    }
     if audited {
         crate::audit::mark(tx, id)?;
     }

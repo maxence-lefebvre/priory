@@ -219,3 +219,10 @@ INSERT INTO abbot_status_replay (pending)
     bumps!("remote_abbot_status"),
     "PRAGMA user_version = 208;\n"
 );
+
+// Each agent ask that asks a person to review something, which nothing answers but a person.
+pub(super) const SCHEMA_209: &str = "CREATE TABLE IF NOT EXISTS ask_reviews (
+  ask INTEGER PRIMARY KEY
+);
+PRAGMA user_version = 209;
+";

@@ -679,9 +679,13 @@ fn a_write_held_past_the_busy_timeout_ends_the_daemon_and_a_restart_applies_the_
     let mut setup = burst("held-past-timeout");
     let asks = setup.asks();
 
-    hold(&setup, Duration::from_secs(7)).join().unwrap();
+    // Held until the daemon ends, since its next write may begin late in a fixed hold and outlast it.
+    let held = setup.db();
+    held.execute_batch("BEGIN IMMEDIATE").unwrap();
+    queue(&held, 10, false, "queued");
 
     let status = setup.ended();
+    held.execute_batch("COMMIT").unwrap();
     let log = setup.log();
     assert!(!status.success(), "{log}");
     assert!(log.contains("database is locked"), "{log}");

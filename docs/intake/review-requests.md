@@ -64,6 +64,10 @@ When a request leaves the search, its reviews query reads the pull request's rep
 with that owner's entry when `github_tokens` has one, and with the search's token otherwise, since
 that token found the pull request.
 
+Every other `gh` call on a repository that the trigger's `repos` lists, such as the poll of a
+runner's wait on one of its pull requests, runs with the trigger's entry when the repository's
+owner has none of its own.
+
 ## Events
 
 Their fields and examples are in [events.md](../reference/events.md#githubpull_requestreview_requested).

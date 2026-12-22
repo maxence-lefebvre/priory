@@ -965,6 +965,7 @@ would turn the overlap hold off: set `overlap = false` instead"
         check_cloud(agent, &mut problems);
         check_skills(known, agent, &mut problems);
         check_connectors(agent, &mut problems);
+        check_provided(agent, &mut problems);
     }
     problems.extend(crate::secrets::problems(factory));
     for workflow in factory.workflows.values() {
@@ -1989,6 +1990,36 @@ fn check_connectors(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
     }
 }
 
+/// Refuses a server Claude Code provides on a Codex agent, and a near miss of one on a Claude Code
+/// agent: a name equal to a provided one, or a prefix of one, once lowercased without `-` and `_`.
+/// A cloud agent's are refused with its other keys.
+fn check_provided(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
+    let norm = |name: &str| name.to_lowercase().replace(['-', '_'], "");
+    let line = agent.lines.field("mcpServers");
+    for name in &agent.value.mcp_servers {
+        let provided = servers::PROVIDED.contains(&name.as_str());
+        let message = match agent.value.harness {
+            Harness::Codex if provided => format!(
+                "a codex agent cannot take `{name}` in `mcpServers`: Claude Code provides it"
+            ),
+            Harness::ClaudeCode
+                if !provided
+                    && servers::PROVIDED.iter().any(|known| {
+                        let (name, known) = (norm(name), norm(known));
+                        name.starts_with(&known) || known.starts_with(&name)
+                    }) =>
+            {
+                format!(
+                    "`mcpServers` names `{name}`, which Claude Code does not provide: the servers it provides are {}",
+                    servers::PROVIDED.join(", ")
+                )
+            }
+            _ => continue,
+        };
+        problems.push(problem(agent, line, message));
+    }
+}
+
 /// Refuses a `contextGauge` past 100, and the gauge's keys on a Codex agent, whose transcript
 /// Priory reads apart from Claude's. A cloud agent's are refused with its other keys.
 fn check_gauge(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
@@ -2616,6 +2647,12 @@ fn check_review_request(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) 
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     };
+    if value.teams.as_deref() == Some(&[]) {
+        report(
+            "teams",
+            "`teams` is empty: list an `org/team`, or leave `teams` out for the reviewer's own requests",
+        );
+    }
     for team in value.teams.iter().flatten() {
         if !team
             .split_once('/')
@@ -2648,10 +2685,15 @@ fn check_review_request(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) 
         ("key", value.key.is_some()),
     ] {
         if set {
+            let hint = if field == "repo" {
+                "; list repositories in `repos` to start tasks only there"
+            } else {
+                ""
+            };
             report(
                 field,
                 &format!(
-                    "a `pull_request.review_requested` trigger takes no `{field}`: its tasks work in the pull request's repository, keyed by it and the reviewer"
+                    "a `pull_request.review_requested` trigger takes no `{field}`: its tasks work in the pull request's repository, keyed by it and the reviewer{hint}"
                 ),
             );
         }

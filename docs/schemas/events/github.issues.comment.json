@@ -22,7 +22,7 @@
           ]
         },
         "association": {
-          "description": "GitHub's `author_association` of the author, such as `OWNER`, `COLLABORATOR` or `NONE`.\nFeedback from anyone but the owner, a member or a collaborator reaches no task.",
+          "description": "GitHub's `author_association` of the author, such as `OWNER`, `COLLABORATOR` or `NONE`.\nIt depends on the token that read it: `write_access` says who may reach a task.",
           "type": [
             "string",
             "null"
@@ -81,6 +81,13 @@
         "url": {
           "description": "The comment's page on GitHub.",
           "type": "string"
+        },
+        "write_access": {
+          "description": "Whether the author has write access to the repository: the association is `OWNER`,\n`MEMBER` or `COLLABORATOR`, or GitHub gives the login `admin` or `write` permission. Absent\nwhen `association` is, and from an older intake's events. `false` reaches no task.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [

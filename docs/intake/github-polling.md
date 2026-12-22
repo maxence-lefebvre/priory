@@ -25,8 +25,10 @@ After that, the repository stops being polled once nothing else names it, and on
 delivers that feedback. An active task's branch still names it until the task is done.
 
 A comment among the newest 100 that names a pull request no other query reads makes the poll read
-that pull request too. The poll skips a comment from an author who is not `OWNER`, `MEMBER` or
-`COLLABORATOR`, or one written 7 days or more before the poll, since neither reaches a task. Feedback
+that pull request too. The poll skips a comment written 7 days or more before the poll, or one
+whose author lacks write access to the repository, since neither reaches a task. It decides write
+access as for every comment (see [routing.md](../daemon/routing.md)), so a member whose membership
+is private still counts. Feedback
 on a pull request that closed before the poll, written 7 days or more before it, publishes nothing.
 
 A polled repository has four streams, each named after a type:
@@ -134,8 +136,11 @@ owner: the intake finds it in the `repos/<owner>/<name>` path or the GraphQL `ow
 `GH_TOKEN` from that owner's variable on that call alone. The token is the same for a trigger's
 repository and for a repository that only a runner's wait, hold, subscription or task branch names.
 The review-request search reads no repository, so it runs with its trigger's token instead (see
-[review-requests.md](review-requests.md#token)). Other calls that read no repository, and owners
-not listed, use the intake's own `GH_TOKEN`.
+[review-requests.md](review-requests.md#token)). A repository whose owner is not listed, but that a
+review request trigger's `repos` lists, uses that trigger's entry: the first trigger by name when
+several list it. A trigger's reviews query keeps its own search's token over that entry, since that
+search found the pull request. Other calls that read no repository, and the other repositories of owners not
+listed, use the intake's own `GH_TOKEN`.
 
 No `gh` call gets another owner's variable: the intake removes every variable that
 `github_tokens` names from each call. A call with an owner's token also loses `GITHUB_TOKEN`,

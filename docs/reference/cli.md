@@ -174,15 +174,28 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 
 ## Asking for work
 
-- `priory add [DIR] [--workflow <name>] [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... <text>`:
-  asks for a task from one line of text and prints its key. Runs the `pre` script of
-  `triggers/cli.toml` first, if it has one. Inside a run, the daemon adds it, reads the run from
+- `priory add [DIR] [--workflow <name>] [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--alongside] <text>`:
+  asks for a task from one line of text and prints its key. When its text links an issue that an
+  active task of another workflow holds, on any runner, it adds nothing and exits non-zero with a
+  line that names that task, its workflow, step and runner; `--alongside` adds it anyway. It
+  checks the text as given, before the `pre` script; the daemon checks what the script leaves. Runs the
+  `pre` script of `triggers/cli.toml` first, if it has one. Inside a run, the daemon adds it, reads the run from
   the process tree, and runs the script on a thread of its own. Off Linux, where the daemon cannot
   read the process, it refuses an add from inside a run. In the pane of an abbot's wake, it starts the abbot's worker, labelled
   `abbot=<id>` ([abbots.md](abbots.md#wakes)). See [cli.md](../intake/cli.md).
-- `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--hold <reason> [CONDITION]...] <text>`:
+- `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--alongside] [--hold <reason> [CONDITION]...] <text>`:
   asks for a task with a key of your own, and every field as a flag. A request about an issue
-  whose active task of the same workflow has another key joins that task. A second request with the
+  whose active task of the same workflow has another key joins that task, even while another
+  workflow's task holds the issue. Otherwise, a request about an issue that an active task of
+  another workflow holds, on any runner, publishes nothing and exits non-zero. It checks the
+  request as given, before the `pre` script, and reads the state file only when it is there and
+  current:
+
+  ```text
+  priory request: linear:ENG-7 is held by task 4 (cli:groom-7) of workflow groom, at step groom, on runner server, so nothing was requested; pass --alongside to start the implement task too
+  ```
+
+  `--alongside` starts the task anyway. A second request with the
   key and text of an earlier one starts nothing, and `--again` sends it anew. Runs the `pre` script of
   `triggers/cli.toml` first, if it has one. See [cli.md](../intake/cli.md).
 - `priory adopt [DIR] TRIGGER [PR...]`: parks a task on each open pull request of a comment or

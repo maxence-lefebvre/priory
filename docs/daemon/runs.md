@@ -45,10 +45,11 @@ harness, so one workflow can mix `claude-code` and [`codex`](codex.md). `claude`
   command line or in a log. A name the config lacks blocks the task (see
   [agents.md](../reference/agents.md#mcpservers)).
 - `--strict-mcp-config`, so the run loads no other MCP server of the person's config. Claude Code
-  loads no claude.ai connector under it, so a run whose agent names
-  [`connectors`](../reference/agents.md#connectors) goes without the flag: its `--settings` deny
-  every other server of the person's config and of their enabled plugins, and its tool guard
-  denies a tool of any server or connector it does not name.
+  loads no claude.ai connector and none of its own servers under it, so a run with
+  [`connectors`](../reference/agents.md#connectors) or a server Claude Code provides, such as
+  `claude-artifacts`, goes without the flag: its `--settings` deny every other server of the
+  person's config and of their enabled plugins, and its tool guard denies a tool of any server or
+  connector it does not name.
 
 The same tmux command tags the new pane with the option `@priory`, set to the harness session id.
 The daemon types only into that pane, even when a person opens other panes in the session. Each
@@ -360,9 +361,17 @@ when:
 
 - its zone is red, none, two zones or an unknown zone, or green without `[zones.green]`;
 - an active task has its key, or an open pull request of a task with its key exists;
-- an active task has its subject, on this runner or another, in the workflow the pick would run:
-  its zone's `workflow`, else its request's. The reason reads `linear:ENG-7 is active as
-  cli:ENG-7` (see [Subjects](../intake/task-requests.md#subjects));
+- an active task has its subject, in any workflow, on this runner. The reason names the task, its
+  key and its workflow: `task 3 has its subject: linear:ENG-7 is active as cli:ENG-7 in groom`
+  (see [Subjects](../intake/task-requests.md#subjects));
+- another runner holds a claim of another key about its subject that has not ended, in any
+  workflow. The reason names the runner: `linear:ENG-7 is active as cli:ENG-7 in groom on runner
+  a`. The item comes back once that claim's hold is `ended`. The skip reads no lease, so the claim
+  of a runner that never comes back keeps the item skipped. To end it, give the key to a live runner
+  with `priory give KEY RUNNER --force`, then cancel the task there (see
+  [runners.md](runners.md#giving-a-task-to-another-runner)). A claim of the item's own key needs no
+  skip: the pick goes to the claim's runner, which joins it to its task in any workflow (see
+  [runners.md](runners.md#claims));
 - an open pull request names the issue in its title, body or branch. Before each pick, the picker
   runs `gh pr list --search` on the quoted id, and when no hit names the id, reads the branches of
   the 200 newest open pull requests. It re-checks each search hit against its title, body and
