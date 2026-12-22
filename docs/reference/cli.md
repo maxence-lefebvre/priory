@@ -68,7 +68,7 @@ does and the page that describes it.
 - `priory abbot [DIR] retire ID` and `priory abbot [DIR] resume ID`: turn off every trigger of the
   abbot but its messages, its schedules included, or turn them back on. Every runner applies it as
   it reads the log. See [abbots.md](abbots.md#retiring).
-- `priory schedules [DIR] [--json]`: prints each schedule trigger with its next firing. See
+- `priory schedules [DIR] [--json]`: prints each schedule trigger with its next and last firing. See
   [schedule.md](../intake/schedule.md#next-firing).
 - `priory cloud setup-script [DIR] [--agent NAME]`: prints a bash script for a Claude cloud
   environment's setup script. It writes the factory's instructions and skills, the kit's first,
@@ -730,8 +730,8 @@ triggers, a schedule's with its next firing. When no rate prices a percent cap, 
 no rate, percent caps hold nothing`. With `--json`, each abbot carries its `state` and `spend`,
 with `spend.unpriced` true in that case ([serve.md](serve.md#abbots)).
 
-`priory schedules [DIR]` prints each schedule trigger: its name, next firing, key, task and
-workflow.
+`priory schedules [DIR]` prints each schedule trigger: its name, next firing, last firing and its
+outcome, key, task and workflow.
 
 `priory desk`, `inbox`, `asks`, `tasks` and `queue` take `--json`, and then print on one line the
 fields that the HTTP server returns for the same listing. [serve.md](serve.md) lists them.

@@ -3409,7 +3409,15 @@ fn schedules(mut args: Vec<String>) -> ExitCode {
         match json {
             Some(_) => state::emit(&value.to_string()),
             None => listing::print(
-                &["trigger", "next", "key", "task", "workflow"],
+                &[
+                    "trigger",
+                    "next",
+                    "last",
+                    "last_outcome",
+                    "key",
+                    "task",
+                    "workflow",
+                ],
                 &value["schedules"],
             ),
         }

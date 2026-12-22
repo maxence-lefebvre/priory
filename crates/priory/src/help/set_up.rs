@@ -79,9 +79,9 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         verb: "schedules",
-        summary: "Prints each schedule trigger with its next firing",
+        summary: "Prints each schedule trigger with its next and last firing",
         usage: &["priory schedules [DIR] [--json]"],
-        about: "Prints each schedule trigger with its next firing.",
+        about: "Prints each schedule trigger with its next firing and its last one, with what decided it.",
         flags: &[("--json", "prints them as JSON")],
     },
     Command {

@@ -243,9 +243,15 @@ CREATE TABLE IF NOT EXISTS ask_links (
     "PRAGMA user_version = 210;\n"
 );
 
+// A task's results, and the tasks of a key, which each tick reads for every claim.
+pub(super) const SCHEMA_211: &str = "CREATE INDEX IF NOT EXISTS results_by_task ON results (task);
+CREATE INDEX IF NOT EXISTS tasks_by_key ON tasks (key);
+PRAGMA user_version = 211;
+";
+
 // Each runner's features from its newest alive message, and its newest want, for `priory runners`.
 // One row per runner, which each newer message replaces.
-pub(super) const SCHEMA_211: &str = "CREATE TABLE IF NOT EXISTS runner_features (
+pub(super) const SCHEMA_212: &str = "CREATE TABLE IF NOT EXISTS runner_features (
   runner   TEXT PRIMARY KEY,
   features TEXT NOT NULL
 );
@@ -255,5 +261,5 @@ CREATE TABLE IF NOT EXISTS runner_wants (
   time   TEXT NOT NULL,
   data   TEXT NOT NULL
 );
-PRAGMA user_version = 211;
+PRAGMA user_version = 212;
 ";
