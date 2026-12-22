@@ -16,6 +16,16 @@ struct Last {
     failed: Option<String>,
 }
 
+/// The inbox entry that decided a firing: its request, or the `pre` script's drop of it.
+struct Decision {
+    kind: String,
+    data: String,
+    task: Option<i64>,
+    outcome: String,
+    /// The reason routing gave, such as a skip's.
+    routed: Option<String>,
+}
+
 /// The `last` fields of trigger `name`'s entry in `priory schedules`, each null before a firing
 /// reached the inbox.
 pub(super) fn of(db: &Connection, name: &str) -> rusqlite::Result<Value> {
@@ -54,22 +64,29 @@ fn read(db: &Connection, name: &str) -> rusqlite::Result<Last> {
     };
     // A request and the drop of it by a `pre` script share one id.
     let request = request_id(name, source).to_string();
-    let decided: Option<(String, String, Option<i64>, String, Option<String>)> = db
+    let decided = db
         .query_row(
             "SELECT type, data, task, outcome, reason FROM inbox WHERE id = ?1",
             [&request],
             |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ))
+                Ok(Decision {
+                    kind: row.get(0)?,
+                    data: row.get(1)?,
+                    task: row.get(2)?,
+                    outcome: row.get(3)?,
+                    routed: row.get(4)?,
+                })
             },
         )
         .optional()?;
-    let Some((kind, data, task, outcome, routed)) = decided else {
+    let Some(Decision {
+        kind,
+        data,
+        task,
+        outcome,
+        routed,
+    }) = decided
+    else {
         last.outcome = Some("pending".into());
         return Ok(last);
     };
