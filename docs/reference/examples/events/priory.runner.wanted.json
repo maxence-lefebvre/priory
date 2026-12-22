@@ -1,0 +1,26 @@
+{
+  "id": "4f0c2a61-8d3e-5b7a-9c1d-2e3f4a5b6c7d",
+  "type": "priory.runner.wanted",
+  "subject": "desktop",
+  "time": "2026-11-21T10:00:00Z",
+  "data": {
+    "runner": "desktop",
+    "want": "6a1e4c2b-3d5f-5a7b-8c9d-0e1f2a3b4c5d",
+    "room": {
+      "memory_gb": 21,
+      "disk_gb": 140,
+      "load": 3.2,
+      "ceiling": 19.8
+    },
+    "full": {
+      "lanes": ["owner/name"],
+      "triggers": [],
+      "review_lanes": [],
+      "review_batches": [],
+      "spend_lanes": [],
+      "spend_triggers": []
+    },
+    "clones": ["owner/name"]
+  },
+  "links": []
+}

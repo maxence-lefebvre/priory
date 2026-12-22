@@ -66,6 +66,13 @@ pub const COMMANDS: &[Command] = &[
         ],
     },
     Command {
+        verb: "runners",
+        summary: "Prints each runner's lease, features and room",
+        usage: &["priory runners [DIR] [--json]"],
+        about: "Prints each runner of the factory: when it was last alive, the features its build names, and its newest want with its age, its room, what it cannot start and its clones. A runner with no want less than 2 minutes old in log time has no room.",
+        flags: &[("--json", "prints JSON")],
+    },
+    Command {
         verb: "inbox",
         summary: "Prints the inbox",
         usage: &[

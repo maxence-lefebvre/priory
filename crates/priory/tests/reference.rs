@@ -3,7 +3,7 @@ mod harness;
 
 mod conform;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -314,6 +314,17 @@ fn pull_request_feedback_from_an_intake_older_than_pull_state_still_matches_its_
             .remove("pull_state");
         conform::conforms(&message);
     }
+}
+
+#[test]
+fn an_alive_message_matches_its_schema_with_features_and_from_a_runner_older_than_them() {
+    let file = examples().join("events/priory.runner.alive.json");
+    let old: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+    assert!(old["data"].get("features").is_none());
+    conform::conforms(&old);
+    let mut new = old.clone();
+    new["data"]["features"] = json!(["wants"]);
+    conform::conforms(&new);
 }
 
 /// One `` ### `<type>` `` entry of `events.md`.

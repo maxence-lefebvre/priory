@@ -116,6 +116,20 @@ pub(crate) fn disk_floor(room: &Room) -> f64 {
     (room.disk_total as f64 * (1.0 - SHARE)).min(DISK)
 }
 
+/// The room past the floors once `promised` is taken: free memory and disk in whole GB, rounded
+/// down, the 1-minute load and the load ceiling, each to a tenth.
+pub(crate) fn left(room: &Room, share: &Share, promised: Need) -> (u64, u64, f64, f64) {
+    let memory = room.memory_free.saturating_sub(promised.memory) as f64 - keep(room, share);
+    let disk = room.disk_free.saturating_sub(promised.disk) as f64 - disk_floor(room);
+    let tenth = |value: f64| (value * 10.0).round() / 10.0;
+    (
+        (memory / GB).max(0.0) as u64,
+        (disk / GB).max(0.0) as u64,
+        tenth(room.load),
+        tenth(room.cpus as f64 * share.cpu),
+    )
+}
+
 /// The resource a run waits for, how much of it is missing, and the task's reason.
 pub(crate) struct Short {
     pub resource: &'static str,

@@ -1549,6 +1549,60 @@ pub struct RunnerAlive {
     /// runner's jam when it is false. Absent means unknown: an older runner sends none.
     #[serde(default)]
     pub jam: Option<bool>,
+    /// What the runner's build knows beyond the older ones, such as a message type it reads.
+    /// Absent means none: an older runner sends no list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
+}
+
+/// A runner says it can start one more task now, with what it cannot start. It sends a new want 2
+/// minutes after its last while its checks still pass. A reader keeps only each runner's newest
+/// want, and only while it is less than 2 minutes old in log time. Subject: the runner.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunnerWanted {
+    /// The runner that has room, named by its runner file.
+    pub runner: String,
+    /// The want's id, a UUID.
+    pub want: String,
+    /// Its room past its floors.
+    pub room: WantedRoom,
+    /// What it cannot start now.
+    pub full: WantedFull,
+    /// The repositories it has a clone of, as `owner/name`.
+    pub clones: Vec<String>,
+}
+
+/// A want's room, rounded to a GB and a tenth of the load.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WantedRoom {
+    /// Free memory past its floor, in GB.
+    pub memory_gb: u64,
+    /// Free disk past its floor, in GB.
+    pub disk_gb: u64,
+    /// The 1-minute load.
+    pub load: f64,
+    /// The load it keeps under.
+    pub ceiling: f64,
+}
+
+/// The lanes, triggers and batches a want's runner cannot start a task of now.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WantedFull {
+    /// The lanes at their `max_running`.
+    pub lanes: Vec<String>,
+    /// The triggers at their `max_running`.
+    pub triggers: Vec<String>,
+    /// The lanes at the review limit.
+    pub review_lanes: Vec<String>,
+    /// The batches at the review limit.
+    pub review_batches: Vec<i64>,
+    /// The lanes at a spend cap.
+    pub spend_lanes: Vec<String>,
+    /// The triggers at a spend cap.
+    pub spend_triggers: Vec<String>,
 }
 
 /// A runner lists what its intake would watch: its open waits, holds, subscriptions and task

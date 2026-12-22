@@ -839,6 +839,29 @@ pub(crate) fn waits(
     Ok(None)
 }
 
+/// The scope of each day or week cap whose spend reached its limit now.
+pub(crate) fn at_cap(db: &Connection, book: &Book) -> rusqlite::Result<Vec<Scope>> {
+    let reached: Vec<String> = db
+        .prepare("SELECT cap FROM spend_reached")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    if reached.is_empty() {
+        return Ok(Vec::new());
+    }
+    let now = db.query_row(&format!("SELECT {NOW}"), [], |row| row.get::<_, String>(0))?;
+    let mut scopes = Vec::new();
+    for cap in book
+        .caps
+        .iter()
+        .filter(|cap| cap.period != Period::Task && reached.contains(&cap.id()))
+    {
+        if spent_in(db, book, cap, &now)? >= cap.usd {
+            scopes.push(cap.scope.clone());
+        }
+    }
+    Ok(scopes)
+}
+
 /// Each day or week cap reached: its id, its desk line, and the start and the period part of the
 /// reason that `waits` stores for a task it holds. The reason's spend grows, so it is left out.
 pub(crate) fn reached_waits(db: &Connection) -> rusqlite::Result<Vec<[String; 4]>> {

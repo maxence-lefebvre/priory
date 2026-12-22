@@ -67,6 +67,8 @@ pub const RUN_POSTED: &str = "priory.run.posted";
 pub const PR_MERGED: &str = "priory.pr.merged";
 /// A runner renews its lease.
 pub const RUNNER_ALIVE: &str = "priory.runner.alive";
+/// A runner says it can start one more task now.
+pub const RUNNER_WANTED: &str = "priory.runner.wanted";
 /// A runner lists the waits, holds, subscriptions and task branches its intake would watch.
 pub const WATCH_POSTED: &str = "priory.watch.posted";
 /// The diocese's view daemon says the log is up, so a lease does not run across a gap in it.
@@ -351,6 +353,7 @@ pub fn output() -> Output {
             RUN_POSTED,
             PR_MERGED,
             RUNNER_ALIVE,
+            RUNNER_WANTED,
             WATCH_POSTED,
             DIOCESE_ALIVE,
             ASK_ANSWERED,

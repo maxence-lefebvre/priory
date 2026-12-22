@@ -26,6 +26,7 @@ mod posts;
 pub(crate) mod reports;
 mod settled;
 pub(crate) mod stories;
+pub mod wants;
 
 pub(crate) use posts::{remote_runs, remote_tasks_in};
 
@@ -110,6 +111,10 @@ pub(crate) fn view(
     viewer: &str,
     trace: &Trace,
 ) -> Result<(), Error> {
+    // A view-only machine places no task, so a want would only cost it a write.
+    if message.kind == intake::RUNNER_WANTED {
+        return Ok(());
+    }
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     if message.kind == intake::WATCH_POSTED {
         posted(&tx, message, trace)?;
@@ -207,6 +212,7 @@ pub(crate) fn handle(
         ALIVE => {
             silence(tx, message.time)?;
             renew(tx, text("runner"), message.time)?;
+            wants::features(tx, text("runner"), &message.data)?;
             match trace.runner.as_deref() {
                 // A view-only machine has no alive message of its own, and takes nothing.
                 None => {

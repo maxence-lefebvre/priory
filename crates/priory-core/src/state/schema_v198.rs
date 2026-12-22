@@ -226,3 +226,18 @@ pub(super) const SCHEMA_209: &str = "CREATE TABLE IF NOT EXISTS ask_reviews (
 );
 PRAGMA user_version = 209;
 ";
+
+// Each runner's features from its newest alive message, and its newest want, for `priory runners`.
+// One row per runner, which each newer message replaces.
+pub(super) const SCHEMA_210: &str = "CREATE TABLE IF NOT EXISTS runner_features (
+  runner   TEXT PRIMARY KEY,
+  features TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS runner_wants (
+  runner TEXT PRIMARY KEY,
+  want   TEXT NOT NULL,
+  time   TEXT NOT NULL,
+  data   TEXT NOT NULL
+);
+PRAGMA user_version = 210;
+";

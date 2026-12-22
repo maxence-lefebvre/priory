@@ -600,6 +600,45 @@ on the old runner, so on the new runner a hold left with no other condition wait
 whose task ended, a runner without a runner file, and a lead or consult task, which stays on the
 runner of the ask or consult it answers.
 
+## Room on the log
+
+Each runner measures its room on its own machine, so another runner cannot tell whether it has
+room. A runner says so on the log with
+[`priory.runner.wanted`](../reference/events.md#prioryrunnerwanted), a want. The
+[runner moves design](../design/runner-moves.md) uses wants to move waiting tasks and place picks.
+Nothing answers a want yet.
+
+A runner sends a want when it could start one more task now. Its queue's last pass started
+nothing, no queued task waits for room, and no pause, usage cap or factory spend cap holds. Its
+machine also has room for an agent's default `memory` (see [room.md](room.md)). The want carries
+its free memory and disk past its floors in whole GB, its load and load ceiling to a tenth, and the
+lanes, triggers and batches it cannot start: those at `max_running`, at the review limit or rollout
+window, or at a spend cap. It also names the repositories it has a clone of. While the checks still
+pass, it sends the next want 2 minutes after the last. A runner that is full, paused or stopping
+sends none, and neither does a factory of one runner file.
+
+Every other runner keeps only each runner's newest want, in one row that each later want replaces.
+It writes no inbox row for a want, and no want reaches a task, a trigger or an agent. A view-only
+machine drops wants. A build older than wants records each one as an `ignored` inbox row, which
+its prune never deletes.
+
+A want counts while it is less than 2 minutes old in log time, which is the newest alive message
+this machine read. An older want, or none, reads as no room: a silent runner never reads as one
+with room. On herdr-bus, a want keeps its sender's time, so clock skew only lengthens or shortens
+its life.
+
+An alive message may name `features`, what its build knows beyond older builds. None is named yet,
+and a message without the list names none.
+
+`priory runners` shows each runner's last alive message, its features, its room from its newest
+want, and the want's age, in tab-separated columns:
+
+```text
+runner  alive  features  room  full
+desktop  0s ago  -  21 GB memory, 140 GB disk, load 3.2 under 19.8; want 60s old  lanes owner/name
+laptop  30s ago  -  no room: its want is 4m old  -
+```
+
 ## Limits
 
 - On herdr-bus, the runners share the log as one file. On Postgres (see
@@ -608,7 +647,8 @@ runner of the ask or consult it answers.
 - A task that moves starts over at its workflow's start. Its old worktree, branch and sessions stay
   on the old runner.
 - Each ask change, each report revision and each runner's alive message, one a minute, adds a
-  message to `factory.intake`.
+  message to `factory.intake`. A runner with room adds a want every 2 minutes, so it sends 90
+  heartbeat messages an hour and a full one 60.
 - Snoozes stay on their machine: another runner's ask cannot be snoozed here.
 - When tasks on two runners own one pull request and one of them ends, the other runner's posting
   still lists it, and the first runner can claim a comment's request and start a new task.
