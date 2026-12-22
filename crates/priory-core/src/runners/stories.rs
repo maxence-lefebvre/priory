@@ -79,7 +79,7 @@ pub(super) fn tasks(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Res
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (id, said) in changed {
-        let Some(task) = crate::listing::task(tx, id)? else {
+        let Some(task) = crate::listing::posted(tx, id)? else {
             continue;
         };
         let key = task["key"].as_str().unwrap_or_default().to_owned();

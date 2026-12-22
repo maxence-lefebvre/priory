@@ -226,3 +226,8 @@ pub(super) const SCHEMA_209: &str = "CREATE TABLE IF NOT EXISTS ask_reviews (
 );
 PRAGMA user_version = 209;
 ";
+
+// A task's results by task, which each tick's task posts read for every claim.
+pub(super) const SCHEMA_210: &str = "CREATE INDEX IF NOT EXISTS results_by_task ON results (task);
+PRAGMA user_version = 210;
+";
