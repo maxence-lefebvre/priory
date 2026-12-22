@@ -501,6 +501,20 @@ fn a_pull_request_that_names_a_longer_id_leaves_the_item_pickable() {
     setup.until_keys(|keys| keys == ["linear:ENG-6"]);
 }
 
+#[test]
+fn a_pull_request_that_only_mentions_the_issue_leaves_it_pickable() {
+    let mut setup = Setup::pooled("pool-mention");
+    setup.calls(&[result("passed")]);
+    let pull = r#"[{"number":13,"url":"https://github.com/owner/repo/pull/13","title":"Fix ENG-5",
+        "body":"Closes ENG-5.\n\nNot working yet: opening a model (ENG-6)","headRefName":"fix/eng-5"}]"#;
+    fs::write(setup.dir.join("fake/searched"), pull).unwrap();
+    fs::write(setup.dir.join("fake/branches"), pull).unwrap();
+    setup.enter("ENG-6", &["zone:yellow"], json!({}));
+    setup.start();
+
+    setup.until_keys(|keys| keys == ["linear:ENG-6"]);
+}
+
 /// Gives runner `setup` the backlog trigger and a pool that `pinned` fills and picks.
 fn pinned_pool(setup: &Setup, pinned: &str) {
     let keep_busy = format!("{KEEP_BUSY}runner = \"{pinned}\"\n");

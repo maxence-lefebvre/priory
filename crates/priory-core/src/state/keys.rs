@@ -270,20 +270,8 @@ pub fn ended(db: &Connection, key: &str) -> rusqlite::Result<u64> {
     )
 }
 
-/// The resource and the agent's last prompt of each open wait that the intake polls for, then the
-/// pull request or Linear issue and creation time of each unmet merge condition and each issue
-/// condition of an open hold, met or not, then each subscription of a task that has not failed or
-/// been dropped, nor been done for 7 days, and the own key of the newest task on a key that failed or
-/// was dropped, then the branch of each
-/// active task, or of a task done in the last 10 minutes whose branch no event named yet, so the
-/// intake sees a pull request its worker opened itself, then each pull request whose close ended a
-/// subscription of a task still active or done for under 8 days, then each Linear issue a pool
-/// holds, from its entry on. Each comes with its rank: 0 for an open wait or hold, 1 for an active
-/// task, 2 for one that ended or a pool item, 3 for a closed pull request, whose feedback the intake
-/// reads.
-pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
-    db.prepare(
-        "SELECT resource, since, rank FROM (
+/// The query of `watched`.
+const WATCHED: &str = "SELECT resource, since, rank FROM (
            SELECT 0 AS source, waits.id, waits.resource, coalesce(waits.since, waits.created) AS since,
              0 AS rank
            FROM waits
@@ -317,7 +305,8 @@ pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
            AND NOT (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) >= ?1 + 1)
            AND EXISTS (SELECT 1 FROM inbox WHERE type = 'github.pull_request.closed'
              AND 'github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request')
-               = closed_subscriptions.resource)
+               -- The `+` drops the column's text affinity, which would keep `inbox_closed_pulls` unused.
+               = +closed_subscriptions.resource)
            UNION ALL
            -- A Linear pool item, whose label edits change the zone the picker reads.
            SELECT 5, pool_items.rowid, pool_items.key, pool_items.entered, 2 FROM pool_items
@@ -330,12 +319,25 @@ pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
              OR (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) < 10.0 / 1440
                AND NOT EXISTS (SELECT 1 FROM inbox WHERE inbox.outcome != 'outsider' AND owns.resource =
                  'github:' || json_extract(inbox.data, '$.repo') || '@' || json_extract(inbox.data, '$.head_branch'))))
-         ) WHERE since IS NOT NULL ORDER BY source, id",
-    )?
-    .query_map([CLOSED_FEEDBACK_DAYS], |row| {
-        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-    })?
-    .collect()
+         ) WHERE since IS NOT NULL ORDER BY source, id";
+
+/// The resource and the agent's last prompt of each open wait that the intake polls for, then the
+/// pull request or Linear issue and creation time of each unmet merge condition and each issue
+/// condition of an open hold, met or not, then each subscription of a task that has not failed or
+/// been dropped, nor been done for 7 days, and the own key of the newest task on a key that failed or
+/// was dropped, then the branch of each
+/// active task, or of a task done in the last 10 minutes whose branch no event named yet, so the
+/// intake sees a pull request its worker opened itself, then each pull request whose close ended a
+/// subscription of a task still active or done for under 8 days, then each Linear issue a pool
+/// holds, from its entry on. Each comes with its rank: 0 for an open wait or hold, 1 for an active
+/// task, 2 for one that ended or a pool item, 3 for a closed pull request, whose feedback the intake
+/// reads.
+pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
+    db.prepare(WATCHED)?
+        .query_map([CLOSED_FEEDBACK_DAYS], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?
+        .collect()
 }
 
 /// The merged pull requests of a task, the pull request's repository, number, head and base branch,
@@ -530,4 +532,22 @@ pub fn any_owner(
         params![resource, branch],
         |row| row.get(0),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_watched_closed_pull_requests_are_looked_up_by_the_closed_pulls_index() {
+        let db = memory();
+
+        let plan = query_plan(&db, WATCHED);
+
+        assert!(
+            plan.contains("INDEX inbox_closed_pulls"),
+            "without it each pass builds an index over the inbox:\n{plan}"
+        );
+        assert!(!plan.contains("AUTOMATIC"), "{plan}");
+    }
 }
