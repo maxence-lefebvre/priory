@@ -326,7 +326,7 @@ fn a_request_of_a_workflow_with_an_active_task_joins_it_while_another_workflow_h
     assert_eq!(desktop.tasks().len(), 2, "{:?}", desktop.tasks());
 }
 
-/// A factory of one runner whose trigger requested `implement` about `ENG-7` while the `groom`
+/// A factory with no runners configured whose trigger requested `implement` about `ENG-7` while the `groom`
 /// task `cli:groom-7` held it, then whose groom task ended `state`.
 fn skipped_then_ended(test: &str, state: &str) -> (Machine, Message) {
     let desktop = Machine::new(test, "desktop", &[], None);
@@ -360,7 +360,11 @@ fn a_skipped_trigger_request_runs_once_its_holder_fails_or_is_dropped() {
     for state in ["failed", "dropped"] {
         let (desktop, trigger) = skipped_then_ended(&format!("reoffered-{state}"), state);
 
-        assert_eq!(desktop.outcome(&trigger.id.to_string()).0, "created");
+        assert_eq!(
+            desktop.outcome(&trigger.id.to_string()),
+            ("created".to_owned(), "-".to_owned()),
+            "{state}"
+        );
         let implement: Vec<_> = desktop
             .tasks()
             .into_iter()

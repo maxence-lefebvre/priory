@@ -175,8 +175,8 @@ pub fn standing(
 
 /// The active task of a workflow other than `workflow`, under a key other than `key`, about any of
 /// `subjects`. A key with a claim stands as its claim's hold says, on every runner alike, its own
-/// runner too, so all read one log order and agree; a key with no claim, as in a factory of one
-/// runner, as its task here says.
+/// runner too, so all read one log order and agree; a key with no claim, as in a factory with no
+/// runners, as its task here says.
 fn holder(
     db: &Connection,
     key: &str,
@@ -417,6 +417,8 @@ pub(crate) fn reoffer_here(
 ) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let mut kill = Vec::new();
     for id in requests {
+        // `record` keeps a row's reason, so the `skipped:` one would outlive the route.
+        tx.execute("UPDATE inbox SET reason = NULL WHERE id = ?1", [id])?;
         if let Some(stored) = crate::runners::stored(tx, id)? {
             kill.extend(crate::state::route_in(tx, &stored, trace, counter)?);
         }
