@@ -3629,6 +3629,12 @@ fn request(args: Vec<String>) -> ExitCode {
     let Some(factory) = load(&dir) else {
         return ExitCode::FAILURE;
     };
+    // A run starts without the log's connection string, so its daemon publishes for it.
+    if factory.log().url_unset()
+        && let Some(marker) = priory_runtime::peer::run_marker()
+    {
+        return request_from_run(&factory, &request, &marker);
+    }
     if let Err(error) = related(request.relates()) {
         eprintln!("priory request: {error}");
         return ExitCode::FAILURE;
@@ -3654,24 +3660,58 @@ fn request(args: Vec<String>) -> ExitCode {
     }
 }
 
-/// Why the request `about` starts nothing: an active task of another workflow holds one of its
-/// subjects, on this runner or another, and no active task or claim of its own workflow joins it,
-/// as the daemon decides. A state file that is missing, of another schema or held by an upgrade
-/// lets it through untouched, and the daemon decides.
-fn held_elsewhere(about: &request::About) -> Option<String> {
-    if about.alongside || about.subjects.is_empty() {
-        return None;
-    }
-    let db = state::current()?;
-    let standing =
-        priory_core::subjects::standing(&db, &about.key, &about.subjects, &about.workflow, false);
-    let Ok(priory_core::subjects::Standing::Held(holder)) = standing else {
-        return None;
+/// `priory request` inside a run whose log needs the connection string the run lacks: the daemon
+/// checks it and publishes it on the run's task's behalf, for `factory`'s folder only.
+fn request_from_run(
+    factory: &factory::Factory,
+    request: &request::Request,
+    marker: &str,
+) -> ExitCode {
+    let folder = factory
+        .dir
+        .canonicalize()
+        .unwrap_or_else(|_| factory.dir.clone());
+    let line = json!({
+        "request": request,
+        "run": marker,
+        "factory": folder,
+        "person": std::env::var("USER").ok(),
+    });
+    let replied = runtime::call_for_run(&runtime::home(), &line.to_string(), runtime::REPLY)
+        .map_err(|error| {
+            format!(
+                "[log] backend = \"postgres\" reads its connection string from ${}, which is not set, and the daemon did not take the request: {error}",
+                factory.log().url_env()
+            )
+        })
+        .and_then(|reply| {
+            serde_json::from_str::<Result<String, String>>(&reply)
+                .map_err(|_| format!("the daemon answered {reply}"))?
+        })
+        .and_then(|reply| {
+            serde_json::from_str::<Value>(&reply).map_err(|_| format!("the daemon answered {reply}"))
+        });
+    let reply = match replied {
+        Ok(reply) => reply,
+        Err(error) => {
+            eprintln!("priory request: {error}");
+            return ExitCode::FAILURE;
+        }
     };
-    Some(format!(
-        "{} is held by {holder}, so nothing was requested; pass --alongside to start the {} task too",
-        holder.subject, about.workflow
-    ))
+    for (field, prefix) in [("warning", "warning: "), ("held", "")] {
+        if let Some(text) = reply[field].as_str() {
+            eprintln!("priory request: {prefix}{text}");
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// Why the request `about` starts nothing, as the daemon decides. A state file that is missing, of
+/// another schema or held by an upgrade lets it through untouched, and the daemon decides.
+fn held_elsewhere(about: &request::About) -> Option<String> {
+    priory_core::subjects::held_elsewhere(&state::current()?, about)
+        .ok()
+        .flatten()
 }
 
 /// `priory trigger try [DIR] NAME` polls trigger `NAME` once and requests one staged task from the
