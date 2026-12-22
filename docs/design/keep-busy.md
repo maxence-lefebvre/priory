@@ -263,7 +263,9 @@ then age.
 Before it requests a task, the picker skips an item when:
 
 - an active task has the item's key, or subscribes to it through a wait;
-- an open pull request in the pool's repository names the issue key in its title, branch or body;
+- an open pull request in the pool's repository covers the issue: its title or branch names the
+  issue key, or its body closes it with a closing keyword, such as `Fixes ENG-6`. A body that only
+  mentions the key, such as a list of follow-ups, does not cover it;
 - a task with the item's key ended `failed` within the pool's `cooldown`, 7 days by default, so a
   failing item does not loop;
 - a person dropped a task with the item's key, until a person unskips the item or its zone

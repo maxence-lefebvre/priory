@@ -181,8 +181,8 @@ pub fn revision(dir: &Path) -> Option<String> {
         .filter(|commit| !commit.is_empty())
 }
 
-/// The URL of an open pull request of `repo` whose title, body or branch names `term` as
-/// `names_id` reads it, if one does. GitHub's search for the quoted term finds the candidates by
+/// The URL of an open pull request of `repo` that covers issue `term` as `covers` reads it, if one
+/// does. GitHub's search for the quoted term finds the candidates by
 /// title and body, since it splits a bare `ENG-6` into `ENG` and `6`; the branches come from the
 /// 200 newest open ones. Both reads share the daemon loop's timeout.
 pub fn pull_request_naming(repo: &str, term: &str) -> Result<Option<String>, String> {
@@ -203,11 +203,8 @@ fn naming(repo: &str, term: &str) -> Result<Option<String>, String> {
         None => format!("{repo}#{}", pull["number"]),
     };
     let named = |pull: &&serde_json::Value| {
-        ["title", "body", "headRefName"].iter().any(|field| {
-            pull[field]
-                .as_str()
-                .is_some_and(|text| names_id(text, term))
-        })
+        let field = |name: &str| pull[name].as_str().unwrap_or_default();
+        covers(field("title"), field("body"), field("headRefName"), term)
     };
     let fields = "number,url,title,body,headRefName";
     let phrase = format!("\"{term}\"");
@@ -217,6 +214,40 @@ fn naming(repo: &str, term: &str) -> Result<Option<String>, String> {
     }
     let branches = list(&["--json", "number,url,headRefName", "--limit", "200"])?;
     Ok(branches.iter().find(named).map(url))
+}
+
+/// GitHub's closing keywords and Linear's, which adds the `-ing` forms and `complete`.
+const CLOSING: [&str; 16] = [
+    "close",
+    "closes",
+    "closed",
+    "closing",
+    "fix",
+    "fixes",
+    "fixed",
+    "fixing",
+    "resolve",
+    "resolves",
+    "resolved",
+    "resolving",
+    "complete",
+    "completes",
+    "completed",
+    "completing",
+];
+
+/// Whether a pull request with `title`, `body` and head `branch` covers issue `id`: its title or
+/// branch names it, or its body closes it, as in `Fixes ENG-6` or `Closes:
+/// https://linear.app/team/issue/ENG-6/login`. A body that only mentions it does not cover it.
+pub(super) fn covers(title: &str, body: &str, branch: &str, id: &str) -> bool {
+    let words: Vec<&str> = body.split_whitespace().collect();
+    let closes = words.windows(2).any(|pair| {
+        let keyword = pair[0]
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase();
+        CLOSING.contains(&keyword.as_str()) && names_id(pair[1], id)
+    });
+    names_id(title, id) || names_id(branch, id) || closes
 }
 
 /// Whether `text` names `id`, ignoring case: an occurrence with the start, the end or a character

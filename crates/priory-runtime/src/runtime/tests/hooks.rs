@@ -23,6 +23,49 @@ fn an_id_is_named_only_where_it_stands_alone() {
 }
 
 #[test]
+fn a_pull_request_covers_an_issue_by_title_branch_or_a_closing_keyword() {
+    assert!(covers("Fix ENG-6 login", "", "", "ENG-6"));
+    assert!(covers("Login", "", "max/eng-6-login", "ENG-6"));
+    for (body, covered) in [
+        ("Not working yet: opening a model (ENG-6)", false),
+        (
+            "Fixes ENG-5.\n\nFollow-ups:\n- ENG-6: opening a model",
+            false,
+        ),
+        ("Refs ENG-6", false),
+        ("Fixes: ENG-6", true),
+        ("- **Closes** ENG-6.", true),
+        ("Resolves https://linear.app/team/issue/ENG-6/login", true),
+        ("Fixes ENG-60", false),
+        ("prefixes ENG-6", false),
+        ("Fixes\nENG-6", true),
+    ] {
+        assert_eq!(covers("Login", body, "login", "ENG-6"), covered, "{body:?}");
+    }
+    for keyword in [
+        "close",
+        "closes",
+        "closed",
+        "closing",
+        "fix",
+        "fixes",
+        "fixed",
+        "fixing",
+        "resolve",
+        "resolves",
+        "resolved",
+        "resolving",
+        "complete",
+        "completes",
+        "completed",
+        "completing",
+    ] {
+        let body = format!("Some work.\n\n{keyword} eng-6");
+        assert!(covers("Login", &body, "login", "ENG-6"), "{keyword}");
+    }
+}
+
+#[test]
 fn a_line_over_the_cap_is_dropped_and_the_socket_still_answers() {
     let home = std::env::temp_dir().join(format!("priory-line-cap-{}", std::process::id()));
     let _ = fs::remove_dir_all(&home);

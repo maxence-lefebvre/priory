@@ -372,11 +372,17 @@ when:
   [runners.md](runners.md#giving-a-task-to-another-runner)). A claim of the item's own key needs no
   skip: the pick goes to the claim's runner, which joins it to its task in any workflow (see
   [runners.md](runners.md#claims));
-- an open pull request names the issue in its title, body or branch. Before each pick, the picker
-  runs `gh pr list --search` on the quoted id, and when no hit names the id, reads the branches of
-  the 200 newest open pull requests. It re-checks each search hit against its title, body and
-  branch, since the search also returns near matches. The id must stand alone, ignoring case:
-  `ENG-6` is named by `fix/eng-6-login`, not by `eng-60`. A found
+- an open pull request covers the issue: its title or branch names the id, or its body closes it.
+  A body closes it with a closing keyword, an optional colon, then the id or a link that ends in
+  it: `Fixes ENG-6`, `Closes: https://linear.app/team/issue/ENG-6/login`. The keywords are
+  GitHub's close, closes, closed, fix, fixes, fixed, resolve, resolves and resolved, and Linear's
+  closing, fixing, resolving, complete, completes, completed and completing, ignoring case. A body
+  that only mentions the id, such as `Follow-ups: ENG-6` or `Refs ENG-6`, does not cover it, so
+  the picker still takes the issue. Before each pick, the picker runs `gh pr list --search` on the
+  quoted id, and when no hit covers the issue, reads the branches of the 200 newest open pull
+  requests. It re-checks each search hit against its title, body and branch, since the search also
+  returns near matches. The id must stand alone, ignoring case: `ENG-6` is named by
+  `fix/eng-6-login`, not by `eng-60`. A found
   pull request keeps the item out for an hour, and a failed look ends the walk and keeps the item
   out for an hour;
 - a person's claim holds its key: `a person holds linear:ENG-7 until <time>` (see [A person's
