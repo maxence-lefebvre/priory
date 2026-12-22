@@ -28,7 +28,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_186, SCHEMA_187, SCHEMA_188, SCHEMA_189, SCHEMA_190, SCHEMA_191, SCHEMA_192, SCHEMA_193,
     SCHEMA_194, SCHEMA_195, SCHEMA_196, SCHEMA_197, SCHEMA_198, SCHEMA_199, SCHEMA_200, SCHEMA_201,
     SCHEMA_202, SCHEMA_203, SCHEMA_204, SCHEMA_205, SCHEMA_206, SCHEMA_207, SCHEMA_208, SCHEMA_209,
-    SCHEMA_210,
+    SCHEMA_210, SCHEMA_211,
 ];
 
 /// What a migration does to the releases before it.
@@ -236,6 +236,8 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // as before.
     Kind::Additive,
     // 210 only adds `result_links` and `ask_links`: a release before it shows no links, as before.
+    Kind::Additive,
+    // 211 only adds the indexes `results_by_task` and `tasks_by_key`.
     Kind::Additive,
 ];
 
