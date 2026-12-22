@@ -46,7 +46,8 @@ with React left out, that growth breaks down as follows.
 | `@dnd-kit/react` with its sortable entry | 115,976 B | 36,718 B |
 
 So `@dnd-kit/react` alone is half the prototype's growth. The controls and sheets cost about
-40.5 KB gzipped, or 31,599 B plus 8,946 B for `tailwind-merge`.
+40.5 KB gzipped, or 31,599 B plus 8,946 B for `tailwind-merge`. The maintainer approved
+`@dnd-kit/react` at its 36,718 B for the abbot rail (slice 0).
 
 ## 1. One place for the theme tokens
 
@@ -175,13 +176,15 @@ Two rules need care in that move:
   element `border-style: solid` and a border color, and slice 1 leaves preflight out. So the `*`
   reset in `@layer base` adds `border: 0 solid var(--line)`, and a `tw:border` then draws a
   `--line` edge. Inputs set `--control-line` through `tw:border-input`.
-- **The focus ring.** The `:focus-visible` rule at line 22, a 2 px `--action-text` outline with
-  a 2 px offset, stays outside any layer, so no utility can remove DESIGN.md's focus ring. The copied
-  components also lose `outline-none`, `focus-visible:ring-*` and `ring-ring/50`, which would
-  otherwise draw a second, fainter ring. The generator's check fails on those classes in
-  `components/ui/`. The move must change nothing on screen: slice 1 takes the 390 px and 1280 px
-screenshots of every demo page, in Graphite light and dark, before and after the move, and they
-must match pixel for pixel.
+- **The focus ring.** The `:focus-visible` rule at line 22, which draws DESIGN.md's 2 px
+  `--action-text` outline, stays outside any layer, so no utility can remove the focus ring. The
+  copied components also lose `outline-none`, `focus-visible:ring-*` and `ring-ring/50`, which
+  would otherwise draw a second, fainter ring. The generator's check fails on those classes in
+  `components/ui/`.
+
+The move must change nothing on screen: slice 1 takes the 390 px and 1280 px screenshots of every
+demo page, in Graphite light and dark, before and after the move, and they must match pixel for
+pixel.
 
 `adapters/github/frame.css` has the same kind of rules: the `*` reset at line 6 and the `button`,
 `textarea` and `input` rules at lines 9 to 11. It moves them into `@layer base` in the slice that
@@ -220,11 +223,11 @@ other token stays stock.
 | `--tile-danger` | dark | red-400 `oklch(0.704 0.191 22.216)` | red-700 `oklch(0.505 0.213 27.518)` | `--on-tile` (white) on it, the danger button | 2.76:1 | 6.13:1 | 4.5:1 |
 | `--term-blue` | both | blue-700 `oklch(0.488 0.243 264.376)` | blue-400 `oklch(0.707 0.165 254.624)` | on `--term-bg`, light and dark | 2.96:1 | 7.65:1 | 4.5:1 |
 
-With these values, Slate fails 0 of 68 pairs in light and dark, and the four added pairs pass.
-The check reused the prototype's contrast code unchanged: it parses `oklch()`, composites alpha
-over the ground, and computes the WCAG 2 ratio for DESIGN.md's pairs. The Slate slice adds the same check for every theme to
-`web:check`, with the four added pairs for Slate, so a later change to any theme fails the build
-when a pair drops below its minimum.
+With these values, Slate fails 0 of 68 pairs in light and dark, and the four added pairs pass. The
+check reused the prototype's contrast code unchanged: it parses `oklch()`, composites alpha over the
+ground, and computes the WCAG 2 ratio for DESIGN.md's pairs. The Slate slice adds the same check for
+every theme to `web:check`, with the four added pairs for Slate, so a later change to any theme
+fails the build when a pair drops below its minimum.
 
 Three notes on the choices:
 
@@ -367,16 +370,82 @@ file does today.
 
 | # | Slice | Packages it adds | `app.js` gzip growth, at most | CSS gzip growth, at most |
 | --- | --- | --- | --- | --- |
+| 0 | The abbot rail on dnd-kit | `@dnd-kit/react` | 37,000 B, the package less the hand-written drag it deletes | 1,000 B for dnd-kit's copied rules |
 | 1 | Tooling and the generated variables | `tailwindcss`, `@tailwindcss/cli` (dev) | 0 B | 4,000 B for `dist/tw.css` and `shadcn.css` |
 | 2 | Slate as a theme | none | 500 B | 1,800 B for `themes.css` |
 | 3.1 | Leaf controls: Settings | `radix-ui`, `class-variance-authority`, `clsx`, `tailwind-merge` | 22,000 B | 3,000 B |
 | 3.2 to 3.8 | Leaf controls: the seven later pull requests | none | 2,000 B each, 14,000 B in all | 1,500 B each, less as `app.css` shrinks |
 | 4 | Every modal sheet on Dialog and Drawer | `vaul` | 21,000 B | 3,000 B, with vaul's copied rules |
 
-All slices together add at most 57,500 B: 214,026 B gzipped today becomes at most 271,526 B, and
-the ceiling is 275,000 B. In raw bytes, the packages add about 134,700 B, so `BUDGET` in
-`build.mjs` rises from 668 KiB to about 830 KiB over the slices. The prototype grew 76 KB, and
-36.7 KB of that was `@dnd-kit/react`, which no slice adds.
+All slices together add at most 94,500 B: 214,026 B gzipped today becomes at most 308,526 B, and
+the ceiling is 312,000 B. In raw bytes, the packages add about 250,700 B, of which 115,976 B is
+`@dnd-kit/react`, so `BUDGET` in `build.mjs` rises from 668 KiB to about 945 KiB over the slices.
+The prototype grew 76,197 B with nearly the same packages: it had the `cn` helper and
+`lucide-react` in place of `clsx` and `tailwind-merge`.
+
+Slice 0 needs no shadcn code and no Tailwind, so it ships alone and can go first. Slices 1 to 4
+then follow in order.
+
+### Slice 0: the abbot rail on dnd-kit
+
+The maintainer asked for `@dnd-kit/react` because the rail's drag does not feel smooth, and
+approved it at 36,718 B gzipped. The slice moves the rail in `RailAbbots.jsx` onto its sortable
+preset, `useSortable` inside a `DragDropProvider`, and deletes the hand-written drag: the press
+timer, the pointer capture, the `touchmove` guard, the drop slot math at the top of
+`RailAbbots.jsx`, `pressPhase` and `SLOP` in `abbots.js`, and the `.lifted`, `.drop-before` and
+`.drop-after` rules in `app.css`. `moveId`, `movedLine` and `stepOf` stay, since the keyboard
+reordering and its announcement use them. The order still saves through
+`useSaveOrder`, on each drop.
+
+What it keeps:
+
+- **The 150 ms hold.** The pointer sensor takes
+  `PointerActivationConstraints.Delay({ value: 150, tolerance: 5 })` for every pointer, as the
+  rail's `HOLD` does today. A quick swipe still scrolls the rail and moves nothing.
+- **Keyboard reordering.** Alt+Up and Alt+Down still move the focused abbot and save at once,
+  through the rail's own key handler. The slice leaves dnd-kit's keyboard sensor out, so Space and
+  Enter on a rail link still open the abbot.
+
+What it adds, which the hand-written drag lacks:
+
+- **The other rows make way.** As the lifted row passes, the rows between its start and its slot
+  slide aside with `--dur-2` and `--ease-out`, and the 2 px drop line goes away. The rows it
+  passed settle with it on the drop, not only the dropped row.
+- **Touch.** dnd-kit's pointer sensor takes the touch after the hold, and its scroller scrolls
+  the rail while the lifted row nears its top or bottom edge, so a long list needs one drag.
+- **Reduced motion.** dnd-kit reads `prefers-reduced-motion` itself: under it, the sortable
+  transition and the drop animation take zero time, so every row jumps to its place, as
+  DESIGN.md's Motion table asks.
+
+The slice changes DESIGN.md's Motion row for the rail to say the other rows slide aside, and its
+Abbot panel text to drop the 2 px line. It starts from a design reviewed by a person, as every web
+view change does.
+
+**The content security policy.** dnd-kit writes two kinds of style:
+
+- It sets each dragged row's position through `element.style.setProperty`, with variables such
+  as `--dnd-translate`, and slides rows with the Web Animations API. A script that writes
+  `element.style` or calls `element.animate()` is not inline style under the policy, so
+  `style-src 'self'` lets both through.
+- Its `StyleInjector` plugin inserts a `<style>` element at the top of `<head>`, with the rules
+  its Feedback and PreventSelection plugins register: `position: fixed` and the variables on
+  `[data-dnd-dragging]`, the placeholder rules, and `user-select: none` while a drag runs. The
+  policy blocks that element. Without those rules the lifted row would not follow the pointer.
+  dnd-kit's manager always adds `StyleInjector`, so no option turns it off, and its `nonce`
+  option would need a nonce in the policy.
+
+The policy stays as it is. The slice copies the two rule sets from the pinned `@dnd-kit/dom` into
+`app.css`, under a comment that carries dnd-kit's MIT notice. Slice 0 comes before Tailwind, so
+`app.css` is where the view's own rules live then. A `pnpm patch` on `@dnd-kit/dom` turns the
+`<style>` insert into a no-op, so the console logs no blocked insert. A test compares the copied
+rules with the pinned package's own, so an upgrade cannot leave them stale. The patch is a change to
+a dependency, so it goes into the slice's pull request for the owner's approval with the package.
+
+The slice's tests in `RailAbbots.test.jsx` cover: a hold then a move reorders and saves; a quick
+swipe moves nothing; Alt+Up and Alt+Down reorder; and the moves take zero time under reduced
+motion. `scripts/demo/serve.sh` serves the real daemon with its policy, and the slice drags a row
+there with touch events at 390 px, as the prototype's touch check did, and checks the console for
+a policy error.
 
 ### Slice 1: tooling and the generated variables
 
@@ -518,43 +587,21 @@ These parts have no shadcn counterpart, or one that would draw less than they do
 - The Costs and Flows charts.
 - State tiles and the stroke icons in `Icon.jsx`, which already inline Lucide's SVGs.
 - Markdown rendering, which stays sanitized text (rule 9).
-- The abbot rail, with its own drag in `RailAbbots.jsx`: a 150 ms hold, then a move, and keyboard
-  reordering.
 
-### Where `@dnd-kit/react` would enter
-
-No slice adds it yet, and whether one should is open question 5. The maintainer asked for it
-because the abbot rail's drag does not feel smooth. Its cost is 36,718 B gzipped (115,976 B raw),
-more than every Radix primitive above together.
-
-What the hand-written drag in `RailAbbots.jsx` does today: a 150 ms hold lifts a row, the lifted
-row follows the pointer, a 2 px line marks where it will land, and on release the dropped row
-settles into its place with `--dur-2`. What it lacks in feel, against a sortable list:
-
-- **The other rows stay still while a row is dragged.** Only the 2 px line moves. The rows jump
-  to their new places at the drop, where a sortable list slides them aside as the row passes.
-- **Touch.** A hold then a move drags, but the rail does not scroll by itself when the row nears
-  its top or bottom edge, so a long list needs two drags.
-- **The drop.** Only the dropped row animates. The rows it passed do not.
-
-dnd-kit's sortable preset gives all three, with keyboard and screen reader support. Fixing them
-by hand would take, in `RailAbbots.jsx`: a `translateY` of one row height on each row between the
-lifted row's start and its slot, updated on each move; a frame loop that scrolls the rail while
-the pointer is within a row of its edge; and a settle for every moved row, as the dropped row
-has today. That is about 100 lines and their tests, with no package and well under 2 KB gzipped.
-It would also need its own design review, as any rail change does.
+The abbot rail keeps its own markup and styles. Only its drag moves to dnd-kit, in slice 0.
 
 ## 5. Bundle size
 
 | | Today | Prototype, shadcn | Ceiling after slice 4 |
 | --- | --- | --- | --- |
-| `app.js`, gzip -9 | 214,026 B | 152,241 B for three screens, +76,197 B over those screens today | 275,000 B |
-| `app.css` and `dist/tw.css`, gzip -9 | 20,453 B | 10,736 B for three screens | 34,000 B, falling as `app.css` loses each moved panel |
+| `app.js`, gzip -9 | 214,026 B | 152,241 B for three screens, +76,197 B over those screens today | 312,000 B |
+| `app.css` and `dist/tw.css`, gzip -9 | 20,453 B | 10,736 B for three screens | 35,000 B, falling as `app.css` loses each moved panel |
 | `frame.js`, raw | 274,522 B | not built | 302,080 B, the 295 KiB `BUDGET` in `adapters/github/build.mjs`, unchanged |
 | `frame.js`, gzip -9 | 85,220 B | not built | 87,000 B |
 
 `react-dom` was 206 KB minified in every prototype variant, so React itself does not change. The
-ceiling leaves about 17 KB above the weighed 40.5 KB of packages for each slice's own code. The
+ceiling leaves about 20 KB above the weighed 77.3 KB of packages, `@dnd-kit/react` included, for
+each slice's own code. `frame.js` does not draw the rail, so slice 0 does not change it. The
 extension's budget leaves 27,558 B raw today, less than `tailwind-merge` alone (29,353 B raw).
 Section 6 keeps `frame.js` under it.
 
@@ -587,8 +634,9 @@ and its frames load `vendor/structure.css`, `vendor/themes.css` and `frame.css`,
 ## 7. Dependencies to approve
 
 Read from the npm registry on 2026-12-22: each package's latest version, its license, and that
-version's release date from `npm view <package> time`. The first slice needs the two packages
-marked yes. No package is added until the owner approves it.
+version's release date from `npm view <package> time`. Slice 1, the first slice of the shadcn
+move, needs the two packages marked yes. Slice 0 needs `@dnd-kit/react`, which the maintainer
+approved. No other package is added until the owner approves it.
 
 | Package | License | Latest | Released | Slice 1 | Why |
 | --- | --- | --- | --- | --- | --- |
@@ -598,6 +646,7 @@ marked yes. No package is added until the owner approves it.
 | `class-variance-authority` | Apache-2.0 | 0.7.1 | 2024-11-26 | no, slice 3 | The variant tables in shadcn's Button, Badge and Toggle. 535 B gzipped with `clsx`. |
 | `clsx` | MIT | 2.1.1 | 2024-04-23 | no, slice 3 | Joins class names in `cn()`. |
 | `tailwind-merge` | MIT | 3.7.3 | 2026-12-01 | no, slice 3 | Lets a caller's class override a component's own class in `cn()`. 8,946 B gzipped. |
+| `@dnd-kit/react` | MIT | 0.5.4 | 2026-12-12 | no, slice 0, approved | The abbot rail's drag: rows that make way, edge scrolling on touch, and a drop that settles every moved row. 36,718 B gzipped with its sortable entry. It brings `@dnd-kit/dom`, `@dnd-kit/abstract`, `@dnd-kit/state`, `@dnd-kit/geometry` and `@dnd-kit/collision`, all MIT and 0.5.4, and `tslib` (0BSD). It needs a `pnpm patch` on `@dnd-kit/dom` that removes its style insert (slice 0). |
 | `vaul` | MIT | 1.1.2 | 2024-12-14 | no, slice 4, only if the owner allows swipe to close | The phone drawer: drag to close, and a snap that follows the keyboard. It depends on `@radix-ui/react-dialog`. It needs a `pnpm patch` that removes its style insert (section 4). |
 
 Considered and not proposed:
@@ -608,7 +657,6 @@ Considered and not proposed:
 | `lucide-react` | ISC | 1.95.0 | 2026-12-22 | `Icon.jsx` already inlines the Lucide SVGs the view uses. The copied components take their icons from `Icon.jsx`. |
 | `tw-animate-css` | MIT | 1.5.0 | 2026-12-15 | Two transitions written with DESIGN.md's motion tokens replace it. |
 | `cn` | MIT | 0.5.2 | 2026-11-02 | The prototype's merge helper. At 10,374 B gzipped it is heavier than `clsx` with `tailwind-merge`. |
-| `@dnd-kit/react` | MIT | 0.5.4 | 2026-12-12 | Open question 5: 36,718 B gzipped, against about 100 hand-written lines for the same feel. |
 | `shadcn` | MIT | 4.24.1 | 2026-12-04 | The CLI that copies components. Run it with `corepack pnpm dlx` when a slice copies a component. It is never installed. |
 
 ## Risks
@@ -641,13 +689,12 @@ Considered and not proposed:
    extension's.
 4. Should Slate draw the platform's own faces, which changes DESIGN.md's rule to ship every
    theme's `woff2` files, or take one of the eight shipped families?
-5. Should the abbot rail move to `@dnd-kit/react`, for 36,718 B gzipped, or should its own drag
-   gain sliding rows, edge scrolling and a settle for every moved row, in about 100 lines?
-6. Should DESIGN.md's gestures allow a swipe down to close a sheet on a phone? If not, slice 4
+5. Should DESIGN.md's gestures allow a swipe down to close a sheet on a phone? If not, slice 4
    drops `vaul` and uses Radix Dialog alone.
 
 ## Later slices
 
+- [ ] 0. The abbot rail on dnd-kit. Not built.
 - [ ] 1. Tooling and the generated variables. Not built.
 - [ ] 2. Slate as a theme. Not built.
 - [ ] 3. Leaf controls, one panel at a time. Not built.
