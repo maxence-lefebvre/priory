@@ -56,7 +56,7 @@ a person approved that step, unless the factory marks it autonomous with a reaso
 - The `ask` tool takes `question`, `options`, `recommendation` and `tradeoff` (`ask` in
   `crates/priory-core/src/tools/asks.rs`). It has no confidence and no reason for the recommendation
   beyond the trade-off
-  ([tools.md](../reference/tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-review-title-text-whatwaits-nextaction-command)).
+  ([tools.md](../reference/tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-review-title-text-whatwaits-nextaction-command-links)).
 - A trigger's `intervention` has two values, `plan` and `hands-off`
   (`crates/priory-factory/src/factory.rs:872`, `:1074`). Unset, every ask goes to a person
   ([triggers.md](../reference/triggers.md#intervention-and-lead)).

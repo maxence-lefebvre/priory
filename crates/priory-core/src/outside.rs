@@ -152,7 +152,12 @@ fn ask(
     if let Some(session) = &call.session {
         fields.insert("session".to_owned(), json!(session));
     }
-    let ignored = match tools::ask_outside(db, &id, &Value::Object(fields))? {
+    let ignored = match tools::ask_outside(
+        db,
+        &id,
+        &Value::Object(fields),
+        &crate::evidence::secrets(factory),
+    )? {
         Ok(ignored) => ignored,
         Err(refused) => return Ok(Err(refused)),
     };

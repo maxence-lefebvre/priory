@@ -38,6 +38,10 @@ pub(super) fn result(
         }
         Err(error) => return Ok(Err(error)),
     };
+    let links = match crate::links::check(&arguments["links"], &crate::evidence::secrets(factory)) {
+        Ok(links) => links,
+        Err(error) => return Ok(Err(error)),
+    };
     let commit = match commit.as_deref().map(full_sha).transpose() {
         Ok(commit) => commit,
         Err(error) => return Ok(Err(error)),
@@ -166,6 +170,12 @@ pub(super) fn result(
             run.id, run.task, run.step, outcome, summary, evidence, commit, reason, merge_risk
         ],
     )?;
+    if let Some(links) = crate::links::stored(&links) {
+        tx.execute(
+            "INSERT INTO result_links (run, links) VALUES (?1, ?2)",
+            params![run.id, links],
+        )?;
+    }
     crate::triage::store(tx, run.task, run.id, &triage)?;
     if let (Some(confidence), Some(rationale)) = (confidence, &rationale) {
         tx.execute(
