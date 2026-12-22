@@ -2647,6 +2647,12 @@ fn check_review_request(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) 
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     };
+    if value.teams.as_deref() == Some(&[]) {
+        report(
+            "teams",
+            "`teams` is empty: list an `org/team`, or leave `teams` out for the reviewer's own requests",
+        );
+    }
     for team in value.teams.iter().flatten() {
         if !team
             .split_once('/')
@@ -2679,10 +2685,15 @@ fn check_review_request(trigger: &Loaded<Trigger>, problems: &mut Vec<Problem>) 
         ("key", value.key.is_some()),
     ] {
         if set {
+            let hint = if field == "repo" {
+                "; list repositories in `repos` to start tasks only there"
+            } else {
+                ""
+            };
             report(
                 field,
                 &format!(
-                    "a `pull_request.review_requested` trigger takes no `{field}`: its tasks work in the pull request's repository, keyed by it and the reviewer"
+                    "a `pull_request.review_requested` trigger takes no `{field}`: its tasks work in the pull request's repository, keyed by it and the reviewer{hint}"
                 ),
             );
         }
