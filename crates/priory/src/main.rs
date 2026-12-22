@@ -2875,8 +2875,19 @@ fn runners(mut args: Vec<String>) -> ExitCode {
     let Some(factory) = load(&dir) else {
         return ExitCode::FAILURE;
     };
+    let host = priory_runtime::room::hostname();
+    let daemon = matches!(
+        priory_runtime::slice::daemon(&runtime::home()),
+        priory_runtime::slice::Daemon::Running
+    );
+    let here = priory_core::runners::wants::Here {
+        runner: host.as_deref(),
+        daemon,
+        now: intake::now().unwrap_or_else(|_| jiff::Timestamp::now()),
+    };
     let listed = state::read_only().and_then(|db| {
-        priory_core::runners::wants::listing(&db, &factory).map_err(|error| error.to_string())
+        priory_core::runners::wants::listing(&db, &factory, &here)
+            .map_err(|error| error.to_string())
     });
     match listed {
         Ok(listed) if json => println!("{listed}"),

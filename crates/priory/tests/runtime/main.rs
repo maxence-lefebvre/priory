@@ -152,6 +152,7 @@ mod trust;
 mod usage_budget;
 mod usage_caps;
 mod waits;
+mod wants;
 
 use fixtures::*;
 use herdr_bus::{Bus, Message, Output};

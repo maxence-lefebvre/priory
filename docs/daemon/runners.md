@@ -616,29 +616,36 @@ room. A runner says so on the log with
 Nothing answers a want yet.
 
 A runner sends a want when it could start one more task now. Its queue's last pass started
-nothing, no queued task waits for room, and no pause, usage cap or factory spend cap holds. Its
-machine also has room for an agent's default `memory` (see [room.md](room.md)). The want carries
+nothing, no queued task waits for room, and its machine has room for an agent's default `memory`
+(see [room.md](room.md)). No pause, usage cap or factory spend cap holds either. The want carries
 its free memory and disk past its floors in whole GB, its load and load ceiling to a tenth, and the
 lanes, triggers and batches it cannot start: those at `max_running`, at the review limit or rollout
-window, or at a spend cap. It also names the repositories it has a clone of. While the checks still
-pass, it sends the next want 2 minutes after the last. A runner that is full, paused or stopping
-sends none, and neither does a factory of one runner file.
+window, or at a spend cap. It names a batch by its key, since a batch's id is each machine's own.
+It also names the repositories it has a clone of. While the checks still pass, it sends the next
+want 2 minutes after the last. After a check fails, the runner checks again 30 seconds later, not
+on every tick. A runner that is full, paused or stopping sends none, and neither does a factory of
+one runner file. A runner cut off from the log queues its wants, and once back it publishes only
+the newest, and none when that one is 3 minutes old or older.
 
 Every other runner keeps only each runner's newest want, in one row that each later want replaces.
 It writes no inbox row for a want, and no want reaches a task, a trigger or an agent. A view-only
-machine drops wants. A build older than wants records each one as an `ignored` inbox row, which
-its prune never deletes.
+machine drops wants. A build older than wants records each one as an `ignored` inbox row, which its
+prune never deletes. Once that machine upgrades, its hourly prune deletes them.
 
-A want counts while it is less than 2 minutes old in log time, which is the newest alive message
-this machine read. An older want, or none, reads as no room: a silent runner never reads as one
-with room. On herdr-bus, a want keeps its sender's time, so clock skew only lengthens or shortens
-its life.
+A want counts while it is less than 3 minutes old in log time, which is the newest alive message
+this machine read. The life is longer than the 2 minutes between wants, so a runner whose room holds
+never reads as full in between. An older want, or none, reads as no room: a silent runner never
+reads as one with room. On Postgres, a want takes the time the database stored it, as an alive
+message does, so wants compare one clock. On herdr-bus, a want keeps its sender's time, so clock
+skew only lengthens or shortens its life.
 
 An alive message may name `features`, what its build knows beyond older builds. None is named yet,
 and a message without the list names none.
 
 `priory runners` shows each runner's last alive message, its features, its room from its newest
-want, and the want's age, in tab-separated columns:
+want, and the want's age, in tab-separated columns. Ages count from log time while this machine's
+daemon runs, and from now while it is stopped. A view-only machine and a factory of one runner keep
+no wants, so they show every room as `unknown`. A listing looks like this:
 
 ```text
 runner  alive  features  room  full

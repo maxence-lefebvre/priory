@@ -372,11 +372,14 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [runs.md](../daemon/runs.md#keep-busy).
 - `priory runners [DIR] [--json]`: prints one row per runner file: when this machine last read its
   alive message, the features its build names, its room and what it cannot start. The room comes
-  from its newest want, with the want's age. A runner whose want is 2 minutes old or older in log
-  time, the newest alive message this machine read, shows `no room: its want is 4m old`, and one
-  with no want `no room: no want`. `--json` gives each runner `alive`, `alive_age_seconds`,
-  `features`, `room`, true only for a live want, and `want` with `age_seconds`, `live`, `room`,
-  `full` and `clones`, or null. See [runners.md](../daemon/runners.md#room-on-the-log).
+  from its newest want, with the want's age. Ages count from log time, the newest alive message this
+  machine read, while its daemon runs, and from now while it is stopped. A runner whose want is 3
+  minutes old or older shows `no room: its want is 4m old`, and one with no want `no room: no want`.
+  On a view-only machine and in a factory of one runner, every room shows as `unknown`, since that
+  machine keeps no wants. `--json` gives `unknown`, its reason or null, and each runner `alive`,
+  `alive_age_seconds`, `features`, `room`, true only for a live want and null when unknown, and
+  `want` with `age_seconds`, `live`, `room`, `full` and `clones`, or null. See
+  [runners.md](../daemon/runners.md#room-on-the-log).
 - `priory move TASK [--band <band>] [--top | --before TASK | --after TASK] [--expected REVISION]`:
   moves a task to another band or place in the queue.
 - `priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]`:

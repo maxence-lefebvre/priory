@@ -97,9 +97,10 @@ paused, and the machine has room for its agents' default `memory`. The want name
 
 A runner sends a new want when its last one was answered, or 2 minutes after its last one while its
 checks still pass. Every reader keeps only each runner's newest want, and only while it is less than
-2 minutes old in log time. So a want describes a runner's room as of at most 2 minutes ago, and the
-runner checks its room again before it starts anything a want brought it: a moved or picked task
-passes the queue's start checks like any task.
+3 minutes old in log time. The life is longer than the renewal period, so a runner whose room holds
+never reads as full between two wants. So a want describes a runner's room as of at most 3 minutes
+ago, and the runner checks its room again before it starts anything a want brought it: a moved or
+picked task passes the queue's start checks like any task.
 
 On herdr-bus, a message keeps its sender's time, so a want's age compares the wanting runner's
 clock with the reader's ([runners.md](../daemon/runners.md#holds-and-leases)). Clock skew only
@@ -115,7 +116,7 @@ that race for one runner's room never land on it together.
 
 ### When room is unknown
 
-No live want means no room. A runner whose want is older than 2 minutes, whose lease ended, or that
+No live want means no room. A runner whose want is 3 minutes old or older, whose lease ended, or that
 sends no wants because its build predates them gets no offer and no pick. Room fails closed, as
 [headroom](keep-busy.md#headroom) does today: a silent runner never reads as a runner with room.
 
@@ -313,7 +314,7 @@ only its machine knows: its room, its filters, its claims and its tasks.
 
 The intake reads the same wants that offers read ([A runner's room on the
 log](#a-runners-room-on-the-log)). It answers only the newest want of each runner, and only while it
-is less than 2 minutes old in log time, so a pick rests on room at most 2 minutes old. It reads the
+is less than 3 minutes old in log time, so a pick rests on room at most 3 minutes old. It reads the
 log once a second for wants and claims, apart from its source polls, so a want is answered within a
 few seconds. A runner that sends no want gets no pick.
 
@@ -456,8 +457,8 @@ Each slice ships alone, and rolling one back is a revert of its pull request.
    without the field reads as no features; an old runner's message still passes its schema.
 2. **Wants.** Built. `priory.runner.wanted` with `room`, `full` and `clones`, sent and renewed
    as [The want](#the-want) says, and shown in `priory runners`. Nothing answers it yet. Tests: a
-   runner with room sends a want; a runner with a task waiting for room sends none; a want older
-   than 2 minutes reads as no room.
+   runner with room sends a want; a runner with a task waiting for room sends none; a want 3
+   minutes old reads as no room.
 3. **Offers of never-started tasks.** Not built. `priory.task.offered`, `priory.task.declined`, the
    claim that answers an offer, the owner's `moved` hold as its consent, `offer_after`, and the
    `offers` feature gate over live runners. Tests: a task that waits for room for 10 minutes moves

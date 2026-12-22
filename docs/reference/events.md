@@ -1559,7 +1559,7 @@ A runner says it can start one more task now. It sends one when its queue's last
 nothing, no queued task waits for room, no pause, usage cap or factory spend cap holds, and the
 machine has room for an agent's default `memory`. It sends the next one 2 minutes after the last
 while those checks still pass. Only a factory of several runner files sends wants. Each reader keeps
-the runner's newest want in one row, and only while it is less than 2 minutes old in log time
+the runner's newest want in one row, and only while it is less than 3 minutes old in log time
 ([runners.md](../daemon/runners.md#room-on-the-log)). Nothing answers a want yet. Subject: the
 runner.
 
@@ -1574,7 +1574,9 @@ runner.
 | `room.ceiling` | number | The load it keeps under, to a tenth |
 | `full` | object | What it cannot start now. Each list is empty when nothing holds |
 | `full.lanes`, `full.triggers` | arrays of strings | The lanes and triggers at their `max_running` |
-| `full.review_lanes`, `full.review_batches` | arrays | The lanes and batches at the review limit or the rollout window |
+| `full.review_lanes` | array of strings | The lanes at the review limit, a lane `lanes.toml` lacks included |
+| `full.review_no_lane` | boolean | Whether the review limit holds the tasks with no lane |
+| `full.review_batches` | array of strings | The batches at the review limit or the rollout window, each by its key, which every runner shares |
 | `full.spend_lanes`, `full.spend_triggers` | arrays of strings | The lanes and triggers at a day or week spend cap |
 | `clones` | array of strings | The repositories it has a clone of, as `owner/name` |
 
@@ -1592,6 +1594,7 @@ runner.
     "lanes": ["owner/name"],
     "triggers": [],
     "review_lanes": [],
+    "review_no_lane": false,
     "review_batches": [],
     "spend_lanes": [],
     "spend_triggers": []

@@ -13,6 +13,12 @@ pub(crate) fn text(listed: &Value) -> String {
         let features = names(&runner["features"]);
         let want = &runner["want"];
         let room = match want["age_seconds"].as_i64() {
+            _ if listed["unknown"].is_string() => {
+                format!(
+                    "unknown: {}",
+                    listed["unknown"].as_str().unwrap_or_default()
+                )
+            }
             None => "no room: no want".to_owned(),
             Some(age) if want["live"] != true => {
                 format!("no room: its want is {} old", age_text(age))
@@ -68,7 +74,7 @@ fn names(list: &Value) -> String {
 
 /// What a want says its runner cannot start, such as `lanes a/x; review batches 3`.
 fn full(full: &Value) -> String {
-    let parts: Vec<String> = [
+    let mut parts: Vec<String> = [
         ("lanes", "lanes"),
         ("triggers", "triggers"),
         ("review_lanes", "review lanes"),
@@ -80,6 +86,9 @@ fn full(full: &Value) -> String {
     .filter(|(field, _)| full[field].as_array().is_some_and(|list| !list.is_empty()))
     .map(|(field, label)| format!("{label} {}", names(&full[field])))
     .collect();
+    if full["review_no_lane"] == true {
+        parts.push("review: the tasks with no lane".to_owned());
+    }
     match parts.is_empty() {
         true => "-".to_owned(),
         false => parts.join("; "),

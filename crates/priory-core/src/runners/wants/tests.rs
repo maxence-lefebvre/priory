@@ -18,18 +18,25 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Fixture {
+        Fixture::with(&[("factory/factory.toml", "name = \"wants\"\n")])
+    }
+
+    /// A fixture whose factory also holds `files`, a `factory.toml` among them replacing the plain one.
+    fn with(files: &[(&str, &str)]) -> Fixture {
         let dir = std::env::temp_dir().join(format!("priory-wants-{}", uuid::Uuid::new_v4()));
-        for (path, text) in [
+        let plain = [
             ("factory/factory.toml", "name = \"wants\"\n"),
             ("factory/runners/a.toml", "platform = { os = \"linux\" }\n"),
             ("factory/runners/b.toml", "platform = { os = \"linux\" }\n"),
             ("home/repos/owner/name/.git/HEAD", "ref: refs/heads/main\n"),
-        ] {
+        ];
+        for (path, text) in plain.iter().chain(files) {
             let file = dir.join(path);
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::write(file, text).unwrap();
         }
-        let factory = priory_factory::factory::load(&dir.join("factory")).0;
+        let (factory, problems) = priory_factory::factory::load(&dir.join("factory"));
+        assert!(problems.is_empty(), "{problems:?}");
         Fixture {
             db: crate::state::memory(),
             factory,
@@ -48,9 +55,20 @@ impl Fixture {
         seconds: i64,
         waiting: &[(&'static str, u64)],
     ) -> bool {
+        self.tick_with(wanting, seconds, waiting, 30 * GB + GB / 2)
+    }
+
+    /// Ticks `b`'s want with `free` bytes of its 64 GB of memory free.
+    fn tick_with(
+        &mut self,
+        wanting: &mut Wanting,
+        seconds: i64,
+        waiting: &[(&'static str, u64)],
+        free: u64,
+    ) -> bool {
         let waiting: BTreeMap<&'static str, u64> = waiting.iter().copied().collect();
         let room = Ok(Room {
-            memory_free: 30 * GB + GB / 2,
+            memory_free: free,
             memory_total: 64 * GB,
             disk_free: 200 * GB,
             disk_total: 500 * GB,
@@ -102,8 +120,18 @@ impl Fixture {
         self.db.query_row(sql, [], |row| row.get(0)).unwrap()
     }
 
+    /// `runner`'s row of `priory runners` on `b`, whose daemon runs.
     fn listed(&self, runner: &str) -> Value {
-        let listed = listing(&self.db, &self.factory).unwrap();
+        let here = Here {
+            runner: Some("b"),
+            daemon: true,
+            now: at(0),
+        };
+        self.listed_on(runner, &here)
+    }
+
+    fn listed_on(&self, runner: &str, here: &Here) -> Value {
+        let listed = listing(&self.db, &self.factory, here).unwrap();
         listed["runners"]
             .as_array()
             .unwrap()
@@ -126,7 +154,8 @@ fn want(runner: &str, seconds: i64) -> Message {
         "want": uuid::Uuid::new_v4().to_string(),
         "room": { "memory_gb": 21, "disk_gb": 140, "load": 3.2, "ceiling": 19.8 },
         "full": {
-            "lanes": [], "triggers": [], "review_lanes": [], "review_batches": [],
+            "lanes": [], "triggers": [], "review_lanes": [], "review_no_lane": false,
+            "review_batches": [],
             "spend_lanes": [], "spend_triggers": []
         },
         "clones": ["owner/name"],
@@ -204,96 +233,181 @@ fn a_factory_of_one_runner_sends_no_want() {
 }
 
 #[test]
-fn a_want_older_than_2_minutes_in_log_time_reads_as_no_room() {
+fn a_runner_short_of_memory_for_the_default_agent_sends_no_want() {
     let mut fixture = Fixture::new();
-    fixture.read(&want("a", 0));
-    fixture.read(&alive("b", 60, json!({})));
 
-    let row = fixture.listed("a");
-    assert_eq!(row["room"], true);
-    assert_eq!(row["want"]["age_seconds"], 60);
-    assert_eq!(row["want"]["room"]["memory_gb"], 21);
+    // 5 GB free of 64: the 90 % share keeps 6.4 GB free, so no 4 GB agent fits.
+    assert!(!fixture.tick_with(&mut Wanting::default(), 0, &[], 5 * GB));
 
-    fixture.read(&alive("b", 120, json!({})));
-    let row = fixture.listed("a");
-    assert_eq!(row["room"], false);
-    assert_eq!(row["want"]["live"], false);
-    assert_eq!(fixture.listed("b")["room"], false);
+    assert!(fixture.wants_sent().is_empty());
 }
 
 #[test]
-fn a_want_takes_one_row_per_runner_and_wakes_no_task() {
+fn a_runner_whose_check_failed_checks_again_after_30_seconds_and_not_sooner() {
     let mut fixture = Fixture::new();
-    for seconds in [0, 120, 240] {
-        fixture.read(&want("a", seconds));
+    let mut wanting = Wanting::default();
+
+    assert!(!fixture.tick(&mut wanting, 0, &[("memory", 1)]));
+
+    assert!(!wanting.due(&fixture.factory, at(29)));
+    assert!(wanting.due(&fixture.factory, at(30)));
+    assert!(fixture.tick(&mut wanting, 30, &[]));
+}
+
+const PRICES: &str = "[m1]\ninput = 1.0\noutput = 1.0\ncache_read = 0.1\ncache_write = 1.0\n";
+
+/// Records $2 of model spend now for task `task`, and marks `caps` reached.
+fn spend(db: &Connection, task: i64, caps: &[&str]) {
+    let event = json!({ "data": {
+        "decider": "model", "model": "m1", "task": task, "tokens": { "input": 2_000_000 }
+    }});
+    db.execute(
+        "INSERT INTO trace (id, type, time, event)
+         VALUES ('t1', 'factory.step.ended', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?1)",
+        [event.to_string()],
+    )
+    .unwrap();
+    for cap in caps {
+        db.execute(
+            "INSERT INTO spend_reached (cap, line) VALUES (?1, 'reached')",
+            [cap],
+        )
+        .unwrap();
     }
-    // A log read again from an earlier place keeps the newest.
-    fixture.read(&want("a", 120));
+}
 
-    assert_eq!(fixture.count("SELECT count(*) FROM runner_wants"), 1);
+#[test]
+fn a_runner_at_its_factory_spend_cap_sends_no_want() {
+    let mut fixture = Fixture::with(&[
+        (
+            "factory/factory.toml",
+            "name = \"wants\"\n\n[caps]\nday = 1.0\n",
+        ),
+        ("factory/prices.toml", PRICES),
+    ]);
+    spend(&fixture.db, 1, &["factory.day"]);
+
+    assert!(!fixture.tick(&mut Wanting::default(), 0, &[]));
+
+    assert!(fixture.wants_sent().is_empty());
+}
+
+#[test]
+fn a_want_names_every_lane_trigger_and_batch_it_cannot_start() {
+    let mut fixture = Fixture::with(&[
+        (
+            "factory/factory.toml",
+            "name = \"wants\"\n\n[queue]\nreview_limit = 1\n\n\
+             [caps]\nlanes = { \"core/spent\" = { day = 1.0 } }\n",
+        ),
+        ("factory/prices.toml", PRICES),
+        (
+            "factory/lanes.toml",
+            "[lane.\"core/busy\"]\nmax_running = 1\n",
+        ),
+        (
+            "factory/triggers/cli.toml",
+            "source = \"cli\"\nworkflow = \"build\"\nmax_running = 1\ncaps = { day = 1.0 }\n",
+        ),
+        (
+            "factory/workflows/build.toml",
+            "start = \"go\"\n\n[[steps]]\nid = \"go\"\ndecides = \"human\"\neffect = \"none\"\n\
+             options = [\"go\"]\nnext = { go = \"done\" }\n",
+        ),
+    ]);
+    fixture
+        .db
+        .execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source, lane, batch) VALUES
+               (1, 'cli:busy', 'build', 'code', 'running', 'cli', 'a', 'core/busy', NULL),
+               (2, 'cli:misc', 'build', 'code', 'done', 'cli', 'b', 'team/misc', NULL),
+               (3, 'cli:none', 'build', 'code', 'done', 'cli', 'c', NULL, NULL),
+               (6, 'batch:plan', 'batch', 'plan', 'done', 'cli', 'd', NULL, NULL),
+               (7, 'cli:entry', 'build', 'code', 'queued', 'cli', 'e', 'core/entry', 5),
+               (8, 'cli:merged', 'build', 'code', 'done', 'cli', 'f', 'core/entry', 5),
+               (9, 'cli:spent', 'build', 'code', 'done', 'cli', 'g', 'core/spent', NULL);
+             INSERT INTO runs (task, step, agent, tmux, session, started)
+               VALUES (1, 'code', 'implementer', 'priory-1', 's1', '2026-12-22T09:00:00Z');
+             INSERT INTO batches (id, key, task, issues, entries_workflow)
+               VALUES (5, 'batch:plan', 6, '[]', 'build');
+             INSERT INTO pull_requests (task, resource, branch, base) VALUES
+               (2, 'github:owner/name#2', 'priory/2', 'main'),
+               (3, 'github:owner/name#3', 'priory/3', 'main'),
+               (8, 'github:owner/name#8', 'priory/8', 'main');",
+        )
+        .unwrap();
+    spend(&fixture.db, 9, &["lane:core/spent.day", "trigger:cli.day"]);
+
+    assert!(fixture.tick(&mut Wanting::default(), 0, &[]));
+
     assert_eq!(
-        fixture.count("SELECT count(*) FROM runner_wants WHERE time = '2026-12-22T10:04:00Z'"),
-        1
+        fixture.wants_sent()[0]["data"]["full"],
+        json!({
+            "lanes": ["core/busy"],
+            "triggers": ["cli"],
+            "review_lanes": ["core/entry", "team/misc"],
+            "review_no_lane": true,
+            "review_batches": ["batch:plan"],
+            "spend_lanes": ["core/spent"],
+            "spend_triggers": ["cli"],
+        })
     );
-    assert_eq!(fixture.count("SELECT count(*) FROM inbox"), 0);
-    assert_eq!(fixture.count("SELECT count(*) FROM tasks"), 0);
-    assert_eq!(fixture.count("SELECT count(*) FROM sends"), 0);
 }
 
 #[test]
-fn a_want_of_a_runner_the_factory_lacks_writes_nothing() {
-    let mut fixture = Fixture::new();
-
-    fixture.read(&want("stranger", 0));
-
-    assert_eq!(fixture.count("SELECT count(*) FROM runner_wants"), 0);
-    assert_eq!(fixture.count("SELECT count(*) FROM inbox"), 0);
-}
-
-#[test]
-fn a_view_only_machine_ignores_a_want() {
-    let mut fixture = Fixture::new();
-    let trace = Trace {
-        factory: &fixture.factory,
-        revision: None,
-        machine: None,
-        runner: None,
-        usage: |_, _| None,
+fn a_runner_back_from_an_8_hour_cut_publishes_its_newest_want_only_and_a_stale_one_not_at_all() {
+    use crate::runners::{flush, send, stamped};
+    let now = Timestamp::now();
+    let queue = |db: &mut Connection, ages: &[i64]| {
+        let tx = db.transaction().unwrap();
+        for (at, age) in ages.iter().enumerate() {
+            let time = now - SignedDuration::from_secs(*age);
+            let data = json!({ "runner": "b", "want": at.to_string() });
+            send(
+                &tx,
+                &stamped(WANTED, data, &format!("wanted/b/{at}")).time(time),
+            )
+            .unwrap();
+            let alive = json!({ "runner": "b" });
+            send(
+                &tx,
+                &stamped(ALIVE, alive, &format!("alive/b/{at}")).time(time),
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
     };
-
-    crate::runners::view(&mut fixture.db, &want("a", 0), "laptop", &trace).unwrap();
-
-    assert_eq!(fixture.count("SELECT count(*) FROM runner_wants"), 0);
-    assert_eq!(fixture.count("SELECT count(*) FROM inbox"), 0);
-}
-
-#[test]
-fn an_older_build_routes_a_want_to_no_task() {
-    let mut fixture = Fixture::new();
-    let trace = Trace {
-        factory: &fixture.factory,
-        revision: None,
-        machine: None,
-        runner: Some("b".to_owned()),
-        usage: |_, _| None,
+    let published = |db: &Connection| {
+        let log = crate::runners::tests::Published::default();
+        flush(db, &log).unwrap();
+        let sent: Vec<(String, Value)> = log
+            .0
+            .borrow()
+            .iter()
+            .map(|message| (message.kind.clone(), message.data["want"].clone()))
+            .collect();
+        let left: i64 = db
+            .query_row("SELECT count(*) FROM sends", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
+        sent
     };
-    let tx = fixture.db.transaction().unwrap();
-    // A build without the want's handler takes it through routing, as any message it does not know.
-    crate::state::route_in(&tx, &want("a", 0), &trace, None).unwrap();
-    tx.commit().unwrap();
+    // A want every 2 minutes for 8 hours, the newest 10 seconds ago.
+    let cut: Vec<i64> = (0..240).rev().map(|step| 10 + step * 120).collect();
+    let mut db = crate::state::memory();
+    queue(&mut db, &cut);
 
-    assert_eq!(fixture.count("SELECT count(*) FROM tasks"), 0);
-    assert_eq!(fixture.count("SELECT count(*) FROM sends"), 0);
+    assert_eq!(
+        published(&db),
+        [
+            (WANTED.to_owned(), json!("239")),
+            (ALIVE.to_owned(), Value::Null)
+        ]
+    );
+
+    // A want queued 3 minutes ago or more says nothing of the room now.
+    queue(&mut db, &[600, 200]);
+    assert_eq!(published(&db), [(ALIVE.to_owned(), Value::Null)]);
 }
 
-#[test]
-fn an_alive_message_without_features_reads_as_no_features() {
-    let mut fixture = Fixture::new();
-    fixture.read(&alive("a", 0, json!({ "features": ["wants"] })));
-    assert_eq!(fixture.listed("a")["features"], json!(["wants"]));
-
-    fixture.read(&alive("a", 60, json!({ "jam": false })));
-
-    assert_eq!(fixture.listed("a")["features"], json!([]));
-    assert_eq!(fixture.count("SELECT count(*) FROM runner_features"), 0);
-}
+mod reads;

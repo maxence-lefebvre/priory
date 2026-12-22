@@ -11,8 +11,9 @@ use priory_intake::intake::{
     ASK_DISMISSED as DISMISSED, ASK_POSTED as POSTED, ASK_UNCOMMENTED as UNCOMMENTED,
     DIOCESE_ALIVE, JAM_POSTED, NOTIFY_POSTED, NOTIFY_READ, OUTPUT, POOL_RELEASED, REPORT_APPLIED,
     REPORT_COMMENTED, REPORT_PICKED, REPORT_POSTED, REQUEST_SETTLED as SETTLED,
-    RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED, TASK_APPLIED as ACT_APPLIED,
-    TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED, TASK_HELD as HELD, TASK_POSTED,
+    RUNNER_ALIVE as ALIVE, RUNNER_WANTED as WANTED, TASK_ACTED as ACTED,
+    TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED,
+    TASK_HELD as HELD, TASK_POSTED,
 };
 use priory_intake::log::Log;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -2026,9 +2027,11 @@ fn adopt(db: &mut Connection, me: &str) -> rusqlite::Result<()> {
     tx.commit()
 }
 
-/// Publishes the queued messages, oldest first, but only the newest alive message: a lease runs
-/// from the last one, so a runner back from a long cut sends one instead of one per minute away.
-/// One published twice after a crash adds nothing, since the log keeps the first message of each id.
+/// Publishes the queued messages, oldest first, but only the newest alive message and the newest
+/// want: a lease runs from the last alive message, so a runner back from a long cut sends one
+/// instead of one per minute away. A want older than its life says nothing of the room now, so it
+/// goes nowhere. One published twice after a crash adds nothing, since the log keeps the first
+/// message of each id.
 pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
     let queued = db
         .prepare("SELECT id, message FROM sends ORDER BY id")?
@@ -2040,17 +2043,30 @@ pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
         .into_iter()
         .map(|(id, message)| Ok((id, serde_json::from_str::<Message>(&message)?)))
         .collect::<Result<Vec<_>, Error>>()?;
-    let newest = queued
-        .iter()
-        .rev()
-        .find(|(_, message)| message.kind == ALIVE)
-        .map(|(id, _)| *id);
+    let now = intake::now().unwrap_or_else(|_| Timestamp::now());
+    let newest = |kind: &str| {
+        queued
+            .iter()
+            .rev()
+            .find(|(_, message)| message.kind == kind)
+            .map(|(id, _)| *id)
+    };
+    let fresh_want = newest(WANTED).filter(|id| {
+        queued
+            .iter()
+            .any(|(at, message)| at == id && now.duration_since(message.time) < wants::LIFE)
+    });
     db.execute(
         "DELETE FROM sends WHERE id < ?1 AND json_extract(message, '$.type') = ?2",
-        params![newest, ALIVE],
+        params![newest(ALIVE), ALIVE],
     )?;
+    db.execute(
+        "DELETE FROM sends WHERE id IS NOT ?1 AND json_extract(message, '$.type') = ?2",
+        params![fresh_want, WANTED],
+    )?;
+    let kept = [newest(ALIVE), fresh_want];
     for (id, message) in queued {
-        if message.kind == ALIVE && Some(id) != newest {
+        if [ALIVE, WANTED].contains(&message.kind.as_str()) && !kept.contains(&Some(id)) {
             continue;
         }
         log.publish(OUTPUT, &message)?;
@@ -2084,9 +2100,10 @@ pub(crate) fn prune(db: &Connection) -> rusqlite::Result<usize> {
         ),
         params![ALIVE, DIOCESE_ALIVE, BEATS_KEPT.as_secs()],
     )?;
+    // A task post, and a want an older build recorded as ignored: no reader reads them back.
     let posts = db.execute(
-        &format!("DELETE FROM inbox WHERE type = ?1 AND {UNREFERENCED}"),
-        [TASK_POSTED],
+        &format!("DELETE FROM inbox WHERE type IN (?1, ?2) AND {UNREFERENCED}"),
+        [TASK_POSTED, WANTED],
     )?;
     Ok(beats + posts)
 }
@@ -3049,7 +3066,7 @@ pub(crate) fn lapsed(alive: Option<Timestamp>, diocese: Option<Diocese>, at: Tim
 /// each runner's. Only the runners' messages take it: routing reads the others' event times.
 pub(crate) fn clocked(mut message: Message, logged: Option<Timestamp>) -> Message {
     if let Some(logged) = logged
-        && [ALIVE, DIOCESE_ALIVE, CLAIMED, HELD].contains(&message.kind.as_str())
+        && [ALIVE, DIOCESE_ALIVE, CLAIMED, HELD, WANTED].contains(&message.kind.as_str())
     {
         message.time = logged;
     }

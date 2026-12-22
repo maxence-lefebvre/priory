@@ -45,7 +45,8 @@ fn setup(name: &str) -> PathBuf {
             "want": format!("want-{runner}"),
             "room": { "memory_gb": 21, "disk_gb": 140, "load": 3.2, "ceiling": 19.8 },
             "full": {
-                "lanes": lanes, "triggers": [], "review_lanes": [], "review_batches": [],
+                "lanes": lanes, "triggers": [], "review_lanes": [], "review_no_lane": false,
+                "review_batches": [],
                 "spend_lanes": [], "spend_triggers": []
             },
             "clones": ["owner/name"],
@@ -69,13 +70,23 @@ fn setup(name: &str) -> PathBuf {
     dir
 }
 
-fn priory(dir: &Path, args: &[&str]) -> Output {
+/// Runs `priory` on the machine `host` at 10:05, with no daemon running.
+fn priory_on(dir: &Path, host: &str, args: &[&str]) -> Output {
+    let proc = dir.join(format!("proc-{host}"));
+    fs::create_dir_all(proc.join("sys/kernel")).unwrap();
+    fs::write(proc.join("sys/kernel/hostname"), format!("{host}\n")).unwrap();
     harness::priory()
         .args(args)
         .env("PRIORY_DB", dir.join("priory.db"))
         .env("PRIORY_HOME", dir.join("home"))
+        .env("PRIORY_PROC", proc)
+        .env("PRIORY_NOW", "2026-12-22T10:05:00Z")
         .output()
         .unwrap()
+}
+
+fn priory(dir: &Path, args: &[&str]) -> Output {
+    priory_on(dir, "desktop", args)
 }
 
 #[test]
@@ -120,4 +131,28 @@ fn runners_json_names_each_wants_age_and_whether_it_is_live() {
     assert_eq!(runners[2]["alive"], Value::Null);
     assert_eq!(runners[2]["want"], Value::Null);
     assert_eq!(runners[2]["room"], false);
+}
+
+#[test]
+fn runners_on_a_view_only_machine_shows_every_room_as_unknown() {
+    let dir = setup("view-only");
+    let factory = dir.join("factory");
+
+    let output = priory_on(&dir, "laptop2", &["runners", factory.to_str().unwrap()]);
+
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.lines()
+            .skip(1)
+            .all(|line| line.contains("\tunknown: a view-only machine keeps no wants\t-")),
+        "{text}"
+    );
+    let output = priory_on(
+        &dir,
+        "laptop2",
+        &["runners", factory.to_str().unwrap(), "--json"],
+    );
+    let listed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(listed["runners"][0]["room"], Value::Null);
 }

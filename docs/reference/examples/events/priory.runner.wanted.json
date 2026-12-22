@@ -16,6 +16,7 @@
       "lanes": ["owner/name"],
       "triggers": [],
       "review_lanes": [],
+      "review_no_lane": false,
       "review_batches": [],
       "spend_lanes": [],
       "spend_triggers": []

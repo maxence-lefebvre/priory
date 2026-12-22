@@ -12,13 +12,18 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// How long after its last want a runner sends the next, and how long a reader takes one as live.
-pub(crate) const LIFE: SignedDuration = SignedDuration::from_mins(2);
+/// How long after its last want a runner sends the next.
+pub(crate) const RENEW: SignedDuration = SignedDuration::from_mins(2);
+/// How long a reader takes a want as live: longer than `RENEW`, so steady room never lapses.
+pub(crate) const LIFE: SignedDuration = SignedDuration::from_mins(3);
+/// How long a runner whose checks failed waits before it checks again.
+const RETRY: SignedDuration = SignedDuration::from_secs(30);
 
-/// When this daemon last queued a want.
+/// When this daemon last queued a want, and when its checks last failed since.
 #[derive(Default)]
 pub(crate) struct Wanting {
     last: Option<Timestamp>,
+    failed: Option<Timestamp>,
 }
 
 /// What the tick knows of the queue and the machine when it may want.
@@ -31,14 +36,17 @@ pub(crate) struct Now<'a> {
 }
 
 impl Wanting {
-    /// Whether a want may go out at `at`: the factory has several runners and the last is `LIFE` old.
+    /// Whether a want may go out at `at`: the factory has several runners, the last want is `RENEW`
+    /// old, and the checks did not fail in the last `RETRY`.
     pub(crate) fn due(&self, factory: &Factory, at: Timestamp) -> bool {
-        factory.runners.len() > 1 && self.last.is_none_or(|last| at >= last + LIFE)
+        factory.runners.len() > 1
+            && self.last.is_none_or(|last| at >= last + RENEW)
+            && self.failed.is_none_or(|failed| at >= failed + RETRY)
     }
 
-    /// Queues a want for `me` when the queue started nothing, no task waits for room, no pause, usage
-    /// cap or factory spend cap holds, the default agent fits, and the last want is `LIFE` old.
-    /// Returns whether it queued one.
+    /// Queues a want for `me` when the queue started nothing, no task waits for room, the default
+    /// agent fits, no pause, usage cap or factory spend cap holds, and `due` holds. Returns whether
+    /// it queued one.
     pub(crate) fn tick(
         &mut self,
         db: &mut Connection,
@@ -51,10 +59,11 @@ impl Wanting {
         if !self.due(factory, at) {
             return Ok(false);
         }
-        let Some(room) = room(db, factory, me, &now)? else {
+        let Some(room) = room(db, factory, &now)? else {
+            self.failed = Some(at);
             return Ok(false);
         };
-        let slot = at.as_second().div_euclid(LIFE.as_secs());
+        let slot = at.as_second().div_euclid(RENEW.as_secs());
         let id = uuid::Uuid::new_v5(&super::IDS, format!("want/{me}/{slot}").as_bytes());
         let data = json!({
             "runner": me,
@@ -71,38 +80,31 @@ impl Wanting {
                 .time(at),
         )?;
         tx.commit()?;
-        self.last = Some(at);
+        (self.last, self.failed) = (Some(at), None);
         Ok(true)
     }
 }
 
-/// The want's room, or `None` when a check fails.
-fn room(
-    db: &Connection,
-    factory: &Factory,
-    me: &str,
-    now: &Now,
-) -> rusqlite::Result<Option<Value>> {
-    let Some(waiting) = now.waiting else {
+/// The want's room, or `None` when a check fails. The cheapest checks go first.
+fn room(db: &Connection, factory: &Factory, now: &Now) -> rusqlite::Result<Option<Value>> {
+    let (Some(waiting), Ok(measured)) = (now.waiting, now.room) else {
         return Ok(None);
     };
-    if waiting.values().any(|count| *count > 0) || crate::state::paused(db)?.is_some() {
+    if waiting.values().any(|count| *count > 0)
+        || crate::room::wait(measured, now.share, now.promised, crate::room::need(None)).is_some()
+        || crate::state::paused(db)?.is_some()
+    {
         return Ok(None);
     }
-    if crate::starts::Checks::new(db, factory, Some(me))?
-        .usage_holds()
-        .is_some()
+    let usage = crate::plan_usage::verdicts(factory);
+    if usage
+        .iter()
+        .any(|(_, verdict)| matches!(verdict, crate::plan_usage::Verdict::Holds { .. }))
     {
         return Ok(None);
     }
     let book = crate::spend::Book::new(factory);
     if crate::spend::at_cap(db, &book)?.contains(&crate::spend::Scope::Factory) {
-        return Ok(None);
-    }
-    let Ok(measured) = now.room else {
-        return Ok(None);
-    };
-    if crate::room::wait(measured, now.share, now.promised, crate::room::need(None)).is_some() {
         return Ok(None);
     }
     let (memory, disk, load, ceiling) = crate::room::left(measured, now.share, now.promised);
@@ -120,13 +122,28 @@ fn full(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
     let mut lanes = Vec::new();
     let mut review_lanes = Vec::new();
     for (name, lane) in &factory.lanes().lane {
-        if lane.cap(at).is_some_and(|max| {
-            crate::state::running_in(db, "lane", name).is_ok_and(|running| running >= max.into())
-        }) {
+        if let Some(max) = lane.cap(at)
+            && crate::state::running_in(db, "lane", name)? >= i64::from(max)
+        {
             lanes.push(name.clone());
         }
-        if crate::review::waits(db, factory, (Some(name), None, None))?.is_some() {
-            review_lanes.push(name.clone());
+    }
+    // The review limit holds a lane only while some of its pull requests are open, so these are
+    // every lane it can hold, a lane `lanes.toml` lacks and the tasks with no lane included.
+    let reviewed: Vec<Option<String>> = db
+        .prepare(
+            "SELECT DISTINCT tasks.lane FROM pull_requests JOIN tasks ON tasks.id = pull_requests.task
+             WHERE pull_requests.state = 'open' ORDER BY tasks.lane",
+        )?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut review_no_lane = false;
+    for lane in reviewed {
+        if crate::review::waits(db, factory, (lane.as_deref(), None, None))?.is_some() {
+            match lane {
+                Some(lane) => review_lanes.push(lane),
+                None => review_no_lane = true,
+            }
         }
     }
     let mut triggers = Vec::new();
@@ -137,17 +154,19 @@ fn full(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
             triggers.push(name.clone());
         }
     }
-    let batches: Vec<i64> = db
+    // A batch's id is this machine's own row, so the want names it by its key.
+    let batches: Vec<(i64, String)> = db
         .prepare(
-            "SELECT DISTINCT batch FROM tasks
-             WHERE batch IS NOT NULL AND state IN ('queued', 'ready') ORDER BY batch",
+            "SELECT DISTINCT batches.id, batches.key FROM tasks
+             JOIN batches ON batches.id = tasks.batch
+             WHERE tasks.state IN ('queued', 'ready') ORDER BY batches.key",
         )?
-        .query_map([], |row| row.get(0))?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let mut review_batches = Vec::new();
-    for batch in batches {
+    for (batch, key) in batches {
         if crate::review::batch_waits(db, factory, batch)?.is_some() {
-            review_batches.push(batch);
+            review_batches.push(key);
         }
     }
     let (mut spend_lanes, mut spend_triggers) = (Vec::new(), Vec::new());
@@ -164,6 +183,7 @@ fn full(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
         "lanes": lanes,
         "triggers": triggers,
         "review_lanes": review_lanes,
+        "review_no_lane": review_no_lane,
         "review_batches": review_batches,
         "spend_lanes": spend_lanes,
         "spend_triggers": spend_triggers,
@@ -249,10 +269,39 @@ pub(crate) fn features(tx: &Transaction, runner: &str, data: &Value) -> rusqlite
     .map(drop)
 }
 
-/// Every runner file's lease, features and newest want, for `priory runners`. Log time is the
-/// newest alive message this machine read: a want older than `LIFE` before it reads as no room.
-pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
+/// Where `priory runners` runs: this machine's runner, if it has a runner file, whether its daemon
+/// runs, and the time now.
+pub struct Here<'a> {
+    pub runner: Option<&'a str>,
+    pub daemon: bool,
+    pub now: Timestamp,
+}
+
+/// Why this machine cannot tell any runner's room, if it cannot: it keeps no wants.
+fn unknown(factory: &Factory, here: &Here) -> Option<&'static str> {
+    if factory.runners.len() < 2 {
+        Some("a factory of one runner sends no wants")
+    } else if here
+        .runner
+        .is_none_or(|me| !factory.runners.contains_key(me))
+    {
+        Some("a view-only machine keeps no wants")
+    } else {
+        None
+    }
+}
+
+/// Every runner file's lease, features and newest want, for `priory runners`. Ages count from log
+/// time, the newest alive message this machine read, while its daemon runs, and from now while it
+/// is stopped. A want `LIFE` old or older reads as no room. `room` is null where this machine cannot
+/// tell, with the reason in `unknown`.
+pub fn listing(db: &Connection, factory: &Factory, here: &Here) -> rusqlite::Result<Value> {
     let log: Option<i64> = db.query_row("SELECT max(alive) FROM leases", [], |row| row.get(0))?;
+    let now = match here.daemon {
+        true => log,
+        false => Some(here.now.as_second()),
+    };
+    let unknown = unknown(factory, here);
     let mut runners = Vec::new();
     for name in factory.runners.keys() {
         let alive: Option<i64> = db
@@ -278,10 +327,10 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        let want = want.and_then(|(time, data)| {
+        let want = want.filter(|_| unknown.is_none()).and_then(|(time, data)| {
             let time: Timestamp = time.parse().ok()?;
             let data: Value = serde_json::from_str(&data).ok()?;
-            let age = log.map_or(0, |log| (log - time.as_second()).max(0));
+            let age = now.map_or(0, |now| (now - time.as_second()).max(0));
             Some(json!({
                 "want": data["want"],
                 "time": time.to_string(),
@@ -292,17 +341,21 @@ pub fn listing(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
                 "clones": data["clones"],
             }))
         });
+        let room = match unknown {
+            Some(_) => Value::Null,
+            None => json!(want.as_ref().is_some_and(|want| want["live"] == true)),
+        };
         let alive = alive.and_then(|alive| Timestamp::from_second(alive).ok());
         runners.push(json!({
             "runner": name,
             "alive": alive.map(|alive| alive.to_string()),
-            "alive_age_seconds": alive.zip(log).map(|(alive, log)| (log - alive.as_second()).max(0)),
+            "alive_age_seconds": alive.zip(now).map(|(alive, now)| (now - alive.as_second()).max(0)),
             "features": features,
-            "room": want.as_ref().is_some_and(|want| want["live"] == true),
+            "room": room,
             "want": want,
         }));
     }
-    Ok(json!({ "runners": runners }))
+    Ok(json!({ "runners": runners, "unknown": unknown }))
 }
 
 #[cfg(test)]

@@ -23,7 +23,7 @@
     },
     "RunnerWanted": {
       "additionalProperties": false,
-      "description": "A runner says it can start one more task now, with what it cannot start. It sends a new want 2\nminutes after its last while its checks still pass. A reader keeps only each runner's newest\nwant, and only while it is less than 2 minutes old in log time. Subject: the runner.",
+      "description": "A runner says it can start one more task now, with what it cannot start. It sends a new want 2\nminutes after its last while its checks still pass. A reader keeps only each runner's newest\nwant, and only while it is less than 3 minutes old in log time. Subject: the runner.",
       "properties": {
         "clones": {
           "description": "The repositories it has a clone of, as `owner/name`.",
@@ -78,10 +78,9 @@
           "type": "array"
         },
         "review_batches": {
-          "description": "The batches at the review limit.",
+          "description": "The batches at the review limit or the rollout window, each by its key.",
           "items": {
-            "format": "int64",
-            "type": "integer"
+            "type": "string"
           },
           "type": "array"
         },
@@ -91,6 +90,10 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "review_no_lane": {
+          "description": "Whether the review limit holds the tasks with no lane.",
+          "type": "boolean"
         },
         "spend_lanes": {
           "description": "The lanes at a spend cap.",
@@ -118,6 +121,7 @@
         "lanes",
         "triggers",
         "review_lanes",
+        "review_no_lane",
         "review_batches",
         "spend_lanes",
         "spend_triggers"
@@ -160,7 +164,7 @@
       "type": "object"
     }
   },
-  "description": "A runner says it can start one more task now, with what it cannot start. It sends a new want 2\nminutes after its last while its checks still pass. A reader keeps only each runner's newest\nwant, and only while it is less than 2 minutes old in log time. Subject: the runner.",
+  "description": "A runner says it can start one more task now, with what it cannot start. It sends a new want 2\nminutes after its last while its checks still pass. A reader keeps only each runner's newest\nwant, and only while it is less than 3 minutes old in log time. Subject: the runner.",
   "properties": {
     "data": {
       "$ref": "#/definitions/RunnerWanted"
