@@ -23,6 +23,97 @@ fn an_id_is_named_only_where_it_stands_alone() {
 }
 
 #[test]
+fn a_pull_request_covers_an_issue_by_title_branch_or_a_closing_line() {
+    assert!(covers("Fix ENG-6 login", "", "", "ENG-6"));
+    assert!(covers("Login", "", "max/eng-6-login", "ENG-6"));
+    let link = "https://linear.app/t/issue/ENG-6/login";
+    for body in [
+        format!("Fixes [ENG-6]({link})"),
+        format!("Fixes [ENG-6: login]({link})"),
+        format!("Linear: [ENG-6]({link})"),
+        format!("Issue: [ENG-6]({link})"),
+        "Fixes ENG-5,ENG-6".into(),
+        "Fixes ENG-5/ENG-6".into(),
+        "Fixes [ENG-5](url), [ENG-6](url) and ENG-7".into(),
+        "Fixes ENG-5, DES-5, and ENG-6.".into(),
+        "Fixes ENG-5 & ENG-6".into(),
+        "Fixes ENG-6: login".into(),
+        "Fixes: ENG-6".into(),
+        "Fixes:ENG-6".into(),
+        "- **Closes** ENG-6.".into(),
+        "(Fixes ENG-6)".into(),
+        "Fixes \"ENG-6\"".into(),
+        "`Fixes ENG-6`".into(),
+        format!("Fixes <{link}>"),
+        format!("Resolves {link}"),
+        "Fixes https://linear.app/t/issue/ENG-6?x=1".into(),
+        "Fixes https://linear.app/t/issue/ENG-6#comment-1".into(),
+        "Closes issue ENG-6".into(),
+        "Linear issue ENG-6".into(),
+        "- Linear: ENG-6".into(),
+        "* **Linear:** ENG-6".into(),
+        "## Issue: ENG-6".into(),
+        "> Linear: ENG-6".into(),
+        "Linear:ENG-6".into(),
+        "Fixes:\n- ENG-5\n- ENG-6".into(),
+        "Fixes:\n\nENG-5 and ENG-6".into(),
+    ] {
+        assert!(covers("Login", &body, "login", "ENG-6"), "{body:?}");
+    }
+    for body in [
+        "Not working yet: opening a model (ENG-6)",
+        "Fixes ENG-5.\n\nFollow-ups:\n- ENG-6: opening a model",
+        "The login is fixed. ENG-6 is still open.",
+        "## Not fixed\n\nENG-6 is still open.",
+        "Fixes https://linear.app/t/issue/ENG-5/follow-up-of-eng-6",
+        "Fixes [ENG-5](https://linear.app/t/issue/ENG-5/follow-up-of-eng-6)",
+        "Fixes ENG-5 and the ENG-6 page",
+        "Part of ENG-6",
+        "See ENG-6",
+        "Follow-up of ENG-6",
+        "Refs ENG-6",
+        "See Linear: ENG-6",
+        "Fixes ENG-66",
+        "Fixes ENG-60",
+        "prefixes ENG-6",
+    ] {
+        assert!(!covers("Login", body, "login", "ENG-6"), "{body:?}");
+    }
+    for keyword in [
+        "close",
+        "closes",
+        "closed",
+        "closing",
+        "fix",
+        "fixes",
+        "fixed",
+        "fixing",
+        "resolve",
+        "resolves",
+        "resolved",
+        "resolving",
+        "complete",
+        "completes",
+        "completed",
+        "completing",
+        "implement",
+        "implements",
+        "implemented",
+        "implementing",
+    ] {
+        let body = format!("Some work.\n\n{keyword} eng-6");
+        assert!(covers("Login", &body, "login", "ENG-6"), "{keyword}");
+    }
+}
+
+proptest::proptest! {
+    #[test]
+    fn covers_returns_for_any_body(body in "(\\PC|[ :,.*_\\[\\]()<>\\n]|fixes|linear|issue|eng-6|https://linear.app/t/issue/)*") {
+        let _ = covers("", &body, "", "ENG-6");
+    }
+}
+
+#[test]
 fn a_line_over_the_cap_is_dropped_and_the_socket_still_answers() {
     let home = std::env::temp_dir().join(format!("priory-line-cap-{}", std::process::id()));
     let _ = fs::remove_dir_all(&home);
