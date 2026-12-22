@@ -75,8 +75,11 @@ A press of Enter can fail in two ways:
   `uncertain`.
 
 A retried Enter takes the place of the press that failed, so a prompt never gets more than two
-Enters that went through. When the presses keep failing, or the row stays unread, for a minute, the
-prompt becomes `uncertain` with the last failure as its reason. The daemon logs the first failure of
+Enters whose press succeeded. A timed-out Enter that landed can still be followed by two more. A
+row that cannot be read before the second Enter delays that Enter until the row reads again. When
+the presses keep failing, or the row stays unread, for a minute, the prompt becomes `uncertain` with
+the last failure as its reason. That minute starts over while a person holds the run's keyboard or
+the agent is in a turn of its own, and after a press that succeeds. The daemon logs the first failure of
 a run of them, each new reason, and the reason a prompt became `uncertain`.
 
 Claude can start a turn of its own right after a `Stop`, such as for a background task that just

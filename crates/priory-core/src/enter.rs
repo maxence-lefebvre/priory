@@ -110,7 +110,13 @@ impl Pasted {
     /// Presses Enter, then moves to the stage `pressed` names, or to `Unpressed` when the press
     /// fails.
     fn press(&mut self, pressed: Pressed) {
-        self.stage = match runtime::press(&self.pane, "Enter") {
+        let result = runtime::press(&self.pane, "Enter");
+        self.pressed(result, pressed);
+    }
+
+    /// Moves on from a press that ended in `result`.
+    fn pressed(&mut self, result: Result<(), runtime::Unpressed>, pressed: Pressed) {
+        self.stage = match result {
             Ok(()) => {
                 self.failing = None;
                 pressed.stage()
@@ -202,15 +208,18 @@ impl Entering {
                 continue;
             }
             if state::keyboard_held(db, pasted.outbox)? {
-                pasted.at = Instant::now();
+                pasted.moved(pasted.stage);
                 kept.push(pasted);
                 continue;
             }
-            if let Some(why) = pasted.given_up() {
+            let delivery = state::delivery(db, pasted.outbox)?;
+            // A `/compact` reads `Busy` until it settles, so its clock runs on there.
+            let unbounded = matches!(delivery, Delivery::Settled | Delivery::Ended)
+                || (delivery == Delivery::Busy && !pasted.compact);
+            if !unbounded && let Some(why) = pasted.given_up() {
                 uncertain(db, &pasted, &why)?;
                 continue;
             }
-            let delivery = state::delivery(db, pasted.outbox)?;
             if pasted.compact {
                 let done = match (delivery, pasted.stage) {
                     (Delivery::Settled, _) => true,
@@ -249,7 +258,7 @@ impl Entering {
                     uncertain(db, &pasted, ENDED)?;
                     continue;
                 }
-                (Delivery::Busy, _) => pasted.at = Instant::now(),
+                (Delivery::Busy, _) => pasted.moved(pasted.stage),
                 (Delivery::Idle, Stage::Pasted) => pasted.press(Pressed::Entered),
                 (Delivery::Idle, Stage::Unpressed(failure, pressed)) => {
                     match pasted.retry(failure) {
@@ -269,10 +278,10 @@ impl Entering {
                 }
                 (Delivery::Idle, Stage::Entered) => {
                     // An empty input row means the first Enter took it, and its submit is late.
-                    if runtime::holds_paste(&pasted.pane, &pasted.text) == Ok(Some(false)) {
-                        pasted.moved(Stage::Again);
-                    } else {
-                        pasted.press(Pressed::Again);
+                    match runtime::holds_paste(&pasted.pane, &pasted.text) {
+                        Ok(Some(false)) => pasted.moved(Stage::Again),
+                        Ok(_) => pasted.press(Pressed::Again),
+                        Err(error) => pasted.failed(format!("cannot read its input row: {error}")),
                     }
                 }
                 (Delivery::Idle, Stage::Again) => {
@@ -423,5 +432,70 @@ mod tests {
 
         assert_eq!(state(&db, 1), "uncertain");
         assert!(entering.due().is_none());
+    }
+
+    /// Moves every entry `by` into the past, its failure clock included.
+    fn age(entering: &mut Entering, by: Duration) {
+        for pasted in &mut entering.0 {
+            pasted.at = Instant::now() - by;
+            if let Some(failing) = &mut pasted.failing {
+                failing.since -= by;
+            }
+        }
+    }
+
+    #[test]
+    fn a_held_keyboard_after_one_refused_enter_does_not_run_out_its_minute() {
+        let (db, mut entering) = pasted_into_a_gone_session("A person says: push.", false);
+        due(&mut entering);
+        entering.tick(&db).unwrap();
+        db.execute_batch(
+            "INSERT INTO keyboard_grants (run, hash, label, started, ends)
+             VALUES (1, 'h', 'l', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+               strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+10 minutes'))",
+        )
+        .unwrap();
+        age(&mut entering, Duration::from_secs(70));
+        entering.tick(&db).unwrap();
+        assert_eq!(state(&db, 1), "attempted", "while held");
+
+        db.execute_batch("UPDATE keyboard_grants SET ended = ends")
+            .unwrap();
+        due(&mut entering);
+        entering.tick(&db).unwrap();
+
+        assert_eq!(state(&db, 1), "attempted");
+    }
+
+    #[test]
+    fn a_turn_of_its_own_after_one_refused_enter_does_not_run_out_its_minute() {
+        let (db, mut entering) = pasted_into_a_gone_session("A person says: push.", false);
+        due(&mut entering);
+        entering.tick(&db).unwrap();
+        db.execute_batch("UPDATE runs SET turn = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')")
+            .unwrap();
+        age(&mut entering, Duration::from_secs(70));
+        entering.tick(&db).unwrap();
+        assert_eq!(state(&db, 1), "attempted", "in the turn");
+
+        db.execute_batch("UPDATE runs SET turn = NULL").unwrap();
+        due(&mut entering);
+        entering.tick(&db).unwrap();
+
+        assert_eq!(state(&db, 1), "attempted");
+    }
+
+    #[test]
+    fn a_press_that_goes_through_starts_the_next_failures_minute_over() {
+        let (db, mut entering) = pasted_into_a_gone_session("A person says: push.", false);
+        due(&mut entering);
+        entering.tick(&db).unwrap();
+        entering.0[0].pressed(Ok(()), Pressed::Entered);
+        age(&mut entering, Duration::from_secs(70));
+
+        entering.tick(&db).unwrap();
+
+        assert_eq!(state(&db, 1), "attempted");
+        assert!(entering.due().is_some());
     }
 }
