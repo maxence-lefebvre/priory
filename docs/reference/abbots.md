@@ -147,7 +147,8 @@ and does not end with `-compact`.
   and has no triage.
 - **`note`.** A wake replies with the `note` tool, which appends one entry of kind `said`
   ([tools.md](tools.md#notetext)).
-- **Workers.** `priory add` run inside a wake's pane starts a worker: its task carries
+- **Workers.** `priory add` run inside a wake's pane starts a worker, and so does `priory
+  request` there on a Postgres log (see [runs.md](../daemon/runs.md#requesting-a-task-from-a-run)): its task carries
   `abbot=<id>` and relates to the wake. It takes only a workflow of `workflows`, and refuses
   `--intervention` and `--auto-answer`. Inside any run, `priory add` goes through the daemon,
   which reads the run from the process tree, so unsetting `PRIORY_SESSION` changes nothing. The

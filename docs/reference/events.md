@@ -1021,6 +1021,8 @@ One message per `priory request`, and one per report pick whose option requests 
 | `person` | string or null | `$USER`, or for the Slack shortcut the user who sent the form, as `<username> (<user id>)` |
 | `time` | RFC 3339 | When the command ran |
 | `repo` | string or null | `--repo` |
+| `task` | integer, optional | The task whose run asked for it, by its number on `runner`, when the daemon published it for that run |
+| `runner` | string, optional | The runner that holds `task`, in a factory with runners |
 
 ```json
 { "text": "Fix the docs", "person": "sam", "time": "2026-11-17T18:00:00Z", "repo": "acme/widgets" }
