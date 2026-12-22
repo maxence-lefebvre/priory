@@ -56,7 +56,7 @@ generated file maps each of those names onto a Priory token by reference, never 
 
 ```css
 /* design/tokens/shadcn.css, written by design/tokens/shadcn.mjs. Do not edit. */
-:root {
+:root, [data-theme] {
   --background: var(--bg);
   --foreground: var(--text);
   --card: var(--surface);
@@ -70,8 +70,15 @@ generated file maps each of those names onto a Priory token by reference, never 
 
 The prototype copied each theme's values into a block per theme and mode. A mapping by reference
 needs one block for every theme. It also needs no `.dark` class: each Priory token is already a
-`light-dark()` pair, and `data-mode` sets `color-scheme` on `<html>`, so every mapped variable
-follows the mode by itself.
+`light-dark()` pair, and `data-mode` sets `color-scheme`, so every mapped variable follows the
+mode by itself.
+
+The selector is `:root, [data-theme]`, as the `--recommended` line at the end of `themes.css`
+uses, and never `:root` alone. A custom property that holds `var(--bg)` resolves on the element
+that declares it, and its children inherit the resolved value. The Appearance screen draws the
+Desk inside elements with their own `data-theme` and `data-mode` (`Settings.jsx`, lines 79 and
+80). Declared only on `:root`, `--background` would carry the page's theme into every preview.
+Declared again on each `[data-theme]` element, it resolves against that element's tokens.
 
 ### The map
 
@@ -112,8 +119,9 @@ is a pair DESIGN.md already checks at 4.5:1 in every theme and mode.
   so a check without them would fail all five themes. This is DESIGN.md rule 7, "A theme changes
   colors and the three font roles, nothing else", made into a check.
 
-`shadcn.css` holds no theme selector, and Tailwind's theme layer holds no color value. So a new
-theme, Slate included, is still one block in `themes.css` and nothing else.
+`shadcn.css` names no single theme: its one selector, `:root, [data-theme]`, matches every theme
+alike, and it holds no value. Tailwind's theme layer holds no color value either. So a new theme,
+Slate included, is still one block in `themes.css` and nothing else.
 
 ### Tailwind's names and Priory's names
 
@@ -124,13 +132,18 @@ Tailwind v4 keeps its theme in CSS variables such as `--font-mono`, `--radius-sm
 1. **Prefix.** Import Tailwind with `prefix(tw)`. Its variables become `--tw-*`, and its classes
    read `tw:bg-background`. shadcn's `components.json` has a `prefix` key, so its CLI writes the
    prefixed classes. The prefix also shows at a glance which elements a slice has moved.
-2. **Empty theme.** Clear Tailwind's default palette and fonts with `--color-*: initial` and
-   `--font-*: initial` inside `@theme`. Then declare only Priory's names with `@theme inline`:
-   each `--color-<shadcn name>` points at the mapped variable, `--font-sans` at `--font-ui`,
-   `--font-heading` at `--font-display` and `--font-code` at `--font-mono`. Point `--spacing` at
-   `--space-1` (4 px) and each `--radius-*` at the structure token. No class can then reach a
-   stock Tailwind color such as `tw:bg-slate-500`, and no class can bring a value from outside
-   `design/tokens/`.
+2. **Empty theme.** Clear every Tailwind default with `--*: initial` inside `@theme`, not only
+   the colors and fonts. Clearing `--color-*` and `--font-*` alone would leave Tailwind's text
+   sizes, line heights, tracking, shadows and breakpoints. Then declare only Priory's names with
+   `@theme inline`: each `--color-<shadcn name>` points at the mapped variable, `--font-sans` at
+   `--font-ui`, `--font-heading` at `--font-display` and `--font-code` at `--font-mono`. Point
+   `--spacing` at `--space-1` (4 px), each `--radius-*` at the structure token, `--shadow-sheet`
+   at the structure token, and each breakpoint at DESIGN.md's. Priory's `--type-*` tokens are
+   `font` shorthands, such as `15px/20px`, so they do not fit Tailwind's `--text-*` pairs. Instead,
+   `tw.css` declares one `@utility` per type token, such as `type-body`, which sets
+   `font: 400 var(--type-body) var(--font-ui)`. The copied components drop `text-sm` and its
+   siblings for those utilities. No class can then reach a stock Tailwind color such as
+   `tw:bg-slate-500`, a stock size or a stock shadow.
 
 ### The build
 
@@ -154,7 +167,19 @@ copied shadcn control, and the controls would draw without their padding, edge o
 slice 1 also moves `app.css`'s reset and element rules into `@layer base`, declared before
 Tailwind's `utilities` layer with `@layer base, utilities;`. Class rules in `app.css` stay outside
 any layer, so a hand-written class still wins over a utility on the same element until its slice
-deletes it. The move must change nothing on screen: slice 1 takes the 390 px and 1280 px
+deletes it.
+
+Two rules need care in that move:
+
+- **Borders.** Tailwind's `tw:border` sets only `border-width`. Preflight is what gives every
+  element `border-style: solid` and a border color, and slice 1 leaves preflight out. So the `*`
+  reset in `@layer base` adds `border: 0 solid var(--line)`, and a `tw:border` then draws a
+  `--line` edge. Inputs set `--control-line` through `tw:border-input`.
+- **The focus ring.** The `:focus-visible` rule at line 22, a 2 px `--action-text` outline with
+  a 2 px offset, stays outside any layer, so no utility can remove DESIGN.md's focus ring. The copied
+  components also lose `outline-none`, `focus-visible:ring-*` and `ring-ring/50`, which would
+  otherwise draw a second, fainter ring. The generator's check fails on those classes in
+  `components/ui/`. The move must change nothing on screen: slice 1 takes the 390 px and 1280 px
 screenshots of every demo page, in Graphite light and dark, before and after the move, and they
 must match pixel for pixel.
 
@@ -176,14 +201,18 @@ is built from. Graphite stays the default.
 ### The 13 failing pairs
 
 Stock Slate fails 13 of the 68 pairs DESIGN.md checks. Seven token changes fix all of them, each
-to a step of the Tailwind ramp the stock value comes from, so Slate keeps its palette. Every other
-token stays stock.
+to a step of the Tailwind ramp the stock value comes from, so Slate keeps its palette. Two more
+fix pairs outside those 68 that Slate also fails: the count, which Slate draws as small text as
+Graphite does, and `muted-foreground` on `muted`, which shadcn pairs in its own components. Every
+other token stays stock.
 
 | Token | Mode | Stock | Proposed | Pair it fixes | Before | After | Needs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `--warn-text` | light | amber-500 `oklch(0.769 0.188 70.08)` | amber-700 `oklch(0.555 0.163 48.998)` | on `--bg` and on `--surface` | 2.15:1 | 5.05:1 | 4.5:1 |
 | `--ok-text` | light | teal-600 `oklch(0.6 0.118 184.704)` | teal-700 `oklch(0.511 0.096 186.391)` | on `--bg` and on `--surface` | 3.66:1 | 5.39:1 | 4.5:1 |
 | `--badge` | light | orange-600 `oklch(0.646 0.222 41.116)` | orange-700 `oklch(0.553 0.195 38.402)` | `--on-badge` on it | 3.43:1 | 5.00:1 | 4.5:1 |
+| `--count` | light | orange-600 `oklch(0.646 0.222 41.116)` | orange-700 `oklch(0.553 0.195 38.402)` | the count as small text on `--bg`, `--bar` and `--raised` | 3.59:1, 3.43:1, 3.28:1 | 5.23:1, 5.00:1, 5.00:1 | 4.5:1 |
+| `--raised` | light | slate-100 `oklch(0.968 0.007 247.896)` | slate-50 `oklch(0.984 0.003 247.858)` | `--text-3` on it, shadcn's `muted-foreground` on `muted` | 4.35:1 | 4.55:1 | 4.5:1 |
 | `--control-line` | light | slate-200 `oklch(0.929 0.013 255.508)` | slate-500 `oklch(0.554 0.046 257.417)` | on `--bg` and on `--surface` | 1.23:1 | 4.77:1 | 3:1 |
 | `--control-line` | dark | white at 15% | slate-500 `oklch(0.554 0.046 257.417)` | on `--bg` | 1.44:1 | 4.23:1 | 3:1 |
 | | | | | on `--surface` | 1.56:1 | 3.74:1 | 3:1 |
@@ -191,24 +220,31 @@ token stays stock.
 | `--tile-danger` | dark | red-400 `oklch(0.704 0.191 22.216)` | red-700 `oklch(0.505 0.213 27.518)` | `--on-tile` (white) on it, the danger button | 2.76:1 | 6.13:1 | 4.5:1 |
 | `--term-blue` | both | blue-700 `oklch(0.488 0.243 264.376)` | blue-400 `oklch(0.707 0.165 254.624)` | on `--term-bg`, light and dark | 2.96:1 | 7.65:1 | 4.5:1 |
 
-With these values, Slate fails 0 of 68 pairs in light and dark. The check reused the prototype's
-contrast code unchanged: it parses `oklch()`, composites alpha over the ground, and computes the
-WCAG 2 ratio for DESIGN.md's pairs. The Slate slice adds the same check for every theme to
-`web:check`, so a later change to any theme fails the build when a pair drops below its minimum.
+With these values, Slate fails 0 of 68 pairs in light and dark, and the four added pairs pass.
+The check reused the prototype's contrast code unchanged: it parses `oklch()`, composites alpha
+over the ground, and computes the WCAG 2 ratio for DESIGN.md's pairs. The Slate slice adds the same check for every theme to
+`web:check`, with the four added pairs for Slate, so a later change to any theme fails the build
+when a pair drops below its minimum.
 
 Three notes on the choices:
 
 - **The field edge.** shadcn's stock `input` is as faint as its `border`, a hairline. DESIGN.md
   requires a control's edge to reach 3:1, since `--line` is never the only edge of a control.
   Slate-500 is already Slate's `--text-3`, so the fix brings in no new color.
-- **The badge.** Only `--badge` darkens. `--wait` and `--count` keep the stock orange-600, which
-  already passes its 3:1 pairs, so the ask count keeps Slate's stock color.
+- **The count and the badge.** `--count` and `--badge` both take orange-700 in light mode. The
+  count is also the `ask` state word and the Desk count on the tab bar and rail, small text that
+  needs 4.5:1 on `--bg`, `--bar` and `--raised`. Stock orange-600 reaches only 3.28:1 to 3.59:1
+  there. `--wait` keeps the stock orange-600: it fills the ask tile and chart stripes, and
+  `--on-wait` on it passes its 3:1 pair.
+- **The raised ground.** `--raised` takes slate-50 in light mode, so `--text-3` reads at 4.55:1
+  on it. Slate-50 is also Slate's `--bar`, so in light mode a pressed row and the rail share one
+  ground. Both stay apart from the white `--bg`.
 - **Danger in dark mode.** `--tile-danger` darkens, and `--danger-text` keeps the stock red-400,
   which passes as text on the dark ground.
 
 ### Slate's tokens
 
-The block the Slate slice adds to `themes.css`. The seven changed lines end in `fixed`. The block
+The block the Slate slice adds to `themes.css`. The nine changed lines end in `fixed`. The block
 sets the five font tuning tokens itself, with Graphite's values, as every shipped theme does. Left
 out, Slate would still take Graphite's values, since Graphite's block also matches `:root`, but it
 would then depend on Graphite's block for part of its type.
@@ -222,7 +258,7 @@ would then depend on Graphite's block for part of its type.
 
   --bg:           light-dark(oklch(1 0 0), oklch(0.129 0.042 264.695));
   --surface:      light-dark(oklch(1 0 0), oklch(0.208 0.042 265.755));
-  --raised:       light-dark(oklch(0.968 0.007 247.896), oklch(0.279 0.041 260.031));
+  --raised:       light-dark(oklch(0.984 0.003 247.858), oklch(0.279 0.041 260.031)); /* fixed */
   --line:         light-dark(oklch(0.929 0.013 255.508), oklch(1 0 0 / 10%));
   --control-line: light-dark(oklch(0.554 0.046 257.417), oklch(0.554 0.046 257.417)); /* fixed */
   --bar:          light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
@@ -238,7 +274,7 @@ would then depend on Graphite's block for part of its type.
   --action-text:  light-dark(oklch(0.208 0.042 265.755), oklch(0.984 0.003 247.858));
   --wait:         light-dark(oklch(0.646 0.222 41.116), oklch(0.769 0.188 70.08));
   --on-wait:      light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
-  --count:        light-dark(oklch(0.646 0.222 41.116), oklch(0.769 0.188 70.08));
+  --count:        light-dark(oklch(0.553 0.195 38.402), oklch(0.769 0.188 70.08)); /* fixed */
   --badge:        light-dark(oklch(0.553 0.195 38.402), oklch(0.769 0.188 70.08)); /* fixed */
   --on-badge:     light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
   --tile-live:    light-dark(oklch(0.208 0.042 265.755), oklch(0.929 0.013 255.508));
@@ -275,8 +311,9 @@ This changes a DESIGN.md rule, and the owner decides it. DESIGN.md's Fonts bulle
 every family's `woff2` files with the daemon and serve them from the view. Slate would be the first
 theme that ships no font file. The other choice keeps the rule: give Slate one of the eight
 shipped families, such as Instrument Sans, and accept that Slate's type then differs from stock
-shadcn. The
-prototype's stock overlay was black at 10%. The block above gives Slate Graphite's `--scrim`
+shadcn.
+
+The prototype's stock overlay was black at 10%. The block above gives Slate Graphite's `--scrim`
 instead, because DESIGN.md's scrim "dims and disables everything behind it" and 10% barely dims.
 See the open questions.
 
@@ -295,8 +332,12 @@ not change `DESIGN.md` itself.
   | Slate | shadcn's stock Slate. Cool blue-grey grounds, slate ink actions and one orange for what waits on you. | the platform's sans / the platform's sans / the platform's mono | slate ink | orange | slate ink |
 
 - A new bullet beside "Amber marks only what waits on a person": "**Orange marks only what waits
-  on a person.** In Slate, `--wait` and `--count` are orange-600 light and amber-500 dark. The
-  Desk badge takes the darker orange-700 in light mode, so its white count reads at 4.5:1."
+  on a person.** In Slate, `--wait` is orange-600 light and amber-500 dark. `--count` and the
+  Desk badge take the darker orange-700 in light mode, so the count reads at 4.5:1 as a word and
+  the badge's white count reads at 4.5:1."
+- The Type scale's display weight bullet reads "600 in Graphite and Slate, 700 elsewhere".
+- The contrast paragraph says the count reaches 4.5:1 "in Graphite and Slate, where it is also a
+  word", on `--bg`, `--bar` and `--raised`.
 - If the owner accepts the font rule change below, the Fonts bullet adds: "Slate uses the
   platform's own faces and loads no font."
 - The Appearance screen lists Slate's card last: Graphite, Indigo, Ink, Parchment, Abbey, Slate.
@@ -326,23 +367,34 @@ file does today.
 
 | # | Slice | Packages it adds | `app.js` gzip growth, at most | CSS gzip growth, at most |
 | --- | --- | --- | --- | --- |
-| 1 | Tooling and the generated variables | `tailwindcss`, `@tailwindcss/cli` (dev) | 0 B | 4,000 B for `dist/tw.css` |
+| 1 | Tooling and the generated variables | `tailwindcss`, `@tailwindcss/cli` (dev) | 0 B | 4,000 B for `dist/tw.css` and `shadcn.css` |
 | 2 | Slate as a theme | none | 500 B | 1,800 B for `themes.css` |
-| 3 | Leaf controls, the first panel | `radix-ui`, `class-variance-authority`, `clsx`, `tailwind-merge` | 22,000 B | 3,000 B |
-| 3b | Leaf controls, each later panel | none | 3,000 B each | 1,500 B each, less as `app.css` shrinks |
-| 4 | The ask sheet and Add on Sheet and Drawer | `vaul` | 21,000 B | 2,000 B |
+| 3.1 | Leaf controls: Settings | `radix-ui`, `class-variance-authority`, `clsx`, `tailwind-merge` | 22,000 B | 3,000 B |
+| 3.2 to 3.8 | Leaf controls: the seven later pull requests | none | 2,000 B each, 14,000 B in all | 1,500 B each, less as `app.css` shrinks |
+| 4 | Every modal sheet on Dialog and Drawer | `vaul` | 21,000 B | 3,000 B, with vaul's copied rules |
 
-All slices together stay under 275,000 B gzipped for `app.js`, against 214,026 B today, or about
-61 KB of growth. The prototype grew 76 KB, and 36.7 KB of that was `@dnd-kit/react`, which no
-slice adds.
+All slices together add at most 57,500 B: 214,026 B gzipped today becomes at most 271,526 B, and
+the ceiling is 275,000 B. In raw bytes, the packages add about 134,700 B, so `BUDGET` in
+`build.mjs` rises from 668 KiB to about 830 KiB over the slices. The prototype grew 76 KB, and
+36.7 KB of that was `@dnd-kit/react`, which no slice adds.
 
 ### Slice 1: tooling and the generated variables
 
 - Add `tailwindcss` and `@tailwindcss/cli` as dev dependencies of the web view package.
 - Add `design/tokens/shadcn.mjs`, `design/tokens/shadcn.css` and its `--check`.
 - Add `crates/priory-core/web/tw.css`, with the prefix and the cleared theme, and build it into
-  the committed `dist/tw.css` from `web:build`. Serve it from `serve.rs`, and link it from
-  `index.html` before `app.css`.
+  the committed `dist/tw.css` from `web:build`. Serve it from `serve.rs` at `/tw.css`, and link it
+  from `index.html` before `app.css`.
+- Serve `design/tokens/shadcn.css` at `/tokens/shadcn.css`, as `structure.css` and `themes.css`
+  are served, and link it from `index.html` after `themes.css`. It stays its own file, so the
+  extension can copy it as it copies the other two.
+- Add `/tw.css` and `/tokens/shadcn.css` to `FILES` in `sw.js`, and rename `SHELL` from
+  `priory-shell-3` to `priory-shell-4`, so an installed view drops its old cache.
+- Teach `scripts/demo/refresh.mjs`, `shoot.mjs` and `audit.mjs` to serve `dist/tw.css` from
+  `$WEB`, beside `app.css` and `dist/app.js`. Without it, a check with `$WEB` set would draw the
+  server's old `tw.css`.
+- Link `/tokens/shadcn.css` and `dist/tw.css` from Storybook's `.storybook/preview-head.html`,
+  beside the token links it already has.
 - Move `app.css`'s reset and element rules into `@layer base`, with screenshots before and after
   that match, as section 1 says.
 - Add `components.json`, set to the radix base, no TypeScript, the `tw` prefix and our paths.
@@ -352,39 +404,106 @@ slice adds.
 ### Slice 2: Slate as a theme
 
 - Add Slate's block to `themes.css`, and its card to the Appearance screen.
+- Copy the new `themes.css` to `adapters/github/vendor/themes.css`. `vendor.test.js` fails on a
+  stale copy.
 - Change DESIGN.md as section 2 says, and add the contrast check for every theme to `web:check`.
 - This slice needs no shadcn component. It can ship before slice 1 if the owner wants Slate first.
 
 ### Slice 3: leaf controls, one panel at a time
 
 The first pull request adds `cn()`, a three-line helper over `clsx` and `tailwind-merge`. Each
-pull request moves one panel's buttons, inputs, textareas, segmented controls, radio cards
-and badges to the copied shadcn components, restyled to DESIGN.md's sizes: `--control` and
-`--control-fine` heights, `--radius-md`, and the type roles. It deletes that panel's control
-rules from `app.css`. The order runs from the panel with the most controls and the least live
-data to the panels a person answers from:
+pull request moves the buttons, inputs, textareas, segmented controls, radio cards and badges of
+the pages it names to the copied shadcn components, restyled to DESIGN.md's sizes: `--control`
+and `--control-fine` heights, `--radius-md`, and the type roles.
 
-1. Settings and Appearance: the mode's segmented control becomes a Toggle group, and the theme
-   cards become a Radio group.
-2. Runbooks.
-3. Queue and Tasks, with their facet chips and saved views.
-4. Asks and the Desk, `AskOption.jsx` last, because the GitHub extension imports it (section 6).
+Many `app.css` rules serve more than one page, such as `.btn`, `.chip`, `.ghost` and the `input`
+and `textarea` element rules. A pull request deletes a rule only when it moves the rule's last
+user, and it lists the rules it deletes. A shared rule stays until then. The order runs from the
+pages with the least live data to the pages a person answers from. The count is the native
+`button`, `input`, `textarea` and `select` elements in each file today:
+
+1. Settings (4) with `Segmented.jsx` (1): the mode's segmented control becomes a Toggle group,
+   and the theme cards become a Radio group. This pull request adds the leaf set.
+2. Runbooks (1), Memories (1), AbbotProjects (1), PageError (1) and `PageState.jsx` (1).
+3. Queue (2), Tasks (1), Costs (2), Batch (3), `Checks.jsx` (1), `TaskActs.jsx` (1) and
+   `RemoteActs.jsx` (2).
+4. TaskPage (2) and `PlanComments.jsx` (5).
+5. Inbox (4), Journals (7), More (5), Abbot (3) and `Activity.jsx` (1).
+6. Reports (19).
+7. Shell (2) and `Frame.jsx` (2): the top bar, the tab bar and the rail's buttons.
+8. Asks (11) and Desk (6), with `AskOption.jsx` (1) last, because the GitHub extension imports it
+   (section 6).
+
+Runs, Flows, Later, Terminal, NotFound and PageGrid draw no native control, and move in no
+slice. `TerminalPane.jsx` (20) stays hand-written with the terminal. `AddSheet.jsx` (7) and
+`KeysSheet.jsx` (2) move with slice 4.
 
 Radix's `RadioGroup` and `ToggleGroup` give the roving focus and arrow keys that DESIGN.md's
-Accessibility section asks for. A recommended option keeps its `--recommended` outline and stays
-filled only while armed, as DESIGN.md says.
+Accessibility section asks for. Two limits on them:
 
-### Slice 4: Sheet and Drawer for the ask sheet and Add
+- **A single Toggle group can clear its value.** Radix's `ToggleGroup` with `type="single"`
+  sends an empty value when the person presses the pressed item again. The mode control must
+  always hold System, Light or Dark, so its handler ignores an empty value, and a test presses the
+  pressed segment and expects no change.
+- **An ask's options are never a Radio group.** `AskOption.jsx` stays a `button` for each option,
+  restyled only. In a Radix `RadioGroup`, an arrow key moves the focus and checks the next item in
+  one step, so an arrow key would arm an option. That breaks principle 8, "Never answer by
+  accident". The recommended option keeps its `--recommended` outline and stays filled only
+  while armed, as DESIGN.md says.
+
+### Slice 4: every modal sheet on Dialog and Drawer
+
+The slice moves every modal sheet in the view. Each is a native `<dialog>` opened with
+`showModal()` today:
+
+- the answer sheet, `Asks.jsx` line 628;
+- Add, `AddSheet.jsx`;
+- the shortcuts sheet, `KeysSheet.jsx`;
+- the Desk's note sheet, `NoteSheet` in `Desk.jsx`, lines 309 to 336;
+- the confirm sheet for "Take the keyboard", `TerminalPane.jsx` line 193.
 
 - Below 600 px, the answer sheet and Add rise from the bottom edge as a `vaul` Drawer. From 600 px,
-  they open as a Radix Dialog drawn as DESIGN.md's sheet.
+  they open as a Radix Dialog drawn as DESIGN.md's sheet. The other three open as a Radix Dialog
+  at every width.
 - Motion follows DESIGN.md's Motion table: `--dur-3` and `--ease-out` to open on a phone, `--dur-2`
   and `--ease-in` to close, and zero under `prefers-reduced-motion`. The CSS sets vaul's
   transition with these tokens, since vaul's default is 500 ms.
 - A swipe down only closes the drawer. It never answers, so rule 8 holds. A closed sheet keeps its
-  draft, as today.
-- `KeysSheet.jsx` and the task page's confirm sheet move in the same slice, since they share the
-  modal code that this slice deletes.
+  draft, as today. DESIGN.md's Touch and gestures section allows no such swipe today: its list
+  names a horizontal swipe between asks and tabs, pinch and drag on diagrams, and the browser's
+  back swipe, "Nothing else". Swipe to close needs that list changed, and the owner decides it.
+  Without it, slice 4 turns vaul's drag off, and then vaul brings nothing that Radix Dialog lacks,
+  so the slice drops vaul.
+
+**Single-key shortcuts behind a sheet.** `useShortcuts.js` ignores a key while
+`document.querySelector("dialog[open]")` finds a sheet. Radix Dialog and vaul draw a `div` with
+`role="dialog"` and `data-state="open"`, not a `<dialog>`, so that check would miss them, and keys
+such as 1 to 9 would act on the page behind an open sheet. Radix sets no `aria-modal`, so the
+check cannot key on it. Slice 4 changes the check to
+`dialog[open], [role="dialog"][data-state="open"]`. A test opens each of the five sheets, presses
+1, and expects the page behind to keep its state.
+
+**The content security policy.** The daemon sends `style-src 'self'` (`serve.rs`, line 156), so
+the browser refuses any `<style>` element a script adds. Two of the new packages add one:
+
+- vaul inserts its drawer rules with `__insertCSS` when its module loads. They hold the slide
+  transition, `touch-action` and `user-select` for the drag, keyed on `[data-vaul-drawer]`.
+  Blocked, the drawer has no slide, and its drag fights the page's own scrolling.
+- Radix Dialog's scroll lock, through `react-remove-scroll-bar` and `react-style-singleton`,
+  inserts the rules that hide the page's scroll bar, keyed on `body[data-scroll-locked]`.
+
+The policy stays as it is. The rules move into our own CSS instead: slice 4 copies vaul's rules
+from the pinned version into `crates/priory-core/web/vendor/vaul.css`, with vaul's MIT notice,
+and `tw.css` imports it into the committed `dist/tw.css`. The scroll lock's rules are short, and
+`tw.css` writes them for `body[data-scroll-locked]`. The page's `body` already has
+`overflow: hidden`, so the rule that matters there is the one on the scroll container. Each
+blocked insert still logs a policy error in the console. Slice 4 removes vaul's `__insertCSS` call
+with a `pnpm patch` and accepts the scroll lock's logged error, or patches it out the same way. A
+patch is a change to a dependency, so the owner approves it with vaul. A test compares the copied
+rules with the pinned vaul's own, so an upgrade cannot leave them stale.
+
+Slice 4 is tested against the real daemon, through `scripts/demo/serve.sh`, which sends the policy.
+Storybook sends none, so a sheet that works there can still fail in the view.
 
 `tw-animate-css` is not proposed. Two transitions written with the motion tokens replace its
 classes.
@@ -404,10 +523,26 @@ These parts have no shadcn counterpart, or one that would draw less than they do
 
 ### Where `@dnd-kit/react` would enter
 
-No slice adds it. The rail's drag is 0 bytes of package code, and `@dnd-kit/react` costs
-36,718 B gzipped, more than every Radix primitive above together. It would enter only when a
-second list needs reordering, such as saved views or a workflow's steps. Then one library would
-replace two hand-written drags, and that pull request would move the rail onto it as well.
+No slice adds it yet, and whether one should is open question 5. The maintainer asked for it
+because the abbot rail's drag does not feel smooth. Its cost is 36,718 B gzipped (115,976 B raw),
+more than every Radix primitive above together.
+
+What the hand-written drag in `RailAbbots.jsx` does today: a 150 ms hold lifts a row, the lifted
+row follows the pointer, a 2 px line marks where it will land, and on release the dropped row
+settles into its place with `--dur-2`. What it lacks in feel, against a sortable list:
+
+- **The other rows stay still while a row is dragged.** Only the 2 px line moves. The rows jump
+  to their new places at the drop, where a sortable list slides them aside as the row passes.
+- **Touch.** A hold then a move drags, but the rail does not scroll by itself when the row nears
+  its top or bottom edge, so a long list needs two drags.
+- **The drop.** Only the dropped row animates. The rows it passed do not.
+
+dnd-kit's sortable preset gives all three, with keyboard and screen reader support. Fixing them
+by hand would take, in `RailAbbots.jsx`: a `translateY` of one row height on each row between the
+lifted row's start and its slot, updated on each move; a frame loop that scrolls the rail while
+the pointer is within a row of its edge; and a settle for every moved row, as the dropped row
+has today. That is about 100 lines and their tests, with no package and well under 2 KB gzipped.
+It would also need its own design review, as any rail change does.
 
 ## 5. Bundle size
 
@@ -415,25 +550,38 @@ replace two hand-written drags, and that pull request would move the rail onto i
 | --- | --- | --- | --- |
 | `app.js`, gzip -9 | 214,026 B | 152,241 B for three screens, +76,197 B over those screens today | 275,000 B |
 | `app.css` and `dist/tw.css`, gzip -9 | 20,453 B | 10,736 B for three screens | 34,000 B, falling as `app.css` loses each moved panel |
-| `frame.js`, gzip -9 | 85,220 B | not built | 111,000 B |
+| `frame.js`, raw | 274,522 B | not built | 302,080 B, the 295 KiB `BUDGET` in `adapters/github/build.mjs`, unchanged |
+| `frame.js`, gzip -9 | 85,220 B | not built | 87,000 B |
 
 `react-dom` was 206 KB minified in every prototype variant, so React itself does not change. The
-ceiling leaves about 20 KB above the weighed 40.5 KB of packages for each slice's own code. The
-ceiling for `frame.js` is today's size plus the leaf set and `tailwind-merge`.
+ceiling leaves about 17 KB above the weighed 40.5 KB of packages for each slice's own code. The
+extension's budget leaves 27,558 B raw today, less than `tailwind-merge` alone (29,353 B raw).
+Section 6 keeps `frame.js` under it.
 
 ## 6. The GitHub extension
 
 `adapters/github/frame.jsx` imports `store.js`, `AskOption.jsx` and `Icon.jsx` from the web view,
 and its frames load `vendor/structure.css`, `vendor/themes.css` and `frame.css`, never `app.css`.
 
-- Slices 1 and 2 change nothing for the extension. Slate reaches it through `vendor/themes.css`.
-- Slice 3 leaves `AskOption.jsx` for last. When it moves, the extension needs the Tailwind classes
-  that the component uses. The extension then gets its own Tailwind input,
-  `adapters/github/tw.css`, with sources limited to `frame.jsx` and the web view components it
-  imports. The same pull request moves `frame.css`'s reset and element rules into `@layer base`,
-  as section 1 says. Its output joins `dist/` and the stale check in `github:check`. The frames are their own
-  documents, so the classes cannot leak into GitHub's page.
-- `frame.js` grows by the leaf set and `tailwind-merge`, at most 25,000 B gzipped.
+- Slice 1 changes nothing the extension draws.
+- Slice 2 copies the new `themes.css` to `vendor/themes.css`, so Slate reaches the extension.
+- Slice 3 leaves `AskOption.jsx` for last. When it moves, the extension needs the Tailwind
+  classes that the component uses, and the variables those classes read:
+  - `vendor/shadcn.css`, a copy of `design/tokens/shadcn.css`, added to `COPIES` in
+    `test/vendor.test.js` so a stale copy fails.
+  - Its own Tailwind input, `adapters/github/tw.css`, with sources limited to `frame.jsx` and the
+    web view components it imports. Its output joins `dist/` and the stale check in
+    `github:check`.
+  - Links to `vendor/shadcn.css` and the built CSS in both `frame.html` and `command.html`, after
+    `vendor/themes.css` and before `frame.css`.
+  - The same pull request moves `frame.css`'s reset and element rules into `@layer base`, as
+    section 1 says.
+
+  The frames are their own documents, so the classes cannot leak into GitHub's page.
+- `AskOption.jsx` stays a `button` (section 4), so it needs no Radix primitive. It joins its
+  classes with `class-variance-authority` and `clsx`, 978 B raw, and not with `cn()`: no caller
+  overrides its classes, so it needs no `tailwind-merge`. `frame.js` then stays under its 295 KiB
+  budget, and grows by at most 2,000 B gzipped.
 - `Icon.jsx` stays as it is. `store.js` has no UI.
 
 ## 7. Dependencies to approve
@@ -450,7 +598,7 @@ marked yes. No package is added until the owner approves it.
 | `class-variance-authority` | Apache-2.0 | 0.7.1 | 2024-11-26 | no, slice 3 | The variant tables in shadcn's Button, Badge and Toggle. 535 B gzipped with `clsx`. |
 | `clsx` | MIT | 2.1.1 | 2024-04-23 | no, slice 3 | Joins class names in `cn()`. |
 | `tailwind-merge` | MIT | 3.7.3 | 2026-12-01 | no, slice 3 | Lets a caller's class override a component's own class in `cn()`. 8,946 B gzipped. |
-| `vaul` | MIT | 1.1.2 | 2024-12-14 | no, slice 4 | The phone drawer: drag to close, and a snap that follows the keyboard. It depends on `@radix-ui/react-dialog`. |
+| `vaul` | MIT | 1.1.2 | 2024-12-14 | no, slice 4, only if the owner allows swipe to close | The phone drawer: drag to close, and a snap that follows the keyboard. It depends on `@radix-ui/react-dialog`. It needs a `pnpm patch` that removes its style insert (section 4). |
 
 Considered and not proposed:
 
@@ -460,7 +608,7 @@ Considered and not proposed:
 | `lucide-react` | ISC | 1.95.0 | 2026-12-22 | `Icon.jsx` already inlines the Lucide SVGs the view uses. The copied components take their icons from `Icon.jsx`. |
 | `tw-animate-css` | MIT | 1.5.0 | 2026-12-15 | Two transitions written with DESIGN.md's motion tokens replace it. |
 | `cn` | MIT | 0.5.2 | 2026-11-02 | The prototype's merge helper. At 10,374 B gzipped it is heavier than `clsx` with `tailwind-merge`. |
-| `@dnd-kit/react` | MIT | 0.5.4 | 2026-12-12 | See section 4: 36,718 B gzipped, for one list the rail already reorders. |
+| `@dnd-kit/react` | MIT | 0.5.4 | 2026-12-12 | Open question 5: 36,718 B gzipped, against about 100 hand-written lines for the same feel. |
 | `shadcn` | MIT | 4.24.1 | 2026-12-04 | The CLI that copies components. Run it with `corepack pnpm dlx` when a slice copies a component. It is never installed. |
 
 ## Risks
@@ -471,8 +619,8 @@ Considered and not proposed:
   slice 3 relies on it.
 - **The `tw` prefix.** Slice 1 confirms that the prefix renames Tailwind's theme variables as well
   as its classes, so `--tw-radius-sm` and Priory's `--radius-sm` never meet. shadcn's CLI writes
-  prefixed classes, but a component copied by hand from the docs would not have them. The generator's check can search for unprefixed classes in
-  `components/ui/`.
+  prefixed classes, but a component copied by hand from the docs would not have them. The
+  generator's check can search for unprefixed classes in `components/ui/`.
 - **`vaul`'s last release is two years old.** If it stops working with a React release, Radix
   Dialog alone can draw the phone sheet without drag to close, for 7,565 B less gzipped. Slice 4
   keeps the sheet behind one component so that swap touches one file.
@@ -493,10 +641,14 @@ Considered and not proposed:
    extension's.
 4. Should Slate draw the platform's own faces, which changes DESIGN.md's rule to ship every
    theme's `woff2` files, or take one of the eight shipped families?
+5. Should the abbot rail move to `@dnd-kit/react`, for 36,718 B gzipped, or should its own drag
+   gain sliding rows, edge scrolling and a settle for every moved row, in about 100 lines?
+6. Should DESIGN.md's gestures allow a swipe down to close a sheet on a phone? If not, slice 4
+   drops `vaul` and uses Radix Dialog alone.
 
 ## Later slices
 
 - [ ] 1. Tooling and the generated variables. Not built.
 - [ ] 2. Slate as a theme. Not built.
 - [ ] 3. Leaf controls, one panel at a time. Not built.
-- [ ] 4. Sheet and Drawer for the ask sheet and Add. Not built.
+- [ ] 4. Every modal sheet on Dialog and Drawer. Not built.
