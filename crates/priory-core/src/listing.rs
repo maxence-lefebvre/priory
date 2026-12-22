@@ -2209,19 +2209,7 @@ pub(crate) const TASK_INBOX: &str = "WITH own AS (SELECT seq FROM inbox WHERE ta
 /// One task with its runs, code steps, asks, waits and results; none when it does not exist.
 /// `plan_file` is the plan its latest approval ask shows.
 pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
-    let found = rows(
-        db,
-        &format!(
-            "{} SELECT id, key, workflow, step, state, band, lane, reason, queue.place AS position,
-               generation, retired, tldr, changed AS since, repo, branch, base_sha, grade, grade_reason,
-               merge_risk, progress, plan_goal, plan_testing, plan_brief, verification, intervention, lead, auto_answer, batch, added_by,
-               intent, noop, coalesce(labels, '{{}}') AS labels, {CONDITIONS}
-             FROM tasks LEFT JOIN queue USING (id) WHERE id = ?1",
-            places()
-        ),
-        [id],
-    )?;
-    let Some(mut task) = found.as_array().and_then(|rows| rows.first()).cloned() else {
+    let Some(mut task) = posted(db, id)? else {
         return Ok(None);
     };
     let lists = [
@@ -2245,22 +2233,10 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
              WHERE task = ?1 ORDER BY id",
         ),
         (
-            "steps",
-            "SELECT id, step, action, status, pull_request, commit_sha, error, stdout, stderr,
-               created
-             FROM actions WHERE task = ?1 ORDER BY id",
-        ),
-        (
             "waits",
             "SELECT id, run, kind, resource, until, target, created, fired, withdrawn,
                withdrawn_reason, withdrawn_at
              FROM waits WHERE task = ?1 ORDER BY id",
-        ),
-        (
-            "results",
-            "SELECT run, step, outcome, summary, evidence, commit_sha, reason, merge_risk, created,
-               (SELECT links FROM result_links WHERE result_links.run = results.run) AS links
-             FROM results WHERE task = ?1 ORDER BY run",
         ),
         (
             "cloud_branches",
@@ -2336,7 +2312,6 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
         "SELECT item, class, run, created FROM feedback_triage WHERE task = ?1 ORDER BY rowid",
         [id],
     )?;
-    task["asks"] = asks_of(db, Some(id), None, None)?;
     task["consults"] = Value::from(crate::consult::of_task(db, id)?);
     task["debates"] = debates(db, id)?;
     task["stack"] = crate::stack::json(db, id)?;
@@ -2345,6 +2320,45 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
         parse_run(run);
     }
     task["usage"] = usage_total(&task["runs"]);
+    task["plan_file"] = plan_file(db, id)?;
+    Ok(Some(task))
+}
+
+/// Task `id` with only the parts its runner posts on the log, as `task` builds them: its brief,
+/// plan, code steps, results, asks and pull request. None when it does not exist.
+pub(crate) fn posted(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
+    let found = rows(
+        db,
+        &format!(
+            "{} SELECT id, key, workflow, step, state, band, lane, reason, queue.place AS position,
+               generation, retired, tldr, changed AS since, repo, branch, base_sha, grade, grade_reason,
+               merge_risk, progress, plan_goal, plan_testing, plan_brief, verification, intervention, lead, auto_answer, batch, added_by,
+               intent, noop, coalesce(labels, '{{}}') AS labels, {CONDITIONS}
+             FROM tasks LEFT JOIN queue USING (id) WHERE id = ?1",
+            places()
+        ),
+        [id],
+    )?;
+    let Some(mut task) = found.as_array().and_then(|rows| rows.first()).cloned() else {
+        return Ok(None);
+    };
+    for (name, query) in [
+        (
+            "steps",
+            "SELECT id, step, action, status, pull_request, commit_sha, error, stdout, stderr,
+               created
+             FROM actions WHERE task = ?1 ORDER BY id",
+        ),
+        (
+            "results",
+            "SELECT run, step, outcome, summary, evidence, commit_sha, reason, merge_risk, created,
+               (SELECT links FROM result_links WHERE result_links.run = results.run) AS links
+             FROM results WHERE task = ?1 ORDER BY run",
+        ),
+    ] {
+        task[name] = rows(db, query, [id])?;
+    }
+    task["asks"] = asks_of(db, Some(id), None, None)?;
     let parse = |merge_risk: &mut Value| {
         if let Some(text) = merge_risk.as_str() {
             *merge_risk = serde_json::from_str(text).unwrap_or(Value::Null);
@@ -2410,7 +2424,6 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
         "issue_state": issue_state(db, task["key"].as_str().unwrap_or_default())?,
     });
     task["plan"] = plan;
-    task["plan_file"] = plan_file(db, id)?;
     task["pull_request"] = pull_request(db, id)?.unwrap_or(Value::Null);
     parse_json(&mut task);
     Ok(Some(task))
@@ -2548,28 +2561,29 @@ fn pull_request(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
     }
 }
 
-/// The query of `pull_request_at`. Each inbox read goes through `inbox_by_subject`.
+/// The query of `pull_request_at`. Each inbox read goes through `inbox_by_subject`, once: a
+/// pull request with thousands of check runs reads each of them a single time.
 const PULL_REQUEST_AT: &str = "WITH pr AS (SELECT ?1 AS subject),
-         events AS (SELECT inbox.seq, inbox.type, inbox.time, inbox.data FROM inbox JOIN pr
-           ON inbox.subject = pr.subject
+         events AS MATERIALIZED (SELECT inbox.seq, inbox.type, inbox.time, inbox.data,
+             inbox.type LIKE 'github.pull_request%' AS own,
+             json_extract(inbox.data, '$.head_branch') AS branch,
+             json_extract(inbox.data, '$.base_branch') AS base,
+             json_extract(inbox.data, '$.head_sha') AS head_sha,
+             json_extract(inbox.data, '$.title') AS title
+           FROM inbox JOIN pr ON inbox.subject = pr.subject
            WHERE inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%'),
-         head AS (SELECT data FROM events
-           ORDER BY type LIKE 'github.pull_request%' DESC, seq DESC LIMIT 1),
+         head AS (SELECT data FROM events ORDER BY own DESC, seq DESC LIMIT 1),
          -- An event can come without the branches, so each takes the newest event that has it.
          known AS (SELECT
-           (SELECT json_extract(data, '$.head_branch') FROM events
-            WHERE json_extract(data, '$.head_branch') IS NOT NULL
-            ORDER BY type LIKE 'github.pull_request%' DESC, seq DESC LIMIT 1) AS branch,
-           (SELECT json_extract(data, '$.base_branch') FROM events
-            WHERE json_extract(data, '$.base_branch') IS NOT NULL
-            ORDER BY type LIKE 'github.pull_request%' DESC, seq DESC LIMIT 1) AS base,
-           (SELECT json_extract(data, '$.head_sha') FROM events
-            WHERE json_extract(data, '$.head_sha') IS NOT NULL
-            ORDER BY type LIKE 'github.pull_request%' DESC, seq DESC LIMIT 1) AS head_sha)
+           (SELECT branch FROM events WHERE branch IS NOT NULL
+            ORDER BY own DESC, seq DESC LIMIT 1) AS branch,
+           (SELECT base FROM events WHERE base IS NOT NULL
+            ORDER BY own DESC, seq DESC LIMIT 1) AS base,
+           (SELECT head_sha FROM events WHERE head_sha IS NOT NULL
+            ORDER BY own DESC, seq DESC LIMIT 1) AS head_sha)
          SELECT json_extract(head.data, '$.repo') AS repo,
            json_extract(head.data, '$.pull_request') AS number,
-           (SELECT json_extract(data, '$.title') FROM events
-            WHERE json_extract(data, '$.title') IS NOT NULL ORDER BY seq DESC LIMIT 1) AS title,
+           (SELECT title FROM events WHERE title IS NOT NULL ORDER BY seq DESC LIMIT 1) AS title,
            'https://github.com/' || json_extract(head.data, '$.repo') || '/pull/'
              || json_extract(head.data, '$.pull_request') AS url,
            known.branch, known.base, known.head_sha,
@@ -2580,7 +2594,7 @@ const PULL_REQUEST_AT: &str = "WITH pr AS (SELECT ?1 AS subject),
             WHERE type = 'github.pull_request_review.submitted' ORDER BY seq DESC LIMIT 1) AS review,
            (SELECT json_group_array(json_array(seq, time, json(data)))
             FROM (SELECT seq, time, data FROM events WHERE type = 'github.check_run.completed'
-                AND json_extract(data, '$.head_sha') = known.head_sha
+                AND events.head_sha = known.head_sha
               ORDER BY json_extract(data, '$.name'), seq)) AS checks
          FROM head, known";
 
@@ -2919,7 +2933,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pull_request_reads_its_events_through_the_subject_index_with_no_inbox_scan() {
+    fn a_pull_request_reads_its_events_once_through_the_subject_index_with_no_inbox_scan() {
         let db = state::memory();
         let plan: Vec<String> = db
             .prepare(&format!("EXPLAIN QUERY PLAN {PULL_REQUEST_AT}"))
@@ -2932,12 +2946,10 @@ mod tests {
             .iter()
             .filter(|line| line.split_whitespace().any(|word| word == "inbox"))
             .collect();
-        assert!(!reads.is_empty(), "{plan:#?}");
-        for read in reads {
-            assert!(
-                read.contains("USING INDEX inbox_by_subject") || read.contains("inbox_by_head"),
-                "{plan:#?}"
-            );
-        }
+        assert_eq!(reads.len(), 1, "{plan:#?}");
+        assert!(
+            reads[0].contains("USING INDEX inbox_by_subject"),
+            "{plan:#?}"
+        );
     }
 }
