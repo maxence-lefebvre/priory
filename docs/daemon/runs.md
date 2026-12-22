@@ -70,6 +70,31 @@ reached `SessionStart`: then it is queued again after the one that says the run 
 A code step's [`run` action](tools.md#the-run-action) is not a run: it starts a command without
 tmux, an agent or a room check, and a restarted daemon kills that command and fails its step.
 
+## Requesting a task from a run
+
+A run starts without the factory's secret variables (see [secrets.md](secrets.md)), so it never
+holds the log's connection string. When a run's agent types `priory add`, or `priory request` on a
+factory whose `[log] backend = "postgres"`, the command sends the request to the daemon over its
+socket. The daemon finds the run from the process that sent it, checks the request as the command
+does, then publishes it on the log. A request refuses with `request refused: ...` in these cases:
+
+- It comes from a process outside every run's pane, so the daemon cannot tell which run sent it.
+- Off Linux, the daemon cannot read which process sent it, so it refuses every request from a run.
+- It names a factory folder other than the daemon's own.
+- An active task of another workflow holds its issue, and it does not pass `--alongside`.
+- It parks its task, which no flag of `priory request` does.
+- A run of an abbot's wake breaks the abbot's worker rules or its project's `workers` cap, as
+  `priory add` would (see [abbots.md](../reference/abbots.md#wakes)).
+
+A run of an abbot's wake starts a worker, as its `priory add` does. The worker carries the
+abbot's label and the wake's project label, and relates to the wake's task.
+
+The daemon stamps the source event's `task` with the run's task, which it reads from the process
+that sent the line. In a factory with runners, `runner` names the runner that holds that task,
+since each runner numbers its own tasks. The event's `person` is the `$USER` of the run's process,
+which the CLI sends. On a herdr-bus log, a run's `priory request` publishes directly, as a
+person's does.
+
 ## Recipes
 
 A repository's recipes tell the daemon how to prepare a worktree, so no run has to find out how to
@@ -372,11 +397,26 @@ when:
   [runners.md](runners.md#giving-a-task-to-another-runner)). A claim of the item's own key needs no
   skip: the pick goes to the claim's runner, which joins it to its task in any workflow (see
   [runners.md](runners.md#claims));
-- an open pull request names the issue in its title, body or branch. Before each pick, the picker
-  runs `gh pr list --search` on the quoted id, and when no hit names the id, reads the branches of
-  the 200 newest open pull requests. It re-checks each search hit against its title, body and
-  branch, since the search also returns near matches. The id must stand alone, ignoring case:
-  `ENG-6` is named by `fix/eng-6-login`, not by `eng-60`. A found
+- an open pull request covers the issue: its title or branch names the id, or its body closes it.
+  The body closes it with a closing keyword, then a list of ids that holds it: `Fixes ENG-6`,
+  `Fixes ENG-5, ENG-6 and ENG-7`, `Fixes ENG-5/ENG-6`, `Closes issue ENG-6`. A line that starts
+  with `Linear:` or `Issue:` and such a list closes it too, after any list, heading or quote
+  marker. The keywords are those of GitHub and of Linear's GitHub integration, ignoring case:
+  close, closes, closed, closing, fix, fixes, fixed, fixing, resolve, resolves, resolved,
+  resolving, complete, completes, completed, completing, implement, implements, implemented,
+  implementing, and `linear issue`. A Linear issue link counts as its id, as plain or in a
+  markdown link, so `Fixes [login](https://linear.app/team/issue/ENG-6/login)` closes ENG-6, and
+  the slug after the id does not count. Any other link counts as its text. Punctuation other than
+  a colon or a sentence's end only separates words. The list ends at a word that is not an id or
+  `and`, at a sentence's end, and at the line's end unless a colon follows the keyword:
+  `The login is fixed. ENG-6 is next.` does not close ENG-6, and `Fixes:` closes the ids on the
+  lines below it. A body that only mentions the id, such as `Follow-ups: ENG-6`, `Refs ENG-6` or
+  `Part of ENG-6`, does not cover it, so
+  the picker still takes the issue. Before each pick, the picker runs `gh pr list --search` on the
+  quoted id, and when no hit covers the issue, reads the branches of the 200 newest open pull
+  requests. It re-checks each search hit against its title, body and branch, since the search also
+  returns near matches. The id must stand alone, ignoring case: `ENG-6` is named by
+  `fix/eng-6-login`, not by `eng-60`. A found
   pull request keeps the item out for an hour, and a failed look ends the walk and keeps the item
   out for an hour;
 - a person's claim holds its key: `a person holds linear:ENG-7 until <time>` (see [A person's

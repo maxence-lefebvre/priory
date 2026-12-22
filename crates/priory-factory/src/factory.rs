@@ -1236,6 +1236,12 @@ impl EventLog {
         self.url_env.as_deref().unwrap_or("PRIORY_LOG_URL")
     }
 
+    /// Whether this process cannot reach the log for want of its connection string, as in a run,
+    /// which starts without `url_env`.
+    pub fn url_unset(&self) -> bool {
+        self.backend == Backend::Postgres && std::env::var_os(self.url_env()).is_none()
+    }
+
     /// How long one Postgres call may wait on the database.
     pub fn timeout(&self) -> Duration {
         self.timeout.unwrap_or(Duration::from_secs(10))

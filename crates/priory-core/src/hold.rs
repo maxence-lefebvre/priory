@@ -1,6 +1,8 @@
 use priory_factory::factory::{After, Factory, Hold};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 
+pub(crate) mod remote;
+
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 
 /// Holds the queued or ready `task` with `hold`, and returns its new reason. A running task is
@@ -441,42 +443,7 @@ pub(crate) fn carried(
     if !["queued", "ready"].contains(&state.as_str()) {
         return Ok(());
     }
-    let text = |value: &serde_json::Value, field: &str| value[field].as_str().map(str::to_owned);
-    let reason = text(spec, "reason").unwrap_or_else(|| "given held".to_owned());
-    let mut conditions: Vec<Condition> = spec["conditions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|condition| {
-            let kind = text(condition, "kind")?;
-            let mut read = Condition {
-                kind: kind.clone(),
-                ..Condition::default()
-            };
-            match kind.as_str() {
-                "person" => {}
-                "time" => read.until = Some(text(condition, "until")?),
-                "task" => read.resource = Some(text(condition, "key")?),
-                "merge" => {
-                    read.resource = Some(text(condition, "resource")?);
-                    read.if_closed = text(condition, "if_closed")
-                        .filter(|known| ["release", "drop", "ask"].contains(&known.as_str()));
-                    read.if_closed.get_or_insert_with(|| "ask".to_owned());
-                }
-                "blockers" | "issue" | "parked" => {
-                    read.resource = Some(text(condition, "resource")?)
-                }
-                _ => return None,
-            }
-            Some(read)
-        })
-        .collect();
-    if conditions.is_empty() {
-        conditions.push(Condition {
-            kind: "person".to_owned(),
-            ..Condition::default()
-        });
-    }
+    let (reason, conditions) = remote::conditions(spec);
     close(tx, task, "replaced by the hold it was given with")?;
     for condition in &conditions {
         tx.execute(

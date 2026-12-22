@@ -198,6 +198,11 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   `--alongside` starts the task anyway. A second request with the
   key and text of an earlier one starts nothing, and `--again` sends it anew. Runs the `pre` script of
   `triggers/cli.toml` first, if it has one. See [cli.md](../intake/cli.md).
+  Inside a run, on a Postgres log whose `url_env` the run lacks, the daemon checks and publishes
+  the request for the run's task, on the daemon's own factory only (see
+  [runs.md](../daemon/runs.md#requesting-a-task-from-a-run)). Outside a run, with that variable
+  unset, it fails with `[log] backend = "postgres" reads its connection string from
+  $PRIORY_LOG_URL, which is not set`.
 - `priory adopt [DIR] TRIGGER [PR...]`: parks a task on each open pull request of a comment or
   review trigger's `author` that no task owns in any state and whose head branch no active
   task owns, or on the ones named as `42`, `owner/name#42` or a URL. Prints `adopted <key>` or
@@ -334,7 +339,12 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   lists tasks in start order. A task parked by `priory adopt` shows only with `--all`.
 - `priory tasks --graph [TASK] [--mermaid]`: draws how tasks relate, as a tree or a Mermaid
   flowchart. See [relations.md](../daemon/relations.md).
-- `priory task TASK [--json]`: prints one task with the events routed to it, after a line for each
+- `priory task TASK [--json]`: `TASK` is a task's number, its key, or `RUNNER:KEY`.
+  `RUNNER:KEY` reads as its key's current owner once another runner claimed it. A task
+  another runner owns prints what the log knows of it: its owner and `last_seen`, workflow, step,
+  state, hold and hold reason, and the runner to run `priory task KEY` on for its events and runs.
+  With `--json`, it prints the task as `/api/tasks/<runner>:<key>` serves it. A task of this
+  machine prints one task with the events routed to it, after a line for each
   time the daemon stopped its [kept process](../daemon/kept-runs.md#when-a-kept-process-stops) and
   why. `--json` adds its
   brief, plan, pull request, runs, asks, consults and debates, with each debate's positions as

@@ -1,9 +1,9 @@
 use super::*;
 
-const KEY: &str = "github:owner/repo#1";
+pub(crate) const KEY: &str = "github:owner/repo#1";
 
 /// Runners `a` and `b` with no room to run, and `a` owning the tasks of `issues`, queued.
-fn queued_on_a(test: &str, issues: &[u64]) -> (Setup, Setup) {
+pub(crate) fn queued_on_a(test: &str, issues: &[u64]) -> (Setup, Setup) {
     let mut a = runner(test, "a", None);
     let mut b = runner(test, "b", Some(&a));
     for issue in issues {
@@ -23,7 +23,7 @@ fn queued_on_a(test: &str, issues: &[u64]) -> (Setup, Setup) {
 }
 
 /// Gives task `KEY` to `b`, whose owner `a` is alive.
-fn give_to_b(b: &Setup) {
+pub(crate) fn give_to_b(b: &Setup) {
     let factory = b.dir.join("factory");
     let given = b.priory(&["give", factory.to_str().unwrap(), KEY, "b", "--force"]);
     assert_eq!(
