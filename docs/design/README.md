@@ -67,6 +67,7 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 - [Moving tasks to a runner with room](runner-moves.md)
 - [One factory record, pulled by every machine](factory-sync.md)
 - [Self-improving workflows](self-improving-workflows.md)
+- [System containers as runners and as run sandboxes](container-runners.md)
 - [Task handoff between runners](task-handoff.md)
 
 ## Removed
