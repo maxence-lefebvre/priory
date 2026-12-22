@@ -1659,7 +1659,7 @@ pub(crate) fn task_requested(
         data["subjects"] = json!([subject]);
     }
     Message::new(TASK_REQUESTED, data)
-        .id(id(&format!("{TASK_REQUESTED}:{name}:{}", source.id)))
+        .id(request_id(name, source.id))
         .subject(key)
         .time(source.time)
 }
@@ -1667,6 +1667,12 @@ pub(crate) fn task_requested(
 /// The key of the task that reviews pull request `number` of `repo` for `reviewer`.
 pub fn review_key(repo: &str, number: impl std::fmt::Display, reviewer: &str) -> String {
     format!("github:{repo}:pulls/{number}:review:{reviewer}")
+}
+
+/// The id of trigger `trigger`'s task request for source event `source`. A `pre` script's drop
+/// of that request takes the same id.
+pub fn request_id(trigger: &str, source: Uuid) -> Uuid {
+    id(&format!("{TASK_REQUESTED}:{trigger}:{source}"))
 }
 
 /// UUIDv5 in Priory's namespace, so a retried publish keeps its id.
