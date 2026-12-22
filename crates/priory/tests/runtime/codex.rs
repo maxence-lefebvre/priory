@@ -287,3 +287,68 @@ fn a_workflow_with_a_claude_step_then_a_codex_step_runs_to_done() {
     let replies = setup.replies();
     assert!(replies.iter().all(|r| !reply(r).1), "{replies:?}");
 }
+
+/// A Codex run whose tmux commands time out after 5 seconds.
+fn codex_bound(name: &str) -> Setup {
+    let setup = Setup::new(name);
+    fs::write(setup.dir.join("factory/agents/implementer/agent.md"), CODEX).unwrap();
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\ncommand_timeout = \"5s\"\n",
+    )
+    .unwrap();
+    setup
+}
+
+#[test]
+fn a_codex_say_whose_enter_times_out_after_tmux_delivered_it_gets_no_second_enter() {
+    let mut setup = codex_bound("codex-enter-hangs");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    setup.hold("tmux-hang-enter");
+    // The submit waits, so nothing on Codex's pane shows whether the timed-out press took.
+    setup.hold("hold-submit");
+    let _ = fs::remove_file(setup.dir.join("fake/empty-enter.log"));
+
+    let said = setup.priory(&["say", "1", "Also fix the typo in the README."]);
+
+    assert!(said.status.success(), "{said:?}");
+    setup.logged("gets no second Enter");
+    setup.release("hold-submit");
+    let outbox = setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[3] == "confirmed" && row[4].starts_with("A person says:"))
+    });
+    assert!(
+        !setup.dir.join("fake/empty-enter.log").exists(),
+        "a second Enter reached the agent's empty input: {outbox:?}"
+    );
+}
+
+#[test]
+fn a_codex_compact_whose_enter_times_out_is_uncertain_until_its_post_compact_confirms_it() {
+    let mut setup = codex_bound("codex-compact-hangs");
+    setup.calls(&[compact("the failing test")]);
+    setup.hold("hold-call");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+    setup.hold("tmux-hang-enter");
+    setup.hold("hold-submit");
+
+    setup.release("hold-call");
+
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[3] == "uncertain" && row[4].starts_with("/compact"))
+    });
+    setup.release("hold-submit");
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    let typed = setup.typed();
+    assert_eq!(typed[1], "/compact\n", "{typed:?}");
+    assert!(
+        typed[2].starts_with("Priory compacted this conversation"),
+        "{typed:?}"
+    );
+}

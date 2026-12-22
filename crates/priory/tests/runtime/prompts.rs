@@ -529,7 +529,9 @@ fn a_say_the_agent_never_takes_after_a_turn_of_its_own_is_uncertain_on_the_desk(
 fn a_say_whose_run_ends_before_its_enter_takes_is_uncertain() {
     let setup = say_into_a_turn_of_its_own("say-run-ends", "Rebase on main.\nPush.");
     setup.until("outbox", |rows| with(rows, 3, "attempted") == 1);
-    std::thread::sleep(Duration::from_secs(1));
+    // The fake removes the file as its own turn starts.
+    let own_turn = setup.dir.join("fake/self-turn");
+    setup.until("outbox", |_| !own_turn.exists());
 
     assert!(
         setup

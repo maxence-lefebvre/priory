@@ -227,7 +227,7 @@ pub fn clone_of(worktree: &Path) -> Option<PathBuf> {
 /// stdin, so none of it is taken for key names.
 pub fn type_text(pane: &str, text: &str) -> Result<(), String> {
     paste(pane, text)?;
-    press(pane, "Enter")
+    press(pane, "Enter").map_err(|error| error.to_string())
 }
 
 /// `text` without its control characters, newline and tab kept: an escape sequence would end a
@@ -248,21 +248,60 @@ pub fn paste(pane: &str, text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Why a key press failed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Unpressed {
+    /// tmux ended with an error. It checks the pane, the key and the client before it sends one
+    /// key, so it sent nothing.
+    Refused(String),
+    /// tmux ran past the command timeout, or its end could not be read, so the key may have gone.
+    Unsure(String),
+}
+
+impl std::fmt::Display for Unpressed {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Unpressed::Refused(error) | Unpressed::Unsure(error) => formatter.write_str(error),
+        }
+    }
+}
+
 /// Presses the key tmux names `key`, such as `Enter` or `C-c`, in `pane`.
-pub fn press(pane: &str, key: &str) -> Result<(), String> {
-    match run(tmux().args(["send-keys", "-t", pane, key])) {
+pub fn press(pane: &str, key: &str) -> Result<(), Unpressed> {
+    match pressed(tmux().args(["send-keys", "-t", pane, key]), None) {
         // tmux 3.8 refuses send-keys while the client it picks is read-only, as a view's is.
-        Err(error) if error.contains("client is read-only") => {
-            let bytes = key_bytes(key).ok_or(error)?;
+        Err(Unpressed::Refused(error)) if error.contains("client is read-only") => {
+            let bytes = key_bytes(key).ok_or(Unpressed::Refused(error))?;
             let buffer = format!("priorykey{pane}");
-            fed(
+            pressed(
                 tmux().args(["load-buffer", "-b", &buffer, "-"]),
                 Some(bytes),
-            )?;
-            run(tmux().args(["paste-buffer", "-d", "-r", "-b", &buffer, "-t", pane]))?;
-            Ok(())
+            )
+            .map_err(|error| Unpressed::Refused(error.to_string()))?;
+            pressed(
+                tmux().args(["paste-buffer", "-d", "-r", "-b", &buffer, "-t", pane]),
+                None,
+            )
         }
-        pressed => pressed.map(drop),
+        pressed => pressed,
+    }
+}
+
+/// Runs the tmux `command` of a press, telling a refusal from an end it cannot see.
+fn pressed(command: &mut Command, input: Option<Vec<u8>>) -> Result<(), Unpressed> {
+    let timeout = command_timeout();
+    match fed_within(command, input, timeout) {
+        Ok(Some(output)) if output.status.success() => Ok(()),
+        Ok(Some(output)) => Err(Unpressed::Refused(format!(
+            "{command:?}: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))),
+        // Rounded up, as `fed_raw_within` words it, since the keyboard reads this wording.
+        Ok(None) => Err(Unpressed::Unsure(format!(
+            "{command:?}: timed out after {}s",
+            timeout.as_secs_f64().ceil()
+        ))),
+        Err(error) => Err(Unpressed::Unsure(format!("{command:?}: {error}"))),
     }
 }
 
