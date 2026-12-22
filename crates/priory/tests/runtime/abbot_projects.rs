@@ -9,7 +9,7 @@ use rusqlite::OptionalExtension;
 const PROJECT: &str = "\n[caps]\nworkers = 2\n\n[projects.admin]\nname = \"Admin\"\nsource = { label = \"team=admin\" }\ngoal = \"Ship it.\"\nworkers = 1\n";
 
 /// The daily wake of Lookout's project `admin`, for day `day`.
-fn daily(day: u64) -> Message {
+pub(crate) fn daily(day: u64) -> Message {
     let mut request = woken(day);
     let name = "abbot-lookout.admin";
     request.data["trigger"] = json!(name);
@@ -20,7 +20,7 @@ fn daily(day: u64) -> Message {
 }
 
 /// Lookout, given the project `admin`.
-fn with_project(name: &str) -> Setup {
+pub(crate) fn with_project(name: &str) -> Setup {
     let setup = lookout(name);
     let file = setup.dir.join("factory/abbots/lookout.toml");
     let abbot = fs::read_to_string(&file).unwrap();

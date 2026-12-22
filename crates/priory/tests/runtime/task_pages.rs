@@ -1,7 +1,7 @@
 use super::*;
 
 /// Reads `/api/tasks/<named>` on `address` until `done` holds for its body, or a minute passes.
-fn until_page(
+pub(crate) fn until_page(
     address: &str,
     named: &str,
     done: impl Fn(&serde_json::Value) -> bool,

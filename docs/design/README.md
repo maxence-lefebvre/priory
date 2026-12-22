@@ -71,6 +71,7 @@ the terms, and the [PRD](../prd.md#milestones) holds the milestones.
 - [Self-improving workflows](self-improving-workflows.md)
 - [System containers as runners and as run sandboxes](container-runners.md)
 - [Task handoff between runners](task-handoff.md)
+- [The web view on shadcn, with Slate](shadcn-web-view.md)
 
 ## Removed
 

@@ -144,6 +144,25 @@ pub enum Standing {
     Free,
 }
 
+/// Why the request `about` starts nothing: an active task of another workflow holds one of its
+/// subjects, and no active task or claim of its own workflow joins it, as the daemon decides.
+pub fn held_elsewhere(
+    db: &Connection,
+    about: &priory_intake::request::About,
+) -> rusqlite::Result<Option<String>> {
+    if about.alongside || about.subjects.is_empty() {
+        return Ok(None);
+    }
+    let Standing::Held(holder) = standing(db, &about.key, &about.subjects, &about.workflow, false)?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(format!(
+        "{} is held by {holder}, so nothing was requested; pass --alongside to start the {} task too",
+        holder.subject, about.workflow
+    )))
+}
+
 /// How a task request stands, in the order the CLI and every daemon path decide it: a join first,
 /// then a holder unless the request says `alongside`.
 pub fn standing(
