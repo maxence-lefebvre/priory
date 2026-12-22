@@ -61,7 +61,7 @@ Measured on one server on 2026-12-22, a Priory factory's caches were 836 MB of C
 ## Incus in brief
 
 - **License and release.** Apache 2.0 ([README](https://github.com/lxc/incus)). The latest release
-  is 7.8.0, of 2026-12-18 ([releases](https://github.com/lxc/incus/releases),
+  is 7.8, of 2026-12-18 ([releases](https://github.com/lxc/incus/releases),
   [news](https://linuxcontainers.org/incus/news/)). Its announcement says it "fixes 32 security
   issues", one of them critical, giving host root through disk devices and ID maps. Only the latest
   feature release is supported, beside the 7.0 and 6.0 LTS branches
@@ -90,9 +90,11 @@ file, and it reads the log as any second machine does.
 ### What a person sets up
 
 1. **An image** that holds the project environment: `git`, `tmux`, `jq`, `priory`, the harnesses,
-   `gh`, the repositories' toolchains and their warm dependency caches. A person builds it once in
-   a container, then publishes it with `incus publish <instance>`, which needs the instance stopped
-   and "can take quite a while"
+   `gh`, the repositories' toolchains and their warm dependency caches. The toolchains and caches
+   live outside the daemon user's home, such as under `/opt` through `CARGO_HOME` and pnpm's store
+   folder, so a new image refreshes them and the home volume below keeps none. A person builds the
+   image once in a container, then publishes it with `incus publish <instance>`, which needs the
+   instance stopped and "can take quite a while"
    ([D/howto/images_create/](https://linuxcontainers.org/incus/docs/main/howto/images_create/)).
    Each runner is a launch of that image.
 2. **A runner file** per container, `runners/<container hostname>.toml`, with `platform.os =
@@ -106,13 +108,13 @@ file, and it reads the log as any second machine does.
    variables at run time, as on any runner
    ([agent-credentials.md](agent-credentials.md#in-that-runs-environment-only)). No disk device
    binds the host person's home, so the runner never holds the host's `~/.ssh` or `gh` login.
-4. **The log connection.** A container has its own network namespace and loopback (*unread*), so the second-machine guide's
-   reverse tunnel to `127.0.0.1` lands in the container, not on the host. The guide recommends
-   that the tunnel end inside the container, as on a second machine, so Postgres stays bound to
-   the host's loopback. The host's Postgres listening on the container bridge's address, or an
-   Incus proxy device that forwards a port into the container (*unread*), are the alternatives. Its own
-   loopback also removes that guide's first limit, that every user of the second machine can reach
-   the tunnel's port.
+4. **The log connection.** A container has its own network namespace and loopback (*unread*), so
+   the second-machine guide's reverse tunnel to `127.0.0.1` lands in the container, not on the
+   host. The guide recommends that the tunnel end inside the container, as on a second machine,
+   so Postgres stays bound to the host's loopback. The host's Postgres listening on the container
+   bridge's address, or an Incus proxy device that forwards a port into the container (*unread*),
+   are the alternatives. Its own loopback also removes that guide's first limit, that every user
+   of the second machine can reach the tunnel's port.
 
 ### What Priory needs to change
 
@@ -141,6 +143,45 @@ but whether a container's systemd gets a delegated cgroup v2 tree, so that `syst
 --scope` and `systemctl --user set-property` work inside, is *unread*. When they fail, the daemon
 already logs that runs start outside `priory-agents.slice` and the room check alone caps them, so
 nothing breaks, and the container's own limits stay as the hard cap.
+
+### Relaunching from a new image
+
+A container's root file system comes from its image, so relaunching a runner from a new image
+replaces it (*unread*: no Incus page read says so in these words). With it goes everything Priory
+keeps in the daemon user's home: the Priory home with its clones and worktrees
+([home.md](../daemon/home.md)), the state file `PRIORY_DB`, Claude's home with its sessions,
+transcripts and trusted folders, and the runner's own `gh` login and environment file. A `kept`
+task never moves by itself ([runners.md](../daemon/runners.md#holds-and-leases)), so a runner that
+came back empty would leave its kept tasks owned by a runner that no longer knows them.
+
+Two parts keep that state:
+
+1. **A home volume.** The daemon user's home is a custom storage volume, attached as a disk device
+   with `pool=` and `source=` naming the volume
+   ([D/reference/devices_disk/](https://linuxcontainers.org/incus/docs/main/reference/devices_disk/)).
+   How a custom volume is created, and that it outlives the instance it is attached to, is
+   *unread*. The home then holds the state file, the Priory home, the harness homes and the
+   secrets, and the image holds the programs, toolchains and caches. A relaunch attaches the same
+   volume to the new instance, under the same hostname (*unread*), so the runner keeps its name,
+   its tasks and its sessions.
+2. **A drain before the relaunch.** A relaunch stops the container, so it ends every process in
+   it, kept runs included. On the runner, a person:
+   1. runs `priory pause`, which stops new admissions. An answer, a wait's event, `say` or `resume`
+      still wakes a task and starts a run during a pause ([desk.md](../daemon/desk.md#pause));
+   2. answers or waits out each task it wants to finish there, or moves it with
+      `priory give <key> <runner> --force`, which starts it over on the other runner. Without
+      `--force`, `give` refuses while this runner's lease is live, as it is during a drain. `give`
+      also refuses a lead or consult task, which stays here
+      ([runners.md](../daemon/runners.md#giving-a-task-to-another-runner));
+   3. checks that `priory runs` shows no live run, and checks it again just before the next step;
+   4. stops the daemon, relaunches the container from the new image with the same volume, starts
+      the daemon, and runs `priory unpause`.
+
+With the volume, an asleep task survives the relaunch: its state, worktree and session stay, and
+its next wake resumes the session as after any restart. Without it, the drain must end or give
+away every task the runner owns. The first slice needs both. The volume costs one device at
+creation and is hard to add once a runner holds tasks, and the drain is a manual procedure in the
+guide. Slice 3 automates the drain.
 
 ### How attach, the web view and the sweep reach a run
 
@@ -210,8 +251,9 @@ Btrfs, ZFS or thin LVM pool.
   ([D/reference/devices_disk/](https://linuxcontainers.org/incus/docs/main/reference/devices_disk/)).
   An unprivileged container runs in a user namespace
   ([D/explanation/security/](https://linuxcontainers.org/incus/docs/main/explanation/security/)),
-  so the run's uid inside must own files as the person's uid outside. `shift=true` sets up "a shifting overlay to translate the source UID/GID", and
-  needs the kernel and file system to support idmapped mounts
+  so the run's uid inside must own files as the person's uid outside. `shift=true` sets up "a
+  shifting overlay to translate the source UID/GID", and needs the kernel and file system to
+  support idmapped mounts
   ([D/faq/](https://linuxcontainers.org/incus/docs/main/faq/)). `raw.idmap "both 1000 1000"` maps
   one uid to the same uid and needs a restart
   ([D/userns-idmap/](https://linuxcontainers.org/incus/docs/main/userns-idmap/)). Whether a client
@@ -255,9 +297,9 @@ cloned. It is a new term, proposed for the Concepts table if its slice lands.
   ([D/howto/instances_backup/](https://linuxcontainers.org/incus/docs/main/howto/instances_backup/)).
   The factory names the base image and the recipe, so the factory's pull request approves what the
   snapshot holds, as it approves recipes today.
-- **Who refreshes it, and when.** The daemon, when the hash of the repository's lock files on its default branch
-  changes, and at most once a day. A new snapshot replaces the old one once built, and runs that
-  started from the old one keep their clones.
+- **Who refreshes it, and when.** The daemon, when the hash of the repository's lock files on its
+  default branch changes, and at most once a day. A new snapshot replaces the old one once
+  built, and runs that started from the old one keep their clones.
 - **What a stale snapshot costs.** The run's `setup` fetches what changed since the snapshot, as a
   build in a reused worktree does. A snapshot that misses only a few packages costs seconds. A
   snapshot past a toolchain bump costs the whole install, and the run's trace should say so, as
@@ -275,10 +317,12 @@ That shapes each level differently.
 
 - **A container as a runner.** The person who runs Incus is the host's administrator and makes the
   containers. The daemon and its agents run inside an unprivileged container, which operates
-  "inside a user namespace" ([D/explanation/security/](https://linuxcontainers.org/incus/docs/main/explanation/security/)). They never see the Incus socket,
-  since no device binds it in. A run can still read everything in its container,
-  including the runner's own `gh` login and environment file, so the bubblewrap jail still applies
-  inside it to hide those from a run. The host's own user and its keys are out of reach.
+  "inside a user namespace"
+  ([D/explanation/security/](https://linuxcontainers.org/incus/docs/main/explanation/security/)).
+  They never see the Incus socket, since no device binds it in. A run can still read everything
+  in its container, including the runner's own `gh` login and environment file, so the
+  bubblewrap jail still applies inside it to hide those from a run. The host's own user and its
+  keys are out of reach.
 - **A container per run.** The daemon must start containers, so its user needs the Incus socket.
   In `incus-admin` that user is root-equivalent, and so is every unjailed run of that user, since
   each can reach the same socket: one unjailed workflow on the runner undoes every other
@@ -288,9 +332,11 @@ That shapes each level differently.
   ([D/explanation/projects/](https://linuxcontainers.org/incus/docs/main/explanation/projects/)).
   A restricted project blocks nesting, privileged containers, `raw.idmap` and snapshots by default,
   and allows only managed disk devices
-  ([D/reference/projects/](https://linuxcontainers.org/incus/docs/main/reference/projects/)); 7.8.0
-  allows disk paths only from a home folder the user owns
-  ([news](https://linuxcontainers.org/incus/news/)). Whether `incus-user`'s project keeps those
+  ([D/reference/projects/](https://linuxcontainers.org/incus/docs/main/reference/projects/)).
+  Apart from those defaults, a 7.8 commit makes `incus-user` take disk paths only from a home
+  folder the user owns
+  ([lxc/incus@1fc5fd6](https://github.com/lxc/incus/commit/1fc5fd6b3edcfaaae8fe0021cfae2916cdcc599d)),
+  so worktrees must sit under that home. Whether `incus-user`'s project keeps the restricted
   defaults is *unread*. If it does, the kind needs `shift` instead of `raw.idmap`, and an
   administrator must allow snapshots.
 - **bubblewrap** uses unprivileged user namespaces, with no daemon and nothing that runs as root.
@@ -323,7 +369,8 @@ about 5 GB of caches.
 - **A stale image** costs every runner made from it the same delta. Refreshing it means publishing
   a new image with `incus publish`
   ([D/howto/images_create/](https://linuxcontainers.org/incus/docs/main/howto/images_create/)) and
-  relaunching each runner when it is idle, which ends its kept runs.
+  relaunching each runner from it, after the drain in
+  [Relaunching from a new image](#relaunching-from-a-new-image).
 
 ## Hosts
 
@@ -361,17 +408,20 @@ That page also lists Colima with an Incus runtime, which runs Incus in a Linux V
 ## Later slices
 
 1. **A how-to guide: run a runner in an Incus container.** Not built. No code. The guide covers
-   the image, LXCFS, the runner file, the secrets signed in inside, the log connection and the
-   limits. Its pull request records `/proc/meminfo`, `/proc/stat` and `/proc/loadavg` inside a
-   limited container, whether the agents slice works there, and the time to launch a runner from
-   the image. It ships alone: a person can split a host the day it merges.
+   the image, LXCFS, the runner file, the secrets signed in inside, the log connection, the home
+   volume, the drain before a relaunch, and the limits. Its pull request records `/proc/meminfo`,
+   `/proc/stat` and `/proc/loadavg` inside a limited container, whether the agents slice works
+   there, and the time to launch a runner from the image. It ships alone: a person can split a
+   host the day it merges.
 2. **The room from the daemon's own cgroup.** Not built. The room check reads `memory.max` and
    `cpu.max` of the daemon's own cgroup and uses them when lower than `/proc`'s totals, so a
    runner in any container without LXCFS sizes itself right. It helps Podman, Docker and systemd
    units too.
 3. **A runner image refresh.** Not built. A recipe-like script, run by a person or a trigger, that
-   rebuilds and publishes the runner image when the repositories' lock files change, and a desk
-   item when a runner runs an image older than a week.
+   rebuilds and publishes the runner image when the repositories' lock files change, then drains
+   and relaunches each runner in turn, as
+   [Relaunching from a new image](#relaunching-from-a-new-image) says. A desk item shows when a
+   runner runs an image older than a week.
 4. **The container adapter, with Podman.** sandboxes.md's later slice 4, unchanged: it brings the
    start and stop adapter, the kill path by name, and usage from the container's cgroup.
 5. **`kind = "incus"` with warm snapshots.** Not built, and only after slice 4 and a measurement
@@ -380,7 +430,7 @@ That page also lists Colima with an Incus runtime, which runs Incus in a Linux V
 ## Open questions
 
 1. **Is Incus approved as a dependency?** It is a runtime requirement for a person who chooses
-   container runners, not a crate: Apache 2.0, last release 7.8.0 on 2026-12-18. Slice 1 adds
+   container runners, not a crate: Apache 2.0, last release 7.8 on 2026-12-18. Slice 1 adds
    nothing to Priory. Recommendation: approve it as an optional host requirement with slice 1, and
    ask again before slice 5.
 2. **Does the agents slice work in a system container?** *Unread* above. Recommendation: slice 1
@@ -390,9 +440,9 @@ That page also lists Colima with an Incus runtime, which runs Incus in a Linux V
    runner by the container's hostname, which is what the daemon reads, and let Tailscale inside
    the container stay optional, needed only to reach its `[serve]` from another machine.
 4. **Which claims did this note not read?** For slice 1: the container's default hostname and
-   network namespace, the proxy device, the exec's user option, LXCFS for `/proc/meminfo` against
-   `limits.memory` and for `/proc/loadavg`, cgroup delegation, and a runner's launch time. For
-   slice 5: cgroup placement, clone times, socket access through `shift`, signals through `incus
-   exec`, the sweep's `/proc` reads across user namespaces, the `incus-user` project's defaults,
-   and incremental copies across hosts. Recommendation: each slice reads or measures its own list
-   first.
+   network namespace, the proxy device, custom volumes that outlive their instance, the exec's
+   user option, LXCFS for `/proc/meminfo` against `limits.memory` and for `/proc/loadavg`, cgroup
+   delegation, and a runner's launch time. For slice 5: cgroup placement, clone times, socket
+   access through `shift`, signals through `incus exec`, the sweep's `/proc` reads across user
+   namespaces, the `incus-user` project's defaults, and incremental copies across hosts.
+   Recommendation: each slice reads or measures its own list first.
