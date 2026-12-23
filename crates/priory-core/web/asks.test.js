@@ -451,6 +451,16 @@ test("posting a comment sends the anchor on the ask's revision, and a 409 names 
   assert.equal(await writeComment(answered, ask, { anchor, body: "x" }, () => "2 min"), "Already answered 2 min ago: approved.");
 });
 
+test("a comment on lines over 4 KB is not sent, and the note points to Source lines", async () => {
+  const big = { path: "/w/7/.priory/plan.md", text: `${"word ".repeat(900)}\n${"more ".repeat(100)}` };
+  let posts = 0;
+  const post = async () => (posts += 1, { status: 200, body: {} });
+  const note = await writeComment(post, { id: 4, revision: 2, state: "open" }, { anchor: lineAnchor(big, 1, 2), body: "x" }, String);
+  assert.equal(note, "These lines are over 4 KB, more than a comment can quote. Open Source lines and pick fewer lines.");
+  assert.equal(posts, 0);
+  assert.equal(await writeComment(post, { id: 4, revision: 2, state: "open" }, { anchor: lineAnchor(big, 2, 2), body: "x" }, String), null);
+});
+
 test("comments of the ask's revision sit under their lines, earlier ones carry or resolve by their quote", () => {
   const comment = (id, revision, first, last, quote) => ({ id, revision, file: PART.path, first, last, quote, body: `c${id}` });
   const plan = { ask: 4, comments: [comment(1, 2, 2, 3, "- a table\n- a bump"), comment(2, 1, 1, 1, "- a bump"), comment(3, 1, 5, 5, "gone"), comment(4, 3, 1, 1, "later")] };

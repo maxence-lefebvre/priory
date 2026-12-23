@@ -5,6 +5,7 @@ import { lineAnchor, partComments, pickLine, pickSpan, planBlocks, planLines, pl
 import { post } from "../session.js";
 import { ago } from "../times.js";
 import { Icon } from "./Icon.jsx";
+import { visible } from "../md.js";
 import { Block, useParsed } from "./Md.jsx";
 import { Time } from "./Text.jsx";
 
@@ -50,7 +51,7 @@ const RawLines = ({ part, under, low, high, onPick, remarks, composer }) => (
     return (
       <li key={line} className={on ? "on" : ""}>
         <button type="button" className="ln" aria-pressed={on ? "true" : "false"} aria-label={`Line ${line}`} onClick={() => onPick(line)}>{line}</button>
-        <span className={text.startsWith("#") ? "lt h" : "lt"}>{text}</span>
+        <span className={text.startsWith("#") ? "lt h" : "lt"}>{visible(text.replace(/\r$/, ""))}</span>
         {remarks(under.get(line) || [])}
         {line === high ? composer : null}
       </li>
@@ -132,7 +133,8 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo
       <p className="note pnote"><span>{`Tap a ${lines ? "line " : ""}number to comment on it, and another to take in a range. Comments go with your answer to revision ${ask.revision}.`}</span>
         {parsed ? <button type="button" className="ghost" aria-pressed={raw ? "true" : "false"} onClick={() => setRaw(!raw)}><Icon name="file-text" size="s15" />Source lines</button> : null}</p>
       {lines
-        ? <RawLines {...shared} onPick={(line) => pick(pickLine(selected, line))} />
+        // A selection made while the plan parses keeps the source lines, so the tree landing never takes the comment box away.
+        ? <RawLines {...shared} onPick={(line) => { if (!parsed) setRaw(true); pick(pickLine(selected, line)); }} />
         : <Rendered {...shared} parsed={parsed} repo={repo} onPick={(first, last) => pick(pickSpan(selected, first, last))} />}
       {note ? <p className="warnline" role="status">{note}</p> : null}
       <Resolved comments={resolved} />

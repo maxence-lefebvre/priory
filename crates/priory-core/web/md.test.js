@@ -111,6 +111,10 @@ test("a text over 64 KiB is plain at once, and one text is parsed once", async (
   assert.equal(one, two);
   assert.equal(parse(text), one);
   assert.equal(parse("a\r\nb").source, "a\nb");
+  // A lone "\r" is no line end where the daemon numbers lines, so line 3 stays line 3.
+  const mixed = parse("a\rb\r\nc\n\nd");
+  assert.equal(mixed.source, "a b\nc\n\nd");
+  assert.equal(mixed.tree.children[1].position.start.line, 4);
 });
 
 test("each of 260 texts on one page keeps its result while other texts fill the cache", () => {

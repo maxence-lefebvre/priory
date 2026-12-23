@@ -362,6 +362,7 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .pblocks .ln[aria-pressed="true"] { background: var(--emph); color: var(--on-emph); }
 .pblocks > li.on > .md { background: var(--raised); border-radius: var(--radius-sm); }
 .pblocks .md h3 { margin-top: 0; }
+.pblocks .md pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pblocks .md td.rn { padding: 0; width: 40px; border-right: 1px solid var(--line); vertical-align: top; }
 .pblocks .md td.rn .ln { display: block; width: 100%; padding: 8px 8px 0 0; }
 .remark { border-block: 1px solid var(--line); padding: 8px 0; margin: 6px 0; display: grid; gap: 4px; }

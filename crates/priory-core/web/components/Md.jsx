@@ -1,13 +1,15 @@
 // Agent markdown as React elements, never an HTML string. Agent text is untrusted: raw HTML, a
 // link that is not https: and a directive show as their source text, and an image never loads.
 import { Component, Fragment, createContext, memo, useContext, useState, useSyncExternalStore } from "react";
-import { holder, plain, sourceOf, subscribe } from "../md.js";
+import { holder, plain, sourceOf, subscribe, visible } from "../md.js";
 import { autolink } from "../links.js";
 import { useLinks } from "../hooks/useData.js";
 import { spanNodes } from "./Text.jsx";
 
-// `number(row)`, when set, draws the first cell of each table row: a plan ask's line number.
-const Source = createContext({ repo: null, source: "", number: null });
+// `number(row)`, when set, draws the first cell of each table row: a plan ask's line number. `strict`
+// is a plan ask, where a person approves what they see, so no part of the source may be hidden.
+const Source = createContext({ repo: null, source: "", number: null, strict: false });
+
 const InLink = createContext(false);
 const DEPTH = 32;
 const BLOCKS = new Set(["root", "blockquote", "listItem"]);
@@ -28,7 +30,8 @@ const Kids = memo(function Kids({ node, depth }) {
 });
 
 const Node = memo(function Node({ node, depth, block }) {
-  const { source } = useContext(Source);
+  const { source, strict } = useContext(Source);
+  const show = strict ? visible : String;
   if (depth > DEPTH) return <Lines text={sourceOf(source, node)} />;
   const kids = <Kids node={node} depth={depth} />;
   switch (node.type) {
@@ -41,23 +44,24 @@ const Node = memo(function Node({ node, depth, block }) {
     case "thematicBreak": return <hr />;
     case "blockquote": return <blockquote>{kids}</blockquote>;
     case "list": return <List node={node} depth={depth} />;
-    case "code": return <>{node.lang ? <p className="info">{[node.lang, node.meta].filter(Boolean).join(" ")}</p> : null}<pre><code>{node.value}</code></pre></>;
+    case "code": return <>{node.lang ? <p className="info">{show([node.lang, node.meta].filter(Boolean).join(" "))}</p> : null}<pre><code>{show(node.value)}</code></pre></>;
     case "table": return <Table node={node} depth={depth} />;
     case "html": return block ? <p><Lines text={node.value} /></p> : <Lines text={node.value} />;
     case "text": return <Lines text={node.value} />;
     case "emphasis": return <em>{kids}</em>;
     case "strong": return <strong>{kids}</strong>;
     case "delete": return <del>{kids}</del>;
-    case "inlineCode": return <code>{node.value}</code>;
+    case "inlineCode": return <code>{show(node.value)}</code>;
     case "break": return <br />;
     case "link": {
       const host = httpsHost(node.url);
-      if (!host) return <Lines text={sourceOf(source, node)} />;
+      // A title shows nowhere, and an empty label hides the link.
+      if (!host || (strict && (node.title || !plain(node).trim()))) return <Lines text={sourceOf(source, node)} />;
       const link = <a href={node.url} rel="noopener noreferrer" target="_blank"><InLink.Provider value>{kids}</InLink.Provider></a>;
-      return plain(node) === node.url ? link : <>{link} <span className="host">{host}</span></>;
+      return plain(node) === node.url ? link : <>{link} <span className="host">{strict ? visible(node.url) : host}</span></>;
     }
     case "image": {
-      const host = httpsHost(node.url);
+      const host = strict ? null : httpsHost(node.url);
       return host ? <><span className="img">{node.alt}</span> <span className="host">{host}</span></> : <Lines text={sourceOf(source, node)} />;
     }
     case "containerDirective": return <pre><code>{sourceOf(source, node)}</code></pre>;
@@ -82,10 +86,10 @@ const pieces = (line) => {
 
 // Text, and a node shown as its source: a newline breaks the line, as GitHub shows a comment.
 const Lines = memo(function Lines({ text }) {
-  const { repo } = useContext(Source);
+  const { repo, strict } = useContext(Source);
   const inLink = useContext(InLink);
   const links = useLinks();
-  return text.split("\n").map((line, at) => <Fragment key={at}>{at ? <br /> : null}{inLink ? line : spanNodes(pieces(line).flatMap((piece) => autolink(piece, links, repo)))}</Fragment>);
+  return (strict ? visible(text) : text).split("\n").map((line, at) => <Fragment key={at}>{at ? <br /> : null}{inLink ? line : spanNodes(pieces(line).flatMap((piece) => autolink(piece, links, repo)))}</Fragment>);
 });
 
 const CHECK = <svg className="ico s15" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>;
@@ -134,7 +138,7 @@ export const useParsed = (text) => {
 };
 
 // A text shown as written, line by line.
-const Plain = ({ text, repo }) => <Source.Provider value={{ repo, source: "", number: null }}><Lines text={String(text ?? "")} /></Source.Provider>;
+const Plain = ({ text, repo, strict = false }) => <Source.Provider value={{ repo, source: "", number: null, strict }}><Lines text={String(text ?? "")} /></Source.Provider>;
 
 /**
  * One block of a parsed text, as a row of a plan ask: a list item shows inside a list of its own,
@@ -143,8 +147,8 @@ const Plain = ({ text, repo }) => <Source.Provider value={{ repo, source: "", nu
 export const Block = memo(function Block({ node, list = null, at = 0, source, repo = null, number = null }) {
   const one = list ? { ...list, start: (list.start ?? 1) + at, children: [node] } : null;
   return (
-    <Guard fallback={<div className="md plain"><Plain text={sourceOf(source, node)} repo={repo} /></div>}>
-      <Source.Provider value={{ repo, source, number }}>
+    <Guard fallback={<div className="md plain"><Plain text={sourceOf(source, node)} repo={repo} strict /></div>}>
+      <Source.Provider value={{ repo, source, number, strict: true }}>
         <div className="md">{one ? <List node={one} depth={1} checks={isChecks(list)} /> : <Node node={node} depth={1} block />}</div>
       </Source.Provider>
     </Guard>

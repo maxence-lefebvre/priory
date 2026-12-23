@@ -258,6 +258,9 @@ export function cutAt(text, max) {
 /** The full question, for the detail's body when its heading does not show all of it, else null. @param {any} ask */
 export const askBody = (ask) => (ask?.question && askHeading(ask) !== ask.question ? ask.question : null);
 
+// The daemon's limit on a comment's quote, in `plan/comments.rs`.
+const COMMENT_BYTES = 4 * 1024;
+
 /** A plan part's lines, numbered from 1 as the daemon numbers them. @param {{ text: string }} part */
 export const planLines = (part) => part.text.split("\n");
 
@@ -370,6 +373,7 @@ const commentCalls = new Map();
  * @param {any} ask @param {{ anchor?: any, body?: string, remove?: number }} write @param {(iso: string) => string} ago
  */
 export async function writeComment(post, ask, { anchor, body, remove }, ago) {
+  if (anchor && new TextEncoder().encode(anchor.quote).length > COMMENT_BYTES) return "These lines are over 4 KB, more than a comment can quote. Open Source lines and pick fewer lines.";
   const id = encodeURIComponent(ask.id);
   const key = JSON.stringify([ask.id, ask.revision, anchor ?? null, body ?? null, remove ?? null]);
   if (!commentCalls.has(key)) commentCalls.set(key, crypto.randomUUID());

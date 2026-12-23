@@ -98,7 +98,8 @@ function next() {
  * undefined while the worker parses it. `subscribe` hears when a text is no longer undefined.
  */
 export function parse(text) {
-  const source = String(text ?? "").replace(/\r\n?/g, "\n");
+  // The daemon and asks.js number lines at "\n" only, so a lone "\r" must not start a line here.
+  const source = String(text ?? "").replace(/\r\n/g, "\n").replace(/\r/g, " ");
   if (cache.has(source)) return cache.get(source);
   if (source.length > LIMITS.chars || broken) return keep(source, null);
   if (source.length <= LIMITS.now) return keep(source, treeOf(source));
@@ -130,3 +131,8 @@ export function subscribe(listener) {
 /** The source text of a node, for what this view shows as written. GFM adds some links with no position. */
 export const sourceOf = (source, node) => (node.position ? source.slice(node.position.start.offset, node.position.end.offset) : plain(node));
 export const plain = (node) => node.value ?? (node.children ?? []).map(plain).join("");
+
+// A format or control character, such as a zero-width space or a bidirectional override.
+const HIDDEN = /(?![\n\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+/** `text` with each hidden character written as its code point, such as `<U+200B>`, for a plan ask. */
+export const visible = (text) => text.replace(HIDDEN, (char) => `<U+${char.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}>`);
