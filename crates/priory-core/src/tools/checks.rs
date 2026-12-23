@@ -220,7 +220,7 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         [wait],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
     )?;
-    let seen = pull_events(tx, &resource)?;
+    let seen = seen_on(tx, &resource)?;
     // A late check of a commit the task itself pushed before tells nothing of the head (#943).
     // Other events still tell it, such as a close, or a person's event after a reset.
     let earlier = match &pinned {
@@ -321,15 +321,16 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         if let Some(stopped) = repeated(tx, factory, wait, task, &resource, &seen, &commit)? {
             return Ok((stopped, None));
         }
-        let url = red.data["url"]
-            .as_str()
-            .filter(|url| !url.is_empty())
-            .map(|url| format!(" {url}"))
-            .unwrap_or_default();
+        let url = crate::red::field(&red.data, "url", "");
+        let url = match url.as_str() {
+            "" => String::new(),
+            url => format!(" {url}"),
+        };
         let reason = format!(
-            "wait {wait} fired: check {} at {commit} concluded {}{url}",
-            red.data["name"].as_str().unwrap_or("-"),
-            red.data["conclusion"].as_str().unwrap_or("none"),
+            "wait {wait} fired: check {} at {commit} concluded {}{url}\n{}",
+            crate::red::field(&red.data, "name", "-"),
+            crate::red::field(&red.data, "conclusion", "none"),
+            crate::red::CI_DATA,
         );
         let failures = signature(&seen, &commit, i64::MAX);
         crate::red::record(tx, task, (&resource, &commit), &failures, red.seq, true)?;
@@ -362,7 +363,7 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
 
 /// Every event the inbox kept, ignored, woke or reopened on about the pull request `resource`
 /// that names a head, and its closes, newest first.
-pub(crate) fn pull_events(tx: &Transaction, resource: &str) -> rusqlite::Result<Vec<Seen>> {
+pub(crate) fn seen_on(tx: &Transaction, resource: &str) -> rusqlite::Result<Vec<Seen>> {
     let mut seen = Vec::new();
     let mut statement = tx.prepare(
         "SELECT seq, type, data FROM inbox
