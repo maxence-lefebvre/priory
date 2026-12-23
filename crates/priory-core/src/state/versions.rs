@@ -29,7 +29,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_194, SCHEMA_195, SCHEMA_196, SCHEMA_197, SCHEMA_198, SCHEMA_199, SCHEMA_200, SCHEMA_201,
     SCHEMA_202, SCHEMA_203, SCHEMA_204, SCHEMA_205, SCHEMA_206, SCHEMA_207, SCHEMA_208, SCHEMA_209,
     SCHEMA_210, SCHEMA_211, SCHEMA_212, SCHEMA_213, SCHEMA_214, SCHEMA_215, SCHEMA_216, SCHEMA_217,
-    SCHEMA_218, SCHEMA_219,
+    SCHEMA_218, SCHEMA_219, SCHEMA_220,
 ];
 
 /// What a migration does to the releases before it.
@@ -257,7 +257,10 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 218 only adds `repairs`: a release before it wakes no worker for a conflict, as before.
     Kind::Additive,
-    // 219 only adds `pull_request_links`: a release before it keeps the link on the latest pull
+    // 219 only adds `cloud_pushed_branches` and `cloud_trailer_asks`: a release before it polls the
+    // branch its prompts named, which a session of a newer prompt never pushes.
+    Kind::Additive,
+    // 220 only adds `pull_request_links`: a release before it keeps the link on the latest pull
     // request, as before.
     Kind::Additive,
 ];

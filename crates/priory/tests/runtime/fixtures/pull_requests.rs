@@ -566,7 +566,6 @@ next = {{ passed = "done", failed = "stop" }}
 /// Runs `priory hook PreToolUse` on a Bash call of `command` with Priory home `home`, and returns
 /// what it printed and how long it took.
 pub(crate) fn guard_hook(home: &Path, command: &str) -> (String, Duration) {
-    use std::io::Write;
     let started = Instant::now();
     let mut hook = harness::priory()
         .args(["hook", "PreToolUse"])
@@ -579,11 +578,7 @@ pub(crate) fn guard_hook(home: &Path, command: &str) -> (String, Duration) {
         .unwrap();
     let input = json!({ "session_id": "6f1c0b9e-0d2a-4f43-9a51-3c2e8e1b7d10", "tool_name": "Bash",
         "tool_input": { "command": command }, "cwd": home });
-    hook.stdin
-        .take()
-        .unwrap()
-        .write_all(input.to_string().as_bytes())
-        .unwrap();
+    feed(&mut hook, input.to_string().as_bytes());
     let output = hook.wait_with_output().unwrap();
     assert!(output.status.success(), "{output:?}");
     (String::from_utf8(output.stdout).unwrap(), started.elapsed())
@@ -605,7 +600,6 @@ impl Setup {
     /// What `priory hook PreToolUse` prints for `command` in the run whose harness session is
     /// `session`, from its subagent `agent` if any.
     pub(crate) fn hook_call(&self, session: &str, command: &str, agent: Option<&str>) -> String {
-        use std::io::Write;
         let mut hook = self
             .command(env!("CARGO_BIN_EXE_priory"))
             .args(["hook", "PreToolUse"])
@@ -616,11 +610,7 @@ impl Setup {
             .unwrap();
         let input = json!({ "session_id": session, "tool_name": "Bash", "agent_id": agent,
             "tool_input": { "command": command }, "cwd": self.dir });
-        hook.stdin
-            .take()
-            .unwrap()
-            .write_all(input.to_string().as_bytes())
-            .unwrap();
+        feed(&mut hook, input.to_string().as_bytes());
         String::from_utf8(hook.wait_with_output().unwrap().stdout).unwrap()
     }
 
