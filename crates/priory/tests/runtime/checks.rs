@@ -318,10 +318,10 @@ fn a_close_at_the_earlier_head_that_a_later_event_reopened_wakes_no_agent() {
         "github.pull_request.closed",
         json!({ "merged": false, "github_id": 400 }),
     ));
-    // The intake emits no reopen: a later event of the open pull request shows it.
+    // The intake emits no reopen: a later event that reads the pull request open shows it.
     setup.publish(&on_pull(
         "github.pull_request.labeled",
-        json!({ "github_id": 500 }),
+        json!({ "github_id": 500, "open": true }),
     ));
     setup.until("inbox", |rows| rows.len() == 5);
     setup.release("hold-submit");
