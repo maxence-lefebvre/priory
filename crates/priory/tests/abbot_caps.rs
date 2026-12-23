@@ -62,6 +62,8 @@ struct Setup {
     dir: PathBuf,
     tmux: TmuxDir,
     daemon: Option<Child>,
+    /// Whether the daemon logs each write of its loop.
+    probe: bool,
 }
 
 impl Setup {
@@ -102,6 +104,7 @@ impl Setup {
             tmux: TmuxDir::new(&dir),
             dir,
             daemon: None,
+            probe: false,
         };
         setup.ok(NOW, &["tasks"]);
         setup
@@ -124,6 +127,9 @@ impl Setup {
             .env("PRIORY_CGROUP", self.dir.join("cgroup"))
             .env("TZ", "UTC")
             .env("PRIORY_NOW", now);
+        if self.probe {
+            command.env("PRIORY_PROBE_WRITES", "1");
+        }
         command
     }
 
@@ -263,21 +269,26 @@ impl Setup {
         daemon.try_wait().unwrap().is_none()
     }
 
-    /// The daemon's exit status, once it ends on its own within 30 seconds.
-    fn ended(&mut self) -> std::process::ExitStatus {
-        let daemon = self.daemon.as_mut().expect("a daemon was started");
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            if let Some(status) = daemon.try_wait().unwrap() {
-                return status;
-            }
-            assert!(Instant::now() < deadline, "the daemon kept running");
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-
     fn log(&self) -> String {
         fs::read_to_string(self.dir.join("daemon.log")).unwrap()
+    }
+
+    /// Waits until the probe has logged no write for 3 s, three passes, so the daemon did the work
+    /// its state held.
+    fn settle(&mut self) {
+        let writes = |log: &str| log.matches("priory probe:").count();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut seen = writes(&self.log());
+        loop {
+            std::thread::sleep(Duration::from_secs(3));
+            assert!(self.running(), "{}", self.log());
+            let now = writes(&self.log());
+            if now == seen {
+                return;
+            }
+            assert!(Instant::now() < deadline, "it kept writing: {}", self.log());
+            seen = now;
+        }
     }
 
     fn answer(&self, ask: i64, answer: &str) {
@@ -315,7 +326,13 @@ const QUESTION: &str = "Lookout spent $1.20 in the last hour, over its $1.00 an 
 /// A wake spent $1.20 in the last hour, over `burn = 1.0`, with wake 2 and worker 3 queued, and a
 /// running daemon that saw it.
 fn burst(name: &str) -> Setup {
+    burst_with(name, false)
+}
+
+/// `burst`, with the daemon's writes logged when `probe` holds.
+fn burst_with(name: &str, probe: bool) -> Setup {
     let mut setup = Setup::new(name, "burn = 1.0\n");
+    setup.probe = probe;
     setup.task(1, false, "done");
     setup.spent(1, 10, 1.2);
     setup.task(2, false, "queued");
@@ -696,25 +713,144 @@ fn a_write_held_within_the_busy_timeout_delays_the_daemon_and_an_answer_and_lose
 }
 
 #[test]
-fn a_write_held_past_the_busy_timeout_ends_the_daemon_and_a_restart_applies_the_answer() {
-    let mut setup = burst("held-past-timeout");
+fn a_write_held_past_the_busy_timeout_keeps_the_daemon_up_and_it_applies_the_answer_once() {
+    let mut setup = burst_with("held-past-timeout", true);
+    // A lock that meets a step's real work still ends the daemon, so it waits for idle passes.
+    setup.settle();
     let asks = setup.asks();
+    let said = |log: &str| {
+        log.matches("held the state file past the busy timeout")
+            .count()
+    };
 
-    // Held until the daemon ends, since its next write may begin late in a fixed hold and outlast it.
     let held = setup.db();
     held.execute_batch("BEGIN IMMEDIATE").unwrap();
     queue(&held, 10, false, "queued");
-
-    let status = setup.ended();
+    // An idle pass takes no write lock, so the answer is what meets it.
+    let ask = asks[0].0.to_string();
+    let answer = setup
+        .command(NOW)
+        .args(["answer", "--revision", "1", &ask, "resume"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while said(&setup.log()) == 0 {
+        assert!(setup.running(), "{}", setup.log());
+        assert!(Instant::now() < deadline, "{}", setup.log());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Past a second busy timeout, so a second pass meets the lock too.
+    std::thread::sleep(Duration::from_secs(6));
     held.execute_batch("COMMIT").unwrap();
-    let log = setup.log();
-    assert!(!status.success(), "{log}");
-    assert!(log.contains("database is locked"), "{log}");
-    // As the daemon's service manager does, so the start's recovery runs.
-    setup.start(NOW);
-    setup.answer(asks[0].0, "resume");
+    let answered = answer.wait_with_output().unwrap();
+    assert!(
+        answered.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&answered.stderr),
+        setup.log()
+    );
+
     setup.until(10, released);
+    setup.until(3, released);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !setup.log().contains("the state file is free again") {
+        assert!(Instant::now() < deadline, "{}", setup.log());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let log = setup.log();
+    assert!(setup.running(), "{log}");
     assert!(setup.asks().is_empty());
+    assert_eq!(said(&log), 1, "{log}");
+    let replies: Vec<Option<String>> = setup
+        .db()
+        .prepare("SELECT reply FROM replies")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(replies.len(), 1, "one call took the answer: {replies:?}");
+    assert!(
+        replies[0]
+            .as_deref()
+            .is_some_and(|reply| reply.contains("Ok")),
+        "{replies:?}"
+    );
+}
+
+#[test]
+fn an_idle_pass_takes_no_write_lock_on_an_empty_a_settled_a_held_or_a_waiting_state() {
+    let probed = |name: &str, caps: &str| {
+        let mut setup = Setup::new(name, caps);
+        setup.probe = true;
+        setup
+    };
+    let mut empty = probed("idle-empty", "burn = 1.0\n");
+    let mut settled = probed("idle-settled", "burn = 1.0\n");
+    settled.task(1, false, "done");
+    settled.task(2, false, "asleep");
+    settled.task(3, true, "done");
+    settled.task(4, true, "asleep");
+    let mut held = probed("idle-held", "burn = 1.0\n");
+    held.task(1, false, "done");
+    held.spent(1, 10, 1.2);
+    held.task(2, false, "queued");
+    held.task(3, true, "queued");
+    // Caps that hold nothing, on a machine with no memory free: the head of the queue waits for room.
+    let mut waiting = probed("idle-waiting", "burn = 1000.0\n");
+    waiting.task(2, false, "queued");
+    waiting.task(3, true, "queued");
+    for setup in [&mut empty, &mut settled, &mut held, &mut waiting] {
+        setup.start(NOW);
+    }
+    held.until(3, |reason| !reason.is_empty());
+    waiting.until(3, |reason| !reason.is_empty());
+    let stalled: i64 = waiting
+        .db()
+        .query_row(
+            "SELECT count(*) FROM stalls WHERE ended IS NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(stalled, 1, "the head waits for room: {}", waiting.log());
+
+    // Past the first passes, which do the work each state holds.
+    std::thread::sleep(Duration::from_secs(8));
+    let settled_at = [&empty, &settled, &held, &waiting].map(|setup| setup.log().len());
+    std::thread::sleep(Duration::from_secs(5));
+
+    let mut found = Vec::new();
+    for ((setup, at), name) in [&mut empty, &mut settled, &mut held, &mut waiting]
+        .into_iter()
+        .zip(settled_at)
+        .zip(["empty", "settled", "held", "waiting"])
+    {
+        let log = setup.log();
+        assert!(setup.running(), "{log}");
+        let mut writes: Vec<&str> = log[at..]
+            .lines()
+            .filter(|line| line.starts_with("priory probe:"))
+            .collect();
+        writes.sort_unstable();
+        writes.dedup();
+        if !writes.is_empty() {
+            found.push(format!("{name}:\n{}", writes.join("\n")));
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "idle passes took the write lock:\n{}",
+        found.join("\n")
+    );
+    // The probe names writes at all, so its silence above means something.
+    assert!(
+        held.log().contains("priory probe: a write in"),
+        "{}",
+        held.log()
+    );
 }
 
 #[test]

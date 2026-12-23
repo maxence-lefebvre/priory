@@ -538,3 +538,66 @@ fn has_result(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
         |row| row.get(0),
     )
 }
+
+/// Run it with `cargo test --release -p priory-core --lib a_prompt_ahead_of_23 -- --ignored --nocapture`.
+#[test]
+#[ignore = "a benchmark: run it with --release --ignored --nocapture"]
+fn a_prompt_ahead_of_23_queued_ones_on_268000_inbox_rows() {
+    let path = std::env::temp_dir().join(format!("priory-merge-{}.db", std::process::id()));
+    let mut db = crate::state::open_at(&path).unwrap();
+    db.execute_batch(
+        "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+           VALUES (1, 'k', 'w', 's', 'running', 'cli', 'e');
+         WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 268000)
+         INSERT INTO inbox (seq, id, type, subject, time, data, links, outcome)
+           SELECT n, 'm' || n, 'github.check_run.completed', 'owner/repo#' || (n % 30),
+             '2026-11-25T00:00:00Z', json_object('head_sha', 'sha' || n), '[]', 'ignored' FROM n",
+    )
+    .unwrap();
+    let queue = |db: &mut Connection| {
+        let tx = db.transaction().unwrap();
+        for n in 0..23 {
+            tx.execute("INSERT INTO outbox (task, text) VALUES (1, 'queued')", [])
+                .unwrap();
+            let id = tx.last_insert_rowid();
+            tx.execute(
+                "UPDATE inbox SET outbox = ?1 WHERE seq = ?2",
+                [id, 1000 + n],
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+        let tx = db.transaction().unwrap();
+        let began = std::time::Instant::now();
+        let id = queue_first(&tx, 1, "answered").unwrap();
+        tx.commit().unwrap();
+        let took = began.elapsed();
+        let moved: i64 = db
+            .query_row(
+                "SELECT count(*) FROM inbox WHERE outbox = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        db.execute("UPDATE inbox SET outbox = NULL", []).unwrap();
+        db.execute("DELETE FROM outbox", []).unwrap();
+        assert_eq!(moved, 23);
+        took
+    };
+
+    let indexed = queue(&mut db);
+    db.execute_batch("DROP INDEX inbox_by_outbox").unwrap();
+    let scanned = queue(&mut db);
+
+    eprintln!(
+        "a prompt ahead of 23 queued ones: {scanned:?} without inbox_by_outbox, {indexed:?} with it"
+    );
+    drop(db);
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+    assert!(
+        indexed < std::time::Duration::from_millis(100),
+        "{indexed:?}"
+    );
+}

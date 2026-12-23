@@ -29,6 +29,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_194, SCHEMA_195, SCHEMA_196, SCHEMA_197, SCHEMA_198, SCHEMA_199, SCHEMA_200, SCHEMA_201,
     SCHEMA_202, SCHEMA_203, SCHEMA_204, SCHEMA_205, SCHEMA_206, SCHEMA_207, SCHEMA_208, SCHEMA_209,
     SCHEMA_210, SCHEMA_211, SCHEMA_212, SCHEMA_213, SCHEMA_214, SCHEMA_215, SCHEMA_216,
+    SCHEMA_217,
 ];
 
 /// What a migration does to the releases before it.
@@ -250,7 +251,9 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 215 only adds `merge_lines`: a release before it counts no lines, and a later sweep counts
     // the merges it saw.
     Kind::Additive,
-    // 216 only adds `repairs`: a release before it wakes no worker for a conflict, as before.
+    // 216 only adds the index `inbox_by_outbox`.
+    Kind::Additive,
+    // 217 only adds `repairs`: a release before it wakes no worker for a conflict, as before.
     Kind::Additive,
 ];
 

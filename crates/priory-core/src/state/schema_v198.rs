@@ -331,9 +331,16 @@ pub(super) const SCHEMA_215: &str = "CREATE TABLE IF NOT EXISTS merge_lines (
 PRAGMA user_version = 215;
 ";
 
+// The inbox messages of a queued prompt, which a merge of queued prompts moves and the outbox's
+// foreign key checks on each delete.
+pub(super) const SCHEMA_216: &str =
+    "CREATE INDEX IF NOT EXISTS inbox_by_outbox ON inbox (outbox) WHERE outbox IS NOT NULL;
+PRAGMA user_version = 216;
+";
+
 // Each automatic repair the daemon woke a worker for: a conflict with the base at a head, or a
 // gate whose head no check ran on. A second one of the same state asks a person instead.
-pub(super) const SCHEMA_216: &str = "CREATE TABLE IF NOT EXISTS repairs (
+pub(super) const SCHEMA_217: &str = "CREATE TABLE IF NOT EXISTS repairs (
   task     INTEGER NOT NULL,
   resource TEXT NOT NULL,
   kind     TEXT NOT NULL CHECK (kind IN ('conflict', 'no-checks')),
@@ -343,5 +350,5 @@ pub(super) const SCHEMA_216: &str = "CREATE TABLE IF NOT EXISTS repairs (
   created  TEXT NOT NULL,
   PRIMARY KEY (task, resource, kind, head_sha)
 );
-PRAGMA user_version = 216;
+PRAGMA user_version = 217;
 ";

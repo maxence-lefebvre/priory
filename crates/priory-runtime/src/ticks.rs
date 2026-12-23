@@ -107,6 +107,42 @@ struct Tick {
     command: Option<(String, Instant)>,
     /// The command that took longest so far.
     slowest: Option<(String, Duration)>,
+    /// What the tick spent waiting for a database lock, in COMMIT and in calls to the log.
+    waits: Waits,
+}
+
+/// Where a tick spent its time outside its own work.
+#[derive(Clone, Copy, Default)]
+struct Waits {
+    lock: Duration,
+    commit: Duration,
+    log: Duration,
+}
+
+/// What a tick waits on, which its line names when it is long.
+#[derive(Clone, Copy)]
+pub enum Wait {
+    /// A busy handler's sleep until another connection let go of the database.
+    Lock,
+    /// A `COMMIT`, which writes the WAL to disk.
+    Commit,
+    /// A call to the log.
+    Log,
+}
+
+/// Adds `elapsed` to what the tick in progress waited on, when the loop's thread waited.
+pub fn waited(wait: Wait, elapsed: Duration) {
+    if !LOOP.get() {
+        return;
+    }
+    if let Some(tick) = tick().as_mut() {
+        let total = match wait {
+            Wait::Lock => &mut tick.waits.lock,
+            Wait::Commit => &mut tick.waits.commit,
+            Wait::Log => &mut tick.waits.log,
+        };
+        *total += elapsed;
+    }
 }
 
 static TICK: Mutex<Option<Tick>> = Mutex::new(None);
@@ -130,7 +166,16 @@ pub fn begin() {
         phases: BTreeMap::new(),
         command: None,
         slowest: None,
+        waits: Waits::default(),
     });
+}
+
+/// The phase of the tick in progress, when the calling thread runs the loop.
+pub fn phase_now() -> Option<&'static str> {
+    if !LOOP.get() {
+        return None;
+    }
+    tick().as_ref().map(|tick| tick.phase.0)
 }
 
 /// Says what the tick does from now on.
@@ -152,10 +197,15 @@ pub fn end(over: Duration) -> Option<String> {
         let command = tick.slowest.map_or_else(String::new, |(command, time)| {
             format!(", {command} for {}s", time.as_secs())
         });
+        let waits = tick.waits;
         format!(
-            "a tick took {}s: {phase} for {}s{command}",
+            "a tick took {}s: {phase} for {}s{command}; waited {:.1}s for the write lock, \
+             {:.1}s in COMMIT, {:.1}s in the log",
             took.as_secs(),
-            time.as_secs()
+            time.as_secs(),
+            waits.lock.as_secs_f64(),
+            waits.commit.as_secs_f64(),
+            waits.log.as_secs_f64()
         )
     })
 }
@@ -246,7 +296,7 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn a_tick_over_the_limit_names_its_phase_and_its_command_but_no_argument() {
+    fn a_tick_over_the_limit_names_its_phase_its_command_but_no_argument_and_its_waits() {
         begin();
         assert_eq!(end(Duration::from_secs(10)), None, "a short tick is silent");
         assert_eq!(stuck(Duration::ZERO), None, "no tick runs");
@@ -262,7 +312,10 @@ mod tests {
         drop(running);
         phase("runs");
         let said = end(Duration::ZERO).unwrap();
-        assert_eq!(said, "a tick took 0s: sweep for 0s, git fetch for 0s");
+        assert!(
+            said.starts_with("a tick took 0s: sweep for 0s, git fetch for 0s; "),
+            "{said}"
+        );
 
         begin();
         for (name, millis) in [("messages", 200), ("signals", 250), ("messages", 200)] {
@@ -270,6 +323,30 @@ mod tests {
             std::thread::sleep(Duration::from_millis(millis));
         }
         let said = end(Duration::ZERO).unwrap();
-        assert_eq!(said, "a tick took 0s: messages for 0s", "a phase sums up");
+        assert!(
+            said.starts_with("a tick took 0s: messages for 0s; "),
+            "a phase sums up: {said}"
+        );
+
+        begin();
+        for (wait, millis) in [
+            (Wait::Lock, 1_200),
+            (Wait::Commit, 300),
+            (Wait::Lock, 300),
+            (Wait::Log, 2_000),
+        ] {
+            waited(wait, Duration::from_millis(millis));
+        }
+        std::thread::spawn(|| waited(Wait::Lock, Duration::from_secs(60)))
+            .join()
+            .unwrap();
+
+        let said = end(Duration::ZERO).unwrap();
+
+        assert_eq!(
+            said,
+            "a tick took 0s: start for 0s; waited 1.5s for the write lock, 0.3s in COMMIT, 2.0s in the log",
+            "another thread's wait is not the loop's"
+        );
     }
 }

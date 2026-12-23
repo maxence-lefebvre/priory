@@ -8,6 +8,8 @@ use priory_factory::factory::{Decider, Effect, Factory};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// The days after its reach that decide a trial's outcome.
 pub const HORIZON_DAYS: i64 = 30;
@@ -364,6 +366,7 @@ pub fn risk(
     );
     wanted.retain(|(name, _)| workflow.is_none_or(|workflow| workflow == name));
 
+    let by_workflow = by_workflow(&ended);
     let mut targets = Vec::new();
     for (name, step) in wanted {
         let approving = gates
@@ -371,11 +374,9 @@ pub fn risk(
             .get(&(name.clone(), step.clone()))
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let tasks: BTreeSet<&str> = ended
-            .iter()
-            .filter(|record| record.workflow == name)
-            .map(|record| record.task.as_str())
-            .collect();
+        let empty = BTreeMap::new();
+        let of_workflow = by_workflow.get(name.as_str()).unwrap_or(&empty);
+        let tasks: Vec<&str> = of_workflow.keys().copied().collect();
         let groups: Vec<Option<&str>> = match by_lane {
             true => tasks
                 .iter()
@@ -397,10 +398,7 @@ pub fn risk(
                 .iter()
                 .filter(|task| group.is_none_or(|lane| lane_of(task) == lane))
             {
-                let records: Vec<&Ended> = ended
-                    .iter()
-                    .filter(|record| record.task == task && record.workflow == name)
-                    .collect();
+                let records = &of_workflow[task];
                 let reach = records.iter().position(|record| record.step == step);
                 let before = &records[..reach.unwrap_or(records.len())];
                 let rejected = before.iter().any(|record| {
@@ -565,10 +563,47 @@ impl Row {
     }
 }
 
+/// The ended steps of each workflow's tasks, each task's in the order of `ended`.
+fn by_workflow(ended: &[Ended]) -> BTreeMap<&str, BTreeMap<&str, Vec<&Ended>>> {
+    let mut grouped: BTreeMap<&str, BTreeMap<&str, Vec<&Ended>>> = BTreeMap::new();
+    for record in ended {
+        grouped
+            .entry(&record.workflow)
+            .or_default()
+            .entry(&record.task)
+            .or_default()
+            .push(record);
+    }
+    grouped
+}
+
 /// Every target's trials over the default window up to `now`, for the asks and the flows.
 pub fn recent(db: &Connection, gates: &Gates, now: Timestamp) -> Result<Risk, String> {
     let start = crate::report::start(db, SINCE, &now.to_string())?;
     risk(db, gates, None, SINCE, &start, now, false)
+}
+
+/// How long an ask's estimate may be old.
+const KEPT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The default gates' trials, as `recent` reads them, read at most once a minute per state file.
+/// A database in memory is read each time.
+pub fn kept(db: &Connection, now: Timestamp) -> Result<Arc<Risk>, String> {
+    static KEPT_RISKS: Mutex<BTreeMap<String, (Instant, Arc<Risk>)>> = Mutex::new(BTreeMap::new());
+    let Some(file) = db.path().filter(|path| !path.is_empty()) else {
+        return recent(db, &Gates::default(), now).map(Arc::new);
+    };
+    let mut kept = KEPT_RISKS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((read, risk)) = kept.get(file)
+        && read.elapsed() < KEPT
+    {
+        return Ok(Arc::clone(risk));
+    }
+    let risk = Arc::new(recent(db, &Gates::default(), now)?);
+    kept.insert(file.to_owned(), (Instant::now(), Arc::clone(&risk)));
+    Ok(risk)
 }
 
 impl Risk {
@@ -805,6 +840,9 @@ fn columns(table: &[(Vec<String>, bool)]) -> Vec<String> {
 }
 
 #[cfg(test)]
+mod bench;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use proptest::prelude::*;
@@ -880,7 +918,51 @@ mod tests {
         }
     }
 
+    fn ended(records: &[(u8, u8, u8)]) -> Vec<Ended> {
+        records
+            .iter()
+            .map(|&(workflow, task, step)| Ended {
+                time: Timestamp::UNIX_EPOCH,
+                task: task.to_string(),
+                workflow: format!("w{workflow}"),
+                step: format!("s{step}"),
+                effect: "irreversible".to_owned(),
+                outcome: "done".to_owned(),
+                revision: None,
+                model: None,
+            })
+            .collect()
+    }
+
     proptest! {
+        #[test]
+        fn grouped_ended_steps_equal_a_scan_of_all_for_each_task(
+            records in proptest::collection::vec((0u8..3, 0u8..12, 0u8..4), 0..200)
+        ) {
+            let ended = ended(&records);
+            let grouped = by_workflow(&ended);
+            let workflows: BTreeSet<&str> = ended.iter().map(|record| record.workflow.as_str()).collect();
+            prop_assert_eq!(grouped.keys().copied().collect::<BTreeSet<_>>(), workflows.clone());
+            for name in workflows {
+                let tasks: BTreeSet<&str> = ended
+                    .iter()
+                    .filter(|record| record.workflow == name)
+                    .map(|record| record.task.as_str())
+                    .collect();
+                prop_assert_eq!(grouped[name].keys().copied().collect::<BTreeSet<_>>(), tasks.clone());
+                for task in tasks {
+                    let scanned: Vec<*const Ended> = ended
+                        .iter()
+                        .filter(|record| record.task == task && record.workflow == name)
+                        .map(|record| record as *const Ended)
+                        .collect();
+                    let read: Vec<*const Ended> =
+                        grouped[name][task].iter().map(|record| *record as *const Ended).collect();
+                    prop_assert_eq!(read, scanned);
+                }
+            }
+        }
+
         #[test]
         fn quantiles_are_ordered_in_range_and_invert_the_distribution(n in 0u64..500, k in 0u64..500) {
             let k = k % (n + 1);

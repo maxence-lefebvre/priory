@@ -416,6 +416,35 @@ fn a_file_at_211_upgrades_to_212_with_the_runners_features_and_wants() {
 }
 
 #[test]
+fn a_file_at_215_upgrades_to_216_and_moving_a_prompts_messages_reads_no_whole_inbox() {
+    let mut db = at(215);
+
+    apply(&mut db, false).unwrap();
+    db.pragma_update(None, "foreign_keys", true).unwrap();
+
+    let plan = |sql: &str| -> String {
+        db.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .query_map([1, 2], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+            .join("; ")
+    };
+    let moved = plan("UPDATE inbox SET outbox = ?1 WHERE outbox = ?2");
+    let deleted = plan("DELETE FROM outbox WHERE id = ?1 AND ?2 = ?2");
+    assert_eq!(
+        moved,
+        "SEARCH inbox USING COVERING INDEX inbox_by_outbox (outbox=?)"
+    );
+    assert_eq!(
+        deleted,
+        "SEARCH outbox USING INTEGER PRIMARY KEY (rowid=?); \
+         SEARCH inbox USING COVERING INDEX inbox_by_outbox (outbox=?)"
+    );
+}
+
+#[test]
 fn a_file_at_213_dates_its_open_steps_tokens_at_their_start_and_214_dates_each_read() {
     let mut db = at(213);
     db.execute_batch(
@@ -467,8 +496,8 @@ fn a_file_at_213_dates_its_open_steps_tokens_at_their_start_and_214_dates_each_r
 }
 
 #[test]
-fn a_file_at_215_upgrades_to_216_with_its_repairs() {
-    let mut db = at(215);
+fn a_file_at_216_upgrades_to_217_with_its_repairs() {
+    let mut db = at(216);
 
     apply(&mut db, false).unwrap();
 

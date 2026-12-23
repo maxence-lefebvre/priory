@@ -441,13 +441,19 @@ pub(super) fn heard_out(
 /// Judges again the gates of every task whose `say` run ended or left its turn by any path, such
 /// as a crash, a timeout or a hold. Returns the tmux sessions to kill.
 pub(crate) fn heard_all(db: &mut Connection, trace: &Trace) -> rusqlite::Result<Vec<String>> {
-    let tx = db.transaction()?;
-    let tasks = tx
-        .prepare(&format!(
+    let held = |db: &Connection| {
+        db.prepare(&format!(
             "SELECT DISTINCT task FROM waits WHERE {HELD_GREEN} ORDER BY task"
         ))?
         .query_map([], |row| row.get::<_, i64>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<rusqlite::Result<Vec<_>>>()
+    };
+    // Read first, so a pass with no task to judge takes no write lock.
+    if held(db)?.is_empty() {
+        return Ok(Vec::new());
+    }
+    let tx = db.transaction()?;
+    let tasks = held(&tx)?;
     let mut kills = Vec::new();
     for task in tasks {
         if let Some(kill) = judge_heard(&tx, task, trace.factory)? {
