@@ -221,7 +221,9 @@ It reads and prices the same records as `report --cost`, plus the costs other ru
 ### Lines merged
 
 Each sweep counts the lines of up to 200 merged pull requests, newest first, in Priory's clone of
-their repository, after it fetches the clones of the worktrees it judges. It costs no API call.
+their repository, after it fetches the clones of the worktrees it judges. It costs no API call. It
+counts for at most 2 minutes after its first merge, stores what it counted in one write, and the
+next sweep goes on from there.
 
 - It counts a merge `merges` counts, from the `merge_commit` of its stored close event. It
   diffs that commit against its first parent, so it counts a squash merge or a merge commit whole.
@@ -232,7 +234,8 @@ their repository, after it fetches the clones of the worktrees it judges. It cos
   they reach the default branch with that branch's own merge. A stack merged bottom first counts
   each pull request's own lines once.
 - A merge whose commit or clone is missing, as on a machine with no clone of its repository, has
-  unknown lines. The sweep tries it again a day later.
+  unknown lines. So does one whose event names a commit that is not 7 to 64 hex digits, or a
+  repository that is not a GitHub `owner/name`. The sweep tries each again a day later.
 
 When the factory has [spend caps](spend.md), a last table lists each with its limit and what it
 spent. `--json` prints the object that `GET /api/costs` answers
