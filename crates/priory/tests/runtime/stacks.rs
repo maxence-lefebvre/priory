@@ -600,10 +600,10 @@ fn gates(setup: &Setup, count: usize) -> Vec<(String, Option<String>)> {
     }
 }
 
-#[test]
-fn a_stack_result_at_the_lower_pull_requests_head_is_pinned_there() {
+/// Task 1 with the stack 7 and 8, whose result names 7's head: its gates are 7 pinned there and 8.
+fn pinned_below(name: &str) -> Setup {
     let lower = format!("7{}", "0".repeat(39));
-    let mut setup = Setup::new("stack-sibling-head");
+    let mut setup = Setup::new(name);
     setup.calls(&[
         wait(json!({ "type": "review", "repo": "owner/repo", "pull_request": 8 })),
         passed_at(&lower),
@@ -632,6 +632,31 @@ fn a_stack_result_at_the_lower_pull_requests_head_is_pinned_there() {
             ("github:owner/repo#8".to_owned(), None)
         ]
     );
+    setup
+}
+
+#[test]
+fn a_stack_result_at_the_lower_pull_requests_head_is_pinned_there() {
+    pinned_below("stack-sibling-head");
+}
+
+#[test]
+fn a_gated_top_the_result_does_not_pin_closing_wakes_the_worker_and_asks_no_one() {
+    let setup = pinned_below("stack-unpinned-top-closed");
+
+    setup.publish(&on_stack(
+        8,
+        "github.pull_request.closed",
+        json!({ "merged": false, "github_id": 480 }),
+    ));
+
+    setup.until("runs", |_| {
+        setup
+            .typed()
+            .iter()
+            .any(|text| text.contains("github:owner/repo#8 closed without a merge"))
+    });
+    assert!(setup.rows("asks").is_empty(), "{:?}", setup.rows("asks"));
 }
 
 #[test]

@@ -103,6 +103,13 @@ pub(crate) fn record(
     Ok(())
 }
 
+/// Whether closing the pull request at `at` of `stack` strands work a person must place: an open
+/// one above it is based on it, or no other one is open.
+pub(crate) fn strands(stack: &[Pull], at: usize) -> bool {
+    let open = |at: usize| stack[at].state == "open";
+    (at + 1..stack.len()).any(open) || !(0..stack.len()).any(|other| other != at && open(other))
+}
+
 /// The pull request a result's commit pins: the task's link while it is open, else the open top of
 /// a stack of two or more, else `resource`.
 pub(crate) fn pinned(db: &Connection, task: i64, resource: &str) -> rusqlite::Result<String> {

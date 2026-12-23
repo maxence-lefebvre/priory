@@ -325,14 +325,9 @@ pub(super) fn step_in(
         let stack = crate::stack::of(tx, task)?;
         // A closed pull request of a stack waits for a person's decision before anything else,
         // unless it strands nothing: no open one is based on it, and another one is open.
-        let open = |at: usize| stack[at].state == "open";
-        let strands = |at: usize| {
-            (at + 1..stack.len()).any(open)
-                || !(0..stack.len()).any(|other| other != at && open(other))
-        };
-        for closed in (0..stack.len())
-            .filter(|&at| stack.len() > 1 && stack[at].state == "closed" && strands(at))
-        {
+        for closed in (0..stack.len()).filter(|&at| {
+            stack.len() > 1 && stack[at].state == "closed" && crate::stack::strands(&stack, at)
+        }) {
             let asked = stranded(task, &stack, closed);
             if answered(tx, &asked.name)? {
                 continue;

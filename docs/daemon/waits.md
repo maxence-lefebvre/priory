@@ -543,7 +543,7 @@ differences:
 | Merged, with open pull requests above it | wakes the agent: `#57 merged; rebase #58 and #59 onto main`, where `main` is the merged pull request's base |
 | Merged, with none open above it | the task sleeps on |
 | Feedback on a pull request of the stack that already merged | fires the lowest open gate, with the feedback's line and the pull request's place, such as `(#57, 1 of 3)` |
-| Closed without a merge | asks a person, see below, unless no open pull request is based on it and another one is open: the link then moves, as above |
+| Closed without a merge | asks a person, see below. When the result's commit is not pinned on it, no open pull request is based on it, and another one is open, it only wakes the agent: `wait <id> fired: <pull request> closed without a merge`. The link then moves, as above |
 | The bottom pull request's base is no longer the branch it was opened or claimed on | asks a person, see below, except for a stacked batch entry's expected retarget (see [batches.md](batches.md#the-waiting-condition-and-stacked-entries)) |
 
 Only a person knows where the stack should land. Each such ask has the options
