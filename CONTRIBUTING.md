@@ -12,6 +12,7 @@ AGENTS.md](AGENTS.md#verify) and fix every failure. CI runs the same checks on e
 To finish sooner, CI splits the tests into 4 jobs with
 [cargo-nextest](https://nexte.st/)'s `--partition`, using the `ci` profile in
 `.config/nextest.toml`. To run the tests as CI does, run `cargo nextest run --workspace --profile ci`.
+That profile ends a test that runs for 300 s and names it in the log. Keep each test well under it.
 
 With Nix, `nix develop` opens a shell with the tools the checks need. With
 [direnv](https://direnv.net/), run `direnv allow` once and the repository's `.envrc` opens that
