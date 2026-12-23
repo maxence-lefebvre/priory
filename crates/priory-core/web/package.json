@@ -14,6 +14,9 @@
     "vite": "8.4.4"
   },
   "dependencies": {
+    "@dnd-kit/abstract": "0.5.4",
+    "@dnd-kit/dom": "0.5.4",
+    "@dnd-kit/react": "0.5.4",
     "@tanstack/react-query": "5.107.1",
     "@tanstack/react-router": "1.170.46",
     "react": "19.3.1",

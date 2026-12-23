@@ -187,6 +187,15 @@ export function moveId(ids, from, to) {
   return moved;
 }
 
+/**
+ * `list` with the abbot `id` moved to place `to`, clamped to the list. `list` may be newer than the
+ * one the move was made on, so the move goes by id. An id the list lacks leaves it as it is.
+ */
+export function moveById(list, id, to) {
+  const from = list.findIndex((abbot) => abbot.id === id);
+  return from === -1 ? list : moveId(list, from, to);
+}
+
 /** What a screen reader hears once an abbot moved to place `index`. */
 export const movedLine = (name, index, count) => `${name} moved to position ${index + 1} of ${count}.`;
 
@@ -197,12 +206,10 @@ export const stepOf = (event) => (!event.altKey || event.ctrlKey || event.metaKe
 export const SLOP = 4;
 
 /**
- * A press on a rail abbot after `event` ("hold", "move" by `distance` px from where it went down, or
- * "up"): `pressed`, `armed` once held, `lifted` once armed and moved, null once it moved too soon,
- * and `click` or `drop` on release.
+ * A press on a rail abbot after `event` ("hold", or "move" by `distance` px from where it went down):
+ * `pressed`, `armed` once held, `lifted` once armed and moved, and null once it moved too soon.
  */
 export function pressPhase(phase, event, distance = 0) {
-  if (event === "up") return phase === "lifted" ? "drop" : "click";
   if (event === "hold") return phase === "pressed" ? "armed" : phase;
   if (phase === "lifted" || distance <= SLOP) return phase;
   return phase === "armed" ? "lifted" : null;

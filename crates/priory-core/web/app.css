@@ -372,8 +372,8 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 /* Below 1280 px the drawer gives up width so the list keeps room for its questions. */
 .wide { --gutter: 20px; flex: 1; min-height: 0; display: grid; grid-template-columns: var(--rail) minmax(0, 1fr) min(var(--drawer), 50vw); }
 .medium { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); }
-.rail { border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; background: var(--bar); }
-.rail a { width: 60px; height: 54px; border-radius: var(--radius-md); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: 600 var(--type-tab) var(--font-ui); color: var(--text-3); position: relative; }
+.rail { border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; background: var(--bar); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.rail a { flex: none; width: 60px; height: 54px; border-radius: var(--radius-md); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: 600 var(--type-tab) var(--font-ui); color: var(--text-3); position: relative; }
 .rail a[aria-current="page"] { background: var(--raised); color: var(--text); }
 .rail .badge { position: absolute; top: 3px; right: 6px; min-width: 17px; height: 17px; font-size: 10.5px; line-height: 17px; }
 .rail .settings { margin-top: auto; }
@@ -1202,15 +1202,12 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .composer { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; padding: 8px var(--gutter) 10px; border-top: 1px solid var(--line); background: var(--bar); }
 .composer textarea { resize: none; min-height: 44px; max-height: 40dvh; }
 .composer .btn { min-height: 44px; }
-.rail a.abbot { font-size: 11px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+.rail a.abbot { font-size: 11px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: box-shadow var(--dur-2) var(--ease-out); }
+.rail a.abbot .name { max-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .links a .face { margin: 0 -2px; }
-/* Reordering the abbots (DESIGN.md, Abbot panel): the lifted row follows the pointer, and a 2 px
-   line marks where it lands. */
+/* Reordering the abbots (DESIGN.md, Abbot panel): dnd-kit marks the lifted row, and the others make way. */
 .rail a.abbot img { -webkit-user-drag: none; }
-.rail a.abbot.lifted { z-index: 2; touch-action: none; background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow-sheet); cursor: grabbing; transition: box-shadow var(--dur-2) var(--ease-out); }
-.rail a.abbot.drop-before::before, .rail a.abbot.drop-after::after { content: ""; position: absolute; z-index: 3; left: 6px; right: 6px; height: 2px; border-radius: 1px; background: var(--action); }
-.rail a.abbot.drop-before::before { top: -3px; }
-.rail a.abbot.drop-after::after { bottom: -3px; }
+.rail a.abbot[data-dnd-dragging] { background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow-sheet); }
 .ghead { display: flex; align-items: center; justify-content: space-between; min-height: var(--control); padding: 12px var(--gutter) 2px; }
 .ghead h2 { font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
 .ghead .ghost { margin-right: -12px; }
