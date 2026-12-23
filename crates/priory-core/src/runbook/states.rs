@@ -425,7 +425,7 @@ fn a_rollback_s_refused_writes_apply_on_the_next_upgrade_as_on_a_machine_that_ne
     let current = runner(&folder, &log[..3]);
     let mut rolled = runner(&folder, &log[..1]);
     fold::replay(&mut rolled, &folder.factory).unwrap();
-    // The release before 218 opens the file and refuses the add and the done: they name no batch.
+    // The release before 220 opens the file and refuses the add and the done: they name no batch.
     for message in &log[1..3] {
         let tx = rolled.transaction().unwrap();
         crate::state::record(&tx, message, None, "refused", None).unwrap();
@@ -496,4 +496,33 @@ fn a_gate_on_a_step_a_standalone_runbook_lacks_is_refused_and_an_add_after_one_g
     assert_eq!(outcomes(&db), ["noted", "refused", "noted"]);
     assert_eq!(fold::order(&db, RUNBOOK).unwrap().len(), 3);
     assert_eq!(ids(&db).len(), 3);
+}
+
+#[test]
+fn a_batch_s_runbook_rebuilt_after_a_rollback_keeps_its_gates_and_order_on_stack_steps() {
+    let folder = Folder::new();
+    let first = said("priory.runbook.step", step("Apply the quota table"));
+    let x = minted("s", first.id);
+    let log = vec![
+        first,
+        said(
+            "priory.runbook.gate",
+            json!({ "step": "e2", "after": x, "moment": "merge" }),
+        ),
+        said("priory.runbook.order", json!({ "steps": ["e1", x, "e2"] })),
+        said("priory.runbook.note", json!({ "text": "In the morning." })),
+    ];
+    let current = runner(&folder, &log);
+    let mut rolled = runner(&folder, &log[..2]);
+    fold::replay(&mut rolled, &folder.factory).unwrap();
+    // An older release refuses the order and the note: the rebuild folds every message again.
+    for message in &log[2..] {
+        let tx = rolled.transaction().unwrap();
+        crate::state::record(&tx, message, None, "refused", None).unwrap();
+        tx.commit().unwrap();
+    }
+
+    fold::replay(&mut rolled, &folder.factory).unwrap();
+
+    assert_eq!(tables(&rolled), tables(&current));
 }

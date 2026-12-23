@@ -199,8 +199,11 @@ fn show(batch: &str, json: bool) -> ExitCode {
         }
         let closed = &shown["runbook"];
         if let Some(at) = closed["closed"].as_str() {
-            let by = closed["closed_by"].as_str().unwrap_or("someone");
-            let why = closed["reason"].as_str().map(|why| format!(": {why}")).unwrap_or_default();
+            let by = listing::visible(closed["closed_by"].as_str().unwrap_or("someone"));
+            let why = closed["reason"]
+                .as_str()
+                .map(|why| format!(": {}", listing::visible(why)))
+                .unwrap_or_default();
             eprintln!(
                 "priory runbook show: {} was closed at {at} by {by}{why}. `priory runbook new \
                  --key {}` reopens it",

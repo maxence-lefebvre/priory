@@ -541,7 +541,7 @@ impl Setup {
             .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
-        std::io::Write::write_all(&mut mcp.stdin.take().unwrap(), input.as_bytes()).unwrap();
+        feed(&mut mcp, input.as_bytes());
         String::from_utf8(mcp.wait_with_output().unwrap().stdout)
             .unwrap()
             .lines()

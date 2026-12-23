@@ -294,9 +294,13 @@ standalone runbook comes first, then editing.
    `GET /api/runbooks` and `priory runbook show` serve standalone runbooks; `priory runbook new`
    with `--title`, `--key` and `--issue`, and `close`. Steps are operational steps only. The page
    shows a standalone runbook read-only, with its tab and header, so it does not break on one. A
-   release before schema 218 ignores `opened` and `closed` and refuses the other writes to a
-   standalone runbook. Each start of a release with that schema applies the ones above its mark, the
-   last runbook message it folded, so writes a rollback refused apply on the next upgrade too.
+   release before schema 220 ignores `opened` and `closed` and refuses the other writes to a
+   standalone runbook. Each start of a release with that schema rebuilds, from all its messages in
+   log order, each runbook that has a message an older release ignored or refused above its mark,
+   so writes a rollback refused apply on the next upgrade too. A later slice that makes the fold
+   apply a message it refused before raises `FOLD` in `runbook/fold.rs`, and adds any new table of
+   a runbook's rows to `ROWS`. It needs no mark of its own. Nothing prunes runbook messages from
+   the inbox, so a rebuild finds them all.
    `priory runbook new` and `close` are person verbs, so a run cannot use them, until slice 7 gives
    agents their own tool.
 2. Not built. The `pull_request` step kind and its status from `pull_request_at`; the list parser

@@ -1800,6 +1800,38 @@ fn a_rollback_puts_the_kept_binary_and_backups_back() {
     assert!(store["kept"][0]["installed"].is_null(), "{store}");
 }
 
+/// The new daemon may be stopped before it records the install. The old one must not record it.
+#[test]
+fn a_rollback_is_recorded_when_the_new_daemon_left_its_install_unrecorded() {
+    let setup = Setup::new("person-rollback-unrecorded", "");
+    let new = fake(CURRENT, "exit 0", ":");
+    setup.upgrade(&new, |journal| journal["migrates_state"] = json!(true));
+    setup.helper();
+    assert_eq!(setup.recorded()["type"], "factory.upgrade.installed");
+    let installed = json!({
+        "op": "op", "kind": "factory.upgrade.installed", "from": "0.0.1", "to": CURRENT,
+        "schema_from": 1, "schema_to": 1, "backups": [], "kept": setup.path("exe.0.0.1"),
+    });
+    fs::write(setup.path("installed.json"), installed.to_string()).unwrap();
+    // The rollback's stop puts back the outcome an unrecorded install leaves.
+    fs::write(
+        setup.path("on-stop"),
+        "grep -q '\"rolling-back\"' \"$FAKE/home/upgrade/journal.json\" && \
+         cp \"$FAKE/installed.json\" \"$FAKE/home/upgrade/outcomes/op.json\"\n",
+    )
+    .unwrap();
+    // The old daemon records the outcomes it finds before it answers the helper.
+    let kept = fake("0.0.1", "exit 0", &format!("'{REAL}' \"$@\" --once"));
+    script(&setup.path("exe.0.0.1"), &kept);
+
+    succeeded(&setup.priory(&["upgrade", "--rollback", "--yes"]));
+
+    assert_eq!(setup.installed(), kept, "{}", setup.logs());
+    let record = setup.recorded();
+    assert_eq!(record["type"], "factory.upgrade.rolled_back", "{record}");
+    assert!(!setup.path("home/upgrade/outcomes/op.json").exists());
+}
+
 #[test]
 fn a_rollback_restores_nothing_while_an_upgrade_holds_the_lock_or_a_backup_is_gone() {
     let setup = Setup::new("person-rollback-refused", "");

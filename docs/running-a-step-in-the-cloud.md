@@ -167,13 +167,23 @@ Once a task reaches the cloud step:
 
 - `priory runs` shows the cloud session's id in the `session` column. Its page is
   `https://claude.ai/code/<id>`.
-- When the session pushes a commit with the trailer `Priory-Result: pushed`, the task moves to
-  `approve-pr`, and its result holds the commit. The prompt asks the session to commit with
-  `git commit --trailer 'Priory-Result: pushed'`.
-- A push without that trailer is work in progress. `priory task <id> --json` shows its commit as
-  the run's `cloud_head`, and the step keeps running.
-- A session that never pushes the trailer ends `failed` at the step's `timeout`. The summary names
-  its last commit, which stays on the task's branch.
+- The session pushes to the `claude/` branch it was given. The prompt names no branch: it gives the
+  run's trailer, `Priory-Run: <token>`, which tells Priory which branch is the run's. The last
+  commit also carries `Priory-Result: pushed`, so the prompt asks for
+  `git commit --trailer 'Priory-Run: <token>' --trailer 'Priory-Result: pushed'`.
+- Whoever makes the commits must see that rule. If your step prompt starts a nested worker, pass
+  the rule on to it, or Priory finds no branch of the run.
+- When the session pushes a commit with `Priory-Result: pushed`, the task moves to `approve-pr`, and
+  its result holds the commit. `priory task <id> --json` shows the branch as the run's
+  `cloud_branch`.
+- A push without `Priory-Result: pushed` is work in progress. `priory task <id> --json` shows its
+  commit as the run's `cloud_head`, and the step keeps running.
+- Without the gateway, a session that never pushes a commit with both trailers ends `failed` at
+  the step's `timeout`. The summary names its last commit, which stays on the task's branch. With
+  the gateway, a session that reports `pushed` while Priory finds no branch with its trailer is
+  asked once to add it, then ends `failed`.
+- Let live cloud runs end before you go back to an older Priory release. A release without
+  `Priory-Run` polls only `claude/priory-<task>-<token>`, so it never sees a newer session's push.
 - A step that ends `failed` says why in its summary, with the session's link.
 - Once the run ends, by its result, a failure or a cancel, or once its grant expires, each gateway
   call of the session gets a tool error that says its last run ended. It tells the session to wait a
