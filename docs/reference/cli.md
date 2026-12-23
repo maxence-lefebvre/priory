@@ -18,6 +18,11 @@ does and the page that describes it.
 - Most commands read `PRIORY_DB`, the daemon's state file (see
   [the daemon](../daemon/overview.md#state)). A command that acts on a task, such as `priory resume 1`,
   sends the daemon a line on its socket instead.
+- The tab-separated listings, `task`, `inbox --unrouted`, `report show` and `report list` write out
+  each control character of the text they print, so stored text
+  cannot recolor or retitle the terminal: a newline as `\n`, a tab as `\t`, and every other C0 or
+  C1 control, DEL and bidirectional control as its code point, such as `\u{1b}` for ESC.
+  `--json` prints the text unchanged.
 - `--expected N` refuses the change once a revision differs from `N`. It is the state's revision
   for the task commands, the ask's revision for `answer` and `dismiss`, where `--revision N` is the
   same flag, the plan's revision for `batch edit`, and the report's revision for `report pick` and
