@@ -2643,6 +2643,9 @@ title. Both ignore `steps`.
 | `issue` | string or null, optional | The issue it works on, such as `linear:ENG-412` or `github:acme/shop#90`, at most 200 bytes |
 | `task` | string or null, optional | The key of the agent's task that opened it, at most 200 bytes |
 | `steps` | array, optional | At most 500 first steps in order, each with the `kind`, `title`, `environment` and `command` of a [step](#prioryrunbookstep) add |
+| `runbook` | string | The runbook's key |
+| `by` | string | The person who opened it |
+| `runner` | string or null | The runner that published it; null from a view-only machine or in a factory of one runner |
 
 ```json
 {
@@ -2663,6 +2666,9 @@ any write to it but an `opened` is `refused`. A `closed` of a runbook that is no
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `reason` | string or null, optional | Why it closed, at most 4,000 bytes |
+| `runbook` | string | The runbook's key |
+| `by` | string | The person who closed it |
+| `runner` | string or null | The runner that published it; null from a view-only machine or in a factory of one runner |
 
 ```json
 { "runbook": "runbook:invoice-review", "reason": "all reviewed", "by": "ana", "runner": null }

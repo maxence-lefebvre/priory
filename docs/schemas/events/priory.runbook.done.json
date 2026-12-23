@@ -23,15 +23,25 @@
     },
     "RunbookDone": {
       "additionalProperties": false,
-      "description": "A person marks an operational step of a batch's runbook done. The message's `time` is when.",
+      "description": "A person marks an operational step of a runbook done. The message's `time` is when.",
       "properties": {
         "batch": {
-          "description": "The batch's key.",
-          "type": "string"
+          "description": "The batch's key, such as `batch:2026-11-21-1`. Absent with `runbook`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "by": {
           "description": "Who did it.",
           "type": "string"
+        },
+        "runbook": {
+          "description": "The key of a runbook that belongs to no batch, such as `runbook:invoice-review`. Absent with\n`batch`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "runner": {
           "description": "The runner that published it; null from a view-only machine or in a factory of one runner.",
@@ -53,7 +63,6 @@
         }
       },
       "required": [
-        "batch",
         "step",
         "version",
         "by",
@@ -62,7 +71,7 @@
       "type": "object"
     }
   },
-  "description": "A person marks an operational step of a batch's runbook done. The message's `time` is when.",
+  "description": "A person marks an operational step of a runbook done. The message's `time` is when.",
   "properties": {
     "data": {
       "$ref": "#/definitions/RunbookDone"

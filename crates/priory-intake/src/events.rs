@@ -2281,14 +2281,19 @@ pub struct AbbotStatus {
     pub wakes: Vec<serde_json::Value>,
 }
 
-/// A person adds, edits or removes an operational step of a batch's runbook, with `priory runbook`.
+/// A person adds, edits or removes an operational step of a runbook, with `priory runbook`.
 /// An add names no `step`: its id is `s` and the last 6 hex digits of the message's id. An edit names
 /// `step` and no `after`. A removal names `step` with `remove` true, and removes its gates too.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunbookStep {
-    /// The batch's key, such as `batch:2026-11-21-1`.
-    pub batch: String,
+    /// The batch's key, such as `batch:2026-11-21-1`. Absent with `runbook`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch: Option<String>,
+    /// The key of a runbook that belongs to no batch, such as `runbook:invoice-review`. Absent with
+    /// `batch`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runbook: Option<String>,
     /// The step's id in the runbook, such as `s3f9a1c`. Absent from an add.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
@@ -2316,12 +2321,17 @@ pub struct RunbookStep {
     pub runner: Option<String>,
 }
 
-/// A person makes one step of a batch's runbook wait on another, or removes that gate.
+/// A person makes one step of a runbook wait on another, or removes that gate.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunbookGate {
-    /// The batch's key.
-    pub batch: String,
+    /// The batch's key, such as `batch:2026-11-21-1`. Absent with `runbook`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch: Option<String>,
+    /// The key of a runbook that belongs to no batch, such as `runbook:invoice-review`. Absent with
+    /// `batch`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runbook: Option<String>,
     /// The step that waits: an operational step's id, or a stack step's, its bottom entry's id.
     pub step: String,
     /// The step it waits on.
@@ -2338,12 +2348,17 @@ pub struct RunbookGate {
     pub runner: Option<String>,
 }
 
-/// A person marks an operational step of a batch's runbook done. The message's `time` is when.
+/// A person marks an operational step of a runbook done. The message's `time` is when.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunbookDone {
-    /// The batch's key.
-    pub batch: String,
+    /// The batch's key, such as `batch:2026-11-21-1`. Absent with `runbook`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch: Option<String>,
+    /// The key of a runbook that belongs to no batch, such as `runbook:invoice-review`. Absent with
+    /// `batch`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runbook: Option<String>,
     /// The operational step's id.
     pub step: String,
     /// The version a deploy shipped, at most 64 bytes.
@@ -2354,13 +2369,18 @@ pub struct RunbookDone {
     pub runner: Option<String>,
 }
 
-/// A person writes or removes a note of a batch's runbook. A new note names no `note`: its id is
+/// A person writes or removes a note of a runbook. A new note names no `note`: its id is
 /// `n` and the last 6 hex digits of the message's id.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunbookNote {
-    /// The batch's key.
-    pub batch: String,
+    /// The batch's key, such as `batch:2026-11-21-1`. Absent with `runbook`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch: Option<String>,
+    /// The key of a runbook that belongs to no batch, such as `runbook:invoice-review`. Absent with
+    /// `batch`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runbook: Option<String>,
     /// The note's id, such as `n7c20e4`. Absent from a new note.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
@@ -2376,15 +2396,61 @@ pub struct RunbookNote {
     pub runner: Option<String>,
 }
 
-/// A person reorders the steps of a batch's runbook. The list replaces the runbook's order.
+/// A person reorders the steps of a runbook. The list replaces the runbook's order.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunbookOrder {
-    /// The batch's key.
-    pub batch: String,
+    /// The batch's key, such as `batch:2026-11-21-1`. Absent with `runbook`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch: Option<String>,
+    /// The key of a runbook that belongs to no batch, such as `runbook:invoice-review`. Absent with
+    /// `batch`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runbook: Option<String>,
     /// Every step's id in order, at most 500.
     pub steps: Vec<String>,
     /// Who moved them.
+    pub by: String,
+    /// The runner that published it; null from a view-only machine or in a factory of one runner.
+    pub runner: Option<String>,
+}
+
+/// A person opens a runbook that belongs to no batch, with its first steps, or reopens one. A first
+/// step's id is `s`, the last 6 hex digits of the message's id, `-` and its 1-based place. On a key
+/// that exists, it changes the title and reopens the runbook with the steps it had, ignoring `steps`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunbookOpened {
+    /// The runbook's key, such as `runbook:invoice-review`.
+    pub runbook: String,
+    /// Its title, at most 200 bytes.
+    pub title: String,
+    /// The issue it works on, such as `linear:ENG-412`, at most 200 bytes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issue: Option<String>,
+    /// The key of the agent's task that opened it, at most 200 bytes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// Its first steps in order, at most 500, each with the `kind`, `title`, `environment` and
+    /// `command` of a step add.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steps: Option<Vec<serde_json::Value>>,
+    /// Who opened it.
+    pub by: String,
+    /// The runner that published it; null from a view-only machine or in a factory of one runner.
+    pub runner: Option<String>,
+}
+
+/// A person closes a runbook that belongs to no batch.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunbookClosed {
+    /// The runbook's key, such as `runbook:invoice-review`.
+    pub runbook: String,
+    /// Why it closed, at most 4,000 bytes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Who closed it.
     pub by: String,
     /// The runner that published it; null from a view-only machine or in a factory of one runner.
     pub runner: Option<String>,

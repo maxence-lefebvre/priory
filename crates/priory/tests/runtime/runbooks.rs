@@ -280,7 +280,9 @@ fn a_runbook_opened_on_a_runner_shows_on_a_view_only_machine_with_the_same_step_
 
     let closed = a.priory(&["runbook", "close", factory, KEY, "--by", "ana"]);
     assert!(closed.status.success(), "{closed:?}");
-    shown(&laptop, &|shown| !shown["runbook"]["closed"].is_null());
+    for setup in [&a, &laptop] {
+        shown(setup, &|shown| !shown["runbook"]["closed"].is_null());
+    }
     let refused = a.priory(&[
         "runbook", "add", factory, KEY, "--title", "Too late", "--by", "ana",
     ]);
