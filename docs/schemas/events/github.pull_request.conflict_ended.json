@@ -1,0 +1,158 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/github.pull_request.conflict_ended.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "PullRequestConflictEnded": {
+      "additionalProperties": false,
+      "description": "A pull request whose conflict the intake published reads `MERGEABLE` again, or has another\nbase: once per conflict it ends.",
+      "properties": {
+        "base_branch": {
+          "description": "The branch the pull request merges into.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "base_sha": {
+          "description": "The tip of the base branch at the poll; null when GitHub names none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "baseline": {
+          "description": "True when the event came from the first poll of its stream.",
+          "type": "boolean"
+        },
+        "head_branch": {
+          "description": "The head branch; null when GitHub no longer returns the pull request.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "head_repo": {
+          "description": "The head branch's repository, `owner/name`, which differs from `repo` for a fork; absent\nwhen the event does not say, as for a check run or a deleted fork.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "head_sha": {
+          "description": "The head commit; for a check, the commit it ran on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pull_request": {
+          "description": "The pull request number.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "repo": {
+          "description": "`owner/name`.",
+          "type": "string"
+        },
+        "time": {
+          "description": "When the event happened, RFC 3339.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "trial": {
+          "description": "True on the copy `priory trigger try` publishes. The intake keeps no position from it,\nand the daemon routes it to no task. Absent otherwise.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "triggers": {
+          "description": "The triggers the event matched, so the triggers it requests tasks for; may be empty.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "url": {
+          "description": "The pull request's page; the review's for a review, the check run's for a check.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo",
+        "pull_request",
+        "url",
+        "head_branch",
+        "head_sha",
+        "base_branch",
+        "base_sha",
+        "time",
+        "baseline",
+        "triggers"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A pull request whose conflict the intake published reads `MERGEABLE` again, or has another\nbase: once per conflict it ends.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/PullRequestConflictEnded"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "github.pull_request.conflict_ended",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "github.pull_request.conflict_ended",
+  "type": "object"
+}

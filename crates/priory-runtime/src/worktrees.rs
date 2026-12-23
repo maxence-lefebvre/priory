@@ -265,7 +265,8 @@ pub fn size(path: &Path) -> u64 {
 }
 
 /// The folders of `build` that exist in the worktree, each with the disk it takes in bytes, or why
-/// none may go: the same checks as a retirement, where untracked files inside `build` do not count.
+/// none may go: the same checks as a retirement, on any branch, where untracked files inside `build`
+/// do not count.
 /// A folder in `skip`, or one that must stay, is left out. It walks every file, so call it off the
 /// tick.
 pub fn build_output(
@@ -274,7 +275,7 @@ pub fn build_output(
     build: &[String],
     skip: &HashSet<PathBuf>,
 ) -> Result<Vec<(PathBuf, u64)>, String> {
-    if let Some(reason) = unsettled(home, found, build, false)? {
+    if let Some(reason) = unsettled(home, found, build, true)? {
         return Err(reason);
     }
     Ok(build
@@ -1001,7 +1002,7 @@ pub fn set_aside(
     path: &Path,
     aside: &Path,
 ) -> Result<(), Unmoved> {
-    if let Some(reason) = unsettled(home, found, build, false)? {
+    if let Some(reason) = unsettled(home, found, build, true)? {
         return Err(reason.into());
     }
     deletable(found, path)?;
