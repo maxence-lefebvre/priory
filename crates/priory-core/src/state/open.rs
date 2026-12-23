@@ -361,7 +361,65 @@ pub fn read_only() -> Result<Connection, String> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, mpsc};
+
     use super::*;
+
+    #[test]
+    fn two_threads_that_open_and_close_one_wal_file_at_once_both_finish() {
+        // A small file in memory opens and closes fast enough to meet the race of SQLite 3.51.1.
+        let shm = std::path::Path::new("/dev/shm");
+        let base = if shm.is_dir() {
+            shm.to_owned()
+        } else {
+            std::env::temp_dir()
+        };
+        let dir = base.join(format!("priory-open-close-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("wal.db");
+        let _ = std::fs::remove_file(&path);
+        let wal: String = Connection::open(&path)
+            .unwrap()
+            .pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))
+            .unwrap();
+        assert_eq!(wal, "wal");
+        let opened = Arc::new(AtomicUsize::new(0));
+        let (done, finished) = mpsc::channel();
+        for _ in 0..2 {
+            let (path, done, opened) = (path.clone(), done.clone(), opened.clone());
+            std::thread::spawn(move || {
+                for _ in 0..2_000 {
+                    let db = Connection::open(&path).unwrap();
+                    // Retrying at once, where `connect` sleeps, meets the race more often.
+                    db.busy_handler(Some(|_| {
+                        std::thread::yield_now();
+                        true
+                    }))
+                    .unwrap();
+                    // A read opens the WAL, so the close takes the lock that deadlocked.
+                    let _: String = db
+                        .pragma_query_value(None, "journal_mode", |row| row.get(0))
+                        .unwrap();
+                    drop(db);
+                    opened.fetch_add(1, Ordering::SeqCst);
+                }
+                done.send(()).unwrap();
+            });
+        }
+        let (mut ended, mut before) = (0, 0);
+        while ended < 2 {
+            match finished.recv_timeout(Duration::from_secs(10)) {
+                Ok(()) => ended += 1,
+                Err(_) => {
+                    let now = opened.load(Ordering::SeqCst);
+                    assert_ne!(now, before, "the threads deadlocked after {now} opens");
+                    before = now;
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_write_connections_transaction_holds_the_write_lock_from_its_start() {
