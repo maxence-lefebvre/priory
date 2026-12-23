@@ -13,7 +13,8 @@ import { Checks } from "./Checks.jsx";
 import { Icon, Tile } from "./Icon.jsx";
 import { LinkCards } from "./LinkCards.jsx";
 import { CommentedPart, Resolved } from "./PlanComments.jsx";
-import { Linked, Markdown, Time } from "./Text.jsx";
+import { Markdown } from "./Md.jsx";
+import { Linked, Time } from "./Text.jsx";
 
 export const Section = memo(function Section({ id, icon, title, meta, children }) {
   return <section className="sect" id={id}><div className="sh"><Icon name={icon} size="s15" />{title}<span className="meta">{meta}</span></div>{children}</section>;
@@ -97,7 +98,7 @@ const Plan = memo(function Plan({ task, ask }) {
     const [first, ...others] = planParts(task.plan_file);
     // Only an open ask that approves the plan of this revision takes comments on its lines.
     const commented = ask?.state === "open" && task.plan_file.ask === ask.id && task.plan_file.revision === ask.revision;
-    const body = (part) => (commented ? <CommentedPart part={part} plan={task.plan_file} ask={ask} /> : <PlanBody part={part} repo={task.repo} />);
+    const body = (part) => (commented ? <CommentedPart part={part} plan={task.plan_file} ask={ask} repo={task.repo} /> : <PlanBody part={part} repo={task.repo} />);
     return (
       <Section id="plan" icon="check" title="Plan" meta={<PlanMeta part={first} />}>
         {body(first)}

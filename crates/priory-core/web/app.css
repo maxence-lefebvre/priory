@@ -284,7 +284,7 @@ a.lcard:hover { border-color: var(--control-line); }
 a.autolink { color: var(--action-text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; }
 .text { font: 400 var(--type-read) var(--font-ui); max-width: var(--measure); white-space: pre-wrap; overflow-wrap: anywhere; }
 .md { font: 400 var(--type-read) var(--font-ui); max-width: var(--measure); overflow-wrap: anywhere; display: grid; gap: 10px; min-width: 0; }
-.md :is(p, ul, ol, pre, h3, h4, h5) { margin: 0; }
+.md :is(p, ul, ol, pre, h3, h4, h5, blockquote, hr) { margin: 0; }
 .md h3 { font: var(--display-weight) var(--type-read-h1) var(--font-display); margin-top: 6px; }
 .md :is(h4, h5) { font: 650 var(--type-read-h2) var(--font-ui); margin-top: 4px; }
 .md :is(ul, ol) { padding-left: 22px; display: grid; gap: 4px; }
@@ -303,6 +303,18 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .md .host, .md .img { color: var(--text-3); }
 .md .host { font: 400 var(--type-small) var(--font-ui); }
 .md .img { font-style: italic; }
+.md li > :is(ul, ol) { margin-top: 4px; }
+.md blockquote { padding-left: 12px; border-left: 3px solid var(--line); color: var(--text-2); display: grid; gap: 10px; }
+.md hr { border: 0; border-top: 1px solid var(--line); }
+.md del { color: var(--text-2); }
+.md .tablebox { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-md); max-width: 100%; }
+.md table { border-collapse: collapse; font: 400 var(--type-small) var(--font-ui); width: max-content; min-width: 100%; }
+.md :is(th, td) { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; max-width: 28ch; }
+.md th { font-weight: 600; color: var(--text-2); background: var(--raised); }
+.md tbody tr:last-child td { border-bottom: 0; }
+.md :is(th, td).al-center { text-align: center; }
+.md :is(th, td).al-right { text-align: right; }
+.md.plain { white-space: pre-wrap; display: block; }
 .fact { display: grid; grid-template-columns: 18px 1fr; gap: 8px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .fact .ico { margin-top: 2px; color: var(--text-3); }
 .fact b { color: var(--text); font-weight: 650; }
@@ -341,6 +353,18 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .plines li.on .lt { background: var(--raised); }
 .plines .lt { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 8px; }
 .plines .lt.h { font-weight: 650; }
+.pnote { justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.pnote .ghost { margin-left: -12px; }
+.pblocks { list-style: none; margin: 0; padding: 0; display: grid; row-gap: 6px; max-width: calc(var(--measure) + 52px); }
+.pblocks > li { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 12px; align-items: start; }
+.pblocks > li > :not(.ln) { grid-column: 2; }
+.pblocks .ln { font: 400 var(--type-mono) var(--font-mono); color: var(--text-3); text-align: right; padding: 2px 6px 0 0; min-height: 24px; }
+.pblocks .ln[aria-pressed="true"] { background: var(--emph); color: var(--on-emph); }
+.pblocks > li.on > .md { background: var(--raised); border-radius: var(--radius-sm); }
+.pblocks .md h3 { margin-top: 0; }
+.pblocks .md pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pblocks .md td.rn { padding: 0; width: 40px; border-right: 1px solid var(--line); vertical-align: top; }
+.pblocks .md td.rn .ln { display: block; width: 100%; padding: 8px 8px 0 0; }
 .remark { border-block: 1px solid var(--line); padding: 8px 0; margin: 6px 0; display: grid; gap: 4px; }
 .remark .meta { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .remark.carried { color: var(--text-2); }
@@ -348,7 +372,7 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .cform { margin: 8px 0 12px; padding: 12px; display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius-card); }
 .cform label { font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
 .cacts { display: flex; gap: 8px; justify-content: flex-end; }
-@media (pointer: coarse) { .plines .ln { min-height: var(--control); } }
+@media (pointer: coarse) { :is(.plines, .pblocks) .ln { min-height: var(--control); } }
 .ugroup { padding: 12px var(--gutter); border-top: 1px solid var(--line); }
 .ugroup .l1 { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 4px; }
 .ugroup .l1 .num { color: var(--text-3); font-variant-numeric: tabular-nums; }

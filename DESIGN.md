@@ -766,13 +766,19 @@ fails. The answer bar shows the same note. When a file is cut, a `.note.warn` un
 answer bar and in the answer sheet says "The plan is cut at 64 KB. Read the rest at ... before you
 answer.".
 
-While such an ask is open and its plan is read, the Plan section draws each part as **numbered
-lines** that take comments. Each line number is a button, `--type-mono` in `--text-3`, at least
-`--control` tall on a coarse pointer. A first tap selects its line, a tap on another line extends the
-selection, and a tap on a selected line clears it. Selected numbers turn `--emph` and their lines
-`--raised`. Under the last selected line, a composer on `--surface` with a `--control-line` edge and
+While such an ask is open and its plan is read, the Plan section draws each part as **rendered
+blocks** that take comments, through [Markdown](#markdown). Each heading, paragraph, fence and
+top-level list item is a row whose first source line is its number. A table is one row, with a number
+in a first column of each of its rows. Each number is a button named by its lines, such as "Lines
+3-4", `--type-mono` in `--text-3`, at least `--control` tall on a coarse pointer. A first tap selects
+its lines, a tap outside the selection extends it to cover both, and a tap inside it clears it.
+Selected numbers turn `--emph` and their blocks `--raised`. "Source lines", a ghost toggle with
+`file-text` at the end of the note, shows the part as **numbered lines** instead, the same way, one
+number per line; a part that does not parse, or that is still parsing, shows only those. A comment
+and the composer sit under the row that holds their last line, so a blank line belongs to the row
+above it and a table row's comment sits under the table. There, a composer on `--surface` with a `--control-line` edge and
 `--radius-card` holds "Comment on lines 14-15", a 16 px text field, a ghost Cancel and a primary
-Comment. A comment sits under its line between two hairlines: its age and a ghost Delete, then its
+Comment. A comment sits between two hairlines: its age and a ghost Delete, then its
 text. A comment of an earlier revision reads "From revision 2, line 21." in `--text-2`, and one whose
 lines are gone shows under "Resolved", with its quote struck through. One whose text now repeats
 adds ", whose text now repeats", and one on a dropped file names it and shows after the last part. While comments wait, a
@@ -861,10 +867,17 @@ A **command ask** (R6.8) binds one option to a command. Its answer runs the comm
 
 Ask text, briefs and plans render as sanitized Markdown, never as HTML (principle 9).
 
-- The web view parses a subset itself: paragraphs, headings, bullet, numbered and check lists,
-  bold, inline code, fenced code blocks, links and images. Anything else, raw HTML included, shows
-  as escaped text. A fence line's other words show as a `.info` line in mono over the block, and only
-  a bare fence at least as long as the opening one closes it. A link or image whose target is not `https:` shows as its source text.
+- `Markdown` in `components/Md.jsx` renders GitHub markdown as React elements: paragraphs,
+  headings, quotes, bullet, numbered and check lists, nested lists, tables, rules, bold, italics,
+  strikethrough, inline code, fenced code blocks, links and images. A newline inside a paragraph
+  breaks the line. Raw HTML and directives show as their source text, and a container directive
+  shows its source as code. A fence line's other words show as a `.info` line in mono over the
+  block. A link or image whose target is not `https:` shows as its source text.
+- A text over 1 KiB shows as plain text, with its line breaks and autolinks, while it parses off
+  the page's thread. So does a text that does not parse in time, that throws or that is over 64 KiB
+  ([agent-markdown.md](docs/design/agent-markdown.md#limits)).
+- A table scrolls sideways inside its box, which a keyboard reaches: a region named "Table, N
+  columns".
 - A check list's open item shows an empty box in `--text-3`.
 
 - Body in `--type-read`, at most `--measure` wide. Headings: h1 in `--type-read-h1`, h2 and h3 in
@@ -875,6 +888,10 @@ Ask text, briefs and plans render as sanitized Markdown, never as HTML (principl
   `chevron-right` that turns 90 degrees when open, the heading, and a count in `--text-3`, such
   as "4 criteria". A brief opens with Goal and Scope expanded and the rest collapsed.
 - Links show their host after the text. Images do not load; they show their alt text and host.
+- A quote has a 3 px `--line` rule on its left and its text in `--text-2`. Strikethrough is in
+  `--text-2`. A rule is a 1 px `--line`.
+- A table sits in a `--line` box with `--radius-md`, in `--type-small`, and scrolls inside it,
+  never the page. Headers are weight 600 in `--text-2` on `--raised`. A cell is at most 28ch wide.
 
 ### Link cards
 

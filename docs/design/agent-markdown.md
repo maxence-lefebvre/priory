@@ -6,20 +6,21 @@ lines. This note plans one renderer for all agent text, with GFM and a few named
 charts and coloured `diff` fences as its plugins, and comments that still anchor to plan lines.
 It builds nothing.
 
-Status: designed. No slice is on `main`.
+Status: partly built. Slices 1 and 2 are built. Slices 3 to 7 are not built.
 
 ## What exists
 
-- `crates/priory-core/web/markdown.js` parses a subset in 102 lines: paragraphs, headings, flat
-  lists, check lists, bold, inline code, fences, links and images. Tables, nested lists, italics,
-  quotes and strikethrough show as raw text. `Markdown` in `components/Text.jsx` writes its HTML
-  string with the view's one `dangerouslySetInnerHTML`.
+- Before slice 1, `crates/priory-core/web/markdown.js` parsed a subset in 102 lines: paragraphs,
+  headings, flat lists, check lists, bold, inline code, fences, links and images. Tables, nested
+  lists, italics, quotes and strikethrough showed as raw text. `Markdown` in `components/Text.jsx`
+  wrote its HTML string with the view's one `dangerouslySetInnerHTML`. Slice 1 replaced both.
 - An open plan ask does not use it. `CommentedPart` in `components/PlanComments.jsx` shows each
   plan file as numbered raw lines, and a comment anchors to a line range
   ([plan-comments.md](plan-comments.md)).
 - The page's policy, `WEB_HEADERS` in `crates/priory-core/src/serve.rs`, has
   `script-src 'self'; style-src 'self'; img-src 'self' blob:` and no `'unsafe-eval'`.
-- `dist/app.js` is 805,951 bytes. `build.mjs` caps it at 806,912 bytes, so 961 bytes are left.
+- Before slice 1, `dist/app.js` was 808,081 bytes, and `build.mjs` capped it at 790 KiB (808,960
+  bytes), so 879 bytes were left. After slice 1 it is 911,202 bytes, under a cap of 900 KiB.
 
 ## Where agent text shows
 
@@ -49,8 +50,8 @@ These stay plain text, with the factory's autolinks where they have them today:
 - **A journal entry whose body is an object**: it stays a `pre` of its JSON.
 - **Runbooks** hold no prose an agent writes: their steps are titles and pull request names.
 
-`Markdown` stays the one component that renders agent markdown, with an `inline` mode for rows,
-so every place above changes by swapping a text child for `Markdown`.
+`Markdown` in `components/Md.jsx` is the one component that renders agent markdown, with an
+`inline` mode for rows, so every place above changes by swapping a text child for `Markdown`.
 
 ## The parser
 
@@ -96,7 +97,44 @@ leaf directive always renders as its own source text. Tests cover both. Only con
 directives (`:::name`) are blocks.
 
 A demo plan of 53 lines parses in 3.9 ms on a desktop, and a 64 KB plan, the size a part is cut
-at, in 138 ms. The prototype caches the tree per text, so a refresh does not parse again.
+at, in 138 ms. `md.js` caches the tree of the last 200 texts, so a refresh does not parse again.
+
+A newline inside a paragraph breaks the line, as GitHub shows a comment and as `markdown.js` did.
+CommonMark would join the two lines.
+
+### Limits
+
+The parser's time grows with the square of some shapes, measured on a server:
+
+| Text, about 65 KB | Time |
+| ----------------- | ---- |
+| Nested emphasis after an HTML block that holds a fence | 48 s |
+| Setext headings, `a` then `=`, repeated | 34 s |
+| A quote's first line, then lazy lines | 25 s |
+| 64 KB of nested emphasis | 121 s, then a `RangeError` |
+
+10,000 nested quotes threw at once. Slice 1 first scanned each text for these shapes before it
+parsed it, but a scan that copies the parser's rules keeps missing shapes: the first three passed
+it. So `md.js` bounds the time itself, not the shapes:
+
+- **Up to 1 KiB**, a text parses on the page's thread. Its size bounds its time: the worst of the
+  shapes above at 1 KiB parses in 28 ms on that server, and at 2 KiB in 91 ms. Short texts, most
+  asks and rows, so draw rendered at once.
+- **Longer texts** parse in `dist/md-worker.js`, one at a time. The text shows as plain text while
+  it parses, then renders. A parse that runs past 1 s stops the worker, and the text stays plain.
+  The next text starts a new worker. Every shape above stops at the deadline. The page starts the
+  worker, 128,124 bytes, only when it first shows a text over 1 KiB. It is built with the
+  packages' `worker` exports, since a worker has no `document`.
+- **Over 64 KiB**, a text shows as plain text without a parse.
+
+A 53-line plan parses in under 5 ms in the worker. A 64 KB plan of prose and lists parses in about
+0.3 s, and one dense with tables and links in about 1.25 s, so that one stays plain on that
+server. The page's policy already allows the worker, with `worker-src 'self'`, and the offline
+cache keeps its file. A worker that cannot load leaves every long text plain.
+
+A text that throws as it renders shows as plain text, and the rest of the page stays drawn.
+`Md.jsx` also stops at 32 levels of nodes, and shows a deeper node as its source text. A node
+shown as its source goes through the same path as text, so it keeps its autolinks and line breaks.
 
 ### What loads when
 
@@ -105,7 +143,7 @@ gzip. The old `markdown.js` leaves the bundle with it.
 
 - **The parser and `Md.jsx` go in `app.js`.** Agent text is on the first screen of the Desk, an
   ask and a task. Loading it later would draw raw text and then jump. Slice 1 raises `BUDGET`
-  from 788 KiB to 900 KiB, with a comment, as earlier budget raises did.
+  from 790 KiB to 900 KiB, with a comment, as earlier budget raises did.
 - **Mermaid loads only on a page with a chart**, as `dist/chart.js`: 765.6 KiB, 279.2 KiB gzip.
   The page imports it the first time it shows a `mermaid` fence, and shows the fence as code
   until then.
@@ -148,6 +186,16 @@ so the daemon, `lineAnchor` and the quote check stay as they are.
   between blocks, such as a blank one, belongs to the row above it.
 - **Source lines.** A toggle beside the note shows the numbered raw lines, as today, for a comment
   on one line of a long block, such as one node of a chart.
+  A selection made while the plan still parses keeps the source lines, so the comment box stays.
+  A comment quotes at most 4 KB, so a longer block takes one only through its source lines.
+- **Nothing hidden.** A person approves a plan by what it shows, so every character of its source
+  shows. A link with a title or an empty label, and every image, show as their source. Any other
+  link shows its full address. A fence wraps its long lines. A format or bidirectional control
+  character, raw or from an entity such as `&ZeroWidthSpace;`, shows as its code point, such as
+  `<U+200B>`. A test draws every node type and fails when a word of the source is missing, so the
+  blocks of later slices (callouts, charts, outlines) keep this rule in a plan.
+- **Line ends.** The daemon numbers lines at `\n` only, so the parser reads `\r\n` as `\n` and a
+  lone `\r` as a space.
 
 The mockups show a comment on a table row selecting line 38 only.
 
@@ -216,13 +264,14 @@ every agent, and most runs write no plan. A shorter line can go in the guide onc
 
 Each slice ships alone, and each makes something a person sees better.
 
-1. **One renderer.** Not built. The five parser packages, `md.js`, `Md.jsx`, `Markdown` on it with
-   its `inline` mode, the budget raise, `markdown.js` and its `dangerouslySetInnerHTML` removed,
-   and its tests ported, the directive rules included. Every place that renders markdown today
-   gains tables, nested lists, emphasis, quotes and strikethrough. It needs the packages approved.
-   About 450 lines.
-2. **A rendered plan ask.** Not built. `CommentedPart` on blocks, the table row numbers, the
-   "Source lines" toggle, and their tests. About 350 lines.
+1. **One renderer.** Built. The five parser packages, `md.js` with its worker and deadline, `Md.jsx` with
+   `Markdown` and its `inline` mode, the budget raise, `markdown.js` and its
+   `dangerouslySetInnerHTML` removed, and its tests ported, the directive rules included. Every
+   place that rendered markdown gains tables, nested lists, emphasis, quotes and strikethrough.
+   Until slices 4 and 5, a container directive, a `diff` fence and a `mermaid` fence show as code.
+2. **A rendered plan ask.** Built. `CommentedPart` on blocks, the table row numbers, the
+   "Source lines" toggle, and their tests. A part shows its source lines while the worker parses
+   it, and when it does not parse.
 3. **Every other place.** Not built. Notes, abbot messages, report threads, plan comments, memory
    candidates and string journal bodies on `Markdown`; report rows, criteria and pick notes on
    its `inline` mode. About 250 lines.

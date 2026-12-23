@@ -49,7 +49,7 @@ test("a report draws its bar, its head, its section chips and its rows", (t) => 
   assert.match(html, /<section class="sect" id="report-2" aria-labelledby="report-2-title"><h2 class="sh" id="report-2-title">Sentry<span class="meta num">3<\/span><\/h2><div class="rfilter"><div role="group" aria-label="Show in Sentry"><button type="button" aria-pressed="true">All<span class="num">2<\/span><\/button>/);
   assert.match(html, /<div role="group" aria-label="Recommends in Sentry"><span class="cap">Recommends<\/span><button type="button" aria-pressed="false">Take<span class="num">1<\/span><\/button><button type="button" aria-pressed="false">Later<span class="num">1<\/span><\/button><\/div><button type="button" class="btn primary" aria-disabled="false">Pick all recommended<span class="num">1<\/span><\/button>/);
   assert.match(html, /<h2 class="sh" id="report-4-title">Blocked<span class="meta num">2<\/span><\/h2><ol class="rrows">/, "a section without a pick has no chips");
-  assert.match(html, /<div class="rl1"><div class="rtext"><div class="md"><p>Yesterday: merged the MCP v2 plan review[^<]*<br\/?>Today: [^<]*&#60;b&#62;not html&#60;\/b&#62;<\/p><\/div><\/div><\/div>/, "agent text stays text");
+  assert.match(html, /<div class="rl1"><div class="rtext"><div class="md"><p>Yesterday: merged the MCP v2 plan review[^<]*<br\/?>Today: [^<]*&lt;b&gt;not html&lt;\/b&gt;<\/p><\/div><\/div><\/div>/, "agent text stays text");
   assert.match(html, /<p class="rl2"><span class="rmeta" title="opentelemetry.io, 8 min">opentelemetry.io, 8 min<\/span><\/p>/, "the meta keeps its full text in its title");
 });
 

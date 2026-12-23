@@ -160,7 +160,7 @@ INSERT INTO runs (id,task,step,tmux,session,agent,started,ended,ended_as) VALUES
 (106,4,'groom','demo','demo-106','groomer',strftime('%Y-%m-%dT%H:%M:%SZ','now','-170 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-160 minutes'),'moved'),
 (107,4,'plan','demo','demo-107','planner',strftime('%Y-%m-%dT%H:%M:%SZ','now','-150 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-130 minutes'),'moved');
 INSERT INTO results (run,task,step,outcome,summary) VALUES
-(106,4,'groom','passed','Paginate `GET /orders` with an opaque cursor.'||char(10)||char(10)||'**Acceptance**'||char(10)||char(10)||'1. A request with no cursor gets the first 50 orders and a `next` cursor.'||char(10)||'2. A request with the last cursor gets an empty page and no `next`.'||char(10)||'3. Clients that send no `limit` keep working.'),
+(106,4,'groom','passed','Paginate `GET /orders` with an opaque cursor.'||char(10)||char(10)||'**Acceptance**'||char(10)||char(10)||'1. A request with no cursor gets the first 50 orders and a `next` cursor.'||char(10)||'2. A request with the last cursor gets an empty page and no `next`.'||char(10)||'3. Clients that send no `limit` keep working.'||char(10)||'   - A `limit` over 100 is *capped*, not refused.'||char(10)||char(10)||'| Request | Response |'||char(10)||'| :--- | :--- |'||char(10)||'| no cursor | first 50, `next` |'||char(10)||'| last cursor | empty, no `next` |'||char(10)||char(10)||'> An offset would shift pages as orders arrive, so it is ~~kept~~ dropped.'),
 (107,4,'plan','approved','1. Add a `cursor` and `limit` to the orders query in `orders/list.rs`.'||char(10)||'2. Encode the cursor as the last order id, base64.'||char(10)||'3. Cover the three acceptance cases in `tests/orders.rs`.'||char(10)||char(10)||'See [the API guide](https://example.com/api/pagination) for the cursor format.');
 -- a live run: task 8's implement step is working now
 UPDATE tasks SET state='running', changed=strftime('%Y-%m-%dT%H:%M:%SZ','now','-6 minutes') WHERE id=8;
@@ -201,6 +201,14 @@ INSERT INTO ask_plans (ask,step,run,files,contents) VALUES
 1. Add `cursor` and `limit` to `search/query.rs`, keyed on the result''s rank and id.
 2. Render Next and Previous links in `templates/search.html`.
 3. Cover the three criteria in `tests/search_pages.rs`.
+
+## What changes
+
+| File | Change |
+| --- | --- |
+| `search/query.rs` | `cursor` and `limit`, keyed on rank and id |
+| `templates/search.html` | Next and Previous links |
+| `tests/search_pages.rs` | the three criteria |
 
 Risk: the rank changes when the index rebuilds, so a cursor can skip a result during a rebuild.
 ','truncated',json('false'))),'[null,null]');

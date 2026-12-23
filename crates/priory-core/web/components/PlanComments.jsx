@@ -1,12 +1,16 @@
-// A plan part as numbered lines that take a person's comments, on an open ask that approves it.
+// A plan part that takes a person's comments, on an open ask that approves it: rendered, with a
+// number on each block, or as its numbered source lines.
 import { memo, useState } from "react";
-import { lineAnchor, partComments, pickLine, planLines, planName, writeComment } from "../asks.js";
+import { lineAnchor, partComments, pickLine, pickSpan, planBlocks, planLines, planName, rowOf, writeComment } from "../asks.js";
 import { post } from "../session.js";
 import { ago } from "../times.js";
 import { Icon } from "./Icon.jsx";
+import { visible } from "../md.js";
+import { Block, useParsed } from "./Md.jsx";
 import { Time } from "./Text.jsx";
 
 const range = (low, high) => (low === high ? `line ${low}` : `lines ${low}-${high}`);
+const Range = (low, high) => (low === high ? `Line ${low}` : `Lines ${low}-${high}`);
 
 const Remark = memo(function Remark({ comment, onRemove, busy }) {
   const from = comment.carried ? `From revision ${comment.revision}, ${range(comment.first, comment.last)}. ` : "";
@@ -35,15 +39,67 @@ export const Resolved = memo(function Resolved({ comments }) {
   );
 });
 
-/** A plan part as numbered lines that take comments, on an open ask that approves it. */
-export const CommentedPart = memo(function CommentedPart({ part, plan, ask }) {
+// A number that selects its lines for a comment, named by them.
+const Pick = ({ first, last, on, onPick }) => (
+  <button type="button" className="ln" aria-pressed={on ? "true" : "false"} aria-label={Range(first, last)} onClick={() => onPick(first, last)}>{first}</button>
+);
+
+const RawLines = ({ part, under, low, high, onPick, remarks, composer }) => (
+  <ol className="plines" aria-label={`Lines of ${part.from}`}>{planLines(part).map((text, at) => {
+    const line = at + 1;
+    const on = low !== null && line >= low && line <= high;
+    return (
+      <li key={line} className={on ? "on" : ""}>
+        <button type="button" className="ln" aria-pressed={on ? "true" : "false"} aria-label={`Line ${line}`} onClick={() => onPick(line)}>{line}</button>
+        <span className={text.startsWith("#") ? "lt h" : "lt"}>{visible(text.replace(/\r$/, ""))}</span>
+        {remarks(under.get(line) || [])}
+        {line === high ? composer : null}
+      </li>
+    );
+  })}</ol>
+);
+
+// A list item and a table row are rows of their own, so a person comments on one decision or one row.
+const Rendered = ({ part, parsed, repo, under, low, high, onPick, remarks, composer }) => {
+  const rows = planBlocks(parsed.tree);
+  const held = rows.map(() => []);
+  for (const [line, comments] of under) held[rowOf(rows, line)].push(...comments);
+  const covers = (first, last) => low !== null && first >= low && last <= high;
+  const number = (tr) => {
+    const { line } = tr.position.start;
+    return <Pick first={line} last={line} on={covers(line, line)} onPick={onPick} />;
+  };
+  return (
+    <ol className="pblocks" aria-label={`Blocks of ${part.from}`}>{rows.map((row, at) => {
+      const table = row.node.type === "table";
+      const on = covers(row.first, row.last);
+      return (
+        <li key={at} className={on ? "on" : ""}>
+          {table ? <span className="ln" /> : <Pick first={row.first} last={row.last} on={on} onPick={onPick} />}
+          <Block node={row.node} list={row.list} at={row.at} source={parsed.source} repo={repo} number={table ? number : null} />
+          {remarks(held[at])}
+          {low !== null && rowOf(rows, high) === at ? composer : null}
+        </li>
+      );
+    })}</ol>
+  );
+};
+
+/**
+ * A plan part that takes comments, on an open ask that approves it: rendered, with a number on each
+ * block, list item and table row that selects its source lines, or with "Source lines" as numbered
+ * lines. A part that does not parse, or while it parses, shows its lines.
+ */
+export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo = null }) {
   const [selected, setSelected] = useState(null);
   const [draft, setDraft] = useState("");
   const [note, setNote] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [raw, setRaw] = useState(false);
+  const parsed = useParsed(part.text);
   const { under, resolved } = partComments(plan, part, ask.revision);
-  const low = selected && Math.min(selected.from, selected.to);
-  const high = selected && Math.max(selected.from, selected.to);
+  const low = selected ? Math.min(selected.from, selected.to) : null;
+  const high = selected ? Math.max(selected.from, selected.to) : null;
   const send = async (write) => {
     setBusy(true);
     const why = await writeComment(post, ask, write, ago).catch((error) => `Could not send: ${error.message}.`);
@@ -65,25 +121,24 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask }) {
       <span className="cacts"><button type="button" className="ghost" onClick={() => setSelected(null)}>Cancel</button><button type="submit" className="btn primary" aria-disabled={busy || !draft.trim() ? "true" : "false"}>Comment</button></span>
     </form>
   );
+  const remarks = (comments) => comments.map((comment) => <Remark key={comment.id} comment={comment} busy={busy} onRemove={(remove) => send({ remove })} />);
+  const pick = (next) => {
+    setSelected(next);
+    setNote(null);
+  };
+  const lines = raw || !parsed;
+  const shared = { part, under, low, high, remarks, composer };
   return (
     <>
-      <p className="note">{`Tap a line number to comment on it, and another to take in a range. Comments go with your answer to revision ${ask.revision}.`}</p>
-      <ol className="plines" aria-label={`Lines of ${part.from}`}>{planLines(part).map((text, at) => {
-        const line = at + 1;
-        const on = Boolean(selected) && line >= low && line <= high;
-        return (
-          <li key={line} className={on ? "on" : ""}>
-            <button type="button" className="ln" aria-pressed={on ? "true" : "false"} aria-label={`Line ${line}`} onClick={() => { setSelected(pickLine(selected, line)); setNote(null); }}>{line}</button>
-            <span className={text.startsWith("#") ? "lt h" : "lt"}>{text}</span>
-            {(under.get(line) || []).map((comment) => <Remark key={comment.id} comment={comment} busy={busy} onRemove={(remove) => send({ remove })} />)}
-            {line === high ? composer : null}
-          </li>
-        );
-      })}</ol>
+      <p className="note pnote"><span>{`Tap a ${lines ? "line " : ""}number to comment on it, and another to take in a range. Comments go with your answer to revision ${ask.revision}.`}</span>
+        {parsed ? <button type="button" className="ghost" aria-pressed={raw ? "true" : "false"} onClick={() => setRaw(!raw)}><Icon name="file-text" size="s15" />Source lines</button> : null}</p>
+      {lines
+        // A selection made while the plan parses keeps the source lines, so the tree landing never takes the comment box away.
+        ? <RawLines {...shared} onPick={(line) => { if (!parsed) setRaw(true); pick(pickLine(selected, line)); }} />
+        : <Rendered {...shared} parsed={parsed} repo={repo} onPick={(first, last) => pick(pickSpan(selected, first, last))} />}
       {note ? <p className="warnline" role="status">{note}</p> : null}
       <Resolved comments={resolved} />
       {part.truncated ? <p className="note"><Icon name="file-text" size="s15" /><span>{`Showing the first 64 KB. Read the rest at ${part.path || part.from}.`}</span></p> : null}
     </>
   );
 });
-

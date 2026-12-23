@@ -1,0 +1,189 @@
+// Agent markdown as React elements, never an HTML string. Agent text is untrusted: raw HTML, a
+// link that is not https: and a directive show as their source text, and an image never loads.
+import { Component, Fragment, createContext, memo, useContext, useState, useSyncExternalStore } from "react";
+import { holder, plain, sourceOf, subscribe, visible } from "../md.js";
+import { autolink } from "../links.js";
+import { useLinks } from "../hooks/useData.js";
+import { spanNodes } from "./Text.jsx";
+
+// `number(row)`, when set, draws the first cell of each table row: a plan ask's line number. `strict`
+// is a plan ask, where a person approves what they see, so no part of the source may be hidden.
+const Source = createContext({ repo: null, source: "", number: null, strict: false });
+
+const InLink = createContext(false);
+const DEPTH = 32;
+const BLOCKS = new Set(["root", "blockquote", "listItem"]);
+
+const httpsHost = (url) => {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" ? parsed.host : null;
+  } catch {
+    return null;
+  }
+};
+
+const Kids = memo(function Kids({ node, depth }) {
+  const block = BLOCKS.has(node.type);
+  // A child's place in the tree is its identity.
+  return (node.children ?? []).map((child, at) => <Node key={at} node={child} depth={depth + 1} block={block} />);
+});
+
+const Node = memo(function Node({ node, depth, block }) {
+  const { source, strict } = useContext(Source);
+  const show = strict ? visible : String;
+  if (depth > DEPTH) return <Lines text={sourceOf(source, node)} />;
+  const kids = <Kids node={node} depth={depth} />;
+  switch (node.type) {
+    case "root": return kids;
+    case "paragraph": return <p>{kids}</p>;
+    case "heading": {
+      const Tag = `h${Math.min(node.depth, 3) + 2}`;
+      return <Tag>{kids}</Tag>;
+    }
+    case "thematicBreak": return <hr />;
+    case "blockquote": return <blockquote>{kids}</blockquote>;
+    case "list": return <List node={node} depth={depth} />;
+    case "code": return <>{node.lang ? <p className="info">{show([node.lang, node.meta].filter(Boolean).join(" "))}</p> : null}<pre><code>{show(node.value)}</code></pre></>;
+    case "table": return <Table node={node} depth={depth} />;
+    case "html": return block ? <p><Lines text={node.value} /></p> : <Lines text={node.value} />;
+    case "text": return <Lines text={node.value} />;
+    case "emphasis": return <em>{kids}</em>;
+    case "strong": return <strong>{kids}</strong>;
+    case "delete": return <del>{kids}</del>;
+    case "inlineCode": return <code>{show(node.value)}</code>;
+    case "break": return <br />;
+    case "link": {
+      const host = httpsHost(node.url);
+      // A title shows nowhere, and an empty label hides the link.
+      if (!host || (strict && (node.title || !plain(node).trim()))) return <Lines text={sourceOf(source, node)} />;
+      const link = <a href={node.url} rel="noopener noreferrer" target="_blank"><InLink.Provider value>{kids}</InLink.Provider></a>;
+      return plain(node) === node.url ? link : <>{link} <span className="host">{strict ? visible(node.url) : host}</span></>;
+    }
+    case "image": {
+      const host = strict ? null : httpsHost(node.url);
+      return host ? <><span className="img">{node.alt}</span> <span className="host">{host}</span></> : <Lines text={sourceOf(source, node)} />;
+    }
+    case "containerDirective": return <pre><code>{sourceOf(source, node)}</code></pre>;
+    default: return block ? <p><Lines text={sourceOf(source, node)} /></p> : <Lines text={sourceOf(source, node)} />;
+  }
+});
+
+// Autolinking takes time that grows with the square of a text's length, so each piece stays short.
+const PIECE = 2048;
+const pieces = (line) => {
+  const out = [];
+  while (line.length > PIECE) {
+    // A cut at a space keeps a URL whole.
+    const space = line.lastIndexOf(" ", PIECE);
+    const end = space > 0 ? space + 1 : PIECE;
+    out.push(line.slice(0, end));
+    line = line.slice(end);
+  }
+  out.push(line);
+  return out;
+};
+
+// Text, and a node shown as its source: a newline breaks the line, as GitHub shows a comment.
+const Lines = memo(function Lines({ text }) {
+  const { repo, strict } = useContext(Source);
+  const inLink = useContext(InLink);
+  const links = useLinks();
+  return (strict ? visible(text) : text).split("\n").map((line, at) => <Fragment key={at}>{at ? <br /> : null}{inLink ? line : spanNodes(pieces(line).flatMap((piece) => autolink(piece, links, repo)))}</Fragment>);
+});
+
+const CHECK = <svg className="ico s15" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>;
+
+const isChecks = (list) => !list.ordered && list.children.every((item) => typeof item.checked === "boolean");
+
+const List = memo(function List({ node, depth, checks = isChecks(node) }) {
+  const Tag = node.ordered ? "ol" : "ul";
+  const start = node.ordered && node.start !== 1 ? node.start : undefined;
+  return <Tag className={checks ? "checks" : undefined} start={start}>{node.children.map((item, at) => <Item key={at} node={item} depth={depth + 1} checks={checks} />)}</Tag>;
+});
+
+const Item = memo(function Item({ node, depth, checks }) {
+  // A tight item's paragraph draws without its <p>.
+  const kids = node.spread ? <Kids node={node} depth={depth} /> : node.children.map((child, at) => (child.type === "paragraph" ? <Kids key={at} node={child} depth={depth + 1} /> : <Node key={at} node={child} depth={depth + 1} block />));
+  const box = typeof node.checked === "boolean" ? (node.checked ? "[x] " : "[ ] ") : "";
+  if (!checks) return <li>{box}{kids}</li>;
+  if (node.checked) return <li className="done">{CHECK}<span><span className="visually-hidden">Done: </span>{kids}</span></li>;
+  return <li><span className="box" aria-hidden="true" /><span><span className="visually-hidden">Not done: </span>{kids}</span></li>;
+});
+
+// A table scrolls inside its own box, never the page.
+const Table = memo(function Table({ node, depth }) {
+  const { number } = useContext(Source);
+  const [head, ...body] = node.children;
+  const first = (row) => (number ? <td className="rn">{number(row)}</td> : null);
+  const cells = (row, Cell) => row.children.map((cell, at) => (
+    <Cell key={at} scope={Cell === "th" ? "col" : undefined} className={node.align?.[at] ? `al-${node.align[at]}` : undefined}><Kids node={cell} depth={depth + 2} /></Cell>
+  ));
+  return (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a wide table scrolls sideways, so a keyboard must reach it
+    <div className="tablebox" role="region" aria-label={`Table, ${head.children.length} columns`} tabIndex="0"><table>
+      <thead><tr>{first(head)}{cells(head, "th")}</tr></thead>
+      {body.length ? <tbody>{body.map((row, at) => <tr key={at}>{first(row)}{cells(row, "td")}</tr>)}</tbody> : null}
+    </table></div>
+  );
+});
+
+/**
+ * `text` parsed, as `parse` gives it, drawn again when the worker answers. Each caller keeps its own
+ * result, so a page of more texts than the cache holds still draws once.
+ */
+export const useParsed = (text) => {
+  const [snapshot] = useState(holder);
+  return useSyncExternalStore(subscribe, () => snapshot(text), () => snapshot(text));
+};
+
+// A text shown as written, line by line.
+const Plain = ({ text, repo, strict = false }) => <Source.Provider value={{ repo, source: "", number: null, strict }}><Lines text={String(text ?? "")} /></Source.Provider>;
+
+/**
+ * One block of a parsed text, as a row of a plan ask: a list item shows inside a list of its own,
+ * numbered as in its list. `number(row)` draws the first cell of each row of a table.
+ */
+export const Block = memo(function Block({ node, list = null, at = 0, source, repo = null, number = null }) {
+  const one = list ? { ...list, start: (list.start ?? 1) + at, children: [node] } : null;
+  return (
+    <Guard fallback={<div className="md plain"><Plain text={sourceOf(source, node)} repo={repo} strict /></div>}>
+      <Source.Provider value={{ repo, source, number, strict: true }}>
+        <div className="md">{one ? <List node={one} depth={1} checks={isChecks(list)} /> : <Node node={node} depth={1} block />}</div>
+      </Source.Provider>
+    </Guard>
+  );
+});
+
+// A text that throws as it renders shows as plain text, and the rest of the page stays drawn.
+class Guard extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+/**
+ * Agent markdown. `inline` keeps the first paragraph's inline marks, for a row. A text over a limit,
+ * that does not parse or that throws shows as plain text, and so does a long text while it parses.
+ */
+export const Markdown = memo(function Markdown({ text, repo = null, inline = false }) {
+  const parsed = useParsed(text);
+  const lines = <Plain text={text} repo={repo} />;
+  const fallback = inline ? lines : <div className="md plain">{lines}</div>;
+  if (!parsed) return fallback;
+  const { tree, source } = parsed;
+  const first = tree.children[0];
+  return (
+    <Guard key={source} fallback={fallback}>
+      <Source.Provider value={{ repo, source }}>
+        {inline
+          ? (first?.type === "paragraph" ? <Kids node={first} depth={1} /> : fallback)
+          : <div className="md"><Kids node={tree} depth={0} /></div>}
+      </Source.Provider>
+    </Guard>
+  );
+});
