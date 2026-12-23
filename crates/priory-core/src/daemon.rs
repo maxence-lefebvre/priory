@@ -40,6 +40,9 @@ mod chores;
 mod draining;
 mod inputs;
 mod launches;
+#[cfg(test)]
+mod locked_tests;
+mod locks;
 mod pull_requests;
 mod reads;
 mod serving;
@@ -55,6 +58,7 @@ use chores::*;
 use draining::*;
 use inputs::*;
 pub(crate) use launches::*;
+use locks::*;
 pub(crate) use pull_requests::*;
 use reads::*;
 use serving::*;

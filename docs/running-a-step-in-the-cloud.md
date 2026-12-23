@@ -30,7 +30,9 @@ and tests run on Anthropic's machines instead of your desktop.
    It prints `Created cloud session` and a `View:` link. Wait until
    `git ls-remote origin claude/access-check` prints a commit. A session with no access to the
    repository still starts, from an uploaded copy with no `origin`, and its push fails. Then delete
-   the branch, and archive the session on claude.ai/code.
+   the branch, and archive the session on claude.ai/code. Archive a run's session the same way once
+   the run ends. A person can still resume a session after its run ends, but its gateway calls then
+   fail and tell it that its last run ended.
 
 ## 2. Give cloud sessions your instructions and skills
 
@@ -122,8 +124,14 @@ this step without a gateway.
 3. In the cloud environment's settings at claude.ai/code, add the gateway's host to the allowed
    hosts, and add the variable `PRIORY_CLOUD_KEY` with the key. Everyone who uses the environment
    can read it.
-4. Commit a `.mcp.json` at the root of each repository with `cloud = true`, with the server named
-   `priory` at your `gateway_url`:
+4. Give the session the server named `priory` at your `gateway_url`, in one of two ways. The
+   setup script of [step 2](#2-give-cloud-sessions-your-instructions-and-skills) does it for you
+   once `gateway = true` is set, as step 6 shows.
+   - The setup script writes a user-scope server into the session's own `~/.claude.json`. This
+     suits a repository that a team shares and that should not hold the file. The setup script
+     sees no environment variables, so it writes the `${...}` names, never their values, and keeps
+     every other entry of the file. A server written this way was seen to load in a session.
+   - Or commit a `.mcp.json` at the root of each repository with `cloud = true`:
 
    ```json
    {
@@ -140,8 +148,17 @@ this step without a gateway.
    }
    ```
 
-   The file holds no secret: Claude Code fills in both variables inside the session.
-5. Set `gateway = true` and `gateway_url` under `[cloud]` in `factory.toml`, and run `priory check`.
+   Either file holds no secret: Claude Code fills in both variables inside the session.
+5. Allow the gateway's tools in the session: the setup script adds `mcp__priory` to
+   `permissions.allow` of the session's `~/.claude/settings.json`, and keeps the rules there.
+   Without it, each gateway call waits for a person to approve it, often for longer than the run's
+   grant lasts.
+6. Set `gateway = true` and `gateway_url` under `[cloud]` in `factory.toml`, and run `priory check`.
+   Then print the setup script again, as step 2 shows, and paste it into the environment.
+7. Start or restart `priory gateway`. It prints a warning at start when the factory sets
+   `gateway = true` and its environment has no `PRIORY_CLOUD_KEY`, since every session's call then
+   gets `401`. `priory check` cannot see this: the key lives in the gateway's environment, not in
+   the factory.
 
 ## 5. Check the run
 
@@ -168,4 +185,8 @@ Once a task reaches the cloud step:
 - Let live cloud runs end before you go back to an older Priory release. A release without
   `Priory-Run` polls only `claude/priory-<task>-<token>`, so it never sees a newer session's push.
 - A step that ends `failed` says why in its summary, with the session's link.
+- Once the run ends, by its result, a failure or a cancel, or once its grant expires, each gateway
+  call of the session gets a tool error that says its last run ended. It tells the session to wait a
+  minute and call again if it was just given new work, and else to stop and push nothing more. This
+  holds for a session a person resumes later. A wrong key or an unknown session gets `401`.
 - Its tokens show as unknown in `priory costs`. Your Claude plan's usage page shows what it used.

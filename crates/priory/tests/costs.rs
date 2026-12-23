@@ -230,7 +230,10 @@ fn costs_compare_this_week_from_monday_in_the_local_timezone_with_last_week() {
         ),
         "{text}"
     );
-    assert!(text.contains("2026-11-15\t$3.000000\t-\t0\n"), "{text}");
+    assert!(
+        text.contains("2026-11-15\t$3.000000\t-\t0\t0\t0\t0\t0\t0\t-\n"),
+        "{text}"
+    );
 }
 
 #[test]

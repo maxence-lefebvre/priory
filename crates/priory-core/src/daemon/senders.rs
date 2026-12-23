@@ -114,6 +114,7 @@ fn a_comment_is_stored_as_the_run_whose_pane_sent_it_or_as_the_person() {
     let mut lines = Lines {
         socket: &socket,
         waiting: VecDeque::new(),
+        again: None,
     };
 
     // This test process stands in for the tmux server, so each sender's shell is a pane.

@@ -1,7 +1,9 @@
 use super::*;
 
 /// Applies a line from the socket and replies to its sender. A run its line ended is killed after
-/// the reply, so the hook that sent it is not killed first.
+/// the reply, so the hook that sent it is not killed first. A line that failed before its reply
+/// goes back to the front of `unapplied`, for a pass that met a locked state file to try again.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn apply(
     db: &mut Connection,
     line: Line,
@@ -10,6 +12,7 @@ pub(super) fn apply(
     kit: crate::kit::Current<'_>,
     searching: &Sender<search::Asked>,
     adds: &mut Adds,
+    unapplied: &mut VecDeque<Line>,
 ) -> Result<(), Error> {
     // A search writes nothing, so it needs no call id.
     if let Ok(call) = serde_json::from_str::<Call>(&calls::inner(&line.text))
@@ -18,10 +21,16 @@ pub(super) fn apply(
         let _ = searching.send((call, line.applied));
         return Ok(());
     }
-    let Some(line) = adds.start(db, line, trace)? else {
+    let Some(line) = adds.start(db, line, trace, unapplied)? else {
         return Ok(());
     };
-    let (reply, kill) = take(db, &line.text, line.peer, trace, counter, kit)?;
+    let (reply, kill) = match take(db, &line.text, line.peer, trace, counter, kit) {
+        Ok(taken) => taken,
+        Err(error) => {
+            unapplied.push_front(line);
+            return Err(error);
+        }
+    };
     let _ = line.applied.send(reply);
     kill.inspect(|tmux| runtime::kill(tmux));
     Ok(())
@@ -145,6 +154,8 @@ impl Person {
 pub(super) struct Lines<'a> {
     pub(super) socket: &'a Receiver<Line>,
     pub(super) waiting: VecDeque<Line>,
+    /// A person's write that failed before its reply, which goes before the socket's next lines.
+    pub(super) again: Option<(Line, Option<String>)>,
 }
 
 impl Lines<'_> {
@@ -152,27 +163,42 @@ impl Lines<'_> {
     /// writes that change only the state file, which `Person` and `docs/daemon/serve.md` list.
     /// Queues every other line for the tick's `signals` phase.
     pub(super) fn people(&mut self, db: &mut Connection, trace: &Trace) -> Result<(), Error> {
-        while let Ok(line) = self.socket.try_recv() {
-            let (call, text) = calls::parts(&line.text);
-            // Before its call id is stored, so a refused write stores nothing.
-            let run = match checked(&text, line.peer) {
-                Ok(run) => run,
-                Err(refused) => {
-                    let _ = line.applied.send(refused);
-                    continue;
+        loop {
+            let (line, run) = match self.again.take() {
+                Some(again) => again,
+                None => {
+                    let Ok(line) = self.socket.try_recv() else {
+                        break;
+                    };
+                    // Before its call id is stored, so a refused write stores nothing.
+                    match checked(&calls::parts(&line.text).1, line.peer) {
+                        Ok(run) => (line, run),
+                        Err(refused) => {
+                            let _ = line.applied.send(refused);
+                            continue;
+                        }
+                    }
                 }
             };
+            let (call, text) = calls::parts(&line.text);
             let Some(person) = Person::of(&text) else {
                 self.waiting.push_back(line);
                 continue;
             };
-            let (reply, kill) = once(db, call.as_deref(), |db| {
+            let applied = once(db, call.as_deref(), |db| {
                 let (reply, kill) = person.apply(db, trace, run.as_deref())?;
                 Ok((
                     serde_json::to_string(&reply).expect("a result serializes"),
                     kill,
                 ))
-            })?;
+            });
+            let (reply, kill) = match applied {
+                Ok(applied) => applied,
+                Err(error) => {
+                    self.again = Some((line, run));
+                    return Err(error);
+                }
+            };
             let _ = line.applied.send(reply);
             kill.inspect(|tmux| runtime::kill(tmux));
         }
@@ -447,6 +473,7 @@ mod tests {
         let mut lines = Lines {
             socket: &socket,
             waiting: VecDeque::new(),
+            again: None,
         };
         let answer = r#"{"ask":1,"text":"yes","revision":1,"by":"serve"}"#;
         send("c1", r#"{"act":"cancel","task":7}"#);
@@ -563,6 +590,7 @@ mod tests {
         let mut lines = Lines {
             socket: &socket,
             waiting: VecDeque::new(),
+            again: None,
         };
         let visit = state::SeenLine {
             seen: state::Visit {

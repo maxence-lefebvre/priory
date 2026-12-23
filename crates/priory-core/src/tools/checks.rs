@@ -206,7 +206,8 @@ impl Seen {
 
 /// Judges the daemon's checks wait `wait` on every event the inbox kept, ignored or woke on about its pull
 /// request, so that events the agent already read, or an earlier owner kept, count too. The newest event tells the head: one after the
-/// result that names another head wakes the agent. The newest check at the result's commit then
+/// result that names another head wakes the agent. A check of a head that an earlier result of the task
+/// named never tells the head. The newest check at the result's commit then
 /// decides: red wakes the agent, and green with none pending or failing marks the task done. With
 /// no check at the commit, a newest snapshot of no check runs marks it done too.
 pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fired> {
@@ -241,7 +242,16 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
             });
         }
     }
-    let Some(newest) = seen.first() else {
+    // A late check of a commit the task itself pushed before tells nothing of the head (#943).
+    // Other events still tell it, such as a close, or a person's event after a reset.
+    let earlier = match &pinned {
+        Some(commit) => earlier_commits(tx, task, commit)?,
+        None => BTreeSet::new(),
+    };
+    let late = |event: &Seen| {
+        [CHECKED, CHECK_RUNS].contains(&event.kind.as_str()) && earlier.contains(&event.head)
+    };
+    let Some(newest) = seen.iter().find(|event| !late(event)) else {
         return Ok((false, None));
     };
     let stack = crate::stack::of(tx, task)?;
@@ -369,6 +379,21 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
     done(tx, wait, task, check.seq, factory)
 }
 
+/// The commits other than `commit` that a result of `task`, or an action of one, named.
+fn earlier_commits(
+    tx: &Transaction,
+    task: i64,
+    commit: &str,
+) -> rusqlite::Result<BTreeSet<String>> {
+    tx.prepare(
+        "SELECT commit_sha FROM results WHERE task = ?1 AND commit_sha != ?2
+         UNION SELECT actions.commit_sha FROM actions JOIN results ON results.run = actions.result
+           WHERE results.task = ?1 AND actions.commit_sha != ?2",
+    )?
+    .query_map(params![task, commit], |row| row.get::<_, String>(0))?
+    .collect()
+}
+
 /// Whether a person's `say` to `task` waits to be typed into a run it has or starts, or a live run
 /// that a `say` was typed into is in a turn.
 fn hearing(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
@@ -404,13 +429,19 @@ pub(super) fn heard_out(
 /// Judges again the gates of every task whose `say` run ended or left its turn by any path, such
 /// as a crash, a timeout or a hold. Returns the tmux sessions to kill.
 pub(crate) fn heard_all(db: &mut Connection, trace: &Trace) -> rusqlite::Result<Vec<String>> {
-    let tx = db.transaction()?;
-    let tasks = tx
-        .prepare(&format!(
+    let held = |db: &Connection| {
+        db.prepare(&format!(
             "SELECT DISTINCT task FROM waits WHERE {HELD_GREEN} ORDER BY task"
         ))?
         .query_map([], |row| row.get::<_, i64>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<rusqlite::Result<Vec<_>>>()
+    };
+    // Read first, so a pass with no task to judge takes no write lock.
+    if held(db)?.is_empty() {
+        return Ok(Vec::new());
+    }
+    let tx = db.transaction()?;
+    let tasks = held(&tx)?;
     let mut kills = Vec::new();
     for task in tasks {
         if let Some(kill) = judge_heard(&tx, task, trace.factory)? {

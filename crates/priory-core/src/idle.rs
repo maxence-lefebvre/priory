@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 const CACHE: i64 = 60;
 /// How long a shared session sits idle before the daemon compacts it, leaving the launch, the
 /// resume and the `/compact` five minutes inside the cache's lifetime.
-const AFTER: i64 = 55;
+const AFTER: i64 = priory_factory::factory::IDLE_COMPACT_AFTER.as_secs() as i64 / 60;
 /// How long an idle compaction may take before the daemon kills it.
 const WITHIN: &str = "10 minutes";
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";

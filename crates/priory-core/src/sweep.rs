@@ -63,6 +63,8 @@ struct Judged {
     answers: Answers,
     /// The worktree that went whose branch's delete ran past its limit again.
     cut: Option<Found>,
+    /// The merged pull requests whose lines it counted after the fetch.
+    lines: Vec<crate::merge_lines::Counted>,
 }
 
 /// The task a worktree folder is named after.
@@ -279,6 +281,7 @@ fn judge(home: &Path, repos: &[String], mut jobs: Vec<Job>) -> Judged {
         unfetched,
         answers,
         cut: None,
+        lines: Vec::new(),
     }
 }
 
@@ -347,8 +350,9 @@ struct Removed {
 
 /// Removes the worktree and branch of every ended task that nothing keeps, after fetching each clone
 /// (see `fetch`), and after the repository's teardown succeeded in it. A teardown owed here starts
-/// at the daemon's next tick. A thread fetches, judges and walks. The tick
-/// moves one worktree aside, and another thread checks it again and deletes it.
+/// at the daemon's next tick. A thread fetches, judges, walks and counts the lines merged (see
+/// `merge_lines`). The tick moves one worktree aside, and another thread checks it again and
+/// deletes it.
 #[derive(Default)]
 pub(crate) struct Sweeping {
     /// The sweeps started, and the last one that ended or was late.
@@ -430,6 +434,8 @@ impl Sweeping {
         let mut repos: Vec<_> = all.iter().map(|found| found.repo.clone()).collect();
         repos.dedup();
         let jobs = jobs(db, factory, all)?;
+        // The thread reads the merges to count from the file: an in-memory state has none.
+        let state = db.path().filter(|path| !path.is_empty()).map(PathBuf::from);
         // One per sweep: those behind it would wait for its git, in which their tasks can wake.
         let mut branch = None;
         while branch.is_none()
@@ -444,7 +450,14 @@ impl Sweeping {
             move || {
                 let cut = branch.and_then(|branch| branch.delete(&home));
                 let judged = judge(&home, &repos, jobs);
-                Judged { cut, ..judged }
+                let lines = state.map_or_else(Vec::new, |state| {
+                    crate::merge_lines::count(&home, &state, crate::merge_lines::BUDGET)
+                });
+                Judged {
+                    cut,
+                    lines,
+                    ..judged
+                }
             }
         }));
         self.started += 1;
@@ -513,6 +526,7 @@ impl Sweeping {
         judged: Judged,
     ) -> rusqlite::Result<()> {
         self.branches.extend(judged.cut);
+        crate::merge_lines::store(db, &judged.lines)?;
         self.entries = assess(db, home, Judge::Answers(&judged.answers))?;
         record(home, &self.entries);
         let mut next: Vec<usize> = Vec::new();

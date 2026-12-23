@@ -283,6 +283,81 @@ fn cloud_setup_script_prints_a_script_that_writes_the_factorys_instructions_and_
 }
 
 #[test]
+fn cloud_setup_script_of_a_gateway_factory_merges_the_gateways_server_and_permission_once() {
+    let setup = Setup::new("cloud-setup-gateway");
+    setup.kit("Run the gate before every result.\n");
+    setup.settings(GATEWAY);
+    let factory = setup.dir.join("factory");
+    let printed = setup.priory(&["cloud", "setup-script", factory.to_str().unwrap()]);
+    assert!(printed.status.success(), "{printed:?}");
+    let script = String::from_utf8(printed.stdout).unwrap();
+    let parsed = setup
+        .command("sh")
+        .args(["-n", "-c", &script])
+        .output()
+        .unwrap();
+    assert!(parsed.status.success(), "{parsed:?}");
+    let home = setup.dir.join("cloud-home");
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    fs::write(
+        home.join(".claude.json"),
+        r#"{"theme": "dark", "mcpServers": {"other": {"type": "stdio", "command": "other"}}}"#,
+    )
+    .unwrap();
+    fs::write(
+        home.join(".claude/settings.json"),
+        r#"{"model": "opus", "permissions": {"allow": ["Bash(ls:*)"], "deny": ["WebFetch"]}}"#,
+    )
+    .unwrap();
+    let run = || {
+        let ran = setup
+            .command("bash")
+            .arg("-c")
+            .arg(&script)
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{ran:?}");
+        ["../.claude.json", "settings.json"]
+            .map(|file| fs::read_to_string(home.join(".claude").join(file)).unwrap())
+    };
+
+    let once = run();
+    let twice = run();
+
+    assert_eq!(once, twice);
+    let config: serde_json::Value = serde_json::from_str(&once[0]).unwrap();
+    assert_eq!(
+        config,
+        json!({ "theme": "dark", "mcpServers": {
+            "other": { "type": "stdio", "command": "other" },
+            "priory": { "type": "http", "url": "https://diocese.example/mcp", "headers": {
+                "Authorization": "Bearer ${PRIORY_CLOUD_KEY}",
+                "X-Priory-Session": "${CLAUDE_CODE_REMOTE_SESSION_ID}" } } } })
+    );
+    let settings: serde_json::Value = serde_json::from_str(&once[1]).unwrap();
+    assert_eq!(
+        settings,
+        json!({ "model": "opus",
+            "permissions": { "allow": ["Bash(ls:*)", "mcp__priory"], "deny": ["WebFetch"] } })
+    );
+    assert!(!script.contains(CLOUD_KEY), "{script}");
+    assert_eq!(
+        fs::read_to_string(home.join(".claude/CLAUDE.md")).unwrap(),
+        "Run the gate before every result.\n"
+    );
+
+    // Without the gateway, the script leaves both files alone.
+    setup.settings("");
+    let printed = setup.priory(&["cloud", "setup-script", factory.to_str().unwrap()]);
+    assert!(
+        !String::from_utf8(printed.stdout)
+            .unwrap()
+            .contains("mcp__priory")
+    );
+}
+
+#[test]
 fn each_cloud_step_of_one_agent_starts_its_own_session_with_the_whole_prompt() {
     let mut setup = cloud("cloud-fix", &cloud_then_fix());
     setup.cloud_pushes("Add the widget\n");
