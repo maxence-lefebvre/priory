@@ -168,6 +168,80 @@ fn a_head_that_moved_from_the_result_commit_wakes_the_agent() {
     assert_eq!(setup.rows("tasks")[0][4], "running");
 }
 
+/// Task 1 gated at `ABC`, then woken by a red check there, whose fix's result names `DEF`. Returns
+/// once the fix's run ended asleep on its gate at `DEF`.
+fn fixed_at_def(name: &str) -> Setup {
+    let setup = gated(name);
+    setup.calls(&[passed_at(DEF)]);
+    setup.publish(&red_at(1, "test", ABC));
+    setup.until("runs", |rows| rows.len() == 3 && rows[2][7] == "asleep");
+    setup
+}
+
+/// What the intake reports about `ABC`, the task's earlier commit, after the result at `DEF`.
+fn late_at_abc(setup: &Setup) {
+    setup.publish(&check(5, 0));
+    setup.publish(&on_pull(
+        "github.pull_request.check_runs",
+        json!({ "runs": 1 }),
+    ));
+}
+
+#[test]
+fn late_checks_of_the_tasks_earlier_commit_wake_no_agent_and_green_checks_finish_it() {
+    let setup = fixed_at_def("gate-late-own");
+
+    late_at_abc(&setup);
+    setup.until("inbox", |rows| rows.len() == 5);
+
+    stays_asleep_after(&setup, 3);
+    let mut green = check(6, 0);
+    green.data["head_sha"] = json!(DEF);
+    setup.publish(&green);
+    setup.until("tasks", |rows| rows[0][4] == "done");
+    assert_eq!(setup.rows("runs").len(), 3);
+}
+
+#[test]
+fn a_red_check_of_the_result_commit_after_a_late_check_of_the_earlier_one_wakes_the_agent() {
+    let setup = fixed_at_def("gate-late-then-red");
+
+    late_at_abc(&setup);
+    setup.publish(&red_at(2, "lint", DEF));
+
+    setup.until("outbox", |rows| {
+        rows.iter().any(|row| {
+            row[4].contains(
+                "check lint at def0000000000000000000000000000000000000 concluded failure",
+            )
+        })
+    });
+    setup.until("runs", |rows| rows.len() == 4);
+}
+
+#[test]
+fn a_red_check_of_the_result_commit_before_a_late_check_of_the_earlier_one_wakes_the_agent() {
+    let setup = gated("gate-red-then-late");
+    setup.calls(&[passed_at(DEF)]);
+    setup.hold("hold-submit");
+    setup.publish(&red_at(1, "test", ABC));
+    setup.until("outbox", |rows| with(rows, 3, "attempted") == 1);
+    // CI at the fix's commit fails before its result, and a late check of the old commit follows.
+    setup.publish(&red_at(2, "lint", DEF));
+    setup.publish(&check(5, 0));
+    setup.until("inbox", |rows| rows.len() == 5);
+    setup.release("hold-submit");
+
+    setup.until("outbox", |rows| {
+        rows.iter().any(|row| {
+            row[4].contains(
+                "check lint at def0000000000000000000000000000000000000 concluded failure",
+            )
+        })
+    });
+    setup.until("runs", |rows| rows.len() == 4);
+}
+
 #[test]
 fn a_result_reaching_done_without_a_commit_is_refused_when_the_task_owns_a_pull_request() {
     let mut setup = Setup::new("gate-no-commit");
