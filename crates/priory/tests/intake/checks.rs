@@ -137,7 +137,7 @@ fn conflicts(setup: &Setup) -> Vec<(serde_json::Value, serde_json::Value)> {
 fn merging(mergeable: &str, base: &str) -> serde_json::Value {
     let mut pull = pull(43, false, json!([]), json!([]));
     pull["mergeable"] = json!(mergeable);
-    pull["baseRefOid"] = json!(base);
+    pull["baseRef"] = json!({ "target": { "oid": base } });
     pull
 }
 
@@ -181,4 +181,73 @@ fn a_conflict_publishes_on_the_first_poll_too() {
     succeeded(&setup.intake());
 
     assert_eq!(conflicts(&setup), [(json!("b1"), json!(true))]);
+}
+
+/// The `runs` of each check run snapshot the intake published.
+fn snapshots(setup: &Setup) -> Vec<serde_json::Value> {
+    setup
+        .published()
+        .into_iter()
+        .filter(|stored| stored.message.kind == "github.pull_request.check_runs")
+        .map(|stored| stored.message.data["runs"].clone())
+        .collect()
+}
+
+#[test]
+fn a_head_that_reads_unknown_holds_its_snapshot_of_no_check_run_for_15_minutes() {
+    let setup = Setup::baseline("pr-unknown-none");
+    let mut quiet = merging("UNKNOWN", "b1");
+    quiet["updatedAt"] = ago(6 * 60);
+    setup.answer(&[(OPEN_PULLS, open_pulls(std::slice::from_ref(&quiet)))]);
+    succeeded(&setup.intake());
+    assert_eq!(snapshots(&setup), Vec::<serde_json::Value>::new());
+
+    quiet["updatedAt"] = ago(16 * 60);
+    setup.answer(&[(OPEN_PULLS, open_pulls(&[quiet]))]);
+    succeeded(&setup.intake());
+    assert_eq!(snapshots(&setup), [json!(0)]);
+}
+
+/// The kind and `base_sha` of each conflict or conflict end the intake published.
+fn merge_news(setup: &Setup) -> Vec<(String, serde_json::Value)> {
+    setup
+        .published()
+        .into_iter()
+        .filter(|stored| stored.message.kind.contains("conflict"))
+        .map(|stored| {
+            (
+                stored.message.kind.clone(),
+                stored.message.data["base_sha"].clone(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_conflict_ends_once_when_the_pull_request_reads_mergeable_or_changes_its_base() {
+    let setup = Setup::baseline("pr-conflict-ends");
+    let poll = |pull: serde_json::Value| {
+        setup.answer(&[(OPEN_PULLS, open_pulls(&[pull]))]);
+        succeeded(&setup.intake());
+    };
+    let mut retargeted = merging("UNKNOWN", "b4");
+    retargeted["baseRefName"] = json!("release");
+
+    poll(merging("CONFLICTING", "b1"));
+    poll(merging("MERGEABLE", "b2"));
+    poll(merging("MERGEABLE", "b3"));
+    poll(merging("CONFLICTING", "b3"));
+    poll(retargeted);
+
+    let ended = "github.pull_request.conflict_ended".to_owned();
+    let conflicted = "github.pull_request.conflicted".to_owned();
+    assert_eq!(
+        merge_news(&setup),
+        [
+            (conflicted.clone(), json!("b1")),
+            (ended.clone(), json!("b2")),
+            (conflicted, json!("b3")),
+            (ended, json!("b4")),
+        ]
+    );
 }

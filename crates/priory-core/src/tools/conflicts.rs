@@ -6,10 +6,25 @@ const CONFLICT: &str = "conflict";
 /// A repair of a gate whose head no check ran on, once per pull request.
 const NO_CHECKS: &str = "no-checks";
 
-/// The newest conflict with the base the intake saw at `commit`, among `seen`.
+/// The events of a pull request's merge state, which only a checks gate acts on.
+pub(crate) const MERGE_STATE: [&str; 2] = [CONFLICTED, CONFLICT_ENDED];
+
+/// The conflict with the base the intake saw at `commit`, among `seen`, unless a newer event
+/// there said it ended.
 pub(super) fn conflict_at<'a>(seen: &'a [Seen], commit: &str) -> Option<&'a Seen> {
     seen.iter()
-        .find(|event| event.kind == CONFLICTED && event.head == commit)
+        .find(|event| MERGE_STATE.contains(&event.kind.as_str()) && event.head == commit)
+        .filter(|event| event.kind == CONFLICTED)
+}
+
+/// Whether the daemon already woke `task` to repair a conflict of `resource` at `head`.
+pub(super) fn repaired(
+    tx: &Transaction,
+    task: i64,
+    resource: &str,
+    head: &str,
+) -> rusqlite::Result<bool> {
+    Ok(tried(tx, task, resource, CONFLICT, head)?.is_some())
 }
 
 /// The base tip of the repair of `kind` the daemon already woke `task` for at `head` of
@@ -65,11 +80,36 @@ fn repair(
     fire(tx, wait, attempt.task, line, seq)
 }
 
-/// What the worker does to bring its branch up to date with `base`.
-fn update(base: &str) -> String {
-    format!(
+/// What the worker of gate `wait` does to bring its branch up to date with `base`. A cloud step
+/// must push on top of the commit it started from, so it only merges.
+fn update(tx: &Transaction, wait: i64, base: &str) -> rusqlite::Result<String> {
+    let run: i64 = tx.query_row("SELECT run FROM waits WHERE id = ?1", [wait], |row| {
+        row.get(0)
+    })?;
+    if crate::cloud::is_cloud_run(tx, run)? {
+        return Ok(format!(
+            "Merge {base} into the branch, with no rebase and no force push: a cloud step pushes \
+             on top of the commit it started from."
+        ));
+    }
+    Ok(format!(
         "Update the branch onto {base}: follow the repository's own rule for a rebase or a merge, \
          and without one merge {base} in, with no force push."
+    ))
+}
+
+/// Whether the intake polled `resource`'s repository cleanly since gate `wait` started, so that
+/// no check seen means none ran, not that the intake could not read them.
+fn polled_since(tx: &Transaction, wait: i64, resource: &str) -> rusqlite::Result<bool> {
+    let repo = resource
+        .strip_prefix("github:")
+        .and_then(|rest| rest.split_once('#'))
+        .map_or("", |(repo, _)| repo);
+    tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM intake_repos WHERE repo = ?1 AND error IS NULL
+           AND unixepoch(polled) >= (SELECT unixepoch(created) FROM waits WHERE id = ?2))",
+        params![repo, wait],
+        |row| row.get(0),
     )
 }
 
@@ -97,7 +137,7 @@ pub(super) fn conflicted(
              with the new commit.",
             short(head),
             short(tip),
-            update(base)
+            update(tx, wait, base)?
         );
         let attempt = Attempt {
             task,
@@ -165,7 +205,7 @@ pub(super) fn timed_out_repair(
             && (event.kind == CHECKED
                 || (event.kind == CHECK_RUNS && event.data["runs"].as_u64() > Some(0)))
     });
-    if ran {
+    if ran || !polled_since(tx, wait, resource)? {
         return Ok(Some(pending));
     }
     let at = format!("{resource} at {}", short(&head));
@@ -182,7 +222,7 @@ pub(super) fn timed_out_repair(
     let line = format!(
         "wait {wait} fired: no check ran on {at} in {after}. Find out why, and as a first \
          attempt: {} Push, and send your result again with the new commit.",
-        update(base)
+        update(tx, wait, base)?
     );
     let attempt = Attempt {
         task,

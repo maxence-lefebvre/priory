@@ -38,6 +38,7 @@ pub const INTAKE_TYPES: &[&str] = &[
     "github.pull_request.check_runs",
     "github.pull_request.closed",
     "github.pull_request.comment",
+    "github.pull_request.conflict_ended",
     "github.pull_request.conflicted",
     "github.pull_request.labeled",
     "github.pull_request.opened",

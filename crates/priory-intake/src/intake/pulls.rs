@@ -1,7 +1,6 @@
 use super::gh::{BACKOFF, Failed, Login, gh, gh_within};
-use super::{
-    CHECK_RUNS, CHECKED, COMMENTED, CONFLICTED, Merge, Observed, Passed, REVIEWED, Red, RedCheck,
-};
+use super::mergeable::Merging;
+use super::{CHECK_RUNS, CHECKED, COMMENTED, Merge, Observed, Passed, REVIEWED, Red, RedCheck};
 use herdr_bus::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -12,6 +11,9 @@ use std::time::Duration;
 /// GitHub creates check runs seconds after a push, and a push updates the pull request.
 const GRACE_SECONDS: i64 = 5 * 60;
 
+/// How long after its last update a head with no check run waits for `mergeable` past `UNKNOWN`.
+const UNKNOWN_SECONDS: i64 = 15 * 60;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Pull {
@@ -20,7 +22,7 @@ pub(super) struct Pull {
     pub(super) head_ref_oid: String,
     pub(super) base_ref_name: String,
     #[serde(default)]
-    base_ref_oid: Option<String>,
+    base_ref: Option<BaseRef>,
     /// `MERGEABLE`, `CONFLICTING`, or `UNKNOWN` while GitHub has not computed it yet.
     #[serde(default)]
     mergeable: Option<String>,
@@ -39,6 +41,12 @@ pub(super) struct Pull {
     #[serde(default)]
     comments: Nodes<Comment>,
     commits: Nodes<Commit>,
+}
+
+/// The base branch, whose `target` is its tip; null once the branch is deleted.
+#[derive(Deserialize)]
+struct BaseRef {
+    target: Option<Oid>,
 }
 
 #[derive(Deserialize)]
@@ -268,6 +276,7 @@ pub(super) fn reviews_and_checks<'a>(
     repo: &str,
     pulls: impl Iterator<Item = &'a Pull>,
     cursor: impl Fn(&'static str) -> Option<u64>,
+    merging: &mut Merging,
 ) -> (Vec<Observed>, Vec<Observed>) {
     let mut reviews = Vec::new();
     let mut checks = Vec::new();
@@ -376,23 +385,27 @@ pub(super) fn reviews_and_checks<'a>(
         let now = Timestamp::now();
         let url = format!("https://github.com/{repo}/pull/{}", pull.number);
         // Before the snapshot, so the daemon never takes a conflicting head with no check as green.
-        if let Some(base) = pull.conflicts_at() {
-            let name = format!(
-                "github:{repo}:pulls/{}:conflicts:{}:{base}",
-                pull.number, pull.head_ref_oid
-            );
-            let mut observed = on_pull(CONFLICTED, name, 0, &now.to_string(), &url);
+        for news in merging.news(repo, pull) {
+            let mut observed = on_pull(news.kind, news.name.clone(), 0, &now.to_string(), &url);
             observed.baseline = cursor(CHECKED).is_none();
-            let data = observed.data.as_object_mut().expect("an object");
-            data.remove("github_id");
-            data.insert("base_sha".into(), json!(base));
+            observed
+                .data
+                .as_object_mut()
+                .expect("an object")
+                .remove("github_id");
+            news.fields(&mut observed.data);
             checks.push(observed);
         }
-        let quiet = pull
+        let updated = pull
             .updated_at
             .parse::<Timestamp>()
-            .is_ok_and(|updated| updated.as_second() + GRACE_SECONDS <= now.as_second());
-        if runs > 0 || quiet {
+            .ok()
+            .map(|updated| updated.as_second());
+        let quiet = updated.is_some_and(|updated| updated + GRACE_SECONDS <= now.as_second());
+        // GitHub starts no workflow on a conflict, so `UNKNOWN` may yet explain no check run.
+        let unknown = pull.mergeable.as_deref() == Some("UNKNOWN")
+            && updated.is_none_or(|updated| now.as_second() < updated + UNKNOWN_SECONDS);
+        if runs > 0 || (quiet && !unknown) {
             let some = if runs > 0 { "some" } else { "none" };
             let name = format!(
                 "github:{repo}:pulls/{}:check-runs:{}:{some}",
@@ -887,7 +900,7 @@ pub(super) fn encoded(text: &str) -> String {
         .collect()
 }
 
-const PULL_FIELDS: &str = "fragment pull on PullRequest { number headRefName headRefOid baseRefName baseRefOid mergeable headRepository { nameWithOwner } merged mergeCommit { oid } body state author { login } \
+const PULL_FIELDS: &str = "fragment pull on PullRequest { number headRefName headRefOid baseRefName baseRef { target { oid } } mergeable headRepository { nameWithOwner } merged mergeCommit { oid } body state author { login } \
     reviews(last: 50) { nodes { databaseId state body submittedAt url commit { oid } author { login __typename } authorAssociation } } \
     comments(last: 50) { nodes { databaseId body url createdAt author { login __typename } authorAssociation } } \
     updatedAt commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { totalCount nodes { \
@@ -1079,12 +1092,19 @@ impl Pull {
         branches
     }
 
-    /// The base tip an open pull request conflicts with. `UNKNOWN` says nothing yet.
-    fn conflicts_at(&self) -> Option<&str> {
-        if self.state != "OPEN" || self.mergeable.as_deref() != Some("CONFLICTING") {
-            return None;
-        }
-        self.base_ref_oid.as_deref()
+    pub(super) fn is_open(&self) -> bool {
+        self.state == "OPEN"
+    }
+
+    /// `MERGEABLE`, `CONFLICTING` or `UNKNOWN`, which says nothing yet; none from an older answer.
+    pub(super) fn mergeable(&self) -> Option<&str> {
+        self.mergeable.as_deref()
+    }
+
+    /// The tip of the base branch, which moves with each merge into it.
+    pub(super) fn base_tip(&self) -> Option<&str> {
+        let target = self.base_ref.as_ref()?.target.as_ref()?;
+        Some(target.oid.as_str())
     }
 
     /// `open`, `merged` or `closed`, from GraphQL's `OPEN`, `MERGED` or `CLOSED`.

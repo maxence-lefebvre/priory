@@ -18,6 +18,7 @@ mod linear_blockers;
 mod linear_claims;
 mod linear_webhook;
 mod linear_zone;
+mod mergeable;
 mod permission;
 mod pulls;
 mod reviews;
@@ -151,6 +152,10 @@ pub const CHECKED: &str = "github.check_run.completed";
 pub const CHECK_RUNS: &str = "github.pull_request.check_runs";
 /// An open pull request that conflicts with its base, once per head and base tip.
 pub const CONFLICTED: &str = "github.pull_request.conflicted";
+/// A pull request that conflicted reads mergeable again, or has another base.
+pub const CONFLICT_ENDED: &str = "github.pull_request.conflict_ended";
+/// The types an intake role made by an older version may refuse: the intake goes on without them.
+const OPTIONAL: [&str; 2] = [CONFLICTED, CONFLICT_ENDED];
 /// The check runs at the tip of a base branch that an open pull request with a red check merges into.
 pub const BRANCH_CHECKS: &str = "github.branch.check_runs";
 /// The check run conclusions that count as green, lowercase as a check event carries them.
@@ -262,7 +267,7 @@ fn held(bus: &dyn Log, message: &Message) -> Result<Option<Message>, String> {
         .map(|stored| stored.seq);
     let seq = bus
         .publish(OUTPUT, message)
-        .map_err(|error| format!("publish on {OUTPUT}: {error}"))?;
+        .map_err(|error| publish_error(&message.kind, &*error))?;
     if newest.is_none_or(|newest| seq > newest) {
         return Ok(None);
     }
@@ -323,6 +328,7 @@ pub fn output() -> Output {
             CHECKED,
             CHECK_RUNS,
             CONFLICTED,
+            CONFLICT_ENDED,
             BRANCH_CHECKS,
             reviews::REQUESTED,
             reviews::REMOVED,
@@ -604,6 +610,7 @@ pub fn run(
     // Merge commits that have no check runs past the grace period, so they are not read again.
     let mut unchecked = HashSet::new();
     let mut known = pulls::Known::default();
+    let mut merging = mergeable::Merging::read(bus)?;
     // Each schedule's last slot published or skipped, so each slot is decided once.
     let mut handled = HashMap::new();
     let mut first = true;
@@ -650,7 +657,14 @@ pub fn run(
                 (Vec::new(), false)
             }
         };
-        let (found, repo_errors) = fetch(&polled, &cursors, &merges, &watching, &mut unchecked);
+        let (found, repo_errors) = fetch(
+            &polled,
+            &cursors,
+            &merges,
+            &watching,
+            &mut unchecked,
+            &mut merging,
+        );
         let mut fetched: Repos = polled
             .iter()
             .map(|repo| ((*repo).to_owned(), None))
@@ -913,12 +927,13 @@ fn fetch<'a>(
     merges: &[Merge],
     watches: &[Watch],
     unchecked: &mut HashSet<String>,
+    merging: &mut mergeable::Merging,
 ) -> (Vec<Polled>, Vec<(&'a str, String)>) {
     let mut polled = Vec::new();
     let mut failed = Vec::new();
     for repo in repos {
         let closed = closed_pulls(watches, repo);
-        match issues::fetch_repo(repo, cursors, merges, &closed, unchecked) {
+        match issues::fetch_repo(repo, cursors, merges, &closed, unchecked, merging) {
             Ok(found) => polled.extend(found),
             Err(error) => failed.push((*repo, error)),
         }
@@ -1004,7 +1019,13 @@ fn publish_all(
             let missed = hooked.is_some_and(|repos| repos.contains(event.repo.as_str()))
                 && HOOKED_GITHUB.contains(&source.kind.as_str())
                 && !event.baseline;
-            publish_polled(bus, &source, "github", missed)?;
+            if let Err(error) = publish_polled(bus, &source, "github", missed) {
+                if !skips(&source.kind, &error) {
+                    return Err(error);
+                }
+                eprintln!("priory intake: {error}; it goes on without it");
+                continue;
+            }
             stored = Some(position(&source.data, stream.1));
             dispatch(bus, triggers, &source)?;
         }
@@ -1395,7 +1416,14 @@ pub fn try_trigger(factory: &Factory, name: &str) -> Result<Tried, String> {
             *cursor = (*cursor).max(position(&source.data, stream.1));
         }
     }
-    let polled = issues::fetch_repo(repo, &cursors, &[], &BTreeSet::new(), &mut HashSet::new())?;
+    let polled = issues::fetch_repo(
+        repo,
+        &cursors,
+        &[],
+        &BTreeSet::new(),
+        &mut HashSet::new(),
+        &mut mergeable::Merging::default(),
+    )?;
     let events = || polled.iter().flat_map(|polled| &polled.events);
     let viewer = viewer(events().map(|event| event.kind));
     // The intake rereads comments and reviews on every poll, however old, and the log's id
@@ -1512,18 +1540,26 @@ fn publish(bus: &dyn Log, message: &Message) -> Result<(), String> {
         .map_err(|error| publish_error(&message.kind, &*error))
 }
 
+/// What a failed publish of a type the log's role refuses says.
+const REFUSED: &str = "the log's Postgres role may not publish it";
+
 /// What a failed publish of a `kind` message says: on a Postgres role made by an older version,
 /// which may not publish that type yet, the SQL to rerun.
 pub fn publish_error(kind: &str, error: &(dyn std::error::Error + 'static)) -> String {
     // Display says only "db error": Debug carries the server's message.
     if format!("{error:?}").contains("row-level security") {
         return format!(
-            "publish {kind} on {OUTPUT}: the log's Postgres role may not publish it, as a role \
-             made by an older version: rerun the SQL `priory log intake-role ROLE` prints, as an \
-             admin of the log's database ({error})"
+            "publish {kind} on {OUTPUT}: {REFUSED}, as a role made by an older version: rerun the \
+             SQL `priory log intake-role ROLE` prints, as an admin of the log's database ({error})"
         );
     }
     format!("publish on {OUTPUT}: {error}")
+}
+
+/// Whether the intake goes on past the failed publish of a `kind` message that `error` says: an
+/// optional type that a role made by an older version refuses.
+pub fn skips(kind: &str, error: &str) -> bool {
+    OPTIONAL.contains(&kind) && error.contains(REFUSED)
 }
 
 /// One GitHub event the intake publishes, oldest first within its stream.

@@ -81,6 +81,7 @@ fn generated() -> Vec<(String, Value)> {
         event::<CheckRunCompleted>("github.check_run.completed"),
         event::<CheckRuns>("github.pull_request.check_runs"),
         event::<PullRequestConflicted>("github.pull_request.conflicted"),
+        event::<PullRequestConflictEnded>("github.pull_request.conflict_ended"),
         event::<BranchCheckRuns>("github.branch.check_runs"),
         event::<ReviewRequested>("github.pull_request.review_requested"),
         event::<ReviewRequestRemoved>("github.pull_request.review_request_removed"),

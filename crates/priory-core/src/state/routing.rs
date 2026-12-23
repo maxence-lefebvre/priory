@@ -792,6 +792,10 @@ fn delivered(
     kept: Option<i64>,
     factory: &Factory,
 ) -> rusqlite::Result<Option<(&'static str, Option<i64>)>> {
+    // Only a checks gate acts on merge state: it wakes once per head, a subscriber at each base tip.
+    if crate::tools::MERGE_STATE.contains(&message.kind.as_str()) {
+        return Ok(None);
+    }
     let closed = crate::tools::closed_pull(&message.kind, &message.data).is_some();
     if !subscribes(tx, task, resources, &message.kind, closed)? {
         return Ok(None);

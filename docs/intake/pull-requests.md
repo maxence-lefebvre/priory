@@ -56,6 +56,7 @@ Their fields and examples are in [events.md](../reference/events.md#github).
 | `github.check_run.completed` | completed check run on a pull request's head commit, or on its merge commit, per pull request |
 | `github.pull_request.check_runs` | head whose check runs first appeared, or that has none past the grace period |
 | `github.pull_request.conflicted` | open pull request that conflicts with its base, per head and base tip |
+| `github.pull_request.conflict_ended` | conflict the intake published that ended: the pull request reads mergeable again, or has another base |
 
 A review, a comment and a review thread comment carry `author`, the login that opened the pull
 request, when GitHub names one. A review by a bot also carries `bot: true`.
@@ -231,21 +232,42 @@ grace period counts from the last push or later.
 
 GitHub starts no `pull_request` workflow while a pull request conflicts with its base, so no check
 event ever says so. The query that reads each pull request's reviews and checks also reads its
-`mergeable` and `baseRefOid`, at no extra request. When an open pull request, draft or not, reads
-`CONFLICTING`, the poll publishes `github.pull_request.conflicted` with the base's tip as
-`base_sha`. Its name holds the head and that tip, so it publishes once per pair, and again only
-after a push or after the base moves while it still conflicts. A first poll publishes it too, with
-`baseline` true.
+`mergeable` and its base branch's tip, `baseRef { target { oid } }`, at no extra request.
+`baseRefOid` would not do: it is the base commit GitHub last computed the pull request against,
+often one the branch already holds.
 
-- GitHub computes `mergeable` lazily. `UNKNOWN` means it has no answer yet, so it publishes
-  nothing, and a later poll reads the answer. A conflict can therefore take a poll or two to show.
-- `MERGEABLE` publishes nothing, and neither does a conflict that ends.
-- In one poll the conflict comes before the head's check run snapshot, so the daemon never takes a
-  conflicting head with no check run as green.
+| `mergeable` at a poll | Published |
+| --------------------- | --------- |
+| `CONFLICTING` | `github.pull_request.conflicted`, with the tip as `base_sha`, once per head and tip |
+| `MERGEABLE`, after a conflict the intake published | `github.pull_request.conflict_ended`, once |
+| Any, on a base branch other than the conflict's | `github.pull_request.conflict_ended`, once, before any new conflict |
+| `UNKNOWN` | nothing: GitHub has no answer yet, and a later poll reads it |
 
-The daemon wakes the task's worker on it (see
-[waits.md](../daemon/waits.md#a-pull-request-that-conflicts-with-its-base)). A daemon from before
-this event keeps it as one more event on the pull request and starts no run for it.
+A base that moves while the pull request still conflicts publishes one conflict per tip. The daemon
+wakes the worker once per head however often that happens (see
+[waits.md](../daemon/waits.md#a-pull-request-that-conflicts-with-its-base)). A first poll publishes
+a conflict too, with `baseline` true. The intake tells a conflict that ended from one it never saw
+by the newest of the two types on its output for that pull request, which it reads back at each start, 7 days or 5,000 messages back.
+
+In one poll the conflict news comes before the head's check run snapshot, so the daemon never takes
+a conflicting head with no check run as green. While `mergeable` reads `UNKNOWN`, a head with no
+check run publishes no snapshot of none, for up to 15 minutes after the pull request's last update.
+A repository where it stays `UNKNOWN` then finishes as before. An answer from an older query, with
+no `mergeable`, behaves as before too.
+
+A pull request that is closed publishes no conflict news, and a draft is treated as open.
+
+On a Postgres log whose intake connects as a role of its own, rerun the SQL that
+[`priory log intake-role ROLE`](../reference/factory.md#the-intakes-role) prints before the
+upgrade. A role made by an older version may not publish these two types. The intake then goes on
+without them and prints `publish github.pull_request.conflicted on factory.intake: the log's
+Postgres role may not publish it, ...; it goes on without it` once per event, and no gate wakes on
+a conflict.
+
+A daemon that knows these types acts on them only through a checks gate: a task that subscribes to
+the pull request, or sleeps on another wait or an ask, is not woken by them. A daemon from before
+them routes them as any event on the pull request. It wakes a task that subscribes to the pull
+request and sleeps with no gate of its own, once per event.
 
 ### Check runs on the base branch
 
@@ -286,6 +308,7 @@ Each message id is the UUIDv5 of a name:
 | `github.check_run.completed` | `github:{repo}:check-runs:{github_id}:pulls/{pull_request}`, since one check run can sit on the head of two pull requests |
 | `github.pull_request.check_runs` | `github:{repo}:pulls/{pull_request}:check-runs:{head_sha}:{some or none}` |
 | `github.pull_request.conflicted` | `github:{repo}:pulls/{pull_request}:conflicts:{head_sha}:{base_sha}` |
+| `github.pull_request.conflict_ended` | `github:{repo}:pulls/{pull_request}:conflict-ended:{head_sha}:{base_sha}`, the head and base tip of the conflict it ends |
 
 ## Limits
 

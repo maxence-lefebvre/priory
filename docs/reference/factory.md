@@ -271,6 +271,10 @@ as it was, and adds restrictive policies for `ROLE`. The tables' owner skips row
 on a role an older version made takes away its table-wide `INSERT`, and lets it publish the message
 types added since, such as `factory.intake.debounced`. Rerun it after each upgrade: a role made by
 an older version refuses a newer type, and the intake stops with an error that names this command.
+Rerun it before an upgrade that adds `github.pull_request.conflicted` and
+`github.pull_request.conflict_ended`. A role that refuses those two does not stop the intake: it
+goes on without them, prints a line that names this command for each one, and no gate wakes its
+worker on a conflict (see [pull-requests.md](../intake/pull-requests.md#merge-conflicts)).
 The processes that connect as the tables' owner, such as a hub's, need no change.
 
 On Postgres, `timeout` bounds the connect, sets the server's `statement_timeout` and
