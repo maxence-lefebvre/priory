@@ -87,11 +87,32 @@ pub(crate) const TOOLS: &[&str] = &[
     "update_issue",
 ];
 
+/// The first words of PascalCase MCP tools that write, such as `PostComment` or `BulkUpdateIssue`,
+/// so a tool a connector adds later with one of these verbs is guarded too.
+pub(crate) const WRITE_VERBS: &[&str] = &[
+    "Create", "Update", "Bulk", "Delete", "Restore", "Merge", "Retire", "Upsert", "Share", "Run",
+    "Post", "Edit", "Resolve", "Submit", "Enable",
+];
+
+/// Whether `short`, a PascalCase tool name, starts with a whole word of [`WRITE_VERBS`].
+fn writes_by_verb(short: &str) -> bool {
+    WRITE_VERBS.iter().any(|verb| {
+        short.strip_prefix(verb).is_some_and(|rest| {
+            rest.is_empty() || rest.starts_with(|c: char| c.is_ascii_uppercase())
+        })
+    })
+}
+
 /// MCP tools that a command guard covers. The guard cannot read a tool's arguments, so any review
 /// counts as an approval and any file write as a push to the default branch.
 pub(crate) const NAMED_TOOLS: &[(&[&str], &str)] = &[
     (
-        &["merge_pull_request", "enable_pr_auto_merge"],
+        &[
+            "merge_pull_request",
+            "enable_pr_auto_merge",
+            "MergePullRequest",
+            "EnablePullRequestAutoMerge",
+        ],
         "gh-pr-merge",
     ),
     (
@@ -100,6 +121,7 @@ pub(crate) const NAMED_TOOLS: &[(&[&str], &str)] = &[
             "create_pull_request_review",
             "create_and_submit_pull_request_review",
             "submit_pending_pull_request_review",
+            "SubmitPullRequestReview",
         ],
         "gh-pr-approve",
     ),
@@ -297,7 +319,7 @@ impl Guards {
             .iter()
             .find(|(names, _)| names.contains(&short))
             .map(|(_, guard)| *guard)
-            .or_else(|| TOOLS.contains(&short).then_some("mcp-write"));
+            .or_else(|| (TOOLS.contains(&short) || writes_by_verb(short)).then_some("mcp-write"));
         let added = self
             .tools
             .iter()
@@ -2703,6 +2725,106 @@ mod tests {
             let hits = Guards::default().hits(tool, None, &git, &|_| None);
             assert_eq!(hits.len(), 1, "{tool}");
             assert_eq!(hits[0].guard, "mcp-write");
+        }
+    }
+
+    fn connector_guard(guards: &Guards, tool: &str) -> Option<String> {
+        let git = |_: Option<&str>, _: &[&str]| None;
+        let tool = format!("mcp__claude_ai_Linear__{tool}");
+        let hits = guards.hits(&tool, None, &git, &|_| None);
+        assert!(hits.len() <= 1, "{tool}");
+        hits.into_iter().next().map(|hit| hit.guard)
+    }
+
+    #[test]
+    fn the_linear_connectors_merge_tools_need_gh_pr_merge() {
+        for tool in ["MergePullRequest", "EnablePullRequestAutoMerge"] {
+            assert_eq!(
+                connector_guard(&Guards::default(), tool).as_deref(),
+                Some("gh-pr-merge"),
+                "{tool}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_linear_connectors_review_tool_needs_gh_pr_approve() {
+        assert_eq!(
+            connector_guard(&Guards::default(), "SubmitPullRequestReview").as_deref(),
+            Some("gh-pr-approve")
+        );
+    }
+
+    #[test]
+    fn the_linear_connectors_writes_need_mcp_write() {
+        for tool in [
+            "PostComment",
+            "EditComment",
+            "DeleteComment",
+            "ResolveComment",
+            "EditPullRequestComment",
+            "DeletePullRequestComment",
+            "CreateIssue",
+            "UpdateIssue",
+            "BulkUpdateIssue",
+            "DeleteIssue",
+            "RestoreIssue",
+            "CreateProject",
+            "UpdateDocument",
+            "DeleteInitiative",
+            "RestoreTeam",
+            "MergeIssueLabels",
+            "RetireProjectStatus",
+            "UpsertCustomerNeed",
+            "ShareDocument",
+            "RunAutomation",
+            "UpdatePullRequest",
+        ] {
+            assert_eq!(
+                connector_guard(&Guards::default(), tool).as_deref(),
+                Some("mcp-write"),
+                "{tool}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_connector_tool_guard_keeps_the_merge_and_approve_guards() {
+        let guards = Guards {
+            tools: vec!["mcp__claude_ai_Linear__*".into()],
+            ..Guards::default()
+        };
+        for (tool, guard) in [
+            ("MergePullRequest", "gh-pr-merge"),
+            ("EnablePullRequestAutoMerge", "gh-pr-merge"),
+            ("SubmitPullRequestReview", "gh-pr-approve"),
+        ] {
+            let hit = connector_guard(&guards, tool);
+            assert_eq!(hit.as_deref(), Some(guard), "{tool}");
+            assert!(NEED_APPROVAL.contains(&guard), "{tool}");
+        }
+        assert_eq!(
+            connector_guard(&guards, "PostComment").as_deref(),
+            Some("mcp__claude_ai_Linear__*")
+        );
+    }
+
+    #[test]
+    fn the_linear_connectors_reads_pass_free() {
+        for tool in [
+            "RetrieveEntities",
+            "SearchEntities",
+            "QueryIssueActivity",
+            "DescribeEntityTypes",
+            "ReadSkillGuide",
+            "ListIssues",
+            "ListComments",
+            "GetIssue",
+            "GetPullRequest",
+            "Creator",
+            "Runbook",
+        ] {
+            assert_eq!(connector_guard(&Guards::default(), tool), None, "{tool}");
         }
     }
 
