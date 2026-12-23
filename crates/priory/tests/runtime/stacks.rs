@@ -637,7 +637,10 @@ fn a_stack_result_at_the_lower_pull_requests_head_is_pinned_there() {
 #[test]
 fn the_top_closed_without_a_merge_wakes_the_worker_and_moves_the_link_to_the_one_below() {
     let lower = format!("7{}", "0".repeat(39));
-    let setup = asleep_with_a_branch("stack-top-closed", passed_at(&lower));
+    let setup = asleep_with_a_branch(
+        "stack-top-closed",
+        json!([passed_at(&lower), passed_at(&lower)]),
+    );
     let mut closed = opened_on(8, "priory/1", "priory/1-a");
     closed.kind = "github.pull_request.closed".to_owned();
     closed.data["merged"] = json!(false);
@@ -648,8 +651,13 @@ fn the_top_closed_without_a_merge_wakes_the_worker_and_moves_the_link_to_the_one
 
     setup.publish(&closed);
 
-    setup.until("runs", |_| setup.replies().len() == 2);
-    let (stored, error) = reply(&setup.replies()[1]);
+    setup.until("runs", |_| setup.replies().len() == 3);
+    let (held, error) = reply(&setup.replies()[1]);
+    assert!(
+        error && held.contains("closed pull request owner/repo#8 without merging it"),
+        "{held}"
+    );
+    let (stored, error) = reply(&setup.replies()[2]);
     assert!(!error, "{stored}");
     assert_eq!(
         gates(&setup, 1),
