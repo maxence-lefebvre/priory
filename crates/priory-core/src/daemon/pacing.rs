@@ -43,6 +43,12 @@ impl Pace {
         self.locked = true;
     }
 
+    /// Whether the wait applies lines: not after a lock, so the next pass applies them in their
+    /// order, and a runner that is behind holds them.
+    pub(super) fn takes_lines(&self) -> bool {
+        !self.locked
+    }
+
     /// Notes a line the loop applied while it waited.
     pub(super) fn line(&mut self, pass: Pass) {
         self.lined = true;
@@ -73,6 +79,7 @@ impl Pace {
 
 #[cfg(test)]
 mod tests {
+    use super::super::test_support;
     use super::*;
 
     const PASS: Duration = Duration::from_millis(230);
@@ -111,9 +118,13 @@ mod tests {
 
     /// How `apply` paces the next pass after each of `texts`, sent by this process.
     fn paced(db: &mut Connection, texts: &[&str]) -> Vec<Pass> {
-        let factory = Factory::default();
+        paced_in(&Factory::default(), db, texts)
+    }
+
+    /// As `paced`, in `factory`.
+    fn paced_in(factory: &Factory, db: &mut Connection, texts: &[&str]) -> Vec<Pass> {
         let trace = Trace {
-            factory: &factory,
+            factory,
             revision: None,
             machine: None,
             runner: None,
@@ -161,11 +172,72 @@ mod tests {
             &mut db,
             &[
                 r#"{"version":true}"#,
+                r#"{"session":"s","event":"UserPromptSubmit"}"#,
                 r#"{"ask":1,"text":"yes","revision":1,"by":"serve"}"#,
             ],
         );
 
-        assert_eq!(passes, [Pass::Paced, Pass::Now]);
+        assert_eq!(passes, [Pass::Paced, Pass::Paced, Pass::Now]);
+    }
+
+    #[test]
+    fn a_persons_answer_through_the_outside_tools_starts_the_pass_at_once() {
+        let mut db = state::memory();
+        db.execute_batch(
+            "INSERT INTO asks (id, kind, name, question, options)
+             VALUES (1, 'outside', 'o', 'q', '[\"yes\"]')",
+        )
+        .unwrap();
+
+        let passes = paced(
+            &mut db,
+            &[
+                r#"{"outside":{"tool":"answer","session":"mine","arguments":{"ask":"o","answer":"yes","revision":1}}}"#,
+            ],
+        );
+
+        assert_eq!(passes, [Pass::Now]);
+    }
+
+    #[test]
+    fn a_stop_that_ends_its_run_starts_the_pass_at_once_with_keep_and_without() {
+        let dir = std::env::temp_dir().join(format!("priory-pace-stop-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("workflows")).unwrap();
+        std::fs::create_dir_all(dir.join("agents")).unwrap();
+        std::fs::write(dir.join("factory.toml"), "name = \"t\"\n").unwrap();
+        std::fs::write(dir.join("agents/claude.toml"), "harness = \"claude\"\n").unwrap();
+        std::fs::write(dir.join("workflows/w.toml"), test_support::workflow(&["a"])).unwrap();
+        let mut ended = Vec::new();
+        for keep in [false, true] {
+            let mut factory = priory_factory::rules::validated(&dir).unwrap();
+            factory.workflows.get_mut("w").unwrap().value.steps[0].keep = keep;
+            let mut db = state::memory();
+            // The run asked, so its Stop ends it to wait for the answer.
+            db.execute_batch(
+                "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+                   VALUES (1, 'cli:a', 'w', 'a', 'running', 'cli', 'a');
+                 INSERT INTO runs (id, task, step, agent, tmux, session)
+                   VALUES (1, 1, 'a', 'claude', 'priory-pace-none', 's');
+                 INSERT INTO asks (id, task, run, kind, question, options)
+                   VALUES (1, 1, 1, 'agent', 'q', '[]');",
+            )
+            .unwrap();
+
+            let passes = paced_in(&factory, &mut db, &[r#"{"session":"s","event":"Stop"}"#]);
+
+            let live: i64 = db
+                .query_row("SELECT count(*) FROM runs WHERE ended IS NULL", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            ended.push((keep, live, passes));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(
+            ended,
+            [(false, 0, vec![Pass::Now]), (true, 0, vec![Pass::Now])]
+        );
     }
 
     #[test]
@@ -207,6 +279,7 @@ mod tests {
     fn a_pass_that_met_a_lock_tries_again_a_second_after_it_began_even_behind() {
         let began = Instant::now();
         let pace = Pace::after_lock(began);
+        assert!(!pace.takes_lines());
 
         assert_eq!(pace.wait(began + PASS, true, None), Some(EVERY - PASS));
         assert_eq!(pace.wait(began + EVERY, true, None), None);

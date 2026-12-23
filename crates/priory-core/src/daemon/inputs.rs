@@ -25,8 +25,16 @@ pub(super) fn apply(
     let Some(line) = adds.start(db, line, trace, unapplied)? else {
         return Ok(Pass::Paced);
     };
-    let person = serde_json::from_str::<Input>(&calls::parts(&line.text).1)
-        .is_ok_and(|input| input.line().sender() == lines::Sender::Person);
+    // A person's write, and a turn's end, which may end its run or carry its result to the next step.
+    let urgent =
+        serde_json::from_str::<Input>(&calls::parts(&line.text).1).is_ok_and(
+            |input| match &input {
+                Input::Outside(line) => OutsideTool::parse(&line.outside.tool)
+                    .is_some_and(|tool| tool.person().is_some()),
+                Input::Signal(signal) => signal.event == "Stop",
+                input => input.line().sender() == lines::Sender::Person,
+            },
+        );
     let (reply, kill) = match take(db, &line.text, line.peer, trace, counter, kit) {
         Ok(taken) => taken,
         Err(error) => {
@@ -36,7 +44,7 @@ pub(super) fn apply(
     };
     let _ = line.applied.send(reply);
     // A run's end kills its session, and frees its room for the next start.
-    let pass = match person || kill.is_some() {
+    let pass = match urgent || kill.is_some() {
         true => Pass::Now,
         false => Pass::Paced,
     };

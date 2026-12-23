@@ -331,6 +331,10 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if let Some(mut pace) = next.take().filter(|_| !runtime::stopping()) {
             let trace = live.trace(&trace);
             while let Some(wait) = pace.wait(Instant::now(), behind, entering.due()) {
+                if !pace.takes_lines() {
+                    std::thread::sleep(wait);
+                    break;
+                }
                 let line = match lines.waiting.pop_front() {
                     Some(line) => Ok(line),
                     None => listening.lines.recv_timeout(wait),
