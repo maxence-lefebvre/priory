@@ -4,3 +4,8 @@ fail-fast = false
 test-threads = 16
 # Ends a test at 300 s, about 2.4 times the slowest one, and names it in the log.
 slow-timeout = { period = "60s", terminate-after = 5 }
+
+# Its 50 processes must get the CPU they had beside 7 other tests, or a reply misses its 10 s.
+[[profile.ci.overrides]]
+filter = 'test(=abbot_wakes::a_burst_of_50_adds_runs_at_most_4_pre_scripts_and_answers_every_add)'
+threads-required = 9
