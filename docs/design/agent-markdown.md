@@ -6,7 +6,7 @@ lines. This note plans one renderer for all agent text, with GFM and a few named
 charts and coloured `diff` fences as its plugins, and comments that still anchor to plan lines.
 It builds nothing.
 
-Status: partly built. Slice 1, one renderer, is built. Slices 2 to 7 are not built.
+Status: partly built. Slices 1 and 2 are built. Slices 3 to 7 are not built.
 
 ## What exists
 
@@ -259,8 +259,9 @@ Each slice ships alone, and each makes something a person sees better.
    `dangerouslySetInnerHTML` removed, and its tests ported, the directive rules included. Every
    place that rendered markdown gains tables, nested lists, emphasis, quotes and strikethrough.
    Until slices 4 and 5, a container directive, a `diff` fence and a `mermaid` fence show as code.
-2. **A rendered plan ask.** Not built. `CommentedPart` on blocks, the table row numbers, the
-   "Source lines" toggle, and their tests. About 350 lines.
+2. **A rendered plan ask.** Built. `CommentedPart` on blocks, the table row numbers, the
+   "Source lines" toggle, and their tests. A part shows its source lines while the worker parses
+   it, and when it does not parse.
 3. **Every other place.** Not built. Notes, abbot messages, report threads, plan comments, memory
    candidates and string journal bodies on `Markdown`; report rows, criteria and pick notes on
    its `inline` mode. About 250 lines.

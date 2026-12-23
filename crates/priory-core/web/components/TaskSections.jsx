@@ -98,7 +98,7 @@ const Plan = memo(function Plan({ task, ask }) {
     const [first, ...others] = planParts(task.plan_file);
     // Only an open ask that approves the plan of this revision takes comments on its lines.
     const commented = ask?.state === "open" && task.plan_file.ask === ask.id && task.plan_file.revision === ask.revision;
-    const body = (part) => (commented ? <CommentedPart part={part} plan={task.plan_file} ask={ask} /> : <PlanBody part={part} repo={task.repo} />);
+    const body = (part) => (commented ? <CommentedPart part={part} plan={task.plan_file} ask={ask} repo={task.repo} /> : <PlanBody part={part} repo={task.repo} />);
     return (
       <Section id="plan" icon="check" title="Plan" meta={<PlanMeta part={first} />}>
         {body(first)}

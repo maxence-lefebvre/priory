@@ -284,6 +284,39 @@ export function pickLine(selected, line) {
 }
 
 /**
+ * A parsed plan part as the rows a person comments on: one per top-level block, and one per item of
+ * a top-level list, each with the source lines it spans. @param {any} tree an mdast root
+ */
+export function planBlocks(tree) {
+  const span = (/** @type {any} */ node) => ({ first: node.position.start.line, last: node.position.end.line });
+  return tree.children.flatMap((/** @type {any} */ node) => (node.type === "list" ? node.children.map((/** @type {any} */ item, /** @type {number} */ at) => ({ node: item, list: node, at, ...span(item) })) : [{ node, ...span(node) }]));
+}
+
+/**
+ * The index of the row that shows line `line`: the last row that starts at or before it, so a
+ * blank line between blocks belongs to the row above. @param {{ first: number }[]} rows @param {number} line
+ */
+export function rowOf(rows, line) {
+  let found = 0;
+  rows.forEach((row, at) => {
+    if (row.first <= line) found = at;
+  });
+  return found;
+}
+
+/**
+ * The selection after a tap on the number of a block of lines `first` to `last`: a first tap selects
+ * them, a tap outside the selection extends it to cover both, and a tap inside it clears it.
+ * @param {{ from: number, to: number } | null} selected @param {number} first @param {number} last
+ */
+export function pickSpan(selected, first, last) {
+  if (!selected) return { from: first, to: last };
+  const [low, high] = [Math.min(selected.from, selected.to), Math.max(selected.from, selected.to)];
+  if (first >= low && last <= high) return null;
+  return { from: Math.min(low, first), to: Math.max(high, last) };
+}
+
+/**
  * The comments on one part, for the ask's `revision`: each placed under the last line its quote
  * now spans, `from` the revision it was written on. A carried comment keeps its lines while they
  * still hold its quote, else moves to the one place the quote now matches. One whose quote is gone,

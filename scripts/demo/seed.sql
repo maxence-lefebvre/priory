@@ -202,6 +202,14 @@ INSERT INTO ask_plans (ask,step,run,files,contents) VALUES
 2. Render Next and Previous links in `templates/search.html`.
 3. Cover the three criteria in `tests/search_pages.rs`.
 
+## What changes
+
+| File | Change |
+| --- | --- |
+| `search/query.rs` | `cursor` and `limit`, keyed on rank and id |
+| `templates/search.html` | Next and Previous links |
+| `tests/search_pages.rs` | the three criteria |
+
 Risk: the rank changes when the index rebuilds, so a cursor can skip a result during a rebuild.
 ','truncated',json('false'))),'[null,null]');
 -- ask 2 snoozed until tomorrow 09:00

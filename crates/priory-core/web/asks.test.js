@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ASK_VIEWS, answerComments, lostComments, answeredBy, askGroups, commentsNote, lineAnchor, partComments, pickLine, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeLock, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX } from "./asks.js";
+import { parse } from "./md.js";
+import { ASK_VIEWS, answerComments, lostComments, answeredBy, askGroups, commentsNote, lineAnchor, partComments, pickLine, pickSpan, planBlocks, rowOf, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeLock, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX } from "./asks.js";
 
 const now = Date.parse("2026-11-20T12:00:00Z");
 const ask = (id, fields) => ({ id, state: "open", snoozed_until: null, ...fields });
@@ -397,6 +398,40 @@ test("selecting plan lines starts, extends and clears a range, and anchors it wi
   assert.deepEqual(lineAnchor(PART, selected.from, selected.to), { file: "/w/7/.priory/plan.md", first: 2, last: 3, quote: "- a table\n- a bump" });
   assert.equal(pickLine(selected, 2), null, "a tap on a selected line clears it");
   assert.deepEqual(lineAnchor({ path: null, text: "only" }, 1, 1), { file: null, first: 1, last: 1, quote: "only" });
+});
+
+const PLAN = { path: "/w/7/.priory/plan.md", text: "# Plan\n\n- [ ] D1. A cursor\n  - nested\n- [ ] D2. 24 a page\n\n| File | Change |\n| --- | --- |\n| a.rs | add |\n| b.rs | drop |\n\nRisk: a rebuild.\n" };
+
+test("a rendered plan is one row per block and per top-level item, each with its source lines", () => {
+  const rows = planBlocks(parse(PLAN.text).tree);
+  assert.deepEqual(rows.map(({ node, at, first, last }) => [node.type, at, first, last]), [
+    ["heading", undefined, 1, 1],
+    ["listItem", 0, 3, 4],
+    ["listItem", 1, 5, 5],
+    ["table", undefined, 7, 10],
+    ["paragraph", undefined, 12, 12],
+  ]);
+  assert.deepEqual([1, 2, 4, 6, 9, 11, 12, 13].map((line) => rowOf(rows, line)), [0, 0, 1, 2, 3, 3, 4, 4], "a blank line belongs to the row above");
+});
+
+test("a comment on a heading, an item or a table row anchors to the same lines as one on those source lines", () => {
+  const table = planBlocks(parse(PLAN.text).tree)[3].node;
+  for (const [first, last] of [[1, 1], [3, 4], [table.children[1].position.start.line, table.children[1].position.end.line]]) {
+    const block = pickSpan(null, first, last);
+    const lines = first === last ? pickLine(null, first) : pickLine(pickLine(null, first), last);
+    assert.deepEqual(lineAnchor(PLAN, block.from, block.to), lineAnchor(PLAN, lines.from, lines.to));
+  }
+  assert.deepEqual(lineAnchor(PLAN, 9, 9), { file: PLAN.path, first: 9, last: 9, quote: "| a.rs | add |" });
+});
+
+test("a tap on a block's number selects its lines, another extends the range, and one inside clears it", () => {
+  let selected = pickSpan(null, 3, 4);
+  assert.deepEqual(selected, { from: 3, to: 4 });
+  selected = pickSpan(selected, 9, 9);
+  assert.deepEqual(selected, { from: 3, to: 9 });
+  assert.deepEqual(pickSpan(selected, 1, 1), { from: 1, to: 9 });
+  assert.equal(pickSpan(selected, 5, 5), null);
+  assert.deepEqual(pickSpan(pickLine(null, 4), 5, 5), { from: 4, to: 5 }, "a range of source lines extends to a block");
 });
 
 test("posting a comment sends the anchor on the ask's revision, and a 409 names the new revision", async () => {

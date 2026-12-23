@@ -4,7 +4,8 @@ import { Component, Fragment, createContext, memo, useContext, useSyncExternalSt
 import { parse, plain, sourceOf, subscribe } from "../md.js";
 import { Linked } from "./Text.jsx";
 
-const Source = createContext({ repo: null, source: "" });
+// `number(row)`, when set, draws the first cell of each table row: a plan ask's line number.
+const Source = createContext({ repo: null, source: "", number: null });
 const InLink = createContext(false);
 const DEPTH = 32;
 const BLOCKS = new Set(["root", "blockquote", "listItem"]);
@@ -71,8 +72,9 @@ const Lines = memo(function Lines({ text }) {
 
 const CHECK = <svg className="ico s15" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>;
 
-const List = memo(function List({ node, depth }) {
-  const checks = !node.ordered && node.children.every((item) => typeof item.checked === "boolean");
+const isChecks = (list) => !list.ordered && list.children.every((item) => typeof item.checked === "boolean");
+
+const List = memo(function List({ node, depth, checks = isChecks(node) }) {
   const Tag = node.ordered ? "ol" : "ul";
   const start = node.ordered && node.start !== 1 ? node.start : undefined;
   return <Tag className={checks ? "checks" : undefined} start={start}>{node.children.map((item, at) => <Item key={at} node={item} depth={depth + 1} checks={checks} />)}</Tag>;
@@ -89,16 +91,36 @@ const Item = memo(function Item({ node, depth, checks }) {
 
 // A table scrolls inside its own box, never the page.
 const Table = memo(function Table({ node, depth }) {
+  const { number } = useContext(Source);
   const [head, ...body] = node.children;
+  const first = (row) => (number ? <td className="rn">{number(row)}</td> : null);
   const cells = (row, Cell) => row.children.map((cell, at) => (
     <Cell key={at} scope={Cell === "th" ? "col" : undefined} className={node.align?.[at] ? `al-${node.align[at]}` : undefined}><Kids node={cell} depth={depth + 2} /></Cell>
   ));
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a wide table scrolls sideways, so a keyboard must reach it
     <div className="tablebox" role="region" aria-label={`Table, ${head.children.length} columns`} tabIndex="0"><table>
-      <thead><tr>{cells(head, "th")}</tr></thead>
-      {body.length ? <tbody>{body.map((row, at) => <tr key={at}>{cells(row, "td")}</tr>)}</tbody> : null}
+      <thead><tr>{first(head)}{cells(head, "th")}</tr></thead>
+      {body.length ? <tbody>{body.map((row, at) => <tr key={at}>{first(row)}{cells(row, "td")}</tr>)}</tbody> : null}
     </table></div>
+  );
+});
+
+/** `text` parsed, as `parse` gives it, drawn again when the worker answers. */
+export const useParsed = (text) => useSyncExternalStore(subscribe, () => parse(text), () => parse(text));
+
+/**
+ * One block of a parsed text, as a row of a plan ask: a list item shows inside a list of its own,
+ * numbered as in its list. `number(row)` draws the first cell of each row of a table.
+ */
+export const Block = memo(function Block({ node, list = null, at = 0, source, repo = null, number = null }) {
+  const one = list ? { ...list, start: (list.start ?? 1) + at, children: [node] } : null;
+  return (
+    <Guard fallback={<div className="md plain"><Linked text={sourceOf(source, node)} repo={repo} /></div>}>
+      <Source.Provider value={{ repo, source, number }}>
+        <div className="md">{one ? <List node={one} depth={1} checks={isChecks(list)} /> : <Node node={node} depth={1} block />}</div>
+      </Source.Provider>
+    </Guard>
   );
 });
 
@@ -118,7 +140,7 @@ class Guard extends Component {
  * that does not parse or that throws shows as plain text, and so does a long text while it parses.
  */
 export const Markdown = memo(function Markdown({ text, repo = null, inline = false }) {
-  const parsed = useSyncExternalStore(subscribe, () => parse(text), () => parse(text));
+  const parsed = useParsed(text);
   const fallback = inline ? <Linked text={text} repo={repo} /> : <div className="md plain"><Linked text={text} repo={repo} /></div>;
   if (!parsed) return fallback;
   const { tree, source } = parsed;
