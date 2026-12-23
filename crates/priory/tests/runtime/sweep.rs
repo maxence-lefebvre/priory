@@ -197,19 +197,29 @@ fn a_sweep_keeps_a_worktree_the_task_does_not_record() {
     );
 }
 
-#[test]
-fn a_clone_whose_remote_is_gone_is_reported_once_and_fetched_again_only_after_an_hour() {
-    let mut setup = Setup::ended("sweep-gone-remote", 1);
+/// A setup that sweeps every second.
+fn swept_often(name: &str) -> Setup {
+    let setup = Setup::ended(name, 1);
     fs::write(
         setup.dir.join("factory/factory.toml"),
         "name = \"demo\"\n\n[sweep]\nevery = \"1s\"\n",
     )
     .unwrap();
-    // A leftover repository whose remote is gone: each fetch goes through `ssh`, which counts it.
+    setup
+}
+
+/// Starts the daemon beside a leftover repository `gone/repo`, whose every fetch runs a fake `ssh`
+/// that prints `said` and exits with `code`, and returns the banner once it names that repository.
+/// It asserts the sweep logs the failure once and fetches it no more within the hour.
+fn failing_remote(name: &str, said: &str, code: u8) -> String {
+    let mut setup = swept_often(name);
+    // Each fetch goes through `ssh`, which counts it.
     let ssh = setup.dir.join("fake/gone-ssh");
     fs::write(
         &ssh,
-        "#!/bin/sh\necho fetch >> \"$FAKE_DIR/gone-fetches\"\necho \"fatal: repository 'gone/repo' not found\" >&2\nexit 128\n",
+        format!(
+            "#!/bin/sh\necho fetch >> \"$FAKE_DIR/gone-fetches\"\necho \"{said}\" >&2\nexit {code}\n"
+        ),
     )
     .unwrap();
     fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
@@ -235,19 +245,6 @@ fn a_clone_whose_remote_is_gone_is_reported_once_and_fetched_again_only_after_an
     let banner = setup
         .until_banner(|banner| banner.is_some_and(|banner| banner.contains("gone/repo")))
         .unwrap();
-    assert!(
-        banner.starts_with("fetching gone/repo fails since "),
-        "{banner}"
-    );
-    assert!(
-        banner.ends_with(&format!(
-            ": fatal: repository 'gone/repo' not found; the sweep tries it again every hour. \
-             If its remote is gone, remove {} and {}",
-            worktrees.display(),
-            clone.display()
-        )),
-        "{banner}"
-    );
     // git can call `ssh` more than once for one fetch.
     let fetches = || fs::read_to_string(setup.dir.join("fake/gone-fetches")).unwrap();
     let first = fetches();
@@ -263,6 +260,119 @@ fn a_clone_whose_remote_is_gone_is_reported_once_and_fetched_again_only_after_an
         1,
         "{log}"
     );
+    banner
+        .replace(&worktrees.display().to_string(), "<worktrees>")
+        .replace(&clone.display().to_string(), "<clone>")
+}
+
+#[test]
+fn a_clone_whose_remote_is_gone_is_reported_once_and_fetched_again_only_after_an_hour() {
+    let banner = failing_remote(
+        "sweep-gone-remote",
+        "fatal: repository 'gone/repo' not found",
+        128,
+    );
+
+    assert!(
+        banner.starts_with("fetching gone/repo fails since "),
+        "{banner}"
+    );
+    assert!(
+        banner.ends_with(
+            ": fatal: repository 'gone/repo' not found; the sweep tries it again every hour. \
+             If its remote is gone, remove <worktrees> and <clone>"
+        ),
+        "{banner}"
+    );
+}
+
+#[test]
+fn a_clone_cut_off_from_the_network_is_reported_without_the_advice_to_remove_it() {
+    let banner = failing_remote(
+        "sweep-unreachable-remote",
+        "ssh: Could not resolve hostname gone.invalid: Name or service not known",
+        255,
+    );
+
+    assert!(
+        banner.ends_with(
+            ": ssh: Could not resolve hostname gone.invalid: Name or service not known; \
+             the sweep tries it again every hour"
+        ),
+        "{banner}"
+    );
+}
+
+/// Starts the daemon with task 1's work pushed, after `lose` makes the sweep's fetches lose a lock.
+fn losing_locks(name: &str, lose: impl FnOnce(&Setup)) -> Setup {
+    let mut setup = swept_often(name);
+    setup.work_on(1);
+    setup.push(1);
+    lose(&setup);
+    setup.start();
+    setup
+}
+
+fn locks_left(setup: &Setup) -> String {
+    fs::read_to_string(setup.dir.join("fake/git-lost-lock")).unwrap()
+}
+
+/// Asserts nothing recorded or showed the fetch of owner/repo as failing.
+fn never_failing(setup: &Setup) {
+    assert!(!setup.dir.join("home/fetches/owner/repo.json").exists());
+    let banner = setup.banner().unwrap_or_default();
+    assert!(!banner.contains("fetching owner/repo"), "{banner}");
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
+    assert!(!log.contains("tries it again every hour"), "{log}");
+}
+
+#[test]
+fn a_fetch_that_loses_a_lock_once_fetches_again_at_once_and_records_nothing() {
+    let setup = losing_locks("sweep-lost-lock", |setup| {
+        setup.merge(1);
+        fs::write(setup.dir.join("fake/git-lost-lock"), "1").unwrap();
+    });
+
+    setup.removed(1);
+
+    assert_eq!(locks_left(&setup), "0\n");
+    never_failing(&setup);
+}
+
+#[test]
+fn a_fetch_that_loses_a_lock_twice_is_left_to_the_next_sweep_with_no_record() {
+    let setup = losing_locks("sweep-lost-locks", |setup| {
+        fs::write(setup.dir.join("fake/git-lost-lock"), "2").unwrap();
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while locks_left(&setup) != "0\n" {
+        assert!(Instant::now() < deadline, "the sweep never fetched");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // Only a later sweep's fetch sees the merge.
+    setup.merge(1);
+    setup.removed(1);
+
+    never_failing(&setup);
+}
+
+#[test]
+fn a_lost_lock_beside_another_error_is_recorded_without_the_advice_to_remove_the_clone() {
+    let setup = losing_locks("sweep-lost-lock-also", |setup| {
+        fs::write(setup.dir.join("fake/git-lost-lock"), "1").unwrap();
+        fs::write(setup.dir.join("fake/git-lost-lock-also"), "").unwrap();
+    });
+
+    let banner = setup
+        .until_banner(|banner| banner.is_some_and(|banner| banner.contains("fetching owner/repo")))
+        .unwrap();
+
+    assert!(
+        banner.contains(": error: the pack is corrupt; the sweep tries it again every hour"),
+        "{banner}"
+    );
+    assert!(!banner.contains("If its remote is gone"), "{banner}");
 }
 
 #[test]
