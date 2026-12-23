@@ -987,8 +987,24 @@ fn a_daemon_a_person_stops_during_the_watch_stays_stopped() {
 }
 
 /// The helper's unit starts it again after a kill. Before the swap it goes on; after it, it goes back.
+macro_rules! stress {
+    ($($name:ident),*) => {$(
+        #[test]
+        fn $name() {
+            for round in 0..3 {
+                killed_in_any_phase(&format!("{}-{round}", stringify!($name)));
+            }
+        }
+    )*};
+}
+stress!(s01, s02, s03, s04, s05, s06, s07, s08, s09, s10, s11, s12);
+
 #[test]
 fn a_helper_killed_in_any_phase_ends_on_one_binary() {
+    killed_in_any_phase("killed");
+}
+
+fn killed_in_any_phase(prefix: &str) {
     let good = fake(CURRENT, "exit 0", ":");
     let killed_in_check = fake(
         CURRENT,
@@ -1007,7 +1023,7 @@ fn a_helper_killed_in_any_phase_ends_on_one_binary() {
         ("rolling-back", &failing, Some("stop-2"), false, true),
         ("restarting", &failing, Some("start"), false, true),
     ] {
-        let setup = Setup::new(&format!("killed-{name}"), "");
+        let setup = Setup::new(&format!("{prefix}-{name}"), "");
         setup.upgrade(new, |journal| journal["answers_within"] = json!(10));
         match kill {
             // Only the second stop, the rollback's, kills: the first is already journaled over.
