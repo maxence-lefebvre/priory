@@ -467,8 +467,8 @@ fn a_file_at_213_dates_its_open_steps_tokens_at_their_start_and_214_dates_each_r
 }
 
 #[test]
-fn a_file_at_214_upgrades_to_215_with_its_repairs() {
-    let mut db = at(214);
+fn a_file_at_215_upgrades_to_216_with_its_repairs() {
+    let mut db = at(215);
 
     apply(&mut db, false).unwrap();
 

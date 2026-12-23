@@ -319,9 +319,21 @@ INSERT INTO step_tokens (task, time, input, output, cache_read, cache_write)
 PRAGMA user_version = 214;
 ";
 
+// The lines each merged pull request added and deleted, as the sweep counted them in Priory's clone,
+// without its generated files. Null lines mark a merge whose commit the clone lacked when `tried`.
+pub(super) const SCHEMA_215: &str = "CREATE TABLE IF NOT EXISTS merge_lines (
+  pull_request TEXT PRIMARY KEY,
+  added        INTEGER,
+  deleted      INTEGER,
+  generated    INTEGER,
+  tried        TEXT NOT NULL
+);
+PRAGMA user_version = 215;
+";
+
 // Each automatic repair the daemon woke a worker for: a conflict with the base at a head, or a
 // gate whose head no check ran on. A second one of the same state asks a person instead.
-pub(super) const SCHEMA_215: &str = "CREATE TABLE IF NOT EXISTS repairs (
+pub(super) const SCHEMA_216: &str = "CREATE TABLE IF NOT EXISTS repairs (
   task     INTEGER NOT NULL,
   resource TEXT NOT NULL,
   kind     TEXT NOT NULL CHECK (kind IN ('conflict', 'no-checks')),
@@ -331,5 +343,5 @@ pub(super) const SCHEMA_215: &str = "CREATE TABLE IF NOT EXISTS repairs (
   created  TEXT NOT NULL,
   PRIMARY KEY (task, resource, kind, head_sha)
 );
-PRAGMA user_version = 215;
+PRAGMA user_version = 216;
 ";

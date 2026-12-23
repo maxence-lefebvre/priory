@@ -1,3 +1,4 @@
+use crate::merge_lines::MERGED;
 use priory_factory::factory::Price;
 use priory_intake::intake::STEP_COST;
 use rusqlite::Connection;
@@ -302,6 +303,15 @@ struct Total {
     unpriced: BTreeMap<String, Tokens>,
     unknown: i64,
     merges: i64,
+    /// The lines the merges whose lines are known added and deleted, and the merges whose lines
+    /// are unknown. Only days count lines.
+    added: i64,
+    deleted: i64,
+    lines_unknown: i64,
+    /// This machine's tasks that ended done or dropped, and the tasks requested. Only days count them.
+    done: i64,
+    dropped: i64,
+    requested: i64,
 }
 
 impl Total {
@@ -328,6 +338,54 @@ impl Total {
     /// read as a zero cost.
     fn cost(&self) -> Option<f64> {
         (self.priced || (self.unpriced.is_empty() && self.unknown == 0)).then_some(self.dollars)
+    }
+
+    /// The lines added, or none when every merge's lines are unknown, so they never read as 0.
+    fn added(&self) -> Option<i64> {
+        (self.lines_unknown == 0 || self.lines_unknown < self.merges).then_some(self.added)
+    }
+
+    fn deleted(&self) -> Option<i64> {
+        self.added().map(|_| self.deleted)
+    }
+
+    /// The cost per 1,000 lines added, of the lines known; none with no line or no cost.
+    fn per_1k_added(&self) -> Option<f64> {
+        let added = self.added().filter(|added| *added > 0)?;
+        Some(self.cost()? * 1000.0 / added as f64)
+    }
+
+    /// A day's entry of `--json`: its total and the work merged.
+    fn day_json(&self, day: &str) -> Value {
+        let mut json = self.json();
+        json["day"] = json!(day);
+        json["merges"] = json!(self.merges);
+        json["added"] = json!(self.added());
+        json["deleted"] = json!(self.deleted());
+        json["lines_unknown"] = json!(self.lines_unknown);
+        json["done"] = json!(self.done);
+        json["dropped"] = json!(self.dropped);
+        json["requested"] = json!(self.requested);
+        json["cost_per_1k_added_usd"] = json!(self.per_1k_added());
+        json
+    }
+
+    /// A day's row of the text table.
+    fn day_row(&self, day: &str) -> String {
+        let lines = |lines: Option<i64>| lines.map_or_else(|| "-".to_owned(), |n| n.to_string());
+        let ratio = self
+            .per_1k_added()
+            .map_or_else(|| "-".to_owned(), |usd| format!("${usd:.6}"));
+        format!(
+            "{day}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{ratio}",
+            self.cells(),
+            self.merges,
+            lines(self.added()),
+            lines(self.deleted()),
+            self.done,
+            self.dropped,
+            self.requested,
+        )
     }
 
     fn json(&self) -> Value {
@@ -364,6 +422,12 @@ impl Total {
             notes.push(format!(
                 "tokens unknown for {}",
                 priory_factory::plural(self.unknown as usize, "record", "records")
+            ));
+        }
+        if self.lines_unknown > 0 {
+            notes.push(format!(
+                "lines unknown for {}",
+                priory_factory::plural(self.lines_unknown as usize, "merge", "merges")
             ));
         }
         let notes = if notes.is_empty() {
@@ -455,21 +519,9 @@ pub fn window(db: &Connection, since: Option<&str>, now: &str) -> Result<Window,
     }
 }
 
-/// The merges of pull requests a task of this machine or, as their runners said, of another runner
-/// owns or owned the head branch of, each once at its first merged close, as the `merged` table of a
-/// `WITH` clause.
-const MERGED: &str = "WITH merged AS (
-  SELECT min(time) AS time FROM (
-    SELECT subject, strftime('%Y-%m-%dT%H:%M:%fZ', time) AS time FROM inbox
-    WHERE type = 'github.pull_request.closed' AND json_extract(data, '$.merged') = 1
-    AND EXISTS (SELECT 1 FROM owns WHERE owns.resource IN ('github:' || inbox.subject,
-      'github:' || json_extract(inbox.data, '$.repo') || '@'
-        || json_extract(inbox.data, '$.head_branch')))
-    UNION ALL SELECT pull_request, strftime('%Y-%m-%dT%H:%M:%fZ', time) FROM remote_merges)
-  GROUP BY subject)";
-
 /// The costs of model steps, handler calls and summarizer calls in `window` and the one before
-/// it, priced from `prices`, with the merges of owned pull requests. Days are local.
+/// it, priced from `prices`, with the merges of owned pull requests. Days are local, and also
+/// count the lines merged and this machine's tasks ended and requested.
 pub fn costs(
     db: &Connection,
     prices: &BTreeMap<String, Price>,
@@ -594,7 +646,10 @@ pub fn costs(
     }
     let mut statement = db
         .prepare(&format!(
-            "{MERGED} SELECT date(time, 'localtime'), time >= ?2, count(*) FROM merged
+            "{MERGED} SELECT date(time, 'localtime'), time >= ?2, count(*),
+               coalesce(sum(merge_lines.added), 0), coalesce(sum(merge_lines.deleted), 0),
+               count(*) - count(merge_lines.added)
+             FROM merged LEFT JOIN merge_lines ON merge_lines.pull_request = merged.subject
              WHERE time >= ?1 AND time < ?3 GROUP BY 1, 2"
         ))
         .map_err(error)?;
@@ -603,14 +658,43 @@ pub fn costs(
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, bool>(1)?,
-                row.get::<_, i64>(2)?,
+                [row.get::<_, i64>(2)?, row.get(3)?, row.get(4)?, row.get(5)?],
             ))
         })
         .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
         .map_err(error)?;
-    for (day, current, merged) in merges {
+    for (day, current, [merged, added, deleted, unknown]) in merges {
         costs.windows[usize::from(!current)].2.merges += merged;
-        costs.days.entry(day).or_default().merges += merged;
+        let day = costs.days.entry(day).or_default();
+        day.merges += merged;
+        day.added += added;
+        day.deleted += deleted;
+        day.lines_unknown += unknown;
+    }
+    // A task counts once per generation: when it was requested, and when it ended.
+    let mut statement = db
+        .prepare(
+            "SELECT date(at, 'localtime'), sum(kind = 'done'), sum(kind = 'dropped'),
+               sum(kind = 'requested')
+             FROM (SELECT strftime('%Y-%m-%dT%H:%M:%fZ', ended) AS at, state AS kind FROM task_ends
+               UNION ALL SELECT strftime('%Y-%m-%dT%H:%M:%fZ', created), 'requested' FROM task_ends
+               UNION ALL SELECT strftime('%Y-%m-%dT%H:%M:%fZ', created), 'requested' FROM tasks
+                 WHERE state NOT IN ('done', 'failed', 'dropped'))
+             WHERE at >= ?1 AND at < ?2 GROUP BY 1",
+        )
+        .map_err(error)?;
+    let tasks = statement
+        .query_map([previous, until], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                [row.get::<_, i64>(1)?, row.get(2)?, row.get(3)?],
+            ))
+        })
+        .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
+        .map_err(error)?;
+    for (day, [done, dropped, requested]) in tasks {
+        let day = costs.days.entry(day).or_default();
+        (day.done, day.dropped, day.requested) = (done, dropped, requested);
     }
     // A score names no model, so it takes its run's.
     let key = match by {
@@ -673,12 +757,8 @@ impl Costs {
             "by": self.by,
             "current": window(0),
             "previous": window(1),
-            "days": self.days.iter().map(|(day, total)| {
-                let mut json = total.json();
-                json["day"] = json!(day);
-                json["merges"] = json!(total.merges);
-                json
-            }).collect::<Vec<_>>(),
+            "days": self.days.iter().map(|(day, total)| total.day_json(day))
+                .collect::<Vec<_>>(),
             "split": self.split.iter().map(|(key, total)| {
                 let mut json = total.json();
                 json[&self.by] = json!(key);
@@ -704,9 +784,11 @@ impl Costs {
             ));
         }
         crate::state::emit("");
-        crate::state::emit("day\tcost\tnotes\tmerges");
+        crate::state::emit(
+            "day\tcost\tnotes\tmerges\tadded\tdeleted\tdone\tdropped\trequested\tper_1k_added",
+        );
         for (day, total) in &self.days {
-            crate::state::emit(&format!("{day}\t{}\t{}", total.cells(), total.merges));
+            crate::state::emit(&total.day_row(day));
         }
         crate::state::emit("");
         crate::state::emit(&format!("{}\tcost\tnotes", self.by));
