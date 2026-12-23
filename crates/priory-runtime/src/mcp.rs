@@ -17,7 +17,7 @@ pub(crate) fn instructions(set: Tools, gives_up: bool) -> String {
     };
     let gave_up = match set {
         Tools::Worker | Tools::Asker | Tools::Jam if gives_up => {
-            " If it exits 75 and prints `the command did not run`, the wait passed the factory's limit: push what you committed, and wait for CI to run the command, without asking a person. Exit 75 without that line is the command's own."
+            " If it exits 75 and prints `the command did not run`, the wait passed the factory's limit: push what you committed and send your result, without asking a person: CI runs the command, and Priory wakes you when CI turns red. Exit 75 without that line is the command's own."
         }
         _ => "",
     };
@@ -621,7 +621,7 @@ pub(crate) fn tools() -> Value {
         },
         {
             "name": "wait",
-            "description": "Sleep until a condition holds, then end your turn. Give one condition in on, or a list in any to wake on the first that holds. Priory stops this process and resumes the session with the event that satisfies the condition as your next prompt. A Linear state or pull request that already holds wakes you too. You may also call ask in the same turn: an answer withdraws the wait, and an event wakes you with the ask still open. Waiting on a pull request makes its events yours.",
+            "description": "Sleep until a condition holds, then end your turn. Give one condition in on, or a list in any to wake on the first that holds. Priory stops this process and resumes the session with the event that satisfies the condition as your next prompt. A Linear state or pull request that already holds wakes you too. You may also call ask in the same turn: an answer withdraws the wait, and an event wakes you with the ask still open. Waiting on a pull request makes its events yours. Do not wait on your own pull request's checks: push, send your result, and Priory wakes you when CI turns red.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

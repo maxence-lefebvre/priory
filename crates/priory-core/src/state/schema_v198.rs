@@ -330,3 +330,19 @@ pub(super) const SCHEMA_215: &str = "CREATE TABLE IF NOT EXISTS merge_lines (
 );
 PRAGMA user_version = 215;
 ";
+
+// Each red check a task's agent was told of at a head of a pull request, so the same failure
+// wakes it once: `failure` is the check's `name (conclusion)`, with `: error` when known, and `seq`
+// the inbox entry whose prompt told it. `counted` marks a telling with no gate that the next
+// gate's fix-loop breaker compares with, until a breaker's ask ends the streak.
+pub(super) const SCHEMA_216: &str = "CREATE TABLE IF NOT EXISTS red_heads (
+  task     INTEGER NOT NULL REFERENCES tasks (id),
+  resource TEXT NOT NULL,
+  head_sha TEXT NOT NULL,
+  failure  TEXT NOT NULL,
+  seq      INTEGER NOT NULL,
+  counted  INTEGER NOT NULL,
+  PRIMARY KEY (task, resource, head_sha, failure)
+);
+PRAGMA user_version = 216;
+";

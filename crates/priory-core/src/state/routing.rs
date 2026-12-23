@@ -494,19 +494,24 @@ pub(crate) fn route_in(
         Some(id) if running => crate::debate::open(tx, id)?,
         _ => false,
     };
-    let outbox = if let Some(task) = task.filter(|_| running && !debating && outcome == "kept") {
-        let mut text = placed(tx, task, &resources, &heard_line(message))?;
-        if crate::triage::item(&message.kind, &message.data).is_some() {
-            text = format!("{text}\n{}", crate::triage::RULE);
-        }
-        tx.execute(
-            "INSERT INTO outbox (task, text) VALUES (?1, ?2)",
-            params![task, text],
-        )?;
-        Some(tx.last_insert_rowid())
-    } else {
-        None
+    let quiet = match task {
+        Some(id) if checks(&message.kind) => !chose(tx, id, &resources)?,
+        _ => false,
     };
+    let outbox =
+        if let Some(task) = task.filter(|_| running && !debating && !quiet && outcome == "kept") {
+            let mut text = placed(tx, task, &resources, &heard_line(message))?;
+            if crate::triage::item(&message.kind, &message.data).is_some() {
+                text = format!("{text}\n{}", crate::triage::RULE);
+            }
+            tx.execute(
+                "INSERT INTO outbox (task, text) VALUES (?1, ?2)",
+                params![task, text],
+            )?;
+            Some(tx.last_insert_rowid())
+        } else {
+            None
+        };
     let seq = record(tx, message, task, outcome, outbox)?;
     if let Some(line) = joining.filter(|_| outcome == "kept") {
         tx.execute(
@@ -637,6 +642,12 @@ pub(crate) fn route_in(
         }
         _ => {}
     }
+    if let Some(reopened) = crate::red::heard(tx, trace, seq, message, factory)? {
+        tx.execute(
+            "UPDATE inbox SET task = ?2, outcome = 'reopened' WHERE seq = ?1",
+            [seq, reopened],
+        )?;
+    }
     // After the delivery above, so the close reaches its subscribers.
     if [CLOSED, ISSUE_CLOSED].contains(&message.kind.as_str()) {
         tx.execute(
@@ -756,7 +767,7 @@ fn claim_pull_request(tx: &Transaction, message: &Message) -> rusqlite::Result<(
 /// Whether `task` sleeps where an event can wake it: asleep at a model step, with no daemon's
 /// checks gate, no `plan` approval open and no result a gate holds, since a human step or a gate
 /// has no agent turn to wake.
-fn wakes(tx: &Transaction, task: i64, factory: &Factory) -> rusqlite::Result<bool> {
+pub(crate) fn wakes(tx: &Transaction, task: i64, factory: &Factory) -> rusqlite::Result<bool> {
     let asleep_at: Option<(String, String)> = tx
         .query_row(
             &format!(

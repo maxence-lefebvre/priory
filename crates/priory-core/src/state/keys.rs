@@ -35,7 +35,8 @@ pub(super) fn placed(
 /// Whether `task` subscribes to any of `resources` with no open wait on them: a wait on the
 /// resource decides which of its events wake the task. Its own key's subscription takes only
 /// events of `OWN_KEY` kinds. Feedback on a `closed` pull request takes the subscriptions its
-/// close ended too.
+/// close ended too. Check runs reach only a subscription the agent chose: an owner hears red ones
+/// through `red::heard`, once per head.
 pub(super) fn subscribes(
     tx: &Transaction,
     task: i64,
@@ -48,10 +49,34 @@ pub(super) fn subscribes(
         "SELECT EXISTS (SELECT 1 FROM (SELECT task, resource, chosen FROM subscriptions
              UNION ALL SELECT task, resource, chosen FROM closed_subscriptions WHERE ?4)
            WHERE task = ?1 AND resource IN (SELECT value FROM json_each(?2))
-           AND (?3 OR chosen OR resource IS NOT (SELECT key FROM tasks WHERE id = ?1)))
+           AND (?3 OR chosen OR resource IS NOT (SELECT key FROM tasks WHERE id = ?1))
+           AND (NOT ?5 OR chosen))
          AND NOT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND fired IS NULL AND withdrawn IS NULL
            AND resource IN (SELECT value FROM json_each(?2)))",
-        params![task, resources, OWN_KEY.contains(&kind), closed],
+        params![
+            task,
+            resources,
+            OWN_KEY.contains(&kind),
+            closed,
+            checks(kind)
+        ],
+        |row| row.get(0),
+    )
+}
+
+/// Whether events of `kind` report check runs, which reach a running or subscribed task only
+/// when it chose to hear them.
+pub(super) fn checks(kind: &str) -> bool {
+    [CHECKED, priory_intake::intake::CHECK_RUNS].contains(&kind)
+}
+
+/// Whether `task` chose, with `subscribe`, to hear every event of one of `resources`.
+pub(super) fn chose(tx: &Transaction, task: i64, resources: &[String]) -> rusqlite::Result<bool> {
+    let resources = serde_json::to_string(resources).expect("resources serialize");
+    tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM subscriptions WHERE task = ?1 AND chosen
+           AND resource IN (SELECT value FROM json_each(?2)))",
+        params![task, resources],
         |row| row.get(0),
     )
 }

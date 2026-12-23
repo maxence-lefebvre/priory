@@ -176,17 +176,17 @@ pub(super) fn feedback(
     Some(format!("{said} {url}").trim_end().to_owned())
 }
 
-/// An event the task kept on the pull request of a daemon's checks wait.
-pub(super) struct Seen {
-    pub(super) seq: i64,
-    kind: String,
-    head: String,
-    pub(super) data: Value,
+/// An event the inbox kept, ignored or woke on about a pull request.
+pub(crate) struct Seen {
+    pub(crate) seq: i64,
+    pub(crate) kind: String,
+    pub(crate) head: String,
+    pub(crate) data: Value,
 }
 
 impl Seen {
     /// A cancelled run is never red: a later run of its check, or `ci_timeout`, decides.
-    fn red(&self) -> bool {
+    pub(crate) fn red(&self) -> bool {
         let conclusion = self.data["conclusion"].as_str().unwrap_or("none");
         self.kind == CHECKED
             && !PASSING.contains(&conclusion)
@@ -220,28 +220,7 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         [wait],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
     )?;
-    let mut seen = Vec::new();
-    {
-        let mut statement = tx.prepare(
-            "SELECT seq, type, data FROM inbox
-             WHERE outcome IN ('kept', 'ignored', 'woke')
-             AND 'github:' || json_extract(data, '$.repo') || '#'
-               || coalesce(json_extract(data, '$.pull_request'), json_extract(data, '$.issue')) = ?1
-             AND json_extract(data, '$.pull_request') IS NOT NULL
-             AND (json_extract(data, '$.head_sha') IS NOT NULL OR type = ?2) ORDER BY seq DESC",
-        )?;
-        let mut rows = statement.query(params![resource, CLOSED])?;
-        while let Some(row) = rows.next()? {
-            let data: Value =
-                serde_json::from_str(&row.get::<_, String>(2)?).expect("inbox data is JSON");
-            seen.push(Seen {
-                seq: row.get(0)?,
-                kind: row.get(1)?,
-                head: data["head_sha"].as_str().unwrap_or_default().to_owned(),
-                data,
-            });
-        }
-    }
+    let seen = pull_events(tx, &resource)?;
     // A late check of a commit the task itself pushed before tells nothing of the head (#943).
     // Other events still tell it, such as a close, or a person's event after a reset.
     let earlier = match &pinned {
@@ -352,6 +331,8 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
             red.data["name"].as_str().unwrap_or("-"),
             red.data["conclusion"].as_str().unwrap_or("none"),
         );
+        let failures = signature(&seen, &commit, i64::MAX);
+        crate::red::record(tx, task, (&resource, &commit), &failures, red.seq, true)?;
         fire(tx, wait, task, &reason, Some(red.seq))?;
         return Ok((true, None));
     }
@@ -379,8 +360,34 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
     done(tx, wait, task, check.seq, factory)
 }
 
+/// Every event the inbox kept, ignored, woke or reopened on about the pull request `resource`
+/// that names a head, and its closes, newest first.
+pub(crate) fn pull_events(tx: &Transaction, resource: &str) -> rusqlite::Result<Vec<Seen>> {
+    let mut seen = Vec::new();
+    let mut statement = tx.prepare(
+        "SELECT seq, type, data FROM inbox
+         WHERE (outcome IN ('kept', 'ignored', 'woke') OR (outcome = 'reopened' AND type = ?3))
+         AND 'github:' || json_extract(data, '$.repo') || '#'
+           || coalesce(json_extract(data, '$.pull_request'), json_extract(data, '$.issue')) = ?1
+         AND json_extract(data, '$.pull_request') IS NOT NULL
+         AND (json_extract(data, '$.head_sha') IS NOT NULL OR type = ?2) ORDER BY seq DESC",
+    )?;
+    let mut rows = statement.query(params![resource, CLOSED, CHECKED])?;
+    while let Some(row) = rows.next()? {
+        let data: Value =
+            serde_json::from_str(&row.get::<_, String>(2)?).expect("inbox data is JSON");
+        seen.push(Seen {
+            seq: row.get(0)?,
+            kind: row.get(1)?,
+            head: data["head_sha"].as_str().unwrap_or_default().to_owned(),
+            data,
+        });
+    }
+    Ok(seen)
+}
+
 /// The commits other than `commit` that a result of `task`, or an action of one, named.
-fn earlier_commits(
+pub(crate) fn earlier_commits(
     tx: &Transaction,
     task: i64,
     commit: &str,
@@ -474,7 +481,7 @@ fn judge_heard(
 /// The failure's signature at `commit`: each red check in `seen` up to the event `upto` that no
 /// later run superseded by then, as `name (conclusion)` sorted by name, with `: error` after it
 /// when the intake read the check's first error line.
-fn signature(seen: &[Seen], commit: &str, upto: i64) -> Vec<String> {
+pub(crate) fn signature(seen: &[Seen], commit: &str, upto: i64) -> Vec<String> {
     let red: BTreeSet<String> = red_at(seen, commit, upto)
         .iter()
         .map(|event| {
@@ -490,7 +497,11 @@ fn signature(seen: &[Seen], commit: &str, upto: i64) -> Vec<String> {
 }
 
 /// The names of the red checks of `signature`, each with its error line when the intake read one.
-fn red_names(seen: &[Seen], commit: &str, upto: i64) -> BTreeMap<String, Option<String>> {
+pub(crate) fn red_names(
+    seen: &[Seen],
+    commit: &str,
+    upto: i64,
+) -> BTreeMap<String, Option<String>> {
     red_at(seen, commit, upto)
         .iter()
         .map(|event| {
@@ -501,7 +512,7 @@ fn red_names(seen: &[Seen], commit: &str, upto: i64) -> BTreeMap<String, Option<
 }
 
 /// Each red check in `seen` at `commit` up to the event `upto` that no later run superseded by then.
-fn red_at<'a>(seen: &'a [Seen], commit: &str, upto: i64) -> Vec<&'a Seen> {
+pub(crate) fn red_at<'a>(seen: &'a [Seen], commit: &str, upto: i64) -> Vec<&'a Seen> {
     let known: Vec<&Seen> = seen
         .iter()
         .filter(|event| event.head == commit && event.seq <= upto)
@@ -542,7 +553,16 @@ fn repeated(
             |row| row.get(0),
         )
         .optional()?;
-    let Some(fired) = before.and_then(|seq| seen.iter().find(|event| event.seq == seq)) else {
+    // A red check that reached the agent with no gate counts as a firing too.
+    let told: Option<i64> = tx.query_row(
+        "SELECT max(seq) FROM red_heads WHERE task = ?1 AND resource = ?2 AND counted",
+        params![task, resource],
+        |row| row.get(0),
+    )?;
+    let Some(fired) = before
+        .max(told)
+        .and_then(|seq| seen.iter().find(|event| event.seq == seq))
+    else {
         return Ok(None);
     };
     if !fired.red() {
