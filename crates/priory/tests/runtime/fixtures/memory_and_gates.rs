@@ -32,6 +32,19 @@ pub(crate) fn remembered(args: &[String]) -> Vec<(String, String)> {
 }
 
 impl Setup {
+    /// Waits until the log holds `count` memory writes, which a runner publishes in a pass after
+    /// its run's call, so a crash after this loses none.
+    pub(crate) fn until_written(&self, count: usize) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while self.on_log("priory.memory.written") < count {
+            assert!(
+                Instant::now() < deadline,
+                "the log holds no {count} memory writes"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// `priory memories --all --json`: every memory candidate this runner read.
     pub(crate) fn candidates(&self) -> Vec<serde_json::Value> {
         let output = self.priory(&["memories", "--all", "--json"]);
