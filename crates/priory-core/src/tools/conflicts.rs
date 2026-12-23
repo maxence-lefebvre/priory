@@ -98,8 +98,12 @@ fn update(tx: &Transaction, wait: i64, base: &str) -> rusqlite::Result<String> {
     ))
 }
 
-/// Whether the intake polled `resource`'s repository cleanly since gate `wait` started, so that
-/// no check seen means none ran, not that the intake could not read them.
+/// How recent the last clean poll of a repository must be for no check seen to mean none ran. An
+/// intake polls each minute, and a slow one under a rate limit within a few.
+const POLLED_WITHIN: &str = "-15 minutes";
+
+/// Whether the intake polled `resource`'s repository cleanly since gate `wait` started, and lately,
+/// so that no check seen means none ran, not that the intake could not read them or stopped.
 fn polled_since(tx: &Transaction, wait: i64, resource: &str) -> rusqlite::Result<bool> {
     let repo = resource
         .strip_prefix("github:")
@@ -107,8 +111,9 @@ fn polled_since(tx: &Transaction, wait: i64, resource: &str) -> rusqlite::Result
         .map_or("", |(repo, _)| repo);
     tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM intake_repos WHERE repo = ?1 AND error IS NULL
-           AND unixepoch(polled) >= (SELECT unixepoch(created) FROM waits WHERE id = ?2))",
-        params![repo, wait],
+           AND unixepoch(polled) >= (SELECT unixepoch(created) FROM waits WHERE id = ?2)
+           AND unixepoch(polled) >= unixepoch('now', ?3))",
+        params![repo, wait, POLLED_WITHIN],
         |row| row.get(0),
     )
 }
@@ -150,8 +155,9 @@ pub(super) fn conflicted(
         return Ok(true);
     };
     let question = format!(
-        "{resource} at {} still conflicts with {base}, now at {}. The worker was woken once to \
-         update this commit, and pushed none. What should the worker do?",
+        "{resource} at {} still conflicts with {base}, which was at {} when the conflict started. \
+         The worker was woken once to update this commit, and pushed none. What should the worker \
+         do?",
         short(head),
         short(tip)
     );

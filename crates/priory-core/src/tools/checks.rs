@@ -292,6 +292,8 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
             let asked = conflicted(tx, factory, wait, task, &resource, conflict)?;
             return Ok((asked, None));
         }
+        // Not green at a head that may still conflict: a newer event or `ci_timeout` decides.
+        return Ok((stack_green(tx, wait, task, false, &stack)?, None));
     }
     let mut checks = seen
         .iter()

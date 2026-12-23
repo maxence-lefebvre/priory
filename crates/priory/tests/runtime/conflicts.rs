@@ -108,8 +108,9 @@ fn the_same_conflict_after_a_wake_asks_a_person_once() {
     );
     assert_eq!(
         asks[0]["question"],
-        "github:owner/repo#7 at abc0000 still conflicts with main, now at bbb0000. The worker \
-         was woken once to update this commit, and pushed none. What should the worker do?"
+        "github:owner/repo#7 at abc0000 still conflicts with main, which was at bbb0000 when the \
+         conflict started. The worker was woken once to update this commit, and pushed none. What \
+         should the worker do?"
     );
     assert_eq!(woke_with(&setup, "wait 2 fired").len(), 1);
     stays_asleep_after(&setup, 3);
@@ -287,4 +288,101 @@ fn a_moving_base_wakes_no_task_past_its_open_conflict_ask() {
     setup.publish(&conflicted_at('c'));
     std::thread::sleep(Duration::from_secs(4));
     assert_eq!(setup.rows("runs").len(), runs);
+}
+
+/// An event on #7, the stack's lower pull request, from its branch `priory/1-a`.
+fn on_seven(kind: &str, extra: serde_json::Value) -> Message {
+    let mut event = on_stack(7, kind, extra);
+    event.data["head_branch"] = json!("priory/1-a");
+    event
+}
+
+/// #7 was green, then conflicts. The worker changes nothing on it and sends a result.
+#[test]
+fn a_lower_pull_request_that_still_conflicts_is_never_green() {
+    let next = format!("81{}", "0".repeat(38));
+    let setup = stack_repaired(
+        "stack-still-conflicts",
+        on_seven(
+            "github.pull_request.conflicted",
+            json!({ "url": "u", "base_sha": TIP }),
+        ),
+    );
+    setup.publish(&on_seven(
+        "github.check_run.completed",
+        json!({ "name": "ci", "conclusion": "success", "github_id": 5, "pending": 0, "failing": 0 }),
+    ));
+    let mut green8 = on_stack(
+        8,
+        "github.check_run.completed",
+        json!({ "name": "ci", "conclusion": "success", "github_id": 6, "pending": 0, "failing": 0 }),
+    );
+    green8.data["head_sha"] = json!(next);
+    green8.data["head_branch"] = json!("priory/1");
+
+    setup.publish(&green8);
+
+    std::thread::sleep(Duration::from_millis(1500));
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let lower: Option<bool> = db
+        .query_row(
+            "SELECT green FROM waits WHERE daemon AND fired IS NULL AND withdrawn IS NULL
+             AND resource = 'github:owner/repo#7'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_ne!(lower, Some(true));
+    let desk = setup.priory(&["desk", "--json"]);
+    assert!(!String::from_utf8_lossy(&desk.stdout).contains("is green"));
+}
+
+/// The base moves three times while the worker is in its turn.
+#[test]
+fn a_moving_base_types_nothing_into_a_running_worker() {
+    let mut setup = Setup::new("conflict-running");
+    setup.calls(&[wait(on_pull_7("review"))]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.hold("hold-stop");
+    setup.publish(&reviewed());
+    setup.until("tasks", |rows| rows[0][4] == "running");
+
+    for base in ['b', 'c', 'd'] {
+        setup.publish(&conflicted_at(base));
+    }
+
+    setup.until("inbox", |rows| rows.len() == 5);
+    setup.release("hold-stop");
+    std::thread::sleep(Duration::from_secs(4));
+    let prompts: Vec<_> = setup
+        .rows("outbox")
+        .into_iter()
+        .filter(|row| row[4].contains("pull_request.conflicted"))
+        .collect();
+    assert!(prompts.is_empty(), "{prompts:?}");
+}
+
+/// The intake polled once cleanly just after the gate began, then its host went away.
+#[test]
+fn an_intake_that_stopped_polling_wakes_nobody() {
+    let setup = gated("conflict-dead-intake");
+    let at = (jiff::Timestamp::now() - jiff::SignedDuration::from_mins(115))
+        .strftime("%Y-%m-%dT%H:%M:%SZ");
+    setup.publish(
+        &Message::new(
+            "factory.intake.polled",
+            json!({ "host": "a", "sources": { "github": null }, "repos": { "owner/repo": null } }),
+        )
+        .subject("intake")
+        .time(at.to_string().parse().unwrap()),
+    );
+    stays_asleep_after(&setup, 2);
+
+    setup.age_gate_by(2, "-2 hours");
+
+    setup.until("asks", |rows| rows.len() == 1);
+    assert_eq!(open_asks(&setup)[0]["id"], "ci-timeout-1-2");
+    assert_eq!(woke_with(&setup, "wait 2 fired"), Vec::<String>::new());
 }

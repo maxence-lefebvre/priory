@@ -45,6 +45,7 @@ pub use webhook::Github;
 
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Mutex;
 use std::time::Duration;
 
 pub const OUTPUT: &str = "factory.intake";
@@ -663,7 +664,7 @@ pub fn run(
             &merges,
             &watching,
             &mut unchecked,
-            &mut merging,
+            &merging,
         );
         let mut fetched: Repos = polled
             .iter()
@@ -676,6 +677,13 @@ pub fn run(
         }
         // A publish error ends the intake: its restart recovers the source it left behind.
         let hooked = factory.github_webhook().is_some().then_some(&repos);
+        // Recorded once published, so news a failed poll lost is made again by the next one.
+        let news: Vec<_> = found
+            .iter()
+            .flat_map(|polled| &polled.events)
+            .filter(|event| OPTIONAL.contains(&event.kind))
+            .map(|event| (id(&event.name), event.kind, event.data.clone()))
+            .collect();
         let unread = publish_all(
             bus,
             &triggers,
@@ -685,6 +693,11 @@ pub fn run(
             &mut threads,
             hooked,
         )?;
+        for (id, kind, data) in news {
+            if published.contains(&id) {
+                merging.record(id, kind, &data);
+            }
+        }
         let github = failed.entry("github").or_default();
         github.extend(errors);
         github.extend(unread);
@@ -927,7 +940,7 @@ fn fetch<'a>(
     merges: &[Merge],
     watches: &[Watch],
     unchecked: &mut HashSet<String>,
-    merging: &mut mergeable::Merging,
+    merging: &mergeable::Merging,
 ) -> (Vec<Polled>, Vec<(&'a str, String)>) {
     let mut polled = Vec::new();
     let mut failed = Vec::new();
@@ -1023,7 +1036,9 @@ fn publish_all(
                 if !skips(&source.kind, &error) {
                     return Err(error);
                 }
-                eprintln!("priory intake: {error}; it goes on without it");
+                // Not published: once the role is fixed, a later poll publishes it.
+                published.remove(&source.id);
+                refused(&source.kind, &error);
                 continue;
             }
             stored = Some(position(&source.data, stream.1));
@@ -1422,7 +1437,7 @@ pub fn try_trigger(factory: &Factory, name: &str) -> Result<Tried, String> {
         &[],
         &BTreeSet::new(),
         &mut HashSet::new(),
-        &mut mergeable::Merging::default(),
+        &mergeable::Merging::default(),
     )?;
     let events = || polled.iter().flat_map(|polled| &polled.events);
     let viewer = viewer(events().map(|event| event.kind));
@@ -1554,6 +1569,22 @@ pub fn publish_error(kind: &str, error: &(dyn std::error::Error + 'static)) -> S
         );
     }
     format!("publish on {OUTPUT}: {error}")
+}
+
+/// The optional types a role refused, each named once per process.
+static REFUSED_TYPES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+
+/// Says once per type that the log's role refused `kind`, with `error`, and that the intake goes on.
+fn refused(kind: &str, error: &str) {
+    let Some(kind) = OPTIONAL.into_iter().find(|optional| *optional == kind) else {
+        return;
+    };
+    let mut said = REFUSED_TYPES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if said.insert(kind) {
+        eprintln!("priory intake: {error}; it goes on without {kind} events");
+    }
 }
 
 /// Whether the intake goes on past the failed publish of a `kind` message that `error` says: an

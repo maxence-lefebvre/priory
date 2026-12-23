@@ -273,7 +273,7 @@ types added since, such as `factory.intake.debounced`. Rerun it after each upgra
 an older version refuses a newer type, and the intake stops with an error that names this command.
 Rerun it before an upgrade that adds `github.pull_request.conflicted` and
 `github.pull_request.conflict_ended`. A role that refuses those two does not stop the intake: it
-goes on without them, prints a line that names this command for each one, and no gate wakes its
+goes on without them, prints a line that names this command once per type, and no gate wakes its
 worker on a conflict (see [pull-requests.md](../intake/pull-requests.md#merge-conflicts)).
 The processes that connect as the tables' owner, such as a hub's, need no change.
 

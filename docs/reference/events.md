@@ -442,7 +442,8 @@ and:
 
 ### `github.pull_request.conflicted`
 
-An open pull request whose `mergeable` GitHub reads as `CONFLICTING`, once per head and base tip.
+An open pull request whose `mergeable` GitHub reads as `CONFLICTING`: once when it starts to
+conflict, and again at a new head. A base that moves meanwhile publishes nothing more.
 See [pull-requests.md](../intake/pull-requests.md#merge-conflicts). The pull request fields, and:
 
 | Field | Type | Meaning |

@@ -49,7 +49,7 @@ pub(super) fn fetch_repo(
     merges: &[Merge],
     owned_closed: &BTreeSet<u64>,
     unchecked: &mut HashSet<String>,
-    merging: &mut Merging,
+    merging: &Merging,
 ) -> Result<Vec<Polled>, String> {
     let cursor = |kind| cursors.get(&(repo.to_string(), kind)).copied();
     let (events, events_top): (Vec<IssueEvent>, _) = pages(

@@ -142,7 +142,7 @@ fn merging(mergeable: &str, base: &str) -> serde_json::Value {
 }
 
 #[test]
-fn a_conflict_publishes_once_per_head_and_base_tip_and_unknown_publishes_nothing() {
+fn a_conflict_publishes_once_however_the_base_moves_and_unknown_publishes_nothing() {
     let setup = Setup::baseline("pr-conflicts");
     let poll = |mergeable: &str, base: &str| {
         setup.answer(&[(OPEN_PULLS, open_pulls(&[merging(mergeable, base)]))]);
@@ -153,6 +153,7 @@ fn a_conflict_publishes_once_per_head_and_base_tip_and_unknown_publishes_nothing
     assert_eq!(conflicts(&setup), []);
     poll("CONFLICTING", "b1");
     poll("CONFLICTING", "b1");
+    poll("CONFLICTING", "b1b");
     poll("UNKNOWN", "b2");
     poll("MERGEABLE", "b2");
     poll("CONFLICTING", "b3");
@@ -248,6 +249,35 @@ fn a_conflict_ends_once_when_the_pull_request_reads_mergeable_or_changes_its_bas
             (ended.clone(), json!("b2")),
             (conflicted, json!("b3")),
             (ended, json!("b4")),
+        ]
+    );
+}
+
+/// #43 conflicts on main, is retargeted away and back, and main has not moved.
+#[test]
+fn a_conflict_that_returns_at_the_same_head_and_tip_is_published_again() {
+    let setup = Setup::baseline("pr-conflict-returns");
+    let poll = |pull: serde_json::Value| {
+        setup.answer(&[(OPEN_PULLS, open_pulls(&[pull]))]);
+        succeeded(&setup.intake());
+    };
+    let mut away = merging("MERGEABLE", "r1");
+    away["baseRefName"] = json!("release");
+
+    poll(merging("CONFLICTING", "b1"));
+    poll(away);
+    poll(merging("CONFLICTING", "b1"));
+
+    let kinds: Vec<_> = merge_news(&setup)
+        .into_iter()
+        .map(|(kind, _)| kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "github.pull_request.conflicted",
+            "github.pull_request.conflict_ended",
+            "github.pull_request.conflicted",
         ]
     );
 }

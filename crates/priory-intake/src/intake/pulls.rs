@@ -276,7 +276,7 @@ pub(super) fn reviews_and_checks<'a>(
     repo: &str,
     pulls: impl Iterator<Item = &'a Pull>,
     cursor: impl Fn(&'static str) -> Option<u64>,
-    merging: &mut Merging,
+    merging: &Merging,
 ) -> (Vec<Observed>, Vec<Observed>) {
     let mut reviews = Vec::new();
     let mut checks = Vec::new();

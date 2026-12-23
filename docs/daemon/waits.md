@@ -430,17 +430,19 @@ records each wake in the `repairs` table. When the same head conflicts again, be
 pushed nothing or the base moved on, the gate ends and asks a person `ci-conflict-<task>-<wait>`,
 with `try again` and `stop`:
 
-`github:owner/repo#7 at abc0000 still conflicts with main, now at bbb0000. The worker was woken
-once to update this commit, and pushed none. What should the worker do?`
+`github:owner/repo#7 at abc0000 still conflicts with main, which was at bbb0000 when the conflict
+started. The worker was woken once to update this commit, and pushed none. What should the worker
+do?`
 
 The daemon records it as [`factory.loop.stopped`](../trace-schema.md#factoryloopstopped) with the
-reason `ci-conflict`. A base that moves every few minutes publishes a conflict per tip, and still
-wakes the worker at most once per commit it pushes.
+reason `ci-conflict`. The intake publishes a conflict when it starts or moves to a new head, not
+when the base moves on, and the worker is woken at most once per commit it pushes.
 
 Only a checks gate acts on a conflict. A task that subscribes to the pull request, or sleeps on a
-time wait or an ask, such as an open `ci-conflict` ask, is not woken by one. A daemon from before
-these events routes them as any event on the pull request: it wakes such a task once per event,
-so once per base tip while the pull request conflicts.
+time wait or an ask, such as an open `ci-conflict` ask, is not woken by one, and a worker in its
+turn is not typed one. A daemon from before
+these events routes them as any event on the pull request: it wakes such a task once per event.
+Upgrade the runners before the intake for that reason (see [upgrades.md](upgrades.md#limits)).
 
 When the intake publishes
 [`github.pull_request.conflict_ended`](../reference/events.md#githubpull_requestconflict_ended),
@@ -453,7 +455,9 @@ Other cases:
 - A stack wakes once: the wake ends the task's other gates, as any wake does. A lower pull
   request's gate has no pinned commit and is judged at its newest head. Right after the worker's
   repair, that head is still the conflicting one until the intake sees the push, so such a gate
-  skips a conflict it already woke the worker for and that came before the worker's result.
+  does not ask again about a conflict it already woke the worker for and that came before the
+  worker's result. It is not green either: a newer event on that pull request or `ci_timeout`
+  decides, so a worker that did not repair it never gets the report that the stack is green.
 - A red base is not a conflict. The [red base rule](#a-red-base-branch) and
   [`ci-fix-exhausted`](#a-fix-that-fails-the-same-way) judge only red checks, and a conflict
   decides before them.
@@ -569,9 +573,9 @@ every minute:
 | State at the gate's commit | Effect |
 | -------------------------- | ------ |
 | It conflicts with its base | wakes the agent, or asks once it was woken for this head (see [A pull request that conflicts with its base](#a-pull-request-that-conflicts-with-its-base)) |
-| No check ever ran, the intake polled the repository cleanly since the gate was stored, and the worker had no wake for that on this pull request | wakes the agent once: `wait 2 fired: no check ran on github:owner/repo#7 at abc0000 in 1h. Find out why, and as a first attempt: Update the branch onto main: ...`, with the same update rule as a conflict |
+| No check ever ran, the intake polled the repository cleanly since the gate was stored and within the last 15 minutes, and the worker had no wake for that on this pull request | wakes the agent once: `wait 2 fired: no check ran on github:owner/repo#7 at abc0000 in 1h. Find out why, and as a first attempt: Update the branch onto main: ...`, with the same update rule as a conflict |
 | No check ever ran, after that wake | asks `No check ran on github:owner/repo#7 at def0000 in 1h, and the worker already had one wake to find out why. What should the worker do?` |
-| Checks ran and some still run, or no clean poll of the repository came since the gate was stored | asks `The checks of github:owner/repo#7 at abc0000 are still pending after 1h. What should the worker do?` |
+| Checks ran and some still run, or no clean poll of the repository came since the gate was stored and within the last 15 minutes | asks `The checks of github:owner/repo#7 at abc0000 are still pending after 1h. What should the worker do?` |
 
 Checks that ran and stay pending ask with no wake, since a push would start a slow or stuck run
 again and fix nothing. During an intake outage no check is seen either, so the gate asks as before,
