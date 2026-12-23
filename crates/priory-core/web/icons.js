@@ -73,7 +73,7 @@ export const ICONS = {
 
 // Task and run states: role and icon (DESIGN.md, State tile).
 export const STATES = {
-  queued: ["muted", "circle-dashed"], held: ["hold", "pause"], ready: ["live", "circle-dot"],
+  queued: ["muted", "circle-dashed"], held: ["hold", "pause"], planned: ["hold", "pause"], ready: ["live", "circle-dot"],
   running: ["live", null], asleep: ["muted", "moon"], blocked: ["warn", "hand"], done: ["ok", "check"],
   failed: ["danger", "circle-x"], dropped: ["muted", "minus"], lost: ["warn", "unplug"],
   ask: ["wait", "ask"], answered: ["muted", "check"], withdrawn: ["muted", "minus"], prompt: ["warn", "hand"],

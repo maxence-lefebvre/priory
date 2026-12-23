@@ -102,7 +102,7 @@ pub(crate) fn title(db: &Connection, ask: i64) -> rusqlite::Result<Option<String
 }
 
 /// The rows `priory desk` prints: `desk`'s `items`, with each aggregate's row in place of its
-/// members, at its oldest member's place.
+/// members, and each chain of planned holds in place of its `held` rows, at its oldest one's place.
 pub fn desk_rows(desk: &Value) -> Value {
     let aggregates = desk["aggregates"].as_array().map_or(&[][..], Vec::as_slice);
     let of = |item: &Value| {
@@ -149,7 +149,7 @@ pub fn desk_rows(desk: &Value) -> Value {
                 aggregate["title"].as_str().unwrap_or_default(), members.join("; ")),
         }));
     }
-    Value::Array(printed)
+    Value::Array(crate::planned::desk_rows(desk, printed))
 }
 
 #[cfg(test)]

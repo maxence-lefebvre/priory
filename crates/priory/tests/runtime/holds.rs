@@ -185,7 +185,7 @@ fn a_hold_on_two_tasks_releases_only_after_both_end() {
     assert_eq!(held_as(&setup, "3")[0], "held");
     person(&setup, "cancel", &["2"]);
 
-    assert_eq!(with(&desk, 1, "held"), 1, "{desk:?}");
+    assert_eq!(with(&desk, 1, "planned"), 1, "{desk:?}");
 
     assert_eq!(
         reply,
