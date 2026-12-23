@@ -75,3 +75,13 @@ test("a dropped step reads dim and is neither done nor left to do", () => {
   assert.deepEqual(statusLook("dropped"), ["dim", "x"]);
   assert.equal(left({ ...RUNBOOK, total: 3, steps: [...STEPS, dropped] }), 1);
 });
+
+test("a runbook that belongs to no batch is addressed by its slug and says who opened it", (t) => {
+  const step = { position: 1, id: "s3f9a1c-1", kind: "operational", operation: "command", title: "Run the backfill", status: "to do", command: "make backfill", environment: "prod", gates: [], entries: [], pull_requests: [] };
+  const opened = { runbook: { key: "runbook:invoice-review", title: "Review the invoice API", issue: "linear:ENG-412", by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 1, updated: "2026-11-21T08:00:00Z", steps: [step] };
+  const html = draw(t, [RUNBOOK, opened], "/runbooks/invoice-review");
+  assert.match(html, /<a role="tab" href="\/runbooks\/4" aria-selected="false">Daily quotas/);
+  assert.match(html, /<a role="tab" href="\/runbooks\/invoice-review" aria-selected="true">Review the invoice API<span class="num">1 to do<\/span><\/a>/);
+  assert.match(html, /<h2>Review the invoice API <span class="mono">runbook:invoice-review<\/span><\/h2><p class="meta">0 of 1 done, updated <time[^]*?<\/time>\. Opened by ana\. <span class="mono">linear:ENG-412<\/span><\/p>/);
+  assert.match(html, /Run the backfill/);
+});

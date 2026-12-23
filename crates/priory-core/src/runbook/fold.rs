@@ -4,7 +4,8 @@
 use herdr_bus::Message;
 use priory_factory::factory::Factory;
 use priory_intake::intake::{
-    RUNBOOK_DONE, RUNBOOK_GATE, RUNBOOK_NOTE, RUNBOOK_ORDER, RUNBOOK_STEP,
+    RUNBOOK_CLOSED, RUNBOOK_DONE, RUNBOOK_GATE, RUNBOOK_NOTE, RUNBOOK_OPENED, RUNBOOK_ORDER,
+    RUNBOOK_STEP,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value;
@@ -16,17 +17,20 @@ pub const KINDS: [&str; 6] = ["command", "apply", "migration", "flag", "deploy",
 /// What a gate holds of the step that waits: its start, or its merge.
 pub const MOMENTS: [&str; 2] = ["start", "merge"];
 const LONGEST_ORDER: usize = 500;
-const TYPES: [&str; 5] = [
+const TYPES: [&str; 7] = [
     RUNBOOK_STEP,
     RUNBOOK_GATE,
     RUNBOOK_DONE,
     RUNBOOK_NOTE,
     RUNBOOK_ORDER,
+    RUNBOOK_OPENED,
+    RUNBOOK_CLOSED,
 ];
 
 /// One runbook message, read.
 #[derive(Debug, PartialEq)]
 pub(super) struct Said {
+    /// The runbook's key: a batch's key, or a standalone runbook's `runbook:<slug>`.
     pub batch: String,
     pub by: String,
     pub write: Write,
@@ -64,6 +68,16 @@ pub(super) enum Write {
         text: Option<String>,
     },
     Order(Vec<String>),
+    /// Opens a standalone runbook with its first steps, or reopens it with the steps it had.
+    Open {
+        title: String,
+        issue: Option<String>,
+        task: Option<String>,
+        steps: Vec<(String, Step)>,
+    },
+    Close {
+        reason: Option<String>,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -91,6 +105,18 @@ pub fn batch_key(key: &str) -> bool {
             .is_some_and(|rest| !rest.is_empty())
 }
 
+/// Whether `key` names a runbook that no batch owns: `runbook:` and a slug of lowercase letters,
+/// digits and hyphens that starts with a letter, at most 64 bytes.
+pub fn runbook_key(key: &str) -> bool {
+    key.strip_prefix("runbook:").is_some_and(|slug| {
+        slug.len() <= 64
+            && slug.starts_with(|char: char| char.is_ascii_lowercase())
+            && slug
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    })
+}
+
 /// Whether `id` can name a step or a note: up to 64 visible characters.
 pub fn step_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|char| char.is_ascii_graphic())
@@ -103,11 +129,20 @@ pub(super) fn minted(prefix: &str, message: Uuid) -> String {
     format!("{prefix}{}", &hex[hex.len() - 6..])
 }
 
-/// Whether `id` is shaped as an operational step's id. Any other id names a stack step, whose
-/// entries only the machine holding the batch knows.
+/// Whether `id` is shaped as an operational step's id: `s` and 6 hex digits, then for a step an
+/// `opened` brought, `-` and its place. Any other id names a stack step, whose entries only the
+/// machine holding the batch knows.
 fn operational_id(id: &str) -> bool {
-    id.strip_prefix('s')
-        .is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    let Some(rest) = id.strip_prefix('s') else {
+        return false;
+    };
+    let (hex, place) = rest.split_once('-').unwrap_or((rest, "1"));
+    hex.len() == 6
+        && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && !place.is_empty()
+        && !place.starts_with('0')
+        && place.len() <= 3
+        && place.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// Reads runbook message `message`. Anyone can publish on the log, so a malformed one is refused, as is
@@ -124,15 +159,7 @@ pub(super) fn parse(
         Value::String(runner) => return Err(format!("runner {runner} has no runner file")),
         _ => return Err("runner must be a string".to_owned()),
     }
-    let text = |field: &str, longest: usize| -> Result<Option<String>, String> {
-        match &data[field] {
-            Value::Null => Ok(None),
-            Value::String(text) if !text.trim().is_empty() && text.len() <= longest => {
-                Ok(Some(text.clone()))
-            }
-            _ => Err(format!("{field} must be text of at most {longest} bytes")),
-        }
-    };
+    let text = |field: &str, longest: usize| text_in(data, field, longest);
     let id = |field: &str| id_in(data, field);
     let remove = match data["remove"] {
         Value::Bool(remove) => remove,
@@ -140,26 +167,19 @@ pub(super) fn parse(
         _ => return Err("remove must be a boolean".to_owned()),
     };
     let named = |field: &str| !data[field].is_null();
-    let batch = data["batch"]
-        .as_str()
-        .filter(|key| batch_key(key))
-        .ok_or("no well-formed batch")?
-        .to_owned();
+    let standalone = [RUNBOOK_OPENED, RUNBOOK_CLOSED].contains(&kind);
+    let batch = match (&data["batch"], &data["runbook"]) {
+        (Value::String(_), _) if standalone => {
+            return Err(format!("{kind} names a runbook, never a batch"));
+        }
+        (Value::String(key), Value::Null) if batch_key(key) => key.clone(),
+        (Value::Null, Value::String(key)) if runbook_key(key) => key.clone(),
+        _ => return Err("no well-formed batch or runbook".to_owned()),
+    };
     let by = text("by", 100)?.ok_or("no by")?;
     let write = match kind {
         RUNBOOK_STEP => {
-            let step = || -> Result<Step, String> {
-                Ok(Step {
-                    kind: data["kind"]
-                        .as_str()
-                        .filter(|kind| KINDS.contains(kind))
-                        .ok_or_else(|| format!("kind must be one of {}", KINDS.join(", ")))?
-                        .to_owned(),
-                    title: text("title", 200)?.ok_or("a step needs a title")?,
-                    environment: text("environment", 32)?,
-                    command: text("command", 4000)?,
-                })
-            };
+            let step = || step_in(data);
             match (named("step"), remove) {
                 (false, false) => {
                     let place = match data.get("after") {
@@ -235,9 +255,54 @@ pub(super) fn parse(
             }
             Write::Order(ids)
         }
+        RUNBOOK_OPENED => {
+            let steps = match &data["steps"] {
+                Value::Null => Vec::new(),
+                Value::Array(steps) if steps.len() <= LONGEST_ORDER => steps.clone(),
+                _ => return Err(format!("steps must be a list of at most {LONGEST_ORDER}")),
+            };
+            let first = minted("s", message);
+            Write::Open {
+                title: text("title", 200)?.ok_or("a runbook needs a title")?,
+                issue: text("issue", 200)?,
+                task: text("task", 200)?,
+                steps: steps
+                    .iter()
+                    .enumerate()
+                    .map(|(at, step)| Ok((format!("{first}-{}", at + 1), step_in(step)?)))
+                    .collect::<Result<_, String>>()?,
+            }
+        }
+        RUNBOOK_CLOSED => Write::Close {
+            reason: text("reason", 4000)?,
+        },
         _ => return Err(format!("{kind} is no runbook message")),
     };
     Ok(Said { batch, by, write })
+}
+
+fn text_in(data: &Value, field: &str, longest: usize) -> Result<Option<String>, String> {
+    match &data[field] {
+        Value::Null => Ok(None),
+        Value::String(text) if !text.trim().is_empty() && text.len() <= longest => {
+            Ok(Some(text.clone()))
+        }
+        _ => Err(format!("{field} must be text of at most {longest} bytes")),
+    }
+}
+
+/// The operational step `data` describes, as a step write or an `opened` carries it.
+fn step_in(data: &Value) -> Result<Step, String> {
+    Ok(Step {
+        kind: data["kind"]
+            .as_str()
+            .filter(|kind| KINDS.contains(kind))
+            .ok_or_else(|| format!("kind must be one of {}", KINDS.join(", ")))?
+            .to_owned(),
+        title: text_in(data, "title", 200)?.ok_or("a step needs a title")?,
+        environment: text_in(data, "environment", 32)?,
+        command: text_in(data, "command", 4000)?,
+    })
 }
 
 fn id_in(data: &Value, field: &str) -> Result<String, String> {
@@ -274,8 +339,9 @@ fn fold(tx: &Transaction, factory: &Factory, message: &Message) -> rusqlite::Res
 }
 
 /// On a daemon's start: applies every runbook message a build before runbooks recorded as
-/// `ignored` here, in log order, and notes its outcome, so a second start finds none left. This
-/// build folds every runbook message it reads, so each `ignored` one is an older build's.
+/// `ignored` here, and each write to a standalone runbook a build before those refused, in log
+/// order, and notes its outcome, so a second start finds none left. This build folds every runbook
+/// message it reads, so each `ignored` one is an older build's.
 pub(crate) fn replay(db: &mut Connection, factory: &Factory) -> rusqlite::Result<()> {
     let tx = db.transaction()?;
     replay_in(&tx, factory)?;
@@ -283,10 +349,19 @@ pub(crate) fn replay(db: &mut Connection, factory: &Factory) -> rusqlite::Result
 }
 
 pub(crate) fn replay_in(tx: &Transaction, factory: &Factory) -> rusqlite::Result<()> {
+    // A build before standalone runbooks refused each write to one: the migration noted how far.
+    tx.execute(
+        "UPDATE inbox SET outcome = 'ignored'
+         WHERE outcome = 'refused' AND seq <= (SELECT until FROM runbook_backfill)
+           AND type LIKE 'priory.runbook.%'
+           AND CASE WHEN json_valid(data) THEN json_extract(data, '$.runbook') END IS NOT NULL",
+        [],
+    )?;
+    tx.execute("DELETE FROM runbook_backfill", [])?;
     let ignored = tx
         .prepare(
             "SELECT seq, id, type, time, data FROM inbox
-             WHERE outcome = 'ignored' AND type IN (?1, ?2, ?3, ?4, ?5) ORDER BY seq",
+             WHERE outcome = 'ignored' AND type IN (?1, ?2, ?3, ?4, ?5, ?6, ?7) ORDER BY seq",
         )?
         .query_map(TYPES, |row| {
             Ok((
@@ -315,10 +390,13 @@ pub(crate) fn replay_in(tx: &Transaction, factory: &Factory) -> rusqlite::Result
     Ok(())
 }
 
-/// Applies `said`, written at `time`. False when it names a step, gate or note that does not exist,
-/// or a gate that would make a loop.
+/// Applies `said`, written at `time`. False when it names a standalone runbook that is not open,
+/// a step, gate or note that does not exist, or a gate that would make a loop.
 fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
     let batch = &said.batch;
+    if !matches!(said.write, Write::Open { .. }) && runbook_key(batch) && !open(tx, batch)? {
+        return Ok(false);
+    }
     match &said.write {
         Write::Remove { id } => {
             let removed = tx.execute(
@@ -434,8 +512,64 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
             return Ok(added == 1);
         }
         Write::Order(steps) => set_order(tx, batch, steps)?,
+        Write::Open {
+            title,
+            issue,
+            task,
+            steps,
+        } => {
+            let reopened = tx.execute(
+                "UPDATE runbooks SET title = ?2, closed = NULL, closed_by = NULL, reason = NULL
+                 WHERE key = ?1",
+                params![batch, title],
+            )?;
+            if reopened == 1 {
+                return Ok(true);
+            }
+            tx.execute(
+                "INSERT INTO runbooks (key, title, issue, task, by, opened)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![batch, title, issue, task, said.by, time],
+            )?;
+            for (id, step) in steps {
+                tx.execute(
+                    "INSERT INTO runbook_steps (batch, id, kind, title, environment, command, by, written)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![
+                        batch,
+                        id,
+                        step.kind,
+                        step.title,
+                        step.environment,
+                        step.command,
+                        said.by,
+                        time
+                    ],
+                )?;
+            }
+            let ids: Vec<String> = steps.iter().map(|(id, _)| id.clone()).collect();
+            set_order(tx, batch, &ids)?;
+        }
+        Write::Close { reason } => {
+            tx.execute(
+                "UPDATE runbooks SET closed = ?2, closed_by = ?3, reason = ?4 WHERE key = ?1",
+                params![batch, time, said.by, reason],
+            )?;
+        }
     }
     Ok(true)
+}
+
+/// Whether standalone runbook `key` is open here.
+fn open(tx: &Transaction, key: &str) -> rusqlite::Result<bool> {
+    Ok(tx
+        .query_row(
+            "SELECT 1 FROM runbooks WHERE key = ?1 AND closed IS NULL",
+            [key],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
 }
 
 /// Puts new step `id` at `place` in `order`. A step placed after a stack step the order lacks goes
@@ -527,14 +661,14 @@ mod tests {
             Just(Value::Null),
             any::<bool>().prop_map(Value::from),
             any::<i64>().prop_map(Value::from),
-            "(batch:1|s[0-9]|e[0-9]|start|merge|migration|a|b| |[a-z: #/-]{0,10})"
+            "(batch:1|runbook:a|s[0-9]|sa00001-2|e[0-9]|start|merge|migration|a|b| |[a-z: #/-]{0,10})"
                 .prop_map(Value::from),
         ];
         leaf.prop_recursive(3, 32, 6, |inner| {
             prop_oneof![
                 proptest::collection::vec(inner.clone(), 0..4).prop_map(Value::from),
                 proptest::collection::btree_map(
-                    "(batch|by|runner|step|after|kind|title|environment|command|moment|remove|version|note|text|steps)",
+                    "(batch|runbook|by|runner|step|after|kind|title|environment|command|moment|remove|version|note|text|steps|issue|task|reason)",
                     inner,
                     0..8
                 )
@@ -549,7 +683,7 @@ mod tests {
         #[test]
         fn a_runbook_message_of_any_shape_is_read_or_refused_without_panicking(data in value()) {
             let known = |runner: &str| runner == "a";
-            for kind in [RUNBOOK_STEP, RUNBOOK_GATE, RUNBOOK_DONE, RUNBOOK_NOTE, RUNBOOK_ORDER] {
+            for kind in TYPES {
                 let _ = parse(kind, &data, Uuid::now_v7(), &known);
             }
         }

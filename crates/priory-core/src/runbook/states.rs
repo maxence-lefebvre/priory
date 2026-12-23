@@ -1,4 +1,5 @@
-//! The runbook fold on whole states: an older build's ignored messages, and ids that never collide.
+//! The runbook fold on whole states: an older build's ignored messages, ids that never collide, and
+//! runbooks that belong to no batch.
 
 use super::fold::{self, minted};
 use crate::trace::Trace;
@@ -110,6 +111,8 @@ fn tables(db: &Connection) -> Vec<String> {
          ORDER BY batch, step, after",
         "SELECT json_array(batch, id, text, by, written) FROM runbook_notes ORDER BY batch, id",
         "SELECT json_array(batch, steps) FROM runbook_orders ORDER BY batch",
+        "SELECT json_array(key, title, issue, task, by, opened, closed, closed_by, reason)
+         FROM runbooks ORDER BY key",
         "SELECT json_array(id, outcome) FROM inbox WHERE type LIKE 'priory.runbook.%' ORDER BY seq",
     ]
     .iter()
@@ -252,4 +255,165 @@ fn a_gate_on_a_removed_step_and_an_add_whose_id_exists_are_refused() {
         kept,
         ("Apply the quota table".to_owned(), Some("ana".to_owned()))
     );
+}
+
+const RUNBOOK: &str = "runbook:invoice-review";
+
+/// A message by ana on the standalone runbook `RUNBOOK`, from runner `a`.
+fn on_runbook(kind: &str, mut data: Value) -> Message {
+    data["runbook"] = json!(RUNBOOK);
+    data["by"] = json!("ana");
+    data["runner"] = json!("a");
+    Message::new(kind, data).subject(RUNBOOK)
+}
+
+/// A standalone runbook opened with two steps, then a third added, the first done, and a close.
+fn standalone() -> Vec<Message> {
+    let opened = on_runbook(
+        "priory.runbook.opened",
+        json!({ "title": "Review the invoice API", "issue": "linear:ENG-412",
+                "steps": [step("Run the backfill"), step("Turn the flag on")] }),
+    );
+    let first = format!("{}-1", minted("s", opened.id));
+    vec![
+        opened,
+        on_runbook("priory.runbook.step", step("Watch the error rate")),
+        on_runbook("priory.runbook.done", json!({ "step": first })),
+        on_runbook("priory.runbook.closed", json!({ "reason": "shipped" })),
+    ]
+}
+
+fn ids(db: &Connection) -> Vec<String> {
+    crate::runbook::show(db, RUNBOOK).unwrap()["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_standalone_runbook_folds_to_the_same_steps_and_ids_on_a_runner_and_a_view_only_machine() {
+    let folder = Folder::new();
+    let log = standalone();
+    let open = &log[..3];
+    let on_runner = runner(&folder, open);
+    let on_view = view_only(&folder, open);
+
+    assert_eq!(outcomes(&on_runner), ["noted", "noted", "noted"]);
+    assert_eq!(tables(&on_runner), tables(&on_view));
+    let opened = minted("s", log[0].id);
+    let expected = [
+        format!("{opened}-1"),
+        format!("{opened}-2"),
+        minted("s", log[1].id),
+    ];
+    assert_eq!(ids(&on_view), expected);
+    let listed = crate::runbook::list(&on_view).unwrap();
+    assert_eq!(
+        (
+            &listed["runbooks"][0]["runbook"]["key"],
+            &listed["runbooks"][0]["runbook"]["issue"],
+            &listed["runbooks"][0]["done"],
+            &listed["runbooks"][0]["total"],
+        ),
+        (
+            &json!(RUNBOOK),
+            &json!("linear:ENG-412"),
+            &json!(1),
+            &json!(3)
+        )
+    );
+
+    let closed = view_only(&folder, &log);
+    assert_eq!(
+        crate::runbook::list(&closed).unwrap()["runbooks"],
+        json!([])
+    );
+    assert_eq!(
+        crate::runbook::show(&closed, RUNBOOK).unwrap()["runbook"]["reason"],
+        "shipped"
+    );
+}
+
+#[test]
+fn a_batch_keyed_open_and_writes_to_a_closed_or_unknown_runbook_are_refused_and_a_reopen_keeps_steps()
+ {
+    let folder = Folder::new();
+    let mut log = vec![
+        said("priory.runbook.opened", json!({ "title": "A batch's" })),
+        on_runbook("priory.runbook.step", step("Too early")),
+    ];
+    log.extend(standalone());
+    log.push(on_runbook("priory.runbook.step", step("Too late")));
+    log.push(on_runbook("priory.runbook.closed", json!({})));
+    log.push(on_runbook(
+        "priory.runbook.opened",
+        json!({ "title": "Review it again", "steps": [step("Ignored on a reopen")] }),
+    ));
+    log.push(on_runbook("priory.runbook.step", step("After the reopen")));
+    let db = runner(&folder, &log);
+
+    assert_eq!(
+        outcomes(&db),
+        [
+            "refused", "refused", "noted", "noted", "noted", "noted", "refused", "refused",
+            "noted", "noted"
+        ]
+    );
+    let shown = crate::runbook::show(&db, RUNBOOK).unwrap();
+    let titles: Vec<&str> = shown["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            "Run the backfill",
+            "Turn the flag on",
+            "Watch the error rate",
+            "After the reopen"
+        ]
+    );
+    assert_eq!(
+        (&shown["runbook"]["title"], &shown["runbook"]["closed"]),
+        (&json!("Review it again"), &Value::Null)
+    );
+}
+
+#[test]
+fn a_state_whose_older_build_ignored_the_open_and_refused_the_writes_matches_after_its_first_start()
+{
+    let folder = Folder::new();
+    let log = standalone();
+    let current = runner(&folder, &log[..3]);
+    let mut upgraded = runner(&folder, &log[..3]);
+    let mut viewer = view_only(&folder, &log[..3]);
+    for db in [&upgraded, &viewer] {
+        db.execute_batch(
+            "UPDATE inbox SET outcome = 'ignored' WHERE type = 'priory.runbook.opened';
+             UPDATE inbox SET outcome = 'refused' WHERE type IN ('priory.runbook.step', 'priory.runbook.done');
+             DELETE FROM runbooks; DELETE FROM runbook_steps; DELETE FROM runbook_orders;
+             DELETE FROM runbook_backfill;
+             INSERT INTO runbook_backfill (until) SELECT max(seq) FROM inbox;",
+        )
+        .unwrap();
+    }
+
+    fold::replay(&mut upgraded, &folder.factory).unwrap();
+    crate::runners::replay_ignored(&mut viewer, "v", &folder.factory).unwrap();
+
+    assert_eq!(tables(&upgraded), tables(&current));
+    assert_eq!(ids(&viewer), ids(&current));
+    // A second start replays nothing: a write refused after the first stays refused.
+    upgraded
+        .execute(
+            "UPDATE inbox SET outcome = 'refused' WHERE type = 'priory.runbook.done'",
+            [],
+        )
+        .unwrap();
+    fold::replay(&mut upgraded, &folder.factory).unwrap();
+    assert_eq!(outcomes(&upgraded), ["noted", "noted", "refused"]);
 }

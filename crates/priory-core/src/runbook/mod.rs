@@ -1,6 +1,7 @@
-//! Runbooks: what is left to ship each going batch. Stack steps are read on each request from its
-//! entries and their pull requests; operational steps, gates and notes come from the log
-//! (docs/design/cockpit-patterns.md).
+//! Runbooks: what is left to ship each going batch, and the runbooks that belong to no batch. Stack
+//! steps are read on each request from its entries and their pull requests; operational steps,
+//! gates and notes come from the log (docs/design/cockpit-patterns.md,
+//! docs/design/standalone-runbooks.md).
 
 pub mod fold;
 #[cfg(test)]
@@ -11,7 +12,8 @@ use crate::{batch, listing, stack};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
-/// Every going batch's runbook, oldest batch first, as `GET /api/runbooks` serves it.
+/// Every going batch's runbook and every open standalone runbook, in the order they started, as
+/// `GET /api/runbooks` serves them.
 pub fn list(db: &Connection) -> rusqlite::Result<Value> {
     let ids: Vec<i64> = db
         .prepare("SELECT id FROM batches WHERE went IS NOT NULL ORDER BY id")?
@@ -21,10 +23,54 @@ pub fn list(db: &Connection) -> rusqlite::Result<Value> {
     for id in ids {
         let shown = batch::one(db, id, true)?;
         if shown["state"] == "going" {
-            runbooks.push(runbook(db, &shown)?);
+            let went = shown["went"].as_str().unwrap_or_default().to_owned();
+            runbooks.push((went, runbook(db, &shown)?));
         }
     }
+    let keys: Vec<(String, String)> = db
+        .prepare("SELECT opened, key FROM runbooks WHERE closed IS NULL ORDER BY opened, key")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (opened, key) in keys {
+        runbooks.extend(standalone(db, &key)?.map(|shown| (opened, shown)));
+    }
+    runbooks.sort_by(|(one, _), (other, _)| one.cmp(other));
+    let runbooks: Vec<Value> = runbooks.into_iter().map(|(_, shown)| shown).collect();
     Ok(json!({ "runbooks": runbooks }))
+}
+
+/// Standalone runbook `key`, open or closed, or none when this machine never read it opened.
+fn standalone(db: &Connection, key: &str) -> rusqlite::Result<Option<Value>> {
+    let Some(head) = db
+        .query_row(
+            "SELECT json_object('key', key, 'title', title, 'issue', issue, 'task', task, 'by', by,
+               'opened', opened, 'closed', closed, 'closed_by', closed_by, 'reason', reason)
+             FROM runbooks WHERE key = ?1",
+            [key],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let head: Value = serde_json::from_str(&head).expect("SQLite writes JSON");
+    let steps = ordered(db, key, Vec::new())?;
+    let updated: Option<String> = db.query_row(
+        "SELECT max(time) FROM (
+           SELECT written AS time FROM runbook_steps WHERE batch = ?1
+           UNION ALL SELECT done_at FROM runbook_steps WHERE batch = ?1
+           UNION ALL SELECT written FROM runbook_notes WHERE batch = ?1)",
+        [key],
+        |row| row.get(0),
+    )?;
+    Ok(Some(json!({
+        "runbook": head,
+        "done": done(&steps),
+        "total": steps.len(),
+        "updated": updated.or_else(|| head["opened"].as_str().map(str::to_owned)),
+        "steps": steps,
+        "notes": notes(db, key)?,
+    })))
 }
 
 /// The runbook of batch `shown`, as `batch::one` shows it with its entries.
@@ -58,9 +104,13 @@ fn runbook(db: &Connection, shown: &Value) -> rusqlite::Result<Value> {
     }))
 }
 
-/// Batch `key`'s runbook as `priory runbook show` prints it: the whole runbook when this machine
-/// holds the batch, else the operational steps, gates and notes the log carried here.
+/// Runbook `key` as `priory runbook show` prints it. A batch's is whole when this machine holds the
+/// batch, else the operational steps, gates and notes the log carried here. A standalone runbook
+/// this machine never read opened is null.
 pub fn show(db: &Connection, key: &str) -> rusqlite::Result<Value> {
+    if fold::runbook_key(key) {
+        return Ok(standalone(db, key)?.unwrap_or(Value::Null));
+    }
     let id: Option<i64> = db
         .query_row("SELECT id FROM batches WHERE key = ?1", [key], |row| {
             row.get(0)

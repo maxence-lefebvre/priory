@@ -1,5 +1,6 @@
-//! `priory runbook`: shows a batch's runbook, and publishes a person's writes to its operational
-//! steps, gates, notes and order on the log.
+//! `priory runbook`: shows a runbook, a batch's or one that belongs to no batch, and publishes a
+//! person's writes to it on the log: its operational steps, gates, notes and order, and a standalone
+//! runbook's opening and closing.
 
 use priory_core::runbook::write::{Fields, Move, Runbook};
 use priory_core::{listing, state};
@@ -9,8 +10,11 @@ use std::collections::BTreeMap;
 use std::process::ExitCode;
 
 /// The flags each verb takes a value after.
-const VALUED: [&str; 8] = [
+const VALUED: [&str; 11] = [
     "--title",
+    "--key",
+    "--issue",
+    "--reason",
     "--kind",
     "--env",
     "--command",
@@ -62,6 +66,8 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
         "gate" => &["--after", "--merge", "--remove", "--by"],
         "done" => &["--version", "--by"],
         "note" => &["--remove", "--by"],
+        "new" => &["--title", "--key", "--issue", "--by"],
+        "close" => &["--reason", "--by"],
         _ => return super::usage(),
     };
     if flags
@@ -77,14 +83,20 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
         };
         return show(batch, !switches.is_empty());
     }
-    // After the factory's folder, each write names the batch and, but for add, a step, note or text.
-    let need = if verb == "add" { 1 } else { 2 };
-    let (dir, batch, item) = match positional.len() {
-        n if n == need => (None, positional[0], positional.get(1)),
-        n if n == need + 1 => (Some(positional[0]), positional[1], positional.get(2)),
+    // After the factory's folder, each write names the runbook and, but for add and close, a step,
+    // note or text. new names no runbook: it makes one.
+    let need = match verb.as_str() {
+        "new" => 0,
+        "add" | "close" => 1,
+        _ => 2,
+    };
+    let (dir, named) = match positional.len().checked_sub(need) {
+        Some(0) => (None, &positional[..]),
+        Some(1) => (Some(positional[0]), &positional[1..]),
         _ => return super::usage(),
     };
-    let item = item.copied().unwrap_or_default();
+    let batch = named.first().copied().unwrap_or_default();
+    let item = named.get(1).copied().unwrap_or_default();
     let Some(factory) = super::load(&factory::folder(dir)) else {
         return ExitCode::FAILURE;
     };
@@ -96,6 +108,18 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
     });
     let switch = |name: &str| switches.contains(&name);
     let done = state::read_only().and_then(|db| {
+        if verb == "new" {
+            let title = flags.get("--title").ok_or_else(|| usage_of("new"))?;
+            let key = priory_core::runbook::write::open(
+                &factory,
+                &db,
+                &by,
+                title,
+                flags.get("--key").map(String::as_str),
+                flags.get("--issue").map(String::as_str),
+            )?;
+            return Ok(key);
+        }
         let runbook = Runbook::of(&factory, &db, batch, &by)?;
         let fields = Fields {
             kind: flags.get("--kind").cloned(),
@@ -136,6 +160,7 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
             "done" => runbook.done(item, flags.get("--version").map(String::as_str)),
             "note" if switch("--remove") => runbook.unnote(item),
             "note" => runbook.note(item),
+            "close" => runbook.close(flags.get("--reason").map(String::as_str)),
             _ => Err(usage_of(verb)),
         }
     });
@@ -146,10 +171,18 @@ fn usage_of(verb: &str) -> String {
     format!("see `priory help runbook` for how to write `priory runbook {verb}`")
 }
 
-/// `priory runbook show BATCH [--json]`: the runbook's steps in order, one row each.
+/// `priory runbook show RUNBOOK [--json]`: the runbook's steps in order, one row each.
 fn show(batch: &str, json: bool) -> ExitCode {
     let shown = state::read_only().and_then(|db| {
         let key = priory_core::runbook::write::key(&db, batch)?;
+        let standalone = priory_core::runbook::fold::runbook_key(&key);
+        if standalone {
+            let shown = priory_core::runbook::show(&db, &key).map_err(|error| error.to_string())?;
+            if shown.is_null() {
+                return Err(format!("there is no runbook {key} here"));
+            }
+            return Ok(shown);
+        }
         if let Some(held) =
             priory_core::runbook::unmatched(&db, &key).map_err(|error| error.to_string())?
         {

@@ -318,3 +318,27 @@ INSERT INTO step_tokens (task, time, input, output, cache_read, cache_write)
     AND NOT EXISTS (SELECT 1 FROM step_tokens WHERE step_tokens.task = tasks.id);
 PRAGMA user_version = 214;
 ";
+
+// Each runbook that belongs to no batch, keyed `runbook:<slug>`. Its steps, gates, notes and order
+// sit in the `runbook_*` tables under that key. A release before it refused writes to such a key:
+// the first start replays the ones up to `until`, then drops the row.
+pub(super) const SCHEMA_215: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS runbooks (
+  key       TEXT PRIMARY KEY,
+  title     TEXT NOT NULL,
+  issue     TEXT,
+  task      TEXT,
+  by        TEXT NOT NULL,
+  opened    TEXT NOT NULL,
+  closed    TEXT,
+  closed_by TEXT,
+  reason    TEXT
+);
+CREATE TABLE IF NOT EXISTS runbook_backfill (until INTEGER NOT NULL);
+INSERT INTO runbook_backfill (until) SELECT coalesce(max(seq), 0) FROM inbox
+WHERE NOT EXISTS (SELECT 1 FROM runbook_backfill);
+",
+    bumps!("runbooks"),
+    "PRAGMA user_version = 215;
+"
+);

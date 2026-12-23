@@ -254,3 +254,99 @@ fn a_runbook_shows_a_dropped_step_apart_from_merged_ones_and_leaves_out_an_ended
         (&json!(1), &json!(3))
     );
 }
+
+#[test]
+fn the_runbooks_endpoint_lists_an_open_standalone_runbook_after_the_batch_that_went_before_it() {
+    let mut setup = Setup::new("runbooks-standalone", SERVE);
+    setup.seed();
+    let factory = setup.factory();
+    succeeded(&setup.priory(&[
+        "request",
+        &factory,
+        "--repo",
+        "owner/repo",
+        "--workflow",
+        "implement",
+        "--key",
+        "plan-1",
+        "Plan the quotas",
+    ]));
+    succeeded(&setup.priory(&["daemon", &factory, "--once"]));
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute_batch(STACK).unwrap();
+    let runbook = |args: &[&str]| {
+        let mut all = vec!["runbook", args[0], &factory];
+        all.extend_from_slice(&args[1..]);
+        all.extend(["--by", "ana"]);
+        let said = setup.priory(&all);
+        succeeded(&said);
+        succeeded(&setup.priory(&["daemon", &factory, "--once"]));
+        String::from_utf8_lossy(&said.stdout).trim().to_owned()
+    };
+
+    let first = runbook(&[
+        "new",
+        "--title",
+        "Review the invoice API",
+        "--issue",
+        "github:owner/repo#90",
+    ]);
+    let second = runbook(&["new", "--title", "Review the invoice API"]);
+    runbook(&[
+        "add",
+        &first,
+        "--title",
+        "Run the backfill",
+        "--command",
+        "make backfill",
+    ]);
+    runbook(&[
+        "close",
+        "review-the-invoice-api-2",
+        "--reason",
+        "a duplicate",
+    ]);
+    let address = setup.start(&["serve", &setup.factory()]);
+    let read = api(&address, "/api/runbooks");
+
+    assert_eq!(
+        (first.as_str(), second.as_str()),
+        (
+            "runbook:review-the-invoice-api",
+            "runbook:review-the-invoice-api-2"
+        )
+    );
+    let listed = read["runbooks"].as_array().unwrap();
+    assert_eq!(listed.len(), 2, "{read}");
+    assert_eq!(listed[0]["batch"]["key"], "batch:1");
+    let standalone = &listed[1];
+    let head = &standalone["runbook"];
+    assert_eq!(
+        [
+            &head["key"],
+            &head["title"],
+            &head["issue"],
+            &head["by"],
+            &head["closed"]
+        ],
+        [
+            &json!(first),
+            &json!("Review the invoice API"),
+            &json!("github:owner/repo#90"),
+            &json!("ana"),
+            &Value::Null
+        ]
+    );
+    assert_eq!(
+        (
+            &standalone["total"],
+            &standalone["steps"][0]["title"],
+            &standalone["steps"][0]["command"]
+        ),
+        (
+            &json!(1),
+            &json!("Run the backfill"),
+            &json!("make backfill")
+        )
+    );
+}

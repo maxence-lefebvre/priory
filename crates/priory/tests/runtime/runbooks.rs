@@ -220,3 +220,73 @@ fn a_runbook_message_from_a_runner_without_a_runner_file_is_refused() {
     let steps = b.until_steps(|steps| !steps.is_empty());
     assert_eq!(summary(&steps), [(kept, "to do".into(), vec![])]);
 }
+
+#[test]
+fn a_runbook_opened_on_a_runner_shows_on_a_view_only_machine_with_the_same_step_ids() {
+    const KEY: &str = "runbook:review-the-invoice-api";
+    let mut a = runner("runbook-standalone", "a", None);
+    let mut laptop = runner("runbook-standalone", "laptop", Some(&a));
+    with_serve(&laptop);
+    a.start();
+    listening(&a);
+    laptop.start_viewing(T0);
+    let factory = a.dir.join("factory");
+    let factory = factory.to_str().unwrap();
+    let opened = a.priory(&[
+        "runbook",
+        "new",
+        factory,
+        "--title",
+        "Review the invoice API",
+        "--issue",
+        "linear:ENG-412",
+        "--by",
+        "ana",
+    ]);
+    assert!(opened.status.success(), "{opened:?}");
+    assert_eq!(String::from_utf8_lossy(&opened.stdout).trim(), KEY);
+    let shown = |setup: &Setup, done: &dyn Fn(&Value) -> bool| -> Value {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let read = setup.priory(&["runbook", "show", KEY, "--json"]);
+            if let Ok(shown) = serde_json::from_slice::<Value>(&read.stdout)
+                && read.status.success()
+                && done(&shown)
+            {
+                return shown;
+            }
+            assert!(Instant::now() < deadline, "timed out on {KEY}: {read:?}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    shown(&a, &|_| true);
+    for title in ["Run the backfill", "Turn the flag on"] {
+        let added = a.priory(&[
+            "runbook", "add", factory, KEY, "--title", title, "--by", "ana",
+        ]);
+        assert!(added.status.success(), "{added:?}");
+    }
+
+    let on_a = shown(&a, &|shown| shown["total"] == 2);
+    let on_laptop = shown(&laptop, &|shown| shown["total"] == 2);
+    assert_eq!(
+        ids(on_laptop["steps"].as_array().unwrap()),
+        ids(on_a["steps"].as_array().unwrap())
+    );
+    assert_eq!(
+        (&on_laptop["runbook"]["issue"], &on_laptop["runbook"]["by"]),
+        (&json!("linear:ENG-412"), &json!("ana"))
+    );
+
+    let closed = a.priory(&["runbook", "close", factory, KEY, "--by", "ana"]);
+    assert!(closed.status.success(), "{closed:?}");
+    shown(&laptop, &|shown| !shown["runbook"]["closed"].is_null());
+    let refused = a.priory(&[
+        "runbook", "add", factory, KEY, "--title", "Too late", "--by", "ana",
+    ]);
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        !refused.status.success() && said.contains("is closed"),
+        "{refused:?}"
+    );
+}

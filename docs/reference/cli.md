@@ -220,27 +220,37 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory batch show [BATCH] [--json]`: prints each batch, or one batch with its entries.
 - `priory batch edit BATCH --expected REVISION (--drop ENTRY [--with-successors] | --move ENTRY (--top | --before OTHER | --after OTHER) | --moment ENTRY OTHER MOMENT)`:
   drops or moves an entry of a plan, or changes when an entry starts, before the go.
-- `priory runbook show BATCH [--json]`: prints a batch's runbook, one row per step in order: its
-  number, id, kind, environment, status, title and the steps it waits on. `BATCH` is a batch key,
-  such as `batch:2026-11-21-1`, or a batch id here. On a machine that does not hold the batch, it
-  lists only the operational steps. When this machine holds batches and none has that key, it also
+- `priory runbook show RUNBOOK [--json]`: prints a runbook, one row per step in order: its number,
+  id, kind, environment, status, title and the steps it waits on. `RUNBOOK` is a batch key, such as
+  `batch:2026-11-21-1`, a batch id here, or a runbook that belongs to no batch, as
+  `runbook:invoice-review` or `invoice-review`. A closed standalone runbook still shows. On a machine
+  that does not hold the batch, it lists only the operational steps. When this machine holds batches and none has that key, it also
   warns that the key matches no batch here: `priory batch show` lists the batches. `--json` prints
   the runbook as [`/api/runbooks`](serve.md#runbooks) shows it, with its notes.
-- `priory runbook add [DIR] BATCH --title TEXT [--kind KIND] [--env TAG] [--command TEXT] [--top | --after STEP] [--by NAME]`:
+- `priory runbook new [DIR] --title TEXT [--key SLUG] [--issue KEY] [--by NAME]`: opens a runbook
+  that belongs to no batch and prints its key, such as `runbook:invoice-review`. The slug comes from
+  `--key`, or else from the title, with `-2`, `-3` and on when it is taken here. A slug is lowercase
+  letters, digits and hyphens, starts with a letter, and is at most 64 bytes. `--issue` names the
+  issue it works on, such as `linear:ENG-412`. A key that is open takes the new title. A closed one
+  reopens with its steps.
+- `priory runbook close [DIR] RUNBOOK [--reason TEXT] [--by NAME]`: closes a runbook that belongs to
+  no batch. It leaves [`/api/runbooks`](serve.md#runbooks), and every write to it but `new` is
+  refused. A batch's runbook ends with its batch.
+- `priory runbook add [DIR] RUNBOOK --title TEXT [--kind KIND] [--env TAG] [--command TEXT] [--top | --after STEP] [--by NAME]`:
   adds an operational step, last unless `--top` or `--after` says otherwise, and prints its id,
   such as `s3f9a1c`. The id comes from the message's own id, so two adds never share one. `KIND` is `command` (the default), `apply`, `migration`, `flag`, `deploy` or
   `watch`.
-- `priory runbook edit [DIR] BATCH STEP [--title TEXT] [--kind KIND] [--env TAG] [--command TEXT] [--by NAME]`:
+- `priory runbook edit [DIR] RUNBOOK STEP [--title TEXT] [--kind KIND] [--env TAG] [--command TEXT] [--by NAME]`:
   changes the fields it names of an operational step, which keeps its place.
-- `priory runbook remove [DIR] BATCH STEP [--by NAME]`: removes an operational step and its gates.
-- `priory runbook move [DIR] BATCH STEP (--top | --before OTHER | --after OTHER) [--by NAME]`: moves
+- `priory runbook remove [DIR] RUNBOOK STEP [--by NAME]`: removes an operational step and its gates.
+- `priory runbook move [DIR] RUNBOOK STEP (--top | --before OTHER | --after OTHER) [--by NAME]`: moves
   a step of either kind.
-- `priory runbook gate [DIR] BATCH STEP --after OTHER [--merge | --remove] [--by NAME]`: makes
+- `priory runbook gate [DIR] RUNBOOK STEP --after OTHER [--merge | --remove] [--by NAME]`: makes
   `STEP` wait on `OTHER`, at its start, or at its merge with `--merge`. `--remove` removes the gate.
   A gate that closes a loop is refused.
-- `priory runbook done [DIR] BATCH STEP [--version VERSION] [--by NAME]`: marks an operational step
+- `priory runbook done [DIR] RUNBOOK STEP [--version VERSION] [--by NAME]`: marks an operational step
   done, with the version a deploy shipped.
-- `priory runbook note [DIR] BATCH (TEXT | --remove NOTE) [--by NAME]`: writes a note under the
+- `priory runbook note [DIR] RUNBOOK (TEXT | --remove NOTE) [--by NAME]`: writes a note under the
   steps and prints its id, such as `n7c20e4`, or removes one.
 
   Each write but `show` is checked against this machine's state, then published on the log as a
