@@ -417,6 +417,7 @@ fn prepare(
             asks: Some(Vec::new()),
             lessons: Vec::new(),
             latest: true,
+            gated: true,
         },
         gauges,
         lost,
@@ -437,6 +438,7 @@ fn grade(home: &Path, job: Job) -> Graded {
         asks: Some(Vec::new()),
         lessons: job.lessons.clone(),
         latest: job.run.latest,
+        gated: job.run.gated,
     };
     let mut graded: Graded = job
         .gauges
