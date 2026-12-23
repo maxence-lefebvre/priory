@@ -693,6 +693,10 @@ fn answer(home: &Path, journal: &Journal) -> Result<String, Fault> {
 /// migrates when it may have opened them. It renames only, so a full disk cannot stop it.
 fn roll_back(home: &Path, journal: &Journal) -> Result<(), String> {
     stop(&journal.units)?;
+    // The old daemon would record the install, and the rollback's outcome would then be dropped.
+    if let Err(error) = Outcome::forget(home, &journal.op) {
+        eprintln!("priory upgrade: {error}");
+    }
     if journal.refuse {
         refuse(home, journal);
     }
