@@ -114,23 +114,32 @@ impl Setup {
         fs::write(self.dir.join("fake/cloud-push"), message).unwrap();
     }
 
-    /// Commits to the branch the `nth` prompt named, as its session does, from `priory/1`.
+    /// Commits to the branch of the `nth` prompt's session, as it does, from `priory/1`.
     pub(crate) fn cloud_push(&self, nth: usize) {
         self.cloud_commit(nth, "Add the widget", Some("Priory-Result: pushed"));
     }
 
-    /// Commits `message`, with `trailer`, on top of the branch the `nth` prompt named, or of
-    /// `priory/1` while it has none, and pushes it there as the session does. Returns its SHA.
+    /// Commits `message`, with the `nth` prompt's `Priory-Run` trailer and `trailer`, on top of
+    /// that session's branch, or of `priory/1` while it has none, and pushes it there as the
+    /// session does. Returns its SHA.
     pub(crate) fn cloud_commit(&self, nth: usize, message: &str, trailer: Option<&str>) -> String {
         let prompt = &self.cloud_prompts()[nth];
-        let branch = pushed_branch(prompt);
+        let run = format!("Priory-Run: {}", run_token(prompt));
+        let mut trailers = vec![run.as_str()];
+        trailers.extend(trailer);
+        self.cloud_commit_on(&pushed_branch(prompt), message, &trailers)
+    }
+
+    /// Commits `message`, with `trailers`, on top of `branch` on origin, or of `priory/1` while it
+    /// has none, and pushes it to `branch`. Returns its SHA.
+    pub(crate) fn cloud_commit_on(&self, branch: &str, message: &str, trailers: &[&str]) -> String {
         let bare = self.dir.join("origin/owner/repo.git");
-        let mut work = self.dir.join(format!("session-{nth}"));
+        let mut work = self.dir.join("session-push");
         for n in 1.. {
             if !work.exists() {
                 break;
             }
-            work = self.dir.join(format!("session-{nth}-{n}"));
+            work = self.dir.join(format!("session-push-{n}"));
         }
         let from = match git(&self.dir)
             .args(["ls-remote", "--exit-code"])
@@ -141,7 +150,7 @@ impl Setup {
             .status
             .success()
         {
-            true => branch.clone(),
+            true => branch.to_owned(),
             false => "priory/1".to_owned(),
         };
         assert!(
@@ -167,7 +176,7 @@ impl Setup {
             "-qm",
             message,
         ];
-        if let Some(trailer) = trailer {
+        for trailer in trailers {
             commit.extend(["--trailer", trailer]);
         }
         for args in [
@@ -214,13 +223,24 @@ impl Setup {
     }
 }
 
-pub(crate) fn pushed_branch(prompt: &str) -> String {
+/// The token of the run whose rules `prompt` ends with.
+pub(crate) fn run_token(prompt: &str) -> String {
     prompt
-        .split("git push origin HEAD:")
-        .nth(1)
+        .rsplit("`Priory-Run: ")
+        .next()
         .and_then(|rest| rest.split('`').next())
         .unwrap()
         .to_owned()
+}
+
+/// The branch the fake session of `prompt` pushes to: one of its own, which the prompt never names.
+pub(crate) fn pushed_branch(prompt: &str) -> String {
+    format!("claude/session-{}", run_token(prompt))
+}
+
+/// The branch older prompts named for the run of task 1 whose rules `prompt` ends with.
+pub(crate) fn legacy_branch(prompt: &str) -> String {
+    format!("claude/priory-1-{}", run_token(prompt))
 }
 
 pub(crate) const COMMITS: &str = "git -c user.name=t -c user.email=t@t commit -qm";

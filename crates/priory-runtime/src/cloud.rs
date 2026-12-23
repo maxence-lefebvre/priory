@@ -540,6 +540,88 @@ pub fn poll(worktree: &Path, branch: &str) -> Result<Option<String>, String> {
     Ok(Some(commit))
 }
 
+/// Each `claude/` branch on `origin`, with its tip, but those at `head`. A name with a control
+/// character or a backtick is left out, since a summary shows it as code.
+pub fn claude_branches(worktree: &Path, head: &str) -> Result<Vec<(String, String)>, String> {
+    let listed = remote(
+        worktree,
+        &["ls-remote", "origin", "refs/heads/claude/*"],
+        POLL_TIMEOUT,
+    )?;
+    Ok(listed
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .filter_map(|(tip, name)| Some((name.strip_prefix("refs/heads/")?, tip)))
+        .filter(|(name, tip)| {
+            name.starts_with("claude/")
+                && !name.contains(|c: char| c.is_control() || c == '`')
+                && tip.len() >= 40
+                && tip.bytes().all(|b| b.is_ascii_hexdigit())
+                && *tip != head
+        })
+        .map(|(name, tip)| (name.to_owned(), tip.to_owned()))
+        .collect())
+}
+
+/// Fetches each of `tips` the clone lacks, in one fetch, or one at a time when that one fails.
+/// Says each tip it could not fetch, and why, so one bad tip stops no other.
+pub fn fetch_tips(worktree: &Path, tips: &[&str]) -> Result<Vec<(String, String)>, String> {
+    let missing = absent(worktree, tips)?;
+    let fetch = |tips: &[&str]| {
+        let mut fetch = vec![
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--no-recurse-submodules",
+            "origin",
+        ];
+        fetch.extend(tips);
+        remote(worktree, &fetch, command_timeout())
+    };
+    if missing.is_empty() || fetch(&missing).is_ok() {
+        return Ok(Vec::new());
+    }
+    Ok(missing
+        .iter()
+        .filter_map(|tip| fetch(&[tip]).err().map(|error| (tip.to_string(), error)))
+        .collect())
+}
+
+/// Whether a commit of `tip` that `head` lacks carries the trailer `Priory-Run: <token>`.
+pub fn carries(worktree: &Path, head: &str, tip: &str, token: &str) -> Result<bool, String> {
+    let format = format!("--format=%(trailers:key={RUN},valueonly,separator=%x20)");
+    let mut log = git(worktree);
+    log.args(["log", &format, tip, &format!("^{head}"), "--"]);
+    Ok(run(&mut log)?
+        .split_whitespace()
+        .any(|value| value == token))
+}
+
+/// Whether commit `commit` is `head` or descends from it, in the repository of `worktree`.
+pub fn descends_from(worktree: &Path, head: &str, commit: &str) -> Result<bool, String> {
+    descends(worktree, head, commit)
+}
+
+/// Which of `commits` the repository of `worktree` lacks.
+fn absent<'a>(worktree: &Path, commits: &[&'a str]) -> Result<Vec<&'a str>, String> {
+    let input = commits
+        .iter()
+        .map(|commit| format!("{commit}\n"))
+        .collect::<String>();
+    let mut check = git(worktree);
+    check.args(["cat-file", "--batch-check=%(objectname)"]);
+    let output = fed_within(&mut check, Some(input.into_bytes()), command_timeout())
+        .map_err(|error| format!("git cat-file: {error}"))?
+        .ok_or_else(|| "git cat-file: timed out".to_owned())?;
+    let said = String::from_utf8_lossy(&output.stdout);
+    Ok(commits
+        .iter()
+        .copied()
+        .filter(|commit| said.lines().any(|line| line == format!("{commit} missing")))
+        .collect())
+}
+
 /// What a sweep of a task's cloud branches did: the branches it deleted, and those it kept with
 /// why.
 pub struct Swept {
@@ -547,21 +629,31 @@ pub struct Swept {
     pub kept: Vec<(String, String)>,
 }
 
-/// Deletes each branch on `origin` whose name starts with `prefix` and whose tip `base` on `origin`
-/// holds. Each delete holds only while the branch is still at that tip, so a push made meanwhile
-/// keeps it. The caller makes sure no live run pushes to such a branch.
-pub fn sweep(worktree: &Path, prefix: &str, base: &str) -> Result<Swept, String> {
-    let pattern = format!("refs/heads/{prefix}*");
-    let listed = remote(worktree, &["ls-remote", "origin", &pattern], POLL_TIMEOUT)?;
-    let branches: Vec<(&str, &str)> = listed
-        .lines()
-        .filter_map(|line| line.split_once('\t'))
-        .filter_map(|(tip, name)| Some((name.strip_prefix("refs/heads/")?, tip)))
-        .collect();
+/// Deletes each branch on `origin` among `names` whose tip `base` on `origin` holds. Each delete
+/// holds only while the branch is still at that tip, so a push made meanwhile keeps it. The caller
+/// makes sure no live run pushes to such a branch.
+pub fn sweep(worktree: &Path, names: &[String], base: &str) -> Result<Swept, String> {
     let mut swept = Swept {
         deleted: Vec::new(),
         kept: Vec::new(),
     };
+    // With no pattern, `ls-remote` lists every ref.
+    if names.is_empty() {
+        return Ok(swept);
+    }
+    let patterns: Vec<String> = names
+        .iter()
+        .map(|name| format!("refs/heads/{name}"))
+        .collect();
+    let mut listing = vec!["ls-remote", "origin"];
+    listing.extend(patterns.iter().map(String::as_str));
+    let listed = remote(worktree, &listing, POLL_TIMEOUT)?;
+    let branches: Vec<(&str, &str)> = listed
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .filter_map(|(tip, name)| Some((name.strip_prefix("refs/heads/")?, tip)))
+        .filter(|(name, _)| names.iter().any(|named| named == name))
+        .collect();
     if branches.is_empty() {
         return Ok(swept);
     }
@@ -601,6 +693,9 @@ pub fn sweep(worktree: &Path, prefix: &str, base: &str) -> Result<Swept, String>
     }
     Ok(swept)
 }
+
+/// The trailer that names the run a pushed commit belongs to.
+pub const RUN: &str = "Priory-Run";
 
 /// The trailer that marks a session's last commit, and its value.
 pub const DONE: &str = "Priory-Result";

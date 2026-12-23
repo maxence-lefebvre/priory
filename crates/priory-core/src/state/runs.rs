@@ -373,7 +373,7 @@ pub(crate) fn first_prompt(
 /// The task's brief beside a step's entry prompt: its plan's goal and testing, as the entry prompt
 /// carries the brief and verification, else its source event as its first prompt carried it.
 pub(crate) fn brief(db: &mut Connection, task: i64) -> rusqlite::Result<Option<String>> {
-    let tx = db.transaction()?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Deferred)?;
     if crate::tools::plan_text(&tx, task)?.is_some() {
         return crate::tools::plan_context(&tx, task);
     }
@@ -410,16 +410,19 @@ pub(crate) fn unread(
     except: Option<i64>,
 ) -> rusqlite::Result<Vec<(i64, bool, String)>> {
     let pending = crate::decision::PENDING;
+    // Merge state reaches the worker only through its checks gate's wake line.
+    let [conflicted, ended] = crate::tools::MERGE_STATE;
     let mut statement = tx.prepare(&format!(
         "SELECT seq, 0, type, subject, data, id = (SELECT source FROM tasks WHERE id = ?1)
          FROM inbox WHERE outbox IS NULL AND seq IS NOT ?3 AND NOT {pending}
-           AND ((task = ?1 AND outcome = 'kept')
+           AND ((task = ?1 AND outcome = 'kept' AND type NOT IN ('{conflicted}', '{ended}'))
              OR (?2 AND id = (SELECT source FROM tasks WHERE id = ?1)))
          UNION ALL
          SELECT inbox.seq, 1, inbox.type, inbox.subject, inbox.data, 0
          FROM subscription_deliveries AS heard JOIN inbox ON inbox.seq = heard.seq
          WHERE heard.task = ?1 AND heard.outcome = 'kept' AND heard.outbox IS NULL
            AND heard.seq IS NOT ?3 AND NOT {pending}
+           AND inbox.type NOT IN ('{conflicted}', '{ended}')
          ORDER BY 1"
     ))?;
     let mut rows = statement.query(params![task, source, except])?;

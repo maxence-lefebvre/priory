@@ -18,6 +18,11 @@ does and the page that describes it.
 - Most commands read `PRIORY_DB`, the daemon's state file (see
   [the daemon](../daemon/overview.md#state)). A command that acts on a task, such as `priory resume 1`,
   sends the daemon a line on its socket instead.
+- The tab-separated listings, `task`, `inbox --unrouted`, `report show` and `report list` write out
+  each control character of the text they print, so stored text
+  cannot recolor or retitle the terminal: a newline as `\n`, a tab as `\t`, and every other C0 or
+  C1 control, DEL and bidirectional control as its code point, such as `\u{1b}` for ESC.
+  `--json` prints the text unchanged.
 - `--expected N` refuses the change once a revision differs from `N`. It is the state's revision
   for the task commands, the ask's revision for `answer` and `dismiss`, where `--revision N` is the
   same flag, the plan's revision for `batch edit`, and the report's revision for `report pick` and
@@ -160,7 +165,13 @@ does and the page that describes it.
   pending, grades the tasks a `held` scorer is due to grade, posts the
   [attention notices](../daemon/trace.md#attention-notices) that are due, starts no run and exits. On a state of an
   older schema it takes the daemon's lock and migrates it, so it is refused while a daemon runs.
-  Otherwise it runs beside a running daemon. See [the daemon](../daemon/overview.md).
+  Otherwise it runs beside a running daemon. Beside a running daemon of the same state file
+  (`PRIORY_DB`), `--once` never writes that daemon's factory settings: its bands, lane weights,
+  `[patterns] least`, the steps it records from each workflow, its embedder, its `runner` and
+  `view_only` rows, and its runbook replay. It also publishes no pending section and reroutes no
+  request. With a factory folder other than the running daemon's, it refuses before any write and
+  names both folders and `PRIORY_DB`. See
+  [the daemon](../daemon/overview.md) and [home.md](../daemon/home.md#socket-spool-and-lock).
 - `priory daemon --view-only [--diocese] [DIR]`: on a machine with no runner file, mirrors every
   runner's asks and tasks, serves them and runs nothing. See
   [runners.md](../daemon/runners.md#a-machine-that-only-views). `--diocese` also publishes

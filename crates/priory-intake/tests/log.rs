@@ -903,6 +903,39 @@ fn postgres_an_intake_role_from_before_debounce_refuses_its_records_and_names_th
 
 #[cfg(feature = "postgres")]
 #[test]
+fn postgres_an_intake_role_from_before_conflicts_refuses_them_and_the_intake_goes_on() {
+    use priory_intake::intake::{publish_error, skips};
+    use priory_intake::log::postgres::Postgres as Log;
+    let Some(store) = Postgres::new("intake_role_conflicts") else {
+        return;
+    };
+    let _runner = declared(&store);
+    let (role, as_role) = store.intake_role("conflicts");
+    let older = log::sql::intake_role(&role.name)
+        .unwrap()
+        .replace("'github.pull_request.conflict_ended', ", "")
+        .replace("'github.pull_request.conflicted', ", "")
+        .replace("'factory.intake.debounced', ", "");
+    let mut admin = ::postgres::Client::connect(&store.url(&store.url), ::postgres::NoTls).unwrap();
+    admin.batch_execute(&older).unwrap();
+    let intake = Log::connect(&as_role, TIMEOUT, true).unwrap();
+    let said = |kind: &str| {
+        let message = Message::new(kind, serde_json::json!({ "n": 1 }));
+        publish_error(kind, &*intake.publish(OUTPUT, &message).unwrap_err())
+    };
+
+    for kind in [
+        "github.pull_request.conflicted",
+        "github.pull_request.conflict_ended",
+    ] {
+        assert!(skips(kind, &said(kind)), "{kind}");
+    }
+    let debounced = "factory.intake.debounced";
+    assert!(!skips(debounced, &said(debounced)));
+}
+
+#[cfg(feature = "postgres")]
+#[test]
 fn postgres_restricted_role_upgrades_to_never_pick_a_seq_and_cap_its_connections() {
     let Some(store) = Postgres::new("role_seq") else {
         return;
