@@ -330,3 +330,10 @@ pub(super) const SCHEMA_215: &str = "CREATE TABLE IF NOT EXISTS merge_lines (
 );
 PRAGMA user_version = 215;
 ";
+
+// The inbox messages of a queued prompt, which a merge of queued prompts moves and the outbox's
+// foreign key checks on each delete.
+pub(super) const SCHEMA_216: &str =
+    "CREATE INDEX IF NOT EXISTS inbox_by_outbox ON inbox (outbox) WHERE outbox IS NOT NULL;
+PRAGMA user_version = 216;
+";

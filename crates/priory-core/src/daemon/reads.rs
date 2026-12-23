@@ -233,7 +233,10 @@ fn replied_once(
         return Ok((reply.map_or_else(unanswered, Ok)?, None));
     }
     let (reply, kill) = take_and_apply(db)?;
-    calls::answered(db, call, &reply)?;
+    // The apply committed, so a reply that cannot be stored must not lose the run's kill too.
+    if let Err(error) = calls::answered(db, call, &reply) {
+        eprintln!("priory daemon: the reply to call {call} is not stored: {error}");
+    }
     Ok((reply, kill))
 }
 

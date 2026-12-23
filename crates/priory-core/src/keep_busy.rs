@@ -845,7 +845,7 @@ fn record(
     pass: Option<&Pass>,
 ) -> rusqlite::Result<()> {
     let Some(keep_busy) = &factory.keep_busy else {
-        return db.execute("DELETE FROM pool_status", []).map(drop);
+        return crate::state::delete_any(db, "pool_status", &[]).map(drop);
     };
     let (off, down) = (off(db)?, down(db, factory)?);
     let (mut items, mut pools, mut skipped, mut waiting) = (0, 0, Vec::new(), Vec::new());
@@ -882,10 +882,22 @@ fn record(
         "waiting": waiting,
         "green": keep_busy.value.zones.green_trust().map(Trust::as_str),
     });
+    let data = data.to_string();
+    // The desk reads the record for 5 minutes, so an unchanged one is written once a minute, not
+    // on every pass.
+    let fresh: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pool_status WHERE data = ?1
+           AND at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 minutes'))",
+        [&data],
+        |row| row.get(0),
+    )?;
+    if fresh {
+        return Ok(());
+    }
     db.execute(
         "INSERT INTO pool_status (id, data) VALUES (1, ?1)
          ON CONFLICT (id) DO UPDATE SET data = excluded.data, at = excluded.at",
-        [data.to_string()],
+        [data],
     )
     .map(drop)
 }
