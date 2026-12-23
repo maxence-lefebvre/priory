@@ -790,12 +790,7 @@ pub fn on_commit(
     scorer: &Scorer,
     gated: bool,
 ) -> (Verdict, String) {
-    let Target {
-        repo,
-        base,
-        head,
-        result,
-    } = *at;
+    let (repo, head) = (at.repo, at.head);
     let error = |reason: String| (Verdict::Error, reason);
     let Some(program) = &scorer.run else {
         return error("the scorer names no `run`".to_owned());
@@ -869,7 +864,7 @@ fn run_command(
                 break match status.as_str() {
                     "exit 0" => (Verdict::Pass, reason("exit 0")),
                     "exit 1" => (Verdict::Fail, reason("exit 1")),
-                    "exit 3" => (unless_gated(gated), reason("exit 3")),
+                    "exit 3" if !gated => (Verdict::NotApplicable, reason("exit 3")),
                     _ if last.is_empty() => error(status),
                     _ => error(format!("{status}: {last}")),
                 };
