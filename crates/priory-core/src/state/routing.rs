@@ -504,19 +504,22 @@ pub(crate) fn route_in(
         Some(id) if running => crate::debate::open(tx, id)?,
         _ => false,
     };
-    let outbox = if let Some(task) = task.filter(|_| running && !debating && outcome == "kept") {
-        let mut text = placed(tx, task, &resources, &heard_line(message))?;
-        if crate::triage::item(&message.kind, &message.data).is_some() {
-            text = format!("{text}\n{}", crate::triage::RULE);
-        }
-        tx.execute(
-            "INSERT INTO outbox (task, text) VALUES (?1, ?2)",
-            params![task, text],
-        )?;
-        Some(tx.last_insert_rowid())
-    } else {
-        None
-    };
+    // Merge state reaches the worker only through its checks gate's wake line.
+    let typed = !crate::tools::MERGE_STATE.contains(&message.kind.as_str());
+    let outbox =
+        if let Some(task) = task.filter(|_| running && !debating && typed && outcome == "kept") {
+            let mut text = placed(tx, task, &resources, &heard_line(message))?;
+            if crate::triage::item(&message.kind, &message.data).is_some() {
+                text = format!("{text}\n{}", crate::triage::RULE);
+            }
+            tx.execute(
+                "INSERT INTO outbox (task, text) VALUES (?1, ?2)",
+                params![task, text],
+            )?;
+            Some(tx.last_insert_rowid())
+        } else {
+            None
+        };
     let seq = record(tx, message, task, outcome, outbox)?;
     if let Some(line) = joining.filter(|_| outcome == "kept") {
         tx.execute(
@@ -802,6 +805,10 @@ fn delivered(
     kept: Option<i64>,
     factory: &Factory,
 ) -> rusqlite::Result<Option<(&'static str, Option<i64>)>> {
+    // Only a checks gate acts on merge state: it wakes once per head, a subscriber at each base tip.
+    if crate::tools::MERGE_STATE.contains(&message.kind.as_str()) {
+        return Ok(None);
+    }
     let closed = crate::tools::closed_pull(&message.kind, &message.data).is_some();
     if !subscribes(tx, task, resources, &message.kind, closed)? {
         return Ok(None);

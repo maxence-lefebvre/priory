@@ -366,11 +366,12 @@ earlier task kept:
 | Condition                                                                           | Effect                                 |
 | ----------------------------------------------------------------------------------- | -------------------------------------- |
 | The new event is feedback on the pull request (see [Feedback on a pull request](#feedback-on-a-pull-request)) | wakes the agent with the feedback's line |
-| A check event (`github.check_run.completed` or `github.pull_request.check_runs`) names a head that an earlier result of the task named | the daemon skips it, and the rows below read the newest event it did not skip, since it is a late report about the task's own commit |
+| A check event (`github.check_run.completed`, `github.pull_request.check_runs`, `github.pull_request.conflicted` or `github.pull_request.conflict_ended`) names a head that an earlier result of the task named | the daemon skips it, and the rows below read the newest event it did not skip, since it is a late report about the task's own commit |
 | The newest event is `github.pull_request.closed` with `merged` true                 | marks the task done and starts no run  |
 | The newest event is `github.pull_request.closed` without `merged` true              | wakes the agent: `wait <id> fired: <pull request> closed without a merge`, or `closed, and GitHub no longer says whether it merged` when `merged` is null |
 | Else, the newest event names another head and came after the result              | wakes the agent: `wait <id> fired: the head of <pull request> moved to <sha>, away from your result's commit <commit>` |
 | Else, the newest event names another head and came before the result             | the task sleeps on, since a later event tells whether the head is the commit |
+| Else, the intake saw the pull request conflict with its base at the commit (`github.pull_request.conflicted`), and no newer `github.pull_request.conflict_ended` there | wakes the agent at once, or asks a person when it was woken for this head before (see [A pull request that conflicts with its base](#a-pull-request-that-conflicts-with-its-base)) |
 | Else, the newest check at the commit is red, or counts `failing` and a red check at the commit was seen, and no later run superseded that red one | wakes the agent with that red check: `wait <id> fired: check <name> at <commit> concluded <conclusion> <url>`, or asks a person when the fix failed the same way (see [A fix that fails the same way](#a-fix-that-fails-the-same-way)), or sleeps on while the base branch fails the same checks (see [A red base branch](#a-red-base-branch)) |
 | Else, the newest check at the commit has `pending` 0 and `failing` 0             | marks the task done and starts no run  |
 | Else, no check at the commit, and the newest `github.pull_request.check_runs` snapshot at it has `runs` 0 | marks the task done and starts no run  |
@@ -414,6 +415,70 @@ A step with `after = "merged"` stores the same gates when the task reaches it. G
 leave the task asleep, and the merge that would mark it done enters that step instead (see
 [Steps after the merge](../reference/workflows.md#steps-after-the-merge)). A run that a `say`
 started meanwhile carries on into a model step of the same agent, and otherwise ends.
+
+### A pull request that conflicts with its base
+
+GitHub starts no `pull_request` workflow while a pull request conflicts with its base, so its
+checks would stay pending until `ci_timeout`. The intake reads GitHub's `mergeable` on each poll
+and publishes [`github.pull_request.conflicted`](../reference/events.md#githubpull_requestconflicted)
+when it reads `CONFLICTING` (see [pull-requests.md](../intake/pull-requests.md#merge-conflicts)).
+The gate fires on it at once, whether its checks are pending or green before a step with
+`after = "merged"`, with no wait for `ci_timeout`:
+
+`wait 2 fired: github:owner/repo#7 at abc0000 conflicts with its base main at bbb0000. Update the
+branch onto main: follow the repository's own rule for a rebase or a merge, and without one merge
+main in, with no force push. Resolve the conflicts, run the checks they touch, push, and send your
+result again with the new commit.`
+
+A rebase needs a force push, which many repositories and agents' guards forbid, so the line asks
+for a merge unless the repository says otherwise. A cloud step must push on top of the commit it
+started from, so for a gate whose run was a cloud run the line asks only for a merge:
+`Merge main into the branch, with no rebase and no force push: a cloud step pushes on top of the
+commit it started from.`
+
+The daemon wakes a worker once per pull request and head commit, whatever the base's tip. It
+records each wake in the `repairs` table. When the same head conflicts again, because the worker
+pushed nothing or the base moved on, the gate ends and asks a person `ci-conflict-<task>-<wait>`,
+with `try again` and `stop`:
+
+`github:owner/repo#7 at abc0000 still conflicts with main, which was at bbb0000 when the conflict
+started. The worker was woken once to update this commit, and pushed none. What should the worker
+do?`
+
+The daemon records it as [`factory.loop.stopped`](../trace-schema.md#factoryloopstopped) with the
+reason `ci-conflict`. The intake publishes a conflict when it starts or moves to a new head, not
+when the base moves on, and the worker is woken at most once per commit it pushes.
+
+Only a checks gate acts on a conflict. A task that subscribes to the pull request, or sleeps on a
+time wait or an ask, such as an open `ci-conflict` ask, is not woken by one, and a worker in its
+turn is not typed one. A daemon from before
+these events routes them as any event on the pull request: it wakes such a task once per event.
+Upgrade the runners before the intake for that reason (see [upgrades.md](upgrades.md#limits)).
+
+When the intake publishes
+[`github.pull_request.conflict_ended`](../reference/events.md#githubpull_requestconflict_ended),
+because the pull request reads mergeable again or has another base, the newest of the two events
+at the commit decides. After an end, the gate judges the commit's checks as before, so `try again`
+on a `ci-conflict` ask whose conflict ended finishes on green checks.
+
+Other cases:
+
+- A stack wakes once: the wake ends the task's other gates, as any wake does. A lower pull
+  request's gate has no pinned commit and is judged at its newest head. Right after the worker's
+  repair, that head is still the conflicting one until the intake sees the push, so such a gate
+  does not ask again about a conflict it already woke the worker for and that came before the
+  worker's result. It is not green either: a newer event on that pull request or `ci_timeout`
+  decides, so a worker that did not repair it never gets the report that the stack is green.
+- A red base is not a conflict. The [red base rule](#a-red-base-branch) and
+  [`ci-fix-exhausted`](#a-fix-that-fails-the-same-way) judge only red checks, and a conflict
+  decides before them.
+- `UNKNOWN`, which GitHub reads while it computes the answer, publishes nothing and wakes no one.
+  It also holds back a snapshot of no check run, for up to 15 minutes after the pull request's last
+  update, so a conflicting head is not taken as green.
+- A closed pull request publishes no conflict, and its close decides the gate. A draft is treated
+  as an open pull request.
+- The wake reaches the task as any wake does: a paused or held runner keeps it queued until it
+  runs again, and only the runner that holds the task judges its gate.
 
 ### A fix that fails the same way
 
@@ -512,11 +577,23 @@ Known limits:
 ### Checks that stay pending
 
 A done gate whose checks are not green after the factory's `ci_timeout`, measured from when the
-daemon stored the gate, ends and asks a person. A check that never finishes then costs one wait, not
-a task asleep forever. The ask is named `ci-timeout-<task>-<wait>`, with the question
-`The checks of github:owner/repo#7 at abc0000 are still pending after 1h. What should the worker
-do?` and the options `try again` and `stop`. The daemon records it as
-[`factory.loop.stopped`](../trace-schema.md#factoryloopstopped).
+daemon stored the gate, ends. A check that never finishes then costs one wait, not a task asleep
+forever. First the daemon reads again what the intake last saw of the pull request, since it polls
+every minute:
+
+| State at the gate's commit | Effect |
+| -------------------------- | ------ |
+| It conflicts with its base | wakes the agent, or asks once it was woken for this head (see [A pull request that conflicts with its base](#a-pull-request-that-conflicts-with-its-base)) |
+| No check ever ran, the intake polled the repository cleanly since the gate was stored and within the last 15 minutes, and the worker had no wake for that on this pull request | wakes the agent once: `wait 2 fired: no check ran on github:owner/repo#7 at abc0000 in 1h. Find out why, and as a first attempt: Update the branch onto main: ...`, with the same update rule as a conflict |
+| No check ever ran, after that wake | asks `No check ran on github:owner/repo#7 at def0000 in 1h, and the worker already had one wake to find out why. What should the worker do?` |
+| Checks ran and some still run, or no clean poll of the repository came since the gate was stored and within the last 15 minutes | asks `The checks of github:owner/repo#7 at abc0000 are still pending after 1h. What should the worker do?` |
+
+Checks that ran and stay pending ask with no wake, since a push would start a slow or stuck run
+again and fix nothing. During an intake outage no check is seen either, so the gate asks as before,
+and the ask folds under the intake's report as below. The no-check wake comes once per pull request, not per head, so a worker
+that pushes each hour into a repository whose checks never start asks a person on the second
+timeout. Each ask is named `ci-timeout-<task>-<wait>`, with the options `try again` and `stop`. The
+daemon records it as [`factory.loop.stopped`](../trace-schema.md#factoryloopstopped).
 
 While no intake polls the gate's repository cleanly, and it failed since the gate's wait started,
 the ask folds under the intake's `github` report and sends no notification (see

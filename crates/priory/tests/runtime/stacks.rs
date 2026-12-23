@@ -202,6 +202,28 @@ fn a_comment_on_a_merged_pull_request_of_an_open_stack_wakes_the_task() {
 }
 
 #[test]
+fn a_lower_pull_request_that_conflicts_wakes_the_task_once() {
+    let setup = opened_stack("stack-conflict");
+    setup.until("waits", |rows| rows.len() == 3);
+    let tip = "bbb0000000000000000000000000000000000000";
+
+    setup.publish(&on_stack(
+        7,
+        "github.pull_request.conflicted",
+        json!({ "url": "u", "base_sha": tip }),
+    ));
+
+    let conflict = |row: &Vec<String>| row[4].contains("conflicts with its base main");
+    let outbox = setup.until("outbox", |rows| rows.iter().any(conflict));
+    assert_eq!(outbox.iter().filter(|row| conflict(row)).count(), 1);
+    let gates: Vec<_> = withdrawn_reasons(&setup, "waits")
+        .into_iter()
+        .filter(|reason| !reason.is_null())
+        .collect();
+    assert_eq!(gates, ["sibling-fired", "sibling-fired"]);
+}
+
+#[test]
 fn a_superseded_red_check_fires_no_gate_of_a_stack() {
     let setup = opened_stack("stack-superseded");
     let gate = |id: u64, conclusion: &str| {

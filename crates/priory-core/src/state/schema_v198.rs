@@ -348,11 +348,26 @@ pub(super) const SCHEMA_217: &str = "CREATE TABLE IF NOT EXISTS daemon_factory (
 PRAGMA user_version = 217;
 ";
 
+// Each automatic repair the daemon woke a worker for: a conflict with the base at a head, or a
+// gate whose head no check ran on. A second one of the same state asks a person instead.
+pub(super) const SCHEMA_218: &str = "CREATE TABLE IF NOT EXISTS repairs (
+  task     INTEGER NOT NULL,
+  resource TEXT NOT NULL,
+  kind     TEXT NOT NULL CHECK (kind IN ('conflict', 'no-checks')),
+  head_sha TEXT NOT NULL,
+  base_sha TEXT,
+  wait     INTEGER NOT NULL,
+  created  TEXT NOT NULL,
+  PRIMARY KEY (task, resource, kind, head_sha)
+);
+PRAGMA user_version = 218;
+";
+
 // The pull request a task's link moved to: one of its own open ones that a result's commit or a
 // close chose over the latest. `steps::pull_request` reads it while that pull request is open.
-pub(super) const SCHEMA_218: &str = "CREATE TABLE IF NOT EXISTS pull_request_links (
+pub(super) const SCHEMA_219: &str = "CREATE TABLE IF NOT EXISTS pull_request_links (
   task     INTEGER PRIMARY KEY,
   resource TEXT NOT NULL
 );
-PRAGMA user_version = 218;
+PRAGMA user_version = 219;
 ";
