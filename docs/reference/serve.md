@@ -435,6 +435,7 @@ conversation that lacks its `id` or `created_at`, gets `400`.
 | `counts.outsider` | integer | The comments and reviews from outside the repository in the 24 hours before now (`PRIORY_NOW` when set). See [desk.md](../daemon/desk.md#unrouted-events) |
 | `items` | array | What waits on a person, then the queue, then worktrees that stay. `priory desk --all --json` keeps the snoozed items |
 | `aggregates` | array | One entry per human step where two or more open asks wait, oldest first: `kind` (`aggregate`), `priority` (`warning`), `workflow`, `step`, `count`, `title` (such as `2 plans wait at approve-plan`, the title a new member's push carries before `; task <key>`), `since` (its oldest member's), `members`, the asks' ids oldest first, and `questions`, each member's question cut to its first line and 60 characters, in the same order. An ask only a person answers joins none. Each member stays in `items` and `ranked`. See [desk.md](../daemon/desk.md#aggregates) |
+| `planned` | array | One entry per chain of [planned holds](../daemon/desk.md#planned-holds), in the order of its oldest `held` item: `root`, what the chain waits on (a task's key without its source, a pull request such as `owner/name#12`, an issue such as `ENG-7`, or `time`); `task`, the root's task when it is one of this runner's, else null; `line`, such as `4 tasks wait on cli:42`; `since`, its oldest member's; and `tasks`, the held tasks. Each member stays in `items` with `planned` set, and leaves `ranked` |
 | `next` | object or null | The first item of `ranked` that is an alarm, a warning or a to-do; null when there is none |
 | `ranked` | array | What waits on a person, best first, without the snoozed items: each a desk item with `why`, why it ranks there, and `title`, the line a notification carries. See [desk.md](../daemon/desk.md#the-next-thing) |
 
@@ -459,6 +460,7 @@ Each item:
 | `generation` | integer or null | The task's generation |
 | `candidates` | array | A `memories` item's waiting candidates. Other kinds have none |
 | `folded` | array | The `report` item of an intake source that fails: the timed-out waits on the repositories it fails to poll that fold under it, each an `ask` item, which then leave `items` and `ranked`. Other reports have none. See [desk.md](../daemon/desk.md#waits-on-a-failing-source) |
+| `planned` | string | A `held` item whose hold is [planned](../daemon/desk.md#planned-holds): the `root` of its chain in the desk's `planned`. Such an item never ranks. Other items have none |
 | `snoozed_until`, `snoozed_at`, `back_early` | | The item's [snooze](#snooze) |
 | `acknowledged_by`, `acknowledged_at` | string or null | Who [acknowledged](../daemon/desk.md#acknowledge) the item and when, as RFC 3339 UTC, or null while no one did since it last came back |
 | `runner`, `last_seen` | | An `ask` item's runner, in a factory of several, and for another runner's ask when that runner was last alive. Another runner's ask has `<runner>:<ask>` as `id`, a null `task` and no snooze, and ranks with the local asks |
@@ -951,7 +953,7 @@ runner's costs reach each machine.
 | ----- | ----- |
 | `by` | The split's dimension |
 | `current`, `previous` | The two windows: `since` and `until`, `since_day`, the local date `since` falls on in the daemon's timezone, as `days` are keyed, then a [total](#cost-total) and `merges` |
-| `days` | One entry per local day of either window with a record or a merge, oldest first: `day` (`YYYY-MM-DD`), a [total](#cost-total) and `merges` |
+| `days` | One entry per local day of either window with a record, a merge or a task ended or requested, oldest first: `day` (`YYYY-MM-DD`), a [total](#cost-total), `merges`, then the work merged: `added` and `deleted`, the lines of the merges whose lines are known, or null when none is; `lines_unknown`, the merges whose lines are unknown; `done`, `dropped` and `requested`, this machine's tasks; and `cost_per_1k_added_usd`, or null with no known line added or no cost. See [trace.md](../daemon/trace.md#costs) |
 | `split` | One entry per value of the current window's records, sorted: the value under the dimension's name, such as `"model": "claude-opus-5-5"`, and a [total](#cost-total) |
 | `scores` | One entry per value and scorer of the current window's scores, sorted: the value under the dimension's name, `scorer`, then the count of each verdict, `pass`, `fail`, `error` and `not_applicable`. A run counts once per scorer, with its latest score in the window |
 | `caps` | One entry per spend cap: `scope` (`factory`, `trigger <name>` or `lane <lane>`), `period` (`task`, `day` or `week`), `cap_usd`, `spent_usd` and `task`. A `day` or `week` cap's `spent_usd` is what its window spent up to now, and `task` is null. A `task` cap's is the most an active task under it spent, and `task` names that task; both are null with no such task. See [spend.md](../daemon/spend.md) |

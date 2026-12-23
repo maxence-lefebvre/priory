@@ -1357,6 +1357,7 @@ pub fn setup_script(
         &factory.name,
         sources.commit,
         &sources.user_files(),
+        factory.cloud_gateway(),
         &setups,
     );
     if script.len() > SETUP_LIMIT {
@@ -1368,12 +1369,13 @@ pub fn setup_script(
     Ok(script)
 }
 
-/// The script that writes `files` under `~/.claude`, then runs each of `setups`, named by where it
-/// came from.
+/// The script that writes `files` under `~/.claude`, then the server of the gateway at `gateway`
+/// and its permission, then runs each of `setups`, named by where it came from.
 fn script(
     factory: &str,
     commit: Option<&str>,
     files: &[(std::path::PathBuf, &[u8])],
+    gateway: Option<&str>,
     setups: &[(String, Vec<u8>)],
 ) -> String {
     let kit = commit.map_or_else(String::new, |commit| format!(", kit commit {commit}"));
@@ -1388,10 +1390,57 @@ fn script(
             write(&format!("> {target}"), bytes)
         ));
     }
+    if let Some(url) = gateway {
+        script.push_str(&gateway_server(url));
+    }
     for (from, bytes) in setups {
         script.push_str(&format!("# {from}\n{}", write("| bash", bytes)));
     }
     script
+}
+
+/// Commands that merge the user-scope MCP server `priory`, at the gateway's `url`, into
+/// `~/.claude.json`, and `mcp__priory` into the `permissions.allow` of `~/.claude/settings.json`.
+/// They keep every other entry, and a second run changes nothing. The setup script sees no
+/// variable, so the headers hold the names that Claude Code fills in inside the session.
+fn gateway_server(url: &str) -> String {
+    let server = serde_json::json!({
+        "type": "http",
+        "url": url,
+        "headers": {
+            "Authorization": format!("Bearer ${{{}}}", crate::diocese::CLOUD_KEY),
+            "X-Priory-Session": "${CLAUDE_CODE_REMOTE_SESSION_ID}",
+        },
+    });
+    // A JSON object of strings is a Python literal too.
+    format!(
+        r#"# The diocese gateway's MCP server and its permission.
+command -v python3 >/dev/null || {{ echo "priory: the gateway's server needs python3 in the cloud environment" >&2; exit 1; }}
+python3 - <<'PRIORY_GATEWAY'
+import json, os
+def merge(path, change):
+    try:
+        with open(path) as file:
+            data = json.load(file)
+    except FileNotFoundError:
+        data = {{}}
+    change(data)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as file:
+        json.dump(data, file, indent=2)
+        file.write("\n")
+def server(data):
+    data.setdefault("mcpServers", {{}})["priory"] = {server}
+def allow(data):
+    rules = data.setdefault("permissions", {{}}).setdefault("allow", [])
+    if "mcp__priory" not in rules:
+        rules.append("mcp__priory")
+home = os.path.expanduser("~")
+merge(os.path.join(home, ".claude.json"), server)
+merge(os.path.join(home, ".claude", "settings.json"), allow)
+PRIORY_GATEWAY
+"#
+    )
 }
 
 /// A command that feeds `bytes` to `into`: a quoted heredoc for text, base64 for anything else.
@@ -1556,7 +1605,7 @@ mod tests {
             "owner/repo:scripts/cloud-setup.sh".to_owned(),
             b"apt-get install -y jq".to_vec(),
         )];
-        let script = script("demo", Some("abc"), &files, &setups);
+        let script = script("demo", Some("abc"), &files, None, &setups);
         let ran = std::process::Command::new("bash")
             .arg("-c")
             .arg(script.replace("| bash", "> \"$HOME/setup.sh\""))

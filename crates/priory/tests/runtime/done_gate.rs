@@ -217,6 +217,78 @@ fn a_close_without_a_merge_with_a_check_still_running_wakes_the_agent() {
 }
 
 #[test]
+fn a_result_after_the_agent_heard_of_the_close_marks_the_task_done() {
+    let setup = gated("gate-closed-result");
+    setup.calls(&[passed_at("abc0000000000000000000000000000000000000")]);
+
+    setup.publish(&closed_unmerged(400));
+
+    setup.until("tasks", |rows| rows[0][4] == "done");
+    assert_eq!(setup.rows("runs").len(), 3);
+}
+
+#[test]
+fn a_result_after_the_agents_own_wait_fired_on_the_close_marks_the_task_done() {
+    let mut setup = Setup::new("review-wait-closed-result");
+    setup.calls(&[
+        wait(on_pull_7("review")),
+        passed_at("abc0000000000000000000000000000000000000"),
+    ]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+
+    setup.publish(&closed_unmerged(400));
+
+    setup.until("tasks", |rows| rows[0][4] == "done");
+    assert_eq!(setup.rows("runs").len(), 2);
+}
+
+#[test]
+fn a_result_after_a_close_blocks_a_task_whose_next_step_waits_for_the_merge() {
+    let mut setup = Setup::with_workflow("after-merge-closed", AFTER_MERGE);
+    let passed = passed_at("abc0000000000000000000000000000000000000");
+    setup.calls(&[wait(on_pull_7("review")), passed.clone(), passed]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.publish(&reviewed());
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+
+    setup.publish(&closed_unmerged(400));
+
+    setup.until("tasks", |rows| rows[0][4] == "blocked");
+    assert_eq!(setup.rows("runs").len(), 3);
+}
+
+#[test]
+fn a_pull_request_reopened_after_its_close_gates_the_next_result_and_a_second_close_wakes_again() {
+    let setup = gated("gate-closed-reopened");
+    setup.calls(&[passed_at("abc0000000000000000000000000000000000000")]);
+    setup.hold("hold-stop");
+    setup.publish(&closed_unmerged(400));
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    let mut pending = check(1, 1);
+    pending.data["open"] = json!(true);
+    setup.publish(&pending);
+    setup.until("inbox", |rows| rows.len() == 4);
+    setup.release("hold-stop");
+    setup.until("runs", |rows| rows.len() == 3 && rows[2][7] == "asleep");
+    stays_asleep_after(&setup, 3);
+
+    setup.publish(&closed_unmerged(401));
+
+    setup.until("runs", |rows| rows.len() == 4);
+}
+
+fn closed_unmerged(github_id: u64) -> Message {
+    on_pull(
+        "github.pull_request.closed",
+        json!({ "merged": false, "github_id": github_id }),
+    )
+}
+
+#[test]
 fn a_thread_comment_from_someone_else_wakes_the_agent_asleep_on_the_done_gate() {
     let setup = gated("gate-comment");
 

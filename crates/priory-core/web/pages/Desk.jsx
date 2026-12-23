@@ -443,8 +443,8 @@ const review = <span className="task-acts"><a className="btn secondary act" href
 
 const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) {
   const { leaving } = useStore(acts);
-  if (!model.open.length && !model.stopped.length && !model.todos.length && !model.other.length && !model.reports.length) return null;
-  const itemLine = (item) => {
+  if (!model.open.length && !model.stopped.length && !model.todos.length && !model.waiting.length && !model.reports.length) return null;
+  const itemLine = (item, className) => {
     if (item.kind === "memories") {
       return (
         <tr key={`${item.kind}-${item.id}`}>
@@ -455,7 +455,7 @@ const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) 
     const repo = taskRepo(tasks, item.task);
     const note = item.kind === "report" && noteView(item);
     return (
-      <tr key={`${item.kind}-${item.id}`} className={note ? "note-row" : undefined} inert={leaving.has(`${item.kind}-${item.id}`)} onClick={note ? noteClick(item) : undefined}>
+      <tr key={`${item.kind}-${item.id}`} className={note ? "note-row" : className} inert={leaving.has(`${item.kind}-${item.id}`)} onClick={note ? noteClick(item) : undefined}>
         <td><StateWord state={item.kind} /></td><td className="mono">{note ? <NoteFrom item={item} note={note} /> : item.kind === "batch" ? <a href={`/batches/${item.id}`}>{taskLabel(item.key)}</a> : stoppedKind(item) ? <a href={`/tasks/${item.task}`} title={`task ${item.task}`}>{taskLabel(item.key)}</a> : taskLabel(item.key)}</td><td>{item.step || ""}</td>
         <td className={`q full t-${role(item.kind)}`}>{note ? <NoteTitle note={note} /> : <>{item.task ? <PrsTag task={{}} id={item.task} tasks={tasks} /> : null}<span><Linked text={item.what} repo={repo} /></span></>}<Fold>{itemActs(item, revision, "fold-")}</Fold></td><td className="recw">{itemActs(item, revision, "")}</td><td className="r"><Time iso={item.since} /></td></tr>
     );
@@ -469,11 +469,37 @@ const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) 
     <table className="tbl">
       <thead><tr><th>State</th><th>Task</th><th>Step</th><th>Waits on you</th><th>Recommends</th><th className="r">Age</th></tr></thead>
       <tbody>{model.open.map((ask) => <AskTableRow key={ask.id} ask={ask} selected={selected} />)}
-        {model.reports.length ? [group("Notes", model.reports.length), ...model.reports.map(itemLine)] : null}
-        {model.stopped.length ? [group("Stopped", model.stopped.length), ...model.stopped.map(itemLine)] : null}
+        {model.reports.length ? [group("Notes", model.reports.length), ...model.reports.map((item) => itemLine(item))] : null}
+        {model.stopped.length ? [group("Stopped", model.stopped.length), ...model.stopped.map((item) => itemLine(item))] : null}
         {model.todos.length ? [group("To-dos", model.todos.length), ...model.todos.map(todoLine)] : null}
-        {model.other.length ? [group("Also waiting", model.other.length), ...model.other.map(itemLine)] : null}
+        {model.waiting.length ? [group("Also waiting", model.other.length), ...model.waiting.map((item) => item.kind === "planned" ? <PlannedLines key={`planned-${item.id}`} chain={item} line={itemLine} /> : itemLine(item))] : null}
       </tbody></table>
+  );
+});
+
+// A chain of planned holds (DESIGN.md, Desk): one line that asks for nothing, which opens to its
+// held rows and their Release buttons.
+export const PlannedRow = memo(function PlannedRow({ chain, tasks, revision }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="row one calm planned" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Tile state="planned" /><span>{chain.line}</span><span className="num">{chain.items.length}</span><span className="chev"><Icon name={open ? "chevron-up" : "chevron-down"} size="s15" /></span></button>
+      {open ? <div className="planned-held">{chain.items.map((item) => <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={revision} />)}</div> : null}
+    </>
+  );
+});
+
+const PlannedLines = memo(function PlannedLines({ chain, line }) {
+  const [open, setOpen] = useState(false);
+  const toggle = (prefix) => <span className="task-acts"><button type="button" id={`${prefix}planned-${chain.id}`} className="btn secondary act" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide tasks" : `Show ${plural(chain.items.length, "task")}`}</button></span>;
+  return (
+    <>
+      <tr className="planned">
+        <td><StateWord state="planned" /></td><td className="mono">{chain.task ? <a href={`/tasks/${chain.task}`} title={`task ${chain.task}`}>{chain.root}</a> : chain.root}</td><td>{""}</td>
+        <td className="q full t-hold"><span>{`${chain.line}. None needs you yet.`}</span><Fold>{toggle("fold-")}</Fold></td><td className="recw">{toggle("")}</td><td className="r"><Time iso={chain.since} /></td></tr>
+      {open ? chain.items.map((item) => line(item, "planned-held")) : null}
+    </>
   );
 });
 
@@ -494,7 +520,7 @@ function NeedsMe({ model, data, wide, selected }) {
           {model.reports.length ? <><div className="sec">Notes<span>{model.reports.length}</span></div>{model.reports.map((item) => <NoteRow key={`${item.kind}-${item.id}`} item={item} revision={desk.revision} />)}</> : null}
           {model.stopped.length ? <><div className="sec">Stopped<span>{model.stopped.length}</span></div>{model.stopped.map((item) => <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />)}</> : null}
           {model.todos.length ? <><div className="sec">To-dos<span>{model.todos.length}</span></div>{model.todos.map((item) => <TodoRow key={item.id} item={item} />)}</> : null}
-          {model.other.length ? <><div className="sec">Also waiting<span>{model.other.length}</span></div>{model.other.map((item) => <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />)}</> : null}
+          {model.waiting.length ? <><div className="sec">Also waiting<span>{model.other.length}</span></div>{model.waiting.map((item) => item.kind === "planned" ? <PlannedRow key={`planned-${item.id}`} chain={item} tasks={tasks} revision={desk.revision} /> : <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />)}</> : null}
         </>
       )}
       <NoteSheet reports={model.reports} revision={desk.revision} tasks={tasks} />
