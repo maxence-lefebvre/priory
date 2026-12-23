@@ -1,5 +1,6 @@
 use super::branch_checks::{branch_checks, red_bases};
 use super::gh::{Login, pages};
+use super::mergeable::Merging;
 use super::pulls::{
     comment, issue_comments, merge_checks, open_pulls, pull_requests, reviews_and_checks,
     thread_comment, thread_comments,
@@ -48,6 +49,7 @@ pub(super) fn fetch_repo(
     merges: &[Merge],
     owned_closed: &BTreeSet<u64>,
     unchecked: &mut HashSet<String>,
+    merging: &Merging,
 ) -> Result<Vec<Polled>, String> {
     let cursor = |kind| cursors.get(&(repo.to_string(), kind)).copied();
     let (events, events_top): (Vec<IssueEvent>, _) = pages(
@@ -192,7 +194,8 @@ pub(super) fn fetch_repo(
         .chain(closed)
         .map(|pull| (pull.number, pull))
         .collect();
-    let (mut reviews, mut checks) = reviews_and_checks(repo, watched.values().copied(), cursor);
+    let (mut reviews, mut checks) =
+        reviews_and_checks(repo, watched.values().copied(), cursor, merging);
     // Before the pull requests' checks, so the daemon judges a red one knowing its base's.
     let mut bases = Vec::new();
     for base in red_bases(&open, &checks) {
