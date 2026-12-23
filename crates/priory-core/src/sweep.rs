@@ -1846,6 +1846,18 @@ mod tests {
     }
 
     #[test]
+    fn reclaim_takes_the_build_output_of_a_sleeping_tasks_worktree_on_another_branch() {
+        let mut home = Home::new("stacked");
+        let tree = home.task(1, "asleep");
+        git(&tree, &["switch", "-q", "-c", "priory/1-top"]);
+        home.walk();
+        home.tick(false, true);
+        home.deleted();
+        assert!(!tree.join("target").exists());
+        assert!(tree.join("a.txt").exists());
+    }
+
+    #[test]
     fn reclaim_keeps_a_worktree_a_process_entered_after_the_walk() {
         let mut home = Home::new("process");
         let tree = home.task(1, "asleep");
