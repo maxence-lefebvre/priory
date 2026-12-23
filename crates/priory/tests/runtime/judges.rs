@@ -41,6 +41,12 @@ fn a_command_scorer_runs_on_its_results_commit_and_its_exit_code_is_the_verdict(
         "#!/bin/sh\necho two tests fail\nexit 1\n",
     );
     command_scorer(&setup, "broken", "1m", "#!/bin/sh\necho no cargo\nexit 2\n");
+    command_scorer(
+        &setup,
+        "skips",
+        "1m",
+        "#!/bin/sh\necho no code here\nexit 3\n",
+    );
     command_scorer(&setup, "slow", "1s", "#!/bin/sh\nsleep 30\n");
     let base = setup.pushed("main");
 
@@ -59,11 +65,18 @@ fn a_command_scorer_runs_on_its_results_commit_and_its_exit_code_is_the_verdict(
             ["1", "broken", "error", "exit 2: no cargo"],
             ["1", "no", "fail", "two tests fail"],
             ["1", "ok", "pass", "the tests pass"],
+            ["1", "skips", "not applicable", "no code here"],
             ["1", "slow", "error", "timed out after 1s"],
-            ["2", "broken", "error", "the result names no commit"],
-            ["2", "no", "error", "the result names no commit"],
-            ["2", "ok", "error", "the result names no commit"],
-            ["2", "slow", "error", "the result names no commit"],
+            [
+                "2",
+                "broken",
+                "not applicable",
+                "the result names no commit"
+            ],
+            ["2", "no", "not applicable", "the result names no commit"],
+            ["2", "ok", "not applicable", "the result names no commit"],
+            ["2", "skips", "not applicable", "the result names no commit"],
+            ["2", "slow", "not applicable", "the result names no commit"],
         ]
     );
     let seen = fs::read_to_string(&seen).unwrap();
@@ -87,6 +100,29 @@ fn a_command_scorer_runs_on_its_results_commit_and_its_exit_code_is_the_verdict(
     );
     let scratch = setup.dir.join("home/scores");
     assert!(scratch.read_dir().unwrap().next().is_none());
+    let factory = setup.dir.join("factory");
+    let costs = setup.priory(&["costs", factory.to_str().unwrap(), "--json"]);
+    let costs: serde_json::Value = serde_json::from_slice(&costs.stdout).unwrap();
+    let counted: Vec<String> = costs["scores"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            let [scorer, pass, fail, error, skipped] =
+                ["scorer", "pass", "fail", "error", "not_applicable"].map(|key| &row[key]);
+            format!("{scorer} {pass} {fail} {error} {skipped}")
+        })
+        .collect();
+    assert_eq!(
+        counted,
+        [
+            r#""broken" 0 0 1 1"#,
+            r#""no" 0 1 0 1"#,
+            r#""ok" 1 0 0 1"#,
+            r#""skips" 0 0 0 2"#,
+            r#""slow" 0 0 1 1"#,
+        ]
+    );
 }
 
 #[test]
@@ -234,7 +270,7 @@ fn calibrate_runs_the_judge_on_each_labeled_case_and_then_its_verdict_counts() {
                 "2",
                 "implement",
                 "asked",
-                "error",
+                "not applicable",
                 "the result names no commit"
             ],
         ]

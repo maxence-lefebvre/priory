@@ -155,6 +155,51 @@ fn a_gate_scorer_that_errors_refuses_the_outcome_as_a_failing_one_does() {
 }
 
 #[test]
+fn a_gate_scorer_that_exits_3_refuses_the_outcome_as_an_error() {
+    let script = "#!/bin/sh\necho no code here\nexit 3\n";
+    let (setup, _) = gated_step("gate-exit-3", script, 1);
+
+    setup.until("outbox", |rows| rows.len() == 2);
+
+    assert!(
+        setup
+            .priory(&["outbox"])
+            .stdout
+            .escape_ascii()
+            .to_string()
+            .contains("The gate refused outcome passed. check: exit 3: no code here. Fix it"),
+        "{:?}",
+        setup.rows("outbox")
+    );
+    assert_eq!(results(&setup), 0);
+}
+
+#[test]
+fn a_gate_on_a_diff_scorer_refuses_a_result_that_names_no_commit() {
+    let mut setup = Setup::with_workflow("gate-no-commit", GATED_STEP);
+    command_scorer(&setup, "check", "1m", "#!/bin/sh\n");
+    setup.publish(&requested(42));
+    setup.calls(&[json!({ "name": "result", "arguments": {
+        "outcome": "passed", "summary": "Changes nothing."
+    } })]);
+    setup.start();
+
+    setup.until("outbox", |rows| rows.len() == 2);
+
+    assert!(
+        setup
+            .priory(&["outbox"])
+            .stdout
+            .escape_ascii()
+            .to_string()
+            .contains("The gate refused outcome passed. check: the result names no commit. Fix it"),
+        "{:?}",
+        setup.rows("outbox")
+    );
+    assert_eq!(results(&setup), 0);
+}
+
+#[test]
 fn a_say_that_arrives_while_the_gate_grades_is_typed_before_its_verdict_ends_the_task() {
     let hold = Path::new(env!("CARGO_TARGET_TMPDIR")).join("rt/gate-hold-file");
     fs::write(&hold, "").unwrap();
