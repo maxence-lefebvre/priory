@@ -393,8 +393,12 @@ fn priory_score_trigger_grades_again_a_judge_that_had_no_budget() {
     let paid = trigger_scores(&setup, &["--scorer", "asked", "--budget", "1"]);
 
     let row = |run: &str, verdict: &str| ("1".to_owned(), run.to_owned(), verdict.to_owned());
-    assert_eq!(unpaid, (vec![row("1", "error"), row("2", "error")], 0));
-    assert_eq!(paid, (vec![row("1", "pass"), row("2", "error")], 0));
+    assert_eq!(
+        unpaid,
+        (vec![row("1", "error"), row("2", "not applicable")], 0)
+    );
+    // Run 2 names no commit: its `not applicable` stands, so it is not graded again.
+    assert_eq!(paid, (vec![row("1", "pass")], 0));
     assert_eq!(
         judge_prompts(&setup).len(),
         11,

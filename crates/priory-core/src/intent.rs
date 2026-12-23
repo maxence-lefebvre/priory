@@ -372,6 +372,7 @@ pub fn calibrate(db: &mut Connection, factory: &Factory, name: &str) -> Result<M
             asks: None,
             lessons: Vec::new(),
             latest: true,
+            gated: false,
         };
         let graded = verdict(&factory.dir, opened.scorer, &task, &run);
         match graded
