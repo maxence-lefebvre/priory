@@ -2522,7 +2522,7 @@ exist, or adds a gate that closes a loop. A write to a runbook that belongs to n
 too unless that runbook is open. `GET /api/runbooks` and `priory runbook show` read the result (see
 [serve.md](serve.md#runbooks) and [cli.md](cli.md#asking-for-work)). Subject: the runbook's key.
 
-A release before state schema 217 records `opened` and `closed` as `ignored`, and refuses every other
+A release before state schema 218 records `opened` and `closed` as `ignored`, and refuses every other
 write to a runbook that belongs to no batch. A release with that schema keeps a mark: the inbox seq
 of the last runbook message it applied. Each of its starts applies, in log order, the messages above
 the mark that an older release ignored or refused that way, then moves the mark to the end of the

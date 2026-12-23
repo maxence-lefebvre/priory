@@ -338,11 +338,21 @@ pub(super) const SCHEMA_216: &str =
 PRAGMA user_version = 216;
 ";
 
+// The factory folder and the home of the daemon that last started on this file under its lock, so
+// a `--once` beside it can tell whether it routes for the same factory.
+pub(super) const SCHEMA_217: &str = "CREATE TABLE IF NOT EXISTS daemon_factory (
+  id     INTEGER PRIMARY KEY CHECK (id = 1),
+  folder TEXT NOT NULL,
+  home   TEXT NOT NULL
+);
+PRAGMA user_version = 217;
+";
+
 // Each runbook that belongs to no batch, keyed `runbook:<slug>`. Its steps, gates, notes and order
 // sit in the `runbook_*` tables under that key. A release before it refused writes to such a key:
 // each start replays those above the inbox seq `until`, which this release moves past every
 // runbook message it folds.
-pub(super) const SCHEMA_217: &str = concat!(
+pub(super) const SCHEMA_218: &str = concat!(
     "CREATE TABLE IF NOT EXISTS runbooks (
   key       TEXT PRIMARY KEY,
   title     TEXT NOT NULL,
@@ -358,9 +368,9 @@ CREATE TABLE IF NOT EXISTS runbook_backfill (
   id    INTEGER PRIMARY KEY CHECK (id = 1),
   until INTEGER NOT NULL
 );
-INSERT OR IGNORE INTO runbook_backfill (id, until) VALUES (1, 0);
+INSERT INTO runbook_backfill (id, until) SELECT 1, 0 WHERE NOT EXISTS (SELECT 1 FROM runbook_backfill);
 ",
     bumps!("runbooks"),
-    "PRAGMA user_version = 217;
+    "PRAGMA user_version = 218;
 "
 );

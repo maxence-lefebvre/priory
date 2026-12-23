@@ -294,7 +294,7 @@ standalone runbook comes first, then editing.
    `GET /api/runbooks` and `priory runbook show` serve standalone runbooks; `priory runbook new`
    with `--title`, `--key` and `--issue`, and `close`. Steps are operational steps only. The page
    shows a standalone runbook read-only, with its tab and header, so it does not break on one. A
-   release before schema 217 ignores `opened` and `closed` and refuses the other writes to a
+   release before schema 218 ignores `opened` and `closed` and refuses the other writes to a
    standalone runbook. Each start of a release with that schema applies the ones above its mark, the
    last runbook message it folded, so writes a rollback refused apply on the next upgrade too.
    `priory runbook new` and `close` are person verbs, so a run cannot use them, until slice 7 gives
