@@ -1,7 +1,7 @@
 // Agent markdown as React elements, never an HTML string. Agent text is untrusted: raw HTML, a
 // link that is not https: and a directive show as their source text, and an image never loads.
-import { Fragment, createContext, memo, useContext } from "react";
-import { parse, sourceOf } from "../md.js";
+import { Component, Fragment, createContext, memo, useContext, useSyncExternalStore } from "react";
+import { parse, plain, sourceOf, subscribe } from "../md.js";
 import { Linked } from "./Text.jsx";
 
 const Source = createContext({ repo: null, source: "" });
@@ -17,7 +17,6 @@ const httpsHost = (url) => {
     return null;
   }
 };
-const plain = (node) => node.value ?? (node.children ?? []).map(plain).join("");
 
 const Kids = memo(function Kids({ node, depth }) {
   const block = BLOCKS.has(node.type);
@@ -26,9 +25,8 @@ const Kids = memo(function Kids({ node, depth }) {
 });
 
 const Node = memo(function Node({ node, depth, block }) {
-  const { repo, source } = useContext(Source);
-  const inLink = useContext(InLink);
-  if (depth > DEPTH) return sourceOf(source, node);
+  const { source } = useContext(Source);
+  if (depth > DEPTH) return <Lines text={sourceOf(source, node)} />;
   const kids = <Kids node={node} depth={depth} />;
   switch (node.type) {
     case "root": return kids;
@@ -42,9 +40,8 @@ const Node = memo(function Node({ node, depth, block }) {
     case "list": return <List node={node} depth={depth} />;
     case "code": return <>{node.lang ? <p className="info">{[node.lang, node.meta].filter(Boolean).join(" ")}</p> : null}<pre><code>{node.value}</code></pre></>;
     case "table": return <Table node={node} depth={depth} />;
-    case "html": return block ? <p>{node.value}</p> : node.value;
-    // A newline in a paragraph breaks the line, as GitHub shows a comment.
-    case "text": return node.value.split("\n").map((line, at) => <Fragment key={at}>{at ? <br /> : null}{inLink ? line : <Linked text={line} repo={repo} />}</Fragment>);
+    case "html": return block ? <p><Lines text={node.value} /></p> : <Lines text={node.value} />;
+    case "text": return <Lines text={node.value} />;
     case "emphasis": return <em>{kids}</em>;
     case "strong": return <strong>{kids}</strong>;
     case "delete": return <del>{kids}</del>;
@@ -52,17 +49,24 @@ const Node = memo(function Node({ node, depth, block }) {
     case "break": return <br />;
     case "link": {
       const host = httpsHost(node.url);
-      if (!host) return sourceOf(source, node);
+      if (!host) return <Lines text={sourceOf(source, node)} />;
       const link = <a href={node.url} rel="noopener noreferrer" target="_blank"><InLink.Provider value>{kids}</InLink.Provider></a>;
       return plain(node) === node.url ? link : <>{link} <span className="host">{host}</span></>;
     }
     case "image": {
       const host = httpsHost(node.url);
-      return host ? <><span className="img">{node.alt}</span> <span className="host">{host}</span></> : sourceOf(source, node);
+      return host ? <><span className="img">{node.alt}</span> <span className="host">{host}</span></> : <Lines text={sourceOf(source, node)} />;
     }
     case "containerDirective": return <pre><code>{sourceOf(source, node)}</code></pre>;
-    default: return block ? <p>{sourceOf(source, node)}</p> : sourceOf(source, node);
+    default: return block ? <p><Lines text={sourceOf(source, node)} /></p> : <Lines text={sourceOf(source, node)} />;
   }
+});
+
+// Text, and a node shown as its source: a newline breaks the line, as GitHub shows a comment.
+const Lines = memo(function Lines({ text }) {
+  const { repo } = useContext(Source);
+  const inLink = useContext(InLink);
+  return text.split("\n").map((line, at) => <Fragment key={at}>{at ? <br /> : null}{inLink ? line : <Linked text={line} repo={repo} />}</Fragment>);
 });
 
 const CHECK = <svg className="ico s15" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>;
@@ -90,24 +94,42 @@ const Table = memo(function Table({ node, depth }) {
     <Cell key={at} scope={Cell === "th" ? "col" : undefined} className={node.align?.[at] ? `al-${node.align[at]}` : undefined}><Kids node={cell} depth={depth + 2} /></Cell>
   ));
   return (
-    <div className="tablebox"><table>
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a wide table scrolls sideways, so a keyboard must reach it
+    <div className="tablebox" role="region" aria-label={`Table, ${head.children.length} columns`} tabIndex="0"><table>
       <thead><tr>{cells(head, "th")}</tr></thead>
       {body.length ? <tbody>{body.map((row, at) => <tr key={at}>{cells(row, "td")}</tr>)}</tbody> : null}
     </table></div>
   );
 });
 
-/** Agent markdown. `inline` keeps the first paragraph's inline marks, for a row. A text over a limit or that does not parse shows as plain text. */
+// A text that throws as it renders shows as plain text, and the rest of the page stays drawn.
+class Guard extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+/**
+ * Agent markdown. `inline` keeps the first paragraph's inline marks, for a row. A text over a limit,
+ * that does not parse or that throws shows as plain text, and so does a long text while it parses.
+ */
 export const Markdown = memo(function Markdown({ text, repo = null, inline = false }) {
-  const parsed = parse(text);
-  if (!parsed) return inline ? <Linked text={text} repo={repo} /> : <div className="md plain"><Linked text={text} repo={repo} /></div>;
+  const parsed = useSyncExternalStore(subscribe, () => parse(text), () => parse(text));
+  const fallback = inline ? <Linked text={text} repo={repo} /> : <div className="md plain"><Linked text={text} repo={repo} /></div>;
+  if (!parsed) return fallback;
   const { tree, source } = parsed;
   const first = tree.children[0];
   return (
-    <Source.Provider value={{ repo, source }}>
-      {inline
-        ? (first?.type === "paragraph" ? <Kids node={first} depth={1} /> : <Linked text={text} repo={repo} />)
-        : <div className="md"><Kids node={tree} depth={0} /></div>}
-    </Source.Provider>
+    <Guard key={source} fallback={fallback}>
+      <Source.Provider value={{ repo, source }}>
+        {inline
+          ? (first?.type === "paragraph" ? <Kids node={first} depth={1} /> : fallback)
+          : <div className="md"><Kids node={tree} depth={0} /></div>}
+      </Source.Provider>
+    </Guard>
   );
 });

@@ -97,37 +97,42 @@ leaf directive always renders as its own source text. Tests cover both. Only con
 directives (`:::name`) are blocks.
 
 A demo plan of 53 lines parses in 3.9 ms on a desktop, and a 64 KB plan, the size a part is cut
-at, in 138 ms. With slice 1 on a server, they parse in 4.8 ms and 140 ms. `md.js` caches the
-tree of the last 200 texts, so a refresh does not parse again.
+at, in 138 ms. `md.js` caches the tree of the last 200 texts, so a refresh does not parse again.
 
 A newline inside a paragraph breaks the line, as GitHub shows a comment and as `markdown.js` did.
 CommonMark would join the two lines.
 
 ### Limits
 
-Slice 1 measured the parser on hostile text, on a server. Some shapes cost the square of their
-count. A 1 MB line took 2.6 s, 1,000 nested list items 72 s, and 64 KB of nested emphasis 121 s
-before it threw a `RangeError`. 10,000 nested quotes threw at once. 413,202 random texts of
-markdown characters made it throw nothing else.
+The parser's time grows with the square of some shapes, measured on a server:
 
-So `md.js` scans each text once before it parses it, and refuses it when it passes a limit:
+| Text, about 65 KB | Time |
+| ----------------- | ---- |
+| Nested emphasis after an HTML block that holds a fence | 48 s |
+| Setext headings, `a` then `=`, repeated | 34 s |
+| A quote's first line, then lazy lines | 25 s |
+| 64 KB of nested emphasis | 121 s, then a `RangeError` |
 
-| Limit | Value | What it bounds |
-| ----- | ----- | -------------- |
-| Characters in the text | 64 KiB | every shape, and a 1 MB line |
-| Quotes and list markers that open on one line | 8 | the parser's stack |
-| Quotes and nested list items in the text | 2,048 | their cost, the square of their count |
-| Emphasis delimiters and `[` in one paragraph | 256 | their cost, the square of their count |
+10,000 nested quotes threw at once. Slice 1 first scanned each text for these shapes before it
+parsed it, but a scan that copies the parser's rules keeps missing shapes: the first three passed
+it. So `md.js` bounds the time itself, not the shapes:
 
-The scan skips a fence's lines, so code with many `*` or `[` parses. A `_` between two letters or
-digits does not count, since it opens no emphasis. The worst text under the limits parses in 1.1
-to 1.5 s on that server, about as long as a 64 KB plan dense with tables and links. It happens once
-per text, since the tree is cached.
+- **Up to 1 KiB**, a text parses on the page's thread. Its size bounds its time: the worst of the
+  shapes above at 1 KiB parses in 28 ms on that server, and at 2 KiB in 91 ms. Short texts, most
+  asks and rows, so draw rendered at once.
+- **Longer texts** parse in `dist/md-worker.js`, one at a time. The text shows as plain text while
+  it parses, then renders. A parse that runs past 1 s stops the worker, and the text stays plain.
+  The next text starts a new worker. Every shape above stops at the deadline.
+- **Over 64 KiB**, a text shows as plain text without a parse.
 
-A text that passes a limit, or that makes the parser throw, shows as plain text with the factory's
-autolinks, in `.md.plain`. `Md.jsx` also stops at 32 levels of nodes, and shows a deeper node as
-its source text. A Web Worker with a deadline would bound every shape, at the cost of a second
-served file and a first draw without the renderer.
+A 53-line plan parses in under 5 ms in the worker. A 64 KB plan of prose and lists parses in about
+0.3 s, and one dense with tables and links in about 1.25 s, so that one stays plain on that
+server. The page's policy already allows the worker, with `worker-src 'self'`, and the offline
+cache keeps its file. A worker that cannot load leaves every long text plain.
+
+A text that throws as it renders shows as plain text, and the rest of the page stays drawn.
+`Md.jsx` also stops at 32 levels of nodes, and shows a deeper node as its source text. A node
+shown as its source goes through the same path as text, so it keeps its autolinks and line breaks.
 
 ### What loads when
 
@@ -247,7 +252,7 @@ every agent, and most runs write no plan. A shorter line can go in the guide onc
 
 Each slice ships alone, and each makes something a person sees better.
 
-1. **One renderer.** Built. The five parser packages, `md.js` with its limits, `Md.jsx` with
+1. **One renderer.** Built. The five parser packages, `md.js` with its worker and deadline, `Md.jsx` with
    `Markdown` and its `inline` mode, the budget raise, `markdown.js` and its
    `dangerouslySetInnerHTML` removed, and its tests ported, the directive rules included. Every
    place that rendered markdown gains tables, nested lists, emphasis, quotes and strikethrough.

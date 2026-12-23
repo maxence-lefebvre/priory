@@ -60,6 +60,12 @@ const WEB: &[(&str, &str, &[u8])] = &[
     asset!("/boot.js", JS, "crates/priory-core/web/boot.js"),
     // The bundle of app.js and its view models; corepack pnpm web:build writes it.
     asset!("/app.js", JS, "crates/priory-core/web/dist/app.js"),
+    // The worker that parses long agent markdown off the page's thread.
+    asset!(
+        "/md-worker.js",
+        JS,
+        "crates/priory-core/web/dist/md-worker.js"
+    ),
     asset!("/sw.js", JS, "crates/priory-core/web/sw.js"),
     asset!(
         "/manifest.webmanifest",

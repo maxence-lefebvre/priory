@@ -867,8 +867,11 @@ Ask text, briefs and plans render as sanitized Markdown, never as HTML (principl
   breaks the line. Raw HTML and directives show as their source text, and a container directive
   shows its source as code. A fence line's other words show as a `.info` line in mono over the
   block. A link or image whose target is not `https:` shows as its source text.
-- A text over a limit of [agent-markdown.md](docs/design/agent-markdown.md#limits), or that does
-  not parse, shows as plain text with its line breaks and autolinks.
+- A text over 1 KiB shows as plain text, with its line breaks and autolinks, while it parses off
+  the page's thread. So does a text that does not parse in time, that throws or that is over 64 KiB
+  ([agent-markdown.md](docs/design/agent-markdown.md#limits)).
+- A table scrolls sideways inside its box, which a keyboard reaches: a region named "Table, N
+  columns".
 - A check list's open item shows an empty box in `--text-3`.
 
 - Body in `--type-read`, at most `--measure` wide. Headings: h1 in `--type-read-h1`, h2 and h3 in

@@ -38,7 +38,7 @@ test("renders paragraphs, lists, headings and bold", () => {
 test("renders GFM: a table, nested lists, emphasis, quotes and strikethrough", () => {
   assert.equal(
     body("| Step | Time |\n| :--- | ---: |\n| *build* | 3 s |"),
-    `<div class="tablebox"><table><thead><tr><th scope="col" class="al-left">Step</th><th scope="col" class="al-right">Time</th></tr></thead>` +
+    `<div class="tablebox" role="region" aria-label="Table, 2 columns" tabindex="0"><table><thead><tr><th scope="col" class="al-left">Step</th><th scope="col" class="al-right">Time</th></tr></thead>` +
       `<tbody><tr><td class="al-left"><em>build</em></td><td class="al-right">3 s</td></tr></tbody></table></div>`,
   );
   assert.equal(body("- a\n  - b\n\n> ~~old~~ new\n\n---"), "<ul><li>a<ul><li>b</li></ul></li></ul><blockquote><p><del>old</del> new</p></blockquote><hr/>");
@@ -88,13 +88,14 @@ test("hostile text runs nothing, loads nothing and links only https", () => {
   ];
   const html = draw(corpus.join("\n\n"));
   assert.doesNotMatch(html, /<(script|img|iframe)\b|<[^>]*\son[a-z]+=/);
-  assert.deepEqual([...html.matchAll(/href="([^"]*)"/g)].map(([, url]) => url), []);
+  // Raw HTML shows as its text, whose bare https: URLs link as in any text.
+  assert.deepEqual([...html.matchAll(/href="([^"]*)"/g)].map(([, url]) => url), ["https://x.dev", "https://x.dev"]);
   assert.match(html, /<span class="img">chart<\/span> <span class="host">img\.example\.com<\/span>/);
   assert.match(html, /\[e\]\(&amp;#106;avascript:alert\(1\)\)/);
 });
 
 test("random text yields only the renderer's tags and https links", () => {
-  const pieces = ["<", ">", "\"", "'", "&", "`", "```", "**", "*", "_", "~~", "[", "](", ")", "![", "#", "# ", "- ", "1. ", "[x] ", "> ", "|", "|-|", ":::", ":", "{", "}", "\n", "\n\n", " ", "a", "https://h.io/", "javascript:", "<script>", "on=", "ENG-1"];
+  const pieces = ["<", ">", "\"", "'", "&", "`", "```", "**", "*", "_", "~~", "[", "](", ")", "![", "#", "# ", "- ", "1. ", "[x] ", "> ", "|", "|-|", ":::", ":", "{", "}", "\n", "\n\n", " ", "a", "https://h.io/", "javascript:", "<script>", "on=", "ENG-1", "@", "www.", "http://", "/"];
   const tags = new Set(["div", "p", "br", "hr", "ul", "ol", "li", "pre", "code", "strong", "em", "del", "blockquote", "table", "thead", "tbody", "tr", "th", "td", "a", "span", "svg", "path", "h3", "h4", "h5"]);
   let seed = 7;
   const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648);
@@ -107,6 +108,23 @@ test("random text yields only the renderer's tags and https links", () => {
   }
 });
 
+test("links GFM finds in plain text render as text, and never take the page down", () => {
+  const texts = ["Clone ssh://git@github.com/acme/app.git first.", "postgres://app@db.example.com/x", "owner [ana@example.com]", "_ana@example.com_", "<b>www.x.com</b>", "a\\_b@c.com", "mail a&#64;b.co now"];
+  const shown = ["Clone ssh://git@github.com/acme/app.git first.", "postgres://app@db.example.com/x", "owner [ana@example.com]", "ana@example.com", "<b>www.x.com</b>", "a_b@c.com", "mail a@b.co now"];
+  texts.forEach((text, at) => {
+    const html = body(text);
+    assert.match(html, /^<p>/, text);
+    assert.doesNotMatch(html, /href=/, text);
+    assert.ok(html.replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">") === shown[at], `${text}: ${html}`);
+  });
+});
+
+test("text shown as its source keeps its autolinks and its line breaks", () => {
+  assert.equal(body("see:ENG-7 and Fixes:ENG-8", { links: KEYS }), `<p>see:${ENG7("ENG-7")} and Fixes:<a class="autolink" href="https://linear.app/i/ENG-8" rel="noopener noreferrer" target="_blank">ENG-8</a></p>`);
+  assert.equal(body("[docs]: https://docs.example.com/a"), `<p>[docs]: ${link("https://docs.example.com/a", "https://docs.example.com/a").replace("<a ", '<a class="autolink" ')}</p>`);
+  assert.equal(body("<task>\nship ENG-7\n</task>", { links: KEYS }), `<p>&lt;task&gt;<br/>ship ${ENG7("ENG-7")}<br/>&lt;/task&gt;</p>`);
+});
+
 test("a time and a key:value stay text, and a directive shows as written", () => {
   assert.equal(body("Meet at 10:30, with key:value and :name[label]{a=1}."), "<p>Meet at 10:30, with key:value and :name[label]{a=1}.</p>");
   assert.equal(body("::leaf[x]\n\n:::callout{kind=risk}\nShip it.\n:::"), "<p>::leaf[x]</p><pre><code>:::callout{kind=risk}\nShip it.\n:::</code></pre>");
@@ -117,17 +135,15 @@ test("inline mode keeps the first paragraph's marks and no block", () => {
   assert.equal(draw("# Title", { inline: true }), "# Title");
 });
 
-test("text the parser cannot take in time, or that makes it throw, shows as plain text at once", () => {
+test("a text over 1 KiB shows as plain text at once while it parses", () => {
   const words = (html) => html.replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   const hostile = [
     "a ".repeat(500_000),
     "[".repeat(64_000) + "`".repeat(64_000),
     ">".repeat(10_000) + " x",
-    "> - ".repeat(3_000) + "x",
-    Array.from({ length: 1_000 }, (_, i) => `${" ".repeat(i * 2)}- x`).join("\n"),
-    "*a ".repeat(200) + "b" + " a*".repeat(200),
-    "[".repeat(300) + "x" + "](https://a.b)".repeat(300),
-    "> x\n\n".repeat(2_500),
+    "<div>\n```\n\n" + "*a ".repeat(10_900) + "b" + " a*".repeat(10_900),
+    "a\n=\n".repeat(16_000),
+    "- a\n" + "b\n".repeat(8_000),
   ];
   for (const text of hostile) {
     const started = performance.now();
@@ -138,13 +154,7 @@ test("text the parser cannot take in time, or that makes it throw, shows as plai
   }
 });
 
-test("a long plan and text at the limits render in bounded time, deep nesting as its source", () => {
-  const unit = "## Step\n\n- a **b** `c` [d](https://e.f)\n  - [ ] g\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n> why\n\n";
-  for (const text of [unit.repeat(Math.floor(65_000 / unit.length)), ("*a ".repeat(127) + "b" + " a*".repeat(127) + "\n\n").repeat(84)]) {
-    const started = performance.now();
-    assert.match(draw(text), /^<div class="md">/);
-    assert.ok(performance.now() - started < 8000);
-  }
+test("levels past 32 show as their source", () => {
   const deep = "*a ".repeat(40) + "b" + " a*".repeat(40);
-  assert.ok(draw(deep).includes("*a *a b a* a*"), "levels past 32 show as their source");
+  assert.ok(draw(deep).includes("*a *a b a* a*"));
 });
