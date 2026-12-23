@@ -378,12 +378,21 @@ CREATE TABLE IF NOT EXISTS cloud_trailer_asks (
 PRAGMA user_version = 219;
 ";
 
+// The pull request a task's link moved to: one of its own open ones that a result's commit or a
+// close chose over the latest. `steps::pull_request` reads it while that pull request is open.
+pub(super) const SCHEMA_220: &str = "CREATE TABLE IF NOT EXISTS pull_request_links (
+  task     INTEGER PRIMARY KEY,
+  resource TEXT NOT NULL
+);
+PRAGMA user_version = 220;
+";
+
 // Each runbook that belongs to no batch, keyed `runbook:<slug>`. Its steps, gates, notes and order
 // sit in the `runbook_*` tables under that key. A release before it refused writes to such a key:
 // each start rebuilds a runbook with a message an older release refused above the inbox seq
 // `until`, which this release moves past every runbook message it folds. `fold` is the fold
 // version of the release that last started.
-pub(super) const SCHEMA_220: &str = concat!(
+pub(super) const SCHEMA_221: &str = concat!(
     "CREATE TABLE IF NOT EXISTS runbooks (
   key       TEXT PRIMARY KEY,
   title     TEXT NOT NULL,
@@ -404,7 +413,7 @@ INSERT INTO runbook_backfill (id, until, fold) SELECT 1, 0, 0
 WHERE NOT EXISTS (SELECT 1 FROM runbook_backfill);
 ",
     bumps!("runbooks"),
-    "PRAGMA user_version = 220;
+    "PRAGMA user_version = 221;
 "
 );
 

@@ -260,7 +260,10 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 219 only adds `cloud_pushed_branches` and `cloud_trailer_asks`: a release before it polls the
     // branch its prompts named, which a session of a newer prompt never pushes.
     Kind::Additive,
-    // 220 only adds `runbooks` and `runbook_backfill`: a release before it refuses standalone
+    // 220 only adds `pull_request_links`: a release before it keeps the link on the latest pull
+    // request, as before.
+    Kind::Additive,
+    // 221 only adds `runbooks` and `runbook_backfill`: a release before it refuses standalone
     // runbook writes, and each start after it rebuilds the runbooks they name, after the first
     // upgrade and after a rollback alike.
     Kind::Additive,

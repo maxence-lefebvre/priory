@@ -426,7 +426,7 @@ fn a_rollback_s_refused_writes_apply_on_the_next_upgrade_as_on_a_machine_that_ne
     let current = runner(&folder, &log[..3]);
     let mut rolled = runner(&folder, &log[..1]);
     fold::replay(&mut rolled, &folder.factory).unwrap();
-    // The release before 220 opens the file and refuses the add and the done: they name no batch.
+    // The release before 221 opens the file and refuses the add and the done: they name no batch.
     for message in &log[1..3] {
         let tx = rolled.transaction().unwrap();
         crate::state::record(&tx, message, None, "refused", None).unwrap();
