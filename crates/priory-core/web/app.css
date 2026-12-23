@@ -1132,7 +1132,9 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .rbstep { display: grid; grid-template-columns: 24px 160px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px 8px; border-bottom: 1px solid var(--line); font: 400 15px/20px var(--font-ui); }
 .rbstep.ready { box-shadow: inset 2px 0 0 var(--count); }
 .rbstep .n { color: var(--text-3); }
-.rbpill { justify-self: start; display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border-radius: var(--radius-sm); border: 1px solid var(--line); font: 500 13px/18px var(--font-ui); white-space: nowrap; }
+.rbpill { justify-self: start; display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; padding: 1px 7px; border-radius: var(--radius-sm); border: 1px solid var(--line); font: 500 13px/18px var(--font-ui); white-space: nowrap; }
+.rbpill svg { flex: none; }
+.rbpill .st { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rbstep.ready .rbpill { border-color: var(--count); }
 .rbtitle { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .rbtitle .tt { overflow-wrap: anywhere; }

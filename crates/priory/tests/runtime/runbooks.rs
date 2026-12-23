@@ -278,7 +278,16 @@ fn a_runbook_opened_on_a_runner_shows_on_a_view_only_machine_with_the_same_step_
         (&json!("linear:ENG-412"), &json!("ana"))
     );
 
-    let closed = a.priory(&["runbook", "close", factory, KEY, "--by", "ana"]);
+    let closed = a.priory(&[
+        "runbook",
+        "close",
+        factory,
+        KEY,
+        "--reason",
+        "done\u{1b}[2J",
+        "--by",
+        "ana",
+    ]);
     assert!(closed.status.success(), "{closed:?}");
     for setup in [&a, &laptop] {
         shown(setup, &|shown| !shown["runbook"]["closed"].is_null());
@@ -286,7 +295,8 @@ fn a_runbook_opened_on_a_runner_shows_on_a_view_only_machine_with_the_same_step_
     let table = a.priory(&["runbook", "show", KEY]);
     assert!(
         table.status.success()
-            && String::from_utf8_lossy(&table.stderr).contains(&format!("{KEY} was closed at ")),
+            && String::from_utf8_lossy(&table.stderr).contains(&format!("{KEY} was closed at "))
+            && !String::from_utf8_lossy(&table.stderr).contains('\u{1b}'),
         "{table:?}"
     );
     let refused = a.priory(&[

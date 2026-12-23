@@ -348,11 +348,42 @@ pub(super) const SCHEMA_217: &str = "CREATE TABLE IF NOT EXISTS daemon_factory (
 PRAGMA user_version = 217;
 ";
 
+// Each automatic repair the daemon woke a worker for: a conflict with the base at a head, or a
+// gate whose head no check ran on. A second one of the same state asks a person instead.
+pub(super) const SCHEMA_218: &str = "CREATE TABLE IF NOT EXISTS repairs (
+  task     INTEGER NOT NULL,
+  resource TEXT NOT NULL,
+  kind     TEXT NOT NULL CHECK (kind IN ('conflict', 'no-checks')),
+  head_sha TEXT NOT NULL,
+  base_sha TEXT,
+  wait     INTEGER NOT NULL,
+  created  TEXT NOT NULL,
+  PRIMARY KEY (task, resource, kind, head_sha)
+);
+PRAGMA user_version = 218;
+";
+
+// The branch on `origin` that a cloud run's session pushed to, once the daemon took a commit of it.
+// A table of its own for the same reason as `cloud_heads`.
+// And when the daemon asked a session that reported pushed work it could not find to add the
+// run's trailer, once per run.
+pub(super) const SCHEMA_219: &str = "CREATE TABLE IF NOT EXISTS cloud_pushed_branches (
+  run    INTEGER PRIMARY KEY,
+  branch TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cloud_trailer_asks (
+  run   INTEGER PRIMARY KEY,
+  asked TEXT NOT NULL
+);
+PRAGMA user_version = 219;
+";
+
 // Each runbook that belongs to no batch, keyed `runbook:<slug>`. Its steps, gates, notes and order
 // sit in the `runbook_*` tables under that key. A release before it refused writes to such a key:
-// each start replays those above the inbox seq `until`, which this release moves past every
-// runbook message it folds.
-pub(super) const SCHEMA_218: &str = concat!(
+// each start rebuilds a runbook with a message an older release refused above the inbox seq
+// `until`, which this release moves past every runbook message it folds. `fold` is the fold
+// version of the release that last started.
+pub(super) const SCHEMA_220: &str = concat!(
     "CREATE TABLE IF NOT EXISTS runbooks (
   key       TEXT PRIMARY KEY,
   title     TEXT NOT NULL,
@@ -366,30 +397,25 @@ pub(super) const SCHEMA_218: &str = concat!(
 );
 CREATE TABLE IF NOT EXISTS runbook_backfill (
   id    INTEGER PRIMARY KEY CHECK (id = 1),
-  until INTEGER NOT NULL
+  until INTEGER NOT NULL,
+  fold  INTEGER NOT NULL
 );
-INSERT INTO runbook_backfill (id, until) SELECT 1, 0 WHERE NOT EXISTS (SELECT 1 FROM runbook_backfill);
+INSERT INTO runbook_backfill (id, until, fold) SELECT 1, 0, 0
+WHERE NOT EXISTS (SELECT 1 FROM runbook_backfill);
 ",
     bumps!("runbooks"),
-    "PRAGMA user_version = 218;
+    "PRAGMA user_version = 220;
 "
 );
 
 // The pull request each `pull_request` runbook step names, such as `github:acme/shop#301`, a side
 // table so the upgrade tests can run it again. Its status is read from the inbox on each request.
-// A release before it refuses such a step: each start replays those above the inbox seq `until`,
-// as `runbook_backfill` does for standalone runbooks.
-pub(super) const SCHEMA_219: &str = "CREATE TABLE IF NOT EXISTS runbook_pull_requests (
+// A release before it refuses such a step, and the first start after it rebuilds the runbook.
+pub(super) const SCHEMA_221: &str = "CREATE TABLE IF NOT EXISTS runbook_pull_requests (
   batch        TEXT NOT NULL,
   id           TEXT NOT NULL,
   pull_request TEXT NOT NULL,
   PRIMARY KEY (batch, id)
 );
-CREATE TABLE IF NOT EXISTS runbook_pull_backfill (
-  id    INTEGER PRIMARY KEY CHECK (id = 1),
-  until INTEGER NOT NULL
-);
-INSERT INTO runbook_pull_backfill (id, until) SELECT 1, 0
-WHERE NOT EXISTS (SELECT 1 FROM runbook_pull_backfill);
-PRAGMA user_version = 219;
+PRAGMA user_version = 221;
 ";

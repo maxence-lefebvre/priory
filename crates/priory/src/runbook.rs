@@ -112,26 +112,30 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
     let done = state::read_only().and_then(|db| {
         if verb == "new" {
             let title = flags.get("--title").ok_or_else(|| usage_of("new"))?;
-            let mut lines: Vec<String> = named.iter().map(|line| (*line).to_owned()).collect();
-            if lines.is_empty() && !std::io::stdin().is_terminal() {
-                let mut text = String::new();
-                std::io::stdin()
-                    .read_to_string(&mut text)
-                    .map_err(|error| format!("cannot read the list on stdin: {error}"))?;
-                lines.push(text);
-            }
-            let steps = priory_core::runbook::lines::steps(
-                &lines,
-                flags.get("--repo").map(String::as_str),
-            )?;
+            let given: Vec<String> = named.iter().map(|line| (*line).to_owned()).collect();
+            let repo = flags.get("--repo").map(String::as_str);
+            let steps = || {
+                let mut lines = given.clone();
+                if lines.is_empty() && !std::io::stdin().is_terminal() {
+                    let mut text = String::new();
+                    std::io::stdin()
+                        .read_to_string(&mut text)
+                        .map_err(|error| format!("cannot read the list on stdin: {error}"))?;
+                    lines.push(text);
+                }
+                priory_core::runbook::lines::steps(&lines, repo)
+            };
             let key = priory_core::runbook::write::open(
                 &factory,
                 &db,
                 &by,
-                title,
-                flags.get("--key").map(String::as_str),
-                flags.get("--issue").map(String::as_str),
-                &steps,
+                priory_core::runbook::write::Opening {
+                    title,
+                    slug: flags.get("--key").map(String::as_str),
+                    issue: flags.get("--issue").map(String::as_str),
+                },
+                !given.is_empty(),
+                steps,
             )?;
             return Ok(key);
         }
@@ -220,8 +224,11 @@ fn show(batch: &str, json: bool) -> ExitCode {
         }
         let closed = &shown["runbook"];
         if let Some(at) = closed["closed"].as_str() {
-            let by = closed["closed_by"].as_str().unwrap_or("someone");
-            let why = closed["reason"].as_str().map(|why| format!(": {why}")).unwrap_or_default();
+            let by = listing::visible(closed["closed_by"].as_str().unwrap_or("someone"));
+            let why = closed["reason"]
+                .as_str()
+                .map(|why| format!(": {}", listing::visible(why)))
+                .unwrap_or_default();
             eprintln!(
                 "priory runbook show: {} was closed at {at} by {by}{why}. `priory runbook new \
                  --key {}` reopens it",

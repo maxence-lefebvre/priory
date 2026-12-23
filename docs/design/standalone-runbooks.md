@@ -294,16 +294,20 @@ standalone runbook comes first, then editing.
    `GET /api/runbooks` and `priory runbook show` serve standalone runbooks; `priory runbook new`
    with `--title`, `--key` and `--issue`, and `close`. Steps are operational steps only. The page
    shows a standalone runbook read-only, with its tab and header, so it does not break on one. A
-   release before schema 218 ignores `opened` and `closed` and refuses the other writes to a
-   standalone runbook. Each start of a release with that schema applies the ones above its mark, the
-   last runbook message it folded, so writes a rollback refused apply on the next upgrade too.
+   release before schema 220 ignores `opened` and `closed` and refuses the other writes to a
+   standalone runbook. Each start of a release with that schema rebuilds, from all its messages in
+   log order, each runbook that has a message an older release ignored or refused above its mark,
+   so writes a rollback refused apply on the next upgrade too. A later slice that makes the fold
+   apply a message it refused before raises `FOLD` in `runbook/fold.rs`, and adds any new table of
+   a runbook's rows to `ROWS`. It needs no mark of its own. Nothing prunes runbook messages from
+   the inbox, so a rebuild finds them all.
    `priory runbook new` and `close` are person verbs, so a run cannot use them, until slice 7 gives
    agents their own tool.
 2. Built. The `pull_request` step kind and its status from `pull_request_at`; the list parser
    behind `new`'s lines and stdin; the page shows the pull request's title, name and status. The
    pull request sits in a side table, `runbook_pull_requests`, as the state's migrations need to
-   run again, and a release before schema 219 that refused such a step has it applied on the next
-   start, through a second replay mark.
+   run again. The fold version is 2, so the first start after an upgrade from a release before
+   schema 221 rebuilds each runbook that has a `pull_request` step that release refused.
 3. Not built. The holder, its watch list entries for open runbooks' pull requests, and their 7 days
    of re-reads after a merge.
 4. Not built. The write endpoints of [the table above](#the-endpoints), each with its test, and

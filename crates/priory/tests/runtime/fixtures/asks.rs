@@ -181,7 +181,7 @@ impl Setup {
             .stderr(std::process::Stdio::piped())
             .spawn()
             .unwrap();
-        std::io::Write::write_all(&mut mcp.stdin.take().unwrap(), input.as_bytes()).unwrap();
+        feed(&mut mcp, input.as_bytes());
         let output = mcp.wait_with_output().unwrap();
         let replies = String::from_utf8_lossy(&output.stdout)
             .lines()

@@ -29,7 +29,7 @@ pub fn steps(lines: &[String], repo: Option<&str>) -> Result<Vec<Value>, String>
         }
         let step = match pull_request(line, repo) {
             Some(Ok((resource, title))) => {
-                if let Some(first) = seen.insert(resource.clone(), number) {
+                if let Some(first) = seen.insert(resource.to_lowercase(), number) {
                     let name = resource.trim_start_matches("github:");
                     return Err(format!(
                         "Line {number} names {name} again, after line {first}."
@@ -98,7 +98,14 @@ fn pull_request(
                 }
             }
         }
-        _ if head.contains('/') && head.contains('#') => {
+        // Only digits after the `#` make a reference, so `docs/runbook.md#rollback` stays a line.
+        _ if !head.contains("://")
+            && head.rsplit_once('#').is_some_and(|(repo, number)| {
+                repo.contains('/')
+                    && !number.is_empty()
+                    && number.bytes().all(|byte| byte.is_ascii_digit())
+            }) =>
+        {
             head.trim_start_matches("github:").to_owned()
         }
         _ => return None,
@@ -126,7 +133,9 @@ mod tests {
                     https://github.com/acme/shop/pull/302/files\n\
                     #303   Rename the endpoint  \n\
                     $ make backfill\n\
-                    linear:ENG-412 check the totals\n";
+                    linear:ENG-412 check the totals\n\
+                    docs/runbook.md#rollback before the deploy\n\
+                    https://example.com/a/b#12\n";
 
         assert_eq!(
             read(list, Some("acme/shop")).unwrap(),
@@ -136,6 +145,8 @@ mod tests {
                 json!({ "kind": "pull_request", "pull_request": "github:acme/shop#303", "title": "Rename the endpoint" }),
                 json!({ "kind": "command", "title": "make backfill", "command": "make backfill" }),
                 json!({ "kind": "command", "title": "linear:ENG-412 check the totals" }),
+                json!({ "kind": "command", "title": "docs/runbook.md#rollback before the deploy" }),
+                json!({ "kind": "command", "title": "https://example.com/a/b#12" }),
             ]
         );
     }
@@ -151,6 +162,10 @@ mod tests {
         assert_eq!(
             read("acme/shop#1\n\n#12", None),
             Err("Line 3 names #12 with no repository: give one, as owner/name.".to_owned())
+        );
+        assert_eq!(
+            read("acme/shop#4\nAcme/Shop#4", None),
+            Err("Line 2 names Acme/Shop#4 again, after line 1.".to_owned())
         );
         assert_eq!(
             read("acme/shop#012", None),

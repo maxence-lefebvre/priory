@@ -751,12 +751,12 @@ and these arrays, oldest first unless the table says otherwise:
 
 | Field | Each entry |
 | ----- | ---------- |
-| `runs` | `id`, `step`, `agent`, `tmux`, `session`, `thread`, `cloud_head` (the commit a cloud run's session started from, or null), `started`, `ended`, `end`, `outcome` (its result's, or null), `model` (the model its step ran, as the `factory.step.ended` trace record names it, or null), `tokens` (the tokens its step used, as the `factory.step.ended` trace record holds them, or null), `usage` (its `cpu_usec`, `user_usec`, `system_usec`, `memory_peak`, `io_read`, `io_write` and `disk`, each null when unmeasured) |
+| `runs` | `id`, `step`, `agent`, `tmux`, `session`, `thread`, `cloud_head` (the commit a cloud run's session started from, or null), `cloud_branch` (the branch on `origin` the daemon took a cloud run's push from, or null), `started`, `ended`, `end`, `outcome` (its result's, or null), `model` (the model its step ran, as the `factory.step.ended` trace record names it, or null), `tokens` (the tokens its step used, as the `factory.step.ended` trace record holds them, or null), `usage` (its `cpu_usec`, `user_usec`, `system_usec`, `memory_peak`, `io_read`, `io_write` and `disk`, each null when unmeasured) |
 | `steps` | A code step's action: `id`, `step`, `action`, `status`, `pull_request`, `commit_sha`, `error`, `stdout`, `stderr`, `created` |
 | `asks` | An ask, as in [Asks](#asks): the task's own, and the open ask of another task that a gate holds this task's result on |
 | `waits` | `id`, `run`, `kind`, `resource`, `until`, `target`, `created`, `fired`, `withdrawn` (1 once withdrawn, else null), `withdrawn_reason` (see [withdrawal reasons](../daemon/waits.md#why-an-ask-or-wait-was-withdrawn)), `withdrawn_at` (when, in UTC; null for a wait withdrawn before Priory kept the time) |
 | `results` | `run`, `step`, `outcome`, `summary`, `evidence`, `commit_sha`, `reason`, `merge_risk` (a risk step's verdict and lines, else null), `created`, `links`, `attachments` and `record`. `links` lists the result's [links](tools.md#links), each `title`, `url` and `kind`, or is empty. `attachments` lists the run's [evidence items](#evidence), oldest first. `record` is null when the step has no `record` command, else its run: `state` (`queued`, `recorded`, `refused` or `failed`), `reason` (why nothing was recorded, or which files were left out and why, else null), `commit_sha`, `created` and `ended` |
-| `cloud_branches` | `branch`, `why`: each `claude/priory-<task>-*` branch the last sweep kept on `origin`. See [cloud.md](../daemon/cloud.md#branch-cleanup) |
+| `cloud_branches` | `branch`, `why`: each branch the last sweep looked at and kept on `origin`. See [cloud.md](../daemon/cloud.md#branch-cleanup) |
 | `subscriptions` | `resource`, `created`: what the task subscribes to now. Empty once it fails or is dropped |
 | `inbox` | Every event routed to the task, newest first: its source event, the events routing gave it, and those another task took that fired one of its waits or that its subscription delivered to it. Each has `seq`, `type`, `subject`, `time`, `task` (the task routing gave it, or null), `outcome` (as [routing](../daemon/routing.md#outcomes) recorded it, or for an event a subscription delivered beside another task, `woke` or `kept` for this task), `prompt` (the state of this task's prompt that carries the event: `queued`, `attempted`, `uncertain`, `confirmed`, `withdrawn`, or null when none does) and `wait` (the id of this task's wait it fired, or null). See [The task's inbox](../daemon/routing.md#the-tasks-inbox) |
 | `prompts` | `id`, `state` (`queued` or `held`), `created`, `said` (a person's own words when the prompt carries a `say`, else null) and `text` (the whole prompt): every prompt of the task's [outbox](../daemon/outbox.md) not typed yet, in the order the daemon types them. Empty when none waits |
@@ -958,6 +958,9 @@ when the step has none, else its name, such as `acme/shop#301`. Its `status`, fi
 | `waits on step N` | A gate on it holds: step N is neither `merged` nor `done` |
 | `<name> failing`, `changes requested`, `CI running`, `ready to merge`, `ready to review` | As for a stack step |
 | `not seen yet` | The inbox has no event of it yet |
+
+The intake publishes no event when a pull request reopens or is a draft. So a reopened pull request
+reads `closed` until it merges, and a draft reads as an open one, such as `ready to review`.
 
 ## Costs
 

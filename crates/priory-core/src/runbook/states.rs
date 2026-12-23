@@ -426,7 +426,7 @@ fn a_rollback_s_refused_writes_apply_on_the_next_upgrade_as_on_a_machine_that_ne
     let current = runner(&folder, &log[..3]);
     let mut rolled = runner(&folder, &log[..1]);
     fold::replay(&mut rolled, &folder.factory).unwrap();
-    // The release before 218 opens the file and refuses the add and the done: they name no batch.
+    // The release before 220 opens the file and refuses the add and the done: they name no batch.
     for message in &log[1..3] {
         let tx = rolled.transaction().unwrap();
         crate::state::record(&tx, message, None, "refused", None).unwrap();
@@ -500,7 +500,7 @@ fn a_gate_on_a_step_a_standalone_runbook_lacks_is_refused_and_an_add_after_one_g
 }
 
 #[test]
-fn a_pull_request_step_a_release_before_219_refused_applies_on_the_next_start() {
+fn a_pull_request_step_a_release_before_221_refused_applies_on_the_next_start() {
     let folder = Folder::new();
     let mut log = standalone()[..1].to_vec();
     log.push(on_runbook(
@@ -510,15 +510,127 @@ fn a_pull_request_step_a_release_before_219_refused_applies_on_the_next_start() 
     let current = runner(&folder, &log);
     let mut older = runner(&folder, &log[..1]);
     fold::replay(&mut older, &folder.factory).unwrap();
-    // A release at 218 refuses the step and moves its own mark, never the one 219 adds.
-    let tx = older.transaction().unwrap();
-    let seq = crate::state::record(&tx, &log[1], None, "refused", None).unwrap();
-    tx.execute("UPDATE runbook_backfill SET until = ?1", [seq])
-        .unwrap();
-    tx.commit().unwrap();
+    // A rollback to fold 1 refuses the step and moves the mark past it.
+    as_fold_1_folded(&mut older, &log[1..], &[true]);
 
     fold::replay(&mut older, &folder.factory).unwrap();
 
     assert_eq!(tables(&older), tables(&current));
     assert_eq!(outcomes(&older), ["noted", "noted"]);
+}
+
+#[test]
+fn a_batch_s_runbook_rebuilt_after_a_rollback_keeps_its_gates_and_order_on_stack_steps() {
+    let folder = Folder::new();
+    let first = said("priory.runbook.step", step("Apply the quota table"));
+    let x = minted("s", first.id);
+    let log = vec![
+        first,
+        said(
+            "priory.runbook.gate",
+            json!({ "step": "e2", "after": x, "moment": "merge" }),
+        ),
+        said("priory.runbook.order", json!({ "steps": ["e1", x, "e2"] })),
+        said("priory.runbook.note", json!({ "text": "In the morning." })),
+    ];
+    let current = runner(&folder, &log);
+    let mut rolled = runner(&folder, &log[..2]);
+    fold::replay(&mut rolled, &folder.factory).unwrap();
+    // An older release refuses the order and the note: the rebuild folds every message again.
+    for message in &log[2..] {
+        let tx = rolled.transaction().unwrap();
+        crate::state::record(&tx, message, None, "refused", None).unwrap();
+        tx.commit().unwrap();
+    }
+
+    fold::replay(&mut rolled, &folder.factory).unwrap();
+
+    assert_eq!(tables(&rolled), tables(&current));
+}
+
+/// Records `log` as a release of fold version 1 leaves it after it started: each message
+/// `refused` where `refused` says so, else `noted`, the mark past them and its fold version 1. It
+/// writes no rows, since a rebuild deletes the runbook's rows first.
+fn as_fold_1_folded(db: &mut Connection, log: &[Message], refused: &[bool]) {
+    let tx = db.transaction().unwrap();
+    for (message, refused) in log.iter().zip(refused) {
+        let outcome = if *refused { "refused" } else { "noted" };
+        let seq = crate::state::record(&tx, message, None, outcome, None).unwrap();
+        tx.execute("UPDATE runbook_backfill SET until = ?1, fold = 1", [seq])
+            .unwrap();
+    }
+    tx.commit().unwrap();
+}
+
+#[test]
+fn a_runbook_a_fold_1_release_folded_around_pull_request_steps_matches_after_the_upgrade() {
+    let folder = Folder::new();
+    let pull = |number: i64| json!({ "kind": "pull_request", "pull_request": format!("github:acme/shop#{number}") });
+    let id = |message: &Message| minted("s", message.id);
+    let open = || {
+        on_runbook(
+            "priory.runbook.opened",
+            json!({ "title": "T", "steps": [step("Backfill")] }),
+        )
+    };
+    // Opened with a pull request step, which fold 1 refuses, so it refuses every write after.
+    let a = on_runbook(
+        "priory.runbook.opened",
+        json!({ "title": "T", "steps": [pull(7), step("Backfill")] }),
+    );
+    let opened_with_a_pull = vec![
+        a.clone(),
+        on_runbook(
+            "priory.runbook.done",
+            json!({ "step": format!("{}-1", id(&a)) }),
+        ),
+        on_runbook("priory.runbook.step", step("Added later")),
+        on_runbook("priory.runbook.note", json!({ "text": "n" })),
+        on_runbook("priory.runbook.closed", json!({})),
+    ];
+    let added = on_runbook("priory.runbook.step", pull(8));
+    let added_then_removed = vec![
+        open(),
+        added.clone(),
+        on_runbook(
+            "priory.runbook.step",
+            json!({ "step": id(&added), "remove": true }),
+        ),
+    ];
+    let b = open();
+    let moved = on_runbook("priory.runbook.step", pull(9));
+    let added_then_moved_first = vec![
+        b.clone(),
+        moved.clone(),
+        on_runbook(
+            "priory.runbook.order",
+            json!({ "steps": [id(&moved), format!("{}-1", id(&b))] }),
+        ),
+    ];
+    let c = open();
+    let first = format!("{}-1", id(&c));
+    let mut to_pull = pull(10);
+    to_pull["step"] = json!(first);
+    let mut back = step("Final title");
+    back["step"] = json!(first);
+    let edited_to_a_pull_and_back = vec![
+        c,
+        on_runbook("priory.runbook.step", to_pull),
+        on_runbook("priory.runbook.step", back),
+    ];
+    for (log, refused) in [
+        (opened_with_a_pull, vec![true, true, true, true, true]),
+        (added_then_removed, vec![false, true, true]),
+        (added_then_moved_first, vec![false, true, false]),
+        (edited_to_a_pull_and_back, vec![false, true, false]),
+    ] {
+        let current = runner(&folder, &log);
+        let mut upgraded = crate::state::memory();
+        crate::runners::name(&upgraded, Some("b"), false).unwrap();
+        as_fold_1_folded(&mut upgraded, &log, &refused);
+
+        fold::replay(&mut upgraded, &folder.factory).unwrap();
+
+        assert_eq!(tables(&upgraded), tables(&current), "{refused:?}");
+    }
 }

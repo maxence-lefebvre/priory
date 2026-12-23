@@ -81,7 +81,7 @@ const Step = memo(function Step({ step }) {
   return (
     <li className={`rbstep${isReady(step.status) ? " ready" : ""}`}>
       <span className="n num">{step.position}</span>
-      <span className={`rbpill t-${role}`}><Icon name={icon} size="s15" />{step.status}</span>
+      <span className={`rbpill t-${role}`} title={step.status}><Icon name={icon} size="s15" /><span className="st">{step.status}</span></span>
       <span className="rbtitle">
         <span className="tt">{step.title}</span>
         {pulls.length ? <span className="rbprs">{pulls.map((pull) => (

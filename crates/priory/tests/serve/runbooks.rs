@@ -462,6 +462,27 @@ fn each_pull_request_step_reads_its_status_from_the_inbox_and_a_merge_overrides_
             "state": "merged", "review": null, "checks": [],
         }])
     );
+
+    // An edit keeps the step's own title: the pull request's, here 240 bytes, is shown, not stored.
+    db.execute(
+        "INSERT INTO inbox (id, time, type, subject, data, links, outcome) VALUES
+          ('q16t', '2026-11-17T12:00:00Z', 'github.pull_request.edited', 'owner/repo#16',
+           json_object('repo', 'owner/repo', 'pull_request', 16, 'title', ?1), '[]', 'ignored')",
+        ["t".repeat(240)],
+    )
+    .unwrap();
+    succeeded(&setup.priory(&[
+        "runbook", "edit", &factory, &key, &ids[6], "--env", "prod", "--by", "ana",
+    ]));
+    succeeded(&setup.priory(&["daemon", &factory, "--once"]));
+    let stored: (String, String) = db
+        .query_row(
+            "SELECT title, environment FROM runbook_steps WHERE id = ?1",
+            [&ids[6]],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(stored, (String::new(), "prod".to_owned()));
 }
 
 #[test]

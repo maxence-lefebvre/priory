@@ -26,22 +26,6 @@ pub const KINDS: [&str; 7] = [
 /// What a gate holds of the step that waits: its start, or its merge.
 pub const MOMENTS: [&str; 2] = ["start", "merge"];
 const LONGEST_ORDER: usize = 500;
-/// Each replay mark: its table, which holds the seq of the last runbook message this build folded,
-/// and the runbook messages a build before it refused, which each start applies above the mark.
-const MARKS: [(&str, &str); 2] = [
-    // Before schema 218: any write to a standalone runbook.
-    (
-        "runbook_backfill",
-        "json_extract(data, '$.runbook') IS NOT NULL",
-    ),
-    // Before schema 219: a `pull_request` step, as a step write or among an `opened`'s steps.
-    (
-        "runbook_pull_backfill",
-        "json_extract(data, '$.kind') = 'pull_request' OR EXISTS (SELECT 1
-           FROM json_each(data, '$.steps')
-           WHERE CASE WHEN type = 'object' THEN json_extract(value, '$.kind') END = 'pull_request')",
-    ),
-];
 const TYPES: [&str; 7] = [
     RUNBOOK_STEP,
     RUNBOOK_GATE,
@@ -397,9 +381,7 @@ pub(crate) fn handle(
     }
     let outcome = fold(tx, factory, message)?;
     let seq = crate::state::record(tx, message, None, outcome, None)?;
-    for (mark, _) in MARKS {
-        tx.execute(&format!("UPDATE {mark} SET until = max(until, ?1)"), [seq])?;
-    }
+    tx.execute("UPDATE runbook_backfill SET until = max(until, ?1)", [seq])?;
     Ok(Some(()))
 }
 
@@ -413,11 +395,29 @@ fn fold(tx: &Transaction, factory: &Factory, message: &Message) -> rusqlite::Res
     Ok(if applied { "noted" } else { "refused" })
 }
 
-/// On a daemon's start: applies, in log order, every runbook message above the mark in
-/// `runbook_backfill` that an older build recorded as `ignored`, or as `refused` for a write to a
-/// standalone runbook, and notes its outcome. This build moves the mark past each runbook message
-/// it folds, and past the whole inbox once it replayed, so a message above the mark is an older
-/// build's: one from before the first upgrade, or from a rollback since.
+/// What this build's fold applies. A change that makes the fold apply a runbook message an older
+/// build refused or ignored raises it, and the first start after the upgrade rebuilds each runbook
+/// such a message names.
+///
+/// 1: standalone runbooks. 2: `pull_request` steps.
+const FOLD: i64 = 2;
+/// Each table that holds a runbook's rows, with the column that holds the runbook's key.
+const ROWS: [(&str, &str); 6] = [
+    ("runbooks", "key"),
+    ("runbook_pull_requests", "batch"),
+    ("runbook_steps", "batch"),
+    ("runbook_gates", "batch"),
+    ("runbook_notes", "batch"),
+    ("runbook_orders", "batch"),
+];
+
+/// On a daemon's start: rebuilds each runbook that an older build left a runbook message of as
+/// `ignored` or `refused`. A rebuild deletes the runbook's rows, then folds every message of it
+/// again in log order and notes each outcome. The mark in `runbook_backfill` holds the seq of the
+/// last runbook message this build folded and the `FOLD` of the build that last started. A message
+/// above it is an older build's, from before the first upgrade or from a rollback since. After an
+/// upgrade to a higher `FOLD`, every message counts, since the older build moved the mark past the
+/// ones it refused.
 pub(crate) fn replay(db: &mut Connection, factory: &Factory) -> rusqlite::Result<()> {
     let tx = db.transaction()?;
     replay_in(&tx, factory)?;
@@ -425,59 +425,75 @@ pub(crate) fn replay(db: &mut Connection, factory: &Factory) -> rusqlite::Result
 }
 
 pub(crate) fn replay_in(tx: &Transaction, factory: &Factory) -> rusqlite::Result<()> {
-    let mut mark = i64::MAX;
-    for (table, refused) in MARKS {
-        let until: i64 =
-            tx.query_row(&format!("SELECT until FROM {table}"), [], |row| row.get(0))?;
-        tx.execute(
-            &format!(
-                "UPDATE inbox SET outcome = 'ignored'
-                 WHERE seq > ?1 AND outcome = 'refused' AND type LIKE 'priory.runbook.%'
-                   AND CASE WHEN json_valid(data) THEN ({refused}) END"
-            ),
-            [until],
-        )?;
-        mark = mark.min(until);
-    }
-    let ignored = tx
-        .prepare(&format!(
+    let (until, folded): (i64, i64) =
+        tx.query_row("SELECT until, fold FROM runbook_backfill", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+    let from = if folded < FOLD { 0 } else { until };
+    let messages = |filter: &str| -> rusqlite::Result<Vec<Row>> {
+        tx.prepare(&format!(
             "SELECT seq, id, type, time, data FROM inbox
-             WHERE seq > {mark} AND outcome = 'ignored' AND type IN (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             ORDER BY seq"
+             WHERE type IN (?1, ?2, ?3, ?4, ?5, ?6, ?7) {filter} ORDER BY seq"
         ))?
         .query_map(TYPES, |row| {
             Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
             ))
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (seq, id, kind, time, data) in ignored {
-        let mut message = Message::new(kind, serde_json::from_str(&data).unwrap_or_default());
-        let outcome = match (id.parse(), time.parse()) {
-            (Ok(id), Ok(time)) => {
-                (message.id, message.time) = (id, time);
-                fold(tx, factory, &message)?
+        .collect()
+    };
+    let left = messages(&format!(
+        "AND seq > {from} AND outcome IN ('ignored', 'refused')"
+    ))?;
+    let keys: BTreeSet<String> = left.iter().filter_map(|row| key_of(&row.4)).collect();
+    for (seq, ..) in left.iter().filter(|row| key_of(&row.4).is_none()) {
+        tx.execute("UPDATE inbox SET outcome = 'refused' WHERE seq = ?1", [seq])?;
+    }
+    if !keys.is_empty() {
+        for key in &keys {
+            for (table, column) in ROWS {
+                tx.execute(&format!("DELETE FROM {table} WHERE {column} = ?1"), [key])?;
             }
-            _ => "refused",
-        };
-        tx.execute(
-            "UPDATE inbox SET outcome = ?2 WHERE seq = ?1",
-            params![seq, outcome],
-        )?;
+        }
+        for (seq, id, kind, time, data) in messages("")? {
+            if !key_of(&data).is_some_and(|key| keys.contains(&key)) {
+                continue;
+            }
+            let mut message = Message::new(kind, serde_json::from_str(&data).unwrap_or_default());
+            let outcome = match (id.parse(), time.parse()) {
+                (Ok(id), Ok(time)) => {
+                    (message.id, message.time) = (id, time);
+                    fold(tx, factory, &message)?
+                }
+                _ => "refused",
+            };
+            tx.execute(
+                "UPDATE inbox SET outcome = ?2 WHERE seq = ?1",
+                params![seq, outcome],
+            )?;
+        }
     }
-    for (table, _) in MARKS {
-        tx.execute(
-            &format!(
-                "UPDATE {table} SET until = max(until, (SELECT coalesce(max(seq), 0) FROM inbox))"
-            ),
-            [],
-        )?;
-    }
+    tx.execute(
+        "UPDATE runbook_backfill
+         SET until = max(until, (SELECT coalesce(max(seq), 0) FROM inbox)), fold = ?1",
+        [FOLD],
+    )?;
     Ok(())
+}
+
+/// An inbox row: its seq, id, type, time and data.
+type Row = (i64, String, String, String, String);
+
+/// The runbook key the runbook message `data` names, when it names one as text.
+fn key_of(data: &str) -> Option<String> {
+    let data: Value = serde_json::from_str(data).ok()?;
+    [&data["runbook"], &data["batch"]]
+        .into_iter()
+        .find_map(|key| key.as_str().map(str::to_owned))
 }
 
 /// Applies `said`, written at `time`. False when it names a standalone runbook that is not open,

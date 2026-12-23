@@ -1,7 +1,11 @@
 //! Cloud runs: a step whose agent has `harness = "claude-cloud"` runs in a Claude cloud session.
-//! The session reports by pushing a branch that Priory names, which the daemon polls on `origin`.
+//! The session reports by pushing its own branch with the run's trailer, which the daemon finds on
+//! `origin`.
+
+mod branches;
 
 use crate::trace::Trace;
+use branches::{Known, On};
 use priory_factory::factory::{Agent, Factory, Harness, Step};
 use priory_runtime::cloud::{NotStarted, NotTaken, Pushed, Start, Started};
 use priory_runtime::{cloud, runtime};
@@ -81,7 +85,7 @@ static WATCHED: Mutex<BTreeMap<i64, Watch>> = Mutex::new(BTreeMap::new());
 #[derive(Default)]
 struct Watch {
     polled: Option<Instant>,
-    polling: Option<Receiver<Result<Found, NotTaken>>>,
+    polling: Option<Receiver<Looked>>,
     /// When its first poll past the deadline started.
     late: Option<Instant>,
     /// The last poll, past the deadline, found no push.
@@ -95,6 +99,8 @@ struct Watch {
     /// The poll under way started after the session reported its result, so it sees the push the
     /// session made before.
     reported: bool,
+    /// What the polls learned of the `claude/` tips, before the run had a recorded branch.
+    known: Known,
 }
 
 /// What a poll found on `origin`.
@@ -105,6 +111,39 @@ enum Found {
     Seen(String),
     /// A push that the poll took.
     Taken(Pushed),
+}
+
+/// What a poll found, and on which branch.
+struct Looked {
+    on: Option<On>,
+    found: Result<Found, NotTaken>,
+    /// The branches since the start with no commit of the run's trailer.
+    unmarked: Vec<String>,
+    /// What a search learned, which the next search reuses.
+    known: Option<Known>,
+}
+
+impl Looked {
+    fn failed(reason: String) -> Self {
+        Looked {
+            on: None,
+            found: Err(NotTaken::Later(reason)),
+            unmarked: Vec::new(),
+            known: None,
+        }
+    }
+}
+
+/// Where a poll looks for a run's push.
+enum Target {
+    /// The branch it took a commit of before.
+    Pushed(String),
+    /// Any `claude/` branch with a commit of the run's token, or the name `legacy` gave.
+    Unknown {
+        token: String,
+        legacy: String,
+        known: Known,
+    },
 }
 
 /// Whether `agent` starts its steps in a cloud session. A run says itself whether it is one.
@@ -273,21 +312,32 @@ pub(crate) fn tmux(task: i64) -> String {
     format!("priory-cloud-{task}")
 }
 
-/// The branch the cloud session of `task`'s run with harness session `session` pushes to. The
-/// `claude/` prefix is the one cloud sessions use for their own branches.
-pub(crate) fn branch(task: i64, session: &str) -> String {
-    format!("claude/priory-{task}-{}", &session[..session.len().min(8)])
+/// The token of the run with harness session `session`, which its pushed commits carry.
+fn token(session: &str) -> &str {
+    &session[..session.len().min(8)]
 }
 
+/// The branch that prompts before `Priory-Run` told the session of `task`'s run with harness
+/// session `session` to push to. A run started before still pushes there.
+fn legacy(task: i64, session: &str) -> String {
+    format!("{LEGACY}{task}-{}", token(session))
+}
+
+/// What the branches of `legacy` start with, before the task.
+const LEGACY: &str = "claude/priory-";
+
 /// The rules that replace the `result` tool's line. Without the gateway a cloud session cannot
-/// reach Priory, so its push is its whole report.
-fn rules(branch: &str, gateway: bool) -> String {
-    let done = cloud::DONE;
+/// reach Priory, so its push is its whole report. They name no branch: the session has its own.
+fn rules(token: &str, gateway: bool) -> String {
+    let (run, done) = (cloud::RUN, cloud::DONE);
     let push = format!(
-        "When you are done, commit your work and push it to the branch `{branch}`: `git push origin HEAD:{branch}`. \
+        "When you are done, commit your work and push it to the `claude/` branch this session was given, and to no other branch. \
+         Every commit you push carries the trailer `{run}: {token}`, which tells Priory the branch is this run's. \
+         Whoever makes a commit adds it, a worker you start too, so pass this rule on. \
          Start the last commit message with one line that says what changed, and make that commit with \
-         `git commit --trailer '{done}: pushed'`: Priory ends this step on the first pushed commit that has this \
-         trailer. You may push work in progress before, without it. Add new commits on top of a pushed one: never amend or force-push it. \
+         `git commit --trailer '{run}: {token}' --trailer '{done}: pushed'`: Priory ends this step on the first pushed commit that has \
+         both trailers. You may push work in progress before, with `git commit --trailer '{run}: {token}'`. \
+         Add new commits on top of a pushed one: never amend or force-push it. \
          Do not open a pull request: Priory opens it after a person reviews the branch."
     );
     match gateway {
@@ -369,6 +419,17 @@ pub(crate) fn dispatch(
     )?;
     let entry = entry(&tx, task, step)?;
     let source = crate::state::source(&tx, task)?;
+    let own: Option<String> = match &start.session {
+        Some(cloud) => tx
+            .query_row(
+                "SELECT branch FROM cloud_pushed_branches JOIN runs ON runs.id = cloud_pushed_branches.run
+                 WHERE runs.thread = ?1 ORDER BY runs.id DESC LIMIT 1",
+                [cloud],
+                |row| row.get(0),
+            )
+            .optional()?,
+        None => None,
+    };
     let queued = queued.join("\n");
     crate::news::hold_back(&tx, task, run)?;
     tx.commit()?;
@@ -386,8 +447,13 @@ pub(crate) fn dispatch(
             "",
             "",
             format!(
-                "Priory has {} at {} on origin. Fetch it and build on it: `git fetch origin {0}` then `git checkout --detach FETCH_HEAD`.",
-                start.branch, start.head
+                "Priory has {} at {} on origin. Fetch it and build on it: `git fetch origin {0}` then `git checkout --detach FETCH_HEAD`.{}",
+                start.branch,
+                start.head,
+                own.map(|own| format!(
+                    " Your branch `{own}` may hold commits that Priory did not take. If a push to it is refused, merge it first, `git fetch origin {own}` then `git merge FETCH_HEAD`, then make your last commit with both trailers and push again: never force-push."
+                ))
+                .unwrap_or_default()
             ),
         ),
         None => (start.prompt.trim(), source.trim(), String::new()),
@@ -398,7 +464,7 @@ pub(crate) fn dispatch(
         source,
         &queued,
         &again,
-        &rules(&branch(task, session), gateway),
+        &rules(token(session), gateway),
     ]
     .into_iter()
     .filter(|part| !part.is_empty())
@@ -615,7 +681,12 @@ fn give_back(
         .query_map([run], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (id, text) in claimed {
+        // The daemon's own notices name the ended run's token: the next run gets new ones.
+        let notice = [NUDGE, TRAILER_ASK]
+            .iter()
+            .any(|start| text.starts_with(start));
         let text = match step {
+            _ if notice => String::new(),
             Some(step) => unended(&text, step),
             None => text,
         };
@@ -657,6 +728,8 @@ struct Live {
     wip: Option<String>,
     /// Whether it started before the done trailer, so its first push ends it.
     first: bool,
+    /// The branch its session pushed to, once a poll took a commit of it.
+    pushed: Option<String>,
 }
 
 /// Ends each live cloud run whose branch is on `origin` as `pushed`, and each past its step's
@@ -684,7 +757,8 @@ pub(crate) fn tick(
              unixepoch('now') - unixepoch(runs.started),
              EXISTS (SELECT 1 FROM run_grants WHERE run = runs.id),
              (SELECT subject FROM cloud_wips WHERE run = runs.id),
-             EXISTS (SELECT 1 FROM cloud_firsts WHERE run = runs.id)
+             EXISTS (SELECT 1 FROM cloud_firsts WHERE run = runs.id),
+             (SELECT branch FROM cloud_pushed_branches WHERE run = runs.id)
              FROM runs JOIN tasks ON tasks.id = runs.task
              WHERE runs.ended IS NULL AND runs.harness = 'claude-cloud' ORDER BY runs.id",
         )?
@@ -703,6 +777,7 @@ pub(crate) fn tick(
                 granted: row.get(10)?,
                 wip: row.get(11)?,
                 first: row.get(12)?,
+                pushed: row.get(13)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -749,29 +824,83 @@ fn follow(
     cloud: &str,
     watch: &mut Watch,
 ) -> Result<bool, Error> {
-    let pushes = branch(run.task, &run.session);
+    let token = token(&run.session);
+    // A run with a commit taken and no branch recorded started before Priory recorded one.
+    let pushes = run
+        .pushed
+        .clone()
+        .unwrap_or_else(|| legacy(run.task, &run.session));
     let step = step_of(trace, &run.workflow, &run.step);
+    let timeout = step.map_or(DEADLINE, deadline);
     let reported = crate::grant::reported(db, run.id)?;
     if let Some(polling) = &watch.polling {
-        let found = match polling.try_recv() {
-            Ok(found) => found,
+        let looked = match polling.try_recv() {
+            Ok(looked) => looked,
             Err(TryRecvError::Empty) => return Ok(true),
-            Err(TryRecvError::Disconnected) => Err(NotTaken::Later("its thread stopped".into())),
+            Err(TryRecvError::Disconnected) => Looked::failed("its thread stopped".into()),
         };
+        if let Some(known) = looked.known {
+            watch.known = known;
+        }
+        // While two branches tie, the daemon cannot tell which one the session pushed.
+        let recorded = looked
+            .on
+            .as_ref()
+            .filter(|on| !on.tied)
+            .map(|on| on.name.clone());
+        let on = looked.on.map_or_else(|| pushes.clone(), |on| on.name);
         watch.polling = None;
         watch.absent = false;
         watch.trouble = None;
-        match found {
+        match looked.found {
             Ok(Found::Nothing) => {
+                watch.seen = None;
                 if let Some(mut reported) = reported.clone().filter(|_| watch.reported) {
                     if run.wip.is_some() {
                         reported["commit"] = json!(run.head);
                     }
-                    end(db, trace, kit, run.task, &run.session, reported)?;
-                    return Ok(false);
+                    // Only `pushed` says there is work to take. Another outcome ends as it says,
+                    // once a session that left commits without the trailer was asked to mark them.
+                    let unmarked = &looked.unmarked;
+                    let claims = reported["outcome"] == "pushed";
+                    if run.wip.is_some() || (!claims && unmarked.is_empty()) {
+                        end(db, trace, kit, run.task, &run.session, reported)?;
+                        return Ok(false);
+                    }
+                    let wait = TRAILER_WAIT.min(timeout);
+                    match trailer_asked(db, run.id)? {
+                        None => ask_trailer(db, run, cloud, &reported, unmarked, wait, trace)?,
+                        Some(since) if since >= wait.as_secs() && !claims => {
+                            let evidence = reported["evidence"].as_str().unwrap_or_default();
+                            let note = format!(
+                                "Priory took no push of this run: no `claude/` branch has a commit since {} that carries `{}: {token}`{}.",
+                                run.head,
+                                cloud::RUN,
+                                untrailed(unmarked)
+                            );
+                            reported["evidence"] = json!(format!("{evidence}\n\n{note}").trim());
+                            end(db, trace, kit, run.task, &run.session, reported)?;
+                            return Ok(false);
+                        }
+                        Some(since) if since >= wait.as_secs() => {
+                            let summary = unclaimed(run, cloud, &reported, unmarked, wait);
+                            fail(
+                                db,
+                                trace,
+                                kit,
+                                run.id,
+                                run.task,
+                                &run.session,
+                                step,
+                                &summary,
+                            )?;
+                            return Ok(false);
+                        }
+                        Some(_) => {}
+                    }
+                } else {
+                    watch.absent = watch.late.is_some();
                 }
-                watch.seen = None;
-                watch.absent = watch.late.is_some();
             }
             // A push may be a first part of the work, or be replaced: the next poll confirms it.
             Ok(Found::Seen(commit)) => watch.seen = Some(commit),
@@ -779,6 +908,7 @@ fn follow(
             // Only a poll begun after a reported result may end the step on an unmarked commit.
             Ok(Found::Taken(pushed)) if !pushed.done && !watch.reported && !run.first => {
                 let tx = db.transaction()?;
+                record(&tx, run.id, recorded.as_deref())?;
                 tx.execute(
                     "UPDATE cloud_heads SET head = ?2 WHERE run = ?1",
                     params![run.id, pushed.commit],
@@ -792,6 +922,9 @@ fn follow(
                 return Ok(true);
             }
             Ok(Found::Taken(pushed)) => {
+                let tx = db.transaction()?;
+                record(&tx, run.id, recorded.as_deref())?;
+                tx.commit()?;
                 let mut arguments = reported
                     .unwrap_or_else(|| arguments("pushed", &pushed.subject, Some(&pushed.body)));
                 arguments["commit"] = json!(pushed.commit);
@@ -799,10 +932,16 @@ fn follow(
                 return Ok(false);
             }
             Err(NotTaken::Never(reason)) => {
-                let summary = format!(
-                    "cloud session {} pushed {pushes}, and Priory did not take it: {reason}",
-                    link(cloud)
-                );
+                let summary = match recorded.is_some() || run.pushed.is_some() {
+                    true => format!(
+                        "cloud session {} pushed {on}, and Priory did not take it: {reason}",
+                        link(cloud)
+                    ),
+                    false => format!(
+                        "cloud session {} pushed a branch Priory did not take: {reason}",
+                        link(cloud)
+                    ),
+                };
                 fail(
                     db,
                     trace,
@@ -821,23 +960,23 @@ fn follow(
             }
         }
     }
-    let timeout = step.map_or(DEADLINE, deadline);
     let late = run.age >= 0 && run.age as u64 >= timeout.as_secs();
     // The grace counts from the first late poll, so a runner that slept past the deadline has it whole.
     let graced = watch.late.is_some_and(|since| since.elapsed() < timeout);
     if late && (watch.absent || (watch.trouble.is_some() && watch.late.is_some() && !graced)) {
         let seconds = timeout.as_secs();
         let mut summary = match (&watch.trouble, &run.wip) {
-            (None, None) => {
-                format!("cloud session {cloud} pushed no branch {pushes} within {seconds}s.")
-            }
+            (None, None) => format!(
+                "cloud session {cloud} pushed no commit with `{}: {token}` within {seconds}s.",
+                cloud::RUN
+            ),
             (None, Some(subject)) => format!(
                 "cloud session {cloud} pushed {} (\"{subject}\") to {pushes}, and no commit with `{}: pushed` within {seconds}s.",
                 run.head,
                 cloud::DONE
             ),
             (Some(trouble), _) => format!(
-                "Priory took no push of cloud session {cloud} to {pushes} within {seconds}s: {trouble}."
+                "Priory took no push of cloud session {cloud} within {seconds}s: {trouble}."
             ),
         };
         if let Some(upload) = &watch.upload {
@@ -884,13 +1023,21 @@ fn follow(
         let key = crate::diocese::cloud_key().ok().flatten();
         let hash = key.map(|key| crate::diocese::hash(&key));
         let (seen, id) = (watch.seen.clone(), run.id);
+        let target = match &run.pushed {
+            Some(pushed) => Target::Pushed(pushed.clone()),
+            None => Target::Unknown {
+                token: token.to_owned(),
+                legacy: pushes,
+                known: watch.known.clone(),
+            },
+        };
         let poll = Poll::begin();
         std::thread::spawn(move || {
             let _poll = poll;
-            let found = look(&worktree, &pushes, &branch, &head, seen, hash, || {
+            let looked = look(&worktree, &target, &branch, &head, seen, hash, || {
                 unheld(&HELD, || still_live(id))
             });
-            let _ = sender.send(found);
+            let _ = sender.send(looked);
         });
     }
     Ok(true)
@@ -945,51 +1092,229 @@ impl Drop for Poll {
     }
 }
 
-/// Polls `pushes`, and takes the commit a poll before found there as `seen`, while `live` says so.
-/// A push whose commits hold the cloud key whose hash is `hash` is never taken.
+/// Polls `target`, and takes the commit a poll before found there as `seen`, while `live` says so.
+/// A push whose commits hold the cloud key whose hash is `hash` is never taken. Says the branch it
+/// found.
 fn look(
     worktree: &Path,
-    pushes: &str,
+    target: &Target,
     branch: &str,
     head: &str,
     seen: Option<String>,
     hash: Option<String>,
     live: impl Fn() -> Result<bool, String>,
-) -> Result<Found, NotTaken> {
-    let Some(commit) = cloud::poll(worktree, pushes).map_err(NotTaken::Later)? else {
-        return Ok(Found::Nothing);
+) -> Looked {
+    let (on, commit, unmarked, known) = match target {
+        Target::Pushed(pushed) => match cloud::poll(worktree, pushed) {
+            Ok(Some(commit)) => {
+                let on = On {
+                    name: pushed.clone(),
+                    tied: false,
+                };
+                (on, commit, Vec::new(), None)
+            }
+            Ok(None) => {
+                return Looked {
+                    found: Ok(Found::Nothing),
+                    ..Looked::failed(String::new())
+                };
+            }
+            Err(error) => return Looked::failed(error),
+        },
+        Target::Unknown {
+            token,
+            legacy,
+            known,
+        } => {
+            let searched = branches::search(
+                worktree,
+                head,
+                token,
+                legacy,
+                hash.as_deref(),
+                known.clone(),
+            );
+            let (unmarked, known) = (searched.unmarked, Some(searched.known));
+            match searched.found {
+                Ok(Some((on, commit))) => (on, commit, unmarked, known),
+                Ok(None) => {
+                    return Looked {
+                        on: None,
+                        found: Ok(Found::Nothing),
+                        unmarked,
+                        known,
+                    };
+                }
+                Err(not) => {
+                    return Looked {
+                        on: None,
+                        found: Err(not),
+                        unmarked,
+                        known,
+                    };
+                }
+            }
+        }
     };
+    let found = take(worktree, branch, head, &commit, seen, hash, live);
+    Looked {
+        on: Some(on),
+        found,
+        unmarked,
+        known,
+    }
+}
+
+/// Takes `commit` into the worktree's `branch`, as `look` says.
+fn take(
+    worktree: &Path,
+    branch: &str,
+    head: &str,
+    commit: &str,
+    seen: Option<String>,
+    hash: Option<String>,
+    live: impl Fn() -> Result<bool, String>,
+) -> Result<Found, NotTaken> {
+    let commit = commit.to_owned();
     if commit == head {
         return Ok(Found::Nothing);
     }
     if seen.as_ref() != Some(&commit) {
         return Ok(Found::Seen(commit));
     }
-    if let Some(hash) = hash {
-        let range = format!("{head}..{commit}");
-        // Every change in full: a merge's against each parent, binary and `-diff` files as text,
-        // and no diff driver or textconv of the repository's.
-        let log = [
-            "log",
-            "-p",
-            "-m",
-            "--text",
-            "--no-textconv",
-            "--no-ext-diff",
-            "--no-color",
-            "--format=commit %H%nAuthor: %an <%ae>%nCommitter: %cn <%ce>%n%B",
-            &range,
-        ];
-        let shown = runtime::run(runtime::git(worktree).args(log)).map_err(NotTaken::Later)?;
-        if crate::diocese::holds_token(&shown, &hash) {
-            return Err(NotTaken::Never(
-                "its commits hold the cloud key, so Priory took none of them. Make a new key"
-                    .to_owned(),
-            ));
-        }
+    if let Some(hash) = hash
+        && branches::holds_key(worktree, head, &commit, &hash).map_err(NotTaken::Later)?
+    {
+        return Err(NotTaken::Never(
+            "its commits hold the cloud key, so Priory took none of them. Make a new key"
+                .to_owned(),
+        ));
     }
     let taken = cloud::adopt(worktree, branch, head, &commit, live)?;
     Ok(taken.map_or(Found::Nothing, Found::Taken))
+}
+
+/// Records `branch`, when there is one, as the one run `run`'s session pushes to, so its next
+/// polls read it alone.
+fn record(tx: &Transaction, run: i64, branch: Option<&str>) -> rusqlite::Result<()> {
+    if let Some(branch) = branch {
+        tx.execute(
+            "INSERT OR REPLACE INTO cloud_pushed_branches (run, branch) VALUES (?1, ?2)",
+            params![run, branch],
+        )?;
+    }
+    Ok(())
+}
+
+/// How long a session that reported pushed work Priory cannot find has to add the trailer.
+const TRAILER_WAIT: Duration = Duration::from_secs(10 * 60);
+
+/// How many seconds ago run `run`'s session was asked to add the trailer, if it was.
+fn trailer_asked(db: &Connection, run: i64) -> rusqlite::Result<Option<u64>> {
+    db.query_row(
+        "SELECT max(0, unixepoch('now') - unixepoch(asked)) FROM cloud_trailer_asks WHERE run = ?1",
+        [run],
+        |row| row.get::<_, i64>(0),
+    )
+    .optional()
+    .map(|since| since.map(i64::unsigned_abs))
+}
+
+/// What a run whose session reported pushed work, with no branch Priory found, says of those
+/// branches since its start that lack the trailer.
+fn untrailed(unmarked: &[String]) -> String {
+    match unmarked {
+        [] => String::new(),
+        names => {
+            let mut shown: Vec<_> = names
+                .iter()
+                .take(3)
+                .map(|name| format!("`{name}`"))
+                .collect();
+            if names.len() > 3 {
+                shown.push(format!("{} more", names.len() - 3));
+            }
+            format!(
+                ", and {} {} commits without it",
+                shown.join(", "),
+                if names.len() == 1 { "has" } else { "have" }
+            )
+        }
+    }
+}
+
+/// How a nudge to a silent session starts.
+const NUDGE: &str = "Priory has seen no push to ";
+
+/// How an ask to add the trailer starts.
+const TRAILER_ASK: &str = "You reported `";
+
+/// Asks run `run`'s session once to add its trailer to the work it reported, and stores the ask
+/// before it goes, so a restart sends no second.
+fn ask_trailer(
+    db: &mut Connection,
+    run: &Live,
+    cloud: &str,
+    reported: &serde_json::Value,
+    unmarked: &[String],
+    wait: Duration,
+    trace: &Trace,
+) -> rusqlite::Result<()> {
+    let (marker, done, token) = (cloud::RUN, cloud::DONE, token(&run.session));
+    let text = format!(
+        "{TRAILER_ASK}{}`, but Priory finds no `claude/` branch with a commit since {} that carries `{marker}: {token}`{}. \
+         Whoever commits must add that trailer, a worker you started too. Add it on top of your work now: \
+         `git commit --allow-empty -m 'Mark the run' --trailer '{marker}: {token}' --trailer '{done}: pushed'`, \
+         push it to this session's branch, and end your turn. Without it, {} in about {} minutes.",
+        reported["outcome"].as_str().unwrap_or("?"),
+        run.head,
+        untrailed(unmarked),
+        match reported["outcome"] == "pushed" {
+            true => "the step ends failed",
+            false => "the step ends as you reported, and Priory takes none of those commits",
+        },
+        wait.as_secs().div_ceil(60)
+    );
+    let tx = db.transaction()?;
+    tx.execute(
+        "INSERT OR IGNORE INTO cloud_trailer_asks (run, asked)
+         VALUES (?1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+        [run.id],
+    )?;
+    tx.execute(
+        "INSERT INTO outbox (task, run, text, state, attempted)
+         VALUES (?1, ?2, ?3, 'attempted', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+        params![run.task, run.id, text],
+    )?;
+    tx.commit()?;
+    send(
+        db,
+        run.id,
+        cloud.to_owned(),
+        text,
+        &crate::secrets::daemon_env(trace.factory),
+    )
+}
+
+/// The summary of a run whose session reported pushed work that Priory never found.
+fn unclaimed(
+    run: &Live,
+    cloud: &str,
+    reported: &serde_json::Value,
+    unmarked: &[String],
+    wait: Duration,
+) -> String {
+    format!(
+        "cloud session {} reported `{}`, but Priory found no `claude/` branch with a commit since {} that carries `{}: {}`{}, {}s after it asked the session to add it. Open the session to see why: {}",
+        cloud,
+        reported["outcome"].as_str().unwrap_or("?"),
+        run.head,
+        cloud::RUN,
+        token(&run.session),
+        untrailed(unmarked),
+        wait.as_secs(),
+        link(cloud)
+    )
 }
 
 /// The `result` arguments of `outcome` with `summary`, and `evidence` when it says anything.
@@ -1176,16 +1501,21 @@ fn nudge(
     let Some(cloud) = run.cloud.clone().filter(|_| due) else {
         return Ok(());
     };
-    let pushes = branch(run.task, &run.session);
+    let pushes = match &run.pushed {
+        Some(pushed) => format!("`{pushed}`"),
+        None => "this session's branch".to_owned(),
+    };
     let left = timeout
         .as_secs()
         .saturating_sub(run.age.max(0).unsigned_abs())
         .div_ceil(60);
     let text = format!(
-        "Priory has seen no push to `{pushes}` and no call from this session for {} minutes. \
-         If your work is done, commit it and push it now: `git push origin HEAD:{pushes}`. \
+        "{NUDGE}{pushes} and no call from this session for {} minutes. \
+         If your work is done, commit it with the trailer `{}: {}` and push it to {pushes} now. \
          Without a push, the step ends failed in about {left} minutes.",
-        half.div_ceil(60)
+        half.div_ceil(60),
+        cloud::RUN,
+        token(&run.session)
     );
     let tx = db.transaction()?;
     tx.execute(
@@ -1203,8 +1533,9 @@ fn nudge(
 }
 
 /// Sweeps the cloud branches of one task whose last cloud run ended and whose pull request is
-/// open, once per such run, off the tick: each `claude/priory-<task>-*` branch that the task's
-/// branch on `origin` holds goes, and the others are kept and named on the task.
+/// open, once per such run, off the tick: each branch its runs pushed to, and each
+/// `claude/priory-<task>-*` branch, that the task's branch on `origin` holds goes, and the others
+/// are kept and named on the task.
 fn sweep(db: &mut Connection) -> Result<(), Error> {
     let done = {
         let mut sweeping = SWEEPING.lock().expect("no sweep panics");
@@ -1298,10 +1629,25 @@ fn sweep(db: &mut Connection) -> Result<(), Error> {
             )?;
             continue;
         }
+        // Only the branches a run of the task is known to push: the one recorded for it, and the
+        // name its prompt gave before Priory recorded one.
+        let mut names: Vec<String> = Vec::new();
+        let runs: Vec<(String, Option<String>)> = db
+            .prepare(
+                "SELECT session, (SELECT branch FROM cloud_pushed_branches WHERE run = runs.id)
+                 FROM runs WHERE task = ?1 AND harness = ?2 AND thread IS NOT NULL",
+            )?
+            .query_map(params![task, HARNESS], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (session, recorded) in runs {
+            names.extend(recorded);
+            names.push(legacy(task, &session));
+        }
+        names.sort_unstable();
+        names.dedup();
         let (sender, receiver) = channel();
-        let prefix = format!("claude/priory-{task}-");
         std::thread::spawn(move || {
-            let _ = sender.send(cloud::sweep(Path::new(&worktree), &prefix, &base));
+            let _ = sender.send(cloud::sweep(Path::new(&worktree), &names, &base));
         });
         *SWEEPING.lock().expect("no sweep panics") = Some((task, run, receiver));
         break;
@@ -1581,6 +1927,21 @@ mod tests {
         assert_eq!(wait(), (1, 60.0));
         checked(9);
         assert!(!SLOW.lock().unwrap().contains_key(&9));
+    }
+
+    #[test]
+    fn the_push_rules_name_no_branch_and_give_the_runs_trailer() {
+        for gateway in [false, true] {
+            let rules = rules(token("0a1b2c3d-run"), gateway);
+            assert!(!rules.contains("git push origin HEAD:"), "{rules}");
+            assert!(!rules.contains("claude/priory-"), "{rules}");
+            assert!(
+                rules.contains(
+                    "`git commit --trailer 'Priory-Run: 0a1b2c3d' --trailer 'Priory-Result: pushed'`"
+                ),
+                "{rules}"
+            );
+        }
     }
 
     #[test]

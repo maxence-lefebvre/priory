@@ -99,9 +99,19 @@ impl<'a> Runbook<'a> {
         let kept = |field: Option<String>, name: &str| {
             field.or_else(|| current[name].as_str().map(str::to_owned))
         };
+        // The title shown may be the pull request's: keep the one the step holds, if any.
+        let stored: Option<String> = self
+            .db
+            .query_row(
+                "SELECT title FROM runbook_steps WHERE batch = ?1 AND id = ?2",
+                [&self.batch, step],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| error.to_string())?;
         let fields = Fields {
             kind: kept(fields.kind, "operation"),
-            title: kept(fields.title, "title"),
+            title: fields.title.or(stored).filter(|title| !title.is_empty()),
             environment: kept(fields.environment, "environment"),
             command: kept(fields.command, "command"),
             pull_request: kept(fields.pull_request, "pull_request"),
@@ -289,18 +299,25 @@ impl<'a> Runbook<'a> {
     }
 }
 
+/// What `priory runbook new` names of a runbook: its title, its slug, and the issue it works on.
+pub struct Opening<'a> {
+    pub title: &'a str,
+    pub slug: Option<&'a str>,
+    pub issue: Option<&'a str>,
+}
+
 /// Opens a standalone runbook titled `title`, keyed `runbook:<slug>`, and returns its key. Without
 /// `slug`, the slug comes from the title, with `-2`, `-3` and on when it is taken here. A `slug`
 /// open here takes the new title; one closed here reopens with its steps. A new runbook starts with
-/// `steps`, as `lines::steps` reads them.
+/// the steps `steps` reads, which it calls for a new runbook only. `lines` says whether the person
+/// gave lines, which a known runbook refuses.
 pub fn open(
     factory: &Factory,
     db: &Connection,
     by: &str,
-    title: &str,
-    slug: Option<&str>,
-    issue: Option<&str>,
-    steps: &[Value],
+    Opening { title, slug, issue }: Opening,
+    lines: bool,
+    steps: impl FnOnce() -> Result<Vec<Value>, String>,
 ) -> Result<String, String> {
     let key = match slug {
         Some(slug) => format!("runbook:{slug}"),
@@ -325,14 +342,17 @@ pub fn open(
         .is_null();
     let mut data = json!({ "title": title, "issue": issue });
     if known {
-        if !steps.is_empty() {
+        if lines {
             return Err(format!(
                 "{key} exists, and a reopen keeps its steps: `priory runbook add` adds one"
             ));
         }
         data["known"] = json!(true);
-    } else if !steps.is_empty() {
-        data["steps"] = json!(steps);
+    } else {
+        let steps = steps()?;
+        if !steps.is_empty() {
+            data["steps"] = json!(steps);
+        }
     }
     runbook.send(RUNBOOK_OPENED, data)?;
     Ok(key)
