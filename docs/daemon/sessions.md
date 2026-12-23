@@ -140,6 +140,49 @@ the ones it finds live. A Codex agent cannot take `idleCompactAt`: a resumed Cod
 Known limits: a session cached for 5 minutes, as with some API keys, is cold by then. Priory does not
 check that the resume reused the cache, and counts no tokens or room for an idle compaction.
 
+## Starting fresh after idle time
+
+A shared session grows with every task it serves, such as each ask a lead answers. Compaction keeps
+it inside the window, but each task still reads summaries of the tasks before it: more tokens, and
+context that can colour an unrelated answer. An agent's `freshAfterIdle`, such as `"10m"`, lets
+the session start over between bursts of work. Unset, a shared session is always resumed.
+
+When a run of the agent starts, the daemon starts a new session instead of resuming the shared one
+when all of these hold:
+
+- no run of the shared session is live, and no prompt is queued for one;
+- its last run ended at least `freshAfterIdle` ago. A run ends at the turn that stores its result,
+  ask or wait, so idle time counts from that turn;
+- the starting task has no earlier run in the session.
+
+The new session becomes the agent's shared one, as with `onChange = "fresh"`, and the next task
+resumes it. So asks that come close together share one session and its prompt cache, and a burst
+after a quiet spell starts with a short context. The daemon reads only the state database to
+decide, so a restart in between changes nothing.
+
+What a lead keeps and loses:
+
+- An ask it has not answered is kept. Each routed ask is its own lead task, whose first prompt
+  carries the ask's fields, so a fresh session gets the whole ask. A task that waits for the agent
+  while another run is live is not idle time either.
+- A task that sleeps and wakes past the idle time keeps its own turns: it resumes the session it ran
+  in, which is the third rule above.
+- A follow-up on an earlier ask is lost: a new lead task for the ask's next revision reads the ask
+  as it is now, not the lead's earlier reasoning.
+- Its summaries of earlier tasks are lost. They stay in the old session's transcript.
+
+`contextGauge` and `compactAt` work inside each session as before, and a fresh session starts below
+them. `onChange = "fresh"` and `freshAfterIdle` each start a new session. `priory check` refuses
+`freshAfterIdle` of 55 minutes or less beside `idleCompactAt`, since the idle compaction would run on
+a session no task resumes, and warns when it is longer. A Codex agent can take it, since the rule
+reads no hook.
+
+A release that does not know `freshAfterIdle` refuses the agent's file as an unknown key. Set it
+once every runner has a release that knows it.
+
+Known limit: a burst that straddles the boundary splits, so an ask one second past `freshAfterIdle`
+starts a new session.
+
 ## When the agent changes
 
 Each run of an agent gets the agent's current instructions, model and permissions as flags. A

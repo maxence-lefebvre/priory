@@ -88,6 +88,28 @@ pub(crate) fn shared(db: &Connection, agent: &str) -> rusqlite::Result<Option<St
     .optional()
 }
 
+/// Whether the shared `session` has sat idle at least `after` since its last run ended, with no
+/// live run and no prompt queued for one, and holds no earlier run of `task`, whose own turns it
+/// keeps.
+pub(crate) fn idle_past(
+    db: &Connection,
+    session: &str,
+    task: i64,
+    after: std::time::Duration,
+) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT count(*) = count(ended)
+           AND max(ended) <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-' || ?3 || ' seconds')
+           AND NOT EXISTS (SELECT 1 FROM outbox JOIN runs AS queued ON queued.id = outbox.run
+             WHERE queued.session = ?1 AND outbox.state = 'queued')
+           AND NOT EXISTS (SELECT 1 FROM runs WHERE session = ?1 AND task = ?2)
+         FROM runs WHERE session = ?1",
+        params![session, task, after.as_secs() as i64],
+        |row| row.get::<_, Option<bool>>(0),
+    )
+    .map(|idle| idle.unwrap_or(false))
+}
+
 /// The harness session of the task's latest run of `agent` that Claude started, which a new run of
 /// that agent resumes.
 pub(crate) fn resumable(

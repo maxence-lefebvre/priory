@@ -229,6 +229,114 @@ fn a_shared_agent_that_asks_for_a_fresh_session_on_change_starts_one() {
 }
 
 #[test]
+fn fresh_after_idle_keeps_a_burst_in_one_session_and_starts_a_new_one_after_the_idle_time() {
+    let mut setup = fresh_after_idle("fresh-after-idle");
+    setup.calls(&[
+        result("passed"),
+        result("passed"),
+        result("passed"),
+        result("passed"),
+    ]);
+    setup.publish(&requested(42));
+    setup.publish(&requested(43));
+    setup.start();
+    let runs = setup.until("runs", |rows| with(rows, 7, "done") == 2);
+    assert_eq!(runs[0][4], runs[1][4], "a burst shares one session");
+
+    setup.ended_ago(11);
+    setup.publish(&requested(44));
+    setup.until("runs", |rows| with(rows, 7, "done") == 3);
+    setup.publish(&requested(45));
+
+    let runs = setup.until("runs", |rows| with(rows, 7, "done") == 4);
+    assert_ne!(runs[2][4], runs[0][4], "{runs:?}");
+    assert_eq!(runs[3][4], runs[2][4], "{runs:?}");
+    assert!(has(&launched(&setup), ["--resume", &runs[2][4]]));
+}
+
+#[test]
+fn fresh_after_idle_counts_across_a_daemon_restart() {
+    let mut setup = fresh_after_idle("fresh-after-idle-restart");
+    setup.calls(&[result("passed"), result("passed"), result("passed")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| with(rows, 7, "done") == 1);
+    setup.crash();
+    setup.ended_ago(11);
+
+    setup.publish(&requested(43));
+    setup.start();
+    setup.until("runs", |rows| with(rows, 7, "done") == 2);
+    setup.publish(&requested(44));
+
+    let runs = setup.until("runs", |rows| with(rows, 7, "done") == 3);
+    assert_ne!(runs[1][4], runs[0][4], "{runs:?}");
+    assert_eq!(runs[2][4], runs[1][4], "{runs:?}");
+}
+
+#[test]
+fn fresh_after_idle_never_counts_a_live_run_as_idle() {
+    let mut setup = fresh_after_idle("fresh-after-idle-live");
+    setup.calls(&[result("passed"), result("passed"), result("passed")]);
+    setup.publish(&requested(41));
+    setup.start();
+    setup.until("runs", |rows| with(rows, 7, "done") == 1);
+    setup.hold("hold-stop");
+    setup.publish(&requested(42));
+    setup.publish(&requested(43));
+    setup.until("tasks", |rows| rows.len() == 3 && rows[2][4] == "queued");
+    setup.ended_ago(11);
+
+    setup.release("hold-stop");
+
+    let runs = setup.until("runs", |rows| with(rows, 7, "done") == 3);
+    assert_eq!(
+        runs[2][4], runs[1][4],
+        "the queued task answers in the live run's session"
+    );
+}
+
+#[test]
+fn fresh_after_idle_lets_a_task_that_wakes_past_it_resume_its_own_session() {
+    let mut setup = fresh_after_idle("fresh-after-idle-wake");
+    setup.calls(&[ask(), result("passed")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| with(rows, 7, "asleep") == 1);
+    setup.ended_ago(11);
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !setup
+        .priory(&["answer", "1", "sqlite", "--revision", "1"])
+        .status
+        .success()
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the daemon never took the answer"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let runs = setup.until("runs", |rows| with(rows, 7, "done") == 1);
+    assert_eq!(runs[1][4], runs[0][4], "{runs:?}");
+}
+
+#[test]
+fn a_shared_session_without_fresh_after_idle_is_resumed_however_long_it_sat_idle() {
+    let mut setup = shared("no-fresh-after-idle");
+    setup.calls(&[result("passed"), result("passed")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| with(rows, 7, "done") == 1);
+    setup.ended_ago(24 * 60);
+    setup.publish(&requested(43));
+
+    let runs = setup.until("runs", |rows| with(rows, 7, "done") == 2);
+    assert_eq!(runs[1][4], runs[0][4], "{runs:?}");
+}
+
+#[test]
 fn a_listing_exits_quietly_when_its_reader_closes_the_pipe() {
     let setup = Setup::new("closed-pipe");
     let mut child = setup

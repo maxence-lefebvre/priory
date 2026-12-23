@@ -361,7 +361,13 @@ pub(super) fn start(
         }
         _ => None,
     };
-    let fresh = changed.is_some() && agent.value.on_change == OnChange::Fresh;
+    let idle = match (&resumed, agent.value.fresh_after_idle) {
+        (Some(session), Some(after)) if shared => {
+            state::idle_past(db, session, admission.task, after)?
+        }
+        _ => false,
+    };
+    let fresh = idle || (changed.is_some() && agent.value.on_change == OnChange::Fresh);
     let resumed = resumed.filter(|_| !fresh);
     let resume = match (&resumed, &agent.value.harness) {
         (Some(session), Harness::Codex) => state::thread(db, session)?,
