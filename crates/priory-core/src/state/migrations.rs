@@ -494,3 +494,25 @@ fn a_file_at_213_dates_its_open_steps_tokens_at_their_start_and_214_dates_each_r
         .unwrap();
     assert_eq!(rows(&db), []);
 }
+
+#[test]
+fn a_file_at_216_gets_an_empty_daemon_factory_that_holds_one_row() {
+    let mut db = at(216);
+
+    apply(&mut db, false).unwrap();
+
+    let rows: i64 = db
+        .query_row("SELECT count(*) FROM daemon_factory", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rows, 0);
+    db.execute(
+        "INSERT INTO daemon_factory (id, folder, home) VALUES (1, '/f', '/h')",
+        [],
+    )
+    .unwrap();
+    let second = db.execute(
+        "INSERT INTO daemon_factory (id, folder, home) VALUES (2, '/g', '/h')",
+        [],
+    );
+    assert!(second.is_err(), "{second:?}");
+}
