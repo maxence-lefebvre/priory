@@ -57,7 +57,7 @@ milestones.
 
 - [System containers as runners and as run sandboxes](container-runners.md)
 - [One factory record, pulled by every machine](factory-sync.md)
-- [Charts in the plan a person approves](plan-charts.md)
+- [Markdown for everything an agent writes](agent-markdown.md)
 - [Priory v2: what we would build again, and how](v2.md)
 - [Self-improving workflows](self-improving-workflows.md)
 - [Task handoff between runners](task-handoff.md)
