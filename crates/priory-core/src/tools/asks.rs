@@ -108,8 +108,9 @@ pub(super) fn ask(
     let [title, body, what_waits, next_action] = described;
     let (confidence, rationale) = stated;
     let level = level.as_deref().and_then(Confidence::parse);
-    // An ask for a person's review goes to that person, whatever its confidence.
-    let eligible = !review
+    // An ask for a person's review, or one recommending what only a person knows, goes to them.
+    let personal = review || crate::autopilot::reports_an_act(&recommendation);
+    let eligible = !personal
         && factory.workflows.get(&run.workflow).is_some_and(|flow| {
             explain::auto_answerable(&flow.value, &run.step, command.is_some(), level, confidence)
         });
@@ -118,7 +119,7 @@ pub(super) fn ask(
     let pilot = match factory
         .workflows
         .get(&run.workflow)
-        .filter(|_| !eligible && !review)
+        .filter(|_| !eligible && !personal)
     {
         Some(flow) => crate::autopilot::answers(
             tx,
@@ -131,7 +132,8 @@ pub(super) fn ask(
         None => None,
     };
     // A low confidence or a review is the agent saying a person must look: a lead's guess is no answer.
-    let lead = match eligible || pilot.is_some() || review || confidence == Some(Confidence::Low) {
+    let lead = match eligible || pilot.is_some() || personal || confidence == Some(Confidence::Low)
+    {
         true => None,
         false => lead_of(
             tx,

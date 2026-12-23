@@ -27,6 +27,15 @@ wait on the loop. Two cases hold work until the log is read to its end:
 - A runner that is behind its runner file starts nothing and applies no hook, call or answer, since
   another runner may have taken the task ([runners.md](runners.md)).
 
+Between two passes the daemon applies each line on its socket, a hook, a call or a person's write,
+and answers it at once. A line starts the next pass no sooner than 1 second after the last pass
+began, so a busy minute of hooks costs about one pass a second. A pass that took longer starts the
+next one at the first line. Five things start a pass without that wait: a person's line, including
+an answer, dismiss or claim through the outside tools, a turn's `Stop` hook, a line that ends a run
+and so frees room, a pasted prompt's Enter that is due, and events left in the log.
+A pass that meets a locked state file keeps that pace for its next try
+([home.md](home.md#socket-spool-and-lock)).
+
 A [triage decision](decisions.md) runs its command inside the event's handling, so one pass can last
 1 second plus that command's `timeout`. An [intake decision](decisions.md#intake) runs on a thread
 of its own and holds no pass.

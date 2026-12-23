@@ -243,8 +243,12 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         if newest.data["merged"] == true {
             return done(tx, wait, task, newest.seq, factory);
         }
+        // A close that strands nothing, of a pull request the result does not pin, only wakes.
         let at = stack.iter().position(|pull| pull.resource == resource);
-        if let Some(asked) = at.filter(|_| stacked).map(|at| stranded(task, &stack, at))
+        let asks = |at: usize| pinned.is_some() || crate::stack::strands(&stack, at);
+        if let Some(asked) = at
+            .filter(|&at| stacked && asks(at))
+            .map(|at| stranded(task, &stack, at))
             && !answered(tx, &asked.name)?
         {
             return Ok((ask_stack(tx, task, asked)?, None));

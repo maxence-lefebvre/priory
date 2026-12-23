@@ -125,12 +125,12 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
     Ok(id)
 }
 
-/// The pull request the task owns: the latest one of its stack, else the latest one its actions
-/// opened, else the one its latest checks or review wait named, withdrawn or not, else the latest
-/// one opened from its branch, else its key when a pull request event created it. A pull_request
-/// wait names one the task waits on, not one it made, so it confers nothing. One the task made, by
-/// its stack, an action, its branch or its key, comes first while an event reads it open: a wait
-/// may name another task's pull request. A review request's task reviews the pull request and does
+/// The pull request the task owns: the one its link moved to, else the latest one of its stack,
+/// else the latest one its actions opened, else the one its latest checks or review wait named,
+/// withdrawn or not, else the latest one opened from its branch, else its key when a pull request
+/// event created it. A pull_request wait names one the task waits on, not one it made, so it
+/// confers nothing. One the task made, by its link, stack, an action, its branch or its key, comes
+/// first while an event reads it open: a wait may name another task's pull request. A review request's task reviews the pull request and does
 /// not own it.
 pub(crate) fn pull_request(tx: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
     tx.query_row(&pull_request_sql(), params![task, CLOSED], |row| row.get(0))
@@ -141,7 +141,9 @@ pub(crate) fn pull_request(tx: &Connection, task: i64) -> rusqlite::Result<Optio
 pub(super) fn pull_request_sql() -> String {
     format!(
         "SELECT resource FROM (
-           SELECT resource, 4 AS rank, rowid AS at FROM pull_requests WHERE task = ?1
+           SELECT resource, 5 AS rank, 0 AS at FROM pull_request_links WHERE task = ?1
+           UNION ALL
+           SELECT resource, 4, rowid FROM pull_requests WHERE task = ?1
            UNION ALL
            SELECT pull_request, 3, id FROM actions
              WHERE task = ?1 AND pull_request IS NOT NULL
@@ -321,9 +323,11 @@ pub(super) fn step_in(
             return finish("blocked");
         };
         let stack = crate::stack::of(tx, task)?;
-        // A closed pull request of a stack waits for a person's decision before anything else.
-        for closed in (0..stack.len()).filter(|&at| stack.len() > 1 && stack[at].state == "closed")
-        {
+        // A closed pull request of a stack waits for a person's decision before anything else,
+        // unless it strands nothing: no open one is based on it, and another one is open.
+        for closed in (0..stack.len()).filter(|&at| {
+            stack.len() > 1 && stack[at].state == "closed" && crate::stack::strands(&stack, at)
+        }) {
             let asked = stranded(task, &stack, closed);
             if answered(tx, &asked.name)? {
                 continue;
@@ -333,13 +337,14 @@ pub(super) fn step_in(
             set_ending(tx, task, step(workflows, workflow, &at))?;
             return rest();
         }
-        // A stack gates each open pull request, its top at the result's commit; one is `resource`.
-        let gates: Vec<(String, Option<&str>)> = match stack.split_last() {
-            Some((top, lower)) if !lower.is_empty() => stack
+        // A stack gates each open pull request, the pinned one at the result's commit.
+        let pin = crate::stack::pinned(tx, task, &resource)?;
+        let gates: Vec<(String, Option<&str>)> = match stack.len() {
+            2.. => stack
                 .iter()
                 .filter(|pull| pull.state == "open")
                 .map(|pull| {
-                    let pinned = (pull.resource == top.resource).then_some(commit.as_str());
+                    let pinned = (pull.resource == pin).then_some(commit.as_str());
                     (pull.resource.clone(), pinned)
                 })
                 .collect(),

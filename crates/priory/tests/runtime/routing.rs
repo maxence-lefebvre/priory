@@ -501,10 +501,12 @@ fn a_lead_task_that_blocks_is_dropped_as_its_ask_returns_to_the_person() {
 
     setup.start();
 
+    // A queued task lists first, so the lead, task 2, is found by its id.
+    let lead = |rows: &[Vec<String>]| rows.iter().find(|row| row[0] == "2").cloned();
     let tasks = setup.until("tasks", |rows| {
-        rows.len() == 2 && !["queued", "ready", "running"].contains(&rows[1][4].as_str())
+        lead(rows).is_some_and(|row| !["queued", "ready", "running"].contains(&row[4].as_str()))
     });
-    assert_eq!(tasks[1][4], "dropped", "{tasks:?}");
+    assert_eq!(lead(&tasks).unwrap()[4], "dropped", "{tasks:?}");
     let ask = &asks_json(&setup)["asks"][0];
     assert_eq!(
         [&ask["state"], &ask["routed_to"], &ask["revision"]],
