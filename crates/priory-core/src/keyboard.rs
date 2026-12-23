@@ -336,9 +336,8 @@ fn end(tx: &rusqlite::Transaction, trace: &Trace, grant: i64, why: &str) -> rusq
 /// not `"type"`.
 pub(crate) fn sweep(db: &mut Connection, trace: &Trace) -> rusqlite::Result<()> {
     let typing = typing(trace).is_ok();
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let ending: Vec<(i64, String)> = tx
-        .prepare(
+    let ending = |db: &Connection| -> rusqlite::Result<Vec<(i64, String)>> {
+        db.prepare(
             "SELECT keyboard_grants.id, CASE
                WHEN NOT ?1 THEN 'terminal not \"type\"'
                WHEN runs.ended IS NOT NULL THEN 'run ended'
@@ -348,8 +347,14 @@ pub(crate) fn sweep(db: &mut Connection, trace: &Trace) -> rusqlite::Result<()> 
                OR julianday(keyboard_grants.ends) <= julianday('now'))",
         )?
         .query_map([typing], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    for (grant, why) in ending {
+        .collect()
+    };
+    // Read first, so a pass with no grant to end takes no write lock.
+    if ending(db)?.is_empty() {
+        return Ok(());
+    }
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    for (grant, why) in ending(&tx)? {
         end(&tx, trace, grant, &why)?;
     }
     tx.commit()

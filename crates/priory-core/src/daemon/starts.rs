@@ -330,10 +330,7 @@ pub(super) fn start(
         match probes.before_run(admission.task, name, connectors, &worktree, &env) {
             crate::connectors::Before::Go => {}
             crate::connectors::Before::Waits => {
-                db.execute(
-                    "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
-                    rusqlite::params![admission.task, crate::connectors::CHECKING],
-                )?;
+                crate::state::set_reason(&*db, admission.task, crate::connectors::CHECKING)?;
                 return Ok(Ok(()));
             }
             crate::connectors::Before::Blocked(reason) => return Ok(Err(reason)),
@@ -348,9 +345,21 @@ pub(super) fn start(
     let detached = step.checkout == factory::Checkout::Detached;
     // A run in a detached checkout reads the change afresh, never another run's conversation.
     let shared = matches!(agent.value.session, Session::Shared) && !detached;
+    // With `freshAfterIdle`, another task may have started a newer shared session while this one slept.
+    let own = match (&turn, agent.value.fresh_after_idle) {
+        (None, Some(_)) if shared => state::own_shared(db, admission.task, name)?,
+        _ => None,
+    };
+    // A session of another harness cannot be resumed, so the task takes the shared path instead.
+    let codex = matches!(agent.value.harness, Harness::Codex);
+    let own = match own {
+        Some(session) if state::thread(db, &session)?.is_some() == codex => Some(session),
+        _ => None,
+    };
     let resumed = match &turn {
         Some(turn) => turn.resume.clone(),
         None if detached => None,
+        None if own.is_some() => own.clone(),
         None if shared => state::shared(db, name)?,
         None => state::resumable(db, admission.task, name)?,
     };
@@ -361,7 +370,13 @@ pub(super) fn start(
         }
         _ => None,
     };
-    let fresh = changed.is_some() && agent.value.on_change == OnChange::Fresh;
+    let idle = match (&resumed, agent.value.fresh_after_idle) {
+        (Some(session), Some(after)) if shared && own.is_none() => {
+            state::idle_past(db, session, after)?
+        }
+        _ => false,
+    };
+    let fresh = idle || (changed.is_some() && agent.value.on_change == OnChange::Fresh);
     let resumed = resumed.filter(|_| !fresh);
     let resume = match (&resumed, &agent.value.harness) {
         (Some(session), Harness::Codex) => state::thread(db, session)?,
@@ -392,7 +407,7 @@ pub(super) fn start(
     };
     let instructions = match detached {
         true => {
-            let tx = db.transaction()?;
+            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)?;
             Some(tools::entry_prompt(&tx, admission.task, step)?)
         }
         false => None,

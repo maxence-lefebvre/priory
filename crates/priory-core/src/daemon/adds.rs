@@ -44,12 +44,14 @@ struct Running {
 impl Adds {
     /// Starts `line` when it is an add, and gives back any other line. It also gives back an add
     /// that `take` refuses or answered before, so `take` replies to it. A line that sends an
-    /// add's call id again while the add runs gets that add's reply.
+    /// add's call id again while the add runs gets that add's reply. An add whose call id cannot
+    /// be taken goes back to the front of `unapplied`.
     pub(super) fn start(
         &mut self,
         db: &mut Connection,
         line: Line,
         trace: &Trace,
+        unapplied: &mut VecDeque<Line>,
     ) -> Result<Option<Line>, Error> {
         let (call, text) = calls::parts(&line.text);
         let Some((add, marker)) = asked_of(&text, line.peer) else {
@@ -71,8 +73,11 @@ impl Adds {
             not_applied(line)?;
             return Ok(None);
         }
-        if let Some(call) = &call {
-            calls::take(db, call)?;
+        if let Some(call) = &call
+            && let Err(error) = calls::take(db, call)
+        {
+            unapplied.push_front(line);
+            return Err(error.into());
         }
         let callers = Callers {
             call,
@@ -487,7 +492,7 @@ fn reply_to(
         Err(error) if !log::unreachable(&*error) => return Err(error),
         _ => {}
     }
-    let tx = db.transaction()?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)?;
     let id = state::owner(&tx, std::slice::from_ref(&key))?.map(|task| task.id);
     drop(tx);
     let mut reply = serde_json::json!({ "key": key, "id": id });

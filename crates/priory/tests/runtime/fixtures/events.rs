@@ -197,12 +197,33 @@ pub(crate) fn idle_compacted(name: &str) -> Setup {
     setup
 }
 
+/// A setup whose shared implementer starts a new session after 10 idle minutes.
+pub(crate) fn fresh_after_idle(name: &str) -> Setup {
+    let setup = shared(name);
+    let lead = LEAD.replace(
+        "session = \"shared\"\n",
+        "session = \"shared\"\nfreshAfterIdle = \"10m\"\n",
+    );
+    fs::write(setup.dir.join("factory/agents/implementer/agent.md"), lead).unwrap();
+    setup
+}
+
 impl Setup {
     /// Makes every run look as if its last hook arrived `minutes` ago.
     pub(crate) fn idle_for(&self, minutes: u32) {
         let db = rusqlite::Connection::open(self.dir.join("priory.db")).unwrap();
         db.execute(
             &format!("UPDATE runs SET signaled = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-{minutes} minutes')"),
+            [],
+        )
+        .unwrap();
+    }
+
+    /// Moves the end of every ended run `minutes` back, as if its session sat idle that long.
+    pub(crate) fn ended_ago(&self, minutes: u32) {
+        let db = rusqlite::Connection::open(self.dir.join("priory.db")).unwrap();
+        db.execute(
+            &format!("UPDATE runs SET ended = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-{minutes} minutes') WHERE ended IS NOT NULL"),
             [],
         )
         .unwrap();

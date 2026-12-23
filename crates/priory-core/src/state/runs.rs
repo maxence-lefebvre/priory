@@ -88,6 +88,43 @@ pub(crate) fn shared(db: &Connection, agent: &str) -> rusqlite::Result<Option<St
     .optional()
 }
 
+/// Whether the shared `session` has sat idle at least `after` since its last run ended, with no
+/// live run and no prompt queued for one.
+pub(crate) fn idle_past(
+    db: &Connection,
+    session: &str,
+    after: std::time::Duration,
+) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT count(*) = count(ended)
+           AND max(ended) <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-' || ?2 || ' seconds')
+           AND NOT EXISTS (SELECT 1 FROM outbox JOIN runs AS queued ON queued.id = outbox.run
+             WHERE queued.session = ?1 AND outbox.state = 'queued')
+         FROM runs WHERE session = ?1",
+        params![session, after.as_secs() as i64],
+        |row| row.get::<_, Option<bool>>(0),
+    )
+    .map(|idle| idle.unwrap_or(false))
+}
+
+/// The session of the task's latest run of the shared `agent` that Claude started, which the task
+/// resumes even after an idle start gave the agent a newer shared session.
+pub(crate) fn own_shared(
+    db: &Connection,
+    task: i64,
+    agent: &str,
+) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        "SELECT session FROM runs WHERE task = ?1 AND agent = ?2 AND ready = 1 AND debate IS NULL
+         AND session NOT IN (SELECT session FROM runs WHERE ended_as = 'unresumed')
+         AND session NOT IN (SELECT session FROM runs JOIN run_checkouts ON run_checkouts.run = runs.id)
+         ORDER BY id DESC LIMIT 1",
+        params![task, agent],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
 /// The harness session of the task's latest run of `agent` that Claude started, which a new run of
 /// that agent resumes.
 pub(crate) fn resumable(
@@ -336,7 +373,7 @@ pub(crate) fn first_prompt(
 /// The task's brief beside a step's entry prompt: its plan's goal and testing, as the entry prompt
 /// carries the brief and verification, else its source event as its first prompt carried it.
 pub(crate) fn brief(db: &mut Connection, task: i64) -> rusqlite::Result<Option<String>> {
-    let tx = db.transaction()?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Deferred)?;
     if crate::tools::plan_text(&tx, task)?.is_some() {
         return crate::tools::plan_context(&tx, task);
     }
@@ -523,7 +560,10 @@ pub(crate) fn carry(
 fn share(tx: &Transaction, run: &NewRun) -> rusqlite::Result<()> {
     tx.execute(
         "INSERT INTO shared_sessions (agent, session, definition) VALUES (?1, ?2, ?3)
-         ON CONFLICT (agent) DO UPDATE SET session = excluded.session, definition = excluded.definition",
+         ON CONFLICT (agent) DO UPDATE SET session = excluded.session, definition = excluded.definition
+         -- A task that resumes its own older session leaves the agent's newer one shared.
+         WHERE shared_sessions.session = excluded.session
+           OR (SELECT count(*) FROM runs WHERE session = excluded.session) = 1",
         params![run.agent, run.session, run.definition],
     )?;
     let (key, trigger): (String, String) = tx.query_row(

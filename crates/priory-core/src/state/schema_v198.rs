@@ -319,10 +319,29 @@ INSERT INTO step_tokens (task, time, input, output, cache_read, cache_write)
 PRAGMA user_version = 214;
 ";
 
+// The lines each merged pull request added and deleted, as the sweep counted them in Priory's clone,
+// without its generated files. Null lines mark a merge whose commit the clone lacked when `tried`.
+pub(super) const SCHEMA_215: &str = "CREATE TABLE IF NOT EXISTS merge_lines (
+  pull_request TEXT PRIMARY KEY,
+  added        INTEGER,
+  deleted      INTEGER,
+  generated    INTEGER,
+  tried        TEXT NOT NULL
+);
+PRAGMA user_version = 215;
+";
+
+// The inbox messages of a queued prompt, which a merge of queued prompts moves and the outbox's
+// foreign key checks on each delete.
+pub(super) const SCHEMA_216: &str =
+    "CREATE INDEX IF NOT EXISTS inbox_by_outbox ON inbox (outbox) WHERE outbox IS NOT NULL;
+PRAGMA user_version = 216;
+";
+
 // Each runbook that belongs to no batch, keyed `runbook:<slug>`. Its steps, gates, notes and order
 // sit in the `runbook_*` tables under that key. A release before it refused writes to such a key:
 // the first start replays the ones up to `until`, then drops the row.
-pub(super) const SCHEMA_215: &str = concat!(
+pub(super) const SCHEMA_217: &str = concat!(
     "CREATE TABLE IF NOT EXISTS runbooks (
   key       TEXT PRIMARY KEY,
   title     TEXT NOT NULL,
@@ -339,6 +358,6 @@ INSERT INTO runbook_backfill (until) SELECT coalesce(max(seq), 0) FROM inbox
 WHERE NOT EXISTS (SELECT 1 FROM runbook_backfill);
 ",
     bumps!("runbooks"),
-    "PRAGMA user_version = 215;
+    "PRAGMA user_version = 217;
 "
 );

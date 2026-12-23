@@ -1028,7 +1028,8 @@ impl Drop for Slot<'_> {
 }
 
 fn batches(db: &Connection, which: Option<&str>) -> Reply {
-    let _snapshot = db.unchecked_transaction();
+    let _snapshot =
+        rusqlite::Transaction::new_unchecked(db, rusqlite::TransactionBehavior::Deferred);
     match crate::batch::show(db, which) {
         Ok(shown) => Reply::json(200, shown.to_string()),
         Err(error) if error.starts_with("there is no batch") => Reply::error(404, &error),

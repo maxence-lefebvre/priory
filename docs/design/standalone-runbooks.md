@@ -294,7 +294,7 @@ standalone runbook comes first, then editing.
    `GET /api/runbooks` and `priory runbook show` serve standalone runbooks; `priory runbook new`
    with `--title`, `--key` and `--issue`, and `close`. Steps are operational steps only. The page
    shows a standalone runbook read-only, with its tab and header, so it does not break on one. A
-   release before schema 215 ignores `opened` and `closed` and refuses the other writes to a
+   release before schema 217 ignores `opened` and `closed` and refuses the other writes to a
    standalone runbook; its first start after the upgrade applies them.
 2. Not built. The `pull_request` step kind and its status from `pull_request_at`; the list parser
    behind `new`'s lines and stdin; the page shows the pull request's title, name and status.

@@ -14,24 +14,40 @@ const KEY: &str = "priory:sweep";
 /// Opens, updates or ends the queue's stall: its head waits for room. A stall keeps its start while
 /// the same resource is short, whichever task heads the queue.
 pub(crate) fn record(db: &Connection, stall: Option<(i64, &Short)>) -> rusqlite::Result<()> {
-    let ended = "UPDATE stalls SET ended = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-                 WHERE ended IS NULL AND resource IS NOT ?1";
+    // Each write reads first, so a pass that finds the stall as it was takes no write lock.
+    let end = |resource: Option<&str>| {
+        crate::state::update_any(
+            db,
+            "stalls",
+            "ended = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+            "ended IS NULL AND resource IS NOT ?1",
+            params![resource],
+        )
+    };
     let Some((task, short)) = stall else {
-        db.execute(ended, [None::<&str>])?;
+        end(None)?;
         return Ok(());
     };
-    db.execute(ended, [short.resource])?;
+    end(Some(short.resource))?;
     // Writing only a change keeps the state revision still while the queue stays stalled.
-    db.execute(
-        "UPDATE stalls SET task = ?1, missing = ?2
-         WHERE ended IS NULL AND (task IS NOT ?1 OR missing IS NOT ?2)",
+    crate::state::update_any(
+        db,
+        "stalls",
+        "task = ?1, missing = ?2",
+        "ended IS NULL AND (task IS NOT ?1 OR missing IS NOT ?2)",
         params![task, short.missing],
     )?;
-    db.execute(
-        "INSERT INTO stalls (resource, missing, task) SELECT ?1, ?2, ?3
-         WHERE NOT EXISTS (SELECT 1 FROM stalls WHERE ended IS NULL)",
-        params![short.resource, short.missing, task],
+    let open: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM stalls WHERE ended IS NULL)",
+        [],
+        |row| row.get(0),
     )?;
+    if !open {
+        db.execute(
+            "INSERT INTO stalls (resource, missing, task) VALUES (?1, ?2, ?3)",
+            params![short.resource, short.missing, task],
+        )?;
+    }
     Ok(())
 }
 
@@ -78,9 +94,8 @@ pub(crate) fn escalate(items: &mut [Value], now: Timestamp) {
 /// queues its one push, the only stall row `push::notice` sends. The record outlives a restart, so
 /// the stall's push is queued once. An acknowledged stall records and queues nothing.
 pub(crate) fn alarm(db: &Connection, now: Timestamp) -> rusqlite::Result<()> {
-    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
-    let due: Option<i64> = tx
-        .query_row(
+    let due = |db: &Connection| -> rusqlite::Result<Option<i64>> {
+        db.query_row(
             "SELECT id FROM stalls WHERE ended IS NULL AND since <= ?1
                AND NOT EXISTS (SELECT 1 FROM stall_alarms WHERE stall = stalls.id)
                AND NOT EXISTS (SELECT 1 FROM acks WHERE acks.kind = 'stall'
@@ -88,8 +103,14 @@ pub(crate) fn alarm(db: &Connection, now: Timestamp) -> rusqlite::Result<()> {
             [alarm_since(now)],
             |row| row.get(0),
         )
-        .optional()?;
-    let Some(stall) = due else {
+        .optional()
+    };
+    // Read first, so a pass with no alarm due takes no write lock.
+    if due(db)?.is_none() {
+        return Ok(());
+    }
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    let Some(stall) = due(&tx)? else {
         return tx.commit();
     };
     let queued = tx.execute(
@@ -122,6 +143,14 @@ pub fn banner(db: &Connection) -> rusqlite::Result<Option<String>> {
 
 /// The open stall whose scripts have not started, marking them started.
 pub(crate) fn unswept(db: &Connection) -> rusqlite::Result<Option<(i64, String)>> {
+    let open: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM stalls WHERE ended IS NULL AND scripts IS NULL)",
+        [],
+        |row| row.get(0),
+    )?;
+    if !open {
+        return Ok(None);
+    }
     db.query_row(
         "UPDATE stalls SET scripts = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE ended IS NULL AND scripts IS NULL RETURNING id, resource",
@@ -183,13 +212,18 @@ pub(crate) fn prune<'a>(
     scheduled: impl Iterator<Item = &'a str>,
 ) -> rusqlite::Result<()> {
     let scheduled = serde_json::json!(scheduled.collect::<Vec<_>>()).to_string();
-    db.execute(
-        "DELETE FROM sweeps WHERE stall IS NULL AND ended IS NOT NULL
+    const FORGOTTEN: &str = "FROM sweeps WHERE stall IS NULL AND ended IS NOT NULL
            AND (EXISTS (SELECT 1 FROM sweeps AS later
                WHERE later.script = sweeps.script AND later.id > sweeps.id)
-             OR (status != 'exit 0' AND script NOT IN (SELECT value FROM json_each(?1))))",
-        [scheduled],
+             OR (status != 'exit 0' AND script NOT IN (SELECT value FROM json_each(?1))))";
+    let any: bool = db.query_row(
+        &format!("SELECT EXISTS (SELECT 1 {FORGOTTEN})"),
+        [&scheduled],
+        |row| row.get(0),
     )?;
+    if any {
+        db.execute(&format!("DELETE {FORGOTTEN}"), [scheduled])?;
+    }
     Ok(())
 }
 
