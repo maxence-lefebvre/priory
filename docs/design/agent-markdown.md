@@ -240,12 +240,12 @@ Each slice ships alone, and each makes something a person sees better.
    `mdast-util-gfm` 3.1.0 (2025-02-10), `micromark-extension-gfm` 3.0.0 (2023-06-26),
    `micromark-extension-directive` 4.0.0 (2025-02-27) and `mdast-util-directive` 3.2.1
    (2026-11-20), all MIT, 48 packages in all, 97.0 KiB minified and 27.6 KiB gzip.
-   Recommendation: approve them for slice 1.
-2. **May `app.js` grow by about 110 KiB?** Recommendation: yes, to 900 KiB, since the text of every
-   page needs the parser on its first draw.
+   Approved by a person on 2026-12-23 for slice 1.
+2. **May `app.js` grow by about 110 KiB?** Approved by a person on 2026-12-23: to 900 KiB, since
+   the text of every page needs the parser on its first draw.
 3. **Are the Mermaid packages approved?** `@mermaid-js/mermaid-base`, `core`, `shared`,
    `diagram-flowchart` and `diagram-sequence` 13.0.0, all MIT, 2026-12-16, loaded only with a
-   chart. Recommendation: approve them for slice 5. If they are refused, charts stay as code.
+   chart. Approved by a person on 2026-12-23 for slice 5.
 4. **One chart file or split?** Split saves 79 KiB gzip but adds 20 files of changing names to
    `serve.rs`. Recommendation: one file until a phone shows the first chart is slow.
 5. **Charts and blocks in the GitHub extension.** Its `img-src 'self'` has no `blob:`.
