@@ -3375,6 +3375,7 @@ fn check_workflow(factory: &Factory, workflow: &Loaded<Workflow>, problems: &mut
             (step.record.is_some(), Decider::Model, "a `record` command"),
             (step.attach, Decider::Model, "`attach = true`"),
             (step.keep, Decider::Model, "`keep = true`"),
+            (!step.brief, Decider::Model, "`brief = false`"),
             (
                 step.checkout == Checkout::Detached,
                 Decider::Model,

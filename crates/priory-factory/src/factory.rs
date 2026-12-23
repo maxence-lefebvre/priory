@@ -956,6 +956,10 @@ fn web() -> bool {
     true
 }
 
+fn yes() -> bool {
+    true
+}
+
 impl Serve {
     /// Refuses `listen` beyond this machine unless the factory says `public = true`, and an
     /// extension origin that is not exactly a Chromium extension's.
@@ -2740,6 +2744,10 @@ pub struct Step {
     /// command, which opens the run where a person can watch it.
     #[serde(default)]
     pub attach: bool,
+    /// Model steps only: whether the step's prompt carries the task's stored brief, the `brief` an
+    /// earlier result gave.
+    #[serde(default = "yes")]
+    pub brief: bool,
     /// Model steps only: whether a run of the step that ends asleep keeps its agent process, so
     /// the task's next wake reaches the same process instead of resuming its session in a new one.
     #[serde(default)]

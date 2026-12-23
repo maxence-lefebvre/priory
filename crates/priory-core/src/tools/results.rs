@@ -369,18 +369,24 @@ pub(crate) fn plan_text(tx: &Transaction, task: i64) -> rusqlite::Result<Option<
     Ok((!lines.is_empty()).then(|| lines.join("\n\n")))
 }
 
-/// The prompt that entering `step` queues: the step's own, then the verification the plan promised.
+/// The prompt that entering `step` queues: the step's own, then the brief and verification the
+/// plan gave.
 pub(crate) fn entry_prompt(tx: &Transaction, task: i64, step: &Step) -> rusqlite::Result<String> {
-    let verification: Option<String> = tx.query_row(
-        "SELECT verification FROM tasks WHERE id = ?1",
+    let (brief, verification): (Option<String>, Option<String>) = tx.query_row(
+        "SELECT plan_brief, verification FROM tasks WHERE id = ?1",
         [task],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    let prompt = step_prompt(step);
-    Ok(match verification {
-        Some(verification) => format!("{prompt}\nProve the change with: {verification}"),
-        None => prompt,
-    })
+    let brief = brief
+        .filter(|_| step.brief)
+        .map(|brief| format!("Brief: {brief}"));
+    let verification =
+        verification.map(|verification| format!("Prove the change with: {verification}"));
+    let lines: Vec<_> = [Some(step_prompt(step)), brief, verification]
+        .into_iter()
+        .flatten()
+        .collect();
+    Ok(lines.join("\n"))
 }
 
 /// The task's latest merge risk as an ask's Markdown body, if it has one.

@@ -175,8 +175,43 @@ fn a_plan_results_brief_and_verification_reach_the_task_the_approval_ask_and_the
     }
     let prompt = &setup.typed()[1];
     assert!(
-        prompt.contains("Grade the plan again.")
+        prompt.contains("Grade the plan again.\n")
+            && prompt
+                .contains("\nBrief: Add --dry-run to sweep, so a person can preview deletions.\n")
             && prompt.contains("Prove the change with: cargo test sweep; priory sweep --dry-run"),
+        "{prompt}"
+    );
+}
+
+#[test]
+fn a_step_with_brief_false_gets_the_verification_but_not_the_stored_brief() {
+    let workflow = GRADED.replace(
+        "prompt = \"Grade the plan again.\"\n",
+        "prompt = \"Grade the plan again.\"\nbrief = false\n",
+    );
+    let mut setup = intervened("plan-no-brief-line", &workflow, "plan", "");
+    setup.calls(&[
+        json!({ "name": "result", "arguments": {
+            "outcome": "green", "summary": "Plan: add a flag",
+            "brief": "Add --dry-run to sweep.", "verification": "cargo test sweep"
+        } }),
+        result("green"),
+    ]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("asks", |rows| rows.len() == 1);
+    let answered = setup.priory(&["answer", "1", "approved", "--revision", "1"]);
+    assert!(answered.status.success(), "{answered:?}");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup.typed().len() < 2 {
+        assert!(Instant::now() < deadline, "no second prompt");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let prompt = &setup.typed()[1];
+    assert!(
+        prompt.contains("Prove the change with: cargo test sweep") && !prompt.contains("Brief:"),
         "{prompt}"
     );
 }
@@ -214,7 +249,11 @@ fn a_plan_result_without_a_brief_or_verification_leaves_the_ask_and_next_prompt_
         assert!(Instant::now() < deadline, "no second prompt");
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert!(!setup.typed()[1].contains("Prove the change with"));
+    let prompt = &setup.typed()[1];
+    assert!(
+        !prompt.contains("Prove the change with") && !prompt.contains("Brief:"),
+        "{prompt}"
+    );
 }
 
 #[test]

@@ -231,6 +231,31 @@ fn a_detached_checkout_is_for_model_steps_only() {
     );
 }
 
+#[test]
+fn brief_false_is_for_model_steps_only() {
+    let workflow = WORKFLOW
+        .replace(
+            "prompt = \"Implement the issue.\"\n",
+            "prompt = \"Implement the issue.\"\nbrief = false\n",
+        )
+        .replace(
+            "approves = [\"open-pr\"]\n",
+            "approves = [\"open-pr\"]\nbrief = false\n",
+        );
+    let mut files = valid();
+    files[3] = ("workflows/implement.toml", &workflow);
+
+    let outcome = check(&factory("brief-false", &files));
+
+    assert_eq!(
+        (outcome.code, outcome.stderr.as_str()),
+        (
+            1,
+            "workflows/implement.toml:13: step `approve-pr`: only a model step has `brief = false`\n"
+        )
+    );
+}
+
 fn with_writing(name: &str, guide: Option<&str>) -> PathBuf {
     let mut files = valid();
     files[0] = ("factory.toml", "name = \"demo\"\nwriting = \"WRITING.md\"");
