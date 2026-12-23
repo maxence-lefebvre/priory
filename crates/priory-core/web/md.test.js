@@ -2,11 +2,11 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { Worker as Thread } from "node:worker_threads";
 
-// A browser Worker on a Node thread that runs md-worker.js as the page would.
-const SCRIPT = new URL("./md-worker.js", import.meta.url).href;
+// A browser Worker on a Node thread that runs the committed dist/md-worker.js, which has no document.
+const SCRIPT = new URL("./dist/md-worker.js", import.meta.url);
 const PRELUDE = `const { parentPort } = require("node:worker_threads");
 globalThis.self = { postMessage: (data) => parentPort.postMessage(data), set onmessage(handle) { parentPort.on("message", (data) => handle({ data })); } };
-import(${JSON.stringify(SCRIPT)});`;
+require("node:vm").runInThisContext(require("node:fs").readFileSync(${JSON.stringify(SCRIPT.pathname)}, "utf8"));`;
 let started = 0;
 const threads = new Set();
 after(() => threads.forEach((thread) => thread.terminate()));

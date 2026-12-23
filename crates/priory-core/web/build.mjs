@@ -15,11 +15,12 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // then 110 KB for the markdown parser (docs/design/agent-markdown.md, slice 1).
 const BUDGET = 900 * 1024;
 
-// The worker that parses long agent markdown: the parser and md.js, about 100 KiB.
-const WORKER_BUDGET = 112 * 1024;
+// The worker that parses long agent markdown: the parser, md.js and the table of named entities.
+const WORKER_BUDGET = 136 * 1024;
 
-const bundleOf = async (entry, format) => (await build({
+const bundleOf = async (entry, format, conditions = []) => (await build({
   entryPoints: [here(entry)],
+  conditions,
   jsx: "automatic",
   define: { "process.env.NODE_ENV": '"production"' },
   bundle: true,
@@ -34,7 +35,8 @@ const bundleOf = async (entry, format) => (await build({
 
 const outputs = [
   { name: "app.js", bytes: await bundleOf("./main.jsx", "esm"), budget: BUDGET },
-  { name: "md-worker.js", bytes: await bundleOf("./md-worker.js", "iife"), budget: WORKER_BUDGET },
+  // A worker has no document, so its packages give their worker build.
+  { name: "md-worker.js", bytes: await bundleOf("./md-worker.js", "iife", ["worker"]), budget: WORKER_BUDGET },
 ];
 
 for (const { name, bytes, budget } of outputs) {

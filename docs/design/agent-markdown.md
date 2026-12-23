@@ -122,7 +122,9 @@ it. So `md.js` bounds the time itself, not the shapes:
   asks and rows, so draw rendered at once.
 - **Longer texts** parse in `dist/md-worker.js`, one at a time. The text shows as plain text while
   it parses, then renders. A parse that runs past 1 s stops the worker, and the text stays plain.
-  The next text starts a new worker. Every shape above stops at the deadline.
+  The next text starts a new worker. Every shape above stops at the deadline. The page starts the
+  worker, 128,124 bytes, only when it first shows a text over 1 KiB. It is built with the
+  packages' `worker` exports, since a worker has no `document`.
 - **Over 64 KiB**, a text shows as plain text without a parse.
 
 A 53-line plan parses in under 5 ms in the worker. A 64 KB plan of prose and lists parses in about
