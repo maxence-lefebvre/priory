@@ -7014,11 +7014,12 @@ fn draw(dir: &Path, workflow: &std::ffi::OsStr) -> ExitCode {
     }
 }
 
-/// How long the tool guard waits for the daemon before it denies the call.
-const GUARD_WAIT: Duration = Duration::from_secs(5);
+/// How long the tool guard waits for the daemon before it denies the call. The daemon answers
+/// between two passes, and one pass takes over 10 seconds when its log is slow.
+const GUARD_WAIT: Duration = Duration::from_secs(20);
 
-/// How long the whole tool guard hook may take, well under Claude's 30-second hook timeout.
-const GUARD_DEADLINE: Duration = Duration::from_secs(8);
+/// How long the whole tool guard hook may take, under Claude's 30-second hook timeout.
+const GUARD_DEADLINE: Duration = Duration::from_secs(23);
 
 /// The `PreToolUse` hook's reason to deny the call, if any: none for a call no guard matches, and
 /// the daemon's answer for one that matches. Anything but the daemon's yes denies, since a hook
@@ -7107,7 +7108,7 @@ fn guard(input: &Value) -> (Option<String>, bool, Option<String>) {
             Ok(Err(reason)) => return deny(&reason),
             Err(error) => {
                 return deny(&format!(
-                    "Priory denied `{}`: it is irreversible (guard `{}`) and the daemon did not confirm an approval within {}s ({error}). Call the ask tool of the priory MCP server if a person must do or approve it.",
+                    "Priory denied `{}`: it is irreversible (guard `{}`) and the daemon did not confirm an approval within {}s ({error}). Run the call again in a minute. If that fails too, call the ask tool of the priory MCP server.",
                     hit.call,
                     hit.guard,
                     GUARD_WAIT.as_secs()
@@ -7333,6 +7334,9 @@ fn outside_mcp() -> ExitCode {
 
 /// How long a call that news cannot hold waits for the daemon to show it.
 const NEWS_WAIT: Duration = Duration::from_secs(1);
+
+/// How long a call that news holds waits for it.
+const NEWS_HOLD: Duration = Duration::from_secs(5);
 
 /// What the hook keeps of its deadline to print its answer.
 const NEWS_MARGIN: Duration = Duration::from_millis(500);
@@ -7612,7 +7616,7 @@ fn hook(event: &str) -> ExitCode {
                     (None, guarded, pinned) => {
                         let hold = guarded || holds_for_news(&input);
                         let session = hook_session(&input).unwrap_or_default();
-                        let wait = if hold { GUARD_WAIT } else { NEWS_WAIT };
+                        let wait = if hold { NEWS_HOLD } else { NEWS_WAIT };
                         // A subagent's call must not use up the main agent's news.
                         let subagent = input["agent_id"].as_str().is_some_and(|id| !id.is_empty());
                         // The acknowledgement keeps its own second of what is left.
