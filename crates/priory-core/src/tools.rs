@@ -7,8 +7,8 @@ use priory_factory::factory::{
     Workflow, lead_workflow,
 };
 use priory_intake::intake::{
-    CHECK_RUNS, CHECKED, COMMENTED, ISSUE_CLOSED, ISSUE_COMMENTED, PASSING, PR_CLOSED as CLOSED,
-    REVIEWED, THREAD_COMMENTED,
+    CHECK_RUNS, CHECKED, COMMENTED, CONFLICTED, ISSUE_CLOSED, ISSUE_COMMENTED, PASSING,
+    PR_CLOSED as CLOSED, REVIEWED, THREAD_COMMENTED,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
@@ -25,6 +25,7 @@ mod budgets;
 mod calls;
 mod checks;
 mod compaction;
+mod conflicts;
 mod endings;
 mod holds;
 mod leads;
@@ -48,6 +49,7 @@ pub(crate) use budgets::*;
 pub(crate) use calls::*;
 pub(crate) use checks::*;
 pub(crate) use compaction::*;
+use conflicts::*;
 pub use endings::*;
 pub(crate) use holds::*;
 pub use leads::*;

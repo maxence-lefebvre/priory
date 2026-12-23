@@ -33,7 +33,7 @@ A field typed "or null" is always present. A field marked optional may be absent
 ## GitHub
 
 Subject: `owner/name#<number>`. The pull request types, from `github.pull_request.opened` to
-`github.pull_request.check_runs`, carry these. Head and base fields are null when GitHub no longer
+`github.pull_request.conflicted`, carry these. Head and base fields are null when GitHub no longer
 returns the pull request, and in a webhook's `github.pull_request.comment`, whose payload names no
 branch.
 
@@ -436,6 +436,28 @@ and:
   "base_branch": "main",
   "runs": 3,
   "updated_at": "2026-11-17T16:05:00Z",
+  "time": "2026-11-17T16:06:01.482913Z"
+}
+```
+
+### `github.pull_request.conflicted`
+
+An open pull request whose `mergeable` GitHub reads as `CONFLICTING`, once per head and base tip.
+See [pull-requests.md](../intake/pull-requests.md#merge-conflicts). The pull request fields, and:
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `base_sha` | string | The tip of the base branch the head conflicts with |
+
+```json
+{
+  "repo": "acme/widgets",
+  "pull_request": 43,
+  "url": "https://github.com/acme/widgets/pull/43",
+  "head_branch": "fix-empty-export",
+  "head_sha": "4b2ee8eb670ba9f77d54d59ab97ced618f024fb9",
+  "base_branch": "main",
+  "base_sha": "9c1d0e5a7f3b2c4d6e8f0a1b3c5d7e9f1a2b3c4d",
   "time": "2026-11-17T16:06:01.482913Z"
 }
 ```

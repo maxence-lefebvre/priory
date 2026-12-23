@@ -1,5 +1,7 @@
 use super::gh::{BACKOFF, Failed, Login, gh, gh_within};
-use super::{CHECK_RUNS, CHECKED, COMMENTED, Merge, Observed, Passed, REVIEWED, Red, RedCheck};
+use super::{
+    CHECK_RUNS, CHECKED, COMMENTED, CONFLICTED, Merge, Observed, Passed, REVIEWED, Red, RedCheck,
+};
 use herdr_bus::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -17,6 +19,11 @@ pub(super) struct Pull {
     pub(super) head_ref_name: String,
     pub(super) head_ref_oid: String,
     pub(super) base_ref_name: String,
+    #[serde(default)]
+    base_ref_oid: Option<String>,
+    /// `MERGEABLE`, `CONFLICTING`, or `UNKNOWN` while GitHub has not computed it yet.
+    #[serde(default)]
+    mergeable: Option<String>,
     #[serde(default)]
     head_repository: Option<Repository>,
     pub(super) merged: bool,
@@ -367,6 +374,20 @@ pub(super) fn reviews_and_checks<'a>(
         let pending = unread + pending;
         let runs = unread + contexts.len();
         let now = Timestamp::now();
+        let url = format!("https://github.com/{repo}/pull/{}", pull.number);
+        // Before the snapshot, so the daemon never takes a conflicting head with no check as green.
+        if let Some(base) = pull.conflicts_at() {
+            let name = format!(
+                "github:{repo}:pulls/{}:conflicts:{}:{base}",
+                pull.number, pull.head_ref_oid
+            );
+            let mut observed = on_pull(CONFLICTED, name, 0, &now.to_string(), &url);
+            observed.baseline = cursor(CHECKED).is_none();
+            let data = observed.data.as_object_mut().expect("an object");
+            data.remove("github_id");
+            data.insert("base_sha".into(), json!(base));
+            checks.push(observed);
+        }
         let quiet = pull
             .updated_at
             .parse::<Timestamp>()
@@ -377,7 +398,6 @@ pub(super) fn reviews_and_checks<'a>(
                 "github:{repo}:pulls/{}:check-runs:{}:{some}",
                 pull.number, pull.head_ref_oid
             );
-            let url = format!("https://github.com/{repo}/pull/{}", pull.number);
             let mut observed = on_pull(CHECK_RUNS, name, 0, &now.to_string(), &url);
             observed.baseline = cursor(CHECKED).is_none();
             let data = observed.data.as_object_mut().expect("an object");
@@ -867,7 +887,7 @@ pub(super) fn encoded(text: &str) -> String {
         .collect()
 }
 
-const PULL_FIELDS: &str = "fragment pull on PullRequest { number headRefName headRefOid baseRefName headRepository { nameWithOwner } merged mergeCommit { oid } body state author { login } \
+const PULL_FIELDS: &str = "fragment pull on PullRequest { number headRefName headRefOid baseRefName baseRefOid mergeable headRepository { nameWithOwner } merged mergeCommit { oid } body state author { login } \
     reviews(last: 50) { nodes { databaseId state body submittedAt url commit { oid } author { login __typename } authorAssociation } } \
     comments(last: 50) { nodes { databaseId body url createdAt author { login __typename } authorAssociation } } \
     updatedAt commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { totalCount nodes { \
@@ -1057,6 +1077,14 @@ impl Pull {
         self.head_repo(&mut branches);
         self.author(&mut branches);
         branches
+    }
+
+    /// The base tip an open pull request conflicts with. `UNKNOWN` says nothing yet.
+    fn conflicts_at(&self) -> Option<&str> {
+        if self.state != "OPEN" || self.mergeable.as_deref() != Some("CONFLICTING") {
+            return None;
+        }
+        self.base_ref_oid.as_deref()
     }
 
     /// `open`, `merged` or `closed`, from GraphQL's `OPEN`, `MERGED` or `CLOSED`.

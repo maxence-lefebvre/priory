@@ -318,3 +318,18 @@ INSERT INTO step_tokens (task, time, input, output, cache_read, cache_write)
     AND NOT EXISTS (SELECT 1 FROM step_tokens WHERE step_tokens.task = tasks.id);
 PRAGMA user_version = 214;
 ";
+
+// Each automatic repair the daemon woke a worker for: a conflict with the base at a head, or a
+// gate whose head no check ran on. A second one of the same state asks a person instead.
+pub(super) const SCHEMA_215: &str = "CREATE TABLE IF NOT EXISTS repairs (
+  task     INTEGER NOT NULL,
+  resource TEXT NOT NULL,
+  kind     TEXT NOT NULL CHECK (kind IN ('conflict', 'no-checks')),
+  head_sha TEXT NOT NULL,
+  base_sha TEXT,
+  wait     INTEGER NOT NULL,
+  created  TEXT NOT NULL,
+  PRIMARY KEY (task, resource, kind, head_sha)
+);
+PRAGMA user_version = 215;
+";

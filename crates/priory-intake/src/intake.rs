@@ -149,6 +149,8 @@ pub const COMMENTED: &str = "github.pull_request.comment";
 pub const THREAD_COMMENTED: &str = "github.pull_request_review_comment";
 pub const CHECKED: &str = "github.check_run.completed";
 pub const CHECK_RUNS: &str = "github.pull_request.check_runs";
+/// An open pull request that conflicts with its base, once per head and base tip.
+pub const CONFLICTED: &str = "github.pull_request.conflicted";
 /// The check runs at the tip of a base branch that an open pull request with a red check merges into.
 pub const BRANCH_CHECKS: &str = "github.branch.check_runs";
 /// The check run conclusions that count as green, lowercase as a check event carries them.
@@ -320,6 +322,7 @@ pub fn output() -> Output {
             THREAD_COMMENTED,
             CHECKED,
             CHECK_RUNS,
+            CONFLICTED,
             BRANCH_CHECKS,
             reviews::REQUESTED,
             reviews::REMOVED,

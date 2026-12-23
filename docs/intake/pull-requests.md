@@ -55,6 +55,7 @@ Their fields and examples are in [events.md](../reference/events.md#github).
 | `github.pull_request_review_comment` | comment in a review thread; bots' comments are skipped |
 | `github.check_run.completed` | completed check run on a pull request's head commit, or on its merge commit, per pull request |
 | `github.pull_request.check_runs` | head whose check runs first appeared, or that has none past the grace period |
+| `github.pull_request.conflicted` | open pull request that conflicts with its base, per head and base tip |
 
 A review, a comment and a review thread comment carry `author`, the login that opened the pull
 request, when GitHub names one. A review by a bot also carries `bot: true`.
@@ -226,6 +227,26 @@ grace period counts from the last push or later.
 - When an event names a pull request that is also open, the poll takes the snapshot from the open
   list, the later of its two reads.
 
+### Merge conflicts
+
+GitHub starts no `pull_request` workflow while a pull request conflicts with its base, so no check
+event ever says so. The query that reads each pull request's reviews and checks also reads its
+`mergeable` and `baseRefOid`, at no extra request. When an open pull request, draft or not, reads
+`CONFLICTING`, the poll publishes `github.pull_request.conflicted` with the base's tip as
+`base_sha`. Its name holds the head and that tip, so it publishes once per pair, and again only
+after a push or after the base moves while it still conflicts. A first poll publishes it too, with
+`baseline` true.
+
+- GitHub computes `mergeable` lazily. `UNKNOWN` means it has no answer yet, so it publishes
+  nothing, and a later poll reads the answer. A conflict can therefore take a poll or two to show.
+- `MERGEABLE` publishes nothing, and neither does a conflict that ends.
+- In one poll the conflict comes before the head's check run snapshot, so the daemon never takes a
+  conflicting head with no check run as green.
+
+The daemon wakes the task's worker on it (see
+[waits.md](../daemon/waits.md#a-pull-request-that-conflicts-with-its-base)). A daemon from before
+this event keeps it as one more event on the pull request and starts no run for it.
+
 ### Check runs on the base branch
 
 When the base branch is red, every pull request into it fails the same checks. The daemon tells
@@ -264,6 +285,7 @@ Each message id is the UUIDv5 of a name:
 | `github.pull_request_review_comment` | `github:{repo}:pulls/comments:{github_id}` |
 | `github.check_run.completed` | `github:{repo}:check-runs:{github_id}:pulls/{pull_request}`, since one check run can sit on the head of two pull requests |
 | `github.pull_request.check_runs` | `github:{repo}:pulls/{pull_request}:check-runs:{head_sha}:{some or none}` |
+| `github.pull_request.conflicted` | `github:{repo}:pulls/{pull_request}:conflicts:{head_sha}:{base_sha}` |
 
 ## Limits
 

@@ -487,6 +487,19 @@ pub struct CheckRuns {
     pub source: Source,
 }
 
+/// An open pull request that conflicts with its base, as GitHub's `mergeable` reads
+/// `CONFLICTING`: once per head and base tip.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PullRequestConflicted {
+    #[serde(flatten)]
+    pub pull: PullRequest,
+    /// The tip of the base branch the head conflicts with.
+    pub base_sha: String,
+    #[serde(flatten)]
+    pub source: Source,
+}
+
 /// The check runs at the tip of a base branch that an open pull request with a red check merges
 /// into, once per tip and set of red and pending checks.
 #[derive(JsonSchema)]

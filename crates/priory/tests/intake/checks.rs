@@ -119,3 +119,66 @@ fn a_poll_judges_a_pull_request_on_its_open_snapshot_when_an_event_names_it_too(
         .collect();
     assert_eq!(snapshots, [json!(1)]);
 }
+
+/// The `base_sha` and `baseline` of each conflict event the intake published.
+fn conflicts(setup: &Setup) -> Vec<(serde_json::Value, serde_json::Value)> {
+    setup
+        .published()
+        .iter()
+        .filter(|stored| stored.message.kind == "github.pull_request.conflicted")
+        .map(|stored| {
+            let data = &stored.message.data;
+            (data["base_sha"].clone(), data["baseline"].clone())
+        })
+        .collect()
+}
+
+/// Pull request 43, whose `mergeable` GitHub reads as `mergeable` against base tip `base`.
+fn merging(mergeable: &str, base: &str) -> serde_json::Value {
+    let mut pull = pull(43, false, json!([]), json!([]));
+    pull["mergeable"] = json!(mergeable);
+    pull["baseRefOid"] = json!(base);
+    pull
+}
+
+#[test]
+fn a_conflict_publishes_once_per_head_and_base_tip_and_unknown_publishes_nothing() {
+    let setup = Setup::baseline("pr-conflicts");
+    let poll = |mergeable: &str, base: &str| {
+        setup.answer(&[(OPEN_PULLS, open_pulls(&[merging(mergeable, base)]))]);
+        succeeded(&setup.intake());
+    };
+
+    poll("UNKNOWN", "b1");
+    assert_eq!(conflicts(&setup), []);
+    poll("CONFLICTING", "b1");
+    poll("CONFLICTING", "b1");
+    poll("UNKNOWN", "b2");
+    poll("MERGEABLE", "b2");
+    poll("CONFLICTING", "b3");
+
+    let seen = conflicts(&setup);
+    let bases: Vec<_> = seen.iter().map(|(base, _)| base.clone()).collect();
+    assert_eq!(bases, [json!("b1"), json!("b3")]);
+    let message = &setup
+        .published()
+        .into_iter()
+        .find(|stored| stored.message.kind == "github.pull_request.conflicted")
+        .unwrap()
+        .message;
+    assert_eq!(message.subject.as_deref(), Some("owner/repo#43"));
+    assert_eq!(
+        [&message.data["head_sha"], &message.data["base_branch"]],
+        ["abc123", "main"]
+    );
+}
+
+#[test]
+fn a_conflict_publishes_on_the_first_poll_too() {
+    let setup = Setup::new("pr-conflicts-baseline", &[]);
+    setup.answer(&[(OPEN_PULLS, open_pulls(&[merging("CONFLICTING", "b1")]))]);
+
+    succeeded(&setup.intake());
+
+    assert_eq!(conflicts(&setup), [(json!("b1"), json!(true))]);
+}
