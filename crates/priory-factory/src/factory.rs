@@ -1632,6 +1632,11 @@ pub struct Agent {
     /// The context size, in tokens, past which the daemon compacts a shared session left idle
     /// for 55 minutes, before its prompt cache expires. Unset, it never compacts an idle session.
     pub idle_compact_at: Option<std::num::NonZeroU64>,
+    /// How long a shared session sits idle, from the end of its last run, before the next task
+    /// starts a new session instead of resuming it. Unset, a shared session is always resumed.
+    #[serde(default, deserialize_with = "duration")]
+    #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
+    pub fresh_after_idle: Option<Duration>,
     /// The share of the model's context window, in percent, from which a Claude Code run hears its
     /// context usage and the daemon compacts its conversation at the next boundary. 85 when
     /// unset; 0 turns both off.
@@ -1687,6 +1692,9 @@ pub struct Agent {
 
 /// `contextGauge` when an agent leaves it unset.
 pub const CONTEXT_GAUGE: u8 = 85;
+
+/// How long a shared session sits idle before `idleCompactAt` compacts it.
+pub const IDLE_COMPACT_AFTER: Duration = Duration::from_secs(55 * 60);
 
 /// The context window of a Claude model id, such as `claude-opus-5-5`, in tokens: 1M from the 4.6
 /// models on, 200k before. `None` for any other name, such as an alias or another vendor's model.
