@@ -228,7 +228,8 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         None => BTreeSet::new(),
     };
     let late = |event: &Seen| {
-        [CHECKED, CHECK_RUNS].contains(&event.kind.as_str()) && earlier.contains(&event.head)
+        [CHECKED, CHECK_RUNS, CONFLICTED, CONFLICT_ENDED].contains(&event.kind.as_str())
+            && earlier.contains(&event.head)
     };
     let Some(newest) = seen.iter().find(|event| !late(event)) else {
         return Ok((false, None));
@@ -267,6 +268,7 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         return Ok((ask_stack(tx, task, asked)?, None));
     }
     // A lower pull request of a stack is judged at its newest head, since a restack moves it.
+    let lower = pinned.is_none();
     let commit = pinned.unwrap_or_else(|| newest.head.clone());
     if newest.head != commit {
         // A head seen before the result may be one the agent's commit replaced since.
@@ -279,6 +281,19 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         );
         fire(tx, wait, task, &reason, Some(newest.seq))?;
         return Ok((true, None));
+    }
+    // A conflict decides before any check: GitHub runs no `pull_request` workflow until it is gone.
+    if let Some(conflict) = conflict_at(&seen, &commit) {
+        // A lower gate's head may be the one the worker just repaired, before the intake sees its push.
+        let repaired = lower
+            && conflict.seq <= mark.unwrap_or_default()
+            && repaired(tx, task, &resource, &commit)?;
+        if !repaired {
+            let asked = conflicted(tx, factory, wait, task, &resource, conflict)?;
+            return Ok((asked, None));
+        }
+        // Not green at a head that may still conflict: a newer event or `ci_timeout` decides.
+        return Ok((stack_green(tx, wait, task, false, &stack)?, None));
     }
     let mut checks = seen
         .iter()

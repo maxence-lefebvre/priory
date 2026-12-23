@@ -165,7 +165,7 @@ Each inbox entry gets one of these outcomes:
 | A comment or review trigger's task request, with a task its comment reached or an active task owning its pull request | `coalesced` | that task, unchanged |
 | A comment or review trigger's task request, with no such task and the pull request's newest task failed or dropped | `ignored` | none |
 | Feedback with no active owner and a done task it reopens | `reopened` | that task, now `ready` at its reopen step |
-| `github.check_run.completed` that completes a red head of a done task's open pull request | `reopened` | that task, now `ready` at its reopen step (see [Red CI reopens a done task](#red-ci-reopens-a-done-task)) |
+| `github.check_run.completed` that completes a red head of the pull request a done task made | `reopened` | that task, now `ready` at its reopen step (see [Red CI reopens a done task](#red-ci-reopens-a-done-task)) |
 | `priory.task.requested.cli` on an active task's key, whose agent runs at a model step or waits on a step's ask | `said` | that task, which hears the text as `priory say` sends it |
 | `priory.task.requested.cli` on an active task's key, whose agent has not started | `kept` | that task, which reads the text in its first prompt |
 | A task request whose `priory.task.requested.cli` source event went to the same active task | `coalesced` | that task, unchanged: the source carried the text |

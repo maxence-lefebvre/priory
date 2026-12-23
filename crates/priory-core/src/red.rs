@@ -7,7 +7,7 @@ use crate::tools::{earlier_commits, red_at, red_names, seen_on, signature};
 use crate::trace::Trace;
 use herdr_bus::Message;
 use priory_factory::factory::Factory;
-use priory_intake::intake::{CHECK_RUNS, CHECKED, PR_CLOSED};
+use priory_intake::intake::{CHECK_RUNS, CHECKED, CONFLICT_ENDED, CONFLICTED, PR_CLOSED};
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -155,8 +155,9 @@ fn judge(
         Some(commit) => earlier_commits(tx, task, commit)?,
         None => BTreeSet::new(),
     };
-    let late =
-        |kind: &str, head: &str| [CHECKED, CHECK_RUNS].contains(&kind) && earlier.contains(head);
+    let late = |kind: &str, head: &str| {
+        [CHECKED, CHECK_RUNS, CONFLICTED, CONFLICT_ENDED].contains(&kind) && earlier.contains(head)
+    };
     let newest = seen.iter().find(|event| !late(&event.kind, &event.head));
     if newest.is_none_or(|event| event.kind == PR_CLOSED || event.head != head) {
         return Ok(None);
@@ -377,6 +378,81 @@ fn reopenable(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn factory() -> Factory {
+        let dir = std::env::temp_dir().join(format!("priory-red-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("agents")).unwrap();
+        std::fs::write(
+            dir.join("agents/implementer.md"),
+            "+++\ndescription = \"Implements.\"\nharness = \"claude-code\"\n+++\nWork.\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("factory.toml"), "name = \"demo\"\n").unwrap();
+        std::fs::create_dir_all(dir.join("workflows")).unwrap();
+        std::fs::write(
+            dir.join("workflows/build.toml"),
+            "start = \"implement\"\n\n[[steps]]\nid = \"implement\"\ndecides = \"model\"\nagent = \"implementer\"\nprompt = \"Do it.\"\neffect = \"reversible\"\nnext = { passed = \"done\", failed = \"stop\" }\n",
+        )
+        .unwrap();
+        let factory = priory_factory::factory::load(&dir).0;
+        std::fs::remove_dir_all(&dir).unwrap();
+        factory
+    }
+
+    #[test]
+    fn a_conflict_about_an_earlier_commit_after_a_red_check_still_wakes_the_owner() {
+        let factory = factory();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let pull = |kind: &str, head: &str, extra: &str| {
+            format!(
+                "('{kind}-{head}', '{kind}', 'o/n#7', '2026-12-23T10:00:00Z', '{{\"repo\":\"o/n\",\"pull_request\":7,\
+                 \"head_sha\":\"{head}\",\"base_branch\":\"main\"{extra}}}', '[]', 'kept')"
+            )
+        };
+        let mut db = crate::state::memory();
+        db.execute_batch(&format!(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered, branch)
+             VALUES ('cli:a', 'build', 'implement', 'asleep', 'now', 'cli', 0, 'cli', 'a',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'priory/1');
+             INSERT INTO runs (task, step, agent, tmux, session, transcript) VALUES
+               (1, 'implement', 'implementer', 'priory-1', 's1', '/t/s1.jsonl'),
+               (1, 'implement', 'implementer', 'priory-1', 's2', '/t/s2.jsonl');
+             INSERT INTO results (run, task, step, outcome, summary, commit_sha) VALUES
+               (1, 1, 'implement', 'passed', 'first', 'aaa'),
+               (2, 1, 'implement', 'passed', 'fix', 'bbb');
+             INSERT INTO pull_requests (task, resource, branch, base)
+               VALUES (1, 'github:o/n#7', 'priory/1', 'main');
+             INSERT INTO inbox (id, type, subject, time, data, links, outcome) VALUES {}, {};",
+            pull(
+                CHECKED,
+                "bbb",
+                ",\"name\":\"test\",\"conclusion\":\"failure\",\"github_id\":1,\
+                 \"pending\":0,\"failing\":1"
+            ),
+            pull(CONFLICTED, "aaa", ",\"base_sha\":\"ccc\""),
+        ))
+        .unwrap();
+        let tx = db.transaction().unwrap();
+
+        settled(&tx, &trace, 1, &factory).unwrap();
+
+        let woke: String = tx
+            .query_row("SELECT text FROM outbox WHERE task = 1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert!(
+            woke.starts_with("Red CI: checks at bbb of github:o/n#7 are red."),
+            "{woke}"
+        );
+    }
 
     #[test]
     fn the_newest_check_of_a_pull_request_seeks_the_pull_request_index() {
