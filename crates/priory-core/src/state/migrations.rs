@@ -416,8 +416,8 @@ fn a_file_at_211_upgrades_to_212_with_the_runners_features_and_wants() {
 }
 
 #[test]
-fn a_file_at_213_upgrades_to_214_and_moving_a_prompts_messages_reads_no_whole_inbox() {
-    let mut db = at(213);
+fn a_file_at_214_upgrades_to_215_and_moving_a_prompts_messages_reads_no_whole_inbox() {
+    let mut db = at(214);
 
     apply(&mut db, false).unwrap();
     db.pragma_update(None, "foreign_keys", true).unwrap();
@@ -442,4 +442,55 @@ fn a_file_at_213_upgrades_to_214_and_moving_a_prompts_messages_reads_no_whole_in
         "SEARCH outbox USING INTEGER PRIMARY KEY (rowid=?); \
          SEARCH inbox USING COVERING INDEX inbox_by_outbox (outbox=?)"
     );
+}
+
+#[test]
+fn a_file_at_213_dates_its_open_steps_tokens_at_their_start_and_214_dates_each_read() {
+    let mut db = at(213);
+    db.execute_batch(
+        "INSERT INTO tasks (id, key, workflow, step, state, band, trigger, source, entered, tokens)
+         VALUES (1, 'a', 'w', 's', 'asleep', 'now', 'cli', 's', '2026-12-23T06:02:10.083Z',
+           '{\"input\":100,\"output\":20,\"cache_read\":3,\"cache_write\":4}'),
+           (2, 'b', 'w', 's', 'done', 'now', 'cli', 's', '2026-12-23T05:00:00.000Z',
+           '{\"input\":7}')",
+    )
+    .unwrap();
+    let rows = |db: &Connection| -> Vec<(i64, String, [i64; 4])> {
+        db.prepare(
+            "SELECT task, time, input, output, cache_read, cache_write FROM step_tokens
+             ORDER BY rowid",
+        )
+        .unwrap()
+        .query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                [row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?],
+            ))
+        })
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+    };
+
+    apply(&mut db, false).unwrap();
+
+    let start = "2026-12-23T06:02:10.083Z".to_owned();
+    assert_eq!(rows(&db), [(1, start.clone(), [100, 20, 3, 4])]);
+    db.execute(
+        "UPDATE tasks SET tokens = json_object('input', 150, 'output', 20, 'cache_read', 3,
+           'cache_write', 4) WHERE id = 1",
+        [],
+    )
+    .unwrap();
+    db.execute("UPDATE tasks SET tokens = tokens WHERE id = 1", [])
+        .unwrap();
+    let added = rows(&db);
+    assert_eq!(added.len(), 2, "{added:?}");
+    assert_eq!((added[1].0, added[1].2), (1, [50, 0, 0, 0]));
+    assert!(added[1].1 > start, "{added:?}");
+
+    db.execute("UPDATE tasks SET tokens = NULL WHERE id = 1", [])
+        .unwrap();
+    assert_eq!(rows(&db), []);
 }
