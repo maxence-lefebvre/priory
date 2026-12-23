@@ -229,7 +229,7 @@ file does today.
 
 | # | Slice | Packages it adds | `app.js` gzip growth, at most | CSS gzip growth, at most |
 | --- | --- | --- | --- | --- |
-| 0 | The abbot rail on dnd-kit | `@dnd-kit/react`, `@dnd-kit/abstract`, `@dnd-kit/dom` | 37,000 B planned. Built: 39,812 B, since dnd-kit 0.5.4 alone weighs 38,996 B in this bundle's build | 0 B. Built: 77 B less, as `app.css` loses the drag's rules |
+| 0 | The abbot rail on dnd-kit | `@dnd-kit/react`, `@dnd-kit/abstract`, `@dnd-kit/dom` | 37,000 B planned. Built: 39,820 B, since dnd-kit 0.5.4 alone weighs 38,996 B in this bundle's build | 0 B. Built: 77 B less, as `app.css` loses the drag's rules |
 | 1 | Tooling and the generated variables | `tailwindcss`, `@tailwindcss/cli` (dev) | 0 B | 4,000 B for `dist/tw.css` and `shadcn.css` |
 | 2 | Slate as a theme | none | 500 B | 1,800 B for `themes.css` |
 | 3.1 | Leaf controls: Settings | `radix-ui`, `class-variance-authority`, `clsx`, `tailwind-merge` | 22,000 B | 3,000 B |
@@ -386,9 +386,12 @@ It checks:
 - The console shows no policy error, and dnd-kit adds no live region of its own.
 - The order changes during a drag: another device saves one, then the person drops or presses
   Escape, or the save of the drag before is refused while the next is held. The rail ends on the
-  order saved last, and the drop moves only the dragged abbot, onto the newest order.
+  order saved last, and the drop moves only the dragged abbot, onto the newest order. A drop in
+  its own place saves nothing, so another device's move of that abbot stays.
 - Escape during a drag on an open ask keeps the ask open. After a drop or Escape the dragged
   abbot keeps the focus, Alt+Up moves it at once, and its context menu opens from the keyboard.
+- A search box clicked right after a drop keeps every key typed into it, with a mouse and with
+  touch, and a box focused before a touch drag keeps the focus.
 
 dnd-kit moves the rows in the page during a drag, and React would move them again from the
 places it last drew. So the rail draws the order the drag started from until dnd-kit is idle

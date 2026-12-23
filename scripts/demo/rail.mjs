@@ -295,6 +295,46 @@ async function races(label) {
   await page.waitForTimeout(600);
   const last = moveById(saved, second, 1);
   check(`${label}: a save refused during the next drag ends on the order saved last`, same(await r.ids(), last) && same(server.order, last), `${(await r.ids()).join(" ")}, saved ${server.order.join(" ")}`);
+
+  // A drop back in its own place saves nothing, so another device's move of that abbot stays.
+  const place = await r.ids();
+  await r.drag(0, 0, true);
+  const elsewhere = [...place.slice(1), place[0]];
+  server.order = elsewhere;
+  await server.moved();
+  await page.waitForTimeout(800);
+  const count = r.saves.length;
+  await r.up();
+  await page.waitForTimeout(600);
+  check(`${label}: a drop in its own place keeps another device's move of it`, same(await r.ids(), elsewhere) && r.saves.length === count && same(server.order, elsewhere), (await r.ids()).join(" "));
+  await context.close();
+}
+
+/**
+ * The focus the person puts somewhere during the drop's settle stays there: a search box clicked
+ * right after a drop keeps every key typed into it, and a box focused before a touch drag keeps it.
+ */
+async function typing(label, { width, touch }) {
+  const { context, page } = await open({ width, height: 900, touch });
+  await page.goto(`${BASE}/tasks`, { waitUntil: "load" });
+  await page.locator(".rail a.abbot").first().waitFor();
+  const r = await rail(page, context, touch);
+  const box = page.locator("input[data-search]");
+  const boxed = () => page.evaluate(() => document.activeElement?.matches?.("input[data-search]") ?? false);
+  // The first drag warms headless WebKit up.
+  await r.drag(0, 1);
+  await r.drag(0, 2, true);
+  await r.up();
+  await box.click();
+  await page.keyboard.type("abcdefghijk", { delay: 30 });
+  await page.waitForTimeout(500);
+  check(`${label}: a search box clicked right after a drop keeps every key`, (await box.inputValue()) === "abcdefghijk" && (await boxed()), `"${await box.inputValue()}", focus on ${await r.focused()}`);
+  if (touch) {
+    await box.fill("");
+    await box.focus();
+    await r.drag(0, 2);
+    check(`${label}: a box focused before a touch drag keeps the focus`, await boxed(), `focus on ${await r.focused()}`);
+  }
   await context.close();
 }
 
@@ -332,11 +372,14 @@ if (engine === "chromium") {
   await drags("touch at 1024 px", { width: 1024, touch: true });
   await drags("mouse at 1280 px", { width: 1280, touch: false });
   await races("mouse at 1280 px");
+  await typing("touch at 1024 px", { width: 1024, touch: true });
+  await typing("mouse at 1280 px", { width: 1280, touch: false });
   await reduced();
   await phone();
 } else {
   await drags(`${engine}, mouse at 1280 px`, { width: 1280, touch: false });
   await races(`${engine}, mouse at 1280 px`);
+  await typing(`${engine}, mouse at 1280 px`, { width: 1280, touch: false });
 }
 await browser.close();
 console.log(failed ? `${failed} checks failed` : "every check passed");

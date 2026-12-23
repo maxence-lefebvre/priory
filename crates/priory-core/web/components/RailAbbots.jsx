@@ -115,7 +115,8 @@ export function RailAbbots({ abbots, current, here }) {
   // during the drag keeps its change. The held rows take the place dnd-kit already moved the row to.
   const drop = ({ operation, canceled }) => {
     const { source } = operation;
-    if (canceled || !isSortable(source) || !held) return;
+    // A drop back in its own place saves nothing, so a move another device made to it stays.
+    if (canceled || !isSortable(source) || !held || source.index === source.initialIndex) return;
     const to = source.index;
     setHeld({ ...held, list: moveById(held.list, source.id, to) });
     const place = (list) => list.findIndex((abbot) => abbot.id === source.id);
@@ -123,12 +124,13 @@ export function RailAbbots({ abbots, current, here }) {
     if (place(live) !== -1 && place(list) !== place(live)) saveList(list, list[place(list)].name, place(list));
   };
 
-  // dnd-kit is idle: draw the newest order, and give the focus back to the dragged abbot, since
-  // dnd-kit gives it back only after a keyboard drag.
+  // dnd-kit is idle: draw the newest order. dnd-kit gives the focus back only after a keyboard drag,
+  // so give it to the dragged abbot, unless the person has put it somewhere since. A row dnd-kit
+  // moved in the page lost its focus to the body.
   const settled = (manager) => {
     if (!held || !manager.dragOperation.status.idle) return;
     document.body.removeEventListener("keydown", keepEscape);
-    focus.current = held.id;
+    if (document.activeElement === document.body) focus.current = held.id;
     setHeld(null);
   };
 
