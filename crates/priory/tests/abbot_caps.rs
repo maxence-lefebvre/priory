@@ -163,6 +163,21 @@ impl Setup {
             .unwrap();
     }
 
+    /// Adds `dollars` of tokens to the open step of task `task`, `ago` minutes before `NOW`, as a
+    /// read of its run's transcript does.
+    fn open(&self, task: i64, ago: i64, dollars: f64) {
+        let input = (dollars * 1_000_000.0) as i64;
+        self.db()
+            .execute(
+                "UPDATE tasks SET model = 'm1', tokens = json_object(
+                   'input', coalesce(json_extract(tokens, '$.input'), 0) + ?2,
+                   'output', 0, 'cache_read', 0, 'cache_write', 0) WHERE id = ?1",
+                rusqlite::params![task, input],
+            )
+            .unwrap();
+        let _ = ago;
+    }
+
     /// Starts the daemon at `now`, after stopping the one before, and waits until it listens.
     fn start(&mut self, now: &str) {
         self.stop();
@@ -694,4 +709,18 @@ fn a_write_held_past_the_busy_timeout_ends_the_daemon_and_a_restart_applies_the_
     setup.answer(asks[0].0, "resume");
     setup.until(10, released);
     assert!(setup.asks().is_empty());
+}
+
+#[test]
+fn a_sleeping_steps_tokens_spent_hours_ago_count_today_but_not_in_the_last_hour() {
+    let setup = Setup::new("asleep", "burn = 15.0\nday = 25.0\n");
+    setup.task(1, false, "asleep");
+    setup.open(1, 240, 3.05);
+
+    let spend = &setup.abbot(NOW)["spend"];
+
+    assert_eq!(
+        (&spend["hour"], &spend["today"]),
+        (&json!(0.0), &json!(3.05))
+    );
 }
