@@ -17,22 +17,18 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         Some(_) => state::migrate()?,
         None => state::open()?,
     };
+    if !once {
+        beside::record(&db, factory, &home)?;
+    }
+    // A `--once` beside a live daemon leaves that daemon's factory settings and rows alone.
+    let beside = lock.is_none() && beside::live(&db, factory, &home)?;
     if !once && state::replaying(&db)? {
         std::thread::spawn(end_with_replay);
     }
     // Started only now, so no read of the state meets the schema before this migration.
     metrics.start()?;
     let bus = log::open(factory.log())?;
-    tools::backfill_endings(&mut db, &factory.workflows)?;
-    state::bands(&mut db, &factory.bands(), factory.age())?;
-    state::fairness(&mut db, factory.fair(), &factory.lanes().weights())?;
-    state::pattern_least(&db, factory.pattern_least())?;
-    state::irreversible_asks(&mut db, &factory.workflows)?;
-    state::undelegable_asks(&mut db, &factory.workflows)?;
-    state::written_steps(&mut db, &factory.workflows)?;
-    state::wake_bands(&mut db, &factory.workflows)?;
     let embedder = factory.search().embedder().map(|spec| embed::name(&spec));
-    search::configure(&db, embedder.as_deref())?;
     let mut counting = Counting {
         embedder: embedder.clone(),
         counter: None,
@@ -56,20 +52,23 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         bus.declare(&intake::output())?;
     }
     let mut posted = crate::watches::Posted::default();
-    runners::name(&db, trace.runner.as_deref(), false)?;
-    crate::runbook::fold::replay(&mut db, factory)?;
+    if !beside {
+        beside::settings(&mut db, factory, &trace, embedder.as_deref())?;
+    }
     // What came before writes the state alone, which a rollback puts back. A dispatch reaches further.
     let held = match lock {
         Some(lock) if !once && upgrade::held(&home) => Held::Listening(hold(factory, &home, lock)?),
         lock => Held::Lock(lock),
     };
-    for error in sections::dispatch(&db, factory, None)? {
-        eprintln!("priory daemon: {error}");
-    }
-    if trace.runner.is_none() {
-        runners::unplace(&mut db, &trace, counting.get(&home))?
-            .iter()
-            .for_each(|tmux| runtime::kill(tmux));
+    if !beside {
+        for error in sections::dispatch(&db, factory, None)? {
+            eprintln!("priory daemon: {error}");
+        }
+        if trace.runner.is_none() {
+            runners::unplace(&mut db, &trace, counting.get(&home))?
+                .iter()
+                .for_each(|tmux| runtime::kill(tmux));
+        }
     }
     if once {
         drain(&*bus, &consumer, &mut db, &trace, counting.get(&home))?;

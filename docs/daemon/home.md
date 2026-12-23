@@ -119,6 +119,11 @@ spools, and only when the id is over an hour older than that start: a client sto
 minute, each id over an hour old that no spool holds, so a daemon that runs for days keeps few ids.
 
 `daemon.lock` allows one daemon per home: a second waits up to 5 seconds for it, then refuses.
+Each daemon, view-only too, records its factory folder and its home in the state file once it
+holds the lock. A `priory daemon --once` reads that record. While a daemon holds the lock of the
+recorded home, `--once` leaves that daemon's factory settings alone, and refuses a factory folder
+other than the recorded one. A state file with no record yet uses the lock of the shell's own
+`PRIORY_HOME`.
 
 ### Push keys
 

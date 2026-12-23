@@ -318,3 +318,13 @@ INSERT INTO step_tokens (task, time, input, output, cache_read, cache_write)
     AND NOT EXISTS (SELECT 1 FROM step_tokens WHERE step_tokens.task = tasks.id);
 PRAGMA user_version = 214;
 ";
+
+// The factory folder and the home of the daemon that last started on this file under its lock, so
+// a `--once` beside it can tell whether it routes for the same factory.
+pub(super) const SCHEMA_215: &str = "CREATE TABLE IF NOT EXISTS daemon_factory (
+  id     INTEGER PRIMARY KEY CHECK (id = 1),
+  folder TEXT NOT NULL,
+  home   TEXT NOT NULL
+);
+PRAGMA user_version = 215;
+";
