@@ -511,7 +511,7 @@ fn a_retried_step_is_not_told_to_mark_the_ended_run() {
     let task = ended(&setup);
     assert_eq!(task["results"][0]["outcome"], "failed", "{task}");
 
-    let answered = setup.priory(&["answer", "1", "again", "--revision", "2"]);
+    let answered = setup.priory(&["answer", "1", "again", "--revision", "1"]);
 
     assert!(answered.status.success(), "{answered:?}");
     let deadline = Instant::now() + Duration::from_secs(60);
