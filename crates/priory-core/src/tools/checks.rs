@@ -206,7 +206,8 @@ impl Seen {
 
 /// Judges the daemon's checks wait `wait` on every event the inbox kept, ignored or woke on about its pull
 /// request, so that events the agent already read, or an earlier owner kept, count too. The newest event tells the head: one after the
-/// result that names another head wakes the agent, unless an earlier result of the task named that head. The newest check at the result's commit then
+/// result that names another head wakes the agent. A check of a head that an earlier result of the task
+/// named never tells the head. The newest check at the result's commit then
 /// decides: red wakes the agent, and green with none pending or failing marks the task done. With
 /// no check at the commit, a newest snapshot of no check runs marks it done too.
 pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fired> {
@@ -241,12 +242,16 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
             });
         }
     }
-    // A late report about a commit the task itself pushed before tells nothing of the head (#943).
+    // A late check of a commit the task itself pushed before tells nothing of the head (#943).
+    // Other events still tell it, such as a close, or a person's event after a reset.
     let earlier = match &pinned {
         Some(commit) => earlier_commits(tx, task, commit)?,
         None => BTreeSet::new(),
     };
-    let Some(newest) = seen.iter().find(|event| !earlier.contains(&event.head)) else {
+    let late = |event: &Seen| {
+        [CHECKED, CHECK_RUNS].contains(&event.kind.as_str()) && earlier.contains(&event.head)
+    };
+    let Some(newest) = seen.iter().find(|event| !late(event)) else {
         return Ok((false, None));
     };
     let stack = crate::stack::of(tx, task)?;

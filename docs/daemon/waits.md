@@ -355,9 +355,9 @@ earlier task kept:
 | Condition                                                                           | Effect                                 |
 | ----------------------------------------------------------------------------------- | -------------------------------------- |
 | The new event is feedback on the pull request (see [Feedback on a pull request](#feedback-on-a-pull-request)) | wakes the agent with the feedback's line |
+| A check event (`github.check_run.completed` or `github.pull_request.check_runs`) names a head that an earlier result of the task named | the daemon skips it, and the rows below read the newest event it did not skip, since it is a late report about the task's own commit |
 | The newest event is `github.pull_request.closed` with `merged` true                 | marks the task done and starts no run  |
 | The newest event is `github.pull_request.closed` without `merged` true              | wakes the agent: `wait <id> fired: <pull request> closed without a merge`, or `closed, and GitHub no longer says whether it merged` when `merged` is null |
-| Else, the newest event names a head that an earlier result of the task named      | the daemon skips it and reads the next newest event, since it is a late report about the task's own commit |
 | Else, the newest event names another head and came after the result              | wakes the agent: `wait <id> fired: the head of <pull request> moved to <sha>, away from your result's commit <commit>` |
 | Else, the newest event names another head and came before the result             | the task sleeps on, since a later event tells whether the head is the commit |
 | Else, the newest check at the commit is red, or counts `failing` and a red check at the commit was seen, and no later run superseded that red one | wakes the agent with that red check: `wait <id> fired: check <name> at <commit> concluded <conclusion> <url>`, or asks a person when the fix failed the same way (see [A fix that fails the same way](#a-fix-that-fails-the-same-way)), or sleeps on while the base branch fails the same checks (see [A red base branch](#a-red-base-branch)) |
@@ -380,15 +380,20 @@ queued, and the task's reason reads `done with a say no run read: TEXT`.
 
 Each wake line is followed by the event's own line, unless a queued prompt already carries it. A new
 result stores a new checks wait at its new commit. Old-commit checks that finish before that result
-do not count as a moved head. An event of a head that an earlier result of the task named never
-counts as one, even when the intake reports it after the result. A cloud run must push a commit to
-end, so counting such a late report would wake the task again with each new commit. An event of any
-other head that the intake reports after the result counts as a moved head.
+do not count as a moved head. A check event of a head that an earlier result of the task named
+never counts as one, even when the intake reports it after the result. A cloud run must push a
+commit to end, so counting such a late check would wake the task again with each new commit. Any
+other event that the intake reports after the result and that names another head counts as a moved
+head, such as a label that names an earlier result's commit. A close follows its own rows above,
+whatever head it names.
 
-The daemon cannot tell a late report from a person who reset the branch to an earlier result's
-commit, since the intake emits no event for a push. After such a reset, the gate sees no check of
-its commit, and it sleeps until `ci_timeout` asks a person (see
-[Checks that stay pending](#checks-that-stay-pending)).
+The daemon cannot tell a late check from a person who reset the branch to an earlier result's
+commit, since the intake emits no event for a push. After such a reset, the gate goes on judging
+the checks of its commit that it stored before the reset or still receives: a red one wakes the
+agent, and green ones with none pending mark the task done. With no check of its commit to decide,
+the gate sleeps until `ci_timeout` asks a person (see
+[Checks that stay pending](#checks-that-stay-pending)). An event other than a check after the reset,
+such as a label, wakes the agent with the moved head.
 
 A step with `after = "merged"` stores the same gates when the task reaches it. Green checks then
 leave the task asleep, and the merge that would mark it done enters that step instead (see
