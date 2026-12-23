@@ -176,7 +176,7 @@ fn a_gate_scorer_that_exits_3_refuses_the_outcome_as_an_error() {
 
 #[test]
 fn a_gate_on_a_diff_scorer_refuses_a_result_that_names_no_commit() {
-    let setup = Setup::with_workflow("gate-no-commit", GATED_STEP);
+    let mut setup = Setup::with_workflow("gate-no-commit", GATED_STEP);
     command_scorer(&setup, "check", "1m", "#!/bin/sh\n");
     setup.publish(&requested(42));
     setup.calls(&[json!({ "name": "result", "arguments": {
