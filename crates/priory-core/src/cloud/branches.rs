@@ -42,9 +42,10 @@ pub(super) struct Searched {
 
 /// Looks on `origin` for the branch of the run whose token is `token` and whose session started at
 /// `head`. A candidate is a `claude/` branch with a commit since `head` that carries the trailer,
-/// or `legacy`. A candidate off `head`, or a branch since `head` that holds the cloud key whose hash
-/// is `hash`, fails the step. Two candidates at different commits are an error: Priory takes
-/// neither.
+/// or `legacy`. A branch whose commits since `head` hold the cloud key whose hash is `hash` fails the
+/// step, and so does a candidate off `head` when no candidate descends from it. Of the candidates,
+/// one behind another is dropped, and two at different commits are an error: Priory takes neither.
+/// With no candidate, a tip it could not read is an error, so a poll after it looks again.
 pub(super) fn search(
     worktree: &Path,
     head: &str,
@@ -93,50 +94,68 @@ fn find(
         .collect();
     new.sort_unstable();
     new.dedup();
-    let failed = cloud::fetch_tips(worktree, &new).map_err(NotTaken::Later)?;
-    for (tip, error) in &failed {
-        eprintln!("priory daemon: skipped the cloud branch tip {tip}: {error}");
-    }
-    for tip in new
+    let mut skipped = cloud::fetch_tips(worktree, &new).map_err(NotTaken::Later)?;
+    let fetched: Vec<&str> = new
         .into_iter()
-        .filter(|tip| !failed.iter().any(|(bad, _)| bad == tip))
-    {
-        // A tip git cannot read, such as one that is no commit, is skipped until the next poll.
-        match judge(worktree, head, tip, token, hash) {
+        .filter(|tip| !skipped.iter().any(|(bad, _)| bad == tip))
+        .collect();
+    for tip in fetched {
+        let old_name = branches
+            .iter()
+            .any(|(name, at)| at == tip && name == legacy);
+        match judge(worktree, head, tip, token, old_name, hash) {
             Ok(verdict) => {
                 known.verdicts.insert(tip.to_owned(), verdict);
             }
-            Err(error) => eprintln!("priory daemon: skipped the cloud branch tip {tip}: {error}"),
+            Err(error) => skipped.push((tip.to_owned(), error)),
         }
+    }
+    for (tip, error) in &skipped {
+        eprintln!("priory daemon: skipped the cloud branch tip {tip}: {error}");
     }
     known
         .verdicts
         .retain(|tip, _| branches.iter().any(|(_, listed)| listed == tip));
     let mut candidates: Vec<(&str, &str)> = Vec::new();
+    let mut off_start: Vec<(&str, &str)> = Vec::new();
     for (name, tip) in &branches {
         let Some(verdict) = known.verdicts.get(tip) else {
             continue;
         };
-        let ours = verdict.marked || name == legacy;
         if verdict.leaks {
             return Err(NotTaken::Never(format!(
-                "`{name}`, which descends from {head}, where the session started, has commits that hold the cloud key, so Priory took none of them. Make a new key"
+                "`{name}` has commits since {head}, where the session started, that hold the cloud key, so Priory took none of them. Make a new key"
             )));
         }
-        if ours && !verdict.descends {
+        let ours = verdict.marked || name == legacy;
+        match (ours, verdict.descends) {
+            (true, true) => candidates.push((name, tip)),
+            (true, false) => off_start.push((name, tip)),
+            (false, true) => unmarked.push(name.clone()),
+            (false, false) => {}
+        }
+    }
+    // A candidate behind another, such as a copy of an earlier push, is not the session's last.
+    let tips: Vec<&str> = candidates.iter().map(|(_, tip)| *tip).collect();
+    let behind = |tip: &str| {
+        tips.iter().any(|other| {
+            *other != tip && cloud::descends_from(worktree, tip, other).unwrap_or(false)
+        })
+    };
+    candidates.retain(|(_, tip)| !behind(tip));
+    // The session's own branch goes before the name older prompts gave.
+    candidates.sort_by_key(|(name, _)| *name == legacy);
+    let Some((_, tip)) = candidates.first().copied() else {
+        if let Some((name, tip)) = off_start.first() {
             return Err(NotTaken::Never(format!(
                 "`{name}` holds this run's push at {tip}, which does not descend from {head}, where the session started"
             )));
         }
-        match ours {
-            true => candidates.push((name, tip)),
-            false if verdict.descends => unmarked.push(name.clone()),
-            false => {}
+        if let Some((tip, error)) = skipped.first() {
+            return Err(NotTaken::Later(format!(
+                "Priory could not read the branch tip {tip}: {error}"
+            )));
         }
-    }
-    // The session's own branch goes before the name older prompts gave.
-    candidates.sort_by_key(|(name, _)| *name == legacy);
-    let Some((_, tip)) = candidates.first().copied() else {
         return Ok(None);
     };
     if candidates.iter().any(|(_, other)| *other != tip) {
@@ -156,17 +175,20 @@ fn find(
     Ok(Some((on, tip.to_owned())))
 }
 
-/// What `tip` is to the run whose token is `token` and whose session started at `head`.
+/// What `tip` is to the run whose token is `token` and whose session started at `head`. Its
+/// commits are screened for the key whose hash is `hash` when the tip descends from `head`, carries
+/// the token, or is at the run's `old_name`.
 fn judge(
     worktree: &Path,
     head: &str,
     tip: &str,
     token: &str,
+    old_name: bool,
     hash: Option<&str>,
 ) -> Result<Verdict, String> {
     let descends = cloud::descends_from(worktree, head, tip)?;
     let marked = cloud::carries(worktree, head, tip, token)?;
-    let leaks = match hash.filter(|_| descends) {
+    let leaks = match hash.filter(|_| descends || marked || old_name) {
         Some(hash) => holds_key(worktree, head, tip, hash)?,
         None => false,
     };

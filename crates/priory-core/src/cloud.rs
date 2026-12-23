@@ -681,7 +681,12 @@ fn give_back(
         .query_map([run], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (id, text) in claimed {
+        // The daemon's own notices name the ended run's token: the next run gets new ones.
+        let notice = [NUDGE, TRAILER_ASK]
+            .iter()
+            .any(|start| text.starts_with(start));
         let text = match step {
+            _ if notice => String::new(),
             Some(step) => unended(&text, step),
             None => text,
         };
@@ -854,14 +859,29 @@ fn follow(
                     if run.wip.is_some() {
                         reported["commit"] = json!(run.head);
                     }
-                    if run.wip.is_some() || !claims_push(&reported) {
+                    // Only `pushed` says there is work to take. Another outcome ends as it says,
+                    // once a session that left commits without the trailer was asked to mark them.
+                    let unmarked = &looked.unmarked;
+                    let claims = reported["outcome"] == "pushed";
+                    if run.wip.is_some() || (!claims && unmarked.is_empty()) {
                         end(db, trace, kit, run.task, &run.session, reported)?;
                         return Ok(false);
                     }
                     let wait = TRAILER_WAIT.min(timeout);
-                    let unmarked = &looked.unmarked;
                     match trailer_asked(db, run.id)? {
                         None => ask_trailer(db, run, cloud, &reported, unmarked, wait, trace)?,
+                        Some(since) if since >= wait.as_secs() && !claims => {
+                            let evidence = reported["evidence"].as_str().unwrap_or_default();
+                            let note = format!(
+                                "Priory took no push of this run: no `claude/` branch has a commit since {} that carries `{}: {token}`{}.",
+                                run.head,
+                                cloud::RUN,
+                                untrailed(unmarked)
+                            );
+                            reported["evidence"] = json!(format!("{evidence}\n\n{note}").trim());
+                            end(db, trace, kit, run.task, &run.session, reported)?;
+                            return Ok(false);
+                        }
                         Some(since) if since >= wait.as_secs() => {
                             let summary = unclaimed(run, cloud, &reported, unmarked, wait);
                             fail(
@@ -1189,15 +1209,6 @@ fn record(tx: &Transaction, run: i64, branch: Option<&str>) -> rusqlite::Result<
 /// How long a session that reported pushed work Priory cannot find has to add the trailer.
 const TRAILER_WAIT: Duration = Duration::from_secs(10 * 60);
 
-/// Whether a reported result says the session pushed work: its outcome is `pushed`, or it names a
-/// commit.
-fn claims_push(reported: &serde_json::Value) -> bool {
-    reported["outcome"] == "pushed"
-        || reported["commit"]
-            .as_str()
-            .is_some_and(|commit| !commit.is_empty())
-}
-
 /// How many seconds ago run `run`'s session was asked to add the trailer, if it was.
 fn trailer_asked(db: &Connection, run: i64) -> rusqlite::Result<Option<u64>> {
     db.query_row(
@@ -1215,15 +1226,28 @@ fn untrailed(unmarked: &[String]) -> String {
     match unmarked {
         [] => String::new(),
         names => {
-            let names: Vec<_> = names.iter().map(|name| format!("`{name}`")).collect();
+            let mut shown: Vec<_> = names
+                .iter()
+                .take(3)
+                .map(|name| format!("`{name}`"))
+                .collect();
+            if names.len() > 3 {
+                shown.push(format!("{} more", names.len() - 3));
+            }
             format!(
                 ", and {} {} commits without it",
-                names.join(", "),
+                shown.join(", "),
                 if names.len() == 1 { "has" } else { "have" }
             )
         }
     }
 }
+
+/// How a nudge to a silent session starts.
+const NUDGE: &str = "Priory has seen no push to ";
+
+/// How an ask to add the trailer starts.
+const TRAILER_ASK: &str = "You reported `";
 
 /// Asks run `run`'s session once to add its trailer to the work it reported, and stores the ask
 /// before it goes, so a restart sends no second.
@@ -1238,13 +1262,17 @@ fn ask_trailer(
 ) -> rusqlite::Result<()> {
     let (marker, done, token) = (cloud::RUN, cloud::DONE, token(&run.session));
     let text = format!(
-        "You reported `{}`, but Priory finds no `claude/` branch with a commit since {} that carries `{marker}: {token}`{}. \
+        "{TRAILER_ASK}{}`, but Priory finds no `claude/` branch with a commit since {} that carries `{marker}: {token}`{}. \
          Whoever commits must add that trailer, a worker you started too. Add it on top of your work now: \
          `git commit --allow-empty -m 'Mark the run' --trailer '{marker}: {token}' --trailer '{done}: pushed'`, \
-         push it to this session's branch, and end your turn. Without it, the step ends failed in about {} minutes.",
+         push it to this session's branch, and end your turn. Without it, {} in about {} minutes.",
         reported["outcome"].as_str().unwrap_or("?"),
         run.head,
         untrailed(unmarked),
+        match reported["outcome"] == "pushed" {
+            true => "the step ends failed",
+            false => "the step ends as you reported, and Priory takes none of those commits",
+        },
         wait.as_secs().div_ceil(60)
     );
     let tx = db.transaction()?;
@@ -1482,7 +1510,7 @@ fn nudge(
         .saturating_sub(run.age.max(0).unsigned_abs())
         .div_ceil(60);
     let text = format!(
-        "Priory has seen no push to {pushes} and no call from this session for {} minutes. \
+        "{NUDGE}{pushes} and no call from this session for {} minutes. \
          If your work is done, commit it with the trailer `{}: {}` and push it to {pushes} now. \
          Without a push, the step ends failed in about {left} minutes.",
         half.div_ceil(60),

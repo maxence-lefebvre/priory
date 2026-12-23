@@ -94,9 +94,12 @@ one `git ls-remote`. Until it took a commit of the run, it does not know the bra
 skips a tip it cannot fetch or read. The run's branch is one with a commit since the run's start
 that carries `Priory-Run: <token>`, so a tip from a nested worker or a merge still counts, or
 `claude/priory-<task>-<token>`, the name that prompts gave before the trailer, so a run started
-before an upgrade still ends. A branch with another run's token is not the run's. A branch of the
-run that does not descend from its start ends the step `failed` at once. Two branches of the run at
-different commits are an error that names both, and the daemon takes neither. Two at the same
+before an upgrade still ends. A branch with another run's token is not the run's. When no branch of
+the run descends from its start, one that does not ends the step `failed` at once, so a copy picked
+onto another branch fails no run whose own push is good. A branch of the run behind another, such
+as a copy of an earlier push, is passed over. Two branches of the run at different commits are an
+error that names both, and the daemon takes neither. When it finds no branch of the run and skipped
+a tip, it says so and looks again at the next poll. Two at the same
 commit, such as a copy a person made, are taken, but the daemon records neither name, since it
 cannot tell which one the session pushed. Once it took a commit from one branch alone, it records
 that branch in the state file, shows it as the run's `cloud_branch`, and reads that one branch from
@@ -212,18 +215,21 @@ else on this page holds as written.
 - **The end.** `result` is an end signal too. The daemon keeps it and looks for the push within 15
   seconds. A look that began after the result takes the pushed commit of the run's branch, with or
   without `Priory-Result: pushed`, or ends the step with the last commit it took. A result whose
-  outcome is `pushed`, or that names a commit, says there is work to take. When the daemon took
-  none and finds no branch of the run, it wakes the session once to add `Priory-Run: <token>`, then
-  ends the step `failed`, naming the branches since the start that lack the trailer, 10 minutes or
-  the step's `timeout` later, whichever is less. A result with another outcome and no push ends the
-  step as it says. A step's `next` may name any outcome, and a
+  outcome is `pushed` says there is work to take. When the daemon took none and finds no branch of
+  the run, it wakes the session once to add `Priory-Run: <token>`, then ends the step `failed`,
+  naming up to 3 branches since the start that lack the trailer, 10 minutes or the step's `timeout`
+  later, whichever is less. A result with another outcome, such as a review that names the commit
+  it read, ends the step as it says. When a branch since the start lacks the trailer, the daemon
+  first wakes the session once in the same way, and the result's evidence then names that branch.
+  Such a branch may be another run's, so it never fails the step. A step's `next` may name any outcome, and a
   `result` naming one the step lacks is refused at once.
 - **The key in a push.** Every session reads the key, so a push may hold it. A runner whose
   `PRIORY_CLOUD_KEY` holds the key hashes every run of 32 hex digits in the pushed commits'
   messages, authors, committers and changes before it takes a push, and fails the step on a match.
   Until the run has a recorded branch, it also screens once each new `claude/` tip that descends
-  from the run's start, taken or not, and fails the step on a match, naming the branch but not the
-  key. It misses the key written in another form, pushed elsewhere, replaced by a later push, or
+  from the run's start or holds the run's push, taken or not, and fails the step on a match, naming
+  the branch but not the key. A key on one such branch therefore fails every live run that has no
+  recorded branch and whose start that branch contains. It misses the key written in another form, pushed elsewhere, replaced by a later push, or
   stored in Git LFS. A daemon whose `PRIORY_CLOUD_KEY` is not 32 hex digits does not start. Make a new key
   once one leaks: anyone with the key and a live session's id can call for that run.
 - **The end of a grant.** The daemon publishes `priory.run.revoked` once its run ends. The gateway

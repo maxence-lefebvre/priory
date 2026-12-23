@@ -564,8 +564,7 @@ pub fn claude_branches(worktree: &Path, head: &str) -> Result<Vec<(String, Strin
 }
 
 /// Fetches each of `tips` the clone lacks, in one fetch, or one at a time when that one fails.
-/// Says each tip it could not fetch, and why, so one bad tip stops no other. When none could be
-/// fetched, the error is the first one.
+/// Says each tip it could not fetch, and why, so one bad tip stops no other.
 pub fn fetch_tips(worktree: &Path, tips: &[&str]) -> Result<Vec<(String, String)>, String> {
     let missing = absent(worktree, tips)?;
     let fetch = |tips: &[&str]| {
@@ -583,18 +582,10 @@ pub fn fetch_tips(worktree: &Path, tips: &[&str]) -> Result<Vec<(String, String)
     if missing.is_empty() || fetch(&missing).is_ok() {
         return Ok(Vec::new());
     }
-    let failed: Vec<(String, String)> = missing
+    Ok(missing
         .iter()
         .filter_map(|tip| fetch(&[tip]).err().map(|error| (tip.to_string(), error)))
-        .collect();
-    // When no tip comes, the connection failed, not one tip.
-    match failed.len() == missing.len() {
-        true => Err(failed
-            .into_iter()
-            .next()
-            .map_or_else(String::new, |(_, error)| error)),
-        false => Ok(failed),
-    }
+        .collect())
 }
 
 /// Whether a commit of `tip` that `head` lacks carries the trailer `Priory-Run: <token>`.
