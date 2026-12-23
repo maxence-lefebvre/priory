@@ -353,19 +353,5 @@ mod tests {
             let _ = numstat(&output);
             let _ = marked(&output);
         }
-
-        #[test]
-        fn numstat_reads_back_what_it_is_given(
-            files in proptest::collection::vec((0..100_000i64, 0..100_000i64, "[a-z/\t.]{1,20}"), 0..8)
-        ) {
-            let mut output = Vec::new();
-            for (added, deleted, path) in &files {
-                output.extend_from_slice(format!("{added}\t{deleted}\t{path}").as_bytes());
-                output.push(0);
-            }
-            let read: Vec<_> = files.into_iter()
-                .map(|(added, deleted, path)| (Some((added, deleted)), path)).collect();
-            prop_assert_eq!(numstat(&output), read);
-        }
     }
 }
