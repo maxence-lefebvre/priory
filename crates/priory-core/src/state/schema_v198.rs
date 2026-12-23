@@ -420,11 +420,11 @@ WHERE NOT EXISTS (SELECT 1 FROM runbook_backfill);
 // The pull request each `pull_request` runbook step names, such as `github:acme/shop#301`, a side
 // table so the upgrade tests can run it again. Its status is read from the inbox on each request.
 // A release before it refuses such a step, and the first start after it rebuilds the runbook.
-pub(super) const SCHEMA_221: &str = "CREATE TABLE IF NOT EXISTS runbook_pull_requests (
+pub(super) const SCHEMA_222: &str = "CREATE TABLE IF NOT EXISTS runbook_pull_requests (
   batch        TEXT NOT NULL,
   id           TEXT NOT NULL,
   pull_request TEXT NOT NULL,
   PRIMARY KEY (batch, id)
 );
-PRAGMA user_version = 221;
+PRAGMA user_version = 222;
 ";

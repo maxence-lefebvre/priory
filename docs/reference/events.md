@@ -2576,7 +2576,7 @@ rebuilt: its rows are deleted, then every message of it is applied again in log 
 transaction with the mark. After an upgrade to a higher fold version, every message counts, since
 the older release moved the mark past the ones it refused. So the writes a rolled-back release
 refused apply on the next upgrade too, and in their place in the log. A release before
-schema 221 refuses a `pull_request` step, as a step write or among an `opened`'s steps. A release
+schema 222 refuses a `pull_request` step, as a step write or among an `opened`'s steps. A release
 with that schema has a higher fold version, so its first start rebuilds each runbook such a step
 names.
 

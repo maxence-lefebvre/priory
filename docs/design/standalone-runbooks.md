@@ -307,7 +307,7 @@ standalone runbook comes first, then editing.
    behind `new`'s lines and stdin; the page shows the pull request's title, name and status. The
    pull request sits in a side table, `runbook_pull_requests`, as the state's migrations need to
    run again. The fold version is 2, so the first start after an upgrade from a release before
-   schema 221 rebuilds each runbook that has a `pull_request` step that release refused.
+   schema 222 rebuilds each runbook that has a `pull_request` step that release refused.
 3. Not built. The holder, its watch list entries for open runbooks' pull requests, and their 7 days
    of re-reads after a merge.
 4. Not built. The write endpoints of [the table above](#the-endpoints), each with its test, and
