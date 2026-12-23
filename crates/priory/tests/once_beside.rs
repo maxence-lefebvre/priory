@@ -74,7 +74,7 @@ impl Setup {
             .unwrap();
         self.daemon = Some(daemon);
         let deadline = Instant::now() + Duration::from_secs(60);
-        while !(priory_runtime::runtime::locked(&self.dir.join("home"))
+        while !(priory_runtime::runtime::daemon_locked(&self.dir.join("home"))
             && self.runner().as_deref() == Some(self.host.as_str()))
         {
             let exited = self.daemon.as_mut().unwrap().try_wait().unwrap();

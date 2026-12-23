@@ -24,9 +24,9 @@ pub(super) fn live(db: &Connection, factory: &Factory, home: &Path) -> Result<bo
         )
         .optional()?;
     let Some((serves, its_home)) = recorded else {
-        return Ok(runtime::locked(home));
+        return Ok(runtime::daemon_locked(home));
     };
-    if !runtime::locked(Path::new(&its_home)) {
+    if !runtime::daemon_locked(Path::new(&its_home)) {
         return Ok(false);
     }
     let given = folder(&factory.dir);

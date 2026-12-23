@@ -191,7 +191,7 @@ pub fn lock(home: &Path) -> Result<Lock, String> {
 }
 
 /// Whether a daemon holds its lock under `home` now. It creates no file and never waits.
-pub fn locked(home: &Path) -> bool {
+pub fn daemon_locked(home: &Path) -> bool {
     File::open(home.join("daemon.lock"))
         .is_ok_and(|file| matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock)))
 }
