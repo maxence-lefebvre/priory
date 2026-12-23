@@ -38,8 +38,8 @@ pub(crate) fn due(tx: &Transaction) -> rusqlite::Result<()> {
 /// has, is left as it is.
 pub(crate) fn enter_queued(db: &mut Connection, factory: &Factory) -> rusqlite::Result<()> {
     let workflows = &factory.workflows;
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let tasks = tx
+    crate::state::read_first(db, |tx| {
+        let tasks = tx
         .prepare(
             "SELECT id, workflow, step, state,
                EXISTS (SELECT 1 FROM asks WHERE task = tasks.id AND answer IS NULL AND withdrawn IS NULL)
@@ -55,36 +55,36 @@ pub(crate) fn enter_queued(db: &mut Connection, factory: &Factory) -> rusqlite::
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (task, workflow, at, state, asked) in tasks {
-        let Some(flow) = workflows.get(&workflow) else {
-            let reason = format!("waits for workflow {workflow}, which the factory lacks");
-            tx.execute(
-                "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
-                params![task, reason],
-            )?;
-            continue;
-        };
-        let at = if at.is_empty() {
-            set(&tx, task, &state, Some(&flow.value.start), None)?;
-            flow.value.start.clone()
-        } else {
-            at
-        };
-        match flow.value.step(&at) {
-            None => {
-                let reason = format!("step {at} is not in workflow {workflow}");
-                set(&tx, task, "blocked", None, Some(&reason))?;
+        for (task, workflow, at, state, asked) in tasks {
+            let Some(flow) = workflows.get(&workflow) else {
+                let reason = format!("waits for workflow {workflow}, which the factory lacks");
+                crate::state::set_reason(tx, task, &reason)?;
+                continue;
+            };
+            let at = if at.is_empty() {
+                set(tx, task, &state, Some(&flow.value.start), None)?;
+                flow.value.start.clone()
+            } else {
+                at
+            };
+            match flow.value.step(&at) {
+                None => {
+                    let reason = format!("step {at} is not in workflow {workflow}");
+                    set(tx, task, "blocked", None, Some(&reason))?;
+                }
+                Some(step)
+                    if step.effect == Effect::Irreversible && crate::state::replaying(tx)? =>
+                {
+                    enter(tx, task, &workflow, &at, None, "", factory)?;
+                }
+                Some(step) if step.decides == Decider::Human && !asked => {
+                    enter(tx, task, &workflow, &at, None, "", factory)?;
+                }
+                Some(_) => {}
             }
-            Some(step) if step.effect == Effect::Irreversible && crate::state::replaying(&tx)? => {
-                enter(&tx, task, &workflow, &at, None, "", factory)?;
-            }
-            Some(step) if step.decides == Decider::Human && !asked => {
-                enter(&tx, task, &workflow, &at, None, "", factory)?;
-            }
-            Some(_) => {}
         }
-    }
-    tx.commit()
+        Ok(())
+    })
 }
 
 pub(super) const GB: f64 = (1u64 << 30) as f64;

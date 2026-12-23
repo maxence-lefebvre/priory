@@ -259,21 +259,22 @@ pub(crate) fn after(
 /// Ends each gauge `/compact` typed into a live run that no hook ended within 5 minutes, as its end
 /// would, so the prompts held behind it go out, and records it as timed out.
 pub(crate) fn time_out(db: &mut Connection, trace: &Trace) -> rusqlite::Result<()> {
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let late: Vec<i64> = tx
-        .prepare(
-            "SELECT outbox.run FROM outbox JOIN runs ON runs.id = outbox.run
+    crate::state::read_first(db, |tx| {
+        let late: Vec<i64> = tx
+            .prepare(
+                "SELECT outbox.run FROM outbox JOIN runs ON runs.id = outbox.run
              JOIN gauge_compactions AS gauge ON gauge.outbox = outbox.id
              WHERE outbox.compact = 1 AND outbox.state IN ('attempted', 'uncertain')
              AND runs.ended IS NULL
              AND julianday(outbox.attempted) < julianday('now', '-300 seconds')",
-        )?
-        .query_map([], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    for run in late {
-        crate::tools::compacted(&tx, trace, run, true)?;
-    }
-    tx.commit()
+            )?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for run in late {
+            crate::tools::compacted(tx, trace, run, true)?;
+        }
+        Ok(())
+    })
 }
 
 #[cfg(test)]

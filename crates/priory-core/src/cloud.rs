@@ -1017,7 +1017,7 @@ fn end(
     let outcome = outcome.as_str();
     let skipped = match arguments.get("commit") {
         Some(_) => {
-            let tx = db.transaction()?;
+            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)?;
             crate::tools::graders(&tx, session, outcome, trace.factory, kit)?
         }
         _ => Vec::new(),

@@ -155,6 +155,16 @@ pub(crate) fn snooze_in_tx(
 /// Marks each snooze that ended, at its time or early on a change, and traces its end once. The
 /// mark bumps the state's revision, so a client waiting on it reads the item back.
 pub(crate) fn tick(db: &mut Connection, trace: &Trace) -> rusqlite::Result<()> {
+    // Read first, so a pass with no snooze to end takes no write lock.
+    let ending: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM snoozes WHERE ended IS NULL
+           AND (back IS NOT NULL OR until <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now')))",
+        [],
+        |row| row.get(0),
+    )?;
+    if !ending {
+        return Ok(());
+    }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     end(&tx, trace)?;
     tx.commit()
