@@ -11,6 +11,7 @@ pub(super) fn view(
     // The lock keeps a second daemon of this `PRIORY_HOME` off the state, and off its migration.
     let lock = runtime::lock(&runtime::home())?;
     let mut db = state::migrate()?;
+    beside::record(&db, factory, &runtime::home())?;
     metrics.start()?;
     let bus = log::open(factory.log())?;
     let trace = Trace {
