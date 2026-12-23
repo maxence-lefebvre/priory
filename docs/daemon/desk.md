@@ -24,7 +24,8 @@ first: since, [priority](#the-next-thing), kind, id, task, lane, what and the ta
 | `failed` | the task | its reason, then `revive: priory revive <task>` | the task last changed state |
 | `prompt` | the outbox prompt | `a prompt was typed but never confirmed: <text>`, for an `uncertain` prompt (see [outbox.md](outbox.md#typing-a-prompt)) | it was attempted |
 | `command` | the answer's action | `Priory stopped while answer <answer> to ask <ask> ran <argv> in <dir>: check the target`, for an `uncertain` command (see [tools.md](../reference/tools.md#commands-an-answer-runs)) | it ended |
-| `held` | the hold | the task's reason: why it is held, and until what. For a marked task with a live run, `holds after this turn: <reason>`, and for one that runs a command, sleeps or is blocked since, `holds once it is ready: <reason>` (see [runs.md](runs.md#holding-a-running-task)) | it was held, or marked |
+| `held` | the hold | the task's reason: why it is held, and until what. For a marked task with a live run, `holds after this turn: <reason>`, and for one that runs a command, sleeps or is blocked since, `holds once it is ready: <reason>` (see [runs.md](runs.md#holding-a-running-task)). A planned hold has no row of its own in `priory desk`: its chain's `planned` row stands for it (see [Planned holds](#planned-holds)) | it was held, or marked |
+| `planned` | the chain's root | the chain's line, such as `5 tasks wait on cli:42`, then the command that releases one and the chain's tasks. One row per chain of planned holds, in place of their `held` rows, in `priory desk` only (see [Planned holds](#planned-holds)) | its oldest member was held |
 | `aggregate` | `<workflow>/<step>`, such as `implement/approve-plan` | `` <n> plans wait at <step>: <id> <question>; <id> <question>; answer each with `priory answer` ``, each question cut to its first line and 60 characters, in place of the `ask` rows of its members. `priory desk` prints it; the JSON keeps the asks (see [Aggregates](#aggregates)) | its oldest member was asked |
 | `batch` | the batch | its title and counts, then which entries start next: `Invoice exports: 1 merged, 3 started, 2 planned. Next: ENG-41 and ENG-42 start when ENG-40 merges.`, each task named by its key without the source. One row per going batch, in place of the `held` rows of its entries (see [Batches](#batches)) | the go |
 | `memory` | the memory grant | `waits for <N> GB: <command>`, then `; grant <id> of task <task> holds <N> GB for <time>` for the longest held grant. A grant held past an hour while others wait has its own row: `holds <N> GB for <time> while <n> grants wait: <command>` (see [room.md](room.md#memory-gate)) | it was requested, or granted for the held row |
@@ -53,6 +54,42 @@ held entry whose every open condition is a batch edge has no row of its own: the
 for it. An entry held on a condition with an open ask, such as the ask a failed predecessor raises,
 keeps its own `held` row and its Release button. A `batch` row never ranks as the next thing, since
 it asks for nothing. See [batches.md](batches.md#in-the-web-view).
+
+## Planned holds
+
+A planned hold is a held task whose every open condition ends without a person. The desk folds
+planned holds into one line per chain, such as `4 tasks wait on cli:42`, so the holds that need a
+person stay in sight. The line asks for nothing: it never ranks, is never `next`, and does not
+count as waiting on a person.
+
+| Condition | Planned while |
+| --------- | ------------- |
+| another task, by id or by another runner's key | that task has not ended |
+| a batch edge (`merged`, `waiting`) | the task it waits on has not failed or been dropped |
+| a pull request's merge | no close without a merge came in |
+| a Linear issue, or its blockers | always: the issue closes as another task's work |
+| a time | the time is still ahead |
+| a person | never |
+
+A hold keeps its own `held` row when any open condition is not planned, and when a condition has
+an open ask, such as the ask a pull request closed without a merge raises. A hold with no condition
+waits on a person. A running task marked to hold keeps its row too: it does not wait yet.
+
+A chain is the tasks that wait on the same root. A task waits on its first open condition. When
+that condition is another planned hold, the task joins that hold's chain, so `ENG-8` held after
+`ENG-7`, held in turn after the running `ENG-6`, both join the chain of `ENG-6`. A pull request, an
+issue or a time is the root of its own chain, and every hold that waits only on a time joins one
+`time` chain.
+
+`priory desk` prints one `planned` row per chain in place of its `held` rows, with the tasks to
+release: `priory release <task>` releases one as before. `priory desk --json` keeps each member in
+`items` with `planned`, its chain's root, leaves it out of `ranked`, and adds `planned`, one entry
+per chain (see [serve.md](../reference/serve.md#desk)). A reader that does not know `planned` lists
+the members' `held` rows as before. The web Desk draws each chain as one line under Also waiting,
+which opens to its `held` rows and their Release buttons.
+
+A `task` condition is met once the task it names ends, failed or dropped included, so the waiting
+task is released and leaves the desk. Until the daemon meets it, the hold keeps its own row.
 
 ## Aggregates
 
@@ -115,13 +152,14 @@ group lists its items oldest first.
 | -------- | --------------- | ------------- | ----- |
 | `alarm` | `blocked`, `failed`, an `uncertain` `prompt` or `command`, a `delivery`: an answer that did not reach its session, a `base` row: a red base branch that tasks wait on, an unread `intake` report: a source that fails to poll, an unread `landed wrong` report: a task's merge that is red on its base branch or was reverted, an unread `stall` report: a run that stalled or sat behind a Claude Code panel (see [health.md](health.md#stalls-and-the-handler)), an unacknowledged `stall` row that lasted 5 minutes: a queue that waits for room it lacks, and an unacknowledged `jam` row: a queue whose head waited for room past `[queue] jam_after` | yes | `work stopped and waits on a person` |
 | `warning` | 1. Asks that open a door: an ask whose answer lets an irreversible step run (its risk is `irreversible`), and an ask of a task that reviews a pull request, whose key ends in `:review:<login>`. 2. Plans: another ask at a human step, such as `approve-plan`. 3. Every other ask, such as an agent's or an outside one. 4. A `pattern`, a `review` row, a `memory` row for a grant held past an hour while others wait, and a `stall` row in its first 5 minutes or acknowledged | yes | ``it runs `<argv[0]>` in <target>`` for an ask that runs a command (see [tools.md](../reference/tools.md#commands-an-answer-runs)), ``it lets step `<step>` run`` for another ask that approves an irreversible step, `it reviews a pull request`, `it approves a plan`, or `it waits on a person` |
-| `caution` | `held`, `retired`, and a `memory` row for a grant that waits for room | no | `it waits on a person` |
+| `caution` | `held`, except a planned hold, `retired`, and a `memory` row for a grant that waits for room | no | `it waits on a person` |
 | `info` | `todo`, `memories`, every other `report`, and `sweep` | only a `todo` | `a to-do of yours` for a to-do, else `it waits on a person` |
 
 A caution clears by itself, and an info item waits until a person chooses to read it, so neither is
 ever `next` and neither notifies. A to-do is the one exception: a person wrote it to be done.
 
-The queue, the worktrees that stay, a `batch` row and a snoozed item never rank, even with `--all`.
+The queue, the worktrees that stay, a `batch` row, a [planned hold](#planned-holds) and a snoozed
+item never rank, even with `--all`.
 They carry the priority `info`. Each ranked item also carries `title`, the line a notification
 carries (see [serve.md](serve.md#desktop-notifications)).
 
