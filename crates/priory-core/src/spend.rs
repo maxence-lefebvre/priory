@@ -372,7 +372,7 @@ pub(crate) fn spent_between(
 }
 
 /// What the tasks of each value of the label `label` spent up to `now`: since `day` and since
-/// `hour`, from their records and the steps active ones are at, in one pass over the records.
+/// `hour`, from their records and the parts of their open steps read in each window.
 pub(crate) fn spent_by_label(
     db: &Connection,
     book: &Book,
@@ -412,28 +412,38 @@ pub(crate) fn spent_by_label(
             windows[1] += dollars;
         }
     }
-    let mut statement = db.prepare(&format!(
-        "SELECT json_extract(labels, ?1), workflow, step, model, {OPEN_TOKENS} FROM tasks
-         WHERE tokens IS NOT NULL AND state NOT IN ('done', 'failed', 'dropped')
-         AND json_extract(labels, ?1) IS NOT NULL"
-    ))?;
-    let rows = statement.query_map([&path], |row| {
+    // An open step's tokens count in a window by when each part of them was read.
+    let mut statement = db.prepare(
+        "SELECT json_extract(tasks.labels, ?3), step_tokens.time, tasks.workflow, tasks.step,
+           tasks.model, step_tokens.input, step_tokens.output, step_tokens.cache_read,
+           step_tokens.cache_write
+         FROM step_tokens JOIN tasks ON tasks.id = step_tokens.task
+         WHERE step_tokens.time >= ?1 AND step_tokens.time <= ?2 AND tasks.tokens IS NOT NULL
+         AND tasks.state NOT IN ('done', 'failed', 'dropped')
+         AND json_extract(tasks.labels, ?3) IS NOT NULL",
+    )?;
+    let rows = statement.query_map(params![since, now, path], |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
             row.get::<_, String>(2)?,
-            row.get::<_, Option<String>>(3)?,
-            [row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?],
+            row.get::<_, String>(3)?,
+            row.get::<_, Option<String>>(4)?,
+            [row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?],
         ))
     })?;
     for row in rows {
-        let (value, workflow, step, model, tokens) = row?;
+        let (value, time, workflow, step, model, tokens) = row?;
         let model = model.or_else(|| book.models.get(&(workflow, step)).cloned());
         if let Some(price) = model.and_then(|model| book.prices.get(&model)) {
             let dollars = crate::report::dollars(&tokens, price);
             let windows = spent.entry(value).or_default();
-            windows[0] += dollars;
-            windows[1] += dollars;
+            if time.as_str() >= day {
+                windows[0] += dollars;
+            }
+            if time.as_str() >= hour {
+                windows[1] += dollars;
+            }
         }
     }
     Ok(spent)
