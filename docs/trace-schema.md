@@ -538,10 +538,10 @@ holds the ask.
 
 | Field       | Required | Meaning |
 | ----------- | -------- | ------- |
-| `reason`    | yes      | `stuck`: a failing `priory gate` repeated itself ([tools.md](daemon/tools.md#a-gate-that-fails-the-same-way)). `ci-fix-exhausted`: a fix failed the same checks as the commit before it ([waits.md](daemon/waits.md#a-fix-that-fails-the-same-way)). `ci-timeout`: a gate's checks stayed pending ([waits.md](daemon/waits.md#checks-that-stay-pending)). `red-base-timeout`: a gate waited too long for its red base branch ([waits.md](daemon/waits.md#a-red-base-branch)) |
+| `reason`    | yes      | `stuck`: a failing `priory gate` repeated itself ([tools.md](daemon/tools.md#a-gate-that-fails-the-same-way)). `ci-fix-exhausted`: a fix failed the same checks as the commit before it ([waits.md](daemon/waits.md#a-fix-that-fails-the-same-way)). `ci-timeout`: a gate's checks stayed pending ([waits.md](daemon/waits.md#checks-that-stay-pending)). `ci-conflict`: a pull request still conflicted with its base at the head the worker was woken to update ([waits.md](daemon/waits.md#a-pull-request-that-conflicts-with-its-base)). `red-base-timeout`: a gate waited too long for its red base branch ([waits.md](daemon/waits.md#a-red-base-branch)) |
 | `ask`       | yes      | The name of the ask the daemon put on the desk |
-| `signature` | for `stuck` and `ci-fix-exhausted` | The signature both attempts failed with: `exit <code>: <error line>` for `stuck`, each red check as `name (conclusion)`, with `: <error line>` when the intake read one, for `ci-fix-exhausted` |
-| `attempts`  | for `stuck` and `ci-fix-exhausted` | The commits of the two attempts, older first |
+| `signature` | for `stuck`, `ci-fix-exhausted` and `ci-conflict` | The signature both attempts failed with: `exit <code>: <error line>` for `stuck`, each red check as `name (conclusion)`, with `: <error line>` when the intake read one, for `ci-fix-exhausted`, and `conflicts with <base>` for `ci-conflict` |
+| `attempts`  | for `stuck`, `ci-fix-exhausted` and `ci-conflict` | The commits of the two attempts, older first; for `ci-conflict`, the base tips of the woken conflict and of this one |
 | `waited_s`  | for `ci-timeout` and `red-base-timeout` | The factory's `ci_timeout` or `red_base_timeout`, in seconds |
 
 A loop stops only when both attempts match, so the record keeps one signature and the two commits.

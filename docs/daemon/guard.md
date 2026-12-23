@@ -274,8 +274,8 @@ registers it for every tool (see [codex.md](codex.md)).
 The hook matches the call itself, with the built-in guards and the factory's, which the run's pane
 holds in `PRIORY_GUARD`. A call no guard matches passes at once, without the daemon, so reads keep
 working while the daemon restarts. For a guarded call, the hook asks the daemon over the socket
-(see [home.md](home.md)) about each guard the call hits, and waits up to 5 seconds for each answer.
+(see [home.md](home.md)) about each guard the call hits, and waits up to 20 seconds for each answer.
 It denies the call when the daemon says no, does not listen or does not answer in time, and when it
-cannot read its input. The whole hook has 8 seconds; past that, or if it panics, it denies. Every
+cannot read its input. The whole hook has 23 seconds; past that, or if it panics, it denies. Every
 one of those paths prints a deny and exits 0, because Claude lets a call through when a
 `PreToolUse` hook fails or times out.
