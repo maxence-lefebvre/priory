@@ -1,8 +1,10 @@
 // Agent markdown as React elements, never an HTML string. Agent text is untrusted: raw HTML, a
 // link that is not https: and a directive show as their source text, and an image never loads.
-import { Component, Fragment, createContext, memo, useContext, useSyncExternalStore } from "react";
-import { parse, plain, sourceOf, subscribe } from "../md.js";
-import { Linked } from "./Text.jsx";
+import { Component, Fragment, createContext, memo, useContext, useState, useSyncExternalStore } from "react";
+import { holder, plain, sourceOf, subscribe } from "../md.js";
+import { autolink } from "../links.js";
+import { useLinks } from "../hooks/useData.js";
+import { spanNodes } from "./Text.jsx";
 
 // `number(row)`, when set, draws the first cell of each table row: a plan ask's line number.
 const Source = createContext({ repo: null, source: "", number: null });
@@ -63,11 +65,27 @@ const Node = memo(function Node({ node, depth, block }) {
   }
 });
 
+// Autolinking takes time that grows with the square of a text's length, so each piece stays short.
+const PIECE = 2048;
+const pieces = (line) => {
+  const out = [];
+  while (line.length > PIECE) {
+    // A cut at a space keeps a URL whole.
+    const space = line.lastIndexOf(" ", PIECE);
+    const end = space > 0 ? space + 1 : PIECE;
+    out.push(line.slice(0, end));
+    line = line.slice(end);
+  }
+  out.push(line);
+  return out;
+};
+
 // Text, and a node shown as its source: a newline breaks the line, as GitHub shows a comment.
 const Lines = memo(function Lines({ text }) {
   const { repo } = useContext(Source);
   const inLink = useContext(InLink);
-  return text.split("\n").map((line, at) => <Fragment key={at}>{at ? <br /> : null}{inLink ? line : <Linked text={line} repo={repo} />}</Fragment>);
+  const links = useLinks();
+  return text.split("\n").map((line, at) => <Fragment key={at}>{at ? <br /> : null}{inLink ? line : spanNodes(pieces(line).flatMap((piece) => autolink(piece, links, repo)))}</Fragment>);
 });
 
 const CHECK = <svg className="ico s15" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>;
@@ -106,8 +124,17 @@ const Table = memo(function Table({ node, depth }) {
   );
 });
 
-/** `text` parsed, as `parse` gives it, drawn again when the worker answers. */
-export const useParsed = (text) => useSyncExternalStore(subscribe, () => parse(text), () => parse(text));
+/**
+ * `text` parsed, as `parse` gives it, drawn again when the worker answers. Each caller keeps its own
+ * result, so a page of more texts than the cache holds still draws once.
+ */
+export const useParsed = (text) => {
+  const [snapshot] = useState(holder);
+  return useSyncExternalStore(subscribe, () => snapshot(text), () => snapshot(text));
+};
+
+// A text shown as written, line by line.
+const Plain = ({ text, repo }) => <Source.Provider value={{ repo, source: "", number: null }}><Lines text={String(text ?? "")} /></Source.Provider>;
 
 /**
  * One block of a parsed text, as a row of a plan ask: a list item shows inside a list of its own,
@@ -116,7 +143,7 @@ export const useParsed = (text) => useSyncExternalStore(subscribe, () => parse(t
 export const Block = memo(function Block({ node, list = null, at = 0, source, repo = null, number = null }) {
   const one = list ? { ...list, start: (list.start ?? 1) + at, children: [node] } : null;
   return (
-    <Guard fallback={<div className="md plain"><Linked text={sourceOf(source, node)} repo={repo} /></div>}>
+    <Guard fallback={<div className="md plain"><Plain text={sourceOf(source, node)} repo={repo} /></div>}>
       <Source.Provider value={{ repo, source, number }}>
         <div className="md">{one ? <List node={one} depth={1} checks={isChecks(list)} /> : <Node node={node} depth={1} block />}</div>
       </Source.Provider>
@@ -141,7 +168,8 @@ class Guard extends Component {
  */
 export const Markdown = memo(function Markdown({ text, repo = null, inline = false }) {
   const parsed = useParsed(text);
-  const fallback = inline ? <Linked text={text} repo={repo} /> : <div className="md plain"><Linked text={text} repo={repo} /></div>;
+  const lines = <Plain text={text} repo={repo} />;
+  const fallback = inline ? lines : <div className="md plain">{lines}</div>;
   if (!parsed) return fallback;
   const { tree, source } = parsed;
   const first = tree.children[0];

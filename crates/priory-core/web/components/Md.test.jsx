@@ -136,7 +136,7 @@ test("inline mode keeps the first paragraph's marks and no block", () => {
 });
 
 test("a text over 1 KiB shows as plain text at once while it parses", () => {
-  const words = (html) => html.replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  const words = (html) => html.replace(/<br\/>/g, "\n").replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   const hostile = [
     "a ".repeat(500_000),
     "[".repeat(64_000) + "`".repeat(64_000),
@@ -151,6 +151,26 @@ test("a text over 1 KiB shows as plain text at once while it parses", () => {
     assert.ok(html.startsWith(`<div class="md plain">`), text.slice(0, 40));
     assert.equal(words(html), text);
     assert.ok(performance.now() - started < 1000, text.slice(0, 40));
+  }
+});
+
+// Autolinking one whole text took time that grew with the square of its length, since a rule that
+// does not match reads to the end for each link: 9.8 s for 256 KB of "#1" lines in a browser.
+// Line by line, four times the text takes about four times as long.
+test("a long plain text draws line by line, and a long line in pieces, in time that grows with its length", () => {
+  const keys = [{ pattern: String.raw`#(\d+)`, url: "https://github.com/o/r/issues/$1" }, { pattern: "NEVER-\\d+", url: "https://linear.app/i/$0" }];
+  const words = "#1 " + "word ".repeat(40);
+  const shapes = { "lines": (n) => `${words}\n`.repeat(n), "one line": (n) => `${words} `.repeat(n) };
+  const time = (text) => {
+    const started = performance.now();
+    const html = draw(text, { links: keys });
+    assert.ok(html.startsWith(`<div class="md plain">`) && html.includes(`href="https://github.com/o/r/issues/1"`));
+    return performance.now() - started;
+  };
+  for (const [name, make] of Object.entries(shapes)) {
+    const small = Math.min(time(make(1_000)), time(make(1_000)));
+    const large = time(make(4_000));
+    assert.ok(large < small * 8 + 100, `${name}: ${small.toFixed(0)} ms, then ${large.toFixed(0)} ms for four times the text`);
   }
 });
 

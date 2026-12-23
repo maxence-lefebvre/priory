@@ -3,16 +3,25 @@ import assert from "node:assert/strict";
 import { Worker as Thread } from "node:worker_threads";
 
 // A browser Worker on a Node thread that runs the committed dist/md-worker.js, which has no document.
+// Its postMessage copies first, so a tree too deep to copy throws there as it does in a browser.
 const SCRIPT = new URL("./dist/md-worker.js", import.meta.url);
 const PRELUDE = `const { parentPort } = require("node:worker_threads");
-globalThis.self = { postMessage: (data) => parentPort.postMessage(data), set onmessage(handle) { parentPort.on("message", (data) => handle({ data })); } };
+globalThis.self = { postMessage: (data) => parentPort.postMessage(structuredClone(data)), set onmessage(handle) { parentPort.on("message", (data) => handle({ data })); } };
 require("node:vm").runInThisContext(require("node:fs").readFileSync(${JSON.stringify(SCRIPT.pathname)}, "utf8"));`;
 let started = 0;
+// How many of the next workers fail to load, as when the daemon restarts.
+let unloadable = 0;
 const threads = new Set();
 after(() => threads.forEach((thread) => thread.terminate()));
 globalThis.Worker = class {
   constructor() {
     started += 1;
+    if (unloadable > 0) {
+      unloadable -= 1;
+      this.thread = { postMessage() {}, terminate() {} };
+      setTimeout(() => this.onerror?.(new Error("404")), 0);
+      return;
+    }
     this.thread = new Thread(PRELUDE, { eval: true });
     threads.add(this.thread);
     this.thread.on("exit", () => threads.delete(this.thread));
@@ -26,7 +35,7 @@ globalThis.Worker = class {
     this.thread.terminate();
   }
 };
-const { LIMITS, parse, subscribe, treeOf } = await import("./md.js");
+const { LIMITS, holder, parse, subscribe, treeOf } = await import("./md.js");
 
 const settled = (text) => new Promise((resolve) => {
   if (parse(text) !== undefined) return resolve(parse(text));
@@ -102,4 +111,42 @@ test("a text over 64 KiB is plain at once, and one text is parsed once", async (
   assert.equal(one, two);
   assert.equal(parse(text), one);
   assert.equal(parse("a\r\nb").source, "a\nb");
+});
+
+test("each of 260 texts on one page keeps its result while other texts fill the cache", () => {
+  const texts = Array.from({ length: 260 }, (_, at) => `Row **${at}**`);
+  const snapshots = texts.map(() => holder());
+  const first = texts.map((text, at) => snapshots[at](text));
+  for (let at = 0; at < 300; at += 1) parse(`Other ${at}`);
+  texts.forEach((text, at) => assert.equal(snapshots[at](text), first[at], text));
+  assert.equal(first[7].tree.children[0].children[1].type, "strong");
+  assert.notEqual(snapshots[7]("Row 8"), first[7]);
+});
+
+test("a tree too deep to copy from the worker shows as plain, and later texts still parse", async () => {
+  const deep = ">".repeat(2000) + " x\n\n" + "A paragraph of words.\n\n".repeat(20);
+  const start = performance.now();
+  assert.equal(await settled(deep), null);
+  assert.ok(performance.now() - start < LIMITS.ms, "the worker sent null before its deadline");
+  const later = "- item\n".repeat(300);
+  assert.equal((await settled(later)).tree.children[0].type, "list");
+});
+
+// Last: it leaves the module with no worker.
+test("a worker that fails to load is tried again for a later text, three times at most", async () => {
+  // A text stopped at its deadline leaves no worker, so the next text starts one.
+  let stops = 0;
+  const stop = async () => assert.equal(await settled(SHAPES["setext headings"](65_000) + `\n${(stops += 1)}`), null);
+  await stop();
+  unloadable = 1;
+  assert.equal(await settled("- one\n".repeat(300)), null);
+  assert.equal((await settled("- two\n".repeat(300))).tree.children[0].type, "list");
+  for (const word of ["three", "four"]) {
+    await stop();
+    unloadable = 1;
+    assert.equal(await settled(`- ${word}\n`.repeat(300)), null);
+  }
+  const before = started;
+  assert.equal(parse("- five\n".repeat(300)), null);
+  assert.equal(started, before);
 });
