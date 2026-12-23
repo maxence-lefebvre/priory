@@ -42,7 +42,7 @@ test("no kind chosen says so, and a daemon without kinds draws nothing", () => {
 test("Appearance checks the document's mode and theme, and draws two previews of each theme", () => {
   const html = renderToStaticMarkup(<Appearance />);
   assert.deepEqual([...html.matchAll(/aria-checked="true"[^>]*>(\w+)|aria-checked="true" aria-label="(\w+)"/g)].map(([, mode, theme]) => mode ?? theme), ["Dark", "Ink"]);
-  assert.equal(html.match(/class="preview" data-theme="\w+" data-mode="(light|dark)"/g).length, 10);
+  assert.equal(html.match(/class="preview" data-theme="\w+" data-mode="(light|dark)"/g).length, 12);
   assert.match(html, /<div class="previews" aria-hidden="true" inert="">/);
 });
 
@@ -56,11 +56,11 @@ test("Appearance's Mode is one tab stop, on the checked mode, named by its headi
 
 test("a pick sets the document's mode or theme and keeps both", (t) => {
   t.after(() => Object.assign(root.dataset, { mode: "dark", theme: "ink" }));
-  pick("theme", "abbey");
+  pick("theme", "slate");
   pick("mode", "light");
-  assert.deepEqual({ ...root.dataset }, { mode: "light", theme: "abbey" });
+  assert.deepEqual({ ...root.dataset }, { mode: "light", theme: "slate" });
   assert.equal(kept.get("priory.mode"), "light");
-  assert.equal(kept.get("priory.theme"), "abbey");
+  assert.equal(kept.get("priory.theme"), "slate");
 });
 
 test("a phone's Settings goes back to More, a wide screen's sits in a list", () => {

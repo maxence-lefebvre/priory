@@ -24,3 +24,9 @@ enable = false
 
 [output.html.search]
 enable = true
+
+# Pages that moved into other pages keep working.
+[output.html.redirect]
+"/docs/daemon/memory-gate.html" = "room.html#memory-gate"
+"/docs/daemon/agents-slice.html" = "room.html#agents-slice"
+"/docs/daemon/kept-runs.html" = "sessions.html#kept-runs"

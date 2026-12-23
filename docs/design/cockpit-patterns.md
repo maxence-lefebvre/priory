@@ -8,12 +8,13 @@ note checks each of its ideas against the web view, ranks them, designs the firs
 page, and splits the kept ones into slices. It takes interaction and information patterns only.
 The look stays Graphite, and [DESIGN.md](../../DESIGN.md) wins where they differ.
 
-Status: slice 1 is built: the read-only Runbooks page and `GET /api/runbooks`
+Status: partly built. Slice 1 is built: the read-only Runbooks page and `GET /api/runbooks`
 ([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)). Slice
 10 is built: the `g n` chord ([DESIGN.md](../../DESIGN.md#accessibility)). Slices 11 and 12 are
 built: the options of an ask on the Desk's next card and on the task page's open asks
-([DESIGN.md, Desk](../../DESIGN.md#desk)). Slice 13 is built: the desk listing's `since_tasks`
-([serve.md](../reference/serve.md#desk)). Slice 18 is built: `GET /api/usage`, which the rail
+([DESIGN.md, Desk](../../DESIGN.md#desk)). Slice 13, the desk listing's `since_tasks`, was built,
+then removed with the desk's Since you looked section, so change 4 and slice 14 are dropped. Slice
+18 is built: `GET /api/usage`, which the rail
 meters will read ([serve.md](../reference/serve.md#usage)). Slice 22 is built: the Say box lists
 the queued prompts ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)). The other slices
 are not built.
@@ -21,35 +22,6 @@ are not built.
 The source is two pages: [desktop.html](https://quaresc.github.io/cockpit/desktop.html), the app,
 and [terminal.html](https://quaresc.github.io/cockpit/terminal.html), the terminal plugin. Their
 screens show a made-up company.
-
-## Where the web view stands
-
-Read from the web view's code and DESIGN.md on `main`:
-
-| Question | Today |
-| -------- | ----- |
-| Places that walk a project's stacks and the steps between them | None. A [batch page](../../DESIGN.md#batch-page-and-lane-graph) draws a batch's entries and their edges, and each task page has its own pull request. Which stack to review next, and a migration or an apply between two stacks, live in the person's head. |
-| Taps from the Desk to an answer | 3: the next card's Answer… or the phone's Answer capsule, then arm, then send. Since slice 11, 2 for an ask of up to 4 options with no command or plan: arm, then send on the card. |
-| Keys from any page to the next ask | 4: `g a`, `j`, `Enter`. No key opens the ask that ranks first. |
-| Panels a key reaches | 6 of 13 through `g` chords: Desk, Asks, Tasks, Runs, Inbox and Queue. |
-| What a returning person reads per task | Since you looked lists every event, one line each, under the task's key. What the task did and what it waits for sit on its page, one tap per task. |
-| Plan usage in the web view | None. The usage cap reads the Claude plan's windows ([usage-caps.md](usage-caps.md)); no view shows a figure. |
-
-## Each idea against the web view
-
-| Idea | The web view has | Missing | Value | Cost |
-| ---- | ---------------- | ------- | ----- | ---- |
-| Runbook: the steps left to ship, each linked to its PR or deploy | Batches with ordered entries and stacks ([daemon/batches.md](../daemon/batches.md)), the [pull request summary](../../DESIGN.md#pull-request-summary) per task | One ordered list per project of its stacks, the operational steps between them, and the gates, with a reminder when a step is ready | High: it is how a person ships a project of several stacks | High: a page, log messages, a plan field, a desk item, a CLI |
-| The next move, with its choices as buttons | The Desk's next thing card, with the question, why and the recommendation ([DESIGN.md, Desk](../../DESIGN.md#desk)) | The options: one button, Answer…, opens the ask | High | Low: the ask detail's options, arm then send |
-| A "Needs you" rail of asks answered in place | The Desk's Asks section; the ask drawer beside a list on wide screens ([Ask detail](../../DESIGN.md#ask-detail)) | Open asks beside any page | Medium: wide screens only | Medium: a third column in the frame |
-| Agents grouped by stage, question inline | Ask rows carry their question; Tasks facets by state and workflow ([Tasks panel](../../DESIGN.md#tasks-panel)) | A grouping by step | Low: the Desk already ranks by what waits on a person | Low |
-| Answer in place in a chat view of one agent, turns folded | The task page's open asks, Activity timeline with folding, terminal pane and Say ([Task detail](../../DESIGN.md#task-detail-and-workflow-grid)) | Answering an open ask on the task page: its row links to the ask | Medium | Low, once the next card's options exist |
-| Recap for a returning person | Since you looked, one group per task; a task's Progress has the latest change and next action; the pull request summary has the file count | What each task did and waits for, in the group's head | High: it saves a tap per task every morning | Medium: the desk listing gains each task's progress and wait |
-| Plan usage bars at the top of the rail | Readings the usage cap keeps per account and window, and the cap itself ([usage-caps.md](usage-caps.md)) | An endpoint, the meters, and their detail | Medium: a person sees how far work runs before new runs wait | Medium: an endpoint and a component |
-| Review comments collected and sent as one message | Comments on a plan's lines ([plan-comments.md](plan-comments.md)); a pull request's review reaches the agent as one event | Nothing for a factory: diffs are reviewed on GitHub | Low | High |
-| Notes on a page element with selector, source and screenshot | Nothing | Everything: it needs a browser beside the agent | Low for an unattended factory | High |
-| Next agent waiting key, prompt queue, resume after a restart | Ask detail moves to the next ask after an answer; Say queues until the run is idle ([outbox.md](../daemon/outbox.md)); a restarted daemon resumes a lost run itself ([runs.md](../daemon/runs.md)) | A key from any page to the ask that ranks first; a list of the prompts still queued | Medium for the key, low for the queue | Low |
-| Palette and a side panel (diff, files, plan diagram) | `/` searches one list; the `?` sheet and `g` chords ([github-patterns.md](github-patterns.md)); the Flows panel draws the workflow; the GitHub extension sits on the pull request page | One box to find any task, ask, panel or action; a diff beside the agent | Medium for the palette; low for the side panel | Medium for the palette, high for a diff |
 
 ## The ranked changes
 
@@ -61,7 +33,7 @@ project, fewer taps to an answer, and a faster read after time away.
 | 1 | Runbooks, new; Desk | One runbook per batch: its PR stacks, operational steps and gates in order, proposed by the planning agent and edited by a person, with Run, Done and a reminder when a step is ready. | A new Runbooks panel; Desk | 9 |
 | 2 | Desk, task page | The next thing card, and each open ask's row on the task page, show the ask's options. Each arms first and sends on a second tap. | Desk; Task detail | 2 |
 | 3 | Every page, wide | The `g n` chord opens the ask that ranks first. | Accessibility | 1 |
-| 4 | Desk | Since you looked opens each task's group with what it did, its state and what it waits for, and folds its events. | Desk | 2 |
+| 4 | Desk | Dropped: Since you looked, the section this change built on, is removed from the desk. | Desk | 2 |
 | 5 | Every page, wide | A Needs you column of open asks, answered in place, beside any page. | Frame on a wide screen | 1 |
 | 6 | Every page, wide | A palette, `Ctrl+P`, that finds a task, an open ask, a runbook, a panel or an action. | Accessibility | 2 |
 | 7 | Rail, More | Plan usage meters: per account and window, the reading against the factory's cap and the pace, with when it resets and how fresh it is. | Frame on a wide screen; Costs panel | 4 |
@@ -184,27 +156,11 @@ Done: its status comes from its pull requests.
 
 ### Where a runbook is stored
 
-On the log, so every runner and the diocese's view read the same runbook
-([diocese.md](diocese.md)). Stack steps are never stored. The rest is small and a person or the
-planning agent writes it, so each change is one message, as a hold is
-([runners.md](../daemon/runners.md)):
-
-| Message | Carries |
-| ------- | ------- |
-| `priory.runbook.step` | the batch, kind, title, environment, command, its place, who; an add takes its id from the message's id, an edit names its id, and a removal names its id with `remove` |
-| `priory.runbook.gate` | the batch, the step that waits, the step it waits on, `start` or `merge`, who; or its removal |
-| `priory.runbook.done` | the batch, the step id, who, when, and an optional version |
-| `priory.runbook.note` | the batch and the text, its id taken from the message's id; or a note id with `remove` |
-| `priory.runbook.order` | the batch, every step id in order, who |
-
-The daemon publishes the planning agent's proposal as these messages, with `by` the planning task.
-Each runner folds them into its state on its tick, as it does claims. An id taken from the
-message's id is the same on every machine, so two people who add at once never write the same
-step. A machine whose older build ignored these messages applies them in log order at its first
-start on a build that reads them. Deleting a runbook publishes
-the removal of its operational steps, gates and notes; the batch and its tasks stay. Every write
-has a `priory runbook` command and an endpoint under `/api/runbooks`, and the view writes through
-the endpoint, as Say does.
+Built: [events.md](../reference/events.md#runbooks) lists the `priory.runbook.*` messages that
+`priory runbook` publishes and every runner folds into its state, and
+[serve.md](../reference/serve.md#runbooks) lists what `GET /api/runbooks` serves. Not built: the
+daemon publishes the planning agent's proposal as these messages, with `by` the planning task, and
+the view writes each change through an endpoint under `/api/runbooks`, as Say does.
 
 A step's command is text a person or the planning agent wrote. The agent that gets it through Run
 treats it as a request, under its permissions.
@@ -350,15 +306,13 @@ whole: "Claude, 7-day window, 51%, cap 60%, ahead of pace, resets Monday 09:00."
    deployment status through the intake.
 5. **Is "ready to review" a reminder too?** Recommendation: yes, once per stack, since which stack to
    review next is the runbook's first question; "ready to merge" is a second one.
-6. **How many options fit on the next card?** Recommendation: up to 4, each on one line at 390 px;
-   otherwise the card keeps Answer… only.
-7. **Does the palette run actions, or only open pages?** Recommendation: it opens pages, asks and
+6. **Does the palette run actions, or only open pages?** Recommendation: it opens pages, asks and
    runbooks, and starts Add. An action such as Pause opens its own confirmation.
-8. **How are several accounts named in the rail?** A reading is keyed by the account's id, which
+7. **How are several accounts named in the rail?** A reading is keyed by the account's id, which
    means nothing to a person. Recommendation: the label of the agent's configuration folder the
    factory names, cut to the rail's width with the full name in the detail; "Claude" or "Codex"
    alone when the runner has one account of that kind.
-9. **Does a reading past `max_age` with no cap say anything?** Recommendation: yes, the clock and
+8. **Does a reading past `max_age` with no cap say anything?** Recommendation: yes, the clock and
    "as of 40 min ago" in `--text-3`; only a cap that would fail closed turns it `--warn-text`.
 
 ## Later slices
@@ -366,17 +320,12 @@ whole: "Claude, 7-day window, 51%, cap 60%, ahead of pace, resets Monday 09:00."
 Each slice is one pull request that changes `DESIGN.md` and the code together, after the lead
 reviews the boards. Smallest first within each change; change 1 first.
 
-1. Built. Runbooks, change 1: a read-only Runbooks page, one tab per going batch, with its stack steps,
-   their pull requests, review states and checks, the header, progress bar and filter. It reads
-   `GET /api/runbooks`, built from the batches and tasks listings.
-2. Built ([events.md](../reference/events.md#runbooks), [cli.md](../reference/cli.md#asking-for-work),
-   [serve.md](../reference/serve.md#runbooks)). Runbooks, change 1: the `priory.runbook.*` messages, their fold
-   into each runner's state, and the `priory runbook` command for operational steps, gates, notes, order
-   and done. `/api/runbooks` lists the operational steps among the stack steps, each step with its
-   gates, and the notes. The page shows an operational step's number, status and title only; slice 3
-   adds the gate rows, the command and its environment tag, and counts a `done` step as done in the
-   tab. A factory of several runners still refuses batches, so a runbook shows on the page only on
-   the batch's own runner.
+1. Built. Runbooks, change 1: a read-only Runbooks page and `GET /api/runbooks`
+   ([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)).
+2. Built. Runbooks, change 1: the `priory.runbook.*` messages and the `priory runbook` command
+   ([events.md](../reference/events.md#runbooks), [cli.md](../reference/cli.md#asking-for-work)).
+   The page shows an operational step's number, status and title only. A factory of several runners
+   still refuses batches, so a runbook shows on the page only on the batch's own runner.
 3. Not built. Runbooks, change 1: operational steps, gates and notes in the view: Add a step, Edit, Move, Add a
    gate, Done, Delete, and the step detail with Copy.
 4. Not built. Runbooks, change 1: ready steps: the desk item, its count in the line, the push, and snooze.
@@ -387,25 +336,24 @@ reviews the boards. Smallest first within each change; change 1 first.
 8. Not built. Runbooks, change 1: the keys and the key hint bar, the `g b` chord, and the Runbook group in the
    `?` sheet.
 9. Not built. Runbooks, change 1: Every runbook and Refresh, which polls the runbook's pull requests at once.
-10. Built, see [DESIGN.md](../../DESIGN.md#accessibility). Keyboard, change 3: the `g n` chord to
-    the ask that ranks first, in the `?` sheet.
-11. Built ([DESIGN.md, Desk](../../DESIGN.md#desk), [views.md](../reference/views.md#what-each-panel-shows)).
-    Desk, change 2: the next card's options, arm then send, for a non-command ask of up to 4 options.
-12. Built ([DESIGN.md, Task detail](../../DESIGN.md#task-detail-and-workflow-grid)). Task page, change 2:
-    the same options on each open ask's row.
-13. Built. Desk, change 4: the desk listing carries each task's latest progress change and wait, as
-    `since_tasks` ([serve.md](../reference/serve.md#desk), [desk.md](../daemon/desk.md#visits-and-changed-marks)).
-14. Not built. Desk, change 4: the group head and the folded events in Since you looked.
+10. Built. Keyboard, change 3: the `g n` chord ([DESIGN.md](../../DESIGN.md#accessibility)).
+11. Built. Desk, change 2: the next card's options ([DESIGN.md, Desk](../../DESIGN.md#desk)).
+12. Built. Task page, change 2: the same options on each open ask's row
+    ([DESIGN.md, Task detail](../../DESIGN.md#task-detail-and-workflow-grid)).
+13. Removed. Desk, change 4: `since_tasks` on the desk listing was built, then removed with Since
+    you looked.
+14. Dropped. Desk, change 4: the group head and the folded events in Since you looked, a section
+    the desk no longer has.
 15. Not built. Frame, change 5: the Needs you column on wide screens.
 16. Not built. Keyboard, change 6: the palette over tasks, asks, runbooks and panels, on `Ctrl+P`.
-17. Not built. Keyboard, change 6: Add and the confirming actions in the palette, once open question 7 is
+17. Not built. Keyboard, change 6: Add and the confirming actions in the palette, once open question 6 is
     settled.
-18. Built ([serve.md](../reference/serve.md#usage)). Rail, change 7: `GET /api/usage`: each account's windows with the reading, its time, `resets_at`,
-    the cap's ceiling and `when`, the pace, and the state (fresh, stale, none, api).
+18. Built. Rail, change 7: `GET /api/usage` ([serve.md](../reference/serve.md#usage)).
 19. Not built. Rail, change 7: the meters at the top of the rail, with their four colors and the stale and
     missing states.
 20. Not built. Rail, change 7: the detail on hover, focus or tap, and the Plan usage section at the top of More
     on a phone.
 21. Not built. Costs, change 7: a Plan usage section in the Costs panel, which the detail links to.
-22. Built. Task page, change 8: the Say box lists the queued prompts, in [DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)
-    and [serve.md](../reference/serve.md#task-in-detail).
+22. Built. Task page, change 8: the Say box lists the queued prompts
+    ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid),
+    [serve.md](../reference/serve.md#task-in-detail)).

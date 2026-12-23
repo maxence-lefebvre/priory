@@ -1,12 +1,12 @@
 //! What Claude Code's input row shows, read from its pane.
 
-use super::{shown, typable};
+use super::{captured, typable};
 
 /// Whether Claude Code's input row on `pane` still holds the paste of `text`: its
 /// `[Pasted text #N +K lines]` placeholder or the start of its first line. None when the pane shows
-/// no input row, as a pane that is gone or a harness other than Claude Code.
-pub fn holds_paste(pane: &str, text: &str) -> Option<bool> {
-    input_holds(&shown(pane, false), text)
+/// no input row, as a harness other than Claude Code. An error when tmux could not capture the pane.
+pub fn holds_paste(pane: &str, text: &str) -> Result<Option<bool>, String> {
+    Ok(input_holds(&captured(pane, false)?, text))
 }
 
 /// Claude Code draws its input row as `❯ ` right below a rule of `─`.

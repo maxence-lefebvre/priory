@@ -42,6 +42,7 @@ const THEMES = [
   ["ink", "Ink", "Monochrome. What needs you is printed in solid ink."],
   ["parchment", "Parchment", "Parchment and iron-gall ink, rubric red and lapis."],
   ["abbey", "Abbey", "Vellum, lapis and gold, rubric red."],
+  ["slate", "Slate", "shadcn's stock Slate. Cool blue-grey grounds and one orange for what waits on you."],
 ];
 const MODES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
 

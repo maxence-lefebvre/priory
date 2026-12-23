@@ -1,5 +1,5 @@
 //! Aggregates on the desk: two or more open asks at one human step of one workflow show as one row
-//! (docs/design/desk-alerts.md#aggregation-many-similar-asks-as-one-row).
+//! (docs/daemon/desk.md#aggregates).
 
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};

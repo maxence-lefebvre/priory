@@ -883,7 +883,7 @@ It needs a band, a place or both, and at most one of `top`, `before` and `after`
 that is not `queued`, and every move `priory move` refuses. The note's title is `The jam agent moved
 task <id> to <band>, at <place>`. The reply is `task 4 moved to the top; a person gets a note`.
 
-`ask_release` asks the live run of a task that holds a [memory grant](../daemon/memory-gate.md) to
+`ask_release` asks the live run of a task that holds a [memory grant](../daemon/room.md#memory-gate) to
 finish or release it:
 
 | Field | Type | Meaning |

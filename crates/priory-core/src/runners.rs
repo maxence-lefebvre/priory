@@ -11,8 +11,9 @@ use priory_intake::intake::{
     ASK_DISMISSED as DISMISSED, ASK_POSTED as POSTED, ASK_UNCOMMENTED as UNCOMMENTED,
     DIOCESE_ALIVE, JAM_POSTED, NOTIFY_POSTED, NOTIFY_READ, OUTPUT, POOL_RELEASED, REPORT_APPLIED,
     REPORT_COMMENTED, REPORT_PICKED, REPORT_POSTED, REQUEST_SETTLED as SETTLED,
-    RUNNER_ALIVE as ALIVE, TASK_ACTED as ACTED, TASK_APPLIED as ACT_APPLIED,
-    TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED, TASK_HELD as HELD, TASK_POSTED,
+    RUNNER_ALIVE as ALIVE, RUNNER_WANTED as WANTED, TASK_ACTED as ACTED,
+    TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED, TASK_DROPPED as DROPPED,
+    TASK_HELD as HELD, TASK_POSTED,
 };
 use priory_intake::log::Log;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -22,11 +23,14 @@ use uuid::Uuid;
 
 pub(crate) mod abbots;
 mod costs;
+#[cfg(test)]
+mod lookups;
 mod named;
 mod posts;
 pub(crate) mod reports;
 mod settled;
 pub(crate) mod stories;
+pub mod wants;
 
 pub use named::{Named, named};
 pub(crate) use posts::{remote_runs, remote_tasks_in};
@@ -112,6 +116,10 @@ pub(crate) fn view(
     viewer: &str,
     trace: &Trace,
 ) -> Result<(), Error> {
+    // A view-only machine places no task, so a want would only cost it a write.
+    if message.kind == intake::RUNNER_WANTED {
+        return Ok(());
+    }
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     if message.kind == intake::WATCH_POSTED {
         posted(&tx, message, trace)?;
@@ -209,6 +217,7 @@ pub(crate) fn handle(
         ALIVE => {
             silence(tx, message.time)?;
             renew(tx, text("runner"), message.time)?;
+            wants::features(tx, text("runner"), &message.data)?;
             match trace.runner.as_deref() {
                 // A view-only machine has no alive message of its own, and takes nothing.
                 None => {
@@ -989,6 +998,7 @@ fn claim(
 const UNACCEPTED: &str = "unaccepted";
 
 /// The inbox rows of the unaccepted requests whose key no runner holds.
+/// Its users order by `+seq`, so SQLite reads the partial index `inbox_unaccepted` and not the whole inbox.
 macro_rules! unheld {
     () => {
         "outcome = 'unaccepted' AND NOT EXISTS (SELECT 1 FROM claims
@@ -1002,6 +1012,30 @@ const WAITING: &str = concat!(
     " AND seq = (SELECT min(seq) FROM inbox AS first
         WHERE first.subject = inbox.subject AND first.outcome = 'unaccepted')"
 );
+
+/// The unaccepted requests whose key runner `?1` holds, oldest first.
+const OWN: &str =
+    "SELECT id FROM inbox WHERE outcome = 'unaccepted' AND EXISTS (SELECT 1 FROM claims
+       WHERE claims.key = inbox.subject AND claims.hold != 'ended' AND claims.runner = ?1)
+     ORDER BY +seq";
+
+/// The unaccepted requests of the keys no runner holds, oldest first.
+const UNHELD: &str = concat!(
+    "SELECT id, subject, data FROM inbox WHERE ",
+    unheld!(),
+    " ORDER BY +seq"
+);
+
+/// The created requests of the tasks runner `?1` should claim, with `?2` the lead trigger.
+// CROSS JOIN reads tasks first: with no statistics, SQLite walked all of `inbox_by_task`.
+const UNCLAIMED: &str = "SELECT tasks.key, inbox.id, tasks.generation,
+       tasks.state IN ('done', 'failed', 'dropped') FROM tasks
+       CROSS JOIN inbox ON inbox.task = tasks.id AND inbox.outcome = 'created'
+     WHERE tasks.trigger IS NOT ?2 AND tasks.trigger IS NOT 'priory/consult' AND CASE WHEN tasks.state IN ('done', 'failed', 'dropped')
+       THEN tasks.id = (SELECT max(id) FROM tasks AS later WHERE later.key = tasks.key)
+         AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.key = tasks.key)
+       ELSE NOT EXISTS (SELECT 1 FROM claims WHERE claims.key = tasks.key
+         AND claims.runner = ?1) END";
 
 /// Settles each unaccepted request whose key a runner holds: its owner routes it, as it would had
 /// it read it now, and every other machine leaves it to that owner. Else its key's end would offer
@@ -1019,11 +1053,7 @@ pub(crate) fn settle(
         [me],
     )?;
     let own = tx
-        .prepare(
-            "SELECT id FROM inbox WHERE outcome = 'unaccepted' AND EXISTS (SELECT 1 FROM claims
-               WHERE claims.key = inbox.subject AND claims.hold != 'ended' AND claims.runner = ?1)
-             ORDER BY seq",
-        )?
+        .prepare(OWN)?
         .query_map([me], |row| row.get(0))?
         .collect::<rusqlite::Result<Vec<String>>>()?;
     reroute(tx, &own, trace, counter)
@@ -1142,11 +1172,7 @@ fn offer(
     at: Timestamp,
 ) -> rusqlite::Result<()> {
     let waiting = tx
-        .prepare(concat!(
-            "SELECT id, subject, data FROM inbox WHERE ",
-            unheld!(),
-            " ORDER BY seq"
-        ))?
+        .prepare(UNHELD)?
         .query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -1988,16 +2014,7 @@ fn lead(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
 fn adopt(db: &mut Connection, me: &str) -> rusqlite::Result<()> {
     let tx = db.transaction()?;
     let unclaimed = tx
-        .prepare(
-            "SELECT tasks.key, inbox.id, tasks.generation,
-               tasks.state IN ('done', 'failed', 'dropped') FROM tasks
-               JOIN inbox ON inbox.task = tasks.id AND inbox.outcome = 'created'
-             WHERE tasks.trigger IS NOT ?2 AND tasks.trigger IS NOT 'priory/consult' AND CASE WHEN tasks.state IN ('done', 'failed', 'dropped')
-               THEN tasks.id = (SELECT max(id) FROM tasks AS later WHERE later.key = tasks.key)
-                 AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.key = tasks.key)
-               ELSE NOT EXISTS (SELECT 1 FROM claims WHERE claims.key = tasks.key
-                 AND claims.runner = ?1) END",
-        )?
+        .prepare(UNCLAIMED)?
         .query_map(params![me, crate::tools::LEAD_TRIGGER], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -2020,9 +2037,11 @@ fn adopt(db: &mut Connection, me: &str) -> rusqlite::Result<()> {
     tx.commit()
 }
 
-/// Publishes the queued messages, oldest first, but only the newest alive message: a lease runs
-/// from the last one, so a runner back from a long cut sends one instead of one per minute away.
-/// One published twice after a crash adds nothing, since the log keeps the first message of each id.
+/// Publishes the queued messages, oldest first, but only the newest alive message and the newest
+/// want: a lease runs from the last alive message, so a runner back from a long cut sends one
+/// instead of one per minute away. A want older than its life says nothing of the room now, so it
+/// goes nowhere. One published twice after a crash adds nothing, since the log keeps the first
+/// message of each id.
 pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
     let queued = db
         .prepare("SELECT id, message FROM sends ORDER BY id")?
@@ -2034,17 +2053,32 @@ pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
         .into_iter()
         .map(|(id, message)| Ok((id, serde_json::from_str::<Message>(&message)?)))
         .collect::<Result<Vec<_>, Error>>()?;
-    let newest = queued
-        .iter()
-        .rev()
-        .find(|(_, message)| message.kind == ALIVE)
-        .map(|(id, _)| *id);
+    let now = intake::now().unwrap_or_else(|_| Timestamp::now());
+    let newest = |kind: &str| {
+        queued
+            .iter()
+            .rev()
+            .find(|(_, message)| message.kind == kind)
+            .map(|(id, _)| *id)
+    };
+    let fresh_want = newest(WANTED).filter(|id| {
+        queued.iter().any(|(at, message)| {
+            // A want dated ahead of now comes from a clock that stepped back, and says nothing.
+            let age = now.duration_since(message.time);
+            at == id && age >= SignedDuration::ZERO && age < wants::LIFE
+        })
+    });
     db.execute(
         "DELETE FROM sends WHERE id < ?1 AND json_extract(message, '$.type') = ?2",
-        params![newest, ALIVE],
+        params![newest(ALIVE), ALIVE],
     )?;
+    db.execute(
+        "DELETE FROM sends WHERE id IS NOT ?1 AND json_extract(message, '$.type') = ?2",
+        params![fresh_want, WANTED],
+    )?;
+    let kept = [newest(ALIVE), fresh_want];
     for (id, message) in queued {
-        if message.kind == ALIVE && Some(id) != newest {
+        if [ALIVE, WANTED].contains(&message.kind.as_str()) && !kept.contains(&Some(id)) {
             continue;
         }
         log.publish(OUTPUT, &message)?;
@@ -2078,9 +2112,10 @@ pub(crate) fn prune(db: &Connection) -> rusqlite::Result<usize> {
         ),
         params![ALIVE, DIOCESE_ALIVE, BEATS_KEPT.as_secs()],
     )?;
+    // A task post, and a want an older build recorded as ignored: no reader reads them back.
     let posts = db.execute(
-        &format!("DELETE FROM inbox WHERE type = ?1 AND {UNREFERENCED}"),
-        [TASK_POSTED],
+        &format!("DELETE FROM inbox WHERE type IN (?1, ?2) AND {UNREFERENCED}"),
+        [TASK_POSTED, WANTED],
     )?;
     Ok(beats + posts)
 }
@@ -2569,7 +2604,7 @@ fn unaccepted_rows(db: &Connection) -> rusqlite::Result<Vec<Value>> {
     db.prepare(&format!(
         "SELECT subject, time, reason, json_extract(data, '$.workflow'), json_extract(data, '$.band'),
            json_extract(data, '$.lane'), {title}, coalesce(json_extract(data, '$.labels'), '{{}}')
-         FROM inbox WHERE {WAITING} ORDER BY seq",
+         FROM inbox WHERE {WAITING} ORDER BY +seq",
         title = request_title("inbox")
     ))?
     .query_map([], |row| {
@@ -3043,7 +3078,7 @@ pub(crate) fn lapsed(alive: Option<Timestamp>, diocese: Option<Diocese>, at: Tim
 /// each runner's. Only the runners' messages take it: routing reads the others' event times.
 pub(crate) fn clocked(mut message: Message, logged: Option<Timestamp>) -> Message {
     if let Some(logged) = logged
-        && [ALIVE, DIOCESE_ALIVE, CLAIMED, HELD].contains(&message.kind.as_str())
+        && [ALIVE, DIOCESE_ALIVE, CLAIMED, HELD, WANTED].contains(&message.kind.as_str())
     {
         message.time = logged;
     }

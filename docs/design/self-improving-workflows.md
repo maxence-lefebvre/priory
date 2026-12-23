@@ -59,7 +59,7 @@ agent or a workflow from evidence.
 
 - `priory bench capture` turns a past task into a case, and `priory bench replay` plays one case.
   `priory bench FILE --base REF --head REF --budget USD` compares two commits of the factory on a
-  benchmark ([bench.md](../daemon/bench.md), [scorers-and-benchmarks.md](scorers-and-benchmarks.md)).
+  benchmark ([bench.md](../daemon/bench.md)).
 - The primary scorer gives the only verdict: `better`, `worse`, `no clear difference`, or
   `too few cases` with fewer than 6 cases that did not tie. The other scorers are shown, not tested.
 - `--post` sets the commit status `priory/benchmark` on the head: `success` when the comparison is
@@ -75,7 +75,7 @@ agent or a workflow from evidence.
   ([trace.md](../daemon/trace.md#outcome-labels)). `priory label TASK wrong --evidence URL` adds
   `marked-wrong` ([label.md](../reference/label.md)).
 - R10.6, `priory report risk`, turns those labels into the share of tasks through each irreversible
-  step that were judged wrong ([risk-estimate.md](risk-estimate.md)). That note forbids the estimate
+  step that were judged wrong ([trace.md](../daemon/trace.md#risk)). That page forbids the estimate
   as an automatic approval, a reason for `autonomous`, or text in an agent's prompt.
 - `priory report --workflow W` prints outcome counts and rates per step, and `--cost` prints tokens
   and cost ([trace.md](../daemon/trace.md#reports)).
@@ -207,7 +207,7 @@ next = { kept = "done", reverted = "done" }
    - the improver's own record on this step: past edits, their pattern and whether it reopened
      (see [Measuring the improver](#measuring-the-improver)).
 
-   It never writes the R10.6 estimate there, which [risk-estimate.md](risk-estimate.md) keeps out
+   It never writes the R10.6 estimate there, which [trace.md](../daemon/trace.md#what-the-estimate-must-never-do) keeps out
    of every prompt. It costs no model.
 2. **Capture**, a code step: the pattern's tasks become cases (see [A narrow path for the person
    verbs](#a-narrow-path-for-the-person-verbs)).
@@ -408,7 +408,7 @@ and merges a revert pull request when:
 - the targeted pattern gets a new match after the merge, which reopens it; or
 - the edited step's `changes-requested`, `approval-rejected`, `reverted` or `commented-wrong` rate
   over its tasks since the merge is higher than over the 30 days before, by more than the
-  [sign test](scorers-and-benchmarks.md#how-outcomes-are-compared) can call with its trials.
+  [sign test](../daemon/bench.md#the-verdict) can call with its trials.
 
 `improver-watch` merges a revert itself, never through `merge-pr`, so a revert needs no bench
 status. It reads the `factory.pr.merged` record of this task, opens a pull request whose only
@@ -491,7 +491,7 @@ These slices are a separate proposal. No improver slice depends on them, and eac
    Recommendation: no, as for pattern signatures. Code reuses the agent's existing sort, and a
    model can come later if `discussion` hides verdicts in practice.
 3. **Should the improver read the R10.6 estimate?** It would point at the riskiest step.
-   Recommendation: no. [risk-estimate.md](risk-estimate.md) keeps the estimate out of prompts. The
+   Recommendation: no. [trace.md](../daemon/trace.md#what-the-estimate-must-never-do) keeps the estimate out of prompts. The
    raw label counts carry the same signal without a number that reads as a grade.
 4. **Should `no clear difference` merge for a pattern of failures that the head no longer hits?**
    Recommendation: no. A larger corpus or more runs gives the verdict; a merge on no verdict is a

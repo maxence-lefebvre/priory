@@ -25,6 +25,13 @@
       "additionalProperties": false,
       "description": "A runner renews its lease, once a minute while its daemon runs. Its lease ends 30 minutes after\nthis message's `time`.",
       "properties": {
+        "features": {
+          "description": "What the runner's build knows beyond the older ones, such as a message type it reads.\nAbsent means none: an older runner sends no list.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "jam": {
           "default": null,
           "description": "Whether the runner's queue is jammed, with its jam an alarm. A diocese ends its copy of the\nrunner's jam when it is false. Absent means unknown: an older runner sends none.",

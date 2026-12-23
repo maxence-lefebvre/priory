@@ -1,5 +1,5 @@
 //! Kept runs: a run of a step with `keep = true` that ends asleep keeps its agent process and tmux
-//! session, and its task's next wake starts a run in that process (docs/daemon/kept-runs.md).
+//! session, and its task's next wake starts a run in that process (docs/daemon/sessions.md#kept-runs).
 
 use crate::tools::Run;
 use crate::trace::Trace;

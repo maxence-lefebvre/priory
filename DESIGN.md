@@ -12,8 +12,8 @@ Explorer.
 The M2 test is "one working day of asks answered from a phone only". Every decision below serves
 that first: a person on a phone, often one-handed, reads an ask and answers it correctly.
 
-The view has one structure, called Explorer, and five themes: Graphite (the default), Indigo,
-Ink, Parchment and Abbey, each in light and dark. The
+The view has one structure, called Explorer, and six themes: Graphite (the default), Indigo,
+Ink, Parchment, Abbey and Slate, each in light and dark. The
 [Graphite board](https://claude.ai/artifact/PJWYYqCiEBRFnpVBE3HYRY) is the reviewed design for the
 default theme and the components below. A person picks a theme and a mode on the
 Appearance screen.
@@ -79,7 +79,7 @@ The view sets two attributes on `<html>`:
 <html data-theme="graphite" data-mode="system">
 ```
 
-- `data-theme` is `graphite`, `indigo`, `ink`, `parchment` or `abbey`. On `<html>`, a missing
+- `data-theme` is `graphite`, `indigo`, `ink`, `parchment`, `abbey` or `slate`. On `<html>`, a missing
   or unknown value gives Graphite. A person who picked a theme before keeps it.
 - `data-mode` is `system`, `light` or `dark`. `system` follows `prefers-color-scheme` through
   `color-scheme: light dark`, with no script. `light` and `dark` pin the mode.
@@ -135,7 +135,7 @@ The view sets two attributes on `<html>`:
 | `--type-mono-compact` | 12 / 16 | mono    | 400      | the terminal on compact screens                |
 | `--type-tab`      | 11 / 14     | UI      | 600      | tab bar labels                                 |
 
-- The display role takes `--display-weight` (600 in Graphite, 700 elsewhere) and
+- The display role takes `--display-weight` (600 in Graphite and Slate, 700 elsewhere) and
   `--display-stretch`; the count takes `--count-weight`, `--count-stretch` and `--count-tracking`
   instead. Graphite sets all of them to plain values: normal width, no tracking. Indigo and Ink
   use them for Mona Sans's wide cut. The wide count halves `--count-tracking`.
@@ -155,11 +155,15 @@ The view sets two attributes on `<html>`:
 | Ink       | Monochrome. What needs you is printed in solid ink. | Mona Sans / Mona Sans / JetBrains Mono      | ink    | ink               | ink        |
 | Parchment | Parchment and iron-gall ink, rubric red and lapis.  | EB Garamond / IBM Plex Sans / IBM Plex Mono | lapis  | rubric red        | ink        |
 | Abbey     | Vellum, lapis and gold, rubric red.                 | Alegreya / Alegreya Sans / IBM Plex Mono    | lapis  | rubric red        | deep lapis |
+| Slate     | shadcn's stock Slate. Cool blue-grey grounds, slate ink actions and one orange for what waits on you. | the platform's sans / the platform's sans / the platform's mono | slate ink | orange | slate ink |
 
 - **Amber marks only what waits on a person.** In Graphite, `--wait` and `--count` are one amber,
   `#A84D06` light and `#F0A04B` dark: the ask icon, the ask count, the Desk count and the `ask`
   state word. Warnings take a darker ochre, `--warn-text`. The grounds are a neutral grey ramp
   with no hue, and no value comes from a platform's system palette.
+- **Orange marks only what waits on a person.** In Slate, `--wait` is orange-600 light and
+  amber-500 dark. `--count` and the Desk badge take the darker orange-700 in light mode, so the
+  count reads at 4.5:1 as a word and the badge's white count reads at 4.5:1.
 - **Rubric red marks only what waits on a person.** In Parchment and Abbey, red appears on ask
   tiles, the ask count and the Desk badge, and nowhere else. Actions, including the recommended
   option and the Answer capsule, take the lapis action color. Failure takes dark oxblood, and
@@ -170,7 +174,7 @@ The view sets two attributes on `<html>`:
   with the daemon and serve them from the view. Never load fonts from a CDN: the view must work on
   a factory with no internet. Load a theme's families only when that theme is active or shown
   in an Appearance preview. The `woff2` files and their licenses are in
-  [`design/fonts/`](design/fonts/README.md).
+  [`design/fonts/`](design/fonts/README.md). Slate uses the platform's own faces and loads no font.
 
 ### Theme tokens
 
@@ -202,8 +206,10 @@ Contrast, checked for every theme in both modes: text tokens, state text tokens 
 `--action-soft`; `--on-action`, `--on-emph`, `--on-emph-2`, `--on-badge` and the terminal text,
 each of its eight colours included, reach 4.5:1 on their fill, and so does `--on-tile` on
 `--tile-danger`, which is also the danger button; state icons, `--on-wait` and `--control-line`
-reach 3:1; the count reaches 3:1 on `--bg`, and 4.5:1 in Graphite, where it is also a word. Re-check every pair with a contrast
-tool after any change to a theme.
+reach 3:1; the count reaches 3:1 on `--bg`, and 4.5:1 on `--bg`, `--bar` and `--raised` in
+Graphite and Slate, where it is also a word. In Slate, `--text-3` also reaches 4.5:1 on
+`--raised`. `corepack pnpm web:check` runs `crates/priory-core/web/contrast.js`, which checks
+every pair in every theme and mode and fails when one drops below its minimum.
 
 ### The illuminated initial is dropped
 
@@ -956,7 +962,7 @@ Settings, then Appearance. It holds:
 1. A screen title, "Appearance", in `--type-page`.
 2. **Mode**: a segmented control, System, Light and Dark, `--control` (44 px) tall on
    `--raised`. The selected segment sits on `--surface`.
-3. **Theme**: one card per theme, in the order Graphite, Indigo, Ink, Parchment, Abbey. Each card
+3. **Theme**: one card per theme, in the order Graphite, Indigo, Ink, Parchment, Abbey, Slate. Each card
    shows the desk in that theme, light and dark side by side at two fifths scale, the theme's
    name in the display role, one sentence about it, and a radio. The selected card has a 2 px
    `--action` edge and a filled radio.
@@ -1554,7 +1560,7 @@ with no change shows its line without an icon.
 ### Journals panel
 
 The Journals panel shows what each trigger's runs keep between them: its
-[journal](docs/design/journals.md). It only reads. Runs write a journal and people read it.
+[journal](docs/daemon/journals.md). It only reads. Runs write a journal and people read it.
 It lives under More on a phone and above Settings on the rail. Its pages are at most 960 px wide,
 like the task page.
 

@@ -63,8 +63,9 @@ and when it gives up.
 ## Remove an earlier install
 
 Earlier releases shipped Herdr panels and an `install` script that linked or copied them into
-Herdr's folder and wrote layouts there. Priory no longer ships them, and the web view does their
-job. Herdr's folder is `$HERDR_APP_HOME`, or `~/.config/herdr-app`. On each machine whose Herdr
+Herdr's folder and wrote layouts there. Priory no longer ships them: the web view does their job,
+and keeping 12 mods in step with each web view and endpoint change cost more than they gave. Herdr
+still opens runs through `attach` and `deliver`. Herdr's folder is `$HERDR_APP_HOME`, or `~/.config/herdr-app`. On each machine whose Herdr
 had the panels:
 
 1. List what the installer made:

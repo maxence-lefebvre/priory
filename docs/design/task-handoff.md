@@ -33,7 +33,7 @@ task has no process anywhere.
 ([ADR 0007](../adr/0007-a-tasks-subjects-join-its-requests-under-any-key.md)). Two more parts live
 elsewhere: `priory hold` parks a running task at its turn's end
 ([runs.md](../daemon/runs.md#holding-a-running-task)), and a trigger's journal lives on the log
-([journals.md](journals.md)).
+([journals.md](../daemon/journals.md)).
 
 ## What must travel
 
@@ -173,7 +173,7 @@ An abbot's wake loses almost nothing: its agent is per-task and its memory is th
 live process. A `queued` or `ready` task between steps does not park: it starts its next run within
 seconds, and parking it would publish a hold at every step boundary. A task never parks while it
 runs, while a code step's command runs, while it has a kept process
-([kept-runs.md](../daemon/kept-runs.md)) or an open consult or debate, or while it is a lead or
+([sessions.md](../daemon/sessions.md#kept-runs)) or an open consult or debate, or while it is a lead or
 consult task, or a held batch entry whose edge stays behind.
 
 **`priory away`.** It hands each task that may park to another runner whose filters accept it, by

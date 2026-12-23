@@ -16,7 +16,7 @@ does and the page that describes it.
 - An unknown command prints `unknown command`, the closest command when it is at most two edits
   away, and a line that points to `priory help`, then exits 2.
 - Most commands read `PRIORY_DB`, the daemon's state file (see
-  [the daemon](../daemon/README.md#state)). A command that acts on a task, such as `priory resume 1`,
+  [the daemon](../daemon/overview.md#state)). A command that acts on a task, such as `priory resume 1`,
   sends the daemon a line on its socket instead.
 - `--expected N` refuses the change once a revision differs from `N`. It is the state's revision
   for the task commands, the ask's revision for `answer` and `dismiss`, where `--revision N` is the
@@ -158,7 +158,7 @@ does and the page that describes it.
   pending, grades the tasks a `held` scorer is due to grade, posts the
   [attention notices](../daemon/trace.md#attention-notices) that are due, starts no run and exits. On a state of an
   older schema it takes the daemon's lock and migrates it, so it is refused while a daemon runs.
-  Otherwise it runs beside a running daemon. See [the daemon](../daemon/README.md).
+  Otherwise it runs beside a running daemon. See [the daemon](../daemon/overview.md).
 - `priory daemon --view-only [--diocese] [DIR]`: on a machine with no runner file, mirrors every
   runner's asks and tasks, serves them and runs nothing. See
   [runners.md](../daemon/runners.md#a-machine-that-only-views). `--diocese` also publishes
@@ -345,7 +345,7 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   state, hold and hold reason, and the runner to run `priory task KEY` on for its events and runs.
   With `--json`, it prints the task as `/api/tasks/<runner>:<key>` serves it. A task of this
   machine prints one task with the events routed to it, after a line for each
-  time the daemon stopped its [kept process](../daemon/kept-runs.md#when-a-kept-process-stops) and
+  time the daemon stopped its [kept process](../daemon/sessions.md#when-a-kept-process-stops) and
   why. `--json` adds its
   brief, plan, pull request, runs, asks, consults and debates, with each debate's positions as
   they arrive. See [routing.md](../daemon/routing.md#the-tasks-inbox) and
@@ -370,6 +370,17 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   name `keep-busy.toml` lacks, and for a pool another runner picks: run them on that runner. On a
   shared pool they act on the local runner only, and the other runners keep picking it. See
   [runs.md](../daemon/runs.md#keep-busy).
+- `priory runners [DIR] [--json]`: prints one row per runner file: when this machine last read its
+  alive message, the features its build names, its room and what it cannot start. The room comes
+  from its newest want, with the want's age. Ages count from log time, the newest alive message this
+  machine read, while its daemon runs and reaches the log, and from now while the daemon is stopped
+  or cut off from the log. A runner whose want is 3 minutes old or older shows `no room: its want
+  is 4m old`, and one with no want `no room: no want`.
+  On a view-only machine and in a factory of one runner, every room shows as `unknown`, since that
+  machine keeps no wants. `--json` gives `unknown`, its reason or null, and each runner `alive`,
+  `alive_age_seconds`, `features`, `room`, true only for a live want and null when unknown, and
+  `want` with `age_seconds`, `live`, `room`, `full` and `clones`, or null. See
+  [runners.md](../daemon/runners.md#room-on-the-log).
 - `priory move TASK [--band <band>] [--top | --before TASK | --after TASK] [--expected REVISION]`:
   moves a task to another band or place in the queue.
 - `priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]`:
@@ -461,7 +472,7 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   fails on an asleep task and names the command that wakes it. On a kept run, it attaches only with
   `--read-only`, and wakes nothing. Only a person runs it without `--read-only`: the guard refuses
   it in a run's shell, and the daemon records no attach from a run's process. See
-  [sessions.md](../daemon/sessions.md#attaching-to-a-run) and [kept-runs.md](../daemon/kept-runs.md).
+  [Attaching to a run](../daemon/sessions.md#attaching-to-a-run) and [Kept runs](../daemon/sessions.md#kept-runs).
 - `priory attach TASK --read-only --follow [--print]`: attaches read-only to each of the task's runs
   in turn, and prints what the task waits on between them. It exits 0 when the task ends or when
   you detach. It needs `--read-only`, and takes no `--run`. See
@@ -673,7 +684,7 @@ An agent's settings and its shell call these. A person rarely does.
   exists, and fails on a journal with no entry and no document. A run's shell refuses it.
 - `priory memory [(acquire | lease) [--gb N] [--timeout D] -- COMMAND...]`: runs a heavy command once
   the machine has the memory for it, or prints the grants. `acquire` exits 75 when its wait passes
-  the factory's `[memory] give_up_after`. See [memory-gate.md](../daemon/memory-gate.md).
+  the factory's `[memory] give_up_after`. See [room.md](../daemon/room.md#memory-gate).
 
 ## Columns
 
@@ -698,7 +709,7 @@ instructions and memories it got, the commit of the memories repository it got (
 tokens and `usage`. `usage` holds what the run used: `cpu_usec`, `user_usec` and `system_usec` (CPU
 time in microseconds), `memory_peak`, `io_read`, `io_write` and `disk` (bytes). A value Priory did
 not measure is `null`, never 0: a run outside a scope has `null` for all but `disk`. See
-[agents-slice.md](../daemon/agents-slice.md#what-each-run-used). `priory task TASK --json` shows
+[room.md](../daemon/room.md#what-each-run-used). `priory task TASK --json` shows
 the same `usage` on each of its runs, and the task's own `usage`: CPU and IO summed over its runs,
 the highest `memory_peak`, and the `disk` of its last run that measured one.
 

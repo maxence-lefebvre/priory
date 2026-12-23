@@ -12,6 +12,7 @@ AGENTS.md](AGENTS.md#verify) and fix every failure. CI runs the same checks on e
 To finish sooner, CI splits the tests into 4 jobs with
 [cargo-nextest](https://nexte.st/)'s `--partition`, using the `ci` profile in
 `.config/nextest.toml`. To run the tests as CI does, run `cargo nextest run --workspace --profile ci`.
+That profile ends a test that runs for 300 s and names it in the log. Keep each test well under it.
 
 With Nix, `nix develop` opens a shell with the tools the checks need. With
 [direnv](https://direnv.net/), run `direnv allow` once and the repository's `.envrc` opens that
@@ -64,6 +65,13 @@ the one CI uses.
 - Before its pull request is ready, verify a web view change with agent-browser against its stories
   in `corepack pnpm web:storybook` and against the demo that `scripts/demo/serve.sh` serves, with
   screenshots at 390 px and 1280 px wide.
+- To add a web view page, write `pages/<Page>.jsx` with its test in `crates/priory-core/web/`,
+  export its parts from `entries/<page>.js`, and add the entry to `entries/index.js` and its name
+  to `PAGES` in `routes.jsx`. No other file names a page: `registry.js` says what an entry holds.
+  Read with a hook of `hooks/`; a new read is a file of its own in `reads/`. Add the page's reads and checks to
+  `scripts/demo/pages/<page>.mjs`. Keep view models (`asks.js`, `desk.js` and the others) plain
+  modules with their `*.test.js` beside them, and render agent markdown only through `Markdown` in
+  `components/Text.jsx`, the one `dangerouslySetInnerHTML`.
 - Follow [DESIGN.md](DESIGN.md) for tokens, components, states, touch and copy. Change it in the
   same pull request when the UI needs something it lacks.
 - Retake the README's screenshots from synthetic data. Run `scripts/demo/serve.sh DIR` with a new

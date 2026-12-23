@@ -108,7 +108,9 @@ See [Calibrating a decision scorer](#calibrating-a-decision-scorer).
 
 A gate grades a result before the daemon stores it. A failing scorer refuses the result, and a
 passing one only lets the task go on as it would without the gate. A gate approves nothing: an
-irreversible step still needs a person's approval. Three keys name gates:
+irreversible step still needs a person's approval. A score is a measurement and a `proof` is a
+rule, so a score may refuse an outcome but never accept one: an agent graded by what lets it through
+would learn the grader. Three keys name gates:
 
 - A model step's `gate` lists scorers by outcome ([workflows.md](../reference/workflows.md#step-keys)).
 - `critic` in `factory.toml` names one scorer on `result`
@@ -412,3 +414,9 @@ view's task page shows them under each run. The Costs panel and
 `priory costs` count each scorer's verdicts in the window, by the same split as the cost. The pass
 rate is `pass` over `pass` and `fail`: an `error` means the scorer broke, not the run, so it stays
 out, as does `not applicable`.
+
+## Open questions
+
+- **More of the held scorer.** Moments other than `merged`, such as `done`; `after` on a `command`
+  scorer, which could ask an outside service whether an issue came back; held scores in the web
+  view and `priory costs`; and a failing held score as a signal of `priory report risk`.

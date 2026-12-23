@@ -263,6 +263,39 @@ fn an_additive_migration_holds_the_write_lock_briefly_on_a_large_inbox() {
     }
 }
 
+/// Run it with `cargo test --release -p priory-core --lib the_inbox_indexes_of_213 -- --ignored --nocapture`.
+#[test]
+#[ignore = "a benchmark: run it with --release --ignored --nocapture"]
+fn the_inbox_indexes_of_213_build_on_300000_inbox_rows() {
+    let path = std::env::temp_dir().join(format!("priory-213-{}.db", std::process::id()));
+    let mut db = open_at(&path).unwrap();
+    db.execute_batch(
+        "DROP INDEX inbox_deciding; DROP INDEX inbox_unread_reports; DROP INDEX inbox_offered;
+         WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 300000)
+         INSERT INTO inbox (seq, id, type, subject, time, data, links, outcome)
+           SELECT n, 'm' || n, iif(n % 1000 = 0, 'priory.report', 'github.check_run.completed'),
+             'owner/repo#' || (n % 30), '2026-11-25T00:00:00Z',
+             json_object('repo', 'owner/repo', 'head_sha', 'sha' || n), '[]',
+             CASE n % 30 WHEN 0 THEN 'elsewhere' WHEN 1 THEN 'skipped' ELSE 'ignored' END FROM n",
+    )
+    .unwrap();
+
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .unwrap();
+    let began = std::time::Instant::now();
+    tx.execute_batch(SCHEMA_213).unwrap();
+    tx.commit().unwrap();
+    let took = began.elapsed();
+
+    eprintln!("migration 213 on 300,000 inbox rows: {took:?}");
+    drop(db);
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+    assert!(took < Duration::from_secs(5), "{took:?}");
+}
+
 #[test]
 fn the_overlap_backfill_takes_only_holds_in_the_shape_the_overlap_check_writes() {
     let db = at(178);
@@ -342,4 +375,42 @@ fn a_file_at_203_upgrades_to_the_subjects_and_again_from_202() {
         )
         .unwrap();
     assert_eq!(retired, 1);
+}
+
+#[test]
+fn a_file_at_211_upgrades_to_212_with_the_runners_features_and_wants() {
+    let mut db = at(211);
+    db.execute_batch("INSERT INTO leases (runner, alive) VALUES ('a', 1)")
+        .unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    let version: i64 = db
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    let tables: Vec<String> = db
+        .prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'table'
+               AND name IN ('runner_features', 'runner_wants') ORDER BY name",
+        )
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let indexes: i64 = db
+        .query_row(
+            "SELECT count(*) FROM sqlite_schema
+             WHERE type = 'index' AND name IN ('results_by_task', 'tasks_by_key')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(version, VERSION);
+    assert_eq!(tables, ["runner_features", "runner_wants"]);
+    assert_eq!(indexes, 2);
+    let leases: i64 = db
+        .query_row("SELECT count(*) FROM leases", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(leases, 1);
 }

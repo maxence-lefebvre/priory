@@ -118,7 +118,7 @@ See [desk.md](../daemon/desk.md#intake-banner) for the report and the banner a f
 
 ## `[memory]`
 
-See [memory-gate.md](../daemon/memory-gate.md#giving-up) for what the command does at the limit.
+See [room.md](../daemon/room.md#giving-up) for what the command does at the limit.
 A runner file's `memory` table sets the same key for its machine (see [runners.md](runners.md)).
 
 | Key | Type | Required | Default | Meaning | Example |
@@ -498,7 +498,7 @@ See [sessions.md](../daemon/sessions.md#opening-a-run-when-it-starts) for when t
 ## `[keep]`
 
 A kept run is a run of a step with `keep = true` that ended asleep while its agent process stays.
-See [kept-runs.md](../daemon/kept-runs.md).
+See [sessions.md](../daemon/sessions.md#kept-runs).
 
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |

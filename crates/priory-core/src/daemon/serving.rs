@@ -297,6 +297,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     let every = factory.sweep().every.unwrap_or(SWEEP);
     let mut swept: Option<Instant> = None;
     let mut sweeping = sweep::Sweeping::default();
+    let mut wanting = runners::wants::Wanting::default();
     let mut reclaiming = sweep::Reclaim::default();
     let mut held: Option<Instant> = None;
     let mut forgot = Instant::now();
@@ -484,6 +485,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             &mut attaching,
             &mut starting,
             &mut sweeping,
+            &mut wanting,
             &mut lines,
         )?;
         // Committed first, so a crash before the kill leaves an ended run, not a lost one.

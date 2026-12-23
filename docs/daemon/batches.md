@@ -2,8 +2,8 @@
 
 A batch is a set of issues that one planning task turns into ordered tasks under one ask. Each
 entry starts once the entries it needs have merged, or, at a `waiting` edge, once its stacking
-parent waits on its open pull request. The open questions are in
-[design/batches.md](../design/batches.md).
+parent waits on its open pull request. [Open questions](#open-questions) lists what is still
+undecided.
 
 ## A batch's life
 
@@ -197,3 +197,14 @@ A go ask opens with a Plan section, then Closes and Splits, before Why. The plan
 graph with numbered circles in place of state tiles. While the batch is `asked`, each row has a
 menu: Move up, Move down and Drop, each sent as an edit on the plan revision the page drew. A Drop
 of an entry that others start after asks for a second tap that names them, then drops them too.
+
+## Open questions
+
+- **Add an issue to a going batch?** Start a second batch for now. `priory batch add --after TASK`
+  could later make the new batch's roots wait on a task of the first.
+- **Cancel a going batch in one verb?** `priory cancel` per task works. Add `priory batch cancel`
+  if the desk line needs a Cancel button.
+- **Several runners?** Batches stay refused in a factory of several runners until runners can claim
+  an issue across machines.
+- **Cap a chain of stacked entries?** `max_prs` caps one task's own stack, and no cap spans tasks.
+  Add one if long chains of stacked entries prove hard to review.

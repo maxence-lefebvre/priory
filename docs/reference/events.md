@@ -1547,9 +1547,60 @@ message's `time`. Subject: the runner.
 | ----- | ---- | ------- |
 | `runner` | string | The runner, named by its hostname |
 | `jam` | boolean, optional | Whether its queue is jammed, with the jam an alarm. A diocese ends its copy of the runner's jam when it is `false`. An older runner sends none |
+| `features` | array of strings, optional | What its build knows beyond older builds. No feature is named yet. A message without it names none. `priory runners` shows the newest list |
 
 ```json
 { "runner": "desktop", "jam": false }
+```
+
+### `priory.runner.wanted`
+
+A runner says it can start one more task now. It sends one when its queue's last pass started
+nothing, no queued task waits for room, no pause, usage cap or factory spend cap holds, and the
+machine has room for an agent's default `memory`. It sends the next one 2 minutes after the last
+while those checks still pass. Only a factory of several runner files sends wants. Each reader keeps
+the runner's newest want in one row, and only while it is less than 3 minutes old in log time
+([runners.md](../daemon/runners.md#room-on-the-log)). Nothing answers a want yet. Subject: the
+runner.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that has room, named by its runner file |
+| `want` | string | The want's id, a UUID |
+| `room` | object | Its room past its floors, as `priory runners` shows it |
+| `room.memory_gb` | integer | Free memory past the share its agents leave free, in whole GB, rounded down |
+| `room.disk_gb` | integer | Free disk past its floor, in whole GB, rounded down |
+| `room.load` | number | The 1-minute load, to a tenth |
+| `room.ceiling` | number | The load it keeps under, to a tenth |
+| `full` | object | What it cannot start now. Each list is empty when nothing holds |
+| `full.lanes`, `full.triggers` | arrays of strings | The lanes and triggers at their `max_running` |
+| `full.review_lanes` | array of strings | The lanes at the review limit, a lane `lanes.toml` lacks included |
+| `full.review_no_lane` | boolean | Whether the review limit holds the tasks with no lane |
+| `full.review_batches` | array of strings | The batches at the review limit or the rollout window, each by its key, which every runner shares |
+| `full.spend_lanes`, `full.spend_triggers` | arrays of strings | The lanes and triggers at a day or week spend cap |
+| `clones` | array of strings | The repositories it has a clone of, as `owner/name` |
+
+```json
+{
+  "runner": "desktop",
+  "want": "6a1e4c2b-3d5f-5a7b-8c9d-0e1f2a3b4c5d",
+  "room": {
+    "memory_gb": 21,
+    "disk_gb": 140,
+    "load": 3.2,
+    "ceiling": 19.8
+  },
+  "full": {
+    "lanes": ["owner/name"],
+    "triggers": [],
+    "review_lanes": [],
+    "review_no_lane": false,
+    "review_batches": [],
+    "spend_lanes": [],
+    "spend_triggers": []
+  },
+  "clones": ["owner/name"]
+}
 ```
 
 ### `priory.watch.posted`

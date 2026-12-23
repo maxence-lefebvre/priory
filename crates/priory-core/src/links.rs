@@ -1,5 +1,5 @@
 //! The named links a result, a report or an ask carries to what an agent made for a person to
-//! read, such as a Claude artifact (docs/design/attachments.md).
+//! read, such as a Claude artifact (docs/reference/tools.md#links).
 
 use crate::evidence::Secret;
 use schemars::JsonSchema;

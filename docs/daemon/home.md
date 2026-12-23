@@ -2,7 +2,7 @@
 
 Priory home is the folder where Priory keeps its clones and worktrees. `PRIORY_HOME` names it. When
 it is unset or empty, Priory uses `$XDG_STATE_HOME/priory-oss`, else `~/.local/state/priory-oss`.
-The state database is elsewhere, named by `PRIORY_DB` (see [README.md](README.md)), and so is the
+The state database is elsewhere, named by `PRIORY_DB` (see [State](overview.md#state)), and so is the
 daemon's socket (see [Socket, spool and lock](#socket-spool-and-lock)).
 
 ## What it holds
@@ -26,7 +26,7 @@ $PRIORY_HOME/
   push/                        the Web Push key pair and the requests in flight (see serve.md)
   usage/<account>.json         the latest plan usage reading of runs and probes (see spend.md)
   moved.json                   the last removal that left files elsewhere (see sweep.md)
-  slice.json                   the agents slice's last restore or refusal (see agents-slice.md)
+  slice.json                   the agents slice's last restore or refusal (see room.md#agents-slice)
   tick.json                    the last loop tick over 10 seconds (see Long ticks)
   unit.json                    why a stop of the daemon's unit would end live runs (see desk.md)
   fetches/owner/name.json      the failing fetch of owner/name's clone (see sweep.md)
@@ -156,4 +156,4 @@ When one tick of the daemon's loop takes over 10 seconds, the log says what it r
 runs for over 10s: sweep, git fetch`, and when it ends, what took longest: `a tick took 42s: sweep
 for 40s, git fetch for 30s`. The line names the program and its subcommand, never an argument. The
 desk shows the last one for 24 hours (see [desk.md](desk.md#intake-banner)). The passes of the loop
-that [hold work until the log is read to its end](README.md) count as one tick.
+that [hold work until the log is read to its end](overview.md) count as one tick.

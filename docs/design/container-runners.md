@@ -38,7 +38,7 @@ Measured on one server on 2026-12-22, a Priory factory's caches were 836 MB of C
   `/proc/stat` and the load in `/proc/loadavg` ([room.md](../daemon/room.md)). The agents slice
   caps `priory-agents.slice` from the same counts with `systemctl --user set-property`, and falls
   back to the room check alone without a systemd user manager
-  ([agents-slice.md](../daemon/agents-slice.md)).
+  ([room.md](../daemon/room.md#agents-slice)).
 - **A second machine** reaches a Postgres log through a reverse ssh tunnel to its
   `127.0.0.1`, and holds no token but the log's connection string
   ([adding-a-second-machine.md](../adding-a-second-machine.md)).
@@ -51,7 +51,7 @@ Measured on one server on 2026-12-22, a Priory factory's caches were 836 MB of C
   `kind = "podman"`, not built. Its section lists the open problems: an image per repository, the
   kill path, the same-path rule and cgroup placement outside `priory-agents.slice`.
 - **Named secrets** live in the daemon's environment, such as `~/.config/priory/env`, and reach a
-  run only by name ([agent-credentials.md](agent-credentials.md#a-secret-has-a-name-and-the-factory-never-holds-its-value)).
+  run only by name ([secrets.md](../daemon/secrets.md#a-declared-secret)).
 - **Moving a task.** A task given to another runner starts over from its request
   ([runners.md](../daemon/runners.md#giving-a-task-to-another-runner)).
   [task-handoff.md](task-handoff.md) designs a move at the current step, and a proposed note,
@@ -106,7 +106,7 @@ file, and it reads the log as any second machine does.
    ([D/howto/instances_access_files/](https://linuxcontainers.org/incus/docs/main/howto/instances_access_files/)).
    The image holds no secret. The daemon resolves the agents' named secrets from that file's
    variables at run time, as on any runner
-   ([agent-credentials.md](agent-credentials.md#in-that-runs-environment-only)). No disk device
+   ([secrets.md](../daemon/secrets.md#how-the-value-reaches-the-run)). No disk device
    binds the host person's home, so the runner never holds the host's `~/.ssh` or `gh` login.
 4. **The log connection.** A container has its own network namespace and loopback (*unread*), so
    the second-machine guide's reverse tunnel to `127.0.0.1` lands in the container, not on the
@@ -212,10 +212,10 @@ A person sizes the containers so their memory limits add up to less than the hos
 lets their CPU counts overlap, since agents are idle much of the time. Each daemon admits runs
 against its own container through LXCFS, and the kernel enforces each container's memory limit,
 which Priory's own slice only promises
-([agents-slice.md](../daemon/agents-slice.md)). A host that also runs a person's own work keeps
+([room.md](../daemon/room.md#agents-slice)). A host that also runs a person's own work keeps
 that work outside the containers' limits.
 
-Each container's [memory gate](../daemon/memory-gate.md) gates its own commands only. Two runners
+Each container's [memory gate](../daemon/room.md#memory-gate) gates its own commands only. Two runners
 on one host never share a gate, so the container's limit, not the gate, keeps one from starving
 the other.
 
@@ -403,7 +403,7 @@ That page also lists Colima with an Incus runtime, which runs Incus in a Linux V
   times or cache costs justify it.
 - **A shared cache folder bound into every run instead of snapshots.** It is cheaper, but every run
   can write the cache every other run reads, which is the shared-clone problem of
-  [sandboxes.md](sandboxes.md#open-questions) open question 3, for dependencies.
+  [sandboxes.md](sandboxes.md#open-questions) open question 2, for dependencies.
 
 ## Later slices
 
