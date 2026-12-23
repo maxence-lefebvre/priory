@@ -399,6 +399,30 @@ mod tests {
     }
 
     #[test]
+    fn a_sleeping_steps_tokens_from_hours_ago_trip_no_burn_and_ones_from_minutes_ago_do() {
+        let home = Path::new("/nonexistent");
+        let mut db = crate::state::memory();
+        let factory = factory(json!({ "burn": 1.0 }));
+        task(&db, 1, "alerts", "asleep");
+        open(&db, 1, "2026-12-19T08:00:00.000Z", 1.2);
+
+        tick(&mut db, &factory, home, NOW.parse().unwrap()).unwrap();
+
+        assert_eq!(open_asks(&db), []);
+        let ledger = Ledger::read(&db, &Plan::of(&factory), NOW.parse().unwrap()).unwrap();
+        assert_eq!(ledger.waits("lookout", Task::Wake), None);
+
+        open(&db, 1, "2026-12-19T11:50:00.000Z", 1.2);
+        tick(&mut db, &factory, home, NOW.parse().unwrap()).unwrap();
+
+        assert!(
+            matches!(open_asks(&db)[..], [(_, true)]),
+            "{:?}",
+            open_asks(&db)
+        );
+    }
+
+    #[test]
     fn the_desk_names_an_abbot_whose_percent_caps_no_rate_prices_until_one_does() {
         let mut db = crate::state::memory();
         let factory = factory(json!({ "day": "2%" }));

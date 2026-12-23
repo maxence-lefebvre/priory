@@ -276,14 +276,57 @@ CREATE INDEX IF NOT EXISTS inbox_offered ON inbox (outcome, seq)
 PRAGMA user_version = 213;
 ";
 
+// When each part of an open step's tokens was read: one row per update of `tasks.tokens`, holding
+// what it added, so a window counts only the tokens read inside it. A step's rows go when its tokens
+// clear or its task settles. An open step from before dates its tokens at the step's start.
+pub(super) const SCHEMA_214: &str = "CREATE TABLE IF NOT EXISTS step_tokens (
+  task        INTEGER NOT NULL,
+  time        TEXT NOT NULL,
+  input       INTEGER NOT NULL,
+  output      INTEGER NOT NULL,
+  cache_read  INTEGER NOT NULL,
+  cache_write INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS step_tokens_by_task ON step_tokens (task);
+CREATE TRIGGER IF NOT EXISTS step_tokens_added AFTER UPDATE OF tokens ON tasks
+  WHEN NEW.tokens IS NOT NULL AND NEW.tokens IS NOT OLD.tokens
+BEGIN
+  INSERT INTO step_tokens (task, time, input, output, cache_read, cache_write) VALUES (NEW.id,
+    strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+    coalesce(json_extract(NEW.tokens, '$.input'), 0) - coalesce(json_extract(OLD.tokens, '$.input'), 0),
+    coalesce(json_extract(NEW.tokens, '$.output'), 0) - coalesce(json_extract(OLD.tokens, '$.output'), 0),
+    coalesce(json_extract(NEW.tokens, '$.cache_read'), 0)
+      - coalesce(json_extract(OLD.tokens, '$.cache_read'), 0),
+    coalesce(json_extract(NEW.tokens, '$.cache_write'), 0)
+      - coalesce(json_extract(OLD.tokens, '$.cache_write'), 0));
+END;
+CREATE TRIGGER IF NOT EXISTS step_tokens_cleared AFTER UPDATE OF tokens ON tasks
+  WHEN NEW.tokens IS NULL AND OLD.tokens IS NOT NULL
+BEGIN
+  DELETE FROM step_tokens WHERE task = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS step_tokens_settled AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IN ('done', 'failed', 'dropped')
+BEGIN
+  DELETE FROM step_tokens WHERE task = NEW.id;
+END;
+INSERT INTO step_tokens (task, time, input, output, cache_read, cache_write)
+  SELECT id, coalesce(entered, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    coalesce(json_extract(tokens, '$.input'), 0), coalesce(json_extract(tokens, '$.output'), 0),
+    coalesce(json_extract(tokens, '$.cache_read'), 0), coalesce(json_extract(tokens, '$.cache_write'), 0)
+  FROM tasks WHERE tokens IS NOT NULL AND state NOT IN ('done', 'failed', 'dropped')
+    AND NOT EXISTS (SELECT 1 FROM step_tokens WHERE step_tokens.task = tasks.id);
+PRAGMA user_version = 214;
+";
+
 // The lines each merged pull request added and deleted, as the sweep counted them in Priory's clone,
 // without its generated files. Null lines mark a merge whose commit the clone lacked when `tried`.
-pub(super) const SCHEMA_214: &str = "CREATE TABLE IF NOT EXISTS merge_lines (
+pub(super) const SCHEMA_215: &str = "CREATE TABLE IF NOT EXISTS merge_lines (
   pull_request TEXT PRIMARY KEY,
   added        INTEGER,
   deleted      INTEGER,
   generated    INTEGER,
   tried        TEXT NOT NULL
 );
-PRAGMA user_version = 214;
+PRAGMA user_version = 215;
 ";
