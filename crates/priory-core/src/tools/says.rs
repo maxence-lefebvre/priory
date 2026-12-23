@@ -223,7 +223,7 @@ pub(super) fn pull_state_sql(resource: &str) -> String {
 
 /// Whether the newest event that says so read the pull request `resource` `open`, `closed` or
 /// `merged`, if one did. A merge stands whatever came after it.
-fn pull_state(tx: &Connection, resource: &str) -> rusqlite::Result<Option<String>> {
+pub(super) fn pull_state(tx: &Connection, resource: &str) -> rusqlite::Result<Option<String>> {
     tx.query_row(&pull_state_sql("?1"), params![resource, CLOSED], |row| {
         row.get(0)
     })

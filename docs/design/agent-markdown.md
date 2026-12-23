@@ -1,0 +1,253 @@
+# Markdown for everything an agent writes
+
+Agents write markdown. The web view renders a small part of it in some places, shows raw `**`
+and `##` in others, and shows plain text in the rest. A plan ask shows its plan as numbered raw
+lines. This note plans one renderer for all agent text, with GFM and a few named blocks, Mermaid
+charts and coloured `diff` fences as its plugins, and comments that still anchor to plan lines.
+It builds nothing.
+
+Status: designed. No slice is on `main`.
+
+## What exists
+
+- `crates/priory-core/web/markdown.js` parses a subset in 102 lines: paragraphs, headings, flat
+  lists, check lists, bold, inline code, fences, links and images. Tables, nested lists, italics,
+  quotes and strikethrough show as raw text. `Markdown` in `components/Text.jsx` writes its HTML
+  string with the view's one `dangerouslySetInnerHTML`.
+- An open plan ask does not use it. `CommentedPart` in `components/PlanComments.jsx` shows each
+  plan file as numbered raw lines, and a comment anchors to a line range
+  ([plan-comments.md](plan-comments.md)).
+- The page's policy, `WEB_HEADERS` in `crates/priory-core/src/serve.rs`, has
+  `script-src 'self'; style-src 'self'; img-src 'self' blob:` and no `'unsafe-eval'`.
+- `dist/app.js` is 805,951 bytes. `build.mjs` caps it at 806,912 bytes, so 961 bytes are left.
+
+## Where agent text shows
+
+| Place | Today | Change |
+| ----- | ----- | ------ |
+| An open plan ask's plan (`CommentedPart`) | numbered raw lines | rendered blocks, each with its first line's number; "Source lines" shows the raw lines |
+| An ask's text and body (`Asks.jsx`) | `markdown.js` subset | full renderer |
+| The task page: brief, groom result, plan, story parts (`TaskSections.jsx`) | `markdown.js` subset | full renderer |
+| An issue's description (`TaskSections.jsx`) | `markdown.js` subset | full renderer; GitHub and Linear write GFM |
+| A note's body, from `notify` (`Desk.jsx`) | paragraphs as plain text | full renderer |
+| An abbot's message (`Abbot.jsx`) | plain text | full renderer |
+| A person's own message to an abbot (`Abbot.jsx`) | plain text | full renderer, so it reads as the abbot will read it |
+| A report thread's comments (`Reports.jsx`) | plain text | full renderer |
+| A plan comment and its reply (`PlanComments.jsx`) | plain text | full renderer |
+| A memory candidate's text (`Memories.jsx`) | plain text | full renderer; a memory file is markdown |
+| A journal entry whose body is a string (`Journals.jsx`) | `pre` | full renderer, with "Source" to see the stored text |
+| A report row (`Reports.jsx`) | `markdown.js` subset | inline marks only: bold, italics, code, links |
+| A pick's note, an acceptance criterion | plain text with autolinks | inline marks only |
+
+These stay plain text, with the factory's autolinks where they have them today:
+
+- **One-line rows**: Desk and list rows, a task's reason and tldr, an ask's heading, a batch's
+  reasons, the first line of each result in Steps, and every title. A row is one line, so a block
+  would break it, and a title is also the document title.
+- **The terminal**: it shows a screen of characters, not a document.
+- **Inbox events and the trace**: webhook payloads and timings, shown as data.
+- **A journal entry whose body is an object**: it stays a `pre` of its JSON.
+- **Runbooks** hold no prose an agent writes: their steps are titles and pull request names.
+
+`Markdown` stays the one component that renders agent markdown, with an `inline` mode for rows,
+so every place above changes by swapping a text child for `Markdown`.
+
+## The parser
+
+Every number comes from the probe scripts in the mockups folder, run on 2026-12-23 with esbuild
+0.28.2 and `--minify`, React left out because `app.js` already holds it. One corpus tested each
+feature: a table, a check list, a nested list, a fence, an `<img onerror>` and a `<script>` line,
+and a `javascript:` link.
+
+| Option | License, last release | Added, min / gzip | Tables, check lists, nested lists | Raw HTML | `javascript:` link | Source lines per block |
+| ------ | --------------------- | ----------------- | --------------------------------- | -------- | ------------------ | ---------------------- |
+| Grow `markdown.js` | ours | 3.8 / 1.8 KiB today | no, only when every item is one, no | escaped | text | to write |
+| `markdown-it` 15.2.1 with `markdown-it-task-lists` 2.1.1 | MIT 2026-12-23, ISC 2018-03-06 | 104.1 / 42.2 KiB | yes, yes, yes | escaped with `html: false` | dropped | `map` on blocks, list items and rows |
+| `micromark` 4.0.3 with `micromark-extension-gfm` 3.0.0 | MIT 2026-09-26, MIT 2023-06-26 | 73.2 / 21.0 KiB | yes, yes, yes | escaped | dropped | none: it writes HTML |
+| `marked` 18.4.4 | MIT 2026-12-22 | 64.2 / 20.5 KiB | yes, yes, yes | **passed through** | **kept** | none |
+| `react-markdown` 10.1.0 with `remark-gfm` 4.0.1 | MIT 2025-03-07, MIT 2025-02-10 | 162.9 / 49.6 KiB | yes, yes, yes | escaped | dropped | `node.position` in each component |
+| `mdast-util-from-markdown` 2.1.0 with GFM and directives, rendered by our own component | MIT | 97.0 / 27.6 KiB | yes, yes, yes | shown as text | shown as text | `position` on every node |
+
+None of them uses `eval` or `new Function`. `marked` needs a sanitizer to be safe, so it is out.
+
+Recommendation: **`mdast-util-from-markdown` with `mdast-util-gfm`, `micromark-extension-gfm`,
+`micromark-extension-directive` and `mdast-util-directive`, rendered to React elements by one
+component of our own, `Md.jsx`, of about 150 lines.**
+
+- It is the parser under remark and `react-markdown`, without the HTML tree in between. Every
+  node carries its source lines, which comments need.
+- Our component writes React elements, never an HTML string, so the view's one
+  `dangerouslySetInnerHTML` goes away. A link that is not `https:` and any raw HTML show as text,
+  as DESIGN.md asks today. Text nodes still pass through `Linked`, so factory autolinks keep
+  working.
+- `react-markdown` is the same parser with a larger pipeline: 22 KiB more gzip for one feature,
+  remark plugins, which this view does not need. It is the fallback if a person wants them.
+- `markdown-it` is fresh and complete, but it writes HTML strings, so the view would keep
+  `dangerouslySetInnerHTML`. Its task-list plugin has had no release since 2018.
+- Growing `markdown.js` means writing tables, nested lists, emphasis rules and line positions by
+  hand. That is a second CommonMark parser to keep correct.
+- The five direct packages bring 48 in all, every one MIT. The largest is
+  `micromark-core-commonmark` at 27 KiB. `decode-named-character-reference` decodes an entity
+  name through a detached element's `innerHTML` in its browser build. It reads only names of
+  letters and digits, and no violation came from it.
+
+Two rules come with directives. `10:30` and `key:value` parse as text directives, so a text or
+leaf directive always renders as its own source text. Tests cover both. Only container
+directives (`:::name`) are blocks.
+
+A demo plan of 53 lines parses in 3.9 ms on a desktop, and a 64 KB plan, the size a part is cut
+at, in 138 ms. The prototype caches the tree per text, so a refresh does not parse again.
+
+### What loads when
+
+The prototype bundle with the renderer is 914,474 bytes, 108.5 KB more than today, 30.6 KiB more
+gzip. The old `markdown.js` leaves the bundle with it.
+
+- **The parser and `Md.jsx` go in `app.js`.** Agent text is on the first screen of the Desk, an
+  ask and a task. Loading it later would draw raw text and then jump. Slice 1 raises `BUDGET`
+  from 788 KiB to 900 KiB, with a comment, as earlier budget raises did.
+- **Mermaid loads only on a page with a chart**, as `dist/chart.js`: 765.6 KiB, 279.2 KiB gzip.
+  The page imports it the first time it shows a `mermaid` fence, and shows the fence as code
+  until then.
+- **`diff` fences and named blocks** cost no package: they are cases in `Md.jsx`.
+
+## MDX
+
+MDX compiles a document to JavaScript that the page runs. Measured: `@mdx-js/mdx` 3.1.1 adds
+443.1 KiB, 131.2 KiB gzip. Under the real policy, `evaluate` threw `EvalError` and the page
+reported a `script-src eval` violation. Allowing it would need `'unsafe-eval'` for every page.
+Compiling on the daemon and serving the result as a `'self'` script would run agent code with the
+person's token. Agent text is untrusted, so MDX is rejected.
+
+What a person loses is components with props, expressions and imports in agent text. A fixed set
+of named blocks gives the parts a plan needs, in plain markdown that GitHub shows as text:
+
+| Block | Markdown | Renders as |
+| ----- | -------- | ---------- |
+| A callout | `:::callout{kind=risk}` ... `:::` | a box with an icon and "Risk"; `kind` is `note`, `risk` or `decision` |
+| A collapsible part | `:::details[Why not an offset]` ... `:::` | a `details` row, closed |
+| A before and an after | `:::before` ... `:::` then `:::after` ... `:::` | two labelled boxes, stacked on a phone, side by side from 900 px |
+| A chart | a `mermaid` fence | the chart, below |
+| An outline | a `diff` fence | coloured lines, below |
+
+A name the view does not know shows its source as code. A new block is a case in `Md.jsx` and a
+line in DESIGN.md, reviewed like any component.
+
+## A rendered plan, with comments on its lines
+
+The open ask renders the plan with the same component, and comments still anchor to source lines,
+so the daemon, `lineAnchor` and the quote check stay as they are.
+
+- **Blocks.** Each top-level block is a row: a heading, a paragraph, a fence, a callout. A list
+  shows one row per item, nested items inside it. A table is one row, with a number at the start
+  of each of its rows. Each row shows its first source line as a number to tap.
+- **Selecting.** A tap on a number selects its block's lines, from its first to its last. A tap on
+  another number extends the selection to cover both, and a tap inside the selection clears it.
+  A table row's number selects only that row's line, so a person comments on one row.
+- **Where a comment shows.** Under the row that holds the comment's last line, as today. A line
+  between blocks, such as a blank one, belongs to the row above it.
+- **Source lines.** A toggle beside the note shows the numbered raw lines, as today, for a comment
+  on one line of a long block, such as one node of a chart.
+
+The mockups show a comment on a table row selecting line 38 only.
+
+## Charts
+
+The first round of this note measured the renderers. Its numbers still hold:
+
+| Option | License, last release | Size, min / gzip | Violations under the policy |
+| ------ | --------------------- | ---------------- | --------------------------- |
+| `@mermaid-js/mermaid-base` with `diagram-flowchart` and `diagram-sequence` 13.0.0, one file | MIT, 2026-12-16 | 765.6 / 279.2 KiB | 0 as an image, 1 per chart in the DOM |
+| The same, split | MIT, 2026-12-16 | 536.0 / 200.7 KiB, 20 files | 0 as an image |
+| `mermaid` 13.0.0 with every diagram, split | MIT, 2026-12-16 | 547.4 / 214.7 KiB for a flowchart and a sequence | 0 as an image |
+| `@mermaid-js/tiny` 12.4.1 | MIT, 2026-12-01 | 2,995.7 / 817.2 KiB | 20 or more even as an image |
+| `beautiful-mermaid` 1.1.3 | MIT, 2026-02-26 | 1,593.6 / 482.5 KiB | 0 as an image, 2 per chart in the DOM |
+| `mermaid-rs-renderer` 0.3.1 on the daemon | MIT, 2026-07-06 | 0 in the page; 34 crates | not measured |
+
+With the CPU slowed four times at 390 px, the recommended file loads in 422 ms and draws a
+flowchart in 451 ms and a sequence in 91 ms.
+
+- **Drawn as an image.** `chart.js` renders the SVG string with `securityLevel: "strict"` and
+  `htmlLabels: false`, and shows it as `<img src="blob:...">`. An SVG image runs no script and
+  loads nothing, and the page's `style-src` does not reach its own styles. Inserting the SVG into
+  the page breaks `style-src-attr` once per chart.
+- **Limits.** `maxTextSize: 20000` and `maxEdges: 500` refused oversized charts in under 10 ms. A
+  3 s timer races the load and the render. A timer cannot stop a layout once it starts, so the
+  limits bound it first.
+- **Theme.** Colours are the theme's tokens, resolved to `rgb()` through a probe element. The
+  chart uses the platform's sans, because an image cannot load the page's fonts.
+- **Failure.** A chart that does not parse, is over a limit or times out stays as code, under one
+  note in `--warn-text` that names the plan line, such as "This chart did not draw: line 19 does
+  not parse." A chart never feeds `planUnread`, so approving is never blocked by one.
+- **Reading.** The chart fits its box. Its `alt` is its `accTitle` when it has one, else its kind
+  and size. "Source" shows its text, and "Open large" opens a modal `dialog` with zoom, scroll to
+  pan, Close and `Esc`.
+- **On a phone.** A `flowchart TD` keeps its text readable at 390 px. A Before group above an
+  After group, joined by `before ~~~ after`, stacks them. The mockups show this plan at 390 px.
+
+## The outline
+
+A `diff` fence colours each line by its first character: `+` added in `--ok-text` on `--tile-ok`
+at 16 %, `-` removed in `--danger-text` on `--tile-danger` at 14 %, and `!` changed in
+`--warn-text` on `--tile-warn` at 16 %. The mark stays as text, and a visually hidden "Added: ",
+"Removed: " or "Changed: " starts each marked line, so the meaning never rests on colour. One
+fence covers a data shape, a file tree and a call tree. `web:check`'s contrast check gains the
+three pairs.
+
+## What agents are told
+
+These lines go in the prompt of the step that writes a plan, in a factory's workflow file, such as
+the `groom` step of `examples/groom/workflows/groom.toml`:
+
+> Write the plan in GitHub markdown: headings, short lists, and a table when you compare things.
+> When the plan changes how parts call each other or how data moves, add one chart in a `mermaid`
+> fence. Use a `flowchart TD` with a Before group above an After group for a changed flow, or a
+> `sequenceDiagram` for calls between parts. For a changed data shape or file tree, add a `diff`
+> fence with `+` added, `-` removed and `!` changed lines. Use at most two of these, and none for
+> a change to one file or under about 50 lines. Keep a chart under 15 nodes, with labels of a few
+> words, and start it with an `accTitle:` line. Put a risk in a `:::callout{kind=risk}` block.
+
+They are 665 bytes, about 165 tokens, paid once per plan run. The writing guide
+([writing.md](../daemon/writing.md)) is the wrong place: the daemon appends it to every run of
+every agent, and most runs write no plan. A shorter line can go in the guide once slice 3 ships:
+"Your text renders as GitHub markdown everywhere a person reads it."
+
+## Later slices
+
+Each slice ships alone, and each makes something a person sees better.
+
+1. **One renderer.** Not built. The five parser packages, `md.js`, `Md.jsx`, `Markdown` on it with
+   its `inline` mode, the budget raise, `markdown.js` and its `dangerouslySetInnerHTML` removed,
+   and its tests ported, the directive rules included. Every place that renders markdown today
+   gains tables, nested lists, emphasis, quotes and strikethrough. It needs the packages approved.
+   About 450 lines.
+2. **A rendered plan ask.** Not built. `CommentedPart` on blocks, the table row numbers, the
+   "Source lines" toggle, and their tests. About 350 lines.
+3. **Every other place.** Not built. Notes, abbot messages, report threads, plan comments, memory
+   candidates and string journal bodies on `Markdown`; report rows, criteria and pick notes on
+   its `inline` mode. About 250 lines.
+4. **Named blocks and the outline.** Not built. Callout, details, before and after, the `diff`
+   colours, the contrast pairs and the DESIGN.md Markdown rules. About 250 lines.
+5. **Charts.** Not built. The Mermaid packages, `dist/chart.js` with its budget and `asset!` line,
+   the image, limits, timer, theme and note. It needs those packages approved. About 450 lines.
+6. **Open large.** Not built. The dialog, zoom, focus and `Esc`. About 200 lines.
+7. **What agents are told.** Not built. The prompt lines in the starters' plan steps, the line in
+   the writing guide, and an eval case in `examples/writing.eval.toml`. About 80 lines.
+
+## Open questions
+
+1. **Are the parser packages approved?** `mdast-util-from-markdown` 2.1.0 (2026-10-03),
+   `mdast-util-gfm` 3.1.0 (2025-02-10), `micromark-extension-gfm` 3.0.0 (2023-06-26),
+   `micromark-extension-directive` 4.0.0 (2025-02-27) and `mdast-util-directive` 3.2.1
+   (2026-11-20), all MIT, 48 packages in all, 97.0 KiB minified and 27.6 KiB gzip.
+   Approved by a person on 2026-12-23 for slice 1.
+2. **May `app.js` grow by about 110 KiB?** Approved by a person on 2026-12-23: to 900 KiB, since
+   the text of every page needs the parser on its first draw.
+3. **Are the Mermaid packages approved?** `@mermaid-js/mermaid-base`, `core`, `shared`,
+   `diagram-flowchart` and `diagram-sequence` 13.0.0, all MIT, 2026-12-16, loaded only with a
+   chart. Approved by a person on 2026-12-23 for slice 5.
+4. **One chart file or split?** Split saves 79 KiB gzip but adds 20 files of changing names to
+   `serve.rs`. Recommendation: one file until a phone shows the first chart is slow.
+5. **Charts and blocks in the GitHub extension.** Its `img-src 'self'` has no `blob:`.
+   Recommendation: render markdown there with slice 1's component, and charts only once a person
+   asks.

@@ -17,7 +17,7 @@ priory-factory.workspace = true
 priory-intake.workspace = true
 priory-runtime.workspace = true
 regex.workspace = true
-rusqlite.workspace = true
+rusqlite = { workspace = true, features = ["trace"] }
 rustls.workspace = true
 schemars.workspace = true
 serde.workspace = true
@@ -34,4 +34,3 @@ model = ["dep:candle-core", "dep:candle-nn", "dep:candle-transformers", "dep:tok
 
 [dev-dependencies]
 proptest.workspace = true
-rusqlite = { workspace = true, features = ["trace"] }

@@ -8,7 +8,7 @@ use jiff::tz::TimeZone;
 use priory_factory::abbots::LABEL;
 use priory_factory::abbots::caps::Amount;
 use priory_factory::factory::Factory;
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -36,46 +36,58 @@ pub(crate) fn tick(
     now: Timestamp,
 ) -> rusqlite::Result<()> {
     if factory.abbots.is_empty() {
-        db.execute("DELETE FROM abbot_notices", [])?;
+        crate::state::delete_any(db, "abbot_notices", &[])?;
         return Ok(());
     }
     let plan = Plan::of(factory);
     sample(db, factory, &plan.book, home, now)?;
     let at = stamp(now);
-    db.execute(
-        "DELETE FROM abbot_breakers WHERE until <= ?1 OR resumed_until <= ?1",
-        [&at],
+    crate::state::delete_any(
+        db,
+        "abbot_breakers WHERE until <= ?1 OR resumed_until <= ?1",
+        &[&at],
     )?;
     let ledger = Ledger::read(db, &plan, now)?;
-    // A read that turns into a write fails at once while another connection writes.
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    ask_again(&tx)?;
-    tx.execute("DELETE FROM abbot_notices", [])?;
-    for (id, standing) in &ledger.abbots {
-        if standing.unpriced(ledger.rate) {
-            tx.execute(
-                "INSERT INTO abbot_notices (abbot, line) VALUES (?1, ?2)",
-                params![id, format!("abbot {id}: {UNPRICED}")],
+    let notices: Vec<(String, String)> = ledger
+        .abbots
+        .iter()
+        .filter(|(_, standing)| standing.unpriced(ledger.rate))
+        .map(|(id, _)| (id.to_string(), format!("abbot {id}: {UNPRICED}")))
+        .collect();
+    // Read first, so a pass with nothing to change takes no write lock.
+    crate::state::read_first(db, |tx| {
+        ask_again(tx)?;
+        let kept: Vec<(String, String)> = tx
+            .prepare("SELECT abbot, line FROM abbot_notices ORDER BY rowid")?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        if kept != notices {
+            tx.execute("DELETE FROM abbot_notices", [])?;
+            for (id, line) in &notices {
+                tx.execute(
+                    "INSERT INTO abbot_notices (abbot, line) VALUES (?1, ?2)",
+                    params![id, line],
+                )?;
+            }
+        }
+        for (id, standing) in &ledger.abbots {
+            let Some(burn) = Standing::dollars(standing.burn, ledger.rate) else {
+                continue;
+            };
+            if standing.hour < burn {
+                continue;
+            }
+            let known: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM abbot_breakers WHERE abbot = ?1)",
+                [id],
+                |row| row.get(0),
             )?;
+            if !known {
+                trip(tx, &plan, id, standing, (burn, ledger.rate), now)?;
+            }
         }
-    }
-    for (id, standing) in &ledger.abbots {
-        let Some(burn) = Standing::dollars(standing.burn, ledger.rate) else {
-            continue;
-        };
-        if standing.hour < burn {
-            continue;
-        }
-        let known: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM abbot_breakers WHERE abbot = ?1)",
-            [id],
-            |row| row.get(0),
-        )?;
-        if !known {
-            trip(&tx, &plan, id, standing, (burn, ledger.rate), now)?;
-        }
-    }
-    tx.commit()
+        Ok(())
+    })
 }
 
 /// Opens the breaker of the abbot `id`, which spent past `burn` in the last hour, and puts its one
