@@ -23,6 +23,10 @@ reply was lost goes again with the same call id, so the daemon applies it once. 
 then, the call fails. Once connected, the server waits up to 40 seconds for the reply, past the
 embedder's 30 second timeout. A hook spools its signal instead ([signals.md](signals.md)).
 
+The server must never exit on its own. Claude Code and Codex start a run's servers once, at the
+session's start, and may not start one again if it exits mid-session. For the same reason, a fix
+inside the server reaches only sessions that start after the fix ships.
+
 ## The outside server
 
 `priory mcp --outside` is the MCP server of a session Priory did not start, such as a person's own

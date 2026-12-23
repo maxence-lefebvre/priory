@@ -472,7 +472,7 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   fails on an asleep task and names the command that wakes it. On a kept run, it attaches only with
   `--read-only`, and wakes nothing. Only a person runs it without `--read-only`: the guard refuses
   it in a run's shell, and the daemon records no attach from a run's process. See
-  [sessions.md](../daemon/sessions.md#attaching-to-a-run) and [sessions.md](../daemon/sessions.md#kept-runs).
+  [Attaching to a run](../daemon/sessions.md#attaching-to-a-run) and [Kept runs](../daemon/sessions.md#kept-runs).
 - `priory attach TASK --read-only --follow [--print]`: attaches read-only to each of the task's runs
   in turn, and prints what the task waits on between them. It exits 0 when the task ends or when
   you detach. It needs `--read-only`, and takes no `--run`. See

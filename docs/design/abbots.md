@@ -29,7 +29,8 @@ abbot. What is not built yet:
   then shares context, and the next burst starts fresh with the journal.
 - **Quiet hours.** An abbot's lane takes a `when`, as any lane does. A trigger whose band is
   `blocker` still wakes it at night. Every other wake waits for the lane's window, and costs nothing
-  while it waits.
+  while it waits. Today a lane's `when` only chooses which `max_running` cap holds, and each cap is
+  at least 1 ([lanes.md](../reference/lanes.md)), so it cannot silence an abbot yet.
 
 ### What it may do
 

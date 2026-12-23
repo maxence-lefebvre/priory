@@ -43,7 +43,8 @@ The person decided to make the web view a full React single-page app, with TanSt
 beside React Query.
 
 - `@tanstack/react-router` owns every address, with its routes in code, no plugin and no code
-  splitting, so the server still serves one bundle. This reverses the note's first rejection of a router.
+  splitting, so the server still serves one bundle. This reverses the first plan's rejection of a
+  router, made since `pages.js` and the History API already routed.
 - oxlint runs inside `web:check`, where a warning fails. No workflow file changes.
 - The budget is 720 KB while legacy and React pages coexist. The last port lowers it.
 - A page reads only the listings it shows. A refresh used to read all of them on every page.
@@ -63,3 +64,17 @@ The port ended. No legacy slot remains, and every page, sheet and pane is a Reac
 We rejected a `build.rs` that runs pnpm, since every `cargo build`, clippy run and `cargo install`
 would then need Node, and the flake would need a pnpm dependency hash. We rejected a release-time
 build, since a `cargo build` from a checkout would then embed no app.
+
+We also rejected these tools:
+
+- Vite: `cargo` embeds the assets and the server proxies no dev server, and it pulls rolldown,
+  lightningcss and postcss.
+- TypeScript: it would widen the port. It is a separate decision, and esbuild strips types if it comes.
+- Vitest with jsdom: `node:test` covers the view models and the query layer, `renderToStaticMarkup`
+  the markup, and browser checks against the demo the interactions.
+- ESLint: the person chose oxlint.
+- Preact: it is smaller, but the person asked for React.
+- TanStack Router's scroll restoration: it carried an element's scroll to the next page, so an
+  unread ask opened past its question. `useKeptScroll` and `useScroll` keep scroll instead.
+- WXT for the GitHub extension: esbuild and a hand-kept manifest suffice. WXT is worth it only if
+  the extension targets Firefox or Safari too.

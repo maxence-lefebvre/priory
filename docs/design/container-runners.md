@@ -51,7 +51,7 @@ Measured on one server on 2026-12-22, a Priory factory's caches were 836 MB of C
   `kind = "podman"`, not built. Its section lists the open problems: an image per repository, the
   kill path, the same-path rule and cgroup placement outside `priory-agents.slice`.
 - **Named secrets** live in the daemon's environment, such as `~/.config/priory/env`, and reach a
-  run only by name ([agent-credentials.md](../daemon/secrets.md#a-declared-secret)).
+  run only by name ([secrets.md](../daemon/secrets.md#a-declared-secret)).
 - **Moving a task.** A task given to another runner starts over from its request
   ([runners.md](../daemon/runners.md#giving-a-task-to-another-runner)).
   [task-handoff.md](task-handoff.md) designs a move at the current step, and a proposed note,
@@ -106,7 +106,7 @@ file, and it reads the log as any second machine does.
    ([D/howto/instances_access_files/](https://linuxcontainers.org/incus/docs/main/howto/instances_access_files/)).
    The image holds no secret. The daemon resolves the agents' named secrets from that file's
    variables at run time, as on any runner
-   ([agent-credentials.md](../daemon/secrets.md#how-the-value-reaches-the-run)). No disk device
+   ([secrets.md](../daemon/secrets.md#how-the-value-reaches-the-run)). No disk device
    binds the host person's home, so the runner never holds the host's `~/.ssh` or `gh` login.
 4. **The log connection.** A container has its own network namespace and loopback (*unread*), so
    the second-machine guide's reverse tunnel to `127.0.0.1` lands in the container, not on the

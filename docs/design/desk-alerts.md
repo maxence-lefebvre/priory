@@ -1,6 +1,6 @@
 # Desk alerts
 
-This page explains how the desk ranks, show, repeat and acknowledge what needs a person, with
+This page explains how the desk ranks, shows, repeats and acknowledges what needs a person, with
 a model borrowed from bridge alert management on ships. A ship's bridge has the same problem as the
 desk: many systems raise conditions, and one tired person must see the urgent one first and still
 trust that nothing else was lost. It holds the model, the slices that build it, and the open questions

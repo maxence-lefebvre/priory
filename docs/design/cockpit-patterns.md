@@ -12,8 +12,9 @@ Status: partly built. Slice 1 is built: the read-only Runbooks page and `GET /ap
 ([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)). Slice
 10 is built: the `g n` chord ([DESIGN.md](../../DESIGN.md#accessibility)). Slices 11 and 12 are
 built: the options of an ask on the Desk's next card and on the task page's open asks
-([DESIGN.md, Desk](../../DESIGN.md#desk)). Slice 13 is built: the desk listing's `since_tasks`
-([serve.md](../reference/serve.md#desk)). Slice 18 is built: `GET /api/usage`, which the rail
+([DESIGN.md, Desk](../../DESIGN.md#desk)). Slice 13, the desk listing's `since_tasks`, was built,
+then removed with the desk's Since you looked section, so change 4 and slice 14 are dropped. Slice
+18 is built: `GET /api/usage`, which the rail
 meters will read ([serve.md](../reference/serve.md#usage)). Slice 22 is built: the Say box lists
 the queued prompts ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)). The other slices
 are not built.
@@ -32,7 +33,7 @@ project, fewer taps to an answer, and a faster read after time away.
 | 1 | Runbooks, new; Desk | One runbook per batch: its PR stacks, operational steps and gates in order, proposed by the planning agent and edited by a person, with Run, Done and a reminder when a step is ready. | A new Runbooks panel; Desk | 9 |
 | 2 | Desk, task page | The next thing card, and each open ask's row on the task page, show the ask's options. Each arms first and sends on a second tap. | Desk; Task detail | 2 |
 | 3 | Every page, wide | The `g n` chord opens the ask that ranks first. | Accessibility | 1 |
-| 4 | Desk | Since you looked opens each task's group with what it did, its state and what it waits for, and folds its events. | Desk | 2 |
+| 4 | Desk | Dropped: Since you looked, the section this change built on, is removed from the desk. | Desk | 2 |
 | 5 | Every page, wide | A Needs you column of open asks, answered in place, beside any page. | Frame on a wide screen | 1 |
 | 6 | Every page, wide | A palette, `Ctrl+P`, that finds a task, an open ask, a runbook, a panel or an action. | Accessibility | 2 |
 | 7 | Rail, More | Plan usage meters: per account and window, the reading against the factory's cap and the pace, with when it resets and how fresh it is. | Frame on a wide screen; Costs panel | 4 |
@@ -339,8 +340,10 @@ reviews the boards. Smallest first within each change; change 1 first.
 11. Built. Desk, change 2: the next card's options ([DESIGN.md, Desk](../../DESIGN.md#desk)).
 12. Built. Task page, change 2: the same options on each open ask's row
     ([DESIGN.md, Task detail](../../DESIGN.md#task-detail-and-workflow-grid)).
-13. Built. Desk, change 4: `since_tasks` on the desk listing ([serve.md](../reference/serve.md#desk)).
-14. Not built. Desk, change 4: the group head and the folded events in Since you looked.
+13. Removed. Desk, change 4: `since_tasks` on the desk listing was built, then removed with Since
+    you looked.
+14. Dropped. Desk, change 4: the group head and the folded events in Since you looked, a section
+    the desk no longer has.
 15. Not built. Frame, change 5: the Needs you column on wide screens.
 16. Not built. Keyboard, change 6: the palette over tasks, asks, runbooks and panels, on `Ctrl+P`.
 17. Not built. Keyboard, change 6: Add and the confirming actions in the palette, once open question 6 is

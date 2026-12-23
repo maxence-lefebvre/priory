@@ -199,7 +199,9 @@ pull request.
 ## 2. Slate, a sixth theme
 
 Built: [DESIGN.md](../../DESIGN.md#themes) describes Slate, `design/tokens/themes.css` holds its
-tokens, and `web:check` checks every theme's contrast pairs.
+tokens, and `web:check` checks every theme's contrast pairs. Slate uses system fonts, which differ
+by platform, and a server with no sans face falls back to a monospace one. So Slate's screenshots
+need a sans fontconfig, as the prototype's did.
 
 ## 3. Overlays
 

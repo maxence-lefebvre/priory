@@ -300,3 +300,5 @@ label and add it again.
 - **How many cases.** Under 6 untied cases there is no verdict, and 3 runs resolve a case's share
   only to thirds. Capture at least 12 cases per workflow, mixed between tasks that merged clean and
   tasks sent back, and spend budget on cases before runs.
+- **The merged diff.** A case's `merged.patch`, the diff that really merged, is designed for scorers
+  that need it, but `priory bench capture` does not write it yet.
