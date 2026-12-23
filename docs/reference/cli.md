@@ -72,7 +72,9 @@ does and the page that describes it.
   [schedule.md](../intake/schedule.md#next-firing).
 - `priory cloud setup-script [DIR] [--agent NAME]`: prints a bash script for a Claude cloud
   environment's setup script. It writes the factory's instructions and skills, the kit's first,
-  under `~/.claude`, then runs each `[repos]` `cloud_setup` script. `--agent` keeps the skills that
+  under `~/.claude`, then runs each `[repos]` `cloud_setup` script. With `[cloud] gateway = true`,
+  it also merges the gateway's `priory` server into `~/.claude.json` and `mcp__priory` into
+  `permissions.allow` of `~/.claude/settings.json`, with `python3`. `--agent` keeps the skills that
   agent gets. It refuses a script over 64 KB. See [cloud.md](../daemon/cloud.md#instructions-and-skills).
 - `priory log intake-role ROLE`: prints the SQL that creates the intake's Postgres role, `ROLE`,
   on a Postgres log. Pipe it into `psql` as the tables' owner, connected to the log's database

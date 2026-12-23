@@ -24,8 +24,9 @@ work as for one task, and one budget covers every task. Each row names its `task
 The command grades only the runs a scorer has not graded yet, so running it again calls no model
 whose verdict stands. A verdict of `error` grades nothing: a judge without `--budget` or
 calibration, a judge over the budget, and a model call that failed are all tried again on the next
-run. An error that does not depend on a model, such as `the result names no commit`, is recorded
-again on each run.
+run. An error that does not depend on a model, such as `no start commit`, is recorded again on each
+run. So a run that an older Priory recorded as `error: the result names no commit` is graded again,
+and records `not applicable` then.
 
 The first run on a trigger can call a model once per ended task. `--limit N` stops the command
 after `N` tasks that called a model, 10 by default, and it also stops once the judges spent the
@@ -51,8 +52,14 @@ symbolic link, answers `error` and never runs.
 
 The scorer runs in its own process group, with a cleared environment that keeps `PATH` and `HOME`
 and adds the variables [scorers.md](../reference/scorers.md#kinds) lists. Past its `timeout`,
-Priory kills the group and the scorer answers `error: timed out after <n>s`. Exit 0 passes and exit
-1 fails, with the last line of the output as the reason. Any other exit is an error.
+Priory kills the group and the scorer answers `error: timed out after <n>s`. Exit 0 passes, exit 1
+fails and exit 3 answers `not applicable`, with the last line of the output as the reason. Any other
+exit is an error. In a [gate](#gates), exit 3 is an error too, so a scorer that exits 3 refuses the
+result.
+
+A `diff` scorer of any kind answers `not applicable: the result names no commit` for a result with
+no `commit`, such as a review's or a spec's, since it has no change to grade. In a gate it answers
+`error` instead, so a gate on a `diff` scorer still refuses a result with no commit.
 
 ## Judges
 
@@ -64,8 +71,8 @@ cases, or changing the model, makes the judge not calibrated again.
 
 ### The call
 
-A judge on `diff` fails a run with no result, and answers `error` for a result with no commit or a
-task with no start commit, before it calls the model. It reads the diff from the start commit to
+A judge on `diff` fails a run with no result, answers `not applicable` for a result with no commit,
+and `error` for a task with no start commit, before it calls the model. It reads the diff from the start commit to
 the result's commit in Priory's clone, and the task's request from the inbox. A diff over 100,000
 bytes is `error` with no call: a judge that read only part of a diff could pass what it never saw.
 A judge on `result` reads the request and the result alone, so it needs no commit. A plan's critic
@@ -134,7 +141,7 @@ step's [`budget`](health.md#budget).
 
 | Scorer answers | In a gate |
 | -------------- | --------- |
-| `pass` or `not applicable` | Lets the result through |
+| `pass` or `not applicable` | Lets the result through. A `diff` scorer answers `error` for a result with no commit, and a `command` scorer's exit 3 is `error` |
 | `fail` or `error` | Refuses it: a scorer that cannot grade the change cannot let it through |
 | The grading crashed | Refuses it, recorded as scorer `gate` with `error: the gate's grading crashed` |
 | A judge that is not calibrated | Holds the result on an ask, unless another scorer refuses it |
@@ -295,7 +302,7 @@ no: "Does this change do what the request asked?". A judge's call costs a few ce
 decision model's a thousandth of that. Priory runs the scorer's `run` as it runs an intent scorer's,
 with a cleared environment that keeps `PATH`, `HOME` and the variable `key_env` names. The state it
 sends holds the request, the result and, on `diff`, the diff, which the scorer reads as a judge
-does: a run with no result fails, and a result with no commit is `error`, before any call.
+does: a run with no result fails, and a result with no commit is `not applicable`, before any call.
 
 The request, the result and the diff are untrusted, as they are for a judge. The state holds them
 under `untrusted`, beside a `note` that says a person or the agent under review wrote them, and
