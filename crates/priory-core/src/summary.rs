@@ -18,9 +18,10 @@ pub(crate) fn model(factory: &Factory) -> Option<&str> {
 /// The tasks that have no TL;DR and were never summarized, oldest first, with their request's title
 /// and text: at most `room` of them.
 pub(crate) fn due(db: &Connection, room: usize) -> rusqlite::Result<Vec<(i64, String, String)>> {
+    // NOT IN reads `summaries` once; a correlated NOT EXISTS scanned it once per task.
     let mut statement = db.prepare(
         "SELECT task, title, request FROM task_text JOIN tasks ON tasks.id = task_text.task
-         WHERE tasks.tldr IS NULL AND NOT EXISTS (SELECT 1 FROM summaries WHERE summaries.task = tasks.id)
+         WHERE tasks.tldr IS NULL AND tasks.id NOT IN (SELECT task FROM summaries)
          ORDER BY task LIMIT ?1",
     )?;
     statement
@@ -121,4 +122,53 @@ pub(crate) fn answered(
     let model = model(trace.factory).unwrap_or(handler::MODEL);
     trace::summarized(&tx, trace, task, &status, model, usage)?;
     tx.commit()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The query before it read `summaries` once.
+    const PER_TASK: &str = "SELECT task, title, request FROM task_text JOIN tasks ON tasks.id = task_text.task
+         WHERE tasks.tldr IS NULL AND NOT EXISTS (SELECT 1 FROM summaries WHERE summaries.task = tasks.id)
+         ORDER BY task LIMIT ?1";
+
+    #[test]
+    fn the_due_tasks_read_the_summaries_once_and_are_those_a_per_task_lookup_finds() {
+        let mut db = crate::state::memory();
+        db.execute_batch(
+            "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600)
+             INSERT INTO tasks (id, key, workflow, step, state, trigger, source, pre_title, tldr)
+               SELECT i, 'cli:t' || i, 'w', 's', 'done', 'cli', 'e' || i, 'title ' || i,
+                 iif(i % 7 = 0, 'tl;dr', NULL) FROM n;
+             INSERT INTO summaries (task, answered, status)
+               SELECT id, '2026-12-01T00:00:00Z', 'exit 0' FROM tasks WHERE id % 3 != 0;",
+        )
+        .unwrap();
+        let per_task: Vec<(i64, String, String)> = db
+            .prepare(PER_TASK)
+            .unwrap()
+            .query_map([1_000], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+
+        let (due, scanned) = crate::state::full_scans(&mut db, |db| due(db, 1_000).unwrap());
+        let (_, scanned_per_task) = crate::state::full_scans(&mut db, |db| {
+            let mut statement = db.prepare(PER_TASK).unwrap();
+            statement.query_map([1_000], |_| Ok(())).unwrap().count()
+        });
+
+        assert_eq!(
+            due.len(),
+            172,
+            "every third task, less the ones with a TL;DR"
+        );
+        assert_eq!(due, per_task);
+        assert!(scanned < 2_000, "{scanned} full scan steps");
+        assert!(
+            scanned_per_task > 20_000,
+            "{scanned_per_task} full scan steps"
+        );
+    }
 }

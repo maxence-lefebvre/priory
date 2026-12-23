@@ -22,6 +22,8 @@ use uuid::Uuid;
 
 pub(crate) mod abbots;
 mod costs;
+#[cfg(test)]
+mod lookups;
 mod named;
 mod posts;
 pub(crate) mod reports;
@@ -989,6 +991,7 @@ fn claim(
 const UNACCEPTED: &str = "unaccepted";
 
 /// The inbox rows of the unaccepted requests whose key no runner holds.
+/// Its users order by `+seq`, so SQLite reads the partial index `inbox_unaccepted` and not the whole inbox.
 macro_rules! unheld {
     () => {
         "outcome = 'unaccepted' AND NOT EXISTS (SELECT 1 FROM claims
@@ -1002,6 +1005,30 @@ const WAITING: &str = concat!(
     " AND seq = (SELECT min(seq) FROM inbox AS first
         WHERE first.subject = inbox.subject AND first.outcome = 'unaccepted')"
 );
+
+/// The unaccepted requests whose key runner `?1` holds, oldest first.
+const OWN: &str =
+    "SELECT id FROM inbox WHERE outcome = 'unaccepted' AND EXISTS (SELECT 1 FROM claims
+       WHERE claims.key = inbox.subject AND claims.hold != 'ended' AND claims.runner = ?1)
+     ORDER BY +seq";
+
+/// The unaccepted requests of the keys no runner holds, oldest first.
+const UNHELD: &str = concat!(
+    "SELECT id, subject, data FROM inbox WHERE ",
+    unheld!(),
+    " ORDER BY +seq"
+);
+
+/// The created requests of the tasks runner `?1` should claim, with `?2` the lead trigger.
+// CROSS JOIN reads tasks first: with no statistics, SQLite walked all of `inbox_by_task`.
+const UNCLAIMED: &str = "SELECT tasks.key, inbox.id, tasks.generation,
+       tasks.state IN ('done', 'failed', 'dropped') FROM tasks
+       CROSS JOIN inbox ON inbox.task = tasks.id AND inbox.outcome = 'created'
+     WHERE tasks.trigger IS NOT ?2 AND tasks.trigger IS NOT 'priory/consult' AND CASE WHEN tasks.state IN ('done', 'failed', 'dropped')
+       THEN tasks.id = (SELECT max(id) FROM tasks AS later WHERE later.key = tasks.key)
+         AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.key = tasks.key)
+       ELSE NOT EXISTS (SELECT 1 FROM claims WHERE claims.key = tasks.key
+         AND claims.runner = ?1) END";
 
 /// Settles each unaccepted request whose key a runner holds: its owner routes it, as it would had
 /// it read it now, and every other machine leaves it to that owner. Else its key's end would offer
@@ -1019,11 +1046,7 @@ pub(crate) fn settle(
         [me],
     )?;
     let own = tx
-        .prepare(
-            "SELECT id FROM inbox WHERE outcome = 'unaccepted' AND EXISTS (SELECT 1 FROM claims
-               WHERE claims.key = inbox.subject AND claims.hold != 'ended' AND claims.runner = ?1)
-             ORDER BY seq",
-        )?
+        .prepare(OWN)?
         .query_map([me], |row| row.get(0))?
         .collect::<rusqlite::Result<Vec<String>>>()?;
     reroute(tx, &own, trace, counter)
@@ -1142,11 +1165,7 @@ fn offer(
     at: Timestamp,
 ) -> rusqlite::Result<()> {
     let waiting = tx
-        .prepare(concat!(
-            "SELECT id, subject, data FROM inbox WHERE ",
-            unheld!(),
-            " ORDER BY seq"
-        ))?
+        .prepare(UNHELD)?
         .query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -1988,16 +2007,7 @@ fn lead(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
 fn adopt(db: &mut Connection, me: &str) -> rusqlite::Result<()> {
     let tx = db.transaction()?;
     let unclaimed = tx
-        .prepare(
-            "SELECT tasks.key, inbox.id, tasks.generation,
-               tasks.state IN ('done', 'failed', 'dropped') FROM tasks
-               JOIN inbox ON inbox.task = tasks.id AND inbox.outcome = 'created'
-             WHERE tasks.trigger IS NOT ?2 AND tasks.trigger IS NOT 'priory/consult' AND CASE WHEN tasks.state IN ('done', 'failed', 'dropped')
-               THEN tasks.id = (SELECT max(id) FROM tasks AS later WHERE later.key = tasks.key)
-                 AND NOT EXISTS (SELECT 1 FROM claims WHERE claims.key = tasks.key)
-               ELSE NOT EXISTS (SELECT 1 FROM claims WHERE claims.key = tasks.key
-                 AND claims.runner = ?1) END",
-        )?
+        .prepare(UNCLAIMED)?
         .query_map(params![me, crate::tools::LEAD_TRIGGER], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -2569,7 +2579,7 @@ fn unaccepted_rows(db: &Connection) -> rusqlite::Result<Vec<Value>> {
     db.prepare(&format!(
         "SELECT subject, time, reason, json_extract(data, '$.workflow'), json_extract(data, '$.band'),
            json_extract(data, '$.lane'), {title}, coalesce(json_extract(data, '$.labels'), '{{}}')
-         FROM inbox WHERE {WAITING} ORDER BY seq",
+         FROM inbox WHERE {WAITING} ORDER BY +seq",
         title = request_title("inbox")
     ))?
     .query_map([], |row| {

@@ -383,29 +383,32 @@ pub(crate) fn loses(
 /// many: they go back to the requests that wait for a claim. A holder that ended done leaves its
 /// request skipped, since it did the work.
 pub(crate) fn reoffer(tx: &Transaction) -> rusqlite::Result<usize> {
-    let waited = tx.execute(
-        "UPDATE inbox SET outcome = 'unaccepted', reason = NULL
-         WHERE outcome = 'elsewhere' AND reason LIKE 'waiting: % is active as %'
-           AND NOT EXISTS (SELECT 1 FROM claims
-             JOIN claim_subjects ON claim_subjects.key = claims.key
-             WHERE claims.hold != 'ended'
-               AND inbox.reason = 'waiting: ' || claim_subjects.subject || ' is active as '
-                 || claims.key)",
-        [],
-    )?;
-    let held = tx.execute(
-        "UPDATE inbox SET outcome = 'unaccepted', reason = NULL, task = NULL
-         WHERE outcome = 'skipped' AND reason LIKE 'skipped: % is held by % in workflow %'
-           AND EXISTS (SELECT 1 FROM claims
-             JOIN claim_subjects ON claim_subjects.key = claims.key
-             JOIN claim_ends ON claim_ends.key = claims.key
-             WHERE claims.hold = 'ended' AND claim_ends.outcome != 'done'
-               AND inbox.reason = 'skipped: ' || claim_subjects.subject || ' is held by '
-                 || claims.key || ' in workflow ' || claim_subjects.workflow)",
-        [],
-    )?;
+    let waited = tx.execute(REOFFER_WAITED, [])?;
+    let held = tx.execute(REOFFER_HELD, [])?;
     Ok(waited + held)
 }
+
+/// Offers again each request that waits for a claim of its subject that has ended. Its literal
+/// outcome lets SQLite read the partial index `inbox_offered`, as `REOFFER_HELD`'s does.
+pub(crate) const REOFFER_WAITED: &str = "UPDATE inbox SET outcome = 'unaccepted', reason = NULL
+     WHERE outcome = 'elsewhere' AND reason LIKE 'waiting: % is active as %'
+       AND NOT EXISTS (SELECT 1 FROM claims
+         JOIN claim_subjects ON claim_subjects.key = claims.key
+         WHERE claims.hold != 'ended'
+           AND inbox.reason = 'waiting: ' || claim_subjects.subject || ' is active as '
+             || claims.key)";
+
+/// Offers again each request another workflow's claim held, once that claim ended failed or
+/// dropped.
+pub(crate) const REOFFER_HELD: &str =
+    "UPDATE inbox SET outcome = 'unaccepted', reason = NULL, task = NULL
+     WHERE outcome = 'skipped' AND reason LIKE 'skipped: % is held by % in workflow %'
+       AND EXISTS (SELECT 1 FROM claims
+         JOIN claim_subjects ON claim_subjects.key = claims.key
+         JOIN claim_ends ON claim_ends.key = claims.key
+         WHERE claims.hold = 'ended' AND claim_ends.outcome != 'done'
+           AND inbox.reason = 'skipped: ' || claim_subjects.subject || ' is held by '
+             || claims.key || ' in workflow ' || claim_subjects.workflow)";
 
 /// The requests another workflow's task here held, in a factory with no runners, whose holder
 /// then ended failed or dropped: each made a `dropped` task as it was skipped. A holder that ended

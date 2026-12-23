@@ -248,3 +248,15 @@ pub(super) const SCHEMA_211: &str = "CREATE INDEX IF NOT EXISTS results_by_task 
 CREATE INDEX IF NOT EXISTS tasks_by_key ON tasks (key);
 PRAGMA user_version = 211;
 ";
+
+// Partial indexes for the inbox reads of every pass: the requests the intake model decides, the
+// unread reports, and the waiting requests `reoffer` offers again. Each query names its outcome
+// or type as a literal, so its plan reads the index from the time it is prepared.
+pub(super) const SCHEMA_212: &str =
+    "CREATE INDEX IF NOT EXISTS inbox_deciding ON inbox (seq) WHERE outcome = 'deciding';
+CREATE INDEX IF NOT EXISTS inbox_unread_reports ON inbox (seq)
+  WHERE type = 'priory.report' AND read IS NULL;
+CREATE INDEX IF NOT EXISTS inbox_offered ON inbox (outcome, seq)
+  WHERE outcome = 'elsewhere' OR outcome = 'skipped';
+PRAGMA user_version = 212;
+";
