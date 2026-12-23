@@ -252,7 +252,7 @@ INSERT INTO reports (task,revision,report,put) VALUES
     json_object('id',NULL,'key',NULL,'text','Notes on cursor pagination under a rebuilding index','meta','8 min','state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()))))),
  strftime('%Y-%m-%dT%H:%M:%fZ','now','-20 minutes'));
 INSERT INTO row_comments (task,row,reply_to,author,text,created,resolved) VALUES
-(21,'eng-250',NULL,'lead','Does this hold across a schema change?',strftime('%Y-%m-%dT%H:%M:%SZ','now','-50 minutes'),0),
+(21,'eng-250',NULL,'person','Does this hold across a schema change in __init__.py?',strftime('%Y-%m-%dT%H:%M:%SZ','now','-50 minutes'),0),
 (21,'eng-250',1,'agent','Yes: the cache key holds the *schema version*, in `cache_key()`.',strftime('%Y-%m-%dT%H:%M:%SZ','now','-45 minutes'),0),
 (21,'eng-224',NULL,'lead','Ping the reviewer.',strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 hours'),1);
 -- autopilot is on until 8 hours from now, and left ENG-231's ask
