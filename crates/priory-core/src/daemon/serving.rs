@@ -331,7 +331,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                 false => {
                     let counter = counting.get(&home);
                     let kit = kit.current();
-                    apply(&mut db, line, &trace, counter, kit, &searching, &mut adds)
+                    apply(&mut db, line, &trace, counter, kit, &searching, &mut adds).map(drop)
                 }
             };
             for line in waiting {
@@ -627,33 +627,37 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         upgrader.tick(&mut db, &trace, &home, working);
         ticks::record(tick.elapsed());
         crate::watchdog::ended(&home);
-        // A pasted prompt's Enter is due before the next whole tick.
-        let wait = match behind {
-            true => Duration::ZERO,
-            false => entering.due().map_or(EVERY, |due| due.min(EVERY)),
-        };
-        let line = match lines.waiting.pop_front() {
-            Some(line) => Ok(line),
-            None => listening.lines.recv_timeout(wait),
-        };
-        match line {
-            Ok(line) => {
-                ticks::begin();
-                ticks::phase("signals");
-                let applied = apply(
-                    &mut db,
-                    line,
-                    &trace,
-                    counting.get(&home),
-                    kit.current(),
-                    &searching,
-                    &mut adds,
-                );
-                crate::watchdog::ended(&home);
-                applied?;
+        // Lines apply at once; the next whole tick waits for its pace, or a pasted prompt's Enter.
+        let mut pace = Pace::after(tick);
+        while let Some(wait) = pace.wait(Instant::now(), behind, entering.due()) {
+            let line = match lines.waiting.pop_front() {
+                Some(line) => Ok(line),
+                None => listening.lines.recv_timeout(wait),
+            };
+            match line {
+                Ok(line) => {
+                    ticks::begin();
+                    ticks::phase("signals");
+                    let applied = apply(
+                        &mut db,
+                        line,
+                        &trace,
+                        counting.get(&home),
+                        kit.current(),
+                        &searching,
+                        &mut adds,
+                    );
+                    crate::watchdog::ended(&home);
+                    pace.line(applied?);
+                    if runtime::stopping() {
+                        break;
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err("the signal socket closed".into());
+                }
             }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Err("the signal socket closed".into()),
         }
     }
 }

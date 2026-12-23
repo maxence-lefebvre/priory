@@ -1,7 +1,7 @@
 use super::*;
 
-/// Applies a line from the socket and replies to its sender. A run its line ended is killed after
-/// the reply, so the hook that sent it is not killed first.
+/// Applies a line from the socket and replies to its sender, and says when the next full pass may
+/// start. A run its line ended is killed after the reply, so the hook that sent it is not killed first.
 pub(super) fn apply(
     db: &mut Connection,
     line: Line,
@@ -10,21 +10,28 @@ pub(super) fn apply(
     kit: crate::kit::Current<'_>,
     searching: &Sender<search::Asked>,
     adds: &mut Adds,
-) -> Result<(), Error> {
+) -> Result<Pass, Error> {
     // A search writes nothing, so it needs no call id.
     if let Ok(call) = serde_json::from_str::<Call>(&calls::inner(&line.text))
         && call.tool == "search"
     {
         let _ = searching.send((call, line.applied));
-        return Ok(());
+        return Ok(Pass::Paced);
     }
     let Some(line) = adds.start(db, line, trace)? else {
-        return Ok(());
+        return Ok(Pass::Paced);
     };
+    let person = serde_json::from_str::<Input>(&calls::parts(&line.text).1)
+        .is_ok_and(|input| input.line().sender() == lines::Sender::Person);
     let (reply, kill) = take(db, &line.text, line.peer, trace, counter, kit)?;
     let _ = line.applied.send(reply);
+    // A run's end kills its session, and frees its room for the next start.
+    let pass = match person || kill.is_some() {
+        true => Pass::Now,
+        false => Pass::Paced,
+    };
     kill.inspect(|tmux| runtime::kill(tmux));
-    Ok(())
+    Ok(pass)
 }
 
 /// A person's answer, dismiss, desk action or other write from the desk or a CLI verb, which waits
