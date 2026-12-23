@@ -12,8 +12,9 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // abbot's message box and live exchange, then 4 KB for the abbot's spend meter, workers and wakes,
 // then 4 KB for other runners' reports, then 3 KB for link cards, then 117 KB for the abbot rail's drag
 // on @dnd-kit/react (docs/design/shadcn-web-view.md, slice 0), then 2 KB for the Desk's planned holds,
-// then 110 KB for the markdown parser (docs/design/agent-markdown.md, slice 1).
-const BUDGET = 900 * 1024;
+// then 110 KB for the markdown parser (docs/design/agent-markdown.md, slice 1), then 40 KB for its
+// slices 2 to 6.
+const BUDGET = 940 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;

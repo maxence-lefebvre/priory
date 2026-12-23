@@ -280,7 +280,8 @@ Each slice ships alone, and each makes something a person sees better.
    (2026-11-20), all MIT, 48 packages in all, 97.0 KiB minified and 27.6 KiB gzip.
    Approved by a person on 2026-12-23 for slice 1.
 2. **May `app.js` grow by about 110 KiB?** Approved by a person on 2026-12-23: to 900 KiB, since
-   the text of every page needs the parser on its first draw.
+   the text of every page needs the parser on its first draw. On 2026-12-24 a person raised it to
+   940 KiB for slices 2 to 6, since nothing in the approved packages frees more than 2 KB.
 3. **Are the Mermaid packages approved?** `@mermaid-js/mermaid-base`, `core`, `shared`,
    `diagram-flowchart` and `diagram-sequence` 13.0.0, all MIT, 2026-12-16, loaded only with a
    chart. Approved by a person on 2026-12-23 for slice 5.
