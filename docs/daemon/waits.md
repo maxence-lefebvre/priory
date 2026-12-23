@@ -528,7 +528,8 @@ The owner is the newest task, active first, whose key is the pull request, whose
 that subscribes to it, or whose `checks` or `review` wait named it. A task that handed its work
 over with `hand_over` is replaced by the active task that took it up. An open wait or gate of
 the owner on the pull request decides instead, and so does a subscription the agent chose with
-`subscribe`, which hears every check.
+`subscribe`, which hears every check. A wait or gate that fired on the same event takes it too,
+as does an open ask of the daemon's own, such as `ci-fix-exhausted`.
 
 The daemon reads the same events as the gate and judges red by its rules: superseded runs,
 cancelled runs, skipped and neutral ones as passing, late checks of the task's earlier commits,
@@ -546,7 +547,7 @@ What it does depends on the owner's state:
 
 | Owner | A red head |
 | ----- | ---------- |
-| `running` | queues that prompt, read after the current turn |
+| `running` | nothing during the turn. When the turn ends asleep, the daemon judges the task's pull requests again and wakes it with that prompt. A result that reaches `done` leaves it to the gate |
 | `asleep` at a model step, on its own ask or on a wait elsewhere | wakes it with that prompt |
 | `asleep` at a human step or on a step's ask | nothing: its next run reads the events |
 | `ready`, `blocked` or held | queues the prompt for its next run |

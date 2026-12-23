@@ -343,7 +343,7 @@ PRAGMA user_version = 216;
 // the inbox entry whose prompt told it. `counted` marks a telling with no gate that the next
 // gate's fix-loop breaker compares with, until a breaker's ask ends the streak.
 pub(super) const SCHEMA_217: &str = "CREATE TABLE IF NOT EXISTS red_heads (
-  task     INTEGER NOT NULL REFERENCES tasks (id),
+  task     INTEGER NOT NULL,
   resource TEXT NOT NULL,
   head_sha TEXT NOT NULL,
   failure  TEXT NOT NULL,

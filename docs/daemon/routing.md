@@ -278,8 +278,9 @@ since a say does not run it.
 What happens to a `kept` message depends on the task's state:
 
 - A `running` task also gets an outbox prompt, read after its current turn, except for a check
-  run, which reaches it once per red head (see [Red checks with no wait](waits.md#red-checks-with-no-wait)),
-  unless it subscribed to the pull request with `subscribe`. Until then, for
+  run, which reaches it once per red head after the turn (see
+  [Red checks with no wait](waits.md#red-checks-with-no-wait)), unless it subscribed to the pull
+  request with `subscribe`. Until then, for
   feedback, its `result`, `ask` and `wait` are refused (see [Ending a turn](tools.md#ending-a-turn)).
   News that may end its work reaches it during the turn (see [News during a turn](#news-during-a-turn)).
 - A message that satisfies the task's open wait fires it in any active state (see

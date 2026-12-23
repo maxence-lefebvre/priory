@@ -9,6 +9,7 @@ use herdr_bus::Message;
 use priory_factory::factory::Factory;
 use priory_intake::intake::{CHECK_RUNS, CHECKED, PR_CLOSED};
 use rusqlite::{OptionalExtension, Transaction, params};
+use serde_json::Value;
 use std::collections::BTreeSet;
 
 /// Records that `task` was told of each failure of `failures` at `head` of `resource`, through
@@ -34,9 +35,9 @@ pub(crate) fn record(
 }
 
 /// Tells the task that owns the pull request of the check run `message`, the inbox entry `seq`,
-/// of the red checks at its head once every check there completed: a wake or a queued prompt for
-/// an active task, a reopen for a done one. A wait or gate on the pull request decides instead.
-/// Returns the task it reopened.
+/// of the red checks at its head once every check there completed: a wake for an asleep or ready
+/// task, a reopen for a done one. A running one hears it as its turn ends (`settled`). A wait or
+/// gate on the pull request decides instead. Returns the task it reopened.
 pub(crate) fn heard(
     tx: &Transaction,
     trace: &Trace,
@@ -44,7 +45,50 @@ pub(crate) fn heard(
     message: &Message,
     factory: &Factory,
 ) -> rusqlite::Result<Option<i64>> {
-    let data = &message.data;
+    if message.kind != CHECKED {
+        return Ok(None);
+    }
+    judge(tx, trace, seq, &message.data, factory)
+}
+
+/// Tells `task`, whose run just went to sleep, of the red heads of its pull requests that came
+/// during its turn.
+pub(crate) fn settled(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    factory: &Factory,
+) -> rusqlite::Result<()> {
+    let newest = tx
+        .prepare(
+            "SELECT max(inbox.seq), inbox.data FROM inbox JOIN (
+               SELECT resource FROM pull_requests WHERE task = ?1
+               UNION SELECT resource FROM subscriptions WHERE task = ?1
+               UNION SELECT resource FROM owns WHERE task = ?1) AS held
+             ON held.resource = 'github:' || json_extract(inbox.data, '$.repo') || '#'
+               || json_extract(inbox.data, '$.pull_request')
+             WHERE inbox.type = ?2 GROUP BY held.resource",
+        )?
+        .query_map(params![task, CHECKED], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (seq, data) in newest {
+        let data: Value = serde_json::from_str(&data).expect("inbox data is JSON");
+        judge(tx, trace, seq, &data, factory)?;
+    }
+    Ok(())
+}
+
+/// Judges the head of the check run `data`, the inbox entry `seq`, for the task that owns its
+/// pull request, and tells it as `heard` says.
+fn judge(
+    tx: &Transaction,
+    trace: &Trace,
+    seq: i64,
+    data: &Value,
+    factory: &Factory,
+) -> rusqlite::Result<Option<i64>> {
     let (Some(repo), Some(number), Some(head)) = (
         data["repo"].as_str(),
         data["pull_request"].as_u64(),
@@ -53,7 +97,7 @@ pub(crate) fn heard(
         return Ok(None);
     };
     let failing = data["failing"].as_u64().unwrap_or_default() as usize;
-    if message.kind != CHECKED || data["pending"].as_u64() != Some(0) || failing == 0 {
+    if data["pending"].as_u64() != Some(0) || failing == 0 {
         return Ok(None);
     }
     // A check of a merge commit, or of a pull request read as closed, is no work for the task.
@@ -64,12 +108,15 @@ pub(crate) fn heard(
     let Some((task, state)) = owner(tx, &resource)? else {
         return Ok(None);
     };
-    // An open wait or gate decides, and an agent that subscribed hears every check already.
+    // An open wait or gate decides, a wait or gate that this event fired or a daemon's ask on a
+    // person took it, and an agent that subscribed hears every check already.
     let heard: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND resource = ?2
-           AND fired IS NULL AND withdrawn IS NULL)
-         OR EXISTS (SELECT 1 FROM subscriptions WHERE task = ?1 AND resource = ?2 AND chosen)",
-        params![task, resource],
+        "SELECT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND (resource = ?2
+           AND fired IS NULL AND withdrawn IS NULL OR inbox = ?3))
+         OR EXISTS (SELECT 1 FROM subscriptions WHERE task = ?1 AND resource = ?2 AND chosen)
+         OR EXISTS (SELECT 1 FROM asks WHERE task = ?1 AND run IS NULL AND answer IS NULL
+           AND withdrawn IS NULL)",
+        params![task, resource, seq],
         |row| row.get(0),
     )?;
     if heard {
@@ -139,7 +186,7 @@ pub(crate) fn heard(
             crate::tools::reopen_red(tx, trace, task, seq, &resource, &said)?;
             Some(task)
         }
-        "done" | "failed" | "dropped" => return Ok(None),
+        "done" | "failed" | "dropped" | "running" => return Ok(None),
         "asleep" if !crate::state::wakes(tx, task, factory)? => return Ok(None),
         _ => {
             crate::tools::wake_on(tx, task, &format!("Red CI: {said}"), Some(seq))?;

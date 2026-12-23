@@ -103,7 +103,9 @@ fn a_done_task_with_no_gate_reopens_on_a_red_check_of_its_pull_request() {
     ]);
     setup.publish(&requested(7));
     setup.start();
-    setup.until("tasks", |rows| rows[0][4] == "done");
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
 
     setup.publish(&red(1, "test", ABC, 1));
 
@@ -143,13 +145,15 @@ fn ten_red_checks_at_one_head_wake_the_asleep_owner_once_with_all_of_them() {
 }
 
 #[test]
-fn a_running_owner_gets_one_prompt_for_its_red_checks_and_none_for_green_ones() {
+fn a_running_owner_hears_its_red_checks_once_as_its_turn_ends_and_never_green_ones() {
     let mut setup = Setup::new("red-ci-running");
     setup.calls(&[an_hour(), an_hour()]);
     setup.hold("hold-submit");
     setup.publish(&requested(7));
     setup.start();
-    setup.until("tasks", |rows| rows[0][4] == "running");
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "running")
+    });
 
     for id in 1..=3 {
         setup.publish(&check(id, 0));
@@ -157,19 +161,25 @@ fn a_running_owner_gets_one_prompt_for_its_red_checks_and_none_for_green_ones() 
     for id in 4..=6 {
         setup.publish(&red(id, &format!("job {id}"), ABC, 3));
     }
-
     routed(&setup, 7);
+    assert_eq!(prompts(&setup).len(), 1, "nothing during the turn");
+    setup.release("hold-submit");
+
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
     let queued = prompts(&setup);
-    assert_eq!(
-        queued.len(),
-        2,
-        "the first prompt and one red one: {queued:?}"
-    );
+    assert_eq!(queued.len(), 2, "{queued:?}");
     assert!(
         queued[1].starts_with("Red CI: checks at abc0000"),
         "{queued:?}"
     );
-    setup.release("hold-submit");
+    assert_eq!(
+        queued[1]
+            .lines()
+            .filter(|line| line.starts_with("- job "))
+            .count(),
+        3,
+        "{queued:?}"
+    );
 }
 
 #[test]
