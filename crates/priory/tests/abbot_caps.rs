@@ -781,7 +781,7 @@ fn a_write_held_past_the_busy_timeout_keeps_the_daemon_up_and_it_applies_the_ans
 }
 
 #[test]
-fn an_idle_pass_takes_no_write_lock_on_an_empty_a_settled_or_a_held_state() {
+fn an_idle_pass_takes_no_write_lock_on_an_empty_a_settled_a_held_or_a_waiting_state() {
     let probed = |name: &str, caps: &str| {
         let mut setup = Setup::new(name, caps);
         setup.probe = true;
@@ -798,21 +798,35 @@ fn an_idle_pass_takes_no_write_lock_on_an_empty_a_settled_or_a_held_state() {
     held.spent(1, 10, 1.2);
     held.task(2, false, "queued");
     held.task(3, true, "queued");
-    for setup in [&mut empty, &mut settled, &mut held] {
+    // Caps that hold nothing, on a machine with no memory free: the head of the queue waits for room.
+    let mut waiting = probed("idle-waiting", "burn = 1000.0\n");
+    waiting.task(2, false, "queued");
+    waiting.task(3, true, "queued");
+    for setup in [&mut empty, &mut settled, &mut held, &mut waiting] {
         setup.start(NOW);
     }
     held.until(3, |reason| !reason.is_empty());
+    waiting.until(3, |reason| !reason.is_empty());
+    let stalled: i64 = waiting
+        .db()
+        .query_row(
+            "SELECT count(*) FROM stalls WHERE ended IS NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(stalled, 1, "the head waits for room: {}", waiting.log());
 
     // Past the first passes, which do the work each state holds.
     std::thread::sleep(Duration::from_secs(8));
-    let settled_at = [&empty, &settled, &held].map(|setup| setup.log().len());
+    let settled_at = [&empty, &settled, &held, &waiting].map(|setup| setup.log().len());
     std::thread::sleep(Duration::from_secs(5));
 
     let mut found = Vec::new();
-    for ((setup, at), name) in [&mut empty, &mut settled, &mut held]
+    for ((setup, at), name) in [&mut empty, &mut settled, &mut held, &mut waiting]
         .into_iter()
         .zip(settled_at)
-        .zip(["empty", "settled", "held"])
+        .zip(["empty", "settled", "held", "waiting"])
     {
         let log = setup.log();
         assert!(setup.running(), "{log}");

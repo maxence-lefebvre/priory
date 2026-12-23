@@ -156,21 +156,27 @@ pub(crate) fn record(
     let line = line(task, short, &holders);
     let holders = Value::from(holders).to_string();
     // Writing only a change keeps the state revision still while the queue stays jammed.
-    db.execute(
+    crate::state::update_any(
+        db,
+        "jams",
+        "task = ?1, resource = ?2, missing = ?3, holders = ?4, line = ?5",
         &format!(
-            "UPDATE jams SET task = ?1, resource = ?2, missing = ?3, holders = ?4, line = ?5
-             WHERE {OWN} AND (task IS NOT ?1 OR resource IS NOT ?2 OR missing IS NOT ?3
+            "{OWN} AND (task IS NOT ?1 OR resource IS NOT ?2 OR missing IS NOT ?3
                OR holders IS NOT ?4 OR line IS NOT ?5)"
         ),
         params![task, short.resource, short.missing, holders, line],
     )?;
-    db.execute(
-        &format!(
-            "INSERT INTO jams (task, resource, missing, holders, line) SELECT ?1, ?2, ?3, ?4, ?5
-             WHERE NOT EXISTS (SELECT 1 FROM jams WHERE {OWN})"
-        ),
-        params![task, short.resource, short.missing, holders, line],
+    let open: bool = db.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM jams WHERE {OWN})"),
+        [],
+        |row| row.get(0),
     )?;
+    if !open {
+        db.execute(
+            "INSERT INTO jams (task, resource, missing, holders, line) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![task, short.resource, short.missing, holders, line],
+        )?;
+    }
     Ok(())
 }
 
