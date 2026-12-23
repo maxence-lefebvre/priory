@@ -145,6 +145,10 @@ change since the upgrade.
   time and one right after the other: a runner left on an older build can claim requests that the
   others' filters refuse or drop ([runners.md](runners.md#upgrading-runners-that-use-filters)).
   On a herdr-bus log, `upgrade = false` in a runner file leaves one machine out.
+- Upgrade the runners before the intake when they run on other machines. A runner older
+  than the intake's merge-state events starts one run per event for a task that subscribes to a
+  pull request and has no gate of its own (see
+  [pull-requests.md](../intake/pull-requests.md#merge-conflicts)).
 - Once a migration is committed, going back is a person's choice: it loses what came after the backup.
 - What a release writes into unchanged tables before it fails stays after a rollback.
 - Only this user's processes are seen to hold a database, and one that opens it after the last look

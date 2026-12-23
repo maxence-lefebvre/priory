@@ -179,8 +179,8 @@ pub(super) fn feedback(
 /// An event the task kept on the pull request of a daemon's checks wait.
 pub(super) struct Seen {
     pub(super) seq: i64,
-    kind: String,
-    head: String,
+    pub(super) kind: String,
+    pub(super) head: String,
     pub(super) data: Value,
 }
 
@@ -220,28 +220,7 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         [wait],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
     )?;
-    let mut seen = Vec::new();
-    {
-        let mut statement = tx.prepare(
-            "SELECT seq, type, data FROM inbox
-             WHERE outcome IN ('kept', 'ignored', 'woke')
-             AND 'github:' || json_extract(data, '$.repo') || '#'
-               || coalesce(json_extract(data, '$.pull_request'), json_extract(data, '$.issue')) = ?1
-             AND json_extract(data, '$.pull_request') IS NOT NULL
-             AND (json_extract(data, '$.head_sha') IS NOT NULL OR type = ?2) ORDER BY seq DESC",
-        )?;
-        let mut rows = statement.query(params![resource, CLOSED])?;
-        while let Some(row) = rows.next()? {
-            let data: Value =
-                serde_json::from_str(&row.get::<_, String>(2)?).expect("inbox data is JSON");
-            seen.push(Seen {
-                seq: row.get(0)?,
-                kind: row.get(1)?,
-                head: data["head_sha"].as_str().unwrap_or_default().to_owned(),
-                data,
-            });
-        }
-    }
+    let seen = seen_on(tx, &resource)?;
     // A late check of a commit the task itself pushed before tells nothing of the head (#943).
     // Other events still tell it, such as a close, or a person's event after a reset.
     let earlier = match &pinned {
@@ -249,7 +228,8 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         None => BTreeSet::new(),
     };
     let late = |event: &Seen| {
-        [CHECKED, CHECK_RUNS].contains(&event.kind.as_str()) && earlier.contains(&event.head)
+        [CHECKED, CHECK_RUNS, CONFLICTED, CONFLICT_ENDED].contains(&event.kind.as_str())
+            && earlier.contains(&event.head)
     };
     let Some(newest) = seen.iter().find(|event| !late(event)) else {
         return Ok((false, None));
@@ -288,6 +268,7 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         return Ok((ask_stack(tx, task, asked)?, None));
     }
     // A lower pull request of a stack is judged at its newest head, since a restack moves it.
+    let lower = pinned.is_none();
     let commit = pinned.unwrap_or_else(|| newest.head.clone());
     if newest.head != commit {
         // A head seen before the result may be one the agent's commit replaced since.
@@ -300,6 +281,19 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         );
         fire(tx, wait, task, &reason, Some(newest.seq))?;
         return Ok((true, None));
+    }
+    // A conflict decides before any check: GitHub runs no `pull_request` workflow until it is gone.
+    if let Some(conflict) = conflict_at(&seen, &commit) {
+        // A lower gate's head may be the one the worker just repaired, before the intake sees its push.
+        let repaired = lower
+            && conflict.seq <= mark.unwrap_or_default()
+            && repaired(tx, task, &resource, &commit)?;
+        if !repaired {
+            let asked = conflicted(tx, factory, wait, task, &resource, conflict)?;
+            return Ok((asked, None));
+        }
+        // Not green at a head that may still conflict: a newer event or `ci_timeout` decides.
+        return Ok((stack_green(tx, wait, task, false, &stack)?, None));
     }
     let mut checks = seen
         .iter()
@@ -377,6 +371,31 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         return Ok((false, None));
     }
     done(tx, wait, task, check.seq, factory)
+}
+
+/// The events the inbox kept, ignored or woke on about the pull request `resource`, newest first.
+pub(super) fn seen_on(tx: &Transaction, resource: &str) -> rusqlite::Result<Vec<Seen>> {
+    let mut statement = tx.prepare(
+        "SELECT seq, type, data FROM inbox
+         WHERE outcome IN ('kept', 'ignored', 'woke')
+         AND 'github:' || json_extract(data, '$.repo') || '#'
+           || coalesce(json_extract(data, '$.pull_request'), json_extract(data, '$.issue')) = ?1
+         AND json_extract(data, '$.pull_request') IS NOT NULL
+         AND (json_extract(data, '$.head_sha') IS NOT NULL OR type = ?2) ORDER BY seq DESC",
+    )?;
+    let mut rows = statement.query(params![resource, CLOSED])?;
+    let mut seen = Vec::new();
+    while let Some(row) = rows.next()? {
+        let data: Value =
+            serde_json::from_str(&row.get::<_, String>(2)?).expect("inbox data is JSON");
+        seen.push(Seen {
+            seq: row.get(0)?,
+            kind: row.get(1)?,
+            head: data["head_sha"].as_str().unwrap_or_default().to_owned(),
+            data,
+        });
+    }
+    Ok(seen)
 }
 
 /// The commits other than `commit` that a result of `task`, or an action of one, named.

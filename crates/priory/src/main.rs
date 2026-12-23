@@ -2322,8 +2322,8 @@ fn report_show(args: &[String]) -> ExitCode {
             "task {} revision {} {}: {}",
             named(&report["task"]),
             report["revision"],
-            report["date"],
-            report["greeting"]
+            listing::shown(&report["date"]),
+            listing::shown(&report["greeting"])
         ));
         if let Some(cut) = report["cut"].as_i64() {
             state::emit(&format!(
@@ -2332,17 +2332,23 @@ fn report_show(args: &[String]) -> ExitCode {
             ));
         }
         for section in report["sections"].as_array().into_iter().flatten() {
-            state::emit(&format!("{}", section["title"]));
+            state::emit(&listing::shown(&section["title"]));
             for row in section["rows"].as_array().into_iter().flatten() {
                 let pick = &row["pick"];
                 let choice = match &pick["chosen"] {
-                    Value::Null if pick.is_object() => {
-                        format!("  pick {}: {}", pick["id"], pick["options"])
-                    }
+                    Value::Null if pick.is_object() => format!(
+                        "  pick {}: {}",
+                        listing::shown(&pick["id"]),
+                        listing::shown(&pick["options"])
+                    ),
                     Value::Null => String::new(),
-                    chosen => format!("  pick {}: {chosen}", pick["id"]),
+                    chosen => format!(
+                        "  pick {}: {}",
+                        listing::shown(&pick["id"]),
+                        listing::shown(chosen)
+                    ),
                 };
-                state::emit(&format!("  {}{choice}", row["text"]));
+                state::emit(&format!("  {}{choice}", listing::shown(&row["text"])));
             }
         }
         Ok(())
@@ -2352,8 +2358,7 @@ fn report_show(args: &[String]) -> ExitCode {
 
 /// A report's task as a person names it: a number of this machine, or `<runner>:<number>`.
 fn named(task: &Value) -> String {
-    task.as_str()
-        .map_or_else(|| task.to_string(), str::to_owned)
+    listing::shown(task)
 }
 
 /// Prints every task's report, newest first: `priory report list [--json]`.
@@ -2372,7 +2377,8 @@ fn report_list(args: &[String]) -> ExitCode {
             return Ok(());
         }
         for head in listed["reports"].as_array().into_iter().flatten() {
-            let text = |key: &str| head[key].as_str().unwrap_or_default().to_owned();
+            let text =
+                |key: &str| listing::visible(head[key].as_str().unwrap_or_default()).into_owned();
             state::emit(&format!(
                 "task {} {}: {}",
                 named(&head["task"]),
@@ -5773,7 +5779,7 @@ fn print_unrouted(unrouted: &serde_json::Value) {
         let task = &group["task"];
         println!(
             "{}: {}, task {} {}",
-            group["resource"].as_str().unwrap_or_default(),
+            listing::visible(group["resource"].as_str().unwrap_or_default()),
             events(group["events"].as_array().map_or(0, Vec::len) as u64, ""),
             task["id"],
             task["state"].as_str().unwrap_or_default()
@@ -5782,16 +5788,18 @@ fn print_unrouted(unrouted: &serde_json::Value) {
             println!(
                 "  {}  {}  {}  {}",
                 event["seq"],
-                event["type"].as_str().unwrap_or_default(),
-                event["subject"].as_str().unwrap_or("-"),
-                event["line"].as_str().unwrap_or("")
+                listing::visible(event["type"].as_str().unwrap_or_default()),
+                listing::visible(event["subject"].as_str().unwrap_or("-")),
+                listing::visible(event["line"].as_str().unwrap_or(""))
             );
         }
         println!(
             "  {}",
-            group["follow_up"]
-                .as_str()
-                .unwrap_or("no command can key a new task by it: start one from its thread")
+            listing::visible(
+                group["follow_up"]
+                    .as_str()
+                    .unwrap_or("no command can key a new task by it: start one from its thread")
+            )
         );
     }
     let dropped = unrouted["dropped"]
@@ -5805,10 +5813,11 @@ fn print_unrouted(unrouted: &serde_json::Value) {
         println!(
             "  {}  {}  {}  dropped by {}{}",
             drop["seq"],
-            drop["trigger"].as_str().unwrap_or_default(),
-            drop["key"].as_str().unwrap_or("-"),
-            drop["script"].as_str().unwrap_or_default(),
-            why.map(|why| format!(": {why}")).unwrap_or_default()
+            listing::visible(drop["trigger"].as_str().unwrap_or_default()),
+            listing::visible(drop["key"].as_str().unwrap_or("-")),
+            listing::visible(drop["script"].as_str().unwrap_or_default()),
+            why.map(|why| format!(": {}", listing::visible(why)))
+                .unwrap_or_default()
         );
     }
     for group in unrouted["unheard"].as_array().into_iter().flatten() {
@@ -5823,16 +5832,18 @@ fn print_unrouted(unrouted: &serde_json::Value) {
             println!(
                 "  {}  {}  {}  {}",
                 event["seq"],
-                event["type"].as_str().unwrap_or_default(),
-                event["subject"].as_str().unwrap_or("-"),
-                event["line"].as_str().unwrap_or("")
+                listing::visible(event["type"].as_str().unwrap_or_default()),
+                listing::visible(event["subject"].as_str().unwrap_or("-")),
+                listing::visible(event["line"].as_str().unwrap_or(""))
             );
         }
         println!(
             "  {}",
-            group["follow_up"]
-                .as_str()
-                .unwrap_or("its next run reads them")
+            listing::visible(
+                group["follow_up"]
+                    .as_str()
+                    .unwrap_or("its next run reads them")
+            )
         );
     }
     let other: Vec<String> = unrouted["other"]
@@ -5852,7 +5863,8 @@ fn print_unrouted(unrouted: &serde_json::Value) {
 /// Another runner's task as the log knows it: its name, owner, state and hold, and where to read
 /// its events and runs.
 fn print_remote_task(task: &serde_json::Value) {
-    let text = |value: &serde_json::Value| value.as_str().unwrap_or("-").to_owned();
+    let text =
+        |value: &serde_json::Value| listing::visible(value.as_str().unwrap_or("-")).into_owned();
     let (runner, key) = (text(&task["runner"]), text(&task["key"]));
     println!(
         "task {runner}:{key}  owned by runner {runner}, last seen {}",
@@ -5866,7 +5878,7 @@ fn print_remote_task(task: &serde_json::Value) {
         text(&task["hold"])
     );
     if let Some(reason) = task["reason"].as_str() {
-        println!("{reason}");
+        println!("{}", listing::visible(reason));
     }
     println!("its events and runs are on runner {runner}: run `priory task {key}` there");
 }
@@ -5886,7 +5898,9 @@ fn task_text(task: &str) -> ExitCode {
         let task = listing::revised(&db, "task", |db| listing::task(db, id))
             .map_err(|error| error.to_string())?
             .ok_or_else(|| format!("no task {id}"))?;
-        let text = |value: &serde_json::Value| value.as_str().unwrap_or("-").to_owned();
+        let text = |value: &serde_json::Value| {
+            listing::visible(value.as_str().unwrap_or("-")).into_owned()
+        };
         println!("task {id}  {}", text(&task["key"]));
         println!(
             "workflow {}, step {}, {}",
@@ -5929,7 +5943,7 @@ fn task_text(task: &str) -> ExitCode {
 /// What one event of a task's inbox did: its outcome, what became of its prompt, the wait it fired
 /// and the task routing gave it to when that is another task.
 fn handled(event: &serde_json::Value, task: i64) -> String {
-    let mut text = event["outcome"].as_str().unwrap_or("-").to_owned();
+    let mut text = listing::visible(event["outcome"].as_str().unwrap_or("-")).into_owned();
     let prompt = match event["prompt"].as_str() {
         Some("confirmed") => "delivered as prompt",
         Some("queued") => "still queued",
@@ -5965,9 +5979,9 @@ fn print_outsider(events: &serde_json::Value) {
         println!(
             "  {}  {}  {}  {}",
             event["seq"],
-            event["type"].as_str().unwrap_or_default(),
-            event["subject"].as_str().unwrap_or("-"),
-            event["actor"].as_str().unwrap_or("-")
+            listing::visible(event["type"].as_str().unwrap_or_default()),
+            listing::visible(event["subject"].as_str().unwrap_or("-")),
+            listing::visible(event["actor"].as_str().unwrap_or("-"))
         );
     }
 }
@@ -7014,11 +7028,12 @@ fn draw(dir: &Path, workflow: &std::ffi::OsStr) -> ExitCode {
     }
 }
 
-/// How long the tool guard waits for the daemon before it denies the call.
-const GUARD_WAIT: Duration = Duration::from_secs(5);
+/// How long the tool guard waits for the daemon before it denies the call. The daemon answers
+/// between two passes, and one pass takes over 10 seconds when its log is slow.
+const GUARD_WAIT: Duration = Duration::from_secs(20);
 
-/// How long the whole tool guard hook may take, well under Claude's 30-second hook timeout.
-const GUARD_DEADLINE: Duration = Duration::from_secs(8);
+/// How long the whole tool guard hook may take, under Claude's 30-second hook timeout.
+const GUARD_DEADLINE: Duration = Duration::from_secs(23);
 
 /// The `PreToolUse` hook's reason to deny the call, if any: none for a call no guard matches, and
 /// the daemon's answer for one that matches. Anything but the daemon's yes denies, since a hook
@@ -7107,7 +7122,7 @@ fn guard(input: &Value) -> (Option<String>, bool, Option<String>) {
             Ok(Err(reason)) => return deny(&reason),
             Err(error) => {
                 return deny(&format!(
-                    "Priory denied `{}`: it is irreversible (guard `{}`) and the daemon did not confirm an approval within {}s ({error}). Call the ask tool of the priory MCP server if a person must do or approve it.",
+                    "Priory denied `{}`: it is irreversible (guard `{}`) and the daemon did not confirm an approval within {}s ({error}). Run the call again in a minute. If that fails too, call the ask tool of the priory MCP server.",
                     hit.call,
                     hit.guard,
                     GUARD_WAIT.as_secs()
@@ -7333,6 +7348,9 @@ fn outside_mcp() -> ExitCode {
 
 /// How long a call that news cannot hold waits for the daemon to show it.
 const NEWS_WAIT: Duration = Duration::from_secs(1);
+
+/// How long a call that news holds waits for it.
+const NEWS_HOLD: Duration = Duration::from_secs(5);
 
 /// What the hook keeps of its deadline to print its answer.
 const NEWS_MARGIN: Duration = Duration::from_millis(500);
@@ -7612,7 +7630,7 @@ fn hook(event: &str) -> ExitCode {
                     (None, guarded, pinned) => {
                         let hold = guarded || holds_for_news(&input);
                         let session = hook_session(&input).unwrap_or_default();
-                        let wait = if hold { GUARD_WAIT } else { NEWS_WAIT };
+                        let wait = if hold { NEWS_HOLD } else { NEWS_WAIT };
                         // A subagent's call must not use up the main agent's news.
                         let subagent = input["agent_id"].as_str().is_some_and(|id| !id.is_empty());
                         // The acknowledgement keeps its own second of what is left.

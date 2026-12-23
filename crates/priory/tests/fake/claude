@@ -54,10 +54,12 @@ fi
 # dialog and wait, cloud-title gives the session's title, and cloud-note a line it prints first.
 # The session's first `-p --cloud` message is its prompt: it takes the placeholder's place in
 # cloud.log. With cloud-wake-fail, every `-p --cloud` prints an error and exits 1. With cloud-push, that message then pushes a commit with that file's content as its
-# message to the branch the prompt names in `git push origin HEAD:<branch>`, from the folder's
-# branch on origin, as the cloud session would. cloud-orphan, which one push consumes, makes that
-# commit descend from nothing. The commit gets the trailer the prompt names in
-# `git commit --trailer '<trailer>'`, unless cloud-wip exists, which one push consumes.
+# message to the session's own branch, claude/session-<token> for the token of the prompt's
+# `Priory-Run: <token>`, from the folder's branch on origin, as the cloud session would.
+# cloud-orphan, which one push consumes, makes that commit descend from nothing, and pushes it to
+# claude/priory-1-<token>, the name prompts gave before `Priory-Run`. The commit gets
+# the trailers `Priory-Run: <token>` and `Priory-Result: pushed`, or the first alone while
+# cloud-wip exists, which one push consumes.
 # `claude -p --cloud ID` reads MSG on stdin. A session's first MSG is its prompt; each later one
 # appends ID, MSG and --- to cloud-wake.log, as a message to a session, then waits while
 # cloud-wake-hang exists. FAKE_DIR/cloud-wake-probe, a shell script, runs first.
@@ -76,7 +78,8 @@ if [ "${1-}" = -p ] && [ "${2-}" = --cloud ]; then
     log=${log%x}
     printf '%s' "${log/"@cloud-prompt-$n"/"$msg"}" > "$FAKE_DIR/cloud.log"
     if [ -e "$FAKE_DIR/cloud-push" ]; then
-      branch=$(printf '%s' "$msg" | sed -n 's/.*git push origin HEAD:\([^`]*\)`.*/\1/p' | head -n 1)
+      token=$(printf '%s' "$msg" | sed -n "s/.*--trailer 'Priory-Run: \([^']*\)'.*/\1/p" | head -n 1)
+      branch="claude/session-$token"
       { read -r from; read -r url; } < "$origin"
       work=$(mktemp -d)
       git clone -q -b "$from" "$url" "$work/repo" 2> /dev/null ||
@@ -84,15 +87,14 @@ if [ "${1-}" = -p ] && [ "${2-}" = --cloud ]; then
       if [ -e "$FAKE_DIR/cloud-orphan" ]; then
         rm "$FAKE_DIR/cloud-orphan"
         git -C "$work/repo" checkout -q --orphan lost
+        branch="claude/priory-1-$token"
       fi
       printf 'cloud %s\n' "$n" > "$work/repo/cloud.txt"
       git -C "$work/repo" add cloud.txt
-      named=$(printf '%s' "$msg" | sed -n "s/.*git commit --trailer '\([^']*\)'.*/\1/p" | head -n 1)
-      trailer=()
-      [ -z "$named" ] || trailer=(--trailer "$named")
+      trailer=(--trailer "Priory-Run: $token" --trailer 'Priory-Result: pushed')
       if [ -e "$FAKE_DIR/cloud-wip" ]; then
         rm "$FAKE_DIR/cloud-wip"
-        trailer=()
+        trailer=(--trailer "Priory-Run: $token")
       fi
       git -C "$work/repo" -c user.name=t -c user.email=t@t commit -qF "$FAKE_DIR/cloud-push" "${trailer[@]}"
       git -C "$work/repo" push -q origin "HEAD:refs/heads/$branch"
@@ -104,18 +106,17 @@ if [ "${1-}" = -p ] && [ "${2-}" = --cloud ]; then
     { printf '%s\n%s\n' "$3" "$msg"; echo '---'; } >> "$FAKE_DIR/cloud-wake.log"
     while [ -e "$FAKE_DIR/cloud-wake-hang" ]; do sleep 0.05; done
     # With cloud-push-later, a later message the session reads pushes too, with that file's
-    # content as the commit message, from the session's first branch as origin has it now, and
-    # the trailer the message names, as for the first push.
-    branch=$(printf '%s' "$msg" | sed -n 's/.*git push origin HEAD:\([^`]*\)`.*/\1/p' | head -n 1)
-    if [ -e "$FAKE_DIR/cloud-push-later" ] && [ -n "$branch" ]; then
+    # content as the commit message, from the session's first branch as origin has it now, to the
+    # branch and with the trailers of the message's token, as for the first push.
+    token=$(printf '%s' "$msg" | sed -n "s/.*--trailer 'Priory-Run: \([^']*\)'.*/\1/p" | head -n 1)
+    branch="claude/session-$token"
+    if [ -e "$FAKE_DIR/cloud-push-later" ] && [ -n "$token" ]; then
       { read -r from; read -r url; } < "$FAKE_DIR/cloud-session-$n"
       work=$(mktemp -d)
       git clone -q -b "$from" "$url" "$work/repo"
       printf 'later %s\n' "$branch" > "$work/repo/later.txt"
       git -C "$work/repo" add later.txt
-      named=$(printf '%s' "$msg" | sed -n "s/.*git commit --trailer '\([^']*\)'.*/\1/p" | head -n 1)
-      trailer=()
-      [ -z "$named" ] || trailer=(--trailer "$named")
+      trailer=(--trailer "Priory-Run: $token" --trailer 'Priory-Result: pushed')
       git -C "$work/repo" -c user.name=t -c user.email=t@t commit -qF "$FAKE_DIR/cloud-push-later" "${trailer[@]}"
       git -C "$work/repo" push -q origin "HEAD:refs/heads/$branch"
       rm -rf "$work"
