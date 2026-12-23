@@ -190,6 +190,12 @@ pub fn lock(home: &Path) -> Result<Lock, String> {
     Ok(Lock { _file: lock })
 }
 
+/// Whether a daemon holds its lock under `home` now. It creates no file and never waits.
+pub fn daemon_locked(home: &Path) -> bool {
+    File::open(home.join("daemon.lock"))
+        .is_ok_and(|file| matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock)))
+}
+
 /// Binds the signal socket of the daemon that holds `lock` on `home`. Each connection's line gets
 /// the daemon's reply once the daemon applied it.
 pub fn listen(home: &Path, lock: Lock) -> Result<Listening, String> {
