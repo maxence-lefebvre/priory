@@ -251,8 +251,8 @@ that leads to `done` does. A step after the merge can lead to `done` with no `co
 
 When the task reaches such a step after the merge, it enters it at once. It is blocked instead
 when it owns no pull request, `step <id> waits for a merge, but the task owns no pull request`, or
-when a pull request of its stack closed without a merge, `step <id> waits for a merge, but a pull
-request of the stack closed without one`. The start step cannot wait for a merge.
+when one of its pull requests closed without a merge, `step <id> waits for a merge, but a pull
+request of the task closed without one`. The start step cannot wait for a merge.
 
 ## Irreversible steps and their gates
 

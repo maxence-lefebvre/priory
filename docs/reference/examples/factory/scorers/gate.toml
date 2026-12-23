@@ -2,5 +2,5 @@
 description = "The tests pass on the change."
 on = "diff"
 kind = "command"
-run = "scripts/score-gate.sh"  # in the factory folder; exit 0 pass, 1 fail, else error
+run = "scripts/score-gate.sh"  # in the factory folder; exit 0 pass, 1 fail, 3 not applicable, else error
 timeout = "20m"

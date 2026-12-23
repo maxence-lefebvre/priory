@@ -162,6 +162,8 @@ pub struct Run {
     pub lessons: Vec<String>,
     /// Whether it is the task's latest finished run, the only one an intent scorer grades.
     pub latest: bool,
+    /// Whether a gate holds its result: there a scorer that cannot grade it refuses it.
+    pub gated: bool,
 }
 
 /// Scores the latest finished run of each step of `task` with every scorer, or only `only`, then
@@ -539,6 +541,7 @@ fn finished(db: &Connection, task: i64) -> rusqlite::Result<Vec<Run>> {
                 asks: None,
                 lessons: Vec::new(),
                 latest: false,
+                gated: false,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -618,7 +621,7 @@ fn ask_shape(scorer: &Scorer, asks: &[(i64, String)]) -> (Verdict, String) {
 }
 
 /// What a `diff` scorer reads of a run: its repository, start commit, result commit and result.
-pub(crate) struct Target<'a> {
+pub struct Target<'a> {
     pub repo: &'a str,
     pub base: &'a str,
     pub head: &'a str,
@@ -632,7 +635,8 @@ pub(crate) fn target<'a>(task: &'a Task, run: &'a Run) -> Result<Target<'a>, (Ve
         return Err((Verdict::Fail, NO_RESULT.to_owned()));
     };
     let Some(head) = result["commit"].as_str() else {
-        return Err(error("the result names no commit".to_owned()));
+        let verdict = unless_gated(run.gated);
+        return Err((verdict, "the result names no commit".to_owned()));
     };
     // The agent wrote it, and git would read a value starting with `-` as an option.
     if !(7..=64).contains(&head.len()) || !head.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -657,7 +661,16 @@ pub(crate) fn target<'a>(task: &'a Task, run: &'a Run) -> Result<Target<'a>, (Ve
 fn command(dir: &Path, home: &Path, task: &Task, scorer: &Scorer, run: &Run) -> (Verdict, String) {
     match target(task, run) {
         Err(answer) => answer,
-        Ok(at) => on_commit(dir, home, at.repo, at.base, at.head, scorer, at.result),
+        Ok(at) => on_commit(dir, home, &at, scorer, run.gated),
+    }
+}
+
+/// What a scorer that cannot grade a run answers: `not applicable`, or `error` in a gate, which
+/// lets a `not applicable` result through.
+fn unless_gated(gated: bool) -> Verdict {
+    match gated {
+        true => Verdict::Error,
+        false => Verdict::NotApplicable,
     }
 }
 
@@ -767,18 +780,17 @@ pub(crate) fn request(db: &Connection, id: i64) -> rusqlite::Result<String> {
         .unwrap_or_else(|| "(the request is not in the inbox)".to_owned()))
 }
 
-/// Runs the `command` scorer `scorer` of the factory folder `dir` on the commit `head` of `repo`,
-/// from Priory's clone under `home`, against the start commit `base`, with `result` as the result
-/// it reads.
+/// Runs the `command` scorer `scorer` of the factory folder `dir` on the commit `at.head` of
+/// `at.repo`, from Priory's clone under `home`, against the start commit `at.base`, with
+/// `at.result` as the result it reads. `gated` says whether a gate holds the result.
 pub fn on_commit(
     dir: &Path,
     home: &Path,
-    repo: &str,
-    base: &str,
-    head: &str,
+    at: &Target,
     scorer: &Scorer,
-    result: &Value,
+    gated: bool,
 ) -> (Verdict, String) {
+    let (repo, head) = (at.repo, at.head);
     let error = |reason: String| (Verdict::Error, reason);
     let Some(program) = &scorer.run else {
         return error("the scorer names no `run`".to_owned());
@@ -805,7 +817,7 @@ pub fn on_commit(
         }
         Err(why) => return error(format!("cannot run git: {why}")),
     }
-    let answer = run_command(&program, &scratch, base, head, result, scorer.timeout());
+    let answer = run_command(&program, &scratch, at, scorer.timeout(), gated);
     if let Err(why) = priory_runtime::worktrees::remove_checkout(&clone, &scratch) {
         eprintln!("priory: the scorer's checkout: {why}");
     }
@@ -816,11 +828,13 @@ pub fn on_commit(
 fn run_command(
     program: &Path,
     dir: &Path,
-    base: &str,
-    head: &str,
-    result: &Value,
+    at: &Target,
     timeout: Duration,
+    gated: bool,
 ) -> (Verdict, String) {
+    let Target {
+        base, head, result, ..
+    } = *at;
     let error = |reason: String| (Verdict::Error, reason);
     let file = dir.with_extension("result.json");
     let log = dir.with_extension("log");
@@ -850,6 +864,7 @@ fn run_command(
                 break match status.as_str() {
                     "exit 0" => (Verdict::Pass, reason("exit 0")),
                     "exit 1" => (Verdict::Fail, reason("exit 1")),
+                    "exit 3" if !gated => (Verdict::NotApplicable, reason("exit 3")),
                     _ if last.is_empty() => error(status),
                     _ => error(format!("{status}: {last}")),
                 };

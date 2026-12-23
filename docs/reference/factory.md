@@ -1101,6 +1101,9 @@ day = 10.0                                     # dollars the lane may spend in a
 Each line starts with the file and line, such as `factory.toml:3:1:`. A file that does not parse
 reports only its parse error, so fix those first.
 
+`priory check` also warns on an agent that sets both `freshAfterIdle` and `idleCompactAt`:
+[agents.md](agents.md#errors-from-priory-check) lists the message.
+
 In a factory with a spend cap and `prices.toml`, `priory check` also warns, and passes, for the
 agent of a model step whose spend no cap counts:
 `` warning: agents/<name>/agent.md:<line>: the spend caps count nothing for agent `<name>`: <why> ``,

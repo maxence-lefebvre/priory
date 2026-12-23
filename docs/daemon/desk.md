@@ -287,7 +287,8 @@ The banner also carries the daemon's own troubles, joined by `; `:
 - `the kit fails to fetch since <time>: ...`, while the last fetch of the kit failed (see
   [skills.md](skills.md#a-kit-repository));
 - `fetching <owner>/<name> fails since <time>: ...`, while the sweep cannot fetch a repository
-  that still has worktrees (see [sweep.md](sweep.md#a-clone-that-fails-to-fetch));
+  that still has worktrees, with the folders to remove when git says its remote is missing (see
+  [sweep.md](sweep.md#a-clone-that-fails-to-fetch));
 - for 24 hours, a restore of the agents slice's limits, or why the daemon left them alone (see
   [room.md](room.md#restoring-the-limits));
 - `the daemon's unit <unit> has KillMode=<mode>, ...`, while a systemd user unit with
