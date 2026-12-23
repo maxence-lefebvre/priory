@@ -62,7 +62,8 @@ for a local run.
 A cloud session gets a branch of its own at start, with a rule to push only there. A named branch
 contradicted that rule, and some sessions stopped to ask instead of working. The rules now name no
 branch. Each commit carries the trailer `Priory-Run: <token>`, and the daemon finds the run's branch
-on `origin` as the `claude/*` branch whose tip has that trailer and descends from the start. It
-records the name once it took a commit, and branch cleanup deletes the recorded names. The old name
+on `origin` as the `claude/*` branch with a commit since the start that has that trailer. It
+records the name once it took a commit from that branch alone, and branch cleanup deletes only the
+names a run is known to push. The old name
 `claude/priory-<task>-<token>` still ends a run, for sessions started before the change. The trailer
 only picks the branch: anyone who can push to the repository can still push a commit there.

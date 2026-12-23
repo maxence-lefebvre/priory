@@ -540,22 +540,15 @@ pub fn poll(worktree: &Path, branch: &str) -> Result<Option<String>, String> {
     Ok(Some(commit))
 }
 
-/// The branch on `origin` that holds the push of the run whose token is `token`, and its tip,
-/// fetched. A candidate is a `claude/` branch whose tip carries `Priory-Run: <token>` and descends
-/// from `head`, where the session started, or the branch `legacy` that older prompts named. Two
-/// candidates at different tips are an error: Priory takes neither.
-pub fn find(
-    worktree: &Path,
-    head: &str,
-    token: &str,
-    legacy: &str,
-) -> Result<Option<(String, String)>, String> {
+/// Each `claude/` branch on `origin`, with its tip, but those at `head`. A name with a control
+/// character or a backtick is left out, since a summary shows it as code.
+pub fn claude_branches(worktree: &Path, head: &str) -> Result<Vec<(String, String)>, String> {
     let listed = remote(
         worktree,
         &["ls-remote", "origin", "refs/heads/claude/*"],
         POLL_TIMEOUT,
     )?;
-    let branches: Vec<(&str, &str)> = listed
+    Ok(listed
         .lines()
         .filter_map(|line| line.split_once('\t'))
         .filter_map(|(tip, name)| Some((name.strip_prefix("refs/heads/")?, tip)))
@@ -566,15 +559,15 @@ pub fn find(
                 && tip.bytes().all(|b| b.is_ascii_hexdigit())
                 && *tip != head
         })
-        .collect();
-    if branches.is_empty() {
-        return Ok(None);
-    }
-    let mut tips: Vec<&str> = branches.iter().map(|(_, tip)| *tip).collect();
-    tips.sort_unstable();
-    tips.dedup();
-    let missing = absent(worktree, &tips)?;
-    if !missing.is_empty() {
+        .map(|(name, tip)| (name.to_owned(), tip.to_owned()))
+        .collect())
+}
+
+/// Fetches each of `tips` the clone lacks, in one fetch, or one at a time when that one fails.
+/// Says each tip it could not fetch, and why, so one bad tip stops no other.
+pub fn fetch_tips(worktree: &Path, tips: &[&str]) -> Result<Vec<(String, String)>, String> {
+    let missing = absent(worktree, tips)?;
+    let fetch = |tips: &[&str]| {
         let mut fetch = vec![
             "fetch",
             "--quiet",
@@ -583,40 +576,31 @@ pub fn find(
             "--no-recurse-submodules",
             "origin",
         ];
-        fetch.extend(missing.iter().copied());
-        remote(worktree, &fetch, command_timeout())?;
+        fetch.extend(tips);
+        remote(worktree, &fetch, command_timeout())
+    };
+    if missing.is_empty() || fetch(&missing).is_ok() {
+        return Ok(Vec::new());
     }
-    let format = format!("--format=%H %(trailers:key={RUN},valueonly,separator=%x20)");
+    Ok(missing
+        .iter()
+        .filter_map(|tip| fetch(&[tip]).err().map(|error| (tip.to_string(), error)))
+        .collect())
+}
+
+/// Whether a commit of `tip` that `head` lacks carries the trailer `Priory-Run: <token>`.
+pub fn carries(worktree: &Path, head: &str, tip: &str, token: &str) -> Result<bool, String> {
+    let format = format!("--format=%(trailers:key={RUN},valueonly,separator=%x20)");
     let mut log = git(worktree);
-    log.args(["log", "--no-walk=unsorted", &format]).args(&tips);
-    let marked: Vec<&str> = run(&mut log)?
-        .lines()
-        .filter_map(|line| line.split_once(' '))
-        .filter(|(_, values)| values.split_whitespace().any(|value| value == token))
-        .filter_map(|(tip, _)| tips.iter().find(|known| **known == tip).copied())
-        .collect();
-    let mut found: Vec<(&str, &str)> = Vec::new();
-    for (name, tip) in branches {
-        let own = marked.contains(&tip) && descends(worktree, head, tip)?;
-        if own || name == legacy {
-            found.push((name, tip));
-        }
-    }
-    // The session's own branch goes before the name older prompts gave, at the same tip.
-    found.sort_by_key(|(name, _)| *name == legacy);
-    match found.as_slice() {
-        [] => Ok(None),
-        [(name, tip), rest @ ..] if rest.iter().all(|(_, other)| other == tip) => {
-            Ok(Some((name.to_string(), tip.to_string())))
-        }
-        _ => {
-            let names: Vec<_> = found.iter().map(|(name, _)| format!("`{name}`")).collect();
-            Err(format!(
-                "branches {} each hold a push of this run at different commits, so Priory took neither. Delete all but one",
-                names.join(", ")
-            ))
-        }
-    }
+    log.args(["log", &format, tip, &format!("^{head}"), "--"]);
+    Ok(run(&mut log)?
+        .split_whitespace()
+        .any(|value| value == token))
+}
+
+/// Whether commit `commit` is `head` or descends from it, in the repository of `worktree`.
+pub fn descends_from(worktree: &Path, head: &str, commit: &str) -> Result<bool, String> {
+    descends(worktree, head, commit)
 }
 
 /// Which of `commits` the repository of `worktree` lacks.
@@ -645,12 +629,22 @@ pub struct Swept {
     pub kept: Vec<(String, String)>,
 }
 
-/// Deletes each branch on `origin` that is one of `names` or starts with `prefix`, and whose tip
-/// `base` on `origin` holds. Each delete holds only while the branch is still at that tip, so a
-/// push made meanwhile keeps it. The caller makes sure no live run pushes to such a branch.
-pub fn sweep(worktree: &Path, names: &[String], prefix: &str, base: &str) -> Result<Swept, String> {
-    let mut patterns = vec![format!("refs/heads/{prefix}*")];
-    patterns.extend(names.iter().map(|name| format!("refs/heads/{name}")));
+/// Deletes each branch on `origin` among `names` whose tip `base` on `origin` holds. Each delete
+/// holds only while the branch is still at that tip, so a push made meanwhile keeps it. The caller
+/// makes sure no live run pushes to such a branch.
+pub fn sweep(worktree: &Path, names: &[String], base: &str) -> Result<Swept, String> {
+    let mut swept = Swept {
+        deleted: Vec::new(),
+        kept: Vec::new(),
+    };
+    // With no pattern, `ls-remote` lists every ref.
+    if names.is_empty() {
+        return Ok(swept);
+    }
+    let patterns: Vec<String> = names
+        .iter()
+        .map(|name| format!("refs/heads/{name}"))
+        .collect();
     let mut listing = vec!["ls-remote", "origin"];
     listing.extend(patterns.iter().map(String::as_str));
     let listed = remote(worktree, &listing, POLL_TIMEOUT)?;
@@ -658,12 +652,8 @@ pub fn sweep(worktree: &Path, names: &[String], prefix: &str, base: &str) -> Res
         .lines()
         .filter_map(|line| line.split_once('\t'))
         .filter_map(|(tip, name)| Some((name.strip_prefix("refs/heads/")?, tip)))
-        .filter(|(name, _)| name.starts_with(prefix) || names.iter().any(|named| named == name))
+        .filter(|(name, _)| names.iter().any(|named| named == name))
         .collect();
-    let mut swept = Swept {
-        deleted: Vec::new(),
-        kept: Vec::new(),
-    };
     if branches.is_empty() {
         return Ok(swept);
     }

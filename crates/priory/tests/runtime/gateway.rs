@@ -160,20 +160,8 @@ fn leaks_with(mut setup: Setup, granted: bool, commit: impl Fn(&Path, &str)) {
         .arg(&bare)
         .arg(&work);
     assert!(cloned.status().unwrap().success());
+    // No `Priory-Run` trailer: the daemon screens a branch it does not take too.
     commit(&work, &token);
-    let run = format!("Priory-Run: {}", run_token(&setup.cloud_prompts()[0]));
-    session_git(
-        &work,
-        &[
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "Mark",
-            "--trailer",
-            &run,
-        ],
-    );
     let push = ["push", "-q", "origin", &format!("HEAD:refs/heads/{branch}")];
     assert!(git(&work).args(push).status().unwrap().success());
 

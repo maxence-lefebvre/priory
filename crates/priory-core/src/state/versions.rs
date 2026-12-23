@@ -247,8 +247,8 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 214 only adds `step_tokens` and the triggers that keep it, which a release before it fires
     // too: it reads none of it.
     Kind::Additive,
-    // 215 only adds `cloud_pushed_branches`: a release before it polls the branch it named, as
-    // before.
+    // 215 only adds `cloud_pushed_branches` and `cloud_trailer_asks`: a release before it polls the
+    // branch its prompts named, which a session of a newer prompt never pushes.
     Kind::Additive,
 ];
 

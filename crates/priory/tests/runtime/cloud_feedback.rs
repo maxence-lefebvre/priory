@@ -564,7 +564,7 @@ fn a_sweep_deletes_the_cloud_branches_the_pull_request_holds_and_names_the_rest(
     setup.start();
     setup.until("asks", |rows| rows.len() == 1);
     let first = pushed_branch(&setup.cloud_prompts()[0]);
-    let copy = format!("{}-copy", legacy_branch(&setup.cloud_prompts()[0]));
+    let copy = legacy_branch(&setup.cloud_prompts()[0]);
     let bare = setup.dir.join("origin/owner/repo.git");
     let other = "claude/other";
     let tip = setup.pushed(&first);
@@ -719,4 +719,82 @@ fn a_sweep_waits_until_open_pr_publishes_a_feedback_push() {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+#[test]
+fn a_feedback_push_to_a_session_branch_with_untaken_commits_merges_it_first() {
+    let setup = cloud_pull_request("cloud-feedback-ahead");
+    let own = pushed_branch(&setup.cloud_prompts()[0]);
+    // A commit the session pushed after Priory took its work, which the sweep keeps.
+    setup.cloud_commit_on(&own, "Tidy up", &[]);
+
+    setup.publish(&changes_requested());
+
+    let wakes = setup.until_wakes(1);
+    let (_, message) = wakes[0].split_once('\n').unwrap();
+    assert!(
+        message.contains(&format!(
+            "Your branch `{own}` may hold commits that Priory did not take. If a push to it is refused, merge it first"
+        )),
+        "{message}"
+    );
+    let run = format!("Priory-Run: {}", run_token(message));
+    let bare = setup.dir.join("origin/owner/repo.git");
+    let work = setup.dir.join("session-feedback");
+    let mut cloned = git(&setup.dir);
+    cloned
+        .args(["clone", "-q", "-b", "priory/1"])
+        .arg(&bare)
+        .arg(&work);
+    assert!(cloned.status().unwrap().success());
+    fs::write(work.join("later.txt"), "split\n").unwrap();
+    let session = |args: &[&str]| {
+        git(&work)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .status()
+            .unwrap()
+            .success()
+    };
+    assert!(session(&["add", "later.txt"]));
+    assert!(session(&[
+        "commit",
+        "-qm",
+        "Split the parser",
+        "--trailer",
+        &run
+    ]));
+    let push = format!("HEAD:refs/heads/{own}");
+    assert!(
+        !session(&["push", "-q", "origin", &push]),
+        "not a fast-forward"
+    );
+    assert!(session(&["fetch", "-q", "origin", &own]));
+    assert!(session(&["merge", "-q", "--no-edit", "FETCH_HEAD"]));
+    let done = [
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "Split the parser",
+        "--trailer",
+        &run,
+        "--trailer",
+        "Priory-Result: pushed",
+    ];
+    assert!(session(&done));
+    assert!(session(&["push", "-q", "origin", &push]));
+    let last = git(&work).args(["rev-parse", "HEAD"]).output().unwrap();
+    let last = String::from_utf8(last.stdout).unwrap().trim().to_owned();
+
+    setup.within(180, "runs", |rows| rows.len() == 2 && rows[1][7] != "-");
+    let task = task_json(&setup, "1");
+    assert_eq!(task["results"][1]["outcome"], "pushed", "{task}");
+    assert_eq!(task["results"][1]["commit_sha"], last.as_str(), "{task}");
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    assert_eq!(
+        fs::read_to_string(worktree.join("cloud.txt")).unwrap(),
+        "Tidy up\n"
+    );
+    assert!(worktree.join("later.txt").exists());
 }

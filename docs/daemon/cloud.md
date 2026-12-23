@@ -90,14 +90,18 @@ at claude.ai/code, then resumes the task, which starts a new session.
 
 At most once a minute, off the tick, the daemon reads each live cloud run's branch on `origin` with
 one `git ls-remote`. Until it took a commit of the run, it does not know the branch: it lists every
-`claude/*` branch and fetches each tip it lacks. The run's branch is the one whose tip carries
-`Priory-Run: <token>` and descends from the run's start, or `claude/priory-<task>-<token>`, the name
-that prompts gave before the trailer, so a run started before an upgrade still ends. A branch with
-another run's token, or one off the start, is not the run's. Two such branches at different commits
-are an error that names both, and the daemon takes neither. Once it took a commit, it records the
-branch in the state file, shows it as the run's `cloud_branch`, and reads that one branch from then
-on. The trailer only picks the branch: a copied trailer gets a commit no further than a push to the
-old name could. The daemon takes the commit only when:
+`claude/*` branch and fetches each tip it lacks, one at a time when a fetch of them all fails, and
+skips a tip it cannot fetch or read. The run's branch is one with a commit since the run's start
+that carries `Priory-Run: <token>`, so a tip from a nested worker or a merge still counts, or
+`claude/priory-<task>-<token>`, the name that prompts gave before the trailer, so a run started
+before an upgrade still ends. A branch with another run's token is not the run's. A branch of the
+run that does not descend from its start ends the step `failed` at once. Two branches of the run at
+different commits are an error that names both, and the daemon takes neither. Two at the same
+commit, such as a copy a person made, are taken, but the daemon records neither name, since it
+cannot tell which one the session pushed. Once it took a commit from one branch alone, it records
+that branch in the state file, shows it as the run's `cloud_branch`, and reads that one branch from
+then on. The trailer only picks the branch: a copied trailer gets a commit no further than a push
+to the old name could. The daemon takes the commit only when:
 
 - a second look, 15 seconds later or more, finds the same commit, so a push about to be replaced is
   not taken;
@@ -118,8 +122,7 @@ moves by the step's `next`, usually to a human step that approves `open-pr`. Wit
 gateway, a cloud step's `next` may name only `pushed` and `failed`, so `priory check` refuses any
 other outcome.
 
-A commit on `claude/priory-<task>-<token>`, or on the recorded branch, that does not descend from
-the start ends the step `failed`. A failed fetch, a worktree
+A commit of the run's branch that does not descend from the start ends the step `failed`. A failed fetch, a worktree
 that a person changed, or an ignored local file in the way waits: the daemon logs why and looks
 again until the deadline.
 
@@ -142,10 +145,12 @@ it. The session itself goes on until a person archives it, and its branches stay
 Once `open-pr` opened the pull request, feedback sends the task back to its cloud step as for a
 local run (see [waits.md](waits.md#feedback-on-a-pull-request)). When the task's last run was a
 cloud run of that step and agent that ended with a result other than `failed`, the new run reuses
-its session. The daemon records a new run, with its own branch and the task's commit as its start,
+its session. The daemon records a new run, with its own token and the task's commit as its start,
 pushes the task's branch, and sends the session one message: the step's prompt, with the task's
 brief and verification when a result stored them, the queued feedback, the commit to build on, and
-the push rules with the new branch. With
+the push rules with the new token. The session pushes to the branch it pushed before. That branch
+may hold commits the daemon did not take, so a push from the task's commit is not a fast-forward:
+the message names the branch and tells the session to merge it first, never to force-push. With
 `[cloud] gateway = true`, it then makes the run's grant. It does not count toward `[cloud] sessions`.
 
 The run then ends as any cloud run does. The pull request shows the new commit only once `open-pr`
@@ -167,9 +172,10 @@ to push its work and says when the step ends. It sends none while the run waits 
 
 A session can push more than one branch, and a copy can hold work the daemon did not take. After
 each cloud run of a task ends, while no other cloud run of the task is live and its pull request is
-open, the daemon looks at each branch it recorded for the task's runs and each
-`claude/priory-<task>-*` branch, the names of runs from before the trailer. It deletes each one whose
-tip `priory/<task>` on `origin` holds, and no other `claude/` branch. It waits until an `open-pr` published the run's push, so a feedback push that waits on its
+open, the daemon looks at the branches the task's runs are known to push: each one it recorded,
+and each run's `claude/priory-<task>-<token>`, the name prompts gave before the trailer. It deletes
+each one whose tip `priory/<task>` on `origin` holds, and no other branch, so a copy, or a branch of
+a run that tied with one, stays. It waits until an `open-pr` published the run's push, so a feedback push that waits on its
 approval keeps its branch. The delete uses `--force-with-lease`, so a push made meanwhile keeps the
 branch. `priory task <id>` lists each branch it kept and why.
 
@@ -204,14 +210,21 @@ else on this page holds as written.
   session's next turn. Its outbox rows end `confirmed`, or `uncertain` when the send failed, ran
   past `command_timeout` or a daemon stopped meanwhile, so the desk shows them.
 - **The end.** `result` is an end signal too. The daemon keeps it and looks for the push within 15
-  seconds. A look that began after the result takes the pushed commit, with or without the trailer,
-  or ends the step with the last commit it took. A step's `next` may name any outcome, and a
+  seconds. A look that began after the result takes the pushed commit of the run's branch, with or
+  without `Priory-Result: pushed`, or ends the step with the last commit it took. A result whose
+  outcome is `pushed`, or that names a commit, says there is work to take. When the daemon took
+  none and finds no branch of the run, it wakes the session once to add `Priory-Run: <token>`, then
+  ends the step `failed`, naming the branches since the start that lack the trailer, 10 minutes or
+  the step's `timeout` later, whichever is less. A result with another outcome and no push ends the
+  step as it says. A step's `next` may name any outcome, and a
   `result` naming one the step lacks is refused at once.
 - **The key in a push.** Every session reads the key, so a push may hold it. A runner whose
   `PRIORY_CLOUD_KEY` holds the key hashes every run of 32 hex digits in the pushed commits'
   messages, authors, committers and changes before it takes a push, and fails the step on a match.
-  It misses the key written in another form, pushed elsewhere, replaced by a later push, or stored
-  in Git LFS. A daemon whose `PRIORY_CLOUD_KEY` is not 32 hex digits does not start. Make a new key
+  Until the run has a recorded branch, it also screens once each new `claude/` tip that descends
+  from the run's start, taken or not, and fails the step on a match, naming the branch but not the
+  key. It misses the key written in another form, pushed elsewhere, replaced by a later push, or
+  stored in Git LFS. A daemon whose `PRIORY_CLOUD_KEY` is not 32 hex digits does not start. Make a new key
   once one leaks: anyone with the key and a live session's id can call for that run.
 - **The end of a grant.** The daemon publishes `priory.run.revoked` once its run ends. The gateway
   also refuses a call once the task's claim names another runner.
@@ -296,8 +309,8 @@ duplicate, never refuses the push either: the next ask shows it.
 | Tokens and cost | Unknown: see [Cost](#cost) |
 
 The session's GitHub access is the person's. It can push any branch the proxy lets it, so the
-repository's default branch needs a protection rule. The branch name is all that ties a push to its
-run: anyone who can push to the repository can push it.
+repository's default branch needs a protection rule. The `Priory-Run` trailer, or the old branch
+name, is all that ties a push to its run: anyone who can push to the repository can push either.
 
 ## Secrets
 

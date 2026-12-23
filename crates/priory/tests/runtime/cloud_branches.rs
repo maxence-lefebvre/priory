@@ -62,14 +62,9 @@ fn a_branch_of_another_run_or_off_the_start_commit_ends_nothing() {
     setup.cloud_started();
     setup.crash();
     let token = run_token(&setup.cloud_prompts()[0]);
-    let done = format!("Add the widget\n\nPriory-Run: {token}\nPriory-Result: pushed");
-    commit_on_origin(
-        &setup,
-        "claude/other-run",
-        "Add the widget\n\nPriory-Run: 0f0f0f0f\nPriory-Result: pushed",
-        false,
-    );
-    commit_on_origin(&setup, "claude/orphan", &done, true);
+    let other = "Add the widget\n\nPriory-Run: 0f0f0f0f\nPriory-Result: pushed";
+    commit_on_origin(&setup, "claude/other-run", other, false);
+    commit_on_origin(&setup, "claude/orphan", other, true);
     let start = setup.pushed("priory/1");
 
     setup.start();
@@ -120,4 +115,234 @@ fn two_branches_with_the_runs_trailer_at_different_commits_end_nothing() {
         "{summary}"
     );
     assert!(task["runs"][0]["cloud_branch"].is_null(), "{task}");
+}
+
+/// Starts a cloud run and stops its daemon, so the next start polls at once. With `gateway`, the
+/// run has a grant and a gateway that `report` calls through.
+fn started(name: &str, gateway: bool, timeout: &str) -> (Setup, Option<(Gateway, String)>) {
+    let mut setup = match gateway {
+        true => gateway_cloud(name),
+        false => timed(name, timeout),
+    };
+    if gateway {
+        let file = setup.dir.join("factory/workflows/implement.toml");
+        let text = fs::read_to_string(&file).unwrap();
+        let timed = text.replacen(
+            "effect = \"reversible\"",
+            &format!("effect = \"reversible\"\ntimeout = \"{timeout}\""),
+            1,
+        );
+        assert_ne!(text, timed);
+        fs::write(file, timed).unwrap();
+    }
+    setup.publish(&requested(42));
+    setup.start();
+    setup.cloud_started();
+    if !gateway {
+        setup.crash();
+        return (setup, None);
+    }
+    let session = setup.cloud_session();
+    let gateway = Gateway::start(&setup);
+    gateway.until_granted(&session);
+    (setup, Some((gateway, session)))
+}
+
+/// Reports the result `outcome` through the gateway, as the session does.
+fn report(gateway: &(Gateway, String), outcome: &str) {
+    let (gateway, session) = gateway;
+    let (_, reported) = gateway.call(
+        session,
+        "result",
+        json!({ "outcome": outcome, "summary": "Did the work" }),
+    );
+    assert_ne!(reported["isError"], true, "{reported}");
+}
+
+#[test]
+fn a_push_with_the_runs_trailer_off_the_start_commit_fails_at_once() {
+    for gateway in [false, true] {
+        let name = format!("cloud-off-start-{gateway}");
+        let (mut setup, gateway) = started(&name, gateway, "2h");
+        let token = run_token(&setup.cloud_prompts()[0]);
+        let message = format!("Work\n\nPriory-Run: {token}\nPriory-Result: pushed");
+        commit_on_origin(&setup, "claude/own", &message, true);
+        match &gateway {
+            Some(gateway) => report(gateway, "pushed"),
+            None => setup.start(),
+        }
+
+        setup.within(120, "runs", |rows| {
+            rows.first().is_some_and(|row| row[7] != "-")
+        });
+        let task = task_json(&setup, "1");
+        let result = &task["results"][0];
+        assert_eq!(result["outcome"], "failed", "{task}");
+        let summary = result["summary"].as_str().unwrap();
+        assert!(
+            summary.contains("`claude/own` holds this run's push at")
+                && summary.contains("which does not descend from"),
+            "{summary}"
+        );
+    }
+}
+
+#[test]
+fn the_runs_trailer_on_an_earlier_commit_than_the_tip_finds_the_branch() {
+    let (mut setup, _) = started("cloud-trailer-below", false, "2h");
+    let token = run_token(&setup.cloud_prompts()[0]);
+    let run = format!("Priory-Run: {token}");
+    setup.cloud_commit_on("claude/own", "Start the widget", &[&run]);
+    // A tip with no trailer of the run, such as a nested worker's commit or a merge.
+    let tip = setup.cloud_commit_on("claude/own", "Add the widget", &["Priory-Result: pushed"]);
+
+    setup.start();
+
+    setup.within(120, "asks", |rows| rows.len() == 1);
+    let task = task_json(&setup, "1");
+    assert_eq!(task["results"][0]["outcome"], "pushed", "{task}");
+    assert_eq!(task["results"][0]["commit_sha"], tip.as_str(), "{task}");
+    assert_eq!(task["runs"][0]["cloud_branch"], "claude/own", "{task}");
+}
+
+#[test]
+fn a_reported_push_without_the_trailer_wakes_the_session_once_and_ends_on_its_mark() {
+    let (setup, gateway) = started("cloud-reported-unmarked", true, "2h");
+    let gateway = gateway.unwrap();
+    let token = run_token(&setup.cloud_prompts()[0]);
+    setup.cloud_commit_on("claude/own", "Add the widget", &["Priory-Result: pushed"]);
+
+    report(&gateway, "pushed");
+
+    let wakes = setup.until_wakes(1);
+    let (_, text) = wakes[0].split_once('\n').unwrap();
+    assert!(
+        text.starts_with("You reported `pushed`, but Priory finds no `claude/` branch"),
+        "{text}"
+    );
+    assert!(
+        text.contains("`claude/own` has commits without it"),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("--trailer 'Priory-Run: {token}'")),
+        "{text}"
+    );
+    assert_eq!(setup.rows("runs")[0][7], "-", "the step waits for the mark");
+    let run = format!("Priory-Run: {token}");
+    let mark = setup.cloud_commit_on(
+        "claude/own",
+        "Mark the run",
+        &[&run, "Priory-Result: pushed"],
+    );
+    setup.within(120, "runs", |rows| {
+        rows.first().is_some_and(|row| row[7] != "-")
+    });
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "pushed", "{task}");
+    assert_eq!(result["summary"], "Did the work", "{task}");
+    assert_eq!(result["commit_sha"], mark.as_str(), "{task}");
+    assert_eq!(setup.cloud_wakes().len(), 1, "one ask for the trailer");
+}
+
+#[test]
+fn a_reported_push_that_never_gets_the_trailer_fails_with_why() {
+    let (setup, gateway) = started("cloud-reported-lost", true, "40s");
+    let gateway = gateway.unwrap();
+    let token = run_token(&setup.cloud_prompts()[0]);
+    setup.cloud_commit_on("claude/own", "Add the widget", &["Priory-Result: pushed"]);
+
+    report(&gateway, "pushed");
+
+    setup.within(180, "runs", |rows| {
+        rows.first().is_some_and(|row| row[7] != "-")
+    });
+    let task = task_json(&setup, "1");
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "failed", "{task}");
+    let summary = result["summary"].as_str().unwrap();
+    assert!(
+        summary.starts_with(
+            "cloud session session_01Fake1 reported `pushed`, but Priory found no `claude/` branch with a commit since"
+        ) && summary.contains(&format!("carries `Priory-Run: {token}`, and `claude/own` has commits without it")),
+        "{summary}"
+    );
+    assert_eq!(setup.cloud_wakes().len(), 1, "one ask for the trailer");
+}
+
+#[test]
+fn a_copy_at_the_same_commit_is_recorded_as_neither_and_the_next_push_ends_the_step() {
+    let (mut setup, _) = started("cloud-tied-copy", false, "2h");
+    let token = run_token(&setup.cloud_prompts()[0]);
+    let run = format!("Priory-Run: {token}");
+    let wip = setup.cloud_commit_on("claude/own", "Start", &[&run]);
+    let bare = setup.dir.join("origin/owner/repo.git");
+    let copy = ["update-ref", "refs/heads/claude/a-person", &wip];
+    assert!(git(&bare).args(copy).status().unwrap().success());
+
+    setup.start();
+
+    let deadline = Instant::now() + Duration::from_secs(90);
+    while task_json(&setup, "1")["runs"][0]["cloud_head"] != wip.as_str() {
+        assert!(
+            Instant::now() < deadline,
+            "the work in progress was never taken"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let task = task_json(&setup, "1");
+    assert!(task["runs"][0]["cloud_branch"].is_null(), "{task}");
+    let last = setup.cloud_commit_on("claude/own", "Finish", &[&run, "Priory-Result: pushed"]);
+    setup.within(240, "runs", |rows| {
+        rows.first().is_some_and(|row| row[7] != "-")
+    });
+    let task = task_json(&setup, "1");
+    assert_eq!(task["results"][0]["commit_sha"], last.as_str(), "{task}");
+    assert_eq!(task["runs"][0]["cloud_branch"], "claude/own", "{task}");
+}
+
+#[test]
+fn a_sweep_keeps_a_copy_that_existed_before_the_first_commit_was_taken() {
+    let (mut setup, _) = started("cloud-sweep-copy", false, "2h");
+    let token = run_token(&setup.cloud_prompts()[0]);
+    let run = format!("Priory-Run: {token}");
+    let tip = setup.cloud_commit_on("claude/own", "Work", &[&run, "Priory-Result: pushed"]);
+    let bare = setup.dir.join("origin/owner/repo.git");
+    let copy = ["update-ref", "refs/heads/claude/a-person", &tip];
+    assert!(git(&bare).args(copy).status().unwrap().success());
+    setup.start();
+    setup.within(180, "asks", |rows| rows.len() == 1);
+
+    let answered = setup.priory(&["answer", "1", "open", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("actions", |rows| rows.len() == 1);
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(setup.on_bare("claude/a-person"), "a person's copy stays");
+    let task = task_json(&setup, "1");
+    assert!(task["runs"][0]["cloud_branch"].is_null(), "{task}");
+}
+
+#[test]
+fn a_branch_tip_git_cannot_read_stops_no_other_branch() {
+    let (mut setup, _) = started("cloud-bad-tip", false, "2h");
+    let bare = setup.dir.join("origin/owner/repo.git");
+    let blob = git(&bare)
+        .args(["rev-parse", "priory/1:README.md"])
+        .output()
+        .unwrap();
+    let blob = String::from_utf8(blob.stdout).unwrap().trim().to_owned();
+    // `update-ref` refuses a branch that is no commit, so the ref file is written as it is.
+    fs::create_dir_all(bare.join("refs/heads/claude")).unwrap();
+    fs::write(bare.join("refs/heads/claude/a-blob"), format!("{blob}\n")).unwrap();
+    assert!(setup.on_bare("claude/a-blob"));
+    setup.cloud_push(0);
+
+    setup.start();
+
+    setup.within(120, "asks", |rows| rows.len() == 1);
+    let task = task_json(&setup, "1");
+    assert_eq!(task["results"][0]["outcome"], "pushed", "{task}");
+    setup.logged(&format!("skipped the cloud branch tip {blob}"));
 }
