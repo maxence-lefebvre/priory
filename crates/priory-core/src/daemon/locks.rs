@@ -4,8 +4,22 @@ use super::*;
 pub(super) const LOCKED_FOR_LONGEST: Duration = Duration::from_secs(120);
 
 /// `?` for a step of the daemon's pass. An error that a locked state file caused ends the pass,
-/// which the next one tries again; any other error ends the daemon.
+/// which the next one tries again; any other error ends the daemon. Inside an inner loop, name the
+/// pass's loop first, so the lock ends the pass and not only the inner loop.
 macro_rules! pass {
+    ($pass:lifetime, $locked:expr, $result:expr) => {
+        match $result {
+            Ok(value) => value,
+            Err(error) => {
+                let error: Error = error.into();
+                if !$locked.met(&error, Instant::now()) {
+                    return Err(error);
+                }
+                $locked.end_pass();
+                continue $pass;
+            }
+        }
+    };
     ($locked:expr, $result:expr) => {
         match $result {
             Ok(value) => value,

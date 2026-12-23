@@ -29,10 +29,7 @@ fn act(
     // and it waits until the log says this runner keeps it.
     let filtered = state::filtered(db, trace.factory, trace.runner.as_deref(), due.task)?;
     if let Some(reason) = filtered.or(crate::person_claims::waits(db, due.task)?) {
-        db.execute(
-            "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
-            rusqlite::params![due.task, reason],
-        )?;
+        crate::state::set_reason(&*db, due.task, &reason)?;
         return Ok(true);
     }
     if let Some(me) = &trace.runner
@@ -234,11 +231,7 @@ enum Restored {
 }
 
 pub(super) fn set_reason(db: &Connection, task: i64, reason: &str) -> rusqlite::Result<()> {
-    db.execute(
-        "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
-        rusqlite::params![task, reason],
-    )
-    .map(drop)
+    crate::state::set_reason(db, task, reason).map(drop)
 }
 
 /// Adds back the worktree of `task`, which the sweep or a retirement removed, from its branch once

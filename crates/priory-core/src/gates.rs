@@ -288,16 +288,20 @@ const PARKED: &str = "gates.ask IS NOT NULL AND runs.ended_as = 'asleep' AND EXI
 /// Drops the gates whose run ended, except those that sleep on an ask. An ask no gate waits on any
 /// more is withdrawn, and one whose task dropped its gate moves to a task that still waits on it.
 fn drop_ended(db: &mut Connection) -> rusqlite::Result<()> {
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let dropped: Vec<(i64, Option<i64>)> = {
-        let mut statement = tx.prepare(&format!(
+    let ended = |db: &Connection| -> rusqlite::Result<Vec<(i64, Option<i64>)>> {
+        db.prepare(&format!(
             "SELECT gates.id, gates.ask FROM gates JOIN runs ON runs.id = gates.run
              WHERE gates.state = 'grading' AND runs.ended IS NOT NULL AND NOT ({PARKED})"
-        ))?;
-        statement
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?
+        ))?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect()
     };
+    // Read first, so a pass with no gate to drop takes no write lock.
+    if ended(db)?.is_empty() {
+        return Ok(());
+    }
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let dropped = ended(&tx)?;
     for (id, ask) in &dropped {
         end(
             &tx,

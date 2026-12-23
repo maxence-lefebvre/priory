@@ -1957,10 +1957,7 @@ pub(crate) fn cleared(db: &mut Connection, me: &str, task: i64) -> rusqlite::Res
         )
         .optional()?;
     let Some((key, hold, published, generation)) = claim else {
-        tx.execute(
-            "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
-            params![task, CLAIMING],
-        )?;
+        crate::state::set_reason(&tx, task, CLAIMING)?;
         tx.commit()?;
         return Ok(None);
     };
@@ -1979,10 +1976,7 @@ pub(crate) fn cleared(db: &mut Connection, me: &str, task: i64) -> rusqlite::Res
         tx.commit()?;
         return Ok(Some(true));
     }
-    tx.execute(
-        "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
-        params![task, CLAIMING],
-    )?;
+    crate::state::set_reason(&tx, task, CLAIMING)?;
     if published.as_deref() != Some("kept") {
         let held = json!({ "key": key, "runner": me, "hold": "kept", "generation": generation });
         let now = intake::now().unwrap_or_else(|_| Timestamp::now());

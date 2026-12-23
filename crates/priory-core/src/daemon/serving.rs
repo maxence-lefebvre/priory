@@ -323,7 +323,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     };
     let mut adds = Adds::default();
     let mut locked = Locked::new(&home);
-    loop {
+    'pass: loop {
         if runtime::stopping() {
             let trace = live.trace(&trace);
             adds.stop(&mut db, &trace, counting.get(&home))?;
@@ -445,6 +445,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         pass!(locked, lines.people(&mut db, &trace));
         while let Some(line) = lines.waiting.pop_front() {
             pass!(
+                'pass,
                 locked,
                 apply(
                     &mut db,
@@ -457,7 +458,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                     &mut lines.waiting,
                 )
             );
-            pass!(locked, lines.people(&mut db, &trace));
+            pass!('pass, locked, lines.people(&mut db, &trace));
         }
         if behind && catching_up {
             ticks::record(tick.elapsed());

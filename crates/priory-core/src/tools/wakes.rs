@@ -58,10 +58,7 @@ pub(crate) fn enter_queued(db: &mut Connection, factory: &Factory) -> rusqlite::
         for (task, workflow, at, state, asked) in tasks {
             let Some(flow) = workflows.get(&workflow) else {
                 let reason = format!("waits for workflow {workflow}, which the factory lacks");
-                tx.execute(
-                    "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
-                    params![task, reason],
-                )?;
+                crate::state::set_reason(tx, task, &reason)?;
                 continue;
             };
             let at = if at.is_empty() {

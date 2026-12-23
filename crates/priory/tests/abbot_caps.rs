@@ -62,6 +62,8 @@ struct Setup {
     dir: PathBuf,
     tmux: TmuxDir,
     daemon: Option<Child>,
+    /// Whether the daemon logs each write of its loop.
+    probe: bool,
 }
 
 impl Setup {
@@ -102,6 +104,7 @@ impl Setup {
             tmux: TmuxDir::new(&dir),
             dir,
             daemon: None,
+            probe: false,
         };
         setup.ok(NOW, &["tasks"]);
         setup
@@ -124,6 +127,9 @@ impl Setup {
             .env("PRIORY_CGROUP", self.dir.join("cgroup"))
             .env("TZ", "UTC")
             .env("PRIORY_NOW", now);
+        if self.probe {
+            command.env("PRIORY_PROBE_WRITES", "1");
+        }
         command
     }
 
@@ -694,6 +700,15 @@ fn a_write_held_past_the_busy_timeout_keeps_the_daemon_up_and_it_applies_the_ans
     let held = setup.db();
     held.execute_batch("BEGIN IMMEDIATE").unwrap();
     queue(&held, 10, false, "queued");
+    // An idle pass takes no write lock, so the answer is what meets it.
+    let ask = asks[0].0.to_string();
+    let answer = setup
+        .command(NOW)
+        .args(["answer", "--revision", "1", &ask, "resume"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     while said(&setup.log()) == 0 {
         assert!(setup.running(), "{}", setup.log());
@@ -703,7 +718,13 @@ fn a_write_held_past_the_busy_timeout_keeps_the_daemon_up_and_it_applies_the_ans
     // Past a second busy timeout, so a second pass meets the lock too.
     std::thread::sleep(Duration::from_secs(6));
     held.execute_batch("COMMIT").unwrap();
-    setup.answer(asks[0].0, "resume");
+    let answered = answer.wait_with_output().unwrap();
+    assert!(
+        answered.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&answered.stderr),
+        setup.log()
+    );
 
     setup.until(10, released);
     setup.until(3, released);
@@ -730,6 +751,65 @@ fn a_write_held_past_the_busy_timeout_keeps_the_daemon_up_and_it_applies_the_ans
             .as_deref()
             .is_some_and(|reply| reply.contains("Ok")),
         "{replies:?}"
+    );
+}
+
+#[test]
+fn an_idle_pass_takes_no_write_lock_on_an_empty_a_settled_or_a_held_state() {
+    let probed = |name: &str, caps: &str| {
+        let mut setup = Setup::new(name, caps);
+        setup.probe = true;
+        setup
+    };
+    let mut empty = probed("idle-empty", "burn = 1.0\n");
+    let mut settled = probed("idle-settled", "burn = 1.0\n");
+    settled.task(1, false, "done");
+    settled.task(2, false, "asleep");
+    settled.task(3, true, "done");
+    settled.task(4, true, "asleep");
+    let mut held = probed("idle-held", "burn = 1.0\n");
+    held.task(1, false, "done");
+    held.spent(1, 10, 1.2);
+    held.task(2, false, "queued");
+    held.task(3, true, "queued");
+    for setup in [&mut empty, &mut settled, &mut held] {
+        setup.start(NOW);
+    }
+    held.until(3, |reason| !reason.is_empty());
+
+    // Past the first passes, which do the work each state holds.
+    std::thread::sleep(Duration::from_secs(8));
+    let settled_at = [&empty, &settled, &held].map(|setup| setup.log().len());
+    std::thread::sleep(Duration::from_secs(5));
+
+    let mut found = Vec::new();
+    for ((setup, at), name) in [&mut empty, &mut settled, &mut held]
+        .into_iter()
+        .zip(settled_at)
+        .zip(["empty", "settled", "held"])
+    {
+        let log = setup.log();
+        assert!(setup.running(), "{log}");
+        let mut writes: Vec<&str> = log[at..]
+            .lines()
+            .filter(|line| line.starts_with("priory probe:"))
+            .collect();
+        writes.sort_unstable();
+        writes.dedup();
+        if !writes.is_empty() {
+            found.push(format!("{name}:\n{}", writes.join("\n")));
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "idle passes took the write lock:\n{}",
+        found.join("\n")
+    );
+    // The probe names writes at all, so its silence above means something.
+    assert!(
+        held.log().contains("priory probe: a write in"),
+        "{}",
+        held.log()
     );
 }
 

@@ -330,10 +330,7 @@ pub(super) fn start(
         match probes.before_run(admission.task, name, connectors, &worktree, &env) {
             crate::connectors::Before::Go => {}
             crate::connectors::Before::Waits => {
-                db.execute(
-                    "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
-                    rusqlite::params![admission.task, crate::connectors::CHECKING],
-                )?;
+                crate::state::set_reason(&*db, admission.task, crate::connectors::CHECKING)?;
                 return Ok(Ok(()));
             }
             crate::connectors::Before::Blocked(reason) => return Ok(Err(reason)),

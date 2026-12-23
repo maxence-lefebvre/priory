@@ -175,3 +175,49 @@ fn a_signal_phase_line_that_meets_the_lock_goes_back_to_the_front_and_applies_on
     assert!(reply.try_recv().is_err(), "one reply");
     assert!(waiting.is_empty());
 }
+
+#[test]
+fn an_add_whose_call_id_meets_the_lock_goes_back_to_the_front_and_takes_its_id_once() {
+    let mut setup = Locked::new("add");
+    let (searching, _searched) = channel();
+    let mut adds = Adds::default();
+    let mut waiting = VecDeque::new();
+    let (added, reply) = line("a1", r#"{"add":{"text":"Fix it","workflow":"w"}}"#);
+    let kit = crate::kit::Current::default();
+
+    setup.lock();
+    let trace = trace(&setup.factory);
+    let met = apply(
+        &mut setup.db,
+        added,
+        &trace,
+        None,
+        kit,
+        &searching,
+        &mut adds,
+        &mut waiting,
+    );
+    setup.free();
+    let unreplied = reply.try_recv();
+    let taken_before = setup.replies().len();
+    let again = waiting.pop_front().expect("the add went back to the queue");
+    let _ = apply(
+        &mut setup.db,
+        again,
+        &trace,
+        None,
+        kit,
+        &searching,
+        &mut adds,
+        &mut waiting,
+    );
+
+    assert!(met.unwrap_err().to_string().contains("database is locked"));
+    assert!(
+        unreplied.is_err(),
+        "no reply while the add waits for the lock"
+    );
+    assert_eq!(taken_before, 0, "the lock kept the call id untaken");
+    assert_eq!(setup.replies().len(), 1, "the retry took the call id once");
+    assert!(waiting.is_empty());
+}

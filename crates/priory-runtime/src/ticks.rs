@@ -170,6 +170,14 @@ pub fn begin() {
     });
 }
 
+/// The phase of the tick in progress, when the calling thread runs the loop.
+pub fn phase_now() -> Option<&'static str> {
+    if !LOOP.get() {
+        return None;
+    }
+    tick().as_ref().map(|tick| tick.phase.0)
+}
+
 /// Says what the tick does from now on.
 pub fn phase(name: &'static str) {
     if let Some(tick) = tick().as_mut() {

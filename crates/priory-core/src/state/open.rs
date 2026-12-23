@@ -27,6 +27,44 @@ pub(crate) fn read_first<T>(
     Ok(done)
 }
 
+/// Runs `DELETE FROM {from}` only when it matches a row, so a pass with nothing to delete takes
+/// no write lock. `from` is a table and its `WHERE` clause. Returns the rows deleted.
+pub(crate) fn delete_any(
+    db: &Connection,
+    from: &str,
+    params: &[&dyn rusqlite::ToSql],
+) -> rusqlite::Result<usize> {
+    let any: bool = db.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM {from})"),
+        params,
+        |row| row.get(0),
+    )?;
+    match any {
+        true => db.execute(&format!("DELETE FROM {from}"), params),
+        false => Ok(0),
+    }
+}
+
+/// Sets the reason of `task` when it differs, reading first, so a pass that sets the reason a task
+/// has already takes no write lock. Returns the rows changed.
+pub(crate) fn set_reason(db: &Connection, task: i64, reason: &str) -> rusqlite::Result<usize> {
+    let differs: bool = db
+        .query_row(
+            "SELECT reason IS NOT ?2 FROM tasks WHERE id = ?1",
+            params![task, reason],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(false);
+    match differs {
+        true => db.execute(
+            "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
+            params![task, reason],
+        ),
+        false => Ok(0),
+    }
+}
+
 /// Marks the state as a replay's, whose daemon never runs an irreversible step.
 pub fn mark_replay(db: &Connection) -> rusqlite::Result<()> {
     db.execute(
@@ -252,10 +290,49 @@ fn busy(count: i32) -> bool {
 }
 
 fn profiled(event: TraceEvent<'_>) {
-    if let TraceEvent::Profile(statement, took) = event
-        && statement.sql().starts_with("COMMIT")
-    {
+    let TraceEvent::Profile(statement, took) = event else {
+        return;
+    };
+    let sql = statement.sql();
+    if sql.starts_with("COMMIT") {
         priory_runtime::ticks::waited(Wait::Commit, took);
+    }
+    if cfg!(debug_assertions)
+        && probing()
+        && writes(&sql)
+        && let Some(phase) = priory_runtime::ticks::phase_now()
+    {
+        let head: String = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+        let head: String = head.chars().take(160).collect();
+        eprintln!("priory probe: a write in {phase}: {head}");
+    }
+}
+
+/// Whether a debug build names each statement of the loop that takes the write lock, for the test
+/// that checks an idle pass takes none.
+fn probing() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("PRIORY_PROBE_WRITES").is_some())
+}
+
+/// Whether `sql` takes the write lock when it runs, even when it changes no row.
+fn writes(sql: &str) -> bool {
+    let words: Vec<String> = sql
+        .split_whitespace()
+        .take(2)
+        .map(str::to_ascii_uppercase)
+        .collect();
+    match words.first().map(String::as_str) {
+        Some("INSERT" | "UPDATE" | "DELETE" | "REPLACE") => true,
+        Some("BEGIN") => matches!(
+            words.get(1).map(String::as_str),
+            Some("IMMEDIATE" | "EXCLUSIVE")
+        ),
+        // A common table expression ahead of a write.
+        Some("WITH") => sql.split_whitespace().any(|word| {
+            ["INSERT", "UPDATE", "DELETE", "REPLACE"].contains(&word.to_ascii_uppercase().as_str())
+        }),
+        _ => false,
     }
 }
 
