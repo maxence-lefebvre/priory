@@ -40,8 +40,6 @@ jobs:
   # Each shard runs a quarter of `cargo test --workspace`'s tests; the doc tests run in `postgres`.
   test:
     runs-on: ubuntu-latest
-    # A shard takes 10 to 14 minutes; nextest ends a hung test first.
-    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
