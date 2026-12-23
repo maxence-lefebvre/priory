@@ -434,7 +434,8 @@ impl Sweeping {
         let mut repos: Vec<_> = all.iter().map(|found| found.repo.clone()).collect();
         repos.dedup();
         let jobs = jobs(db, factory, all)?;
-        let merges = crate::merge_lines::pending(db)?;
+        // The thread reads the merges to count from the file: an in-memory state has none.
+        let state = db.path().filter(|path| !path.is_empty()).map(PathBuf::from);
         // One per sweep: those behind it would wait for its git, in which their tasks can wake.
         let mut branch = None;
         while branch.is_none()
@@ -449,7 +450,9 @@ impl Sweeping {
             move || {
                 let cut = branch.and_then(|branch| branch.delete(&home));
                 let judged = judge(&home, &repos, jobs);
-                let lines = crate::merge_lines::count(&home, merges);
+                let lines = state.map_or_else(Vec::new, |state| {
+                    crate::merge_lines::count(&home, &state, crate::merge_lines::BUDGET)
+                });
                 Judged {
                     cut,
                     lines,

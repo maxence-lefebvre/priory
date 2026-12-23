@@ -7,9 +7,13 @@ use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
 use std::process::Stdio;
+use std::time::{Duration, Instant};
 
 /// The most merges one sweep counts, newest first, so a first sweep after the upgrade stays short.
 const CHUNK: i64 = 200;
+
+/// How long one sweep counts for. It stores what it counted, and the next sweep goes on from there.
+pub(crate) const BUDGET: Duration = Duration::from_secs(120);
 
 /// A merged pull request of `MERGED` the sweep has not counted, with the commit its merge made.
 pub(crate) struct Merge {
@@ -19,7 +23,8 @@ pub(crate) struct Merge {
     base: Option<String>,
 }
 
-/// What a count found: `None` lines when the clone lacks the merge commit.
+/// What a count found: `None` lines when the clone lacks the merge commit, or the event names a
+/// repository or a commit Priory refuses.
 pub(crate) struct Counted {
     pull_request: String,
     lines: Option<Lines>,
@@ -34,7 +39,7 @@ struct Lines {
 }
 
 /// The merges to count: never counted, or whose commit was missing over a day ago.
-pub(crate) fn pending(db: &Connection) -> rusqlite::Result<Vec<Merge>> {
+fn pending(db: &Connection) -> rusqlite::Result<Vec<Merge>> {
     let mut statement = db.prepare(&format!(
         "{MERGED} SELECT merged.subject, json_extract(closed.data, '$.repo'),
            json_extract(closed.data, '$.merge_commit'), json_extract(closed.data, '$.base_branch')
@@ -57,21 +62,40 @@ pub(crate) fn pending(db: &Connection) -> rusqlite::Result<Vec<Merge>> {
     merges.collect()
 }
 
-/// Counts each merge in the clone of its repository under `home`. A merge into another branch than
-/// the default one, such as a stack's upper pull request into its parent's branch, counts no lines:
-/// they reach the default branch with the parent's merge.
-pub(crate) fn count(home: &Path, merges: Vec<Merge>) -> Vec<Counted> {
+/// Counts the merges `pending` reads from the state file `state`, each in the clone of its
+/// repository under `home`, for at most `budget` after the first. Off the tick: it reads the inbox
+/// and runs git. A merge into another branch than the default one, such as a stack's upper pull
+/// request into its parent's branch, counts no lines: they reach the default branch with the
+/// parent's merge.
+pub(crate) fn count(home: &Path, state: &Path, budget: Duration) -> Vec<Counted> {
+    let read = Connection::open_with_flags(state, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .and_then(|db| pending(&db));
+    let merges = match read {
+        Ok(merges) => merges,
+        Err(error) => {
+            eprintln!("priory daemon: reading the merges to count: {error}");
+            return Vec::new();
+        }
+    };
+    let until = Instant::now() + budget;
     let mut counted = Vec::new();
     for merge in merges {
-        if priory_runtime::runtime::check_repo(&merge.repo).is_err() {
-            continue;
+        if !counted.is_empty() && Instant::now() >= until {
+            break;
         }
-        let clone = home.join("repos").join(&merge.repo);
-        let lines = match trunk(&clone) {
-            Some(trunk) if merge.base.as_ref().is_some_and(|base| *base != trunk) => {
-                Some(Lines::default())
+        let lines = match () {
+            _ if priory_runtime::runtime::check_repo(&merge.repo).is_err() => None,
+            // git reads a value that starts with `-` as an option.
+            _ if !is_commit(&merge.commit) => None,
+            _ => {
+                let clone = home.join("repos").join(&merge.repo);
+                match trunk(&clone) {
+                    Some(trunk) if merge.base.as_ref().is_some_and(|base| *base != trunk) => {
+                        Some(Lines::default())
+                    }
+                    _ => lines(&clone, &merge.commit),
+                }
             }
-            _ => lines(&clone, &merge.commit),
         };
         counted.push(Counted {
             pull_request: merge.pull_request,
@@ -81,24 +105,38 @@ pub(crate) fn count(home: &Path, merges: Vec<Merge>) -> Vec<Counted> {
     counted
 }
 
+/// Whether `commit` is a commit id: 7 to 64 hex digits.
+fn is_commit(commit: &str) -> bool {
+    (7..=64).contains(&commit.len()) && commit.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Stores what `count` found in one write, whether or not the caller holds a transaction.
 pub(crate) fn store(db: &Connection, counted: &[Counted]) -> rusqlite::Result<()> {
-    for Counted {
-        pull_request,
-        lines,
-    } in counted
-    {
+    if counted.is_empty() {
+        return Ok(());
+    }
+    db.execute_batch("SAVEPOINT merge_lines")?;
+    let written = counted.iter().try_for_each(|counted| {
+        let lines = counted.lines.as_ref();
         db.execute(
             "INSERT OR REPLACE INTO merge_lines (pull_request, added, deleted, generated, tried)
              VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
             params![
-                pull_request,
-                lines.as_ref().map(|lines| lines.added),
-                lines.as_ref().map(|lines| lines.deleted),
-                lines.as_ref().map(|lines| lines.generated),
+                counted.pull_request,
+                lines.map(|lines| lines.added),
+                lines.map(|lines| lines.deleted),
+                lines.map(|lines| lines.generated),
             ],
-        )?;
+        )
+        .map(drop)
+    });
+    match written {
+        Ok(()) => db.execute_batch("RELEASE merge_lines"),
+        Err(error) => {
+            db.execute_batch("ROLLBACK TO merge_lines; RELEASE merge_lines")?;
+            Err(error)
+        }
     }
-    Ok(())
 }
 
 /// The default branch the clone's last fetch read, such as `main`.
@@ -268,26 +306,43 @@ mod tests {
         run(dir, &["rev-parse", "HEAD"])
     }
 
-    fn closed(db: &Connection, pull: u64, commit: &str, base: &str) {
+    /// The merged close of pull request `pull` of `repo` at minute `minute`, which task 1 owns.
+    fn closed(db: &Connection, repo: &str, pull: u64, minute: u32, commit: &str, base: &str) {
         let data = serde_json::json!({
-            "repo": "o/r", "pull_request": pull, "merged": true, "merge_commit": commit,
+            "repo": repo, "pull_request": pull, "merged": true, "merge_commit": commit,
             "base_branch": base,
         });
         db.execute(
             "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
-             VALUES (?1, 'github.pull_request.closed', ?2, '2026-11-16T09:00:00Z', ?3, '[]', 'stored')",
-            params![format!("c{pull}"), format!("o/r#{pull}"), data.to_string()],
+             VALUES (?1, 'github.pull_request.closed', ?2, ?3, ?4, '[]', 'stored')",
+            params![
+                format!("c{pull}"),
+                format!("{repo}#{pull}"),
+                format!("2026-11-16T09:{minute:02}:00Z"),
+                data.to_string()
+            ],
         )
         .unwrap();
         db.execute(
             "INSERT INTO owns (task, resource) VALUES (1, ?1)",
-            [format!("github:o/r#{pull}")],
+            [format!("github:{repo}#{pull}")],
         )
         .unwrap();
     }
 
+    fn rows(db: &Connection) -> Vec<(String, [Option<i64>; 3])> {
+        db.prepare("SELECT pull_request, added, deleted, generated FROM merge_lines ORDER BY 1")
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get(0)?, [row.get(1)?, row.get(2)?, row.get(3)?]))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
     #[test]
-    fn a_sweep_counts_a_merge_without_generated_files_and_a_stack_once() {
+    fn a_sweep_counts_newest_first_in_its_budget_and_marks_a_bad_event_unknown() {
         let home = std::env::temp_dir().join(format!("priory-merge-lines-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let origin = home.join("origin");
@@ -309,41 +364,42 @@ mod tests {
             ],
         );
         run(&home, &["clone", "-q", "origin", "repos/o/r"]);
-        let db = crate::state::memory();
+        let state = home.join("state.db");
+        let db = crate::state::open_at(&state).unwrap();
         db.execute_batch(
             "PRAGMA foreign_keys = OFF;
              INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
                VALUES (1, 'cli:a', 'w', 's', 'done', 'cli', 'a');",
         )
         .unwrap();
-        closed(&db, 1, &merge, "main");
+        closed(&db, "o/r", 1, 5, &merge, "main");
         // A stack's upper pull request merged into its parent's branch, and a commit the clone lacks.
-        closed(&db, 2, &merge, "priory/1-api");
-        closed(&db, 3, &"f".repeat(40), "main");
+        closed(&db, "o/r", 2, 4, &merge, "priory/1-api");
+        closed(&db, "o/r", 3, 3, &"f".repeat(40), "main");
+        // An event git would read as an option, and a repository outside Priory's home.
+        closed(&db, "o/r", 4, 2, "--output=/tmp/x", "main");
+        closed(&db, "o/..", 5, 1, &merge, "main");
 
-        let merges = pending(&db).unwrap();
-        assert_eq!(merges.len(), 3);
-        store(&db, &count(&home, merges)).unwrap();
-
-        let rows: Vec<(String, [Option<i64>; 3])> = db
-            .prepare("SELECT pull_request, added, deleted, generated FROM merge_lines ORDER BY 1")
-            .unwrap()
-            .query_map([], |row| {
-                Ok((row.get(0)?, [row.get(1)?, row.get(2)?, row.get(3)?]))
-            })
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
+        // With no time left, a sweep still counts one merge, the newest, and the next goes on.
+        store(&db, &count(&home, &state, Duration::ZERO)).unwrap();
         assert_eq!(
-            rows,
+            rows(&db),
+            [("o/r#1".to_owned(), [Some(4), Some(1), Some(1)])]
+        );
+        store(&db, &count(&home, &state, BUDGET)).unwrap();
+
+        assert_eq!(
+            rows(&db),
             [
+                ("o/..#5".to_owned(), [None; 3]),
                 ("o/r#1".to_owned(), [Some(4), Some(1), Some(1)]),
                 ("o/r#2".to_owned(), [Some(0); 3]),
                 ("o/r#3".to_owned(), [None; 3]),
+                ("o/r#4".to_owned(), [None; 3]),
             ]
         );
-        // The missing commit waits a day before the next try.
-        assert!(pending(&db).unwrap().is_empty());
+        // The unknown ones wait a day before the next try.
+        assert!(count(&home, &state, BUDGET).is_empty());
         let _ = std::fs::remove_dir_all(&home);
     }
 
