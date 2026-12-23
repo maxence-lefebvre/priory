@@ -2,7 +2,7 @@
  * Theme tokens for Priory's web view (DESIGN.md, "Themes").
  * A theme sets colors and the three font roles, nothing else. Each color is one
  * light-dark() pair, so the mode follows color-scheme:
- *   <html data-theme="graphite|indigo|ink|parchment|abbey" data-mode="system|light|dark">
+ *   <html data-theme="graphite|indigo|ink|parchment|abbey|slate" data-mode="system|light|dark">
  * The same attributes on any element scope a theme to it, as the Appearance previews do.
  * Graphite is the default. Every theme defines every token below.
  */
@@ -272,6 +272,59 @@
   --term-cyan: light-dark(#7FCCC9, #7FCCC9);
   --term-white: light-dark(#ECE6D8, #ECE6D8);
   --scrim: light-dark(rgb(28 26 23 / 0.42), rgb(0 0 0 / 0.64));
+}
+
+/* Slate: shadcn's stock Slate, cool blue-grey grounds, slate ink actions, one orange for what waits on a person */
+[data-theme="slate"] {
+  --font-display: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-ui: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --display-stretch: 100%; --count-stretch: 100%; --count-weight: 600; --count-tracking: 0px; --display-weight: 600;
+
+  --bg: light-dark(oklch(1 0 0), oklch(0.129 0.042 264.695));
+  --surface: light-dark(oklch(1 0 0), oklch(0.208 0.042 265.755));
+  --raised: light-dark(oklch(0.984 0.003 247.858), oklch(0.279 0.041 260.031));
+  --line: light-dark(oklch(0.929 0.013 255.508), oklch(1 0 0 / 10%));
+  --control-line: light-dark(oklch(0.554 0.046 257.417), oklch(0.554 0.046 257.417));
+  --bar: light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
+  --text: light-dark(oklch(0.129 0.042 264.695), oklch(0.984 0.003 247.858));
+  --text-2: light-dark(oklch(0.446 0.043 257.281), oklch(0.869 0.022 252.894));
+  --text-3: light-dark(oklch(0.554 0.046 257.417), oklch(0.704 0.04 256.788));
+  --emph: light-dark(oklch(0.208 0.042 265.755), oklch(0.929 0.013 255.508));
+  --on-emph: light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
+  --on-emph-2: light-dark(oklch(0.704 0.04 256.788), oklch(0.446 0.043 257.281));
+  --action: light-dark(oklch(0.208 0.042 265.755), oklch(0.929 0.013 255.508));
+  --on-action: light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
+  --action-soft: light-dark(oklch(0.968 0.007 247.896), oklch(0.279 0.041 260.031));
+  --action-text: light-dark(oklch(0.208 0.042 265.755), oklch(0.984 0.003 247.858));
+  --wait: light-dark(oklch(0.646 0.222 41.116), oklch(0.769 0.188 70.08));
+  --on-wait: light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
+  --count: light-dark(oklch(0.553 0.195 38.402), oklch(0.769 0.188 70.08));
+  --badge: light-dark(oklch(0.553 0.195 38.402), oklch(0.769 0.188 70.08));
+  --on-badge: light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
+  --tile-live: light-dark(oklch(0.208 0.042 265.755), oklch(0.929 0.013 255.508));
+  --tile-warn: light-dark(oklch(0.769 0.188 70.08), oklch(0.769 0.188 70.08));
+  --tile-danger: light-dark(oklch(0.577 0.245 27.325), oklch(0.505 0.213 27.518));
+  --tile-ok: light-dark(oklch(0.6 0.118 184.704), oklch(0.696 0.17 162.48));
+  --tile-hold: light-dark(oklch(0.627 0.265 303.9), oklch(0.627 0.265 303.9));
+  --tile-muted: light-dark(oklch(0.704 0.04 256.788), oklch(0.551 0.027 264.364));
+  --on-tile: light-dark(oklch(0.984 0.003 247.858), oklch(0.984 0.003 247.858));
+  --on-tile-live: light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
+  --warn-text: light-dark(oklch(0.555 0.163 48.998), oklch(0.769 0.188 70.08));
+  --danger-text: light-dark(oklch(0.577 0.245 27.325), oklch(0.704 0.191 22.216));
+  --ok-text: light-dark(oklch(0.511 0.096 186.391), oklch(0.696 0.17 162.48));
+  --term-bg: light-dark(oklch(0.129 0.042 264.695), oklch(0.129 0.042 264.695));
+  --term-fg: light-dark(oklch(0.984 0.003 247.858), oklch(0.984 0.003 247.858));
+  --term-dim: light-dark(oklch(0.704 0.04 256.788), oklch(0.704 0.04 256.788));
+  --term-black: light-dark(oklch(0.704 0.04 256.788), oklch(0.704 0.04 256.788));
+  --term-red: light-dark(oklch(0.704 0.191 22.216), oklch(0.704 0.191 22.216));
+  --term-green: light-dark(oklch(0.696 0.17 162.48), oklch(0.696 0.17 162.48));
+  --term-yellow: light-dark(oklch(0.769 0.188 70.08), oklch(0.769 0.188 70.08));
+  --term-blue: light-dark(oklch(0.707 0.165 254.624), oklch(0.707 0.165 254.624));
+  --term-magenta: light-dark(oklch(0.627 0.265 303.9), oklch(0.627 0.265 303.9));
+  --term-cyan: light-dark(oklch(0.6 0.118 184.704), oklch(0.6 0.118 184.704));
+  --term-white: light-dark(oklch(0.929 0.013 255.508), oklch(0.929 0.013 255.508));
+  --scrim: light-dark(rgb(12 12 12 / 0.40), rgb(0 0 0 / 0.64));
 }
 
 /* Derived, the same in every theme; declared on each theme root so it resolves to that theme. */

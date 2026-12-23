@@ -82,7 +82,7 @@ test("a drawer takes the ask's id and the panels beside it", (t) => {
 
 test("Settings draws the Desk in each theme's previews, empty until its listings are read", () => {
   const html = draw("/settings/appearance");
-  assert.equal(html.match(/<div class="preview" data-theme="\w+" data-mode="(light|dark)"><div><\/div><\/div>/g).length, 10);
+  assert.equal(html.match(/<div class="preview" data-theme="\w+" data-mode="(light|dark)"><div><\/div><\/div>/g).length, 12);
 });
 
 test("every entry draws a part", () => {
