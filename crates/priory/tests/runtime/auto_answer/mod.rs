@@ -3,6 +3,7 @@
 
 use super::*;
 
+mod acts;
 mod audit;
 mod autopilot;
 mod decision;
