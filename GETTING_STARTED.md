@@ -11,7 +11,7 @@ You need:
 
 - Linux, or macOS on Apple silicon. CI runs Priory's test suite on Linux only. With a systemd
   user session, every agent runs in a slice that caps its CPU and memory; without one, as on
-  macOS, agents still run (see [agents-slice.md](docs/daemon/agents-slice.md)).
+  macOS, agents still run (see [room.md](docs/daemon/room.md#agents-slice)).
 - On `PATH`: `git`, `tmux`, `openssl`, `gh` logged in to GitHub, and `claude`, logged in. A
   factory that jails a workflow's agents also needs `bwrap`, which is Linux only (see
   [How to jail a workflow's agents](docs/jailing-a-workflow.md)); this tutorial's does not. The agent of this
@@ -282,7 +282,7 @@ with a key such as `github:owner/name#42`. It goes through the same steps.
   prints its usage.
 - Look up a key of a factory file: [the reference](docs/reference/README.md).
 - Understand what the daemon does with a task: [Concepts](docs/concepts.md), then
-  [A task's life](docs/daemon/README.md#a-tasks-life).
+  [A task's life](docs/daemon/overview.md#a-tasks-life).
 - Stop an agent's irreversible command, or make an outcome need proof: [the tool guard](docs/daemon/guard.md)
   and [proofs](docs/daemon/tools.md#proofs).
 - Install and build each new worktree before its agent starts, and clean it up before the sweep

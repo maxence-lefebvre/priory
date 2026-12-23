@@ -27,7 +27,7 @@ What an answer does depends on who asked:
 - An agent's ask queues the answer as the task's next prompt, after fixed words such as
   `Answer to ask 12 (revision 2): `, so an answer starting with `/` never runs as a slash command.
   An asleep task becomes `ready`, and its next run resumes the step's agent's session, or starts in
-  its [kept process](kept-runs.md). A run that has not stopped yet gets the answer after its `Stop`.
+  its [kept process](sessions.md#kept-runs). A run that has not stopped yet gets the answer after its `Stop`.
 - A step's ask moves the task by `next[option]`. A model step makes the task `ready` with that
   step's prompt queued.
 - A step's ask also takes a note after its option, as `OPTION: NOTE`. The task moves by the option,
@@ -243,7 +243,7 @@ when it arrives.
 A wait that fires queues one prompt ahead of the task's other queued prompts: the event's line, or
 a line such as `wait <id> fired: task <id> is <state>`, then a line for each event the task kept
 while it slept. A wait fires in any active state. An asleep task becomes `ready`, and its next run
-resumes the session of its step's agent, or starts in its [kept process](kept-runs.md). A ready,
+resumes the session of its step's agent, or starts in its [kept process](sessions.md#kept-runs). A ready,
 blocked or held task keeps its state.
 
 The intake publishes one `github.check_run.completed` per completed check run. It reads every check
@@ -393,6 +393,13 @@ A red check that would wake the agent asks a person instead when the fix failed 
 the commit before it. A loop that changes nothing then stops after one wasted fix, not when a
 [spend cap](spend.md) runs out.
 
+A spend cap ends a loop late, and it cannot tell a loop from honest work. A fix whose checks fail
+with the same signature as the commit before changed nothing the checks can see. Code can check
+that fact, so the daemon decides it. What to do next is a judgement, so a person decides. The same
+breaker covers a failing [`priory gate`](tools.md#a-gate-that-fails-the-same-way) and
+[checks that stay pending](#checks-that-stay-pending), and each stop asks with `try again` and
+`stop`.
+
 The signature of a failure is the set of red checks at the commit, each as its name and
 conclusion, such as `lint (failure)`. When the intake read a check's first error line (see
 [`github.check_run.completed`](../reference/events.md#githubcheck_runcompleted)), the line follows,
@@ -528,3 +535,8 @@ Known limits:
 - When a check's `origin` changes at one commit, or an event has none (see
   [Superseded runs](../intake/pull-requests.md#superseded-runs)), a wake can name a red check that
   a rerun already passed.
+
+## Open questions
+
+- **Should a factory turn the circuit breaker off or raise its count?** Not until a month of asks
+  shows false trips. The count of 2, two attempts with one signature, is fixed for now.

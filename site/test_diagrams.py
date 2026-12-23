@@ -9,7 +9,7 @@ SVG = "{http://www.w3.org/2000/svg}"
 # Each diagram and the pages that show it.
 PLACES = {
     "task-flow": ["README.md", "docs/concepts.md"],
-    "pieces": ["docs/daemon/README.md"],
+    "pieces": ["docs/daemon/overview.md"],
     "workflow": ["README.md", "GETTING_STARTED.md"],
     "ask": ["docs/daemon/waits.md"],
     "runners": ["README.md", "docs/daemon/runners.md"],

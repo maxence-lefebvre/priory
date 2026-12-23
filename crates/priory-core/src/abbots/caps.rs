@@ -1,5 +1,5 @@
-//! An abbot's caps (docs/design/abbots.md#caps): what its wakes and workers spent today and in the
-//! last hour, the rate that turns a percent of the week into dollars, the `workers` and `day`
+//! An abbot's caps (docs/reference/abbots.md#caps): what its wakes and workers spent today and in
+//! the last hour, the rate that turns a percent of the week into dollars, the `workers` and `day`
 //! waits, and the `burn` breaker with its one ask.
 //!
 //! This file holds the types every part shares. `ledger` reads them, `price` turns the seven-day

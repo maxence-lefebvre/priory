@@ -1,84 +1,25 @@
 # Usage caps
 
-This page explains how a factory could cap its work by Claude plan usage in percent, and pace that
-work to a target such as "we are at 12% now; work until 40% by tomorrow 08:00". It holds the model,
-the source of the reading, what several factories on one account can enforce, and the slices.
+This page explains how a factory could pace its work to a Claude plan usage target, such as "we are
+at 12% now; work until 40% by tomorrow 08:00", and what several factories on one account can
+enforce. It keeps the slices that are not built.
 
 Status: partly built. Later slices 1 to 3 are built: a fixed ceiling, read from the newest of the
-snapshot file, Priory's own runs and a probe. [Usage caps](../daemon/spend.md#usage-caps) explains
-them. A ceiling per weekday, `day_starts`, `stale`, `source` and `priory budget set`, a part of
-slice 7 on one runner, are built too. Slices 4 to 6 and the rest of 7 are not built, so `by`,
-`timezone`, `pace`, `burst` and `bands` are not keys yet.
-
-A Claude subscription has no dollar bill per run. It has windows that fill up: a five-hour window
-and a seven-day window. Several factories on one Claude account, the person's own interactive
-sessions and the account's cloud sessions all fill the same windows. A dollar cap cannot see most
-of that use, so a person who wants to keep half the week for themself has no lever today.
-
-## What exists today
-
-- **Spend caps in dollars.** `[caps]` in `factory.toml` and `caps` in a trigger file set `task`,
-  `day` and `week` caps, for the factory, a trigger or a lane
-  ([spend.md](../daemon/spend.md), [`[caps]`](../reference/factory.md#caps)). The daemon prices
-  transcript tokens with `prices.toml`. Past a cap:
-  - a `task` cap holds the task with one ask, `raise` or `stop`;
-  - a factory or trigger `day` or `week` cap holds a running task between two turns with an ask;
-  - any `day` or `week` cap makes a new run wait, with no ask
-    ([New runs wait](../daemon/spend.md#new-runs-wait));
-  - a lane's `day` or `week` cap only ever holds new runs.
-
-  Each runner counts only its own state file, so a `day` or `week` cap applies to each runner apart.
-- **Cloud runs count nothing.** A cloud session's transcript stays in the cloud, so its step has no
-  tokens and spend caps cannot count it ([cloud.md](../daemon/cloud.md#cost)). `[cloud] max` and
-  `[cloud] sessions` bound how many run instead.
-- **What is never stopped.** A spend cap never ends a run at an `irreversible` step, with an open
-  keyboard grant, with a client that can type, or in a shared session
-  ([room.md](../daemon/room.md#what-is-never-stopped)).
-- **The Herdr usage line.** The former Herdr panels showed spend against the caps and, when the
-  file existed, Claude's seven-day percent from a snapshot file. Priory no longer ships them.
-
-### Where the percent comes from today
-
-These facts were checked against Claude Code 2.1.334 and a recent Codex release. None of the
-formats below is a documented interface, so each parser must accept missing and unknown fields.
-
-| Source | What it holds | How it was checked |
-| ------ | ------------- | ------------------ |
-| Claude Code's status line input | `rate_limits.five_hour` and `rate_limits.seven_day`, each with `used_percentage` and `resets_at` in Unix seconds, or `null` | A status line command received it |
-| `~/.cache/over9k/usage/claude.json` | `{"at": 1796224222, "five_hour": null, "seven_day": {"used_percentage": 12, "resets_at": 1796706000}}`, or `{"at": ..., "api": "API"}` when billed by use | Read the file |
-| `claude -p --output-format stream-json --verbose` | One line `{"type": "rate_limit_event", "rate_limit_info": {"rateLimitType": "seven_day", "resetsAt": ..., "status": "allowed", "unifiedWindows": {"seven_day": {"utilization": 0.12, ...}}}}` | Ran a one-line prompt and read the stream |
-| The session transcript (`.jsonl`) | Nothing about limits | Searched the same session's transcript |
-| A Codex session file | `rate_limits.primary` with `used_percent`, `window_minutes` (10080 for seven days) and `resets_at`, plus `secondary` and `plan_type` | Read a recent session file |
-
-The snapshot file is written by Over9k's optional status line script, or by a person's own status
-line command that copies it, with `jq`. Claude Code passes `rate_limits` to the status line command
-alone, so only a session that draws a status line writes the file. The file names no account. It
-holds the reading of whichever session on that machine drew its status line last.
-
-Both readings agreed: 12% of the seven-day window. Both had no five-hour reading, so a `null`
-window means "no reading", never 0%.
-
-The Herdr usage line read a `resets_at` in the past as 0% used. A usage cap must not do that: after a
-reset, the reading is unknown until a new one arrives.
-
-Priory starts each Claude run in tmux with its own `--settings`, which today hold hooks only
-(`settings()` in `crates/priory-runtime/src/runtime.rs`). The same settings can carry a
-`statusLine` command, so each run can report its own reading to the daemon.
+snapshot file, Priory's own runs and a probe. A ceiling per weekday, `day_starts`, `stale`,
+`source` and `priory budget set`, a part of slice 7 on one runner, are built too. Slices 4 to 6 and
+the rest of 7 are not built, so `by`, `timezone`, `pace`, `burst` and `bands` are not keys yet.
 
 ## The model
 
-A usage cap names:
+Built for a ceiling without a deadline: [Usage caps](../daemon/spend.md#usage-caps) explains the
+windows, the ceiling and [when new runs wait](../daemon/spend.md#when-new-runs-wait).
 
-- a **window**: `five_hour` or `seven_day`;
-- a **ceiling** in percent of that window, such as `40`;
-- optionally a **deadline**, a local time of day such as `08:00`, by which the factory may reach the
-  ceiling and no sooner.
-
-"40% of seven_day by 08:00" reads: start no new run once the reading is at 40% or more, and spread
-the runs so the reading reaches 40% near 08:00, not in the first hour.
-
-The cap applies to the reading of the account, whoever used it. It is not a budget of points for
-the factory: when the person's own sessions use 10 points, the factory gets 10 fewer.
+The slices below add an optional **deadline**, a local time of day such as `08:00`, by which the
+factory may reach the ceiling and no sooner. "40% of seven_day by 08:00" reads: start no new run
+once the reading is at 40% or more, and spread the runs so the reading reaches 40% near 08:00, not
+in the first hour. The cap applies to the reading of the account, whoever used it. It is not a
+budget of points for the factory: when the person's own sessions use 10 points, the factory gets
+10 fewer.
 
 ### The deadline
 
@@ -118,64 +59,31 @@ for the line to catch up.
 
 ### Past the cap
 
-A usage cap inherits the policy of a lane's `day` or `week` cap: it only ever holds new runs.
-
-- A queued or ready task does not start a run. It waits with no ask, and `priory tasks` shows
-  `waits: usage cap: seven_day at 41% of its ceiling of 40%`, or `of its pace line of 31%`.
-- A running task carries on. The percent is the account's, not the task's, so an ask per task
-  would put one ask per running task on the desk for one fact.
-- A lead's, an investigator's and a consult's task waits as it does for a spend cap.
-- **Raise** is a change of the ceiling in the factory's files, or a one-off target by command
-  (slice 7). There is no per-task raise, since no task owns the percent.
-- **Stop** is the usual `priory cancel` on a task. A cap stops nothing by itself.
-- **Reset**: a new reading below the ceiling, after the window resets, lets runs start again.
-
-Nothing the cap does ends a run, so everything in
-[What is never stopped](../daemon/room.md#what-is-never-stopped) stays running. Priory cannot
-stop the person's interactive sessions or cloud sessions at all.
+Built: [when new runs wait](../daemon/spend.md#when-new-runs-wait) describes the hold. With a
+deadline, a waiting task's reason names the line instead of the ceiling, such as `waits: usage
+cap: seven_day at 32% of its pace line of 31%`. Raise is a change of the ceiling in the factory's
+files, or a one-off target by command (slice 7). There is no per-task raise, since no task owns the
+percent.
 
 ## The source of truth
 
-Each runner keeps the latest reading per account and window, with the time it was taken. A reading
-comes from, best first:
-
-1. **Its own runs.** Priory adds a `statusLine` command to each run's `--settings`. Claude Code
-   calls it after each turn with `rate_limits`, and the command sends the reading to the daemon on
-   the hook socket. The run's account is known.
-2. **A probe.** When the reading is stale and a task waits to start, the daemon runs
-   `claude -p --output-format stream-json --verbose` with a one-word prompt on the cheapest model,
-   and reads its `rate_limit_event`. At most one probe per account every 10 minutes.
-3. **The snapshot file.** `~/.cache/over9k/usage/claude.json` on that runner, used only when it is
-   newer than the other two and the runner has one Claude account. It catches the person's own
-   interactive use between Priory's runs.
-
-A reading whose window's `resets_at` has passed is stale, whatever its age.
+Built: [Where the reading comes from](../daemon/spend.md#where-the-reading-comes-from) and [The
+probe](../daemon/spend.md#the-probe) describe it.
 
 ### Stale or missing
 
-A reading is fresh for `max_age`, 10 minutes by default. Past it, or with no reading at all, the
-daemon probes. When the probe fails too, the cap fails closed: new runs wait, with
-`waits: usage cap: no seven_day reading since 14:02`, and the desk shows one line.
-
-Recommendation: fail closed. A factory with a usage cap exists to protect the plan for the person;
-an open fail spends the week the person meant to keep. The probe keeps the closed case rare.
-
-An account billed by use, which the status line marks as `api`, has no plan windows. The cap does
-not apply to it, and the desk says so once.
-
-### Several Claude accounts
-
-A reading is keyed by the account's `accountUuid`, which Claude Code stores with its login. A
-runner whose agents use two configuration folders holds a reading for each, and a cap applies to
-the account each run would use. The snapshot file names no account, so it counts only on a runner
-with a single account.
+Built: [when new runs wait](../daemon/spend.md#when-new-runs-wait) describes the fail-closed
+default and `stale = "start"`.
 
 ### Codex
 
 Codex has its own plan and writes its own reading in each session file: `rate_limits.primary`, with
 `window_minutes`. A cap for it names the agent kind and the window, such as `codex.primary`, and
 admits only Codex runs. The daemon already reads Codex session files for tokens
-([spend.md](../daemon/spend.md#what-counts-as-spent)), so slice 6 adds the field to that reader.
+([spend.md](../daemon/spend.md#what-counts-as-spent)), so slice 6 adds the field to that reader. A recent Codex session file holds `rate_limits.primary` with
+`used_percent`, `window_minutes` (10080 for seven days) and `resets_at`, plus `secondary` and
+`plan_type`. The format is not a documented interface, so the parser must accept missing and
+unknown fields.
 
 ## Several factories and runners
 
@@ -221,14 +129,11 @@ Recommendation: a priority order by ceilings. Factory A stops at 40%, factory B 
 the order across factories, so the person keeps the numbers consistent; `priory check` cannot see
 another factory.
 
-## With dollar caps
-
-Both apply. A task runs only while every cap that covers it allows it, and the first one reached
-wins. Dollar caps keep the only per-task bound and the only bound on a run already running. Usage
-caps add the account-wide bound that dollar caps lack, including the use of cloud sessions and of
-the person's own sessions.
-
 ## Config and checks
+
+Built for `ceiling`, `day_starts`, `max_age`, `stale`, `source` and `when`:
+[`[caps.usage.<window>]`](../reference/factory.md#capsusagewindow) lists them. The slices below
+add these keys:
 
 ```toml
 # factory.toml
@@ -238,73 +143,32 @@ by = "08:00"                  # optional deadline, the next occurrence, local ti
 timezone = "Europe/London"     # optional, the deadline's time zone
 pace = "even"                 # "even" (default with `by`) or "none"
 burst = 5                     # points above the pace line a start may go
-max_age = "10m"               # how old a reading may be
 bands = { later = 30 }        # optional ceilings per band
-when = { days = ["mon", "tue", "wed", "thu", "fri"], hours = "08:00-18:00" }   # optional
 ```
 
-`when` takes the window of a lane's `max_running` ([lanes.md](../reference/lanes.md)). Outside it,
-the cap holds nothing.
-
-`priory check` refuses:
-
-- a window other than `five_hour` or `seven_day`;
-- a `ceiling` or band ceiling outside 1 to 100, or a `burst` below 0;
-- a `by` that is not `HH:MM`, a `timezone` not in the IANA database, or a `pace` other than `even`
-  or `none`;
-- a band name not in `bands`, or a `max_age` below `1m`.
-
-It warns for a band ceiling above the window's ceiling, which never applies, and for a factory with
-no Claude Code agent. The `prices.toml` rule of `[caps]` applies only to its dollar keys.
-
-### What a person sees
-
-- `priory tasks` shows the wait reason on each waiting task.
-- `priory desk` prints one line per usage cap that holds new runs:
-  `usage cap: seven_day at 41% of its ceiling of 40%; new runs wait for the reset on Tue 06:00`.
-  `--json` carries it in `caps`, and the web view's Desk shows it as a banner, as spend caps
-  are.
-- `priory costs`, `--json` and `GET /api/costs` add a `usage` row per cap: window, reading, its
-  age, ceiling, pace line and the reset time.
+`priory check` should refuse a band ceiling outside 1 to 100, a `burst` below 0, a `by` that is not
+`HH:MM`, a `timezone` not in the IANA database, a `pace` other than `even` or `none`, and a band
+name not in `bands`. It should warn for a band ceiling above the window's ceiling, which never
+applies. `priory costs` and `GET /api/costs` should add the pace line to each cap's row.
 
 ## Open questions
 
-1. **Hold running tasks too?** A hard ceiling could hold running tasks between turns, as a factory
-   `day` cap does. Recommendation: no, until a slice shows one run's overshoot matters. A person
-   can set a lower ceiling.
-2. **Ceiling or budget after a reset?** Recommendation: ceiling, since the plan limits the reading,
-   not the points a factory used.
-3. **Probe cost.** A probe uses a sliver of the plan. Recommendation: probe on the cheapest model,
-   at most every 10 minutes, and only while a task waits on the cap.
-4. **Five-hour window.** Both sources gave no five-hour reading here. Recommendation: support it
-   from slice 1 with the same code, and treat `null` as no reading.
-5. **A one-off target.** "40% by tomorrow 08:00" is a decision of the day, not of the files.
+1. **A one-off target.** "40% by tomorrow 08:00" is a decision of the day, not of the files.
    Recommendation: a command that records the target on the log, in slice 7, so every runner of
    the factory reads it.
 
 ## Later slices
 
 Each slice ships alone and is useful alone. Rolling one back is a revert of its pull request.
-Removing the cap's keys from `factory.toml` turns off slices 1 to 6, which hold no state outside the
+Removing the cap's keys from `factory.toml` turns off slices 4 to 6, which hold no state outside the
 files. Slice 7 records a target on the log, which outlives the keys until its deadline, so it is
 turned off by clearing the target with slice 7's command, or by a revert of slice 7.
 
-1. **A fixed ceiling from the snapshot.** Built. See
-   [Usage caps](../daemon/spend.md#usage-caps). Read `~/.cache/over9k/usage/claude.json`, accept
-   `[caps.usage.<window>] ceiling` and `max_age`, make new runs wait past the ceiling or on a stale
-   reading, and show the wait reason and the desk line. It also takes `when`, so a ceiling can
-   hold on weekdays only. Tests: CLI tests with a snapshot file in a
-   temporary home (below, at, above, stale, reset passed, `api`, malformed), a `proptest` over the
-   file's parser, and the `priory check` rules.
-2. **Readings from Priory's runs.** Built. See
-   [Where the reading comes from](../daemon/spend.md#where-the-reading-comes-from). Add the
-   `statusLine` command to each run's settings and the hook socket message, keyed by account. The
-   daemon keeps each account's reading as a file in Priory home, not in the state database, so a
-   status line call per turn needs no migration and wakes no view. Tests: a fake Claude that calls
-   the status line with `rate_limits`, and a reading per account.
-3. **The probe.** Built. See [The probe](../daemon/spend.md#the-probe). Run `claude -p` when the
-   reading is stale and a task waits. Tests: a fake `claude` on `PATH` that prints a
-   `rate_limit_event`, one that fails, and the 10-minute limit.
+1. Built: a fixed ceiling from the snapshot. [Usage caps](../daemon/spend.md#usage-caps) describes
+   it.
+2. Built: readings from Priory's runs. [Where the reading comes
+   from](../daemon/spend.md#where-the-reading-comes-from) describes them.
+3. Built: the probe. [The probe](../daemon/spend.md#the-probe) describes it.
 4. **Deadline and pace.** Not built. `by`, `timezone`, `pace` and `burst`, with the line and the
    reset rules. Tests: the line against a substituted clock, across a reset, past the deadline, and
    already past the ceiling.

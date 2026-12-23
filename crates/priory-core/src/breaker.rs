@@ -1,5 +1,6 @@
-//! The circuit breaker (docs/design/circuit-breaker.md): a loop that makes no progress asks a person
-//! instead of waking the agent again, and leaves a `factory.loop.stopped` record.
+//! The circuit breaker (docs/daemon/waits.md#a-fix-that-fails-the-same-way): a loop that makes no
+//! progress asks a person instead of waking the agent again, and leaves a `factory.loop.stopped`
+//! record.
 
 use crate::trace;
 use priory_factory::factory::Factory;

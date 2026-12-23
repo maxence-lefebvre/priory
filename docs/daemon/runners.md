@@ -152,7 +152,7 @@ different copies of `runners/` could then both take the key. Keeping it changes 
 [Why no task runs twice](#why-no-task-runs-twice) holds. A task that started never moves for a
 filter. A takeover asks the filters too: a runner leaves a lapsed `waiting` task alone while its
 filters refuse it. A filter does stop the idle process of a started task's
-[kept run](kept-runs.md#when-a-kept-process-stops), and the task's next wake resumes it in a new
+[kept run](sessions.md#when-a-kept-process-stops), and the task's next wake resumes it in a new
 process on the same runner.
 
 When no runner's filters accept a request, no runner claims it. Every machine lists it in

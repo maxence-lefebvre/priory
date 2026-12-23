@@ -7,9 +7,8 @@ table's columns fit their content. This note audits the web view against that ba
 finds by what each finding costs the person who runs a factory, and splits the fixes into slices.
 Each slice applies its own edits to [DESIGN.md](../../DESIGN.md).
 
-Status: partly built. Slice 1, frame first, is on `main`: the frame draws at once, and each page
-loads and fails in its own region. Slice 4, page titles, is on `main`: every page title takes
-`--type-page`. Slices 2, 3 and 5 to 11 are not built.
+Status: partly built. Slices 1 (frame first) and 4 (page titles) are built. Slices 2, 3 and 5 to
+11 are not built.
 
 ## How it was measured
 
@@ -29,11 +28,8 @@ PLAYWRIGHT=/path/to/playwright-core/index.mjs WEB=crates/priory-core/web node sc
 | Spacing px values off the 4 px grid | 217 of 469 |
 | `border-radius` forms, where DESIGN.md names 5 tokens | 9 |
 | `:hover` rules | 4 |
-| Skeleton rules, where DESIGN.md asks for one on Costs | 0 (on every page after slice 1) |
-| Page title sizes across 17 pages | 3 at 1440 px (22, 24, 34), 2 at 390 px (22, 34) |
 | Control heights across the pages | 6 at 1440 px (24, 28, 32, 34, 38, 44), 6 at 390 px (24, 34, 36, 38, 44, 54) |
 | Text width of a wide list page | 687 to 1367 px |
-| Pages whose error or first load keeps the tab bar or rail | 0 of 7 tried (7 of 7 after slice 1) |
 
 Some things already meet the bar and stay: `app.css` holds no literal color, every focusable
 element takes the focus ring, every animation stops under reduced motion, and every list answers
@@ -59,23 +55,7 @@ what slows them, then what only looks unfinished.
 
 ### 1. Errors and first loads blank the frame
 
-![Costs on a phone while the daemon answers 503: a strip, one sentence, no title, no tab bar](../images/web-view-polish-error-390.png)
-
-On Costs, Tasks, Runs and every other page tried, a failed first load shows a "Reconnecting:
-/api/desk answered 503." strip and "Could not load the desk", with no title, no tab bar and no
-rail. A slow one shows only "Loading the desk…".
-
-![Costs on a phone while loading: a blank page that says Loading the desk](../images/web-view-polish-loading-390.png)
-
-The person cannot leave the page, does not see which page they are on, and reads about a page they
-did not open. The strip and the sentence also disagree: one says reconnecting, the other says it
-could not load. DESIGN.md asks for this ("until the first listing arrives, the frame says Loading
-the desk…"), so the fix starts there.
-
-**Fix.** Draw the top bar, tab bar and rail at once, from what the device kept or with no counts.
-Each page shows its own loading and error state in its own region: "Could not load costs", why in
-plain words, Retry and Open the Desk. Put the endpoint and status in a quieter detail line. After
-300 ms of loading, draw skeleton blocks in the page's own shape, on `--raised`.
+Built: [DESIGN.md](../../DESIGN.md#empty-loading-and-error-states) describes the fix.
 
 ### 2. The stale strip names the Desk's endpoint
 
@@ -104,17 +84,12 @@ running task to watch its terminal here."
 
 ### 4. Page titles and type sizes
 
-![Three phone page heads: Asks at 22 px, Appearance at 34 px, Page not found at 22 px](../images/web-view-polish-titles-390.png)
+Built for page titles: [DESIGN.md](../../DESIGN.md#type-scale) gives every page title
+`--type-page`. Not built for the other sizes: 75 of 221 type declarations write a literal size, and
+13.5 px, 11.5 px, 10.5 px and 10 px are off the scale. DESIGN.md says "never write a literal color,
+typeface, size or radius in a component rule".
 
-On a wide screen, most list pages title themselves at 24 px; detail pages, Journals, Memories,
-More and Page not found at 22 px; Appearance and Notifications at 34 px (`--type-screen`). 24 px
-is on no scale. Under the titles, 75 of 221 type
-declarations write a literal size, and 13.5 px, 11.5 px, 10.5 px and 10 px are off the scale.
-DESIGN.md says "never write a literal color, typeface, size or radius in a component rule".
-
-**Fix.** Add `--type-page` (22 / 28, display role) for every page title at every width, and keep
-`--type-screen` for nothing or retire it. Then, after `--type-page` lands, move every other
-literal size to its nearest token.
+**Fix.** Move every literal size other than a page title to its nearest token.
 
 ### 5. Control heights
 
@@ -189,15 +164,10 @@ then at most one button on the right.
 
 Each edit lands with the slice that needs it.
 
-1. **Empty, loading and error states** (slice 1): replace "until the first listing arrives, the
-   frame says Loading the desk…" with "the frame draws at once; each page loads and fails in its
-   own region". Extend skeletons from Costs to every page, in the page's shape, after 300 ms.
-   Errors name the page ("Could not load costs") and keep the endpoint and status for a detail
-   line.
+1. **Empty, loading and error states** (slice 1): built.
 2. **Panel chrome** (slice 2): the stale strip reads "Offline. These tasks are from 2 min ago."
    The top bar's "reconnecting" stays as it is.
-3. **Type scale** (slice 4): add `--type-page`, 22 / 28, display role, "every page title". Retire
-   `--type-screen` or limit it to nothing.
+3. **Type scale** (slice 4): built.
 4. **Buttons and inputs** (slice 6): "every button, select and segment is `--control-fine` or
    `--control` tall, chips are `--chip`, and a row of controls shares one height; a smaller visual
    keeps that hit area".
@@ -227,27 +197,19 @@ private until its owner shares it.
 
 ## Open questions
 
-1. **May the frame draw before the Desk's first listing?** The Desk count and the Answer capsule
-   need it. Recommendation: draw the frame with no count, and the capsule once the listing
-   arrives.
-2. **Skeletons on every page, or only on Costs?** DESIGN.md chose Costs alone. Recommendation:
-   every page, since the first load on a phone over a tunnel takes seconds.
-3. **Does hover break "phone first"?** Recommendation: no. It only adds a state under
+1. **Does hover break "phone first"?** Recommendation: no. It only adds a state under
    `(hover: hover)`, and phones keep what they have.
-4. **What happens to `--type-screen`?** Recommendation: retire it, so Appearance and
-   Notifications title themselves as every other page does.
 
 ## Later slices
 
 Each slice is one pull request that changes `DESIGN.md` and the code together, after a person
 reviews the boards.
 
-1. Built. Frame first: the frame draws at once, each page loads and fails in its own region,
-   with skeletons and page-named errors.
+1. Built: frame first. [DESIGN.md](../../DESIGN.md#empty-loading-and-error-states) describes it.
 2. Not built. Stale strip: one signal in plain words with the data's age.
 3. Not built. Terminal page: the pinned tab bar, full-width rows, and the drawer's empty text.
-4. Built. Page titles: `--type-page` on every page title. `audit.mjs` reads one title size at
-   1440 and 390 px, and `titles.test.js` fails on a page title rule that sets its own size.
+4. Built: page titles. [DESIGN.md](../../DESIGN.md#type-scale) describes them, and
+   `titles.test.js` checks them.
 5. Not built. Type tokens, after slice 4: every literal size other than a page title moved to a
    token, and a check that fails on a new one.
 6. Not built. Control heights: `--control-fine`, `--chip` and `--control` only, one height per row.

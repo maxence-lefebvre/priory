@@ -3,72 +3,17 @@
 This note designs the diocese: a small rented VM that is always on and holds what every runner
 shares. A diocese oversees many priories, as this VM serves the Priory daemon on every runner. It
 holds the log, the intake, the trace store and a public MCP gateway that cloud runs reach as an
-HTTP MCP server, with a run grant as their bearer token. Two runners, the desktop and a second machine, keep running the agents. The
-note builds nothing. It holds what exists, the target, its security and failure modes, the VM's
-size and cost, the open questions with a recommendation each, and six slices that each ship alone.
+HTTP MCP server, with a run grant as their bearer token. Two runners, the desktop and a second
+machine, keep running the agents. The note holds the target, its security and failure modes, the
+VM's size and cost, and six slices that each ship alone.
 
-Status: built. The code of all six slices is on main: the log copy, the intake's role and watches
+Status: partly built. Slices 1, 2, 3, 5 and 6 are built, and slice 4 except its optional task
+detail from another runner: the log copy, the intake's role and watches
 ([watches.md](../intake/watches.md#where-the-list-comes-from)), the diocese heartbeat
 ([runners.md](../daemon/runners.md#a-log-outage-with-a-diocese)), Web Push from the hub
 ([serve.md](../daemon/serve.md#several-runners)), and the gateway that cloud runs call
 ([cloud.md](../daemon/cloud.md#through-the-gateway)). Renting and running the VM is a person's
-work, and slice 4's optional task detail from another runner is not built.
-
-## What exists today
-
-- **Runners own tasks through the log.** Each runner reads every message of the log, and the first
-  claim of a key in the log wins it. Each daemon publishes `priory.runner.alive` once a minute, and
-  a runner's lease ends 30 minutes after its last one. Only a `waiting` task moves to another runner
-  when the lease ends; a `kept` task stays. On Postgres, each message takes the time the database
-  stored it, so leases compare one clock
-  ([runners.md](../daemon/runners.md#holds-and-leases),
-  [ADR 0003](../adr/0003-runners-own-tasks-through-claims-and-leases-on-the-shared-log.md)). A
-  daemon reads the log on its tick, once a second.
-- **Each runner keeps its own state.** Its tasks, asks, runs and waits live in its own state file,
-  `PRIORY_DB`, next to its tmux server and worktrees ([runners.md](../daemon/runners.md#every-runner-reads-the-whole-log)).
-- **The log lives on the desktop.** It is a Postgres container bound to `127.0.0.1`. The second
-  machine reaches it through a reverse ssh tunnel that the desktop starts, so nothing listens
-  beyond loopback on either machine ([adding-a-second-machine.md](../adding-a-second-machine.md)).
-  The log's password is also the power to approve on every runner, since a message on the log is
-  applied as a person's answer. When the desktop sleeps, the log is gone for both runners.
-- **A runner cut off from the log keeps going.** Its started tasks run on, no `waiting` task
-  starts, and its claims, holds and alive messages queue until the link is back
-  ([runners.md](../daemon/runners.md#a-runner-cut-off-from-the-log)).
-- **The intake runs on a runner.** `priory intake` polls GitHub, Linear and Slack and publishes
-  events ([intake/README.md](../intake/README.md)). Each runner's daemon posts the waits, holds,
-  subscriptions and task branches its intake would watch as `priory.watch.posted`, and the intake
-  reads them from the log, so it watches every runner's waits. With no posting on the log, it reads
-  them from the state file that `PRIORY_DB` names ([watches.md](../intake/watches.md)). Its other
-  reads, such as red merges and its poll health, still need that state file. Webhook deliveries
-  reach the daemon's server instead, and a trigger's `pre` script runs on the machine that took the
-  event ([pre.md](../intake/pre.md#where-it-runs)).
-- **The server listens on loopback.** `priory serve` and the daemon's `[serve]` refuse a
-  non-loopback `listen` unless `public = true`, speak plain HTTP and check one bearer token,
-  `PRIORY_TOKEN`. A phone reaches one machine through `tailscale serve`
-  ([serve.md](../daemon/serve.md#beyond-this-machine)).
-- **Tools reach the daemon over its socket.** A run's MCP server, `priory mcp --session <id>`, is a
-  stdio process that sends each tool call to the daemon's Unix socket. `priory mcp --outside`
-  serves the desk to a person's own session ([tools.md](../daemon/tools.md)).
-- **A cloud run reports only by a branch push.** A Claude cloud session cannot reach the socket, so
-  it has no `ask`, `wait` or `result`, unless slice 6's gateway is on. The daemon polls `origin`
-  for the run's branch and stores the outcome `pushed`. The branch name is all that ties a push to
-  its run
-  ([cloud.md](../daemon/cloud.md), [cloud-runs.md](cloud-runs.md),
-  [ADR 0005](../adr/0005-a-cloud-run-reports-by-pushing-a-branch-the-daemon-polls.md)).
-- **Local runs load no connector.** Priory starts each Claude Code run with `--strict-mcp-config`,
-  under which Claude Code loads none of the account's claude.ai connectors. An agent's
-  `connectors` key drops the flag for the connectors it names
-  ([claude-ai-connectors.md](claude-ai-connectors.md)). A session that `claude --cloud` starts
-  loads none of them either, as open question 1's test found.
-- **R8.5 is partly built.** Every runner's asks and tasks show on every desk, actions on another
-  runner's task travel through the log, and `priory daemon --view-only` serves them from a machine
-  with no runner file ([runners.md](../daemon/runners.md#a-machine-that-only-views)). An approval
-  ask carries its plan, so every desk shows the plan it approves. Every desk also shows each task's
-  state, its runs and merges, and the person's acts on every runner's asks. A task's other detail
-  still shows only on its runner, and no view is served from a machine that stays on
-  ([views-from-any-machine.md](views-from-any-machine.md#later-slices)).
-- **Traces leave by OTLP.** The daemon sends its step records as spans to the `otlp` URL in
-  `[telemetry]`, `http://127.0.0.1:4318` in the examples ([trace.md](../daemon/trace.md)).
+work.
 
 ## The target
 
@@ -103,36 +48,7 @@ works too, with the peers' keys kept by hand.
 
 ### An MCP call from a cloud session
 
-The gateway is the first part of Priory that a machine outside the factory reaches. It never calls
-a runner. It hands each call to the runner that owns the task through the log, as `priory answer`
-and `priory give` already hand writes to another runner.
-
-1. Once a cloud run's session started, its runner makes a run grant: the session, the task, the
-   run, the runner and a deadline. It publishes `priory.run.granted`. The repository's `.mcp.json`
-   declares the gateway's MCP server, and the cloud environment holds the cloud key.
-2. The session calls `ask`, `wait` or `result` on the gateway's MCP server, which sends the key as
-   `Authorization: Bearer` and the session's id as `X-Priory-Session`.
-3. The gateway checks the key and finds the grant by the session. The gateway reads
-   the log as its own consumer, `priory.gateway`, and keeps the grants, claims and replies it needs
-   in a state file of its own. It refuses a grant that is unknown, past its deadline or revoked, and a tool
-   other than `ask`, `wait` and `result`.
-4. It reads the task's claim. When the owner is not the grant's runner, it refuses the
-   call.
-5. It publishes `priory.run.called` with a call id, the grant, the tool and its arguments, and waits
-   for the reply.
-6. The owner reads the call on its next tick, within about a second. It applies it in one
-   transaction, through the same checks as a call on its socket, and publishes `priory.run.replied`
-   with the call id and the tool's text or error.
-7. The gateway reads the reply from the log and answers the session. With no reply within 40
-   seconds, the same bound a run's MCP server waits on the socket, it answers that the runner is
-   away. The call id makes a retry apply once.
-
-`ask` and `wait` end the session's turn, as they end a local run's turn. When the answer or the
-event arrives, the runner wakes the session with `claude -p MSG --cloud ID`, as
-[cloud-runs.md](cloud-runs.md#later-slices) plans for asks. `result` ends the step. The runner
-still takes the code from the run's pushed branch, so the branch push of ADR 0005 stays the way
-code arrives. `result` adds outcomes other than `pushed`, so a cloud step can route them as a
-local step does, and `priory check` stops limiting a cloud step to `pushed` and `failed`.
+Built: [cloud.md](../daemon/cloud.md#through-the-gateway) describes a call through the gateway.
 
 ### A task that moves
 
@@ -162,11 +78,12 @@ The gateway is Priory's first listener beyond loopback. It serves only what a cl
 
 Every cloud session holds a grant, so the gateway's MCP endpoint never serves the desk: a session
 that could reach it could answer its own asks. The person's desk stays on the web view, on the
-tailnet with its token from slice 4 (open question 4).
+tailnet with its token from slice 4.
 
 ### Sign-in and tokens
 
-A cloud session loads no claude.ai connector (open question 1), so the gateway runs no OAuth. A run
+A cloud session loads no claude.ai connector
+([cloud.md](../daemon/cloud.md#what-still-applies-and-what-a-cloud-run-gives-up)), so the gateway runs no OAuth. A run
 grant's token is the only credential it takes.
 
 - A token is 128 random bits from the kernel. `priory.run.granted` carries its SHA-256 and the
@@ -362,29 +279,11 @@ x86 build matters more.
 
 ## Open questions
 
-Decided on 2026-11-26: the owner took every recommendation below, and question 1's test ran.
-
-1. **Does a `claude --cloud` session load the account's connectors?** Answered on 2026-11-26: no. A
-   fresh cloud session listed only its built-in remote tools, and no Linear, Slack, Notion or
-   Sentry connector, loaded or deferred. So slice 6 uses an HTTP MCP server in the cloud
-   environment's settings, with the run grant as a bearer token, and slice 5 runs no OAuth.
-   [claude-ai-connectors.md](claude-ai-connectors.md) and the MCP servers row of
-   [cloud.md](../daemon/cloud.md#what-still-applies-and-what-a-cloud-run-gives-up) say so.
-2. **One `priory gateway` command, or a separate service?** Recommendation: a command of the
-   `priory` binary. It shares the log trait, the tools' schemas and the release, and a separate
-   service would copy the tool contract. Slice 5 needed no new dependency.
-3. **A GitHub OAuth app, or a GitHub App, for sign-in?** No longer needed by slice 5, since the
-   gateway takes run grants only. It returns if a later slice serves the view publicly.
-   Recommendation then: an OAuth app with no scope. Sign-in needs identity only, and an OAuth app
-   needs no installation on any repository. A GitHub App is worth it later if it replaces the
-   intake's read token with an installation token that expires.
-4. **Is the web view also served from the VM?** Recommendation: yes, on the tailnet only, from the
-   view daemon through `tailscale serve`, in slice 4. A phone then reaches the desk while both
-   runners sleep. Serving it publicly needs a person's sign-in, which a later slice designs.
-5. **Tailscale or plain WireGuard?** Recommendation: Tailscale. Runners are already named by their
-   Tailscale hostnames, its access rules keep the diocese from reaching the runners, and its traffic
-   needs no open port. Plain WireGuard removes the coordination service, at the cost of keys and
-   rules kept by hand.
+1. **A GitHub OAuth app, or a GitHub App, for sign-in?** Not needed while the gateway takes run
+   grants only. It returns if a later slice serves the view publicly. Recommendation then: an OAuth
+   app with no scope. Sign-in needs identity only, and an OAuth app needs no installation on any
+   repository. A GitHub App is worth it later if it replaces the intake's read token with an
+   installation token that expires.
 
 ## Slices
 
@@ -397,10 +296,7 @@ Each slice ships alone and leaves the factory working.
   desktop's log to the VM with `priory log copy --from herdr-bus PATH` when it is still herdr-bus's
   file, or dump it and restore it there when it is Postgres already, point `PRIORY_LOG_URL` and
   `[telemetry]` `otlp` at the VM, and start them again.
-- **Code.** None.
-- **Tests.** The existing Postgres log tests, against the VM from the desktop. Measure a publish and
-  a read from the desktop, median and 99th percentile, and the log's growth for a week. Restore the
-  first nightly dump into a scratch container.
+- **Built.** No code: `priory log copy` moves a herdr-bus log, as [cli.md](../reference/cli.md) lists.
 - **Rollback.** Stop the daemon, dump the VM's log, restore it into the desktop's container, and
   point `PRIORY_LOG_URL` back.
 
@@ -408,15 +304,8 @@ Each slice ships alone and leaves the factory working.
 
 - **Operations.** A checkout of the factory on the VM, the read-only tokens, and `priory intake` as
   a service there. Stop the desktop's intake.
-- **Code.** The intake's database role, as Database roles says: on `main`, as
-  `priory log intake-role` and `PRIORY_LOG_RESTRICTED`. Each runner publishes what its
-  intake would watch: its open waits, holds, subscriptions and task branches, as
-  `priory.watch.posted`. The intake reads them from the log as its own consumer, `priory.intake`,
-  in place of a state file. A `pre` script then runs on the VM, so its tools must be there.
-  The posting and the intake's read of it are on `main`; a runner's list expires 7 days after its
-  last posting ([watches.md](../intake/watches.md#where-the-list-comes-from)).
-- **Tests.** A runner's wait on a pull request reaches the intake through the log, and its event
-  routes back to that runner. A runner that ends the task removes the watch.
+- **Built.** The intake's role ([factory.md](../reference/factory.md#the-intakes-role)) and the
+  watch list each runner posts ([watches.md](../intake/watches.md#where-the-list-comes-from)).
 - **Rollback.** Stop the VM's intake and start the desktop's. Events carry their ids, so an event
   both published adds nothing.
 
@@ -424,17 +313,7 @@ Each slice ships alone and leaves the factory working.
 
 - **Operations.** The second machine joins the tailnet, and its `PRIORY_LOG_URL` points at the VM.
   Its runner file, such as `runners/server.toml`, already exists. Remove the reverse ssh tunnel.
-- **Code.** The diocese heartbeat, `priory.diocese.alive`, and a lease that does not run across a gap in
-  it, as Failure modes says, so a diocese outage moves no task.
-- **Built.** `priory daemon --view-only --diocese` publishes the heartbeat, and a gap of more than
-  3 minutes stops every lease until the heartbeats are back, when each lease runs 30 minutes again.
-  A diocese silent for an hour while runners reach the log counts as gone, and the first heartbeat
-  a runner reads changes no lease. `scripts/second-machine.sh cut local|remote` cuts one runner's
-  link, and `diocese-up` starts the heartbeat. See [runners.md](../daemon/runners.md#a-log-outage-with-a-diocese).
-- **Tests.** `scripts/second-machine.sh` with the log on the VM, its `tunnel-down` replaced by
-  cutting one runner's tailnet link. A property test: after a log gap longer than 30 minutes, the
-  first runner back claims none of the other's `waiting` tasks, and with the heartbeats going on, a
-  runner asleep for 30 minutes still loses them.
+- **Built.** The diocese heartbeat: [runners.md](../daemon/runners.md#a-log-outage-with-a-diocese).
 - **Rollback.** Stop the second daemon. Its `waiting` tasks move after 30 minutes, or sooner with
   `priory give --force`.
 
@@ -456,38 +335,17 @@ Each slice ships alone and leaves the factory working.
 ### 5. The MCP gateway with bearer run grants
 
 - **Operations.** A domain, the TLS proxy or `tailscale funnel` in front of `127.0.0.1:7429`, and
-  port 443 open. Open question 1 is settled: no OAuth and no claude.ai connector.
-- **Code.** `priory gateway`: the bearer check against run grants read from the log, revocation,
-  the rate limits and the audit log. `priory gateway grant` and `revoke` publish
-  `priory.run.granted` and `priory.run.revoked`, so a person can make a grant by hand until slice 6
-  makes one per cloud run. The gateway's database role. Its MCP endpoint serves one `whoami` tool,
-  which proves the connection and acts on nothing.
-- **Tests.** A live grant reaches `whoami`. A missing, wrong, expired or revoked token gets `401`
-  and an audit line. The 61st call of a grant in a minute and the 11th refusal get `429`. A
-  listen address beyond loopback is refused. Against Postgres: the gateway's role cannot insert
-  `priory.ask.answered`, and the intake's cannot insert a claim.
+  port 443 open. A cloud session loads no claude.ai connector, so the gateway runs no OAuth.
+- **Built.** `priory gateway` and its role: [cloud.md](../daemon/cloud.md#the-gateway-process)
+  and [cli.md](../reference/cli.md).
 - **Rollback.** Stop the gateway and close port 443. Nothing else depends on it.
 
 ### 6. Cloud runs call `ask`, `wait` and `result` through the gateway
 
 - **Operations.** None beyond slice 5.
-- **Code.** A run grant per cloud run, put in the session's MCP server settings,
-  `priory.run.called` and `priory.run.replied`, the owner applying a call as
-  a socket call, waking a session with `claude -p MSG --cloud ID`, and `priory check` allowing
-  `ask` and `wait` on a cloud agent, and other outcomes than `pushed`. Before it takes a pushed
-  branch, the runner checks its commits and messages for the run's token, as it screens private
-  terms, and fails the step and revokes the grant when it finds it. An ADR records that a cloud run
-  reports through the gateway, with the branch push still carrying its code. A `[cloud] gateway` key turns it on per factory.
-- **Tests.** A fake session calls each tool through the gateway, and the owner applies it once. A
-  grant of another task, an ended run and a moved task are refused. An owner away answers "runner
-  away" after 40 seconds, and the retry applies once. A pushed commit holding the token fails the
-  step. A task given to the other runner gets a new grant, and the old one is refused.
-- **Built.** `[cloud] gateway = true` and `gateway_url` make a grant per cloud run, bound to its
-  session, which reaches the gateway through the repository's `.mcp.json` and the cloud key; the gateway serves `ask`, `wait` and `result` through
-  `priory.run.called` and `priory.run.replied`; a `result` ends the step once the daemon looked for
-  the push; a push holding the token fails the step; [ADR 0006](../adr/0006-a-cloud-run-reports-through-the-gateway-and-its-branch-push-carries-its-code.md)
-  records it, and [cloud.md](../daemon/cloud.md#through-the-gateway) explains it. `--mcp-config`
-  never reached a real cloud session: see below.
+- **Built.** [cloud.md](../daemon/cloud.md#through-the-gateway) explains it, and
+  [ADR 0006](../adr/0006-a-cloud-run-reports-through-the-gateway-and-its-branch-push-carries-its-code.md)
+  records it. `--mcp-config` never reached a real cloud session: see below.
 - **Rollback.** Set `[cloud] gateway = false`: cloud runs report by branch push only, as today.
 
 #### What a CLI-started cloud session loads

@@ -57,7 +57,7 @@ clone's `config`, which the daemon's git then reads. Claude Code runs what its s
 shell sources the scripts in `session-env` and `shell-snapshots`, so a run writes its own in memory.
 The daemon's git runs with `core.hooksPath=/dev/null` and `core.fsmonitor=false`, jailed or not.
 
-The pane's command is the [agents slice's](agents-slice.md) scope, so every jailed process stays in
+The pane's command is the [agents slice's](room.md#agents-slice) scope, so every jailed process stays in
 `priory-agents.slice`, then `bwrap` with these binds and `--die-with-parent`, `--new-session` and
 `--unshare-pid`, then a shell that clears the variables, then the harness. The network is shared.
 

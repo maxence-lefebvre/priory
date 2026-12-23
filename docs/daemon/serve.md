@@ -39,7 +39,7 @@ with the same checks and refusals. The server thread never opens the state for w
 no socket to send to: its writes get `503`, and its reads keep working.
 
 An add is the exception to one transaction. The daemon publishes it on the bus as `priory add`
-does, then takes in one pass of the log (see [the daemon](README.md)). The reply names the new task
+does, then takes in one pass of the log (see [the daemon](overview.md)). The reply names the new task
 when that pass reached its request. A failure between the two steps leaves only the source event.
 
 A write carries the revision of the ask or the state the client showed, as `priory answer
@@ -132,6 +132,14 @@ and up to 2,000 rows of scrollback on request. tmux finds its server from `TMUX`
 `TMUX_TMPDIR`, so a `priory serve` run on its own needs the daemon's values, or each screen gets
 `404`.
 
+The server sends snapshots, not a stream. tmux already keeps the screen, so neither side needs a
+terminal emulator, a process per viewer or state between requests. The page polls with the `hash`
+it holds, once a second while the pane shows and every 3 seconds after 10 unchanged replies. That
+fits serve's one buffered reply per request, where a stream or a WebSocket would need a new kind of
+reply on the trust boundary. The page builds colours from the SGR codes itself and shows any other
+escape as text, so it needs no emulator library and keeps the CSP as it is. Priory never resizes
+the pane for a viewer: a phone scrolls sideways across the agent's 200 columns.
+
 An agent can print a secret, and the screen goes to every device that holds the token. So, before
 it answers, the server replaces with `[redacted]`:
 
@@ -189,7 +197,9 @@ Keys from a person are not tool calls, so the tool guard never reads them. Claud
 mode, a shell the pane fell back to, and slash commands such as `/permissions` all reach past it.
 Taking the keyboard gives the device what `priory attach` gives a person at a shell on the runner.
 The grant, its records and its 15 minute end make that visible; they do not make it safe. Any
-token holder can take a grant.
+token holder can take a grant: the confirm sheet guards against an accident, not a stolen token.
+The records keep only the length of typed text because a person may type a password the agent
+never sees, and the trace leaves the machine through OTLP.
 
 ## Webhooks
 
@@ -214,6 +224,18 @@ CLI verb.
 The view installs as an app. Its service worker keeps the page's own files, never an `/api` reply.
 The page keeps its last listings in local storage, paints them on an offline start with their age,
 and clears them on sign-out.
+
+The page is a React app, so a refresh keeps its elements, and with them focus, caret, scroll and
+open menus. It follows four rules:
+
+- It reads only what is on screen. A moved revision reads each mounted query again, a hidden tab
+  reads nothing, and a shown page reads again once a minute, since a snooze ends and an age moves
+  with no new revision.
+- It keeps the last data while it reads again. Only a first visit draws "Loading", and a failed
+  read keeps the data and shows the error beside it. Only a failed read of the views, the Desk or
+  the asks, which an answer depends on, locks the answers.
+- It never unmounts a focused input: keys come from ids, never from a revision or an index.
+- An action carries the revision it was drawn from, so the server refuses one whose target moved.
 
 ## Notifications
 
@@ -338,3 +360,10 @@ each unread note of its own tasks, with the note's title. A to-do, a `pattern` o
 long `memory` grant can be `next` too, and never notifies. A snoozed item never ranks,
 so it never notifies. The state file's `notified` table records each item told, so a restarted
 daemon does not tell it again.
+
+## Open questions
+
+- Should taking a run's keyboard need a second factor beyond the token, such as a code shown on
+  the runner? Every signed-in browser keeps the token, and any holder can take a grant.
+- Should an open keyboard grant show on the desk, with a way to give it back? A person can forget
+  a grant left open on a phone.

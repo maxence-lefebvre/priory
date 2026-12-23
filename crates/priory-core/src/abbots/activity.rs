@@ -1,4 +1,4 @@
-//! An abbot's workers and wakes, as its panel lists them (docs/design/abbots.md#its-panel): each
+//! An abbot's workers and wakes, as its panel lists them (DESIGN.md#abbot-panel): each
 //! with what the spend book says it cost, and each wake with the verdict its triage left.
 
 use crate::spend::Book;

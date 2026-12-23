@@ -106,3 +106,23 @@ lists every item.
 [The sweep](sweep.md) removes a task's items once the task has been `done`, `failed` or `dropped`
 for 30 days, and never an active or asleep task's. It moves the files to `PRIORY_HOME/reclaim/` and
 deletes them on a thread.
+
+## Links instead of files
+
+Evidence is the one kind of file Priory stores. What else an agent makes for a person to read,
+such as a review, a chart or screenshots, it publishes elsewhere and passes as a
+[link](../reference/tools.md#links) on its result, report or ask. A link is a few hundred bytes on
+the log, which deletes nothing, where carrying files would grow it by gigabytes a year and need a
+viewer of Priory's own. Priory stores the link and never fetches, embeds or previews what it
+points at, so the web view's CSP stays as it is. The factory's agent prompt decides where an agent
+publishes, so the core knows no host beyond the label of a Claude artifact.
+
+Links to Claude artifacts have limits. Only Claude agents publish them, the person needs a
+claude.ai account on each device, the content lives outside the factory's machines, and an
+artifact stays private to its owner until shared. Priory cannot read claude.ai, so a card does not
+say whether its artifact is shared.
+
+## Open questions
+
+- Should `open-pr` list a result's links in the pull request body, as it lists evidence? A private
+  artifact linked from a public pull request shows readers a page they cannot open.

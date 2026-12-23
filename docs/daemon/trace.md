@@ -269,7 +269,7 @@ headline still counts green's tasks in every lane. `--json` prints the object th
 adverse outcome label within 30 days. It reads the factory for each irreversible step and the human
 steps that approve it, and the state's step records, labels and pull requests. Nothing reads the
 estimate to answer an ask, skip a step, or order, route or prompt work.
-[risk-estimate.md](../design/risk-estimate.md) explains the model and the choices behind it.
+[What the estimate must never do](#what-the-estimate-must-never-do) says why.
 
 ```text
 implement / open-pr: reached 58, caught 4 at its gate, pending 5, unjudged 0, undated 0, open 2, late 1
@@ -315,6 +315,13 @@ upper bound. A row under 20 trials prints `needs 20` and no percentage, and `--j
 interval with `"shown": false`. The 30 days and the 20 trials are constants. `--since` defaults to
 `180 days`.
 
+The flat prior is deliberately not optimistic: a prior that expected few bad merges would let a new
+workflow show a low risk with no evidence, so a row earns a low bound only by collecting trials.
+The fixed horizon gives every trial the same time to turn bad, so a fast bad label and a slow clean
+one enter the count on the same day. The 20 trials are a presentation rule, not a statistical one:
+a percentage reads as knowledge, and under 20 trials the 90% interval is at least 13 points wide.
+The default window is long because a bad merge is rare: at 5%, 60 trials hold three.
+
 `--by lane` gives each lane of a target its own block, with its own counts, rows, adverse trials
 and candidates. No row borrows from its workflow's rate, so most lane rows read `needs 20`.
 
@@ -322,6 +329,7 @@ The candidates table lists the `fixes` relations whose fixed task reached the ta
 and has no mark left. Priory records such a relation whenever a request links a merged pull request
 ([relations.md](relations.md)), and an agent can record one too, so a relation is not a label. A
 person reads each candidate and runs `priory label TASK wrong --evidence URL`, or leaves it.
+Only a person writes a mark, since an agent must not move a number that describes agents.
 
 The estimate rests on assumptions:
 
@@ -340,6 +348,18 @@ answer lets an irreversible step run ([serve.md](../reference/serve.md#asks)), i
 `priory check --explain` ([workflows.md](../reference/workflows.md#irreversible-steps-and-their-gates)),
 and in `priory flows --json`. An ask whose answer runs a command, and lets no irreversible step run,
 has none. No `GET /api/risk` exists yet.
+
+### What the estimate must never do
+
+- **Approve.** No code path reads it to answer an ask, skip a human step, or let a lead answer an
+  ask it could not answer before. `priory check` gives the same verdict with or without history.
+- **Justify `autonomous`.** That takes a sentence a person wrote, never a number.
+- **Order or route work.** A low estimate starts no task earlier and gives it no room.
+- **Reach a prompt.** An agent that knows labels grade it has a reason to avoid labels, not errors.
+- **Compare two configurations.** Rows that differ by prompt or model hold different trials, months
+  apart. Benchmarks replay the same tasks for that.
+- **Speak about one task.** A row describes past tasks of its kind, so the ask's line says "tasks
+  through this step", never "this change".
 
 ## Asks
 
@@ -517,3 +537,16 @@ Monday does not use up the week's notice.
 A task counts as one that should have been a no-op when its latest evaluated intent score found a
 no-op case and is calibrated. A newer score that is not calibrated replaces an older calibrated
 one.
+
+## Open questions
+
+- **Should a thin row borrow from its workflow?** Partial pooling would show a lane's number
+  sooner, but would tie each row to its siblings and make a new risky lane look as safe as its
+  workflow. Add it only if most rows a person reads say `needs 20`.
+- **Does a model or prompt change reset a row?** Not for now: the report prints the revisions and
+  models a row spans. Add `--by model` once a factory changed model with 20 trials on each side.
+- **Are 30 days and 20 trials right?** Read the `late` and `open` counts first. Move them to
+  `factory.toml` only when a person asks for another value.
+- **What of irreversible calls outside irreversible steps?** A call that `guard.allow` lets through
+  leaves no record, so it is no reach. If it matters, the guard could append a
+  `factory.tool.allowed` record to count as one.

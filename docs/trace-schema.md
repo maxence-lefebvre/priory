@@ -258,7 +258,7 @@ A run ended at its turn end to make room for the head of the queue, in a band of
 
 ## `factory.kept.stopped`
 
-The daemon stopped the process of a [kept run](daemon/kept-runs.md#when-a-kept-process-stops). The
+The daemon stopped the process of a [kept run](daemon/sessions.md#when-a-kept-process-stops). The
 task stays asleep with its waits. Carries the task fields and `run`: `step` and `run` are those of
 the kept run.
 
@@ -532,7 +532,7 @@ A short model call that wrote, or failed to write, a new task's TL;DR. Carries t
 ## `factory.loop.stopped`
 
 The circuit breaker stopped a loop that made no progress, and asked a person instead of waking the
-agent again (see the [circuit breaker note](design/circuit-breaker.md)). Written with the ask, so a
+agent again (see [waits.md](daemon/waits.md#a-fix-that-fails-the-same-way)). Written with the ask, so a
 report can count loops by workflow and reason. Carries the task fields, and `run` when a live run
 holds the ask.
 

@@ -2,14 +2,15 @@
 
 This page explains how an agent could name the secrets it gets, how Priory could set them in that
 run's environment only, and how `priory check` could prove that no review agent holds a token that
-can push. It builds nothing. It holds the model, the first code slice with its tests, the slices
-after it, and the open questions with a recommendation for each.
+can push. It holds the model of what is not built yet, the slices after it, and the open questions
+with a recommendation for each.
 
 Status: partly built. Part of the first slice, and later slices 3, 4 and 5, are on main
 ([secrets.md](../daemon/secrets.md)): `[secrets.<name>]`, `secrets` on an agent and on a step, the
-check rules that need no probe, the `--explain` table, the scrub, the file handoff and `priory
-check --tokens`. `push`, the short list for a `push = false` agent and the token's probe at a run's
-start are not built, since no probe is shown to work on real tokens yet (open question 7).
+check rules that need no probe, the `--explain` table, the scrub, the file handoff, a secret per
+repository and `priory check --tokens`. `push`, the short list for a `push = false` agent, the
+token's probe at a run's start, the `review` starter's `push = false` agents and later slices 1 and
+2 are not built, since no probe is shown to work on real tokens yet (open question 7).
 
 The idea comes from a read of other agent factories on 2026-11-22. [OpenHands' software factory
 guide](https://docs.openhands.dev/openhands/usage/use-cases/software-factory) gives triage,
@@ -21,56 +22,22 @@ secrets before the agent phase.
 The PRD lists the risk and no mitigation: "Agents run with the user's credentials"
 ([prd.md](../prd.md#risks)).
 
-## What existed when this note was written
-
-- A run starts in a tmux session with the variables Priory adds "on top of the daemon's own"
-  (`crates/priory-runtime/src/runtime.rs:541`). `launch` passes `PRIORY_HOME`, `PRIORY_SESSION` and
-  the run's extra variables with `-e` (`runtime.rs:805`, `:815`). Everything else comes from the
-  tmux server's environment, which is the daemon's when the daemon started the server.
-- The only variables a run loses are the twelve a Claude Code session sets for its children
-  (`runtime.rs:499`, `:835`).
-- The run's extra variables are the telemetry ids, `PRIORY_GUARD` and the connectors list (`start`
-  in `crates/priory-core/src/daemon/starts.rs`, `compact_idle` in
-  `crates/priory-core/src/daemon/launches.rs`).
-- The factory names its own secrets by variable, never by value: the server's `token_env`
-  (`crates/priory-factory/src/factory.rs:291`) and each webhook's `secret_env` (`:381`).
-  `secret_envs` lists them (`:1985`), and only the screen's redaction reads the list
-  (`crates/priory-core/src/screen.rs:53`, `verdict` in `daemon/tending.rs`).
-- So, from the code and not from a test: a run can read the server's token, every webhook secret
-  and every other variable of the daemon. It also uses the person's `gh` login, git credentials
-  and SSH keys, since it runs as the same user.
-- An agent names `mcpServers` and `connectorSignIn` (`factory.rs:776`, `:780`). It names no
-  secret ([agents.md](../reference/agents.md)).
-- The tool guard denies irreversible calls by reading the command. It is not a sandbox
-  ([guard.md](../daemon/guard.md#how-a-command-is-read)).
-- The `review` starter's reviewer writes a pending review with a `gh api` POST and must never
-  push (`examples/review/workflows/`).
-- `open-pr` pushes and opens the pull request from the daemon, with the daemon's own `gh`
-  (`runtime.rs:394`).
-
 ## The model
 
 ### A secret has a name, and the factory never holds its value
 
-`factory.toml` declares each secret an agent can get:
+Built: [secrets.md](../daemon/secrets.md#a-declared-secret) describes `[secrets.<name>]` and an
+agent's `secrets`. Not built: `push`. On a secret, `push = true` or `push = false` is a declaration
+a person makes when they create the token. The daemon checks it against GitHub before a review
+agent's run starts. On an agent, `push = false` says the agent must never hold a token that can
+push:
 
 ```toml
-[secrets.github-write]
-env = "PRIORY_GH_WRITE"      # the variable of the daemon's environment that holds the value
-as = "GH_TOKEN"              # the variable the run gets
-push = true                  # a person's statement: this token can push or merge
-
 [secrets.github-review]
 env = "PRIORY_GH_REVIEW"
 as = "GH_TOKEN"
-push = false
+push = false                 # a person's statement: this token cannot push or merge
 ```
-
-The value stays where secrets already live, such as `~/.config/priory/env`. `push` is a
-declaration a person makes when they create the token. The daemon checks it against GitHub
-before a review agent's run starts.
-
-An agent lists the secrets it gets:
 
 ```toml
 harness = "claude-code"
@@ -80,26 +47,9 @@ push = false                 # this agent must never hold a token that can push
 
 ### In that run's environment only
 
-When a run starts, the daemon resolves each named secret from its own environment and gives it to
-that run's process, and nowhere else:
-
-- Not on a command line. A `-e NAME=value` argument shows in `ps`. The daemon writes the pairs to
-  a file under `PRIORY_HOME` with mode `0600`, and the `sh` wrapper that already reads and removes
-  the prompt file (`runtime.rs:824`) reads it, exports the pairs and removes it.
-- Not in the tmux server's environment, so no other session inherits it.
-- Not in the MCP configuration, the hooks' settings, the trace, a log or an error. A secret that
-  is missing blocks the task with `agent reviewer: secret github-review: PRIORY_GH_REVIEW is not
-  set`, which names the variable and never a value.
-- Added to the screen's redaction list for as long as any run holds it.
-
-A run also loses what it was not given. Every run starts with these unset:
-
-- every variable in `secret_envs`: no agent needs the server's token or a webhook secret;
-- the `env` of every declared secret, since the run gets its own under `as`;
-- for an agent that sets `secrets`, the `as` names of the secrets it did not name.
-
-An agent with no `secrets` key keeps the rest of the daemon's environment, as today, so a factory
-moves one agent at a time. A review agent keeps none of it, as the next section says.
+Built: [secrets.md](../daemon/secrets.md#how-the-value-reaches-the-run) describes the file handoff,
+the unset list and the redaction. A `push = false` agent keeps none of the daemon's environment, as
+the next section says.
 
 ### A reviewer token that cannot push
 
@@ -144,10 +94,10 @@ git and `gh` do not use the person's login. Later slice 2 makes it a wall.
 
 ### What `priory check` proves
 
-A review agent is an agent with `push = false`. `priory check` refuses, with file and line:
+Built: the rules for an undeclared secret, a secret with no `env` or `as`, and two secrets under one
+`as` ([secrets.md](../daemon/secrets.md#one-repositorys-secret)). Not built, since they need
+`push`, `priory check` refuses, with file and line:
 
-- a secret named by an agent and not declared, and a declared secret with no `env` or `as`;
-- two secrets of one agent with the same `as`;
 - a `push = false` agent that names a secret with `push = true`:
   `agents/reviewer/agent.md:5: agent reviewer has push = false and names secret github-write, which can push`;
 - a `push = false` agent with `mcpServers`, since an MCP server holds credentials the factory
@@ -159,8 +109,8 @@ A review agent is an agent with `push = false`. `priory check` refuses, with fil
 - a `push = false` agent at a step whose `guard.allow` holds `git-push-default`,
   `git-push-force` or `gh-pr-merge`.
 
-`priory check --explain` gains a table: each agent, its secrets, the variables it gets, and
-`push`. No row with `push = false` lists a secret declared to push.
+The `priory check --explain` table gains `push`. No row with `push = false` lists a secret declared
+to push.
 
 So the proof has two halves. `priory check` proves it for the files: no review agent names a
 token declared to push, or keeps a variable or an MCP server that could hide one. The check at a
@@ -169,50 +119,24 @@ table says so under it.
 
 ## The first slice: named secrets, the scrub, the check and the token's proof
 
-Partly built. Items 1, 2, 3 and 5 are built without `push`: the secrets, the check rules that need
-no probe, the run's environment without the short list, and the blocked task. Items 4 and 6, and
-the `push = false` parts of 1, 2, 3 and 7, are not built. Item 7 is built as
-[agents.md](../reference/agents.md), [factory.md](../reference/factory.md),
-[secrets.md](../daemon/secrets.md) and [How to give an agent its own token](../giving-an-agent-its-own-token.md).
+Built without `push`: the secrets, the check rules that need no probe, the run's environment without
+the short list, the blocked task for a missing secret, and the docs
+([secrets.md](../daemon/secrets.md), [How to give an agent its own token](../giving-an-agent-its-own-token.md)).
+Not built:
 
-Choices the build made where the note left them open:
-
-- The unset list is the daemon's own secret variables and every declared `env`. It leaves out
-  `[serve] redact_env`, since a person may list a variable there that the harness needs.
-- tmux's global environment loses the same variables when a run starts, so `tmux show-environment
-  -g` in a run does not read them.
-- The redaction list holds every declared `env` all the time, not only while a run holds it.
-- A secret's `as` cannot name one of the daemon's own secret variables. A cloud agent cannot take
-  `secrets`.
-- An idle compaction of a shared session gets no secret, and loses the same variables.
-
-1. `[secrets.<name>]` in `factory.toml`, and `secrets` and `push` on an agent, in the schema and
-   the JSON Schemas.
-2. The check rules above, and the `--explain` table.
-3. The run's environment: the file handoff, the unset list, the short list and settings for
-   `push = false`, and the redaction list.
+1. `push` on a secret and on an agent, in the schema and the JSON Schemas.
+2. The check rules above that need `push`, and `push` in the `--explain` table.
+3. The short list and settings for a `push = false` run.
 4. The probe at the start of a `push = false` run, once it is shown to work on real tokens, and
    the blocked task when the token can push or the answer is unknown.
-5. A blocked task for a missing secret.
-6. The `review` starter declares `github-review`, and its two agents set `push = false`.
-7. [agents.md](../reference/agents.md), [factory.md](../reference/factory.md),
-   [runs.md](../daemon/runs.md) and a how-to guide, "How to give a review agent a token that
-   cannot push".
+5. The `review` starter declares `github-review`, and its two agents set `push = false`.
+6. A how-to guide, "How to give a review agent a token that cannot push".
 
 Tests, through the CLI and a run that prints its environment, as the runtime tests start a fake
 harness. GitHub is a local HTTP server, the network's stand-in:
 
-- A run of an agent with `secrets = ["github-review"]` sees `GH_TOKEN` with the value of
-  `PRIORY_GH_REVIEW`, and does not see `PRIORY_GH_REVIEW`, `PRIORY_GH_WRITE`, the server's token
-  variable or a webhook's secret variable.
-- A run of an agent with no `secrets` key still loses the server's token and the webhook secrets,
-  and keeps an unrelated variable of the daemon.
 - A run of a `push = false` agent does not see an unrelated variable of the daemon, such as an
   undeclared `OTHER_GH_TOKEN`, and still starts its harness.
-- The secret's value appears in no argument of the tmux command, in no file left under
-  `PRIORY_HOME` after the run started, in no trace record and in no line of the daemon's log.
-- A second run, started while the first holds a secret, does not see it.
-- The run's screen shows `[redacted]` where the run printed its secret.
 - A run of a `push = false` agent has an empty `GH_CONFIG_DIR`, no `SSH_AUTH_SOCK`, and
   `git config --get-regexp '^url\.'` shows the rewrite. Its `git push` to a remote on the local
   HTTP server, which refuses the review token, fails, and the server saw that token and no other.
@@ -220,34 +144,25 @@ harness. GitHub is a local HTTP server, the network's stand-in:
   task blocks with the message above. The same when the server answers `500`, and when it is
   down.
 - A second run within the hour asks the server nothing, and a run after it asks again.
-- A missing variable blocks the task with its message, and the message holds no value.
-- Each check rule fails with its line: an undeclared secret, a duplicate `as`, a `push = false`
-  agent with a pushing secret, with an undeclared MCP server, on a step that allows
-  `git-push-default`, and a review-request workflow whose agent lacks `push = false`.
+- Each new check rule fails with its line: a `push = false` agent with a pushing secret, with an
+  undeclared MCP server, on a step that allows `git-push-default`, and a review-request workflow
+  whose agent lacks `push = false`.
 - `priory check` passes on every starter in `examples/`.
-- A Codex agent gets the same environment: the handoff happens before the harness starts.
 
 ## Later slices
 
 1. Not built. A check of an MCP server's own credential, where the service has a request that shows
    what it can do.
 2. Not built. Network policy, and with it the wall. On a systemd host, a run starts in its own scope
-   ([agents-slice.md](../daemon/agents-slice.md)). An agent gains `network`, a list of hosts. The
+   ([room.md](../daemon/room.md#agents-slice)). An agent gains `network`, a list of hosts. The
    run reaches the network only through a local proxy that allows those hosts, and the same change
    hides the person's `~/.ssh` and `gh` login from a `push = false` run. See open question 2.
-3. Built. `priory check --tokens`, run by a person on a runner: the same question to GitHub for
-   every declared secret and every repository of the factory, before any task runs. It prints each
-   secret's name and verdict, never a value, and joins the `priory-person` guard. Its `cannot
-   push` rests on `permissions.push` being false. It says `unknown` for a fine-grained or App token
-   that GitHub says the person can push with, since open question 7 is still open. See
-   [secrets.md](../daemon/secrets.md#what-a-token-may-do).
-4. Built. Secrets for a step's `record` command and a `run` action, which start with the same
-   scrub. The step names them with `secrets`, since neither command has an agent. A missing value
-   fails the `run` action and the `record` command. See [secrets.md](../daemon/secrets.md).
-5. Built. A secret per repository: `[secrets.<name>]` gains `repos`, so a factory of several
-   repositories gives a run the token of its task's repository only. A secret of another
-   repository is not given, and the task does not block. Two secrets of one agent may share an
-   `as` when no repository gives both. See [secrets.md](../daemon/secrets.md#one-repositorys-secret).
+3. Built. `priory check --tokens`
+   ([secrets.md](../daemon/secrets.md#what-a-token-may-do)).
+4. Built. Secrets for a step's `record` command and a `run` action
+   ([secrets.md](../daemon/secrets.md#how-the-value-reaches-the-run)).
+5. Built. A secret per repository
+   ([secrets.md](../daemon/secrets.md#one-repositorys-secret)).
 
 ## Open questions
 

@@ -166,7 +166,7 @@ after each failure, up to 1 hour.
 ## Through the gateway
 
 With `[cloud] gateway = true`, a cloud run also reaches `ask`, `wait` and `result`, through the
-[diocese's gateway](../design/diocese.md#an-mcp-call-from-a-cloud-session). Without it, everything
+[diocese's gateway](../design/diocese.md#what-runs-where). Without it, everything
 else on this page holds as written.
 
 - **The server.** A cloud session loads the MCP servers of the repository's `.mcp.json` and nothing
@@ -238,7 +238,7 @@ else on this page holds as written.
 
 ## While the daemon is behind its log
 
-The daemon [holds work until it read the log to its end](README.md) after a start, after a lost log
+The daemon [holds work until it read the log to its end](overview.md) after a start, after a lost log
 answers again and, with a runner file, whenever it is behind, since the rest of the log may withdraw
 the task or give it to another runner. Meanwhile no cloud run starts, no new look begins, no push is
 taken, and a deadline that passes ends no run. A start already under way waits before its push and

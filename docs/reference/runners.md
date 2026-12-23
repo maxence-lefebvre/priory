@@ -13,7 +13,7 @@ Schema: [`config/runner.json`](../schemas/config/runner.json).
 | `platform` | table | yes | | The machine's operating system and CPU architecture | `{ os = "linux" }` |
 | `platform.os` | `linux`, `macos` or `windows` | yes | | The operating system | `"linux"` |
 | `platform.arch` | string | no | | The CPU architecture | `"x86_64"` |
-| `agents` | table | no | 90% of each | The share of the machine the runner's agents may take together. See [agents-slice.md](../daemon/agents-slice.md) | `{ cpu = "50%" }` |
+| `agents` | table | no | 90% of each | The share of the machine the runner's agents may take together. See [room.md](../daemon/room.md#agents-slice) | `{ cpu = "50%" }` |
 | `agents.cpu` | share | no | `"90%"` | The share of the machine's CPUs they may load | `"50%"` |
 | `agents.memory` | share | no | `"90%"` | The share of the machine's memory they may take | `"60%"` |
 | `upgrade` | boolean | no | `true` | Whether the factory's [`[upgrade]`](factory.md#upgrade) applies to this machine | `false` |

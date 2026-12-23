@@ -228,7 +228,7 @@ PRAGMA user_version = 209;
 ";
 
 // `result_links` and `ask_links` hold the links a result and an ask's current revision carry, as
-// a JSON list (docs/design/attachments.md). A report keeps its links in its own JSON.
+// a JSON list (docs/reference/tools.md#links). A report keeps its links in its own JSON.
 pub(super) const SCHEMA_210: &str = concat!(
     "CREATE TABLE IF NOT EXISTS result_links (
   run   INTEGER PRIMARY KEY,

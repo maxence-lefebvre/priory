@@ -3,11 +3,11 @@
 This page explains how a task that waits for room on a busy runner could move to a runner of the
 same factory that has room, through the claims the log already orders. It also explains how the
 keep-busy picker could move from each daemon to the intake, so one picker places each pick on the
-runner that has room. Both share one model of a runner's room. The note builds nothing: it holds
-the decisions, the options each one rejects, and the slices.
+runner that has room. Both share one model of a runner's room. It holds the decisions, the options
+each one rejects, and the slices.
 
-Status: slices 1 and 2 are on `main`: runners send wants and `priory runners` shows them. Nothing
-answers a want yet.
+Status: partly built. Slices 1 and 2 are built: runners send wants and `priory runners` shows them.
+Slices 3 to 8 are not built, so nothing answers a want yet.
 
 ## Why
 
@@ -57,7 +57,7 @@ state that does not travel.
   wake](urgent-wakes.md) already stops runs at a turn end on one machine when a person needs it.
 - **Bin packing by resources.** No placement fits tasks to machines by their declared memory, disk
   and CPU. Agents' `memory` is an estimate, a build's peak is unknown until it runs, and the
-  [memory gate](../daemon/memory-gate.md) admits each heavy command on its own machine. A want only
+  [memory gate](../daemon/room.md#memory-gate) admits each heavy command on its own machine. A want only
   says that one more task fits now, which is all a few machines need.
 - **Live migration of a running session.** A running turn never moves. Its process, transcript,
   open files and environment belong to one machine, and a step boundary carries what matters
@@ -83,30 +83,13 @@ message, the want, so the factory has one room model.
 
 ### The want
 
-A runner publishes `priory.runner.wanted` when it could start one more task now: its queue started
-nothing on its last pass, no queued task waits for room, no usage cap holds, the factory is not
-paused, and the machine has room for its agents' default `memory`. The want names:
-
-| Field | Meaning |
-| ----- | ------- |
-| `runner` | The runner that has room |
-| `want` | The want's id, a UUID |
-| `room` | Its free memory and disk past its floors, and its CPU load against its ceiling, as numbers |
-| `full` | The lanes and triggers at their `max_running`, the lanes and batches at the review limit, and the lanes and triggers at a spend cap |
-| `clones` | The repositories it already has a clone of, for the [cost rule](#cost) |
-
-A runner sends a new want when its last one was answered, or 2 minutes after its last one while its
-checks still pass. Every reader keeps only each runner's newest want, and only while it is less than
-3 minutes old in log time. The life is longer than the renewal period, so a runner whose room holds
-never reads as full between two wants. A want can wait up to 3 minutes queued before its runner
-publishes it, and log time moves once a minute with the alive messages. So a want describes a
-runner's room as of up to about 7 minutes ago. The runner checks its room again before it starts
-anything a want brought it: a moved or picked task passes the queue's start checks like any task.
-
-On herdr-bus, a message keeps its sender's time, so a want's age compares the wanting runner's
-clock with the reader's ([runners.md](../daemon/runners.md#holds-and-leases)). Clock skew only
-lengthens or shortens a want's life. It costs a decline at worst, never a double run, since the
-runner checks its room again and the claim rules below read log order, not times.
+Built: [Room on the log](../daemon/runners.md#room-on-the-log) describes when a runner sends a
+want, what it carries and how long it counts. A want describes a runner's room as of up to about 7
+minutes ago: it counts for 3 minutes of log time, it can wait up to 3 minutes queued before its
+runner publishes it, and log time moves once a minute. So the runner checks its room again before it
+starts anything a want brought it: a moved or picked task passes the queue's start checks like any
+task. Clock skew costs a decline at worst, never a double run, since the claim rules below read log
+order, not times.
 
 ### One answer per want
 
@@ -210,11 +193,11 @@ nothing of it runs anywhere. That is when it is `queued` or `ready` for its next
 A started task never moves while:
 
 - a turn runs, or a code step's command runs;
-- it has a [kept run](../daemon/kept-runs.md), whose process its next wake resumes;
+- it has a [kept run](../daemon/sessions.md#kept-runs), whose process its next wake resumes;
 - its next step resumes a session, a per-task one of the same agent or a `shared` one;
 - it has an open ask or wait. An asleep task moves only through task handoff's lease and `priory
   away` rules, since nothing waits for room there;
-- an [agent terminal](agent-terminals.md) of it is open;
+- an [agent terminal](../daemon/serve.md#a-runs-screen) of it is open;
 - it is one of the tasks that are [never offered](#never-offered).
 
 A started task becomes offerable only with `started` turned on ([Cost](#cost)), since its move
@@ -229,7 +212,7 @@ A started task carries what [task handoff's table](task-handoff.md#what-must-tra
 state and generation, the request and later requests, subjects, open holds, every earlier result,
 the plan and brief, queued prompts, approvals, and the pushed branch. Two parts are worth naming:
 
-- **The journal.** A trigger's journal already lives on the log ([journals.md](journals.md)), so it
+- **The journal.** A trigger's journal already lives on the log ([journals.md](../daemon/journals.md)), so it
   needs nothing.
 - **The task's history.** Its runs, traces and events stay in the old runner's state, as they do
   for any moved task. The destination's task links the old one by key and runner, and the task
@@ -454,13 +437,9 @@ line names it: `keep busy: runner b picks by itself: upgrade it`. Rolling back i
 
 Each slice ships alone, and rolling one back is a revert of its pull request.
 
-1. **Features on the alive message.** Built. `priory.runner.alive` gets an optional `features`
-   list, empty for now, and `priory runners` shows each runner's list. Tests: an alive message
-   without the field reads as no features; an old runner's message still passes its schema.
-2. **Wants.** Built. `priory.runner.wanted` with `room`, `full` and `clones`, sent and renewed
-   as [The want](#the-want) says, and shown in `priory runners`. Nothing answers it yet. Tests: a
-   runner with room sends a want; a runner with a task waiting for room sends none; a want 3
-   minutes old reads as no room.
+1. Built: features on the alive message. [Room on the log](../daemon/runners.md#room-on-the-log)
+   describes them.
+2. Built: wants. [Room on the log](../daemon/runners.md#room-on-the-log) describes them.
 3. **Offers of never-started tasks.** Not built. `priory.task.offered`, `priory.task.declined`, the
    claim that answers an offer, the owner's `moved` hold as its consent, `offer_after`, and the
    `offers` feature gate over live runners. Tests: a task that waits for room for 10 minutes moves
@@ -493,17 +472,14 @@ Each slice ships alone, and rolling one back is a revert of its pull request.
 
 Each open question has a recommendation, and stays open for the maintainer.
 
-1. **Should a want carry numbers, or only a yes?** Settled: numbers, rounded to a GB and a tenth of
-   the load, so the log carries no more than `priory runners` shows. They let the owner prefer the
-   runner with the most room and let the desk show it.
-2. **Should a destination that claimed and went away hand the key back sooner than its lease?**
+1. **Should a destination that claimed and went away hand the key back sooner than its lease?**
    Recommendation: no. A faster return needs the destination's consent or a second lease rule, and
    30 minutes bounds it already.
-3. **Should a picked task that waits for room on its runner be offered like any other?**
+2. **Should a picked task that waits for room on its runner be offered like any other?**
    Recommendation: yes. Targeted picks make it rare, since a pick answers a live want, but room can
    fill between the want and the start.
-4. **Should cloud overflow be a pick target too,** so the intake picks for a runner that has no
+3. **Should cloud overflow be a pick target too,** so the intake picks for a runner that has no
    machine room but has an overflow agent? Recommendation: not yet. Measure overflow on queued tasks
    first, since a pick for the cloud spends the person's cloud usage without a person's request.
-5. **Where does `[moves]` live,** in `factory.toml` or only in runner files? Recommendation: both,
+4. **Where does `[moves]` live,** in `factory.toml` or only in runner files? Recommendation: both,
    as `[memory]` does, so a factory sets one default and a laptop keeps its tasks.

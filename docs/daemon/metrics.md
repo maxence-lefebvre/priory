@@ -5,7 +5,7 @@ Priory can send its own health as OpenTelemetry metrics, beside the spans of
 Metrics say how each Priory process is doing every interval, what the factory's work looks like,
 and why tasks wait for room. [The metrics reference](../reference/metrics.md) lists every metric,
 and [How to send metrics to an OpenTelemetry backend](../sending-metrics.md) sets up a backend and
-alerts. The groups still to come are in [the metrics design note](../design/metrics.md).
+alerts.
 
 ## Switching it on
 
@@ -144,3 +144,28 @@ retried: its counters arrive with their totals in the next request. It counts in
 `curl` sends each request, as it does spans, and gives up after `command_timeout`. The request body
 goes to `metrics-<service>.json` in Priory home, and the header lines to `otlp-headers-<service>`,
 readable by its user only.
+
+Priory writes the OTLP JSON itself, as it does for spans, with no OpenTelemetry crate. The metrics
+are a few dozen instruments with bounded attributes, sampled at an interval, and the cap's drop
+order is Priory's own rule. The Rust SDK would add a second HTTP client and a pre-1.0 API for an
+aggregation problem Priory does not have.
+
+## What stays out
+
+- **Spans.** Spans are durable: each comes from a trace record and is sent again until the
+  endpoint accepts it. Metrics are samples, lost when a send fails. Step counts, outcomes and
+  per-task durations stay in spans, and no metric repeats them.
+- **Per-task attributes**, so the number of series stays bounded by the factory's workflows,
+  agents, models, lanes, sources and runners.
+- **Exemplars** that point a histogram's bucket at a span: a run's start has no span until its step
+  ends.
+- **A Prometheus endpoint.** It would need the server and its token. A collector turns OTLP into
+  Prometheus.
+- **The harness's own metrics.** Claude Code exports its own with `CLAUDE_CODE_ENABLE_TELEMETRY`.
+- **Logs** as an OpenTelemetry signal, and **a metrics panel** in the web view. The daemon's stderr
+  stays its log, the desk's banners say what needs a person now, and a backend draws the history.
+
+## Open questions
+
+- **A metrics endpoint of its own.** Some backends take traces and metrics at different URLs or
+  keys. One `otlp` serves both until a person needs two.

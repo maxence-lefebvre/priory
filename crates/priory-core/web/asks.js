@@ -134,7 +134,7 @@ export const ARM_MS = 4000;
 // How soon after the first tap a second one counts, so a double tap does not send by accident.
 export const SETTLE_MS = 250;
 
-// The most options the Desk's next card and a task's open ask row draw (cockpit patterns, open question 6).
+// The most options the Desk's next card and a task's open ask row draw (DESIGN.md, Desk).
 export const CARD_MAX = 4;
 
 /**

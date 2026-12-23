@@ -217,6 +217,11 @@ last run, of any of its tasks in the band, started longest ago goes first, and a
 yet goes before any other. A tie goes to the oldest task. So three new tasks in `a/x` and two in
 `b/y` start as `a/x`, `b/y`, `a/x`, `b/y`, `a/x`.
 
+The queue keeps no turn state. It derives the order from the state file on each tick, from each
+task's rank in its lane and the lane's latest run id, so a restart or a second reader computes the
+same order, and `priory tasks` shows it. Run ids break ties, since two runs can start in the same
+second.
+
 A person's order still wins: the tasks placed with `priory move` start first, and a move numbers the
 band in its fair order. Fairness changes only the order: a task that waits for room still holds back
 every task behind it.
@@ -232,7 +237,8 @@ Under `fair = "lane"`, a lane's [`weight`](../reference/lanes.md#lane-keys) give
 for each turn of a lane of weight 1. A lane of weight 2 shares a turn between its two oldest tasks,
 and counts its run two runs back as its last. So four tasks in `a/x` of weight 2 and two in `b/y`
 start as `a/x`, `a/x`, `b/y`, `a/x`, `a/x`, `b/y`. The order still derives from the state file on
-each tick, with no turn state to keep. A weight counts only under `fair = "lane"`.
+each tick, with no turn state to keep. A weight counts only under `fair = "lane"`: under
+`fair = "trigger"`, every trigger has weight 1.
 
 ### At most so many running
 
@@ -640,7 +646,7 @@ run resumes the session, with a prompt that names the hold ahead of any other qu
 
 `--now` does not wait for the turn's end, for an emergency such as a full disk. It ends the run at
 once and kills its tmux pane; a process that left the pane's session goes on, with its
-[memory grants](memory-gate.md). A file the agent was writing may be incomplete, so the next run's
+[memory grants](room.md#memory-gate). A file the agent was writing may be incomplete, so the next run's
 prompt tells the agent to check, unless the turn already sent an ask, a wait or a result that ends
 the process. A result, ask or wait the turn sent still counts. When the task is not held at once,
 the reply ends with `the hold still applies` or `the hold no longer applies`. While a gate grades the

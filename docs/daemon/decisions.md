@@ -209,5 +209,5 @@ does not act when `the request is in <band> already`. For asks, the daemon makes
 `a person decided the ask first` or `the ask is over 16384 bytes`, and does not act when `it says a
 person would not pick the recommendation`. Each point counts its own `daily_calls`.
 A triage call runs while the daemon routes events, so a slow call delays the events behind it, by
-`timeout` at most (see [the daemon](README.md)). An intake or asks call runs on a thread of its
+`timeout` at most (see [the daemon](overview.md)). An intake or asks call runs on a thread of its
 own.
