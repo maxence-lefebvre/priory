@@ -9,10 +9,16 @@ change behaviour or name a concept, and use the terms of its Concepts table.
 
 Before you call a change done, run the checks in the [Verify section of
 AGENTS.md](AGENTS.md#verify) and fix every failure. CI runs the same checks on every pull request.
-To finish sooner, CI splits the tests into 4 jobs with
-[cargo-nextest](https://nexte.st/)'s `--partition`, using the `ci` profile in
-`.config/nextest.toml`. To run the tests as CI does, run `cargo nextest run --workspace --profile ci`.
-That profile ends a test that runs for 300 s and names it in the log. Keep each test well under it.
+To finish sooner, CI builds the tests once with
+[cargo-nextest](https://nexte.st/)'s `archive` and splits them into 12 jobs with `--partition`,
+using the `ci` profile in `.config/nextest.toml`. That profile runs 16 tests at a time and starts
+the tests that wait on the daemon's 60 s timers first. To run the tests as CI does, run
+`cargo nextest run --workspace --profile ci`. That profile ends a test that runs for 300 s and
+names it in the log. Keep each test well under it, and keep a test that loads the CPU passing
+beside 15 others, or give it `threads-required` in that file.
+
+A pull request that changes only files under `docs/`, outside `docs/schemas/`, runs only the tests
+that read `docs/`. The required `check` job still reports on it.
 
 With Nix, `nix develop` opens a shell with the tools the checks need. With
 [direnv](https://direnv.net/), run `direnv allow` once and the repository's `.envrc` opens that

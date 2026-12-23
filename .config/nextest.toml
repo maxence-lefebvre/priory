@@ -10,10 +10,10 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 filter = 'test(=abbot_wakes::a_burst_of_50_adds_runs_at_most_4_pre_scripts_and_answers_every_add)'
 threads-required = 9
 
-# These wait on the daemon's 60 s timers, so starting them first ends each shard sooner.
+# Most of these wait on the daemon's 60 s timers, so starting them first ends each shard sooner.
 [[profile.ci.overrides]]
 filter = '''
 (binary(runtime) & test(/^(rereads|gateway|cloud_backlog|cloud_feedback|cloud_start|slice|trust|codex|waits|metrics|daemon|direnv|closed_feedback)::/))
-| binary(upgrade) | (binary_id(priory-core) & test(/^sweep::/))
+| binary(upgrade) | (binary_id(priory-core) & test(/^(sweep|state)::/))
 '''
 priority = 50
