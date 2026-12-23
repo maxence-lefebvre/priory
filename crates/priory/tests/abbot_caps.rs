@@ -273,6 +273,24 @@ impl Setup {
         fs::read_to_string(self.dir.join("daemon.log")).unwrap()
     }
 
+    /// Waits until the probe has logged no write for 3 s, three passes, so the daemon did the work
+    /// its state held.
+    fn settle(&mut self) {
+        let writes = |log: &str| log.matches("priory probe:").count();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut seen = writes(&self.log());
+        loop {
+            std::thread::sleep(Duration::from_secs(3));
+            assert!(self.running(), "{}", self.log());
+            let now = writes(&self.log());
+            if now == seen {
+                return;
+            }
+            assert!(Instant::now() < deadline, "it kept writing: {}", self.log());
+            seen = now;
+        }
+    }
+
     fn answer(&self, ask: i64, answer: &str) {
         let ask = ask.to_string();
         self.ok(NOW, &["answer", "--revision", "1", &ask, answer]);
@@ -308,7 +326,13 @@ const QUESTION: &str = "Lookout spent $1.20 in the last hour, over its $1.00 an 
 /// A wake spent $1.20 in the last hour, over `burn = 1.0`, with wake 2 and worker 3 queued, and a
 /// running daemon that saw it.
 fn burst(name: &str) -> Setup {
+    burst_with(name, false)
+}
+
+/// `burst`, with the daemon's writes logged when `probe` holds.
+fn burst_with(name: &str, probe: bool) -> Setup {
     let mut setup = Setup::new(name, "burn = 1.0\n");
+    setup.probe = probe;
     setup.task(1, false, "done");
     setup.spent(1, 10, 1.2);
     setup.task(2, false, "queued");
@@ -690,7 +714,9 @@ fn a_write_held_within_the_busy_timeout_delays_the_daemon_and_an_answer_and_lose
 
 #[test]
 fn a_write_held_past_the_busy_timeout_keeps_the_daemon_up_and_it_applies_the_answer_once() {
-    let mut setup = burst("held-past-timeout");
+    let mut setup = burst_with("held-past-timeout", true);
+    // A lock that meets a step's real work still ends the daemon, so it waits for idle passes.
+    setup.settle();
     let asks = setup.asks();
     let said = |log: &str| {
         log.matches("held the state file past the busy timeout")
