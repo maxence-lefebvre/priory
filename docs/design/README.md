@@ -60,4 +60,5 @@ milestones.
 - [Markdown for everything an agent writes](agent-markdown.md)
 - [Priory v2: what we would build again, and how](v2.md)
 - [Self-improving workflows](self-improving-workflows.md)
+- [Runbooks that belong to no batch](standalone-runbooks.md)
 - [Task handoff between runners](task-handoff.md)
