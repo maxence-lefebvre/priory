@@ -378,7 +378,7 @@ pub(crate) fn replay_in(tx: &Transaction, factory: &Factory) -> rusqlite::Result
             Ok((row.get(0)?, row.get(1)?))
         })?;
     let from = if folded < FOLD { 0 } else { until };
-    let messages = |filter: &str| -> rusqlite::Result<Vec<(i64, String, String, String, String)>> {
+    let messages = |filter: &str| -> rusqlite::Result<Vec<Row>> {
         tx.prepare(&format!(
             "SELECT seq, id, type, time, data FROM inbox
              WHERE type IN (?1, ?2, ?3, ?4, ?5, ?6, ?7) {filter} ORDER BY seq"
@@ -432,6 +432,9 @@ pub(crate) fn replay_in(tx: &Transaction, factory: &Factory) -> rusqlite::Result
     )?;
     Ok(())
 }
+
+/// An inbox row: its seq, id, type, time and data.
+type Row = (i64, String, String, String, String);
 
 /// The runbook key the runbook message `data` names, when it names one as text.
 fn key_of(data: &str) -> Option<String> {
