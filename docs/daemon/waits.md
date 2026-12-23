@@ -145,6 +145,8 @@ The daemon answers an ask with its recommendation when all of these hold:
 4. Its task is not held, nor to be held after this turn.
 5. It is neither snoozed nor with a lead. A new ask is answered before a lead is called.
 6. Its agent did not set `review`.
+7. Its recommended option does not start with `I `, as in `I closed #8`: such an option says that a
+   person did something, which only that person knows.
 
 Every other open ask stays for the person, with a desk row that starts with
 `autopilot left this (<why>): ` and `autopilot_left` in its JSON. The daemon judges each ask in a
@@ -337,12 +339,21 @@ to a step with `after = "merged"`, without `commit` while the task owns an unmer
 
 The `result` tool also refuses a `commit` that belongs to another pull request. The intake must
 have seen the commit as the head of another pull request and never as the head of the gated one,
-and it must know another head for the gated one. A stack's gated pull request is its top. The refusal names the
+and it must know another head for the gated one. The refusal names the
 commit, the gated pull request, its head and the other pull request. The agent then sends the commit
 it pushed to the gated pull request, or sends the result again once the intake sees that push. The
 inbox's head can be older than the push, so the refusal never tells the agent to copy it. Without
 the refusal, the gate would wait for checks at a commit no event of its pull request carries, until
 `ci_timeout` asks a person.
+
+The gated pull request is the task's link. A `commit` that the intake last saw as the head of an
+open pull request the task opened or claimed is never refused: the gate pins it there, and the link
+moves to that pull request, whichever one the task opened last. A pull request that another task or
+a person opened is not the task's, so its head is still refused. Without such a commit, the link is
+the pull request it last moved to while that one is open, else the open top of the task's stack,
+else the pull request the task owns. When a pull request of the task closes without a merge and the
+task owns exactly one other open pull request, the link moves to that one. The close still reaches
+the agent as before, so a close that a person meant is not hidden.
 
 A commit the intake has not seen on any pull request passes, since the agent may have pushed it a
 moment before the intake heard the push. The gate then waits for the head to reach it. The check
@@ -519,7 +530,8 @@ own, and the first ends the task's other gates.
 ### A stack of pull requests
 
 When the task's [stack](routing.md#stacks) holds two or more pull requests, the daemon stores one
-checks wait per open pull request of the stack. The top one is pinned to the commit as above. A
+checks wait per open pull request of the stack. The linked one, the top unless the link moved, is
+pinned to the commit as above. A
 lower one is judged at its newest head, since a restack moves it. A stack with no open pull request
 left is done at once. Each wait is judged only on events of its own pull request, with these
 differences:
@@ -531,7 +543,7 @@ differences:
 | Merged, with open pull requests above it | wakes the agent: `#57 merged; rebase #58 and #59 onto main`, where `main` is the merged pull request's base |
 | Merged, with none open above it | the task sleeps on |
 | Feedback on a pull request of the stack that already merged | fires the lowest open gate, with the feedback's line and the pull request's place, such as `(#57, 1 of 3)` |
-| Closed without a merge | asks a person, see below |
+| Closed without a merge | asks a person, see below, unless no open pull request is based on it and another one is open: the link then moves, as above |
 | The bottom pull request's base is no longer the branch it was opened or claimed on | asks a person, see below, except for a stacked batch entry's expected retarget (see [batches.md](batches.md#the-waiting-condition-and-stacked-entries)) |
 
 Only a person knows where the stack should land. Each such ask has the options

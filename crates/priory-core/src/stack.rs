@@ -1,4 +1,4 @@
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 /// One pull request of a task's stack, as `pull_requests` stores it.
@@ -100,5 +100,51 @@ pub(crate) fn record(
          ON CONFLICT (task, resource) DO UPDATE SET branch = ?3, base = ?4, state = 'open'",
         params![task, resource, branch, base],
     )?;
+    Ok(())
+}
+
+/// The pull request a result's commit pins: the task's link while it is open, else the open top of
+/// a stack of two or more, else `resource`.
+pub(crate) fn pinned(db: &Connection, task: i64, resource: &str) -> rusqlite::Result<String> {
+    let stack = of(db, task)?;
+    let open = |resource: &str| {
+        stack
+            .iter()
+            .any(|pull| pull.resource == resource && pull.state == "open")
+    };
+    if let Some(link) = link(db, task)?.filter(|link| open(link)) {
+        return Ok(link);
+    }
+    let top = stack.iter().rev().find(|pull| pull.state == "open");
+    Ok(match top {
+        Some(top) if stack.len() > 1 => top.resource.clone(),
+        _ => resource.to_owned(),
+    })
+}
+
+/// The pull request the link of `task` moved to, open or not.
+fn link(db: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        "SELECT resource FROM pull_request_links WHERE task = ?1",
+        [task],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+/// Moves the link of `task` to its own `resource`, or drops it when `resource` is where the link
+/// falls without one.
+pub(crate) fn relink(
+    tx: &rusqlite::Transaction,
+    task: i64,
+    resource: &str,
+) -> rusqlite::Result<()> {
+    tx.execute("DELETE FROM pull_request_links WHERE task = ?1", [task])?;
+    if pinned(tx, task, resource)? != resource {
+        tx.execute(
+            "INSERT INTO pull_request_links (task, resource) VALUES (?1, ?2)",
+            params![task, resource],
+        )?;
+    }
     Ok(())
 }

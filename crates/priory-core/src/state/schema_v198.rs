@@ -337,3 +337,12 @@ pub(super) const SCHEMA_216: &str =
     "CREATE INDEX IF NOT EXISTS inbox_by_outbox ON inbox (outbox) WHERE outbox IS NOT NULL;
 PRAGMA user_version = 216;
 ";
+
+// The pull request a task's link moved to: one of its own open ones that a result's commit or a
+// close chose over the latest. `steps::pull_request` reads it while that pull request is open.
+pub(super) const SCHEMA_217: &str = "CREATE TABLE IF NOT EXISTS pull_request_links (
+  task     INTEGER PRIMARY KEY,
+  resource TEXT NOT NULL
+);
+PRAGMA user_version = 217;
+";
