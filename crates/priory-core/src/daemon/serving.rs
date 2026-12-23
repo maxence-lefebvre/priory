@@ -329,6 +329,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     'pass: loop {
         // Lines apply at once; the next whole tick waits for its pace, or a pasted prompt's Enter.
         if let Some(mut pace) = next.take().filter(|_| !runtime::stopping()) {
+            let trace = live.trace(&trace);
             while let Some(wait) = pace.wait(Instant::now(), behind, entering.due()) {
                 let line = match lines.waiting.pop_front() {
                     Some(line) => Ok(line),
