@@ -789,8 +789,13 @@ pub fn compare(
                 continue;
             }
             let result = json!({ "commit": start });
-            let (verdict, why) =
-                score::on_commit(&heads.dir, home, repo, start, start, &loaded.value, &result);
+            let at = score::Target {
+                repo,
+                base: start,
+                head: start,
+                result: &result,
+            };
+            let (verdict, why) = score::on_commit(&heads.dir, home, &at, &loaded.value, false);
             if verdict == Verdict::Error {
                 broken.push((
                     case.name.clone(),

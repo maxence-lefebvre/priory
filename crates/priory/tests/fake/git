@@ -14,6 +14,8 @@
 # until it is gone, after it writes git-status-held, and git-hang-merge makes a
 # merge hang. git-hang-log makes the private terms' log wait in the same way, after it writes
 # git-log-held, and git-hang-config makes each read or write of remote.origin.prune hang.
+# git-lost-lock holds a count: while it is above 0, a fetch of every branch takes 1 from it and
+# fails as one whose ref another fetch moved. git-lost-lock-also adds another error to that failure.
 case " $* " in
   *" status "*)
     echo "$*" >> "$FAKE_DIR/git-statuses"
@@ -42,6 +44,15 @@ case " $* " in
       exit 128
     fi
     if [[ "$*" =~ [0-9a-f]{40} ]]; then echo sha >> "$FAKE_DIR/git-shas"; fi
+    if [[ "$*" = *" fetch --quiet origin" ]] && [ -s "$FAKE_DIR/git-lost-lock" ]; then
+      left=$(cat "$FAKE_DIR/git-lost-lock")
+      if [ "$left" -gt 0 ]; then
+        echo $((left - 1)) > "$FAKE_DIR/git-lost-lock"
+        [ ! -e "$FAKE_DIR/git-lost-lock-also" ] || echo 'error: the pack is corrupt' >&2
+        echo "error: cannot lock ref 'refs/remotes/origin/main': is at 163841b2163841b2163841b2163841b2163841b2 but expected f7193ecff7193ecff7193ecff7193ecff7193ecf" >&2
+        exit 1
+      fi
+    fi
     ;;
   *" ls-remote "*)
     echo ls-remote >> "$FAKE_DIR/git-ls-remotes"

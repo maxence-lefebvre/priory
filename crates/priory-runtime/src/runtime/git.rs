@@ -434,3 +434,113 @@ pub fn mounted_orphan(home: &Path, repo: &str, name: &str) -> Option<String> {
         .err()
         .map(|reason| format!("{ORPHAN_WAITS}{reason}"))
 }
+
+/// The lines git printed in `error`, an error of `run` or `soon`, without the command it puts first.
+fn said(error: &str) -> impl Iterator<Item = &str> {
+    let mut lines = error.lines();
+    let first = lines.next().unwrap_or_default();
+    let first = first.split_once("\": ").map_or(first, |(_, said)| said);
+    std::iter::once(first).chain(lines).map(str::trim)
+}
+
+/// Whether every `error:` line of a failed fetch says another process moved a ref under it, as
+/// `cannot lock ref '<ref>': is at <commit> but expected <commit>`, with at least one such line.
+pub fn lost_lock(error: &str) -> bool {
+    let commit = |id: &str| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let lost = |line: &str| {
+        line.strip_prefix("error: cannot lock ref '")
+            .and_then(|rest| rest.split_once("': is at "))
+            .and_then(|(_, rest)| rest.split_once(" but expected "))
+            .is_some_and(|(at, expected)| commit(at) && commit(expected))
+    };
+    let mut errors = said(error)
+        .filter(|line| line.starts_with("error:"))
+        .peekable();
+    errors.peek().is_some() && errors.all(lost)
+}
+
+/// Whether a failed fetch says its remote repository is missing, under `LC_ALL=C`.
+pub fn remote_gone(error: &str) -> bool {
+    said(error).any(|line| {
+        let line = line.to_ascii_lowercase();
+        line.contains("repository not found")
+            || (line.starts_with("fatal: repository '") && line.ends_with("' not found"))
+            || line.contains("does not appear to be a git repository")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    const COMMAND: &str =
+        "PRIORY_GIT=\"1\" \"git\" \"-C\" \"/h/repos/o/r\" \"fetch\" \"--quiet\" \"origin\"";
+    const LOST: &str = "error: cannot lock ref 'refs/remotes/origin/main': is at \
+                        163841b2163841b2163841b2163841b2163841b2 but expected \
+                        f7193ecff7193ecff7193ecff7193ecff7193ecf";
+
+    fn failed(stderr: &str) -> String {
+        format!("{COMMAND}: {stderr}")
+    }
+
+    #[test]
+    fn a_fetch_whose_only_errors_are_lost_locks_lost_a_lock() {
+        assert!(lost_lock(&failed(LOST)));
+        assert!(lost_lock(&failed(&format!(
+            "{LOST}\n{}",
+            LOST.replace("main", "other")
+        ))));
+    }
+
+    #[test]
+    fn a_fetch_with_another_error_or_none_did_not_lose_a_lock() {
+        assert!(!lost_lock(&failed(&format!(
+            "error: unable to write file\n{LOST}"
+        ))));
+        assert!(!lost_lock(&failed("fatal: unable to access the remote")));
+        assert!(!lost_lock(&failed(
+            "error: cannot lock ref 'refs/remotes/origin/main': is at x but expected y"
+        )));
+        assert!(!lost_lock(&format!("{COMMAND}: timed out after 30s")));
+    }
+
+    #[test]
+    fn git_and_github_say_a_remote_is_missing() {
+        assert!(remote_gone(&failed(
+            "fatal: repository 'https://github.com/o/r.git/' not found"
+        )));
+        assert!(remote_gone(&failed(
+            "remote: Repository not found.\nfatal: repository 'https://github.com/o/r/' not found"
+        )));
+        assert!(remote_gone(&failed(
+            "ERROR: Repository not found.\nfatal: Could not read from remote repository."
+        )));
+        assert!(remote_gone(&failed(
+            "fatal: '/gone/r.git' does not appear to be a git repository"
+        )));
+    }
+
+    #[test]
+    fn a_network_failure_or_a_lost_lock_is_no_missing_remote() {
+        assert!(!remote_gone(&failed(
+            "ssh: Could not resolve hostname github.com: Name or service not known\n\
+             fatal: Could not read from remote repository."
+        )));
+        assert!(!remote_gone(&failed(LOST)));
+    }
+
+    proptest! {
+        #[test]
+        fn reading_any_error_never_panics(error in "\\PC*(\n\\PC*){0,4}") {
+            let _ = lost_lock(&error);
+            let _ = remote_gone(&error);
+        }
+
+        #[test]
+        fn any_other_error_line_beside_a_lost_lock_is_no_lost_lock(other in "[a-z ]{1,30}") {
+            let error = failed(&format!("{LOST}\nerror: {other}"));
+            prop_assert!(!lost_lock(&error));
+        }
+    }
+}
