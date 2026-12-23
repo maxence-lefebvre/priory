@@ -539,7 +539,8 @@ mod tests {
 
         #[test]
         fn any_other_error_line_beside_a_lost_lock_is_no_lost_lock(other in "[a-z ]{1,30}") {
-            prop_assert!(!lost_lock(&failed(&format!("{LOST}\nerror: {other}"))));
+            let error = failed(&format!("{LOST}\nerror: {other}"));
+            prop_assert!(!lost_lock(&error));
         }
     }
 }
