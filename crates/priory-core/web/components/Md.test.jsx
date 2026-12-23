@@ -1,0 +1,150 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClientProvider } from "@tanstack/react-query";
+
+// The data modules read the device's storage and the page as they load.
+Object.assign(globalThis, {
+  localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  document: { hidden: false, addEventListener() {}, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], documentElement: { dataset: {} } },
+  addEventListener() {},
+  location: { origin: "http://localhost" },
+  matchMedia: () => ({ matches: false, addEventListener() {} }),
+});
+const { client, keyOf } = await import("../queries.js");
+const { Markdown } = await import("./Md.jsx");
+
+const KEYS = [{ pattern: String.raw`\b[A-Z]{2,5}-\d+\b`, url: "https://linear.app/i/$0" }];
+const draw = (text, { links = [], inline = false } = {}) => {
+  const cache = client({ api: async () => ({}) });
+  cache.setQueryData(keyOf("links"), links);
+  return renderToStaticMarkup(<QueryClientProvider client={cache}><Markdown text={text} inline={inline} /></QueryClientProvider>);
+};
+const body = (text, options) => draw(text, options).replace(/^<div class="md">|<\/div>$/g, "");
+const ENG7 = (text) => `<a class="autolink" href="https://linear.app/i/ENG-7" rel="noopener noreferrer" target="_blank">${text}</a>`;
+const link = (url, label) => `<a href="${url}" rel="noopener noreferrer" target="_blank">${label}</a>`;
+
+test("renders paragraphs, lists, headings and bold", () => {
+  assert.equal(body("Checks are green.\n\n- Emails retry 3 times.\n- The tests pass."), "<p>Checks are green.</p><ul><li>Emails retry 3 times.</li><li>The tests pass.</li></ul>");
+  assert.equal(body("# Goal\nShip **retries** now.\n## Scope\n#### Files\n#nope"), "<h3>Goal</h3><p>Ship <strong>retries</strong> now.</p><h4>Scope</h4><h5>Files</h5><p>#nope</p>");
+  assert.equal(
+    body("1. Add the table.\n2. Backfill it.\n\n- [x] Migration\n- [ ] Backfill"),
+    "<ol><li>Add the table.</li><li>Backfill it.</li></ol>" +
+      `<ul class="checks"><li class="done"><svg class="ico s15" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg><span><span class="visually-hidden">Done: </span>Migration</span></li>` +
+      `<li><span class="box" aria-hidden="true"></span><span><span class="visually-hidden">Not done: </span>Backfill</span></li></ul>`,
+  );
+});
+
+test("renders GFM: a table, nested lists, emphasis, quotes and strikethrough", () => {
+  assert.equal(
+    body("| Step | Time |\n| :--- | ---: |\n| *build* | 3 s |"),
+    `<div class="tablebox"><table><thead><tr><th scope="col" class="al-left">Step</th><th scope="col" class="al-right">Time</th></tr></thead>` +
+      `<tbody><tr><td class="al-left"><em>build</em></td><td class="al-right">3 s</td></tr></tbody></table></div>`,
+  );
+  assert.equal(body("- a\n  - b\n\n> ~~old~~ new\n\n---"), "<ul><li>a<ul><li>b</li></ul></li></ul><blockquote><p><del>old</del> new</p></blockquote><hr/>");
+});
+
+test("keeps a fence's lines and words, links nothing inside it, and closes it only on a bare fence", () => {
+  assert.equal(body("Run:\n```sh\ncargo test  # ENG-7\n```", { links: KEYS }), `<p>Run:</p><p class="info">sh</p><pre><code>cargo test  # ENG-7</code></pre>`);
+  assert.equal(body("``` and also drop the database\ncode\n```\nafter"), `<p class="info">and also drop the database</p><pre><code>code</code></pre><p>after</p>`);
+  assert.equal(body("```\na\n``` and also <b>\nb\n```\nafter"), "<pre><code>a\n``` and also &lt;b&gt;\nb</code></pre><p>after</p>");
+  assert.equal(body("````\na\n```\nb\n`````  \nafter"), "<pre><code>a\n```\nb</code></pre><p>after</p>");
+  let seed = 7;
+  const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) >>> 8;
+  for (let round = 0; round < 300; round += 1) {
+    const words = Array.from({ length: 12 }, (_, i) => `w${i}x`);
+    const text = words.map((word) => ["", "```", "``` ", "  ````", "a ```"][next() % 5] + word + ["\n", "\n```\n", "\n````\n"][next() % 3]).join("");
+    for (const word of words) assert.ok(draw(text).includes(word), `${word} from ${JSON.stringify(text)}`);
+  }
+});
+
+test("links the factory's keys in text and in bold, never in code", () => {
+  assert.equal(body("ENG-7 adds `ENG-8 <x>` here", { links: KEYS }), `<p>${ENG7("ENG-7")} adds <code>ENG-8 &lt;x&gt;</code> here</p>`);
+  assert.equal(
+    body("**`ENG-7` and [the run](https://ci.example.com/r) ENG-7**", { links: KEYS }),
+    `<p><strong><code>ENG-7</code> and ${link("https://ci.example.com/r", "the run")} <span class="host">ci.example.com</span> ${ENG7("ENG-7")}</strong></p>`,
+  );
+});
+
+test("links only https targets, with the host after the text, and keeps bold and parentheses right", () => {
+  assert.equal(
+    body(`See [the "run"](https://ci.example.com/r?a=1&b=2), [bad](javascript:alert(1)) and [plain](http://x.dev).`),
+    `<p>See ${link("https://ci.example.com/r?a=1&amp;b=2", "the &quot;run&quot;")} <span class="host">ci.example.com</span>, [bad](javascript:alert(1)) and [plain](http://x.dev).</p>`,
+  );
+  assert.equal(body("[ref](https://en.example.org/wiki/F_(math))."), `<p>${link("https://en.example.org/wiki/F_(math)", "ref")} <span class="host">en.example.org</span>.</p>`);
+  assert.equal(body("**`a**x`**"), "<p><strong><code>a**x</code></strong></p>");
+  assert.equal(body("**array[0]** and **one ` tick**"), "<p><strong>array[0]</strong> and <strong>one ` tick</strong></p>");
+  assert.equal(body("See https://ci.example.com/x."), `<p>See ${link("https://ci.example.com/x", "https://ci.example.com/x")}.</p>`);
+});
+
+test("hostile text runs nothing, loads nothing and links only https", () => {
+  const corpus = [
+    "<script>alert(1)</script>",
+    `- <img src=x onerror="alert(1)">`,
+    "![chart](https://img.example.com/c.png) and ![x](data:image/png;base64,AA)",
+    "[a](javascript:alert(1)) [b](data:text/html,<b>x</b>) [c](vbscript:msgbox(1)) [d](JaVaScRiPt:alert(1))",
+    "[e](&#106;avascript:alert(1)) [f](java&#x09;script:a) <javascript:alert(1)> [g](//evil.example.com)",
+    `<a href="https://x.dev" onclick="alert(1)">x</a> <iframe src="https://x.dev"></iframe>`,
+  ];
+  const html = draw(corpus.join("\n\n"));
+  assert.doesNotMatch(html, /<(script|img|iframe)\b|<[^>]*\son[a-z]+=/);
+  assert.deepEqual([...html.matchAll(/href="([^"]*)"/g)].map(([, url]) => url), []);
+  assert.match(html, /<span class="img">chart<\/span> <span class="host">img\.example\.com<\/span>/);
+  assert.match(html, /\[e\]\(&amp;#106;avascript:alert\(1\)\)/);
+});
+
+test("random text yields only the renderer's tags and https links", () => {
+  const pieces = ["<", ">", "\"", "'", "&", "`", "```", "**", "*", "_", "~~", "[", "](", ")", "![", "#", "# ", "- ", "1. ", "[x] ", "> ", "|", "|-|", ":::", ":", "{", "}", "\n", "\n\n", " ", "a", "https://h.io/", "javascript:", "<script>", "on=", "ENG-1"];
+  const tags = new Set(["div", "p", "br", "hr", "ul", "ol", "li", "pre", "code", "strong", "em", "del", "blockquote", "table", "thead", "tbody", "tr", "th", "td", "a", "span", "svg", "path", "h3", "h4", "h5"]);
+  let seed = 7;
+  const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648);
+  for (let round = 0; round < 1500; round += 1) {
+    const text = Array.from({ length: next() % 40 }, () => pieces[next() % pieces.length]).join("");
+    const html = draw(text, { links: KEYS });
+    for (const [, name] of html.matchAll(/<\/?([a-z0-9]+)/g)) assert.ok(tags.has(name), `${name} from ${JSON.stringify(text)}`);
+    for (const [, url] of html.matchAll(/href="([^"]*)"/g)) assert.match(url, /^https:\/\//, JSON.stringify(text));
+    assert.doesNotMatch(html.replace(/<[^>]*>/g, ""), /[<>"]/, JSON.stringify(text));
+  }
+});
+
+test("a time and a key:value stay text, and a directive shows as written", () => {
+  assert.equal(body("Meet at 10:30, with key:value and :name[label]{a=1}."), "<p>Meet at 10:30, with key:value and :name[label]{a=1}.</p>");
+  assert.equal(body("::leaf[x]\n\n:::callout{kind=risk}\nShip it.\n:::"), "<p>::leaf[x]</p><pre><code>:::callout{kind=risk}\nShip it.\n:::</code></pre>");
+});
+
+test("inline mode keeps the first paragraph's marks and no block", () => {
+  assert.equal(draw("**Retries** for ENG-7\n\nmore", { links: KEYS, inline: true }), `<strong>Retries</strong> for ${ENG7("ENG-7")}`);
+  assert.equal(draw("# Title", { inline: true }), "# Title");
+});
+
+test("text the parser cannot take in time, or that makes it throw, shows as plain text at once", () => {
+  const words = (html) => html.replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  const hostile = [
+    "a ".repeat(500_000),
+    "[".repeat(64_000) + "`".repeat(64_000),
+    ">".repeat(10_000) + " x",
+    "> - ".repeat(3_000) + "x",
+    Array.from({ length: 1_000 }, (_, i) => `${" ".repeat(i * 2)}- x`).join("\n"),
+    "*a ".repeat(200) + "b" + " a*".repeat(200),
+    "[".repeat(300) + "x" + "](https://a.b)".repeat(300),
+    "> x\n\n".repeat(2_500),
+  ];
+  for (const text of hostile) {
+    const started = performance.now();
+    const html = draw(text);
+    assert.ok(html.startsWith(`<div class="md plain">`), text.slice(0, 40));
+    assert.equal(words(html), text);
+    assert.ok(performance.now() - started < 1000, text.slice(0, 40));
+  }
+});
+
+test("a long plan and text at the limits render in bounded time, deep nesting as its source", () => {
+  const unit = "## Step\n\n- a **b** `c` [d](https://e.f)\n  - [ ] g\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n> why\n\n";
+  for (const text of [unit.repeat(Math.floor(65_000 / unit.length)), ("*a ".repeat(127) + "b" + " a*".repeat(127) + "\n\n").repeat(84)]) {
+    const started = performance.now();
+    assert.match(draw(text), /^<div class="md">/);
+    assert.ok(performance.now() - started < 8000);
+  }
+  const deep = "*a ".repeat(40) + "b" + " a*".repeat(40);
+  assert.ok(draw(deep).includes("*a *a b a* a*"), "levels past 32 show as their source");
+});

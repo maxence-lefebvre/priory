@@ -1,17 +1,9 @@
-// Agent text and times. Agent text is untrusted: JSX escapes it, and markdown() escapes its own.
-import { memo, useMemo } from "react";
+// Agent text and times. Agent text is untrusted: JSX escapes it.
+import { memo } from "react";
 import { autolink } from "../links.js";
-import { markdown } from "../markdown.js";
 import { age } from "../times.js";
 import { useLinks } from "../hooks/useData.js";
 import { useMinute } from "../hooks/useScreen.js";
-
-/** The one place that writes HTML: markdown() escapes every character of `text`. */
-export const Markdown = memo(function Markdown({ text, repo = null }) {
-  const links = useLinks();
-  const html = useMemo(() => ({ __html: markdown(text, links, repo) }), [text, links, repo]);
-  return <div className="md" dangerouslySetInnerHTML={html} />;
-});
 
 /** `text` with the factory's autolinks. */
 export const Linked = memo(function Linked({ text, repo = null }) {

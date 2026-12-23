@@ -861,10 +861,14 @@ A **command ask** (R6.8) binds one option to a command. Its answer runs the comm
 
 Ask text, briefs and plans render as sanitized Markdown, never as HTML (principle 9).
 
-- The web view parses a subset itself: paragraphs, headings, bullet, numbered and check lists,
-  bold, inline code, fenced code blocks, links and images. Anything else, raw HTML included, shows
-  as escaped text. A fence line's other words show as a `.info` line in mono over the block, and only
-  a bare fence at least as long as the opening one closes it. A link or image whose target is not `https:` shows as its source text.
+- `Markdown` in `components/Md.jsx` renders GitHub markdown as React elements: paragraphs,
+  headings, quotes, bullet, numbered and check lists, nested lists, tables, rules, bold, italics,
+  strikethrough, inline code, fenced code blocks, links and images. A newline inside a paragraph
+  breaks the line. Raw HTML and directives show as their source text, and a container directive
+  shows its source as code. A fence line's other words show as a `.info` line in mono over the
+  block. A link or image whose target is not `https:` shows as its source text.
+- A text over a limit of [agent-markdown.md](docs/design/agent-markdown.md#limits), or that does
+  not parse, shows as plain text with its line breaks and autolinks.
 - A check list's open item shows an empty box in `--text-3`.
 
 - Body in `--type-read`, at most `--measure` wide. Headings: h1 in `--type-read-h1`, h2 and h3 in
@@ -875,6 +879,10 @@ Ask text, briefs and plans render as sanitized Markdown, never as HTML (principl
   `chevron-right` that turns 90 degrees when open, the heading, and a count in `--text-3`, such
   as "4 criteria". A brief opens with Goal and Scope expanded and the rest collapsed.
 - Links show their host after the text. Images do not load; they show their alt text and host.
+- A quote has a 3 px `--line` rule on its left and its text in `--text-2`. Strikethrough is in
+  `--text-2`. A rule is a 1 px `--line`.
+- A table sits in a `--line` box with `--radius-md`, in `--type-small`, and scrolls inside it,
+  never the page. Headers are weight 600 in `--text-2` on `--raised`. A cell is at most 28ch wide.
 
 ### Link cards
 
