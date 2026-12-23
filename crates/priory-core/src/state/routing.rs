@@ -46,6 +46,11 @@ pub(crate) fn handle_in(
     trace: &crate::trace::Trace,
     counter: Option<&crate::embed::Counter>,
 ) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    // First and with one write: a runner reads every other runner's want every 2 minutes.
+    if message.kind == priory_intake::intake::RUNNER_WANTED {
+        crate::runners::wants::read(tx, message, trace)?;
+        return Ok(Vec::new());
+    }
     // A runner's watches would only fill the inbox: keep the other runners' newest instead.
     if message.kind == priory_intake::intake::WATCH_POSTED {
         crate::runners::posted(tx, message, trace)?;

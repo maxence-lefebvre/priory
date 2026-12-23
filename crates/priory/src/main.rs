@@ -20,6 +20,7 @@ mod claim;
 mod follow;
 mod help;
 mod runbook;
+mod runner_list;
 mod tokens;
 
 fn main() -> ExitCode {
@@ -204,6 +205,7 @@ fn main() -> ExitCode {
         },
         Some("hold") => hold(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("pools") => pools(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
+        Some("runners") => runners(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("actions") => list(
             "id\ttask\tstep\taction\tstatus\tpull_request\tcommit\terror\tstdout\tstderr",
             "SELECT id, task, step, action, status, pull_request, commit_sha,
@@ -2849,6 +2851,48 @@ fn pools(mut args: Vec<String>) -> ExitCode {
     match listed["next"]["key"].as_str() {
         Some(key) => println!("next: {key}"),
         None => println!("next: none"),
+    }
+    ExitCode::SUCCESS
+}
+
+fn runners(mut args: Vec<String>) -> ExitCode {
+    let json = args
+        .iter()
+        .position(|arg| arg == "--json")
+        .map(|at| args.remove(at))
+        .is_some();
+    let dir = match &args[..] {
+        [] => None,
+        [dir] if !dir.starts_with("--") => Some(dir.as_str()),
+        _ => return usage(),
+    };
+    let Some(dir) = factory::named_folder(dir) else {
+        return exit(
+            "runners",
+            Err("name the factory folder, or set PRIORY_FACTORY".into()),
+        );
+    };
+    let Some(factory) = load(&dir) else {
+        return ExitCode::FAILURE;
+    };
+    let host = priory_runtime::room::hostname();
+    let daemon = matches!(
+        priory_runtime::slice::daemon(&runtime::home()),
+        priory_runtime::slice::Daemon::Running
+    );
+    let here = priory_core::runners::wants::Here {
+        runner: host.as_deref(),
+        daemon,
+        now: intake::now().unwrap_or_else(|_| jiff::Timestamp::now()),
+    };
+    let listed = state::read_only().and_then(|db| {
+        priory_core::runners::wants::listing(&db, &factory, &here)
+            .map_err(|error| error.to_string())
+    });
+    match listed {
+        Ok(listed) if json => println!("{listed}"),
+        Ok(listed) => print!("{}", runner_list::text(&listed)),
+        Err(error) => return exit("runners", Err(error)),
     }
     ExitCode::SUCCESS
 }

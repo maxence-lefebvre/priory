@@ -18,6 +18,7 @@ pub(super) fn tend(
     attaching: &mut Vec<crate::attach::Attaching>,
     starting: &mut HashMap<i64, Option<slice::Cpu>>,
     sweeping: &mut sweep::Sweeping,
+    wanting: &mut runners::wants::Wanting,
     lines: &mut Lines,
 ) -> Result<(), Error> {
     let factory = trace.factory;
@@ -310,6 +311,20 @@ pub(super) fn tend(
         if let Err(error) = crate::keep_busy::pick(db, factory, trace.runner.as_deref(), &short) {
             eprintln!("priory daemon: keep busy: {error}");
         }
+    }
+    let at = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    if let Some(me) = trace.runner.as_deref()
+        && !runtime::stopping()
+        && wanting.due(factory, at)
+    {
+        let room = last.clone().unwrap_or_else(|| room::measure(home));
+        let now = runners::wants::Now {
+            waiting: waiting.as_ref(),
+            room: &room,
+            share,
+            promised,
+        };
+        wanting.tick(db, factory, me, home, at, now)?;
     }
     if metrics::wants_room(last.is_some()) {
         let room = last.unwrap_or_else(|| room::measure(home));

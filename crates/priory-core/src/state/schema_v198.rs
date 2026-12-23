@@ -249,14 +249,29 @@ CREATE INDEX IF NOT EXISTS tasks_by_key ON tasks (key);
 PRAGMA user_version = 211;
 ";
 
+// Each runner's features from its newest alive message, and its newest want, for `priory runners`.
+// One row per runner, which each newer message replaces.
+pub(super) const SCHEMA_212: &str = "CREATE TABLE IF NOT EXISTS runner_features (
+  runner   TEXT PRIMARY KEY,
+  features TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS runner_wants (
+  runner TEXT PRIMARY KEY,
+  want   TEXT NOT NULL,
+  time   TEXT NOT NULL,
+  data   TEXT NOT NULL
+);
+PRAGMA user_version = 212;
+";
+
 // Partial indexes for the inbox reads of every pass: the requests the intake model decides, the
 // unread reports, and the waiting requests `reoffer` offers again. Each query names its outcome
 // or type as a literal, so its plan reads the index from the time it is prepared.
-pub(super) const SCHEMA_212: &str =
+pub(super) const SCHEMA_213: &str =
     "CREATE INDEX IF NOT EXISTS inbox_deciding ON inbox (seq) WHERE outcome = 'deciding';
 CREATE INDEX IF NOT EXISTS inbox_unread_reports ON inbox (seq)
   WHERE type = 'priory.report' AND read IS NULL;
 CREATE INDEX IF NOT EXISTS inbox_offered ON inbox (outcome, seq)
   WHERE outcome = 'elsewhere' OR outcome = 'skipped';
-PRAGMA user_version = 212;
+PRAGMA user_version = 213;
 ";
