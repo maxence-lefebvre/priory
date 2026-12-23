@@ -1428,8 +1428,7 @@ def merge(path, change):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as file:
         json.dump(data, file, indent=2)
-        file.write("
-")
+        file.write("\n")
 def server(data):
     data.setdefault("mcpServers", {{}})["priory"] = {server}
 def allow(data):
