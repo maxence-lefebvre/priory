@@ -377,6 +377,10 @@ the daemon judges the gate again within one tick, which marks the task done, end
 `done` and kills its session. A merge marks the task done at once; a `say` still unread then stays
 queued, and the task's reason reads `done with a say no run read: TEXT`.
 
+A close without a merge wakes the agent once. When the agent's next result reaches `done` and the
+pull request is still closed, the daemon stores no new gate and marks the task done. Before a step
+with `after = "merged"`, it blocks the task instead. A pull request that reopens gets a gate again.
+
 Each wake line is followed by the event's own line, unless a queued prompt already carries it. A new
 result stores a new checks wait at its new commit. Old-commit checks that finish before that result
 do not count as a moved head. One that the intake reports after the result does, since the daemon
