@@ -275,3 +275,15 @@ CREATE INDEX IF NOT EXISTS inbox_offered ON inbox (outcome, seq)
   WHERE outcome = 'elsewhere' OR outcome = 'skipped';
 PRAGMA user_version = 213;
 ";
+
+// The lines each merged pull request added and deleted, as the sweep counted them in Priory's clone,
+// without its generated files. Null lines mark a merge whose commit the clone lacked when `tried`.
+pub(super) const SCHEMA_214: &str = "CREATE TABLE IF NOT EXISTS merge_lines (
+  pull_request TEXT PRIMARY KEY,
+  added        INTEGER,
+  deleted      INTEGER,
+  generated    INTEGER,
+  tried        TEXT NOT NULL
+);
+PRAGMA user_version = 214;
+";

@@ -95,7 +95,7 @@ pub const COMMANDS: &[Command] = &[
         usage: &[
             "priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]",
         ],
-        about: "Prints the cost per day, split by one dimension, then each spend cap with what it spent.",
+        about: "Prints the cost and the work merged per day, the cost split by one dimension, then each spend cap with what it spent.",
         flags: &[
             ("--since <instant-or-duration>", "the window"),
             ("--by", "the dimension to split by"),

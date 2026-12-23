@@ -1,0 +1,371 @@
+//! The lines each merged pull request added and deleted on its repository's default branch, which
+//! the sweep counts in Priory's clone and `priory costs` reads per day.
+
+use priory_runtime::runtime::git;
+use rusqlite::{Connection, params};
+use std::collections::HashSet;
+use std::io::Write;
+use std::path::Path;
+use std::process::Stdio;
+
+/// The most merges one sweep counts, newest first, so a first sweep after the upgrade stays short.
+const CHUNK: i64 = 200;
+
+/// A merged pull request of `MERGED` the sweep has not counted, with the commit its merge made.
+pub(crate) struct Merge {
+    pull_request: String,
+    repo: String,
+    commit: String,
+    base: Option<String>,
+}
+
+/// What a count found: `None` lines when the clone lacks the merge commit.
+pub(crate) struct Counted {
+    pull_request: String,
+    lines: Option<Lines>,
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct Lines {
+    added: i64,
+    deleted: i64,
+    /// The files left out because `.gitattributes` marks them `linguist-generated`.
+    generated: i64,
+}
+
+/// The merges to count: never counted, or whose commit was missing over a day ago.
+pub(crate) fn pending(db: &Connection) -> rusqlite::Result<Vec<Merge>> {
+    let mut statement = db.prepare(&format!(
+        "{MERGED} SELECT merged.subject, json_extract(closed.data, '$.repo'),
+           json_extract(closed.data, '$.merge_commit'), json_extract(closed.data, '$.base_branch')
+         FROM merged JOIN inbox AS closed ON closed.type = 'github.pull_request.closed'
+           AND 'github:' || json_extract(closed.data, '$.repo') || '#'
+             || json_extract(closed.data, '$.pull_request') = 'github:' || merged.subject
+           AND json_extract(closed.data, '$.merge_commit') IS NOT NULL
+         WHERE NOT EXISTS (SELECT 1 FROM merge_lines WHERE pull_request = merged.subject
+           AND (added IS NOT NULL OR julianday(tried) > julianday('now', '-1 day')))
+         GROUP BY merged.subject ORDER BY max(merged.time) DESC LIMIT {CHUNK}"
+    ))?;
+    let merges = statement.query_map([], |row| {
+        Ok(Merge {
+            pull_request: row.get(0)?,
+            repo: row.get(1)?,
+            commit: row.get(2)?,
+            base: row.get(3)?,
+        })
+    })?;
+    merges.collect()
+}
+
+/// Counts each merge in the clone of its repository under `home`. A merge into another branch than
+/// the default one, such as a stack's upper pull request into its parent's branch, counts no lines:
+/// they reach the default branch with the parent's merge.
+pub(crate) fn count(home: &Path, merges: Vec<Merge>) -> Vec<Counted> {
+    let mut counted = Vec::new();
+    for merge in merges {
+        if priory_runtime::runtime::check_repo(&merge.repo).is_err() {
+            continue;
+        }
+        let clone = home.join("repos").join(&merge.repo);
+        let lines = match trunk(&clone) {
+            Some(trunk) if merge.base.as_ref().is_some_and(|base| *base != trunk) => {
+                Some(Lines::default())
+            }
+            _ => lines(&clone, &merge.commit),
+        };
+        counted.push(Counted {
+            pull_request: merge.pull_request,
+            lines,
+        });
+    }
+    counted
+}
+
+pub(crate) fn store(db: &Connection, counted: &[Counted]) -> rusqlite::Result<()> {
+    for Counted {
+        pull_request,
+        lines,
+    } in counted
+    {
+        db.execute(
+            "INSERT OR REPLACE INTO merge_lines (pull_request, added, deleted, generated, tried)
+             VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
+            params![
+                pull_request,
+                lines.as_ref().map(|lines| lines.added),
+                lines.as_ref().map(|lines| lines.deleted),
+                lines.as_ref().map(|lines| lines.generated),
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+/// The default branch the clone's last fetch read, such as `main`.
+fn trunk(clone: &Path) -> Option<String> {
+    let output = git(clone)
+        .args(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
+        .output()
+        .ok()?;
+    let head = String::from_utf8(output.stdout).ok()?;
+    output
+        .status
+        .success()
+        .then(|| head.trim().strip_prefix("origin/").map(str::to_owned))
+        .flatten()
+}
+
+/// The lines `commit` changed against its first parent, without generated files, or `None` when
+/// the clone lacks either.
+fn lines(clone: &Path, commit: &str) -> Option<Lines> {
+    let diff = git(clone)
+        .args(["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff"])
+        .arg(format!("{commit}^1"))
+        .arg(commit)
+        .arg("--")
+        .output()
+        .ok()?;
+    if !diff.status.success() {
+        return None;
+    }
+    let files = numstat(&diff.stdout);
+    let generated = generated(clone, commit, &files)?;
+    let mut lines = Lines::default();
+    for (counts, path) in &files {
+        if generated.contains(path) {
+            lines.generated += 1;
+        } else if let Some((added, deleted)) = counts {
+            lines.added += added;
+            lines.deleted += deleted;
+        }
+    }
+    Some(lines)
+}
+
+/// The files of `files` the `.gitattributes` of `commit` marks `linguist-generated`.
+fn generated(
+    clone: &Path,
+    commit: &str,
+    files: &[(Option<(i64, i64)>, String)],
+) -> Option<HashSet<String>> {
+    if files.is_empty() {
+        return Some(HashSet::new());
+    }
+    let mut child = git(clone)
+        .args(["check-attr", "-z", "--stdin"])
+        .arg(format!("--source={commit}"))
+        .arg("linguist-generated")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut paths = Vec::new();
+    for (_, path) in files {
+        paths.extend_from_slice(path.as_bytes());
+        paths.push(0);
+    }
+    let mut stdin = child.stdin.take()?;
+    let written = std::thread::spawn(move || stdin.write_all(&paths));
+    let output = child.wait_with_output().ok()?;
+    written.join().ok()?.ok()?;
+    output.status.success().then(|| marked(&output.stdout))
+}
+
+/// The files of `git diff --numstat -z` output, each with its added and deleted lines, or `None`
+/// for a binary file.
+fn numstat(output: &[u8]) -> Vec<(Option<(i64, i64)>, String)> {
+    let mut files = Vec::new();
+    for record in output.split(|byte| *byte == 0) {
+        let Ok(record) = std::str::from_utf8(record) else {
+            continue;
+        };
+        let mut fields = record.splitn(3, '\t');
+        let (Some(added), Some(deleted), Some(path)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let counts = added.parse().ok().zip(deleted.parse().ok());
+        files.push((counts, path.to_owned()));
+    }
+    files
+}
+
+/// The paths of `git check-attr -z` output whose attribute is set or true.
+fn marked(output: &[u8]) -> HashSet<String> {
+    let fields: Vec<&[u8]> = output.split(|byte| *byte == 0).collect();
+    fields
+        .chunks_exact(3)
+        .filter(|record| matches!(record[2], b"set" | b"true"))
+        .filter_map(|record| String::from_utf8(record[0].to_vec()).ok())
+        .collect()
+}
+
+/// The merges of pull requests a task of this machine or, as their runners said, of another runner
+/// owns or owned the head branch of, each once at its first merged close, as the `merged` table of a
+/// `WITH` clause.
+pub(crate) const MERGED: &str = "WITH merged AS (
+  SELECT subject, min(time) AS time FROM (
+    SELECT subject, strftime('%Y-%m-%dT%H:%M:%fZ', time) AS time FROM inbox
+    WHERE type = 'github.pull_request.closed' AND json_extract(data, '$.merged') = 1
+    AND EXISTS (SELECT 1 FROM owns WHERE owns.resource IN ('github:' || inbox.subject,
+      'github:' || json_extract(inbox.data, '$.repo') || '@'
+        || json_extract(inbox.data, '$.head_branch')))
+    UNION ALL SELECT pull_request, strftime('%Y-%m-%dT%H:%M:%fZ', time) FROM remote_merges)
+  GROUP BY subject)";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    #[test]
+    fn numstat_reads_text_and_binary_files_and_paths_with_tabs() {
+        let output = b"3\t1\tsrc/a.rs\x00-\t-\tlogo.png\x0010\t0\tdocs/a\tb.md\x00";
+        assert_eq!(
+            numstat(output),
+            [
+                (Some((3, 1)), "src/a.rs".to_owned()),
+                (None, "logo.png".to_owned()),
+                (Some((10, 0)), "docs/a\tb.md".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn marked_keeps_only_set_and_true_attributes() {
+        let output = b"a.js\x00linguist-generated\x00set\x00b.rs\x00linguist-generated\x00unspecified\x00c.json\x00linguist-generated\x00true\x00d.txt\x00linguist-generated\x00false\x00";
+        let mut paths: Vec<_> = marked(output).into_iter().collect();
+        paths.sort();
+        assert_eq!(paths, ["a.js", "c.json"]);
+    }
+
+    fn run(dir: &Path, args: &[&str]) -> String {
+        let output = git(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    }
+
+    fn commit(dir: &Path, files: &[(&str, &str)]) -> String {
+        for (path, content) in files {
+            let file = dir.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, content).unwrap();
+        }
+        run(dir, &["add", "-A"]);
+        run(dir, &["commit", "-q", "-m", "c"]);
+        run(dir, &["rev-parse", "HEAD"])
+    }
+
+    fn closed(db: &Connection, pull: u64, commit: &str, base: &str) {
+        let data = serde_json::json!({
+            "repo": "o/r", "pull_request": pull, "merged": true, "merge_commit": commit,
+            "base_branch": base,
+        });
+        db.execute(
+            "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+             VALUES (?1, 'github.pull_request.closed', ?2, '2026-11-16T09:00:00Z', ?3, '[]', 'stored')",
+            params![format!("c{pull}"), format!("o/r#{pull}"), data.to_string()],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO owns (task, resource) VALUES (1, ?1)",
+            [format!("github:o/r#{pull}")],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_sweep_counts_a_merge_without_generated_files_and_a_stack_once() {
+        let home = std::env::temp_dir().join(format!("priory-merge-lines-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let origin = home.join("origin");
+        std::fs::create_dir_all(&origin).unwrap();
+        run(&origin, &["init", "-q"]);
+        commit(
+            &origin,
+            &[
+                (".gitattributes", "dist/** linguist-generated\n"),
+                ("a.txt", "one\n"),
+            ],
+        );
+        let merge = commit(
+            &origin,
+            &[
+                ("a.txt", "two\n"),
+                ("src.rs", "1\n2\n3\n"),
+                ("dist/app.js", "x\ny\n"),
+            ],
+        );
+        run(&home, &["clone", "-q", "origin", "repos/o/r"]);
+        let db = crate::state::memory();
+        db.execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (1, 'cli:a', 'w', 's', 'done', 'cli', 'a');",
+        )
+        .unwrap();
+        closed(&db, 1, &merge, "main");
+        // A stack's upper pull request merged into its parent's branch, and a commit the clone lacks.
+        closed(&db, 2, &merge, "priory/1-api");
+        closed(&db, 3, &"f".repeat(40), "main");
+
+        let merges = pending(&db).unwrap();
+        assert_eq!(merges.len(), 3);
+        store(&db, &count(&home, merges)).unwrap();
+
+        let rows: Vec<(String, Option<i64>, Option<i64>, Option<i64>)> = db
+            .prepare("SELECT pull_request, added, deleted, generated FROM merge_lines ORDER BY 1")
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            [
+                ("o/r#1".to_owned(), Some(4), Some(1), Some(1)),
+                ("o/r#2".to_owned(), Some(0), Some(0), Some(0)),
+                ("o/r#3".to_owned(), None, None, None),
+            ]
+        );
+        // The missing commit waits a day before the next try.
+        assert!(pending(&db).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    proptest! {
+        #[test]
+        fn the_parsers_never_panic(output in proptest::collection::vec(any::<u8>(), 0..512)) {
+            let _ = numstat(&output);
+            let _ = marked(&output);
+        }
+
+        #[test]
+        fn numstat_reads_back_what_it_is_given(
+            files in proptest::collection::vec((0..100_000i64, 0..100_000i64, "[a-z/\t.]{1,20}"), 0..8)
+        ) {
+            let mut output = Vec::new();
+            for (added, deleted, path) in &files {
+                output.extend_from_slice(format!("{added}\t{deleted}\t{path}").as_bytes());
+                output.push(0);
+            }
+            let read: Vec<_> = files.into_iter()
+                .map(|(added, deleted, path)| (Some((added, deleted)), path)).collect();
+            prop_assert_eq!(numstat(&output), read);
+        }
+    }
+}
