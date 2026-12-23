@@ -1,9 +1,90 @@
 use super::*;
+use priory_runtime::ticks::Wait;
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
 
 pub(super) const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 
 /// To the millisecond, so a wait's catch-up never takes an event of the prompt's second as later.
 pub(crate) const CONFIRMED: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+
+/// Runs `work` in a Deferred transaction, so a pass with nothing to write takes no write lock. When
+/// another writer went first, so its first write cannot take the lock, it runs `work` again in an
+/// Immediate one, which waits for the lock. `work` acts only on the state file.
+pub(crate) fn read_first<T>(
+    db: &Connection,
+    mut work: impl FnMut(&Transaction) -> rusqlite::Result<T>,
+) -> rusqlite::Result<T> {
+    {
+        let tx = Transaction::new_unchecked(db, TransactionBehavior::Deferred)?;
+        match work(&tx).and_then(|done| tx.commit().map(|()| done)) {
+            Err(error) if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => {}
+            done => return done,
+        }
+    }
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    let done = work(&tx)?;
+    tx.commit()?;
+    Ok(done)
+}
+
+/// Runs `DELETE FROM {from}` only when it matches a row, so a pass with nothing to delete takes
+/// no write lock. `from` is a table and its `WHERE` clause. Returns the rows deleted.
+pub(crate) fn delete_any(
+    db: &Connection,
+    from: &str,
+    params: &[&dyn rusqlite::ToSql],
+) -> rusqlite::Result<usize> {
+    let any: bool = db.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM {from})"),
+        params,
+        |row| row.get(0),
+    )?;
+    match any {
+        true => db.execute(&format!("DELETE FROM {from}"), params),
+        false => Ok(0),
+    }
+}
+
+/// Runs `UPDATE {table} SET {set} WHERE {filter}` only when `filter` matches a row, so a pass with
+/// nothing to change takes no write lock. `params` must all appear in `filter`. Returns the rows
+/// changed.
+pub(crate) fn update_any(
+    db: &Connection,
+    table: &str,
+    set: &str,
+    filter: &str,
+    params: &[&dyn rusqlite::ToSql],
+) -> rusqlite::Result<usize> {
+    let any: bool = db.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE {filter})"),
+        params,
+        |row| row.get(0),
+    )?;
+    match any {
+        true => db.execute(&format!("UPDATE {table} SET {set} WHERE {filter}"), params),
+        false => Ok(0),
+    }
+}
+
+/// Sets the reason of `task` when it differs, reading first, so a pass that sets the reason a task
+/// has already takes no write lock. Returns the rows changed.
+pub(crate) fn set_reason(db: &Connection, task: i64, reason: &str) -> rusqlite::Result<usize> {
+    let differs: bool = db
+        .query_row(
+            "SELECT reason IS NOT ?2 FROM tasks WHERE id = ?1",
+            params![task, reason],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(false);
+    match differs {
+        true => db.execute(
+            "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
+            params![task, reason],
+        ),
+        false => Ok(0),
+    }
+}
 
 /// Marks the state as a replay's, whose daemon never runs an irreversible step.
 pub fn mark_replay(db: &Connection) -> rusqlite::Result<()> {
@@ -65,8 +146,11 @@ pub(crate) fn root_base(db: &Connection, task: i64) -> rusqlite::Result<Option<S
 pub(crate) fn age_queue(db: &Connection, since: &mut Option<String>) -> rusqlite::Result<()> {
     let now: String = db.query_row(&format!("SELECT {NOW}"), [], |row| row.get(0))?;
     if let Some(since) = since {
-        db.execute(
-            "UPDATE revision SET value = value + 1 WHERE EXISTS (SELECT 1 FROM tasks
+        update_any(
+            db,
+            "revision",
+            "value = value + 1",
+            "EXISTS (SELECT 1 FROM tasks
                WHERE state IN ('done', 'failed', 'dropped')
                  AND changed < strftime('%Y-%m-%dT%H:%M:%SZ', ?2, '-1 day')
                  AND changed >= strftime('%Y-%m-%dT%H:%M:%SZ', ?1, '-1 day'))",
@@ -202,12 +286,93 @@ pub(super) fn schema(db: &Connection) -> rusqlite::Result<Schema> {
     )
 }
 
+/// How long a statement waits for another connection's lock before it fails.
+const BUSY: Duration = Duration::from_secs(5);
+
+/// Gives `db` SQLite's own busy timeout of `BUSY`, and has the loop's tick count its waits for a
+/// lock and its time in COMMIT.
+fn timed(db: &Connection) -> rusqlite::Result<()> {
+    db.busy_handler(Some(busy))?;
+    db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE, Some(profiled));
+    Ok(())
+}
+
+/// The sleeps of SQLite's `sqliteDefaultBusyCallback` until `BUSY` has passed.
+fn busy(count: i32) -> bool {
+    const DELAYS: [u64; 12] = [1, 2, 5, 10, 15, 20, 25, 25, 25, 50, 50, 100];
+    let count = usize::try_from(count).unwrap_or_default();
+    let slept: u64 =
+        DELAYS.iter().take(count).sum::<u64>() + 100 * count.saturating_sub(DELAYS.len()) as u64;
+    let left = (BUSY.as_millis() as u64).saturating_sub(slept);
+    if left == 0 {
+        return false;
+    }
+    let delay = Duration::from_millis(DELAYS.get(count).copied().unwrap_or(100).min(left));
+    std::thread::sleep(delay);
+    priory_runtime::ticks::waited(Wait::Lock, delay);
+    true
+}
+
+fn profiled(event: TraceEvent<'_>) {
+    let TraceEvent::Profile(statement, took) = event else {
+        return;
+    };
+    let sql = statement.sql();
+    if sql.starts_with("COMMIT") {
+        priory_runtime::ticks::waited(Wait::Commit, took);
+    }
+    if cfg!(debug_assertions)
+        && probing()
+        && writes(&sql)
+        && let Some(phase) = priory_runtime::ticks::phase_now()
+    {
+        let head: String = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+        let head: String = head.chars().take(160).collect();
+        // The first function of the crate's own that ran it, past this hook and rusqlite.
+        let trace = std::backtrace::Backtrace::force_capture().to_string();
+        let caller = trace
+            .lines()
+            .filter_map(|line| line.trim().split_once(": ").map(|(_, name)| name))
+            .find(|name| name.starts_with("priory_core::") && !name.contains("state::open::"))
+            .unwrap_or("?");
+        eprintln!("priory probe: a write in {phase} from {caller}: {head}");
+    }
+}
+
+/// Whether a debug build names each statement of the loop that takes the write lock, for the test
+/// that checks an idle pass takes none.
+fn probing() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("PRIORY_PROBE_WRITES").is_some())
+}
+
+/// Whether `sql` takes the write lock when it runs, even when it changes no row.
+fn writes(sql: &str) -> bool {
+    let words: Vec<String> = sql
+        .split_whitespace()
+        .take(2)
+        .map(str::to_ascii_uppercase)
+        .collect();
+    match words.first().map(String::as_str) {
+        Some("INSERT" | "UPDATE" | "DELETE" | "REPLACE") => true,
+        Some("BEGIN") => matches!(
+            words.get(1).map(String::as_str),
+            Some("IMMEDIATE" | "EXCLUSIVE")
+        ),
+        // A common table expression ahead of a write.
+        Some("WITH") => sql.split_whitespace().any(|word| {
+            ["INSERT", "UPDATE", "DELETE", "REPLACE"].contains(&word.to_ascii_uppercase().as_str())
+        }),
+        _ => false,
+    }
+}
+
 /// Opens the file `path` in WAL mode, with foreign keys off and immediate transactions, whatever
 /// its schema.
 fn connect(path: &std::path::Path) -> Result<Connection, String> {
     let at = |error: rusqlite::Error| format!("{}: {error}", path.display());
     let mut db = Connection::open(path).map_err(at)?;
-    db.busy_timeout(Duration::from_secs(5)).map_err(at)?;
+    timed(&db).map_err(at)?;
     // A deferred transaction that reads, then writes, fails at once when another writer went first.
     db.set_transaction_behavior(TransactionBehavior::Immediate);
     // Setting the mode takes a lock that a crashed daemon's WAL recovery can hold past the timeout.
@@ -340,7 +505,7 @@ pub fn read_only() -> Result<Connection, String> {
     let at = |error: rusqlite::Error| format!("{}: {error}", path.display());
     let db = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(at)?;
-    db.busy_timeout(Duration::from_secs(5)).map_err(at)?;
+    timed(&db).map_err(at)?;
     let found = schema(&db).map_err(at)?;
     if found.version > VERSION && !found.opens(VERSION) {
         return Err(format!(

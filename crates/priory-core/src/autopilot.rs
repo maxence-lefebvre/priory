@@ -793,7 +793,7 @@ pub(crate) fn judge(
 
 /// Whether `judge` would change anything, so a tick takes no write transaction for an ask it left.
 fn due(db: &Connection, id: i64, factory: &Factory) -> rusqlite::Result<bool> {
-    let tx = db.unchecked_transaction()?;
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Deferred)?;
     let (Some(window), Some(ask)) = (window(&tx)?, open(&tx, id)?) else {
         return Ok(false);
     };
@@ -1091,7 +1091,7 @@ fn reverse(
     ) else {
         return Ok(None);
     };
-    let tx = db.unchecked_transaction()?;
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Deferred)?;
     let over = ["done", "failed", "dropped"].contains(&state);
     if over && let Some(rival) = tools::rival(&tx, task, ask["key"].as_str().unwrap_or_default())? {
         return Ok(Some(Err(format!("task {task} is {state}, and {rival}"))));

@@ -137,10 +137,7 @@ pub(crate) fn admissible<'r>(
                     waiting,
                 });
             };
-            db.execute(
-                "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
-                params![admission.task, reason],
-            )?;
+            crate::state::set_reason(db, admission.task, &reason)?;
             continue;
         }
         let helper = [crate::tools::LEAD_TRIGGER, crate::consult::TRIGGER]
@@ -301,10 +298,7 @@ pub(crate) fn admissible<'r>(
             let (band, _) = crate::preempt::prompt(db, factory, head)?;
             reason = format!("stopped for task {head} ({band}); resumes when there is room");
         }
-        db.execute(
-            "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
-            params![admission.task, reason],
-        )?;
+        crate::state::set_reason(db, admission.task, &reason)?;
     }
     if !planned {
         crate::preempt::withdraw(db)?;
