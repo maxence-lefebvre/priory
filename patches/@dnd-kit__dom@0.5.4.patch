@@ -1,0 +1,31 @@
+diff --git a/index.js b/index.js
+index cb0be071b5ace7bdb70bd2bb0ed5e7646bb4d166..73b85eb494bb84783eb22534a8daf9708b1a6426 100644
+--- a/index.js
++++ b/index.js
+@@ -463,7 +463,7 @@ inject_fn = function(root, cssRules) {
+   }
+   let registration = rootStyles.get(cssRules);
+   if (!registration) {
+-    const created = isDocument(root) ? __privateMethod(this, _StyleInjector_instances, injectStyleElement_fn).call(this, root, rootStyles, cssRules) : __privateMethod(this, _StyleInjector_instances, injectAdoptedSheet_fn).call(this, root, rootStyles, cssRules);
++    const created = __privateMethod(this, _StyleInjector_instances, injectAdoptedSheet_fn).call(this, root, rootStyles, cssRules);
+     if (!created) {
+       return () => {
+       };
+@@ -529,7 +529,7 @@ injectAdoptedSheet_fn = function(root, rootStyles, cssRules) {
+       "Cannot inject styles: This browser doesn't support adoptedStyleSheets"
+     );
+   }
+-  const targetWindow = root.ownerDocument.defaultView;
++  const targetWindow = (isDocument(root) ? root : root.ownerDocument).defaultView;
+   const { CSSStyleSheet } = targetWindow != null ? targetWindow : {};
+   if (!CSSStyleSheet) {
+     if (process.env.NODE_ENV !== "production") {
+@@ -546,7 +546,7 @@ injectAdoptedSheet_fn = function(root, rootStyles, cssRules) {
+     refCount: 0,
+     cleanup: () => {
+       var _a5;
+-      if (isShadowRoot(root) && ((_a5 = root.host) == null ? void 0 : _a5.isConnected)) {
++      if (isDocument(root) || isShadowRoot(root) && ((_a5 = root.host) == null ? void 0 : _a5.isConnected)) {
+         const index = root.adoptedStyleSheets.indexOf(sheet);
+         if (index !== -1) {
+           root.adoptedStyleSheets.splice(index, 1);
