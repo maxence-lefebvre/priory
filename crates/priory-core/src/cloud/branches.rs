@@ -43,8 +43,8 @@ pub(super) struct Searched {
 /// Looks on `origin` for the branch of the run whose token is `token` and whose session started at
 /// `head`. A candidate is a `claude/` branch with a commit since `head` that carries the trailer,
 /// or `legacy`. A branch whose commits since `head` hold the cloud key whose hash is `hash` fails the
-/// step, and so does a candidate off `head` when no candidate descends from it. Of the candidates,
-/// one behind another is dropped, and two at different commits are an error: Priory takes neither.
+/// step, and so does a candidate off `head` when no candidate descends from it. Two candidates at
+/// different commits are an error: Priory takes neither.
 /// With no candidate, a tip it could not read is an error, so a poll after it looks again.
 pub(super) fn search(
     worktree: &Path,
@@ -135,14 +135,6 @@ fn find(
             (false, false) => {}
         }
     }
-    // A candidate behind another, such as a copy of an earlier push, is not the session's last.
-    let tips: Vec<&str> = candidates.iter().map(|(_, tip)| *tip).collect();
-    let behind = |tip: &str| {
-        tips.iter().any(|other| {
-            *other != tip && cloud::descends_from(worktree, tip, other).unwrap_or(false)
-        })
-    };
-    candidates.retain(|(_, tip)| !behind(tip));
     // The session's own branch goes before the name older prompts gave.
     candidates.sort_by_key(|(name, _)| *name == legacy);
     let Some((_, tip)) = candidates.first().copied() else {

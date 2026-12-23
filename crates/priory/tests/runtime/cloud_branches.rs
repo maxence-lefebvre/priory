@@ -399,23 +399,70 @@ fn a_copy_of_the_runs_commit_off_the_start_does_not_fail_a_good_push() {
     assert_eq!(task["results"][0]["commit_sha"], own.as_str(), "{task}");
 }
 
+/// Points `branch` on origin at a commit of a person's on top of `base`.
+fn built_on(setup: &Setup, branch: &str, base: &str) -> String {
+    let bare = setup.dir.join("origin/owner/repo.git");
+    let made = git(&bare)
+        .args([
+            "commit-tree",
+            "-m",
+            "A person's work",
+            "-p",
+            base,
+            &format!("{base}^{{tree}}"),
+        ])
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@t")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@t")
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+    let commit = String::from_utf8(made.stdout).unwrap().trim().to_owned();
+    let update = ["update-ref", &format!("refs/heads/{branch}"), &commit];
+    assert!(git(&bare).args(update).status().unwrap().success());
+    commit
+}
+
 #[test]
-fn a_copy_behind_the_sessions_branch_does_not_block_it() {
-    let (mut setup, _) = started("cloud-behind", false, "2h");
+fn a_branch_built_on_the_runs_push_takes_neither() {
+    let (mut setup, _) = started("cloud-built-on", false, "2s");
     let token = run_token(&setup.cloud_prompts()[0]);
     let run = format!("Priory-Run: {token}");
-    let start = setup.cloud_commit_on("claude/own", "Start", &[&run]);
-    let bare = setup.dir.join("origin/owner/repo.git");
-    let copy = ["update-ref", "refs/heads/claude/a-person", &start];
-    assert!(git(&bare).args(copy).status().unwrap().success());
-    let tip = setup.cloud_commit_on("claude/own", "Finish", &[&run, "Priory-Result: pushed"]);
+    let pushed = setup.cloud_commit_on("claude/own", "Work", &[&run, "Priory-Result: pushed"]);
+    built_on(&setup, "claude/a-person", &pushed);
 
     setup.start();
 
     let task = ended(&setup);
+    let result = &task["results"][0];
+    assert_eq!(result["outcome"], "failed", "{task}");
+    let summary = result["summary"].as_str().unwrap();
+    assert!(
+        summary.contains("branches `claude/a-person`, `claude/own` each hold a push of this run")
+            && summary.contains("took neither"),
+        "{summary}"
+    );
+    assert!(task["runs"][0]["cloud_branch"].is_null(), "{task}");
+}
+
+#[test]
+fn a_branch_built_on_the_recorded_branch_changes_nothing() {
+    let (mut setup, _) = started("cloud-built-on-recorded", false, "2h");
+    let token = run_token(&setup.cloud_prompts()[0]);
+    let run = format!("Priory-Run: {token}");
+    let wip = setup.cloud_commit_on("claude/own", "Start", &[&run]);
+    setup.start();
+    setup.within(120, "runs", |_| {
+        task_json(&setup, "1")["runs"][0]["cloud_branch"] == "claude/own"
+    });
+    built_on(&setup, "claude/a-person", &wip);
+
+    let tip = setup.cloud_commit_on("claude/own", "Finish", &[&run, "Priory-Result: pushed"]);
+
+    let task = ended(&setup);
     assert_eq!(task["results"][0]["outcome"], "pushed", "{task}");
     assert_eq!(task["results"][0]["commit_sha"], tip.as_str(), "{task}");
-    assert_eq!(task["runs"][0]["cloud_branch"], "claude/own", "{task}");
 }
 
 #[test]

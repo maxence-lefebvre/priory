@@ -96,8 +96,7 @@ that carries `Priory-Run: <token>`, so a tip from a nested worker or a merge sti
 `claude/priory-<task>-<token>`, the name that prompts gave before the trailer, so a run started
 before an upgrade still ends. A branch with another run's token is not the run's. When no branch of
 the run descends from its start, one that does not ends the step `failed` at once, so a copy picked
-onto another branch fails no run whose own push is good. A branch of the run behind another, such
-as a copy of an earlier push, is passed over. Two branches of the run at different commits are an
+onto another branch fails no run whose own push is good. Two branches of the run at different commits are an
 error that names both, and the daemon takes neither. When it finds no branch of the run and skipped
 a tip, it says so and looks again at the next poll. Two at the same
 commit, such as a copy a person made, are taken, but the daemon records neither name, since it
