@@ -626,17 +626,7 @@ fn feedback_during_a_cloud_run_reaches_the_next_cloud_steps_prompt() {
 
 #[test]
 fn a_cloud_step_after_a_result_with_a_brief_gets_the_brief_in_its_prompt() {
-    let workflow = CLOUD.replace(
-        "start = \"implement\"\n",
-        "start = \"plan\"\n\n[[steps]]\nid = \"plan\"\ndecides = \"model\"\nagent = \"planner\"\nprompt = \"Plan the change.\"\neffect = \"reversible\"\nnext = { planned = \"implement\", failed = \"stop\" }\n",
-    );
-    let mut setup = cloud("cloud-brief", &workflow);
-    fs::create_dir_all(setup.dir.join("factory/agents/planner")).unwrap();
-    fs::write(setup.dir.join("factory/agents/planner/agent.md"), AGENT).unwrap();
-    setup.calls(&[json!({ "name": "result", "arguments": {
-        "outcome": "planned", "summary": "Plan: add a flag",
-        "brief": "Add --dry-run to sweep.\nList what it would delete."
-    } })]);
+    let mut setup = cloud_after_a_brief("cloud-brief");
     setup.publish(&requested(42));
 
     setup.start();
@@ -647,7 +637,7 @@ fn a_cloud_step_after_a_result_with_a_brief_gets_the_brief_in_its_prompt() {
     let prompt = &setup.cloud_prompts()[0];
     assert!(
         prompt.contains(
-            "Implement the issue.\nBrief: Add --dry-run to sweep.\nList what it would delete.\n"
+            "Implement the issue.\nBrief: Add --dry-run to sweep.\nList what it would delete.\n\n"
         ),
         "{prompt}"
     );

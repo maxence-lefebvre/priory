@@ -52,9 +52,9 @@ leaves the stored one. `priory task <id> --json` shows all four. The ask that ap
 `plan` task's or a human step's, carries them as its `text`: `Goal: ...`, `Testing: ...`,
 `Brief: ...`, `Verification: ...`, then the merge risk when the task has one. The ask's text is
 refreshed when an irreversible step's approval is asked again. Each model
-step the task enters afterwards, a cloud step included, gets the line `Brief: ` and the brief, then
-the line `Prove the change with: ` and the verification, at the end of its prompt. A step with
-`brief = false` gets no brief. A plan without them changes nothing. A step's `plan_requires` makes
+step the task enters afterwards, other than a debate step, gets the line `Brief: ` and the brief,
+then the line `Prove the change with: ` and the verification, at the end of its prompt. That
+includes a cloud step and a detached step. A step with `brief = false` gets no brief. A plan without them changes nothing. A step's `plan_requires` makes
 `priory check` refuse a workflow whose step and agent never ask for them (see
 [workflows.md](workflows.md)).
 

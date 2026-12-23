@@ -4,7 +4,8 @@ use super::*;
 const REVIEW_DIFF: usize = 200_000;
 
 /// What a run in a detached checkout of `head` reads after its step's prompt: what it may do there,
-/// how to report its checks, the task's brief and the diff against the task's base.
+/// how to report its checks, the task's goal and testing or its event, and the diff against the
+/// task's base.
 pub(super) fn review(
     db: &mut Connection,
     task: i64,
@@ -24,11 +25,13 @@ pub(super) fn review(
             "\n[The diff is cut at {REVIEW_DIFF} bytes. Run `git diff {range}` for the rest.]"
         ));
     }
-    let brief = state::brief(db, task)?.unwrap_or_else(|| "(none)".to_owned());
+    let brief = state::brief(db, task)?
+        .map(|brief| format!("The task's brief:\n{brief}\n"))
+        .unwrap_or_default();
     Ok(format!(
         "You run in your own checkout of commit {head}, detached. Build, run the tests and run your own scripts there. Nothing you change there reaches the task's branch, and Priory denies every push from it.\n\
          Report each check you run in your result's `evidence`: the command, its exit code and the output lines that matter.\n\
-         The task's brief:\n{brief}\n\
+         {brief}\
          The change, as `git diff {range}`:\n{diff}"
     ))
 }

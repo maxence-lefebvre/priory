@@ -232,7 +232,7 @@ fn a_detached_checkout_is_for_model_steps_only() {
 }
 
 #[test]
-fn brief_false_is_for_model_steps_only() {
+fn brief_false_on_a_human_or_debate_step_is_refused() {
     let workflow = WORKFLOW
         .replace(
             "prompt = \"Implement the issue.\"\n",
@@ -246,12 +246,24 @@ fn brief_false_is_for_model_steps_only() {
     files[3] = ("workflows/implement.toml", &workflow);
 
     let outcome = check(&factory("brief-false", &files));
+    let debate = check(&debate_factory(
+        "brief-false-debate",
+        TWO,
+        &format!("{READ}brief = false\n"),
+    ));
 
     assert_eq!(
         (outcome.code, outcome.stderr.as_str()),
         (
             1,
             "workflows/implement.toml:13: step `approve-pr`: only a model step has `brief = false`\n"
+        )
+    );
+    assert_eq!(
+        (debate.code, debate.stderr.as_str()),
+        (
+            1,
+            "workflows/implement.toml:3: step `debate`: a debate step cannot have `brief = false`: its turns never carry the brief\n"
         )
     );
 }

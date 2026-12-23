@@ -181,7 +181,7 @@
         },
         "brief": {
           "default": true,
-          "description": "Model steps only: whether the step's prompt carries the task's stored brief, the `brief` an\nearlier result gave.",
+          "description": "Model steps only, not debates: whether the step's prompt carries the task's stored brief,\nthe `brief` an earlier result gave.",
           "type": "boolean"
         },
         "budget": {

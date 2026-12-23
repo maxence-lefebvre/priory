@@ -3393,6 +3393,11 @@ fn check_workflow(factory: &Factory, workflow: &Loaded<Workflow>, problems: &mut
         if step.debate.is_some() && step.decides != Decider::Model {
             report("only a model step has a `debate`".into());
         }
+        if step.debate.is_some() && !step.brief {
+            report(
+                "a debate step cannot have `brief = false`: its turns never carry the brief".into(),
+            );
+        }
         if step.debate.is_some() && step.keep {
             report(
                 "a debate step cannot have `keep = true`: each debate turn is a run of its own"

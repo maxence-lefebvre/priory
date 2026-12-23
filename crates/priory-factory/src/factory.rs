@@ -2744,8 +2744,8 @@ pub struct Step {
     /// command, which opens the run where a person can watch it.
     #[serde(default)]
     pub attach: bool,
-    /// Model steps only: whether the step's prompt carries the task's stored brief, the `brief` an
-    /// earlier result gave.
+    /// Model steps only, not debates: whether the step's prompt carries the task's stored brief,
+    /// the `brief` an earlier result gave.
     #[serde(default = "yes")]
     pub brief: bool,
     /// Model steps only: whether a run of the step that ends asleep keeps its agent process, so

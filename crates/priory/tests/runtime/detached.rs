@@ -91,6 +91,57 @@ fn one_agent_never_carries_its_run_into_or_out_of_a_detached_step() {
     assert!(setup.probed("review.log")[0].contains("/home/checkouts/"));
 }
 
+/// Every prompt typed in task 1, whose implement result stored a brief and a verification, once
+/// it ran `workflow` to its end.
+fn typed_after_a_brief(name: &str, workflow: &str) -> String {
+    let mut setup = Setup::with_workflow(name, workflow);
+    setup.calls(&[
+        json!({ "name": "result", "arguments": {
+            "outcome": "passed", "summary": "Added a flag",
+            "brief": "Add --dry-run to sweep.", "verification": "cargo test sweep"
+        } }),
+        result("approved"),
+        result("described"),
+    ]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+    setup.typed().join("\n---\n")
+}
+
+#[test]
+fn a_detached_step_gets_the_brief_and_verification_once() {
+    let typed = typed_after_a_brief("detached-brief", ONE_AGENT_DETACHED);
+
+    // Once for the detached review, once for describe.
+    assert_eq!(
+        typed.matches("Add --dry-run to sweep.").count(),
+        2,
+        "{typed}"
+    );
+    assert_eq!(typed.matches("cargo test sweep").count(), 2, "{typed}");
+    assert!(typed.contains("own checkout of commit"), "{typed}");
+}
+
+#[test]
+fn a_detached_step_with_brief_false_gets_no_brief() {
+    let workflow = ONE_AGENT_DETACHED.replace(
+        "checkout = \"detached\"\n",
+        "checkout = \"detached\"\nbrief = false\n",
+    );
+    let typed = typed_after_a_brief("detached-no-brief", &workflow);
+
+    // Only describe gets it.
+    assert_eq!(
+        typed.matches("Add --dry-run to sweep.").count(),
+        1,
+        "{typed}"
+    );
+    assert_eq!(typed.matches("cargo test sweep").count(), 2, "{typed}");
+}
+
 #[test]
 fn a_detached_run_woken_by_an_answer_in_a_new_conversation_gets_the_steps_prompt_again() {
     let workflow = TWO_AGENTS.replace(

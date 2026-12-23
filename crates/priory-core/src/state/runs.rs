@@ -333,12 +333,12 @@ pub(crate) fn first_prompt(
     Ok(())
 }
 
-/// The task's brief: its plan's fields, else its source event as its first prompt carried it.
+/// The task's brief beside a step's entry prompt: its plan's goal and testing, as the entry prompt
+/// carries the brief and verification, else its source event as its first prompt carried it.
 pub(crate) fn brief(db: &mut Connection, task: i64) -> rusqlite::Result<Option<String>> {
     let tx = db.transaction()?;
-    let plan = crate::tools::plan_text(&tx, task)?;
-    if plan.is_some() {
-        return Ok(plan);
+    if crate::tools::plan_text(&tx, task)?.is_some() {
+        return crate::tools::plan_context(&tx, task);
     }
     let source: Option<(String, Option<String>, String)> = tx
         .query_row(

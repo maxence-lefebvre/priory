@@ -48,14 +48,15 @@ removes the folder on its next pass.
 
 Each run of the step starts a new conversation and never resumes another run's, so it never reads
 the conversation of the agent that wrote the change. No run carries into the step or out of it,
-even when one agent runs both steps. Its first prompt is the step's prompt, then:
+even when one agent runs both steps. Its first prompt is the step's prompt, with the task's brief
+and verification when a result stored them (see `result` in
+[tools.md](reference/tools.md)), then:
 
 - a line that says it may build, test and run its own scripts in the checkout, and that nothing it
   changes there reaches the task's branch;
 - a line that asks it to report each check in the result's `evidence`, as the command, its exit
   code and the output lines that matter;
-- the task's brief: the plan's goal, testing, brief and verification, else the event that started
-  the task;
+- the task's brief: the plan's goal and testing, else the event that started the task;
 - the diff from the task's base to the checked-out commit, cut at 200,000 bytes.
 
 When an answer, a wait or a lost run starts the step again, the new conversation gets the step's

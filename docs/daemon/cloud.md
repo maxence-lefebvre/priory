@@ -32,8 +32,9 @@ When a task reaches a step whose agent runs in the cloud, the daemon:
 3. records the run, with a harness session id of its own and the commit the branch is at;
 4. records Claude's trust of the folder below when the factory sets `trust_worktrees`, since
    `claude --cloud` shows the trust dialog in a folder it does not trust;
-5. writes the prompt: the agent's and the step's prompts, the task's event, everything queued for the
-   task, and the push rules below in place of the line that names the `result` tool.
+5. writes the prompt: the agent's and the step's prompts, the task's brief and verification when a
+   result stored them, the task's event, everything queued for the task, and the push rules below
+   in place of the line that names the `result` tool.
 
 Some tasks start no cloud run:
 
@@ -131,8 +132,9 @@ Once `open-pr` opened the pull request, feedback sends the task back to its clou
 local run (see [waits.md](waits.md#feedback-on-a-pull-request)). When the task's last run was a
 cloud run of that step and agent that ended with a result other than `failed`, the new run reuses
 its session. The daemon records a new run, with its own branch and the task's commit as its start,
-pushes the task's branch, and sends the session one message: the step's prompt, the queued
-feedback, the commit to build on, and the push rules with the new branch. With
+pushes the task's branch, and sends the session one message: the step's prompt, with the task's
+brief and verification when a result stored them, the queued feedback, the commit to build on, and
+the push rules with the new branch. With
 `[cloud] gateway = true`, it then makes the run's grant. It does not count toward `[cloud] sessions`.
 
 The run then ends as any cloud run does. The pull request shows the new commit only once `open-pr`

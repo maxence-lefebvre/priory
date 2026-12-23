@@ -352,13 +352,26 @@ const PLAN_FIELDS: [(&str, &str); 4] = [
 
 /// The plan fields a plan result proposed, as Markdown, if it sent any.
 pub(crate) fn plan_text(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
-    let columns: Vec<_> = PLAN_FIELDS.iter().map(|(_, column)| *column).collect();
+    fields_text(tx, task, &PLAN_FIELDS)
+}
+
+/// The plan's goal and testing, the fields a step's entry prompt does not carry, as Markdown.
+pub(crate) fn plan_context(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
+    fields_text(tx, task, &PLAN_FIELDS[..2])
+}
+
+fn fields_text(
+    tx: &Transaction,
+    task: i64,
+    fields: &[(&str, &str)],
+) -> rusqlite::Result<Option<String>> {
+    let columns: Vec<_> = fields.iter().map(|(_, column)| *column).collect();
     let stored: Vec<Option<String>> = tx.query_row(
         &format!("SELECT {} FROM tasks WHERE id = ?1", columns.join(", ")),
         [task],
         |row| (0..columns.len()).map(|at| row.get(at)).collect(),
     )?;
-    let lines: Vec<_> = PLAN_FIELDS
+    let lines: Vec<_> = fields
         .iter()
         .zip(stored)
         .filter_map(|((name, _), text)| {
