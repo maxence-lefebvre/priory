@@ -220,6 +220,9 @@ pub fn person_verb(args: &[String]) -> bool {
         ["report", "pick", ..]
         | ["memories", "accept" | "drop", ..]
         | ["batch", "edit", ..]
+        // Until agents get their own runbook tool, a run could close, retitle or reopen a
+        // person's runbook in that person's name.
+        | ["runbook", "new" | "close", ..]
         | ["patterns", "close" | "dismiss" | "capture", ..] => true,
         ["score", ..] => args
             .iter()
@@ -2427,6 +2430,8 @@ mod tests {
             "priory hook SessionEnd --outside",
             "env -u PRIORY_SESSION priory hook SessionEnd --outside",
             "priory batch edit 2 --expected 1 --drop 4",
+            "priory runbook new --title Review",
+            "priory runbook close ~/factory invoice-review --reason done",
             "env -u PRIORY_SESSION priory mcp --outside",
             "env -u PRIORY_SESSION priory journal read --trigger daily",
             "priory journal get history --trigger daily",
@@ -2456,6 +2461,9 @@ mod tests {
             "priory memories --json",
             "priory score 7 --budget 1",
             "priory batch show 2",
+            "priory runbook add invoice-review --title Backfill",
+            "priory runbook done invoice-review s3f9a1c",
+            "priory runbook show invoice-review",
             "priory batch add 12 13",
             "priory mcp --session 3f2a",
             "priory journal read --last 7 --json",

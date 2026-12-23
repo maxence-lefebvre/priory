@@ -283,8 +283,8 @@ impl<'a> Runbook<'a> {
 }
 
 /// Opens a standalone runbook titled `title`, keyed `runbook:<slug>`, and returns its key. Without
-/// `slug`, the slug comes from the title, with `-2`, `-3` and on when it is taken here. An open
-/// `slug` takes the new title; a closed one reopens with its steps.
+/// `slug`, the slug comes from the title, with `-2`, `-3` and on when it is taken here. A `slug`
+/// open here takes the new title; one closed here reopens with its steps.
 pub fn open(
     factory: &Factory,
     db: &Connection,
@@ -309,7 +309,16 @@ pub fn open(
         batch: key.clone(),
         by: by.to_owned(),
     };
-    runbook.send(RUNBOOK_OPENED, json!({ "title": title, "issue": issue }))?;
+    // A key this machine knows retitles or reopens; any other opens a new runbook, which the fold
+    // refuses if another open took the key first.
+    let known = !super::show(db, &key)
+        .map_err(|error| error.to_string())?
+        .is_null();
+    let mut data = json!({ "title": title, "issue": issue });
+    if known {
+        data["known"] = json!(true);
+    }
+    runbook.send(RUNBOOK_OPENED, data)?;
     Ok(key)
 }
 

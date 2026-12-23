@@ -2415,9 +2415,11 @@ pub struct RunbookOrder {
     pub runner: Option<String>,
 }
 
-/// A person opens a runbook that belongs to no batch, with its first steps, or reopens one. A first
-/// step's id is `s`, the last 6 hex digits of the message's id, `-` and its 1-based place. On a key
-/// that exists, it changes the title and reopens the runbook with the steps it had, ignoring `steps`.
+/// A person opens a runbook that belongs to no batch, with its first steps, or with `known`
+/// retitles or reopens one. A first step's id is `s`, the last 6 hex digits of the message's id, `-`
+/// and its 1-based place. Without `known` it is refused on a key that exists; with it, it changes
+/// the title and reopens the runbook with the steps it had, ignoring `steps`, and it is refused on a
+/// key that does not exist.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunbookOpened {
@@ -2425,6 +2427,9 @@ pub struct RunbookOpened {
     pub runbook: String,
     /// Its title, at most 200 bytes.
     pub title: String,
+    /// True retitles or reopens a runbook that exists; absent or false opens a new one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub known: Option<bool>,
     /// The issue it works on, such as `linear:ENG-412`, at most 200 bytes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub issue: Option<String>,

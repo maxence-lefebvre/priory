@@ -253,7 +253,8 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 216 only adds the index `inbox_by_outbox`.
     Kind::Additive,
     // 217 only adds `runbooks` and `runbook_backfill`: a release before it refuses standalone
-    // runbook writes, and the first start after it applies the ones it refused.
+    // runbook writes, and each start after it applies those above the mark in `runbook_backfill`,
+    // after the first upgrade and after a rollback alike.
     Kind::Additive,
 ];
 

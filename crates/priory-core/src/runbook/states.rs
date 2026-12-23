@@ -127,12 +127,13 @@ fn tables(db: &Connection) -> Vec<String> {
     .collect()
 }
 
-/// As a build before runbooks leaves a state that read `log`: each message `ignored`, no row.
+/// As a build before runbooks leaves a state that read `log`, once migrated: each message
+/// `ignored`, no row, and the mark at 0.
 fn as_an_older_build_left_it(db: &Connection) {
     db.execute_batch(
         "UPDATE inbox SET outcome = 'ignored' WHERE type LIKE 'priory.runbook.%';
          DELETE FROM runbook_steps; DELETE FROM runbook_gates; DELETE FROM runbook_notes;
-         DELETE FROM runbook_orders;",
+         DELETE FROM runbook_orders; UPDATE runbook_backfill SET until = 0;",
     )
     .unwrap();
 }
@@ -349,7 +350,7 @@ fn a_batch_keyed_open_and_writes_to_a_closed_or_unknown_runbook_are_refused_and_
     log.push(on_runbook("priory.runbook.closed", json!({})));
     log.push(on_runbook(
         "priory.runbook.opened",
-        json!({ "title": "Review it again", "steps": [step("Ignored on a reopen")] }),
+        json!({ "title": "Review it again", "known": true, "steps": [step("Ignored on a reopen")] }),
     ));
     log.push(on_runbook("priory.runbook.step", step("After the reopen")));
     let db = runner(&folder, &log);
@@ -396,8 +397,7 @@ fn a_state_whose_older_build_ignored_the_open_and_refused_the_writes_matches_aft
             "UPDATE inbox SET outcome = 'ignored' WHERE type = 'priory.runbook.opened';
              UPDATE inbox SET outcome = 'refused' WHERE type IN ('priory.runbook.step', 'priory.runbook.done');
              DELETE FROM runbooks; DELETE FROM runbook_steps; DELETE FROM runbook_orders;
-             DELETE FROM runbook_backfill;
-             INSERT INTO runbook_backfill (until) SELECT max(seq) FROM inbox;",
+             UPDATE runbook_backfill SET until = 0;",
         )
         .unwrap();
     }
@@ -416,4 +416,84 @@ fn a_state_whose_older_build_ignored_the_open_and_refused_the_writes_matches_aft
         .unwrap();
     fold::replay(&mut upgraded, &folder.factory).unwrap();
     assert_eq!(outcomes(&upgraded), ["noted", "noted", "refused"]);
+}
+
+#[test]
+fn a_rollback_s_refused_writes_apply_on_the_next_upgrade_as_on_a_machine_that_never_rolled_back() {
+    let folder = Folder::new();
+    let log = standalone();
+    let current = runner(&folder, &log[..3]);
+    let mut rolled = runner(&folder, &log[..1]);
+    fold::replay(&mut rolled, &folder.factory).unwrap();
+    // The release before 217 opens the file and refuses the add and the done: they name no batch.
+    for message in &log[1..3] {
+        let tx = rolled.transaction().unwrap();
+        crate::state::record(&tx, message, None, "refused", None).unwrap();
+        tx.commit().unwrap();
+    }
+
+    fold::replay(&mut rolled, &folder.factory).unwrap();
+
+    assert_eq!(tables(&rolled), tables(&current));
+    let mark: i64 = rolled
+        .query_row("SELECT until FROM runbook_backfill", [], |row| row.get(0))
+        .unwrap();
+    let last: i64 = rolled
+        .query_row("SELECT max(seq) FROM inbox", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(mark, last);
+}
+
+#[test]
+fn a_second_open_of_a_taken_key_is_refused_and_a_known_open_of_a_new_key_too() {
+    let folder = Folder::new();
+    let log = [
+        on_runbook(
+            "priory.runbook.opened",
+            json!({ "title": "Review", "issue": "linear:ENG-1" }),
+        ),
+        on_runbook(
+            "priory.runbook.opened",
+            json!({ "title": "Review", "issue": "linear:ENG-2" }),
+        ),
+        on_runbook(
+            "priory.runbook.opened",
+            json!({ "title": "Review it", "known": true }),
+        ),
+    ];
+    let mut other = on_runbook(
+        "priory.runbook.opened",
+        json!({ "title": "Other", "known": true }),
+    );
+    other.data["runbook"] = json!("runbook:other");
+    let db = runner(&folder, &[&log[..], &[other]].concat());
+
+    assert_eq!(outcomes(&db), ["noted", "refused", "noted", "refused"]);
+    let shown = crate::runbook::show(&db, RUNBOOK).unwrap();
+    assert_eq!(
+        (&shown["runbook"]["title"], &shown["runbook"]["issue"]),
+        (&json!("Review it"), &json!("linear:ENG-1"))
+    );
+}
+
+#[test]
+fn a_gate_on_a_step_a_standalone_runbook_lacks_is_refused_and_an_add_after_one_goes_last() {
+    let folder = Folder::new();
+    let log = standalone();
+    let first = format!("{}-1", minted("s", log[0].id));
+    let writes = [
+        on_runbook(
+            "priory.runbook.gate",
+            json!({ "step": first, "after": "e1", "moment": "start" }),
+        ),
+        on_runbook(
+            "priory.runbook.step",
+            json!({ "kind": "apply", "title": "Last", "after": "e9" }),
+        ),
+    ];
+    let db = runner(&folder, &[&log[..1], &writes[..]].concat());
+
+    assert_eq!(outcomes(&db), ["noted", "refused", "noted"]);
+    assert_eq!(fold::order(&db, RUNBOOK).unwrap().len(), 3);
+    assert_eq!(ids(&db).len(), 3);
 }

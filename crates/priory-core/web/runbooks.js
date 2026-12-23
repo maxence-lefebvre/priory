@@ -17,8 +17,8 @@ export function statusLook(status) {
   return ["dim", "circle-dashed"];
 }
 
-/** The steps neither merged nor dropped. */
-export const left = (runbook) => runbook.steps.filter((step) => !["merged", "dropped"].includes(step.status)).length;
+/** The steps neither done, merged nor dropped. */
+export const left = (runbook) => runbook.steps.filter((step) => !["done", "merged", "dropped"].includes(step.status)).length;
 
 /** The line under the page's title: "2 runbooks, 7 steps left, 2 ready". */
 export function totals(runbooks) {

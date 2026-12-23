@@ -68,8 +68,10 @@ pub(super) enum Write {
         text: Option<String>,
     },
     Order(Vec<String>),
-    /// Opens a standalone runbook with its first steps, or reopens it with the steps it had.
+    /// Opens a new standalone runbook with its first steps, or, when `known`, retitles an open one
+    /// or reopens a closed one with the steps it had.
     Open {
+        known: bool,
         title: String,
         issue: Option<String>,
         task: Option<String>,
@@ -263,6 +265,11 @@ pub(super) fn parse(
             };
             let first = minted("s", message);
             Write::Open {
+                known: match data["known"] {
+                    Value::Bool(known) => known,
+                    Value::Null => false,
+                    _ => return Err("known must be a boolean".to_owned()),
+                },
                 title: text("title", 200)?.ok_or("a runbook needs a title")?,
                 issue: text("issue", 200)?,
                 task: text("task", 200)?,
@@ -324,7 +331,8 @@ pub(crate) fn handle(
         return Ok(None);
     }
     let outcome = fold(tx, factory, message)?;
-    crate::state::record(tx, message, None, outcome, None)?;
+    let seq = crate::state::record(tx, message, None, outcome, None)?;
+    tx.execute("UPDATE runbook_backfill SET until = max(until, ?1)", [seq])?;
     Ok(Some(()))
 }
 
@@ -338,10 +346,11 @@ fn fold(tx: &Transaction, factory: &Factory, message: &Message) -> rusqlite::Res
     Ok(if applied { "noted" } else { "refused" })
 }
 
-/// On a daemon's start: applies every runbook message a build before runbooks recorded as
-/// `ignored` here, and each write to a standalone runbook a build before those refused, in log
-/// order, and notes its outcome, so a second start finds none left. This build folds every runbook
-/// message it reads, so each `ignored` one is an older build's.
+/// On a daemon's start: applies, in log order, every runbook message above the mark in
+/// `runbook_backfill` that an older build recorded as `ignored`, or as `refused` for a write to a
+/// standalone runbook, and notes its outcome. This build moves the mark past each runbook message
+/// it folds, and past the whole inbox once it replayed, so a message above the mark is an older
+/// build's: one from before the first upgrade, or from a rollback since.
 pub(crate) fn replay(db: &mut Connection, factory: &Factory) -> rusqlite::Result<()> {
     let tx = db.transaction()?;
     replay_in(&tx, factory)?;
@@ -349,20 +358,20 @@ pub(crate) fn replay(db: &mut Connection, factory: &Factory) -> rusqlite::Result
 }
 
 pub(crate) fn replay_in(tx: &Transaction, factory: &Factory) -> rusqlite::Result<()> {
-    // A build before standalone runbooks refused each write to one: the migration noted how far.
+    let mark: i64 = tx.query_row("SELECT until FROM runbook_backfill", [], |row| row.get(0))?;
+    // A build before standalone runbooks refused each write to one.
     tx.execute(
         "UPDATE inbox SET outcome = 'ignored'
-         WHERE outcome = 'refused' AND seq <= (SELECT until FROM runbook_backfill)
-           AND type LIKE 'priory.runbook.%'
+         WHERE seq > ?1 AND outcome = 'refused' AND type LIKE 'priory.runbook.%'
            AND CASE WHEN json_valid(data) THEN json_extract(data, '$.runbook') END IS NOT NULL",
-        [],
+        [mark],
     )?;
-    tx.execute("DELETE FROM runbook_backfill", [])?;
     let ignored = tx
-        .prepare(
+        .prepare(&format!(
             "SELECT seq, id, type, time, data FROM inbox
-             WHERE outcome = 'ignored' AND type IN (?1, ?2, ?3, ?4, ?5, ?6, ?7) ORDER BY seq",
-        )?
+             WHERE seq > {mark} AND outcome = 'ignored' AND type IN (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ORDER BY seq"
+        ))?
         .query_map(TYPES, |row| {
             Ok((
                 row.get::<_, i64>(0)?,
@@ -387,6 +396,10 @@ pub(crate) fn replay_in(tx: &Transaction, factory: &Factory) -> rusqlite::Result
             params![seq, outcome],
         )?;
     }
+    tx.execute(
+        "UPDATE runbook_backfill SET until = max(until, (SELECT coalesce(max(seq), 0) FROM inbox))",
+        [],
+    )?;
     Ok(())
 }
 
@@ -434,7 +447,7 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
                 return Ok(false);
             }
             let mut order = order(tx, batch)?;
-            placed(&mut order, id, place);
+            placed(&mut order, id, place, runbook_key(batch));
             set_order(tx, batch, &order)?;
         }
         Write::Edit { id, step } => {
@@ -472,7 +485,7 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
             moment: Some(moment),
         } => {
             for id in [step, after] {
-                if operational_id(id) && !stored(tx, batch, id)? {
+                if (operational_id(id) || runbook_key(batch)) && !stored(tx, batch, id)? {
                     return Ok(false);
                 }
             }
@@ -513,6 +526,7 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
         }
         Write::Order(steps) => set_order(tx, batch, steps)?,
         Write::Open {
+            known,
             title,
             issue,
             task,
@@ -520,11 +534,11 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
         } => {
             let reopened = tx.execute(
                 "UPDATE runbooks SET title = ?2, closed = NULL, closed_by = NULL, reason = NULL
-                 WHERE key = ?1",
-                params![batch, title],
+                 WHERE key = ?1 AND ?3",
+                params![batch, title, known],
             )?;
-            if reopened == 1 {
-                return Ok(true);
+            if *known || exists(tx, batch)? {
+                return Ok(reopened == 1);
             }
             tx.execute(
                 "INSERT INTO runbooks (key, title, issue, task, by, opened)
@@ -560,6 +574,14 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
     Ok(true)
 }
 
+/// Whether standalone runbook `key` exists here, open or closed.
+fn exists(tx: &Transaction, key: &str) -> rusqlite::Result<bool> {
+    Ok(tx
+        .query_row("SELECT 1 FROM runbooks WHERE key = ?1", [key], |_| Ok(()))
+        .optional()?
+        .is_some())
+}
+
 /// Whether standalone runbook `key` is open here.
 fn open(tx: &Transaction, key: &str) -> rusqlite::Result<bool> {
     Ok(tx
@@ -573,15 +595,16 @@ fn open(tx: &Transaction, key: &str) -> rusqlite::Result<bool> {
 }
 
 /// Puts new step `id` at `place` in `order`. A step placed after a stack step the order lacks goes
-/// last, after it; one placed after an operational step the order lacks goes last.
-fn placed(order: &mut Vec<String>, id: &str, place: &Place) {
+/// last, after it; one placed after an operational step the order lacks goes last, as does one in a
+/// `standalone` runbook, which has no stack steps.
+fn placed(order: &mut Vec<String>, id: &str, place: &Place, standalone: bool) {
     order.retain(|other| other != id);
     match place {
         Place::Last => order.push(id.to_owned()),
         Place::Top => order.insert(0, id.to_owned()),
         Place::After(after) => match order.iter().position(|other| other == after) {
             Some(at) => order.insert(at + 1, id.to_owned()),
-            None if operational_id(after) => order.push(id.to_owned()),
+            None if standalone || operational_id(after) => order.push(id.to_owned()),
             None => order.extend([after.clone(), id.to_owned()]),
         },
     }
@@ -721,11 +744,16 @@ mod tests {
     fn a_new_step_lands_after_a_step_the_order_holds_or_last_after_an_unknown_one() {
         let mut order = vec!["e1".to_owned(), "e2".to_owned()];
 
-        placed(&mut order, "sa00001", &Place::After("e1".to_owned()));
-        placed(&mut order, "sa00002", &Place::Top);
-        placed(&mut order, "sa00003", &Place::Last);
-        placed(&mut order, "sa00004", &Place::After("e9".to_owned()));
-        placed(&mut order, "sa00005", &Place::After("sdead00".to_owned()));
+        placed(&mut order, "sa00001", &Place::After("e1".to_owned()), false);
+        placed(&mut order, "sa00002", &Place::Top, false);
+        placed(&mut order, "sa00003", &Place::Last, false);
+        placed(&mut order, "sa00004", &Place::After("e9".to_owned()), false);
+        placed(
+            &mut order,
+            "sa00005",
+            &Place::After("sdead00".to_owned()),
+            false,
+        );
 
         assert_eq!(
             order,

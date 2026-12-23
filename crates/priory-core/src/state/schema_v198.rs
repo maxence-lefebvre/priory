@@ -340,7 +340,8 @@ PRAGMA user_version = 216;
 
 // Each runbook that belongs to no batch, keyed `runbook:<slug>`. Its steps, gates, notes and order
 // sit in the `runbook_*` tables under that key. A release before it refused writes to such a key:
-// the first start replays the ones up to `until`, then drops the row.
+// each start replays those above the inbox seq `until`, which this release moves past every
+// runbook message it folds.
 pub(super) const SCHEMA_217: &str = concat!(
     "CREATE TABLE IF NOT EXISTS runbooks (
   key       TEXT PRIMARY KEY,
@@ -353,9 +354,11 @@ pub(super) const SCHEMA_217: &str = concat!(
   closed_by TEXT,
   reason    TEXT
 );
-CREATE TABLE IF NOT EXISTS runbook_backfill (until INTEGER NOT NULL);
-INSERT INTO runbook_backfill (until) SELECT coalesce(max(seq), 0) FROM inbox
-WHERE NOT EXISTS (SELECT 1 FROM runbook_backfill);
+CREATE TABLE IF NOT EXISTS runbook_backfill (
+  id    INTEGER PRIMARY KEY CHECK (id = 1),
+  until INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO runbook_backfill (id, until) VALUES (1, 0);
 ",
     bumps!("runbooks"),
     "PRAGMA user_version = 217;

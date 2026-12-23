@@ -197,6 +197,17 @@ fn show(batch: &str, json: bool) -> ExitCode {
         if json {
             return state::emit(&shown.to_string());
         }
+        let closed = &shown["runbook"];
+        if let Some(at) = closed["closed"].as_str() {
+            let by = closed["closed_by"].as_str().unwrap_or("someone");
+            let why = closed["reason"].as_str().map(|why| format!(": {why}")).unwrap_or_default();
+            eprintln!(
+                "priory runbook show: {} was closed at {at} by {by}{why}. `priory runbook new \
+                 --key {}` reopens it",
+                closed["key"].as_str().unwrap_or_default(),
+                closed["key"].as_str().unwrap_or_default().trim_start_matches("runbook:")
+            );
+        }
         let rows: Vec<Value> = shown["steps"]
             .as_array()
             .into_iter()

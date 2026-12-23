@@ -2523,8 +2523,10 @@ too unless that runbook is open. `GET /api/runbooks` and `priory runbook show` r
 [serve.md](serve.md#runbooks) and [cli.md](cli.md#asking-for-work)). Subject: the runbook's key.
 
 A release before state schema 217 records `opened` and `closed` as `ignored`, and refuses every other
-write to a runbook that belongs to no batch. The first start of a release that has that schema
-applies those messages in log order.
+write to a runbook that belongs to no batch. A release with that schema keeps a mark: the inbox seq
+of the last runbook message it applied. Each of its starts applies, in log order, the messages above
+the mark that an older release ignored or refused that way, then moves the mark to the end of the
+inbox. So the writes a rolled-back release refused apply on the next upgrade too.
 
 A stack step is never stored. Its id is its bottom entry's id, such as `e1`, so a gate or an order
 can name it. Every message carries these fields, with exactly one of `batch` and `runbook`:
@@ -2580,7 +2582,7 @@ only shows it.
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `step` | string | The step that waits |
-| `after` | string | The step it waits on. Each operational step it names must exist, or the gate is `refused` |
+| `after` | string | The step it waits on. Each operational step it names must exist, or the gate is `refused`. On a runbook that belongs to no batch, both steps must exist |
 | `moment` | string, absent from a removal | `start` or `merge` |
 | `remove` | boolean, optional | True removes the gate |
 
@@ -2633,13 +2635,15 @@ its place among the stack steps it names, and an operational step it leaves out 
 
 A person opens a runbook that belongs to no batch, with its first steps. It carries `runbook`, never
 `batch`: an `opened` with `batch` is `refused`. A first step's id is `s`, the last 6 hex digits of the
-message's id, `-` and its 1-based place, such as `s3f9a1c-2`. On a key that is open, it changes the
-title only. On a key that is closed, it reopens the runbook with the steps it had, and changes the
-title. Both ignore `steps`.
+message's id, `-` and its 1-based place, such as `s3f9a1c-2`. Without `known`, it opens a new
+runbook, and on a key that exists it is `refused`. With `known` true, on a key that is open it
+changes the title only, and on a key that is closed it reopens the runbook with the steps it had and
+changes the title. Both ignore `steps`, and on a key that does not exist it is `refused`.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `title` | string | The title, at most 200 bytes |
+| `known` | boolean, optional | True retitles or reopens a runbook that exists. Absent or false opens a new one |
 | `issue` | string or null, optional | The issue it works on, such as `linear:ENG-412` or `github:acme/shop#90`, at most 200 bytes |
 | `task` | string or null, optional | The key of the agent's task that opened it, at most 200 bytes |
 | `steps` | array, optional | At most 500 first steps in order, each with the `kind`, `title`, `environment` and `command` of a [step](#prioryrunbookstep) add |

@@ -283,6 +283,12 @@ fn a_runbook_opened_on_a_runner_shows_on_a_view_only_machine_with_the_same_step_
     for setup in [&a, &laptop] {
         shown(setup, &|shown| !shown["runbook"]["closed"].is_null());
     }
+    let table = a.priory(&["runbook", "show", KEY]);
+    assert!(
+        table.status.success()
+            && String::from_utf8_lossy(&table.stderr).contains(&format!("{KEY} was closed at ")),
+        "{table:?}"
+    );
     let refused = a.priory(&[
         "runbook", "add", factory, KEY, "--title", "Too late", "--by", "ana",
     ]);

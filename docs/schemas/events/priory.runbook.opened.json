@@ -23,7 +23,7 @@
     },
     "RunbookOpened": {
       "additionalProperties": false,
-      "description": "A person opens a runbook that belongs to no batch, with its first steps, or reopens one. A first\nstep's id is `s`, the last 6 hex digits of the message's id, `-` and its 1-based place. On a key\nthat exists, it changes the title and reopens the runbook with the steps it had, ignoring `steps`.",
+      "description": "A person opens a runbook that belongs to no batch, with its first steps, or with `known`\nretitles or reopens one. A first step's id is `s`, the last 6 hex digits of the message's id, `-`\nand its 1-based place. Without `known` it is refused on a key that exists; with it, it changes\nthe title and reopens the runbook with the steps it had, ignoring `steps`, and it is refused on a\nkey that does not exist.",
       "properties": {
         "by": {
           "description": "Who opened it.",
@@ -33,6 +33,13 @@
           "description": "The issue it works on, such as `linear:ENG-412`, at most 200 bytes.",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "known": {
+          "description": "True retitles or reopens a runbook that exists; absent or false opens a new one.",
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -76,7 +83,7 @@
       "type": "object"
     }
   },
-  "description": "A person opens a runbook that belongs to no batch, with its first steps, or reopens one. A first\nstep's id is `s`, the last 6 hex digits of the message's id, `-` and its 1-based place. On a key\nthat exists, it changes the title and reopens the runbook with the steps it had, ignoring `steps`.",
+  "description": "A person opens a runbook that belongs to no batch, with its first steps, or with `known`\nretitles or reopens one. A first step's id is `s`, the last 6 hex digits of the message's id, `-`\nand its 1-based place. Without `known` it is refused on a key that exists; with it, it changes\nthe title and reopens the runbook with the steps it had, ignoring `steps`, and it is refused on a\nkey that does not exist.",
   "properties": {
     "data": {
       "$ref": "#/definitions/RunbookOpened"

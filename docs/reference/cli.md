@@ -225,7 +225,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory runbook show RUNBOOK [--json]`: prints a runbook, one row per step in order: its number,
   id, kind, environment, status, title and the steps it waits on. `RUNBOOK` is a batch key, such as
   `batch:2026-11-21-1`, a batch id here, or a runbook that belongs to no batch, as
-  `runbook:invoice-review` or `invoice-review`. A closed standalone runbook still shows. On a machine
+  `runbook:invoice-review` or `invoice-review`. A closed standalone runbook still shows, and
+  without `--json` a line on stderr says when it closed, by whom and why. On a machine
   that does not hold the batch, it lists only the operational steps. When this machine holds batches and none has that key, it also
   warns that the key matches no batch here: `priory batch show` lists the batches. `--json` prints
   the runbook as [`/api/runbooks`](serve.md#runbooks) shows it, with its notes.
@@ -233,11 +234,15 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   that belongs to no batch and prints its key, such as `runbook:invoice-review`. The slug comes from
   `--key`, or else from the title, with `-2`, `-3` and on when it is taken here. A slug is lowercase
   letters, digits and hyphens, starts with a letter, and is at most 64 bytes. `--issue` names the
-  issue it works on, such as `linear:ENG-412`. A key that is open takes the new title. A closed one
-  reopens with its steps.
+  issue it works on, such as `linear:ENG-412`. A key this machine knows that is open takes the new
+  title, and one that is closed reopens with its steps. Any other key opens a new runbook. It prints
+  the key before the daemon folds the open, so it cannot say whether the open held: when two `new`
+  pick one key before either folds, the later one is `refused` on the log, its runbook is not
+  opened, and `priory runbook show KEY` shows the first one's title and issue. A run cannot use it:
+  it is a person verb, as `close` is.
 - `priory runbook close [DIR] RUNBOOK [--reason TEXT] [--by NAME]`: closes a runbook that belongs to
   no batch. It leaves [`/api/runbooks`](serve.md#runbooks), and every write to it but `new` is
-  refused. A batch's runbook ends with its batch.
+  refused. A batch's runbook ends with its batch. A run cannot use it: it is a person verb.
 - `priory runbook add [DIR] RUNBOOK --title TEXT [--kind KIND] [--env TAG] [--command TEXT] [--top | --after STEP] [--by NAME]`:
   adds an operational step, last unless `--top` or `--after` says otherwise, and prints its id,
   such as `s3f9a1c`. The id comes from the message's own id, so two adds never share one. `KIND` is `command` (the default), `apply`, `migration`, `flag`, `deploy` or

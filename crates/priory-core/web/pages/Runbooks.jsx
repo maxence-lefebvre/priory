@@ -23,7 +23,7 @@ export const Runbooks = memo(function Runbooks() {
       <div className="jhead"><h1>Runbooks</h1>{runbooks.length ? <span className="meta">{totals(runbooks)}</span> : null}</div>
       <div className="scroll">
         <Status read={read} />
-        {read.data && !runbooks.length ? <p className="empty">No runbooks yet. A batch gets one once it goes: start one with <code>priory batch add</code>, then answer its go ask.</p> : null}
+        {read.data && !runbooks.length ? <p className="empty">No runbooks yet. Start one with <code>priory runbook new --title TEXT</code>. A batch gets its own runbook once it goes.</p> : null}
         {runbooks.length ? (
           <div className="rbtabs" role="tablist" aria-label="Runbooks">
             {runbooks.map((runbook) => {
@@ -70,7 +70,7 @@ const Runbook = memo(function Runbook({ runbook }) {
         <input type="search" value={query} placeholder="Filter by title, task or pull request" autoComplete="off" spellCheck="false" onChange={(event) => setQuery(event.target.value)} />
       </label>
       {steps.length ? <ol className="rbsteps">{steps.map((step) => <Step key={step.position} step={step} />)}</ol>
-        : <p className="empty">{`No step of ${title} holds “${query.trim()}”.`}</p>}
+        : <p className="empty">{runbook.steps.length ? `No step of ${title} holds “${query.trim()}”.` : "No steps yet."}</p>}
     </section>
   );
 });
@@ -89,7 +89,7 @@ const Step = memo(function Step({ step }) {
         ))}</span> : null}
         <span className="rbkeys">{step.entries.map((entry) => (entry.task ? <a key={entry.entry} className="mono" href={`/tasks/${entry.task}`}>{entry.key}</a> : <span key={entry.entry} className="mono">{entry.issue}</span>))}</span>
       </span>
-      <span className="lk">{pulls.length ? `${pulls.length} ${pulls.length === 1 ? "PR" : "PRs"}` : "no PR yet"}</span>
+      {pulls.length || step.kind === "stack" ? <span className="lk">{pulls.length ? `${pulls.length} ${pulls.length === 1 ? "PR" : "PRs"}` : "no PR yet"}</span> : null}
     </li>
   );
 });

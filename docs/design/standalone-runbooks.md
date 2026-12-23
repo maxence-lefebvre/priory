@@ -111,7 +111,7 @@ column, which a later migration may rename.
 
 | Message | Change |
 | ------- | ------ |
-| `priory.runbook.opened` | New. `runbook`, `title` (at most 200 bytes), `issue` (optional), `task` (optional, the agent's task key) and `steps`, each as an add of `priory.runbook.step` carries it. A first step's id is `s`, the message id's last 6 hex digits, then `-` and its 1-based place, such as `s3f9a1c-4`, so the rule for an operational step's id widens to take that suffix. On an open key it changes the title only. On a closed key it reopens the runbook with the steps it had and the new title; both ignore `steps` |
+| `priory.runbook.opened` | New. `runbook`, `title` (at most 200 bytes), `issue` (optional), `task` (optional, the agent's task key) and `steps`, each as an add of `priory.runbook.step` carries it. A first step's id is `s`, the message id's last 6 hex digits, then `-` and its 1-based place, such as `s3f9a1c-4`, so the rule for an operational step's id widens to take that suffix. Without `known`, it opens a new runbook and is refused on a key that exists, so two opens of one new slug never merge. With `known` true, on an open key it changes the title only, and on a closed key it reopens the runbook with the steps it had and the new title; both ignore `steps` |
 | `priory.runbook.closed` | New. `runbook`, and `reason`, optional text |
 | `priory.runbook.step` | Gains the kind `pull_request` and the field `pull_request`, such as `github:acme/shop#301`. Its `title` becomes optional: without one, the page shows the pull request's title |
 | `priory.runbook.done` | Gains `undo`, a boolean: true clears who and when, so a step ticked by mistake can be unticked |
@@ -295,7 +295,10 @@ standalone runbook comes first, then editing.
    with `--title`, `--key` and `--issue`, and `close`. Steps are operational steps only. The page
    shows a standalone runbook read-only, with its tab and header, so it does not break on one. A
    release before schema 217 ignores `opened` and `closed` and refuses the other writes to a
-   standalone runbook; its first start after the upgrade applies them.
+   standalone runbook. Each start of a release with that schema applies the ones above its mark, the
+   last runbook message it folded, so writes a rollback refused apply on the next upgrade too.
+   `priory runbook new` and `close` are person verbs, so a run cannot use them, until slice 7 gives
+   agents their own tool.
 2. Not built. The `pull_request` step kind and its status from `pull_request_at`; the list parser
    behind `new`'s lines and stdin; the page shows the pull request's title, name and status.
 3. Not built. The holder, its watch list entries for open runbooks' pull requests, and their 7 days
