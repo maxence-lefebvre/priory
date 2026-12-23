@@ -118,7 +118,7 @@ fn a_calibrated_decision_scorer_passes_or_fails_a_change_by_its_answer_and_an_un
         sure,
         [
             ["pass", "the decision model answered yes at 0.97"],
-            ["error", "the result names no commit"]
+            ["not applicable", "the result names no commit"]
         ]
     );
     assert_eq!(

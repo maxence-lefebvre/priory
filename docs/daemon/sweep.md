@@ -295,15 +295,23 @@ sweep, so a disk that runs short with nothing waiting for room waits for the nex
 
 ## A clone that fails to fetch
 
-A repository whose remote is gone fails every fetch. On its first failure, the daemon logs
-`fetching <owner>/<name>: <error>` once and records it in `fetches/<owner>/<name>.json` under
-Priory home. The sweep then skips that clone, and keeps its worktrees, until an hour has passed
-since its last try. A fetch that works again removes the record and logs
-`fetching <owner>/<name> works again`.
+A repository whose remote is gone, or that the network cannot reach, fails every fetch. On its
+first failure, the daemon logs `fetching <owner>/<name>: <error>` once and records it in
+`fetches/<owner>/<name>.json` under Priory home. The sweep then skips that clone, and keeps its
+worktrees, until an hour has passed since its last try. A fetch that works again removes the record
+and logs `fetching <owner>/<name> works again`.
 
-While the repository still has worktrees, the desk's banner names it, with git's error and the two
-folders to remove when its remote is gone for good (see [desk.md](desk.md#intake-banner)). A
-repository with no worktree left is not fetched, and the sweep forgets its record.
+Another process can fetch the same clone at the same time, such as a sweep script or an agent in
+one of its worktrees. git then refuses the slower fetch with `cannot lock ref '<ref>': is at <commit>
+but expected <commit>`, though nothing is wrong. When every `error:` line of a failed fetch says
+that, the daemon fetches once more at once. If that fails the same way, the daemon logs it, writes
+no record, and leaves the clone to the next sweep. Its worktrees wait for that sweep too. The
+daemon runs each fetch with `LC_ALL=C`, so git's messages are in English.
+
+While the repository still has worktrees, the desk's banner names it, with git's error (see
+[desk.md](desk.md#intake-banner)). When git says the remote repository is missing, such as
+`repository not found`, the banner also names the two folders to remove if the remote is gone for
+good. A repository with no worktree left is not fetched, and the sweep forgets its record.
 
 ## Sweep scripts and the sweeper
 
