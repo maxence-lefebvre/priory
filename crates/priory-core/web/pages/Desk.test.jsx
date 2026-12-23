@@ -433,3 +433,20 @@ test("Up next counts as a look at the desk on screen in a visible page, and afte
   assert.equal(listeners.size, 0);
   assert.equal(observed, null);
 });
+
+test("a chain of planned holds draws one folded line that counts for nothing, wide and on the phone", (t) => {
+  const held = (task) => ({ kind: "held", id: task, task, key: `ENG-${task}`, step: "implement", what: `held: why, until task ${task - 1} ends`, since: "2026-11-25T08:00:00Z", planned: "ENG-1" });
+  const desk = {
+    ...DESK, items: [...DESK.items, held(2), held(3)],
+    planned: [{ root: "ENG-1", task: 1, line: "2 tasks wait on ENG-1", since: "2026-11-25T08:00:00Z", tasks: [2, 3] }],
+  };
+  const wide = draw(t, DeskList, { desk });
+  assert.match(wide, /<tr class="planned"><td><span class="sti t-hold">.*?planned<\/span><\/td><td class="mono"><a href="\/tasks\/1" title="task 1">ENG-1<\/a><\/td>/);
+  assert.match(wide, /<span>2 tasks wait on ENG-1\. None needs you yet\.<\/span>/);
+  assert.match(wide, /<td class="recw"><span class="task-acts"><button type="button" id="planned-ENG-1" class="btn secondary act" aria-expanded="false">Show 2 tasks<\/button>/);
+  assert.match(wide, /Also waiting<span>1<\/span>/, "the batch alone counts");
+  assert.doesNotMatch(wide, /until task 1 ends/, "the folded held rows stay closed");
+  const phone = draw(t, DeskList, { desk, size: "compact" });
+  assert.match(phone, /<button type="button" class="row one calm planned" aria-expanded="false"><span class="tile hold " role="img" aria-label="planned">.*?<\/span><span>2 tasks wait on ENG-1<\/span><span class="num">2<\/span>/);
+  assert.doesNotMatch(phone, /until task 1 ends/);
+});

@@ -483,3 +483,21 @@ pub(crate) fn closed_unmerged(db: &Connection, task: i64) -> rusqlite::Result<bo
         .flatten();
     Ok(merged == Some(false))
 }
+
+/// Whether a wait of `task` already woke its agent on the close without a merge that still stands
+/// for `resource`. Another gate would fire on that same close again, after every result.
+pub(super) fn told_closed(tx: &Transaction, task: i64, resource: &str) -> rusqlite::Result<bool> {
+    if pull_state(tx, resource)?.as_deref() != Some("closed") {
+        return Ok(false);
+    }
+    tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND resource = ?2
+           AND fired IS NOT NULL AND inbox = (SELECT max(seq) FROM inbox WHERE type = ?3
+             AND outcome IN ('kept', 'ignored', 'woke')
+             AND 'github:' || json_extract(data, '$.repo') || '#'
+               || coalesce(json_extract(data, '$.pull_request'), json_extract(data, '$.issue')) = ?2
+             AND json_extract(data, '$.pull_request') IS NOT NULL))",
+        params![task, resource, CLOSED],
+        |row| row.get(0),
+    )
+}

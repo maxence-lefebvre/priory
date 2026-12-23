@@ -68,6 +68,7 @@ pub mod pending;
 pub mod person_claims;
 mod plan;
 pub mod plan_usage;
+mod planned;
 mod pool_weights;
 pub mod post;
 mod preempt;

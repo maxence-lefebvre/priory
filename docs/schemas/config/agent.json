@@ -151,6 +151,12 @@
         "null"
       ]
     },
+    "freshAfterIdle": {
+      "default": null,
+      "description": "How long a shared session sits idle, from the end of its last run, before the next task\nstarts a new session instead of resuming it. Unset, a shared session is always resumed.",
+      "pattern": "^0*[1-9][0-9]*[smhd]$",
+      "type": "string"
+    },
     "harness": {
       "allOf": [
         {
