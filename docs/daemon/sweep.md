@@ -83,8 +83,9 @@ Only the worktree goes. The sweep deletes no branch other than `priory/<id>`, an
 `priory/<id>` too when the worktree was off it. A review round that reopens the task adds the
 worktree back from `priory/<id>`, so its agent checks the pull request's branch out again.
 
-A retirement and the build-output reclaim still keep a worktree off its branch, as
-`not on branch priory/<id>`.
+A retirement still keeps a worktree off its branch, as `not on branch priory/<id>`. The
+[build-output reclaim](#reclaiming-build-output) takes build output on any branch, since a task that
+works on a stack of pull requests sleeps on one of their branches.
 
 ## Which reason wins
 
@@ -231,8 +232,8 @@ A task is idle when it is `done`, `dropped`, `held` or `asleep`, with no live ru
 grant, so a gated build that outlives its run keeps its output.
 
 [`[repos."owner/name"] build`](../reference/factory.md#repos) names the build folders. A worktree
-keeps all its build output when a retirement check fails, except that untracked files inside the
-build folders do not count. A build folder also stays, alone, when it holds a tracked file, a
+keeps all its build output when a retirement check fails, except that its branch and untracked
+files inside the build folders do not count. A build folder also stays, alone, when it holds a tracked file, a
 mount, or a repository outside a cargo target's `tmp` folder, or sits inside a submodule or nested
 repository. A symlink is never followed.
 

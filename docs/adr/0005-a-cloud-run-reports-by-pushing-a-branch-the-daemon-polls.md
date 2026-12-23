@@ -1,7 +1,8 @@
 # A cloud run reports by pushing a branch the daemon polls
 
 Date: 2026-11-24. Status: accepted, amended by
-[ADR 0006](0006-a-cloud-run-reports-through-the-gateway-and-its-branch-push-carries-its-code.md).
+[ADR 0006](0006-a-cloud-run-reports-through-the-gateway-and-its-branch-push-carries-its-code.md)
+and by its [amendment of 2026-12-23](#amendment-2026-12-23).
 
 ## Context
 
@@ -55,3 +56,14 @@ for a local run.
 - The branch name is the only thing that ties a push to a run. Anyone who can push to the repository
   can push that branch.
 - A session that ignores the branch name looks like a silent session: the deadline ends it.
+
+## Amendment, 2026-12-23
+
+A cloud session gets a branch of its own at start, with a rule to push only there. A named branch
+contradicted that rule, and some sessions stopped to ask instead of working. The rules now name no
+branch. Each commit carries the trailer `Priory-Run: <token>`, and the daemon finds the run's branch
+on `origin` as the `claude/*` branch with a commit since the start that has that trailer. It
+records the name once it took a commit from that branch alone, and branch cleanup deletes only the
+names a run is known to push. The old name
+`claude/priory-<task>-<token>` still ends a run, for sessions started before the change. The trailer
+only picks the branch: anyone who can push to the repository can still push a commit there.

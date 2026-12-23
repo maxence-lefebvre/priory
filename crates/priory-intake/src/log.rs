@@ -10,6 +10,7 @@ pub mod copy;
 #[cfg(feature = "postgres")]
 pub mod postgres;
 pub mod sql;
+mod timed;
 
 /// The environment variable that, set to `1`, tells a Postgres log client its role may not create
 /// tables, such as the intake's role on the diocese.
@@ -165,10 +166,11 @@ pub struct Recent {
 /// names Postgres.
 pub fn open(log: &EventLog) -> Result<Box<dyn Log>> {
     priory_runtime::upgrade::barrier()?;
-    match log.backend {
-        Backend::HerdrBus => Ok(Box::new(Bus::open_default()?)),
-        Backend::Postgres => open_postgres(log),
-    }
+    let opened: Box<dyn Log> = match log.backend {
+        Backend::HerdrBus => Box::new(Bus::open_default()?),
+        Backend::Postgres => open_postgres(log)?,
+    };
+    Ok(Box::new(timed::Timed(opened)))
 }
 
 #[cfg(feature = "postgres")]

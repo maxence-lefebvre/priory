@@ -19,15 +19,15 @@ fn a_cloud_step_starts_one_cloud_session_and_its_pushed_branch_reaches_open_pr()
     assert_eq!(prompts.len(), 1, "{prompts:?}");
     let prompt = &prompts[0];
     assert!(
-        prompt.starts_with("You implement one issue.\n\nImplement the issue.\n\nWhen you are done, commit your work and push it to the branch `claude/priory-1-"),
+        prompt.starts_with("You implement one issue.\n\nImplement the issue.\n\nWhen you are done, commit your work and push it to the `claude/` branch this session was given, and to no other branch."),
         "{prompt}"
     );
+    assert!(!prompt.contains("claude/priory-1-"), "{prompt}");
+    let token = run_token(prompt);
     assert!(
-        prompt.contains("`git push origin HEAD:claude/priory-1-"),
-        "{prompt}"
-    );
-    assert!(
-        prompt.contains("`git commit --trailer 'Priory-Result: pushed'`"),
+        prompt.contains(&format!(
+            "`git commit --trailer 'Priory-Run: {token}' --trailer 'Priory-Result: pushed'`"
+        )),
         "{prompt}"
     );
     assert!(!prompt.contains("result tool"), "{prompt}");
@@ -42,7 +42,9 @@ fn a_cloud_step_starts_one_cloud_session_and_its_pushed_branch_reaches_open_pr()
     assert_eq!(result["summary"], "Add the widget", "{task}");
     assert_eq!(
         result["evidence"],
-        "It draws a box.\nPriory-Result: is the trailer this commit ends with.\n\nPriory-Result: pushed",
+        format!(
+            "It draws a box.\nPriory-Result: is the trailer this commit ends with.\n\nPriory-Run: {token}\nPriory-Result: pushed"
+        ),
         "{task}"
     );
     let worktree = setup.dir.join("home/worktrees/owner/repo/1");
@@ -56,6 +58,8 @@ fn a_cloud_step_starts_one_cloud_session_and_its_pushed_branch_reaches_open_pr()
     let start = String::from_utf8(start.stdout).unwrap().trim().to_owned();
     assert_eq!(task["runs"][0]["thread"], "session_01Fake1", "{task}");
     assert_eq!(task["runs"][0]["cloud_head"], start.as_str(), "{task}");
+    let own = format!("claude/session-{token}");
+    assert_eq!(task["runs"][0]["cloud_branch"], own.as_str(), "{task}");
     assert!(worktree.join("cloud.txt").exists());
     let factory = setup.dir.join("factory");
     let costs = setup.priory(&["costs", factory.to_str().unwrap()]);
@@ -102,7 +106,10 @@ fn a_cloud_step_that_pushes_nothing_by_its_timeout_ends_failed_with_the_session_
     assert_eq!(result["outcome"], "failed", "{task}");
     let summary = result["summary"].as_str().unwrap();
     assert!(
-        summary.starts_with("cloud session session_01Fake1 pushed no branch claude/priory-1-"),
+        summary.starts_with(&format!(
+            "cloud session session_01Fake1 pushed no commit with `Priory-Run: {}`",
+            run_token(&setup.cloud_prompts()[0])
+        )),
         "{summary}"
     );
     assert!(
@@ -200,7 +207,7 @@ fn a_cloud_push_without_the_done_trailer_alone_fails_at_the_timeout_naming_its_c
     let summary = result["summary"].as_str().unwrap();
     assert!(
         summary.starts_with(&format!(
-            "cloud session session_01Fake1 pushed {wip} (\"Start the widget\") to claude/priory-1-"
+            "cloud session session_01Fake1 pushed {wip} (\"Start the widget\") to claude/session-"
         )),
         "{summary}"
     );

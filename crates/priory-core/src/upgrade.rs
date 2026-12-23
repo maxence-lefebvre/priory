@@ -151,9 +151,24 @@ fn outcomes(home: &Path) -> PathBuf {
     journal::dir(home).join("outcomes")
 }
 
+fn outcome_file(home: &Path, op: &str) -> PathBuf {
+    outcomes(home).join(format!("{op}.json"))
+}
+
 impl Outcome {
     pub(crate) fn write(&self, home: &Path) -> Result<(), String> {
-        write_json(&outcomes(home).join(format!("{}.json", self.op)), self)
+        write_json(&outcome_file(home, &self.op), self)
+    }
+
+    /// Drops what an earlier end of `op` left unrecorded, which a rollback by hand of it undoes.
+    pub(crate) fn forget(home: &Path, op: &str) -> Result<(), String> {
+        let path = outcome_file(home, op);
+        match fs::remove_file(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                Err(format!("{}: {error}", path.display()))
+            }
+            _ => Ok(()),
+        }
     }
 
     fn line(&self) -> String {

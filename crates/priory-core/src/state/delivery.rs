@@ -298,8 +298,9 @@ const SETTLE: &str = "1 seconds";
 /// gets none until the grant ends, a run gets none within `SETTLE` of its `SessionStart`, and a task
 /// gets none while a person's picks on its report may still come (`sections::PICKS`).
 pub(crate) fn attempt(db: &mut Connection) -> rusqlite::Result<Option<Attempt>> {
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let next = tx
+    // Read first, so a pass with no prompt to send takes no write lock.
+    read_first(db, |tx| {
+        let next = tx
         .query_row(
             &format!("SELECT outbox.id, runs.id, runs.tmux, runs.session, outbox.text, outbox.compact FROM runs
              JOIN outbox ON outbox.task = runs.task AND outbox.state = 'queued'
@@ -334,27 +335,27 @@ pub(crate) fn attempt(db: &mut Connection) -> rusqlite::Result<Option<Attempt>> 
             },
         )
         .optional()?;
-    let Some((run, attempt)) = next else {
-        return Ok(None);
-    };
-    let outbox = attempt.outbox;
-    tx.execute(
-        &format!(
-            "UPDATE outbox SET state = 'attempted', run = ?2, attempted = {NOW} WHERE id = ?1"
-        ),
-        params![outbox, run],
-    )?;
-    // No UserPromptSubmit may stamp a compaction's turn, so its step timeout starts here.
-    tx.execute(
-        &format!(
-            "UPDATE runs SET idle = 0,
+        let Some((run, attempt)) = next else {
+            return Ok(None);
+        };
+        let outbox = attempt.outbox;
+        tx.execute(
+            &format!(
+                "UPDATE outbox SET state = 'attempted', run = ?2, attempted = {NOW} WHERE id = ?1"
+            ),
+            params![outbox, run],
+        )?;
+        // No UserPromptSubmit may stamp a compaction's turn, so its step timeout starts here.
+        tx.execute(
+            &format!(
+                "UPDATE runs SET idle = 0,
              turn = CASE WHEN (SELECT compact FROM outbox WHERE id = ?2) THEN {NOW} ELSE turn END
              WHERE id = ?1"
-        ),
-        [run, outbox],
-    )?;
-    tx.commit()?;
-    Ok(Some(attempt))
+            ),
+            [run, outbox],
+        )?;
+        Ok(Some(attempt))
+    })
 }
 
 /// Where a pasted prompt stands while the daemon waits for its `UserPromptSubmit`.

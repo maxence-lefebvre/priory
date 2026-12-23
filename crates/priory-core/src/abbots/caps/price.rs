@@ -25,17 +25,24 @@ pub(super) fn sample(
         .collect();
     for status in plan_usage::statuses(&caps, home, now, &TimeZone::system()) {
         if let Ok((at, reading)) = status.reading {
-            db.execute(
-                "INSERT INTO usage_samples (at, used, resets_at) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (at) DO NOTHING",
-                params![stamp(at), reading.used, reading.resets_at.map(stamp)],
+            let at = stamp(at);
+            // Read first, so a reading kept already takes no write lock.
+            let kept: bool = db.query_row(
+                "SELECT EXISTS (SELECT 1 FROM usage_samples WHERE at = ?1)",
+                [&at],
+                |row| row.get(0),
             )?;
+            if !kept {
+                db.execute(
+                    "INSERT INTO usage_samples (at, used, resets_at) VALUES (?1, ?2, ?3)
+                     ON CONFLICT (at) DO NOTHING",
+                    params![at, reading.used, reading.resets_at.map(stamp)],
+                )?;
+            }
         }
     }
-    db.execute(
-        "DELETE FROM usage_samples WHERE at < ?1",
-        [stamp(now - WEEK - SignedDuration::from_hours(24))],
-    )?;
+    let old = stamp(now - WEEK - SignedDuration::from_hours(24));
+    crate::state::delete_any(db, "usage_samples WHERE at < ?1", &[&old])?;
     price(db, book)
 }
 
@@ -45,7 +52,7 @@ fn price(db: &Connection, book: &Book) -> rusqlite::Result<()> {
     let newest: Option<String> =
         db.query_row("SELECT max(at) FROM usage_samples", [], |row| row.get(0))?;
     let Some(newest) = newest else {
-        db.execute("DELETE FROM abbot_rate", [])?;
+        crate::state::delete_any(db, "abbot_rate", &[])?;
         return Ok(());
     };
     let priced: bool = db.query_row(

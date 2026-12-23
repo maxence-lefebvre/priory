@@ -45,14 +45,20 @@ pub(crate) fn make(
 
 /// Revokes each grant whose run ended: by its result, a failure, a cancel, a move or a give.
 pub(crate) fn revoke_ended(db: &mut Connection) -> Result<(), Error> {
-    let tx = db.transaction()?;
-    let ended: Vec<String> = tx
-        .prepare(
+    let ended = |db: &Connection| -> rusqlite::Result<Vec<String>> {
+        db.prepare(
             "SELECT grant_id FROM run_grants JOIN runs ON runs.id = run_grants.run
              WHERE NOT run_grants.revoked AND runs.ended IS NOT NULL",
         )?
         .query_map([], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect()
+    };
+    // Read first, so a pass with no grant to revoke takes no write lock.
+    if ended(db)?.is_empty() {
+        return Ok(());
+    }
+    let tx = db.transaction()?;
+    let ended = ended(&tx)?;
     for id in ended {
         let message = Message::new(REVOKED, json!({ "grant": id }))
             .subject(&id)

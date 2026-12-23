@@ -775,8 +775,9 @@ fn a_push_that_moves_between_two_polls_is_taken_where_it_settles() {
     std::thread::sleep(Duration::from_secs(4));
     let runs = setup.rows("runs");
     assert_eq!(runs[0][7], "-", "{runs:?}");
-    let work = setup.dir.join("session-0");
+    let work = setup.dir.join("session-push");
     let branch = pushed_branch(&setup.cloud_prompts()[0]);
+    let run = format!("Priory-Run: {}", run_token(&setup.cloud_prompts()[0]));
     for args in [
         &[
             "-c",
@@ -788,6 +789,8 @@ fn a_push_that_moves_between_two_polls_is_taken_where_it_settles() {
             "--amend",
             "-m",
             "Add the whole widget",
+            "--trailer",
+            &run,
             "--trailer",
             "Priory-Result: pushed",
         ][..],

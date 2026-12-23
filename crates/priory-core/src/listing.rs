@@ -9,12 +9,14 @@ use priory_factory::lanes::Lane;
 use priory_factory::skills::Known;
 use priory_intake::intake::{CHECKED, schedule};
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, OptionalExtension, Params, params};
+use rusqlite::{Connection, OptionalExtension, Params, TransactionBehavior, params};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
 
 mod last_firing;
+#[cfg(test)]
+mod snapshot_tests;
 
 /// An ask's id in every listing, on the desk, in `/api/asks` and on its web view page: its name
 /// when it has one, as an outside ask or a daemon's ask does, else its row.
@@ -82,7 +84,7 @@ fn risk_estimates(db: &Connection, asks: &mut [Value]) {
         return;
     }
     let risk = priory_intake::intake::now()
-        .and_then(|now| crate::risk::recent(db, &crate::risk::Gates::default(), now))
+        .and_then(|now| crate::risk::kept(db, now))
         .ok();
     for (ask, lets) in asks.iter_mut().zip(wanted) {
         if let Some((workflow, step)) = lets {
@@ -473,9 +475,13 @@ pub fn revised(
     name: &str,
     read: impl FnOnce(&Connection) -> rusqlite::Result<Option<Value>>,
 ) -> rusqlite::Result<Option<Value>> {
-    let _snapshot = db.unchecked_transaction()?;
+    // Deferred, so a listing never holds the write lock that the daemon's pass waits for.
+    let _snapshot = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Deferred)?;
+    let changes = db.total_changes();
     let revision = state::revision(db)?;
-    Ok(read(db)?.map(|value| match value {
+    let read = read(db)?;
+    debug_assert_eq!(db.total_changes(), changes, "a listing of {name} wrote");
+    Ok(read.map(|value| match value {
         Value::Object(mut object) if !object.contains_key("revision") => {
             object.insert("revision".to_owned(), revision.into());
             Value::Object(object)
@@ -2218,7 +2224,9 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
         (
             "runs",
             "SELECT id, step, agent, tmux, coalesce(thread, session) AS session, thread,
-               (SELECT head FROM cloud_heads WHERE run = runs.id) AS cloud_head, started, ended,
+               (SELECT head FROM cloud_heads WHERE run = runs.id) AS cloud_head,
+               (SELECT branch FROM cloud_pushed_branches WHERE run = runs.id) AS cloud_branch,
+               started, ended,
                ended_as AS end, (SELECT outcome FROM results WHERE results.run = runs.id) AS outcome,
                (SELECT json_extract(event, '$.data.model') FROM trace
                 WHERE type = 'factory.step.ended'
@@ -2650,7 +2658,8 @@ pub(crate) fn rows(db: &Connection, query: &str, params: impl Params) -> rusqlit
     Ok(Value::Array(rows))
 }
 
-/// Prints `columns` of each row tab-separated after a header: `-` for null and `\n` for a newline.
+/// Prints `columns` of each row tab-separated after a header: `-` for null, and each cell as
+/// [`shown`] writes it.
 pub fn print(columns: &[&str], rows: &Value) {
     state::emit(&columns.join("\t"));
     for row in rows.as_array().into_iter().flatten() {
@@ -2658,17 +2667,77 @@ pub fn print(columns: &[&str], rows: &Value) {
             .iter()
             .map(|column| match &row[*column] {
                 Value::Null => "-".to_owned(),
-                Value::String(text) => text.replace('\n', "\\n"),
-                value => value.to_string(),
+                value => shown(value),
             })
             .collect();
         state::emit(&cells.join("\t"));
     }
 }
 
+/// `value` as a person reads it in a terminal: a string's text, any other value's JSON, each
+/// through [`visible`].
+pub fn shown(value: &Value) -> String {
+    match value {
+        Value::String(text) => visible(text).into_owned(),
+        value => visible(&value.to_string()).into_owned(),
+    }
+}
+
+/// `text` with every character a terminal would act on written out: `\n` and `\t`, and `\u{1b}`
+/// for the other C0 and C1 controls, DEL and the bidirectional controls, so stored text cannot
+/// recolor, retitle or reorder what a person reads.
+pub fn visible(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains(control) {
+        return text.into();
+    }
+    let mut written = String::with_capacity(text.len() + 8);
+    for c in text.chars() {
+        match c {
+            '\n' => written.push_str("\\n"),
+            '\t' => written.push_str("\\t"),
+            c if control(c) => written.push_str(&format!("\\u{{{:x}}}", u32::from(c))),
+            c => written.push(c),
+        }
+    }
+    written.into()
+}
+
+/// Whether a terminal acts on `c`: a C0 or C1 control, DEL, or a bidirectional control.
+fn control(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visible_writes_out_every_character_a_terminal_acts_on_and_borrows_plain_text() {
+        assert!(matches!(
+            visible("Plain, café"),
+            std::borrow::Cow::Borrowed("Plain, café")
+        ));
+        assert_eq!(visible("a\nb\tc"), "a\\nb\\tc");
+        assert_eq!(
+            visible("\x1b[31m \x07\r\x7f \u{9b}2J \u{202e}\u{2066}\u{200f}\u{61c}"),
+            r"\u{1b}[31m \u{7}\u{d}\u{7f} \u{9b}2J \u{202e}\u{2066}\u{200f}\u{61c}"
+        );
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn visible_leaves_no_control_or_bidirectional_character(
+            chars in proptest::collection::vec(proptest::char::any(), 0..40),
+        ) {
+            let text: String = chars.into_iter().collect();
+            let written = visible(&text);
+            proptest::prop_assert!(
+                !written.contains(control),
+                "{written:?}"
+            );
+        }
+    }
 
     #[test]
     fn runs_show_what_they_used_and_a_task_its_total_with_null_for_unmeasured() {
