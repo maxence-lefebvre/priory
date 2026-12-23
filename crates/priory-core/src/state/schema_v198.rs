@@ -275,3 +275,10 @@ CREATE INDEX IF NOT EXISTS inbox_offered ON inbox (outcome, seq)
   WHERE outcome = 'elsewhere' OR outcome = 'skipped';
 PRAGMA user_version = 213;
 ";
+
+// The inbox messages of a queued prompt, which a merge of queued prompts moves and the outbox's
+// foreign key checks on each delete.
+pub(super) const SCHEMA_214: &str =
+    "CREATE INDEX IF NOT EXISTS inbox_by_outbox ON inbox (outbox) WHERE outbox IS NOT NULL;
+PRAGMA user_version = 214;
+";

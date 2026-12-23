@@ -220,6 +220,7 @@ mod tests {
         let mut lines = Lines {
             socket: &socket,
             waiting: VecDeque::new(),
+            again: None,
         };
         let mut passes = 0;
 

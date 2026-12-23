@@ -414,3 +414,32 @@ fn a_file_at_211_upgrades_to_212_with_the_runners_features_and_wants() {
         .unwrap();
     assert_eq!(leases, 1);
 }
+
+#[test]
+fn a_file_at_213_upgrades_to_214_and_moving_a_prompts_messages_reads_no_whole_inbox() {
+    let mut db = at(213);
+
+    apply(&mut db, false).unwrap();
+    db.pragma_update(None, "foreign_keys", true).unwrap();
+
+    let plan = |sql: &str| -> String {
+        db.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .query_map([1, 2], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+            .join("; ")
+    };
+    let moved = plan("UPDATE inbox SET outbox = ?1 WHERE outbox = ?2");
+    let deleted = plan("DELETE FROM outbox WHERE id = ?1 AND ?2 = ?2");
+    assert_eq!(
+        moved,
+        "SEARCH inbox USING COVERING INDEX inbox_by_outbox (outbox=?)"
+    );
+    assert_eq!(
+        deleted,
+        "SEARCH outbox USING INTEGER PRIMARY KEY (rowid=?); \
+         SEARCH inbox USING COVERING INDEX inbox_by_outbox (outbox=?)"
+    );
+}

@@ -336,7 +336,7 @@ pub(crate) fn first_prompt(
 /// The task's brief beside a step's entry prompt: its plan's goal and testing, as the entry prompt
 /// carries the brief and verification, else its source event as its first prompt carried it.
 pub(crate) fn brief(db: &mut Connection, task: i64) -> rusqlite::Result<Option<String>> {
-    let tx = db.transaction()?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Deferred)?;
     if crate::tools::plan_text(&tx, task)?.is_some() {
         return crate::tools::plan_context(&tx, task);
     }

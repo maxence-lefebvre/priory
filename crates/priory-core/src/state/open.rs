@@ -1,4 +1,6 @@
 use super::*;
+use priory_runtime::ticks::Wait;
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
 
 pub(super) const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 
@@ -202,12 +204,47 @@ pub(super) fn schema(db: &Connection) -> rusqlite::Result<Schema> {
     )
 }
 
+/// How long a statement waits for another connection's lock before it fails.
+const BUSY: Duration = Duration::from_secs(5);
+
+/// Gives `db` SQLite's own busy timeout of `BUSY`, and has the loop's tick count its waits for a
+/// lock and its time in COMMIT.
+fn timed(db: &Connection) -> rusqlite::Result<()> {
+    db.busy_handler(Some(busy))?;
+    db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE, Some(profiled));
+    Ok(())
+}
+
+/// The sleeps of SQLite's `sqliteDefaultBusyCallback` until `BUSY` has passed.
+fn busy(count: i32) -> bool {
+    const DELAYS: [u64; 12] = [1, 2, 5, 10, 15, 20, 25, 25, 25, 50, 50, 100];
+    let count = usize::try_from(count).unwrap_or_default();
+    let slept: u64 =
+        DELAYS.iter().take(count).sum::<u64>() + 100 * count.saturating_sub(DELAYS.len()) as u64;
+    let left = (BUSY.as_millis() as u64).saturating_sub(slept);
+    if left == 0 {
+        return false;
+    }
+    let delay = Duration::from_millis(DELAYS.get(count).copied().unwrap_or(100).min(left));
+    std::thread::sleep(delay);
+    priory_runtime::ticks::waited(Wait::Lock, delay);
+    true
+}
+
+fn profiled(event: TraceEvent<'_>) {
+    if let TraceEvent::Profile(statement, took) = event
+        && statement.sql().starts_with("COMMIT")
+    {
+        priory_runtime::ticks::waited(Wait::Commit, took);
+    }
+}
+
 /// Opens the file `path` in WAL mode, with foreign keys off and immediate transactions, whatever
 /// its schema.
 fn connect(path: &std::path::Path) -> Result<Connection, String> {
     let at = |error: rusqlite::Error| format!("{}: {error}", path.display());
     let mut db = Connection::open(path).map_err(at)?;
-    db.busy_timeout(Duration::from_secs(5)).map_err(at)?;
+    timed(&db).map_err(at)?;
     // A deferred transaction that reads, then writes, fails at once when another writer went first.
     db.set_transaction_behavior(TransactionBehavior::Immediate);
     // Setting the mode takes a lock that a crashed daemon's WAL recovery can hold past the timeout.
@@ -340,7 +377,7 @@ pub fn read_only() -> Result<Connection, String> {
     let at = |error: rusqlite::Error| format!("{}: {error}", path.display());
     let db = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(at)?;
-    db.busy_timeout(Duration::from_secs(5)).map_err(at)?;
+    timed(&db).map_err(at)?;
     let found = schema(&db).map_err(at)?;
     if found.version > VERSION && !found.opens(VERSION) {
         return Err(format!(

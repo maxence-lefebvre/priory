@@ -319,19 +319,34 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     let mut lines = Lines {
         socket: &listening.lines,
         waiting: VecDeque::new(),
+        again: None,
     };
     let mut adds = Adds::default();
+    let mut locked = Locked::default();
     loop {
         if runtime::stopping() {
             let trace = live.trace(&trace);
             adds.stop(&mut db, &trace, counting.get(&home))?;
+            if let Some((line, _)) = lines.again.take() {
+                lines.waiting.push_front(line);
+            }
             let waiting = std::mem::take(&mut lines.waiting);
             let mut answer = |line: Line| match holds_lines {
                 true => not_applied(line),
                 false => {
                     let counter = counting.get(&home);
                     let kit = kit.current();
-                    apply(&mut db, line, &trace, counter, kit, &searching, &mut adds)
+                    let mut unapplied = VecDeque::new();
+                    apply(
+                        &mut db,
+                        line,
+                        &trace,
+                        counter,
+                        kit,
+                        &searching,
+                        &mut adds,
+                        &mut unapplied,
+                    )
                 }
             };
             for line in waiting {
@@ -383,15 +398,21 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         });
         // What a runner says follows from the whole log, so it says nothing before it read it.
         let behind = matches!(drained, Some(Ok(false)));
-        crate::journals::prune(&db)?;
+        pass!(locked, crate::journals::prune(&db));
         holds_lines = behind && trace.runner.is_some();
         if let Some(me) = &trace.runner
             && !behind
         {
-            runners::tick(&mut db, me, factory, intake::now()?, &mut alive)?;
+            pass!(
+                locked,
+                runners::tick(&mut db, me, factory, intake::now()?, &mut alive)
+            );
         }
         if let Some(poster) = poster.as_deref().filter(|_| !behind) {
-            crate::watches::post(&mut db, poster, intake::now()?, &mut posted)?;
+            pass!(
+                locked,
+                crate::watches::post(&mut db, poster, intake::now()?, &mut posted)
+            );
         }
         if let Some(drained) = drained {
             let tried = drained.and_then(|caught_up| match caught_up {
@@ -401,7 +422,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             metered(&*bus, tried.as_ref().copied());
             let reached = tried.is_ok();
             catching_up = tried.is_err() || (catching_up && behind);
-            link.tried(&db, tried)?;
+            pass!(locked, link.tried(&db, tried));
             // A pick's request that a lost log refused goes out once the log answers again.
             if reached && redispatch.is_none_or(|after| Instant::now() >= after) {
                 let failed = sections::dispatch(&db, factory, None)?;
@@ -421,18 +442,22 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         }
         ticks::phase("signals");
         adds.finish(&mut db, &trace, counting.get(&home))?;
-        lines.people(&mut db, &trace)?;
+        pass!(locked, lines.people(&mut db, &trace));
         while let Some(line) = lines.waiting.pop_front() {
-            apply(
-                &mut db,
-                line,
-                &trace,
-                counting.get(&home),
-                kit.current(),
-                &searching,
-                &mut adds,
-            )?;
-            lines.people(&mut db, &trace)?;
+            pass!(
+                locked,
+                apply(
+                    &mut db,
+                    line,
+                    &trace,
+                    counting.get(&home),
+                    kit.current(),
+                    &searching,
+                    &mut adds,
+                    &mut lines.waiting,
+                )
+            );
+            pass!(locked, lines.people(&mut db, &trace));
         }
         if behind && catching_up {
             ticks::record(tick.elapsed());
@@ -446,8 +471,11 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         ticks::phase("commands");
         // After the socket's lines, so an answer a person sent before this tick comes first.
         let head = |worktree: &Path, branch: &str| runtime::kept_head(&home, worktree, branch);
-        crate::autopilot::tick(&mut db, &trace, &head)?;
-        start_answers(&mut db, &trace, &home, &mut commands)?;
+        // A lock ends the pass, for the next to try again, only at a step that keeps no work in
+        // memory and does nothing outside the state file before its write; any other step ends
+        // the daemon, and its start recovers.
+        pass!(locked, crate::autopilot::tick(&mut db, &trace, &head));
+        pass!(locked, start_answers(&mut db, &trace, &home, &mut commands));
         run_commands(&mut db, &trace, &home, &mut commands)?;
         // A teardown that ended lets the sweep remove its worktree now, not a sweep later.
         if crate::recipe::tick(&mut db, &trace, &home, &mut recipes)? {
@@ -456,19 +484,19 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if runtime::stopping() {
             continue;
         }
-        lines.people(&mut db, &trace)?;
+        pass!(locked, lines.people(&mut db, &trace));
         ticks::phase("evidence");
         crate::evidence::tick(&mut db, factory, &home, &mut records)?;
         if runtime::stopping() {
             continue;
         }
         ticks::phase("kit");
-        kit.tick(&db)?;
+        pass!(locked, kit.tick(&db));
         let fetched = kit.current();
         if runtime::stopping() {
             continue;
         }
-        lines.people(&mut db, &trace)?;
+        pass!(locked, lines.people(&mut db, &trace));
         ticks::phase("runs");
         tend(
             &mut db,
@@ -492,45 +520,54 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         for tmux in tools::over_budget_in_turn(&mut db, &trace, &mut peeked, &watched)? {
             runtime::kill(&tmux);
         }
-        for tmux in tools::heard_all(&mut db, &trace)? {
+        for tmux in pass!(locked, tools::heard_all(&mut db, &trace)) {
             runtime::kill(&tmux);
         }
         if runtime::stopping() {
             continue;
         }
-        lines.people(&mut db, &trace)?;
+        pass!(locked, lines.people(&mut db, &trace));
         ticks::phase("background work");
         compact_idle(&db, &trace, &home, &scope, fetched)?;
-        crate::gauge::time_out(&mut db, &trace)?;
+        pass!(locked, crate::gauge::time_out(&mut db, &trace));
         handle_stalls(&mut db, &trace, &home, &mut stalls)?;
         let counter = counting.get(&home);
         summarize(&mut db, &trace, &summaries, &mut summarizing, counter)?;
         if let Some(export) = &mut export {
             send_spans(&db, &trace, &home, export)?;
         }
-        lines.people(&mut db, &trace)?;
+        pass!(locked, lines.people(&mut db, &trace));
         deliver::tick(&db, factory, &home, &mut deliveries)?;
         crate::attach::tick(&mut db, &trace, &mut attaching)?;
-        stall::alarm(&db, stall::clock())?;
-        crate::jam::alarm(
-            &db,
-            trace.runner.as_deref(),
-            factory.jam_after(),
-            stall::clock(),
-        )?;
+        pass!(locked, stall::alarm(&db, stall::clock()));
+        pass!(
+            locked,
+            crate::jam::alarm(
+                &db,
+                trace.runner.as_deref(),
+                factory.jam_after(),
+                stall::clock(),
+            )
+        );
         if trace.runner.is_none() {
-            crate::jam::forget_gone(&db, factory, stall::clock())?;
+            pass!(
+                locked,
+                crate::jam::forget_gone(&db, factory, stall::clock())
+            );
         }
-        crate::review::record(&db, factory, stall::clock())?;
+        pass!(locked, crate::review::record(&db, factory, stall::clock()));
         let again = crate::repeat::tick(&db, factory.desk_repeat(), stall::clock())?;
         push::tick(&db, &home, &mut pushing)?;
         if let Some(desktop) = &mut desktop {
             notify::tick(&db, desktop, &again)?;
         }
-        lines.people(&mut db, &trace)?;
-        snooze::tick(&mut db, &trace)?;
-        state::age_queue(&db, &mut aged)?;
-        reoffer_skipped(&mut db, &trace, counting.get(&home))?;
+        pass!(locked, lines.people(&mut db, &trace));
+        pass!(locked, snooze::tick(&mut db, &trace));
+        pass!(locked, state::age_queue(&db, &mut aged));
+        pass!(
+            locked,
+            reoffer_skipped(&mut db, &trace, counting.get(&home))
+        );
         read_states(&mut db, &mut reads, &trace)?;
         // The rest of the log may hold an outcome already, as it does on a replay.
         if !behind {
@@ -541,7 +578,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         for tmux in crate::gates::tick(&mut db, &trace, &home, &mut grading, &head)? {
             runtime::kill(&tmux);
         }
-        lines.people(&mut db, &trace)?;
+        pass!(locked, lines.people(&mut db, &trace));
         if sweep_scripts(&db, factory, &home, &mut scripts)? {
             swept = None;
         }
@@ -549,28 +586,40 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if let (Some(_), Some(workflow)) = (&sweep.agent, factory.workflows.get(factory::SWEEP)) {
             let after = sweep.after.unwrap_or(AFTER);
             let band = factory.bands().first().copied();
-            stall::call_sweeper(&mut db, after, band, &workflow.value.start, &home)?;
+            pass!(
+                locked,
+                stall::call_sweeper(&mut db, after, band, &workflow.value.start, &home)
+            );
         }
         if let (Some(_), Some(workflow)) =
             (factory.jam_agent(), factory.workflows.get(factory::JAM))
         {
             let band = factory.bands().first().copied();
-            crate::jam::call_agent(
-                &mut db,
-                trace.runner.as_deref(),
-                band,
-                &workflow.value.start,
-                stall::clock(),
-            )?;
+            pass!(
+                locked,
+                crate::jam::call_agent(
+                    &mut db,
+                    trace.runner.as_deref(),
+                    band,
+                    &workflow.value.start,
+                    stall::clock(),
+                )
+            );
         }
         if held.is_none_or(|at| at.elapsed() >= HELD) {
             held = Some(Instant::now());
-            crate::held::tick(&mut db, &trace, intake::now()?)?;
-            crate::report::attention::notice(&db, factory, &intake::now()?.to_string())?;
+            pass!(locked, crate::held::tick(&mut db, &trace, intake::now()?));
+            pass!(
+                locked,
+                crate::report::attention::notice(&db, factory, &intake::now()?.to_string())
+            );
         }
         if forgot.elapsed() >= FORGET {
             forgot = Instant::now();
-            calls::forget_unspooled(&db, &runtime::spooled(&home))?;
+            pass!(
+                locked,
+                calls::forget_unspooled(&db, &runtime::spooled(&home))
+            );
         }
         if beats.is_none_or(|at| at.elapsed() >= BEATS_PRUNED) {
             beats = Some(Instant::now());
@@ -582,7 +631,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if runtime::stopping() {
             continue;
         }
-        lines.people(&mut db, &trace)?;
+        pass!(locked, lines.people(&mut db, &trace));
         ticks::phase("sweep");
         let due = swept.is_none_or(|at| at.elapsed() >= every) || sweeping.asked();
         if due && sweeping.start(&db, factory, &home)? {
@@ -601,7 +650,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if runtime::stopping() {
             continue;
         }
-        lines.people(&mut db, &trace)?;
+        pass!(locked, lines.people(&mut db, &trace));
         ticks::phase("reclaim");
         let under = || {
             room::measure(&home)
@@ -615,7 +664,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if runtime::stopping() {
             continue;
         }
-        lines.people(&mut db, &trace)?;
+        pass!(locked, lines.people(&mut db, &trace));
         ticks::phase("upgrade");
         let working = !(commands.is_empty()
             && recipes.is_empty()
@@ -625,6 +674,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             && deliveries.is_empty()
             && !crate::cloud::polling());
         upgrader.tick(&mut db, &trace, &home, working);
+        locked.passed();
         ticks::record(tick.elapsed());
         crate::watchdog::ended(&home);
         // A pasted prompt's Enter is due before the next whole tick.
@@ -648,9 +698,10 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                     kit.current(),
                     &searching,
                     &mut adds,
+                    &mut lines.waiting,
                 );
                 crate::watchdog::ended(&home);
-                applied?;
+                pass!(locked, applied);
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Err("the signal socket closed".into()),

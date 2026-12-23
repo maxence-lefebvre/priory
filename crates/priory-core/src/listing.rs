@@ -9,12 +9,14 @@ use priory_factory::lanes::Lane;
 use priory_factory::skills::Known;
 use priory_intake::intake::{CHECKED, schedule};
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, OptionalExtension, Params, params};
+use rusqlite::{Connection, OptionalExtension, Params, TransactionBehavior, params};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
 
 mod last_firing;
+#[cfg(test)]
+mod snapshot_tests;
 
 /// An ask's id in every listing, on the desk, in `/api/asks` and on its web view page: its name
 /// when it has one, as an outside ask or a daemon's ask does, else its row.
@@ -82,7 +84,7 @@ fn risk_estimates(db: &Connection, asks: &mut [Value]) {
         return;
     }
     let risk = priory_intake::intake::now()
-        .and_then(|now| crate::risk::recent(db, &crate::risk::Gates::default(), now))
+        .and_then(|now| crate::risk::kept(db, now))
         .ok();
     for (ask, lets) in asks.iter_mut().zip(wanted) {
         if let Some((workflow, step)) = lets {
@@ -473,9 +475,13 @@ pub fn revised(
     name: &str,
     read: impl FnOnce(&Connection) -> rusqlite::Result<Option<Value>>,
 ) -> rusqlite::Result<Option<Value>> {
-    let _snapshot = db.unchecked_transaction()?;
+    // Deferred, so a listing never holds the write lock that the daemon's pass waits for.
+    let _snapshot = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Deferred)?;
+    let changes = db.total_changes();
     let revision = state::revision(db)?;
-    Ok(read(db)?.map(|value| match value {
+    let read = read(db)?;
+    debug_assert_eq!(db.total_changes(), changes, "a listing of {name} wrote");
+    Ok(read.map(|value| match value {
         Value::Object(mut object) if !object.contains_key("revision") => {
             object.insert("revision".to_owned(), revision.into());
             Value::Object(object)

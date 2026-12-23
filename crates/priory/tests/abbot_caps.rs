@@ -242,19 +242,6 @@ impl Setup {
         daemon.try_wait().unwrap().is_none()
     }
 
-    /// The daemon's exit status, once it ends on its own within 30 seconds.
-    fn ended(&mut self) -> std::process::ExitStatus {
-        let daemon = self.daemon.as_mut().expect("a daemon was started");
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            if let Some(status) = daemon.try_wait().unwrap() {
-                return status;
-            }
-            assert!(Instant::now() < deadline, "the daemon kept running");
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-
     fn log(&self) -> String {
         fs::read_to_string(self.dir.join("daemon.log")).unwrap()
     }
@@ -675,23 +662,48 @@ fn a_write_held_within_the_busy_timeout_delays_the_daemon_and_an_answer_and_lose
 }
 
 #[test]
-fn a_write_held_past_the_busy_timeout_ends_the_daemon_and_a_restart_applies_the_answer() {
+fn a_write_held_past_the_busy_timeout_keeps_the_daemon_up_and_it_applies_the_answer_once() {
     let mut setup = burst("held-past-timeout");
     let asks = setup.asks();
+    let said = |log: &str| {
+        log.matches("held the state file past the busy timeout")
+            .count()
+    };
 
-    // Held until the daemon ends, since its next write may begin late in a fixed hold and outlast it.
     let held = setup.db();
     held.execute_batch("BEGIN IMMEDIATE").unwrap();
     queue(&held, 10, false, "queued");
-
-    let status = setup.ended();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while said(&setup.log()) == 0 {
+        assert!(setup.running(), "{}", setup.log());
+        assert!(Instant::now() < deadline, "{}", setup.log());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Past a second busy timeout, so a second pass meets the lock too.
+    std::thread::sleep(Duration::from_secs(6));
     held.execute_batch("COMMIT").unwrap();
-    let log = setup.log();
-    assert!(!status.success(), "{log}");
-    assert!(log.contains("database is locked"), "{log}");
-    // As the daemon's service manager does, so the start's recovery runs.
-    setup.start(NOW);
     setup.answer(asks[0].0, "resume");
+
     setup.until(10, released);
+    setup.until(3, released);
+    let log = setup.log();
+    assert!(setup.running(), "{log}");
     assert!(setup.asks().is_empty());
+    assert_eq!(said(&log), 1, "{log}");
+    assert!(log.contains("the state file is free again"), "{log}");
+    let replies: Vec<Option<String>> = setup
+        .db()
+        .prepare("SELECT reply FROM replies")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(replies.len(), 1, "one call took the answer: {replies:?}");
+    assert!(
+        replies[0]
+            .as_deref()
+            .is_some_and(|reply| reply.contains("Ok")),
+        "{replies:?}"
+    );
 }

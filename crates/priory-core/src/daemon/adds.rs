@@ -487,7 +487,7 @@ fn reply_to(
         Err(error) if !log::unreachable(&*error) => return Err(error),
         _ => {}
     }
-    let tx = db.transaction()?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)?;
     let id = state::owner(&tx, std::slice::from_ref(&key))?.map(|task| task.id);
     drop(tx);
     let mut reply = serde_json::json!({ "key": key, "id": id });

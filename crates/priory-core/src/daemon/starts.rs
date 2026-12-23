@@ -392,7 +392,7 @@ pub(super) fn start(
     };
     let instructions = match detached {
         true => {
-            let tx = db.transaction()?;
+            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)?;
             Some(tools::entry_prompt(&tx, admission.task, step)?)
         }
         false => None,
