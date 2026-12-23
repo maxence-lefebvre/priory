@@ -297,13 +297,16 @@ fn fresh_after_idle_never_counts_a_live_run_as_idle() {
 }
 
 #[test]
-fn fresh_after_idle_lets_a_task_that_wakes_past_it_resume_its_own_session() {
+fn fresh_after_idle_lets_a_task_that_wakes_past_it_resume_its_own_session_while_others_join_the_new_one()
+ {
     let mut setup = fresh_after_idle("fresh-after-idle-wake");
-    setup.calls(&[ask(), result("passed")]);
+    setup.calls(&[ask(), result("passed"), result("passed"), result("passed")]);
     setup.publish(&requested(42));
     setup.start();
     setup.until("runs", |rows| with(rows, 7, "asleep") == 1);
     setup.ended_ago(11);
+    setup.publish(&requested(43));
+    setup.until("runs", |rows| with(rows, 7, "done") == 1);
 
     let deadline = Instant::now() + Duration::from_secs(60);
     while !setup
@@ -317,9 +320,17 @@ fn fresh_after_idle_lets_a_task_that_wakes_past_it_resume_its_own_session() {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+    setup.until("runs", |rows| with(rows, 7, "done") == 2);
+    setup.publish(&requested(44));
 
-    let runs = setup.until("runs", |rows| with(rows, 7, "done") == 1);
-    assert_eq!(runs[1][4], runs[0][4], "{runs:?}");
+    let runs = setup.until("runs", |rows| with(rows, 7, "done") == 3);
+    let (s1, s2) = (&runs[0][4], &runs[1][4]);
+    assert_ne!(s1, s2, "task 2 starts a new session: {runs:?}");
+    assert_eq!(&runs[2][4], s1, "task 1 wakes in its own session: {runs:?}");
+    assert_eq!(
+        &runs[3][4], s2,
+        "task 3 joins the newer shared session: {runs:?}"
+    );
 }
 
 #[test]
