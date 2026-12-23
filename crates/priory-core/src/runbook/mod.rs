@@ -207,10 +207,11 @@ fn ordered(db: &Connection, key: &str, stacks: Vec<Value>) -> rusqlite::Result<V
             .collect();
         let open =
             !["merged", "closed", "done"].contains(&step["status"].as_str().unwrap_or_default());
-        if step["pull_request"].is_string() && open {
-            if let Some(held) = waits.iter().find(|gate| gate["met"] == false) {
-                step["status"] = json!(format!("waits on step {}", held["after_position"]));
-            }
+        if step["pull_request"].is_string()
+            && open
+            && let Some(held) = waits.iter().find(|gate| gate["met"] == false)
+        {
+            step["status"] = json!(format!("waits on step {}", held["after_position"]));
         }
         step["position"] = json!(at + 1);
         step["gates"] = json!(waits);
