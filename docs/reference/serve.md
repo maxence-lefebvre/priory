@@ -896,7 +896,7 @@ steps, gates, notes and order come from the [`priory.runbook.*` messages](events
 | `batch` | A batch's runbook only: `id`, `key`, `title`, `repo`, `lane` and `went` |
 | `runbook` | A standalone runbook only: `key`, such as `runbook:invoice-review`, `title`, `issue`, `task`, `by` (who opened it), `opened`, and `closed`, `closed_by` and `reason`, null while it is open |
 | `done` | How many steps have status `merged` or `done`. A `dropped` step does not count |
-| `total` | How many steps the runbook has |
+| `total` | How many steps the runbook has, but for a pull request step whose pull request closed unmerged |
 | `updated` | For a batch, the latest `changed` time among its entry tasks, or null. For a standalone runbook, the latest time a step was written or done or a note written, else `opened` |
 | `steps` | The steps in order, each a [step](#runbook-steps) |
 | `notes` | Each note, oldest first: `id`, `text`, `by` and `written` |
@@ -939,11 +939,25 @@ and it has these fields too:
 
 | Field | Meaning |
 | ----- | ------- |
-| `operation` | `command`, `apply`, `migration`, `flag`, `deploy` or `watch` |
+| `operation` | `command`, `apply`, `migration`, `flag`, `deploy`, `watch` or `pull_request` |
+| `pull_request` | The pull request a `pull_request` step names, such as `github:acme/shop#301`, else null |
 | `environment` | Where it runs, such as `prod`, or null |
 | `command` | The command a person or agent runs, or null. Untrusted text |
 | `by` | Who last wrote it |
 | `done_by`, `done_at`, `version` | Who marked it done, when, and the version a deploy shipped; null until it is done |
+
+A `pull_request` step's `pull_requests` holds its one pull request, as a stack step's does but
+without `entry`, read on each request from the inbox's events. With no event yet, its `title`,
+`state` and `review` are null and `checks` is empty. The step's `title` is the pull request's title
+when the step has none, else its name, such as `acme/shop#301`. Its `status`, first match wins:
+
+| `status` | When |
+| -------- | ---- |
+| `merged`, `closed` | The newest `github.pull_request.closed` event, with `merged` true or false |
+| `done` | A person marked it done while it is open, or before the inbox saw it |
+| `waits on step N` | A gate on it holds: step N is neither `merged` nor `done` |
+| `<name> failing`, `changes requested`, `CI running`, `ready to merge`, `ready to review` | As for a stack step |
+| `not seen yet` | The inbox has no event of it yet |
 
 ## Costs
 

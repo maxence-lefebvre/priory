@@ -7,11 +7,13 @@ use priory_core::{listing, state};
 use priory_factory::factory;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::io::{IsTerminal, Read};
 use std::process::ExitCode;
 
 /// The flags each verb takes a value after.
-const VALUED: [&str; 11] = [
+const VALUED: [&str; 12] = [
     "--title",
+    "--repo",
     "--key",
     "--issue",
     "--reason",
@@ -66,7 +68,7 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
         "gate" => &["--after", "--merge", "--remove", "--by"],
         "done" => &["--version", "--by"],
         "note" => &["--remove", "--by"],
-        "new" => &["--title", "--key", "--issue", "--by"],
+        "new" => &["--title", "--key", "--issue", "--repo", "--by"],
         "close" => &["--reason", "--by"],
         _ => return super::usage(),
     };
@@ -84,9 +86,9 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
         return show(batch, !switches.is_empty());
     }
     // After the factory's folder, each write names the runbook and, but for add and close, a step,
-    // note or text. new names no runbook: it makes one.
+    // note or text. new names no runbook: it makes one, from the lines after the folder.
     let need = match verb.as_str() {
-        "new" => 0,
+        "new" => positional.len() - usize::from(factory_folder(positional.first())),
         "add" | "close" => 1,
         _ => 2,
     };
@@ -110,6 +112,18 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
     let done = state::read_only().and_then(|db| {
         if verb == "new" {
             let title = flags.get("--title").ok_or_else(|| usage_of("new"))?;
+            let mut lines: Vec<String> = named.iter().map(|line| (*line).to_owned()).collect();
+            if lines.is_empty() && !std::io::stdin().is_terminal() {
+                let mut text = String::new();
+                std::io::stdin()
+                    .read_to_string(&mut text)
+                    .map_err(|error| format!("cannot read the list on stdin: {error}"))?;
+                lines.push(text);
+            }
+            let steps = priory_core::runbook::lines::steps(
+                &lines,
+                flags.get("--repo").map(String::as_str),
+            )?;
             let key = priory_core::runbook::write::open(
                 &factory,
                 &db,
@@ -117,6 +131,7 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
                 title,
                 flags.get("--key").map(String::as_str),
                 flags.get("--issue").map(String::as_str),
+                &steps,
             )?;
             return Ok(key);
         }
@@ -126,6 +141,7 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
             title: flags.get("--title").cloned(),
             environment: flags.get("--env").cloned(),
             command: flags.get("--command").cloned(),
+            pull_request: None,
         };
         match verb.as_str() {
             "add" => {
@@ -165,6 +181,11 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
         }
     });
     super::reply("runbook", done)
+}
+
+/// Whether `arg` is a factory's folder, which `new` takes before its lines.
+fn factory_folder(arg: Option<&&str>) -> bool {
+    arg.is_some_and(|arg| std::path::Path::new(arg).join("factory.toml").is_file())
 }
 
 fn usage_of(verb: &str) -> String {

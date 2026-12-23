@@ -166,6 +166,7 @@ fn a_runbook_lists_the_operational_step_and_gate_a_person_wrote_among_its_stacks
             "by": "ana",
             "done_by": "ana",
             "version": null,
+            "pull_request": null,
             "entries": [],
             "pull_requests": [],
             "gates": [],
@@ -348,5 +349,175 @@ fn the_runbooks_endpoint_lists_an_open_standalone_runbook_after_the_batch_that_w
             &json!("Run the backfill"),
             &json!("make backfill")
         )
+    );
+}
+
+/// Pull requests of `owner/repo` as the intake left them: #11 merged, #12 closed unmerged, #13 and
+/// #14 open and approved, #15 with a failing check, and #16 open. #17 has no event.
+const PULLS: &str = r#"
+INSERT INTO inbox (id, time, type, subject, data, links, outcome) VALUES
+  ('q11', '2026-11-17T10:00:00Z', 'github.pull_request.opened', 'owner/repo#11',
+   '{"repo":"owner/repo","pull_request":11,"head_sha":"h11","title":"Split the model"}', '[]', 'ignored'),
+  ('q11c', '2026-11-17T11:00:00Z', 'github.pull_request.closed', 'owner/repo#11',
+   '{"repo":"owner/repo","pull_request":11,"merged":true}', '[]', 'ignored'),
+  ('q12', '2026-11-17T10:00:00Z', 'github.pull_request.opened', 'owner/repo#12',
+   '{"repo":"owner/repo","pull_request":12,"head_sha":"h12","title":"An old try"}', '[]', 'ignored'),
+  ('q12c', '2026-11-17T11:00:00Z', 'github.pull_request.closed', 'owner/repo#12',
+   '{"repo":"owner/repo","pull_request":12,"merged":false}', '[]', 'ignored'),
+  ('q13', '2026-11-17T10:00:00Z', 'github.pull_request.opened', 'owner/repo#13',
+   '{"repo":"owner/repo","pull_request":13,"head_sha":"h13","title":"Rename the endpoint"}', '[]', 'ignored'),
+  ('q14', '2026-11-17T10:00:00Z', 'github.pull_request.opened', 'owner/repo#14',
+   '{"repo":"owner/repo","pull_request":14,"head_sha":"h14","title":"Move the totals"}', '[]', 'ignored'),
+  ('q15', '2026-11-17T10:00:00Z', 'github.pull_request.opened', 'owner/repo#15',
+   '{"repo":"owner/repo","pull_request":15,"head_sha":"h15","title":"Drop the old route"}', '[]', 'ignored'),
+  ('q15l', '2026-11-17T10:05:00Z', 'github.check_run.completed', 'owner/repo#15',
+   '{"repo":"owner/repo","pull_request":15,"head_sha":"h15","name":"lint","conclusion":"failure"}', '[]', 'ignored'),
+  ('q16', '2026-11-17T10:00:00Z', 'github.pull_request.opened', 'owner/repo#16',
+   '{"repo":"owner/repo","pull_request":16,"head_sha":"h16","title":"Read the new totals"}', '[]', 'ignored');
+UPDATE revision SET value = value + 1;
+"#;
+
+#[test]
+fn each_pull_request_step_reads_its_status_from_the_inbox_and_a_merge_overrides_done() {
+    let mut setup = Setup::new("runbooks-pulls", SERVE);
+    let factory = setup.factory();
+    succeeded(&setup.priory(&["daemon", &factory, "--once"]));
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute_batch(PULLS).unwrap();
+    let runbook = |args: &[&str]| {
+        let mut all = vec!["runbook", args[0], &factory];
+        all.extend_from_slice(&args[1..]);
+        all.extend(["--by", "ana"]);
+        let said = setup.priory(&all);
+        succeeded(&said);
+        succeeded(&setup.priory(&["daemon", &factory, "--once"]));
+        String::from_utf8_lossy(&said.stdout).trim().to_owned()
+    };
+    let key = runbook(&[
+        "new",
+        "--title",
+        "Review the totals",
+        "--repo",
+        "owner/repo",
+        "#11",
+        "https://github.com/owner/repo/pull/12",
+        "owner/repo#13 Review the rename",
+        "#14",
+        "#15",
+        "$ make backfill",
+        "#16",
+        "#17",
+    ]);
+    let shown = setup.priory(&["runbook", "show", &key, "--json"]);
+    let ids: Vec<String> = serde_json::from_slice::<Value>(&shown.stdout).unwrap()["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["id"].as_str().unwrap().to_owned())
+        .collect();
+    runbook(&["done", &key, &ids[2]]);
+    runbook(&["done", &key, &ids[3]]);
+    runbook(&["gate", &key, &ids[6], "--after", &ids[5]]);
+    db.execute(
+        "INSERT INTO inbox (id, time, type, subject, data, links, outcome) VALUES
+          ('q14c', '2026-11-17T12:00:00Z', 'github.pull_request.closed', 'owner/repo#14',
+           '{\"repo\":\"owner/repo\",\"pull_request\":14,\"merged\":true}', '[]', 'ignored')",
+        [],
+    )
+    .unwrap();
+    let address = setup.start(&["serve", &setup.factory()]);
+    let read = api(&address, "/api/runbooks");
+
+    let shown = &read["runbooks"][0];
+    let rows: Vec<(&str, &str)> = shown["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| {
+            (
+                step["title"].as_str().unwrap(),
+                step["status"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("Split the model", "merged"),
+            ("An old try", "closed"),
+            ("Review the rename", "done"),
+            ("Move the totals", "merged"),
+            ("Drop the old route", "lint failing"),
+            ("make backfill", "to do"),
+            ("Read the new totals", "waits on step 6"),
+            ("owner/repo#17", "not seen yet"),
+        ]
+    );
+    assert_eq!((&shown["done"], &shown["total"]), (&json!(3), &json!(7)));
+    assert_eq!(
+        shown["steps"][0]["pull_requests"],
+        json!([{
+            "pull_request": "github:owner/repo#11", "number": 11,
+            "url": "https://github.com/owner/repo/pull/11", "title": "Split the model",
+            "state": "merged", "review": null, "checks": [],
+        }])
+    );
+}
+
+#[test]
+fn runbook_new_reads_its_list_on_stdin_and_names_the_line_it_refuses() {
+    let setup = Setup::new("runbooks-stdin", SERVE);
+    let factory = setup.factory();
+    succeeded(&setup.priory(&["daemon", &factory, "--once"]));
+    let piped = |list: &str| {
+        let mut child = setup
+            .command()
+            .args([
+                "runbook", "new", &factory, "--title", "Review", "--by", "ana",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(list.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+
+    let refused = piped("owner/repo#4\nRun the backfill\nowner/repo#4 again\n");
+    let opened = piped("owner/repo#4\n\n$ make backfill\nCheck the totals\n");
+    succeeded(&setup.priory(&["daemon", &factory, "--once"]));
+    let shown = setup.priory(&["runbook", "show", "review", "--json"]);
+
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(
+        String::from_utf8_lossy(&refused.stderr)
+            .contains("Line 3 names owner/repo#4 again, after line 1."),
+        "{refused:?}"
+    );
+    succeeded(&opened);
+    let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
+    let steps: Vec<(&Value, &Value, &Value)> = shown["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| (&step["operation"], &step["pull_request"], &step["command"]))
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            (
+                &json!("pull_request"),
+                &json!("github:owner/repo#4"),
+                &Value::Null
+            ),
+            (&json!("command"), &Value::Null, &json!("make backfill")),
+            (&json!("command"), &Value::Null, &Value::Null),
+        ]
     );
 }

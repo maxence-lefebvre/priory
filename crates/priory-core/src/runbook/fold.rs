@@ -12,11 +12,36 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-/// What an operational step is.
-pub const KINDS: [&str; 6] = ["command", "apply", "migration", "flag", "deploy", "watch"];
+/// What an operational step is. A `pull_request` step names one pull request, whose status the
+/// inbox's events give.
+pub const KINDS: [&str; 7] = [
+    "command",
+    "apply",
+    "migration",
+    "flag",
+    "deploy",
+    "watch",
+    "pull_request",
+];
 /// What a gate holds of the step that waits: its start, or its merge.
 pub const MOMENTS: [&str; 2] = ["start", "merge"];
 const LONGEST_ORDER: usize = 500;
+/// Each replay mark: its table, which holds the seq of the last runbook message this build folded,
+/// and the runbook messages a build before it refused, which each start applies above the mark.
+const MARKS: [(&str, &str); 2] = [
+    // Before schema 218: any write to a standalone runbook.
+    (
+        "runbook_backfill",
+        "json_extract(data, '$.runbook') IS NOT NULL",
+    ),
+    // Before schema 219: a `pull_request` step, as a step write or among an `opened`'s steps.
+    (
+        "runbook_pull_backfill",
+        "json_extract(data, '$.kind') = 'pull_request' OR EXISTS (SELECT 1
+           FROM json_each(data, '$.steps')
+           WHERE CASE WHEN type = 'object' THEN json_extract(value, '$.kind') END = 'pull_request')",
+    ),
+];
 const TYPES: [&str; 7] = [
     RUNBOOK_STEP,
     RUNBOOK_GATE,
@@ -85,9 +110,35 @@ pub(super) enum Write {
 #[derive(Debug, PartialEq)]
 pub(super) struct Step {
     pub kind: String,
+    /// Empty on a `pull_request` step that has none: the page shows the pull request's title.
     pub title: String,
     pub environment: Option<String>,
     pub command: Option<String>,
+    /// The pull request of a `pull_request` step, such as `github:acme/shop#301`.
+    pub pull_request: Option<String>,
+}
+
+/// Whether `resource` names a pull request: `github:`, `owner/name`, `#` and its number.
+pub fn pull_request_key(resource: &str) -> bool {
+    let Some((repo, number)) = resource
+        .strip_prefix("github:")
+        .and_then(|rest| rest.rsplit_once('#'))
+    else {
+        return false;
+    };
+    let name = |part: &str| {
+        !part.is_empty()
+            && part.len() <= 100
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+    };
+    repo.split_once('/')
+        .is_some_and(|(owner, name_part)| name(owner) && name(name_part))
+        && !number.is_empty()
+        && number.len() <= 10
+        && !number.starts_with('0')
+        && number.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// Where a new step goes in the runbook's order.
@@ -300,15 +351,29 @@ fn text_in(data: &Value, field: &str, longest: usize) -> Result<Option<String>, 
 
 /// The operational step `data` describes, as a step write or an `opened` carries it.
 fn step_in(data: &Value) -> Result<Step, String> {
+    let kind = data["kind"]
+        .as_str()
+        .filter(|kind| KINDS.contains(kind))
+        .ok_or_else(|| format!("kind must be one of {}", KINDS.join(", ")))?;
+    let pull_request = match (kind, &data["pull_request"]) {
+        ("pull_request", Value::String(pull)) if pull_request_key(pull) => Some(pull.clone()),
+        ("pull_request", _) => {
+            return Err("a pull_request step names one, such as github:acme/shop#301".to_owned());
+        }
+        (_, Value::Null) => None,
+        _ => return Err("only a pull_request step names a pull request".to_owned()),
+    };
+    let title = text_in(data, "title", 200)?;
     Ok(Step {
-        kind: data["kind"]
-            .as_str()
-            .filter(|kind| KINDS.contains(kind))
-            .ok_or_else(|| format!("kind must be one of {}", KINDS.join(", ")))?
-            .to_owned(),
-        title: text_in(data, "title", 200)?.ok_or("a step needs a title")?,
+        kind: kind.to_owned(),
+        title: match (title, &pull_request) {
+            (Some(title), _) => title,
+            (None, Some(_)) => String::new(),
+            (None, None) => return Err("a step needs a title".to_owned()),
+        },
         environment: text_in(data, "environment", 32)?,
         command: text_in(data, "command", 4000)?,
+        pull_request,
     })
 }
 
@@ -332,7 +397,9 @@ pub(crate) fn handle(
     }
     let outcome = fold(tx, factory, message)?;
     let seq = crate::state::record(tx, message, None, outcome, None)?;
-    tx.execute("UPDATE runbook_backfill SET until = max(until, ?1)", [seq])?;
+    for (mark, _) in MARKS {
+        tx.execute(&format!("UPDATE {mark} SET until = max(until, ?1)"), [seq])?;
+    }
     Ok(Some(()))
 }
 
@@ -358,14 +425,20 @@ pub(crate) fn replay(db: &mut Connection, factory: &Factory) -> rusqlite::Result
 }
 
 pub(crate) fn replay_in(tx: &Transaction, factory: &Factory) -> rusqlite::Result<()> {
-    let mark: i64 = tx.query_row("SELECT until FROM runbook_backfill", [], |row| row.get(0))?;
-    // A build before standalone runbooks refused each write to one.
-    tx.execute(
-        "UPDATE inbox SET outcome = 'ignored'
-         WHERE seq > ?1 AND outcome = 'refused' AND type LIKE 'priory.runbook.%'
-           AND CASE WHEN json_valid(data) THEN json_extract(data, '$.runbook') END IS NOT NULL",
-        [mark],
-    )?;
+    let mut mark = i64::MAX;
+    for (table, refused) in MARKS {
+        let until: i64 =
+            tx.query_row(&format!("SELECT until FROM {table}"), [], |row| row.get(0))?;
+        tx.execute(
+            &format!(
+                "UPDATE inbox SET outcome = 'ignored'
+                 WHERE seq > ?1 AND outcome = 'refused' AND type LIKE 'priory.runbook.%'
+                   AND CASE WHEN json_valid(data) THEN ({refused}) END"
+            ),
+            [until],
+        )?;
+        mark = mark.min(until);
+    }
     let ignored = tx
         .prepare(&format!(
             "SELECT seq, id, type, time, data FROM inbox
@@ -396,10 +469,14 @@ pub(crate) fn replay_in(tx: &Transaction, factory: &Factory) -> rusqlite::Result
             params![seq, outcome],
         )?;
     }
-    tx.execute(
-        "UPDATE runbook_backfill SET until = max(until, (SELECT coalesce(max(seq), 0) FROM inbox))",
-        [],
-    )?;
+    for (table, _) in MARKS {
+        tx.execute(
+            &format!(
+                "UPDATE {table} SET until = max(until, (SELECT coalesce(max(seq), 0) FROM inbox))"
+            ),
+            [],
+        )?;
+    }
     Ok(())
 }
 
@@ -419,6 +496,7 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
             if removed == 0 {
                 return Ok(false);
             }
+            set_pull(tx, batch, id, None)?;
             tx.execute(
                 "DELETE FROM runbook_gates WHERE batch = ?1 AND (step = ?2 OR after = ?2)",
                 params![batch, id],
@@ -446,6 +524,7 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
             if added == 0 {
                 return Ok(false);
             }
+            set_pull(tx, batch, id, step.pull_request.as_deref())?;
             let mut order = order(tx, batch)?;
             placed(&mut order, id, place, runbook_key(batch));
             set_order(tx, batch, &order)?;
@@ -466,6 +545,9 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
                     time
                 ],
             )?;
+            if edited == 1 {
+                set_pull(tx, batch, id, step.pull_request.as_deref())?;
+            }
             return Ok(edited == 1);
         }
         Write::Gate {
@@ -547,7 +629,8 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
             )?;
             for (id, step) in steps {
                 tx.execute(
-                    "INSERT INTO runbook_steps (batch, id, kind, title, environment, command, by, written)
+                    "INSERT INTO runbook_steps (batch, id, kind, title, environment, command, by,
+                       written)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                     params![
                         batch,
@@ -560,6 +643,7 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
                         time
                     ],
                 )?;
+                set_pull(tx, batch, id, step.pull_request.as_deref())?;
             }
             let ids: Vec<String> = steps.iter().map(|(id, _)| id.clone()).collect();
             set_order(tx, batch, &ids)?;
@@ -572,6 +656,22 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
         }
     }
     Ok(true)
+}
+
+/// Stores the pull request that step `id` of runbook `batch` names, or removes it on `None`.
+fn set_pull(tx: &Transaction, batch: &str, id: &str, pull: Option<&str>) -> rusqlite::Result<()> {
+    match pull {
+        Some(pull) => tx.execute(
+            "INSERT INTO runbook_pull_requests (batch, id, pull_request) VALUES (?1, ?2, ?3)
+             ON CONFLICT (batch, id) DO UPDATE SET pull_request = excluded.pull_request",
+            params![batch, id, pull],
+        )?,
+        None => tx.execute(
+            "DELETE FROM runbook_pull_requests WHERE batch = ?1 AND id = ?2",
+            params![batch, id],
+        )?,
+    };
+    Ok(())
 }
 
 /// Whether standalone runbook `key` exists here, open or closed.
@@ -765,6 +865,42 @@ mod tests {
     }
 
     #[test]
+    fn a_pull_request_step_names_one_pull_request_and_may_leave_its_title_out() {
+        let known = |_: &str| true;
+        let step = |extra: Value| {
+            let mut data = json!({ "batch": "batch:1", "by": "ana", "runner": null });
+            data.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            parse(RUNBOOK_STEP, &data, Uuid::now_v7(), &known).map(|said| match said.write {
+                Write::Add { step, .. } => (step.title, step.pull_request),
+                other => panic!("{other:?}"),
+            })
+        };
+
+        assert_eq!(
+            step(json!({ "kind": "pull_request", "pull_request": "github:acme/shop#301" })),
+            Ok((String::new(), Some("github:acme/shop#301".to_owned())))
+        );
+        for pull in [
+            json!(null),
+            json!("acme/shop#301"),
+            json!("github:acme#3"),
+            json!("github:a/b#03"),
+        ] {
+            assert!(
+                step(json!({ "kind": "pull_request", "title": "Review", "pull_request": pull }))
+                    .is_err(),
+                "{pull}"
+            );
+        }
+        assert_eq!(
+            step(json!({ "kind": "command", "title": "Run", "pull_request": "github:a/b#1" })),
+            Err("only a pull_request step names a pull request".to_owned())
+        );
+    }
+
+    #[test]
     fn a_step_write_reads_as_an_add_an_edit_or_a_removal_only_when_it_says_so() {
         let known = |_: &str| true;
         let id = Uuid::now_v7();
@@ -785,6 +921,7 @@ mod tests {
                     title: "Apply".to_owned(),
                     environment: None,
                     command: None,
+                    pull_request: None,
                 },
                 place: Place::Last,
             })

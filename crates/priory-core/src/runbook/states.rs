@@ -111,6 +111,7 @@ fn tables(db: &Connection) -> Vec<String> {
          ORDER BY batch, step, after",
         "SELECT json_array(batch, id, text, by, written) FROM runbook_notes ORDER BY batch, id",
         "SELECT json_array(batch, steps) FROM runbook_orders ORDER BY batch",
+        "SELECT json_array(batch, id, pull_request) FROM runbook_pull_requests ORDER BY batch, id",
         "SELECT json_array(key, title, issue, task, by, opened, closed, closed_by, reason)
          FROM runbooks ORDER BY key",
         "SELECT json_array(id, outcome) FROM inbox WHERE type LIKE 'priory.runbook.%' ORDER BY seq",
@@ -496,4 +497,28 @@ fn a_gate_on_a_step_a_standalone_runbook_lacks_is_refused_and_an_add_after_one_g
     assert_eq!(outcomes(&db), ["noted", "refused", "noted"]);
     assert_eq!(fold::order(&db, RUNBOOK).unwrap().len(), 3);
     assert_eq!(ids(&db).len(), 3);
+}
+
+#[test]
+fn a_pull_request_step_a_release_before_219_refused_applies_on_the_next_start() {
+    let folder = Folder::new();
+    let mut log = standalone()[..1].to_vec();
+    log.push(on_runbook(
+        "priory.runbook.step",
+        json!({ "kind": "pull_request", "pull_request": "github:acme/shop#7" }),
+    ));
+    let current = runner(&folder, &log);
+    let mut older = runner(&folder, &log[..1]);
+    fold::replay(&mut older, &folder.factory).unwrap();
+    // A release at 218 refuses the step and moves its own mark, never the one 219 adds.
+    let tx = older.transaction().unwrap();
+    let seq = crate::state::record(&tx, &log[1], None, "refused", None).unwrap();
+    tx.execute("UPDATE runbook_backfill SET until = ?1", [seq])
+        .unwrap();
+    tx.commit().unwrap();
+
+    fold::replay(&mut older, &folder.factory).unwrap();
+
+    assert_eq!(tables(&older), tables(&current));
+    assert_eq!(outcomes(&older), ["noted", "noted"]);
 }

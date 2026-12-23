@@ -4,6 +4,7 @@
 //! docs/design/standalone-runbooks.md).
 
 pub mod fold;
+pub mod lines;
 #[cfg(test)]
 mod states;
 pub mod write;
@@ -66,7 +67,7 @@ fn standalone(db: &Connection, key: &str) -> rusqlite::Result<Option<Value>> {
     Ok(Some(json!({
         "runbook": head,
         "done": done(&steps),
-        "total": steps.len(),
+        "total": counted(&steps),
         "updated": updated.or_else(|| head["opened"].as_str().map(str::to_owned)),
         "steps": steps,
         "notes": notes(db, key)?,
@@ -97,7 +98,7 @@ fn runbook(db: &Connection, shown: &Value) -> rusqlite::Result<Value> {
             "went": shown["went"],
         },
         "done": done(&steps),
-        "total": steps.len(),
+        "total": counted(&steps),
         "updated": updated,
         "steps": steps,
         "notes": notes(db, key)?,
@@ -123,7 +124,7 @@ pub fn show(db: &Connection, key: &str) -> rusqlite::Result<Value> {
     Ok(json!({
         "batch": { "key": key },
         "done": done(&steps),
-        "total": steps.len(),
+        "total": counted(&steps),
         "steps": steps,
         "notes": notes(db, key)?,
     }))
@@ -137,6 +138,14 @@ pub fn unmatched(db: &Connection, key: &str) -> rusqlite::Result<Option<i64>> {
         |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
     )
     .map(|(held, matched)| (held > 0 && matched == 0).then_some(held))
+}
+
+/// The steps a runbook counts: all but a pull request step whose pull request closed unmerged.
+fn counted(steps: &[Value]) -> usize {
+    steps
+        .iter()
+        .filter(|step| step["status"] != "closed")
+        .count()
 }
 
 fn done(steps: &[Value]) -> usize {
@@ -196,6 +205,13 @@ fn ordered(db: &Connection, key: &str, stacks: Vec<Value>) -> rusqlite::Result<V
                 }))
             })
             .collect();
+        let open =
+            !["merged", "closed", "done"].contains(&step["status"].as_str().unwrap_or_default());
+        if step["pull_request"].is_string() && open {
+            if let Some(held) = waits.iter().find(|gate| gate["met"] == false) {
+                step["status"] = json!(format!("waits on step {}", held["after_position"]));
+            }
+        }
         step["position"] = json!(at + 1);
         step["gates"] = json!(waits);
     }
@@ -235,6 +251,8 @@ fn operational(db: &Connection, key: &str) -> rusqlite::Result<Vec<Value>> {
            'status', CASE WHEN done_at IS NULL THEN 'to do' ELSE 'done' END,
            'environment', environment, 'command', command, 'by', by,
            'done_by', done_by, 'done_at', done_at, 'version', version,
+           'pull_request', (SELECT pull_request FROM runbook_pull_requests AS pull
+             WHERE pull.batch = runbook_steps.batch AND pull.id = runbook_steps.id),
            'entries', json_array(), 'pull_requests', json_array())
          FROM runbook_steps WHERE batch = ?1 ORDER BY written, id",
     )?
@@ -242,7 +260,43 @@ fn operational(db: &Connection, key: &str) -> rusqlite::Result<Vec<Value>> {
         let step: String = row.get(0)?;
         Ok(serde_json::from_str(&step).expect("SQLite writes JSON"))
     })?
+    .map(|step| step.and_then(|step| pulled(db, step)))
     .collect()
+}
+
+/// Operational step `step` with, when it names a pull request, that pull request as the inbox's
+/// events tell it, its status from them, and the pull request's title when it has none.
+fn pulled(db: &Connection, mut step: Value) -> rusqlite::Result<Value> {
+    let Some(resource) = step["pull_request"].as_str().map(str::to_owned) else {
+        return Ok(step);
+    };
+    let subject = resource.trim_start_matches("github:");
+    let read = listing::pull_request_at(db, subject)?.unwrap_or(Value::Null);
+    let checks = read["checks"].as_array().cloned().unwrap_or_default();
+    let review = read["review"].as_str();
+    let status = match read["state"].as_str() {
+        Some(ended @ ("merged" | "closed")) => ended.to_owned(),
+        _ if !step["done_at"].is_null() => "done".to_owned(),
+        Some(_) => pull_status(review, &checks),
+        None => "not seen yet".to_owned(),
+    };
+    if step["title"] == "" {
+        step["title"] = read["title"]
+            .as_str()
+            .map_or_else(|| json!(subject), |title| json!(title));
+    }
+    let (repo, number) = subject.rsplit_once('#').unwrap_or((subject, ""));
+    step["status"] = json!(status);
+    step["pull_requests"] = json!([{
+        "pull_request": resource,
+        "number": number.parse::<u64>().ok(),
+        "url": format!("https://github.com/{repo}/pull/{number}"),
+        "title": read["title"],
+        "state": read["state"],
+        "review": review,
+        "checks": checks,
+    }]);
+    Ok(step)
 }
 
 /// Batch `key`'s notes, oldest first.

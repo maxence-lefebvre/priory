@@ -2526,7 +2526,9 @@ A release before state schema 218 records `opened` and `closed` as `ignored`, an
 write to a runbook that belongs to no batch. A release with that schema keeps a mark: the inbox seq
 of the last runbook message it applied. Each of its starts applies, in log order, the messages above
 the mark that an older release ignored or refused that way, then moves the mark to the end of the
-inbox. So the writes a rolled-back release refused apply on the next upgrade too.
+inbox. So the writes a rolled-back release refused apply on the next upgrade too. A release before
+schema 219 refuses a `pull_request` step, as a step write or among an `opened`'s steps. A release
+with that schema keeps a second mark the same way and applies those on each start.
 
 A stack step is never stored. Its id is its bottom entry's id, such as `e1`, so a gate or an order
 can name it. Every message carries these fields, with exactly one of `batch` and `runbook`:
@@ -2553,8 +2555,9 @@ following in log order:
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `step` | string, absent from an add | The step's id, such as `s3f9a1c`, or `s3f9a1c-2` for a step an [`opened`](#prioryrunbookopened) brought: up to 64 visible characters |
-| `kind` | string, absent from a removal | `command`, `apply`, `migration`, `flag`, `deploy` or `watch` |
-| `title` | string, absent from a removal | The title, at most 200 bytes |
+| `kind` | string, absent from a removal | `command`, `apply`, `migration`, `flag`, `deploy`, `watch` or `pull_request` |
+| `title` | string, absent from a removal | The title, at most 200 bytes. Optional on a `pull_request` step, which then shows its pull request's title |
+| `pull_request` | string, `pull_request` steps only | The pull request it names: `github:`, `owner/name`, `#` and its number, such as `github:acme/shop#301`. Its status comes from the inbox's events (see [serve.md](serve.md#runbook-steps)) |
 | `environment` | string or null, optional | Where it runs, such as `prod`, `infra` or `logs`, at most 32 bytes |
 | `command` | string or null, optional | The command a person or agent runs, at most 4,000 bytes. Untrusted text |
 | `after` | string or null, add only | The step it goes after, or null for first. Absent puts it last. A step id no runbook holds puts it last |
@@ -2646,7 +2649,7 @@ changes the title. Both ignore `steps`, and on a key that does not exist it is `
 | `known` | boolean, optional | True retitles or reopens a runbook that exists. Absent or false opens a new one |
 | `issue` | string or null, optional | The issue it works on, such as `linear:ENG-412` or `github:acme/shop#90`, at most 200 bytes |
 | `task` | string or null, optional | The key of the agent's task that opened it, at most 200 bytes |
-| `steps` | array, optional | At most 500 first steps in order, each with the `kind`, `title`, `environment` and `command` of a [step](#prioryrunbookstep) add |
+| `steps` | array, optional | At most 500 first steps in order, each with the `kind`, `title`, `environment`, `command` and `pull_request` of a [step](#prioryrunbookstep) add |
 | `runbook` | string | The runbook's key |
 | `by` | string | The person who opened it |
 | `runner` | string or null | The runner that published it; null from a view-only machine or in a factory of one runner |

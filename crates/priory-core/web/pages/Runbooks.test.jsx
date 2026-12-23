@@ -103,3 +103,20 @@ test("a runbook with no step says so, not that a filter missed", (t) => {
   assert.match(html, /<p class="empty">No steps yet\.<\/p>/);
   assert.doesNotMatch(html, /No step of/);
 });
+
+test("a pull request step shows its title, its name as a link, its review and checks, and a held or unseen status", (t) => {
+  const pr = (position, number, status, read) => ({ position, id: `s3f9a1c-${position}`, kind: "operational", operation: "pull_request", pull_request: `github:acme/shop#${number}`, title: read?.title ?? `acme/shop#${number}`, status, gates: [], entries: [],
+    pull_requests: [{ pull_request: `github:acme/shop#${number}`, number, url: `https://github.com/acme/shop/pull/${number}`, title: read?.title ?? null, state: read?.state ?? null, review: read?.review ?? null, checks: read?.checks ?? [] }] });
+  const green = [1, 2, 3, 4].map((n) => ({ name: `c${n}`, conclusion: "success" }));
+  const steps = [
+    pr(1, 301, "ready to merge", { title: "Split the invoice model", state: "open", review: "approved", checks: green }),
+    pr(2, 302, "waits on step 1", { title: "Rename the endpoint", state: "open", review: null, checks: [] }),
+    pr(3, 303, "not seen yet"),
+  ];
+  const opened = { runbook: { key: "runbook:review", title: "Review", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 3, updated: null, steps };
+  const html = draw(t, [opened], "/runbooks/review");
+  assert.match(html, /<span class="tt">Split the invoice model<\/span><span class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/shop\/pull\/301"[^>]*>shop#301<\/a> approved, 4\/4<\/span><\/span>/);
+  assert.match(html, /<span class="rbpill t-warn"><svg[^]*?<\/svg>waits on step 1<\/span>/);
+  assert.match(html, /<span class="rbpill t-dim"><svg[^]*?<\/svg>not seen yet<\/span><span class="rbtitle"><span class="tt">acme\/shop#303<\/span><span class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/shop\/pull\/303"[^>]*>shop#303<\/a> <\/span>/);
+  assert.doesNotMatch(html, /class="lk"/);
+});

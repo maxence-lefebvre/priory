@@ -13,12 +13,13 @@ export function statusLook(status) {
   if (isReady(status)) return ["wait", "clock"];
   if (status === "CI running" || status === "in progress") return ["live", "circle-dot"];
   if (status === "changes requested") return ["warn", "circle-alert"];
+  if (status.startsWith("waits on ")) return ["warn", "lock"];
   if (status === "failed" || status.endsWith(" failing")) return ["danger", "circle-x"];
   return ["dim", "circle-dashed"];
 }
 
-/** The steps neither done, merged nor dropped. */
-export const left = (runbook) => runbook.steps.filter((step) => !["done", "merged", "dropped"].includes(step.status)).length;
+/** The steps neither done, merged, dropped nor closed. */
+export const left = (runbook) => runbook.steps.filter((step) => !["done", "merged", "dropped", "closed"].includes(step.status)).length;
 
 /** The line under the page's title: "2 runbooks, 7 steps left, 2 ready". */
 export function totals(runbooks) {
@@ -32,6 +33,7 @@ export const prName = (pull) => `${String(pull.pull_request).replace(/^github:/,
 
 /** What a pull request's row says after its name: "merged", "approved, 3/3", "2/3, running", "lint failing". */
 export function prWords(pull) {
+  if (!pull.state) return null;
   if (pull.state !== "open") return pull.state;
   const checks = pull.checks ?? [];
   const failing = checks.filter((check) => check.conclusion && !["success", "skipped", "neutral"].includes(check.conclusion));

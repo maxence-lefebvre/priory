@@ -55,7 +55,7 @@
           ]
         },
         "steps": {
-          "description": "Its first steps in order, at most 500, each with the `kind`, `title`, `environment` and\n`command` of a step add.",
+          "description": "Its first steps in order, at most 500, each with the `kind`, `title`, `environment`,\n`command` and `pull_request` of a step add.",
           "items": true,
           "type": [
             "array",

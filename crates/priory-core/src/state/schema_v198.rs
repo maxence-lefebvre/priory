@@ -374,3 +374,22 @@ INSERT INTO runbook_backfill (id, until) SELECT 1, 0 WHERE NOT EXISTS (SELECT 1 
     "PRAGMA user_version = 218;
 "
 );
+
+// The pull request each `pull_request` runbook step names, such as `github:acme/shop#301`, a side
+// table so the upgrade tests can run it again. Its status is read from the inbox on each request.
+// A release before it refuses such a step: each start replays those above the inbox seq `until`,
+// as `runbook_backfill` does for standalone runbooks.
+pub(super) const SCHEMA_219: &str = "CREATE TABLE IF NOT EXISTS runbook_pull_requests (
+  batch        TEXT NOT NULL,
+  id           TEXT NOT NULL,
+  pull_request TEXT NOT NULL,
+  PRIMARY KEY (batch, id)
+);
+CREATE TABLE IF NOT EXISTS runbook_pull_backfill (
+  id    INTEGER PRIMARY KEY CHECK (id = 1),
+  until INTEGER NOT NULL
+);
+INSERT INTO runbook_pull_backfill (id, until) SELECT 1, 0
+WHERE NOT EXISTS (SELECT 1 FROM runbook_pull_backfill);
+PRAGMA user_version = 219;
+";

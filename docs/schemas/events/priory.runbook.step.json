@@ -58,7 +58,14 @@
           ]
         },
         "kind": {
-          "description": "What it is: `command`, `apply`, `migration`, `flag`, `deploy` or `watch`. Absent from a removal.",
+          "description": "What it is: `command`, `apply`, `migration`, `flag`, `deploy`, `watch` or `pull_request`.\nAbsent from a removal.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pull_request": {
+          "description": "The pull request a `pull_request` step names, such as `github:acme/shop#301`. Absent from\nevery other step.",
           "type": [
             "string",
             "null"
@@ -93,7 +100,7 @@
           ]
         },
         "title": {
-          "description": "Its title, at most 200 bytes. Absent from a removal.",
+          "description": "Its title, at most 200 bytes. Absent from a removal, and optional on a `pull_request` step,\nwhich then shows its pull request's title.",
           "type": [
             "string",
             "null"

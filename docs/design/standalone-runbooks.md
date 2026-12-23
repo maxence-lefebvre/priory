@@ -7,8 +7,8 @@ ties every runbook to a batch, so that list has no home. This note designs a sta
 request steps that no task owns, and editing in the web view. It reuses the `priory.runbook.*`
 messages, the Runbooks page and the cockpit note's slices wherever they fit.
 
-Status: partly built. Slice 1 is built: the `runbook:` key, the `opened` and `closed` messages,
-and `priory runbook new` and `close` ([events.md](../reference/events.md#runbooks),
+Status: partly built. Slices 1 and 2 are built: the `runbook:` key, the `opened` and `closed`
+messages, `priory runbook new` with a pasted list, `close`, and `pull_request` steps ([events.md](../reference/events.md#runbooks),
 [serve.md](../reference/serve.md#runbooks), [cli.md](../reference/cli.md#asking-for-work)). The
 mockups are on the author's machine: the page empty, with one runbook of 19 pull requests, with a
 blocked step, and with the editor open, each at 390 and 1280 px in Graphite light and dark. A
@@ -299,8 +299,11 @@ standalone runbook comes first, then editing.
    last runbook message it folded, so writes a rollback refused apply on the next upgrade too.
    `priory runbook new` and `close` are person verbs, so a run cannot use them, until slice 7 gives
    agents their own tool.
-2. Not built. The `pull_request` step kind and its status from `pull_request_at`; the list parser
-   behind `new`'s lines and stdin; the page shows the pull request's title, name and status.
+2. Built. The `pull_request` step kind and its status from `pull_request_at`; the list parser
+   behind `new`'s lines and stdin; the page shows the pull request's title, name and status. The
+   pull request sits in a side table, `runbook_pull_requests`, as the state's migrations need to
+   run again, and a release before schema 219 that refused such a step has it applied on the next
+   start, through a second replay mark.
 3. Not built. The holder, its watch list entries for open runbooks' pull requests, and their 7 days
    of re-reads after a merge.
 4. Not built. The write endpoints of [the table above](#the-endpoints), each with its test, and
