@@ -66,19 +66,24 @@ pub fn agent_screen(name: &str, session: &str) -> Vec<String> {
 }
 
 pub(super) fn shown(target: &str, joined: bool) -> Vec<String> {
+    captured(target, joined).unwrap_or_default()
+}
+
+/// As `shown`, or why tmux could not capture the pane.
+pub(super) fn captured(target: &str, joined: bool) -> Result<Vec<String>, String> {
     let mut capture = tmux();
     capture.args(["capture-pane", "-p", "-t", target]);
     if joined {
         capture.arg("-J");
     }
-    let shown = run(&mut capture).unwrap_or_default();
+    let shown = run(&mut capture)?;
     let lines: Vec<_> = shown
         .lines()
         .map(str::trim_end)
         .filter(|line| !line.is_empty())
         .map(str::to_owned)
         .collect();
-    lines[lines.len().saturating_sub(30)..].to_vec()
+    Ok(lines[lines.len().saturating_sub(30)..].to_vec())
 }
 
 /// What a pane shows: its size, its cursor unless hidden, how many rows of scrollback it keeps, and
@@ -227,7 +232,7 @@ pub fn clone_of(worktree: &Path) -> Option<PathBuf> {
 /// stdin, so none of it is taken for key names.
 pub fn type_text(pane: &str, text: &str) -> Result<(), String> {
     paste(pane, text)?;
-    press(pane, "Enter")
+    press(pane, "Enter").map_err(|error| error.to_string())
 }
 
 /// `text` without its control characters, newline and tab kept: an escape sequence would end a
@@ -248,21 +253,72 @@ pub fn paste(pane: &str, text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Why a key press failed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Unpressed {
+    /// tmux never started, or it exited with an error. It checks the pane, the key and the client
+    /// before it sends one key, so it sent nothing.
+    Refused(String),
+    /// tmux ran past the command timeout, died of a signal, or its end could not be read, so the
+    /// key may have gone.
+    Unsure(String),
+}
+
+impl std::fmt::Display for Unpressed {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Unpressed::Refused(error) | Unpressed::Unsure(error) => formatter.write_str(error),
+        }
+    }
+}
+
 /// Presses the key tmux names `key`, such as `Enter` or `C-c`, in `pane`.
-pub fn press(pane: &str, key: &str) -> Result<(), String> {
-    match run(tmux().args(["send-keys", "-t", pane, key])) {
+pub fn press(pane: &str, key: &str) -> Result<(), Unpressed> {
+    match pressed(tmux().args(["send-keys", "-t", pane, key]), None) {
         // tmux 3.8 refuses send-keys while the client it picks is read-only, as a view's is.
-        Err(error) if error.contains("client is read-only") => {
-            let bytes = key_bytes(key).ok_or(error)?;
+        Err(Unpressed::Refused(error)) if error.contains("client is read-only") => {
+            let bytes = key_bytes(key).ok_or(Unpressed::Refused(error))?;
             let buffer = format!("priorykey{pane}");
-            fed(
+            pressed(
                 tmux().args(["load-buffer", "-b", &buffer, "-"]),
                 Some(bytes),
-            )?;
-            run(tmux().args(["paste-buffer", "-d", "-r", "-b", &buffer, "-t", pane]))?;
-            Ok(())
+            )
+            .map_err(|error| Unpressed::Refused(error.to_string()))?;
+            pressed(
+                tmux().args(["paste-buffer", "-d", "-r", "-b", &buffer, "-t", pane]),
+                None,
+            )
         }
-        pressed => pressed.map(drop),
+        pressed => pressed,
+    }
+}
+
+/// Runs the tmux `command` of a press, telling a refusal from an end it cannot see.
+fn pressed(command: &mut Command, input: Option<Vec<u8>>) -> Result<(), Unpressed> {
+    let timeout = command_timeout();
+    let ended = match spawned_within(command, input, timeout) {
+        Ok(ended) => ended,
+        Err(error) => return Err(Unpressed::Refused(format!("{command:?}: {error}"))),
+    };
+    match ended {
+        Ok(Some(output)) if output.status.success() => Ok(()),
+        Ok(Some(output)) => {
+            let error = format!(
+                "{command:?}: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+            // A tmux killed by a signal may have sent the key before it died.
+            match output.status.code() {
+                Some(_) => Err(Unpressed::Refused(error)),
+                None => Err(Unpressed::Unsure(format!("{error} ({})", output.status))),
+            }
+        }
+        // Rounded up, as `fed_raw_within` words it, since the keyboard reads this wording.
+        Ok(None) => Err(Unpressed::Unsure(format!(
+            "{command:?}: timed out after {}s",
+            timeout.as_secs_f64().ceil()
+        ))),
+        Err(error) => Err(Unpressed::Unsure(format!("{command:?}: {error}"))),
     }
 }
 
@@ -285,4 +341,28 @@ pub fn key_bytes(key: &str) -> Option<Vec<u8>> {
         _ => return None,
     };
     Some(bytes.to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_press_that_never_started_or_exited_with_an_error_sent_nothing() {
+        let unstarted = pressed(&mut Command::new("/no/such/tmux"), None);
+        let refused = pressed(Command::new("sh").args(["-c", "exit 1"]), None);
+
+        assert!(
+            matches!(unstarted, Err(Unpressed::Refused(_))),
+            "{unstarted:?}"
+        );
+        assert!(matches!(refused, Err(Unpressed::Refused(_))), "{refused:?}");
+    }
+
+    #[test]
+    fn a_press_killed_by_a_signal_may_have_sent_its_key() {
+        let killed = pressed(Command::new("sh").args(["-c", "kill -9 $$"]), None);
+
+        assert!(matches!(killed, Err(Unpressed::Unsure(_))), "{killed:?}");
+    }
 }

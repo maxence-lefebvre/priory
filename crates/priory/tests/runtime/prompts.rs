@@ -433,11 +433,12 @@ fn say_types_its_text_into_an_idle_run() {
 #[test]
 fn a_say_whose_enter_fails_after_tmux_delivered_it_gets_no_second_enter() {
     let mut setup = Setup::new("say-enter-fails");
+    setup.bound_commands();
     setup.publish(&requested(42));
     setup.start();
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     setup.hold("input-row");
-    setup.hold("tmux-fail-enter");
+    setup.hold("tmux-hang-enter");
     // The submit waits, so only the empty input row shows that the failed press took.
     setup.hold("hold-submit");
     let _ = fs::remove_file(setup.dir.join("fake/empty-enter.log"));
@@ -445,7 +446,7 @@ fn a_say_whose_enter_fails_after_tmux_delivered_it_gets_no_second_enter() {
     let said = setup.priory(&["say", "1", "Also fix the typo in the README."]);
 
     assert!(said.status.success(), "{said:?}");
-    setup.logged("tmux: timed out");
+    setup.logged("timed out after");
     // The old retry pressed Enter 300 ms after the failed press.
     std::thread::sleep(Duration::from_secs(2));
     setup.release("hold-submit");
@@ -460,6 +461,79 @@ fn a_say_whose_enter_fails_after_tmux_delivered_it_gets_no_second_enter() {
         !setup.dir.join("fake/empty-enter.log").exists(),
         "a second Enter reached the agent's empty input"
     );
+}
+
+#[test]
+fn a_say_whose_input_row_cannot_be_read_after_a_timed_out_enter_waits_to_read_it_again() {
+    let mut setup = Setup::new("say-capture-fails");
+    setup.bound_commands();
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    setup.hold("input-row");
+    setup.hold("tmux-hang-enter");
+    setup.hold("hold-submit");
+    setup.hold("tmux-fail-capture");
+
+    let said = setup.priory(&["say", "1", "Also fix the typo in the README."]);
+
+    assert!(said.status.success(), "{said:?}");
+    setup.logged("cannot read its input row");
+    // The daemon reads the row again every 0.3 s, and logs only the first failure.
+    let fails = setup.dir.join("fake/capture-fails.log");
+    setup.until("outbox", |_| {
+        fs::read_to_string(&fails)
+            .unwrap_or_default()
+            .lines()
+            .count()
+            >= 10
+    });
+    setup.release("tmux-fail-capture");
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default();
+    assert_eq!(log.matches("cannot read its input row").count(), 1, "{log}");
+    setup.release("hold-submit");
+    let outbox = setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[3] == "confirmed" && row[4].starts_with("A person says: Also"))
+    });
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default();
+    assert!(
+        !log.contains("gets no second Enter") && !log.contains("is uncertain"),
+        "an unread row passed for no row: {outbox:?}\n{log}"
+    );
+}
+
+#[test]
+fn a_say_whose_input_row_cannot_be_read_after_a_good_enter_gets_no_second_enter_yet() {
+    let mut setup = Setup::new("say-entered-unread");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    setup.hold("input-row");
+    // The submit waits, so the daemon reads the row 5 s after the Enter, to choose a second one.
+    setup.hold("hold-submit");
+    let enters = setup.dir.join("fake/enters.log");
+    let sent = || {
+        fs::read_to_string(&enters)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let before = sent();
+
+    let said = setup.priory(&["say", "1", "Also fix the typo in the README."]);
+
+    assert!(said.status.success(), "{said:?}");
+    setup.until("outbox", |_| sent() > before);
+    setup.hold("tmux-fail-capture");
+    setup.logged("cannot read its input row");
+    assert_eq!(sent() - before, 1, "an Enter went into a pane nobody read");
+    setup.release("tmux-fail-capture");
+    setup.release("hold-submit");
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[3] == "confirmed" && row[4].starts_with("A person says: Also"))
+    });
 }
 
 /// Says `text` to an idle run whose agent, as the say is pasted, starts a turn of its own for a
@@ -529,7 +603,9 @@ fn a_say_the_agent_never_takes_after_a_turn_of_its_own_is_uncertain_on_the_desk(
 fn a_say_whose_run_ends_before_its_enter_takes_is_uncertain() {
     let setup = say_into_a_turn_of_its_own("say-run-ends", "Rebase on main.\nPush.");
     setup.until("outbox", |rows| with(rows, 3, "attempted") == 1);
-    std::thread::sleep(Duration::from_secs(1));
+    // The fake removes the file as its own turn starts.
+    let own_turn = setup.dir.join("fake/self-turn");
+    setup.until("outbox", |_| !own_turn.exists());
 
     assert!(
         setup
