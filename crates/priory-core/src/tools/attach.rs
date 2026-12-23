@@ -103,8 +103,8 @@ pub(crate) fn unwatched(
     factory: &Factory,
     watched: &dyn Fn(&str) -> bool,
 ) -> rusqlite::Result<Vec<String>> {
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let woken: Vec<(i64, String, bool)> = tx
+    crate::state::read_first(db, |tx| {
+        let woken: Vec<(i64, String, bool)> = tx
         .prepare(&format!(
             "SELECT id, tmux, idle = 1 AND ready = 1
                AND julianday(signaled) < julianday('now', '{WATCH_GRACE}')
@@ -126,22 +126,22 @@ pub(crate) fn unwatched(
         ))?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    let mut kill = Vec::new();
-    for (run, tmux, due) in woken {
-        if watched(&tmux) {
-            tx.execute(
-                &format!(
-                    "INSERT INTO run_watches (run, watched) VALUES (?1, {NOW})
+        let mut kill = Vec::new();
+        for (run, tmux, due) in woken {
+            if watched(&tmux) {
+                tx.execute(
+                    &format!(
+                        "INSERT INTO run_watches (run, watched) VALUES (?1, {NOW})
                      ON CONFLICT (run) DO UPDATE SET watched = excluded.watched"
-                ),
-                [run],
-            )?;
-        } else if due {
-            kill.extend(sleep(&tx, run, factory)?);
+                    ),
+                    [run],
+                )?;
+            } else if due {
+                kill.extend(sleep(tx, run, factory)?);
+            }
         }
-    }
-    tx.commit()?;
-    Ok(kill)
+        Ok(kill)
+    })
 }
 
 pub(super) fn commanding(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {

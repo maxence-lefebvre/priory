@@ -135,10 +135,7 @@ pub(crate) fn park(
         "waits for {branch} of {repo} to turn green: {} fail there too",
         names.join(", ")
     );
-    tx.execute(
-        "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
-        params![task, reason],
-    )?;
+    crate::state::set_reason(tx, task, &reason)?;
     Ok(())
 }
 

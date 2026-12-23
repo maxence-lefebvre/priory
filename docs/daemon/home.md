@@ -99,12 +99,23 @@ they fail at once. An MCP server waits up to 30 seconds for any socket that refu
 that has not read the whole log yet applies no line of the socket: it answers each line unapplied,
 and the command sends it to the next daemon, or a hook spools it.
 
-The daemon ends with `database is locked` when another connection holds the state's write lock
-past the 5-second busy timeout. Each write transaction takes that lock when it begins, so only a
-long writer, such as a stuck command or a migration, causes this. The next start replays the
-spooled hook signals and ends the scripts the old daemon left running, so run the daemon under a
-service manager that restarts it, as the units in [running-as-services.md](../running-as-services.md)
-do.
+Another connection can hold the state's write lock past the 5-second busy timeout. Each write
+transaction takes that lock when it begins, so only a long writer, such as a stuck command or a
+migration, causes this. A listing only reads, so it never holds that lock. A pass with nothing to
+do reads before each write, so it takes no lock either. A debug build with `PRIORY_PROBE_WRITES`
+set logs each write of the loop with its phase and function, and a test fails on any write in idle
+passes. When the lock meets a
+step of the loop that keeps no work in memory, such as a person's answer or the runner's tick, the
+log says `database is locked: another process held the state file past the busy timeout` once, and
+the next pass tries again. A line of the socket that met it goes back to the front of the queue,
+so it applies once the lock is free, and the log then says `the state file is free again`. An add
+or request line goes back too when the lock meets its call id. A line whose call id the daemon
+noted before the lock met it gets the stored-id reply below instead. A line that applied, but whose
+reply the lock kept out of the state, still gets its reply, and a run it ended is still killed. Any
+other step that meets the lock, and a lock that lasts 2 minutes, end the daemon with `database is
+locked`. The next start replays the spooled hook signals and ends the scripts the old daemon left
+running, so run the daemon under a service manager that restarts it, as the units in
+[running-as-services.md](../running-as-services.md) do.
 
 Each client sends `{"call": ID, "line": LINE}`, with a new UUID per call. The daemon notes the id
 before it applies the line and stores the reply; a hook's signal notes its id in the same
@@ -119,6 +130,11 @@ spools, and only when the id is over an hour older than that start: a client sto
 minute, each id over an hour old that no spool holds, so a daemon that runs for days keeps few ids.
 
 `daemon.lock` allows one daemon per home: a second waits up to 5 seconds for it, then refuses.
+Each daemon, view-only too, records its factory folder and its home in the state file once it
+holds the lock. A `priory daemon --once` reads that record. While a daemon holds the lock of the
+recorded home, `--once` leaves that daemon's factory settings alone, and refuses a factory folder
+other than the recorded one. A state file with no record yet uses the lock of the shell's own
+`PRIORY_HOME`.
 
 ### Push keys
 
@@ -154,6 +170,10 @@ daemon fetches again after 1 minute, doubling the wait after each timeout up to 
 
 When one tick of the daemon's loop takes over 10 seconds, the log says what it runs, such as `a tick
 runs for over 10s: sweep, git fetch`, and when it ends, what took longest: `a tick took 42s: sweep
-for 40s, git fetch for 30s`. The line names the program and its subcommand, never an argument. The
+for 40s, git fetch for 30s; waited 2.1s for the write lock, 0.4s in COMMIT, 1.0s in the log`. The
+last three times are the loop's waits for another connection's lock, its COMMITs, and its calls to
+the log. The COMMIT time leaves out a write outside a transaction and the WAL checkpoint SQLite runs
+after a commit, so a slow disk can show in neither. A long pass that a lock ends logs the same line. The
+line names the program and its subcommand, never an argument. The
 desk shows the last one for 24 hours (see [desk.md](desk.md#intake-banner)). The passes of the loop
 that [hold work until the log is read to its end](overview.md) count as one tick.

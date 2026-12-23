@@ -2,6 +2,7 @@
 //! their next turn end so the head fits (docs/daemon/room.md#urgent-wakes).
 
 use crate::room::{self, Need, Share};
+use crate::state::update_any;
 use priory_factory::factory::{Effect, Factory, Session};
 use priory_runtime::room::Room;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -197,13 +198,19 @@ pub(crate) fn plan(
     let runs: Vec<i64> = picked.iter().map(|c| c.run).collect();
     mark(db, head.task, &band, &runs)?;
     let protected_json = (!protected.is_empty()).then(|| json!(protected).to_string());
-    db.execute(
-        "UPDATE tasks SET protected = ?2 WHERE id = ?1 AND protected IS NOT ?2",
+    update_any(
+        db,
+        "tasks",
+        "protected = ?2",
+        "id = ?1 AND protected IS NOT ?2",
         params![head.task, protected_json],
     )?;
-    db.execute(
-        "UPDATE tasks SET protected = NULL WHERE protected IS NOT NULL AND id != ?1",
-        [head.task],
+    update_any(
+        db,
+        "tasks",
+        "protected = NULL",
+        "protected IS NOT NULL AND id != ?1",
+        params![head.task],
     )?;
     let named: Vec<String> = picked
         .iter()
@@ -229,28 +236,37 @@ pub(crate) fn plan(
 /// other mark.
 fn mark(db: &Connection, head: i64, band: &str, runs: &[i64]) -> rusqlite::Result<()> {
     let picked = json!(runs).to_string();
-    db.execute(
-        "UPDATE tasks SET reason = NULL WHERE state = 'running'
-           AND reason LIKE 'stops at its next turn end for task %'
+    // Each write reads first, so a pass that marks what it marked before takes no write lock.
+    update_any(
+        db,
+        "tasks",
+        "reason = NULL",
+        "state = 'running' AND reason LIKE 'stops at its next turn end for task %'
            AND id IN (SELECT task FROM runs WHERE ended IS NULL AND preempted_for IS NOT NULL
              AND id NOT IN (SELECT value FROM json_each(?1)))",
-        [&picked],
+        params![picked],
     )?;
-    db.execute(
-        "UPDATE runs SET preempted_for = NULL, marked = NULL WHERE ended IS NULL
-           AND preempted_for IS NOT NULL AND id NOT IN (SELECT value FROM json_each(?1))",
-        [&picked],
+    update_any(
+        db,
+        "runs",
+        "preempted_for = NULL, marked = NULL",
+        "ended IS NULL AND preempted_for IS NOT NULL AND id NOT IN (SELECT value FROM json_each(?1))",
+        params![picked],
     )?;
     let reason = format!("stops at its next turn end for task {head} ({band})");
     for run in runs {
-        db.execute(
-            "UPDATE runs SET marked = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), preempted_for = ?2
-             WHERE id = ?1 AND preempted_for IS NOT ?2",
+        update_any(
+            db,
+            "runs",
+            "marked = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), preempted_for = ?2",
+            "id = ?1 AND preempted_for IS NOT ?2",
             params![run, head],
         )?;
-        db.execute(
-            "UPDATE tasks SET reason = ?2 WHERE id = (SELECT task FROM runs WHERE id = ?1)
-               AND reason IS NOT ?2",
+        update_any(
+            db,
+            "tasks",
+            "reason = ?2",
+            "id = (SELECT task FROM runs WHERE id = ?1) AND reason IS NOT ?2",
             params![run, reason],
         )?;
     }
@@ -260,9 +276,12 @@ fn mark(db: &Connection, head: i64, band: &str, runs: &[i64]) -> rusqlite::Resul
 /// Withdraws every mark and every head's protected runs: no head waits in a `preempt` band.
 pub(crate) fn withdraw(db: &Connection) -> rusqlite::Result<()> {
     mark(db, 0, "", &[])?;
-    db.execute(
-        "UPDATE tasks SET protected = NULL WHERE protected IS NOT NULL",
-        [],
+    update_any(
+        db,
+        "tasks",
+        "protected = NULL",
+        "protected IS NOT NULL",
+        &[],
     )
     .map(drop)
 }

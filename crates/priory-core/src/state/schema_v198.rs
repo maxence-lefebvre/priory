@@ -318,3 +318,32 @@ INSERT INTO step_tokens (task, time, input, output, cache_read, cache_write)
     AND NOT EXISTS (SELECT 1 FROM step_tokens WHERE step_tokens.task = tasks.id);
 PRAGMA user_version = 214;
 ";
+
+// The lines each merged pull request added and deleted, as the sweep counted them in Priory's clone,
+// without its generated files. Null lines mark a merge whose commit the clone lacked when `tried`.
+pub(super) const SCHEMA_215: &str = "CREATE TABLE IF NOT EXISTS merge_lines (
+  pull_request TEXT PRIMARY KEY,
+  added        INTEGER,
+  deleted      INTEGER,
+  generated    INTEGER,
+  tried        TEXT NOT NULL
+);
+PRAGMA user_version = 215;
+";
+
+// The inbox messages of a queued prompt, which a merge of queued prompts moves and the outbox's
+// foreign key checks on each delete.
+pub(super) const SCHEMA_216: &str =
+    "CREATE INDEX IF NOT EXISTS inbox_by_outbox ON inbox (outbox) WHERE outbox IS NOT NULL;
+PRAGMA user_version = 216;
+";
+
+// The factory folder and the home of the daemon that last started on this file under its lock, so
+// a `--once` beside it can tell whether it routes for the same factory.
+pub(super) const SCHEMA_217: &str = "CREATE TABLE IF NOT EXISTS daemon_factory (
+  id     INTEGER PRIMARY KEY CHECK (id = 1),
+  folder TEXT NOT NULL,
+  home   TEXT NOT NULL
+);
+PRAGMA user_version = 217;
+";

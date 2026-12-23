@@ -315,3 +315,12 @@ INSERT INTO ask_links (ask,links) VALUES
 (1,'[{"title":"Review, screenshots and charts","url":"https://claude.ai/artifact/example","kind":"artifact"},{"title":"Retry design notes","url":"https://docs.example.com/retries","kind":"doc"}]');
 UPDATE reports SET report = json_set(report,'$.links',json('[{"title":"Morning dossier with screenshots","url":"https://claude.ai/artifact/example","kind":"artifact"},{"title":"Errors per day, last 14 days","url":"https://errors.example.com/chart.png","kind":"image"}]'))
   WHERE task = (SELECT task FROM reports ORDER BY put DESC LIMIT 1);
+-- planned holds: three tasks that wait, one after the other, on ENG-231, which the desk folds into one line
+INSERT INTO tasks (id,key,workflow,step,state,band,lane,trigger,source,repo,tldr,created,changed,entered,model,branch,reason) VALUES
+(120,'ENG-291','implement','implement','held','later','search','linear','seed-120','acme/shop','Page the order export',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours'),'claude-sonnet-5-5','eng-291-export-pages','held: needs the paged endpoint, until task 4 ends'),
+(121,'ENG-292','implement','implement','held','later','search','linear','seed-121','acme/shop','Filter the order export',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours'),'claude-sonnet-5-5','eng-292-export-filters','held: needs the paged export, until task 120 ends'),
+(122,'ENG-293','implement','implement','held','later','search','linear','seed-122','acme/shop','Email the export link',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours'),'claude-sonnet-5-5','eng-293-export-email','held: needs the filters, until task 121 ends');
+INSERT INTO holds (task,reason,kind,target,resume,created) VALUES
+(120,'needs the paged endpoint','task',4,'ready',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours')),
+(121,'needs the paged export','task',120,'ready',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours')),
+(122,'needs the filters','task',121,'ready',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours'));

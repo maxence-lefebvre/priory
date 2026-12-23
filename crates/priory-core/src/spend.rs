@@ -516,17 +516,13 @@ pub(crate) fn tick(
         })
         .collect();
     {
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let reached: Vec<String> = windows
             .iter()
             .filter(|(cap, spent)| *spent >= cap.usd)
             .map(|(cap, _)| cap.id())
             .chain(usage.iter().map(|(id, _)| id.clone()))
             .collect();
-        tx.execute(
-            "DELETE FROM spend_reached WHERE cap NOT IN (SELECT value FROM json_each(?1))",
-            [json!(reached).to_string()],
-        )?;
+        let reached = json!(reached).to_string();
         let spend = windows
             .iter()
             .filter(|(cap, spent)| *spent >= cap.usd)
@@ -545,29 +541,42 @@ pub(crate) fn tick(
                 );
                 (cap.id(), line)
             });
-        for (id, line) in spend.chain(usage) {
-            let first = tx
-                .query_row("SELECT 1 FROM spend_reached WHERE cap = ?1", [&id], |_| {
-                    Ok(())
-                })
-                .optional()?
-                .is_none();
-            tx.execute(
-                "INSERT INTO spend_reached (cap, line) VALUES (?1, ?2)
-                 ON CONFLICT (cap) DO UPDATE SET line = excluded.line",
-                params![id, line],
+        let lines: Vec<(String, String)> = spend.chain(usage).collect();
+        // Read first, so a pass whose caps stand as they did takes no write lock.
+        crate::state::read_first(db, |tx| {
+            crate::state::delete_any(
+                tx,
+                "spend_reached WHERE cap NOT IN (SELECT value FROM json_each(?1))",
+                &[&reached],
             )?;
-            // The row keeps its rowid while the cap stays reached, so the push names it.
-            if first {
+            for (id, line) in &lines {
+                let kept: Option<String> = tx
+                    .query_row(
+                        "SELECT line FROM spend_reached WHERE cap = ?1",
+                        [id],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                if kept.as_ref() == Some(line) {
+                    continue;
+                }
                 tx.execute(
-                    "INSERT INTO push_queue (kind, item, state)
-                     SELECT 'alarm', rowid, 'cap' FROM spend_reached
-                     WHERE cap = ?1 AND EXISTS (SELECT 1 FROM push_subscriptions)",
-                    [&id],
+                    "INSERT INTO spend_reached (cap, line) VALUES (?1, ?2)
+                     ON CONFLICT (cap) DO UPDATE SET line = excluded.line",
+                    params![id, line],
                 )?;
+                // The row keeps its rowid while the cap stays reached, so the push names it.
+                if kept.is_none() {
+                    tx.execute(
+                        "INSERT INTO push_queue (kind, item, state)
+                         SELECT 'alarm', rowid, 'cap' FROM spend_reached
+                         WHERE cap = ?1 AND EXISTS (SELECT 1 FROM push_subscriptions)",
+                        [id],
+                    )?;
+                }
             }
-        }
-        tx.commit()?;
+            Ok(())
+        })?;
     }
     window_ended(db, now)?;
     if caps.is_empty() {

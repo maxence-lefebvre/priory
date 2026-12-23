@@ -559,8 +559,9 @@ pub(crate) fn signed_in(tx: &Transaction, task: i64, connector: &str) -> rusqlit
 /// task failed, and the live runs of investigators' tasks that ended. Returns the tmux sessions to
 /// kill.
 pub(crate) fn tick(db: &mut Connection, trace: &Trace) -> rusqlite::Result<Vec<String>> {
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let open: Vec<(i64, String, bool, Option<i64>, f64)> = tx
+    // Read first, so a pass with no consult to move takes no write lock.
+    crate::state::read_first(db, |tx| {
+        let open: Vec<(i64, String, bool, Option<i64>, f64)> = tx
         .prepare(
             "SELECT id, investigator, julianday(deadline) <= julianday('now'), investigation, cap
              FROM consults WHERE outcome IS NULL ORDER BY id",
@@ -575,67 +576,70 @@ pub(crate) fn tick(db: &mut Connection, trace: &Trace) -> rusqlite::Result<Vec<S
             ))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    for (id, investigator, late, investigation, cap) in open {
-        let Some(investigation) = investigation else {
-            continue;
-        };
-        let (state, reason): (String, Option<String>) = tx.query_row(
-            "SELECT state, reason FROM tasks WHERE id = ?1",
-            [investigation],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
-        if late {
-            let after = trace.factory.consult().map_or_else(String::new, |consult| {
-                format!(" {}", span(consult.deadline()))
-            });
-            let text = format!("consult {id} got no report: no report{after} after the question");
-            deliver(&tx, trace, id, "deadline", "", &text)?;
-            close(
-                &tx,
-                investigation,
-                &format!("consult {id} passed its deadline"),
+        for (id, investigator, late, investigation, cap) in open {
+            let Some(investigation) = investigation else {
+                continue;
+            };
+            let (state, reason): (String, Option<String>) = tx.query_row(
+                "SELECT state, reason FROM tasks WHERE id = ?1",
+                [investigation],
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
-            continue;
+            if late {
+                let after = trace.factory.consult().map_or_else(String::new, |consult| {
+                    format!(" {}", span(consult.deadline()))
+                });
+                let text =
+                    format!("consult {id} got no report: no report{after} after the question");
+                deliver(tx, trace, id, "deadline", "", &text)?;
+                close(
+                    tx,
+                    investigation,
+                    &format!("consult {id} passed its deadline"),
+                )?;
+                continue;
+            }
+            if ["failed", "blocked", "dropped"].contains(&state.as_str()) {
+                let why = reason.unwrap_or_else(|| state.clone());
+                let text =
+                    format!("consult {id} got no report: {investigator}'s run failed: {why}");
+                deliver(tx, trace, id, "failed", "", &text)?;
+                close(tx, investigation, &format!("consult {id} failed: {why}"))?;
+                continue;
+            }
+            if state != "running" {
+                continue;
+            }
+            if let Some((text, outcome)) =
+                over_cap(tx, trace, id, investigation, &investigator, cap)?
+            {
+                deliver(tx, trace, id, outcome, "", &text)?;
+                close(tx, investigation, &text)?;
+            }
         }
-        if ["failed", "blocked", "dropped"].contains(&state.as_str()) {
-            let why = reason.unwrap_or_else(|| state.clone());
-            let text = format!("consult {id} got no report: {investigator}'s run failed: {why}");
-            deliver(&tx, trace, id, "failed", "", &text)?;
-            close(&tx, investigation, &format!("consult {id} failed: {why}"))?;
-            continue;
-        }
-        if state != "running" {
-            continue;
-        }
-        if let Some((text, outcome)) = over_cap(&tx, trace, id, investigation, &investigator, cap)?
-        {
-            deliver(&tx, trace, id, outcome, "", &text)?;
-            close(&tx, investigation, &text)?;
-        }
-    }
-    // The live runs of investigators' tasks that ended without a result: a deadline, a cap, a
-    // failure, or a withdrawn consult.
-    let ended: Vec<(i64, String, i64)> = tx
-        .prepare(
-            "SELECT runs.id, runs.tmux, runs.task FROM runs JOIN tasks ON tasks.id = runs.task
+        // The live runs of investigators' tasks that ended without a result: a deadline, a cap, a
+        // failure, or a withdrawn consult.
+        let ended: Vec<(i64, String, i64)> = tx
+            .prepare(
+                "SELECT runs.id, runs.tmux, runs.task FROM runs JOIN tasks ON tasks.id = runs.task
              WHERE runs.ended IS NULL AND tasks.trigger = ?1
              AND tasks.state IN ('done', 'failed', 'dropped')",
-        )?
-        .query_map([TRIGGER], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    let mut kill = Vec::new();
-    for (run, tmux, task) in ended {
-        if let Some(left) = crate::cloud::left(&tx, task)? {
-            tx.execute(
-                "UPDATE tasks SET reason = coalesce(reason || '; ', '') || ?2 WHERE id = ?1",
-                params![task, left],
-            )?;
+            )?
+            .query_map([TRIGGER], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut kill = Vec::new();
+        for (run, tmux, task) in ended {
+            if let Some(left) = crate::cloud::left(tx, task)? {
+                tx.execute(
+                    "UPDATE tasks SET reason = coalesce(reason || '; ', '') || ?2 WHERE id = ?1",
+                    params![task, left],
+                )?;
+            }
+            crate::tools::end(tx, run, "cancelled")?;
+            kill.push(tmux);
         }
-        crate::tools::end(&tx, run, "cancelled")?;
-        kill.push(tmux);
-    }
-    tx.commit()?;
-    Ok(kill)
+        Ok(kill)
+    })
 }
 
 /// `duration` as a factory writes it: `15m`, `2h` or `90s`.

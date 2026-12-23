@@ -83,7 +83,7 @@ the one CI uses.
 - Retake the README's screenshots from synthetic data. Run `scripts/demo/serve.sh DIR` with a new
   folder `DIR`: it seeds a scratch state and serves it on 127.0.0.1:7391 for 15 minutes. The seed
   holds the states a design review needs to reach: a live run, a command ask, a snoozed ask, a
-  stalled queue's banner, a skipped check, a task with a brief and a plan, and that task's
+  stalled queue's banner, a chain of planned holds, a skipped check, a task with a brief and a plan, and that task's
   answered asks, one answered by auto, and the abbot Lookout with an avatar, an ask and two notes in
   its journal. It also holds two reports: the newest has an open, an agreed
   and an applied pick, and a thread. In another

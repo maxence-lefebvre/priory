@@ -72,7 +72,9 @@ does and the page that describes it.
   [schedule.md](../intake/schedule.md#next-firing).
 - `priory cloud setup-script [DIR] [--agent NAME]`: prints a bash script for a Claude cloud
   environment's setup script. It writes the factory's instructions and skills, the kit's first,
-  under `~/.claude`, then runs each `[repos]` `cloud_setup` script. `--agent` keeps the skills that
+  under `~/.claude`, then runs each `[repos]` `cloud_setup` script. With `[cloud] gateway = true`,
+  it also merges the gateway's `priory` server into `~/.claude.json` and `mcp__priory` into
+  `permissions.allow` of `~/.claude/settings.json`, with `python3`. `--agent` keeps the skills that
   agent gets. It refuses a script over 64 KB. See [cloud.md](../daemon/cloud.md#instructions-and-skills).
 - `priory log intake-role ROLE`: prints the SQL that creates the intake's Postgres role, `ROLE`,
   on a Postgres log. Pipe it into `psql` as the tables' owner, connected to the log's database
@@ -158,7 +160,13 @@ does and the page that describes it.
   pending, grades the tasks a `held` scorer is due to grade, posts the
   [attention notices](../daemon/trace.md#attention-notices) that are due, starts no run and exits. On a state of an
   older schema it takes the daemon's lock and migrates it, so it is refused while a daemon runs.
-  Otherwise it runs beside a running daemon. See [the daemon](../daemon/overview.md).
+  Otherwise it runs beside a running daemon. Beside a running daemon of the same state file
+  (`PRIORY_DB`), `--once` never writes that daemon's factory settings: its bands, lane weights,
+  `[patterns] least`, the steps it records from each workflow, its embedder, its `runner` and
+  `view_only` rows, and its runbook replay. It also publishes no pending section and reroutes no
+  request. With a factory folder other than the running daemon's, it refuses before any write and
+  names both folders and `PRIORY_DB`. See
+  [the daemon](../daemon/overview.md) and [home.md](../daemon/home.md#socket-spool-and-lock).
 - `priory daemon --view-only [--diocese] [DIR]`: on a machine with no runner file, mirrors every
   runner's asks and tasks, serves them and runs nothing. See
   [runners.md](../daemon/runners.md#a-machine-that-only-views). `--diocese` also publishes
@@ -550,7 +558,8 @@ See [Columns](#columns).
   step, the debates that ended, the shares that agreed at the opening, agreed later or went to a
   person, and their cost. See [debates.md](../daemon/debates.md#measuring-debates).
 - `priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]`:
-  prints the cost per day and split by one dimension, then each spend cap with what it spent. See
+  prints the cost and the work merged per day, the cost split by one dimension, then each spend cap
+  with what it spent. See
   [trace.md](../daemon/trace.md#costs) and [spend.md](../daemon/spend.md).
 - `priory grades [--since <instant-or-duration>] [--by lane] [--json]`: prints how each grade's
   tasks turned out. See [trace.md](../daemon/trace.md#grades).
