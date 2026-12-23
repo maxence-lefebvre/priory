@@ -34,5 +34,5 @@ fn the_risk_of_20_pages_on_7600_tasks_with_5_ended_steps_each() {
     for suffix in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
     }
-    assert_eq!(once.estimate("build", "s4")["trials"], 7600);
+    assert_eq!(once.json()["targets"][0]["reached"], 7600);
 }
