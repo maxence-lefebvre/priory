@@ -16,7 +16,8 @@ The daemon prices tokens with `prices.toml`, as [`priory costs`](trace.md#costs)
 of ended model steps, debate turns, handler calls and summarizer calls, and the tokens of the step
 each active task is at now. A task's spend is all its records, across every generation. A day or
 week's spend is the records the window holds, plus the current steps of the active tasks the cap
-covers.
+covers. An abbot's `day` and `burn` windows count a current step's tokens by when the daemon read
+them from its transcript, so a step that spent before the window and sleeps adds nothing to it.
 
 A model with no price counts nothing toward a cap, so its spend goes unseen. `priory check` refuses
 a dollar cap with no `prices.toml`, and warns for the agent of a model step whose `model` has no
