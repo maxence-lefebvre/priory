@@ -252,7 +252,7 @@ fn gateway_takes_the_cloud_key_with_a_granted_session_refuses_a_wrong_key_and_an
     ] {
         let (status, body) = session_call(&address, key, session, &message);
         assert_eq!(status, 401, "{key} {session}: {body}");
-        assert!(!body.contains("run is over"), "{body}");
+        assert!(!body.contains("last run ended"), "{body}");
     }
     // A session with the right key whose run ended reads that it should stop.
     assert_run_is_over(&address, "cse_01Ended", "ended");
@@ -293,7 +293,7 @@ fn gateway_takes_the_cloud_key_with_a_granted_session_refuses_a_wrong_key_and_an
     assert_run_is_over(&address, "cse_01Expired", "expired");
     let (status, body) = session_call(&address, wrong, "cse_01Expired", &whoami());
     assert_eq!(status, 401, "{body}");
-    assert!(!body.contains("run is over"), "{body}");
+    assert!(!body.contains("last run ended"), "{body}");
 }
 
 /// Asserts that a tool call of `session` with the right key reads that the run of `grant` is over.
@@ -306,7 +306,7 @@ fn assert_run_is_over(address: &str, session: &str, grant: &str) {
     assert_eq!(
         reply["result"]["content"][0]["text"],
         format!(
-            "This cloud session's run is over: stop now, call no more Priory tools and push nothing more (run grant {grant} ended)"
+            "This cloud session's last run ended. If you were just given new work, wait a minute and call again. If it still says this, stop and push nothing more. (Run grant {grant} ended.)"
         ),
         "{body}"
     );
@@ -642,6 +642,46 @@ fn gateway_hands_a_sessions_grant_to_its_feedback_run_when_no_runner_is_named() 
         .filter(|line| line["status"].is_null())
         .collect();
     assert!(skipped.is_empty(), "{skipped:?}");
+}
+
+#[test]
+fn a_session_whose_feedback_grant_the_gateway_has_not_read_waits_then_its_call_passes() {
+    let mut setup = Setup::new("renew-gap");
+    setup.grant("2026-11-26T12:00:00Z", "1h");
+    let bus = Bus::open(&setup.dir.join("bus.db")).unwrap();
+    let granted = |grant: &str, run: i64| {
+        json!({ "grant": grant, "session": "session_01Gap", "seconds": 3600,
+            "task": "cli:cloud", "run": run, "runner": null })
+    };
+    bus.publish(
+        "factory.intake",
+        &Message::new("priory.run.granted", granted("first-run", 1)),
+    )
+    .unwrap();
+    bus.publish(
+        "factory.intake",
+        &Message::new("priory.run.revoked", json!({ "grant": "first-run" })),
+    )
+    .unwrap();
+    let address = setup.start("2026-11-26T12:00:30Z");
+
+    // The feedback run's grant is not on the log yet: the call reads to wait, then to stop.
+    assert_run_is_over(&address, "cse_01Gap", "first-run");
+    bus.publish(
+        "factory.intake",
+        &Message::new("priory.run.granted", granted("feedback-run", 2)),
+    )
+    .unwrap();
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let (status, body) = session_call(&address, KEY, "cse_01Gap", &whoami());
+        if status == 200 && body.contains("run grant feedback-run") {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "{status} {body}");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
 }
 
 #[test]

@@ -723,7 +723,7 @@ impl Gate {
         } else {
             return Ok(grant);
         };
-        // The session sent the right key, so it may read that its run is over.
+        // The session sent the right key, so it may read that its last run ended.
         Err(match column {
             "session" => Refused::Ended(grant.id),
             _ => Refused::Why(why),
@@ -742,7 +742,7 @@ impl Gate {
             .as_str()
             .map(|tool| cut(tool, TOOL));
         self.audit(Some(grant), tool, Some(200), "ended");
-        let text = format!("{ENDED} (run grant {grant} ended)");
+        let text = format!("{ENDED}. (Run grant {grant} ended.)");
         let reply = json!({ "jsonrpc": "2.0", "id": message["id"], "result": {
             "content": [{ "type": "text", "text": text }], "isError": true } });
         Reply::json(200, reply.to_string())
@@ -761,9 +761,9 @@ impl Gate {
     }
 }
 
-/// What a tool call of a cloud session whose run ended reads.
-const ENDED: &str =
-    "This cloud session's run is over: stop now, call no more Priory tools and push nothing more";
+/// What a tool call of a cloud session whose grant ended reads. A feedback run's grant takes over
+/// the session only once the gateway reads it, so the text must not stop a run given new work.
+const ENDED: &str = "This cloud session's last run ended. If you were just given new work, wait a minute and call again. If it still says this, stop and push nothing more";
 
 /// Why the gateway refuses a request.
 enum Refused {

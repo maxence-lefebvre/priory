@@ -32,7 +32,7 @@ and tests run on Anthropic's machines instead of your desktop.
    repository still starts, from an uploaded copy with no `origin`, and its push fails. Then delete
    the branch, and archive the session on claude.ai/code. Archive a run's session the same way once
    the run ends. A person can still resume a session after its run ends, but its gateway calls then
-   fail and tell it to stop.
+   fail and tell it that its last run ended.
 
 ## 2. Give cloud sessions your instructions and skills
 
@@ -176,6 +176,7 @@ Once a task reaches the cloud step:
   its last commit, which stays on the task's branch.
 - A step that ends `failed` says why in its summary, with the session's link.
 - Once the run ends, by its result, a failure or a cancel, or once its grant expires, each gateway
-  call of the session gets a tool error that says the run is over and that the session should stop.
-  This holds for a session a person resumes later. A wrong key or an unknown session gets `401`.
+  call of the session gets a tool error that says its last run ended. It tells the session to wait a
+  minute and call again if it was just given new work, and else to stop and push nothing more. This
+  holds for a session a person resumes later. A wrong key or an unknown session gets `401`.
 - Its tokens show as unknown in `priory costs`. Your Claude plan's usage page shows what it used.

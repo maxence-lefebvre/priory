@@ -71,7 +71,7 @@ fn a_cloud_session_calls_ask_wait_and_result_through_the_gateway_and_each_applie
     assert_eq!(setup.on_log("priory.run.replied"), 4);
     // The ended run's grant is revoked, so the gateway tells its session to stop.
     let deadline = Instant::now() + Duration::from_secs(60);
-    while !said(&gateway.call(token, "whoami", json!({})).1).contains("run is over") {
+    while !said(&gateway.call(token, "whoami", json!({})).1).contains("last run ended") {
         assert!(
             Instant::now() < deadline,
             "the ended run's grant still works"
@@ -84,7 +84,7 @@ fn a_cloud_session_calls_ask_wait_and_result_through_the_gateway_and_each_applie
         (200, &json!(true)),
         "{stopped}"
     );
-    assert!(said(&stopped).contains("run is over"), "{stopped}");
+    assert!(said(&stopped).contains("last run ended"), "{stopped}");
     assert_eq!(setup.on_log("priory.run.called"), 4);
 }
 
@@ -316,7 +316,7 @@ fn a_cloud_task_given_to_another_runner_gets_a_new_grant_and_the_old_one_is_refu
         let (status, refused) = gateway.call(&old, "ask", an_ask());
         if status == 401
             || said(&refused).contains("moved to runner b")
-            || said(&refused).contains("run is over")
+            || said(&refused).contains("last run ended")
         {
             break;
         }
