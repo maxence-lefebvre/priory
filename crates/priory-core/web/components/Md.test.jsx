@@ -175,6 +175,25 @@ test("a long plain text draws line by line, and a long line in pieces, in time t
   }
 });
 
+// Autolinking the whole text at once took 9.8 s for these 256 KB in a browser, and 16 s in a test:
+// each rule that does not match read to the end of the text once for each link before it.
+test("256 KB of issue references draws as plain text line by line, unslowed by rules that do not match", () => {
+  const issues = { pattern: String.raw`#(\d+)`, url: "https://github.com/o/r/issues/$1" };
+  const others = ["ENG", "OPS", "WEB", "API"].map((key) => ({ pattern: `${key}-\\d+`, url: "https://linear.app/i/$0" }));
+  const text = "#1\n".repeat(256 * 1024 / 3);
+  const time = (links) => {
+    const started = performance.now();
+    const html = draw(text, { links });
+    const took = performance.now() - started;
+    assert.ok(html.startsWith(`<div class="md plain">`));
+    assert.equal(html.split(`href="https://github.com/o/r/issues/1"`).length - 1, 256 * 1024 / 3 | 0);
+    return took;
+  };
+  const one = time([issues]);
+  const five = time([issues, ...others]);
+  assert.ok(five < one * 2 + 250 && five < 8000, `${one.toFixed(0)} ms with one rule, ${five.toFixed(0)} ms with five`);
+});
+
 test("levels past 32 show as their source", () => {
   const deep = "*a ".repeat(40) + "b" + " a*".repeat(40);
   assert.ok(draw(deep).includes("*a *a b a* a*"));
@@ -228,10 +247,11 @@ test("a plan block draws every word of its source, for every node type", () => {
 });
 
 test("a plan block shows a link's full address, and hidden and bidirectional characters as code points", () => {
-  const { html } = drawBlock("[plain](https://example.com/shown/path) &ZeroWidthSpace;a&#x200F;b \u202Egnp.exe `c\u200Bd`\n\n```\nx\u2066y\n```");
+  const { html } = drawBlock("[plain](https://example.com/shown/path) &ZeroWidthSpace;a&#x200F;b \u202Egnp.exe `c\u200Bd`\n\n```\nx\u2066y\n```\n\n:::note\nrun\u202Eexe.sh and z\u3164z\n:::");
   const text = decoded(html);
   assert.ok(text.includes("https://example.com/shown/path"));
-  for (const point of ["U+200B", "U+200F", "U+202E", "U+2066"]) assert.ok(text.includes(`<${point}>`), point);
-  assert.doesNotMatch(text, /[\p{Cf}]/u);
+  for (const point of ["U+200B", "U+200F", "U+202E", "U+2066", "U+3164"]) assert.ok(text.includes(`<${point}>`), point);
+  assert.ok(text.includes("run<U+202E>exe.sh"), "inside a container directive too");
+  assert.doesNotMatch(text, /[\p{Cf}\p{Default_Ignorable_Code_Point}]/u);
   assert.ok(!draw("[plain](https://example.com/shown/path)").includes("shown/path</span>"), "outside a plan, a link shows its host");
 });

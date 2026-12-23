@@ -64,7 +64,7 @@ const Node = memo(function Node({ node, depth, block }) {
       const host = strict ? null : httpsHost(node.url);
       return host ? <><span className="img">{node.alt}</span> <span className="host">{host}</span></> : <Lines text={sourceOf(source, node)} />;
     }
-    case "containerDirective": return <pre><code>{sourceOf(source, node)}</code></pre>;
+    case "containerDirective": return <pre><code>{show(sourceOf(source, node))}</code></pre>;
     default: return block ? <p><Lines text={sourceOf(source, node)} /></p> : <Lines text={sourceOf(source, node)} />;
   }
 });
@@ -130,10 +130,11 @@ const Table = memo(function Table({ node, depth }) {
 
 /**
  * `text` parsed, as `parse` gives it, drawn again when the worker answers. Each caller keeps its own
- * result, so a page of more texts than the cache holds still draws once.
+ * result, so a page of more texts than the cache holds still draws once. With `keep`, a new text
+ * shows the last tree until its own is ready.
  */
-export const useParsed = (text) => {
-  const [snapshot] = useState(holder);
+export const useParsed = (text, keep = false) => {
+  const [snapshot] = useState(() => holder(keep));
   return useSyncExternalStore(subscribe, () => snapshot(text), () => snapshot(text));
 };
 

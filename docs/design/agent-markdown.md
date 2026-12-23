@@ -187,12 +187,15 @@ so the daemon, `lineAnchor` and the quote check stay as they are.
 - **Source lines.** A toggle beside the note shows the numbered raw lines, as today, for a comment
   on one line of a long block, such as one node of a chart.
   A selection made while the plan still parses keeps the source lines, so the comment box stays.
+  A new revision that parses in the worker keeps the old blocks until its tree is ready, for the
+  same reason.
   A comment quotes at most 4 KB, so a longer block takes one only through its source lines.
 - **Nothing hidden.** A person approves a plan by what it shows, so every character of its source
   shows. A link with a title or an empty label, and every image, show as their source. Any other
-  link shows its full address. A fence wraps its long lines. A format or bidirectional control
-  character, raw or from an entity such as `&ZeroWidthSpace;`, shows as its code point, such as
-  `<U+200B>`. A test draws every node type and fails when a word of the source is missing, so the
+  link shows its full address. A fence wraps its long lines. A character that shows nothing or
+  reorders text, raw or from an entity such as `&ZeroWidthSpace;`, shows as its code point, such
+  as `<U+200B>`: every format, control and default-ignorable character, and the blank Braille
+  cell U+2800. An emoji's U+FE0F and the joiners inside an emoji sequence stay, so emoji draw. A test draws every node type and fails when a word of the source is missing, so the
   blocks of later slices (callouts, charts, outlines) keep this rule in a plan.
 - **Line ends.** The daemon numbers lines at `\n` only, so the parser reads `\r\n` as `\n` and a
   lone `\r` as a space.

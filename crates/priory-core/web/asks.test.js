@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parse } from "./md.js";
-import { ASK_VIEWS, answerComments, lostComments, answeredBy, askGroups, commentsNote, lineAnchor, partComments, pickLine, pickSpan, planBlocks, rowOf, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeLock, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX } from "./asks.js";
+import { ASK_VIEWS, answerComments, lostComments, answeredBy, askGroups, commentsNote, lineAnchor, partComments, pickLine, pickSource, pickSpan, planBlocks, rowOf, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeLock, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX } from "./asks.js";
 
 const now = Date.parse("2026-11-20T12:00:00Z");
 const ask = (id, fields) => ({ id, state: "open", snoozed_until: null, ...fields });
@@ -390,6 +390,12 @@ test("Write is disabled on an ask that takes only a choice, and shows on one tha
 });
 
 const PART = { path: "/w/7/.priory/plan.md", text: "# Plan\n- a table\n- a bump\nRun tests locally." };
+
+test("a source line picked while the plan parses keeps the source lines once its tree is ready", () => {
+  assert.deepEqual(pickSource({ selected: null, raw: false }, 4, true), { selected: { from: 4, to: 4 }, raw: true });
+  assert.deepEqual(pickSource({ selected: null, raw: false }, 4, false), { selected: { from: 4, to: 4 }, raw: false }, "Source lines chosen after the parse stay a choice");
+  assert.deepEqual(pickSource({ selected: { from: 4, to: 4 }, raw: true }, 4, false), { selected: null, raw: true });
+});
 
 test("selecting plan lines starts, extends and clears a range, and anchors it with its quote", () => {
   let selected = pickLine(null, 3);

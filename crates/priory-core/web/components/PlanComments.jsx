@@ -1,7 +1,7 @@
 // A plan part that takes a person's comments, on an open ask that approves it: rendered, with a
 // number on each block, or as its numbered source lines.
 import { memo, useState } from "react";
-import { lineAnchor, partComments, pickLine, pickSpan, planBlocks, planLines, planName, rowOf, writeComment } from "../asks.js";
+import { lineAnchor, partComments, pickSource, pickSpan, planBlocks, planLines, planName, rowOf, writeComment } from "../asks.js";
 import { post } from "../session.js";
 import { ago } from "../times.js";
 import { Icon } from "./Icon.jsx";
@@ -96,7 +96,8 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo
   const [note, setNote] = useState(null);
   const [busy, setBusy] = useState(false);
   const [raw, setRaw] = useState(false);
-  const parsed = useParsed(part.text);
+  // A new revision keeps the blocks drawn until its tree is ready, so a comment box being typed in stays.
+  const parsed = useParsed(part.text, true);
   const { under, resolved } = partComments(plan, part, ask.revision);
   const low = selected ? Math.min(selected.from, selected.to) : null;
   const high = selected ? Math.max(selected.from, selected.to) : null;
@@ -134,7 +135,7 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo
         {parsed ? <button type="button" className="ghost" aria-pressed={raw ? "true" : "false"} onClick={() => setRaw(!raw)}><Icon name="file-text" size="s15" />Source lines</button> : null}</p>
       {lines
         // A selection made while the plan parses keeps the source lines, so the tree landing never takes the comment box away.
-        ? <RawLines {...shared} onPick={(line) => { if (!parsed) setRaw(true); pick(pickLine(selected, line)); }} />
+        ? <RawLines {...shared} onPick={(line) => { const next = pickSource({ selected, raw }, line, !parsed); setRaw(next.raw); pick(next.selected); }} />
         : <Rendered {...shared} parsed={parsed} repo={repo} onPick={(first, last) => pick(pickSpan(selected, first, last))} />}
       {note ? <p className="warnline" role="status">{note}</p> : null}
       <Resolved comments={resolved} />
