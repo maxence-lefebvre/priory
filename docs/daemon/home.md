@@ -101,7 +101,10 @@ and the command sends it to the next daemon, or a hook spools it.
 
 Another connection can hold the state's write lock past the 5-second busy timeout. Each write
 transaction takes that lock when it begins, so only a long writer, such as a stuck command or a
-migration, causes this. A listing only reads, so it never holds that lock. When the lock meets a
+migration, causes this. A listing only reads, so it never holds that lock. A pass with nothing to
+do reads before each write, so it takes no lock either. A debug build with `PRIORY_PROBE_WRITES`
+set logs each write of the loop with its phase and function, and a test fails on any write in idle
+passes. When the lock meets a
 step of the loop that keeps no work in memory, such as a person's answer or the runner's tick, the
 log says `database is locked: another process held the state file past the busy timeout` once, and
 the next pass tries again. A line of the socket that met it goes back to the front of the queue,
