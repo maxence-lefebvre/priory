@@ -21,7 +21,7 @@ pub(super) fn apply(
         let _ = searching.send((call, line.applied));
         return Ok(());
     }
-    let Some(line) = adds.start(db, line, trace)? else {
+    let Some(line) = adds.start(db, line, trace, unapplied)? else {
         return Ok(());
     };
     let (reply, kill) = match take(db, &line.text, line.peer, trace, counter, kit) {

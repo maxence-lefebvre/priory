@@ -7,6 +7,26 @@ pub(super) const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 /// To the millisecond, so a wait's catch-up never takes an event of the prompt's second as later.
 pub(crate) const CONFIRMED: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
+/// Runs `work` in a Deferred transaction, so a pass with nothing to write takes no write lock. When
+/// another writer went first, so its first write cannot take the lock, it runs `work` again in an
+/// Immediate one, which waits for the lock. `work` acts only on the state file.
+pub(crate) fn read_first<T>(
+    db: &Connection,
+    mut work: impl FnMut(&Transaction) -> rusqlite::Result<T>,
+) -> rusqlite::Result<T> {
+    {
+        let tx = Transaction::new_unchecked(db, TransactionBehavior::Deferred)?;
+        match work(&tx).and_then(|done| tx.commit().map(|()| done)) {
+            Err(error) if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => {}
+            done => return done,
+        }
+    }
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    let done = work(&tx)?;
+    tx.commit()?;
+    Ok(done)
+}
+
 /// Marks the state as a replay's, whose daemon never runs an irreversible step.
 pub fn mark_replay(db: &Connection) -> rusqlite::Result<()> {
     db.execute(

@@ -14,6 +14,7 @@ macro_rules! pass {
                 if !$locked.met(&error, Instant::now()) {
                     return Err(error);
                 }
+                $locked.end_pass();
                 continue;
             }
         }
@@ -22,12 +23,24 @@ macro_rules! pass {
 pub(super) use pass;
 
 /// Since when the passes keep meeting a locked state file, if they do.
-#[derive(Default)]
 pub(super) struct Locked {
     since: Option<Instant>,
+    home: std::path::PathBuf,
 }
 
 impl Locked {
+    pub(super) fn new(home: &Path) -> Self {
+        Locked {
+            since: None,
+            home: home.to_path_buf(),
+        }
+    }
+
+    /// Ends the tick of a pass that met the lock, and reports it when it was long.
+    pub(super) fn end_pass(&self) {
+        crate::watchdog::ended(&self.home);
+    }
+
     /// Whether the pass that met `error` at `now` may end and leave the next pass to try again.
     /// Says so once for each lock.
     pub(super) fn met(&mut self, error: &Error, now: Instant) -> bool {
@@ -75,7 +88,7 @@ mod tests {
 
     #[test]
     fn a_lock_ends_the_pass_until_it_lasts_two_minutes_and_any_other_error_ends_the_daemon() {
-        let mut locked = Locked::default();
+        let mut locked = Locked::new(Path::new("/nonexistent"));
         let start = Instant::now();
         let at = |seconds: u64| start + Duration::from_secs(seconds);
 

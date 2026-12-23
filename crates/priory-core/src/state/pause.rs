@@ -64,6 +64,14 @@ const HOLDING: &str =
 /// Deletes a pause whose end has passed, and logs that it ended. Readers skip such a pause anyway,
 /// so this only tidies the row.
 pub(crate) fn lift_pause(db: &Connection) -> rusqlite::Result<()> {
+    let ended: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pause_ends WHERE until <= ?1)",
+        [pause_clock()],
+        |row| row.get(0),
+    )?;
+    if !ended {
+        return Ok(());
+    }
     let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
     lift_ended(&tx)?;
     tx.commit()

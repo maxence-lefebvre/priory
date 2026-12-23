@@ -40,6 +40,8 @@ mod chores;
 mod draining;
 mod inputs;
 mod launches;
+#[cfg(test)]
+mod locked_tests;
 mod locks;
 mod pull_requests;
 mod reads;

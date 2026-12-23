@@ -293,21 +293,26 @@ pub(crate) fn alarm(
     after: Duration,
     now: Timestamp,
 ) -> rusqlite::Result<()> {
-    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
     let due = (now - jiff::SignedDuration::try_from(after).unwrap_or_default())
         .strftime("%Y-%m-%dT%H:%M:%SZ")
         .to_string();
-    let jam: Option<i64> = tx
-        .query_row(
+    let jam = |db: &Connection| -> rusqlite::Result<Option<i64>> {
+        db.query_row(
             &format!(
                 "SELECT id FROM jams WHERE {OWN} AND alarmed IS NULL AND since <= ?1
                    AND {UNSTALLED}"
             ),
-            [due],
+            [&due],
             |row| row.get(0),
         )
-        .optional()?;
-    let Some(jam) = jam else {
+        .optional()
+    };
+    // Read first, so a pass with no alarm due takes no write lock.
+    if jam(db)?.is_none() {
+        return Ok(());
+    }
+    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    let Some(jam) = jam(&tx)? else {
         return tx.commit();
     };
     let queued = tx.execute(

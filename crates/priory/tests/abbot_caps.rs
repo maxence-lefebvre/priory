@@ -686,11 +686,15 @@ fn a_write_held_past_the_busy_timeout_keeps_the_daemon_up_and_it_applies_the_ans
 
     setup.until(10, released);
     setup.until(3, released);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !setup.log().contains("the state file is free again") {
+        assert!(Instant::now() < deadline, "{}", setup.log());
+        std::thread::sleep(Duration::from_millis(100));
+    }
     let log = setup.log();
     assert!(setup.running(), "{log}");
     assert!(setup.asks().is_empty());
     assert_eq!(said(&log), 1, "{log}");
-    assert!(log.contains("the state file is free again"), "{log}");
     let replies: Vec<Option<String>> = setup
         .db()
         .prepare("SELECT reply FROM replies")

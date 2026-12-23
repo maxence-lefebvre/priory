@@ -322,7 +322,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         again: None,
     };
     let mut adds = Adds::default();
-    let mut locked = Locked::default();
+    let mut locked = Locked::new(&home);
     loop {
         if runtime::stopping() {
             let trace = live.trace(&trace);
@@ -607,19 +607,20 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             );
         }
         if held.is_none_or(|at| at.elapsed() >= HELD) {
-            held = Some(Instant::now());
             pass!(locked, crate::held::tick(&mut db, &trace, intake::now()?));
             pass!(
                 locked,
                 crate::report::attention::notice(&db, factory, &intake::now()?.to_string())
             );
+            // After the steps, so a pass that meets the lock tries them again at the next one.
+            held = Some(Instant::now());
         }
         if forgot.elapsed() >= FORGET {
-            forgot = Instant::now();
             pass!(
                 locked,
                 calls::forget_unspooled(&db, &runtime::spooled(&home))
             );
+            forgot = Instant::now();
         }
         if beats.is_none_or(|at| at.elapsed() >= BEATS_PRUNED) {
             beats = Some(Instant::now());

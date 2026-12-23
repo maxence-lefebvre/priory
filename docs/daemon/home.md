@@ -105,8 +105,10 @@ migration, causes this. A listing only reads, so it never holds that lock. When 
 step of the loop that keeps no work in memory, such as a person's answer or the runner's tick, the
 log says `database is locked: another process held the state file past the busy timeout` once, and
 the next pass tries again. A line of the socket that met it goes back to the front of the queue,
-so it applies once the lock is free, and the log then says `the state file is free again`. A line
-whose call id the daemon noted before the lock met it gets the stored-id reply below instead. Any
+so it applies once the lock is free, and the log then says `the state file is free again`. An add
+or request line goes back too when the lock meets its call id. A line whose call id the daemon
+noted before the lock met it gets the stored-id reply below instead. A line that applied, but whose
+reply the lock kept out of the state, still gets its reply, and a run it ended is still killed. Any
 other step that meets the lock, and a lock that lasts 2 minutes, end the daemon with `database is
 locked`. The next start replays the spooled hook signals and ends the scripts the old daemon left
 running, so run the daemon under a service manager that restarts it, as the units in
@@ -162,6 +164,8 @@ When one tick of the daemon's loop takes over 10 seconds, the log says what it r
 runs for over 10s: sweep, git fetch`, and when it ends, what took longest: `a tick took 42s: sweep
 for 40s, git fetch for 30s; waited 2.1s for the write lock, 0.4s in COMMIT, 1.0s in the log`. The
 last three times are the loop's waits for another connection's lock, its COMMITs, and its calls to
-the log. The line names the program and its subcommand, never an argument. The
+the log. The COMMIT time leaves out a write outside a transaction and the WAL checkpoint SQLite runs
+after a commit, so a slow disk can show in neither. A long pass that a lock ends logs the same line. The
+line names the program and its subcommand, never an argument. The
 desk shows the last one for 24 hours (see [desk.md](desk.md#intake-banner)). The passes of the loop
 that [hold work until the log is read to its end](overview.md) count as one tick.
