@@ -774,7 +774,11 @@ in a first column of each of its rows. Each number is a button named by its line
 its lines, a tap outside the selection extends it to cover both, and a tap inside it clears it.
 Selected numbers turn `--emph` and their blocks `--raised`. "Source lines", a ghost toggle with
 `file-text` at the end of the note, shows the part as **numbered lines** instead, the same way, one
-number per line; a part that does not parse, or that is still parsing, shows only those. A comment
+number per line; a part that does not parse, or that is still parsing, shows only those. A
+selection made while the part parses keeps the numbered lines. Nothing of the source is hidden in a
+plan: a link with a title or an empty label, and every image, show as their source; any other link
+shows its full address; a fence wraps its lines; and a format or bidirectional control character
+shows as its code point, such as `<U+200B>`. A comment
 and the composer sit under the row that holds their last line, so a blank line belongs to the row
 above it and a table row's comment sits under the table. There, a composer on `--surface` with a `--control-line` edge and
 `--radius-card` holds "Comment on lines 14-15", a 16 px text field, a ghost Cancel and a primary
