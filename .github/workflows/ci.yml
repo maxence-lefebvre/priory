@@ -63,15 +63,11 @@ jobs:
       - name: Lint the Postgres event log adapter
         run: cargo clippy -p priory-intake -p priory --all-targets --features priory-intake/postgres,priory/postgres -- -D warnings
 
-  # Each shard runs a tenth of `cargo test --workspace`'s tests; the doc tests run in `postgres`.
-  test:
+  # Builds every test binary once, for the test shards.
+  build:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install the pinned toolchain
@@ -80,19 +76,49 @@ jobs:
         with:
           tool: cargo-nextest@0.9.152
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo nextest archive --workspace --archive-file tests.tar.zst && ls -l tests.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          save-if: ${{ matrix.shard == 1 }}
+          name: tests
+          path: tests.tar.zst
+          retention-days: 1
+          compression-level: 0
+
+  # Each shard runs a tenth of `cargo test --workspace`'s tests; the doc tests run in `postgres`.
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    # A shard takes about 5 minutes; nextest ends a hung test at 300 s first.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      # The tests read the repository, and their binaries hold its path.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-nextest@0.9.152
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tests
       - name: Install tmux for the runtime tests
         run: command -v tmux || (sudo apt-get update && sudo apt-get install -y tmux)
-      - run: cargo nextest run --workspace --profile ci --partition slice:${{ matrix.shard }}/10
+      - run: mkdir -p target/tmp
+      # cargo-nextest itself, as the archive needs no cargo and the pinned toolchain is not installed.
+      - run: cargo-nextest nextest run $FROM --partition slice:${{ matrix.shard }}/10
+        env:
+          FROM: --archive-file tests.tar.zst --workspace-remap . --extract-to . --extract-overwrite --profile ci
       - name: Run CLI tests in a shell that exports Priory's settings
         env:
           PRIORY_FACTORY: /nonexistent/factory
           PRIORY_HOME: /nonexistent/home
           PRIORY_DB: /nonexistent/priory.db
           HERDR_BUS_DB: /nonexistent/bus.db
+          FROM: --archive-file tests.tar.zst --workspace-remap . --extract-to . --extract-overwrite --profile ci
         run: >-
-          cargo nextest run --workspace --profile ci --partition slice:${{ matrix.shard }}/10
+          cargo-nextest nextest run $FROM --partition slice:${{ matrix.shard }}/10
           -E 'binary(readiness) | binary(serve) | binary(factory_folder) | binary(check) | binary(host_env)'
 
   # The tests that read docs/, for a pull request that changes nothing else.
@@ -169,14 +195,14 @@ jobs:
   # other than by the docs-only gate.
   check:
     if: always()
-    needs: [changes, lint, test, docs, postgres, live-upgrade]
+    needs: [changes, lint, build, test, docs, postgres, live-upgrade]
     runs-on: ubuntu-latest
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           if [ "$(jq -r .changes.outputs.rust <<<"$NEEDS")" = false ]; then
-            gated='["test","postgres","live-upgrade"]'
+            gated='["build","test","postgres","live-upgrade"]'
           else
             gated='["docs"]'
           fi
