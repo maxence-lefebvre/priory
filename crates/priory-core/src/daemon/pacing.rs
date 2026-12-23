@@ -10,11 +10,13 @@ pub(super) enum Pass {
 }
 
 /// The wait between two full passes of the loop. After a line, the next pass starts `EVERY` after
-/// the last one began, or at once when that is past, so a long pass adds no wait.
+/// the last one began, or at once when that is past, so a long pass adds no wait. After a locked
+/// state file, the next pass tries again at that time too, even with messages left in the log.
 pub(super) struct Pace {
     began: Instant,
     lined: bool,
     now: bool,
+    locked: bool,
 }
 
 impl Pace {
@@ -24,7 +26,21 @@ impl Pace {
             began,
             lined: false,
             now: false,
+            locked: false,
         }
+    }
+
+    /// The wait after the pass that began at `began` and met a locked state file.
+    pub(super) fn after_lock(began: Instant) -> Pace {
+        let mut pace = Pace::after(began);
+        pace.lock();
+        pace
+    }
+
+    /// Notes a line the loop could not apply, since the state file was locked.
+    pub(super) fn lock(&mut self) {
+        self.lined = true;
+        self.locked = true;
     }
 
     /// Notes a line the loop applied while it waited.
@@ -45,7 +61,7 @@ impl Pace {
         if !self.lined {
             return Some(if behind { Duration::ZERO } else { enter });
         }
-        if self.now || behind {
+        if self.now || (behind && !self.locked) {
             return None;
         }
         let left = (self.began + EVERY)
@@ -121,6 +137,7 @@ mod tests {
                 Default::default(),
                 &searching,
                 &mut adds,
+                &mut VecDeque::new(),
             );
             paced.push(pass.unwrap());
             assert!(
@@ -184,6 +201,15 @@ mod tests {
         pace.line(Pass::Paced);
 
         assert_eq!(pace.wait(end, false, None), None);
+    }
+
+    #[test]
+    fn a_pass_that_met_a_lock_tries_again_a_second_after_it_began_even_behind() {
+        let began = Instant::now();
+        let pace = Pace::after_lock(began);
+
+        assert_eq!(pace.wait(began + PASS, true, None), Some(EVERY - PASS));
+        assert_eq!(pace.wait(began + EVERY, true, None), None);
     }
 
     #[test]

@@ -148,6 +148,9 @@ a.facet[aria-current="true"] { background: var(--action-soft); color: var(--acti
 .row .chev { grid-column: 3; grid-row: 1 / 4; align-self: center; color: var(--text-3); }
 .row.one { grid-template-columns: var(--tile) 1fr auto 14px; align-items: center; }
 .row.one .tile, .row.one .chev { grid-row: auto; grid-column: auto; margin: 0; }
+button.row { width: 100%; font: inherit; color: inherit; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); cursor: pointer; }
+.planned-held .row { padding-left: calc(var(--gutter) + 16px); }
+.tbl tr.planned-held > td:first-child { padding-left: 16px; }
 .row.past .l2 { color: var(--text-2); font-weight: 400; }
 /* A task that changed since the person looked: a --text dot in the gutter and a semibold title. */
 .row.changed, .tbl tr.changed td:first-child { position: relative; overflow: visible; }

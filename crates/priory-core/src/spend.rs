@@ -372,7 +372,7 @@ pub(crate) fn spent_between(
 }
 
 /// What the tasks of each value of the label `label` spent up to `now`: since `day` and since
-/// `hour`, from their records and the steps active ones are at, in one pass over the records.
+/// `hour`, from their records and the parts of their open steps read in each window.
 pub(crate) fn spent_by_label(
     db: &Connection,
     book: &Book,
@@ -412,28 +412,38 @@ pub(crate) fn spent_by_label(
             windows[1] += dollars;
         }
     }
-    let mut statement = db.prepare(&format!(
-        "SELECT json_extract(labels, ?1), workflow, step, model, {OPEN_TOKENS} FROM tasks
-         WHERE tokens IS NOT NULL AND state NOT IN ('done', 'failed', 'dropped')
-         AND json_extract(labels, ?1) IS NOT NULL"
-    ))?;
-    let rows = statement.query_map([&path], |row| {
+    // An open step's tokens count in a window by when each part of them was read.
+    let mut statement = db.prepare(
+        "SELECT json_extract(tasks.labels, ?3), step_tokens.time, tasks.workflow, tasks.step,
+           tasks.model, step_tokens.input, step_tokens.output, step_tokens.cache_read,
+           step_tokens.cache_write
+         FROM step_tokens JOIN tasks ON tasks.id = step_tokens.task
+         WHERE step_tokens.time >= ?1 AND step_tokens.time <= ?2 AND tasks.tokens IS NOT NULL
+         AND tasks.state NOT IN ('done', 'failed', 'dropped')
+         AND json_extract(tasks.labels, ?3) IS NOT NULL",
+    )?;
+    let rows = statement.query_map(params![since, now, path], |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
             row.get::<_, String>(2)?,
-            row.get::<_, Option<String>>(3)?,
-            [row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?],
+            row.get::<_, String>(3)?,
+            row.get::<_, Option<String>>(4)?,
+            [row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?],
         ))
     })?;
     for row in rows {
-        let (value, workflow, step, model, tokens) = row?;
+        let (value, time, workflow, step, model, tokens) = row?;
         let model = model.or_else(|| book.models.get(&(workflow, step)).cloned());
         if let Some(price) = model.and_then(|model| book.prices.get(&model)) {
             let dollars = crate::report::dollars(&tokens, price);
             let windows = spent.entry(value).or_default();
-            windows[0] += dollars;
-            windows[1] += dollars;
+            if time.as_str() >= day {
+                windows[0] += dollars;
+            }
+            if time.as_str() >= hour {
+                windows[1] += dollars;
+            }
         }
     }
     Ok(spent)
@@ -506,17 +516,13 @@ pub(crate) fn tick(
         })
         .collect();
     {
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let reached: Vec<String> = windows
             .iter()
             .filter(|(cap, spent)| *spent >= cap.usd)
             .map(|(cap, _)| cap.id())
             .chain(usage.iter().map(|(id, _)| id.clone()))
             .collect();
-        tx.execute(
-            "DELETE FROM spend_reached WHERE cap NOT IN (SELECT value FROM json_each(?1))",
-            [json!(reached).to_string()],
-        )?;
+        let reached = json!(reached).to_string();
         let spend = windows
             .iter()
             .filter(|(cap, spent)| *spent >= cap.usd)
@@ -535,29 +541,42 @@ pub(crate) fn tick(
                 );
                 (cap.id(), line)
             });
-        for (id, line) in spend.chain(usage) {
-            let first = tx
-                .query_row("SELECT 1 FROM spend_reached WHERE cap = ?1", [&id], |_| {
-                    Ok(())
-                })
-                .optional()?
-                .is_none();
-            tx.execute(
-                "INSERT INTO spend_reached (cap, line) VALUES (?1, ?2)
-                 ON CONFLICT (cap) DO UPDATE SET line = excluded.line",
-                params![id, line],
+        let lines: Vec<(String, String)> = spend.chain(usage).collect();
+        // Read first, so a pass whose caps stand as they did takes no write lock.
+        crate::state::read_first(db, |tx| {
+            crate::state::delete_any(
+                tx,
+                "spend_reached WHERE cap NOT IN (SELECT value FROM json_each(?1))",
+                &[&reached],
             )?;
-            // The row keeps its rowid while the cap stays reached, so the push names it.
-            if first {
+            for (id, line) in &lines {
+                let kept: Option<String> = tx
+                    .query_row(
+                        "SELECT line FROM spend_reached WHERE cap = ?1",
+                        [id],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                if kept.as_ref() == Some(line) {
+                    continue;
+                }
                 tx.execute(
-                    "INSERT INTO push_queue (kind, item, state)
-                     SELECT 'alarm', rowid, 'cap' FROM spend_reached
-                     WHERE cap = ?1 AND EXISTS (SELECT 1 FROM push_subscriptions)",
-                    [&id],
+                    "INSERT INTO spend_reached (cap, line) VALUES (?1, ?2)
+                     ON CONFLICT (cap) DO UPDATE SET line = excluded.line",
+                    params![id, line],
                 )?;
+                // The row keeps its rowid while the cap stays reached, so the push names it.
+                if kept.is_none() {
+                    tx.execute(
+                        "INSERT INTO push_queue (kind, item, state)
+                         SELECT 'alarm', rowid, 'cap' FROM spend_reached
+                         WHERE cap = ?1 AND EXISTS (SELECT 1 FROM push_subscriptions)",
+                        [id],
+                    )?;
+                }
             }
-        }
-        tx.commit()?;
+            Ok(())
+        })?;
     }
     window_ended(db, now)?;
     if caps.is_empty() {

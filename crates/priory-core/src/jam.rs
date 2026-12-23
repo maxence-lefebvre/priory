@@ -143,9 +143,12 @@ pub(crate) fn record(
         if let (Some(me), Some(jam)) = (runner, alarmed) {
             post(db, me, jam, "ended")?;
         }
-        db.execute(
-            &format!("UPDATE jams SET ended = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE {OWN}"),
-            [],
+        crate::state::update_any(
+            db,
+            "jams",
+            "ended = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+            OWN,
+            &[],
         )?;
         return Ok(());
     };
@@ -153,21 +156,27 @@ pub(crate) fn record(
     let line = line(task, short, &holders);
     let holders = Value::from(holders).to_string();
     // Writing only a change keeps the state revision still while the queue stays jammed.
-    db.execute(
+    crate::state::update_any(
+        db,
+        "jams",
+        "task = ?1, resource = ?2, missing = ?3, holders = ?4, line = ?5",
         &format!(
-            "UPDATE jams SET task = ?1, resource = ?2, missing = ?3, holders = ?4, line = ?5
-             WHERE {OWN} AND (task IS NOT ?1 OR resource IS NOT ?2 OR missing IS NOT ?3
+            "{OWN} AND (task IS NOT ?1 OR resource IS NOT ?2 OR missing IS NOT ?3
                OR holders IS NOT ?4 OR line IS NOT ?5)"
         ),
         params![task, short.resource, short.missing, holders, line],
     )?;
-    db.execute(
-        &format!(
-            "INSERT INTO jams (task, resource, missing, holders, line) SELECT ?1, ?2, ?3, ?4, ?5
-             WHERE NOT EXISTS (SELECT 1 FROM jams WHERE {OWN})"
-        ),
-        params![task, short.resource, short.missing, holders, line],
+    let open: bool = db.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM jams WHERE {OWN})"),
+        [],
+        |row| row.get(0),
     )?;
+    if !open {
+        db.execute(
+            "INSERT INTO jams (task, resource, missing, holders, line) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![task, short.resource, short.missing, holders, line],
+        )?;
+    }
     Ok(())
 }
 
@@ -293,21 +302,26 @@ pub(crate) fn alarm(
     after: Duration,
     now: Timestamp,
 ) -> rusqlite::Result<()> {
-    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
     let due = (now - jiff::SignedDuration::try_from(after).unwrap_or_default())
         .strftime("%Y-%m-%dT%H:%M:%SZ")
         .to_string();
-    let jam: Option<i64> = tx
-        .query_row(
+    let jam = |db: &Connection| -> rusqlite::Result<Option<i64>> {
+        db.query_row(
             &format!(
                 "SELECT id FROM jams WHERE {OWN} AND alarmed IS NULL AND since <= ?1
                    AND {UNSTALLED}"
             ),
-            [due],
+            [&due],
             |row| row.get(0),
         )
-        .optional()?;
-    let Some(jam) = jam else {
+        .optional()
+    };
+    // Read first, so a pass with no alarm due takes no write lock.
+    if jam(db)?.is_none() {
+        return Ok(());
+    }
+    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+    let Some(jam) = jam(&tx)? else {
         return tx.commit();
     };
     let queued = tx.execute(

@@ -1,8 +1,8 @@
 use crate::factory::{
     ASK_SHAPE, Agent, Backend, Benchmark, CODEX_PROMPT_LIMIT, Caps, Checkout, Confidence, Debate,
-    Decider, Effect, Factory, FilterValue, HELD_SIGNALS, Harness, INSTRUCTIONS, Intervention,
-    KitFiles, Loaded, Moment, OPEN_MEMORIES_PR, OnChange, PermissionMode, Problem, Proof, Recipe,
-    ScoreKind, ScoreOn, Scorer, Session, Step, Terminal, Trigger, Until, Workflow,
+    Decider, Effect, Factory, FilterValue, HELD_SIGNALS, Harness, IDLE_COMPACT_AFTER, INSTRUCTIONS,
+    Intervention, KitFiles, Loaded, Moment, OPEN_MEMORIES_PR, OnChange, PermissionMode, Problem,
+    Proof, Recipe, ScoreKind, ScoreOn, Scorer, Session, Step, Terminal, Trigger, Until, Workflow,
     join_instructions,
 };
 use crate::guard::{NEED_APPROVAL, OUTSIDE, PERSON, SIGN_IN, UNREADABLE};
@@ -1562,6 +1562,14 @@ fn early_warnings(factory: &Factory) -> Vec<Problem> {
             ));
         }
     }
+    for agent in factory.agents.values() {
+        if matches!(agent.value.session, Session::Shared)
+            && fresh_before_idle_compact(&agent.value) == Some(false)
+        {
+            let message = "`idleCompactAt` compacts a session that `freshAfterIdle` drops later, unless a task resumes it in between: keep one of the two".to_owned();
+            warnings.push(problem(agent, agent.lines.field("freshAfterIdle"), message));
+        }
+    }
     if let Some(settings) = &factory.settings {
         for message in settings.value.private.warnings() {
             warnings.push(problem(settings, settings.lines.field("private"), message));
@@ -2050,10 +2058,15 @@ fn check_gauge(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
 fn check_shared(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
     let value = &agent.value;
     if matches!(value.session, Session::Shared) {
+        if fresh_before_idle_compact(value) == Some(true) {
+            let message = "`freshAfterIdle` of 55 minutes or less cannot go with `idleCompactAt`: the idle compaction runs at 55 minutes, on a session no task resumes again".to_owned();
+            problems.push(problem(agent, agent.lines.field("freshAfterIdle"), message));
+        }
         return;
     }
     for (field, set) in [
         ("idleCompactAt", value.idle_compact_at.is_some()),
+        ("freshAfterIdle", value.fresh_after_idle.is_some()),
         ("onChange", value.on_change != OnChange::Tell),
     ] {
         if set {
@@ -2063,6 +2076,13 @@ fn check_shared(agent: &Loaded<Agent>, problems: &mut Vec<Problem>) {
             problems.push(problem(agent, agent.lines.field(field), message));
         }
     }
+}
+
+/// With both `freshAfterIdle` and `idleCompactAt` set: whether the session starts over before the
+/// idle compaction would run.
+fn fresh_before_idle_compact(value: &Agent) -> Option<bool> {
+    value.idle_compact_at?;
+    Some(value.fresh_after_idle? <= IDLE_COMPACT_AFTER)
 }
 
 /// Refuses the Claude Code permissions a Codex run cannot apply.

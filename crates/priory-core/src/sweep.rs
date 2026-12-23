@@ -1,7 +1,7 @@
 use crate::recipe::{self, Teardown};
 use crate::trace::{self, Trace};
 use priory_factory::factory::Factory;
-use priory_runtime::runtime::timed_out;
+use priory_runtime::runtime::{lost_lock, remote_gone, timed_out};
 use priory_runtime::slice;
 use priory_runtime::worktrees::{self, Found, RECLAIM, Verdict, reclaim_folder};
 use rusqlite::{Connection, OptionalExtension};
@@ -63,6 +63,8 @@ struct Judged {
     answers: Answers,
     /// The worktree that went whose branch's delete ran past its limit again.
     cut: Option<Found>,
+    /// The merged pull requests whose lines it counted after the fetch.
+    lines: Vec<crate::merge_lines::Counted>,
 }
 
 /// The task a worktree folder is named after.
@@ -279,6 +281,7 @@ fn judge(home: &Path, repos: &[String], mut jobs: Vec<Job>) -> Judged {
         unfetched,
         answers,
         cut: None,
+        lines: Vec::new(),
     }
 }
 
@@ -347,8 +350,9 @@ struct Removed {
 
 /// Removes the worktree and branch of every ended task that nothing keeps, after fetching each clone
 /// (see `fetch`), and after the repository's teardown succeeded in it. A teardown owed here starts
-/// at the daemon's next tick. A thread fetches, judges and walks. The tick
-/// moves one worktree aside, and another thread checks it again and deletes it.
+/// at the daemon's next tick. A thread fetches, judges, walks and counts the lines merged (see
+/// `merge_lines`). The tick moves one worktree aside, and another thread checks it again and
+/// deletes it.
 #[derive(Default)]
 pub(crate) struct Sweeping {
     /// The sweeps started, and the last one that ended or was late.
@@ -430,6 +434,8 @@ impl Sweeping {
         let mut repos: Vec<_> = all.iter().map(|found| found.repo.clone()).collect();
         repos.dedup();
         let jobs = jobs(db, factory, all)?;
+        // The thread reads the merges to count from the file: an in-memory state has none.
+        let state = db.path().filter(|path| !path.is_empty()).map(PathBuf::from);
         // One per sweep: those behind it would wait for its git, in which their tasks can wake.
         let mut branch = None;
         while branch.is_none()
@@ -444,7 +450,14 @@ impl Sweeping {
             move || {
                 let cut = branch.and_then(|branch| branch.delete(&home));
                 let judged = judge(&home, &repos, jobs);
-                Judged { cut, ..judged }
+                let lines = state.map_or_else(Vec::new, |state| {
+                    crate::merge_lines::count(&home, &state, crate::merge_lines::BUDGET)
+                });
+                Judged {
+                    cut,
+                    lines,
+                    ..judged
+                }
             }
         }));
         self.started += 1;
@@ -513,6 +526,7 @@ impl Sweeping {
         judged: Judged,
     ) -> rusqlite::Result<()> {
         self.branches.extend(judged.cut);
+        crate::merge_lines::store(db, &judged.lines)?;
         self.entries = assess(db, home, Judge::Answers(&judged.answers))?;
         record(home, &self.entries);
         let mut next: Vec<usize> = Vec::new();
@@ -1077,6 +1091,9 @@ struct Failing {
     since: jiff::Timestamp,
     tried: jiff::Timestamp,
     error: String,
+    /// Whether git said the remote repository is missing.
+    #[serde(default)]
+    gone: bool,
 }
 
 fn failing_file(home: &Path, repo: &str) -> PathBuf {
@@ -1094,7 +1111,8 @@ fn fetched(home: &Path, repo: &str) -> PathBuf {
 
 /// Fetches the clone of each of `repos` and returns those it did not fetch. A clone whose fetch
 /// failed is logged once, kept as failing, and fetched again only an hour after its last try. A
-/// failure of a repository with no worktree left is forgotten.
+/// fetch that lost a ref lock twice waits for the next sweep, kept as it was. A failure of a
+/// repository with no worktree left is forgotten.
 fn fetch(home: &Path, repos: &[String], now: jiff::Timestamp) -> Vec<String> {
     let now = jiff::Timestamp::from_second(now.as_second()).unwrap_or(now);
     let mut unfetched = Vec::new();
@@ -1134,6 +1152,12 @@ fn fetch(home: &Path, repos: &[String], now: jiff::Timestamp) -> Vec<String> {
                 eprintln!("priory daemon: fetching {repo} works again");
             }
             Ok(()) => {}
+            Err(error) if lost_lock(&error) => {
+                eprintln!(
+                    "priory daemon: fetching {repo}: another fetch moved its refs; the next sweep tries again"
+                );
+                unfetched.push(repo.clone());
+            }
             Err(error) => {
                 hung = timed_out(&error);
                 if failed.is_none() {
@@ -1145,6 +1169,7 @@ fn fetch(home: &Path, repos: &[String], now: jiff::Timestamp) -> Vec<String> {
                     since: failed.map_or(now, |failed| failed.since),
                     tried: now,
                     error: git_error(&error),
+                    gone: remote_gone(&error),
                 };
                 let written = std::fs::create_dir_all(file.parent().expect("a repo has an owner"))
                     .and_then(|()| {
@@ -1202,18 +1227,22 @@ fn failing_files(home: &Path) -> Vec<(String, PathBuf)> {
 }
 
 /// One line per repository whose clone fails to fetch while it still has worktrees: since when,
-/// git's error, and the folders to remove when its remote is gone. Joined by `; `.
+/// git's error, and the folders to remove when git said its remote is missing. Joined by `; `.
 pub fn fetch_banner(home: &Path) -> Option<String> {
     let lines: Vec<String> = failing_files(home)
         .into_iter()
         .filter(|(repo, _)| home.join("worktrees").join(repo).is_dir())
         .filter_map(|(repo, _)| {
             let failed = failing(home, &repo)?;
+            let line = format!(
+                "fetching {repo} fails since {}: {}; the sweep tries it again every hour",
+                failed.since, failed.error
+            );
+            if !failed.gone {
+                return Some(line);
+            }
             Some(format!(
-                "fetching {repo} fails since {}: {}; the sweep tries it again every hour. \
-                 If its remote is gone, remove {} and {}",
-                failed.since,
-                failed.error,
+                "{line}. If its remote is gone, remove {} and {}",
                 home.join("worktrees").join(&repo).display(),
                 home.join("repos").join(&repo).display()
             ))

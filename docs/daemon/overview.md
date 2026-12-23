@@ -32,6 +32,8 @@ and answers it at once. A line starts the next pass no sooner than 1 second afte
 began, so a busy minute of hooks costs about one pass a second. A pass that took longer starts the
 next one at the first line. Four things start a pass without that wait: a person's line, a line that
 ends a run and so frees room, a pasted prompt's Enter that is due, and events left in the log.
+A pass that meets a locked state file keeps that pace for its next try
+([home.md](home.md#socket-spool-and-lock)).
 
 A [triage decision](decisions.md) runs its command inside the event's handling, so one pass can last
 1 second plus that command's `timeout`. An [intake decision](decisions.md#intake) runs on a thread

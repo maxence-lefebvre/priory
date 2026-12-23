@@ -485,6 +485,13 @@ The desk is the "Needs me" view. It lists, top to bottom:
    Release button in `.btn secondary`, which sends the revision the page drew
    (`POST /api/tasks/{id}/release`).
    A refused action keeps the row and shows why under it, in the row's note.
+   A chain of [planned holds](docs/daemon/desk.md#planned-holds) is one line in its oldest
+   member's place: the `pause` tile in the hold role and the daemon's line, such as "4 tasks wait
+   on ENG-231". On the phone it is a calm `.row.one` with the count and a chevron. Wide, it is a
+   `planned` row whose key opens the root task, with "None needs you yet." after the line and a
+   "Show 4 tasks" button in `.btn secondary`, which reads "Hide tasks" once open. Opening it
+   lists its held rows under it, indented 16 px, each with its Release button. The line asks for
+   nothing: the Also waiting count, the count line and the Needs me chip leave its tasks out.
 7. **Up next**: a strip with the next 3 runs, queued or scheduled.
    Each line shows when, the task and why, and opens the task. A queued task waiting for its place
    shows "now, when a runner has room"; one with its own wait reason shows "now" and that reason. With none, a

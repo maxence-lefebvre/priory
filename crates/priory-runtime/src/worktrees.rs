@@ -3,8 +3,8 @@ use crate::room::{TOOL, tool};
 use crate::runtime::{O_DIRECTORY, O_NOFOLLOW, O_PATH};
 use crate::runtime::{
     ORPHAN_WAITS, OWN_GIT, PATCHES, SCAN, as_one, as_one_within, at_risk, fed_raw_within, fetching,
-    git, is_ancestor, loop_left, move_aside, read_regular, run, soon, soon_raw, timed_out, uid,
-    unseal, within,
+    git, is_ancestor, loop_left, lost_lock, move_aside, read_regular, run, soon, soon_raw,
+    timed_out, uid, unseal, within,
 };
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -82,7 +82,8 @@ pub fn found(home: &Path) -> Vec<Found> {
     all
 }
 
-/// Fetches `origin` into Priory's clone of `repo` and refreshes `origin/HEAD`.
+/// Fetches `origin` into Priory's clone of `repo` and refreshes `origin/HEAD`. A fetch that lost a
+/// ref lock to another process fetches once more at once.
 pub fn fetch(home: &Path, repo: &str) -> Result<(), String> {
     let clone = home.join("repos").join(repo);
     // Two fetches of one ref at a time would fail one of them.
@@ -91,7 +92,21 @@ pub fn fetch(home: &Path, repo: &str) -> Result<(), String> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     as_one(|| {
-        soon(git(&clone).args(["fetch", "--quiet", "origin"]))?;
+        // Callers read git's messages, which `LC_ALL=C` keeps in English.
+        let fetch = || {
+            soon(
+                git(&clone)
+                    .env("LC_ALL", "C")
+                    .args(["fetch", "--quiet", "origin"]),
+            )
+        };
+        fetch().or_else(|error| {
+            if lost_lock(&error) {
+                fetch()
+            } else {
+                Err(error)
+            }
+        })?;
         soon(git(&clone).args(["remote", "set-head", "origin", "--auto"])).map(drop)
     })
 }

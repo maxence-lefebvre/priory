@@ -381,8 +381,11 @@ title, the prompt, the repository and branch, the model and the environment's id
 server, setting or variable. A cloud session gets the prompt, the branch's files and the cloud
 environment's configuration, and nothing else from the desktop. Claude Code's
 [cloud environments page](https://code.claude.com/docs/en/cloud-environments) agrees: a session
-loads the repository's `.mcp.json` and no server of `~/.claude.json`. Only the claude.ai settings
-edit an environment, and anyone who uses the environment can read its variables.
+loads the repository's `.mcp.json` and no server of the desktop's `~/.claude.json`. That holds for
+the desktop's copy only. A later setup had the environment's setup script write a user-scope server,
+with `${...}` names in its headers, into the session's own `~/.claude.json`, and the session loaded
+it. Only the claude.ai settings edit an environment, and anyone who uses the environment can read
+its variables.
 
 The three servers that loaded did not connect. The environment's proxy refused the host with `403`,
 since the environment's network access is `limited`. A second session could not reach the gateway either: its
