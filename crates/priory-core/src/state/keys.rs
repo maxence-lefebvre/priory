@@ -267,23 +267,23 @@ pub(crate) fn due(
     factory: &Factory,
     head: &dyn Fn(&str, &str) -> Option<String>,
 ) -> rusqlite::Result<()> {
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    crate::tools::due(&tx)?;
     let ci_timeout = factory
         .settings
         .as_ref()
         .and_then(|settings| settings.value.ci_timeout)
         .unwrap_or(crate::tools::CI_TIMEOUT);
-    crate::tools::timed_out(&tx, factory, ci_timeout)?;
     let red_base_timeout = factory
         .settings
         .as_ref()
         .and_then(|settings| settings.value.red_base_timeout)
         .unwrap_or(crate::red_base::RED_BASE_TIMEOUT);
-    crate::red_base::timed_out(&tx, factory, red_base_timeout)?;
-    crate::hold::due(&tx)?;
-    crate::hold::merged(&tx, factory, head)?;
-    tx.commit()
+    read_first(db, |tx| {
+        crate::tools::due(tx)?;
+        crate::tools::timed_out(tx, factory, ci_timeout)?;
+        crate::red_base::timed_out(tx, factory, red_base_timeout)?;
+        crate::hold::due(tx)?;
+        crate::hold::merged(tx, factory, head)
+    })
 }
 
 /// How many tasks with `key` ended: done, failed or dropped.

@@ -331,11 +331,18 @@ pub(super) const SCHEMA_215: &str = "CREATE TABLE IF NOT EXISTS merge_lines (
 PRAGMA user_version = 215;
 ";
 
+// The inbox messages of a queued prompt, which a merge of queued prompts moves and the outbox's
+// foreign key checks on each delete.
+pub(super) const SCHEMA_216: &str =
+    "CREATE INDEX IF NOT EXISTS inbox_by_outbox ON inbox (outbox) WHERE outbox IS NOT NULL;
+PRAGMA user_version = 216;
+";
+
 // Each red check a task's agent was told of at a head of a pull request, so the same failure
 // wakes it once: `failure` is the check's `name (conclusion)`, with `: error` when known, and `seq`
 // the inbox entry whose prompt told it. `counted` marks a telling with no gate that the next
 // gate's fix-loop breaker compares with, until a breaker's ask ends the streak.
-pub(super) const SCHEMA_216: &str = "CREATE TABLE IF NOT EXISTS red_heads (
+pub(super) const SCHEMA_217: &str = "CREATE TABLE IF NOT EXISTS red_heads (
   task     INTEGER NOT NULL REFERENCES tasks (id),
   resource TEXT NOT NULL,
   head_sha TEXT NOT NULL,
@@ -344,5 +351,5 @@ pub(super) const SCHEMA_216: &str = "CREATE TABLE IF NOT EXISTS red_heads (
   counted  INTEGER NOT NULL,
   PRIMARY KEY (task, resource, head_sha, failure)
 );
-PRAGMA user_version = 216;
+PRAGMA user_version = 217;
 ";
