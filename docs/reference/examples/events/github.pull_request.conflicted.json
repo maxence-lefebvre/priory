@@ -1,0 +1,19 @@
+{
+  "id": "b45cbc57-bcef-56ba-b73f-0c8ae3147b4c",
+  "type": "github.pull_request.conflicted",
+  "subject": "acme/widgets#43",
+  "time": "2026-11-17T16:06:01.482913Z",
+  "data": {
+    "repo": "acme/widgets",
+    "pull_request": 43,
+    "url": "https://github.com/acme/widgets/pull/43",
+    "head_branch": "fix-empty-export",
+    "head_sha": "4b2ee8eb670ba9f77d54d59ab97ced618f024fb9",
+    "base_branch": "main",
+    "base_sha": "9c1d0e5a7f3b2c4d6e8f0a1b3c5d7e9f1a2b3c4d",
+    "time": "2026-11-17T16:06:01.482913Z",
+    "baseline": false,
+    "triggers": []
+  },
+  "links": [{ "label": "pull_request", "url": "https://github.com/acme/widgets/pull/43" }]
+}
