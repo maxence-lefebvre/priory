@@ -28,7 +28,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_186, SCHEMA_187, SCHEMA_188, SCHEMA_189, SCHEMA_190, SCHEMA_191, SCHEMA_192, SCHEMA_193,
     SCHEMA_194, SCHEMA_195, SCHEMA_196, SCHEMA_197, SCHEMA_198, SCHEMA_199, SCHEMA_200, SCHEMA_201,
     SCHEMA_202, SCHEMA_203, SCHEMA_204, SCHEMA_205, SCHEMA_206, SCHEMA_207, SCHEMA_208, SCHEMA_209,
-    SCHEMA_210, SCHEMA_211, SCHEMA_212, SCHEMA_213, SCHEMA_214,
+    SCHEMA_210, SCHEMA_211, SCHEMA_212, SCHEMA_213, SCHEMA_214, SCHEMA_215,
 ];
 
 /// What a migration does to the releases before it.
@@ -244,7 +244,10 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 213 only adds the indexes `inbox_deciding`, `inbox_unread_reports` and `inbox_offered`.
     Kind::Additive,
-    // 214 only adds `cloud_pushed_branches`: a release before it polls the branch it named, as
+    // 214 only adds `step_tokens` and the triggers that keep it, which a release before it fires
+    // too: it reads none of it.
+    Kind::Additive,
+    // 215 only adds `cloud_pushed_branches`: a release before it polls the branch it named, as
     // before.
     Kind::Additive,
 ];

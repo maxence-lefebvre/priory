@@ -56,6 +56,22 @@ pub(super) fn spent(db: &Connection, task: i64, time: &str, dollars: f64) {
     .unwrap();
 }
 
+/// Adds `dollars` to the open step of task `task`, as a read of its transcript does, read at `time`.
+pub(super) fn open(db: &Connection, task: i64, time: &str, dollars: f64) {
+    db.execute(
+        "UPDATE tasks SET model = 'm1', tokens = json_object(
+           'input', coalesce(json_extract(tokens, '$.input'), 0) + ?2) WHERE id = ?1",
+        params![task, (dollars * 1_000_000.0) as i64],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE step_tokens SET time = ?2
+         WHERE rowid = (SELECT max(rowid) FROM step_tokens WHERE task = ?1)",
+        params![task, time],
+    )
+    .unwrap();
+}
+
 pub(super) fn sampled(db: &Connection, at: &str, used: f64, resets_at: &str) {
     db.execute(
         "INSERT INTO usage_samples (at, used, resets_at) VALUES (?1, ?2, ?3)",
