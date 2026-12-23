@@ -421,9 +421,9 @@ mod tests {
                (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered, branch)
              VALUES ('cli:a', 'build', 'implement', 'asleep', 'now', 'cli', 0, 'cli', 'a',
                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'priory/1');
-             INSERT INTO runs (task, step, agent, tmux, session, transcript) VALUES
-               (1, 'implement', 'implementer', 'priory-1', 's1', '/t/s1.jsonl'),
-               (1, 'implement', 'implementer', 'priory-1', 's2', '/t/s2.jsonl');
+             INSERT INTO runs (task, step, agent, tmux, session, transcript, ended) VALUES
+               (1, 'implement', 'implementer', 'priory-1', 's1', '/t/s1.jsonl', '2026-12-23T09:00:00Z'),
+               (1, 'implement', 'implementer', 'priory-1', 's2', '/t/s2.jsonl', '2026-12-23T09:30:00Z');
              INSERT INTO results (run, task, step, outcome, summary, commit_sha) VALUES
                (1, 1, 'implement', 'passed', 'first', 'aaa'),
                (2, 1, 'implement', 'passed', 'fix', 'bbb');

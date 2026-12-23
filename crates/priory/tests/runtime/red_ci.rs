@@ -205,21 +205,26 @@ fn a_running_owner_hears_its_red_checks_once_as_its_turn_ends_and_never_green_on
     setup.start();
     setup.written("fake/pending");
     publish_routed(&setup, &[opened()]);
+    let before = prompts(&setup, "1").len();
 
     let mut checks: Vec<Message> = (1..=3).map(|id| check(id, 0)).collect();
     checks.extend((4..=6).map(|id| red(id, &format!("job {id}"), ABC, 3)));
     publish_routed(&setup, &checks);
-    assert_eq!(prompts(&setup, "1").len(), 1, "nothing during the turn");
+    assert_eq!(
+        prompts(&setup, "1").len(),
+        before,
+        "nothing during the turn"
+    );
     setup.release("hold-submit");
 
     setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
     let queued = prompts(&setup, "1");
-    assert_eq!(queued.len(), 2, "{queued:?}");
+    assert_eq!(queued.len(), before + 1, "{queued:?}");
     assert!(
-        queued[1].starts_with("Red CI: checks at abc0000"),
+        queued[before].starts_with("Red CI: checks at abc0000"),
         "{queued:?}"
     );
-    let jobs = queued[1]
+    let jobs = queued[before]
         .lines()
         .filter(|line| line.starts_with("- job "))
         .count();
@@ -325,7 +330,12 @@ fn a_red_check_reaches_no_task_that_only_shares_the_pull_requests_key() {
         rows.first().is_some_and(|row| row[4] == "done")
     });
 
-    publish_routed(&setup, &[red(1, "test", ABC, 1), red(2, "test", DEF, 1)]);
+    // A person's pull request, from a branch of their own.
+    let mut checks = [red(1, "test", ABC, 1), red(2, "test", DEF, 1)];
+    for check in &mut checks {
+        check.data["head_branch"] = json!("person/fix");
+    }
+    publish_routed(&setup, &checks);
 
     assert_eq!(setup.rows("tasks")[0][4], "done");
     assert_eq!(setup.rows("runs").len(), 1);
