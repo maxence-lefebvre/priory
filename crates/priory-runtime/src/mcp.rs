@@ -587,8 +587,8 @@ pub(crate) fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "question": text("The question, in one or two plain sentences. Put the context a person needs in text."),
-                    "options": { "type": "array", "items": { "type": "string" }, "description": "The answers you expect." },
-                    "recommendation": text("The option you recommend, and why."),
+                    "options": { "type": "array", "items": { "type": "string" }, "description": "The answers you expect. Write an option that says a person already did something in that person's voice, starting with I, such as \"I closed #8\"." },
+                    "recommendation": text("The option you recommend, and why. Never recommend an option that says a person did something: only that person knows, so Priory leaves such an ask to them."),
                     "tradeoff": text("What each option costs."),
                     "confidence": {
                         "enum": ["high", "medium", "low"],

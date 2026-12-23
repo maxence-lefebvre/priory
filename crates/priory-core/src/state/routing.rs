@@ -280,6 +280,16 @@ pub(crate) fn route_in(
             "UPDATE pull_requests SET state = ?2 WHERE resource = ?1",
             params![resources.first(), state],
         )?;
+        // A task left with one other open pull request of its own links to that one.
+        tx.execute(
+            "INSERT OR REPLACE INTO pull_request_links (task, resource)
+             SELECT closed.task, (SELECT resource FROM pull_requests AS other
+               WHERE other.task = closed.task AND other.state = 'open')
+             FROM pull_requests AS closed WHERE closed.resource = ?1 AND closed.state = 'closed'
+             AND (SELECT count(*) FROM pull_requests AS other
+               WHERE other.task = closed.task AND other.state = 'open') = 1",
+            [resources.first()],
+        )?;
     }
     // A review event goes to its review task first, even when an older task is keyed by its PR.
     // A comment's task request joins the task its comment reached, or one that owns its pull request.

@@ -40,7 +40,8 @@ owns a pull request that has not merged yet (see Done and checks in [waits.md](.
 because GitHub names pull request heads by their full SHA. An abbreviated SHA is refused. A SHA in
 capitals is stored in lower case. A `commit` the intake saw as the head of another pull request, and
 never on the gated one, is refused until the intake sees it pushed there (see
-[waits.md](../daemon/waits.md)).
+[waits.md](../daemon/waits.md)). A `commit` at the head of an open pull request the task opened or
+claimed is never refused, and the task's link moves to that pull request.
 
 The `open-pr` action titles its pull request with the first line of `summary` (see [Code steps](../daemon/tools.md#code-steps)).
 
@@ -216,7 +217,8 @@ turn and sleeps with no process. The person's answer arrives as its next prompt 
 }
 ```
 
-`options` is a list of plain strings. The other fields are optional strings that describe the ask:
+`options` is a list of plain strings. An option that says a person did something starts with `I `
+(see Options that report a person's act). The other fields are optional strings that describe the ask:
 
 | Field        | Meaning                                                              |
 | ------------ | -------------------------------------------------------------------- |
@@ -255,6 +257,19 @@ ask, it skips the lead and waits on the desk for a person, and `priory handover`
 Autopilot leaves it with `it asks a person to review something`. The tool refuses a `review` that is
 not `true` or `false`, with `review must be true or false`. An ask without `review` behaves as one
 did before.
+
+### Options that report a person's act
+
+Write an option that says a person already did something in that person's voice, starting with
+`I `, such as `I closed #8`. An ask whose `recommendation` starts with `I ` goes to the person in the
+same way as a review ask, without being marked as a review. No automatic answer picks it, and
+autopilot leaves it with `its recommended option says a person did something`. Only the person knows
+whether they did it.
+
+The rule reads only how the recommendation starts. It misses an act written in the third person,
+such as `the person closed #8`, an option with no subject, such as `Closed #8`, and an act stated
+only in the question. It also leaves to the person a first-person option that reports no act, such
+as `I prefer sqlite`.
 
 ### Commands an answer runs
 

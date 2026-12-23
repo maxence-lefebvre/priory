@@ -378,11 +378,20 @@ CREATE TABLE IF NOT EXISTS cloud_trailer_asks (
 PRAGMA user_version = 219;
 ";
 
+// The pull request a task's link moved to: one of its own open ones that a result's commit or a
+// close chose over the latest. `steps::pull_request` reads it while that pull request is open.
+pub(super) const SCHEMA_220: &str = "CREATE TABLE IF NOT EXISTS pull_request_links (
+  task     INTEGER PRIMARY KEY,
+  resource TEXT NOT NULL
+);
+PRAGMA user_version = 220;
+";
+
 // Each red check a task's agent was told of at a head of a pull request, so the same failure
 // wakes it once: `failure` is the check's `name (conclusion)`, with `: error` when known, and `seq`
 // the inbox entry whose prompt told it. `counted` marks a telling with no gate that the next
 // gate's fix-loop breaker compares with, until a breaker's ask ends the streak.
-pub(super) const SCHEMA_220: &str = "CREATE TABLE IF NOT EXISTS red_heads (
+pub(super) const SCHEMA_221: &str = "CREATE TABLE IF NOT EXISTS red_heads (
   task     INTEGER NOT NULL,
   resource TEXT NOT NULL,
   head_sha TEXT NOT NULL,
@@ -391,5 +400,5 @@ pub(super) const SCHEMA_220: &str = "CREATE TABLE IF NOT EXISTS red_heads (
   counted  INTEGER NOT NULL,
   PRIMARY KEY (task, resource, head_sha, failure)
 );
-PRAGMA user_version = 220;
+PRAGMA user_version = 221;
 ";
