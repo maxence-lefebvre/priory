@@ -14,24 +14,40 @@ const KEY: &str = "priory:sweep";
 /// Opens, updates or ends the queue's stall: its head waits for room. A stall keeps its start while
 /// the same resource is short, whichever task heads the queue.
 pub(crate) fn record(db: &Connection, stall: Option<(i64, &Short)>) -> rusqlite::Result<()> {
-    let ended = "UPDATE stalls SET ended = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-                 WHERE ended IS NULL AND resource IS NOT ?1";
+    // Each write reads first, so a pass that finds the stall as it was takes no write lock.
+    let end = |resource: Option<&str>| {
+        crate::state::update_any(
+            db,
+            "stalls",
+            "ended = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+            "ended IS NULL AND resource IS NOT ?1",
+            params![resource],
+        )
+    };
     let Some((task, short)) = stall else {
-        db.execute(ended, [None::<&str>])?;
+        end(None)?;
         return Ok(());
     };
-    db.execute(ended, [short.resource])?;
+    end(Some(short.resource))?;
     // Writing only a change keeps the state revision still while the queue stays stalled.
-    db.execute(
-        "UPDATE stalls SET task = ?1, missing = ?2
-         WHERE ended IS NULL AND (task IS NOT ?1 OR missing IS NOT ?2)",
+    crate::state::update_any(
+        db,
+        "stalls",
+        "task = ?1, missing = ?2",
+        "ended IS NULL AND (task IS NOT ?1 OR missing IS NOT ?2)",
         params![task, short.missing],
     )?;
-    db.execute(
-        "INSERT INTO stalls (resource, missing, task) SELECT ?1, ?2, ?3
-         WHERE NOT EXISTS (SELECT 1 FROM stalls WHERE ended IS NULL)",
-        params![short.resource, short.missing, task],
+    let open: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM stalls WHERE ended IS NULL)",
+        [],
+        |row| row.get(0),
     )?;
+    if !open {
+        db.execute(
+            "INSERT INTO stalls (resource, missing, task) VALUES (?1, ?2, ?3)",
+            params![short.resource, short.missing, task],
+        )?;
+    }
     Ok(())
 }
 

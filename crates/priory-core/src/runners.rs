@@ -2062,12 +2062,14 @@ pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
             at == id && age >= SignedDuration::ZERO && age < wants::LIFE
         })
     });
-    db.execute(
-        "DELETE FROM sends WHERE id < ?1 AND json_extract(message, '$.type') = ?2",
+    crate::state::delete_any(
+        db,
+        "sends WHERE id < ?1 AND json_extract(message, '$.type') = ?2",
         params![newest(ALIVE), ALIVE],
     )?;
-    db.execute(
-        "DELETE FROM sends WHERE id IS NOT ?1 AND json_extract(message, '$.type') = ?2",
+    crate::state::delete_any(
+        db,
+        "sends WHERE id IS NOT ?1 AND json_extract(message, '$.type') = ?2",
         params![fresh_want, WANTED],
     )?;
     let kept = [newest(ALIVE), fresh_want];

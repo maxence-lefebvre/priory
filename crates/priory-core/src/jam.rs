@@ -143,9 +143,12 @@ pub(crate) fn record(
         if let (Some(me), Some(jam)) = (runner, alarmed) {
             post(db, me, jam, "ended")?;
         }
-        db.execute(
-            &format!("UPDATE jams SET ended = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE {OWN}"),
-            [],
+        crate::state::update_any(
+            db,
+            "jams",
+            "ended = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+            OWN,
+            &[],
         )?;
         return Ok(());
     };

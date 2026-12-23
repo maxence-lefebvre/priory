@@ -45,6 +45,27 @@ pub(crate) fn delete_any(
     }
 }
 
+/// Runs `UPDATE {table} SET {set} WHERE {filter}` only when `filter` matches a row, so a pass with
+/// nothing to change takes no write lock. `params` must all appear in `filter`. Returns the rows
+/// changed.
+pub(crate) fn update_any(
+    db: &Connection,
+    table: &str,
+    set: &str,
+    filter: &str,
+    params: &[&dyn rusqlite::ToSql],
+) -> rusqlite::Result<usize> {
+    let any: bool = db.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE {filter})"),
+        params,
+        |row| row.get(0),
+    )?;
+    match any {
+        true => db.execute(&format!("UPDATE {table} SET {set} WHERE {filter}"), params),
+        false => Ok(0),
+    }
+}
+
 /// Sets the reason of `task` when it differs, reading first, so a pass that sets the reason a task
 /// has already takes no write lock. Returns the rows changed.
 pub(crate) fn set_reason(db: &Connection, task: i64, reason: &str) -> rusqlite::Result<usize> {
@@ -125,8 +146,11 @@ pub(crate) fn root_base(db: &Connection, task: i64) -> rusqlite::Result<Option<S
 pub(crate) fn age_queue(db: &Connection, since: &mut Option<String>) -> rusqlite::Result<()> {
     let now: String = db.query_row(&format!("SELECT {NOW}"), [], |row| row.get(0))?;
     if let Some(since) = since {
-        db.execute(
-            "UPDATE revision SET value = value + 1 WHERE EXISTS (SELECT 1 FROM tasks
+        update_any(
+            db,
+            "revision",
+            "value = value + 1",
+            "EXISTS (SELECT 1 FROM tasks
                WHERE state IN ('done', 'failed', 'dropped')
                  AND changed < strftime('%Y-%m-%dT%H:%M:%SZ', ?2, '-1 day')
                  AND changed >= strftime('%Y-%m-%dT%H:%M:%SZ', ?1, '-1 day'))",
@@ -304,7 +328,14 @@ fn profiled(event: TraceEvent<'_>) {
     {
         let head: String = sql.split_whitespace().collect::<Vec<_>>().join(" ");
         let head: String = head.chars().take(160).collect();
-        eprintln!("priory probe: a write in {phase}: {head}");
+        // The first function of the crate's own that ran it, past this hook and rusqlite.
+        let trace = std::backtrace::Backtrace::force_capture().to_string();
+        let caller = trace
+            .lines()
+            .filter_map(|line| line.trim().split_once(": ").map(|(_, name)| name))
+            .find(|name| name.starts_with("priory_core::") && !name.contains("state::open::"))
+            .unwrap_or("?");
+        eprintln!("priory probe: a write in {phase} from {caller}: {head}");
     }
 }
 
