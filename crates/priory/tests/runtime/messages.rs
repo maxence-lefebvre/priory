@@ -533,7 +533,7 @@ fn a_daemon_that_does_not_answer_lets_a_call_through_although_news_waits() {
     let (printed, took) = guard_hook(&home, "gh pr create --title T --body B");
 
     assert_eq!(printed, "");
-    // A held call waits as long as a guarded one, inside the hook's 8 s deadline.
+    // A held call waits up to 5 s for its news.
     assert!(took < Duration::from_secs(8), "{took:?}");
     drop(silent.join());
 }
@@ -555,6 +555,29 @@ fn a_daemon_that_does_not_answer_gets_a_guarded_call_denied() {
     let reply: serde_json::Value = serde_json::from_str(&printed).unwrap();
     let reason = guard_denied(&reply).unwrap_or_else(|| panic!("{reply}"));
     assert!(reason.contains("did not confirm"), "{reason}");
-    assert!(took < Duration::from_secs(15), "{took:?}");
+    assert!(took < Duration::from_secs(25), "{took:?}");
     drop(silent.join());
+}
+
+#[test]
+fn a_daemon_whose_pass_takes_nine_seconds_still_allows_a_guarded_call() {
+    let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guard-slow");
+    priory_runtime::runtime::remove_sealed(&home);
+    fs::create_dir_all(&home).unwrap();
+    let socket = priory_runtime::runtime::socket_in(Some(&home), &home);
+    fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    // A long home puts the socket under /tmp, where an earlier run leaves it.
+    let _ = fs::remove_file(&socket);
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let slow = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        std::thread::sleep(Duration::from_secs(9));
+        // A hook that gave up has closed its end.
+        let _ = std::io::Write::write_all(&mut stream, b"{\"Ok\":\"\"}\n");
+    });
+
+    let (printed, _) = guard_hook(&home, "gh pr merge 12");
+
+    assert_eq!(printed, "");
+    slow.join().unwrap();
 }

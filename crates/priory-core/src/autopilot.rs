@@ -610,6 +610,15 @@ fn held(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
     )
 }
 
+/// Whether `option` says, in a person's voice, that the person did something, as "I closed #8".
+/// Only that person knows, so no automatic answer picks it.
+pub(crate) fn reports_an_act(option: &str) -> bool {
+    let option = option.trim_start();
+    ["I ", "I'", "I\u{2019}"]
+        .iter()
+        .any(|start| option.starts_with(start))
+}
+
 /// The option autopilot answers `ask` with and why it may, or why it leaves the ask.
 fn verdict(
     tx: &Transaction,
@@ -637,6 +646,11 @@ fn verdict(
     }
     if ask.review {
         return Ok(Err("it asks a person to review something".to_owned()));
+    }
+    if ask.recommendation.as_deref().is_some_and(reports_an_act) {
+        return Ok(Err(
+            "its recommended option says a person did something".to_owned()
+        ));
     }
     if crate::audit::of(tx, ask.id)? {
         return Ok(Err("it is an audit sample of auto_answer".to_owned()));
