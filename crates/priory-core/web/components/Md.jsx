@@ -1,8 +1,10 @@
 // Agent markdown as React elements, never an HTML string. Agent text is untrusted: raw HTML, a
 // link that is not https: and a directive show as their source text, and an image never loads.
-import { Component, Fragment, createContext, memo, useContext, useSyncExternalStore } from "react";
-import { parse, plain, sourceOf, subscribe } from "../md.js";
-import { Linked } from "./Text.jsx";
+import { Component, Fragment, createContext, memo, useContext, useState, useSyncExternalStore } from "react";
+import { holder, plain, sourceOf, subscribe } from "../md.js";
+import { autolink } from "../links.js";
+import { useLinks } from "../hooks/useData.js";
+import { spanNodes } from "./Text.jsx";
 
 const Source = createContext({ repo: null, source: "" });
 const InLink = createContext(false);
@@ -62,11 +64,27 @@ const Node = memo(function Node({ node, depth, block }) {
   }
 });
 
+// Autolinking takes time that grows with the square of a text's length, so each piece stays short.
+const PIECE = 2048;
+const pieces = (line) => {
+  const out = [];
+  while (line.length > PIECE) {
+    // A cut at a space keeps a URL whole.
+    const space = line.lastIndexOf(" ", PIECE);
+    const end = space > 0 ? space + 1 : PIECE;
+    out.push(line.slice(0, end));
+    line = line.slice(end);
+  }
+  out.push(line);
+  return out;
+};
+
 // Text, and a node shown as its source: a newline breaks the line, as GitHub shows a comment.
 const Lines = memo(function Lines({ text }) {
   const { repo } = useContext(Source);
   const inLink = useContext(InLink);
-  return text.split("\n").map((line, at) => <Fragment key={at}>{at ? <br /> : null}{inLink ? line : <Linked text={line} repo={repo} />}</Fragment>);
+  const links = useLinks();
+  return text.split("\n").map((line, at) => <Fragment key={at}>{at ? <br /> : null}{inLink ? line : spanNodes(pieces(line).flatMap((piece) => autolink(piece, links, repo)))}</Fragment>);
 });
 
 const CHECK = <svg className="ico s15" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>;
@@ -118,8 +136,10 @@ class Guard extends Component {
  * that does not parse or that throws shows as plain text, and so does a long text while it parses.
  */
 export const Markdown = memo(function Markdown({ text, repo = null, inline = false }) {
-  const parsed = useSyncExternalStore(subscribe, () => parse(text), () => parse(text));
-  const fallback = inline ? <Linked text={text} repo={repo} /> : <div className="md plain"><Linked text={text} repo={repo} /></div>;
+  const [snapshot] = useState(holder);
+  const parsed = useSyncExternalStore(subscribe, () => snapshot(text), () => snapshot(text));
+  const lines = <Source.Provider value={{ repo, source: "" }}><Lines text={String(text ?? "")} /></Source.Provider>;
+  const fallback = inline ? lines : <div className="md plain">{lines}</div>;
   if (!parsed) return fallback;
   const { tree, source } = parsed;
   const first = tree.children[0];

@@ -8,7 +8,7 @@ import { directive } from "micromark-extension-directive";
 import { directiveFromMarkdown } from "mdast-util-directive";
 
 // `now`: the worst shape measured at 1 KiB parses in 28 ms on a server, at 2 KiB in 91 ms.
-export const LIMITS = { chars: 64 * 1024, now: 1024, ms: 1000 };
+export const LIMITS = { chars: 64 * 1024, now: 1024, ms: 1000, loads: 3 };
 export const WORKER = "/md-worker.js";
 
 const options = { extensions: [gfm(), directive()], mdastExtensions: [gfmFromMarkdown(), directiveFromMarkdown()] };
@@ -29,6 +29,7 @@ const asked = new Set();
 let worker = null;
 let ready = false;
 let broken = false;
+let failures = 0;
 let busy = null;
 let timer = 0;
 
@@ -48,10 +49,14 @@ function settle(source, tree) {
   next();
 }
 
-// A worker that cannot load leaves every text it holds, and every later one, as plain text.
+// A worker that cannot load or that throws leaves the texts it holds as plain text. A later text
+// starts a new one, as when the daemon restarts, until LIMITS.loads have failed.
 function fail() {
-  broken = true;
+  clearTimeout(timer);
+  worker?.terminate();
   worker = null;
+  failures += 1;
+  broken = failures >= LIMITS.loads;
   for (const source of [busy, ...waiting.splice(0)]) if (source !== null) keep(source, null);
   busy = null;
   for (const listener of listeners) listener();
@@ -103,6 +108,18 @@ export function parse(text) {
     next();
   }
   return cache.has(source) ? cache.get(source) : undefined;
+}
+
+/**
+ * A snapshot of `parse` for one `Markdown`: it keeps its own result while its text is the same, so
+ * the shared cache can drop that text and the component still draws once.
+ */
+export function holder() {
+  let held = { text: undefined, parsed: undefined };
+  return (text) => {
+    if (held.text !== text || held.parsed === undefined) held = { text, parsed: parse(text) };
+    return held.parsed;
+  };
 }
 
 export function subscribe(listener) {
