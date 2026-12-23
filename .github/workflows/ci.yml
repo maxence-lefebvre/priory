@@ -58,34 +58,6 @@ jobs:
         run: command -v tmux || (sudo apt-get update && sudo apt-get install -y tmux)
       - run: cargo nextest run --workspace --profile ci --partition hash:${{ matrix.shard }}/4
 
-  # Temporary: runs the lock tests 20 times, each with the rest of their file in parallel.
-  repeat-lock:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install the pinned toolchain
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
-        with:
-          tool: cargo-nextest@0.9.152
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: false
-      - name: Install tmux for the runtime tests
-        run: command -v tmux || (sudo apt-get update && sudo apt-get install -y tmux)
-      - run: cargo nextest run -p priory --test abbot_caps --profile ci --no-run
-      - name: Run abbot_caps 20 times and count the lock tests' passes
-        run: |
-          held=0; idle=0
-          for i in $(seq 20); do
-            cargo nextest run -p priory --test abbot_caps --profile ci --color never > run.log 2>&1 || true
-            if grep -qE "PASS .*a_write_held_past_the_busy_timeout" run.log; then held=$((held+1)); else echo "run $i: held test failed"; grep -A60 "FAIL .*a_write_held_past" run.log | tail -60; fi
-            if grep -qE "PASS .*an_idle_pass_takes_no_write_lock" run.log; then idle=$((idle+1)); else echo "run $i: idle test failed"; grep -A40 "FAIL .*an_idle_pass" run.log | tail -40; fi
-          done
-          echo "a_write_held_past_the_busy_timeout passed $held of 20"
-          echo "an_idle_pass_takes_no_write_lock passed $idle of 20"
-          test "$held" -eq 20 && test "$idle" -eq 20
-
   postgres:
     runs-on: ubuntu-latest
     services:
