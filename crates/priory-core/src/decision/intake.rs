@@ -24,8 +24,22 @@ const NOUL: [&str; 2] = ["yes", "no"];
 /// The outcome the deciding runner publishes for a request it did not drop.
 pub const DECIDED: &str = "priory.intake.decided";
 
+macro_rules! deciding {
+    () => {
+        "deciding"
+    };
+}
+
 /// A request's inbox outcome while the intake model decides it, on the runner that decides.
-pub(crate) const DECIDING: &str = "deciding";
+pub(crate) const DECIDING: &str = deciding!();
+
+/// The requests the intake model decides, oldest first.
+// A literal, so the plan that reads `inbox_deciding` is fixed when the statement is prepared.
+const HELD: &str = concat!(
+    "SELECT id FROM inbox WHERE outcome = '",
+    deciding!(),
+    "' ORDER BY seq"
+);
 
 /// A request's inbox outcome once its answer is stored, until its outcome comes back from the log.
 const ANSWERED: &str = "decided";
@@ -236,8 +250,8 @@ pub(crate) fn tick(
         decide(db, trace, &call.request, asked, call.threshold, millis)?;
     }
     let held: Vec<String> = db
-        .prepare("SELECT id FROM inbox WHERE outcome = ?1 ORDER BY seq")?
-        .query_map([DECIDING], |row| row.get(0))?
+        .prepare(HELD)?
+        .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     let factory = trace.factory;
     for id in held {
@@ -698,6 +712,39 @@ pub fn calibrate(db: &mut Connection, factory: &Factory) -> Result<Calibrated, S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_held_requests_are_read_by_the_deciding_index_and_are_those_a_bound_outcome_finds() {
+        let mut db = crate::state::memory();
+        db.execute_batch(
+            "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
+             INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+               SELECT 'm' || i, 'factory.task.requested', 'cli:t' || i, '2026-12-01T00:00:00Z',
+                 '{}', '[]', iif(i % 1000 = 0, 'deciding', 'ignored') FROM n;",
+        )
+        .unwrap();
+        let ids = |db: &Connection, sql: &str, bound: &[&str]| -> Vec<String> {
+            db.prepare(sql)
+                .unwrap()
+                .query_map(rusqlite::params_from_iter(bound), |row| row.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        let bound = "SELECT id FROM inbox WHERE outcome = ?1 ORDER BY seq";
+
+        let (held, scanned) = crate::state::full_scans(&mut db, |db| ids(db, HELD, &[]));
+        let by_value = ids(&db, bound, &[DECIDING]);
+        let plan = crate::state::query_plan(&db, HELD);
+        db.execute_batch("DROP INDEX inbox_deciding").unwrap();
+        let (_, unindexed) = crate::state::full_scans(&mut db, |db| ids(db, HELD, &[]));
+
+        assert_eq!(held, ["m1000", "m2000", "m3000", "m4000", "m5000"]);
+        assert_eq!(held, by_value);
+        assert!(plan.contains("INDEX inbox_deciding"), "{plan}");
+        assert!(scanned < 10, "{scanned} full scan steps");
+        assert!(unindexed > 4_000, "{unindexed} full scan steps");
+    }
 
     fn answer(choice: &str, probability: f64, model: &str) -> Answer {
         Answer {

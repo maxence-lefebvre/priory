@@ -328,6 +328,8 @@ struct Played {
     worst: std::time::Duration,
     /// A pass after the last minute, with no new check run.
     quiet: std::time::Duration,
+    /// The rows SQLite stepped through in full scans in that pass.
+    quiet_scans: i64,
     /// The posts of the last busy pass.
     last: Vec<Value>,
 }
@@ -372,7 +374,9 @@ fn play(shape: Shape, minutes: i64) -> Played {
          INSERT INTO runs (id, task, step, tmux, session, ended)
            SELECT i, i % {tasks} + 1, 'code', 't', 's', '2026-12-01T00:00:00Z' FROM n;
          INSERT INTO results (run, task, step, outcome, summary)
-           SELECT id, task, 'code', 'passed', 'ok' FROM runs;"
+           SELECT id, task, 'code', 'passed', 'ok' FROM runs;
+         INSERT INTO summaries (task, answered, status)
+           SELECT id, '2026-12-01T00:00:00Z', 'exit 0' FROM tasks;"
     ))
     .unwrap();
     let factory = Default::default();
@@ -384,13 +388,18 @@ fn play(shape: Shape, minutes: i64) -> Played {
         usage: |_, _| None,
     };
     let now: Timestamp = "2026-12-17T08:00:00Z".parse().unwrap();
-    let pass = |db: &mut rusqlite::Connection, minute: i64| {
+    let mut deciding = crate::decision::intake::Deciding::default();
+    // The parts of the daemon's pass that run with no tmux, git or network.
+    let mut pass = |db: &mut rusqlite::Connection, minute: i64| {
         let at = now
             .checked_add(jiff::SignedDuration::from_mins(minute))
             .unwrap();
         let started = std::time::Instant::now();
         crate::runners::tick(db, "desktop", &factory, at, &mut Some(0)).unwrap();
         crate::state::watched(db).unwrap();
+        crate::summary::due(db, crate::summary::CALLS).unwrap();
+        crate::repeat::tick(db, std::time::Duration::from_secs(600), at).unwrap();
+        crate::decision::intake::tick(db, &trace, &mut deciding).unwrap();
         started.elapsed()
     };
     crate::runners::tick(&mut db, "desktop", &factory, now, &mut None).unwrap();
@@ -400,6 +409,7 @@ fn play(shape: Shape, minutes: i64) -> Played {
         passes: Default::default(),
         worst: Default::default(),
         quiet: Default::default(),
+        quiet_scans: 0,
         last: Vec::new(),
     };
     for minute in 0..minutes {
@@ -437,7 +447,7 @@ fn play(shape: Shape, minutes: i64) -> Played {
     }
     // Twice, so the second pass has posted every page the check runs changed.
     pass(&mut db, minutes);
-    played.quiet = pass(&mut db, minutes);
+    (played.quiet, played.quiet_scans) = crate::state::full_scans(&mut db, |db| pass(db, minutes));
     played
 }
 
@@ -486,9 +496,10 @@ fn an_hour_of_check_runs_on_7500_tasks_860_claims_and_300000_inbox_rows() {
     );
 
     eprintln!(
-        "a quiet pass {:?}; an hour: {} task posts, {} KB sent, passes {:?} in all, {:?} at worst, \
-         {:.1}% of a CPU",
+        "a quiet pass {:?}, {} full scan steps; an hour: {} task posts, {} KB sent, passes {:?} in \
+         all, {:?} at worst, {:.1}% of a CPU",
         played.quiet,
+        played.quiet_scans,
         played.posts,
         played.bytes / 1024,
         played.passes,

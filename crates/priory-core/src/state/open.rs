@@ -250,6 +250,32 @@ pub(crate) fn query_plan(db: &Connection, sql: &str) -> String {
     steps.join("\n")
 }
 
+#[cfg(test)]
+thread_local! {
+    static FULL_SCAN_STEPS: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+}
+
+/// What `run` returns, and the rows SQLite stepped through in full scans while it ran on `db`,
+/// for unit tests.
+#[cfg(test)]
+pub(crate) fn full_scans<T>(
+    db: &mut Connection,
+    run: impl FnOnce(&mut Connection) -> T,
+) -> (T, i64) {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    fn count(event: TraceEvent<'_>) {
+        if let TraceEvent::Profile(statement, _) = event {
+            let steps = statement.get_status(rusqlite::StatementStatus::FullscanStep);
+            FULL_SCAN_STEPS.set(FULL_SCAN_STEPS.get() + i64::from(steps));
+        }
+    }
+    FULL_SCAN_STEPS.set(0);
+    db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE, Some(count));
+    let found = run(db);
+    db.trace_v2(TraceEventCodes::empty(), None);
+    (found, FULL_SCAN_STEPS.get())
+}
+
 /// Applies the migrations the file lacks in one transaction, which a broken reference rolls back.
 /// With `new`, only to a file that has no schema yet.
 pub(super) fn apply(db: &mut Connection, new: bool) -> Result<(), String> {
