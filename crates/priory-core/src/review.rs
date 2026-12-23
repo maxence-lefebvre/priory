@@ -63,20 +63,10 @@ pub(crate) fn waits(
     if band.is_some() && band == factory.bands().first().copied() {
         return Ok(None);
     }
-    let queue = factory.review_limit();
-    if let Some(batch) = batch {
-        if let Some(limit) = queue {
-            let count = waiting(db, "tasks.batch = ?1", &batch)?;
-            if count >= limit.get() {
-                return Ok(Some(review(&format!("batch {batch} has"), count, limit)));
-            }
-        }
-        if let Some(window) = factory.batch().and_then(|batch| batch.rollout) {
-            let count = opened_today(db, batch)?;
-            if count >= window.get() {
-                return Ok(Some(rollout(batch, count, window)));
-            }
-        }
+    if let Some(batch) = batch
+        && let Some(reason) = batch_waits(db, factory, batch)?
+    {
+        return Ok(Some(reason));
     }
     let Some(limit) = lane_limit(factory, lane) else {
         return Ok(None);
@@ -91,6 +81,27 @@ pub(crate) fn waits(
         count,
         limit,
     )))
+}
+
+/// Why the review limit or the rollout window holds the new tasks of `batch`, if one does.
+pub(crate) fn batch_waits(
+    db: &Connection,
+    factory: &Factory,
+    batch: i64,
+) -> rusqlite::Result<Option<String>> {
+    if let Some(limit) = factory.review_limit() {
+        let count = waiting(db, "tasks.batch = ?1", &batch)?;
+        if count >= limit.get() {
+            return Ok(Some(review(&format!("batch {batch} has"), count, limit)));
+        }
+    }
+    if let Some(window) = factory.batch().and_then(|batch| batch.rollout) {
+        let count = opened_today(db, batch)?;
+        if count >= window.get() {
+            return Ok(Some(rollout(batch, count, window)));
+        }
+    }
+    Ok(None)
 }
 
 fn pull_requests(count: u32) -> &'static str {

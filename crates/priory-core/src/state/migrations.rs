@@ -343,3 +343,41 @@ fn a_file_at_203_upgrades_to_the_subjects_and_again_from_202() {
         .unwrap();
     assert_eq!(retired, 1);
 }
+
+#[test]
+fn a_file_at_211_upgrades_to_212_with_the_runners_features_and_wants() {
+    let mut db = at(211);
+    db.execute_batch("INSERT INTO leases (runner, alive) VALUES ('a', 1)")
+        .unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    let version: i64 = db
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    let tables: Vec<String> = db
+        .prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'table'
+               AND name IN ('runner_features', 'runner_wants') ORDER BY name",
+        )
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let indexes: i64 = db
+        .query_row(
+            "SELECT count(*) FROM sqlite_schema
+             WHERE type = 'index' AND name IN ('results_by_task', 'tasks_by_key')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(version, 212);
+    assert_eq!(tables, ["runner_features", "runner_wants"]);
+    assert_eq!(indexes, 2);
+    let leases: i64 = db
+        .query_row("SELECT count(*) FROM leases", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(leases, 1);
+}

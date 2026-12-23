@@ -1,0 +1,209 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.runner.wanted.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "RunnerWanted": {
+      "additionalProperties": false,
+      "description": "A runner says it can start one more task now, with what it cannot start. It sends a new want 2\nminutes after its last while its checks still pass. A reader keeps only each runner's newest\nwant, and only while it is less than 3 minutes old in log time. Subject: the runner.",
+      "properties": {
+        "clones": {
+          "description": "The repositories it has a clone of, as `owner/name`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "full": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/WantedFull"
+            }
+          ],
+          "description": "What it cannot start now."
+        },
+        "room": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/WantedRoom"
+            }
+          ],
+          "description": "Its room past its floors."
+        },
+        "runner": {
+          "description": "The runner that has room, named by its runner file.",
+          "type": "string"
+        },
+        "want": {
+          "description": "The want's id, a UUID.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner",
+        "want",
+        "room",
+        "full",
+        "clones"
+      ],
+      "type": "object"
+    },
+    "WantedFull": {
+      "additionalProperties": false,
+      "description": "The lanes, triggers and batches a want's runner cannot start a task of now.",
+      "properties": {
+        "lanes": {
+          "description": "The lanes at their `max_running`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "review_batches": {
+          "description": "The batches at the review limit or the rollout window, each by its key.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "review_lanes": {
+          "description": "The lanes at the review limit.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "review_no_lane": {
+          "description": "Whether the review limit holds the tasks with no lane.",
+          "type": "boolean"
+        },
+        "spend_lanes": {
+          "description": "The lanes at a spend cap.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "spend_triggers": {
+          "description": "The triggers at a spend cap.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "triggers": {
+          "description": "The triggers at their `max_running`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "lanes",
+        "triggers",
+        "review_lanes",
+        "review_no_lane",
+        "review_batches",
+        "spend_lanes",
+        "spend_triggers"
+      ],
+      "type": "object"
+    },
+    "WantedRoom": {
+      "additionalProperties": false,
+      "description": "A want's room, rounded to a GB and a tenth of the load.",
+      "properties": {
+        "ceiling": {
+          "description": "The load it keeps under.",
+          "format": "double",
+          "type": "number"
+        },
+        "disk_gb": {
+          "description": "Free disk past its floor, in GB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "load": {
+          "description": "The 1-minute load.",
+          "format": "double",
+          "type": "number"
+        },
+        "memory_gb": {
+          "description": "Free memory past its floor, in GB.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "memory_gb",
+        "disk_gb",
+        "load",
+        "ceiling"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A runner says it can start one more task now, with what it cannot start. It sends a new want 2\nminutes after its last while its checks still pass. A reader keeps only each runner's newest\nwant, and only while it is less than 3 minutes old in log time. Subject: the runner.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/RunnerWanted"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.runner.wanted",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.runner.wanted",
+  "type": "object"
+}

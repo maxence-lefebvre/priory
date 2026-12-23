@@ -6,7 +6,8 @@ keep-busy picker could move from each daemon to the intake, so one picker places
 runner that has room. Both share one model of a runner's room. The note builds nothing: it holds
 the decisions, the options each one rejects, and the slices.
 
-Status: designed. No slice is on `main`.
+Status: slices 1 and 2 are on `main`: runners send wants and `priory runners` shows them. Nothing
+answers a want yet.
 
 ## Why
 
@@ -32,8 +33,9 @@ runner with the most room.
   ([runners.md](../daemon/runners.md#why-no-task-runs-twice),
   [ADR 0003](../adr/0003-runners-own-tasks-through-claims-and-leases-on-the-shared-log.md)).
 - **Room.** Each runner measures memory, disk and CPU load live before each admission, and the
-  reasons are local: no message carries room. `priory.runner.alive` carries only `runner` and
-  `jam` ([events.md](../reference/events.md#prioryrunneralive)).
+  reasons are local. `priory.runner.alive` carries `runner`, `jam` and `features`
+  ([events.md](../reference/events.md#prioryrunneralive)), and the want below carries room
+  ([runners.md](../daemon/runners.md#room-on-the-log)).
 - **Task handoff.** [task-handoff.md](task-handoff.md) designs how a started task moves at its
   current step: the `priory.task.handoff` message, the `parked` hold, the push before release, and
   a fresh session with a handoff prompt. This note reuses it and does not repeat it.
@@ -95,9 +97,11 @@ paused, and the machine has room for its agents' default `memory`. The want name
 
 A runner sends a new want when its last one was answered, or 2 minutes after its last one while its
 checks still pass. Every reader keeps only each runner's newest want, and only while it is less than
-2 minutes old in log time. So a want describes a runner's room as of at most 2 minutes ago, and the
-runner checks its room again before it starts anything a want brought it: a moved or picked task
-passes the queue's start checks like any task.
+3 minutes old in log time. The life is longer than the renewal period, so a runner whose room holds
+never reads as full between two wants. A want can wait up to 3 minutes queued before its runner
+publishes it, and log time moves once a minute with the alive messages. So a want describes a
+runner's room as of up to about 7 minutes ago. The runner checks its room again before it starts
+anything a want brought it: a moved or picked task passes the queue's start checks like any task.
 
 On herdr-bus, a message keeps its sender's time, so a want's age compares the wanting runner's
 clock with the reader's ([runners.md](../daemon/runners.md#holds-and-leases)). Clock skew only
@@ -113,7 +117,7 @@ that race for one runner's room never land on it together.
 
 ### When room is unknown
 
-No live want means no room. A runner whose want is older than 2 minutes, whose lease ended, or that
+No live want means no room. A runner whose want is 3 minutes old or older, whose lease ended, or that
 sends no wants because its build predates them gets no offer and no pick. Room fails closed, as
 [headroom](keep-busy.md#headroom) does today: a silent runner never reads as a runner with room.
 
@@ -311,7 +315,8 @@ only its machine knows: its room, its filters, its claims and its tasks.
 
 The intake reads the same wants that offers read ([A runner's room on the
 log](#a-runners-room-on-the-log)). It answers only the newest want of each runner, and only while it
-is less than 2 minutes old in log time, so a pick rests on room at most 2 minutes old. It reads the
+is less than 3 minutes old in log time, so a pick rests on room up to about 7 minutes old, as [The
+want](#the-want) counts it. It reads the
 log once a second for wants and claims, apart from its source polls, so a want is answered within a
 few seconds. A runner that sends no want gets no pick.
 
@@ -371,7 +376,8 @@ and the runners meant to take its picks run a build that knows it:
 2. **Upgrade every runner.** A new runner names `wants` in its alive message's `features` and
    publishes its existing pool skips once, as messages the intake applies. It keeps its own picker
    while `picker` is unset.
-3. **Set `picker = "intake"`.** Each new runner stops its own walk and sends wants.
+3. **Set `picker = "intake"`.** Each new runner stops its own walk. It already sends wants, since
+   slice 2.
 
 A runner still on an old build when the switch is set sends no wants and keeps picking by itself,
 as today, so the switch never stops a runner's work. The intake's desk
@@ -448,13 +454,13 @@ line names it: `keep busy: runner b picks by itself: upgrade it`. Rolling back i
 
 Each slice ships alone, and rolling one back is a revert of its pull request.
 
-1. **Features on the alive message.** Not built. `priory.runner.alive` gets an optional `features`
+1. **Features on the alive message.** Built. `priory.runner.alive` gets an optional `features`
    list, empty for now, and `priory runners` shows each runner's list. Tests: an alive message
    without the field reads as no features; an old runner's message still passes its schema.
-2. **Wants.** Not built. `priory.runner.wanted` with `room`, `full` and `clones`, sent and renewed
+2. **Wants.** Built. `priory.runner.wanted` with `room`, `full` and `clones`, sent and renewed
    as [The want](#the-want) says, and shown in `priory runners`. Nothing answers it yet. Tests: a
-   runner with room sends a want; a runner with a task waiting for room sends none; a want older
-   than 2 minutes reads as no room.
+   runner with room sends a want; a runner with a task waiting for room sends none; a want 3
+   minutes old reads as no room.
 3. **Offers of never-started tasks.** Not built. `priory.task.offered`, `priory.task.declined`, the
    claim that answers an offer, the owner's `moved` hold as its consent, `offer_after`, and the
    `offers` feature gate over live runners. Tests: a task that waits for room for 10 minutes moves
@@ -470,11 +476,11 @@ Each slice ships alone, and rolling one back is a revert of its pull request.
    state rebuilt from the log, and the shadow walk with `priory pools --intake`. Tests: a skip on
    one runner keeps the item out on the other; the shadow walk on two runners' picks names the same
    item.
-6. **Targeted picks.** Not built. `picker = "intake"`, the intake's answer to each want, one answer
-   per want, a runner's release with a reason, and the desk lines for a silent intake and an old
-   runner. Tests: two runners' wants get distinct items; a want with a full lane gets a lower
-   pool's item; an offer and a pick for one want leave one of them released; an old runner keeps
-   its own picker.
+6. **Targeted picks.** Not built. The `wants` feature on the alive message, `picker = "intake"`,
+   the intake's answer to each want, one answer per want, a runner's release with a reason, and
+   the desk lines for a silent intake and an old runner. Tests: two runners' wants get distinct
+   items; a want with a full lane gets a lower pool's item; an offer and a pick for one want leave
+   one of them released; an old runner keeps its own picker.
 7. **Cloud overflow.** Not built. `overflow` on an agent and `overflow_after`. Tests: a step with no
    room and no want runs on the overflow agent after 20 minutes; a repository without `cloud = true`
    waits as today; a step that resumes a session never overflows.
@@ -485,11 +491,11 @@ Each slice ships alone, and rolling one back is a revert of its pull request.
 
 ## Open questions
 
-Each question has a recommendation, and stays open for the maintainer.
+Each open question has a recommendation, and stays open for the maintainer.
 
-1. **Should a want carry numbers, or only a yes?** Numbers let the owner prefer the runner with the
-   most room and let the desk show it. Recommendation: numbers, rounded to a GB and a tenth of the
-   load, so the log carries no more than `priory runners` shows.
+1. **Should a want carry numbers, or only a yes?** Settled: numbers, rounded to a GB and a tenth of
+   the load, so the log carries no more than `priory runners` shows. They let the owner prefer the
+   runner with the most room and let the desk show it.
 2. **Should a destination that claimed and went away hand the key back sooner than its lease?**
    Recommendation: no. A faster return needs the destination's consent or a second lease rule, and
    30 minutes bounds it already.
