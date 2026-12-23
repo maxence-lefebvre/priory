@@ -7,8 +7,9 @@ Untitled UI on the Tasks screen, the ask sheet and the abbot rail, in every them
 1280 px, light and dark. They also chose plain dim overlays with no backdrop blur, and approved
 shadcn's stock Slate palette as a theme.
 
-Status: slice 2, Slate, is on `main`. No other slice is. The maintainer approved `@dnd-kit/react`. Every other new
-package, and every `pnpm patch`, waits on the owner's approval.
+Status: partly built. Slice 2, Slate, is built. Slices 0, 1, 3 and 4 are not built. The maintainer
+approved `@dnd-kit/react`. Every other new package, and every `pnpm patch`, waits on the owner's
+approval.
 
 ## Why
 
@@ -31,7 +32,6 @@ in.
 | GitHub extension `dist/frame.js` | 275,026 B raw, 85,353 B gzip -9 | it imports `store.js`, `AskOption.jsx` and `Icon.jsx` from the web view |
 | Prototype, current components | JS 76,044 B gzip -9 | three screens only, so smaller than the real bundle |
 | Prototype, shadcn variant | JS 152,241 B gzip -9, CSS 10,736 B gzip -9 without its inlined fonts | the same three screens |
-| Slate, stock, against DESIGN.md's contrast pairs | 13 of 68 pairs fail | the prototype's contrast script; the five shipped themes fail 0 |
 
 The prototype's shadcn variant adds 76,197 B gzipped over the same screens. Weighed one by one
 with React left out, that growth breaks down as follows.
@@ -198,150 +198,8 @@ pull request.
 
 ## 2. Slate, a sixth theme
 
-Slate takes shadcn's stock Slate base color, from the registry's `cssVarsV4`, as Priory tokens.
-The prototype's `slate.css` maps each shadcn variable onto the token with the same role. Priory
-tokens with no stock shadcn role take Slate's chart colors or the Tailwind slate ramp that Slate
-is built from. Graphite stays the default.
-
-### The 13 failing pairs
-
-Stock Slate fails 13 of the 68 pairs DESIGN.md checks. Seven token changes fix all of them, each
-to a step of the Tailwind ramp the stock value comes from, so Slate keeps its palette. Two more
-fix pairs outside those 68 that Slate also fails: the count, which Slate draws as small text as
-Graphite does, and `muted-foreground` on `muted`, which shadcn pairs in its own components. Every
-other token stays stock.
-
-| Token | Mode | Stock | Proposed | Pair it fixes | Before | After | Needs |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `--warn-text` | light | amber-500 `oklch(0.769 0.188 70.08)` | amber-700 `oklch(0.555 0.163 48.998)` | on `--bg` and on `--surface` | 2.15:1 | 5.05:1 | 4.5:1 |
-| `--ok-text` | light | teal-600 `oklch(0.6 0.118 184.704)` | teal-700 `oklch(0.511 0.096 186.391)` | on `--bg` and on `--surface` | 3.66:1 | 5.39:1 | 4.5:1 |
-| `--badge` | light | orange-600 `oklch(0.646 0.222 41.116)` | orange-700 `oklch(0.553 0.195 38.402)` | `--on-badge` on it | 3.43:1 | 5.00:1 | 4.5:1 |
-| `--count` | light | orange-600 `oklch(0.646 0.222 41.116)` | orange-700 `oklch(0.553 0.195 38.402)` | the count as small text on `--bg`, `--bar` and `--raised` | 3.59:1, 3.43:1, 3.28:1 | 5.23:1, 5.00:1, 5.00:1 | 4.5:1 |
-| `--raised` | light | slate-100 `oklch(0.968 0.007 247.896)` | slate-50 `oklch(0.984 0.003 247.858)` | `--text-3` on it, shadcn's `muted-foreground` on `muted` | 4.35:1 | 4.55:1 | 4.5:1 |
-| `--control-line` | light | slate-200 `oklch(0.929 0.013 255.508)` | slate-500 `oklch(0.554 0.046 257.417)` | on `--bg` and on `--surface` | 1.23:1 | 4.77:1 | 3:1 |
-| `--control-line` | dark | white at 15% | slate-500 `oklch(0.554 0.046 257.417)` | on `--bg` | 1.44:1 | 4.23:1 | 3:1 |
-| | | | | on `--surface` | 1.56:1 | 3.74:1 | 3:1 |
-| `--on-emph-2` | dark | the stock `ring`, `oklch(0.551 0.027 264.364)` | slate-600 `oklch(0.446 0.043 257.281)` | on `--emph` | 3.93:1 | 6.14:1 | 4.5:1 |
-| `--tile-danger` | dark | red-400 `oklch(0.704 0.191 22.216)` | red-700 `oklch(0.505 0.213 27.518)` | `--on-tile` (white) on it, the danger button | 2.76:1 | 6.13:1 | 4.5:1 |
-| `--term-blue` | both | blue-700 `oklch(0.488 0.243 264.376)` | blue-400 `oklch(0.707 0.165 254.624)` | on `--term-bg`, light and dark | 2.96:1 | 7.65:1 | 4.5:1 |
-
-With these values, Slate fails 0 of 68 pairs in light and dark, and the four added pairs pass. The
-check reused the prototype's contrast code unchanged: it parses `oklch()`, composites alpha over the
-ground, and computes the WCAG 2 ratio for DESIGN.md's pairs. The Slate slice adds the same check for
-every theme to `web:check`, with the four added pairs for Slate, so a later change to any theme
-fails the build when a pair drops below its minimum.
-
-Three notes on the choices:
-
-- **The field edge.** shadcn's stock `input` is as faint as its `border`, a hairline. DESIGN.md
-  requires a control's edge to reach 3:1, since `--line` is never the only edge of a control.
-  Slate-500 is already Slate's `--text-3`, so the fix brings in no new color.
-- **The count and the badge.** `--count` and `--badge` both take orange-700 in light mode. The
-  count is also the `ask` state word and the Desk count on the tab bar and rail, small text that
-  needs 4.5:1 on `--bg`, `--bar` and `--raised`. Stock orange-600 reaches only 3.28:1 to 3.59:1
-  there. `--wait` keeps the stock orange-600: it fills the ask tile and chart stripes, and
-  `--on-wait` on it passes its 3:1 pair.
-- **The raised ground.** `--raised` takes slate-50 in light mode, so `--text-3` reads at 4.55:1
-  on it. Slate-50 is also Slate's `--bar`, so in light mode a pressed row and the rail share one
-  ground. Both stay apart from the white `--bg`.
-- **Danger in dark mode.** `--tile-danger` darkens, and `--danger-text` keeps the stock red-400,
-  which passes as text on the dark ground.
-
-### Slate's tokens
-
-The block the Slate slice adds to `themes.css`. The nine changed lines end in `fixed`. The block
-sets the five font tuning tokens itself, with Graphite's values, as every shipped theme does. Left
-out, Slate would still take Graphite's values, since Graphite's block also matches `:root`, but it
-would then depend on Graphite's block for part of its type.
-
-```css
-[data-theme="slate"] {
-  --font-display: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-  --font-ui: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  --display-stretch: 100%; --count-stretch: 100%; --count-weight: 600; --count-tracking: 0px; --display-weight: 600;
-
-  --bg:           light-dark(oklch(1 0 0), oklch(0.129 0.042 264.695));
-  --surface:      light-dark(oklch(1 0 0), oklch(0.208 0.042 265.755));
-  --raised:       light-dark(oklch(0.984 0.003 247.858), oklch(0.279 0.041 260.031)); /* fixed */
-  --line:         light-dark(oklch(0.929 0.013 255.508), oklch(1 0 0 / 10%));
-  --control-line: light-dark(oklch(0.554 0.046 257.417), oklch(0.554 0.046 257.417)); /* fixed */
-  --bar:          light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
-  --text:         light-dark(oklch(0.129 0.042 264.695), oklch(0.984 0.003 247.858));
-  --text-2:       light-dark(oklch(0.446 0.043 257.281), oklch(0.869 0.022 252.894));
-  --text-3:       light-dark(oklch(0.554 0.046 257.417), oklch(0.704 0.04 256.788));
-  --emph:         light-dark(oklch(0.208 0.042 265.755), oklch(0.929 0.013 255.508));
-  --on-emph:      light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
-  --on-emph-2:    light-dark(oklch(0.704 0.04 256.788), oklch(0.446 0.043 257.281)); /* fixed */
-  --action:       light-dark(oklch(0.208 0.042 265.755), oklch(0.929 0.013 255.508));
-  --on-action:    light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
-  --action-soft:  light-dark(oklch(0.968 0.007 247.896), oklch(0.279 0.041 260.031));
-  --action-text:  light-dark(oklch(0.208 0.042 265.755), oklch(0.984 0.003 247.858));
-  --wait:         light-dark(oklch(0.646 0.222 41.116), oklch(0.769 0.188 70.08));
-  --on-wait:      light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
-  --count:        light-dark(oklch(0.553 0.195 38.402), oklch(0.769 0.188 70.08)); /* fixed */
-  --badge:        light-dark(oklch(0.553 0.195 38.402), oklch(0.769 0.188 70.08)); /* fixed */
-  --on-badge:     light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
-  --tile-live:    light-dark(oklch(0.208 0.042 265.755), oklch(0.929 0.013 255.508));
-  --tile-warn:    light-dark(oklch(0.769 0.188 70.08), oklch(0.769 0.188 70.08));
-  --tile-danger:  light-dark(oklch(0.577 0.245 27.325), oklch(0.505 0.213 27.518)); /* fixed */
-  --tile-ok:      light-dark(oklch(0.6 0.118 184.704), oklch(0.696 0.17 162.48));
-  --tile-hold:    light-dark(oklch(0.627 0.265 303.9), oklch(0.627 0.265 303.9));
-  --tile-muted:   light-dark(oklch(0.704 0.04 256.788), oklch(0.551 0.027 264.364));
-  --on-tile:      light-dark(oklch(0.984 0.003 247.858), oklch(0.984 0.003 247.858));
-  --on-tile-live: light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
-  --warn-text:    light-dark(oklch(0.555 0.163 48.998), oklch(0.769 0.188 70.08)); /* fixed */
-  --danger-text:  light-dark(oklch(0.577 0.245 27.325), oklch(0.704 0.191 22.216));
-  --ok-text:      light-dark(oklch(0.511 0.096 186.391), oklch(0.696 0.17 162.48)); /* fixed */
-  --term-bg:      light-dark(oklch(0.129 0.042 264.695), oklch(0.129 0.042 264.695));
-  --term-fg:      light-dark(oklch(0.984 0.003 247.858), oklch(0.984 0.003 247.858));
-  --term-dim:     light-dark(oklch(0.704 0.04 256.788), oklch(0.704 0.04 256.788));
-  --term-black:   light-dark(oklch(0.704 0.04 256.788), oklch(0.704 0.04 256.788));
-  --term-red:     light-dark(oklch(0.704 0.191 22.216), oklch(0.704 0.191 22.216));
-  --term-green:   light-dark(oklch(0.696 0.17 162.48), oklch(0.696 0.17 162.48));
-  --term-yellow:  light-dark(oklch(0.769 0.188 70.08), oklch(0.769 0.188 70.08));
-  --term-blue:    light-dark(oklch(0.707 0.165 254.624), oklch(0.707 0.165 254.624)); /* fixed */
-  --term-magenta: light-dark(oklch(0.627 0.265 303.9), oklch(0.627 0.265 303.9));
-  --term-cyan:    light-dark(oklch(0.6 0.118 184.704), oklch(0.6 0.118 184.704));
-  --term-white:   light-dark(oklch(0.929 0.013 255.508), oklch(0.929 0.013 255.508));
-  --scrim:        light-dark(rgb(12 12 12 / 0.40), rgb(0 0 0 / 0.64));
-}
-```
-
-Slate's font roles are Tailwind's default stacks, which shadcn uses when it sets no font. They
-draw the platform's own faces, so Slate needs no `woff2` file and works on a factory with no
-internet. They are also the one theme whose type changes from one machine to the next.
-
-Slate is the first theme that ships no font file. The owner chose the platform's faces over one
-of the eight shipped families, such as Instrument Sans, so Slate's type matches stock shadcn.
-DESIGN.md's Fonts bullet says so.
-
-The prototype's stock overlay was black at 10%. The owner gave Slate Graphite's `--scrim`
-instead, because DESIGN.md's scrim "dims and disables everything behind it" and 10% barely dims.
-
-### The DESIGN.md text the Slate slice adds
-
-The Slate slice changes `DESIGN.md` in the same pull request. This note proposes the text and does
-not change `DESIGN.md` itself.
-
-- In "Structure and themes", the opening sentence lists "six themes: Graphite (the default),
-  Indigo, Ink, Parchment, Abbey and Slate".
-- `data-theme` accepts `slate`.
-- A new row in the Themes table:
-
-  | Theme | Character | Display / UI / mono | Action | Waits on a person | Emphasis |
-  | --- | --- | --- | --- | --- | --- |
-  | Slate | shadcn's stock Slate. Cool blue-grey grounds, slate ink actions and one orange for what waits on you. | the platform's sans / the platform's sans / the platform's mono | slate ink | orange | slate ink |
-
-- A new bullet beside "Amber marks only what waits on a person": "**Orange marks only what waits
-  on a person.** In Slate, `--wait` is orange-600 light and amber-500 dark. `--count` and the
-  Desk badge take the darker orange-700 in light mode, so the count reads at 4.5:1 as a word and
-  the badge's white count reads at 4.5:1."
-- The Type scale's display weight bullet reads "600 in Graphite and Slate, 700 elsewhere".
-- The contrast paragraph says the count reaches 4.5:1 "in Graphite and Slate, where it is also a
-  word", on `--bg`, `--bar` and `--raised`.
-- The Fonts bullet adds: "Slate uses the platform's own faces and loads no font."
-- The Appearance screen lists Slate's card last: Graphite, Indigo, Ink, Parchment, Abbey, Slate.
+Built: [DESIGN.md](../../DESIGN.md#themes) describes Slate, `design/tokens/themes.css` holds its
+tokens, and `web:check` checks every theme's contrast pairs.
 
 ## 3. Overlays
 
@@ -527,11 +385,7 @@ without a browser. `RailAbbots.test.jsx` keeps its markup tests.
 
 ### Slice 2: Slate as a theme
 
-- Add Slate's block to `themes.css`, and its card to the Appearance screen.
-- Copy the new `themes.css` to `adapters/github/vendor/themes.css`. `vendor.test.js` fails on a
-  stale copy.
-- Change DESIGN.md as section 2 says, and add the contrast check for every theme to `web:check`.
-- This slice needs no shadcn component. It can ship before slice 1 if the owner wants Slate first.
+Built: [DESIGN.md](../../DESIGN.md#themes) describes it.
 
 ### Slice 3: leaf controls, one panel at a time
 
@@ -739,28 +593,22 @@ Considered and not proposed:
 - **`vaul`'s last release is two years old.** If it stops working with a React release, Radix
   Dialog alone can draw the phone sheet without drag to close, for 7,565 B less gzipped. Slice 4
   keeps the sheet behind one component so that swap touches one file.
-- **System fonts in Slate.** Slate draws a different face on each platform, and a server without a
-  sans face can fall back to a monospace one. The Slate slice's screenshots need a sans fontconfig,
-  as the prototype's did.
 - **The budgets come from a three-screen prototype.** The weights above are exact for the
   packages, but a panel's own code is an estimate. Each slice measures its growth and states it in
   its pull request.
 
 ## Open questions
 
-1. Closed: Slate takes Graphite's `--scrim`, a plain dim with no backdrop blur.
-2. Closed: Slate shipped first, before the tooling.
-3. Is the `tw:` prefix acceptable in the markup, or should Priory rename its `--font-*` and
+1. Is the `tw:` prefix acceptable in the markup, or should Priory rename its `--font-*` and
    `--radius-*` tokens so Tailwind can run unprefixed? The rename touches every CSS file and the
    extension's.
-4. Closed: Slate draws the platform's own faces, and DESIGN.md's Fonts bullet says so.
-5. Should DESIGN.md's gestures allow a swipe down to close a sheet on a phone? If not, slice 4
+2. Should DESIGN.md's gestures allow a swipe down to close a sheet on a phone? If not, slice 4
    drops `vaul` and uses Radix Dialog alone.
 
 ## Later slices
 
 - [ ] 0. The abbot rail on dnd-kit. Not built.
 - [ ] 1. Tooling and the generated variables. Not built.
-- [x] 2. Slate as a theme.
+- [x] 2. Slate as a theme. Built: [DESIGN.md](../../DESIGN.md#themes) describes it.
 - [ ] 3. Leaf controls, one panel at a time. Not built.
 - [ ] 4. Every modal sheet on Dialog and Drawer. Not built.

@@ -6,8 +6,10 @@ again under another configuration. `priory bench replay` plays one case under on
 cases. [cli.md](../reference/cli.md#reports-and-measures) lists the flags,
 [cases.md](../reference/cases.md) a case's files and gaps, and
 [benchmarks.md](../reference/benchmarks.md) a benchmark file's keys.
-[scorers-and-benchmarks.md](../design/scorers-and-benchmarks.md) explains why the comparison works
-as it does.
+
+A benchmark joins two halves: the fake world of the factory's end-to-end test, and a real model. A
+replay ends before the first irreversible step, because that is as far as a recorded world can
+answer honestly: what checks or a review would say about a new change was never recorded.
 
 ## Capture
 
@@ -215,6 +217,21 @@ gets one line above the table with its agreement, or why it was left out. Each d
 one too: `decision <name>: <model>, agreed on <n>/<m> labeled cases`, or
 `no score on both sides: <name>: <why>`.
 
+The case is the unit, since runs of one case share its difficulty and are not independent. The
+sign test is exact, needs no dependency, and a person can check it on paper. The other scorers get
+counts and no verdict: a test per scorer would let a `better` appear by chance among them.
+
+What the verdict assumes, so a person can disagree:
+
+1. The cases stand for the tasks the factory will get. They are past tasks a person chose, so they
+   lean toward merged, well-described work.
+2. Cases are independent of each other. Two cases cut from one batch of issues are not.
+3. A tie carries no information, so a small gain on every case can read `no clear difference`.
+4. The primary scorer was chosen before the comparison. It lives in the benchmark file, whose
+   change shows in the header.
+5. A replay measures the task up to its first irreversible step. A change that makes pull requests
+   harder to review, or checks slower, shows nowhere.
+
 ### Compare errors
 
 The replay errors stop the comparison too. Besides the estimate's refusals:
@@ -267,3 +284,19 @@ what runs. A pull request from a fork, or one whose event does not name its head
 dropped, since its prompts and scripts would run with your sign-in (see
 [workflows.md](../reference/workflows.md#fields-of-the-tasks-event)). To compare again, remove the
 label and add it again.
+
+## Open questions
+
+- **Other MCP servers.** A case holds no answer of Linear, Slack or a web search, so a replay
+  starts none of them, and a task that leaned on one replays poorly. A proxy that records an MCP
+  server's answers during the live task would fill this, and could replace the transcript as the
+  source of `gh/`, which would end partial cases.
+- **A container with no network.** It would turn "not a sandbox" into a real boundary, at the price
+  of a container runtime and each repository's toolchain inside. Revisit before anyone shares cases
+  between factories.
+- **A paired bootstrap.** It would use the size of each case's difference and give an interval,
+  but needs a seed to repeat and is unstable on a dozen cases. Revisit once benchmarks hold 30
+  cases or more.
+- **How many cases.** Under 6 untied cases there is no verdict, and 3 runs resolve a case's share
+  only to thirds. Capture at least 12 cases per workflow, mixed between tasks that merged clean and
+  tasks sent back, and spend budget on cases before runs.

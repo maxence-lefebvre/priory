@@ -1,5 +1,5 @@
 //! Links on results, reports and asks: checked when set, and shown on every machine from the posts
-//! on the log (docs/design/attachments.md).
+//! on the log (docs/reference/tools.md#links).
 
 use super::*;
 

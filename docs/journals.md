@@ -1,7 +1,7 @@
 # How to move an automation's files onto its journal
 
 This guide shows how to move a scheduled automation's state off one machine and onto its trigger's
-journal, so any runner can run it next. [journals.md](design/journals.md) explains why a journal is
+journal, so any runner can run it next. [journals.md](daemon/journals.md) explains why a journal is
 not a memory.
 
 ## Before you start

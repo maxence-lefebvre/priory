@@ -64,6 +64,13 @@ the one CI uses.
 - Before its pull request is ready, verify a web view change with agent-browser against its stories
   in `corepack pnpm web:storybook` and against the demo that `scripts/demo/serve.sh` serves, with
   screenshots at 390 px and 1280 px wide.
+- To add a web view page, write `pages/<Page>.jsx` with its test in `crates/priory-core/web/`,
+  export its parts from `entries/<page>.js`, and add the entry to `entries/index.js` and its name
+  to `PAGES` in `routes.jsx`. No other file names a page: `registry.js` says what an entry holds.
+  Read with a hook of `hooks/`; a new read is a file of its own in `reads/`. Add the page's reads and checks to
+  `scripts/demo/pages/<page>.mjs`. Keep view models (`asks.js`, `desk.js` and the others) plain
+  modules with their `*.test.js` beside them, and render agent markdown only through `Markdown` in
+  `components/Text.jsx`, the one `dangerouslySetInnerHTML`.
 - Follow [DESIGN.md](DESIGN.md) for tokens, components, states, touch and copy. Change it in the
   same pull request when the UI needs something it lacks.
 - Retake the README's screenshots from synthetic data. Run `scripts/demo/serve.sh DIR` with a new

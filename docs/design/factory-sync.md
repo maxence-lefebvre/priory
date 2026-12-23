@@ -61,7 +61,7 @@ The operator decided these points. The note designs around them.
   file. Every other refused reload is a stderr line and a trace record.
 - **Priory already pulls a git ref and keeps the last good commit.** `Fetcher::start` in
   `crates/priory-core/src/kit.rs` fetches the shared skills' ref into a mirror under Priory home,
-  and keeps the last good commit when a fetch fails ([shared skills](shared-skills-and-memories.md)).
+  and keeps the last good commit when a fetch fails ([skills.md](../daemon/skills.md#a-kit-repository)).
 - **The GitHub webhook takes no push.** `observe` in `crates/priory-intake/src/intake/webhook.rs`
   maps issues, pull requests, reviews and comments, and drops every other event.
 - **The intake reads private repositories with an installation token.** `[intake] github_tokens`

@@ -1,8 +1,8 @@
 # Marks
 
 `priory label` records a person's judgement that a task's work was wrong, for `priory report risk`
-to count. [trace.md](../daemon/trace.md#risk) says how the report reads it, and
-[risk-estimate.md](../design/risk-estimate.md) why only a person writes it.
+to count. [trace.md](../daemon/trace.md#risk) says how the report reads it, and why only a person
+writes it.
 
 ## `priory label`
 

@@ -19,7 +19,7 @@ It removes a folder and its branch `priory/<id>` only when all checks hold:
   runs Priory's program, is its ancestor, and each child on the way carries the same value. On
   macOS, `lsof` lists the working directories but no environment, so Priory's own git counts too,
   and a worktree stays when `lsof` fails, takes more than 5 seconds or escapes its path.
-- Its task has no live run and no [memory grant](memory-gate.md), waiting or held.
+- Its task has no live run and no [memory grant](room.md#memory-gate), waiting or held.
 - No mount is at or under it, and it holds no repository of its own (see
   [What a removal never takes](#what-a-removal-never-takes)).
 - The branch tip is in `origin/HEAD`, or is the head commit of a merged pull request for the branch

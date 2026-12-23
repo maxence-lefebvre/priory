@@ -1,6 +1,7 @@
 # A cloud run reports by pushing a branch the daemon polls
 
-Date: 2026-11-24. Status: accepted.
+Date: 2026-11-24. Status: accepted, amended by
+[ADR 0006](0006-a-cloud-run-reports-through-the-gateway-and-its-branch-push-carries-its-code.md).
 
 ## Context
 

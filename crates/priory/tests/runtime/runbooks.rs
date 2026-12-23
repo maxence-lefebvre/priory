@@ -1,5 +1,5 @@
 //! A batch's runbook on the log: a person's writes on one runner reach every other runner
-//! (docs/design/cockpit-patterns.md#where-a-runbook-is-stored).
+//! (docs/reference/events.md#runbooks).
 
 use super::*;
 use serde_json::Value;

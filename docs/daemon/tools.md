@@ -109,7 +109,7 @@ run's:
 
 - the process, or a process above it, holds `PRIORY_SESSION` in the environment it started with,
   or
-- the process runs in the [agents slice](agents-slice.md), in a cgroup other than the daemon's own.
+- the process runs in the [agents slice](room.md#agents-slice), in a cgroup other than the daemon's own.
 
 The walk up stops at the daemon's own parents, and the daemon's own cgroup does not count, since
 what the daemon shares tells no run from a person. The walk reads past a process whose environment
@@ -129,7 +129,7 @@ reply, as `answer:` or `move:`. Every line on the socket is a run's, a person's 
 |---|---|
 | A run | `guard`, `private`, `evidence`, `connector_used`, `usage`, `scoped`, `news`, `gauge`, `budget`, a hook's signal, a tool call, `proof`, `request` |
 | A person | `answer`, `dismiss`, `act`, `overturn`, `lane_act`, `autopilot_off`, `seen`, `abbot_order`, `read`, `snooze`, `ack`, a report pick and comment, `plan_comment`, `plan_uncomment`, `push`, `subscribe`, `unsubscribe`, `todo`, `label`, `batch_edit`, `move`, `handover`, `deliver`, `keyboard`, `keyboard_return`, `keys`, `attach_issued` |
-| Either | `version`, `progress`, a [memory gate](memory-gate.md#who-owns-a-grant), `add`, `outside` (each tool by its own rule) |
+| Either | `version`, `progress`, a [memory gate](room.md#who-owns-a-grant), `add`, `outside` (each tool by its own rule) |
 
 A run hands an ask over with its `hand_over` tool, which is a tool call, so the refused `handover`
 line costs it nothing. A memory gate only waits for room, so `priory memory acquire` works in both.
@@ -253,7 +253,7 @@ seconds for the pipes to close, so a process the gate left running does not hold
 worktree whose checked-out commit is not its branch's head, since it would test another commit than
 the one it records. It records nothing when the worktree moves to another commit while the gate
 runs, or when the gate fails after a command in it gave up its wait for memory
-([memory-gate.md](memory-gate.md#giving-up)).
+([room.md](room.md#giving-up)).
 
 A step with a proof ends its prompt with a line that names the outcomes to prove. When the agent
 sends one, the daemon reads the task's gate runs in the trace, and refuses the result with the

@@ -141,7 +141,7 @@ systemctl --user restart priory-daemon
 
 The weight splits the CPU between the daemon and the other units of `app.slice`, whose default is
 100. It does nothing while the CPU has idle time. The agents run elsewhere: `priory.slice` has a
-weight of 20 against 100 for the whole of `app.slice` (see [agents slice](daemon/agents-slice.md)).
+weight of 20 against 100 for the whole of `app.slice` (see [agents slice](daemon/room.md#agents-slice)).
 So `app.slice` already gets 5 times the CPU of the agents when both want it.
 
 `systemctl --user show priory-daemon -p CPUWeight` shows the weight.
@@ -237,7 +237,7 @@ The daemon's lock is per `PRIORY_HOME`. Give each state database one home: a `pr
 --once` with another home would migrate a database that a daemon of the first home runs on.
 
 With a systemd user manager, the daemon starts its tmux server in a scope of its own (see [agents
-slice](daemon/agents-slice.md)). A stop or restart of the daemon's unit then leaves the server and
+slice](daemon/room.md#agents-slice)). A stop or restart of the daemon's unit then leaves the server and
 every agent running, and the new daemon reconnects to them. So `systemctl --user stop` leaves
 agents running. End one with `tmux kill-session -t =priory-<task id>` when you mean to.
 

@@ -27,7 +27,7 @@ first: since, [priority](#the-next-thing), kind, id, task, lane, what and the ta
 | `held` | the hold | the task's reason: why it is held, and until what. For a marked task with a live run, `holds after this turn: <reason>`, and for one that runs a command, sleeps or is blocked since, `holds once it is ready: <reason>` (see [runs.md](runs.md#holding-a-running-task)) | it was held, or marked |
 | `aggregate` | `<workflow>/<step>`, such as `implement/approve-plan` | `` <n> plans wait at <step>: <id> <question>; <id> <question>; answer each with `priory answer` ``, each question cut to its first line and 60 characters, in place of the `ask` rows of its members. `priory desk` prints it; the JSON keeps the asks (see [Aggregates](#aggregates)) | its oldest member was asked |
 | `batch` | the batch | its title and counts, then which entries start next: `Invoice exports: 1 merged, 3 started, 2 planned. Next: ENG-41 and ENG-42 start when ENG-40 merges.`, each task named by its key without the source. One row per going batch, in place of the `held` rows of its entries (see [Batches](#batches)) | the go |
-| `memory` | the memory grant | `waits for <N> GB: <command>`, then `; grant <id> of task <task> holds <N> GB for <time>` for the longest held grant. A grant held past an hour while others wait has its own row: `holds <N> GB for <time> while <n> grants wait: <command>` (see [memory-gate.md](memory-gate.md)) | it was requested, or granted for the held row |
+| `memory` | the memory grant | `waits for <N> GB: <command>`, then `; grant <id> of task <task> holds <N> GB for <time>` for the longest held grant. A grant held past an hour while others wait has its own row: `holds <N> GB for <time> while <n> grants wait: <command>` (see [room.md](room.md#memory-gate)) | it was requested, or granted for the held row |
 | `memories` | `memories` | `` <n> memory candidates wait for a person: <name>, <name>; see them with `priory memories` ``. One row while any candidate waits (see [Memory candidates](#memory-candidates)) | the oldest candidate was written |
 | `stall` | the stall | `short of <resource> by <missing>; task <task> waits for room`, while the [queue is stalled](room.md). A `warning` for its first 5 minutes, then an `alarm` unless a person [acknowledged](#acknowledge) it | the queue stalled |
 | `jam` | the jam | `task <task> waits for <resource>, short <missing>; held by <holders>`, each holder a live run's promise or a held memory grant with its task and start, once the [queue is jammed](room.md#jams). An `alarm` unless a person [acknowledged](#acknowledge) it | the head began to wait |
@@ -251,7 +251,7 @@ The banner also carries the daemon's own troubles, joined by `; `:
 - `fetching <owner>/<name> fails since <time>: ...`, while the sweep cannot fetch a repository
   that still has worktrees (see [sweep.md](sweep.md#a-clone-that-fails-to-fetch));
 - for 24 hours, a restore of the agents slice's limits, or why the daemon left them alone (see
-  [agents-slice.md](agents-slice.md#restoring-the-limits));
+  [room.md](room.md#restoring-the-limits));
 - `the daemon's unit <unit> has KillMode=<mode>, ...`, while a systemd user unit with
   `KillMode=control-group` or `mixed` runs the daemon, with a second line when the tmux server
   shares its cgroup. Each start checks again, and a start under `KillMode=process` clears it (see

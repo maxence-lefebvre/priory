@@ -1,5 +1,5 @@
 //! A benchmark case: a past task captured into a folder by `priory bench capture`, which a replay
-//! plays again. [scorers-and-benchmarks.md](../../../docs/design/scorers-and-benchmarks.md) explains it.
+//! plays again. [bench.md](../../../docs/daemon/bench.md) explains it.
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};

@@ -8,8 +8,7 @@ A factory's `skills/` folder, `instructions.md` and `memories/` folder reach eve
 runner, through the factory checkout each runner already has (R11.1). A kit repository that `[kit]`
 names adds its own, and a memories repository that `[memories]` names adds memories. This page
 explains how each harness gets them, how a run records what it got, and how memories that agents
-write reach other runs once a person accepts them. The rest of R11.1 is in
-[the design note](../design/shared-skills-and-memories.md).
+write reach other runs once a person accepts them.
 
 ```text
 instructions.md                    # optional: text before every agent's own prompt
@@ -22,9 +21,11 @@ whose frontmatter has no `name` or no `description`, or whose `name` differs fro
 also reads `paths` (see [Skills and memories by path](#skills-and-memories-by-path)) and passes the
 other keys through to the harness.
 
-These files belong to the factory, not to a person. A run keeps reading the person's own `~/.claude`
-or `~/.codex`: Priory adds the factory's files through launch flags, for that run only, and writes
-nothing in either folder.
+These files belong to the factory, not to a person: runs are the factory's work, and one task must
+behave the same on every runner. A run keeps reading the person's own `~/.claude` or `~/.codex`:
+Priory adds the factory's files through launch flags, for that run only, and writes nothing in
+either folder. A claude.ai cloud session is not a runner and gets none of this. A cloud machine
+that runs a Priory daemon is an ordinary runner.
 
 ## A Claude Code run
 
@@ -107,6 +108,12 @@ Limits: a Codex run gets no file by path, since Codex reads files through its sh
 `paths`.
 
 ## Memories agents write
+
+A memory reaches every later run, so it is a path for a prompt injection to persist. That is why a
+memory travels on the log as a candidate, reaches other tasks only once a person accepts it, and
+reaches git only through a pull request a person merges. A run never pushes to the kit itself:
+every runner would need push rights, and an agent would write into every later run's instructions
+with no review.
 
 A memory one run learns must reach runs on every runner, and a poisoned memory must not. So an
 agent's memory travels on the log, as a candidate, and a person accepts it before other tasks get
@@ -262,7 +269,8 @@ factory's files. No other file of the commit is checked out. A symbolic link in 
 file that holds its target.
 
 The bare mirror still holds the whole repository, and a run with a shell can read it. So keep no
-secret and no private note in a kit repository.
+secret and no private note in a kit repository. A kit is code that steers every run, like the
+factory: point `[kit]` only at a repository the factory's owner controls.
 
 Offline is normal, so a failed fetch never blocks runs. A runner that had a good commit keeps it,
 even across a restart, and one with no good commit yet starts runs without the kit. A commit whose
@@ -352,7 +360,7 @@ A process cannot reload its plugins. So a run carries its process into the next 
 agent only when both steps have the same `skills`, equal as sets, both unset counting as equal.
 Otherwise the run ends `moved`, and the next step starts a new process that resumes the same session
 with its own plugin folder, or its own skill index on Codex. A kept run wakes in its process only on
-the same condition (see [kept-runs.md](kept-runs.md#a-wake)).
+the same condition (see [sessions.md](sessions.md#a-wake)).
 
 `priory check` refuses `skills` on a step with no `agent`, which includes a debate step, and on a
 step whose agent has `session = "shared"` or runs in the cloud. A shared session's digest and its
@@ -394,3 +402,14 @@ change to the agent's prompt (see [sessions.md](sessions.md#when-the-agent-chang
   that a Codex run reads a skill through its index, is checked by hand.
 - Nothing keeps the runners' factory checkouts at one commit: a person pulls each one. The kit is
   fetched, but the factory itself is not.
+- A runner never drops a candidate once the kit commit it fetched holds the candidate's result.
+  [The kit takes over a name](#the-kit-takes-over-a-name) stops the candidate overriding the file,
+  but the candidate stays in the state file.
+- Memories travel on the log. On Postgres the log leaves the machine, so it needs the care the
+  state file needs.
+
+## Open questions
+
+- **A config folder of Priory's own.** A run reads the person's `~/.claude`. A `CLAUDE_CONFIG_DIR`
+  per runner would isolate runs fully, but every runner would need its own login and each clone's
+  trust again. Revisit when a factory has more than one person.

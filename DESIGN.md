@@ -1560,7 +1560,7 @@ with no change shows its line without an icon.
 ### Journals panel
 
 The Journals panel shows what each trigger's runs keep between them: its
-[journal](docs/design/journals.md). It only reads. Runs write a journal and people read it.
+[journal](docs/daemon/journals.md). It only reads. Runs write a journal and people read it.
 It lives under More on a phone and above Settings on the rail. Its pages are at most 960 px wide,
 like the task page.
 
