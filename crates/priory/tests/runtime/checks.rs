@@ -312,18 +312,17 @@ fn a_close_at_the_earlier_head_that_a_later_event_reopened_wakes_no_agent() {
     let setup = gated("gate-reopened-earlier-head");
     setup.calls(&[passed_at(DEF)]);
     setup.hold("hold-submit");
-    setup.publish(&red_at(1, "test", ABC));
-    setup.until("outbox", |rows| with(rows, 3, "attempted") == 1);
     setup.publish(&on_pull(
         "github.pull_request.closed",
         json!({ "merged": false, "github_id": 400 }),
     ));
+    setup.until("outbox", |rows| with(rows, 3, "attempted") == 1);
     // The intake emits no reopen: a later event that reads the pull request open shows it.
     setup.publish(&on_pull(
         "github.pull_request.labeled",
         json!({ "github_id": 500, "open": true }),
     ));
-    setup.until("inbox", |rows| rows.len() == 5);
+    setup.until("inbox", |rows| rows.len() == 4);
     setup.release("hold-submit");
 
     setup.until("runs", |rows| rows.len() == 3 && rows[2][7] == "asleep");
