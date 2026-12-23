@@ -36,7 +36,7 @@ Schema: [`config/scorer.json`](../schemas/config/scorer.json).
 | `kind` | `on` | Passes when |
 | ------ | ---- | ----------- |
 | `outcome` | `result` | The result's outcome is one of `expect` |
-| `command` | `diff` | `run` exits 0 in a scratch checkout of the result's commit. Exit 1 fails, and any other ending is an error |
+| `command` | `diff` | `run` exits 0 in a scratch checkout of the result's commit. Exit 1 fails, exit 3 is `not applicable` outside a gate, and any other ending is an error |
 | `ask-shape` | `ask` | Every ask the run made shows each part `expect` names |
 | `held` | `merge` | None of `fails` happened by the moment `after` names. The first four are [outcome labels](../daemon/trace.md#outcome-labels), judged by when they happened. `fixed` is a later task's `fixes` [relation](../daemon/relations.md) to the task, judged by when it was recorded |
 | `judge` | `diff` or `result` | `model` answers `pass` to the question in `prompt`, about the request, the result and, on `diff`, the diff. On `result` it reads no diff and needs no commit, as a plan's critic does. Its verdict counts only once calibrated: see [score.md](../daemon/score.md#judges) |
@@ -57,8 +57,10 @@ A `command` scorer runs with a cleared environment and these variables:
 | `PRIORY_SCORE_HEAD` | The result's `commit` |
 | `PRIORY_SCORE_RESULT` | The path of a JSON file that holds the result |
 
-It answers `error: the result names no commit` for a result without a `commit`, and
-`error: no start commit` for a task created before Priory stored its start commit.
+It answers `not applicable: the result names no commit` for a result without a `commit`, as every
+`diff` scorer does, and `error: no start commit` for a task created before Priory stored its start
+commit. In a gate, a result with no commit and exit 3 are both `error`
+([score.md](../daemon/score.md#a-command-scorers-checkout)).
 
 A `judge` scorer answers `error: not calibrated: <why>` until `priory score --calibrate` stores
 an agreement at or above its `agreement` for its current `model`, prompt and labeled cases. It
@@ -108,7 +110,7 @@ expect = ["passed"]
 description = "The tests pass on the change."
 on = "diff"
 kind = "command"
-run = "scripts/score-gate.sh"  # in the factory folder; exit 0 pass, 1 fail, else error
+run = "scripts/score-gate.sh"  # in the factory folder; exit 0 pass, 1 fail, 3 not applicable, else error
 timeout = "20m"
 ```
 

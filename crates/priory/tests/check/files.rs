@@ -73,7 +73,7 @@ fn an_unknown_field_names_its_file_and_line() {
     assert_eq!(outcome.code, 1);
     assert_eq!(
         outcome.stderr,
-        "agents/implementer/agent.md:4:1: unknown field `modle`, expected one of description, harness, model, effort, runner, session, compactAt, idleCompactAt, contextGauge, contextWindow, onChange, memory, disk, mcpServers, connectors, skills, connectorSignIn, secrets, investigator, permissions\n"
+        "agents/implementer/agent.md:4:1: unknown field `modle`, expected one of description, harness, model, effort, runner, session, compactAt, idleCompactAt, freshAfterIdle, contextGauge, contextWindow, onChange, memory, disk, mcpServers, connectors, skills, connectorSignIn, secrets, investigator, permissions\n"
     );
 }
 
@@ -268,6 +268,60 @@ fn idle_compact_at_and_on_change_need_a_shared_claude_agent() {
         assert_eq!(
             (outcome.code, outcome.stderr.as_str()),
             (1, refusal),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn fresh_after_idle_needs_a_shared_agent_and_no_idle_compaction_it_would_waste() {
+    let agent = |harness: &str, session: &str, key: &str| {
+        format!(
+            "+++\ndescription = \"Leads.\"\nharness = \"{harness}\"\nsession = \"{session}\"\n{key}\n+++\n"
+        )
+    };
+    let warning = "warning: agents/implementer/agent.md:5: `idleCompactAt` compacts a session that `freshAfterIdle` drops later, unless a task resumes it in between: keep one of the two\n";
+    for (name, harness, session, key, code, stderr) in [
+        (
+            "fresh-codex",
+            "codex",
+            "shared",
+            "freshAfterIdle = \"10m\"",
+            0,
+            "",
+        ),
+        (
+            "fresh-idle-per-task",
+            "claude-code",
+            "per-task",
+            "freshAfterIdle = \"10m\"",
+            1,
+            "agents/implementer/agent.md:5: `freshAfterIdle` needs `session = \"shared\"`: only a shared session is resumed across tasks\n",
+        ),
+        (
+            "fresh-before-compaction",
+            "claude-code",
+            "shared",
+            "freshAfterIdle = \"55m\"\nidleCompactAt = 60000",
+            1,
+            "agents/implementer/agent.md:5: `freshAfterIdle` of 55 minutes or less cannot go with `idleCompactAt`: the idle compaction runs at 55 minutes, on a session no task resumes again\n",
+        ),
+        (
+            "fresh-after-compaction",
+            "claude-code",
+            "shared",
+            "freshAfterIdle = \"2h\"\nidleCompactAt = 60000",
+            0,
+            warning,
+        ),
+    ] {
+        let outcome = check(&factory(
+            name,
+            &with("agents/implementer/agent.md", &agent(harness, session, key)),
+        ));
+        assert_eq!(
+            (outcome.code, outcome.stderr.as_str()),
+            (code, stderr),
             "{name}"
         );
     }
