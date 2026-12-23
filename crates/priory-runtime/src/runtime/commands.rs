@@ -117,6 +117,15 @@ pub fn fed_within(
     input: Option<Vec<u8>>,
     timeout: Duration,
 ) -> std::io::Result<Option<Output>> {
+    spawned_within(command, input, timeout)?
+}
+
+/// As `fed_within`, with the error of a command that never started apart, as the outer one.
+pub(crate) fn spawned_within(
+    command: &mut Command,
+    input: Option<Vec<u8>>,
+    timeout: Duration,
+) -> std::io::Result<std::io::Result<Option<Output>>> {
     let stdin = if input.is_some() {
         Stdio::piped()
     } else {
@@ -152,12 +161,12 @@ pub fn fed_within(
         }))
     });
     if let Ok(output) = receiver.recv_timeout(timeout) {
-        return output.map(Some);
+        return Ok(output.map(Some));
     }
     crate::script::kill(group);
     // A process blocked on a hung mount outlives SIGKILL, so its end is not waited for without bound.
     let _ = receiver.recv_timeout(REAP);
-    Ok(None)
+    Ok(Ok(None))
 }
 
 /// Starts `curl` POSTing the JSON in `body` to `url`, without waiting for it. It prints the HTTP

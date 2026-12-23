@@ -563,3 +563,24 @@ fn a_turn_past_the_gauge_that_ends_inside_a_tool_call_is_not_compacted() {
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(setup.compactions(), 0, "{:?}", setup.typed());
 }
+
+#[test]
+fn a_compact_whose_enter_tmux_refused_is_pressed_again_though_the_input_row_reads_empty() {
+    let mut setup = Setup::new("compact-refused");
+    setup.calls(&[compact("the failing test")]);
+    // The row the first turn drew stays empty on screen while the /compact's paste waits unread.
+    setup.hold("input-row");
+    setup.hold("hold-call");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+    setup.hold("tmux-fail-enter");
+
+    setup.release("hold-call");
+
+    setup.logged("tmux: refused");
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    let typed = setup.typed();
+    assert_eq!(typed[1], "/compact the failing test\n", "{typed:?}");
+    assert_eq!(typed[2], CONTINUED, "{typed:?}");
+}

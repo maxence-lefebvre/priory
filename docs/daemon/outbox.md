@@ -11,7 +11,7 @@ types one twice. `priory outbox` lists every prompt with its state.
 | `queued`    | Waits for the task's run to be idle                                              |
 | `attempted` | Recorded, with the run marked busy, in the transaction before typing             |
 | `confirmed` | Its `UserPromptSubmit` arrived                                                   |
-| `uncertain` | Typed but never confirmed: the daemon stopped, two Enters brought no submit, its run ended first, `hold --now` ended its run, or a send to a cloud session failed |
+| `uncertain` | Typed but never confirmed: the daemon stopped, two Enters brought no submit, its run ended first, a timed-out Enter left nothing to tell whether it took, `hold --now` ended its run, or a send to a cloud session failed |
 | `held`      | Kept for the task's next run that no debate runs, such as a person's `say` during a debate or a paired task's `message` |
 | `withdrawn` | Never typed: a person revived the task, the agent read it already as [news](routing.md#news-during-a-turn), or the pair it was about ended |
 
@@ -61,6 +61,27 @@ prompt:
 5. If none arrives within 10 seconds of the second Enter, the prompt becomes `uncertain`. The
    daemon logs whether the paste still sat in the input.
 
+A press of Enter can fail in two ways:
+
+- tmux never starts, or it exits with an error. It checks the pane, the key and the client before
+  it sends one key, so it sent nothing. The daemon presses Enter again 0.3 seconds later, whatever
+  the input row shows, since a paste can be drawn late.
+- tmux runs past the `command_timeout`, or a signal kills it. It may have sent the key first. 0.3
+  seconds later, the daemon reads Claude's input row. An empty row means the Enter took, so the
+  prompt waits for its submit. A row that still shows the paste gets another Enter. When tmux
+  cannot capture the pane, the daemon reads the row again 0.3 seconds later. A pane with no input
+  row, as Codex draws, gives no answer, and the daemon presses no second Enter: one could answer
+  whatever dialog the first Enter opened. The prompt waits 10 seconds for its submit, then becomes
+  `uncertain`.
+
+A retried Enter takes the place of the press that failed, so a prompt never gets more than two
+Enters whose press succeeded. A timed-out Enter that landed can still be followed by two more. A
+row that cannot be read before the second Enter delays that Enter until the row reads again. When
+the presses keep failing, or the row stays unread, for a minute, the prompt becomes `uncertain` with
+the last failure as its reason. That minute starts over while a person holds the run's keyboard or
+the agent is in a turn of its own, and after a press that succeeds. The daemon logs the first failure of
+a run of them, each new reason, and the reason a prompt became `uncertain`.
+
 Claude can start a turn of its own right after a `Stop`, such as for a background task that just
 finished. That turn fires a `UserPromptSubmit` with other words, and an Enter pressed during it does
 not submit the paste. Each wait then starts over until the turn's `Stop`, and the Enters go after
@@ -69,8 +90,10 @@ it. If the run ends before a submit confirms the prompt, the prompt becomes `unc
 Claude fires `SessionStart` before its input reads keys, and reads keys typed before then as one
 paste, Enter included, so the prompt would sit unsent. The wait and the separate Enter prevent
 that, and an Enter on an empty input submits nothing. A `/compact` gets one Enter only, since its
-end can take minutes. The control characters go because an escape sequence could end the paste
-and reach the terminal as keystrokes. The outbox keeps the text as it came.
+end can take minutes. When that press fails, the `/compact` follows the same rules, without the
+10-second wait: it gets another Enter, or it becomes `uncertain`. Its `SessionStart` or
+`PostCompact` still confirms an `uncertain` `/compact`. The control characters go because an
+escape sequence could end the paste and reach the terminal as keystrokes. The outbox keeps the text as it came.
 
 A task with an `attempted` or `uncertain` prompt gets no further prompt while the run it went to is
 live, since the text may still sit in the agent's input. A run carried into the next step takes
