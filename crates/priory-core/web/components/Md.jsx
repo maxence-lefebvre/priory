@@ -168,22 +168,24 @@ class Guard extends Component {
 }
 
 /**
- * Agent markdown. `inline` keeps the first paragraph's inline marks, for a row. A text over a limit,
- * that does not parse or that throws shows as plain text, and so does a long text while it parses.
+ * Agent markdown. `inline` draws a text of one paragraph with its inline marks, for a row; any other
+ * text shows as plain text, so nothing of it is hidden. `strict` is for a text a person accepts:
+ * nothing of its source is hidden, as in a plan. A text over a limit, that does not parse or that
+ * throws shows as plain text, and so does a long text while it parses.
  */
-export const Markdown = memo(function Markdown({ text, repo = null, inline = false }) {
+export const Markdown = memo(function Markdown({ text, repo = null, inline = false, strict = false }) {
   const parsed = useParsed(text);
-  const lines = <Plain text={text} repo={repo} />;
+  const lines = <Plain text={text} repo={repo} strict={strict} />;
   const fallback = inline ? lines : <div className="md plain">{lines}</div>;
   if (!parsed) return fallback;
   const { tree, source } = parsed;
-  const first = tree.children[0];
+  const one = tree.children.length === 1 && tree.children[0].type === "paragraph";
   return (
     <Guard key={source} fallback={fallback}>
-      <Source.Provider value={{ repo, source }}>
+      <Source.Provider value={{ repo, source, number: null, strict }}>
         {inline
-          ? (first?.type === "paragraph" ? <Kids node={first} depth={1} /> : fallback)
-          : <div className="md"><Kids node={tree} depth={0} /></div>}
+          ? (one ? <Kids node={tree.children[0]} depth={1} /> : fallback)
+          : <div className={strict ? "md strict" : "md"}><Kids node={tree} depth={0} /></div>}
       </Source.Provider>
     </Guard>
   );

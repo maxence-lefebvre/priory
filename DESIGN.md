@@ -537,7 +537,7 @@ the page shows everything a person needs before they tap:
 - Per candidate, in a section: a small memories tile, the name in mono, a tag, and the age. The tag
   is `new`, `forget`, or in `--warn-text` `replaces a memory runs get`, `forgets a memory runs
   get` or `may replace a memory runs get`, when this machine cannot tell, such as one with no kit
-  checkout. It never says `new` unless the server confirmed it. Then the description in `--text-2`, the full text as [Markdown](#markdown) on `--raised` with `--radius-md`, never
+  checkout. It never says `new` unless the server confirmed it. Then the description in `--text-2`, the full text as strict [Markdown](#markdown) on `--raised` with `--radius-md`, never
   cut, and for a candidate that replaces a memory, the current text behind a "Current text"
   disclosure, closed by default, which stays as the person left it across redraws. Then "Written by KEY on RUNNER, candidate ID" in `--text-3`.
 - Accept in `.btn primary` and Drop in `.btn secondary`. Accept arms on its first tap, as Cancel
@@ -874,10 +874,13 @@ A **command ask** (R6.8) binds one option to a command. Its answer runs the comm
 ### Markdown
 
 Agent text renders as sanitized Markdown, never as HTML (principle 9): ask text, briefs and plans,
-notes, an abbot's messages, report threads, plan comments, memory candidates and string journal
-bodies. Report rows, acceptance criteria and pick notes take its `inline` mode: the first
-paragraph's bold, italics, code and links on one line. A person's own message to an abbot shows as
-typed, with autolinks, since GFM would read `__init__.py` or `a *b* c` as emphasis.
+notes, an abbot's messages, an agent's report thread comments, memory candidates and string
+journal bodies. Report rows, acceptance criteria and pick notes take its `inline` mode: a text of
+one paragraph shows its bold, italics, code and links on one line, and any other text shows as
+written. Text a person approves or accepts is `strict`, as a plan is: a memory candidate's text and
+current text. Text a person typed shows as typed, with autolinks and line breaks, since GFM would
+read `__init__.py` or `a *b* c` as emphasis: their message to an abbot, their report thread
+comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.md)).
 
 - `Markdown` in `components/Md.jsx` renders GitHub markdown as React elements: paragraphs,
   headings, quotes, bullet, numbered and check lists, nested lists, tables, rules, bold, italics,
@@ -1473,7 +1476,7 @@ The web view's `/reports`: the report written last. On a phone it sits under Mor
   in Sentry` with a secondary "Undo all 9"; each row in it says "With the batch" under its control.
 - **Threads** sit under their row, indented to the row's text, oldest first. An open thread is a
   `--surface` card: each comment's author in `--text-2` weight 600 and its time in `--text-3`, on
-  one caption line, then its text as [Markdown](#markdown) in `--type-small`; replies follow in the same card. Reply and
+  one caption line, then its text in `--type-small`, as [Markdown](#markdown) for an agent and as typed for a person; replies follow in the same card. Reply and
   Resolve are ghost buttons in the card. A resolved thread folds to one `--text-3` caption line, a
   `check` in `--ok-text`, "Resolved: " and its text, with Reopen. A
   row's threads fold behind a disclosure, `message-text` and "2 comments", which opens them with

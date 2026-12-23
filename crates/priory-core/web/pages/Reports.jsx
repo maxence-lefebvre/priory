@@ -220,7 +220,8 @@ const Filter = memo(function Filter({ section, pending, failed }) {
   );
 });
 
-const Entry = ({ comment }) => <li><p className="rwho"><b>{comment.author}</b>{comment.when ? <> <span>{comment.when}</span></> : null}</p><div className="rsay"><Markdown text={comment.text} /></div></li>;
+// An agent's comment is markdown. A person's shows as typed, since GFM would read `__init__.py` as bold.
+const Entry = ({ comment }) => <li><p className="rwho"><b>{comment.author}</b>{comment.when ? <> <span>{comment.when}</span></> : null}</p>{comment.author === "agent" ? <div className="rsay"><Markdown text={comment.text} /></div> : <p className="rsay typed"><Linked text={comment.text} /></p>}</li>;
 
 const Thread = memo(function Thread({ row, thread, off }) {
   const disabled = off ? "true" : "false";

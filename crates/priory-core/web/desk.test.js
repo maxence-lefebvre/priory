@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { noteView, nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, countWords, memoryNote, memoryTag, capsuleWords, countHead, deskBanners, autopilotView, arrivalAsk, plural, taskRepo } from "./desk.js";
 import { autolink } from "./links.js";
 
@@ -318,4 +319,14 @@ test("a desk with no planned field lists its held items as before", async () => 
 
   assert.deepEqual(model.waiting, [held]);
   assert.equal(model.needs, 1);
+});
+
+// Open task and Read sit in one row of `.acts`, centred: a top margin on Read's `.task-acts` drops it by half.
+test("an open note's Read lines up with Open task", () => {
+  const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
+  const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body]);
+  const last = rules.filter(([selector, body]) => /^\.note-sheet \.task-acts$/.test(selector) && /margin/.test(body)).at(-1);
+  assert.ok(last, "no rule sets the margin of the note's actions");
+  assert.match(last[1], /margin:\s*0;/);
+  assert.ok(rules.findIndex(([selector]) => selector === ".task-acts") < rules.indexOf(last), "it comes after the rule that adds the margin");
 });

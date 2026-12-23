@@ -16,10 +16,10 @@ const { Block, Markdown } = await import("./Md.jsx");
 const { treeOf } = await import("../md.js");
 
 const KEYS = [{ pattern: String.raw`\b[A-Z]{2,5}-\d+\b`, url: "https://linear.app/i/$0" }];
-const draw = (text, { links = [], inline = false } = {}) => {
+const draw = (text, { links = [], inline = false, strict = false } = {}) => {
   const cache = client({ api: async () => ({}) });
   cache.setQueryData(keyOf("links"), links);
-  return renderToStaticMarkup(<QueryClientProvider client={cache}><Markdown text={text} inline={inline} /></QueryClientProvider>);
+  return renderToStaticMarkup(<QueryClientProvider client={cache}><Markdown text={text} inline={inline} strict={strict} /></QueryClientProvider>);
 };
 const body = (text, options) => draw(text, options).replace(/^<div class="md">|<\/div>$/g, "");
 const ENG7 = (text) => `<a class="autolink" href="https://linear.app/i/ENG-7" rel="noopener noreferrer" target="_blank">${text}</a>`;
@@ -131,9 +131,20 @@ test("a time and a key:value stay text, and a directive shows as written", () =>
   assert.equal(body("::leaf[x]\n\n:::callout{kind=risk}\nShip it.\n:::"), "<p>::leaf[x]</p><pre><code>:::callout{kind=risk}\nShip it.\n:::</code></pre>");
 });
 
-test("inline mode keeps the first paragraph's marks and no block", () => {
-  assert.equal(draw("**Retries** for ENG-7\n\nmore", { links: KEYS, inline: true }), `<strong>Retries</strong> for ${ENG7("ENG-7")}`);
+test("inline mode draws the marks of a text of one paragraph, and any other text as written", () => {
+  assert.equal(draw("**Retries** for ENG-7", { links: KEYS, inline: true }), `<strong>Retries</strong> for ${ENG7("ENG-7")}`);
+  assert.equal(draw("Keep the API.\n\nDo NOT delete rows.", { inline: true }), "Keep the API.<br/><br/>Do NOT delete rows.");
+  assert.equal(draw("**Retries**\n\n- one", { inline: true }), "**Retries**<br/><br/>- one");
   assert.equal(draw("# Title", { inline: true }), "# Title");
+});
+
+test("strict hides nothing of a text a person accepts: a link's address and title, an image, a hidden character", () => {
+  const text = "See [docs](https://example.com/very/long/path \"secret\") and [the guide](https://example.com/guide) ![pic](https://example.com/p.png) a\u200Bb\n\n```\nx\n```";
+  const html = draw(text, { strict: true });
+  assert.ok(html.startsWith(`<div class="md strict">`), "its fences wrap");
+  const shown = html.replace(/<[^>]*>/g, "");
+  for (const part of ["[docs](https://example.com/very/long/path &quot;secret&quot;)", "the guide https://example.com/guide", "![pic](https://example.com/p.png)", "a&lt;U+200B&gt;b"]) assert.ok(shown.includes(part), part);
+  assert.ok(!draw(text).replace(/<[^>]*>/g, "").includes("very/long/path"), "outside strict, a link shows its host");
 });
 
 test("a text over 1 KiB shows as plain text at once while it parses", () => {
