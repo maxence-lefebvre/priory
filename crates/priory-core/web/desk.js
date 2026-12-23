@@ -221,6 +221,23 @@ export function autopilotView(autopilot, off, offline, times) {
 const STOPPED = ["blocked", "failed", "prompt", "command"];
 
 /**
+ * The Also waiting list: every other item, with each chain of planned holds as one `planned` line
+ * in its oldest member's place, holding the chain's `held` items (docs/daemon/desk.md, Planned holds).
+ * @param {any[]} rest the items Also waiting holds @param {any[]} chains the desk's `planned`
+ */
+export function alsoWaiting(rest, chains) {
+  const shown = new Set();
+  return rest.flatMap((item) => {
+    if (item.planned == null) return [item];
+    const chain = chains.find((other) => other.root === item.planned);
+    if (!chain) return [item];
+    if (shown.has(chain.root)) return [];
+    shown.add(chain.root);
+    return [{ ...chain, kind: "planned", id: chain.root, items: rest.filter((other) => other.planned === chain.root) }];
+  });
+}
+
+/**
  * The id of the open ask that ranks first: the desk's first ranked ask, else its oldest, or null
  * with no open ask or no desk read yet. The capsule and the `g n` chord open it.
  * @param {any} desk the desk listing
@@ -233,13 +250,15 @@ export function firstAsk(desk) {
 
 /**
  * What the Desk draws from its four listings: the open asks oldest first, as the asks listing holds
- * them, the ask the capsule opens, the stopped work, to-dos, reports and every other item, the
- * banners, and the queue's parts.
+ * them, the ask the capsule opens, the stopped work, to-dos, reports and every other item, which
+ * `waiting` lists with its planned holds folded, the banners, and the queue's parts.
  * @param {{ desk: any, asks: any[], queue: any, tasks: any[] }} data @param {(iso: string) => string} ago
  */
 export function deskModel({ desk, asks, queue, tasks }, ago) {
   const byId = new Map(asks.map((ask) => [ask.id, ask]));
-  const items = desk.items.filter((/** @type {any} */ item) => item.kind !== "queue");
+  const listed = desk.items.filter((/** @type {any} */ item) => item.kind !== "queue");
+  // A planned hold waits on no person, so no count holds it.
+  const items = listed.filter((/** @type {any} */ item) => item.planned == null);
   const open = items.filter((/** @type {any} */ item) => item.kind === "ask").map((/** @type {any} */ item) => byId.get(item.id) || { ...item, question: item.what, options: [] });
   const of = (/** @type {string[]} */ kinds) => items.filter((/** @type {any} */ item) => kinds.includes(item.kind));
   // The capsule opens the ask that ranks first, not only the oldest one.
@@ -248,6 +267,7 @@ export function deskModel({ desk, asks, queue, tasks }, ago) {
     next: desk.next, open, first: open.find((/** @type {any} */ ask) => ask.id === first),
     stopped: of(STOPPED), todos: of(["todo"]), reports: of(["report"]),
     other: items.filter((/** @type {any} */ item) => ![...STOPPED, "ask", "report", "todo"].includes(item.kind)),
+    waiting: alsoWaiting(listed.filter((/** @type {any} */ item) => ![...STOPPED, "ask", "report", "todo"].includes(item.kind)), desk.planned ?? []),
     asleep: desk.counts.asleep, asleepTasks: queue.asleep, banners: deskBanners(desk, ago), intake: desk.intake,
     running: queue.running, queue: queue.waiting, tasks, upNext: queue.up_next, needs: items.length,
   };

@@ -293,3 +293,32 @@ test("noteView gives a note's title and its paragraphs, and an older report's li
   assert.deepEqual(noteView(note), { title: "3 issues moved.", paragraphs: ["3 issues moved.", "ENG-12 lost its assignee."], key: "cli:b", runner: "runner-b", from: "from linear-sync" });
   assert.deepEqual(noteView({ kind: "report", id: 5, key: "ENG-5", what: "backup: done" }), { title: "backup: done", paragraphs: ["backup: done"], key: "ENG-5", runner: null, from: null });
 });
+
+test("a chain of planned holds is one Also waiting line in its oldest member's place, and no count holds it", async () => {
+  const { deskModel } = await import("./desk.js");
+  const held = (id, task, planned) => ({ kind: "held", id, task, what: `held: until task ${task - 1} ends`, planned });
+  const chain = [2, 3, 4, 5, 6].map((task) => held(task, task, "cli:base"));
+  const person = held(7, 7, undefined);
+  const batch = { kind: "batch", id: 1, what: "Invoices: 1 planned." };
+  const desk = {
+    items: [batch, ...chain.slice(0, 2), person, ...chain.slice(2)], ranked: [person], next: null, counts: { asleep: 0 }, paused: null, intake: null,
+    planned: [{ root: "cli:base", task: 1, line: "5 tasks wait on cli:base", since: "2026-11-17T10:02:00Z", tasks: [2, 3, 4, 5, 6] }],
+  };
+  const model = deskModel({ desk, asks: [], queue: { asleep: [], running: [], waiting: [], up_next: [] }, tasks: [] }, () => "now");
+
+  assert.deepEqual(model.other, [batch, person]);
+  assert.equal(model.needs, 2);
+  assert.deepEqual(model.waiting.map((item) => [item.kind, item.id]), [["batch", 1], ["planned", "cli:base"], ["held", 7]]);
+  assert.deepEqual(model.waiting[1].items, chain);
+  assert.equal(model.waiting[1].line, "5 tasks wait on cli:base");
+});
+
+test("a desk with no planned field lists its held items as before", async () => {
+  const { deskModel } = await import("./desk.js");
+  const held = { kind: "held", id: 2, task: 2, what: "held: until task 1 ends" };
+  const desk = { items: [held], ranked: [held], next: null, counts: { asleep: 0 }, paused: null, intake: null };
+  const model = deskModel({ desk, asks: [], queue: { asleep: [], running: [], waiting: [], up_next: [] }, tasks: [] }, () => "now");
+
+  assert.deepEqual(model.waiting, [held]);
+  assert.equal(model.needs, 1);
+});
