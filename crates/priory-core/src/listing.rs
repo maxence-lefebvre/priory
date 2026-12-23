@@ -1886,12 +1886,12 @@ fn can_be_next(item: &Value) -> bool {
 }
 
 /// What waits on a person, best first: by priority, unacknowledged first inside each priority,
-/// asks first inside the warnings in `ASKS` order, then oldest first. The queue, batches and
-/// snoozed items never rank. Each item gains `why` and keeps its `title`.
+/// asks first inside the warnings in `ASKS` order, then oldest first. The queue, batches, planned
+/// holds and snoozed items never rank. Each item gains `why` and keeps its `title`.
 fn rank(items: &[Value]) -> Vec<Value> {
     let mut ranked: Vec<((usize, bool, usize), Value)> = items
         .iter()
-        .filter(|item| ranks(item) && item["snoozed_until"].is_null())
+        .filter(|item| ranks(item) && item["snoozed_until"].is_null() && item["planned"].is_null())
         .map(|item| {
             let priority = PRIORITIES
                 .iter()
@@ -2098,6 +2098,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
     let mut log = crate::suppress::log(db, list)?;
     crate::suppress::intake(db, list)?;
     let aggregates = crate::aggregate::aggregates(db, list)?;
+    let planned = crate::planned::fold(db, list, now)?;
     let mut ranked = rank(list);
     for item in list.iter_mut().chain(ranked.iter_mut()) {
         for folded in item["folded"].as_array_mut().into_iter().flatten() {
@@ -2189,6 +2190,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
         },
         "items": items,
         "aggregates": aggregates,
+        "planned": planned,
         "next": ranked.iter().find(|item| can_be_next(item)),
         "ranked": ranked,
     }))

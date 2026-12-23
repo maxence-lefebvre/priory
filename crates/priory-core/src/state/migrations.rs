@@ -416,8 +416,8 @@ fn a_file_at_211_upgrades_to_212_with_the_runners_features_and_wants() {
 }
 
 #[test]
-fn a_file_at_214_upgrades_to_215_and_moving_a_prompts_messages_reads_no_whole_inbox() {
-    let mut db = at(214);
+fn a_file_at_215_upgrades_to_216_and_moving_a_prompts_messages_reads_no_whole_inbox() {
+    let mut db = at(215);
 
     apply(&mut db, false).unwrap();
     db.pragma_update(None, "foreign_keys", true).unwrap();

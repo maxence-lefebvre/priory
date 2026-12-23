@@ -163,6 +163,9 @@ period	since	until	cost	notes	merges
 current	2026-11-15T23:00:00.000Z	2026-11-17T11:00:00.000Z	$2.000000	-	1
 previous	2026-11-08T23:00:00.000Z	2026-11-15T23:00:00.000Z	$5.000000	-	1
 
+day	cost	notes	merges	added	deleted	done	dropped	requested	per_1k_added
+2026-11-16	$2.000000	lines unknown for 1 merge	2	200	40	2	1	3	$10.000000
+
 workflow	cost	notes
 implement	$2.000000	-
 
@@ -188,7 +191,7 @@ It reads and prices the same records as `report --cost`, plus the costs other ru
 - Without `--since`, the current window starts this Monday at 00:00 local time (`TZ`) and ends
   now, and the previous window is the week before. With `--since`, which must start before now,
   the previous window has the current one's length and ends where it starts.
-- Days are local dates. A day appears once it has a record or a merge.
+- Days are local dates. A day appears once it has a record, a merge, or a task that ended or was requested.
 - `--by` defaults to `workflow`. `agent` reads `handler` or `summarizer` for those calls, and
   `lane` is the lane the task has now. Another runner's record keeps the lane its task had when
   the record committed. A record with no `machine` reads its runner's name, and any other record
@@ -200,8 +203,39 @@ It reads and prices the same records as `report --cost`, plus the costs other ru
   merged, when a task owns the pull request or its head branch. A pull request counts once, on the
   local day of its first merged close, and only once its webhook or poll stored that event. A pull
   request a task only subscribed to does not count. The split has no merges.
+- A day's `added` and `deleted` sum the lines of its merges, as [the sweep](#lines-merged) counted
+  them. A day whose merges all have unknown lines reads `-`, and `null` in `--json`, never 0.
+  When only some are unknown, the day sums the others, and its `notes` cell says
+  `lines unknown for N merges`.
+- `per_1k_added` divides the day's cost by its known lines added, per 1,000. It reads `-` when the
+  day has no known line added or no cost. Its cost covers every merge of the day, so a day with
+  unknown lines reads high: the note says so.
+- `done` and `dropped` count this machine's tasks that ended so that day, once per time each
+  ended. `requested` counts the tasks this machine created or restarted that day. Another
+  runner's tasks count on that runner only.
+- Nothing records the queue at the end of a day, so the table shows none. It would take a sweep
+  that writes the runnable and held tasks at its first tick of each local day.
 - The scores table counts each run's latest score by each scorer in the window. A score takes its
   run's agent and model.
+
+### Lines merged
+
+Each sweep counts the lines of up to 200 merged pull requests, newest first, in Priory's clone of
+their repository, after it fetches the clones of the worktrees it judges. It costs no API call. It
+counts for at most 2 minutes after its first merge, stores what it counted in one write, and the
+next sweep goes on from there.
+
+- It counts a merge `merges` counts, from the `merge_commit` of its stored close event. It
+  diffs that commit against its first parent, so it counts a squash merge or a merge commit whole.
+  A rebase merge counts only its last commit.
+- It leaves out each file the `.gitattributes` of the merge commit marks `linguist-generated`. A
+  binary file adds no line.
+- A pull request merged into another branch than the clone's default branch counts 0 lines, since
+  they reach the default branch with that branch's own merge. A stack merged bottom first counts
+  each pull request's own lines once.
+- A merge whose commit or clone is missing, as on a machine with no clone of its repository, has
+  unknown lines. So does one whose event names a commit that is not 7 to 64 hex digits, or a
+  repository that is not a GitHub `owner/name`. The sweep tries each again a day later.
 
 When the factory has [spend caps](spend.md), a last table lists each with its limit and what it
 spent. `--json` prints the object that `GET /api/costs` answers
