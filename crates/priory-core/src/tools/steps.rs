@@ -343,6 +343,7 @@ pub(super) fn step_in(
                     (pull.resource.clone(), pinned)
                 })
                 .collect(),
+            _ if told_closed(tx, task, &resource)? => Vec::new(),
             _ => vec![(resource, Some(commit.as_str()))],
         };
         // A stack with no open pull request left is past its gates.
@@ -364,10 +365,10 @@ pub(super) fn step_in(
             }
             return rest();
         }
-        // Answered asks about closed pull requests left no gate, and no merge.
+        // Closed pull requests left no gate, and no merge.
         if after.is_some() {
             let reason = format!(
-                "step {target} waits for a merge, but a pull request of the stack closed without one"
+                "step {target} waits for a merge, but a pull request of the task closed without one"
             );
             set(tx, task, "blocked", None, Some(&reason))?;
             return finish("blocked");
