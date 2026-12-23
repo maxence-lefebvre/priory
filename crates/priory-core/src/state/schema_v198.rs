@@ -348,11 +348,26 @@ pub(super) const SCHEMA_217: &str = "CREATE TABLE IF NOT EXISTS daemon_factory (
 PRAGMA user_version = 217;
 ";
 
+// Each automatic repair the daemon woke a worker for: a conflict with the base at a head, or a
+// gate whose head no check ran on. A second one of the same state asks a person instead.
+pub(super) const SCHEMA_218: &str = "CREATE TABLE IF NOT EXISTS repairs (
+  task     INTEGER NOT NULL,
+  resource TEXT NOT NULL,
+  kind     TEXT NOT NULL CHECK (kind IN ('conflict', 'no-checks')),
+  head_sha TEXT NOT NULL,
+  base_sha TEXT,
+  wait     INTEGER NOT NULL,
+  created  TEXT NOT NULL,
+  PRIMARY KEY (task, resource, kind, head_sha)
+);
+PRAGMA user_version = 218;
+";
+
 // The branch on `origin` that a cloud run's session pushed to, once the daemon took a commit of it.
 // A table of its own for the same reason as `cloud_heads`.
 // And when the daemon asked a session that reported pushed work it could not find to add the
 // run's trailer, once per run.
-pub(super) const SCHEMA_218: &str = "CREATE TABLE IF NOT EXISTS cloud_pushed_branches (
+pub(super) const SCHEMA_219: &str = "CREATE TABLE IF NOT EXISTS cloud_pushed_branches (
   run    INTEGER PRIMARY KEY,
   branch TEXT NOT NULL
 );
@@ -360,5 +375,5 @@ CREATE TABLE IF NOT EXISTS cloud_trailer_asks (
   run   INTEGER PRIMARY KEY,
   asked TEXT NOT NULL
 );
-PRAGMA user_version = 218;
+PRAGMA user_version = 219;
 ";
