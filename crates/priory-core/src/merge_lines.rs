@@ -325,11 +325,11 @@ mod tests {
         assert_eq!(merges.len(), 3);
         store(&db, &count(&home, merges)).unwrap();
 
-        let rows: Vec<(String, Option<i64>, Option<i64>, Option<i64>)> = db
+        let rows: Vec<(String, [Option<i64>; 3])> = db
             .prepare("SELECT pull_request, added, deleted, generated FROM merge_lines ORDER BY 1")
             .unwrap()
             .query_map([], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                Ok((row.get(0)?, [row.get(1)?, row.get(2)?, row.get(3)?]))
             })
             .unwrap()
             .collect::<rusqlite::Result<_>>()
@@ -337,9 +337,9 @@ mod tests {
         assert_eq!(
             rows,
             [
-                ("o/r#1".to_owned(), Some(4), Some(1), Some(1)),
-                ("o/r#2".to_owned(), Some(0), Some(0), Some(0)),
-                ("o/r#3".to_owned(), None, None, None),
+                ("o/r#1".to_owned(), [Some(4), Some(1), Some(1)]),
+                ("o/r#2".to_owned(), [Some(0); 3]),
+                ("o/r#3".to_owned(), [None; 3]),
             ]
         );
         // The missing commit waits a day before the next try.
