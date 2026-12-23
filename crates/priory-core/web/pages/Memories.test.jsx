@@ -41,6 +41,12 @@ test("each candidate shows its text escaped, its tag, its writer and its actions
   assert.match(html, /<button type="button" id="memory-accept-c1" class="btn primary act " aria-disabled="false">Accept<\/button><button type="button" id="memory-drop-c1" class="btn secondary act " aria-disabled="false">Drop<\/button>/);
 });
 
+test("a candidate's text and its current text render as markdown, and raw HTML as text", (t) => {
+  const html = draw(t, [{ ...CANDIDATE, text: "Ship on **Tuesdays**.\nNot <b>Mondays</b>.", current_text: "- Mondays\n- [docs](javascript:x)" }]);
+  assert.match(html, /<div class="text"><div class="md"><p>Ship on <strong>Tuesdays<\/strong>\.<br\/>Not &lt;b&gt;Mondays&lt;\/b&gt;\.<\/p><\/div><\/div>/);
+  assert.match(html, /<div class="text"><div class="md"><ul><li>Mondays<\/li><li>\[docs\]\(javascript:x\)<\/li><\/ul><\/div><\/div>/);
+});
+
 test("no candidate says how agents write them, and a phone's page has no box", (t) => {
   const html = draw(t, null, "compact");
   assert.match(html, /^<div class="flat">/);

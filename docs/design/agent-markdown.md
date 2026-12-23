@@ -6,7 +6,7 @@ lines. This note plans one renderer for all agent text, with GFM and a few named
 charts and coloured `diff` fences as its plugins, and comments that still anchor to plan lines.
 It builds nothing.
 
-Status: partly built. Slices 1 and 2 are built. Slices 3 to 7 are not built.
+Status: partly built. Slices 1 to 3 are built. Slices 4 to 7 are not built.
 
 ## What exists
 
@@ -32,7 +32,7 @@ Status: partly built. Slices 1 and 2 are built. Slices 3 to 7 are not built.
 | An issue's description (`TaskSections.jsx`) | `markdown.js` subset | full renderer; GitHub and Linear write GFM |
 | A note's body, from `notify` (`Desk.jsx`) | paragraphs as plain text | full renderer |
 | An abbot's message (`Abbot.jsx`) | plain text | full renderer |
-| A person's own message to an abbot (`Abbot.jsx`) | plain text | full renderer, so it reads as the abbot will read it |
+| A person's own message to an abbot (`Abbot.jsx`) | plain text | stays as typed, with autolinks: GFM reads `__init__.py` and `a *b* c` as emphasis |
 | A report thread's comments (`Reports.jsx`) | plain text | full renderer |
 | A plan comment and its reply (`PlanComments.jsx`) | plain text | full renderer |
 | A memory candidate's text (`Memories.jsx`) | plain text | full renderer; a memory file is markdown |
@@ -272,9 +272,11 @@ Each slice ships alone, and each makes something a person sees better.
 2. **A rendered plan ask.** Built. `CommentedPart` on blocks, the table row numbers, the
    "Source lines" toggle, and their tests. A part shows its source lines while the worker parses
    it, and when it does not parse.
-3. **Every other place.** Not built. Notes, abbot messages, report threads, plan comments, memory
-   candidates and string journal bodies on `Markdown`; report rows, criteria and pick notes on
-   its `inline` mode. About 250 lines.
+3. **Every other place.** Built. Notes, abbot messages, report threads, plan comments, memory
+   candidates and string journal bodies on `Markdown`, a journal's with a Source toggle; report
+   rows, criteria and pick notes on its `inline` mode. A person's own message to an abbot stays as
+   typed: `snake_case_name`, `*.rs` and `src/*.rs or tests/*.rs` would keep their characters as
+   markdown, but `__init__.py` would turn bold.
 4. **Named blocks and the outline.** Not built. Callout, details, before and after, the `diff`
    colours, the contrast pairs and the DESIGN.md Markdown rules. About 250 lines.
 5. **Charts.** Not built. The Mermaid packages, `dist/chart.js` with its budget and `asset!` line,

@@ -285,10 +285,10 @@ test("offline, the autopilot banner says what the last read showed and how old i
   });
 });
 
-test("noteView gives a note's title and its paragraphs, and an older report's line as both", () => {
+test("noteView gives a note's title and its text, and an older report's line as both", () => {
   const note = { kind: "report", id: 4, key: null, what: "linear-sync: x", note: { title: "3 issues moved.", text: "3 issues moved.\n\n  ENG-12 lost its assignee.\n\n\n", source: "linear-sync", key: "cli:b", runner: "runner-b" } };
-  assert.deepEqual(noteView(note), { title: "3 issues moved.", paragraphs: ["3 issues moved.", "ENG-12 lost its assignee."], key: "cli:b", runner: "runner-b", from: "from linear-sync" });
-  assert.deepEqual(noteView({ kind: "report", id: 5, key: "ENG-5", what: "backup: done" }), { title: "backup: done", paragraphs: ["backup: done"], key: "ENG-5", runner: null, from: null });
+  assert.deepEqual(noteView(note), { title: "3 issues moved.", text: note.note.text, key: "cli:b", runner: "runner-b", from: "from linear-sync" });
+  assert.deepEqual(noteView({ kind: "report", id: 5, key: "ENG-5", what: "backup: done" }), { title: "backup: done", text: "backup: done", key: "ENG-5", runner: null, from: null });
 });
 
 test("a chain of planned holds is one Also waiting line in its oldest member's place, and no count holds it", async () => {

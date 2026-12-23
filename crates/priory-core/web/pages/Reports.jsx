@@ -179,7 +179,7 @@ const Pick = memo(function Pick({ row, mine, changing, failed }) {
   if (choice.state !== "open" && !reopened) {
     const change = choice.state === "agreed" && !failed
       ? <button type="button" id={focusId("change", row.id)} className="ghost" onClick={() => set({ changing: row.id })}>Change</button> : null;
-    return <p className="note rpicked"><Icon name="check" size="s15" /><span><b>{`Picked ${choice.chosen}.`}</b>{` ${choice.note}`}</span>{change}</p>;
+    return <p className="note rpicked"><Icon name="check" size="s15" /><span><b>{`Picked ${choice.chosen}.`}</b>{" "}<Markdown text={choice.note} inline /></span>{change}</p>;
   }
   const off = Boolean(failed);
   let note = null;
@@ -187,7 +187,7 @@ const Pick = memo(function Pick({ row, mine, changing, failed }) {
   else if (mine) note = <p className="note rpending" role="status"><span>{mine.sending ? `Sending "${mine.option}"…` : `Picking "${mine.option}"`}</span>{mine.sending ? null : <button type="button" id={focusId("undo", row.id)} className="ghost" onClick={() => picks.undo(row.id)}>Undo</button>}</p>;
   else if (failed) note = <p className="note"><Icon name="unplug" size="s15" /><span>Reconnect to pick.</span></p>;
   else if (reopened) note = <p className="note"><span>{`Picked ${choice.chosen}. Pick another option to change it.`}</span>{mine ? null : <button type="button" className="ghost" onClick={() => set({ changing: null })}>{`Keep ${choice.chosen}`}</button>}</p>;
-  else if (choice.note) note = <p className="note">{choice.note}</p>;
+  else if (choice.note) note = <p className="note"><span><Markdown text={choice.note} inline /></span></p>;
   return (
     <><div className="rpick" role="group" aria-label={`Pick for ${row.key || row.text}`}>{choice.options.map((option) => {
       const chosen = mine ? mine.option === option.label : option.label === choice.chosen;
@@ -220,7 +220,7 @@ const Filter = memo(function Filter({ section, pending, failed }) {
   );
 });
 
-const Entry = ({ comment }) => <li><p className="rwho"><b>{comment.author}</b>{comment.when ? <> <span>{comment.when}</span></> : null}</p><p className="rsay">{comment.text}</p></li>;
+const Entry = ({ comment }) => <li><p className="rwho"><b>{comment.author}</b>{comment.when ? <> <span>{comment.when}</span></> : null}</p><div className="rsay"><Markdown text={comment.text} /></div></li>;
 
 const Thread = memo(function Thread({ row, thread, off }) {
   const disabled = off ? "true" : "false";
@@ -263,7 +263,7 @@ const Row = memo(function Row({ row, held, failed, newest, task, reports }) {
   const talk = <Compose row={row} open={open} newest={newest} failed={failed} remarking={held.remarking} reports={reports} />;
   return (
     <li className="rrow" id={focusId("row", row.id)}>
-      <div className="rl1">{row.tile ? <Tile state={row.tile} size="sm" /> : null}{row.key ? <span className="mono"><Linked text={row.key} /></span> : null}<div className="rtext"><Markdown text={row.text} /></div></div>
+      <div className="rl1">{row.tile ? <Tile state={row.tile} size="sm" /> : null}{row.key ? <span className="mono"><Linked text={row.key} /></span> : null}<div className="rtext"><Markdown text={row.text} inline /></div></div>
       {facts.length || row.time ? <p className="rl2">{facts.map((fact) => <span key={fact} className={fact === row.meta ? "rmeta" : undefined} title={fact === row.meta ? fact : undefined}>{fact}</span>)}{row.time ? <span>{row.time}</span> : null}</p> : null}
       {row.pick ? <Pick row={row} mine={held.pending.get(row.id)} changing={held.changing} failed={failed} /> : null}
       {notice ? <p className="warnline" role="status">{notice}</p> : null}

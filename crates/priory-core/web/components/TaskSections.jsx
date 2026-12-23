@@ -71,7 +71,7 @@ const Progress = memo(function Progress({ task }) {
       <Line label="Goal" text={progress.goal} repo={task.repo} />
       {progress.criteria.length ? (
         <><p className="meta">Acceptance criteria</p><ol className="hist crit">{progress.criteria.map((criterion) => (
-          <li key={criterion.id}><span className="mono">{criterion.id}</span><span><Linked text={criterion.description} repo={task.repo} /></span><span className="tag">{criterion.state}</span></li>
+          <li key={criterion.id}><span className="mono">{criterion.id}</span><span><Markdown text={criterion.description} repo={task.repo} inline /></span><span className="tag">{criterion.state}</span></li>
         ))}</ol></>
       ) : null}
       <Line label="Latest change" text={progress.latestChange} repo={task.repo} />
