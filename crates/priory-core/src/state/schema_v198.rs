@@ -318,3 +318,15 @@ INSERT INTO step_tokens (task, time, input, output, cache_read, cache_write)
     AND NOT EXISTS (SELECT 1 FROM step_tokens WHERE step_tokens.task = tasks.id);
 PRAGMA user_version = 214;
 ";
+
+// The lines each merged pull request added and deleted, as the sweep counted them in Priory's clone,
+// without its generated files. Null lines mark a merge whose commit the clone lacked when `tried`.
+pub(super) const SCHEMA_215: &str = "CREATE TABLE IF NOT EXISTS merge_lines (
+  pull_request TEXT PRIMARY KEY,
+  added        INTEGER,
+  deleted      INTEGER,
+  generated    INTEGER,
+  tried        TEXT NOT NULL
+);
+PRAGMA user_version = 215;
+";

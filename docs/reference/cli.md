@@ -552,7 +552,8 @@ See [Columns](#columns).
   step, the debates that ended, the shares that agreed at the opening, agreed later or went to a
   person, and their cost. See [debates.md](../daemon/debates.md#measuring-debates).
 - `priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]`:
-  prints the cost per day and split by one dimension, then each spend cap with what it spent. See
+  prints the cost and the work merged per day, the cost split by one dimension, then each spend cap
+  with what it spent. See
   [trace.md](../daemon/trace.md#costs) and [spend.md](../daemon/spend.md).
 - `priory grades [--since <instant-or-duration>] [--by lane] [--json]`: prints how each grade's
   tasks turned out. See [trace.md](../daemon/trace.md#grades).
