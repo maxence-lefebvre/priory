@@ -307,8 +307,9 @@ environment can read it.
 
 A cloud session reads the repository's own `CLAUDE.md` and `.claude/` folder, and the session
 user's `~/.claude`. It does not get the plugin folder a local run gets. `priory cloud setup-script`
-prints a script that writes the factory's instructions and skills under `~/.claude`, then runs each
-repository's `cloud_setup` script, as [How to run a step in the cloud](../running-a-step-in-the-cloud.md)
+prints a script that writes the factory's instructions and skills under `~/.claude`. With a
+gateway, it also writes the gateway's server and its `mcp__priory` permission into the session
+user's files. Then it runs each repository's `cloud_setup` script, as [How to run a step in the cloud](../running-a-step-in-the-cloud.md)
 shows. The cloud environment caches what its setup script made, so it runs again only when the
 script changes, or after about seven days.
 

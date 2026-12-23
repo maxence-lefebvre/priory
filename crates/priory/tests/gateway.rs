@@ -95,9 +95,17 @@ impl Setup {
 
     /// Starts the gateway as `start` does, with the cloud key `key`.
     fn start_with_key(&mut self, now: &str, key: &str) -> String {
-        let mut child = self
-            .command(now)
-            .env("PRIORY_CLOUD_KEY", key)
+        self.start_saying(now, Some(key)).0
+    }
+
+    /// Starts the gateway as `start` does, with the cloud key `key` or none, and returns the
+    /// address it listens on and what it printed before.
+    fn start_saying(&mut self, now: &str, key: Option<&str>) -> (String, String) {
+        let mut command = self.command(now);
+        if let Some(key) = key {
+            command.env("PRIORY_CLOUD_KEY", key);
+        }
+        let mut child = command
             .args(["gateway", &self.factory(), "--listen", "127.0.0.1:0"])
             .stderr(Stdio::piped())
             .spawn()
@@ -114,7 +122,7 @@ impl Setup {
             if let Some(address) = line.trim().strip_prefix("priory: serving on http://") {
                 let mut log = fs::File::create(self.dir.join("gateway.log")).unwrap();
                 std::thread::spawn(move || std::io::copy(&mut stderr, &mut log));
-                return address.to_owned();
+                return (address.to_owned(), said);
             }
             said.push_str(&line);
         }
@@ -217,7 +225,7 @@ fn grant_session(bus: &Bus, grant: &str, session: &str) {
 }
 
 #[test]
-fn gateway_takes_the_cloud_key_with_a_granted_session_and_refuses_a_wrong_key_an_unknown_session_and_an_ended_run()
+fn gateway_takes_the_cloud_key_with_a_granted_session_refuses_a_wrong_key_and_an_unknown_session_and_stops_an_ended_run()
  {
     let mut setup = Setup::new("cloud-key");
     // A grant by hand declares the log's output.
@@ -238,13 +246,16 @@ fn gateway_takes_the_cloud_key_with_a_granted_session_and_refuses_a_wrong_key_an
     for (key, session, message) in [
         (wrong, "cse_01Live", whoami()),
         (wrong, "cse_01Live", initialize.clone()),
+        (wrong, "cse_01Ended", whoami()),
         (KEY, "cse_01Unknown", whoami()),
-        (KEY, "cse_01Ended", whoami()),
         (KEY, "session_01Live", whoami()),
     ] {
         let (status, body) = session_call(&address, key, session, &message);
         assert_eq!(status, 401, "{key} {session}: {body}");
+        assert!(!body.contains("run is over"), "{body}");
     }
+    // A session with the right key whose run ended reads that it should stop.
+    assert_run_is_over(&address, "cse_01Ended", "ended");
     // A session connects before its runner's grant reaches the gateway, and lists the tools.
     let (status, body) = session_call(&address, KEY, "cse_01Unknown", &initialize);
     assert_eq!(status, 200, "{body}");
@@ -255,12 +266,50 @@ fn gateway_takes_the_cloud_key_with_a_granted_session_and_refuses_a_wrong_key_an
     for why in [
         "the cloud key is wrong",
         "no run grant names cloud session session_01Unknown",
-        "run grant ended is revoked",
         "X-Priory-Session: cse_<id>",
     ] {
         assert!(refused.contains(why), "{why}: {refused}");
     }
+    assert!(!refused.contains("run grant ended"), "{refused}");
     assert!(!refused.contains(KEY), "{refused}");
+    assert_eq!(
+        outcomes(&setup.audit(), 200)
+            .iter()
+            .filter(|outcome| **outcome == "ended")
+            .count(),
+        1
+    );
+
+    // A grant the log took now has expired by a clock a day later.
+    let mut later = Setup::new("cloud-key-expired");
+    later.grant("2026-11-26T12:00:00Z", "1h");
+    let bus = Bus::open(&later.dir.join("bus.db")).unwrap();
+    let data = json!({ "grant": "expired", "session": "session_01Expired", "seconds": 60,
+        "task": null, "run": 2, "runner": null });
+    bus.publish("factory.intake", &Message::new("priory.run.granted", data))
+        .unwrap();
+    let tomorrow = (jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24)).to_string();
+    let address = later.start(&tomorrow);
+    assert_run_is_over(&address, "cse_01Expired", "expired");
+    let (status, body) = session_call(&address, wrong, "cse_01Expired", &whoami());
+    assert_eq!(status, 401, "{body}");
+    assert!(!body.contains("run is over"), "{body}");
+}
+
+/// Asserts that a tool call of `session` with the right key reads that the run of `grant` is over.
+fn assert_run_is_over(address: &str, session: &str, grant: &str) {
+    let (status, body) = session_call(address, KEY, session, &whoami());
+    assert_eq!(status, 200, "{session}: {body}");
+    let reply: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(reply["id"], 3, "{body}");
+    assert_eq!(reply["result"]["isError"], true, "{body}");
+    assert_eq!(
+        reply["result"]["content"][0]["text"],
+        format!(
+            "This cloud session's run is over: stop now, call no more Priory tools and push nothing more (run grant {grant} ended)"
+        ),
+        "{body}"
+    );
 }
 
 #[test]
@@ -664,4 +713,27 @@ fn gateway_refuses_to_listen_beyond_loopback() {
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("beyond this machine"), "{stderr}");
+}
+
+#[test]
+fn gateway_of_a_factory_with_the_cloud_gateway_warns_at_start_when_it_has_no_cloud_key() {
+    const WARNING: &str = "[cloud] gateway = true but PRIORY_CLOUD_KEY is unset";
+    let settings =
+        "name = \"demo\"\n[cloud]\ngateway = true\ngateway_url = \"https://diocese.example/mcp\"\n";
+    for (name, gateway, key, warns) in [
+        ("no-key", true, None, true),
+        ("with-key", true, Some(KEY), false),
+        ("no-setting", false, None, false),
+    ] {
+        let mut setup = Setup::new(&format!("start-{name}"));
+        if gateway {
+            fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
+        }
+        setup.grant("2026-11-26T12:00:00Z", "1h");
+
+        let (_, said) = setup.start_saying("2026-11-26T12:00:30Z", key);
+
+        assert_eq!(said.contains(WARNING), warns, "{name}: {said}");
+        assert!(!said.contains(KEY), "{said}");
+    }
 }

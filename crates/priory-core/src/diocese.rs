@@ -138,8 +138,14 @@ pub fn serve(factory: &Factory, listen: SocketAddr) -> Result<(), String> {
         .append(true)
         .open(&audit)
         .map_err(|error| format!("{}: {error}", audit.display()))?;
+    let key = cloud_key()?;
+    if key.is_none() && factory.cloud_gateway().is_some() {
+        eprintln!(
+            "priory gateway: [cloud] gateway = true but {CLOUD_KEY} is unset: every cloud session's call gets 401"
+        );
+    }
     let gate = Arc::new(Gate {
-        key: cloud_key()?.map(|key| hash(&key)),
+        key: key.map(|key| hash(&key)),
         audit: Mutex::new(audit),
         calls: Mutex::new(Window::default()),
         handed: Mutex::new(Window::default()),
@@ -442,7 +448,8 @@ impl Gate {
         let message: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
         let grant = match self.grant(db, request, message["method"] == "tools/call") {
             Ok(grant) => grant,
-            Err(why) => {
+            Err(Refused::Ended(grant)) => return self.ended(&grant, &message),
+            Err(Refused::Why(why)) => {
                 let count = self.refusals.lock().map_or(u32::MAX, |mut w| w.count(""));
                 // Past the limit, one line says so and the rest go unwritten.
                 match count {
@@ -645,7 +652,12 @@ impl Gate {
     /// The grant the request names, while it is live, or why it is refused. A cloud session sends
     /// the cloud key and its session's id; any other caller sends a grant's token. A session whose
     /// grant the gateway has not read yet still connects, but no tool call of it passes.
-    fn grant(&self, db: &Connection, request: &Request, calls_tool: bool) -> Result<Grant, String> {
+    fn grant(
+        &self,
+        db: &Connection,
+        request: &Request,
+        calls_tool: bool,
+    ) -> Result<Grant, Refused> {
         let token = request
             .header("authorization")
             .and_then(|value| value.get(..7).zip(value.get(7..)))
@@ -658,7 +670,7 @@ impl Gate {
         // Equal digests say nothing of where two keys differ, so the comparison leaks no prefix.
         let sent = parse_key(token).map(|key| hash(&key));
         if sent.is_none() || self.key != sent {
-            return Err("the cloud key is wrong, or the gateway has none".to_owned());
+            return Err("the cloud key is wrong, or the gateway has none".into());
         }
         let suffix = session_suffix(session)
             .ok_or("send the session's id as `X-Priory-Session: cse_<id>`")?;
@@ -675,7 +687,7 @@ impl Gate {
     }
 
     /// The live grant whose `column`, `hash` or `session`, is `value`, or why there is none.
-    fn granted(&self, db: &Connection, column: &str, value: &str) -> Result<Grant, String> {
+    fn granted(&self, db: &Connection, column: &str, value: &str) -> Result<Grant, Refused> {
         let found = db
             .query_row(
                 &format!(
@@ -701,15 +713,39 @@ impl Gate {
             return Err(match column {
                 "session" => format!("no run grant names cloud session {value}"),
                 _ => "no run grant has this token".to_owned(),
-            });
+            }
+            .into());
         };
-        if revoked {
-            return Err(format!("run grant {} is revoked", grant.id));
+        let why = if revoked {
+            format!("run grant {} is revoked", grant.id)
+        } else if intake::now()?.as_second() >= grant.deadline {
+            format!("run grant {} has expired", grant.id)
+        } else {
+            return Ok(grant);
+        };
+        // The session sent the right key, so it may read that its run is over.
+        Err(match column {
+            "session" => Refused::Ended(grant.id),
+            _ => Refused::Why(why),
+        })
+    }
+
+    /// The answer to a tool call of a cloud session whose grant ended: a tool error that tells it
+    /// to stop, since a 401 reads to its client as a wrong header.
+    fn ended(&self, grant: &str, message: &Value) -> Reply {
+        if self.calls.lock().map_or(u32::MAX, |mut w| w.count(grant)) > CALLS {
+            let why = format!("over {CALLS} calls a minute");
+            self.audit(Some(grant), None, Some(429), &why);
+            return limited(429, &why);
         }
-        if intake::now()?.as_second() >= grant.deadline {
-            return Err(format!("run grant {} has expired", grant.id));
-        }
-        Ok(grant)
+        let tool = message["params"]["name"]
+            .as_str()
+            .map(|tool| cut(tool, TOOL));
+        self.audit(Some(grant), tool, Some(200), "ended");
+        let text = format!("{ENDED} (run grant {grant} ended)");
+        let reply = json!({ "jsonrpc": "2.0", "id": message["id"], "result": {
+            "content": [{ "type": "text", "text": text }], "isError": true } });
+        Reply::json(200, reply.to_string())
     }
 
     /// Appends one line to the audit log: never the token or a call's arguments. `status` is the
@@ -722,6 +758,30 @@ impl Gate {
         if let Ok(mut file) = self.audit.lock() {
             let _ = writeln!(file, "{line}");
         }
+    }
+}
+
+/// What a tool call of a cloud session whose run ended reads.
+const ENDED: &str =
+    "This cloud session's run is over: stop now, call no more Priory tools and push nothing more";
+
+/// Why the gateway refuses a request.
+enum Refused {
+    /// A cloud session with the right key whose grant, this id, is revoked or expired.
+    Ended(String),
+    /// Any other refusal, answered 401.
+    Why(String),
+}
+
+impl From<String> for Refused {
+    fn from(why: String) -> Self {
+        Refused::Why(why)
+    }
+}
+
+impl From<&str> for Refused {
+    fn from(why: &str) -> Self {
+        Refused::Why(why.to_owned())
     }
 }
 

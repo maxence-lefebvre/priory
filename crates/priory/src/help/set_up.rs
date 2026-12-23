@@ -108,7 +108,7 @@ pub const COMMANDS: &[Command] = &[
         verb: "cloud",
         summary: "Prints a setup script for a cloud environment",
         usage: &["priory cloud setup-script [DIR] [--agent NAME]"],
-        about: "Prints a bash script for a Claude cloud environment's setup script. It writes the factory's instructions and skills under ~/.claude, then runs each [repos] cloud_setup script. It refuses a script over 64 KB.",
+        about: "Prints a bash script for a Claude cloud environment's setup script. It writes the factory's instructions and skills under ~/.claude. With [cloud] gateway = true, it also merges the gateway's priory server into ~/.claude.json and mcp__priory into permissions.allow of ~/.claude/settings.json, with python3. Then it runs each [repos] cloud_setup script. It refuses a script over 64 KB.",
         flags: &[("--agent NAME", "keeps the skills that agent gets")],
     },
     Command {
