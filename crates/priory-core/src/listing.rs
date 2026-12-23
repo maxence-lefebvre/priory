@@ -2216,7 +2216,9 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
         (
             "runs",
             "SELECT id, step, agent, tmux, coalesce(thread, session) AS session, thread,
-               (SELECT head FROM cloud_heads WHERE run = runs.id) AS cloud_head, started, ended,
+               (SELECT head FROM cloud_heads WHERE run = runs.id) AS cloud_head,
+               (SELECT branch FROM cloud_pushed_branches WHERE run = runs.id) AS cloud_branch,
+               started, ended,
                ended_as AS end, (SELECT outcome FROM results WHERE results.run = runs.id) AS outcome,
                (SELECT json_extract(event, '$.data.model') FROM trace
                 WHERE type = 'factory.step.ended'

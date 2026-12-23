@@ -337,11 +337,11 @@ fn feedback_on_a_cloud_tasks_pull_request_reaches_its_session_as_one_message() {
     assert_eq!(session, "session_01Fake1", "{wakes:?}");
     assert!(message.contains("Two things."), "{message}");
     assert!(message.contains("Implement the issue."), "{message}");
-    let branch = pushed_branch(message);
-    assert!(branch.starts_with("claude/priory-1-"), "{message}");
-    assert!(
-        !setup.cloud_prompts()[0].contains(&branch),
-        "a branch of its own"
+    assert!(!message.contains("git push origin HEAD:"), "{message}");
+    assert_ne!(
+        run_token(message),
+        run_token(&setup.cloud_prompts()[0]),
+        "a token of its own"
     );
     assert_eq!(setup.cloud_prompts().len(), 1, "no second claude --cloud");
     let runs = setup.rows("runs");
@@ -485,7 +485,7 @@ fn a_silent_cloud_session_gets_one_nudge_and_a_restart_sends_no_second() {
     let (session, nudge) = nudges[0].split_once('\n').unwrap();
     assert_eq!(session, "session_01Fake1");
     assert!(
-        nudge.starts_with("Priory has seen no push to `claude/priory-1-"),
+        nudge.starts_with("Priory has seen no push to this session's branch"),
         "{nudge}"
     );
     setup.until("outbox", |rows| {
@@ -564,8 +564,12 @@ fn a_sweep_deletes_the_cloud_branches_the_pull_request_holds_and_names_the_rest(
     setup.start();
     setup.until("asks", |rows| rows.len() == 1);
     let first = pushed_branch(&setup.cloud_prompts()[0]);
-    let copy = format!("{first}-copy");
+    let copy = format!("{}-copy", legacy_branch(&setup.cloud_prompts()[0]));
     let bare = setup.dir.join("origin/owner/repo.git");
+    let other = "claude/other";
+    let tip = setup.pushed(&first);
+    let update = ["update-ref", &format!("refs/heads/{other}"), &tip];
+    assert!(git(&bare).args(update).status().unwrap().success());
     let work = setup.dir.join("copy");
     assert!(
         git(&setup.dir)
@@ -614,6 +618,12 @@ fn a_sweep_deletes_the_cloud_branches_the_pull_request_holds_and_names_the_rest(
     };
     assert_eq!(task["cloud_branches"][0]["branch"], copy.as_str(), "{task}");
     assert!(setup.on_bare(&copy), "the copy with more work stays");
+    assert!(setup.on_bare(other), "a branch no run pushed to stays");
+    assert_eq!(
+        task["cloud_branches"].as_array().unwrap().len(),
+        1,
+        "{task}"
+    );
     let shown = person(&setup, "task", &["1"]);
     assert!(
         shown.contains(&format!("kept on origin: {copy}: it holds work")),

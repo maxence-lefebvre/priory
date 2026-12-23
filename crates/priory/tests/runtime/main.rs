@@ -51,6 +51,7 @@ mod claims;
 mod closed_feedback;
 mod closed_issues;
 mod cloud_backlog;
+mod cloud_branches;
 mod cloud_feedback;
 mod cloud_start;
 mod codex;

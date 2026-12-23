@@ -161,6 +161,19 @@ fn leaks_with(mut setup: Setup, granted: bool, commit: impl Fn(&Path, &str)) {
         .arg(&work);
     assert!(cloned.status().unwrap().success());
     commit(&work, &token);
+    let run = format!("Priory-Run: {}", run_token(&setup.cloud_prompts()[0]));
+    session_git(
+        &work,
+        &[
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "Mark",
+            "--trailer",
+            &run,
+        ],
+    );
     let push = ["push", "-q", "origin", &format!("HEAD:refs/heads/{branch}")];
     assert!(git(&work).args(push).status().unwrap().success());
 

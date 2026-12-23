@@ -540,6 +540,104 @@ pub fn poll(worktree: &Path, branch: &str) -> Result<Option<String>, String> {
     Ok(Some(commit))
 }
 
+/// The branch on `origin` that holds the push of the run whose token is `token`, and its tip,
+/// fetched. A candidate is a `claude/` branch whose tip carries `Priory-Run: <token>` and descends
+/// from `head`, where the session started, or the branch `legacy` that older prompts named. Two
+/// candidates at different tips are an error: Priory takes neither.
+pub fn find(
+    worktree: &Path,
+    head: &str,
+    token: &str,
+    legacy: &str,
+) -> Result<Option<(String, String)>, String> {
+    let listed = remote(
+        worktree,
+        &["ls-remote", "origin", "refs/heads/claude/*"],
+        POLL_TIMEOUT,
+    )?;
+    let branches: Vec<(&str, &str)> = listed
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .filter_map(|(tip, name)| Some((name.strip_prefix("refs/heads/")?, tip)))
+        .filter(|(name, tip)| {
+            name.starts_with("claude/")
+                && !name.contains(|c: char| c.is_control() || c == '`')
+                && tip.len() >= 40
+                && tip.bytes().all(|b| b.is_ascii_hexdigit())
+                && *tip != head
+        })
+        .collect();
+    if branches.is_empty() {
+        return Ok(None);
+    }
+    let mut tips: Vec<&str> = branches.iter().map(|(_, tip)| *tip).collect();
+    tips.sort_unstable();
+    tips.dedup();
+    let missing = absent(worktree, &tips)?;
+    if !missing.is_empty() {
+        let mut fetch = vec![
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--no-recurse-submodules",
+            "origin",
+        ];
+        fetch.extend(missing.iter().copied());
+        remote(worktree, &fetch, command_timeout())?;
+    }
+    let format = format!("--format=%H %(trailers:key={RUN},valueonly,separator=%x20)");
+    let mut log = git(worktree);
+    log.args(["log", "--no-walk=unsorted", &format]).args(&tips);
+    let marked: Vec<&str> = run(&mut log)?
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .filter(|(_, values)| values.split_whitespace().any(|value| value == token))
+        .filter_map(|(tip, _)| tips.iter().find(|known| **known == tip).copied())
+        .collect();
+    let mut found: Vec<(&str, &str)> = Vec::new();
+    for (name, tip) in branches {
+        let own = marked.contains(&tip) && descends(worktree, head, tip)?;
+        if own || name == legacy {
+            found.push((name, tip));
+        }
+    }
+    // The session's own branch goes before the name older prompts gave, at the same tip.
+    found.sort_by_key(|(name, _)| *name == legacy);
+    match found.as_slice() {
+        [] => Ok(None),
+        [(name, tip), rest @ ..] if rest.iter().all(|(_, other)| other == tip) => {
+            Ok(Some((name.to_string(), tip.to_string())))
+        }
+        _ => {
+            let names: Vec<_> = found.iter().map(|(name, _)| format!("`{name}`")).collect();
+            Err(format!(
+                "branches {} each hold a push of this run at different commits, so Priory took neither. Delete all but one",
+                names.join(", ")
+            ))
+        }
+    }
+}
+
+/// Which of `commits` the repository of `worktree` lacks.
+fn absent<'a>(worktree: &Path, commits: &[&'a str]) -> Result<Vec<&'a str>, String> {
+    let input = commits
+        .iter()
+        .map(|commit| format!("{commit}\n"))
+        .collect::<String>();
+    let mut check = git(worktree);
+    check.args(["cat-file", "--batch-check=%(objectname)"]);
+    let output = fed_within(&mut check, Some(input.into_bytes()), command_timeout())
+        .map_err(|error| format!("git cat-file: {error}"))?
+        .ok_or_else(|| "git cat-file: timed out".to_owned())?;
+    let said = String::from_utf8_lossy(&output.stdout);
+    Ok(commits
+        .iter()
+        .copied()
+        .filter(|commit| said.lines().any(|line| line == format!("{commit} missing")))
+        .collect())
+}
+
 /// What a sweep of a task's cloud branches did: the branches it deleted, and those it kept with
 /// why.
 pub struct Swept {
@@ -547,16 +645,20 @@ pub struct Swept {
     pub kept: Vec<(String, String)>,
 }
 
-/// Deletes each branch on `origin` whose name starts with `prefix` and whose tip `base` on `origin`
-/// holds. Each delete holds only while the branch is still at that tip, so a push made meanwhile
-/// keeps it. The caller makes sure no live run pushes to such a branch.
-pub fn sweep(worktree: &Path, prefix: &str, base: &str) -> Result<Swept, String> {
-    let pattern = format!("refs/heads/{prefix}*");
-    let listed = remote(worktree, &["ls-remote", "origin", &pattern], POLL_TIMEOUT)?;
+/// Deletes each branch on `origin` that is one of `names` or starts with `prefix`, and whose tip
+/// `base` on `origin` holds. Each delete holds only while the branch is still at that tip, so a
+/// push made meanwhile keeps it. The caller makes sure no live run pushes to such a branch.
+pub fn sweep(worktree: &Path, names: &[String], prefix: &str, base: &str) -> Result<Swept, String> {
+    let mut patterns = vec![format!("refs/heads/{prefix}*")];
+    patterns.extend(names.iter().map(|name| format!("refs/heads/{name}")));
+    let mut listing = vec!["ls-remote", "origin"];
+    listing.extend(patterns.iter().map(String::as_str));
+    let listed = remote(worktree, &listing, POLL_TIMEOUT)?;
     let branches: Vec<(&str, &str)> = listed
         .lines()
         .filter_map(|line| line.split_once('\t'))
         .filter_map(|(tip, name)| Some((name.strip_prefix("refs/heads/")?, tip)))
+        .filter(|(name, _)| name.starts_with(prefix) || names.iter().any(|named| named == name))
         .collect();
     let mut swept = Swept {
         deleted: Vec::new(),
@@ -601,6 +703,9 @@ pub fn sweep(worktree: &Path, prefix: &str, base: &str) -> Result<Swept, String>
     }
     Ok(swept)
 }
+
+/// The trailer that names the run a pushed commit belongs to.
+pub const RUN: &str = "Priory-Run";
 
 /// The trailer that marks a session's last commit, and its value.
 pub const DONE: &str = "Priory-Result";

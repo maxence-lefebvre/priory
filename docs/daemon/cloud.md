@@ -67,10 +67,12 @@ daemon:
    machine. When that read or the send fails, the task blocks as uncertain and names the session;
 6. stores the session as the run's cloud session, which `priory runs` shows in its `session` column.
 
-The push rules tell the session to push its work to `claude/priory-<task>-<token>`, where the token
-is the first 8 characters of the run's harness session id. Its last commit carries the trailer
-`Priory-Result: pushed`. It adds commits on top of a pushed one rather than amend or force-push,
-opens no pull request, and writes any open question in the last commit message under `Questions:`.
+The push rules tell the session to push its work to the `claude/` branch the session was given at
+start, and to no other. They name no branch, so they never contradict the session's own rule. Every
+commit it pushes carries the trailer `Priory-Run: <token>`, where the token is the first 8
+characters of the run's harness session id, and its last commit also carries `Priory-Result: pushed`.
+It adds commits on top of a pushed one rather than amend or force-push, opens no pull request, and
+writes any open question in the last commit message under `Questions:`.
 
 A cloud run never carries into the next step. The next cloud step is a new run with a new session
 and a branch of its own, as is the same step again before the task has an open pull request. Once
@@ -86,8 +88,16 @@ at claude.ai/code, then resumes the task, which starts a new session.
 
 ## How a cloud run ends its step
 
-At most once a minute, off the tick, the daemon asks `origin` for each live cloud run's branch with
-`git ls-remote` and fetches the commit it names. It takes the commit only when:
+At most once a minute, off the tick, the daemon reads each live cloud run's branch on `origin` with
+one `git ls-remote`. Until it took a commit of the run, it does not know the branch: it lists every
+`claude/*` branch and fetches each tip it lacks. The run's branch is the one whose tip carries
+`Priory-Run: <token>` and descends from the run's start, or `claude/priory-<task>-<token>`, the name
+that prompts gave before the trailer, so a run started before an upgrade still ends. A branch with
+another run's token, or one off the start, is not the run's. Two such branches at different commits
+are an error that names both, and the daemon takes neither. Once it took a commit, it records the
+branch in the state file, shows it as the run's `cloud_branch`, and reads that one branch from then
+on. The trailer only picks the branch: a copied trailer gets a commit no further than a push to the
+old name could. The daemon takes the commit only when:
 
 - a second look, 15 seconds later or more, finds the same commit, so a push about to be replaced is
   not taken;
@@ -108,13 +118,14 @@ moves by the step's `next`, usually to a human step that approves `open-pr`. Wit
 gateway, a cloud step's `next` may name only `pushed` and `failed`, so `priory check` refuses any
 other outcome.
 
-A commit that does not descend from the start ends the step `failed`. A failed fetch, a worktree
+A commit on `claude/priory-<task>-<token>`, or on the recorded branch, that does not descend from
+the start ends the step `failed`. A failed fetch, a worktree
 that a person changed, or an ignored local file in the way waits: the daemon logs why and looks
 again until the deadline.
 
 A run whose push has not been taken when the step's `timeout` passes, 2 hours when unset, ends
-`failed`, with a summary that names the branch, the last commit without the trailer if any, and the
-session's link. The deadline counts from the run's start, and the daemon looks once more after it,
+`failed`, with a summary that names the run's trailer, or its branch and the last commit without
+`Priory-Result: pushed`, and the session's link. The deadline counts from the run's start, and the daemon looks once more after it,
 so a runner that slept while the session worked still finds the branch. After an error, or a push
 the worktree cannot take, it looks again every 15 seconds for one more `timeout`, then fails.
 
@@ -154,10 +165,11 @@ to push its work and says when the step ends. It sends none while the run waits 
 
 ## Branch cleanup
 
-A session can push more than one `claude/priory-<task>-*` branch, and a copy can hold work the daemon
-did not take. After each cloud run of a task ends, while no other cloud run of the task is live and
-its pull request is open, the daemon deletes each such branch whose tip `priory/<task>` on `origin`
-holds. It waits until an `open-pr` published the run's push, so a feedback push that waits on its
+A session can push more than one branch, and a copy can hold work the daemon did not take. After
+each cloud run of a task ends, while no other cloud run of the task is live and its pull request is
+open, the daemon looks at each branch it recorded for the task's runs and each
+`claude/priory-<task>-*` branch, the names of runs from before the trailer. It deletes each one whose
+tip `priory/<task>` on `origin` holds, and no other `claude/` branch. It waits until an `open-pr` published the run's push, so a feedback push that waits on its
 approval keeps its branch. The delete uses `--force-with-lease`, so a push made meanwhile keeps the
 branch. `priory task <id>` lists each branch it kept and why.
 
