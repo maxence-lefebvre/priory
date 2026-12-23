@@ -56,6 +56,7 @@ mod cloud_start;
 mod codex;
 mod command_asks;
 mod compact;
+mod conflicts;
 mod crashes;
 mod daemon;
 mod daemon_secrets;

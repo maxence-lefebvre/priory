@@ -347,3 +347,18 @@ pub(super) const SCHEMA_217: &str = "CREATE TABLE IF NOT EXISTS daemon_factory (
 );
 PRAGMA user_version = 217;
 ";
+
+// Each automatic repair the daemon woke a worker for: a conflict with the base at a head, or a
+// gate whose head no check ran on. A second one of the same state asks a person instead.
+pub(super) const SCHEMA_218: &str = "CREATE TABLE IF NOT EXISTS repairs (
+  task     INTEGER NOT NULL,
+  resource TEXT NOT NULL,
+  kind     TEXT NOT NULL CHECK (kind IN ('conflict', 'no-checks')),
+  head_sha TEXT NOT NULL,
+  base_sha TEXT,
+  wait     INTEGER NOT NULL,
+  created  TEXT NOT NULL,
+  PRIMARY KEY (task, resource, kind, head_sha)
+);
+PRAGMA user_version = 218;
+";

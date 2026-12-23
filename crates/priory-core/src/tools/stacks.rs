@@ -49,12 +49,26 @@ pub(crate) fn timed_out(
             continue;
         }
         let at = commit
+            .as_deref()
             .map(|sha| format!(" at {}", sha.chars().take(7).collect::<String>()))
             .unwrap_or_default();
-        let question = format!(
+        let pending = format!(
             "The checks of {resource}{at} are still pending after {after}. \
              What should the worker do?"
         );
+        let gate = (wait, task);
+        let Some(question) = timed_out_repair(
+            tx,
+            factory,
+            gate,
+            &resource,
+            commit.as_deref(),
+            &after,
+            pending,
+        )?
+        else {
+            continue;
+        };
         let name = format!("ci-timeout-{task}-{wait}");
         let title = format!("ci-timeout: {resource}{at}");
         let ask = crate::breaker::Ask {
