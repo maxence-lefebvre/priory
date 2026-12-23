@@ -107,8 +107,8 @@ set logs each write of the loop with its phase and function, and a test fails on
 passes. When the lock meets a
 step of the loop that keeps no work in memory, such as a person's answer or the runner's tick, the
 log says `database is locked: another process held the state file past the busy timeout` once, and
-the next pass tries again 1 second after that pass began, even with events left in the log. A line
-of the socket that met it goes back to the front of the queue,
+the next pass tries again 1 second after that pass began, even with events left in the log, and
+applies no line before it. A line of the socket that met it goes back to the front of the queue,
 so it applies once the lock is free, and the log then says `the state file is free again`. An add
 or request line goes back too when the lock meets its call id. A line whose call id the daemon
 noted before the lock met it gets the stored-id reply below instead. A line that applied, but whose

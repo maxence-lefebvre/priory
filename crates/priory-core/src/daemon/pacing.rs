@@ -196,6 +196,10 @@ mod tests {
             ],
         );
 
+        let answer: Option<String> = db
+            .query_row("SELECT answer FROM asks", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(answer.as_deref(), Some("yes"));
         assert_eq!(passes, [Pass::Now]);
     }
 
