@@ -188,6 +188,16 @@ test("a plan part that does not parse shows its numbered source lines, with no t
   assert.doesNotMatch(html, /Source lines/);
 });
 
+test("source lines write a character that shows nothing as its code point, and keep emoji whole", (t) => {
+  ASKS[0].approves_plan = true;
+  t.after(() => delete ASKS[0].approves_plan);
+  const text = `# Plan\nrm\u3164-rf and a\uFE00b and \u2800\nShip it \u{1F44D}\uFE0F \u{1F468}\u200D\u{1F469}\u200D\u{1F467}\n${"x".repeat(70 * 1024)}`;
+  const plan_file = { ask: 3, revision: 2, step: "plan", run: 8, files: [{ path: "/w/3/.priory/plan.md", text, truncated: true }], comments: [] };
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
+  assert.match(html, /<span class="lt">rm&lt;U\+3164&gt;-rf and a&lt;U\+FE00&gt;b and &lt;U\+2800&gt;<\/span>/);
+  assert.ok(html.includes("<span class=\"lt\">Ship it \u{1F44D}\uFE0F \u{1F468}\u200D\u{1F469}\u200D\u{1F467}</span>"));
+});
+
 test("a comment on a plan file the next revision dropped shows under the plan's Resolved, with its file", (t) => {
   ASKS[0].approves_plan = true;
   t.after(() => delete ASKS[0].approves_plan);

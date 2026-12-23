@@ -287,6 +287,13 @@ export function pickLine(selected, line) {
 }
 
 /**
+ * A plan part's selection and view after a tap on source line `line`. A tap while the part parses
+ * keeps its source lines, so the tree landing never takes the comment box away.
+ * @param {{ selected: { from: number, to: number } | null, raw: boolean }} view @param {number} line @param {boolean} parsing
+ */
+export const pickSource = (view, line, parsing) => ({ selected: pickLine(view.selected, line), raw: view.raw || parsing });
+
+/**
  * A parsed plan part as the rows a person comments on: one per top-level block, and one per item of
  * a top-level list, each with the source lines it spans. @param {any} tree an mdast root
  */

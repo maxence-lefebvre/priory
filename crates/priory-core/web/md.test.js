@@ -35,7 +35,7 @@ globalThis.Worker = class {
     this.thread.terminate();
   }
 };
-const { LIMITS, holder, parse, subscribe, treeOf } = await import("./md.js");
+const { LIMITS, holder, parse, subscribe, treeOf, visible } = await import("./md.js");
 
 const settled = (text) => new Promise((resolve) => {
   if (parse(text) !== undefined) return resolve(parse(text));
@@ -125,6 +125,30 @@ test("each of 260 texts on one page keeps its result while other texts fill the 
   texts.forEach((text, at) => assert.equal(snapshots[at](text), first[at], text));
   assert.equal(first[7].tree.children[0].children[1].type, "strong");
   assert.notEqual(snapshots[7]("Row 8"), first[7]);
+});
+
+test("with keep, a new text that parses in the worker gives the last tree until its own is ready", async () => {
+  const kept = holder(true);
+  const plain = holder();
+  const first = kept("# Plan\n\n- one");
+  assert.equal(first.tree.children[0].type, "heading");
+  const revised = "# Plan\n\n" + "- two\n".repeat(300);
+  assert.equal(plain(revised), undefined);
+  assert.equal(kept(revised), first, "the old blocks stay drawn while the new revision parses");
+  const ready = await settled(revised);
+  assert.equal(kept(revised), ready);
+  assert.equal(holder(true)("- three\n".repeat(300)), undefined, "a first text has no tree to keep");
+});
+
+test("visible writes every character that shows nothing as its code point, and keeps emoji whole", () => {
+  const hidden = [0x200b, 0x202e, 0x00ad, 0x034f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x180b, 0x180f, 0x2800, 0x3164, 0xfe00, 0xfe0f, 0xffa0, 0xe0002, 0xe0100, 0xe01ef];
+  for (const point of hidden) {
+    const name = `<U+${point.toString(16).toUpperCase().padStart(4, "0")}>`;
+    assert.equal(visible(`a${String.fromCodePoint(point)}b`), `a${name}b`, name);
+  }
+  for (const emoji of ["\u{1F44D}\uFE0F", "\u2764\uFE0F", "1\uFE0F\u20E3", "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}", "\u{1F3F3}\uFE0F\u200D\u{1F308}", "\u{1F469}\u{1F3FD}\u200D\u{1F4BB}"]) assert.equal(visible(emoji), emoji, emoji);
+  assert.equal(visible("\u{1F44D}\uFE0F\uFE0F a\u200D\u{1F44D} \u{1F44D}\u200Db"), "\u{1F44D}\uFE0F<U+FE0F> a<U+200D>\u{1F44D} \u{1F44D}<U+200D>b", "a second selector and a joiner beside a letter show");
+  assert.equal(visible("a\tb\nc"), "a\tb\nc");
 });
 
 test("a tree too deep to copy from the worker shows as plain, and later texts still parse", async () => {
