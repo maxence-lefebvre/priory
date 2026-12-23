@@ -206,7 +206,7 @@ impl Seen {
 
 /// Judges the daemon's checks wait `wait` on every event the inbox kept, ignored or woke on about its pull
 /// request, so that events the agent already read, or an earlier owner kept, count too. The newest event tells the head: one after the
-/// result that names another head wakes the agent. The newest check at the result's commit then
+/// result that names another head wakes the agent, unless an earlier result of the task named that head. The newest check at the result's commit then
 /// decides: red wakes the agent, and green with none pending or failing marks the task done. With
 /// no check at the commit, a newest snapshot of no check runs marks it done too.
 pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fired> {
@@ -241,7 +241,12 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
             });
         }
     }
-    let Some(newest) = seen.first() else {
+    // A late report about a commit the task itself pushed before tells nothing of the head (#943).
+    let earlier = match &pinned {
+        Some(commit) => earlier_commits(tx, task, commit)?,
+        None => BTreeSet::new(),
+    };
+    let Some(newest) = seen.iter().find(|event| !earlier.contains(&event.head)) else {
         return Ok((false, None));
     };
     let stack = crate::stack::of(tx, task)?;
@@ -367,6 +372,21 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         return Ok((false, None));
     }
     done(tx, wait, task, check.seq, factory)
+}
+
+/// The commits other than `commit` that a result of `task`, or an action of one, named.
+fn earlier_commits(
+    tx: &Transaction,
+    task: i64,
+    commit: &str,
+) -> rusqlite::Result<BTreeSet<String>> {
+    tx.prepare(
+        "SELECT commit_sha FROM results WHERE task = ?1 AND commit_sha != ?2
+         UNION SELECT actions.commit_sha FROM actions JOIN results ON results.run = actions.result
+           WHERE results.task = ?1 AND actions.commit_sha != ?2",
+    )?
+    .query_map(params![task, commit], |row| row.get::<_, String>(0))?
+    .collect()
 }
 
 /// Whether a person's `say` to `task` waits to be typed into a run it has or starts, or a live run
