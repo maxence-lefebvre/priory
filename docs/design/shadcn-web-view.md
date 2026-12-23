@@ -229,7 +229,7 @@ file does today.
 
 | # | Slice | Packages it adds | `app.js` gzip growth, at most | CSS gzip growth, at most |
 | --- | --- | --- | --- | --- |
-| 0 | The abbot rail on dnd-kit | `@dnd-kit/react`, `@dnd-kit/abstract`, `@dnd-kit/dom` | 37,000 B planned. Built: 39,369 B, since dnd-kit 0.5.4 alone weighs 38,996 B in this bundle's build | 0 B. Built: 77 B less, as `app.css` loses the drag's rules |
+| 0 | The abbot rail on dnd-kit | `@dnd-kit/react`, `@dnd-kit/abstract`, `@dnd-kit/dom` | 37,000 B planned. Built: 39,812 B, since dnd-kit 0.5.4 alone weighs 38,996 B in this bundle's build | 0 B. Built: 77 B less, as `app.css` loses the drag's rules |
 | 1 | Tooling and the generated variables | `tailwindcss`, `@tailwindcss/cli` (dev) | 0 B | 4,000 B for `dist/tw.css` and `shadcn.css` |
 | 2 | Slate as a theme | none | 500 B | 1,800 B for `themes.css` |
 | 3.1 | Leaf controls: Settings | `radix-ui`, `class-variance-authority`, `clsx`, `tailwind-merge` | 22,000 B | 3,000 B |
@@ -383,10 +383,19 @@ It checks:
 - During a drag, the page holds dnd-kit's page-wide rules. After a drop, none is left,
   `document.adoptedStyleSheets` stops growing after the first drag, and text on the page can be
   selected again.
-- The console shows no policy error.
+- The console shows no policy error, and dnd-kit adds no live region of its own.
+- The order changes during a drag: another device saves one, then the person drops or presses
+  Escape, or the save of the drag before is refused while the next is held. The rail ends on the
+  order saved last, and the drop moves only the dragged abbot, onto the newest order.
+- Escape during a drag on an open ask keeps the ask open. After a drop or Escape the dragged
+  abbot keeps the focus, Alt+Up moves it at once, and its context menu opens from the keyboard.
+
+dnd-kit moves the rows in the page during a drag, and React would move them again from the
+places it last drew. So the rail draws the order the drag started from until dnd-kit is idle
+again, after the drop settles or a cancel puts the rows back. Then it draws the newest order.
 
 A node test feeds `HoldThenMove` plain event objects with mocked timers, to check its phases
-without a browser. `RailAbbots.test.jsx` keeps its markup tests.
+without a browser, and another checks `moveById`, the drop's move onto a newer order. `RailAbbots.test.jsx` keeps its markup tests.
 
 ### Slice 1: tooling and the generated variables
 

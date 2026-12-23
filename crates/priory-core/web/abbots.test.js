@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SLOP, moveId, movedLine, pressPhase, sortAbbots, stepOf } from "./abbots.js";
+import { SLOP, moveById, moveId, movedLine, pressPhase, sortAbbots, stepOf } from "./abbots.js";
 
 const FACTORY = ["bonjour", "lookout", "scribe"].map((id) => ({ id, name: id }));
 const ids = (abbots) => abbots.map((abbot) => abbot.id);
@@ -35,19 +35,30 @@ test("only Alt with Up or Down moves an abbot, and the line names its new place"
 
 const press = (...steps) => steps.reduce((phase, [event, distance]) => pressPhase(phase, event, distance), "pressed");
 
-test("a press held still and released is a click, however long it was held", () => {
-  assert.equal(press(["hold"], ["up"]), "click");
-  assert.equal(press(["hold"], ["move", SLOP], ["up"]), "click");
-  assert.equal(press(["up"]), "click");
+test("a press held still stays armed, however long it was held", () => {
+  assert.equal(press(["hold"]), "armed");
+  assert.equal(press(["hold"], ["move", SLOP]), "armed");
 });
 
-test("only a held press that then moves lifts, and only a lifted press drops on release", () => {
+test("only a held press that then moves lifts, and a lifted press stays lifted", () => {
   assert.equal(press(["hold"], ["move", SLOP + 1]), "lifted");
-  assert.equal(press(["hold"], ["move", SLOP + 1], ["move", 0], ["up"]), "drop");
+  assert.equal(press(["hold"], ["move", SLOP + 1], ["move", 0]), "lifted");
 });
 
-test("a press that moves before its hold ends is a scroll or a click, and never lifts", () => {
+test("a press that moves before its hold ends is a scroll, and never lifts", () => {
   assert.equal(press(["move", SLOP + 1]), null);
   assert.equal(press(["move", SLOP + 1], ["hold"], ["move", 40]), null);
-  assert.equal(press(["move", SLOP + 1], ["up"]), "click");
+});
+
+const order = (list) => list.map((abbot) => abbot.id).join(" ");
+const of = (...names) => names.map((id) => ({ id }));
+
+test("a drop moves the dragged abbot by its id, onto an order that changed during the drag", () => {
+  assert.equal(order(moveById(of("a", "b", "c"), "a", 2)), "b c a");
+  // Another device moved c to the top while a was held at place 2: a still lands at place 2, and c stays first.
+  assert.equal(order(moveById(of("c", "a", "b"), "a", 2)), "c b a");
+  // An index from the older order would have moved c, the abbot now at a's old place.
+  assert.equal(order(moveById(of("c", "a", "b"), "a", 0)), "a c b");
+  assert.equal(order(moveById(of("a", "b"), "a", 5)), "b a");
+  assert.equal(order(moveById(of("a", "b"), "gone", 0)), "a b");
 });

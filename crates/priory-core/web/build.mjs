@@ -10,9 +10,9 @@ const OUT = here("./dist/app.js");
 // then 1 KB for motion, then 1 KB for rows that stay folded until a read drops them, then 8 KB for the
 // abbot page, its rail items and their avatars, then 6 KB for reordering the abbots, then 4 KB for the
 // abbot's message box and live exchange, then 4 KB for the abbot's spend meter, workers and wakes,
-// then 4 KB for other runners' reports, then 3 KB for link cards, then 115 KB for the abbot rail's drag
+// then 4 KB for other runners' reports, then 3 KB for link cards, then 117 KB for the abbot rail's drag
 // on @dnd-kit/react (docs/design/shadcn-web-view.md, slice 0).
-const BUDGET = 786 * 1024;
+const BUDGET = 788 * 1024;
 
 const result = await build({
   entryPoints: [here("./main.jsx")],

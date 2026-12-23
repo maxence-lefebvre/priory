@@ -1,10 +1,11 @@
 // The abbots on the rail (DESIGN.md, Abbot panel): a press held 150 ms, then moved, lifts one to drag
 // it while the others make way, and Alt+Up and Alt+Down move the focused one. Each move saves at once.
-import { useLayoutEffect, useRef, useState } from "react";
-import { DragDropProvider } from "@dnd-kit/react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { DragDropProvider, useDragDropManager } from "@dnd-kit/react";
+import { useComputed } from "@dnd-kit/react/hooks";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { Accessibility, Feedback, PointerSensor } from "@dnd-kit/dom";
-import { moveId, movedLine, stepOf } from "../abbots.js";
+import { moveById, moveId, movedLine, stepOf } from "../abbots.js";
 import { HoldThenMove } from "../hold.js";
 import { useSaveOrder } from "../hooks/useAbbotOrder.js";
 import { Face } from "./Face.jsx";
@@ -15,9 +16,37 @@ const sensors = [PointerSensor.configure({ activationConstraints: () => [new Hol
 // No keyboard sensor, so Space and Enter open the abbot, and the rail's own live region speaks.
 const plugins = (defaults) => defaults.filter((plugin) => plugin !== Accessibility).map((plugin) => (plugin === Feedback ? Feedback.configure({ dropAnimation: SLIDE }) : plugin));
 
+// During a drag, Escape cancels it and must not reach the page's own Escape, which closes an open ask.
+// dnd-kit hears it on the row or on the body, so a listener on the body stops it before the document.
+const keepEscape = (event) => event.key === "Escape" && event.stopPropagation();
+
+// Calls `settled` with dnd-kit's manager each time it is idle again: after a drop has settled, and after
+// a cancel has put the rows back where they were.
+function Settled({ settled }) {
+  const manager = useDragDropManager();
+  const idle = useComputed(() => manager?.dragOperation.status.idle ?? true, [manager]).value;
+  useEffect(() => {
+    if (idle && manager) settled(manager);
+  }, [idle, manager, settled]);
+  return null;
+}
+
 function Abbot({ abbot, index, current, here, rows, onKey }) {
   const { ref } = useSortable({ id: abbot.id, index, transition: { ...SLIDE, idle: true } });
+  // A row's own context menu is off during a press. dnd-kit captures the pointer on the body, so the
+  // press ends wherever the pointer is let go.
   const pressed = useRef(false);
+  const press = (event) => {
+    if (event.button !== 0) return;
+    pressed.current = true;
+    const off = new AbortController();
+    const end = () => {
+      pressed.current = false;
+      off.abort();
+    };
+    window.addEventListener("pointerup", end, { capture: true, signal: off.signal });
+    window.addEventListener("pointercancel", end, { capture: true, signal: off.signal });
+  };
   return (
     <a
       ref={(row) => {
@@ -31,9 +60,7 @@ function Abbot({ abbot, index, current, here, rows, onKey }) {
       aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
       draggable={false}
       onDragStart={(event) => event.preventDefault()}
-      onPointerDown={(event) => (pressed.current = event.button === 0)}
-      onPointerUp={() => (pressed.current = false)}
-      onPointerCancel={() => (pressed.current = false)}
+      onPointerDown={press}
       onContextMenu={(event) => pressed.current && event.preventDefault()}
       onKeyDown={(event) => onKey(event, index)}
     >
@@ -49,7 +76,13 @@ export function RailAbbots({ abbots, current, here }) {
   const focus = useRef(null);
   // A move draws before the saved order comes back; a new list from the server replaces it.
   const [local, setLocal] = useState(null);
-  const shown = local?.base === abbots ? local.list : abbots;
+  const live = local?.base === abbots ? local.list : abbots;
+  // A drag holds the rows in the order it started from, since dnd-kit moves them in the page itself.
+  // React draws a newer order, or a refused save, once dnd-kit is idle again.
+  const [held, setHeld] = useState(null);
+  const shown = held ? held.list : live;
+
+  useEffect(() => () => document.body.removeEventListener("keydown", keepEscape), []);
 
   // A row React moved loses the focus: give it back to the abbot the keys moved.
   useLayoutEffect(() => {
@@ -58,27 +91,50 @@ export function RailAbbots({ abbots, current, here }) {
     if (id) rows.current.get(id)?.focus();
   });
 
-  const move = (from, to) => {
-    if (to === from || to < 0 || to >= shown.length) return;
-    const list = moveId(shown, from, to);
+  const saveList = (list, name, to) => {
     setLocal({ base: abbots, list });
-    save(list.map((abbot) => abbot.id), movedLine(shown[from].name, to, list.length));
+    save(list.map((abbot) => abbot.id), movedLine(name, to, list.length));
   };
 
   const key = (event, index) => {
     const step = stepOf(event);
-    if (!step) return;
+    if (!step || held) return;
     event.preventDefault();
-    move(index, index + step);
+    const to = index + step;
     focus.current = shown[index].id;
+    if (to >= 0 && to < shown.length) saveList(moveId(shown, index, to), shown[index].name, to);
   };
 
+  const lift = ({ operation }) => {
+    if (!isSortable(operation.source)) return;
+    document.body.addEventListener("keydown", keepEscape);
+    setHeld({ list: shown, id: operation.source.id });
+  };
+
+  // The move goes by the dragged abbot's id, onto the newest order, so an order another device saved
+  // during the drag keeps its change. The held rows take the place dnd-kit already moved the row to.
   const drop = ({ operation, canceled }) => {
-    if (!canceled && isSortable(operation.source)) move(operation.source.initialIndex, operation.source.index);
+    const { source } = operation;
+    if (canceled || !isSortable(source) || !held) return;
+    const to = source.index;
+    setHeld({ ...held, list: moveById(held.list, source.id, to) });
+    const place = (list) => list.findIndex((abbot) => abbot.id === source.id);
+    const list = moveById(live, source.id, to);
+    if (place(live) !== -1 && place(list) !== place(live)) saveList(list, list[place(list)].name, place(list));
+  };
+
+  // dnd-kit is idle: draw the newest order, and give the focus back to the dragged abbot, since
+  // dnd-kit gives it back only after a keyboard drag.
+  const settled = (manager) => {
+    if (!held || !manager.dragOperation.status.idle) return;
+    document.body.removeEventListener("keydown", keepEscape);
+    focus.current = held.id;
+    setHeld(null);
   };
 
   return (
-    <DragDropProvider sensors={sensors} plugins={plugins} onDragEnd={drop}>
+    <DragDropProvider sensors={sensors} plugins={plugins} onBeforeDragStart={lift} onDragEnd={drop}>
+      <Settled settled={settled} />
       {shown.map((abbot, index) => (
         <Abbot key={abbot.id} abbot={abbot} index={index} current={current} here={here} rows={rows} onKey={key} />
       ))}

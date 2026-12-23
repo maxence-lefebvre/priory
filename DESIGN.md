@@ -1609,9 +1609,11 @@ the task page.
   same rail and More list. A new abbot joins at the end, in factory order.
   - On the rail, a press held 150 ms and then moved lifts an abbot, with a mouse or a touch. It
     follows the pointer on `--surface` with `--shadow-sheet` and a `--line` edge, and the abbots it
-    passes slide aside to show where it lands. Releasing saves at once, and Escape puts it back. A
-    release with no move opens the abbot, however long the press. A move before the 150 ms scrolls
-    the rail, and a drag near the rail's top or bottom edge scrolls it under the abbot.
+    passes slide aside to show where it lands. Releasing saves at once, and Escape puts it back
+    without the page's own Escape. An order another device saves during the drag shows once the
+    abbot is dropped, with the abbot moved onto it, and the abbot keeps the focus. A release with
+    no move opens the abbot, however long the press. A move before the 150 ms scrolls the rail,
+    and a drag near the rail's top or bottom edge scrolls it under the abbot.
   - A rail item cuts a long name with an ellipsis on one line.
   - Alt+Up and Alt+Down move the focused abbot one place. Plain arrow keys keep moving the focus.
     The live region says "NAME moved to position N of M."
