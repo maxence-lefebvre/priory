@@ -51,6 +51,26 @@ impl Setup {
     }
 }
 
+/// A `cloud` setup whose local `plan` step, before the cloud implement step, results with a brief
+/// of two lines.
+pub(crate) fn cloud_after_a_brief(name: &str) -> Setup {
+    let workflow = CLOUD.replace(
+        "start = \"implement\"\n",
+        "start = \"plan\"\n\n[[steps]]\nid = \"plan\"\ndecides = \"model\"\nagent = \"planner\"\nprompt = \"Plan the change.\"\neffect = \"reversible\"\nnext = { planned = \"implement\", failed = \"stop\" }\n",
+    );
+    let setup = cloud(name, &workflow);
+    fs::create_dir_all(setup.dir.join("factory/agents/planner")).unwrap();
+    fs::write(setup.dir.join("factory/agents/planner/agent.md"), AGENT).unwrap();
+    setup.calls(&[json!({ "name": "result", "arguments": {
+        "outcome": "planned", "summary": "Plan: add a flag",
+        "brief": BRIEF
+    } })]);
+    setup
+}
+
+/// The brief `cloud_after_a_brief` stores.
+pub(crate) const BRIEF: &str = "Add --dry-run to sweep.\nList what it would delete.";
+
 /// `CLOUD` whose pushed implement step leads to a cloud step `fix` of the same agent, and whose
 /// failed one runs again.
 pub(crate) fn cloud_then_fix() -> String {

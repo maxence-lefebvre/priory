@@ -364,6 +364,34 @@ fn feedback_on_a_cloud_tasks_pull_request_reaches_its_session_as_one_message() {
     );
 }
 
+#[test]
+fn a_feedback_round_on_a_reused_cloud_session_carries_the_brief_once() {
+    let mut setup = cloud_after_a_brief("cloud-feedback-brief");
+    setup.cloud_pushes("Add the widget\n");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("asks", |rows| rows.len() == 1);
+    let answered = setup.priory(&["answer", "1", "open", "--revision", "1"]);
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("actions", |rows| rows.len() == 1);
+    fs::write(
+        setup.dir.join("fake/cloud-push-later"),
+        "Split the parser\n",
+    )
+    .unwrap();
+
+    setup.publish(&changes_requested());
+
+    setup.until("runs", |rows| {
+        rows.len() == 3 && !["", "-"].contains(&rows[2][6].as_str())
+    });
+    let wakes = setup.cloud_wakes();
+    assert_eq!(wakes.len(), 1, "one message: {wakes:?}");
+    let brief = format!("Brief: {BRIEF}");
+    assert_eq!(wakes[0].matches(&brief).count(), 1, "{wakes:?}");
+    assert_eq!(setup.cloud_prompts()[0].matches(&brief).count(), 1);
+}
+
 /// Task 1's feedback round pushed `message` and reached `approve-pr` again. Returns the commit
 /// its pull request showed before the round, and the round's ask.
 fn cloud_feedback_pushed(setup: &Setup, message: &str) -> (String, String) {

@@ -625,6 +625,25 @@ fn feedback_during_a_cloud_run_reaches_the_next_cloud_steps_prompt() {
 }
 
 #[test]
+fn a_cloud_step_after_a_result_with_a_brief_gets_the_brief_in_its_prompt() {
+    let mut setup = cloud_after_a_brief("cloud-brief");
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("runs", |rows| {
+        rows.iter().any(|row| row[4] == "session_01Fake1")
+    });
+    let prompt = &setup.cloud_prompts()[0];
+    assert!(
+        prompt.contains(
+            "Implement the issue.\nBrief: Add --dry-run to sweep.\nList what it would delete.\n\n"
+        ),
+        "{prompt}"
+    );
+}
+
+#[test]
 fn a_live_cloud_run_stays_one_when_its_agent_turns_local() {
     let mut setup = cloud("cloud-to-local", CLOUD);
     setup.publish(&requested(42));

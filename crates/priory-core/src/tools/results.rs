@@ -352,13 +352,26 @@ const PLAN_FIELDS: [(&str, &str); 4] = [
 
 /// The plan fields a plan result proposed, as Markdown, if it sent any.
 pub(crate) fn plan_text(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
-    let columns: Vec<_> = PLAN_FIELDS.iter().map(|(_, column)| *column).collect();
+    fields_text(tx, task, &PLAN_FIELDS)
+}
+
+/// The plan's goal and testing, the fields a step's entry prompt does not carry, as Markdown.
+pub(crate) fn plan_context(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
+    fields_text(tx, task, &PLAN_FIELDS[..2])
+}
+
+fn fields_text(
+    tx: &Transaction,
+    task: i64,
+    fields: &[(&str, &str)],
+) -> rusqlite::Result<Option<String>> {
+    let columns: Vec<_> = fields.iter().map(|(_, column)| *column).collect();
     let stored: Vec<Option<String>> = tx.query_row(
         &format!("SELECT {} FROM tasks WHERE id = ?1", columns.join(", ")),
         [task],
         |row| (0..columns.len()).map(|at| row.get(at)).collect(),
     )?;
-    let lines: Vec<_> = PLAN_FIELDS
+    let lines: Vec<_> = fields
         .iter()
         .zip(stored)
         .filter_map(|((name, _), text)| {
@@ -369,18 +382,24 @@ pub(crate) fn plan_text(tx: &Transaction, task: i64) -> rusqlite::Result<Option<
     Ok((!lines.is_empty()).then(|| lines.join("\n\n")))
 }
 
-/// The prompt that entering `step` queues: the step's own, then the verification the plan promised.
+/// The prompt that entering `step` queues: the step's own, then the brief and verification the
+/// plan gave.
 pub(crate) fn entry_prompt(tx: &Transaction, task: i64, step: &Step) -> rusqlite::Result<String> {
-    let verification: Option<String> = tx.query_row(
-        "SELECT verification FROM tasks WHERE id = ?1",
+    let (brief, verification): (Option<String>, Option<String>) = tx.query_row(
+        "SELECT plan_brief, verification FROM tasks WHERE id = ?1",
         [task],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    let prompt = step_prompt(step);
-    Ok(match verification {
-        Some(verification) => format!("{prompt}\nProve the change with: {verification}"),
-        None => prompt,
-    })
+    let brief = brief
+        .filter(|_| step.brief)
+        .map(|brief| format!("Brief: {brief}"));
+    let verification =
+        verification.map(|verification| format!("Prove the change with: {verification}"));
+    let lines: Vec<_> = [Some(step_prompt(step)), brief, verification]
+        .into_iter()
+        .flatten()
+        .collect();
+    Ok(lines.join("\n"))
 }
 
 /// The task's latest merge risk as an ask's Markdown body, if it has one.

@@ -231,6 +231,43 @@ fn a_detached_checkout_is_for_model_steps_only() {
     );
 }
 
+#[test]
+fn brief_false_on_a_human_or_debate_step_is_refused() {
+    let workflow = WORKFLOW
+        .replace(
+            "prompt = \"Implement the issue.\"\n",
+            "prompt = \"Implement the issue.\"\nbrief = false\n",
+        )
+        .replace(
+            "approves = [\"open-pr\"]\n",
+            "approves = [\"open-pr\"]\nbrief = false\n",
+        );
+    let mut files = valid();
+    files[3] = ("workflows/implement.toml", &workflow);
+
+    let outcome = check(&factory("brief-false", &files));
+    let debate = check(&debate_factory(
+        "brief-false-debate",
+        TWO,
+        &format!("{READ}brief = false\n"),
+    ));
+
+    assert_eq!(
+        (outcome.code, outcome.stderr.as_str()),
+        (
+            1,
+            "workflows/implement.toml:13: step `approve-pr`: only a model step has `brief = false`\n"
+        )
+    );
+    assert_eq!(
+        (debate.code, debate.stderr.as_str()),
+        (
+            1,
+            "workflows/implement.toml:3: step `debate`: a debate step cannot have `brief = false`: its turns never carry the brief\n"
+        )
+    );
+}
+
 fn with_writing(name: &str, guide: Option<&str>) -> PathBuf {
     let mut files = valid();
     files[0] = ("factory.toml", "name = \"demo\"\nwriting = \"WRITING.md\"");
