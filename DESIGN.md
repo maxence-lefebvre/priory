@@ -803,7 +803,8 @@ returns, or gives it to that note. Until then, and while the note has the focus,
 presses no option and no other ask shortcut. While a comment on the ask's plan holds unsent words,
 in either view and wherever the focus is, no shortcut acts: the asks entry's `held(event)` hook,
 which `useShortcuts` asks before any shortcut, holds every key but Tab, and keys with Ctrl or Cmd
-reach the browser. A click on an option still answers. A held key says why: the comment box comes
+reach the browser. A key typed into a field, or a character key while single-key shortcuts are off,
+asks the hook nothing, as no shortcut acts on it. A click on an option still answers. A held key says why: the comment box comes
 on screen, from another section or phone tab if need be, with a `.warnline` "Keys wait for this
 comment. Send it, or cancel it to use them." The words of a comment on a part that the new revision
 no longer has show under the plan's last part, after "Revision 3 no longer has

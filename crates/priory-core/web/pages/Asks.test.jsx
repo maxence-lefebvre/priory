@@ -300,6 +300,49 @@ test("no key acts on the page while a comment on the ask's plan holds unsent wor
   planDrafts.set(new Map());
 });
 
+test("through the shortcut listener, typing a comment or another field says nothing of held keys and scrolls nothing; a key on the body still waits", async (t) => {
+  const { pressed } = await import("../hooks/useShortcuts.js");
+  const { entries, register } = await import("../registry.js");
+  const { plansHeldNote } = await import("../plandrafts.js");
+  const { go } = await import("../router.js");
+  const path = "/w/3/.priory/plan.md";
+  const kept = [...entries];
+  const { querySelector, activeElement } = document;
+  const { requestAnimationFrame: frame } = globalThis;
+  t.after(() => {
+    register(kept);
+    Object.assign(document, { querySelector, activeElement });
+    globalThis.requestAnimationFrame = frame;
+    plansHeldNote.set(false);
+  });
+  register([asksEntry]);
+  plansHeldNote.set(false);
+  const moved = [];
+  // The comment box sits off screen, so a held key would bring it on and say why.
+  const box = { checkVisibility: () => true, getBoundingClientRect: () => ({ top: 2000, bottom: 2100, height: 100 }), scrollIntoView: () => moved.push("scroll") };
+  document.querySelector = (selector) => (selector.includes(".cform") ? box : selector.includes(".jump") ? { click: () => moved.push("tab") } : null);
+  globalThis.requestAnimationFrame = (run) => run();
+  globalThis.innerHeight = 800;
+  go("/asks/3");
+  const press = pressed(undefined, "/asks", null);
+  const typeIn = (target, text) => [...text].forEach((key) => press({ key, target, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} }));
+  const field = (tag) => ({ closest: (selector) => (selector.split(", ").includes(tag) ? {} : null) });
+  typedOn(t, 3, path);
+  keepDraft(`3\n${path}`, { revision: 3 });
+  typeIn(field("textarea"), "Why a bump?");
+  assert.deepEqual([plansHeldNote.get(), moved], [false, []], "typing the comment itself");
+  typeIn(field("input"), "staging");
+  typeIn(field("[contenteditable]"), "x");
+  assert.deepEqual([plansHeldNote.get(), moved], [false, []], "typing in the answer's field, with the comment unsent");
+  const { setKeys } = await import("../components/KeysSheet.jsx");
+  setKeys(false);
+  typeIn({ closest: () => null }, "1");
+  setKeys(true);
+  assert.deepEqual([plansHeldNote.get(), moved], [false, []], "with single-key shortcuts off, a character says nothing");
+  typeIn({ closest: () => null }, "1");
+  assert.deepEqual([plansHeldNote.get(), moved], [true, ["scroll"]], "a key on the body waits for the comment and says why");
+});
+
 test("a comment on a part the new revision dropped shows its words with Discard, and Discard frees the keys", async (t) => {
   const { discard, unsent } = await import("../plandrafts.js");
   const path = "/w/3/.priory/plan.md";
