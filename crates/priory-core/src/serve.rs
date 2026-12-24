@@ -69,6 +69,12 @@ const WEB: &[(&str, &str, &[u8])] = &[
     ),
     // Mermaid, which the page imports only when it shows a chart.
     asset!("/chart.js", JS, "crates/priory-core/web/dist/chart.js"),
+    // The license texts of the packages these three bundles hold; web:build writes it too.
+    asset!(
+        "/licenses.txt",
+        "text/plain; charset=utf-8",
+        "crates/priory-core/web/dist/LICENSES.txt"
+    ),
     asset!("/sw.js", JS, "crates/priory-core/web/sw.js"),
     asset!(
         "/manifest.webmanifest",
