@@ -27,7 +27,7 @@ fn a_cloud_session_calls_ask_wait_and_result_through_the_gateway_and_each_applie
     assert_eq!(asks.len(), 1, "{asks:?}");
     let answered = setup.priory(&["answer", "--revision", "1", &asks[0][0], "yes"]);
     assert!(answered.status.success(), "{answered:?}");
-    let deadline = Instant::now() + Duration::from_secs(POLLED);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while setup.cloud_wakes().is_empty() {
         assert!(Instant::now() < deadline, "no wake");
         std::thread::sleep(Duration::from_millis(100));
@@ -43,7 +43,7 @@ fn a_cloud_session_calls_ask_wait_and_result_through_the_gateway_and_each_applie
     );
 
     assert_eq!(waited["isError"], false, "{waited}");
-    let deadline = Instant::now() + Duration::from_secs(POLLED);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while setup.cloud_wakes().len() < 2 {
         assert!(Instant::now() < deadline, "no wake for the wait");
         std::thread::sleep(Duration::from_millis(100));
@@ -70,7 +70,7 @@ fn a_cloud_session_calls_ask_wait_and_result_through_the_gateway_and_each_applie
     assert_eq!(setup.on_log("priory.run.called"), 4);
     assert_eq!(setup.on_log("priory.run.replied"), 4);
     // The ended run's grant is revoked, so the gateway tells its session to stop.
-    let deadline = Instant::now() + Duration::from_secs(POLLED);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while !said(&gateway.call(token, "whoami", json!({})).1).contains("last run ended") {
         assert!(
             Instant::now() < deadline,
@@ -187,7 +187,7 @@ fn leaks_with(mut setup: Setup, granted: bool, commit: impl Fn(&Path, &str)) {
         assert_eq!(setup.on_log("priory.run.granted"), 0);
         return;
     }
-    let deadline = Instant::now() + Duration::from_secs(POLLED);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while setup.on_log("priory.run.revoked") == 0 {
         assert!(Instant::now() < deadline, "no revocation");
         std::thread::sleep(Duration::from_millis(100));
@@ -304,7 +304,7 @@ fn a_cloud_task_given_to_another_runner_gets_a_new_grant_and_the_old_one_is_refu
         "{}",
         String::from_utf8_lossy(&given.stderr)
     );
-    let deadline = Instant::now() + Duration::from_secs(POLLED);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while b.cloud_sessions().len() < 2 {
         assert!(Instant::now() < deadline, "b started no cloud run");
         std::thread::sleep(Duration::from_millis(200));
@@ -312,7 +312,7 @@ fn a_cloud_task_given_to_another_runner_gets_a_new_grant_and_the_old_one_is_refu
     let new = b.cloud_sessions().remove(1);
     assert_ne!(new, old);
     gateway.until_granted(&new);
-    let deadline = Instant::now() + Duration::from_secs(POLLED);
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let (status, refused) = gateway.call(&old, "ask", an_ask());
         if status == 401
@@ -353,7 +353,7 @@ fn a_gateway_run_whose_session_never_reaches_the_gateway_still_ends_on_its_push(
             .join("home/worktrees/owner/repo/1/cloud.txt")
             .exists()
     );
-    let deadline = Instant::now() + Duration::from_secs(POLLED);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while setup.on_log("priory.run.revoked") == 0 {
         assert!(Instant::now() < deadline, "no revocation");
         std::thread::sleep(Duration::from_millis(100));
@@ -478,7 +478,7 @@ fn a_runner_refuses_a_gateway_ask_with_a_command_a_result_with_branches_and_a_fo
         ));
     }
 
-    let deadline = Instant::now() + Duration::from_secs(POLLED);
+    let deadline = Instant::now() + Duration::from_secs(60);
     let replied = loop {
         let replied = setup.data_on_log("priory.run.replied");
         if replied.len() == calls.len() {
@@ -541,7 +541,7 @@ fn a_runner_refuses_a_call_of_its_ended_run_and_leaves_a_grant_it_never_made() {
         ));
     }
 
-    let deadline = Instant::now() + Duration::from_secs(POLLED);
+    let deadline = Instant::now() + Duration::from_secs(60);
     let replied = loop {
         let replied = setup.data_on_log("priory.run.replied");
         if !replied.is_empty() {

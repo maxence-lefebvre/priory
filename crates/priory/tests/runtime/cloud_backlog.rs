@@ -378,7 +378,7 @@ fn a_resume_after_an_uncertain_cloud_start_reads_the_feedback_again() {
     setup.cloud_push(0);
     setup.hold("cloud-hang");
     setup.start();
-    let deadline = Instant::now() + Duration::from_secs(POLLED);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while setup.cloud_prompts().len() < 2 {
         assert!(Instant::now() < deadline, "the fix step never started");
         std::thread::sleep(Duration::from_millis(50));

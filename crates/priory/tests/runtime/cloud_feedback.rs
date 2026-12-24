@@ -2,7 +2,7 @@ use super::*;
 
 /// Waits until file `name` of the fake's folder has `lines` lines.
 fn faked_lines(setup: &Setup, name: &str, lines: usize) {
-    let deadline = Instant::now() + Duration::from_secs(POLLED);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while fs::read_to_string(setup.dir.join("fake").join(name))
         .unwrap_or_default()
         .lines()
@@ -600,7 +600,7 @@ fn a_sweep_deletes_the_cloud_branches_the_pull_request_holds_and_names_the_rest(
     let answered = setup.priory(&["answer", "1", "open", "--revision", "1"]);
 
     assert!(answered.status.success(), "{answered:?}");
-    let deadline = Instant::now() + Duration::from_secs(POLLED);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while setup.on_bare(&first) {
         assert!(Instant::now() < deadline, "{first} is still on origin");
         std::thread::sleep(Duration::from_millis(100));
@@ -647,7 +647,7 @@ fn a_sweep_that_cannot_reach_origin_runs_again_and_deletes_the_branch() {
     let answered = setup.priory(&["answer", "1", "open", "--revision", "1"]);
 
     assert!(answered.status.success(), "{answered:?}");
-    let deadline = Instant::now() + Duration::from_secs(POLLED);
+    let deadline = Instant::now() + Duration::from_secs(60);
     let log = setup.dir.join("daemon.log");
     while !fs::read_to_string(&log)
         .unwrap_or_default()
@@ -710,7 +710,7 @@ fn a_sweep_waits_until_open_pr_publishes_a_feedback_push() {
     let answered = setup.priory(&["answer", &ask, "open", "--revision", "1"]);
 
     assert!(answered.status.success(), "{answered:?}");
-    let deadline = Instant::now() + Duration::from_secs(POLLED);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while setup.on_bare(&feedback) {
         assert!(
             Instant::now() < deadline,
