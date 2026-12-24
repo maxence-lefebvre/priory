@@ -24,3 +24,4 @@ Open with what happened and what comes next. Then give the evidence: a command, 
 - Keep sentences short and in the active voice.
 - Leave out jargon, filler, and thanks.
 - Give a number with its unit.
+- Your text renders as GitHub markdown everywhere a person reads it.

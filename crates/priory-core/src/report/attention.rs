@@ -667,9 +667,11 @@ impl Attention {
             "{}\tacts\tperson minutes\tacted\topen\tmedian\tp90\tmedian present\tp90 present",
             self.by
         ));
+        let cell = crate::listing::visible;
         for (key, summary) in self.split() {
             crate::state::emit(&format!(
-                "{key}\t{}\t{:.1}\t{}",
+                "{}\t{}\t{:.1}\t{}",
+                cell(key),
                 summary.acts,
                 summary.person_minutes,
                 summary.cells()
@@ -694,10 +696,10 @@ impl Attention {
             crate::state::emit(&format!(
                 "{}\t{}\t{}\t{}\t{}\t{times}",
                 task.id,
-                task.key,
-                task.workflow,
-                task.lane.as_deref().unwrap_or("-"),
-                task.state
+                cell(&task.key),
+                cell(&task.workflow),
+                cell(task.lane.as_deref().unwrap_or("-")),
+                cell(&task.state)
             ));
         }
         if self.noop.is_empty() {
@@ -708,7 +710,7 @@ impl Attention {
         for row in &self.noop {
             crate::state::emit(&format!(
                 "{}\t{}\t{}\t{}\t{}\t{}\t{:.1}",
-                row.trigger,
+                cell(&row.trigger),
                 row.ended,
                 row.noop,
                 crate::judge::percent(row.noop as f64 / row.ended as f64),

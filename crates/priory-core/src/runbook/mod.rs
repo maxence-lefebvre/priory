@@ -285,7 +285,7 @@ fn operational(db: &Connection, key: &str) -> rusqlite::Result<Vec<Value>> {
     db.prepare(
         "SELECT json_object('id', id, 'kind', 'operational', 'operation', kind, 'title', title,
            'status', CASE WHEN done_at IS NULL THEN 'to do' ELSE 'done' END,
-           'environment', environment, 'command', command, 'by', by,
+           'environment', environment, 'command', command, 'by', by, 'written', written,
            'done_by', done_by, 'done_at', done_at, 'version', version,
            'pull_request', (SELECT pull_request FROM runbook_pull_requests AS pull
              WHERE pull.batch = runbook_steps.batch AND pull.id = runbook_steps.id),

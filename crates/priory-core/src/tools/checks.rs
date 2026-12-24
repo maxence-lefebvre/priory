@@ -347,10 +347,9 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
             url => format!(" {url}"),
         };
         let reason = format!(
-            "wait {wait} fired: check {} at {commit} concluded {}{url}\n{}",
+            "wait {wait} fired: check {} at {commit} concluded {}{url}",
             crate::red::field(&red.data, "name", "-"),
             crate::red::field(&red.data, "conclusion", "none"),
-            crate::red::CI_DATA,
         );
         let failures = signature(&seen, &commit, i64::MAX);
         crate::red::record(tx, task, (&resource, &commit), &failures, red.seq, true)?;

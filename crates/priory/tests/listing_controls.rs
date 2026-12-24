@@ -48,20 +48,26 @@ impl Setup {
 
     /// Asserts that `args` shows the hostile text escaped, and that `--json` keeps it raw.
     fn shows_it_visibly(&self, args: &[&str]) {
-        let text = String::from_utf8(self.priory(args).stdout).unwrap();
-        for raw in ['\x1b', '\x07', '\u{202e}'] {
-            assert!(
-                !text.contains(raw),
-                "{raw:?} reached the terminal: {text:?}"
-            );
-        }
-        assert!(text.contains(SHOWN), "{text}");
+        self.escapes(args);
         let mut json = args.to_vec();
         json.push("--json");
         let json = String::from_utf8(self.priory(&json).stdout).unwrap();
         let json: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert!(contains(&json, HOSTILE), "{json}");
     }
+
+    /// Asserts that `args` shows the hostile text escaped, and returns what it printed.
+    fn escapes(&self, args: &[&str]) -> String {
+        let text = String::from_utf8(self.priory(args).stdout).unwrap();
+        assert!(raw_free(&text), "a control reached the terminal: {text:?}");
+        assert!(text.contains(SHOWN), "{text}");
+        text
+    }
+}
+
+/// Whether `text` holds none of HOSTILE's controls.
+fn raw_free(text: &str) -> bool {
+    !text.contains(['\x1b', '\x07', '\u{202e}'])
 }
 
 /// Whether some string inside `value` holds `text`.
@@ -230,4 +236,170 @@ fn pools_escapes_an_items_key_and_title() {
     let json = String::from_utf8(setup.priory(&["pools", factory, "--json"]).stdout).unwrap();
     let json: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert!(contains(&json, HOSTILE), "{json}");
+}
+
+const AUTOPILOT: &str =
+    "INSERT INTO asks (id, task, step, kind, question, options, answer, answered_by)
+  VALUES (1, 1, 'work', 'agent', 'HOSTILE', '[]', 'HOSTILE', 'ana');
+INSERT INTO autopilot_windows (id, setting, started, until, level, lanes, ended, why)
+  VALUES (1, 's1', '2026-12-23T09:00:00Z', '2026-12-23T11:00:00Z', 'high', '[]',
+    '2026-12-23T10:30:00Z', 'off');
+INSERT INTO autopilot_asks (window, ask, revision, verdict, why)
+  VALUES (1, 1, 1, 'left', 'HOSTILE');";
+
+#[test]
+fn autopilot_report_escapes_a_question_an_answer_and_why() {
+    let setup = Setup::new("autopilot");
+    setup.seed(&format!("{TASK} {AUTOPILOT}"));
+    let text = setup.escapes(&["autopilot", "report"]);
+    assert_eq!(text.matches(SHOWN).count(), 3, "{text}");
+    setup.shows_it_visibly(&["autopilot", "report"]);
+}
+
+const RESULT: &str = "INSERT INTO runs (id, task, step, tmux, session) VALUES (1, 1, 'work', 'priory-1', 's1');
+INSERT INTO results (run, task, step, outcome, summary) VALUES (1, 1, 'work', 'passed', 'HOSTILE');";
+
+#[test]
+fn recap_escapes_a_result_summary() {
+    let setup = Setup::new("recap");
+    setup.seed(&format!("{TASK} {RESULT}"));
+    setup.escapes(&["recap"]);
+}
+
+const RELATION: &str = "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+  VALUES (2, 'other', 'implement', 'work', 'asleep', 't', 'cli-2');
+INSERT INTO relations (task, kind, other, by) VALUES (1, 'relates', 2, 'ana');";
+
+#[test]
+fn tasks_graph_escapes_a_task_key_in_the_tree_and_the_chart() {
+    let setup = Setup::new("graph");
+    setup.seed(&format!("{TASK} {RELATION}"));
+    setup.escapes(&["tasks", "--graph"]);
+    let chart = String::from_utf8(setup.priory(&["tasks", "--graph", "--mermaid"]).stdout).unwrap();
+    assert!(raw_free(&chart), "{chart:?}");
+}
+
+#[test]
+fn report_attention_escapes_a_task_key() {
+    let setup = Setup::new("attention");
+    setup.seed(TASK);
+    setup.shows_it_visibly(&["report", "attention"]);
+}
+
+const BANNERS: &str = "INSERT INTO pause (id, reason, since) VALUES (1, 'HOSTILE', '2026-12-23T10:00:00Z');
+INSERT INTO intake_sources (source, host, polled, error, failing_since, report)
+  VALUES ('github', 'desktop', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'HOSTILE', '2026-12-23T10:00:00Z', 1);";
+
+#[test]
+fn desk_escapes_its_pause_and_intake_banners() {
+    let setup = Setup::new("desk");
+    setup.seed(BANNERS);
+    let text = setup.escapes(&["desk"]);
+    assert_eq!(text.matches(SHOWN).count(), 2, "pause and intake: {text}");
+    setup.shows_it_visibly(&["desk"]);
+}
+
+/// The commands that print stored text raw by design, each with why.
+const RAW: [(&str, &str); 1] = [(
+    "priory trace",
+    "prints CloudEvents JSON, one object per line",
+)];
+
+/// Each usage of the inspect and watch help groups that needs no argument, as its words.
+fn listings() -> Vec<Vec<String>> {
+    let groups = [
+        include_str!("../src/help/inspect.rs"),
+        include_str!("../src/help/watch.rs"),
+    ];
+    let mut found = Vec::new();
+    for group in groups {
+        for block in group.split("usage: &[").skip(1) {
+            let block = block.split("],").next().unwrap();
+            for usage in block.split('"').skip(1).step_by(2) {
+                let words: Vec<&str> = usage.split(' ').collect();
+                let plain = words
+                    .iter()
+                    .take_while(|word| word.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
+                    .count();
+                if optional(&words[plain..].join(" ")) && !RAW.iter().any(|(raw, _)| *raw == usage)
+                {
+                    found.push(
+                        words[1..plain]
+                            .iter()
+                            .map(|word| word.to_string())
+                            .collect(),
+                    );
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Whether every word of `usage` sits inside brackets, such as `[--since <window>] [--json]`.
+fn optional(usage: &str) -> bool {
+    let mut depth = 0;
+    usage.chars().all(|c| {
+        match c {
+            '[' => depth += 1,
+            ']' => depth -= 1,
+            ' ' | '.' => {}
+            _ if depth == 0 => return false,
+            _ => {}
+        }
+        true
+    })
+}
+
+#[test]
+fn every_listing_that_needs_no_argument_escapes_stored_text() {
+    let setup = Setup::new("every-listing");
+    setup.seed(&format!(
+        "{TASK} {RESULT} {RELATION} {BANNERS} {AUTOPILOT}
+         INSERT INTO inbox (id, type, subject, time, data, links, task, outcome)
+           VALUES ('e1', 'github.issues.comment', 'HOSTILE', '2026-12-23T10:00:00Z',
+             json_object('repo', 'owner/repo', 'issue', 7, 'title', 'HOSTILE'), '[]', 1, 'kept');
+         INSERT INTO waits (task, run, kind, resource, created)
+           VALUES (1, 1, 'review', 'HOSTILE', '2026-12-23T10:00:00Z');
+         INSERT INTO memory_candidates (id, name, key, task, written, logged)
+           VALUES ('m1', 'HOSTILE', 'cli-1', 1, '2026-12-23T10:00:00Z', 1);
+         INSERT INTO outbox (task, run, state, text) VALUES (1, 1, 'queued', 'HOSTILE');
+         {REPORT}"
+    ));
+    let listings = listings();
+    assert!(listings.len() > 20, "{listings:?}");
+    let mut raw = Vec::new();
+    for words in &listings {
+        let args: Vec<&str> = words.iter().map(String::as_str).collect();
+        let output = harness::priory()
+            .env("PRIORY_DB", setup.dir.join("priory.db"))
+            .env("PRIORY_HOME", setup.dir.join("home"))
+            .env("TZ", "UTC")
+            .args(&args)
+            .output()
+            .unwrap();
+        let printed = [output.stdout, output.stderr].concat();
+        if !raw_free(&String::from_utf8_lossy(&printed)) {
+            raw.push(words.join(" "));
+        }
+    }
+    assert_eq!(raw, Vec::<String>::new(), "these print stored text raw");
+}
+
+#[test]
+fn runners_escapes_the_features_another_runner_logged() {
+    let setup = Setup::new("runners");
+    let factory = setup.dir.join("factory");
+    for (path, content) in [
+        ("factory.toml", "name = \"demo\"\n"),
+        ("runners/desktop.toml", "platform = { os = \"linux\" }\n"),
+    ] {
+        let path = factory.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    setup.seed(
+        "INSERT INTO runner_features (runner, features) VALUES ('desktop', json_array('HOSTILE'));",
+    );
+    setup.shows_it_visibly(&["runners", factory.to_str().unwrap()]);
 }
