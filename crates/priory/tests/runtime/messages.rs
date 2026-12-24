@@ -278,7 +278,7 @@ fn a_duplicate_tells_a_sleeping_task_how_to_agree_with_its_next_prompt() {
 
 #[test]
 fn a_duplicate_that_wakes_a_gate_says_how_to_agree_in_the_prompt_that_wakes_it() {
-    let mut setup = Setup::new("talk-duplicate-gate");
+    let mut setup = Setup::new("talk-duplicate-gate-prompt");
     setup.calls(&[
         wait(on_pull_7("review")),
         passed_at("abc0000000000000000000000000000000000000"),
@@ -488,7 +488,7 @@ fn a_duplicate_of_an_issue_another_running_task_works_on_tells_both_once_and_rel
 
 #[test]
 fn a_duplicate_that_fires_the_checks_gate_tells_the_other_running_task_once() {
-    let mut setup = Setup::new("talk-duplicate-gate");
+    let mut setup = Setup::new("talk-duplicate-gate-checks");
     setup.calls(&[
         wait(on_pull_7("review")),
         passed_at("abc0000000000000000000000000000000000000"),

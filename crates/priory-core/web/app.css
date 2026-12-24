@@ -284,7 +284,7 @@ a.lcard:hover { border-color: var(--control-line); }
 a.autolink { color: var(--action-text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; }
 .text { font: 400 var(--type-read) var(--font-ui); max-width: var(--measure); white-space: pre-wrap; overflow-wrap: anywhere; }
 .md { font: 400 var(--type-read) var(--font-ui); max-width: var(--measure); overflow-wrap: anywhere; display: grid; gap: 10px; min-width: 0; }
-.md :is(p, ul, ol, pre, h3, h4, h5) { margin: 0; }
+.md :is(p, ul, ol, pre, h3, h4, h5, blockquote, hr) { margin: 0; }
 .md h3 { font: var(--display-weight) var(--type-read-h1) var(--font-display); margin-top: 6px; }
 .md :is(h4, h5) { font: 650 var(--type-read-h2) var(--font-ui); margin-top: 4px; }
 .md :is(ul, ol) { padding-left: 22px; display: grid; gap: 4px; }
@@ -303,6 +303,18 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .md .host, .md .img { color: var(--text-3); }
 .md .host { font: 400 var(--type-small) var(--font-ui); }
 .md .img { font-style: italic; }
+.md li > :is(ul, ol) { margin-top: 4px; }
+.md blockquote { padding-left: 12px; border-left: 3px solid var(--line); color: var(--text-2); display: grid; gap: 10px; }
+.md hr { border: 0; border-top: 1px solid var(--line); }
+.md del { color: var(--text-2); }
+.md .tablebox { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-md); max-width: 100%; }
+.md table { border-collapse: collapse; font: 400 var(--type-small) var(--font-ui); width: max-content; min-width: 100%; }
+.md :is(th, td) { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; max-width: 28ch; }
+.md th { font-weight: 600; color: var(--text-2); background: var(--raised); }
+.md tbody tr:last-child td { border-bottom: 0; }
+.md :is(th, td).al-center { text-align: center; }
+.md :is(th, td).al-right { text-align: right; }
+.md.plain { white-space: pre-wrap; display: block; }
 .fact { display: grid; grid-template-columns: 18px 1fr; gap: 8px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .fact .ico { margin-top: 2px; color: var(--text-3); }
 .fact b { color: var(--text); font-weight: 650; }

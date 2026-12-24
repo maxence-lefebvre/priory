@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { noteView, nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, countWords, memoryNote, memoryTag, capsuleWords, countHead, deskBanners, autopilotView, arrivalAsk, plural, taskRepo } from "./desk.js";
-import { linked } from "./links.js";
+import { autolink } from "./links.js";
 
 const why = "work stopped and waits on a person";
 
@@ -215,11 +215,8 @@ test("a stopped row's #n links in its task's repository, and a row with no task 
   assert.equal(taskRepo(tasks, 5), null);
   assert.equal(taskRepo(tasks, null), null);
   assert.equal(taskRepo(undefined, 4), null);
-  assert.equal(
-    linked("checks red on #12", rule, taskRepo(tasks, 4)),
-    `checks red on <a class="autolink" href="https://github.com/acme/shop/issues/12" rel="noopener noreferrer" target="_blank">#12</a>`,
-  );
-  assert.equal(linked("checks red on #12", rule, taskRepo(tasks, 5)), "checks red on #12");
+  assert.deepEqual(autolink("checks red on #12", rule, taskRepo(tasks, 4)), [{ text: "checks red on " }, { text: "#12", url: "https://github.com/acme/shop/issues/12" }]);
+  assert.deepEqual(autolink("checks red on #12", rule, taskRepo(tasks, 5)), [{ text: "checks red on #12" }]);
 });
 
 test("the Desk's model sorts its items, and an open ask the asks listing lacks keeps the desk's words", async () => {
