@@ -201,7 +201,7 @@ test("an ask from an issue shows the issue's title under its heading and an Issu
 
   assert.match(html, />ENG-3<\/a> asks at implement<\/h1><p class="issuetitle">Fix &lt;i&gt;search&lt;\/i&gt;<\/p>/);
   assert.match(html, /<a href="#why" aria-current="true">Why<\/a><a href="#issue" aria-current="false">Issue<\/a><a href="#brief"/);
-  assert.match(html, /<section class="sect" id="issue">.*<p>Steps &#60;img src=x onerror=alert\(1\)&#62;<\/p>/);
+  assert.match(html, /<section class="sect" id="issue">.*<p>Steps &lt;img src=x onerror=alert\(1\)&gt;<\/p>/);
   assert.doesNotMatch(html, /<img|javascript:/, "the description and its link stay inert");
 });
 

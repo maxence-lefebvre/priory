@@ -1,27 +1,35 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { autolink, linked } from "./links.js";
+import { autolink } from "./links.js";
+
+const escaped = (value) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const linked = (text, links, repo) => autolink(text, links, repo)
+  .map((span) => (span.url ? `<a class="autolink" href="${escaped(span.url)}" rel="noopener noreferrer" target="_blank">${escaped(span.text)}</a>` : escaped(span.text)))
+  .join("");
 
 const LINKS = [
   { pattern: String.raw`\b([A-Z]{2,5}-\d+)\b`, url: "https://linear.app/acme/issue/$1" },
   { pattern: String.raw`\B#(\d+)\b`, url: "https://github.com/{repo}/issues/$1" },
 ];
 
-test("links keys in the escaped text and never inside markup the text spells", () => {
-  const html = linked(`<a href="#12" title="ENG-7">it's #4</a>`, LINKS, "acme/app");
+test("links keys inside markup the text spells, which stays text", () => {
+  const spans = autolink(`<a href="#12" title="ENG-7">it's #4</a>`, LINKS, "acme/app");
 
-  assert.equal(
-    html,
-    `&#60;a href=&#34;<a class="autolink" href="https://github.com/acme/app/issues/12" rel="noopener noreferrer" target="_blank">#12</a>&#34; ` +
-      `title=&#34;<a class="autolink" href="https://linear.app/acme/issue/ENG-7" rel="noopener noreferrer" target="_blank">ENG-7</a>&#34;&#62;` +
-      `it&#39;s <a class="autolink" href="https://github.com/acme/app/issues/4" rel="noopener noreferrer" target="_blank">#4</a>&#60;/a&#62;`,
-  );
+  assert.deepEqual(spans, [
+    { text: `<a href="` },
+    { text: "#12", url: "https://github.com/acme/app/issues/12" },
+    { text: `" title="` },
+    { text: "ENG-7", url: "https://linear.app/acme/issue/ENG-7" },
+    { text: `">it's ` },
+    { text: "#4", url: "https://github.com/acme/app/issues/4" },
+    { text: "</a>" },
+  ]);
 });
 
 test("drops a template that is not https, and a {repo} template when the task has no repository", () => {
   const links = [{ pattern: String.raw`\bdoc-(\d+)\b`, url: "javascript:alert($1)" }, ...LINKS];
 
-  assert.equal(linked("doc-1 and #2", links, null), "doc-1 and #2");
+  assert.deepEqual(autolink("doc-1 and #2", links, null), [{ text: "doc-1 and #2" }]);
 });
 
 test("percent-encodes what a group captured", () => {
@@ -63,19 +71,21 @@ test("links a Desk card's bare URL and its owner/repo#N, and leaves the prose ar
   );
 });
 
-test("a bare URL never takes an http target or markup around it, and escapes its href", () => {
-  assert.equal(linked("http://x.dev", [], null), "http://x.dev");
-  assert.equal(
-    linked(`<https://x.dev/a?b=1&c="2">`, [], null),
-    `&#60;<a class="autolink" href="https://x.dev/a?b=1&#38;c=" rel="noopener noreferrer" target="_blank">https://x.dev/a?b=1&#38;c=</a>&#34;2&#34;&#62;`,
-  );
+test("a bare URL never takes an http target or markup around it", () => {
+  assert.deepEqual(autolink("http://x.dev", [], null), [{ text: "http://x.dev" }]);
+  assert.deepEqual(autolink(`<https://x.dev/a?b=1&c="2">`, [], null), [
+    { text: "<" },
+    { text: "https://x.dev/a?b=1&c=", url: "https://x.dev/a?b=1&c=" },
+    { text: `"2">` },
+  ]);
 });
 
 test("a bare URL ends at a backtick or ]", () => {
-  assert.equal(
-    linked("see `https://ci.example.com/x`", [], null),
-    'see `<a class="autolink" href="https://ci.example.com/x" rel="noopener noreferrer" target="_blank">https://ci.example.com/x</a>`',
-  );
+  assert.deepEqual(autolink("see `https://ci.example.com/x`", [], null), [
+    { text: "see `" },
+    { text: "https://ci.example.com/x", url: "https://ci.example.com/x" },
+    { text: "`" },
+  ]);
 });
 
 test("a long run of prose after a URL is left out in linear time", () => {
