@@ -460,7 +460,7 @@ PRAGMA user_version = 224;
 // lives on whichever runner claims the key; this row stays with its parent.
 pub(super) const SCHEMA_225: &str = "CREATE TABLE IF NOT EXISTS later_checks (
   key     TEXT PRIMARY KEY,
-  task    INTEGER NOT NULL REFERENCES tasks (id),
+  task    INTEGER NOT NULL,
   title   TEXT NOT NULL,
   until   TEXT NOT NULL,
   created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))

@@ -325,17 +325,16 @@ fn later_check_given_to_another_runner_stays_held_there_and_the_parent_page_foll
     a.publish(&requested(42));
     let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
     a.start_with(exe, &[("PRIORY_NOW", T0)]);
-    b.start_with(exe, &[("PRIORY_NOW", T0)]);
-    let rows = a.until("tasks", |rows| {
+    let rows = a.until_own_tasks(|rows| {
         parent_is(rows, "done") && checks_of(rows, PARENT).iter().any(|row| row[4] == "held")
     });
-    let check = checks_of(&rows, PARENT)[0].clone();
-    let key = check[1].clone();
-    if check[13] == "a" {
-        let factory = b.dir.join("factory");
-        let given = b.priory(&["give", factory.to_str().unwrap(), &key, "b", "--force"]);
-        assert!(given.status.success(), "{given:?}");
-    }
+    let key = checks_of(&rows, PARENT)[0][1].clone();
+    b.start_with(exe, &[("PRIORY_NOW", T0)]);
+    b.until("tasks", |rows| rows.iter().any(|row| row[1] == key));
+
+    let factory = b.dir.join("factory");
+    let given = b.priory(&["give", factory.to_str().unwrap(), &key, "b", "--force"]);
+    assert!(given.status.success(), "{given:?}");
 
     let held = b.until_own_tasks(|rows| rows.iter().any(|row| row[1] == key && row[4] == "held"));
     let check = held.iter().find(|row| row[1] == key).unwrap();
