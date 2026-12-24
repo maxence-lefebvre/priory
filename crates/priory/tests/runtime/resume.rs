@@ -402,7 +402,7 @@ fn a_run_moved_into_another_agents_step_with_an_unconfirmed_prompt_does_not_hold
         "agent = \"reviewer\"\nprompt = \"Implement the plan.\"",
     );
     let mut setup = Setup::with_workflow("moved-unconfirmed", &workflow);
-    // The agent submits other text, so its first prompt stays attempted.
+    // The agent submits other text, so its first prompt is never confirmed.
     fs::write(setup.dir.join("fake/trailer"), " Wait.").unwrap();
     setup.calls(&[result("ready")]);
     setup.hold("hold-call");
@@ -412,13 +412,24 @@ fn a_run_moved_into_another_agents_step_with_an_unconfirmed_prompt_does_not_hold
     fs::remove_file(setup.dir.join("fake/trailer")).unwrap();
     setup.release("hold-call");
 
-    let outbox = setup.until("outbox", |rows| {
-        rows.iter()
-            .any(|row| row[3] == "confirmed" && row[4].starts_with("Implement the plan."))
+    // The first prompt turns uncertain once its run ends, before or after the next run's confirms.
+    setup.until("outbox", |rows| {
+        rows[0][3] == "uncertain"
+            && rows
+                .iter()
+                .any(|row| row[3] == "confirmed" && row[4].starts_with("Implement the plan."))
     });
 
-    assert_eq!(outbox[0][3], "attempted");
     assert_eq!(setup.rows("runs")[0][7], "moved");
+    let typed = setup.typed();
+    assert_eq!(
+        typed
+            .iter()
+            .filter(|prompt| prompt.contains("Plan the change."))
+            .count(),
+        1,
+        "{typed:?}"
+    );
 }
 
 #[test]
