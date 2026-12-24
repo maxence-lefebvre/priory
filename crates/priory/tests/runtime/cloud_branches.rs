@@ -317,7 +317,7 @@ fn a_sweep_keeps_a_copy_that_existed_before_the_first_commit_was_taken() {
     let answered = setup.priory(&["answer", "1", "open", "--revision", "1"]);
 
     assert!(answered.status.success(), "{answered:?}");
-    setup.until("actions", |rows| rows.len() == 1);
+    setup.within(POLLED, "actions", |rows| rows.len() == 1);
     let deadline = Instant::now() + Duration::from_secs(60);
     while swept(&setup) == 0 {
         assert!(Instant::now() < deadline, "the sweep never ran");

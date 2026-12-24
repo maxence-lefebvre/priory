@@ -29,6 +29,10 @@ effect = "irreversible"
 next = { opened = "done", failed = "stop" }
 "#;
 
+/// How many seconds a wait on a cloud poll gets. The daemon looks at a live run's branch every 60 s,
+/// and takes a push on a 15 s poll after the one that saw it, so one wait can span two polls.
+pub(crate) const POLLED: u64 = 150;
+
 /// A setup whose implementer runs in a cloud session, on `workflow`.
 pub(crate) fn cloud(name: &str, workflow: &str) -> Setup {
     let setup = Setup::with_workflow(name, workflow);
@@ -199,7 +203,7 @@ impl Setup {
 
     /// Waits until the daemon's log holds `text`.
     pub(crate) fn logged(&self, text: &str) {
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + Duration::from_secs(POLLED);
         loop {
             let log = fs::read_to_string(self.dir.join("daemon.log")).unwrap_or_default();
             if log.contains(text) {
@@ -553,7 +557,7 @@ impl Setup {
     /// Waits until `claude -p --cloud` sent `count` messages after the sessions' prompts, and returns
     /// them.
     pub(crate) fn until_wakes(&self, count: usize) -> Vec<String> {
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + Duration::from_secs(POLLED);
         loop {
             let wakes = self.cloud_wakes();
             if wakes.len() >= count {
