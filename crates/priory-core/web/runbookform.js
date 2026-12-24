@@ -1,7 +1,7 @@
 // The step form and the note fields of the Runbooks page: what a person types, kept on the device,
 // and the writes Save step and Add note send through `runbookedits.js`.
 import { onSignOut } from "./session.js";
-import { addNote, addStep, edits, editStep, gateStep, moveStep, pickStep, refusedTo } from "./runbookedits.js";
+import { addNote, addStep, edits, editStep, endSave, gateStep, holdSave, moveStep, pickStep, refusedTo } from "./runbookedits.js";
 import { store } from "./store.js";
 
 const KEY = "priory.runbook.form";
@@ -131,28 +131,39 @@ const unsentWords = (move, gate) => (move && gate ? "Its move and its gate were 
 /**
  * Sends the form over `steps` as drawn: an add or an edit, then its move and the gate its box
  * names. The form closes at once, and comes back with its words if the first write is refused. An
- * add's gate goes once the add has folded, since the server knows the new step only then.
+ * add's gate goes once the add has folded, since the server knows the new step only then. The save
+ * holds the page's writes from its first to its last, so no other write gets in between.
  */
 export async function saveForm(runbook, steps) {
   const form = formOf(runbook);
-  if (!form || edits.get().busy) return;
+  if (!form) return;
   const error = formError(form);
   if (error) return setDraft(runbook, { ...form, error });
+  const save = holdSave();
+  if (!save) return setDraft(runbook, { ...form, error: "Another change is still being sent. Save step again in a moment." });
   setDraft(runbook, null);
+  try {
+    await sendForm(runbook, steps, form, save);
+  } finally {
+    endSave(save);
+  }
+}
+
+async function sendForm(runbook, steps, form, save) {
   const fields = fieldsOf(form);
   const { gated, waits } = boxOf(form, steps);
   const had = gatedOn(steps, gated, form.step);
   const gate = gated && waits !== had ? { step: gated, remove: !waits } : null;
   if (!form.step) {
     const place = form.place === "top" ? { top: true } : form.place === "end" ? {} : { after: form.place };
-    await addStep(runbook, { ...fields, ...place }, form, gate ? [{ kind: "gate", ...gate }] : [], unsentWords(false, gate));
+    await addStep(runbook, { ...fields, ...place }, form, gate ? [{ kind: "gate", ...gate }] : [], unsentWords(false, gate), save);
     return;
   }
   const id = form.step;
   const move = form.place !== form.was.place;
-  if (Object.keys(fields).length && (await editStep(runbook, id, fields, form, unsentWords(move, gate))).status !== 200) return;
-  if (move && (await moveStep(runbook, steps, id, form.place, unsentWords(false, gate)))?.status > 200) return;
-  if (gate) await gateStep(runbook, gate.step, id, gate.remove);
+  if (Object.keys(fields).length && (await editStep(runbook, id, fields, form, unsentWords(move, gate), save)).status !== 200) return;
+  if (move && (await moveStep(runbook, steps, id, form.place, unsentWords(false, gate), save))?.status > 200) return;
+  if (gate) await gateStep(runbook, gate.step, id, gate.remove, save);
 }
 
 export const typeNote = (runbook, text) => change({ notes: { ...forms.get().notes, [runbook]: text } });

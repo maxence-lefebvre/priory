@@ -6,19 +6,20 @@ globalThis.localStorage = { getItem: (key) => stored.get(key) ?? null, setItem: 
 globalThis.location = { pathname: "/runbooks/five" };
 globalThis.document = { body: {}, activeElement: null, addEventListener() {} };
 globalThis.window = { addEventListener() {} };
-const { edits, noteOf, PENDING_MS, seen } = await import("./runbookedits.js");
+const { BUSY, drawnSteps, edits, gateStep, LOST_GATE, noteOf, PENDING_MS, seen } = await import("./runbookedits.js");
 const { boxOf, closeForm, formOf, forms, openForm, openStep, pullKey, saveForm, sendNote, typeForm, typeNote } = await import("./runbookform.js");
 
 const step = (id, at, extra = {}) => ({ id, position: at + 1, kind: "operational", operation: "command", title: id.toUpperCase(), status: "to do", command: null, environment: null, pull_request: null, gates: [], entries: [], pull_requests: [], ...extra });
 const STEPS = [step("a", 0), step("b", 1, { command: "make b", environment: "prod" }), step("c", 2, { gates: [{ after: "b", after_position: 2, moment: "start", met: false }] })];
 
 // A server as the daemon is: it checks each write against what it has folded, fills an edit's
-// missing fields from there, and folds its log only when a test says so.
+// missing fields from there, and folds its log only when a test says so. `wait` holds a request
+// open, and `timeout` answers 504 to one it has logged.
 let sent;
 let server;
 function serve() {
   const rows = Object.fromEntries(STEPS.map((each) => [each.id, { title: each.title, command: each.command, kind: "command" }]));
-  const state = { rows, log: [], folded: {}, count: 0, answer: null };
+  const state = { rows, log: [], folded: {}, count: 0, answer: null, wait: null, timeout: null };
   const has = (id) => id in state.rows;
   state.fold = () => {
     for (const write of state.log.splice(0)) {
@@ -35,6 +36,7 @@ function serve() {
     sent.push([path.replace("/api/runbooks/five", ""), body]);
     const [noun, id, verb] = path.split("/").slice(4);
     const kind = noun === "gates" ? "gate" : noun === "notes" ? "note" : id ? verb : "add";
+    await state.wait?.(kind);
     const answered = state.answer?.(kind, body);
     if (answered) return new Response(JSON.stringify(answered[1]), { status: answered[0] });
     if (kind === "gate" && !(has(body.step) && has(body.after))) return new Response(JSON.stringify({ error: `runbook:five has no step ${has(body.step) ? body.after : body.step} here` }), { status: 404 });
@@ -42,18 +44,30 @@ function serve() {
     if (kind === "edit") {
       // As the server does: a field left out keeps what it has folded.
       const current = state.rows[id];
-      data = { kind: body.kind ?? current.kind, title: body.title === undefined ? current.title : body.title || null, command: body.command === undefined ? current.command : body.command || null };
+      data = { kind: body.kind ?? current.kind, title: body.title === undefined ? current.title : body.title || null, command: body.command === undefined ? current.command : body.command || null, pull_request: body.pull_request === undefined ? current.pull_request ?? null : body.pull_request };
+      if (data.kind !== "pull_request" && data.pull_request) return new Response(JSON.stringify({ error: "only a pull_request step names a pull request" }), { status: 422 });
       if (data.kind !== "pull_request" && !data.title) return new Response(JSON.stringify({ error: "a step needs a title" }), { status: 422 });
     }
     state.count += 1;
     const message = `00000000-0000-4000-8000-${String(state.count).padStart(12, "0")}`;
     const made = kind === "add" ? `s${state.count}` : null;
     state.log.push({ kind, step: id, body: data, message, made });
+    if (state.timeout?.(kind)) return new Response(JSON.stringify({ error: "timed out", message }), { status: 504 });
     return new Response(JSON.stringify({ ok: "sent", message, ...(made ? { id: made } : {}) }), { status: 200 });
   };
   return state;
 }
-const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+const settled = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+};
+const gated = (path, body) => (path === "/gates" ? `${path} ${body.step}<${body.after}` : path);
+const kept = () => JSON.parse(stored.get("priory.runbook.pending") ?? "[]");
+// Adds a command after step a, with its box "Step 2, B, waits on this step" ticked.
+async function addGated() {
+  openForm("five", STEPS, null, "a");
+  typeForm("five", { kind: "command", title: "Backfill", ...boxOf(formOf("five"), STEPS), waits: true });
+  await saveForm("five", STEPS);
+}
 
 beforeEach(() => {
   sent = [];
@@ -219,6 +233,89 @@ test("a pull request step turned into a command sends the title it shows, and an
   assert.deepEqual(sent.at(-1), ["/steps/p/edit", { title: "" }]);
 });
 
+test("an add's gate waits for the whole of a save in flight, so the save's move and gate still go", async () => {
+  await addGated();
+  let release;
+  server.wait = (kind) => (kind === "edit" ? new Promise((resolve) => (release = resolve)) : null);
+  openForm("five", STEPS, STEPS[2]);
+  typeForm("five", { title: "Show", place: "top" });
+  typeForm("five", { ...boxOf(formOf("five"), STEPS), waits: true });
+  const saving = saveForm("five", STEPS);
+  await settled();
+  server.fold(); // the add's fold is read while the edit is in flight
+  assert.ok(kept().some((write) => write.kind === "add" && write.then.length), "the add stays kept until its gate is sent");
+  assert.equal((await gateStep("five", "a", "b")).status, 409, "no other write goes in the meantime");
+  assert.equal(noteOf("five"), BUSY, "and that says so");
+  server.wait = null;
+  release();
+  await saving;
+  await settled();
+  assert.deepEqual(sent.map(([path, body]) => gated(path, body)), ["/steps", "/steps/c/edit", "/steps/c/move", "/gates a<c", "/gates b<s1"]);
+  assert.equal(noteOf("five"), null);
+  assert.deepEqual(kept().filter((write) => write.kind === "add"), [], "the add leaves once its gate is sent");
+});
+
+test("Save step while another write is in flight keeps the form and says why", async () => {
+  let release;
+  server.wait = () => new Promise((resolve) => (release = resolve));
+  typeNote("five", "First");
+  const noting = sendNote("five");
+  await settled();
+  openForm("five", STEPS, STEPS[0]);
+  typeForm("five", { title: "Renamed" });
+  await saveForm("five", STEPS);
+  assert.match(formOf("five").error, /still being sent/);
+  server.wait = null;
+  release();
+  await noting;
+});
+
+test("an edit Priory did not confirm that folds after all still says its move was not sent", async () => {
+  server.timeout = (kind) => kind === "edit";
+  openForm("five", STEPS, STEPS[0]);
+  typeForm("five", { title: "Renamed", place: "b" });
+  await saveForm("five", STEPS);
+  server.fold();
+  assert.equal(noteOf("five"), "Priory saved this edit after all. Its move was not sent.");
+  assert.deepEqual(sent.map(([path]) => path), ["/steps/a/edit"]);
+});
+
+test("an add Priory did not confirm sends no gate without the step's id, and says so once it folds", async () => {
+  server.timeout = (kind) => kind === "add";
+  await addGated();
+  server.fold();
+  await settled();
+  assert.deepEqual(sent.map(([path]) => path), ["/steps"]);
+  assert.equal(noteOf("five"), "Priory saved this new step after all. Its gate was not sent.");
+});
+
+test("two writes one read settles each say what they did not send, in one note", async () => {
+  server.timeout = (kind) => kind === "edit";
+  for (const [at, place] of [[0, "b"], [3, "top"]]) {
+    const steps = [...STEPS, step("d", 3)];
+    server.rows.d = { title: "D", command: null, kind: "command" };
+    openForm("five", steps, steps[at]);
+    typeForm("five", { title: `Renamed ${at}`, place });
+    await saveForm("five", steps);
+  }
+  server.fold();
+  assert.equal(noteOf("five"), "Priory saved this edit after all. Its move was not sent. Priory saved this edit after all. Its move was not sent.");
+});
+
+test("a command turned into a pull request and back before a fold sends no pull request", async () => {
+  openForm("five", STEPS, STEPS[1]);
+  typeForm("five", { kind: "pull_request", pull_request: "acme/shop#9" });
+  await saveForm("five", STEPS);
+  const drawn = drawnSteps("five", STEPS);
+  openForm("five", drawn, drawn[1]);
+  typeForm("five", { kind: "command" });
+  await saveForm("five", drawn);
+  assert.equal("pull_request" in sent.at(-1)[1], false);
+  assert.equal(noteOf("five"), null, "the server took it");
+  server.fold();
+  assert.deepEqual([server.rows.b.kind, server.rows.b.pull_request], ["command", null]);
+});
+
 // These import the module again, which then takes the refusals: they run last.
 test("the open forms and an unsent note are kept on the device, so a reload draws them again", async () => {
   openForm("five", STEPS, STEPS[0]);
@@ -230,6 +327,27 @@ test("the open forms and an unsent note are kept on the device, so a reload draw
   await sendNote("five");
   assert.deepEqual(sent, [["/notes", { text: "Note in progress" }]]);
   assert.equal(forms.get().notes.five, "");
+});
+
+test("an add whose fold was read before its gate went sends the gate after a reload", async () => {
+  await addGated();
+  server.wait = () => new Promise(() => {}); // the page closes before the gate is answered
+  server.fold();
+  await settled();
+  server.wait = null;
+  sent = [];
+  const fresh = await import(`./runbookedits.js?gate=${Math.random()}`);
+  await settled();
+  assert.deepEqual(sent.map(([path, body]) => gated(path, body)), ["/gates b<s1"]);
+  assert.equal(fresh.edits.get().pending.some((write) => write.kind === "add"), false);
+});
+
+test("an add dropped after an hour with its gate says so when the page next opens", async () => {
+  const old = { id: 1, runbook: "five", kind: "add", body: { title: "Old" }, then: [{ kind: "gate", step: "b", remove: false }], message: "00000000-0000-4000-8000-000000000077", answered: Date.now() - 2 * 60 * 60 * 1000 };
+  stored.set("priory.runbook.pending", JSON.stringify([old]));
+  const fresh = await import(`./runbookedits.js?lost=${Math.random()}`);
+  assert.equal(fresh.noteOf("five"), LOST_GATE);
+  assert.deepEqual(fresh.edits.get().pending, []);
 });
 
 test("a form an older page kept opens as its runbook's", async () => {

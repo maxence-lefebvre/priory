@@ -1946,8 +1946,13 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
   "There is no runbook invoice-review here." and shows no other runbook. A refused add or edit
   opens its form again with its words, and a refused note puts its text back in the field, unless
   the person typed another since. One that Priory did not confirm does the same once its 10 s
-  end, and its note says what it did not send, such as "Its move was not sent." Each runbook's
-  open form and unsent note stay on the device.
+  end, and its note says what it did not send, such as "Its move was not sent." If it folds
+  first, the note says "Priory saved this edit after all. Its move was not sent." Save step holds
+  the page's writes from its first write to its last. A write pressed meanwhile says "Not sent:
+  another change on this page was still being sent. Try it again.", and Save step pressed then
+  keeps its form and says why. The notes of writes that one read settles show together. An added
+  step stays on the device until its gate is sent, and one dropped after an hour says its gate
+  was not sent. Each runbook's open form and unsent note stay on the device.
 - **Agent text**: titles come from issues and pull requests, so each is a text child, never HTML.
 
 | State | What it shows |

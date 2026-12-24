@@ -365,9 +365,13 @@ standalone runbook comes first, then editing.
    takes the panel's place. Its box "Step N, title, waits on this step" names the step after the
    form's place, and starts as the list has it, again whenever the place or that step changes. An
    edit sends its gate once the edit and its move have answered. An add sends it once this machine
-   has folded the add, since the server knows the new step only then. An add or edit that is
-   refused, or that Priory does not confirm, says what it did not send, and gives its words back to
-   the form. Add a gate… is a native list of steps, like Move to…, and names a step the row already
+   has folded the add, since the server knows the new step only then. The add stays on the device
+   until that gate is sent, so a reload sends it. A save holds the page's writes from its first to
+   its last, so a gate that waited never goes in between. An add or edit that is refused, or that
+   Priory does not confirm, says what it did not send, and gives its words back to the form. One
+   that Priory confirms only by its fold still says what it did not send, and an add with no id
+   from the server sends no gate. An edit sent again with this machine's unfolded edits leaves
+   out the fields its kind does not have. Add a gate… is a native list of steps, like Move to…, and names a step the row already
    waits on as "Stop waiting on step N". Done and Close arm first, as Remove does. A step marked
    done offers Undo done, which needs no arming. Notes sit under the steps, with a field and a
    Remove that arms. A gate is a row of its own before the step it holds, and an operational step

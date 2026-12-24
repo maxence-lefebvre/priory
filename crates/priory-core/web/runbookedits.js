@@ -32,19 +32,24 @@ const EMPTY = () => ({ draft: BLANK, warning: null, preview: null, previewed: nu
 const PENDING_KEY = "priory.runbook.pending";
 export const KEPT_MS = 60 * 60 * 1000;
 export const KEPT_MOST = 64;
-const KEPT = ["id", "runbook", "kind", "step", "body", "title", "draft", "made", "then", "unsent", "message", "answered", "unconfirmed", "warning", "late", "lateAt"];
+// `folded`: an add this machine folded, kept until the gates it carries are sent.
+const KEPT = ["id", "runbook", "kind", "step", "body", "title", "draft", "made", "then", "unsent", "message", "answered", "unconfirmed", "warning", "late", "lateAt", "folded"];
+export const LOST_GATE = "The page stopped waiting for a step added over an hour ago, so its gate was not sent. Check the steps, and add the gate again.";
 const keptPending = () => {
   try {
     const pending = JSON.parse(localStorage.getItem(PENDING_KEY) || "[]");
     // The server refuses a read that asks after an id that is not one, so only message ids stay. A
     // write an hour old will not fold now, and the read asks after at most KEPT_MOST.
     const ids = Array.isArray(pending) ? pending.filter((write) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(write?.message ?? "")) : [];
-    return ids.filter((write) => Date.now() - (write.answered ?? 0) < KEPT_MS).slice(-KEPT_MOST);
+    const kept = ids.filter((write) => Date.now() - (write.answered ?? 0) < KEPT_MS).slice(-KEPT_MOST);
+    // An add dropped with the gates it carries says so once, under its runbook.
+    const lost = ids.filter((write) => !kept.includes(write) && write.then?.length).at(-1);
+    return { pending: kept, note: lost ? { runbook: lost.runbook, text: LOST_GATE, at: Date.now() } : null };
   } catch {
-    return [];
+    return { pending: [], note: null };
   }
 };
-export const edits = store({ ...EMPTY(), ...kept(localStorage.getItem(DRAFT_KEY)), pending: keptPending() });
+export const edits = store({ ...EMPTY(), ...kept(localStorage.getItem(DRAFT_KEY)), ...keptPending() });
 function change(part) {
   edits.set({ ...edits.get(), ...part });
   if (!("pending" in part)) return;
@@ -80,6 +85,8 @@ onSignOut(() => {
   disarm();
   stopPreview();
   for (const write of edits.get().pending) clearTimeout(write.timer);
+  following = [];
+  saving = null;
   try {
     localStorage.removeItem(DRAFT_KEY);
     localStorage.removeItem(PENDING_KEY);
@@ -361,9 +368,9 @@ export const refusedTo = (back) => {
 };
 
 // The ids of the messages the page waits for, which each read of the runbooks asks after.
-askFolded(() => edits.get().pending.filter((write) => write.message).map((write) => write.message));
+askFolded(() => edits.get().pending.filter((write) => write.message && !write.folded).map((write) => write.message));
 // A write kept over a reload waits out what is left of its 10 s.
-for (const write of edits.get().pending) if (!write.late) sentAs(write.id, write.message, write.answered ?? Date.now());
+for (const write of edits.get().pending) if (!write.late && !write.folded) sentAs(write.id, write.message, write.answered ?? Date.now());
 
 /** Adds `write`, and once its message is known, starts its wait. Returns its id. */
 function pend(write) {
@@ -403,7 +410,9 @@ function settle(gone, notes = []) {
   if (!gone.length) return;
   for (const write of gone) clearTimeout(write.timer);
   const pending = edits.get().pending.filter((write) => !gone.includes(write));
-  change({ pending, ...(notes.length ? { note: { ...notes.at(-1), at: Date.now() } } : {}) });
+  // The writes one read settles say what they say in one note, so none is lost behind another.
+  const said = notes.filter((note) => note.runbook === notes.at(-1)?.runbook).map((note) => note.text);
+  change({ pending, ...(notes.length ? { note: { ...notes.at(-1), text: said.join(" "), at: Date.now() } } : {}) });
 }
 
 /**
@@ -414,16 +423,24 @@ export function seen(read) {
   const folded = read?.folded ?? {};
   const gone = [];
   const notes = [];
+  const leading = [];
   for (const write of edits.get().pending) {
-    const outcome = write.message && folded[write.message];
+    const outcome = !write.folded && write.message && folded[write.message];
     if (!outcome) continue;
+    // An add with the id the server gave it stays kept until its gates are sent.
+    if (outcome === "noted" && write.then?.length && write.made) {
+      leading.push(write);
+      continue;
+    }
     gone.push(write);
     if (write.kind === "start" && write.unconfirmed) {
       // A start that answered 504 takes the draft it sent once it opened, and says it did not.
       if (sameDraft(write.draft)) change(outcome === "noted" ? { warning: null, draft: BLANK, preview: null, previewed: null } : { warning: REFUSED.start(write) });
       keep();
-    } else if (outcome === "noted" && write.then?.length) {
-      follow(write);
+    } else if (outcome === "noted") {
+      // One Priory did not confirm sent nothing after it, and an add with no id has no gate to send:
+      // what was held back stays said.
+      if (write.unsent && (write.unconfirmed || write.then?.length)) notes.push({ runbook: write.runbook, text: `Priory saved this ${WHAT[write.kind] ?? "change"} after all. ${write.unsent}` });
     } else if (outcome === "refused") {
       notes.push({ runbook: write.runbook, text: saying(REFUSED[write.kind](write), write) });
       giveBack(write);
@@ -437,13 +454,20 @@ export function seen(read) {
     }
   }
   settle(gone, notes);
+  if (!leading.length) return;
+  for (const write of leading) clearTimeout(write.timer);
+  const ids = new Set(leading.map((write) => write.id));
+  change({ pending: edits.get().pending.map((write) => (ids.has(write.id) ? { ...write, folded: true, timer: null } : write)) });
+  for (const write of leading) follow(write);
 }
 
+const WHAT = { add: "new step", edit: "edit", move: "move" };
+
 /** Moves step `id` one place, to the top, or after another, in `steps` as drawn: one place, so a move made elsewhere at once keeps its own. */
-export async function moveStep(runbook, steps, id, where, unsent = null) {
+export async function moveStep(runbook, steps, id, where, unsent = null, save = null) {
   const body = moveBody(steps, id, where);
-  if (!body || edits.get().busy) return null;
-  return write(runbook, { kind: "move", step: id, body, unsent }, `/api/runbooks/${encodeURIComponent(runbook)}/steps/${encodeURIComponent(id)}/move`);
+  if (!body) return null;
+  return write(runbook, { kind: "move", step: id, body, unsent }, `/api/runbooks/${encodeURIComponent(runbook)}/steps/${encodeURIComponent(id)}/move`, save);
 }
 
 const endpoint = (runbook, ...parts) => ["/api/runbooks", runbook, ...parts].map((part, index) => (index ? encodeURIComponent(part) : part)).join("/");
@@ -460,19 +484,22 @@ export async function removeStep(runbook, id) {
  * gates that name the new step, `{ kind: "gate", step, remove }`, sent once this machine folds the
  * add, and `unsent` says so if it never does. Resolves to the new step's id, or null.
  */
-export async function addStep(runbook, body, draft, then = [], unsent = null) {
-  const { status, body: said } = await write(runbook, { kind: "add", body, draft, then, unsent }, endpoint(runbook, "steps"));
+export async function addStep(runbook, body, draft, then = [], unsent = null, save = null) {
+  const { status, body: said } = await write(runbook, { kind: "add", body, draft, then, unsent }, endpoint(runbook, "steps"), save);
   return status === 200 ? said.id ?? null : null;
 }
 
 /**
  * Changes the fields `body` names of step `step`; `draft` is the form they came from. The server
  * fills a field left out from what it has folded, so an edit of this machine it has not folded yet
- * would be undone: its fields go again.
+ * would be undone: its fields go again, less those its last kind does not have.
  */
-export function editStep(runbook, step, body, draft, unsent = null) {
+export function editStep(runbook, step, body, draft, unsent = null, save = null) {
   const earlier = edits.get().pending.filter((write) => write.kind === "edit" && write.runbook === runbook && write.step === step);
-  return write(runbook, { kind: "edit", step, body: Object.assign({}, ...earlier.map((write) => write.body), body), draft, unsent }, endpoint(runbook, "steps", step, "edit"));
+  const merged = Object.assign({}, ...earlier.map((write) => write.body), body);
+  const lacks = merged.kind === "pull_request" ? ["command", "environment"] : merged.kind ? ["pull_request"] : [];
+  for (const field of lacks) delete merged[field];
+  return write(runbook, { kind: "edit", step, body: merged, draft, unsent }, endpoint(runbook, "steps", step, "edit"), save);
 }
 
 /** The Done of step `step` that this machine has not folded yet, or null: Undo waits for it. */
@@ -486,7 +513,7 @@ export async function doneStep(runbook, step, undo = false) {
 }
 
 /** Makes step `step` wait on the start of step `after`, or, with `remove`, stop waiting on it. */
-export const gateStep = (runbook, step, after, remove = false) => write(runbook, { kind: "gate", step, body: remove ? { step, after, remove: true } : { step, after, moment: "start" } }, endpoint(runbook, "gates"));
+export const gateStep = (runbook, step, after, remove = false, save = null) => write(runbook, { kind: "gate", step, body: remove ? { step, after, remove: true } : { step, after, moment: "start" } }, endpoint(runbook, "gates"), save);
 
 /** Writes note `text` under runbook `runbook`. */
 export const addNote = (runbook, text) => write(runbook, { kind: "note", body: { text }, draft: text }, endpoint(runbook, "notes"));
@@ -506,9 +533,14 @@ export async function closeRunbook(runbook, title, go) {
 }
 
 // The write is drawn as soon as it is sent, and stays drawn until this machine folds its message,
-// or the server refuses it. A refused one gives its words back to their field.
-async function write(runbook, change_, path) {
-  if (edits.get().busy) return { status: 409, body: {} };
+// or the server refuses it. A refused one gives its words back to their field. While a save holds
+// the page's writes, only that save's go: one refused for that says so.
+export const BUSY = "Not sent: another change on this page was still being sent. Try it again.";
+async function write(runbook, change_, path, save = null) {
+  if (edits.get().busy || (saving && save !== saving)) {
+    change({ note: { runbook, text: saying(BUSY, change_), at: Date.now() } });
+    return { status: 409, body: {} };
+  }
   const id = pend({ runbook, ...change_ });
   change({ busy: true, note: null });
   holdKeys();
@@ -538,16 +570,33 @@ async function write(runbook, change_, path) {
   return { status, body };
 }
 
-// The writes that wait on another's fold, oldest first: each goes once no write is in flight.
-const following = [];
-function follow(write) {
-  for (const next of write.then) following.push({ runbook: write.runbook, ...next, after: write.made });
+// A save holds the page's writes from its first to its last, so nothing goes in between.
+let saving = null;
+/** Takes the page's writes for one save, or null while another write is in flight. */
+export function holdSave() {
+  if (saving || edits.get().busy) return null;
+  saving = {};
+  return saving;
+}
+/** Gives the writes back once save `save` sent its last, and sends what waited on it. */
+export function endSave(save) {
+  if (saving !== save) return;
+  saving = null;
   sendFollowing();
 }
-function sendFollowing() {
-  if (edits.get().busy || !following.length) return;
-  const { runbook, step, after, remove } = following.shift();
-  gateStep(runbook, step, after, remove);
+
+// The gates that wait on their add's fold, oldest first: each goes once no write is in flight, and
+// the add stays kept on the device until its last gate is sent.
+let following = [];
+function follow(write) {
+  write.then.forEach((next, index) => following.push({ runbook: write.runbook, step: next.step, remove: next.remove, after: write.made, add: index === write.then.length - 1 ? write.id : null }));
+  sendFollowing();
+}
+async function sendFollowing() {
+  if (edits.get().busy || saving || !following.length) return;
+  const { runbook, step, after, remove, add } = following.shift();
+  await gateStep(runbook, step, after, remove);
+  if (add) settle(edits.get().pending.filter((write) => write.id === add));
 }
 
 /**
@@ -585,3 +634,6 @@ function holdKeys() {
 
 /** Whether a key typed now belongs to a control a write took away. */
 export const keysHeld = () => Date.now() - heldAt < HOLD_MS && (!document.activeElement || document.activeElement === document.body);
+
+// An add kept over a reload that had folded sends its gates again, once the module has loaded.
+for (const write of edits.get().pending) if (write.folded && write.then?.length) follow(write);
