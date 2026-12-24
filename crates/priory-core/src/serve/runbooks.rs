@@ -54,6 +54,9 @@ struct NewBody {
     repo: Option<String>,
     #[serde(default)]
     lines: Vec<String>,
+    /// Answer the steps `lines` reads, and publish nothing.
+    #[serde(default)]
+    preview: bool,
 }
 
 /// A step's fields, as `add` and `edit` take them, and for `add` its place.
@@ -114,8 +117,16 @@ const BY: &str = "me";
 
 /// Applies `act` with `body`: `200` with what the CLI prints, and the new id of an add or a note,
 /// `400` for a malformed body, `404` for an unknown runbook, step, gate or note, `422` for a write
-/// the fold would refuse, and `503` when the log cannot be reached.
+/// the fold would refuse, and `503` when the log cannot be reached. A preview of a new runbook's
+/// list answers `{"steps": [...]}`, or `422` with the line it refuses.
 pub(super) fn write(db: &Connection, remote: &Remote, act: &Act, body: &[u8]) -> Reply {
+    if let Act::New = act {
+        match parse::<NewBody>(body) {
+            Ok(new) if new.preview => return preview(db, &new),
+            Err(reply) => return reply,
+            Ok(_) => {}
+        }
+    }
     match written(db, remote, act, body) {
         Ok((said, id)) => {
             let mut reply = json!({ "ok": said });
@@ -125,6 +136,17 @@ pub(super) fn write(db: &Connection, remote: &Remote, act: &Act, body: &[u8]) ->
             Reply::json(200, reply.to_string())
         }
         Err(reply) => reply,
+    }
+}
+
+fn preview(db: &Connection, new: &NewBody) -> Reply {
+    let steps = match crate::runbook::lines::steps(&new.lines, new.repo.as_deref()) {
+        Ok(steps) => steps,
+        Err(why) => return Reply::error(422, &why),
+    };
+    match crate::runbook::previewed(db, steps) {
+        Ok(steps) => Reply::json(200, json!({ "steps": steps }).to_string()),
+        Err(error) => Reply::error(500, &error.to_string()),
     }
 }
 

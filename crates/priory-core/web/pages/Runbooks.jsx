@@ -1,13 +1,17 @@
 // Runbooks (DESIGN.md, Runbooks page): what is left to ship each going batch, and each runbook that
-// belongs to no batch, read-only. Titles come from issues and pull requests, so each is a text
-// child, never HTML or Markdown.
-import { memo, useState } from "react";
+// belongs to no batch, with the New runbook form and each row's menu. Titles come from issues and
+// pull requests, so each is a text child, never HTML or Markdown.
+import { memo, useRef, useState } from "react";
+import { Drain } from "../components/TaskActs.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { Time } from "../components/Text.jsx";
 import { clock, date, today } from "../times.js";
 import { useStore } from "../hooks/useData.js";
+import { useKeptFocus } from "../hooks/useKeptFocus.js";
 import { useRunbooks } from "../hooks/useRunbooks.js";
+import { edits, moveBody, moveStep, openNew, previewWords, removeStep, startable, startRunbook, toggleMenu, typeDraft } from "../runbookedits.js";
+import { go } from "../router.js";
 import { filtered, isReady, left, named, picked, prName, prWords, statusLook, totals } from "../runbooks.js";
 import { session } from "../session.js";
 import { listClass, usePlace } from "./place.js";
@@ -17,26 +21,33 @@ export const Runbooks = memo(function Runbooks() {
   const read = useRunbooks();
   const runbooks = read.data?.runbooks ?? [];
   const shown = picked(runbooks, href);
+  const { newing } = useStore(edits);
+  const page = useRef(null);
+  useKeptFocus(page);
   return (
-    <div className={listClass(size, "list page")}>
+    <div ref={page} className={listClass(size, "list page")}>
       {size === "compact" ? <div className="top"><a className="back" href="/more"><Icon name="chevron-left" size="s22" />More</a></div> : null}
       <div className="jhead"><h1>Runbooks</h1>{runbooks.length ? <span className="meta">{totals(runbooks)}</span> : null}</div>
       <div className="scroll">
         <Status read={read} />
-        {read.data && !runbooks.length ? <p className="empty">No runbooks yet. Start one with <code>priory runbook new --title TEXT</code>. A batch gets its own runbook once it goes.</p> : null}
+        {read.data && !runbooks.length ? <NewRunbook /> : null}
         {runbooks.length ? (
-          <div className="rbtabs" role="tablist" aria-label="Runbooks">
-            {runbooks.map((runbook) => {
-              const { id, title } = named(runbook);
-              return (
-                <a key={id} role="tab" href={`/runbooks/${id}`} aria-selected={runbook === shown}>
-                  {title}<span className="num">{`${left(runbook)} to do`}</span>
-                </a>
-              );
-            })}
+          <div className="rbtabs">
+            <div role="tablist" aria-label="Runbooks">
+              {runbooks.map((runbook) => {
+                const { id, title } = named(runbook);
+                return (
+                  <a key={id} role="tab" href={`/runbooks/${id}`} aria-selected={!newing && runbook === shown} onClick={() => openNew(false)}>
+                    {title}<span className="num">{`${left(runbook)} to do`}</span>
+                  </a>
+                );
+              })}
+            </div>
+            <button type="button" id="rb-new" className="btn secondary" aria-expanded={newing ? "true" : "false"} onClick={() => openNew(!newing)}><Icon name="plus" size="s15" />New runbook</button>
           </div>
         ) : null}
-        {shown ? <Runbook key={named(shown).id} runbook={shown} /> : null}
+        {runbooks.length && newing ? <NewRunbook cancel={() => openNew(false)} /> : null}
+        {shown && !newing ? <Runbook key={named(shown).id} runbook={shown} /> : null}
       </div>
     </div>
   );
@@ -51,8 +62,46 @@ const Status = memo(function Status({ read }) {
   return <p className="stale" role="status">Reconnecting.{at ? <> Last update <Time iso={at} />.</> : null}</p>;
 });
 
+const NOT_READ = "No step in this list. Paste a pull request link, owner/name#12 or #12, one per line.";
+
+/** The New runbook form: the empty page's, or the one New runbook opens over a runbook. */
+const NewRunbook = memo(function NewRunbook({ cancel }) {
+  const state = useStore(edits);
+  const { draft, preview, busy, note } = state;
+  const off = !startable(state);
+  const title = draft.title.trim() || "TITLE";
+  return (
+    <form className="rbnew" aria-labelledby="rbnew-title" onSubmit={(event) => { event.preventDefault(); startRunbook(go); }}>
+      <h2 id="rbnew-title">Start a runbook</h2>
+      <p className="lede">Paste the pull requests in the order you will take them, one per line. A line that is not a pull request becomes a step of its own, and a line that starts with $ becomes a command.</p>
+      <label htmlFor="rbnew-name">Title</label>
+      <input id="rbnew-name" value={draft.title} maxLength={200} autoComplete="off" onChange={(event) => typeDraft({ title: event.target.value })} />
+      <label htmlFor="rbnew-lines">Steps <small>Links, owner/repo#12, or #12 in the repository below</small></label>
+      <textarea id="rbnew-lines" className="mono" rows={6} wrap="off" value={draft.lines} spellCheck="false" autoComplete="off" aria-describedby="rbnew-read" onChange={(event) => typeDraft({ lines: event.target.value })} />
+      <label htmlFor="rbnew-repo">Repository for #12</label>
+      <input id="rbnew-repo" value={draft.repo} placeholder="owner/name" autoComplete="off" spellCheck="false" autoCapitalize="off" onChange={(event) => typeDraft({ repo: event.target.value })} />
+      <div id="rbnew-read" aria-live="polite">{preview?.error ? <p className="field-error"><Icon name="circle-x" size="s15" />{preview.error}</p>
+        : preview?.steps?.length ? <><p className="rbcount">{previewWords(preview.steps)}</p><ol className="rbread">{preview.steps.map((step, at) => <Read key={at} at={at} step={step} />)}</ol></>
+          : preview ? <p className="rbcount">{NOT_READ}</p> : null}</div>
+      <div className="acts">
+        <button type="submit" id="rbnew-start" className="btn primary" aria-disabled={off ? "true" : "false"} aria-busy={busy ? "true" : undefined}>Start runbook</button>
+        {cancel ? <button type="button" className="btn secondary" onClick={cancel}>Cancel</button> : null}
+      </div>
+      {note ? <p className="note" role="status">{note}</p> : null}
+      <p className="meta">Or from a terminal: <code>{`priory runbook new --title "${title}" < list.txt`}</code>. A batch gets its own runbook once it goes.</p>
+    </form>
+  );
+});
+
+/** One step of the preview: its place, its pull request or "command", and its title. */
+const Read = memo(function Read({ at, step }) {
+  const name = step.kind === "pull_request" ? String(step.pull_request).replace(/^github:/, "") : step.command ? "command" : "step";
+  return <li><span className="num">{at + 1}</span><span className="mono">{name}</span><span>{step.title ?? ""}</span></li>;
+});
+
 const Runbook = memo(function Runbook({ runbook }) {
   const [query, setQuery] = useState("");
+  const { note } = useStore(edits);
   const { batch, done, total } = runbook;
   const steps = filtered(runbook.steps, query);
   const { title, tag } = named(runbook);
@@ -64,20 +113,23 @@ const Runbook = memo(function Runbook({ runbook }) {
         <h2>{title} <span className="mono">{tag}</span></h2>
         <p className="meta">{progress}{runbook.updated ? <>, updated <Time iso={runbook.updated} text={today(runbook.updated) ? clock(runbook.updated) : date(runbook.updated)} /></> : null}. {batch ? <a className="mono" href={`/batches/${batch.id}`}>{batch.key}</a> : <>{`Opened by ${opened.by}.`}{opened.issue ? <> <span className="mono">{opened.issue}</span></> : null}</>}</p>
       </div>
+      {note ? <p className="note" role="status">{note}</p> : null}
       <div className="rbprog" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={progress}><span style={{ width: `${total ? (100 * done) / total : 0}%` }} /></div>
       <label className="find rbfind">
         <Icon name="search" size="s15" /><span className="sr">Filter steps</span>
         <input type="search" value={query} placeholder="Filter by title, task or pull request" autoComplete="off" spellCheck="false" onChange={(event) => setQuery(event.target.value)} />
       </label>
-      {steps.length ? <ol className="rbsteps">{steps.map((step) => <Step key={step.position} step={step} />)}</ol>
+      {steps.length ? <ol className="rbsteps">{steps.map((step) => <Step key={step.id ?? step.position} step={step} at={named(runbook).id} order={runbook.steps} />)}</ol>
         : <p className="empty">{runbook.steps.length ? `No step of ${title} holds “${query.trim()}”.` : "No steps yet."}</p>}
     </section>
   );
 });
 
-const Step = memo(function Step({ step }) {
+const Step = memo(function Step({ step, at, order }) {
   const [role, icon] = statusLook(step.status);
   const pulls = step.pull_requests;
+  const { open, armed, busy } = useStore(edits);
+  const menu = open?.runbook === at && open.step === step.id;
   return (
     <li className={`rbstep${isReady(step.status) ? " ready" : ""}`}>
       <span className="n num">{step.position}</span>
@@ -90,6 +142,36 @@ const Step = memo(function Step({ step }) {
         <span className="rbkeys">{step.entries.map((entry) => (entry.task ? <a key={entry.entry} className="mono" href={`/tasks/${entry.task}`}>{entry.key}</a> : <span key={entry.entry} className="mono">{entry.issue}</span>))}</span>
       </span>
       {step.kind === "stack" ? <span className="lk">{pulls.length ? `${pulls.length} ${pulls.length === 1 ? "PR" : "PRs"}` : "no PR yet"}</span> : null}
+      {step.id ? <button type="button" className="iconbtn menu" id={rowId(at, step.id, "menu")} aria-expanded={menu ? "true" : "false"} aria-label={`Change step ${step.position}`} onClick={() => toggleMenu(at, step.id)}><Icon name="more" size="s20" /></button> : null}
+      {menu ? <StepMenu at={at} step={step} order={order} armed={armed?.runbook === at && armed.step === step.id ? armed : null} busy={busy} /> : null}
     </li>
+  );
+});
+
+// An id no other control's parts can spell, so the focus finds the same button after a redraw.
+const rowId = (...parts) => encodeURIComponent(JSON.stringify(["runbook", ...parts]));
+
+/** A row's menu: Move up, Move down, Move to… and, on a step that is not a stack's, Remove, which arms first. */
+const StepMenu = memo(function StepMenu({ at, step, order, armed, busy }) {
+  const move = (where) => moveStep(at, order, step.id, where);
+  const item = (where, glyph, label) => {
+    const off = busy || !moveBody(order, step.id, where);
+    return <button type="button" className="btn secondary" id={rowId(at, step.id, where)} aria-disabled={off ? "true" : "false"} onClick={() => { if (!off) move(where); }}><Icon name={glyph} size="s15" />{label}</button>;
+  };
+  return (
+    <span className="emenu">
+      {item("up", "arrow-up", "Move up")}
+      {item("down", "arrow-down", "Move down")}
+      <label className="rbto"><span>Move to…</span>
+        <select id={rowId(at, step.id, "to")} value="" disabled={busy} onChange={(event) => move(event.target.value)}>
+          <option value="" disabled>Pick a place</option>
+          <option value="top" disabled={!moveBody(order, step.id, "top")}>To the top</option>
+          {order.filter((other) => other.id && other.id !== step.id).map((other) => <option key={other.id} value={other.id} disabled={!moveBody(order, step.id, other.id)}>{`After step ${other.position}, ${other.title}`}</option>)}
+        </select>
+      </label>
+      {step.kind === "stack" ? null : armed
+        ? <button type="button" className="btn secondary act armed" id={rowId(at, step.id, "remove")} onClick={() => removeStep(at, step.id)}><span><small>Tap again to remove</small>Remove</span><Drain at={armed.at} /></button>
+        : <button type="button" className="btn secondary" id={rowId(at, step.id, "remove")} aria-disabled={busy ? "true" : "false"} onClick={() => { if (!busy) removeStep(at, step.id); }}><Icon name="minus" size="s15" />Remove</button>}
+    </span>
   );
 });

@@ -131,6 +131,21 @@ pub fn show(db: &Connection, key: &str) -> rusqlite::Result<Value> {
     }))
 }
 
+/// `steps`, as `lines::steps` reads a list, with each untitled pull request's title from the inbox,
+/// as `POST /api/runbooks` previews them.
+pub fn previewed(db: &Connection, mut steps: Vec<Value>) -> rusqlite::Result<Vec<Value>> {
+    for step in &mut steps {
+        let Some(resource) = step["pull_request"].as_str() else {
+            continue;
+        };
+        if step["title"].is_null() {
+            let read = listing::pull_request_at(db, resource.trim_start_matches("github:"))?;
+            step["title"] = read.map_or(Value::Null, |read| read["title"].clone());
+        }
+    }
+    Ok(steps)
+}
+
 /// How many batches this machine holds, when it holds some and none has key `key`.
 pub fn unmatched(db: &Connection, key: &str) -> rusqlite::Result<Option<i64>> {
     db.query_row(

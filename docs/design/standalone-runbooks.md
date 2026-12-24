@@ -343,8 +343,14 @@ standalone runbook comes first, then editing.
    A move names its one step, as [the endpoints](#the-endpoints) say. The fold version is 4, after
    the holder's 3, so the first start after an upgrade rebuilds each runbook, with the moves and
    undos an older release folded as a whole order and as a done.
-5. Not built. The page's editor: New runbook and the empty page's form, Add step, the row's menu,
-   the step panel and the phone's sheet, Done, notes, gates and Close.
+5. Part A built: New runbook and the empty page's form, whose preview comes from
+   `POST /api/runbooks` with `"preview": true`, so one parser reads the list and the inbox titles
+   its pull requests. Each row's menu holds Move up, Move down, Move to… and Remove, inline under
+   the row as the batch page's entry menu is. Move to… is a native list of places, which a phone
+   opens as its own picker. New runbook sits beside the tabs, since the mockups draw no place for
+   it. A write that answers 504 makes the page read the runbooks again and say so, and it never
+   sends the write again by itself. Not built yet: Add step, Edit, Add after and Add a gate in the
+   menu, the step panel and the phone's sheet, Done, notes and Close.
 6. Not built. The keys and the key hint bar, as cockpit slice 8 says, with `Shift+J` and `Shift+K`.
 7. Not built. The agent's `runbook` tool, and Talk to the task that opened a runbook.
 

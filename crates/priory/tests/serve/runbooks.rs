@@ -885,3 +885,43 @@ fn two_new_runbooks_of_one_title_before_a_fold_each_get_a_key_of_their_own() {
     assert_eq!(served.ids("review").len(), 1);
     assert_eq!(served.ids("review-2").len(), 1);
 }
+
+#[test]
+fn a_preview_of_a_new_runbook_reads_its_list_with_the_inbox_titles_and_publishes_nothing() {
+    let served = Served::new("runbook-preview");
+    let db = rusqlite::Connection::open(served.setup.dir.join("priory.db")).unwrap();
+    db.execute_batch(
+        r#"INSERT INTO inbox (id, time, type, subject, data, links, outcome) VALUES
+          ('p1', '2026-11-17T10:10:00Z', 'github.pull_request.opened', 'owner/repo#4',
+           '{"repo":"owner/repo","pull_request":4,"head_sha":"abc1","title":"Split the invoice model"}', '[]', 'routed');"#,
+    )
+    .unwrap();
+    let preview = |lines: Value| {
+        served.post(
+            "/api/runbooks",
+            json!({ "title": "Review", "repo": "owner/repo", "lines": lines, "preview": true }),
+        )
+    };
+
+    let (status, read) = preview(json!(["#4", "owner/repo#5 Rename it", "$ make backfill"]));
+    let (refused, why) = preview(json!(["#4", "#4"]));
+    served.fold();
+
+    assert_eq!(status, 200, "{read}");
+    assert_eq!(
+        read,
+        json!({ "steps": [
+            { "kind": "pull_request", "pull_request": "github:owner/repo#4", "title": "Split the invoice model" },
+            { "kind": "pull_request", "pull_request": "github:owner/repo#5", "title": "Rename it" },
+            { "kind": "command", "title": "make backfill", "command": "make backfill" },
+        ] })
+    );
+    assert_eq!(
+        (refused, why),
+        (
+            422,
+            json!({ "error": "Line 2 names owner/repo#4 again, after line 1." })
+        )
+    );
+    assert_eq!(api(&served.address, "/api/runbooks")["runbooks"], json!([]));
+}
