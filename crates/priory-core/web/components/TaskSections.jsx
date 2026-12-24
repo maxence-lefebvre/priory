@@ -12,7 +12,7 @@ import { resultLinks } from "../cards.js";
 import { Checks } from "./Checks.jsx";
 import { Icon, Tile } from "./Icon.jsx";
 import { LinkCards } from "./LinkCards.jsx";
-import { CommentedPart, Resolved } from "./PlanComments.jsx";
+import { CommentedPart, GoneDrafts, Resolved } from "./PlanComments.jsx";
 import { Markdown } from "./Md.jsx";
 import { Linked, Time } from "./Text.jsx";
 
@@ -106,7 +106,7 @@ const Plan = memo(function Plan({ task, ask }) {
         {others.map((part) => (
           <PlanPart key={part.path || part.from} part={part} body={body} />
         ))}
-        {commented ? <Resolved comments={lostComments(task.plan_file, ask.revision)} /> : null}
+        {commented ? <><GoneDrafts ask={ask} paths={[first, ...others].map((part) => part.path ?? "")} /><Resolved comments={lostComments(task.plan_file, ask.revision)} /></> : null}
       </Section>
     );
   }

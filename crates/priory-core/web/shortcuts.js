@@ -17,8 +17,13 @@ export const rowsOf = (elements) => elements
   .filter((row) => (row.closest("tr") ?? row) === row)
   .map((row) => ({ href: row.getAttribute("href") || row.dataset.href, current: row.getAttribute("aria-current") === "true" }));
 
+/** The elements a key typed into is the element's own, never a shortcut. */
+export const FIELD = "input, textarea, select, [contenteditable]";
+/** Whether `event` is a key typed into a field. */
+export const inField = (event) => Boolean(event.target?.closest?.(FIELD));
+
 export function shortcut(event, { at, rows, onBody, go, add, find, help, keys, next = null, on = true, now = Date.now() }) {
-  if (event.target?.closest?.("input, textarea, select, [contenteditable]")) return;
+  if (inField(event)) return;
   // WCAG 2.1.4: the setting turns off every character key; Enter and Esc are not character keys.
   if (!on && event.key.length === 1) return;
   // A key that is no chord's letter ends the chord and acts as itself.

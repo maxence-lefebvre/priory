@@ -208,7 +208,10 @@ each of its eight colours included, reach 4.5:1 on their fill, and so does `--on
 `--tile-danger`, which is also the danger button; state icons, `--on-wait` and `--control-line`
 reach 3:1; the count reaches 3:1 on `--bg`, and 4.5:1 on `--bg`, `--bar` and `--raised` in
 Graphite and Slate, where it is also a word. In Slate, `--text-3` also reaches 4.5:1 on
-`--raised`. `corepack pnpm web:check` runs `crates/priory-core/web/contrast.js`, which checks
+`--raised`. `--text` reaches 4.5:1 on each line tint of a `diff` fence over `--raised`: `--tile-ok`
+at 16 %, `--tile-danger` at 14 % and `--tile-warn` at 16 %. On a risk callout's `--tile-warn` at
+12 %, `--text` reaches 4.5:1 and its `--warn-text` icon 3:1. `corepack pnpm web:check` runs
+`crates/priory-core/web/contrast.js`, which checks
 every pair in every theme and mode and fails when one drops below its minimum.
 
 ### The illuminated initial is dropped
@@ -767,12 +770,22 @@ answer bar and in the answer sheet says "The plan is cut at 64 KB. Read the rest
 answer.".
 
 While such an ask is open and its plan is read, the Plan section draws each part as **rendered
-blocks** that take comments, through [Markdown](#markdown). Each heading, paragraph, fence and
-top-level list item is a row whose first source line is its number. A table is one row, with a number
-in a first column of each of its rows. Each number is a button named by its lines, such as "Lines
-3-4", `--type-mono` in `--text-3`, at least `--control` tall on a coarse pointer. A first tap selects
-its lines, a tap outside the selection extends it to cover both, and a tap inside it clears it.
-Selected numbers turn `--emph` and their blocks `--raised`. "Source lines", a ghost toggle with
+blocks** that take comments, through [Markdown](#markdown), with no line numbers beside them. Each
+heading, paragraph, fence and top-level list item is a row, and a table is one row whose own rows
+each select alone. A tap or click on a block's own content selects its source lines, except on a
+link, a control or text being selected; a tap on its comment box or its comments selects nothing.
+A first tap selects its lines, a tap outside the selection extends it to cover both, and a tap
+inside it clears it. While the comment field holds words, a tap keeps its lines and its box and
+moves the focus to the field: only Cancel or sending ends it. A block shows `--raised` at 55 % under a hovering
+pointer and `--raised` when selected, with 4 px by 8 px of room around its text. On a coarse
+pointer each block and table row is at least `--control` tall. Each row also holds
+a button named by its lines, such as "Lines 3-4", that a keyboard reaches: it is visually hidden,
+spans its block so Tab scrolls the whole block into view, and draws as a 2 px `--action-text` ring
+on its block when focused. A table header row's button sits before the table, so a column header's
+name is its own text. Cancel, `Esc` in an empty field and a sent comment return the focus to the
+block's button without scrolling the page. Cancel keeps the words as a draft of those lines: the
+next pick of the same lines brings them back, a pick of other lines starts empty, and a cancelled
+draft holds no keys. "Source lines", a ghost toggle with
 `file-text` at the end of the note, shows the part as **numbered lines** instead, the same way, one
 number per line; a part that does not parse, or that is still parsing, shows only those. A
 selection made while the part parses keeps the numbered lines. Nothing of the source is hidden in a
@@ -787,7 +800,15 @@ than one place, even on its old lines, the selection clears, and a `.warnline` s
 chose changed in revision 3. Pick them again to send your comment." No composer opens until the
 person picks lines again. A field that had the focus takes it back with its caret once its section
 returns, or gives it to that note. Until then, and while the note has the focus, a character key
-presses no option and no other ask shortcut. A stored comment clears its draft only while the field
+presses no option and no other ask shortcut. While a comment on the ask's plan holds unsent words,
+in either view and wherever the focus is, no shortcut acts: the asks entry's `held(event)` hook,
+which `useShortcuts` asks before any shortcut, holds every key but Tab, and keys with Ctrl or Cmd
+reach the browser. A key typed into a field, or a character key while single-key shortcuts are off,
+asks the hook nothing, as no shortcut acts on it. A click on an option still answers. A held key says why: the comment box comes
+on screen, from another section or phone tab if need be, with a `.warnline` "Keys wait for this
+comment. Send it, or cancel it to use them." The words of a comment on a part that the new revision
+no longer has show under the plan's last part, after "Revision 3 no longer has
+.priory/plan-api.md, so your comment on it was not sent:", with a ghost Discard that frees the keys. A stored comment clears its draft only while the field
 still holds the text sent, and a draft goes once its ask closes. A comment
 and the composer sit under the row that holds their last line, so a blank line belongs to the row
 above it and a table row's comment sits under the table. There, a composer on `--surface` with a `--control-line` edge and
@@ -892,9 +913,49 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
 - `Markdown` in `components/Md.jsx` renders GitHub markdown as React elements: paragraphs,
   headings, quotes, bullet, numbered and check lists, nested lists, tables, rules, bold, italics,
   strikethrough, inline code, fenced code blocks, links and images. A newline inside a paragraph
-  breaks the line. Raw HTML and directives show as their source text, and a container directive
-  shows its source as code. A fence line's other words show as a `.info` line in mono over the
-  block. A link or image whose target is not `https:` shows as its source text.
+  breaks the line. Raw HTML and text and leaf directives show as their source text. A fence line's
+  other words show as a `.info` line in mono over the block. A link or image whose target is not
+  `https:` shows as its source text.
+- Four **named blocks** draw from container directives. A block draws only when its opening line is
+  exactly one of the forms below, with nothing else but trailing spaces, and its last line is a
+  fence of at least as many colons as it opened with. Any other container directive shows its
+  source as code: an unknown name, a block with no closing fence, a named block inside another, an
+  opening line in any other form, a block that holds an opening of as many colons or more, whose
+  fence could close either, and every block of a text with more than 100 of them.
+  - `:::callout{kind=note|risk|decision}`: a box on `--raised` with `--radius-md` and 12 px of
+    padding, and no rule down one side. A risk's box is `--tile-warn` at 12 % over `--raised`. A
+    title line in 600 `--type-small` holds the icon and the word, 8 px apart: `message-text`
+    "Note", `triangle-alert` "Risk" in `--warn-text`, or `check` "Decision".
+  - `:::details[label]`: a `details` row, closed, at least `--control-fine` tall (`--control` on a
+    coarse pointer), with a `chevron-right` in `--text-3` that turns 90 degrees when open, the label
+    in weight 600, and "3 more lines, 41 words" in `--text-3` at its end. The count says how much
+    the part holds, so a closed part hides nothing a person approves, even one long line. Its text
+    stays in the page. An empty label shows the block as source.
+  - `:::before` and `:::after`: a box each, as a callout without a rule, titled "Before" and
+    "After" in `--text-2`. A before followed by an after share a `.bapair` row: side by side in a
+    container 900 px or wider, stacked in a narrower one. In a plan ask each is a row of its own,
+    so they stack. The pair is a wrapper, never a `:has()` rule: a `:has()` on `.md` recalculated
+    the style of a 32,000-line fence for 30 s.
+- A **`diff` fence** marks each line by its first character, on a tint of the block's width: `+`
+  on `--tile-ok` at 16 %, `-` on `--tile-danger` at 14 % and `!` on `--tile-warn` at 16 %. Its
+  text stays `--text`, since `--ok-text` falls under 4.5:1 on any tint of `--raised` in light
+  mode. The mark stays, and a visually hidden "Added: ", "Removed: " or "Changed: " starts the
+  line, with `user-select: none` so a copied patch still applies. Its `diff` info line shows only
+  in strict text or with more words. A fence of more than 1,000 lines draws as plain code.
+- In a container 600 px or wider, a `diff` fence is **split**: old lines on the left and new lines
+  on the right, each side with its own line numbers in `--text-3`. Removed and added lines pair row
+  by row, with an empty cell where one side runs out. A context line and a `!` line show on both
+  sides. A `@@ -40,2 +40,3 @@` hunk header sets the numbers, which start at 1 without one; it and a
+  `---` and `+++` file header span the row. Until a hunk's counts are spent, `---` and `+++` lines
+  are a removed and an added line. A `\ No newline at end of file` note follows its line in the same
+  cell, with no number of its own, and keeps the pairing. Any other line that starts with `\`, such
+  as one first in the fence, after a header, or after a line that already has its note, is a row
+  of its own, so every line of the source shows in the split view and in its copy. A 1 px `--line` divides the sides, and a long line
+  wraps in its own column. The numbers and the right copy of a line on both sides are hidden from a
+  screen reader and from a copy, so a copy reads as a patch. The width is the panel's, so the
+  plan ask's 640 px drawer on a 1280 px window splits. Below 600 px, each side would hold fewer than
+  about 30 characters, so a narrower panel keeps the unified view, and so does a diff inside a
+  before and after pair that sits side by side.
 - A text over 1 KiB shows as plain text, with its line breaks and autolinks, while it parses off
   the page's thread. So does a text that does not parse in time, that throws or that is over 64 KiB
   ([agent-markdown.md](docs/design/agent-markdown.md#limits)).
@@ -910,7 +971,8 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   `chevron-right` that turns 90 degrees when open, the heading, and a count in `--text-3`, such
   as "4 criteria". A brief opens with Goal and Scope expanded and the rest collapsed.
 - Links show their host after the text. Images do not load; they show their alt text and host.
-- A quote has a 3 px `--line` rule on its left and its text in `--text-2`. Strikethrough is in
+- A quote sits in a 1 px `--line` box with `--radius-md` and 8 px by 12 px of padding, its text in
+  `--text-2`. No block has a rule down one side. Strikethrough is in
   `--text-2`. A rule is a 1 px `--line`.
 - A table sits in a `--line` box with `--radius-md`, in `--type-small`, and scrolls inside it,
   never the page. Headers are weight 600 in `--text-2` on `--raised`. A cell is at most 28ch wide.

@@ -341,6 +341,9 @@ test("an approving ask is locked until its task was read with the plan of its ow
   assert.equal(planUnread(ask, plan(4, 2)), false);
   assert.equal(planUnread({ ...ask, revision: 3 }, plan(4, 2)), true, "the kept body of a re-raised ask");
   assert.equal(planUnread({ ...ask, approves_plan: false }, null), false);
+  const folded = plan(4, 2);
+  folded.plan_file.files[0].text = ":::details[Why not an offset]\nRows move.\n:::";
+  assert.equal(planUnread(ask, folded), false, "a closed details part never holds the answer");
 });
 
 test("a plan lists each file it holds, else its result", () => {

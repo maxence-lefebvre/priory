@@ -5,14 +5,57 @@ import { holder, plain, sourceOf, subscribe, visible } from "../md.js";
 import { autolink } from "../links.js";
 import { useLinks } from "../hooks/useData.js";
 import { spanNodes } from "./Text.jsx";
+import { Icon } from "./Icon.jsx";
 
-// `number(row)`, when set, draws the first cell of each table row: a plan ask's line number. `strict`
+// `number(row)`, when set, gives a table row's `{ button, on }`: a plan ask's pick of that row's line. `strict`
 // is a plan ask, where a person approves what they see, so no part of the source may be hidden.
 const Source = createContext({ repo: null, source: "", number: null, strict: false });
 
 const InLink = createContext(false);
+const InBlock = createContext(false);
 const DEPTH = 32;
-const BLOCKS = new Set(["root", "blockquote", "listItem"]);
+const BLOCKS = new Set(["root", "blockquote", "listItem", "containerDirective"]);
+
+const CALLOUTS = { note: ["message-text", "Note"], risk: ["triangle-alert", "Risk"], decision: ["check", "Decision"] };
+const labelOf = (node) => (node.children[0]?.data?.directiveLabel ? node.children[0] : null);
+
+// The one opening line each block takes. The parser keeps the last of a repeated key and drops some
+// text, so its attributes cannot say what a person sees.
+const OPEN = {
+  callout: /^(:{3,})callout\{kind=(?:note|risk|decision)\}[ \t]*$/,
+  details: /^(:{3,})details\[.*\][ \t]*$/,
+  before: /^(:{3,})before[ \t]*$/,
+  after: /^(:{3,})after[ \t]*$/,
+};
+// The parser closes an open block at the end of its parent, so the last line must be a fence of at
+// least the opening's colons.
+const CLOSE = /^[ \t>]*(:{3,})[ \t]*$/;
+// An opening inside of at least the block's colons can take the block's fence as its own.
+const INNER = /^[ \t>]*(:{3,})[A-Za-z]/;
+
+/** Whether a container directive is a named block this view draws; any other shows its source. */
+function named(source, node) {
+  if (!node.position || !Object.hasOwn(OPEN, node.name) || Object.keys(node.attributes ?? {}).length > (node.name === "callout" ? 1 : 0)) return false;
+  const lines = sourceOf(source, node).split("\n");
+  const open = lines[0].match(OPEN[node.name]);
+  const close = lines.length > 1 && lines.at(-1).match(CLOSE);
+  if (!open || !close || close[1].length < open[1].length) return false;
+  if (lines.slice(1, -1).some((line) => (line.match(INNER)?.[1].length ?? 0) >= open[1].length)) return false;
+  const label = labelOf(node);
+  return node.name === "details" ? Boolean(label && plain(label).trim()) : !label;
+}
+
+// Past these, a text's blocks and a fence's lines draw as written: each costs the page's thread.
+const MOST = { blocks: 100, diff: 1000 };
+let counted = { source: null, many: false };
+const tooMany = (source) => {
+  if (counted.source !== source) counted = { source, many: (source.match(/^[ \t>]*:{3,}[A-Za-z]/gm) ?? []).length > MOST.blocks };
+  return counted.many;
+};
+const drawn = (source, node, inBlock) => node?.type === "containerDirective" && !inBlock && !tooMany(source) && named(source, node);
+
+const DIFF = { "+": ["add", "Added: "], "-": ["del", "Removed: "], "!": ["chg", "Changed: "] };
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 const httpsHost = (url) => {
   try {
@@ -24,9 +67,22 @@ const httpsHost = (url) => {
 };
 
 const Kids = memo(function Kids({ node, depth }) {
+  const { source } = useContext(Source);
+  const inBlock = useContext(InBlock);
   const block = BLOCKS.has(node.type);
-  // A child's place in the tree is its identity.
-  return (node.children ?? []).map((child, at) => <Node key={at} node={child} depth={depth + 1} block={block} />);
+  const children = node.children ?? [];
+  const out = [];
+  // A child's place in the tree is its identity. A before and the after that follows it share a row.
+  for (let at = 0; at < children.length; at += 1) {
+    const one = <Node key={at} node={children[at]} depth={depth + 1} block={block} />;
+    if (children[at].name !== "before" || children[at + 1]?.name !== "after" || !drawn(source, children[at], inBlock) || !drawn(source, children[at + 1], inBlock)) {
+      out.push(one);
+      continue;
+    }
+    out.push(<div key={at} className="bapair">{one}<Node node={children[at + 1]} depth={depth + 1} block={block} /></div>);
+    at += 1;
+  }
+  return out;
 });
 
 const Node = memo(function Node({ node, depth, block }) {
@@ -44,7 +100,11 @@ const Node = memo(function Node({ node, depth, block }) {
     case "thematicBreak": return <hr />;
     case "blockquote": return <blockquote>{kids}</blockquote>;
     case "list": return <List node={node} depth={depth} />;
-    case "code": return <>{node.lang ? <p className="info">{show([node.lang, node.meta].filter(Boolean).join(" "))}</p> : null}<pre><code>{show(node.value)}</code></pre></>;
+    // A diff fence's colours already say what it is, except where nothing of the source may hide.
+    case "code": {
+      const diff = node.lang === "diff" && node.value.split("\n", MOST.diff + 1).length <= MOST.diff;
+      return <>{node.lang && (strict || node.meta || !diff) ? <p className="info">{show([node.lang, node.meta].filter(Boolean).join(" "))}</p> : null}<pre className={diff ? "diff" : undefined} onCopy={diff ? copyDiff : undefined}><code>{diff ? <Diff text={show(node.value)} /> : show(node.value)}</code></pre></>;
+    }
     case "table": return <Table node={node} depth={depth} />;
     case "html": return block ? <p><Lines text={node.value} /></p> : <Lines text={node.value} />;
     case "text": return <Lines text={node.value} />;
@@ -64,9 +124,124 @@ const Node = memo(function Node({ node, depth, block }) {
       const host = strict ? null : httpsHost(node.url);
       return host ? <><span className="img">{node.alt}</span> <span className="host">{host}</span></> : <Lines text={sourceOf(source, node)} />;
     }
-    case "containerDirective": return <pre><code>{show(sourceOf(source, node))}</code></pre>;
+    case "containerDirective": return <Directive node={node} depth={depth} />;
     default: return block ? <p><Lines text={sourceOf(source, node)} /></p> : <Lines text={sourceOf(source, node)} />;
   }
+});
+
+// A named block inside another shows its source, so a closed part never folds a second one away.
+const Directive = memo(function Directive({ node, depth }) {
+  const { source, strict } = useContext(Source);
+  const inBlock = useContext(InBlock);
+  if (!drawn(source, node, inBlock)) return <pre><code>{(strict ? visible : String)(sourceOf(source, node))}</code></pre>;
+  const label = labelOf(node);
+  const body = <InBlock.Provider value><Kids node={label ? { ...node, children: node.children.slice(1) } : node} depth={depth} /></InBlock.Provider>;
+  if (node.name === "callout") {
+    const [icon, title] = CALLOUTS[node.attributes.kind];
+    return <aside className={`callout c-${node.attributes.kind}`}><p className="btitle"><Icon name={icon} size="s15" />{title}</p>{body}</aside>;
+  }
+  if (node.name === "details") {
+    // Words, and not only lines, so one long line still says how much it folds.
+    const inside = sourceOf(source, node).split("\n").slice(1, -1);
+    const words = inside.join("\n").match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
+    return (
+      <details className="mdetails">
+        <summary><Icon name="chevron-right" size="s15" /><span><Kids node={label} depth={depth + 1} /></span><span className="count">{`${plural(inside.length, "more line")}, ${plural(words, "word")}`}</span></summary>
+        <div className="dbody">{body}</div>
+      </details>
+    );
+  }
+  return <section className={`ba ${node.name}`}><p className="btitle">{node.name === "before" ? "Before" : "After"}</p>{body}</section>;
+});
+
+// Each marked line keeps its mark, and a hidden word says it, so the meaning never rests on colour.
+// A wide box shows the split view: old lines on the left and new lines on the right, each side
+// numbered. A run of removed and added lines pairs up row by row; a context line and a changed line
+// show on both sides. A hunk header restarts the numbers, and a hunk or file header spans the row.
+// CSS shows one view, so the other is out of the reading order.
+const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+function splitRows(lines) {
+  const rows = [];
+  let removed = [];
+  let added = [];
+  let old = 1;
+  let now = 1;
+  // The old and new lines the current hunk still holds: inside it, `---` and `+++` are lines.
+  let oldLeft = 0;
+  let newLeft = 0;
+  // The cells the latest line went to, which a "\ No newline at end of file" note follows.
+  let last = [];
+  const flush = () => {
+    for (let at = 0; at < Math.max(removed.length, added.length); at += 1) rows.push({ left: removed[at] ?? null, right: added[at] ?? null });
+    removed = [];
+    added = [];
+  };
+  lines.forEach((line, at) => {
+    // A note follows the line before it once; any other line that starts with \ is a row of its own.
+    if (line[0] === "\\" && last.length && !last[0].note) {
+      for (const side of last) side.note = line;
+      return;
+    }
+    const hunk = line.match(HUNK);
+    const inside = oldLeft > 0 || newLeft > 0;
+    const file = !inside && ((line.startsWith("--- ") && lines[at + 1]?.startsWith("+++ ")) || (line.startsWith("+++ ") && lines[at - 1]?.startsWith("--- ")));
+    if (hunk || file) {
+      flush();
+      rows.push({ head: line });
+      if (hunk) [old, oldLeft, now, newLeft] = [Number(hunk[1]), Number(hunk[2] ?? 1), Number(hunk[3]), Number(hunk[4] ?? 1)];
+      last = [];
+    } else if (line[0] === "-") {
+      last = [{ line, n: old++ }];
+      removed.push(last[0]);
+      oldLeft -= 1;
+    } else if (line[0] === "+") {
+      last = [{ line, n: now++ }];
+      added.push(last[0]);
+      newLeft -= 1;
+    } else {
+      flush();
+      const row = { left: { line, n: old++ }, right: { line, n: now++ }, copy: true };
+      rows.push(row);
+      last = [row.left, row.right];
+      oldLeft -= 1;
+      newLeft -= 1;
+    }
+  });
+  flush();
+  return rows;
+}
+
+const DiffLine = ({ line, note = null, className = "", end = "\n" }) => {
+  const mark = DIFF[line[0]];
+  return <span className={[mark?.[0], className].filter(Boolean).join(" ") || undefined}>{mark ? <span className="visually-hidden">{mark[1]}</span> : null}{line}{end}{note ? `${note}\n` : null}</span>;
+};
+
+// A split row whose old side is empty starts the copy with a line break of its own, as each cell is
+// a grid block. Selection.toString() serializes as the copy does, so the copy drops that break.
+const copyDiff = (event) => {
+  const text = getSelection()?.toString() ?? "";
+  if (!text.startsWith("\n")) return;
+  event.preventDefault();
+  event.clipboardData.setData("text/plain", text.slice(1));
+};
+
+const Num = ({ side }) => <span className="dn" aria-hidden="true">{side?.n ?? ""}</span>;
+
+const Diff = memo(function Diff({ text }) {
+  const lines = text.split("\n");
+  return (
+    <>
+      <span className="unified">{lines.map((line, at) => (DIFF[line[0]] ? <DiffLine key={at} line={line} end={at < lines.length - 1 ? "\n" : ""} /> : <Fragment key={at}>{line}{at < lines.length - 1 ? "\n" : ""}</Fragment>))}</span>
+      <span className="split">{splitRows(lines).map((row, at) => (row.head !== undefined
+        ? <span key={at} className="dhead">{row.head}{"\n"}</span>
+        : <Fragment key={at}>
+          <Num side={row.left} />
+          {row.left ? <DiffLine line={row.left.line} note={row.left.note} className="side" /> : <span className="side gap" />}
+          <Num side={row.right} />
+          {!row.right ? <span className="gap" /> : row.copy ? <span className={row.right.line[0] === "!" ? "chg dup" : "dup"} aria-hidden="true">{row.right.note ? `${row.right.line}\n${row.right.note}` : row.right.line}</span> : <DiffLine line={row.right.line} note={row.right.note} />}
+        </Fragment>))}</span>
+    </>
+  );
 });
 
 // Autolinking takes time that grows with the square of a text's length, so each piece stays short.
@@ -115,15 +290,20 @@ const Item = memo(function Item({ node, depth, checks }) {
 const Table = memo(function Table({ node, depth }) {
   const { number } = useContext(Source);
   const [head, ...body] = node.children;
-  const first = (row) => (number ? <td className="rn">{number(row)}</td> : null);
-  const cells = (row, Cell) => row.children.map((cell, at) => (
-    <Cell key={at} scope={Cell === "th" ? "col" : undefined} className={node.align?.[at] ? `al-${node.align[at]}` : undefined}><Kids node={cell} depth={depth + 2} /></Cell>
-  ));
+  // A header row's pick sits before the table, so a column header's name is its own text.
+  const top = number ? number(head) : null;
+  const line = (row, Cell) => {
+    const pick = Cell === "th" ? top : number ? number(row) : null;
+    const cells = row.children.map((cell, at) => (
+      <Cell key={at} scope={Cell === "th" ? "col" : undefined} className={node.align?.[at] ? `al-${node.align[at]}` : undefined}>{at || Cell === "th" ? null : pick?.button}<Kids node={cell} depth={depth + 2} /></Cell>
+    ));
+    return <tr className={pick?.on ? "on" : undefined} data-line={pick ? row.position.start.line : undefined}>{cells}</tr>;
+  };
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a wide table scrolls sideways, so a keyboard must reach it
-    <div className="tablebox" role="region" aria-label={`Table, ${head.children.length} columns`} tabIndex="0"><table>
-      <thead><tr>{first(head)}{cells(head, "th")}</tr></thead>
-      {body.length ? <tbody>{body.map((row, at) => <tr key={at}>{first(row)}{cells(row, "td")}</tr>)}</tbody> : null}
+    <div className="tablebox" role="region" aria-label={`Table, ${head.children.length} columns`} tabIndex="0">{top?.button}<table>
+      <thead>{line(head, "th")}</thead>
+      {body.length ? <tbody>{body.map((row, at) => <Fragment key={at}>{line(row, "td")}</Fragment>)}</tbody> : null}
     </table></div>
   );
 });
@@ -142,7 +322,7 @@ const Plain = ({ text, repo, strict = false }) => <Source.Provider value={{ repo
 
 /**
  * One block of a parsed text, as a row of a plan ask: a list item shows inside a list of its own,
- * numbered as in its list. `number(row)` draws the first cell of each row of a table.
+ * numbered as in its list. `number(row)` gives the pick of each row of a table.
  */
 export const Block = memo(function Block({ node, list = null, at = 0, source, repo = null, number = null }) {
   const one = list ? { ...list, start: (list.start ?? 1) + at, children: [node] } : null;
