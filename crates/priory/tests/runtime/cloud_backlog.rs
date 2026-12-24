@@ -72,7 +72,7 @@ fn a_backlog_that_withdraws_a_live_cloud_run_takes_no_push() {
 
     setup.start();
 
-    setup.until("tasks", |rows| rows[0][4] == "dropped");
+    setup.within(POLLED, "tasks", |rows| rows[0][4] == "dropped");
     std::thread::sleep(Duration::from_secs(2));
     let [_, reason] = held_as(&setup, "1");
     assert!(
@@ -100,7 +100,7 @@ fn a_cloud_push_is_taken_once_the_daemon_read_its_backlog() {
 
     setup.start();
 
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.within(POLLED, "asks", |rows| rows.len() == 1);
     assert_eq!(setup.cloud_prompts().len(), 1);
     assert_eq!(task_json(&setup, "1")["results"][0]["outcome"], "pushed");
 }
@@ -158,7 +158,7 @@ fn a_cloud_push_of_the_start_commit_is_no_work_yet() {
     setup.crash();
     setup.cloud_push(0);
     setup.start();
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.within(POLLED, "asks", |rows| rows.len() == 1);
     assert_eq!(task_json(&setup, "1")["results"][0]["outcome"], "pushed");
 }
 
@@ -245,7 +245,7 @@ fn stacked_on_unpushed(name: &str) -> Setup {
     );
     batch_add(&setup, &["ENG-40", "ENG-41"]);
     setup.start();
-    let go = setup.until("asks", |rows| rows.len() == 1);
+    let go = setup.within(POLLED, "asks", |rows| rows.len() == 1);
     person(&setup, "answer", &[&go[0][0], "go", "--revision", "1"]);
     let asks = setup.until("asks", |rows| rows.iter().any(|row| row[1] == "2"));
 
@@ -357,7 +357,7 @@ fn a_persons_own_class_is_kept_when_other_feedback_of_a_cloud_run_has_none() {
 
     setup.start();
 
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.within(POLLED, "asks", |rows| rows.len() == 1);
     let triage = &task_json(&setup, "1")["triage"];
     assert_eq!(triage.as_array().unwrap().len(), 1, "{triage}");
     assert_eq!(triage[0]["item"], "mine");
@@ -391,7 +391,7 @@ fn a_resume_after_an_uncertain_cloud_start_reads_the_feedback_again() {
 
     person(&setup, "resume", &["1"]);
 
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.within(POLLED, "asks", |rows| rows.len() == 1);
     let prompts = setup.cloud_prompts();
     assert_eq!(prompts.len(), 3, "{prompts:?}");
     assert_eq!(prompts[2].matches("Also the empty case.").count(), 1);
@@ -710,7 +710,7 @@ fn a_cloud_push_reaches_its_ask_without_the_pre_review_and_the_ask_says_so() {
 
     setup.start();
 
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.within(POLLED, "asks", |rows| rows.len() == 1);
     let task = task_json(&setup, "1");
     assert_eq!(task["results"][0]["outcome"], "pushed", "{task}");
     assert!(
@@ -743,7 +743,7 @@ fn a_network_error_past_the_deadline_never_loses_a_push() {
 
     setup.release("git-no-commit");
 
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.within(POLLED, "asks", |rows| rows.len() == 1);
     assert_eq!(task_json(&setup, "1")["results"][0]["outcome"], "pushed");
 }
 
@@ -756,7 +756,9 @@ fn a_network_error_that_outlasts_the_grace_ends_the_run_with_its_reason() {
 
     setup.start();
 
-    setup.until("runs", |rows| rows.first().is_some_and(|row| row[7] != "-"));
+    setup.within(POLLED, "runs", |rows| {
+        rows.first().is_some_and(|row| row[7] != "-")
+    });
     let task = task_json(&setup, "1");
     assert_eq!(task["results"][0]["outcome"], "failed", "{task}");
     let summary = task["results"][0]["summary"].as_str().unwrap();
@@ -804,7 +806,7 @@ fn a_push_that_moves_between_two_polls_is_taken_where_it_settles() {
         assert!(git(&work).args(args).status().unwrap().success());
     }
 
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.within(POLLED, "asks", |rows| rows.len() == 1);
 
     let task = task_json(&setup, "1");
     assert_eq!(
