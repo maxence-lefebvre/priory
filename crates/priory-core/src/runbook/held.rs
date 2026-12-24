@@ -10,8 +10,12 @@ const CLOSED_DAYS: f64 = 7.0;
 
 /// The runner that holds a runbook first opened from runner `recorded`, given the runner files
 /// `runners`: `recorded` while its file is there, else the next by name after it, else the first
-/// by name. Without runner files, `me` holds every runbook.
+/// by name. Under two runner files, `me` holds every runbook.
 pub fn holder<'a>(recorded: Option<&str>, runners: &'a BTreeSet<String>, me: &'a str) -> &'a str {
+    // Under two runner files, a machine goes by its hostname, which no file needs to match.
+    if runners.len() < 2 {
+        return me;
+    }
     if let Some(kept) = recorded.and_then(|runner| runners.get(runner)) {
         return kept;
     }
@@ -89,6 +93,8 @@ mod tests {
         assert_eq!(holder(Some("c"), &names(&["a", "b"]), "a"), "a");
         assert_eq!(holder(None, &all, "c"), "a");
         assert_eq!(holder(Some("b"), &BTreeSet::new(), "solo"), "solo");
+        assert_eq!(holder(Some("b"), &names(&["b"]), "host"), "host");
+        assert_eq!(holder(None, &names(&["b"]), "host"), "host");
     }
 
     /// A folder removed when the test ends.
@@ -274,6 +280,18 @@ mod tests {
         fold_one(a, &factory, "priory.runbook.closed", None, json!({}));
 
         assert_eq!(posted(a, "a", &["a"]), ["github:o/n#1"]);
+    }
+
+    #[test]
+    fn a_factory_of_one_runner_file_posts_by_its_hostname_and_holds_every_runbook() {
+        let (factory, _dir) = factory(&["b", "c"]);
+        let db = &mut crate::state::memory();
+        opened(db, &factory);
+
+        assert_eq!(
+            posted(db, "host", &["other"]),
+            ["github:o/n#1", "github:o/n#2"]
+        );
     }
 
     #[test]

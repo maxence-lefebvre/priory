@@ -104,7 +104,8 @@ pub(super) struct Step {
     pub pull_request: Option<String>,
 }
 
-/// Whether `resource` names a pull request: `github:`, `owner/name`, `#` and its number.
+/// Whether `resource` names a pull request: `github:`, `owner/name`, `#` and its number. Neither
+/// part may be `.` or `..`, which would leave `repos/` in the intake's GitHub paths.
 pub fn pull_request_key(resource: &str) -> bool {
     let Some((repo, number)) = resource
         .strip_prefix("github:")
@@ -114,6 +115,8 @@ pub fn pull_request_key(resource: &str) -> bool {
     };
     let name = |part: &str| {
         !part.is_empty()
+            && part != "."
+            && part != ".."
             && part.len() <= 100
             && part
                 .bytes()
@@ -920,6 +923,9 @@ mod tests {
             json!("acme/shop#301"),
             json!("github:acme#3"),
             json!("github:a/b#03"),
+            json!("github:../..#9"),
+            json!("github:./b#9"),
+            json!("github:a/..#9"),
         ] {
             assert!(
                 step(json!({ "kind": "pull_request", "title": "Review", "pull_request": pull }))

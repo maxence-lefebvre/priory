@@ -114,6 +114,7 @@ fn tables(db: &Connection) -> Vec<String> {
         "SELECT json_array(batch, id, pull_request) FROM runbook_pull_requests ORDER BY batch, id",
         "SELECT json_array(key, title, issue, task, by, opened, closed, closed_by, reason)
          FROM runbooks ORDER BY key",
+        "SELECT json_array(key, runner) FROM runbook_holders ORDER BY key",
         "SELECT json_array(id, outcome) FROM inbox WHERE type LIKE 'priory.runbook.%' ORDER BY seq",
     ]
     .iter()
@@ -778,7 +779,8 @@ fn any_log_an_older_build_folded_in_part_rebuilds_to_the_current_build_s_runbook
         db.execute_batch(
             "DELETE FROM inbox; DELETE FROM runbooks; DELETE FROM runbook_steps;
              DELETE FROM runbook_gates; DELETE FROM runbook_notes; DELETE FROM runbook_orders;
-             DELETE FROM runbook_pull_requests; UPDATE runbook_backfill SET until = 0, fold = 0;",
+             DELETE FROM runbook_pull_requests; DELETE FROM runbook_holders;
+             UPDATE runbook_backfill SET until = 0, fold = 0;",
         )
         .unwrap();
     };
@@ -862,4 +864,40 @@ fn a_pull_request_step_a_fold_1_release_edited_into_a_command_names_no_pull_requ
     fold::replay(&mut rolled, &folder.factory).unwrap();
 
     assert_eq!(tables(&rolled), tables(&current));
+}
+
+#[test]
+fn a_step_an_older_build_noted_with_a_dot_repository_is_refused_and_the_next_still_applies() {
+    let folder = Folder::new();
+    let standalone = |kind: &str, mut data: Value| {
+        data["runbook"] = json!("runbook:review");
+        data["by"] = json!("ana");
+        data["runner"] = json!("b");
+        Message::new(kind, data).subject("runbook:review")
+    };
+    let pull = |resource: &str| json!({ "kind": "pull_request", "pull_request": resource });
+    let log = [
+        standalone("priory.runbook.opened", json!({ "title": "Review" })),
+        standalone("priory.runbook.step", pull("github:../..#9")),
+        standalone("priory.runbook.step", pull("github:o/n#1")),
+    ];
+    let mut db = runner(&folder, &log);
+    assert_eq!(outcomes(&db), ["noted", "refused", "noted"]);
+
+    db.execute_batch(
+        "UPDATE inbox SET outcome = 'noted' WHERE type LIKE 'priory.runbook.%';
+         UPDATE runbook_backfill SET fold = 2;",
+    )
+    .unwrap();
+    fold::replay(&mut db, &folder.factory).unwrap();
+
+    assert_eq!(outcomes(&db), ["noted", "refused", "noted"]);
+    let pulls: Vec<String> = db
+        .prepare("SELECT pull_request FROM runbook_pull_requests")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(pulls, ["github:o/n#1"]);
 }
