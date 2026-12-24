@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parse } from "./md.js";
-import { ASK_VIEWS, answerComments, lostComments, answeredBy, askGroups, commentsNote, lineAnchor, partComments, pickLine, pickSource, pickSpan, planBlocks, rowOf, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeLock, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX } from "./asks.js";
+import { ASK_VIEWS, answerComments, lostComments, answeredBy, askGroups, commentsNote, lineAnchor, ownAskId, partComments, pickLine, pickSource, pickSpan, planBlocks, rowOf, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeLock, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX } from "./asks.js";
 
 const now = Date.parse("2026-11-20T12:00:00Z");
 const ask = (id, fields) => ({ id, state: "open", snoozed_until: null, ...fields });
@@ -548,4 +548,10 @@ test("the next card and a task row draw an open ask's options only for 1 to 4 op
   assert.equal(cardOptions(ask(1, { state: "answered", options: options(2) })), false, "an answered ask has nothing to answer");
   assert.equal(cardOptions({ id: 1, options: options(2) }), true, "a desk ask with no state is open");
   assert.equal(cardOptions(null), false);
+});
+
+test("an ask's own number is its id here, and the number after the runner for another runner's", () => {
+  assert.equal(ownAskId({ id: 4 }), 4);
+  assert.equal(ownAskId({ id: "laptop:4", runner: "laptop", submissions: [] }), 4);
+  assert.equal(ownAskId({ id: "lap:top:12", runner: "lap:top", submissions: [] }), 12);
 });
