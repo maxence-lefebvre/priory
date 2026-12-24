@@ -792,11 +792,31 @@ fn claim_pull_request(tx: &Transaction, message: &Message) -> rusqlite::Result<(
 /// checks gate, no `plan` approval open and no result a gate holds, since a human step or a gate
 /// has no agent turn to wake.
 pub(crate) fn wakes(tx: &Transaction, task: i64, factory: &Factory) -> rusqlite::Result<bool> {
+    wakes_where(tx, task, factory, "daemon")
+}
+
+/// Whether `task` sleeps where an event can wake it, as `wakes` says, but for its daemon's checks
+/// gates, which a red head of another of its pull requests withdraws.
+pub(crate) fn wakes_past_gates(
+    tx: &Transaction,
+    task: i64,
+    factory: &Factory,
+) -> rusqlite::Result<bool> {
+    wakes_where(tx, task, factory, "daemon AND kind != 'checks'")
+}
+
+/// `wakes`, where an open wait that matches `daemon` holds the task asleep.
+fn wakes_where(
+    tx: &Transaction,
+    task: i64,
+    factory: &Factory,
+    daemon: &str,
+) -> rusqlite::Result<bool> {
     let asleep_at: Option<(String, String)> = tx
         .query_row(
             &format!(
                 "SELECT workflow, step FROM tasks WHERE id = ?1 AND state = 'asleep'
-                 AND NOT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND fired IS NULL AND withdrawn IS NULL AND daemon)
+                 AND NOT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND fired IS NULL AND withdrawn IS NULL AND {daemon})
                  AND NOT EXISTS (SELECT 1 FROM asks WHERE task = ?1 AND kind = 'step'
                    AND answer IS NULL AND withdrawn IS NULL)
                  AND NOT EXISTS ({})",
