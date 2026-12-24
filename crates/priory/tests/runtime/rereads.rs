@@ -169,7 +169,7 @@ fn a_stacked_merge_the_reread_recorded_restacks_once_onto_the_base_the_stack_hol
     let outbox = setup.within(120, "outbox", |rows| restacks(rows).len() == 1);
     let restack = restacks(&outbox);
     assert!(
-        restack[0].starts_with("#7 merged; rebase #8 onto main"),
+        unmarked(&restack[0]).starts_with("#7 merged; rebase #8 onto main"),
         "{restack:?}"
     );
     assert_eq!(closes(&setup).0, 1);

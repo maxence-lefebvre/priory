@@ -51,7 +51,7 @@ fn a_comment_on_a_done_tasks_own_issue_or_thread_reopens_it() {
         setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
         let typed = setup.typed();
         assert!(
-            typed[1].starts_with(&format!(
+            unmarked(&typed[1]).starts_with(&format!(
                 "Feedback reopened this done task as generation 2: {line}\n"
             )),
             "{name}: {typed:?}"

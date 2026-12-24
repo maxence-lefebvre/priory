@@ -83,7 +83,7 @@ fn reopens_with_each_kind(state: &str, merged: bool) {
 
         setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
         let typed = setup.typed();
-        let lines: Vec<_> = typed[1].lines().collect();
+        let lines: Vec<_> = unmarked(&typed[1]).lines().collect();
         assert_eq!(
             lines[..2],
             [

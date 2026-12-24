@@ -53,7 +53,7 @@ fn a_comment_on_a_subscribed_pull_request_reopens_the_done_task() {
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let typed = setup.typed();
     assert!(
-        typed[1].starts_with(
+        unmarked(&typed[1]).starts_with(
             "Feedback reopened this done task as generation 2: ana commented on github:owner/repo#7: One more thing. u"
         ),
         "{typed:?}"

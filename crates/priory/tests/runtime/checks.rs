@@ -660,7 +660,7 @@ fn a_red_check_a_later_run_of_it_superseded_wakes_no_agent_and_a_later_real_one_
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with(&format!(
+        unmarked(&typed[2]).starts_with(&format!(
             "wait 2 fired: check lint at {ABC} concluded failure\n"
         )),
         "{typed:?}"
@@ -697,7 +697,7 @@ fn a_red_check_of_one_workflow_fires_though_another_workflow_has_a_later_green_j
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with(&format!(
+        unmarked(&typed[2]).starts_with(&format!(
             "wait 2 fired: check gate at {ABC} concluded failure\n"
         )),
         "{typed:?}"
@@ -715,7 +715,7 @@ fn a_red_check_stored_without_an_origin_fires_though_a_later_check_of_its_name_h
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with(&format!(
+        unmarked(&typed[2]).starts_with(&format!(
             "wait 2 fired: check gate at {ABC} concluded failure\n"
         )),
         "{typed:?}"

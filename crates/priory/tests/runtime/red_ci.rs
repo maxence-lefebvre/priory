@@ -97,7 +97,10 @@ fn a_red_rerun_after_a_green_gate_reopens_the_done_task() {
 
     setup.until("runs", |rows| rows.len() == 2 && rows[1][7] != "-");
     let typed = setup.typed();
-    assert!(typed.last().unwrap().starts_with(REOPENED), "{typed:?}");
+    assert!(
+        unmarked(typed.last().unwrap()).starts_with(REOPENED),
+        "{typed:?}"
+    );
 }
 
 #[test]
@@ -371,7 +374,7 @@ fn a_red_check_reopens_the_task_that_made_the_pull_request_not_one_that_waits_on
     setup.until("runs", |rows| rows.len() == 3 && rows[2][7] != "-");
     let runs = setup.rows("runs");
     assert_eq!(runs[2][1], "1", "{runs:?}");
-    assert!(setup.typed().last().unwrap().starts_with(REOPENED));
+    assert!(unmarked(setup.typed().last().unwrap()).starts_with(REOPENED));
     let tasks = setup.rows("tasks");
     assert_eq!(tasks[1][4], "asleep", "{tasks:?}");
 }

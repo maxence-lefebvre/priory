@@ -204,7 +204,10 @@ fn a_restarted_daemon_reattaches_to_its_run_and_types_nothing_twice() {
     assert_eq!(setup.rows("runs"), runs);
     let typed = setup.typed();
     assert!(typed[1].starts_with("Your last turn ended"), "{typed:?}");
-    assert!(typed[2].starts_with("github.issues.labeled"), "{typed:?}");
+    assert!(
+        unmarked(&typed[2]).starts_with("github.issues.labeled"),
+        "{typed:?}"
+    );
     assert_eq!(
         typed
             .iter()

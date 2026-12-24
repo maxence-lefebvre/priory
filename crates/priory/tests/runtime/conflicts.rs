@@ -19,12 +19,12 @@ const WOKEN: &str = "wait 2 fired: github:owner/repo#7 at abc0000 conflicts with
     merge, and without one merge main in, with no force push. Resolve the conflicts, run the \
     checks they touch, push, and send your result again with the new commit.";
 
-/// The outbox texts that start with `line`.
+/// The outbox texts that start with `line`, past any outside line.
 fn woke_with(setup: &Setup, line: &str) -> Vec<String> {
     setup
         .rows("outbox")
         .into_iter()
-        .map(|row| row[4].clone())
+        .map(|row| unmarked(&row[4]).to_owned())
         .filter(|text| text.starts_with(line))
         .collect()
 }

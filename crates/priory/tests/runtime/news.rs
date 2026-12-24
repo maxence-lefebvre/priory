@@ -221,7 +221,7 @@ fn a_cancel_wakes_a_task_asleep_at_its_checks_gate() {
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with(
+        unmarked(&typed[2]).starts_with(
             "wait 2 fired: Ana moved ENG-7 to Duplicate (canceled), as a duplicate of ENG-9."
         ),
         "{typed:?}"

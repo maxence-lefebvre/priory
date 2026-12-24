@@ -104,7 +104,7 @@ fn a_review_a_comment_or_a_close_wakes_a_task_waiting_on_it() {
 
         setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
         let typed = setup.typed();
-        assert!(typed[1].starts_with(line), "{kind}: {typed:?}");
+        assert!(unmarked(&typed[1]).starts_with(line), "{kind}: {typed:?}");
         assert_eq!(setup.rows("tasks")[0][4], "running");
     }
 }
@@ -149,7 +149,7 @@ fn a_review_that_asks_for_changes_wakes_its_wait_with_the_first_line_of_its_body
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let typed = setup.typed();
     assert!(
-        typed[1].starts_with(
+        unmarked(&typed[1]).starts_with(
             "wait 1 fired: ana reviewed github:owner/repo#7: changes_requested: Split the parser. u\n"
         ),
         "{typed:?}"
