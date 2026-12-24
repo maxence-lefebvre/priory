@@ -1,7 +1,9 @@
 // A plan part that takes a person's comments, on an open ask that approves it: rendered, with a
 // number on each block, or as its numbered source lines.
 import { memo, useState } from "react";
-import { lineAnchor, partComments, pickSource, pickSpan, planBlocks, planLines, planName, rowOf, writeComment } from "../asks.js";
+import { lineAnchor, moveSelection, partComments, pickSource, pickSpan, planBlocks, planLines, planName, rowOf, writeComment } from "../asks.js";
+import { useStore } from "../hooks/useData.js";
+import { NO_DRAFT, draftKey, keepDraft, planDrafts } from "../plandrafts.js";
 import { post } from "../session.js";
 import { ago } from "../times.js";
 import { Icon } from "./Icon.jsx";
@@ -91,13 +93,15 @@ const Rendered = ({ part, parsed, repo, under, low, high, onPick, remarks, compo
  * lines. A part that does not parse, or while it parses, shows its lines.
  */
 export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo = null }) {
-  const [selected, setSelected] = useState(null);
-  const [draft, setDraft] = useState("");
+  const key = draftKey(ask, part);
+  const kept = useStore(planDrafts).get(key) ?? NO_DRAFT;
+  const { text: draft, raw } = kept;
+  // Lines picked on an earlier revision follow their quote, so a comment never lands on other lines.
+  const selected = kept.selected && kept.revision !== ask.revision ? moveSelection(part, { ...kept.selected, quote: kept.quote }) : kept.selected;
+  const moved = Boolean(kept.selected) && !selected && draft.trim() !== "";
   const [note, setNote] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [raw, setRaw] = useState(false);
-  // A new revision keeps the blocks drawn until its tree is ready, so a comment box being typed in stays.
-  const parsed = useParsed(part.text, true);
+  const parsed = useParsed(part.text);
   const { under, resolved } = partComments(plan, part, ask.revision);
   const low = selected ? Math.min(selected.from, selected.to) : null;
   const high = selected ? Math.max(selected.from, selected.to) : null;
@@ -106,10 +110,11 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo
     const why = await writeComment(post, ask, write, ago).catch((error) => `Could not send: ${error.message}.`);
     setBusy(false);
     setNote(why);
-    if (!why && write.anchor) {
-      setSelected(null);
-      setDraft("");
-    }
+    if (!why && write.anchor) keepDraft(key, { text: "", selected: null, quote: null });
+  };
+  const pick = (next, view = raw) => {
+    keepDraft(key, { selected: next, quote: next && lineAnchor(part, next.from, next.to).quote, revision: ask.revision, raw: view });
+    setNote(null);
   };
   const submit = (event) => {
     event.preventDefault();
@@ -118,25 +123,22 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo
   const composer = (
     <form className="cform" onSubmit={submit}>
       <label htmlFor={`comment-${part.from}`}>{`Comment on ${range(low, high)}`}</label>
-      <textarea id={`comment-${part.from}`} rows="2" value={draft} onChange={(event) => setDraft(event.target.value)} />
-      <span className="cacts"><button type="button" className="ghost" onClick={() => setSelected(null)}>Cancel</button><button type="submit" className="btn primary" aria-disabled={busy || !draft.trim() ? "true" : "false"}>Comment</button></span>
+      <textarea id={`comment-${part.from}`} rows="2" value={draft} onChange={(event) => keepDraft(key, { text: event.target.value })} />
+      <span className="cacts"><button type="button" className="ghost" onClick={() => pick(null)}>Cancel</button><button type="submit" className="btn primary" aria-disabled={busy || !draft.trim() ? "true" : "false"}>Comment</button></span>
     </form>
   );
   const remarks = (comments) => comments.map((comment) => <Remark key={comment.id} comment={comment} busy={busy} onRemove={(remove) => send({ remove })} />);
-  const pick = (next) => {
-    setSelected(next);
-    setNote(null);
-  };
   const lines = raw || !parsed;
   const shared = { part, under, low, high, remarks, composer };
   return (
     <>
       <p className="note pnote"><span>{`Tap a ${lines ? "line " : ""}number to comment on it, and another to take in a range. Comments go with your answer to revision ${ask.revision}.`}</span>
-        {parsed ? <button type="button" className="ghost" aria-pressed={raw ? "true" : "false"} onClick={() => setRaw(!raw)}><Icon name="file-text" size="s15" />Source lines</button> : null}</p>
+        {parsed ? <button type="button" className="ghost" aria-pressed={raw ? "true" : "false"} onClick={() => keepDraft(key, { raw: !raw })}><Icon name="file-text" size="s15" />Source lines</button> : null}</p>
       {lines
         // A selection made while the plan parses keeps the source lines, so the tree landing never takes the comment box away.
-        ? <RawLines {...shared} onPick={(line) => { const next = pickSource({ selected, raw }, line, !parsed); setRaw(next.raw); pick(next.selected); }} />
+        ? <RawLines {...shared} onPick={(line) => { const next = pickSource({ selected, raw }, line, !parsed); pick(next.selected, next.raw); }} />
         : <Rendered {...shared} parsed={parsed} repo={repo} onPick={(first, last) => pick(pickSpan(selected, first, last))} />}
+      {moved ? <p className="warnline" role="status">{`The lines you chose changed in revision ${ask.revision}. Pick them again to send your comment.`}</p> : null}
       {note ? <p className="warnline" role="status">{note}</p> : null}
       <Resolved comments={resolved} />
       {part.truncated ? <p className="note"><Icon name="file-text" size="s15" /><span>{`Showing the first 64 KB. Read the rest at ${part.path || part.from}.`}</span></p> : null}

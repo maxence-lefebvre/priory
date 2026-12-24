@@ -781,9 +781,10 @@ shows its full address; a fence wraps its lines; and a character that shows noth
 text, such as a zero-width space, a variation selector, a Hangul filler, a blank Braille cell or a
 bidirectional control, shows as its code point, such as `<U+200B>`, in the blocks and in the
 numbered lines. An emoji keeps its presentation selector and the joiners between its parts. A new
-revision that parses off the page's thread keeps the old blocks until its own are ready. A new
-revision still drops a comment not yet sent: the ask's revision and the task's plan arrive in two
-reads, and the plan section closes between them. A comment
+revision keeps a comment not yet sent, by ask and part, while its plan is read: its text stays, and
+its selection moves to the lines that now hold its quote. When the quote is gone or now repeats, the
+selection clears, and a `.warnline` says "The lines you chose changed in revision 3. Pick them again
+to send your comment." No composer opens until the person picks lines again. A comment
 and the composer sit under the row that holds their last line, so a blank line belongs to the row
 above it and a table row's comment sits under the table. There, a composer on `--surface` with a `--control-line` edge and
 `--radius-card` holds "Comment on lines 14-15", a 16 px text field, a ghost Cancel and a primary

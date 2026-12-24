@@ -15,6 +15,7 @@ Object.assign(globalThis, {
 const { client, keyOf } = await import("../queries.js");
 const { AskDrawer, AskPage, AsksList, AsksPage, answered, answers, asksKey, listedOpen } = await import("./Asks.jsx");
 const { Place } = await import("./place.js");
+const { keepDraft, planDrafts } = await import("../plandrafts.js");
 
 const LINKS = [{ pattern: String.raw`\b([A-Z]{2,5}-\d+)\b`, url: "https://linear.app/acme/issue/$1" }];
 const ask = (id, more = {}) => ({
@@ -186,6 +187,55 @@ test("each block, item and table row of a plan has a number named by its lines, 
   const held = blocks.map((block) => [...block.matchAll(/<span class="typed">(c\d)<\/span>/g)].map(([, body]) => body));
   assert.deepEqual(held, [[], ["c1"], ["c3"], ["c2"], []], "an item's line, a carried comment that moved to its quote, a table row's comment under the table");
   assert.match(html, /From revision 1, line 4\. /, "a carried comment names the lines it was written on");
+});
+
+// A comment typed on line 3 of revision 2, as the composer keeps it, then the reads of revision 3.
+const TYPED = "Why a bump?";
+const typedOn = (t, id, path) => {
+  const key = `${id}\n${path}`;
+  keepDraft(key, { selected: { from: 3, to: 3 }, quote: "- a bump", revision: 2, text: TYPED });
+  t.after(() => planDrafts.set(new Map()));
+};
+const planOf = (ask, revision, path, text) => ({ ask, revision, step: "plan", run: 8, files: [{ path, text, truncated: false }], comments: [] });
+const composer = /<label for="comment-.priory\/plan.md">Comment on line (\d+)<\/label><textarea id="comment-.priory\/plan.md" rows="2">([^<]*)<\/textarea>/;
+const MOVED = "# Plan\n\n- a cache\n- a bump";
+
+test("a plan comment being typed waits out a new revision read in either order, and moves to its quote", (t) => {
+  const path = "/w/3/.priory/plan.md";
+  typedOn(t, 3, path);
+  const here = (revision) => [{ ...ASKS[0], approves_plan: true, revision }, ...ASKS.slice(1)];
+  const at = (revision, plan) => draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, asks: here(revision), task: { ...TASK, plan_file: plan } });
+  const before = planOf(3, 2, path, "# Plan\n- a table\n- a bump");
+  const after = planOf(3, 3, path, MOVED);
+  for (const [first, name] of [[at(3, before), "the ask first"], [at(2, after), "the plan first"]]) {
+    assert.doesNotMatch(first, /class="pblocks"|class="cform"/, `${name}: the plan waits for its revision`);
+    const html = at(3, after);
+    assert.deepEqual(html.match(composer)?.slice(1), ["4", TYPED], `${name}: the text stays, on the line that now holds its quote`);
+    assert.match(html, /aria-pressed="true" aria-label="Line 4">4<\/button><div class="md"><ul><li>a bump<\/li>/);
+  }
+});
+
+test("a plan comment being typed on another runner's ask waits for its plan, or moves with one read", (t) => {
+  const path = "/w/5/.priory/plan.md";
+  typedOn(t, "laptop:4", path);
+  const at = (plan) => {
+    const remote = ask("laptop:4", { task: 5, key: "linear:ENG-263", runner: "laptop", submissions: [], approves_plan: true, revision: 3, plan_file: plan });
+    return draw(t, AskPage, { size: "compact", ask: "laptop:4", asks: [remote], props: { id: "laptop:4" } });
+  };
+  assert.doesNotMatch(at(planOf(4, 2, path, "# Plan\n- a table\n- a bump")), /class="cform"/, "a plan that lags its revision waits");
+  assert.deepEqual(at(planOf(4, 3, path, MOVED)).match(composer)?.slice(1), ["4", TYPED], "the revision and its plan in one read");
+});
+
+test("a plan comment whose quote is gone or now repeats keeps its text, opens no composer and says its lines changed", (t) => {
+  const path = "/w/3/.priory/plan.md";
+  typedOn(t, 3, path);
+  const asks = [{ ...ASKS[0], approves_plan: true, revision: 3 }, ...ASKS.slice(1)];
+  for (const text of ["# Plan\n- a table\n- a ramp", "# Plan\n- a bump\n- a table\n- a bump"]) {
+    const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, asks, task: { ...TASK, plan_file: planOf(3, 3, path, text) } });
+    assert.doesNotMatch(html, /class="cform"|aria-pressed="true" aria-label="Line/, text);
+    assert.match(html, /<p class="warnline" role="status">The lines you chose changed in revision 3\. Pick them again to send your comment\.<\/p>/, text);
+    assert.equal(planDrafts.get().get(`3\n${path}`).text, TYPED);
+  }
 });
 
 test("another runner's plan ask takes comments on its blocks, and its plan hides nothing", (t) => {
