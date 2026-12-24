@@ -1662,6 +1662,7 @@ newest list for 7 days after its `time` ([watches.md](../intake/watches.md)). Su
 | `watches[].resource` | string | `github:<owner/name>#<number>`, `github:<owner/name>@<branch>`, `linear:<issue>` or `slack:<channel>:<thread ts>` |
 | `watches[].since` | string | The time the intake reads it from, RFC 3339 |
 | `watches[].rank` | integer | Which the intake reads first when a source limits its reads: 0 for an open wait or hold, 1 for an active task, 2 for a task that ended, 3 for a pull request a task owned that closed in the last 7 days, whose reviews and comments the intake still reads |
+| `watches[].runbook` | boolean, optional | True for a `pull_request` step of a runbook the runner holds; absent on any other watch. A failed read of a repository that only such watches name stays out of the GitHub source's health, and the intake reads such a pull request by number once when it is not open ([github-polling.md](../intake/github-polling.md#runbook-pull-requests)) |
 
 ```json
 {
@@ -2581,6 +2582,9 @@ applied in part apply in full on the next upgrade, in their place in the log. A 
 schema 223 refuses a `pull_request` step, as a step write or among an `opened`'s steps. A release
 with that schema has a higher fold version, so its first start rebuilds each runbook with a
 message in the inbox.
+A release before schema 224 opens a runbook without recording the runner of its first `opened`,
+which names its holder. A release with that schema has fold version 3, so its first start rebuilds
+each runbook and records it.
 
 A stack step is never stored. Its id is its bottom entry's id, such as `e1`, so a gate or an order
 can name it. Every message carries these fields, with exactly one of `batch` and `runbook`:
@@ -2704,7 +2708,7 @@ changes the title. Both ignore `steps`, and on a key that does not exist it is `
 | `steps` | array, optional | At most 500 first steps in order, each with the `kind`, `title`, `environment`, `command` and `pull_request` of a [step](#prioryrunbookstep) add |
 | `runbook` | string | The runbook's key |
 | `by` | string | The person who opened it |
-| `runner` | string or null | The runner that published it; null from a view-only machine or in a factory of one runner |
+| `runner` | string or null | The runner that published it; null from a view-only machine or in a factory of one runner. The first `opened` of a key names the runbook's holder (see [watches.md](../intake/watches.md#what-it-watches)) |
 
 ```json
 {

@@ -107,6 +107,7 @@ impl Postings {
                         resource: watch["resource"].as_str()?.to_owned(),
                         since: watch["since"].as_str()?.parse().ok()?,
                         rank: u8::try_from(watch["rank"].as_u64()?).ok()?,
+                        runbook: watch["runbook"] == true,
                     })
                 })();
                 if parsed.is_none() {
