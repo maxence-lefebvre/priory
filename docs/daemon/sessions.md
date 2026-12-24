@@ -408,7 +408,8 @@ The daemon stops a kept process and forgets the kept run when:
   stays, as it does for the filters' start check;
 - at the daemon's start, tmux answers that its pane is gone, as after a reboot, or it started with
   another kit than a new run of its agent would get now ([skills.md](skills.md)). A tmux call that
-  times out stops no kept process: a wake checks its pane again.
+  times out stops no kept process: each tick asks again, and wakes none until tmux answers. A
+  wake whose pane check gets no answer waits, and the tasks behind it still start.
 
 The task stays asleep with its waits, and its next wake resumes the session in a new process.
 

@@ -4,7 +4,7 @@ Each second, the daemon gives every live run one of these verdicts, in this orde
 
 | Verdict | Detected by | Run ends | Task | Reason |
 | ------- | ----------- | -------- | ---- | ------ |
-| Unexpected exit | tmux answers that the tagged pane is gone, or dead under `remain-on-exit`, and no result, ask or wait ended the turn. A tmux call that times out is no answer: the next check asks again | `exited` | `failed`, then repaired: see [Repair](#repair) | `run <id> exited: claude no longer runs in tmux session <name>` |
+| Unexpected exit | tmux answers that the tagged pane is gone, or dead under `remain-on-exit`, and no result, ask or wait ended the turn. A tmux call that times out is no answer: the next tick asks again, and checks no other pane in this one | `exited` | `failed`, then repaired: see [Repair](#repair) | `run <id> exited: claude no longer runs in tmux session <name>` |
 | Trust dialog | the screen of a run with no `SessionStart` shows the harness's trust dialog | `exited` | `blocked` | `claude asked whether to trust <worktree>; Priory never answers it. ...` |
 | Unresumed | a run that resumed a session shows its input box but sent no `SessionStart` in time, in a slice that was not throttled ([sessions.md](sessions.md#when-a-resume-never-starts)) | `unresumed` | `ready`, repaired with a new session | `claude showed no SessionStart within 60s when Priory resumed session <id>` |
 | No `SessionStart` | no `SessionStart` within 60 seconds, 180 with recorded trust or 600 while direnv loads ([sessions.md](sessions.md#trusting-the-worktrees-and-the-clone)) | `exited` | `blocked` | `claude showed no SessionStart within 60s; ...`, then the cause it can see, then `Resume the task to try again` |

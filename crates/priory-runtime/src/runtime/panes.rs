@@ -43,7 +43,10 @@ fn listing(command: &mut Command) -> Found<String> {
         return Found::Live(String::from_utf8_lossy(&output.stdout).into_owned());
     }
     let error = String::from_utf8_lossy(&output.stderr);
+    // A server left running with no session, as under `exit-empty off`, has no current target.
+    // A socket file someone deleted reads as gone, though its server may still run.
     let gone = error.contains("can't find session")
+        || error.contains("no current target")
         || error.contains("no server running on")
         || (error.contains("error connecting to") && error.contains("No such file or directory"));
     match (output.status.code(), gone) {
@@ -446,6 +449,7 @@ mod tests {
     fn a_listing_is_gone_only_when_tmux_says_the_session_or_its_server_does_not_exist() {
         let gone = [
             "can't find session: priory-1",
+            "no current target",
             "no server running on /tmp/tmux-1000/default",
             "error connecting to /tmp/tmux-1000/default (No such file or directory)",
         ];

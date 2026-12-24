@@ -168,9 +168,6 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     for live in idle::live(&db)? {
         idle::end(&db, live.id, "interrupted")?;
     }
-    // One listing of the panes answers every check below, so a hung tmux costs the start one timeout.
-    let panes = reconcile::listed();
-    reconcile::kill_ended(&db, panes.as_deref())?;
     replay_spools(&mut db, &home, |db, line| {
         let (_, kill) = take(
             db,
@@ -183,8 +180,8 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         kill.inspect(|tmux| runtime::kill(tmux));
         Ok(())
     })?;
-    // A reboot or a killed tmux server takes the agents with it; that is the host's doing, not theirs.
-    reconcile::end_gone(&mut db, &trace, kit.current(), panes.as_deref())?;
+    // One listing of the panes answers every check, so a hung tmux costs the start one timeout.
+    let mut checked = reconcile::check(&mut db, &trace, kit.current())?;
     // No one bounds a script a stopped daemon started; one whose pid another process reused is gone.
     for (id, group) in stall::orphans(&db)? {
         if let Some((pid, _)) =
@@ -535,8 +532,12 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         }
         pass!(locked, lines.people(&mut db, &trace));
         ticks::phase("runs");
+        if !checked {
+            checked = reconcile::check(&mut db, &trace, fetched)?;
+        }
         tend(
             &mut db,
+            &mut Checks::new(checked),
             &trace,
             &share,
             &home,

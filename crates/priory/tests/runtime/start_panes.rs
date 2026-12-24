@@ -40,7 +40,7 @@ fn a_start_while_tmux_hangs_ends_no_run_and_stops_no_kept_process() {
     setup.hold("tmux-hang-panes");
 
     let took = started_after(&mut setup);
-    setup.logged("tmux gave no answer at the start");
+    setup.logged("tmux gave no answer to the start's pane checks");
 
     eprintln!("the start took {took:?}");
     let runs = setup.rows("runs");
@@ -186,7 +186,7 @@ fn a_kept_process_with_another_kit_stops_once_tmux_answers_after_a_start_without
         .unwrap();
     setup.hold("tmux-hang-panes");
     setup.start();
-    setup.logged("tmux gave no answer at the start");
+    setup.logged("tmux gave no answer to the start's pane checks");
     setup.release("tmux-hang-panes");
 
     setup.priory(&["say", "1", "Wake up."]);
@@ -202,7 +202,7 @@ fn a_run_whose_server_died_after_a_start_without_answer_ends_lost() {
     setup.crash();
     setup.hold("tmux-hang-panes");
     setup.start();
-    setup.logged("tmux gave no answer at the start");
+    setup.logged("tmux gave no answer to the start's pane checks");
 
     setup.tmux(&["kill-server"]);
     setup.release("tmux-hang-panes");

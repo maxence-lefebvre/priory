@@ -1,27 +1,34 @@
 use super::*;
 use priory_runtime::runtime::Tagged;
 
-/// Every pane Priory tagged, read in one tmux call, or none when the daemon is stopping or tmux
-/// gave no answer. Then the start ends no run and kills no session: the tick decides once tmux answers.
-pub(super) fn listed() -> Option<Vec<Tagged>> {
+/// Runs the start's pane checks on every pane Priory tagged, read in one tmux call. Returns false,
+/// and checks nothing, when the daemon is stopping or tmux gave no answer: each tick asks again, and
+/// checks no pane of its own until these ran.
+pub(super) fn check(
+    db: &mut Connection,
+    trace: &Trace,
+    kit: crate::kit::Current<'_>,
+) -> Result<bool, Error> {
     if runtime::stopping() {
-        return None;
+        return Ok(false);
     }
-    runtime::tagged()
-        .inspect_err(|error| {
+    let panes = match runtime::tagged() {
+        Ok(panes) => panes,
+        Err(error) => {
             eprintln!(
-                "priory daemon: tmux gave no answer at the start, so it ends no run and stops no kept process: {error}"
+                "priory daemon: tmux gave no answer to the start's pane checks, so the daemon ends no run and stops no kept process until it does: {error}"
             );
-        })
-        .ok()
+            return Ok(false);
+        }
+    };
+    kill_ended(db, &panes)?;
+    end_gone(db, trace, kit, &panes)?;
+    Ok(true)
 }
 
 /// Kills the tmux session of each run that ended, since a crash between ending a run and killing its
 /// session leaves its agent running.
-pub(super) fn kill_ended(db: &Connection, panes: Option<&[Tagged]>) -> Result<(), Error> {
-    let Some(panes) = panes else {
-        return Ok(());
-    };
+fn kill_ended(db: &Connection, panes: &[Tagged]) -> Result<(), Error> {
     let ended = state::ended_sessions(db)?;
     for pane in panes {
         // Each kill is a tmux call, so a stop leaves the rest to the next start.
@@ -37,15 +44,12 @@ pub(super) fn kill_ended(db: &Connection, panes: Option<&[Tagged]>) -> Result<()
 
 /// Ends each live run whose pane is gone, as after a reboot or a killed tmux server, and stops each
 /// kept process whose pane is gone or that started with another kit.
-pub(super) fn end_gone(
+fn end_gone(
     db: &mut Connection,
     trace: &Trace,
     kit: crate::kit::Current<'_>,
-    panes: Option<&[Tagged]>,
+    panes: &[Tagged],
 ) -> Result<(), Error> {
-    let Some(panes) = panes else {
-        return Ok(());
-    };
     let live = |tmux: &str, session: &str| {
         panes
             .iter()

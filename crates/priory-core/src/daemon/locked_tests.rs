@@ -240,6 +240,7 @@ fn a_persons_write_that_meets_the_lock_in_the_runs_phase_waits_for_the_next_pass
     setup.lock();
     let tended = tend(
         &mut setup.db,
+        &mut Checks::new(true),
         &trace,
         &share,
         &setup.dir,

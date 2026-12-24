@@ -1,10 +1,42 @@
 use super::*;
 
+/// The pane checks of one tick. Once one gets no answer from tmux, the others ask tmux nothing, so
+/// a hung tmux costs the tick one timeout however many runs it has.
+pub(super) struct Checks {
+    unanswered: Option<String>,
+}
+
+impl Checks {
+    /// Checks for a tick, whose panes go unasked when `answered` is false.
+    pub(super) fn new(answered: bool) -> Self {
+        let unanswered = (!answered).then(|| "the start's pane checks wait for tmux".to_owned());
+        Checks { unanswered }
+    }
+
+    fn pane(&mut self, tmux: &str, session: &str) -> runtime::Found<String> {
+        if let Some(error) = &self.unanswered {
+            return runtime::Found::Unknown(error.clone());
+        }
+        let found = runtime::pane(tmux, session);
+        if let runtime::Found::Unknown(error) = &found {
+            eprintln!(
+                "priory daemon: tmux gave no answer for {tmux}, so this tick checks no other pane: {error}"
+            );
+            self.unanswered = Some(error.clone());
+        }
+        found
+    }
+}
+
+/// Why a kept task waits while tmux gives no answer for its pane.
+const UNANSWERED: &str = "waits for tmux to answer whether its kept process lives";
+
 /// Ends runs that exited, timed out or wait on a prompt, fires due waits, starts every run that
 /// fits in the room, and types prompts.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn tend(
     db: &mut Connection,
+    checks: &mut Checks,
     trace: &Trace,
     share: &Share,
     home: &Path,
@@ -56,14 +88,11 @@ pub(super) fn tend(
             direnv_failed(db, trace, &run, &error)?;
             run.direnv = 2;
         }
-        let gone = match runtime::pane(&run.tmux, &run.session) {
+        let gone = match checks.pane(&run.tmux, &run.session) {
             runtime::Found::Live(_) => false,
             runtime::Found::Gone => true,
-            // A hung tmux says nothing of the pane: a later tick asks again.
-            runtime::Found::Unknown(error) => {
-                eprintln!("priory daemon: checking run {}: {error}", run.id);
-                continue;
-            }
+            // A hung tmux says nothing of the pane, and would hang a timeout's kill too.
+            runtime::Found::Unknown(_) => continue,
         };
         if gone {
             // A dead pane that remain-on-exit keeps holds the session open.
@@ -217,6 +246,7 @@ pub(super) fn tend(
     entering.tick(db)?;
     // The last measurement of this tick, for the metrics.
     let mut last = None;
+    let unanswered = std::cell::RefCell::new(std::collections::HashSet::new());
     let (promised, waiting) = loop {
         // Each pass reads the queue again, so an answer between two starts is one it sees.
         if !people(lines, db, trace)? {
@@ -226,6 +256,9 @@ pub(super) fn tend(
         let measured = OnceCell::new();
         let room = || measured.get_or_init(|| room::measure(home));
         let checking = |admission: &state::Admission| {
+            if unanswered.borrow().contains(&admission.task) {
+                return Some(UNANSWERED.to_owned());
+            }
             // A check of its agent's claude.ai connectors runs in the background.
             if probes.checking(admission.task) {
                 return Some(crate::connectors::CHECKING.to_owned());
@@ -270,15 +303,15 @@ pub(super) fn tend(
         }
         if admission.kept {
             let kept = crate::kept::of(db, admission.task)?;
-            match kept.map(|kept| runtime::pane(&kept.tmux, &kept.session)) {
+            match kept.map(|kept| checks.pane(&kept.tmux, &kept.session)) {
                 Some(runtime::Found::Live(_)) => {
                     crate::kept::wake(db, admission.task, &admission.step)?;
                     continue;
                 }
-                // A hung tmux says nothing of the pane: the next tick asks again.
-                Some(runtime::Found::Unknown(error)) => {
-                    eprintln!("priory daemon: waking task {}: {error}", admission.task);
-                    break (pass.promised, None);
+                // Only this task waits: the tasks behind it each start their own process.
+                Some(runtime::Found::Unknown(_)) => {
+                    unanswered.borrow_mut().insert(admission.task);
+                    continue;
                 }
                 Some(runtime::Found::Gone) | None => {}
             }
@@ -373,9 +406,17 @@ pub(super) fn tend(
     }
     // Enter goes on a later tick, so the agent never reads it as part of the paste.
     while !runtime::stopping()
-        && let Some(attempt) = state::attempt(db)?
+        && let Some(attempt) = state::next_attempt(db)?
     {
-        let pasted = runtime::pane(&attempt.tmux, &attempt.session)
+        // The pane comes first, so a prompt tmux gave no answer for stays queued, never typed.
+        let pane = checks.pane(&attempt.tmux, &attempt.session);
+        if let runtime::Found::Unknown(_) = pane {
+            break;
+        }
+        if !state::attempt(db, &attempt)? {
+            continue;
+        }
+        let pasted = pane
             .live()
             .ok_or_else(|| "its pane is gone".to_owned())
             .and_then(|pane| runtime::paste(&pane, &attempt.text).map(|()| pane));
