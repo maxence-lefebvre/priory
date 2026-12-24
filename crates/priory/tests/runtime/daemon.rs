@@ -162,11 +162,9 @@ fn reply_of(stream: &std::os::unix::net::UnixStream) -> String {
     reply
 }
 
-#[test]
-fn a_stop_during_a_hung_tmux_call_skips_the_rest_of_the_tick() {
-    use std::os::unix::process::ExitStatusExt;
-    // Two live runs, as `Setup::running` makes one: each costs `tend` a `list-panes`.
-    let mut setup = Setup::new("stop-mid-tick");
+/// Two runs, made live by one daemon and left as panes that never exit by its crash.
+fn two_live_runs(name: &str) -> Setup {
+    let mut setup = Setup::new(name);
     setup.hold("hold-stop");
     setup.publish(&requested(42));
     setup.publish(&requested(43));
@@ -176,24 +174,71 @@ fn a_stop_during_a_hung_tmux_call_skips_the_rest_of_the_tick() {
     for session in ["=priory-1:", "=priory-2:"] {
         setup.tmux_out(&["respawn-pane", "-k", "-t", session, "sleep 600"]);
     }
-    setup.start();
-    listening(&setup);
-    std::thread::sleep(Duration::from_secs(2));
-    // Each later `list-panes` hangs 60 seconds, so each one the tick reaches costs that.
-    fs::write(setup.dir.join("fake/tmux-hang-panes"), "").unwrap();
-    std::thread::sleep(Duration::from_secs(3));
+    setup
+}
+
+/// Sends the daemon SIGTERM, waits for its stop, and asserts that it started no tmux call after
+/// the signal. A hung tmux server would hang each one, as the call in flight does.
+fn stops_without_tmux(setup: &mut Setup) {
+    use std::os::unix::process::ExitStatusExt;
     let mut daemon = setup.daemon.take().unwrap();
-    let stop = Instant::now();
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let (stop, started) = (since.unwrap().as_secs_f64(), Instant::now());
 
     send_signal(daemon.id(), "TERM");
 
     assert_eq!(daemon.wait().unwrap().signal(), Some(15));
+    let took = started.elapsed();
+    eprintln!("the daemon stopped after {took:?}");
+    let calls = fs::read_to_string(setup.dir.join("fake/tmux-calls.log")).unwrap();
+    let after: Vec<_> = calls
+        .lines()
+        .filter(|line| line.split(' ').next().unwrap().parse::<f64>().unwrap() > stop)
+        .collect();
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default();
     assert!(
-        stop.elapsed() < Duration::from_secs(80),
-        "{:?}",
-        stop.elapsed()
+        after.is_empty(),
+        "tmux calls after the stop at {stop}, which took {took:?}:\n{}\ndaemon: {log}",
+        after.join("\n")
     );
     fs::remove_file(setup.dir.join("fake/tmux-hang-panes")).unwrap();
+}
+
+#[test]
+fn a_stop_during_a_hung_tmux_call_skips_the_rest_of_the_tick() {
+    // Each run costs `tend` a `list-panes`, and each later `list-panes` hangs 60 seconds.
+    let mut setup = two_live_runs("stop-mid-tick");
+    setup.start();
+    listening(&setup);
+    std::thread::sleep(Duration::from_secs(2));
+    fs::write(setup.dir.join("fake/tmux-hang-panes"), "").unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+
+    stops_without_tmux(&mut setup);
+}
+
+#[test]
+fn a_stop_during_the_starts_pane_checks_skips_the_rest_of_them() {
+    let mut setup = two_live_runs("stop-mid-start");
+    // The start lists tagged panes, then checks each live run's pane: each call hangs.
+    let calls = setup.dir.join("fake/tmux-calls.log");
+    // The first daemon's calls, and its socket, would pass for this one's.
+    fs::remove_file(&calls).unwrap();
+    fs::write(setup.dir.join("fake/tmux-hang-panes"), "").unwrap();
+    setup.start();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !fs::read_to_string(&calls)
+        .unwrap_or_default()
+        .contains("#{session_name} #{@priory}")
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the start never listed its panes"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    stops_without_tmux(&mut setup);
 }
 
 #[test]

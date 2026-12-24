@@ -169,11 +169,16 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         idle::end(&db, live.id, "interrupted")?;
     }
     // A crash between ending a run and killing its session leaves its agent running.
+    // Each check below costs a tmux call, so a stop leaves the rest to the next start.
     let ended = state::ended_sessions(&db)?;
-    for (tmux, _) in runtime::tagged()
-        .into_iter()
-        .filter(|pair| ended.contains(pair))
-    {
+    let tagged = match runtime::stopping() {
+        true => Vec::new(),
+        false => runtime::tagged(),
+    };
+    for (tmux, _) in tagged.into_iter().filter(|pair| ended.contains(pair)) {
+        if runtime::stopping() {
+            break;
+        }
         runtime::kill(&tmux);
     }
     replay_spools(&mut db, &home, |db, line| {
@@ -190,8 +195,12 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     })?;
     // A reboot or a killed tmux server takes the agents with it; that is the host's doing, not theirs.
     for run in state::live(&db)? {
+        if runtime::stopping() {
+            break;
+        }
         if run.harness.as_deref() == Some(crate::cloud::HARNESS)
             || runtime::pane(&run.tmux, &run.session).is_some()
+            || runtime::stopping()
         {
             continue;
         }
@@ -202,7 +211,13 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     }
     // A kept process outlives a restart, unless its pane is gone or it started with another kit.
     for held in crate::kept::all(&db)? {
+        if runtime::stopping() {
+            break;
+        }
         let pane = runtime::pane(&held.tmux, &held.session).is_some();
+        if runtime::stopping() {
+            break;
+        }
         let reason = match pane {
             false => crate::kept::Stop::Pane,
             true if kept_kit(&db, factory, kit.current(), &held)? => continue,
