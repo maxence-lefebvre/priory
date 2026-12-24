@@ -6277,6 +6277,7 @@ fn hold(args: Vec<String>) -> ExitCode {
     let mut hold = factory::Hold::default();
     let (mut reason, mut task) = (None, vec![task]);
     let mut now = false;
+    let (mut deployed, mut environment, mut then, mut give_up) = (None, None, None, None);
     while let Some(flag) = args.next() {
         if flag == "--now" {
             now = true;
@@ -6308,6 +6309,10 @@ fn hold(args: Vec<String>) -> ExitCode {
             },
             "--merge" => hold.merge.push(value),
             "--if-closed" => hold.if_closed = Some(value),
+            "--deployed" if deployed.is_none() => deployed = Some(value),
+            "--environment" if environment.is_none() => environment = Some(value),
+            "--then" if then.is_none() => then = Some(value),
+            "--give-up-days" if give_up.is_none() => give_up = Some(value),
             "--expected" if task.len() == 1 => task.extend([flag, value]),
             _ => return usage(),
         }
@@ -6315,6 +6320,24 @@ fn hold(args: Vec<String>) -> ExitCode {
     let Some(reason) = reason else {
         return usage();
     };
+    match (deployed, environment) {
+        (Some(reference), Some(environment)) => {
+            match factory::Deployed::from_flags(
+                &reference,
+                environment,
+                then.as_deref(),
+                give_up.as_deref(),
+            ) {
+                Ok(deployed) => hold.deployed = Some(deployed),
+                Err(error) => {
+                    eprintln!("priory hold: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        (None, None) if then.is_none() && give_up.is_none() => {}
+        _ => return usage(),
+    }
     hold.reason = reason;
     act("hold", task, Some(hold), now)
 }

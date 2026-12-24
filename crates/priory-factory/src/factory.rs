@@ -2497,6 +2497,135 @@ pub struct Hold {
     /// request releases it, and the pull request's merge or close ends it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub parked: bool,
+    /// Until a commit is live in a GitHub environment, as its deployments say, then a delay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployed: Option<Deployed>,
+}
+
+/// A hold's `deployed`: until commit `commit`, or pull request `pull_request`'s merge commit, is
+/// live in `environment` of `repo`, then `then` more.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Deployed {
+    /// `owner/name`. The task's repository when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    /// The commit, 7 to 40 hexadecimal digits. Give it or `pull_request`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// A pull request number in `repo`: its merge commit, once it merges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<u64>,
+    /// The GitHub environment, such as `production`.
+    pub environment: String,
+    /// The delay after the deploy: none by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub then: Option<Then>,
+    /// The days to wait for the deploy before a person is asked: 14 by default, at most 90.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub give_up_days: Option<u32>,
+}
+
+/// The delay after a deploy: a span such as `{ hours = 24 }`, or `"full_utc_day"`, which waits
+/// until the next UTC day from 00:00 to 24:00 has passed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Then {
+    Span(Span),
+    Named(Named),
+}
+
+/// A delay by name.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Named {
+    /// Until the next UTC day after the deploy, from 00:00 to 24:00, has passed.
+    FullUtcDay,
+}
+
+/// A delay in days, hours and minutes, added together.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Span {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hours: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<u32>,
+}
+
+impl std::str::FromStr for Then {
+    type Err = String;
+
+    /// `full_utc_day`, or a number with `m`, `h` or `d`, such as `24h`.
+    fn from_str(text: &str) -> Result<Self, String> {
+        if text == "full_utc_day" {
+            return Ok(Self::Named(Named::FullUtcDay));
+        }
+        let refused =
+            || format!("then takes full_utc_day or a span such as 30m, 24h or 2d, not {text:?}");
+        let unit = text.chars().last().ok_or_else(refused)?;
+        let value: u32 = text[..text.len() - unit.len_utf8()]
+            .parse()
+            .map_err(|_| refused())?;
+        let mut span = Span::default();
+        match unit {
+            'm' => span.minutes = Some(value),
+            'h' => span.hours = Some(value),
+            'd' => span.days = Some(value),
+            _ => return Err(refused()),
+        }
+        Ok(Self::Span(span))
+    }
+}
+
+impl Deployed {
+    /// The condition `--deployed REF --environment ENV [--then DELAY] [--give-up-days N]` names.
+    /// `REF` is `owner/name@<sha>`, `owner/name#<number>`, `<sha>` or `#<number>`, the last two in
+    /// the task's repository.
+    pub fn from_flags(
+        reference: &str,
+        environment: String,
+        then: Option<&str>,
+        give_up_days: Option<&str>,
+    ) -> Result<Self, String> {
+        let (repo, what) = match reference.split_once(['@', '#']) {
+            Some((repo, _)) if !repo.is_empty() => {
+                (Some(repo.to_owned()), &reference[repo.len()..])
+            }
+            _ => (None, reference),
+        };
+        let mut deployed = Deployed {
+            repo,
+            environment,
+            then: then.map(str::parse).transpose()?,
+            give_up_days: give_up_days
+                .map(|days| {
+                    days.parse()
+                        .map_err(|_| format!("--give-up-days takes a number of days, not {days:?}"))
+                })
+                .transpose()?,
+            ..Deployed::default()
+        };
+        match what.strip_prefix('#') {
+            Some(number) => {
+                deployed.pull_request = Some(number.parse().map_err(|_| {
+                    format!("--deployed takes owner/name@<sha> or owner/name#<number>, not {reference:?}")
+                })?);
+            }
+            None => deployed.commit = Some(what.trim_start_matches('@').to_owned()),
+        }
+        Ok(deployed)
+    }
+}
+
+impl Span {
+    /// The whole span in minutes, saturating.
+    pub fn minutes(&self) -> u64 {
+        let part = |value: Option<u32>, scale: u64| u64::from(value.unwrap_or(0)) * scale;
+        part(self.days, 1440) + part(self.hours, 60) + part(self.minutes, 1)
+    }
 }
 
 /// What a hold's `after` waits for: another task to end, or a Linear issue to close.
