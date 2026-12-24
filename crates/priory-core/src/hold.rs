@@ -803,6 +803,16 @@ fn due_conditions(tx: &Transaction) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// An open `merged` or `waiting` condition of the held `task` on task `other`.
+struct Edge {
+    id: i64,
+    task: i64,
+    kind: String,
+    other: i64,
+    ask: Option<i64>,
+    if_closed: Option<String>,
+}
+
 /// Judges every open `merged` or `waiting` condition, a batch entry's edge on another task.
 /// `merged` is met once every pull request of the other task's stack merged, once that task
 /// entered a step that waits for its merge, or once it is done owning no pull request. `waiting`
@@ -815,7 +825,7 @@ pub(crate) fn merged(
     factory: &Factory,
     head: &dyn Fn(&str, &str) -> Option<String>,
 ) -> rusqlite::Result<()> {
-    let open: Vec<(i64, i64, String, i64, Option<i64>, Option<String>)> = tx
+    let open: Vec<Edge> = tx
         .prepare(
             "SELECT holds.id, holds.task, holds.kind, holds.target, holds.ask, holds.if_closed
              FROM holds JOIN tasks ON tasks.id = holds.task
@@ -823,17 +833,25 @@ pub(crate) fn merged(
              AND holds.met IS NULL AND tasks.state = 'held' ORDER BY holds.id",
         )?
         .query_map([], |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-                row.get(5)?,
-            ))
+            Ok(Edge {
+                id: row.get(0)?,
+                task: row.get(1)?,
+                kind: row.get(2)?,
+                other: row.get(3)?,
+                ask: row.get(4)?,
+                if_closed: row.get(5)?,
+            })
         })?
         .collect::<rusqlite::Result<_>>()?;
-    for (id, task, kind, other, ask, if_closed) in open {
+    for Edge {
+        id,
+        task,
+        kind,
+        other,
+        ask,
+        if_closed,
+    } in open
+    {
         let (key, state, workflow, step, batch): (String, String, String, String, i64) = tx
             .query_row(
                 "SELECT key, state, workflow, step, coalesce(batch, 0) FROM tasks WHERE id = ?1",

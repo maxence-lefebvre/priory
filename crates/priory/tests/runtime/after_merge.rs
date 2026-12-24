@@ -101,6 +101,8 @@ fn a_request_holds_its_task_after_the_merge_of_another() {
         "implement",
         "--key",
         "slice-2",
+        "--repo",
+        "owner/repo",
         "--hold",
         "slice",
         "--after-merge",
