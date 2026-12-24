@@ -453,6 +453,9 @@ fn take_line(
             replied(crate::memories::recall(db, &call, trace.factory, kit)?),
             None,
         )),
+        Ok(Input::Call(call)) if call.tool == "check_later" => {
+            Ok((replied(crate::later::tool(db, &call, trace.factory)?), None))
+        }
         Ok(Input::Call(call)) if call.tool == "finding" => Ok((
             replied(crate::findings::tool(db, &call, trace.factory)?),
             None,

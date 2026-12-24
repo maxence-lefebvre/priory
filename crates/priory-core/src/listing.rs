@@ -2326,6 +2326,14 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
     task["debates"] = debates(db, id)?;
     task["stack"] = crate::stack::json(db, id)?;
     task["relations"] = crate::relate::json(db, id)?;
+    task["checks"] = crate::later::json(db, id)?;
+    task["check_of"] = json!(task["key"].as_str().and_then(crate::later::parent_of));
+    if let Some(line) = crate::later::line(db, id)? {
+        task["reason"] = json!(match task["reason"].as_str() {
+            Some(reason) if !reason.is_empty() => format!("{reason} {line}"),
+            _ => line,
+        });
+    }
     for run in task["runs"].as_array_mut().expect("rows are an array") {
         parse_run(run);
     }
