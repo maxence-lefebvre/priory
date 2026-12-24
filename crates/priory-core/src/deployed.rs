@@ -17,7 +17,7 @@ pub(crate) const UNREADABLE: &str = "github.deployment.unreadable";
 pub(crate) const READ: &str = "github.deployment.read";
 
 /// A `holds` row's kind, with `deploy` for a deploy hold. The row itself says `time`, since the
-/// table's kinds are fixed: its `until` stays null until the deploy, so a release before 227 waits
+/// table's kinds are fixed: its `until` stays null until the deploy, so a release before 228 waits
 /// until the delay's end once this one wrote it.
 pub(crate) const KIND: &str = "CASE WHEN EXISTS (SELECT 1 FROM deploy_holds
   WHERE deploy_holds.hold = holds.id) THEN 'deploy' ELSE holds.kind END";

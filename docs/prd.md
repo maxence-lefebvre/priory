@@ -492,7 +492,9 @@ until its run starts.
   conversation across tasks. Either way, a waiting session holds no process. M0
 - R5.4 Prompts go through a stored outbox and are typed only when the agent is idle. Priory records
   each attempt before it types. After a crash with an attempt and no confirmation, Priory marks the
-  prompt uncertain on the desk instead of typing it again. M0
+  prompt uncertain on the desk instead of typing it again. A prompt that a dialog took, whose input
+  then reads empty with no submit, is typed once more with a note, except at an irreversible step,
+  whose prompt stays on the desk. M0
 - R5.5 Store each run's harness session id, so a later run resumes the same conversation. M0
 - R5.6 Let a person attach to any run's terminal from a view. A view host attaches a tmux client,
   such as `hc run "tmux attach -t <session>"` in a Herdr pane, and tmux stays the owner. M2

@@ -62,7 +62,7 @@ fn the_upgrade_to_226_adds_the_prune_indexes_and_keeps_the_floor() {
     apply(&mut db, false).unwrap();
 
     let found = schema(&db).unwrap();
-    assert_eq!((found.version, found.floor), (VERSION, floor));
+    assert_eq!((found.version, found.floor), (super::VERSION, floor));
     // A release of schema 225 still opens the file.
     assert!(found.floor > 0 && found.floor <= 225);
     let indexes: Vec<String> = db

@@ -30,7 +30,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_202, SCHEMA_203, SCHEMA_204, SCHEMA_205, SCHEMA_206, SCHEMA_207, SCHEMA_208, SCHEMA_209,
     SCHEMA_210, SCHEMA_211, SCHEMA_212, SCHEMA_213, SCHEMA_214, SCHEMA_215, SCHEMA_216, SCHEMA_217,
     SCHEMA_218, SCHEMA_219, SCHEMA_220, SCHEMA_221, SCHEMA_222, SCHEMA_223, SCHEMA_224, SCHEMA_225,
-    SCHEMA_226, SCHEMA_227,
+    SCHEMA_226, SCHEMA_227, SCHEMA_228,
 ];
 
 /// What a migration does to the releases before it.
@@ -280,9 +280,13 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 226 only adds indexes, which a release before it never reads.
     Kind::Additive,
-    // 227 only adds `deploy_holds` and `later_check_waits`. A deploy hold's `holds` row is a `time`
-    // hold whose `until` stays null until the deploy, so a release before 227 holds its task until a
-    // person releases it, or until the delay's end once 227 wrote it. Its later check's `until` is
+    // 227 only adds `outbox_resent`, `outbox_typed` and `run_dialogs`: a release before it lets a
+    // resent prompt block its task again, shows no dialog's wait, and types no copy of a prompt it
+    // typed, as it writes no `outbox_typed` row.
+    Kind::Additive,
+    // 228 only adds `deploy_holds` and `later_check_waits`. A deploy hold's `holds` row is a `time`
+    // hold whose `until` stays null until the deploy, so a release before 228 holds its task until a
+    // person releases it, or until the delay's end once 228 wrote it. Its later check's `until` is
     // empty, which such a release shows as `waits until `.
     Kind::Additive,
 ];
