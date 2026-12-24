@@ -18,6 +18,7 @@ const { runbooks } = await import("../reads/runbooks.js");
 const { filtered, left, statusLook } = await import("../runbooks.js");
 const { edits, typeDraft } = await import("../runbookedits.js");
 const { forms, openForm } = await import("../runbookform.js");
+const { followSheet } = await import("./RunbookStep.jsx");
 
 const pull = (number, state, review, checks) => ({ entry: "e1", pull_request: `github:acme/api#${number}`, number, url: `https://github.com/acme/api/pull/${number}`, title: "t", state, review, checks });
 const STEPS = [
@@ -305,16 +306,76 @@ test("a step done by hand offers Undo done, and on a phone the panel is a sheet 
   assert.match(html, /<div class="foot"><button type="button" class="btn secondary" id="[^"]+" aria-disabled="false"><svg[^]*?<\/svg>Undo done<\/button><\/div><\/dialog>/);
 });
 
+test("Undo done stays off until the Done it replaces has folded", (t) => {
+  edits.set({ ...edits.get(), side: { runbook: "invoice", step: "s1-1" }, pending: [{ id: 1, runbook: "invoice", kind: "done", step: "s1-1", body: {}, message: "00000000-0000-4000-8000-000000000001", late: false }] });
+  t.after(() => edits.set({ ...edits.get(), side: null, pending: [] }));
+  const html = draw(t, [backfill(gated)], "/runbooks/invoice");
+  assert.match(html, /aria-disabled="true"><svg[^]*?<\/svg>Undo done<\/button>/);
+});
+
+// A dialog as the browser has it: Escape cancels, then closes unless the page prevents it.
+class Dialog extends EventTarget {
+  open = true;
+  showModal() {
+    this.open = true;
+  }
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    this.dispatchEvent(new Event("close"));
+  }
+  escape() {
+    const cancel = new Event("cancel", { cancelable: true });
+    this.dispatchEvent(cancel);
+    if (!cancel.defaultPrevented) this.close();
+  }
+}
+
+test("the phone's sheet and the page's state close together, by Escape, a tap outside or the browser", (t) => {
+  globalThis.requestAnimationFrame = (run) => run();
+  t.after(() => delete globalThis.requestAnimationFrame);
+  const sheet = new Dialog();
+  // The Edit form opened from a step's detail: closing it shows the detail again.
+  const state = { open: true, keep: false, shows: "form" };
+  const close = () => {
+    state.shows = state.shows === "form" ? "detail" : null;
+    state.open = Boolean(state.shows);
+    if (!state.open) sheet.close();
+  };
+  const stop = followSheet(sheet, () => ({ ...state, close }));
+  t.after(stop);
+  sheet.escape();
+  assert.deepEqual([state.shows, sheet.open], ["detail", true], "Escape closes the form and the sheet shows the step");
+  sheet.escape();
+  assert.deepEqual([state.shows, sheet.open], [null, false]);
+
+  Object.assign(state, { open: true, keep: true, shows: "form" });
+  sheet.showModal();
+  const tap = new Event("click");
+  Object.defineProperty(tap, "target", { value: sheet });
+  sheet.dispatchEvent(tap);
+  assert.deepEqual([state.shows, sheet.open], ["form", true], "a tap outside keeps a form the person typed in");
+  state.keep = false;
+  const again = new Event("click");
+  Object.defineProperty(again, "target", { value: sheet });
+  sheet.dispatchEvent(again);
+  assert.deepEqual([state.shows, sheet.open], ["detail", true]);
+
+  Object.assign(state, { shows: "form" });
+  sheet.close();
+  assert.deepEqual([state.shows, sheet.open], ["detail", true], "a close by the browser is followed, and the sheet opens again on the step");
+});
+
 test("Edit opens the step form in the panel: the kind, its fields, the place, the box for the step after it, Cancel and Save step", (t) => {
   openForm("invoice", gated, gated[1]);
-  t.after(() => forms.set({ ...forms.get(), form: null }));
+  t.after(() => forms.set({ ...forms.get(), drafts: {} }));
   const html = draw(t, [backfill(gated)], "/runbooks/invoice");
   assert.match(html, /<aside class="rbside" aria-labelledby="rbside-title"><form class="rbform" aria-labelledby="rbside-title"><div class="shead"><h2 id="rbside-title" tabindex="-1"><small>Step 2 of 4<\/small>Edit step 2<\/h2>/);
   assert.match(html, /<div class="seg" role="radiogroup" aria-label="Kind"><button type="button" role="radio" aria-checked="false" tabindex="-1">Pull request<\/button><button type="button" role="radio" aria-checked="true" tabindex="0">Command<\/button><button type="button" role="radio" aria-checked="false" tabindex="-1">Other…<\/button><\/div>/);
   assert.match(html, /<textarea id="rbform-command" autoComplete="off" class="mono" rows="3" spellCheck="false" autoCapitalize="off">bin\/rails invoices:backfill_numbers<\/textarea>/);
   assert.match(html, /<option value="top">At the top<\/option><option value="s1-1" selected="">After step 1, Split the invoice model<\/option>/);
   assert.doesNotMatch(html, /At the end/, "an edit keeps the step in the list");
-  assert.match(html, /<label class="check"><input type="checkbox" id="rbform-waits" checked=""\/>Step 3 waits on this step<\/label>/);
+  assert.match(html, /<label class="check"><input type="checkbox" id="rbform-waits" checked=""\/>Step 3, Read invoices, waits on this step<\/label>/, "the box names the step it gates");
   assert.match(html, /<div class="foot"><button type="button" class="btn secondary">Cancel<\/button><button type="submit" class="btn primary" aria-disabled="false">Save step<\/button><\/div><\/form><\/aside>/);
 });
 

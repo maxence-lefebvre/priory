@@ -211,7 +211,7 @@ The editor is one form for add and edit. On a phone it is a sheet over the page,
 Save step side by side at its foot. On a wide screen it takes the 340 px step panel at the right,
 in place of the step's detail. The form has the kind as a segmented control (Pull request,
 Command, Other…), the title, the pull request or the command, where it runs, its place, and a box
-"Step N waits on this step" that adds the gate.
+"Step N, title, waits on this step" that adds the gate.
 
 Each row ends in a menu button. Its menu holds Edit, Add after, Move up, Move down, Move to…, Add a
 gate and Remove. On a phone, Move to… opens a list of the steps to pick the new place, since a drag
@@ -362,8 +362,12 @@ standalone runbook comes first, then editing.
    so, and it never sends the write again by itself.
    Part B: Add step and Close runbook in the header, and Edit, Add after and Add a gate… in the
    row's menu. A row's title opens the step panel, which a phone shows as a sheet. The step form
-   takes the panel's place. Its "Step N waits on this step" box sends a gate after the add or
-   edit. Add a gate… is a native list of steps, like Move to…, and names a step the row already
+   takes the panel's place. Its box "Step N, title, waits on this step" names the step after the
+   form's place, and starts as the list has it, again whenever the place or that step changes. An
+   edit sends its gate once the edit and its move have answered. An add sends it once this machine
+   has folded the add, since the server knows the new step only then. An add or edit that is
+   refused, or that Priory does not confirm, says what it did not send, and gives its words back to
+   the form. Add a gate… is a native list of steps, like Move to…, and names a step the row already
    waits on as "Stop waiting on step N". Done and Close arm first, as Remove does. A step marked
    done offers Undo done, which needs no arming. Notes sit under the steps, with a field and a
    Remove that arms. A gate is a row of its own before the step it holds, and an operational step

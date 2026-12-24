@@ -20,11 +20,16 @@ import { session } from "../session.js";
 import { listClass, usePlace } from "./place.js";
 import { once, refocus, rowId, StepSide } from "./RunbookStep.jsx";
 
+// A form the person typed in stays open in place of what they pressed: the focus goes to it.
+const toForm = (opened) => {
+  if (!opened) document.getElementById("rbside-title")?.focus();
+};
+
 export const Runbooks = memo(function Runbooks() {
   const { size, href } = usePlace();
   const read = useRunbooks();
   const { newing, side } = useStore(edits);
-  const { form: stepForm } = useStore(forms);
+  const { drafts } = useStore(forms);
   // A runbook the person closed leaves the tabs as they press, before this machine folds it.
   const runbooks = (read.data?.runbooks ?? []).filter((runbook) => !closing(named(runbook).id));
   useEffect(() => {
@@ -46,7 +51,7 @@ export const Runbooks = memo(function Runbooks() {
   const book = shown && !form ? named(shown) : null;
   const order = book ? drawnSteps(book.id, shown.steps) : [];
   const step = book && side?.runbook === book.id && order.some((each) => each.id === side.step);
-  const open = size !== "compact" && book && (stepForm?.runbook === book.id || step);
+  const open = size !== "compact" && book && (drafts[book.id] || step);
   return (
     <div ref={page} className={`${listClass(size, "list page")}${open ? " rbopen" : ""}`}>
       {size === "compact" ? <div className="top"><a className="back" href="/more"><Icon name="chevron-left" size="s22" />More</a></div> : null}
@@ -145,7 +150,7 @@ const Runbook = memo(function Runbook({ runbook, order, picked }) {
         </div>
         <div className="rbacts">
           {opened?.talk ? <Talk opened={opened} /> : null}
-          <button type="button" className="btn secondary" id="rb-add" aria-disabled={busy ? "true" : "false"} onClick={() => { if (!busy) openForm(id, order); }}><Icon name="plus" size="s15" />Add step</button>
+          <button type="button" className="btn secondary" id="rb-add" aria-disabled={busy ? "true" : "false"} onClick={() => { if (!busy) toForm(openForm(id, order)); }}><Icon name="plus" size="s15" />Add step</button>
           {batch ? null : <Close at={id} title={title} primary={all} busy={busy} />}
         </div>
       </div>
@@ -244,7 +249,7 @@ const Step = memo(function Step({ step, at, order, picked }) {
       <span className="n num">{step.position}</span>
       <span className={`rbpill t-${role}`} title={status}><Icon name={icon} size="s15" /><span className="st">{status}</span></span>
       <span className="rbtitle">
-        {step.id ? <button type="button" className="tt" id={rowId(at, step.id, "open")} aria-expanded={picked ? "true" : undefined} onClick={() => { if (!openStep(at, step.id)) document.getElementById("rbside-title")?.focus(); }}>{step.title}</button> : <span className="tt">{step.title}</span>}
+        {step.id ? <button type="button" className="tt" id={rowId(at, step.id, "open")} aria-expanded={picked ? "true" : undefined} onClick={() => toForm(openStep(at, step.id))}>{step.title}</button> : <span className="tt">{step.title}</span>}
         {pulls.length ? <span className="rbprs">{pulls.map((pull) => (
           <span key={pull.pull_request}><a className="mono" href={pull.url} target="_blank" rel="noreferrer">{prName(pull)}</a> {prWords(pull)}</span>
         ))}</span> : null}
@@ -332,8 +337,8 @@ const StepMenu = memo(function StepMenu({ at, step, order, armed, busy }) {
   };
   return (
     <span className="emenu">
-      {operational ? <button type="button" className="btn secondary" id={rowId(at, step.id, "edit")} aria-disabled={busy ? "true" : "false"} onClick={write(() => openForm(at, order, step))}><Icon name="pencil" size="s15" />Edit</button> : null}
-      <button type="button" className="btn secondary" id={rowId(at, step.id, "after")} aria-disabled={busy ? "true" : "false"} onClick={write(() => openForm(at, order, null, step.id))}><Icon name="plus" size="s15" />Add after</button>
+      {operational ? <button type="button" className="btn secondary" id={rowId(at, step.id, "edit")} aria-disabled={busy ? "true" : "false"} onClick={write(() => toForm(openForm(at, order, step)))}><Icon name="pencil" size="s15" />Edit</button> : null}
+      <button type="button" className="btn secondary" id={rowId(at, step.id, "after")} aria-disabled={busy ? "true" : "false"} onClick={write(() => toForm(openForm(at, order, null, step.id)))}><Icon name="plus" size="s15" />Add after</button>
       {item("up", "arrow-up", "Move up")}
       {item("down", "arrow-down", "Move down")}
       <PickList id={rowId(at, step.id, "to")} label="Move to…" hint="Enter moves it there" busy={busy} onPick={(where) => move(where, "to")} options={[

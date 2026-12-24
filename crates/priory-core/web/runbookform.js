@@ -8,30 +8,38 @@ const KEY = "priory.runbook.form";
 /** The kinds a step may be beside a pull request and a command, which Other… lists. */
 export const OTHER = [["apply", "Apply"], ["migration", "Migration"], ["flag", "Flag"], ["deploy", "Deploy"], ["watch", "Watch"]];
 
-// `form`: the open step form, or null. `notes`: each runbook's unsent note, by its address.
+// `drafts`: each runbook's open step form, by its address. `notes`: each runbook's unsent note.
 const kept = () => {
   try {
-    const { form = null, notes = {} } = JSON.parse(localStorage.getItem(KEY) || "{}");
-    return { form, notes };
+    const { drafts = {}, notes = {}, form = null } = JSON.parse(localStorage.getItem(KEY) || "{}");
+    // A form an older page kept is its runbook's draft.
+    return { drafts: form?.runbook ? { [form.runbook]: form, ...drafts } : drafts, notes };
   } catch {
-    return { form: null, notes: {} };
+    return { drafts: {}, notes: {} };
   }
 };
 export const forms = store(kept());
 function change(part) {
   forms.set({ ...forms.get(), ...part });
-  const { form, notes } = forms.get();
+  const { drafts, notes } = forms.get();
   try {
-    if (!form && !Object.values(notes).some(Boolean)) localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, JSON.stringify({ form, notes }));
+    if (!Object.keys(drafts).length && !Object.values(notes).some(Boolean)) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, JSON.stringify({ drafts, notes }));
   } catch {}
 }
+const setDraft = (runbook, form) => {
+  const { [runbook]: _, ...rest } = forms.get().drafts;
+  change({ drafts: form ? { ...rest, [runbook]: form } : rest });
+};
 onSignOut(() => {
   try {
     localStorage.removeItem(KEY);
   } catch {}
-  forms.set({ form: null, notes: {} });
+  forms.set({ drafts: {}, notes: {} });
 });
+
+/** Runbook `runbook`'s open step form, or null. */
+export const formOf = (runbook) => forms.get().drafts[runbook] ?? null;
 
 /** `github:owner/name#12` from a link, `owner/name#12` or the key itself, or null. */
 export function pullKey(text) {
@@ -50,32 +58,55 @@ export function nextAt(steps, id, place) {
   return to > 0 || place === "top" ? rest[to] ?? null : null;
 }
 
-/** Opens the form to add a step at `place`, "end", "top" or the id it follows, or to edit `step`, in the order `steps` drawn. */
-export function openForm(runbook, steps, step = null, place = "end") {
-  if (!step) return change({ form: { runbook, step: null, kind: "pull_request", title: "", pull_request: "", command: "", environment: "", place, waits: false, was: null, error: null } });
-  const index = steps.findIndex((each) => each.id === step.id);
-  const fields = { kind: step.operation ?? "command", title: step.title ?? "", pull_request: String(step.pull_request ?? "").replace(/^github:/, ""), command: step.command ?? "", environment: step.environment ?? "" };
-  const next = steps[index + 1];
-  const waits = Boolean(next?.gates?.some((gate) => gate.after === step.id));
-  const at = placeOf(steps, index);
-  change({ form: { runbook, step: step.id, ...fields, place: at, waits, was: { ...fields, place: at, waits }, error: null } });
+/** Whether step `gated` of `steps` already waits on step `step`. */
+const gatedOn = (steps, gated, step) => Boolean(step && steps.find((each) => each.id === gated)?.gates?.some((gate) => gate.after === step));
+
+/**
+ * The box "Step N waits on this step" of `form` over `steps`: the step it names, and whether it is
+ * ticked. A place or a neighbour that changed names another step, whose box starts as the list has it.
+ */
+export function boxOf(form, steps) {
+  const gated = nextAt(steps, form.step, form.place)?.id ?? null;
+  return gated === form.gated ? { gated, waits: form.waits } : { gated, waits: gatedOn(steps, gated, form.step) };
 }
 
 const FIELDS = ["kind", "title", "pull_request", "command", "environment", "place", "waits"];
 /** Whether the person changed `form` since it opened. */
 export const touched = (form) => FIELDS.some((name) => (form.was ? form[name] !== form.was[name] : name === "place" || name === "kind" ? false : Boolean(form[name])));
 
+/**
+ * Opens the form of runbook `runbook` to add a step at `place`, "end", "top" or the id it follows,
+ * or to edit `step`, in the order `steps` drawn. A form of that runbook the person typed in stays:
+ * it returns false.
+ */
+export function openForm(runbook, steps, step = null, place = "end") {
+  const open = formOf(runbook);
+  if (open && touched(open)) return false;
+  if (!step) {
+    const gated = nextAt(steps, null, place)?.id ?? null;
+    setDraft(runbook, { runbook, step: null, kind: "pull_request", title: "", pull_request: "", command: "", environment: "", place, gated, waits: false, was: null, error: null });
+    return true;
+  }
+  const index = steps.findIndex((each) => each.id === step.id);
+  const fields = { kind: step.operation ?? "command", title: step.title ?? "", pull_request: String(step.pull_request ?? "").replace(/^github:/, ""), command: step.command ?? "", environment: step.environment ?? "" };
+  const at = placeOf(steps, index);
+  const gated = steps[index + 1]?.id ?? null;
+  const waits = gatedOn(steps, gated, step.id);
+  setDraft(runbook, { runbook, step: step.id, ...fields, place: at, gated, waits, was: { ...fields, place: at, waits }, error: null });
+  return true;
+}
+
 /** Opens step `step`'s panel from its row: a form left as it opened closes, and one the person typed in stays, with the focus. */
 export function openStep(runbook, step) {
-  const { form } = forms.get();
-  if (form?.runbook === runbook && touched(form)) return false;
-  if (form?.runbook === runbook) change({ form: null });
+  const open = formOf(runbook);
+  if (open && touched(open)) return false;
+  if (open) setDraft(runbook, null);
   pickStep(runbook, step);
   return true;
 }
 
-export const typeForm = (part) => change({ form: { ...forms.get().form, ...part, error: null } });
-export const closeForm = () => change({ form: null });
+export const typeForm = (runbook, part) => setDraft(runbook, { ...formOf(runbook), ...part, error: null });
+export const closeForm = (runbook) => setDraft(runbook, null);
 
 /** Why the form cannot be saved, or null. */
 export function formError(form) {
@@ -89,34 +120,39 @@ function fieldsOf(form) {
   const fields = { kind: form.kind, title: form.title.trim(), pull_request: pull ? pullKey(form.pull_request) : undefined, command: pull ? undefined : form.command.trim(), environment: pull ? undefined : form.environment.trim() };
   if (!form.was) return Object.fromEntries(Object.entries(fields).filter(([, value]) => value));
   const was = { ...form.was, pull_request: form.was.pull_request && pullKey(form.was.pull_request) };
-  // A pull request step keeps no command, and its title may be the pull request's.
-  return Object.fromEntries(Object.entries(fields).filter(([name, value]) => value !== undefined && value !== String(was[name] ?? "").trim() && !(name === "title" && !value && pull)));
+  // A pull request step may show its pull request's title, which it does not hold: one that stops
+  // naming a pull request sends the title it shows, which it needs.
+  const titled = was.kind === "pull_request" && !pull;
+  return Object.fromEntries(Object.entries(fields).filter(([name, value]) => value !== undefined && (value !== String(was[name] ?? "").trim() || (name === "title" && titled))));
 }
 
+const unsentWords = (move, gate) => (move && gate ? "Its move and its gate were not sent." : move ? "Its move was not sent." : gate ? "Its gate was not sent." : null);
+
 /**
- * Sends the form over `steps` as drawn: an add or an edit, then its move and its gate. The form
- * closes at once, and comes back with its words if the first write is refused.
+ * Sends the form over `steps` as drawn: an add or an edit, then its move and the gate its box
+ * names. The form closes at once, and comes back with its words if the first write is refused. An
+ * add's gate goes once the add has folded, since the server knows the new step only then.
  */
-export async function saveForm(steps) {
-  const { form } = forms.get();
+export async function saveForm(runbook, steps) {
+  const form = formOf(runbook);
   if (!form || edits.get().busy) return;
   const error = formError(form);
-  if (error) return change({ form: { ...form, error } });
-  change({ form: null });
-  const { runbook } = form;
+  if (error) return setDraft(runbook, { ...form, error });
+  setDraft(runbook, null);
   const fields = fieldsOf(form);
-  let id = form.step;
-  if (!id) {
+  const { gated, waits } = boxOf(form, steps);
+  const had = gatedOn(steps, gated, form.step);
+  const gate = gated && waits !== had ? { step: gated, remove: !waits } : null;
+  if (!form.step) {
     const place = form.place === "top" ? { top: true } : form.place === "end" ? {} : { after: form.place };
-    id = await addStep(runbook, { ...fields, ...place }, form);
-    if (!id) return;
-  } else {
-    if (Object.keys(fields).length && (await editStep(runbook, id, fields, form)).status !== 200) return;
-    if (form.place !== form.was.place) await moveStep(runbook, steps, id, form.place);
+    await addStep(runbook, { ...fields, ...place }, form, gate ? [{ kind: "gate", ...gate }] : [], unsentWords(false, gate));
+    return;
   }
-  const next = nextAt(steps, form.step, form.place);
-  const had = form.was && form.place === form.was.place ? form.was.waits : false;
-  if (next && form.waits !== had) await gateStep(runbook, next.id, id, !form.waits);
+  const id = form.step;
+  const move = form.place !== form.was.place;
+  if (Object.keys(fields).length && (await editStep(runbook, id, fields, form, unsentWords(move, gate))).status !== 200) return;
+  if (move && (await moveStep(runbook, steps, id, form.place, unsentWords(false, gate)))?.status > 200) return;
+  if (gate) await gateStep(runbook, gate.step, id, gate.remove);
 }
 
 export const typeNote = (runbook, text) => change({ notes: { ...forms.get().notes, [runbook]: text } });
@@ -129,10 +165,9 @@ export async function sendNote(runbook) {
   await addNote(runbook, text);
 }
 
-// A refused add or edit reopens its form, and a refused note fills its field, unless the person
-// typed another since.
+// A refused add or edit, or one Priory never confirmed, reopens its form, and such a note fills its
+// field, unless the person typed another since.
 refusedTo((write) => {
-  const { form, notes } = forms.get();
-  if (["add", "edit"].includes(write.kind) && write.draft && !form) change({ form: write.draft });
-  if (write.kind === "note" && write.draft && !notes[write.runbook]) typeNote(write.runbook, write.draft);
+  if (["add", "edit"].includes(write.kind) && write.draft && !formOf(write.runbook)) setDraft(write.runbook, { ...write.draft, error: null });
+  if (write.kind === "note" && write.draft && !forms.get().notes[write.runbook]) typeNote(write.runbook, write.draft);
 });

@@ -7,8 +7,8 @@ import { Icon } from "../components/Icon.jsx";
 import { Segmented } from "../components/Segmented.jsx";
 import { Time } from "../components/Text.jsx";
 import { useStore } from "../hooks/useData.js";
-import { armedFor, doneStep, edits, pickStep } from "../runbookedits.js";
-import { closeForm, formError, forms, nextAt, openForm, OTHER, saveForm, typeForm } from "../runbookform.js";
+import { armedFor, doneFolding, doneStep, edits, pickStep } from "../runbookedits.js";
+import { boxOf, closeForm, formError, forms, openForm, OTHER, saveForm, touched, typeForm } from "../runbookform.js";
 import { prName, prWords, shownStatus, statusLook } from "../runbooks.js";
 import { clock, date, today } from "../times.js";
 
@@ -34,19 +34,19 @@ const when = (iso) => <Time iso={iso} text={today(iso) ? clock(iso) : date(iso)}
 /** The panel of runbook `at`, whose steps are `order` as drawn: the open form, else the picked step's detail, else nothing. */
 export const StepSide = memo(function StepSide({ at, title, order, compact }) {
   const { side, busy } = useStore(edits);
-  const { form } = useStore(forms);
-  const editing = form?.runbook === at ? form : null;
+  const { drafts } = useStore(forms);
+  const editing = drafts[at] ?? null;
   const step = side?.runbook === at ? order.find((each) => each.id === side.step) : null;
   const back = editing?.step ?? step?.id;
   const close = () => {
-    if (editing) closeForm();
+    if (editing) closeForm(at);
     else pickStep(at, null);
     if (back) refocus(rowId(at, back, editing && step ? "panel-edit" : "open"), rowId(at, back, "open"));
   };
   const body = editing
     ? <StepForm key={`${editing.step ?? "new"}`} at={at} title={title} form={editing} order={order} busy={busy} close={close} />
     : step ? <StepDetail at={at} step={step} order={order} busy={busy} close={close} /> : null;
-  if (compact) return <Sheet open={Boolean(body)} close={close}>{body}</Sheet>;
+  if (compact) return <Sheet open={Boolean(body)} keep={Boolean(editing && touched(editing))} close={close}>{body}</Sheet>;
   return body ? <Panel close={close}>{body}</Panel> : null;
 });
 
@@ -68,24 +68,46 @@ const Panel = memo(function Panel({ close, children }) {
   return <aside ref={panel} className="rbside" aria-labelledby="rbside-title">{children}</aside>;
 });
 
+/**
+ * Makes the phone's sheet `element` follow `now()`, its `{ open, keep, close }`. Escape and a tap
+ * outside close what it shows as its Close button does, so the page's state and the dialog change
+ * together, and a tap outside leaves a form the person typed in, `keep`. Any other close by the
+ * browser is followed, and the sheet opens again if the page still shows something in it. Returns
+ * the function that stops it.
+ */
+export function followSheet(element, now) {
+  const cancel = (event) => {
+    event.preventDefault();
+    now().close();
+  };
+  const outside = (event) => {
+    if (event.target === element && !now().keep) now().close();
+  };
+  const closed = () => {
+    if (!now().open) return;
+    now().close();
+    requestAnimationFrame(() => {
+      if (now().open && !element.open) element.showModal();
+    });
+  };
+  element.addEventListener("cancel", cancel);
+  element.addEventListener("click", outside);
+  element.addEventListener("close", closed);
+  return () => {
+    element.removeEventListener("cancel", cancel);
+    element.removeEventListener("click", outside);
+    element.removeEventListener("close", closed);
+  };
+}
+
 /** The phone's sheet: a modal dialog that keeps what it held while it goes back down. */
-const Sheet = memo(function Sheet({ open, close, children }) {
+const Sheet = memo(function Sheet({ open, keep, close, children }) {
   const dialog = useRef(null);
   const held = useRef(null);
   if (children) held.current = children;
-  const closing = useRef(close);
-  closing.current = close;
-  useEffect(() => {
-    const element = dialog.current;
-    const outside = (event) => { if (event.target === element) element.close(); };
-    const closed = () => closing.current();
-    element.addEventListener("click", outside);
-    element.addEventListener("close", closed);
-    return () => {
-      element.removeEventListener("click", outside);
-      element.removeEventListener("close", closed);
-    };
-  }, []);
+  const now = useRef(null);
+  now.current = { open, keep, close };
+  useEffect(() => followSheet(dialog.current, () => now.current), []);
   useEffect(() => {
     const element = dialog.current;
     if (open && !element.open) element.showModal();
@@ -109,6 +131,8 @@ const KIND = { pull_request: "pull request", stack: "stack" };
 const StepDetail = memo(function StepDetail({ at, step, order, busy, close }) {
   useStore(edits);
   const [copied, setCopied] = useState(false);
+  // "Copied" speaks of this step's command: another step, or another command, starts at Copy.
+  useEffect(() => setCopied(false), [step.id, step.command]);
   const status = shownStatus(step);
   const [role, icon] = statusLook(status);
   const operational = step.kind === "operational";
@@ -116,6 +140,8 @@ const StepDetail = memo(function StepDetail({ at, step, order, busy, close }) {
   const titleOf = (id) => order.find((other) => other.id === id)?.title;
   const armed = armedFor("done", at, step.id);
   const off = busy ? "true" : "false";
+  // Undo takes Done's place as it is pressed: a second tap of the pair must not put it back.
+  const settling = Boolean(doneFolding(at, step.id));
   const copy = () => navigator.clipboard?.writeText(step.command).then(() => setCopied(true), () => setCopied(false));
   const edit = () => openForm(at, order, step);
   const done = () => {
@@ -152,7 +178,7 @@ const StepDetail = memo(function StepDetail({ at, step, order, busy, close }) {
     </div>
     {operational && !["merged", "closed"].includes(step.status) ? <div className="foot">
       {step.status === "done"
-        ? <button type="button" className="btn secondary" id={rowId(at, step.id, "done")} aria-disabled={off} onKeyDown={once} onClick={() => { if (!busy) undo(); }}><Icon name="rotate-ccw" size="s15" />Undo done</button>
+        ? <button type="button" className="btn secondary" id={rowId(at, step.id, "done")} aria-disabled={busy || settling ? "true" : "false"} onKeyDown={once} onClick={() => { if (!busy && !settling) undo(); }}><Icon name="rotate-ccw" size="s15" />Undo done</button>
         : armed
           ? <button type="button" className="btn primary act armed" id={rowId(at, step.id, "done")} onKeyDown={once} onClick={done}><span><small>Tap again to mark it done</small>Done</span><Drain at={armed.at} /></button>
           : <button type="button" className="btn primary" id={rowId(at, step.id, "done")} aria-disabled={off} onKeyDown={once} onClick={() => { if (!busy) done(); }}><Icon name="check" size="s15" />Done</button>}
@@ -167,19 +193,20 @@ const isOther = (kind) => OTHER.some(([name]) => name === kind);
 const StepForm = memo(function StepForm({ at, title, form, order, busy, close }) {
   const step = form.step ? order.find((each) => each.id === form.step) : null;
   const rest = order.filter((each) => each.id !== form.step);
-  const next = nextAt(order, form.step, form.place);
+  const box = boxOf(form, order);
+  const next = box.gated ? order.find((each) => each.id === box.gated) : null;
   const pull = form.kind === "pull_request";
   const shape = useRef(null);
   useEffect(() => {
     shape.current?.querySelector("input:not([type=checkbox]), textarea")?.focus({ preventScroll: true });
   }, []);
-  const pick = (kind) => typeForm({ kind: kind === "other" ? (isOther(form.kind) ? form.kind : OTHER[0][0]) : kind });
-  const field = (name) => ({ id: `rbform-${name}`, value: form[name], autoComplete: "off", onChange: (event) => typeForm({ [name]: event.target.value }) });
+  const pick = (kind) => typeForm(at, { kind: kind === "other" ? (isOther(form.kind) ? form.kind : OTHER[0][0]) : kind });
+  const field = (name) => ({ id: `rbform-${name}`, value: form[name], autoComplete: "off", onChange: (event) => typeForm(at, { [name]: event.target.value }) });
   const submit = (event) => {
     event.preventDefault();
     if (busy) return;
     const error = formError(form);
-    saveForm(order);
+    saveForm(at, order);
     if (!error) refocus(rowId(at, form.step ?? "", "open"), form.step ? null : "rb-add");
   };
   return (
@@ -199,7 +226,7 @@ const StepForm = memo(function StepForm({ at, title, form, order, busy, close })
           <option value="top">At the top</option>
           {rest.map((other) => <option key={other.id} value={other.id}>{`After step ${other.position}, ${other.title}`}</option>)}
         </select></label>
-        {next ? <label className="check"><input type="checkbox" id="rbform-waits" checked={form.waits} onChange={(event) => typeForm({ waits: event.target.checked })} />{`Step ${rest.indexOf(next) + 2} waits on this step`}</label> : null}
+        {next ? <label className="check"><input type="checkbox" id="rbform-waits" checked={box.waits} onChange={(event) => typeForm(at, { gated: box.gated, waits: event.target.checked })} />{`Step ${rest.indexOf(next) + 2}, ${next.title}, waits on this step`}</label> : null}
         <div id="rbform-error" aria-live="polite">{form.error ? <p className="field-error"><Icon name="circle-x" size="s15" />{form.error}</p> : null}</div>
       </div>
       <div className="foot">

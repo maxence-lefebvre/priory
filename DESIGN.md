@@ -1908,15 +1908,21 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
   `--text-3`, the title in the display role, the pill and where it runs, the pull request, the
   command in a mono block with Copy and Edit, what it waits on and what waits on it with `lock`,
   then Kind, Written by and Done by. Done is the primary at its foot and arms first: "Tap again to
-  mark it done". A step marked done offers Undo done instead. A stack step, or one merged or
-  closed, has no Done. Close (`x`) and `Escape` close it and give the focus back to the row.
+  mark it done". A step marked done offers Undo done instead, which stays off until the Done has
+  folded. A stack step, or one merged or closed, has no Done. A step opened from its row takes
+  the focus to the panel's heading. Close (`x`) and `Escape` close it and give the focus back to
+  the row. On a phone, a tap on the scrim closes it too.
 - **Step form**: Add step, Add after and Edit open it in the panel, or the sheet on a phone. "Add a
   step" or "Edit step 4", then the kind as a segmented control (Pull request, Command, Other…,
   which adds a list of the other kinds), the pull request or the title, command and where it runs,
-  Place (a list: At the end, At the top, After step N), and the box "Step 5 waits on this step"
-  for the step after that place. Cancel and Save step sit side by side at its foot. A pull request
-  reads as `owner/name#12` or its link. A missing one, or a missing title, shows under the fields
-  in `--danger-text` and sends nothing.
+  Place (a list: At the end, At the top, After step N), and the box "Step 5, title, waits on this
+  step" for the step after that place. The box starts as the list has it, and again when the place
+  or that step changes. Cancel and Save step sit side by side at its foot. The form takes the focus
+  to its first field. Cancel, Close and `Escape` close it, on a phone too, and the step it came
+  from shows again, or the panel closes. A tap on the scrim closes it only while it holds nothing
+  the person typed. Add step, Add after and Edit leave a form the person typed in open, and move
+  the focus to it. A pull request reads as `owner/name#12` or its link. A missing one, or a
+  missing title, shows under the fields in `--danger-text` and sends nothing.
 - **Notes**: under the steps, "Notes", then each note on `--raised` with who wrote it and when, and
   a ghost Remove that arms first. A field "Add a note" and Add note end the list.
 - **Row menu**: the `more` button at the end of each row opens Edit, Add after, Move up, Move down,
@@ -1932,7 +1938,9 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
   Invoice API review…" at its address until its fold. An address that names no runbook here says
   "There is no runbook invoice-review here." and shows no other runbook. A refused add or edit
   opens its form again with its words, and a refused note puts its text back in the field, unless
-  the person typed another since. The open form and each unsent note stay on the device.
+  the person typed another since. One that Priory did not confirm does the same once its 10 s
+  end, and its note says what it did not send, such as "Its move was not sent." Each runbook's
+  open form and unsent note stay on the device.
 - **Agent text**: titles come from issues and pull requests, so each is a text child, never HTML.
 
 | State | What it shows |

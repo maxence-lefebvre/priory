@@ -32,7 +32,7 @@ const EMPTY = () => ({ draft: BLANK, warning: null, preview: null, previewed: nu
 const PENDING_KEY = "priory.runbook.pending";
 export const KEPT_MS = 60 * 60 * 1000;
 export const KEPT_MOST = 64;
-const KEPT = ["id", "runbook", "kind", "step", "body", "title", "draft", "made", "message", "answered", "unconfirmed", "warning", "late", "lateAt"];
+const KEPT = ["id", "runbook", "kind", "step", "body", "title", "draft", "made", "then", "unsent", "message", "answered", "unconfirmed", "warning", "late", "lateAt"];
 const keptPending = () => {
   try {
     const pending = JSON.parse(localStorage.getItem(PENDING_KEY) || "[]");
@@ -273,8 +273,10 @@ function made(steps, write) {
   const swapped = (next) => steps.map((each, index) => (index === at ? next : each));
   if (write.kind === "edit") {
     const { kind, title, command, environment, pull_request } = write.body;
-    const fields = Object.entries({ operation: kind, title, command: cleared(command), environment: cleared(environment), pull_request }).filter(([, value]) => value !== undefined);
-    return swapped({ ...step, ...Object.fromEntries(fields) });
+    const fields = Object.entries({ operation: kind, title: cleared(title), command: cleared(command), environment: cleared(environment), pull_request }).filter(([, value]) => value !== undefined);
+    const next = { ...step, ...Object.fromEntries(fields) };
+    // A pull request step with no title of its own shows its pull request's, as the list does.
+    return swapped(next.title === null ? { ...next, title: step.pull_requests?.[0]?.title ?? String(next.pull_request ?? "").replace(/^github:/, "") } : next);
   }
   if (write.kind === "done") return DONE.includes(step.status) === !write.body.undo || step.status === "merged" ? steps : swapped({ ...step, status: write.body.undo ? "to do" : "done", done_by: write.body.undo ? null : "me" });
   if (write.kind === "gate") {
@@ -330,7 +332,7 @@ const LATE = {
   move: () => "The list has not caught up with this move after 10 s. Priory took it: check the order before you move a step again.",
   remove: () => "The list has not caught up with this removal after 10 s. Priory took it: check the steps before you remove one again.",
   start: (write) => `${write.title} has not reached the list after 10 s. Priory took it: check the runbooks before you start it again.`,
-  add: () => "The list has not caught up with this new step after 10 s. Priory took it: check the steps before you add it again.",
+  add: (write) => `The list has not caught up with this new step after 10 s. Priory took it: check the steps before you add it again.${write.then?.length ? " Its gate goes once the list holds the step." : ""}`,
   edit: () => "The list has not caught up with this edit after 10 s. Priory took it: check the step before you edit it again.",
   done: (write) => `The list has not caught up with ${write.body.undo ? "this step back to do" : "this Done"} after 10 s. Priory took it: check the step before you press it again.`,
   gate: () => "The list has not caught up with this gate after 10 s. Priory took it: check the step before you change its gate again.",
@@ -348,6 +350,9 @@ const REFUSED = {
   note: (write) => (write.body.remove ? "Priory did not remove this note: it was gone before it was applied." : "Priory did not save this note: the runbook changed before it was applied. Its words are back in the field."),
   close: (write) => `Priory did not close ${write.title}: it changed before it was applied. Check the runbook.`,
 };
+
+// What the page says of a write that did not go: why, then what was to follow it and was not sent.
+const saying = (text, write) => (write?.unsent ? `${text} ${write.unsent}` : text);
 
 // Gives a refused write's words back to the field they came from: the step form's or a note's.
 let giveBack = () => {};
@@ -387,7 +392,9 @@ async function lateCheck(id) {
   // A write the log may not hold leaves the wait: its warning stays as an ordinary note.
   if (write.unconfirmed) {
     clearTimeout(write.timer);
-    return change({ pending: edits.get().pending.filter((each) => each.id !== id), ...(write.warning ? { note: { runbook: write.runbook, text: write.warning, at: Date.now() } } : {}) });
+    // Its words go back to their field: the page cannot tell whether Priory holds them.
+    change({ pending: edits.get().pending.filter((each) => each.id !== id), ...(write.warning ? { note: { runbook: write.runbook, text: write.warning, at: Date.now() } } : {}) });
+    return giveBack(write);
   }
   change({ pending: edits.get().pending.map((each) => (each.id === id ? { ...each, late: true, lateAt: Date.now() } : each)) });
 }
@@ -415,8 +422,10 @@ export function seen(read) {
       // A start that answered 504 takes the draft it sent once it opened, and says it did not.
       if (sameDraft(write.draft)) change(outcome === "noted" ? { warning: null, draft: BLANK, preview: null, previewed: null } : { warning: REFUSED.start(write) });
       keep();
+    } else if (outcome === "noted" && write.then?.length) {
+      follow(write);
     } else if (outcome === "refused") {
-      notes.push({ runbook: write.runbook, text: REFUSED[write.kind](write) });
+      notes.push({ runbook: write.runbook, text: saying(REFUSED[write.kind](write), write) });
       giveBack(write);
       // A start emptied the form at its 200: the refused one gives its draft back, unless the
       // person typed another.
@@ -431,10 +440,10 @@ export function seen(read) {
 }
 
 /** Moves step `id` one place, to the top, or after another, in `steps` as drawn: one place, so a move made elsewhere at once keeps its own. */
-export async function moveStep(runbook, steps, id, where) {
+export async function moveStep(runbook, steps, id, where, unsent = null) {
   const body = moveBody(steps, id, where);
-  if (!body || edits.get().busy) return;
-  await write(runbook, { kind: "move", step: id, body }, `/api/runbooks/${encodeURIComponent(runbook)}/steps/${encodeURIComponent(id)}/move`);
+  if (!body || edits.get().busy) return null;
+  return write(runbook, { kind: "move", step: id, body, unsent }, `/api/runbooks/${encodeURIComponent(runbook)}/steps/${encodeURIComponent(id)}/move`);
 }
 
 const endpoint = (runbook, ...parts) => ["/api/runbooks", runbook, ...parts].map((part, index) => (index ? encodeURIComponent(part) : part)).join("/");
@@ -446,17 +455,32 @@ export async function removeStep(runbook, id) {
   await write(runbook, { kind: "remove", step: id }, endpoint(runbook, "steps", id, "remove"));
 }
 
-/** Adds a step with `body`, its fields and place; `draft` is the form it came from. Resolves to the new step's id, or null. */
-export async function addStep(runbook, body, draft) {
-  const { status, body: said } = await write(runbook, { kind: "add", body, draft }, endpoint(runbook, "steps"));
+/**
+ * Adds a step with `body`, its fields and place; `draft` is the form it came from. `then` holds the
+ * gates that name the new step, `{ kind: "gate", step, remove }`, sent once this machine folds the
+ * add, and `unsent` says so if it never does. Resolves to the new step's id, or null.
+ */
+export async function addStep(runbook, body, draft, then = [], unsent = null) {
+  const { status, body: said } = await write(runbook, { kind: "add", body, draft, then, unsent }, endpoint(runbook, "steps"));
   return status === 200 ? said.id ?? null : null;
 }
 
-/** Changes the fields `body` names of step `step`; `draft` is the form they came from. */
-export const editStep = (runbook, step, body, draft) => write(runbook, { kind: "edit", step, body, draft }, endpoint(runbook, "steps", step, "edit"));
+/**
+ * Changes the fields `body` names of step `step`; `draft` is the form they came from. The server
+ * fills a field left out from what it has folded, so an edit of this machine it has not folded yet
+ * would be undone: its fields go again.
+ */
+export function editStep(runbook, step, body, draft, unsent = null) {
+  const earlier = edits.get().pending.filter((write) => write.kind === "edit" && write.runbook === runbook && write.step === step);
+  return write(runbook, { kind: "edit", step, body: Object.assign({}, ...earlier.map((write) => write.body), body), draft, unsent }, endpoint(runbook, "steps", step, "edit"));
+}
 
-/** Done arms first, as Remove does. Undo puts a step back to do on one press. */
+/** The Done of step `step` that this machine has not folded yet, or null: Undo waits for it. */
+export const doneFolding = (runbook, step) => edits.get().pending.find((write) => write.kind === "done" && write.runbook === runbook && write.step === step && !write.body.undo && !write.late && !write.unconfirmed) ?? null;
+
+/** Done arms first, as Remove does. Undo puts a step back to do on one press, once its Done has folded. */
 export async function doneStep(runbook, step, undo = false) {
+  if (undo && doneFolding(runbook, step)) return null;
   if (!undo && !pressed("done", runbook, step)) return null;
   return write(runbook, { kind: "done", step, body: undo ? { undo: true } : {} }, endpoint(runbook, "steps", step, "done"));
 }
@@ -499,18 +523,31 @@ async function write(runbook, change_, path) {
     sentAs(id, body.message);
   } else if (status === 504 && body.message) {
     sentAs(id, body.message);
-    change({ pending: edits.get().pending.map((each) => (each.id === id ? { ...each, unconfirmed: true, warning: writeNote(status, body), answered: Date.now() } : each)) });
+    change({ pending: edits.get().pending.map((each) => (each.id === id ? { ...each, unconfirmed: true, warning: saying(writeNote(status, body), change_), answered: Date.now() } : each)) });
   } else if (status !== 200) {
     const [refused] = mine();
     settle(mine());
-    change({ note: { runbook, text: writeNote(status, body), at: Date.now() } });
+    change({ note: { runbook, text: saying(writeNote(status, body), change_), at: Date.now() } });
     if (refused) giveBack(refused);
   }
   else settle(mine());
   change({ busy: false });
   holdKeys();
   refresh();
+  sendFollowing();
   return { status, body };
+}
+
+// The writes that wait on another's fold, oldest first: each goes once no write is in flight.
+const following = [];
+function follow(write) {
+  for (const next of write.then) following.push({ runbook: write.runbook, ...next, after: write.made });
+  sendFollowing();
+}
+function sendFollowing() {
+  if (edits.get().busy || !following.length) return;
+  const { runbook, step, after, remove } = following.shift();
+  gateStep(runbook, step, after, remove);
 }
 
 /**

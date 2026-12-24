@@ -29,7 +29,7 @@ globalThis.fetch = async (path, options) => {
   loaded.push([path, JSON.parse(options.body)]);
   return new Response(JSON.stringify({ steps: [{ kind: "command", title: "one", command: "one" }] }), { status: 200 });
 };
-const { ARMING_MS, PENDING_MS, addNote, addStep, closeRunbook, closing, doneStep, drawnNotes, drawnSteps, editStep, edits, gateStep, keptElsewhere, keysHeld, moveBody, moveStep, noteOf, openNew, opening, pickKey, previewWords, removeNote, removeStep, seen, shellQuote, startRunbook, startable, typeDraft } = await import("./runbookedits.js");
+const { ARMING_MS, PENDING_MS, addNote, addStep, closeRunbook, closing, doneStep, drawnNotes, drawnSteps, editStep, edits, gateStep, keptElsewhere, keysHeld, moveBody, moveStep, noteOf, openNew, opening, pickKey, pickStep, previewWords, removeNote, removeStep, seen, shellQuote, startRunbook, startable, typeDraft } = await import("./runbookedits.js");
 const { runbooksPath } = await import("./reads/runbooks.js");
 const afterLoad = { ...edits.get() };
 await new Promise((done) => setTimeout(done, 350));
@@ -676,6 +676,37 @@ test("Done and Close arm on the first press, ignore one within 300 ms, and send 
   assert.equal(closing("five"), true, "the runbook leaves the tabs until its close folds");
 });
 
+test("Undo done waits for the Done it replaces to fold, so a double tap's second press does nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const sim = server("abc");
+  await doneStep("five", "b");
+  t.mock.timers.tick(ARMING_MS);
+  await doneStep("five", "b");
+  assert.equal(sim.shown()[1].status, "done", "Undo done now stands where Done was");
+  assert.equal(await doneStep("five", "b", true), null);
+  assert.deepEqual(sent.map(([, body]) => body), [{}]);
+  sim.fold();
+  seen(sim.read());
+  assert.equal((await doneStep("five", "b", true)).status, 200, "once it folded, Undo sends");
+  assert.deepEqual(sent.at(-1)[1], { undo: true });
+});
+
+test("a write while another is in flight sends nothing", async () => {
+  edits.set({ ...edits.get(), busy: true });
+  const { status } = await gateStep("five", "c", "b");
+  edits.set({ ...edits.get(), busy: false });
+  assert.equal(status, 409);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(edits.get().pending, []);
+});
+
+test("opening a step's panel disarms an armed press", async () => {
+  await removeStep("five", "b");
+  assert.equal(edits.get().armed.act, "remove");
+  pickStep("five", "c");
+  assert.equal(edits.get().armed, null);
+});
+
 test("a pending edit, Done and note stay drawn through an unrelated read, a move of the same step and a reload", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
   const sim = server("abcde");
@@ -789,9 +820,9 @@ test("a refused edit gives its form back, and a refused note its words, unless t
   sim.state.answer = () => [422, { error: "the step changed" }];
   const draft = { runbook: "five", step: "b", kind: "command", title: "Typed", pull_request: "", command: "", environment: "", place: "a", waits: false, was: null, error: null };
   await editStep("five", "b", { title: "Typed" }, draft);
-  assert.deepEqual(forms.get().form, draft);
+  assert.deepEqual(forms.get().drafts.five, draft);
   assert.match(noteOf("five"), /^Not sent: the step changed\./);
-  forms.set({ ...forms.get(), form: null, notes: { five: "" } });
+  forms.set({ ...forms.get(), drafts: {}, notes: { five: "" } });
   await addNote("five", "Lost words");
   assert.equal(forms.get().notes.five, "Lost words");
   forms.set({ ...forms.get(), notes: { five: "Newer" } });
