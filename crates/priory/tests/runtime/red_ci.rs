@@ -477,3 +477,156 @@ fn a_red_check_on_a_handed_over_pull_request_reopens_the_done_task_that_took_it_
             .any(|row| row[1] == "2" && row[4].starts_with("Red CI reopened"))
     });
 }
+
+/// `red` on pull request `number`, from the branch `branch`.
+fn red_on(number: u64, branch: &str, id: u64, commit: &str) -> Message {
+    let mut red = red(id, "test", commit, 1);
+    red.data["pull_request"] = json!(number);
+    red.data["head_branch"] = json!(branch);
+    red.subject(format!("owner/repo#{number}"))
+}
+
+/// The prompts of task 1 that tell it of red CI.
+fn reds(setup: &Setup) -> Vec<String> {
+    prompts(setup, "1")
+        .into_iter()
+        .filter(|text| text.starts_with("Red CI"))
+        .collect()
+}
+
+#[test]
+fn a_red_check_on_a_second_pull_request_wakes_a_task_gated_on_the_first() {
+    let setup = made("red-ci-second", &[passed_at(ABC), an_hour(), an_hour()]);
+    setup.until("waits", |rows| rows.len() == 1);
+    state_sql(
+        &setup,
+        "INSERT INTO pull_requests (task, resource, branch, base)
+         VALUES (1, 'github:owner/repo#9', 'priory/1-b', 'main')",
+    );
+
+    publish_routed(&setup, &[red_on(9, "priory/1-b", 1, DEF)]);
+
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+    let told = reds(&setup);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].starts_with("Red CI: checks at def0000 of github:owner/repo#9 "),
+        "{told:?}"
+    );
+
+    // The same failure again tells it nothing more.
+    publish_routed(&setup, &[red_on(9, "priory/1-b", 2, DEF)]);
+    assert_eq!(reds(&setup).len(), 1);
+    assert_eq!(setup.rows("runs").len(), 2);
+}
+
+#[test]
+fn a_checks_wait_pinned_to_an_older_head_does_not_hide_a_red_head() {
+    let pinned =
+        json!({ "type": "checks", "repo": "owner/repo", "pull_request": 7, "head_sha": ABC });
+    let setup = made("red-ci-pinned", &[wait(pinned), an_hour()]);
+    setup.until("runs", |rows| rows[0][7] == "asleep");
+
+    publish_routed(&setup, &[red(1, "test", DEF, 1)]);
+
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+    let told = reds(&setup);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].starts_with("Red CI: checks at def0000"), "{told:?}");
+
+    publish_routed(&setup, &[red(2, "test", DEF, 1)]);
+    assert_eq!(reds(&setup).len(), 1);
+    assert_eq!(setup.rows("runs").len(), 2);
+}
+
+#[test]
+fn a_red_check_at_a_commit_the_task_pushed_to_a_persons_pull_request_reopens_it() {
+    let pushes = WORKFLOW.replace(
+        "effect = \"reversible\"",
+        "effect = \"irreversible\"\nautonomous = \"it pushes to a person's pull request\"",
+    );
+    let mut setup = Setup::with_workflow("red-ci-pushed", &pushes);
+    setup.calls(&[passed_at(ABC), an_hour()]);
+    setup.publish(&requested(7));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+
+    // A person's pull request, from a branch of their own, at the commit the task pushed.
+    publish_routed(&setup, &[red_on(7, "person/fix", 1, ABC)]);
+
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+    let told = reds(&setup);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].starts_with("Red CI reopened this done task as generation 2: checks at abc0000"),
+        "{told:?}"
+    );
+
+    // The same failure again, then a red head the person pushed, tell it nothing more.
+    publish_routed(
+        &setup,
+        &[
+            red_on(7, "person/fix", 2, ABC),
+            red_on(7, "person/fix", 3, DEF),
+        ],
+    );
+    assert_eq!(reds(&setup).len(), 1);
+    assert_eq!(setup.rows("runs").len(), 2);
+    assert_eq!(setup.rows("tasks")[0][4], "asleep");
+}
+
+#[test]
+fn a_done_task_whose_reversible_step_named_the_head_hears_nothing_of_its_red_ci() {
+    let mut setup = Setup::new("red-ci-reviewed");
+    setup.calls(&[passed_at(ABC)]);
+    setup.publish(&requested(7));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+
+    // The person's own push at the commit the task reviewed goes red.
+    publish_routed(&setup, &[red_on(7, "person/fix", 1, ABC)]);
+
+    assert!(reds(&setup).is_empty(), "{:?}", reds(&setup));
+    assert_eq!(setup.rows("runs").len(), 1);
+    assert_eq!(setup.rows("tasks")[0][4], "done");
+}
+
+/// A review at a `read` step, then a model step that waits on the pull request's reviews.
+const REVIEWS: &str = r#"
+start = "review"
+
+[[steps]]
+id = "review"
+decides = "model"
+agent = "implementer"
+prompt = "Review the pull request."
+effect = "read"
+next = { passed = "follow", failed = "stop" }
+
+[[steps]]
+id = "follow"
+decides = "model"
+agent = "implementer"
+prompt = "Follow the review."
+effect = "none"
+next = { passed = "done", failed = "stop" }
+"#;
+
+#[test]
+fn a_reviewer_asleep_on_a_review_wait_hears_nothing_of_red_ci_at_the_head_it_reviewed() {
+    let mut setup = Setup::with_workflow("red-ci-reviewer", REVIEWS);
+    setup.calls(&[passed_at(ABC), wait(on_pull_7("review")), an_hour()]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+
+    publish_routed(&setup, &[red_on(7, "person/fix", 1, ABC)]);
+
+    assert!(reds(&setup).is_empty(), "{:?}", reds(&setup));
+    assert_eq!(setup.rows("runs").len(), 2);
+    assert_eq!(setup.rows("tasks")[0][4], "asleep");
+}
