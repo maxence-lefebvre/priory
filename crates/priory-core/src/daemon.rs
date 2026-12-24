@@ -44,6 +44,7 @@ mod launches;
 #[cfg(test)]
 mod locked_tests;
 mod locks;
+mod pacing;
 mod pull_requests;
 mod reads;
 mod serving;
@@ -60,6 +61,7 @@ use draining::*;
 use inputs::*;
 pub(crate) use launches::*;
 use locks::*;
+use pacing::*;
 pub(crate) use pull_requests::*;
 use reads::*;
 use serving::*;

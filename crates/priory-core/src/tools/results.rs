@@ -91,6 +91,7 @@ pub(super) fn result(
             .get(&run.workflow)
             .and_then(|flow| flow.value.step(next))
             .is_some_and(|s| s.after == Some(StepAfter::Merged));
+    let mut relink = None;
     if gated
         && !all_merged(tx, run.task)?
         && let Some(resource) = pull_request(tx, run.task)?
@@ -101,11 +102,11 @@ pub(super) fn result(
                 run.task
             )));
         };
-        // The gate pins the commit on a stack's top, as `step_in` stores it.
-        let stack = crate::stack::of(tx, run.task)?;
-        let pinned = match stack.split_last() {
-            Some((top, lower)) if !lower.is_empty() => top.resource.clone(),
-            _ => resource,
+        relink = own_open_at(tx, run.task, commit)?;
+        // The gate pins the commit where `step_in` stores it.
+        let pinned = match &relink {
+            Some(own) => own.clone(),
+            None => crate::stack::pinned(tx, run.task, &resource)?,
         };
         if let Some(refused) = on_another_pull_request(tx, &pinned, commit)? {
             return Ok(Err(refused));
@@ -209,6 +210,9 @@ pub(super) fn result(
             params![run.id, Value::from(branches).to_string()],
         )?;
     }
+    if let Some(own) = relink {
+        crate::stack::relink(tx, run.task, &own)?;
+    }
     Ok(Ok(format!(
         "result stored: the task moves to {next} when this turn ends"
     )))
@@ -230,6 +234,29 @@ pub(crate) fn other_pull_request_of_head() -> String {
     )
 }
 
+/// The latest head the inbox saw on the pull request `resource`.
+fn seen_head(tx: &Transaction, resource: &str) -> rusqlite::Result<Option<String>> {
+    tx.query_row(
+        &format!(
+            "SELECT json_extract(data, '$.head_sha') FROM inbox WHERE {SEEN} AND {PULL} = ?1
+             AND json_extract(data, '$.head_sha') IS NOT NULL ORDER BY seq DESC LIMIT 1"
+        ),
+        [resource],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+/// The open pull request that `task` opened or claimed whose head the inbox last saw at `commit`.
+fn own_open_at(tx: &Transaction, task: i64, commit: &str) -> rusqlite::Result<Option<String>> {
+    for pull in crate::stack::of(tx, task)? {
+        if pull.state == "open" && seen_head(tx, &pull.resource)?.as_deref() == Some(commit) {
+            return Ok(Some(pull.resource));
+        }
+    }
+    Ok(None)
+}
+
 /// Why `commit` cannot be the head of `resource`, when the inbox knows another head for it, never saw
 /// `commit` on it, and saw `commit` as the head of another pull request. A commit the inbox never
 /// saw passes, since the intake may not have heard the push yet.
@@ -238,17 +265,7 @@ fn on_another_pull_request(
     resource: &str,
     commit: &str,
 ) -> rusqlite::Result<Option<String>> {
-    let head: Option<String> = tx
-        .query_row(
-            &format!(
-                "SELECT json_extract(data, '$.head_sha') FROM inbox WHERE {SEEN} AND {PULL} = ?1
-                 AND json_extract(data, '$.head_sha') IS NOT NULL ORDER BY seq DESC LIMIT 1"
-            ),
-            [resource],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let Some(head) = head.filter(|head| head != commit) else {
+    let Some(head) = seen_head(tx, resource)?.filter(|head| head != commit) else {
         return Ok(None);
     };
     let ours: bool = tx.query_row(
