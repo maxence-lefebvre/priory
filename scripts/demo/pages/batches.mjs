@@ -16,8 +16,8 @@ export async function check({ hooked, evaluate, until, sleep, change }) {
     const found = await evaluate(`({ same: [...${GRAPH}.querySelectorAll("li")].every((row, at) => row === rows[at]), lines: ${GRAPH}.querySelector("svg.lanes").innerHTML === lines })`);
     return found.same && found.lines ? true : found;
   });
-  await hooked("a batch that cannot be read says why", "/batches/1", 'document.querySelector("#app .empty")', { cold: true, fails: ["/api/batches/1"] }, async () => {
-    await until('document.querySelector("#app .empty").innerText.startsWith("Could not load batch 1")', "the batch's error");
+  await hooked("a batch that cannot be read says why", "/batches/1", 'document.querySelector("#app .pagestate")', { cold: true, fails: ["/api/batches/1"] }, async () => {
+    await until('document.querySelector("#app .pagestate").innerText.startsWith("Could not load batch 1")', "the batch's error");
     return true;
   });
 }

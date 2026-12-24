@@ -169,8 +169,8 @@ export async function check({ hooked, evaluate, until, sleep, change, page, scre
     return found.same && found.focused && found.title.endsWith("Backfill the order totals") ? true : found;
   });
   await edits({ hooked, evaluate, until, sleep, page, screen });
-  await hooked("runbooks that cannot be read say why", "/runbooks", 'document.querySelector("#app .jstate")', { cold: true, fails: ["/api/runbooks"] }, async () => {
-    await until('document.querySelector("#app .jstate").innerText.includes("Could not load the runbooks")', "the runbooks' error");
+  await hooked("runbooks that cannot be read say why", "/runbooks", 'document.querySelector("#app .pagestate")', { cold: true, fails: ["/api/runbooks"] }, async () => {
+    await until('document.querySelector("#app .pagestate").innerText.includes("Could not load the runbooks")', "the runbooks' error");
     return true;
   });
 }

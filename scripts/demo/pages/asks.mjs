@@ -43,7 +43,8 @@ export async function check({ hooked, evaluate, until, sleep, change, page, scre
       && JSON.stringify(lapsed) === "[false,false]" && JSON.stringify(moved) === "[false,true]" && (await evaluate("posts.length")) === 1 && note === "Could not send: refused by the check.";
     return ok || { armed, kept, sent, lapsed, moved, note };
   });
-  await hooked("a written draft keeps its field through a refresh, a rotation and a Next ask and back", "/asks/1", BUTTON("Write an answer"), {}, async () => {
+  // Ask 3 takes a written answer, and ask 1 only a choice.
+  await hooked("a written draft keeps its field through a refresh, a rotation and a Next ask and back", "/asks/3", BUTTON("Write an answer"), {}, async () => {
     await sleep(1500);
     await evaluate(`${BUTTON("Write an answer")}.click()`);
     await until('document.activeElement?.id === "draft"', "the draft's focus");
@@ -58,7 +59,7 @@ export async function check({ hooked, evaluate, until, sleep, change, page, scre
     await screen(1440, 900);
     await sleep(800);
     await evaluate(`document.querySelector('.drawer [aria-label="Next ask"]').click()`);
-    await until('location.pathname !== "/asks/1"', "the next ask");
+    await until('location.pathname !== "/asks/3"', "the next ask");
     await sleep(500);
     await evaluate("history.back()");
     await until('document.getElementById("draft")', "the draft again");

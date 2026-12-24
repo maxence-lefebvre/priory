@@ -7,6 +7,8 @@ const COPIES = {
   "themes.css": "design/tokens/themes.css",
   "mona-sans-200-900.woff2": "design/fonts/mona-sans-200-900.woff2",
   "jetbrains-mono-400-500.woff2": "design/fonts/jetbrains-mono-400-500.woff2",
+  "OFL-monasans.txt": "design/fonts/OFL-monasans.txt",
+  "OFL-jetbrainsmono.txt": "design/fonts/OFL-jetbrainsmono.txt",
 };
 
 test("the extension's vendor files are copies of design/, since an unpacked extension cannot reach outside its folder", () => {

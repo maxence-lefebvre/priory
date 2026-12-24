@@ -1,11 +1,12 @@
 // Bundles main.jsx, with the React pages, the view models and the packages, into dist/app.js, and
-// md-worker.js into dist/md-worker.js and chart.js into dist/chart.js, and their packages' license texts
-// into dist/LICENSES.txt, the files serve.rs embeds. With --check, builds into memory and fails when a
-// file differs, a bundle is too big or a package has no license file.
+// md-worker.js into dist/md-worker.js and chart.js into dist/chart.js, and the license texts of their
+// packages and of the fonts in design/fonts into dist/LICENSES.txt, the files serve.rs embeds. With
+// --check, builds into memory and fails when a file differs, a bundle is too big or a package or a
+// font has no license file.
 import { build } from "esbuild";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { licensesOf } from "./licenses.mjs";
+import { fontsOf, licensesOf } from "./licenses.mjs";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // The bundle once the port ended, 590,978 bytes, plus 10%, then 5 KB for the task page's story sections,
@@ -49,7 +50,7 @@ const builds = [
 ];
 let licenses;
 try {
-  licenses = licensesOf(builds.map(({ result }) => result.metafile), process.cwd());
+  licenses = [licensesOf(builds.map(({ result }) => result.metafile), process.cwd()), fontsOf(here("../../../design/fonts"))].join("\n");
 } catch (error) {
   console.error(`dist/LICENSES.txt: ${error.message}`);
   process.exit(1);

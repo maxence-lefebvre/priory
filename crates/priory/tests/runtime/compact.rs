@@ -344,7 +344,9 @@ fn read_notes() -> serde_json::Value {
 fn a_tool_call_past_the_context_gauge_hears_the_usage_once_per_five_points() {
     let mut setup = Setup::new("gauge");
     setup.gauged(&[8600]);
-    setup.calls(&[json!([read_notes(), read_notes()])]);
+    let mut first = read_notes();
+    first["until"] = "Context at 86%".into();
+    setup.calls(&[json!([first, read_notes()])]);
     setup.publish(&requested(42));
 
     setup.start();
@@ -364,9 +366,15 @@ fn a_tool_call_past_the_context_gauge_hears_the_usage_once_per_five_points() {
         1,
         "{log}"
     );
-    let task = setup.priory(&["task", "1", "--json"]);
-    let task: serde_json::Value = serde_json::from_slice(&task.stdout).unwrap();
-    assert_eq!(task["context"][0]["kind"], "warned", "{task}");
+    let task = loop {
+        let task = setup.priory(&["task", "1", "--json"]);
+        let task: serde_json::Value = serde_json::from_slice(&task.stdout).unwrap();
+        if task["context"][0]["kind"] == "warned" {
+            break task;
+        }
+        assert!(Instant::now() < deadline, "{task}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
     assert_eq!(task["context"][0]["percent"], 86, "{task}");
 }
 
