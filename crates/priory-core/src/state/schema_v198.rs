@@ -474,6 +474,19 @@ CREATE INDEX IF NOT EXISTS later_checks_by_task ON later_checks (task);
 PRAGMA user_version = 225;
 ";
 
+// Indexes for the hourly prune of heartbeats: each foreign key into the inbox, and the rows of the
+// types it deletes. `runners::prune` writes the same types as literals, so its DELETEs use them.
+pub(super) const SCHEMA_226: &str = "CREATE INDEX IF NOT EXISTS results_by_inbox ON results (inbox)
+  WHERE inbox IS NOT NULL;
+CREATE INDEX IF NOT EXISTS actions_by_inbox ON actions (inbox) WHERE inbox IS NOT NULL;
+CREATE INDEX IF NOT EXISTS waits_by_inbox ON waits (inbox) WHERE inbox IS NOT NULL;
+CREATE INDEX IF NOT EXISTS inbox_beats ON inbox (julianday(time))
+  WHERE type IN ('priory.runner.alive', 'priory.diocese.alive') AND outcome = 'noted';
+CREATE INDEX IF NOT EXISTS inbox_posts ON inbox (seq)
+  WHERE type IN ('priory.task.posted', 'priory.runner.wanted');
+PRAGMA user_version = 226;
+";
+
 // The copy queued of each prompt whose run's input row read empty with no submit: a dialog may have
 // taken its paste. The original stays `uncertain` and no longer blocks its task or shows on the desk.
 // `merged` says another prompt joined the copy, so a late submit of the original leaves it queued.
@@ -481,7 +494,7 @@ PRAGMA user_version = 225;
 // on its run after it, so a prompt the agent took under other words gets no copy, even once a next
 // step carries it. And since when a dialog on a run's pane, or a pane tmux cannot read, holds its
 // prompts back. Side tables, so the upgrade tests can run them again.
-pub(super) const SCHEMA_226: &str = concat!(
+pub(super) const SCHEMA_227: &str = concat!(
     "CREATE TABLE IF NOT EXISTS outbox_resent (
   outbox INTEGER PRIMARY KEY,
   copy   INTEGER NOT NULL,
@@ -501,6 +514,6 @@ CREATE TABLE IF NOT EXISTS run_dialogs (
 );
 ",
     bumps!("outbox_resent", "run_dialogs"),
-    "PRAGMA user_version = 226;
+    "PRAGMA user_version = 227;
 "
 );

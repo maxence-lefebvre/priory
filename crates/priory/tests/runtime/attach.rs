@@ -565,7 +565,9 @@ fn followed(name: &str) -> (Setup, std::path::PathBuf, std::process::Child) {
 #[test]
 fn attach_follow_watches_each_run_of_a_task_read_only_until_the_task_ends() {
     let mut setup = Setup::new("attach-follow");
-    setup.calls(&[ask(), result("passed")]);
+    let mut reversed = ask();
+    reversed["arguments"]["question"] = json!("Which \u{202e}database?");
+    setup.calls(&[reversed, result("passed")]);
     setup.hold("hold-call");
     setup.publish(&requested(42));
     setup.start();
@@ -583,7 +585,7 @@ fn attach_follow_watches_each_run_of_a_task_read_only_until_the_task_ends() {
     setup.until("tasks", |rows| rows[0][4] == "asleep");
     until_followed(&output, "no status line while asleep", || {
         printed().contains(
-            "task 1 asleep: waits on ask 1 (Which database?); reattaches when its next run starts",
+            r"task 1 asleep: waits on ask 1 (Which \u{202e}database?); reattaches when its next run starts",
         )
     });
     assert!(!watched_read_only(&setup), "a client outlived run 1");
