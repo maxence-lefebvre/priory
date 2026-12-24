@@ -69,7 +69,7 @@ pub fn unanswered() -> bool {
 
 /// Records that a tmux call got no answer, for the `Asking` around, and that tmux may still run it
 /// when it was a `new-session`.
-pub fn no_answer(error: &str, late: bool) {
+pub(super) fn no_answer(error: &str, late: bool) {
     ASKING.with_borrow_mut(|asking| {
         let Some((unanswered, made)) = asking else {
             return;

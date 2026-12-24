@@ -539,9 +539,6 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if !checked {
             checked = reconcile::check(&mut db, &trace, fetched)?;
         }
-        if !checked {
-            runtime::no_answer("the start's pane checks wait for tmux", false);
-        }
         // A session a start's `new-session` made late is killed once tmux answers.
         if late && checked && reconcile::sweep(&db)? {
             late = false;

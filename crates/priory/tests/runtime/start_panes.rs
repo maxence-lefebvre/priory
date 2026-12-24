@@ -334,8 +334,8 @@ fn a_start_whose_session_tmux_makes_late_leaves_no_agent_behind_its_failed_run()
     let mut setup = Setup::new("late-session");
     let settings = "name = \"demo\"\ncommand_timeout = \"3s\"\n";
     fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
-    setup.start();
-    listening(&setup);
+    // Its start's checks ran, so the next start that meets the stopped server is the task's.
+    started_after(&mut setup);
     setup.tmux_out(&["new-session", "-d", "-s", "other", "sleep 600"]);
     let pid = setup.tmux_out(&["display-message", "-p", "-t", "=other:", "#{pid}"]);
     let signal = |name: &str| {
