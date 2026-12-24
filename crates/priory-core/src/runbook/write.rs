@@ -389,11 +389,46 @@ impl<'a> Runbook<'a> {
     }
 }
 
-/// What `priory runbook new` names of a runbook: its title, its slug, and the issue it works on.
+/// What `priory runbook new` names of a runbook: its title, its slug, the issue it works on, and
+/// the key of the agent's task that opens it.
 pub struct Opening<'a> {
     pub title: &'a str,
     pub slug: Option<&'a str>,
     pub issue: Option<&'a str>,
+    pub task: Option<&'a str>,
+}
+
+/// A new runbook, as `POST /api/runbooks` and the agents' `runbook` tool take it: the flags and
+/// lines of `priory runbook new`.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct New {
+    pub title: String,
+    pub key: Option<String>,
+    pub issue: Option<String>,
+    pub repo: Option<String>,
+    #[serde(default)]
+    pub lines: Vec<String>,
+}
+
+impl New {
+    /// Opens this runbook by `by` on `log`, for `task` when an agent's task opens it.
+    pub fn open(
+        &self,
+        log: (&EventLog, &[String]),
+        db: &Connection,
+        by: &str,
+        task: Option<&str>,
+    ) -> Done {
+        let opening = Opening {
+            title: &self.title,
+            slug: self.key.as_deref(),
+            issue: self.issue.as_deref(),
+            task,
+        };
+        let steps = || super::lines::steps(&self.lines, self.repo.as_deref());
+        open(log, db, by, opening, !self.lines.is_empty(), steps)
+    }
 }
 
 /// Opens a standalone runbook titled `title`, keyed `runbook:<slug>`, and returns its key. Without
@@ -405,12 +440,17 @@ pub fn open(
     (log, runners): (&EventLog, &[String]),
     db: &Connection,
     by: &str,
-    Opening { title, slug, issue }: Opening,
+    Opening {
+        title,
+        slug,
+        issue,
+        task,
+    }: Opening,
     lines: bool,
     steps: impl FnOnce() -> Result<Vec<Value>, String>,
 ) -> Done {
     let key = match slug {
-        Some(slug) => format!("runbook:{slug}"),
+        Some(slug) => format!("runbook:{}", slug.strip_prefix("runbook:").unwrap_or(slug)),
         None => free(db, log, &slugged(title)).map_err(Refused::Unsent)?,
     };
     if !fold::runbook_key(&key) {
@@ -429,15 +469,31 @@ pub fn open(
     // A key this machine knows retitles or reopens; any other opens a new runbook, which the fold
     // refuses if another open took the key first.
     let known = !super::show(db, &key).map_err(unsent)?.is_null();
-    let mut data = json!({ "title": title, "issue": issue });
+    let mut data = json!({ "title": title, "issue": issue, "task": task });
     if known {
         if lines {
             return Err(invalid(format!(
                 "{key} exists, and a reopen keeps its steps: `priory runbook add` adds one"
             )));
         }
+        if issue.is_some() {
+            return Err(invalid(format!(
+                "{key} exists, and a retitle or a reopen keeps its issue: leave the issue out"
+            )));
+        }
         data["known"] = json!(true);
     } else {
+        if slug.is_some()
+            && openings(log)
+                .map_err(unsent)?
+                .iter()
+                .any(|sent| sent["runbook"] == key)
+        {
+            return Err(invalid(format!(
+                "{key} is being opened by a message on the log that is not read yet: pick another \
+                 key, or retitle it once it shows"
+            )));
+        }
         let steps = steps().map_err(Refused::Invalid)?;
         if !steps.is_empty() {
             data["steps"] = json!(steps);
@@ -470,12 +526,9 @@ fn slugged(title: &str) -> String {
 /// `runbook:<slug>`, or with the first suffix from `-2` that no runbook here has.
 fn free(db: &Connection, log: &EventLog, slug: &str) -> Result<String, String> {
     // An open the daemon has not folded yet holds its key too, such as a second `new` of one title.
-    let opening: Vec<Value> = priory_intake::log::open(log)
-        .and_then(|log| log.messages(priory_intake::intake::OUTPUT, None, OPENING))
-        .map_err(|error| error.to_string())?
+    let opening: Vec<Value> = openings(log)?
         .into_iter()
-        .filter(|stored| stored.message.kind == RUNBOOK_OPENED)
-        .map(|stored| stored.message.data["runbook"].clone())
+        .map(|data| data["runbook"].clone())
         .collect();
     let taken = |key: &str| {
         db.query_row("SELECT 1 FROM runbooks WHERE key = ?1", [key], |_| Ok(()))
@@ -498,6 +551,17 @@ fn free(db: &Connection, log: &EventLog, slug: &str) -> Result<String, String> {
 
 /// How many of the log's newest messages `free` reads for an open not folded yet.
 const OPENING: usize = 500;
+
+/// The data of each `opened` among the last `OPENING` messages on `log`, folded or not.
+pub(crate) fn openings(log: &EventLog) -> Result<Vec<Value>, String> {
+    Ok(priory_intake::log::open(log)
+        .and_then(|log| log.messages(priory_intake::intake::OUTPUT, None, OPENING))
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .filter(|stored| stored.message.kind == RUNBOOK_OPENED)
+        .map(|stored| stored.message.data)
+        .collect())
+}
 
 /// The runbook key `batch` names: itself, the key of batch id `batch` here, or `runbook:<slug>` for
 /// a slug.

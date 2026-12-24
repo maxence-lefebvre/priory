@@ -403,6 +403,10 @@ fn take_line(
             )?),
             None,
         )),
+        Ok(Input::Call(call)) if call.tool == "runbook" => Ok((
+            replied(crate::runbook::tool::tool(db, &call, trace.factory)?),
+            None,
+        )),
         Ok(Input::Call(call)) if call.tool == "queue_move" => Ok((
             replied(crate::jam::tools::queue_move(
                 db,
