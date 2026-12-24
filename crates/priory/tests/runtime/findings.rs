@@ -14,6 +14,12 @@ fn a_finding_opens_one_fix_task_that_relates_to_the_scan() {
         fix.is_some_and(|row| row[2] == "fix" && row[5] == "today"),
         "{tasks:?}"
     );
+    let source = source_of(&setup, "finding:1:1:disk-full");
+    assert_eq!(
+        [&source["by"], &source["task"], &source["person"]],
+        [&json!("daemon"), &json!(1), &serde_json::Value::Null],
+        "{source}"
+    );
 }
 
 #[test]

@@ -103,18 +103,8 @@ pub(crate) fn ending(step: &Step) -> String {
 
 /// The task's context for an opening: its source event, as a prompt carries it.
 fn context(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
-    tx.query_row(
-        "SELECT type, subject, data FROM inbox WHERE id = (SELECT source FROM tasks WHERE id = ?1)",
-        [task],
-        |row| {
-            Ok(crate::state::line(
-                &row.get::<_, String>(0)?,
-                row.get::<_, Option<String>>(1)?.as_deref(),
-                &row.get::<_, String>(2)?,
-            ))
-        },
-    )
-    .optional()
+    let source = crate::state::source(tx, task)?;
+    Ok((!source.is_empty()).then_some(source))
 }
 
 /// `text` with each line quoted, so it reads as another agent's words.

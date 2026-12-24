@@ -238,6 +238,21 @@ fn keyword_search_finds_a_task_by_a_word_in_its_tldr_and_ranks_the_better_match_
 }
 
 #[test]
+fn a_found_tasks_text_prints_its_control_characters_written_out() {
+    let setup = Setup::new("controls");
+    setup.request("login", "Fix the \x1b[2Jlogin \u{202e}page", &[]);
+    setup.once();
+
+    let found = setup.found(&["Fix"]);
+
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0][4].contains(r"Fix the \u{1b}[2Jlogin \u{202e}page"),
+        "{found:?}"
+    );
+}
+
+#[test]
 fn a_tldr_over_the_word_limit_is_refused_with_its_count() {
     let setup = Setup::new("tldr-limit");
     setup.request("login", "Fix the login page", &[]);
