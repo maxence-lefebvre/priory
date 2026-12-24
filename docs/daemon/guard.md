@@ -185,8 +185,8 @@ After such a refusal, the daemon marks the news it showed read. Any other call r
 no call showed yet added to its context. A subagent's call never shows or reads the news: one that
 news holds is refused each time, and the refusal tells the subagent to report to the main agent.
 
-The hook waits up to 5 seconds for the daemon on a call that news holds, and up to one second on
-any other. When the daemon does not answer in time, the call runs and the news stays unread: unlike
+The hook waits for the daemon on a call that news holds for as long as its deadline allows, about
+21 seconds, and up to one second on any other. When the daemon does not answer in time, the call runs and the news stays unread: unlike
 an approval, news must not stop a run while the daemon restarts.
 
 ## Private terms
