@@ -420,6 +420,7 @@ pub fn start(factory: &Factory, listen: SocketAddr) -> Result<Server, String> {
         origins,
         hooks,
         http::BODY,
+        write_body,
         public,
         lane,
         wait,
@@ -448,6 +449,15 @@ impl Server {
     pub fn update(&self, factory: &Factory) {
         let served = Served::of(factory, self.terminal, self.snapshots.clone());
         *self.live.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(served);
+    }
+}
+
+/// The largest body a write to `path` reads: a new runbook's list of 500 lines needs more than
+/// the 16 KiB of every other write.
+fn write_body(path: &str) -> usize {
+    match path {
+        "/api/runbooks" => 256 * 1024,
+        _ => http::WRITE,
     }
 }
 

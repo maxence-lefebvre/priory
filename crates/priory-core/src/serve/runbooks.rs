@@ -253,5 +253,6 @@ fn refused(refused: Refused) -> Reply {
         Refused::Missing(why) => Reply::error(404, &why),
         Refused::Invalid(why) => Reply::error(422, &why),
         Refused::Unsent(why) => Reply::error(503, &format!("{why}. Nothing was sent: try again")),
+        Refused::Unconfirmed(why) => Reply::error(504, &why),
     }
 }

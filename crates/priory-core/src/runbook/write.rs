@@ -18,14 +18,19 @@ pub enum Refused {
     Missing(String),
     /// The fold would refuse the write: `422`.
     Invalid(String),
-    /// The log cannot be reached, or the publish failed: `503`.
+    /// Nothing reached the log, so a retry is safe: `503`.
     Unsent(String),
+    /// The publish failed, after which the log may still hold the write: `504`.
+    Unconfirmed(String),
 }
 
 impl From<Refused> for String {
     fn from(refused: Refused) -> String {
         match refused {
-            Refused::Missing(why) | Refused::Invalid(why) | Refused::Unsent(why) => why,
+            Refused::Missing(why)
+            | Refused::Invalid(why)
+            | Refused::Unsent(why)
+            | Refused::Unconfirmed(why) => why,
         }
     }
 }
@@ -150,12 +155,18 @@ impl<'a> Runbook<'a> {
             )
             .optional()
             .map_err(unsent)?;
+        let kind = kept(fields.kind, "operation");
+        // A step that stops naming a pull request drops the one it named.
+        let pull_request = match kind.as_deref() {
+            Some("pull_request") => kept(fields.pull_request, "pull_request"),
+            _ => fields.pull_request,
+        };
         let fields = Fields {
-            kind: kept(fields.kind, "operation"),
+            kind,
             title: fields.title.or(stored).filter(|title| !title.is_empty()),
             environment: kept(fields.environment, "environment"),
             command: kept(fields.command, "command"),
-            pull_request: kept(fields.pull_request, "pull_request"),
+            pull_request,
         };
         let mut data = self.step_data(fields.kind.as_deref().unwrap_or("command"), &fields);
         data["step"] = json!(step);
@@ -370,8 +381,10 @@ impl<'a> Runbook<'a> {
         let known = |runner: &str| self.runners.iter().any(|known| known == runner);
         fold::parse(kind, &message.data, message.id, &known).map_err(Refused::Invalid)?;
         crate::link::refuse_while_unreachable(self.db).map_err(Refused::Unsent)?;
-        crate::runners::publish(self.log, &message)
-            .map_err(|why| Refused::Unsent(why.said("runbook")))?;
+        crate::runners::publish(self.log, &message).map_err(|unsent| match unsent {
+            crate::runners::Unsent::Nothing(why) => Refused::Unsent(why),
+            unconfirmed => Refused::Unconfirmed(unconfirmed.said("runbook")),
+        })?;
         Ok(message.id)
     }
 }
@@ -398,7 +411,7 @@ pub fn open(
 ) -> Done {
     let key = match slug {
         Some(slug) => format!("runbook:{slug}"),
-        None => free(db, &slugged(title)).map_err(Refused::Unsent)?,
+        None => free(db, log, &slugged(title)).map_err(Refused::Unsent)?,
     };
     if !fold::runbook_key(&key) {
         return Err(invalid(format!(
@@ -455,11 +468,19 @@ fn slugged(title: &str) -> String {
 }
 
 /// `runbook:<slug>`, or with the first suffix from `-2` that no runbook here has.
-fn free(db: &Connection, slug: &str) -> Result<String, String> {
+fn free(db: &Connection, log: &EventLog, slug: &str) -> Result<String, String> {
+    // An open the daemon has not folded yet holds its key too, such as a second `new` of one title.
+    let opening: Vec<Value> = priory_intake::log::open(log)
+        .and_then(|log| log.messages(priory_intake::intake::OUTPUT, None, OPENING))
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .filter(|stored| stored.message.kind == RUNBOOK_OPENED)
+        .map(|stored| stored.message.data["runbook"].clone())
+        .collect();
     let taken = |key: &str| {
         db.query_row("SELECT 1 FROM runbooks WHERE key = ?1", [key], |_| Ok(()))
             .optional()
-            .map(|row| row.is_some())
+            .map(|row| row.is_some() || opening.contains(&json!(key)))
             .map_err(|error| error.to_string())
     };
     let key = format!("runbook:{slug}");
@@ -474,6 +495,9 @@ fn free(db: &Connection, slug: &str) -> Result<String, String> {
     }
     unreachable!("some suffix is free")
 }
+
+/// How many of the log's newest messages `free` reads for an open not folded yet.
+const OPENING: usize = 500;
 
 /// The runbook key `batch` names: itself, the key of batch id `batch` here, or `runbook:<slug>` for
 /// a slug.

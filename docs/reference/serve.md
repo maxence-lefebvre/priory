@@ -120,7 +120,7 @@ or a reason, is untrusted: render it as text.
 | `408` | The request sent no byte within 1 second, or took over 5 seconds in all |
 | `409` | A write names an ask whose revision moved or that closed. The body adds the ask as `/api/asks` lists it. Or `/api/request` repeats a text already sent for the same linked issue. Or a cancel's, release's, move's or subscribe's `revision` is no longer the state's. Or a pick's report moved past its `revision`, or the pick already holds that choice or an applied one. Or a batch edit's `revision` is no longer the plan's revision. Or a memory candidate is not on the log yet, or a person already decided it |
 | `411` | A `POST` has no `Content-Length`, or uses `Transfer-Encoding` |
-| `413` | A `GET` has a body; a write's body is over 16 KiB; a webhook's is over 1 MiB |
+| `413` | A `GET` has a body; a write's body is over 16 KiB, or 256 KiB for `POST /api/runbooks`; a webhook's is over 1 MiB |
 | `415` | A write's `Content-Type` is not `application/json` |
 | `422` | The daemon refused a write for another reason, such as an option a step does not take, or a request's unknown workflow or bad `repo`, or a push subscription it does not take. A request the bus could not take gets `422` too, with the bus's error |
 | `431` | The request head is over 8 KiB or 32 headers |
@@ -317,6 +317,10 @@ and `by` is `me`. See [standalone-runbooks.md](../design/standalone-runbooks.md#
 | `404` `{"error"}` | The runbook, or the step, gate or note it names, is not here |
 | `422` `{"error"}` | The fold would refuse it, such as a gate that closes a loop, a write to a closed runbook, or an undo of a step that is not done |
 | `503` `{"error"}` | The log cannot be reached, so nothing was sent |
+| `504` `{"error"}` | The publish failed, and the log may hold the write. The error ends `The log may hold it: read the runbook before you retry`, since a retry of an add or a note would add a second one |
+
+`POST /api/runbooks` takes a body of at most 256 KiB, so a list of 500 lines fits. Every other
+runbook write takes at most 16 KiB.
 
 ## `POST /hooks/github`
 
