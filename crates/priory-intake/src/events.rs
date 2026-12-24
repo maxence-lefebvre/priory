@@ -1668,6 +1668,7 @@ pub struct Watched {
     /// True for a pull request step of a runbook the runner holds. A failed read of a repository
     /// that only such watches name stays out of the GitHub source's health, and the intake reads
     /// such a pull request by number once when it is not open. Absent on any other watch.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub runbook: Option<bool>,
 }
 

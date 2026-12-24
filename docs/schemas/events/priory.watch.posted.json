@@ -73,8 +73,7 @@
       "required": [
         "resource",
         "since",
-        "rank",
-        "runbook"
+        "rank"
       ],
       "type": "object"
     }
