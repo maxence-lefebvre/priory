@@ -649,6 +649,19 @@ pub(crate) fn git(dir: &Path) -> Command {
     command
 }
 
+/// The data of the source event of the task with key `key`.
+pub(crate) fn source_of(setup: &Setup, key: &str) -> serde_json::Value {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let data: String = db
+        .query_row(
+            "SELECT inbox.data FROM tasks JOIN inbox ON inbox.id = tasks.source WHERE tasks.key = ?1",
+            [key],
+            |row| row.get(0),
+        )
+        .unwrap();
+    serde_json::from_str(&data).unwrap()
+}
+
 pub(crate) fn labeled(issue: u64) -> Message {
     Message::new(
         "github.issues.labeled",
