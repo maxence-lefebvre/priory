@@ -255,6 +255,7 @@ fn a_persons_write_that_meets_the_lock_in_the_runs_phase_waits_for_the_next_pass
         &mut sweep::Sweeping::default(),
         &mut runners::wants::Wanting::default(),
         &mut lines,
+        true,
     );
     setup.free();
     let unreplied = reply.try_recv();

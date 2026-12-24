@@ -662,14 +662,7 @@ fn capped_while_marked(setup: &mut Setup, flags: &[&str], before: &Message) {
 fn held_at_cap(setup: &mut Setup) {
     setup.release("hold-stop");
     // A daemon killed before it acknowledges the `Stop` gets it again, and would hold the run on it.
-    setup.until("runs", |_| {
-        let screen = setup
-            .command("tmux")
-            .args(["capture-pane", "-p", "-t", "=priory-1:"])
-            .output()
-            .unwrap();
-        String::from_utf8_lossy(&screen.stdout).contains("fake turn 1 ended")
-    });
+    setup.written("fake/stops.log");
     // The cap's check comes before the hold's on a tick, so a whole tick must see the grant end.
     setup.crash();
     let_keyboards_go(setup);
