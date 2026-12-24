@@ -3,7 +3,7 @@ use super::*;
 /// The done task that feedback in `message` reopens: the newest that owns the pull request, issue,
 /// Linear issue or Slack thread it is on, done before the feedback was written, with no close of
 /// that pull request in the inbox since it was last read open, no merged pull request and no
-/// active task on its key. Feedback the intake read on an open pull request is itself that read.
+/// active task on its key. A task that only waited on it comes after every task that worked on it. Feedback the intake read on an open pull request is itself that read.
 /// Feedback on a pull request the intake read as merged or closed skips the close and merge rules,
 /// and reaches a task whose subscription the close ended, if that task ended under 7 days before.
 pub(crate) fn reopenable(
@@ -47,7 +47,8 @@ pub(crate) fn reopenable(
              AND (?6 OR NOT EXISTS (SELECT 1 FROM pull_requests WHERE task = tasks.id
                AND state = 'merged'))
              AND (NOT ?6 OR julianday(?2) - julianday(tasks.changed) < ?7)
-             ORDER BY tasks.id DESC LIMIT 1"
+             ORDER BY {}, tasks.id DESC LIMIT 1",
+            crate::state::WAITS_ONLY
         ),
         params![
             resource,

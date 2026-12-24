@@ -154,6 +154,7 @@ mod triage;
 mod trust;
 mod usage_budget;
 mod usage_caps;
+mod waiters;
 mod waits;
 mod wants;
 
