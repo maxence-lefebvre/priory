@@ -44,6 +44,7 @@ function tab(by) {
   if (next) go(`/runbooks/${next}`);
 }
 
+const ONCE = new Set(["x", "D", "J", "K", "a", "e", "m", "Enter"]);
 const doable = (step) => step.kind === "operational" && !["done", "merged", "closed"].includes(step.status);
 
 /** Acts on a key of the Runbooks page; true: it acted. */
@@ -56,6 +57,8 @@ export function runbooksKey(event) {
     return true;
   }
   if (!at) return false;
+  // A held key repeats after 250 to 500 ms, past the 300 ms after which a second press sends.
+  if (event.repeat && ONCE.has(key)) return true;
   if (key === "j" || key === "k") {
     moveCursor(key === "j" ? 1 : -1);
     return true;

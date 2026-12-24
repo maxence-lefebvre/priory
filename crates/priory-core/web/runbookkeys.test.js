@@ -146,3 +146,21 @@ test("[ and ] open the runbook before and after, and stop at either end", () => 
 test("away from the Runbooks page no key acts", () => {
   for (const key of ["j", "[", "a", "x", "D"]) assert.equal(press(key), false, key);
 });
+
+test("a held x or Shift+D arms once and never sends by itself, and its repeats press no other shortcut", async () => {
+  show();
+  press("j");
+  for (const key of ["x", "D"]) {
+    assert.equal(press(key), true);
+    await sleep(ARMING_MS + 20);
+    for (let at = 0; at < 3; at++) assert.equal(runbooksKey({ key, repeat: true }), true, `${key} held is swallowed`);
+    await sleep(0);
+    assert.deepEqual(posted, [], `${key} held sends nothing`);
+    assert.equal(edits.get().armed?.act, key === "x" ? "done" : "close");
+  }
+  for (const key of ["J", "K", "a", "e", "m", "Enter"]) assert.equal(runbooksKey({ key, repeat: true }), true, key);
+  await sleep(0);
+  assert.deepEqual([posted, edits.get().open, forms.get().drafts.flags], [[], null, undefined]);
+  runbooksKey({ key: "j", repeat: true });
+  assert.equal(under(), "s1-2", "j and k repeat");
+});

@@ -418,6 +418,8 @@ test("no runbook key acts in a field or under an open sheet, and the device sett
   for (const key of ["j", "a", "x", "D", "m"]) press(key);
   nothing();
   document.querySelector = querySelector;
+  for (const held of ["ctrlKey", "altKey", "metaKey"]) for (const key of ["j", "a", "x", "D", "J", "m", "Enter"]) pressed(null, "/", null)({ key, target: body, [held]: true, preventDefault() {} });
+  nothing();
   setKeys(false);
   for (const key of ["j", "a", "x", "D", "J", "m", "e", "["]) press(key);
   nothing();
