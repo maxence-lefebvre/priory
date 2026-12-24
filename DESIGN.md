@@ -1840,8 +1840,9 @@ serve them.
 The Runbooks page walks a person through shipping each going [batch](#batch-page-and-lane-graph):
 which pull request stack to review or merge next, and what each one waits on. It also shows each
 open runbook that belongs to no batch, which a person starts with `priory runbook new` (see
-[standalone-runbooks.md](docs/design/standalone-runbooks.md)) with its New runbook form, and
-moves or removes a step from the row's menu. `GET /api/runbooks`
+[standalone-runbooks.md](docs/design/standalone-runbooks.md)) with its New runbook form. A person
+adds, edits, moves, gates, marks done and removes steps, writes notes, and closes a standalone
+runbook from the page. `GET /api/runbooks`
 builds it on each read from the batches' entries and their pull requests and the steps on the log,
 and stores nothing. It lives under More on a phone and above Journals on the rail, with the
 `book-open` icon. Its pages are at most 960 px wide, like the task page. The
@@ -1879,13 +1880,13 @@ Desk, and the keys.
 
 | Status | Text | Icon |
 | ------ | ---- | ---- |
-| merged | `--ok-text` | `check` |
+| merged, done | `--ok-text` | `check` |
 | ready to review, ready to merge | `--count` | `clock` |
 | CI running, in progress | `--action-text` | `circle-dot` |
 | changes requested | `--warn-text` | `circle-alert` |
 | waits on step 4 | `--warn-text` | `lock` |
 | lint failing, failed | `--danger-text` | `circle-x` |
-| to do, done, not seen yet, closed | `--text-3` | `circle-dashed` |
+| to do, not seen yet, closed | `--text-3` | `circle-dashed` |
 | dropped | `--text-3` | `x` |
 
 A ready step waits on the person, so its row has a 2 px `--count` edge at its start and its pill a
@@ -1898,17 +1899,64 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
   it lists: its place, its pull request in mono or "command", and its title. A refused line shows
   under the box in `--danger-text` with `circle-x`. Start runbook is the primary, off until the
   list reads at least one step and refuses none. The form ends with the CLI line.
-- **Row menu**: the `more` button at the end of each row opens Move up, Move down, Move to… (a
-  list of places) and Remove inline under the row. Remove arms first, as Cancel task does, and a
-  stack step has none. From the keyboard, an arrow or a letter on the closed list only picks a
+- **Header actions**: Talk, then **Add step** and, on a standalone runbook, **Close runbook**, each
+  a `.btn secondary` that wraps under the line on a phone. Close arms first: "Tap again to close"
+  with the drain. Once every step counted is done or merged, the line reads "All 19 done." and
+  Close runbook is the primary. A closed runbook leaves the tabs as the person presses, and the
+  page goes to `/runbooks`.
+- **Command row**: a step with a command shows it under its title in mono on `--raised`, and where
+  it runs as a `.tag`.
+- **Gate row**: a gate is a row of its own before the step it holds, with `lock`: "Step 5 waits on
+  step 4, Backfill invoice numbers", in `--warn-text` while it holds and `--text-3` once it is
+  met. An operational step to do behind a gate that holds shows "waits on step 4", as a pull
+  request step does.
+- **Step panel**: a row's title is a button that opens its step. On a wide screen the step takes a
+  340 px panel on `--surface` at the page's right, from the title line down, and its row takes
+  `--action-soft`. On a phone it is a sheet over `--scrim`. The panel holds "Step 4 of 20" in
+  `--text-3`, the title in the display role, the pill and where it runs, the pull request, the
+  command in a mono block with Copy and Edit, what it waits on and what waits on it with `lock`,
+  then Kind, Written by and Done by. Done is the primary at its foot and arms first: "Tap again to
+  mark it done". A step marked done offers Undo done instead, which stays off until the Done has
+  folded. A stack step, or one merged or closed, has no Done. A step opened from its row takes
+  the focus to the panel's heading. Close (`x`) and `Escape` close it and give the focus back to
+  the row. On a phone, a tap on the scrim closes it too.
+- **Step form**: Add step, Add after and Edit open it in the panel, or the sheet on a phone. "Add a
+  step" or "Edit step 4", then the kind as a segmented control (Pull request, Command, Other…,
+  which adds a list of the other kinds), the pull request or the title, command and where it runs,
+  Place (a list: At the end, At the top, After step N), and the box "Step 5, title, waits on this
+  step" for the step after that place. The box starts as the list has it, and again when the place
+  or that step changes. Cancel and Save step sit side by side at its foot. The form takes the focus
+  to its first field. Cancel, Close and `Escape` close it, on a phone too, and the step it came
+  from shows again, or the panel closes. A tap on the scrim closes it only while it holds nothing
+  the person typed. Add step, Add after and Edit leave a form the person typed in open, and move
+  the focus to it. A pull request reads as `owner/name#12` or its link. A missing one, or a
+  missing title, shows under the fields in `--danger-text` and sends nothing.
+- **Notes**: under the steps, "Notes", then each note on `--raised` with who wrote it and when, and
+  a ghost Remove that arms first. A field "Add a note" and Add note end the list.
+- **Row menu**: the `more` button at the end of each row opens Edit, Add after, Move up, Move down,
+  Move to… (a list of places), Add a gate… (a list of steps, "Wait on step 2, title", or "Stop
+  waiting on step 2" for one it waits on) and Remove inline under the row. Remove arms first, as
+  Cancel task does, and a stack step has no Edit and no Remove. From the keyboard, an arrow or a letter on the closed list only picks a
   place, "Enter moves it there" shows, and Enter sends it. A write's refusal shows under the
   header of its runbook.
-- **Pending writes**: a move or a removal draws at once over the list read, and the next press
+- **Pending writes**: each write draws at once over the list read, and the next press
   works from that order. It stays drawn until the server says this machine folded its message,
-  or 10 s on, when the list read holds again. Of the notes under a runbook, the newest shows. A
+  or 10 s on, when the list read holds again. Of the notes under a runbook, the newest shows, and
+  notes said within a second of each other show together, so two writes that end at once both
+  say so. A press clears the note: a save's later writes and a gate sent after its add's fold
+  do not. A
   removal moves the focus to the next row's menu button. A runbook just started shows "Opening
   Invoice API review…" at its address until its fold. An address that names no runbook here says
-  "There is no runbook invoice-review here." and shows no other runbook.
+  "There is no runbook invoice-review here." and shows no other runbook. A refused add or edit
+  opens its form again with its words, and a refused note puts its text back in the field, unless
+  the person typed another since. One that Priory did not confirm does the same once its 10 s
+  end, and its note says what it did not send, such as "Its move was not sent." If it folds
+  first, the note says "Priory saved this edit after all. Its move was not sent." Save step holds
+  the page's writes from its first write to its last. A write pressed meanwhile says "Not sent:
+  another change on this page was still being sent. Try it again.", and Save step pressed then
+  keeps its form and says why. An added
+  step stays on the device until its gate is sent, and one dropped after an hour says its gate
+  was not sent. Each runbook's open form and unsent note stay on the device.
 - **Agent text**: titles come from issues and pull requests, so each is a text child, never HTML.
 
 | State | What it shows |
@@ -1918,6 +1966,8 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
 | Unconfirmed write | "Priory may have saved this but did not confirm it. The page read the runbooks again: check them before you send it again." |
 | List behind a write | 10 s after the answer, and one more read: "The list has not caught up with this move after 10 s. Priory took it: check the order before you move a step again." It goes once the fold lands. The page never sends it again. |
 | Write the fold refused | "Priory did not make this move: the list changed before it was applied. Check the order." |
+| All done | "All 19 done." in the header, and Close runbook as the primary. |
+| Closing | "Closing runbook:invoice-review…" at its address until its fold. |
 | No step | "No steps yet." on a runbook that has none |
 | No match | "No step of Daily quotas holds “quota”." |
 | Loading | "Loading the runbooks…". A page that has runbooks keeps them while it reads again. |

@@ -29,7 +29,7 @@ globalThis.fetch = async (path, options) => {
   loaded.push([path, JSON.parse(options.body)]);
   return new Response(JSON.stringify({ steps: [{ kind: "command", title: "one", command: "one" }] }), { status: 200 });
 };
-const { ARMING_MS, PENDING_MS, drawnSteps, edits, keptElsewhere, keysHeld, moveBody, moveStep, noteOf, openNew, opening, pickKey, previewWords, removeStep, seen, shellQuote, startRunbook, startable, typeDraft } = await import("./runbookedits.js");
+const { ARMING_MS, PENDING_MS, addNote, addStep, closeRunbook, closing, doneStep, drawnNotes, drawnSteps, editStep, edits, gateStep, keptElsewhere, keysHeld, moveBody, moveStep, noteOf, openNew, opening, pickKey, pickStep, previewWords, removeNote, removeStep, seen, shellQuote, startRunbook, startable, typeDraft } = await import("./runbookedits.js");
 const { runbooksPath } = await import("./reads/runbooks.js");
 const afterLoad = { ...edits.get() };
 await new Promise((done) => setTimeout(done, 350));
@@ -148,25 +148,49 @@ const flush = () => new Promise((done) => setImmediate(done));
 /**
  * This machine's server for runbook `five`: it checks a write against what it folded, publishes it
  * on a log with a message id, folds the log one message at a time, and answers reads with the
- * steps and which asked ids it folded.
+ * steps, their titles, Done and gates, the notes, and which asked ids it folded.
  */
 function server(order) {
-  const state = { steps: [...order], log: [], folded: {}, count: 0, answer: null };
+  const state = { steps: [...order], rows: Object.fromEntries([...order].map((id) => [id, { title: id.toUpperCase(), done: false }])), gates: [], notes: [], log: [], folded: {}, count: 0, answer: null };
   const has = (id) => state.steps.includes(id);
-  const valid = (write) => has(write.step) && (write.kind === "remove" || write.body.top || [write.body.before, write.body.after].some((other) => other && other !== write.step && has(other)));
+  const gated = (step, after) => state.gates.some((gate) => gate.step === step && gate.after === after);
+  const valid = (write) => {
+    const { kind, step, body } = write;
+    if (kind === "add") return !body.after || has(body.after);
+    if (kind === "note") return Boolean(body.text) || state.notes.some((note) => note.id === body.remove);
+    if (!has(step)) return false;
+    if (kind === "remove" || kind === "edit") return true;
+    if (kind === "done") return state.rows[step].done === Boolean(body.undo);
+    if (kind === "gate") return body.remove ? gated(step, body.after) : has(body.after) && body.after !== step && !gated(step, body.after) && !gated(body.after, step);
+    return Boolean(body.top) || [body.before, body.after].some((other) => other && other !== step && has(other));
+  };
   const publish = (write) => {
     state.count += 1;
     const message = `00000000-0000-4000-8000-${String(state.count).padStart(12, "0")}`;
-    state.log.push({ ...write, message });
-    return message;
+    const made = write.kind === "add" ? `x${state.count}` : write.kind === "note" && write.body.text ? `n${state.count}` : null;
+    state.log.push({ ...write, message, made });
+    return { message, made };
   };
-  const apply = (steps, write) => {
-    const rest = steps.filter((id) => id !== write.step);
-    if (write.kind === "remove") return rest;
-    const { top, before, after } = write.body;
-    const to = top ? 0 : rest.indexOf(before ?? after) + (after ? 1 : 0);
-    return [...rest.slice(0, to), write.step, ...rest.slice(to)];
+  const apply = (write) => {
+    const { kind, step, body, made } = write;
+    if (kind === "add") {
+      const to = body.top ? 0 : body.after ? state.steps.indexOf(body.after) + 1 : state.steps.length;
+      state.steps.splice(to, 0, made);
+      state.rows[made] = { title: body.title, done: false };
+    } else if (kind === "edit") state.rows[step] = { ...state.rows[step], ...(body.title ? { title: body.title } : {}) };
+    else if (kind === "done") state.rows[step].done = !body.undo;
+    else if (kind === "gate") state.gates = body.remove ? state.gates.filter((gate) => !(gate.step === step && gate.after === body.after)) : [...state.gates, { step, after: body.after }];
+    else if (kind === "note") state.notes = body.remove ? state.notes.filter((note) => note.id !== body.remove) : [...state.notes, { id: made, text: body.text }];
+    else if (kind === "remove") {
+      state.steps = state.steps.filter((id) => id !== step);
+      state.gates = state.gates.filter((gate) => gate.step !== step && gate.after !== step);
+    } else {
+      const rest = state.steps.filter((id) => id !== step);
+      const to = body.top ? 0 : rest.indexOf(body.before ?? body.after) + (body.after ? 1 : 0);
+      state.steps = [...rest.slice(0, to), step, ...rest.slice(to)];
+    }
   };
+  const status = (id) => (state.rows[id].done ? "done" : "to do");
   const sim = {
     state,
     other: (write) => valid(write) && publish(write),
@@ -174,24 +198,32 @@ function server(order) {
       const write = state.log.shift();
       if (!write) return false;
       const ok = valid(write);
-      if (ok) state.steps = apply(state.steps, write);
+      if (ok) apply(write);
       state.folded[write.message] = ok ? "noted" : "refused";
       return true;
     },
-    read(path = runbooksPath()) {
+    // A reload test imports the module again, which then names the ids a read asks after.
+    read(path = runbooksPath(edits.get().pending.filter((write) => write.message).map((write) => write.message))) {
       const asked = new URL(path, "http://here").searchParams.get("folded")?.split(",") ?? [];
       const folded = Object.fromEntries(asked.filter((id) => state.folded[id]).map((id) => [id, state.folded[id]]));
-      return { revision: state.count, runbooks: [{ runbook: { key: "runbook:five", title: "Five" }, steps: state.steps.map((id, at) => ({ id, position: at + 1 })) }], folded };
+      const steps = state.steps.map((id, at) => ({ id, position: at + 1, kind: "operational", title: state.rows[id].title, status: status(id), entries: [], pull_requests: [],
+        gates: state.gates.filter((gate) => gate.step === id).map((gate) => ({ after: gate.after, after_position: state.steps.indexOf(gate.after) + 1, moment: "start", met: state.rows[gate.after].done })) }));
+      return { revision: state.count, runbooks: [{ runbook: { key: "runbook:five", title: "Five" }, steps, notes: state.notes.map((note) => ({ ...note, by: "me" })) }], folded };
     },
     shown: () => drawnSteps("five", sim.read().runbooks[0].steps),
+    notes: () => drawnNotes("five", sim.read().runbooks[0].notes),
   };
   globalThis.fetch = async (path, options) => {
     if (!options.body) return new Response(JSON.stringify(sim.read(path)), { status: 200 });
     const body = JSON.parse(options.body);
     sent.push([path, body]);
-    const [step, verb] = path.split("/").slice(5).map(decodeURIComponent);
-    const write = { kind: verb, step, body };
-    const [status, said] = state.answer?.(write) ?? (valid(write) ? [200, { ok: "sent", message: publish(write) }] : [404, { error: `runbook:five has no step ${step} here` }]);
+    const [noun, step, verb] = path.split("?")[0].split("/").slice(4).map(decodeURIComponent);
+    const write = noun === "steps" ? (step ? { kind: verb, step, body } : { kind: "add", body }) : noun === "gates" ? { kind: "gate", step: body.step, body } : { kind: "note", body };
+    const ok = () => {
+      const { message, made } = publish(write);
+      return [200, { ok: "sent", message, ...(made ? { id: made } : {}) }];
+    };
+    const [status, said] = state.answer?.(write) ?? (valid(write) ? ok() : [404, { error: `runbook:five has no step ${step} here` }]);
     return new Response(JSON.stringify(said), { status });
   };
   return sim;
@@ -285,7 +317,7 @@ test("10 s after the answer the page reads once more, says the list has not caug
 
 test("a move that answers 504 with its message keeps its warning, is not drawn, and settles on its fold", async () => {
   const sim = server("abcde");
-  sim.state.answer = (write) => [504, { error: "the log may hold it", message: sim.other(write) }];
+  sim.state.answer = (write) => [504, { error: "the log may hold it", message: sim.other(write).message }];
   await moveStep("five", sim.shown(), "b", "down");
   assert.match(noteOf("five"), /^Priory may have saved this but did not confirm it/);
   assert.equal(ids(sim.shown()), "abcde");
@@ -590,4 +622,210 @@ test("a 200 that never folds is drawn until its late note, then the page draws t
   assert.equal(fresh.edits.get().pending.length, 1);
   assert.equal(ids(fresh.drawnSteps("five", FIVE)), "abcde");
   assert.match(fresh.noteOf("five"), /has not caught up/);
+});
+
+test("each write of the step panel, the notes and the header posts to its one endpoint", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  answers.push({ status: 200, body: { ok: "added", message: "00000000-0000-4000-8000-000000000001", id: "s000001" } });
+  assert.equal(await addStep("five", { kind: "command", title: "Backfill", command: "make backfill", after: "b" }), "s000001");
+  await editStep("five", "b", { title: "Read invoices" });
+  await doneStep("five", "c");
+  t.mock.timers.tick(ARMING_MS);
+  await doneStep("five", "c");
+  await doneStep("five", "a", true);
+  await gateStep("five", "c", "b");
+  await gateStep("five", "c", "a", true);
+  await addNote("five", "Run it after 11:00");
+  await removeNote("five", "n1");
+  t.mock.timers.tick(ARMING_MS);
+  await removeNote("five", "n1");
+  await closeRunbook("five", "Five", () => {});
+  t.mock.timers.tick(ARMING_MS);
+  await closeRunbook("five", "Five", () => {});
+  assert.deepEqual(sent, [
+    ["/api/runbooks/five/steps", { kind: "command", title: "Backfill", command: "make backfill", after: "b" }],
+    ["/api/runbooks/five/steps/b/edit", { title: "Read invoices" }],
+    ["/api/runbooks/five/steps/c/done", {}],
+    ["/api/runbooks/five/steps/a/done", { undo: true }],
+    ["/api/runbooks/five/gates", { step: "c", after: "b", moment: "start" }],
+    ["/api/runbooks/five/gates", { step: "c", after: "a", remove: true }],
+    ["/api/runbooks/five/notes", { text: "Run it after 11:00" }],
+    ["/api/runbooks/five/notes", { remove: "n1" }],
+    ["/api/runbooks/five/close", {}],
+  ]);
+});
+
+test("Done and Close arm on the first press, ignore one within 300 ms, and send on a second", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  await doneStep("five", "b");
+  assert.equal(edits.get().armed.act, "done");
+  t.mock.timers.tick(ARMING_MS - 50);
+  await doneStep("five", "b");
+  await closeRunbook("five", "Five", () => {});
+  assert.deepEqual(sent, [], "a quick second tap is part of the first, and Close arms on its own");
+  assert.equal(edits.get().armed.act, "close");
+  t.mock.timers.tick(4000);
+  assert.equal(edits.get().armed, null, "the arming runs out");
+  await closeRunbook("five", "Five", () => {});
+  t.mock.timers.tick(350);
+  answers.push({ status: 200, body: { ok: "closed", message: "00000000-0000-4000-8000-000000000002" } });
+  const went = [];
+  await closeRunbook("five", "Five", (href) => went.push(href));
+  assert.deepEqual(sent, [["/api/runbooks/five/close", {}]]);
+  assert.deepEqual(went, ["/runbooks"]);
+  assert.equal(closing("five"), true, "the runbook leaves the tabs until its close folds");
+});
+
+test("Undo done waits for the Done it replaces to fold, so a double tap's second press does nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const sim = server("abc");
+  await doneStep("five", "b");
+  t.mock.timers.tick(ARMING_MS);
+  await doneStep("five", "b");
+  assert.equal(sim.shown()[1].status, "done", "Undo done now stands where Done was");
+  assert.equal(await doneStep("five", "b", true), null);
+  assert.deepEqual(sent.map(([, body]) => body), [{}]);
+  sim.fold();
+  seen(sim.read());
+  assert.equal((await doneStep("five", "b", true)).status, 200, "once it folded, Undo sends");
+  assert.deepEqual(sent.at(-1)[1], { undo: true });
+});
+
+test("a write while another is in flight sends nothing", async () => {
+  edits.set({ ...edits.get(), busy: true });
+  const { status } = await gateStep("five", "c", "b");
+  edits.set({ ...edits.get(), busy: false });
+  assert.equal(status, 409);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(edits.get().pending, []);
+});
+
+test("opening a step's panel disarms an armed press", async () => {
+  await removeStep("five", "b");
+  assert.equal(edits.get().armed.act, "remove");
+  pickStep("five", "c");
+  assert.equal(edits.get().armed, null);
+});
+
+test("a pending edit, Done and note stay drawn through an unrelated read, a move of the same step and a reload", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const sim = server("abcde");
+  await editStep("five", "b", { title: "Read invoices" });
+  await doneStep("five", "b");
+  t.mock.timers.tick(ARMING_MS);
+  await doneStep("five", "b");
+  await addNote("five", "After the invoice run");
+  sim.other({ kind: "edit", step: "d", body: { title: "Other" } });
+  sim.state.log = sim.state.log.slice(-1);
+  sim.fold();
+  seen(sim.read());
+  await moveStep("five", sim.shown(), "b", "top");
+  const drawn = (steps) => steps.map((step) => `${step.id}:${step.title}:${step.status}`).join(" ");
+  assert.equal(drawn(sim.shown()), "b:Read invoices:done a:A:to do c:C:to do d:Other:to do e:E:to do");
+  assert.deepEqual(sim.notes().map((note) => note.text), ["After the invoice run"]);
+  const fresh = await import(`./runbookedits.js?reload=${Math.random()}`);
+  const read = sim.read().runbooks[0];
+  assert.equal(drawn(fresh.drawnSteps("five", read.steps)), drawn(sim.shown()));
+  assert.deepEqual(fresh.drawnNotes("five", read.notes).map((note) => note.text), ["After the invoice run"]);
+});
+
+test("a gate is drawn at once with its place, and a step to do behind it shows what it waits on", async () => {
+  const sim = server("abc");
+  await gateStep("five", "c", "a");
+  const [, , c] = sim.shown();
+  assert.deepEqual(c.gates, [{ after: "a", after_position: 1, moment: "start", met: false }]);
+  await moveStep("five", sim.shown(), "a", "down");
+  assert.equal(sim.shown()[2].gates[0].after_position, 2, "the gate follows the step it names");
+});
+
+test("an add is drawn at its place before its answer, and takes the id the server gives it", async () => {
+  const sim = server("abc");
+  const answer = [200, { ok: "added", message: "00000000-0000-4000-8000-000000000009", id: "s000009" }];
+  sim.state.answer = () => {
+    sim.state.answer = null;
+    return answer;
+  };
+  const added = addStep("five", { kind: "command", title: "Backfill", after: "a" });
+  assert.deepEqual(sim.shown().map((step) => step.title), ["A", "Backfill", "B", "C"]);
+  assert.equal(await added, "s000009");
+  assert.equal(sim.shown()[1].id, "s000009");
+});
+
+test("any mix of my adds, edits, Done, gates and notes and another person's, folded and read at any point, ends on the server's state", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  let seed = 11;
+  const random = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  const any = (list) => list[Math.floor(random() * list.length)];
+  const view = (steps) => steps.map((step) => [step.id, step.title, step.status, step.gates.map((gate) => `${gate.after}@${gate.after_position}${gate.met ? "+" : ""}`).join(",")].join(":")).join(" ");
+  for (let run = 0; run < 200; run++) {
+    sent = [];
+    edits.set({ ...edits.get(), armed: null, busy: false, note: null, pending: [] });
+    const sim = server("abcdef");
+    for (let op = 0; op < 30; op++) {
+      const roll = random();
+      const shown = sim.shown();
+      const step = any(shown);
+      const other = any(shown);
+      if (roll < 0.1) await moveStep("five", shown, step.id, any(["up", "down", "top", other.id]));
+      else if (roll < 0.18) {
+        const id = await addStep("five", { kind: "command", title: `T${op}`, after: other.id });
+        if (id) assert.equal(sim.shown().find((each) => each.id === id)?.title, `T${op}`, "an add shows at once");
+      } else if (roll < 0.28) {
+        const { status } = await editStep("five", step.id, { title: `E${op}` });
+        if (status === 200) assert.equal(sim.shown().find((each) => each.id === step.id).title, `E${op}`, "an edit shows at once");
+      } else if (roll < 0.38) {
+        const undo = step.status === "done";
+        if (!undo) {
+          await doneStep("five", step.id);
+          t.mock.timers.tick(ARMING_MS);
+        }
+        const sentNow = await doneStep("five", step.id, undo);
+        if (sentNow?.status === 200) assert.equal(sim.shown().find((each) => each.id === step.id).status, undo ? "to do" : "done", "a Done shows at once");
+      } else if (roll < 0.46) await gateStep("five", step.id, other.id, step.gates.some((gate) => gate.after === other.id));
+      else if (roll < 0.52) {
+        const note = any(sim.notes());
+        if (note && random() < 0.4) {
+          await removeNote("five", note.id);
+          t.mock.timers.tick(ARMING_MS);
+          await removeNote("five", note.id);
+        } else await addNote("five", `N${op}`);
+      } else if (roll < 0.66) {
+        const steps = sim.state.steps;
+        const id = any(steps);
+        sim.other(any([
+          { kind: "edit", step: id, body: { title: `O${op}` } },
+          { kind: "done", step: id, body: sim.state.rows[id].done ? { undo: true } : {} },
+          { kind: "move", step: id, body: { top: true } },
+          { kind: "gate", step: id, body: { after: any(steps), moment: "start" } },
+          { kind: "note", body: { text: `M${op}` } },
+          ...(steps.length > 3 ? [{ kind: "remove", step: id, body: {} }] : []),
+        ]));
+      } else if (roll < 0.86) sim.fold();
+      else seen(sim.read());
+    }
+    while (sim.fold());
+    seen(sim.read());
+    assert.deepEqual(edits.get().pending, [], `run ${run}`);
+    assert.equal(view(sim.shown()), view(sim.read().runbooks[0].steps), `run ${run}`);
+    assert.deepEqual(sim.notes(), sim.read().runbooks[0].notes, `run ${run}`);
+  }
+});
+
+test("a refused edit gives its form back, and a refused note its words, unless the person typed another", async () => {
+  const { forms } = await import("./runbookform.js");
+  const sim = server("abc");
+  sim.state.answer = () => [422, { error: "the step changed" }];
+  const draft = { runbook: "five", step: "b", kind: "command", title: "Typed", pull_request: "", command: "", environment: "", place: "a", waits: false, was: null, error: null };
+  await editStep("five", "b", { title: "Typed" }, draft);
+  assert.deepEqual(forms.get().drafts.five, draft);
+  assert.match(noteOf("five"), /^Not sent: the step changed\./);
+  forms.set({ ...forms.get(), drafts: {}, notes: { five: "" } });
+  await addNote("five", "Lost words");
+  assert.equal(forms.get().notes.five, "Lost words");
+  forms.set({ ...forms.get(), notes: { five: "Newer" } });
+  await addNote("five", "Older");
+  assert.equal(forms.get().notes.five, "Newer");
 });

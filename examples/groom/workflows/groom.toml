@@ -6,7 +6,7 @@ band = "today"
 id = "groom"
 decides = "model"
 agent = "implementer"
-prompt = "Read the ticket and grade it red, yellow or green with a one-line reason. Write the brief, and for red or yellow your plan, in your result and in .priory/brief.md. Send the result's goal, testing, brief and verification fields too."
+prompt = "Read the ticket and grade it red, yellow or green with a one-line reason. Write the brief, and for red or yellow your plan, in your result and in .priory/brief.md. Send the result's goal, testing, brief and verification fields too. Write the plan in GitHub markdown: headings, short lists, and a table when you compare things. When the plan changes how parts call each other or how data moves, add one chart in a `mermaid` fence. Use a `flowchart TD` with a Before group above an After group for a changed flow, or a `sequenceDiagram` for calls between parts. For a changed data shape or file tree, add a `diff` fence with `+` added, `-` removed and `!` changed lines. Use at most two of these, and none for a change to one file or under about 50 lines. Keep a chart under 15 nodes, with labels of a few words, and start it with an `accTitle:` line. Put a risk in a `:::callout{kind=risk}` block."
 plan_requires = ["goal", "testing", "verification"]
 effect = "reversible"
 next = { red = "approve-plan", yellow = "implement", green = "implement-green" }

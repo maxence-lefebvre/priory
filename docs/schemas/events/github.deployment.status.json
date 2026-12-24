@@ -1,0 +1,129 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/github.deployment.status.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "DeploymentStatus": {
+      "additionalProperties": false,
+      "description": "A deployment of an environment that a deploy hold watches reached a settled state. One per\nenvironment, deployment, state and status time, so a deployment active again is one more. No\ntrigger starts a task from it.",
+      "properties": {
+        "contains": {
+          "description": "The watched commits that `sha` contains, as GitHub's compare says `ahead` or `identical`;\nempty unless `state` is `success` or `inactive`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "deployment": {
+          "description": "GitHub's deployment id.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "environment": {
+          "description": "The GitHub environment, such as `production`.",
+          "type": "string"
+        },
+        "ref": {
+          "description": "What was deployed: a branch, a tag or a sha.",
+          "type": "string"
+        },
+        "repo": {
+          "description": "`owner/name`.",
+          "type": "string"
+        },
+        "sha": {
+          "description": "The commit GitHub resolved `ref` to.",
+          "type": "string"
+        },
+        "state": {
+          "description": "`success`, `failure`, `error` or `inactive`, its newest status.",
+          "type": "string"
+        },
+        "succeeded": {
+          "description": "When it succeeded, RFC 3339; null when it never did.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "time": {
+          "description": "When it reached `state`, RFC 3339.",
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo",
+        "environment",
+        "deployment",
+        "ref",
+        "sha",
+        "state",
+        "time",
+        "succeeded",
+        "contains"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A deployment of an environment that a deploy hold watches reached a settled state. One per\nenvironment, deployment, state and status time, so a deployment active again is one more. No\ntrigger starts a task from it.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/DeploymentStatus"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "github.deployment.status",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "github.deployment.status",
+  "type": "object"
+}

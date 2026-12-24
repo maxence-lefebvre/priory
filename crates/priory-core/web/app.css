@@ -1294,6 +1294,62 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
   .rbstep .rbtitle { grid-column: 2; grid-row: 1; }
   .rbstep .n { grid-row: 1; }
 }
+.rbhead .rbacts { flex-wrap: wrap; }
+.rbstep.picked { background: var(--action-soft); }
+.rbtitle button.tt { align-self: start; padding: 0; font: inherit; color: var(--text); text-align: left; }
+.rbtitle button.tt:hover { text-decoration: underline; text-decoration-color: var(--text-3); }
+@media (pointer: coarse) { .rbtitle button.tt { min-height: 24px; } }
+.rbtitle .cmd { font: 400 12.5px/18px var(--font-mono); color: var(--text); background: var(--raised); border-radius: var(--radius-sm); padding: 1px 6px; overflow-wrap: anywhere; }
+.rbgate { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 44px; border-bottom: 1px solid var(--line); font: 400 13px/18px var(--font-ui); color: var(--warn-text); }
+.rbgate.met { color: var(--text-3); }
+.rbnotes { display: grid; gap: 8px; margin-top: 4px; }
+.rbnotes h3 { font: 600 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.rbnotes ul { list-style: none; display: grid; gap: 8px; }
+.rbnotes li { display: flex; align-items: flex-start; gap: 8px; }
+.rbnotes li p { flex: 1; min-width: 0; padding: 8px 10px; border-radius: var(--radius-md); background: var(--raised); font: 400 var(--type-small) var(--font-ui); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rbnotes li p small { display: block; font-size: 12px; color: var(--text-3); }
+.rbnotes form { display: flex; gap: 8px; align-items: flex-start; }
+.rbnotes textarea { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--control-line); border-radius: var(--radius-md); background: var(--surface); color: var(--text); font: 400 16px/22px var(--font-ui); resize: vertical; }
+/* The wide layout: the list, then the 340 px step panel from the title down. */
+.wide .rbopen { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto minmax(0, 1fr); }
+.wide .rbopen > :not(.rbside) { grid-column: 1; }
+.rbside { grid-column: 2; grid-row: 1 / -1; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--surface); }
+.rbside > form { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.rbside .shead, .rbsheet .shead { display: flex; align-items: flex-start; gap: 8px; padding: 16px 12px 0 20px; }
+.rbsheet .shead { padding: 0; }
+.rbside h2, .rbsheet h2 { flex: 1; min-width: 0; font: var(--display-weight) 20px/26px var(--font-display); font-stretch: var(--display-stretch); overflow-wrap: anywhere; }
+.rbside h2 small, .rbsheet h2 small { display: block; margin-bottom: 8px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.rbside h2:focus { outline: 0; }
+.rbside h2:focus-visible, .rbsheet h2:focus-visible { outline: 2px solid var(--action-text); outline-offset: 2px; }
+.rbside .in, .rbsheet .in { display: grid; gap: 14px; align-content: start; }
+.rbside .in { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px; }
+.rbsheet .in { padding: 12px 0; }
+.rbside .foot, .rbsheet .foot { display: flex; gap: 8px; }
+.rbside .foot { padding: 12px 20px; border-top: 1px solid var(--line); }
+.rbsheet .foot { position: sticky; bottom: calc(-16px - env(safe-area-inset-bottom)); padding: 12px 0 calc(16px + env(safe-area-inset-bottom)); margin-bottom: calc(-16px - env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
+.rbside .foot .btn, .rbsheet .foot .btn { flex: 1; }
+.rbsheet { overflow-y: auto; overscroll-behavior: contain; }
+:is(.rbside, .rbsheet) .rbrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+:is(.rbside, .rbsheet) .rbprs { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 400 13px/18px var(--font-ui); color: var(--text-2); }
+:is(.rbside, .rbsheet) .rbprs .mono { font: 400 12.5px/18px var(--font-mono); color: var(--text); }
+:is(.rbside, .rbsheet) .meta { font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.rbcmd { margin: 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--raised); font: 400 12.5px/19px var(--font-mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.gateinfo { display: flex; gap: 8px; font: 400 var(--type-small) var(--font-ui); color: var(--warn-text); }
+.gateinfo svg { flex: none; margin-top: 2px; }
+.gateinfo.met { color: var(--text-3); }
+:is(.rbside, .rbsheet) .kv { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 6px 12px; font: 400 var(--type-small) var(--font-ui); }
+:is(.rbside, .rbsheet) .kv dt { color: var(--text-3); }
+.rbform label { display: grid; gap: 6px; font: 600 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.rbform label small { font-weight: 400; color: var(--text-3); }
+.rbform :is(input:not([type="checkbox"]), select, textarea) { width: 100%; min-height: var(--control); padding: 0 12px; border: 1px solid var(--control-line); border-radius: var(--radius-md); background: var(--surface); color: var(--text); font: 400 16px/1.2 var(--font-ui); }
+.rbform textarea { padding: 10px 12px; resize: vertical; }
+.rbform :is(input, textarea).mono { font: 400 14px/20px var(--font-mono); }
+.rbform label.check { display: flex; align-items: center; gap: 8px; min-height: var(--control); font: 400 var(--type-small) var(--font-ui); color: var(--text); cursor: pointer; }
+.rbform label.check input { width: 20px; height: 20px; flex: none; accent-color: var(--action); }
+@media (pointer: fine) {
+  .rbform :is(input:not([type="checkbox"]), select), .rbform .seg, :is(.rbside, .rbsheet) .rbrow .btn { min-height: var(--control-fine); height: var(--control-fine); }
+  .rbform .seg button { font-size: 13px; }
+}
 
 /* Abbot panel (DESIGN.md, Abbot panel) */
 .face { width: 24px; height: 24px; flex: none; border-radius: var(--radius-md); background: var(--raised); display: inline-flex; align-items: center; justify-content: center; font: 600 13px/1 var(--font-ui); color: var(--text-2); object-fit: cover; }

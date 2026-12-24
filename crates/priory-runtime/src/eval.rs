@@ -20,6 +20,10 @@ pub struct Eval {
     /// `nextAction` it filled.
     #[serde(default)]
     pub shape: bool,
+    /// Name, in a `result` ending, the `mermaid` and `diff` fences its text holds, or `plain`,
+    /// in place of its outcome.
+    #[serde(default)]
+    pub fences: bool,
     pub variants: Vec<Variant>,
     pub cases: Vec<Case>,
 }
@@ -194,7 +198,7 @@ fn one(
             return Ok(Some(format!("agent error: {error}")));
         }
         session = Some(spent.session);
-        verdict = ending(&log, eval.shape)?;
+        verdict = ending(&log, eval.shape, eval.fences)?;
         if index < case.before.len() && verdict != NO_EXIT {
             return Ok(Some(format!("{verdict} before the prompt")));
         }
@@ -205,8 +209,9 @@ fn one(
 const NO_EXIT: &str = "no exit";
 
 /// The first `result`, `ask` or `wait` call in `log`, with its outcome or condition, or `no exit`.
-/// With `shape`, an ask names its [`shape_of`].
-fn ending(log: &Path, shape: bool) -> Result<String, String> {
+/// With `shape`, an ask names its [`shape_of`]. With `fences`, a result names its [`fences_of`]
+/// in place of its outcome, so a grade the agent varies on does not hide them.
+fn ending(log: &Path, shape: bool, fences: bool) -> Result<String, String> {
     let text = match fs::read_to_string(log) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -217,6 +222,7 @@ fn ending(log: &Path, shape: bool) -> Result<String, String> {
             .map_err(|error| format!("unreadable call {line:?}: {error}"))?;
         let arguments = &call["arguments"];
         let detail = match call["name"].as_str().unwrap_or_default() {
+            "result" if fences => &fences_of(arguments),
             "result" => arguments["outcome"].as_str().unwrap_or("without outcome"),
             "ask" if shape => &shape_of(arguments),
             "ask" => "",
@@ -249,6 +255,37 @@ pub fn shape_of(arguments: &Value) -> String {
         .chain(["whatWaits", "nextAction"].iter().copied().filter(filled))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Which of a `mermaid` and a `diff` fence the call's text fields open, in that order, or `plain`.
+pub fn fences_of(arguments: &Value) -> String {
+    let opens = |kind: &str| {
+        arguments
+            .as_object()
+            .into_iter()
+            .flatten()
+            .any(|(_, field)| {
+                field.as_str().is_some_and(|text| {
+                    text.lines().any(|line| {
+                        let line = line.trim_start();
+                        let info = line
+                            .strip_prefix("```")
+                            .or_else(|| line.strip_prefix("~~~"))
+                            .map(|info| info.trim_start_matches(['`', '~']).trim_start());
+                        info.and_then(|info| info.split_whitespace().next()) == Some(kind)
+                    })
+                })
+            })
+    };
+    let found: Vec<_> = ["mermaid", "diff"]
+        .into_iter()
+        .filter(|kind| opens(kind))
+        .collect();
+    if found.is_empty() {
+        "plain".to_owned()
+    } else {
+        found.join(" ")
+    }
 }
 
 /// Reads the evaluation file at `path`, with each variant's `file` read into its text.
@@ -654,8 +691,39 @@ mod tests {
         let ask = json!({ "name": "ask", "arguments": { "question": "Q?", "nextAction": "Then I ship." } });
         record(&log, &ask).unwrap();
 
-        assert_eq!(ending(&log, true).unwrap(), "ask short nextAction");
-        assert_eq!(ending(&log, false).unwrap(), "ask");
+        assert_eq!(ending(&log, true, false).unwrap(), "ask short nextAction");
+        assert_eq!(ending(&log, false, false).unwrap(), "ask");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn with_fences_a_result_ending_names_the_chart_and_outline_its_text_opens() {
+        let dir = scratch("fences");
+        fs::create_dir_all(&dir).unwrap();
+        let chart = "## Plan\n\n```mermaid\nflowchart TD\n  A --> B\n```\n";
+        let outline = "~~~~ diff\n+ added\n~~~~";
+        for (arguments, fenced, plain) in [
+            (
+                json!({ "outcome": "red", "brief": chart, "summary": outline }),
+                "result mermaid diff",
+                "result red",
+            ),
+            (
+                json!({ "outcome": "yellow", "brief": "```rust\nfn main() {}\n```" }),
+                "result plain",
+                "result yellow",
+            ),
+            (
+                json!({ "outcome": "green", "brief": "Say ```mermaid in a sentence." }),
+                "result plain",
+                "result green",
+            ),
+        ] {
+            let log = dir.join(format!("{plain}.jsonl"));
+            record(&log, &json!({ "name": "result", "arguments": arguments })).unwrap();
+            assert_eq!(ending(&log, false, true).unwrap(), fenced);
+            assert_eq!(ending(&log, false, false).unwrap(), plain);
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -767,7 +835,7 @@ mod tests {
             let mut text = format!("{call}\n").into_bytes();
             text.extend(junk);
             fs::write(&log, text).unwrap();
-            let _ = ending(&log, true);
+            let _ = ending(&log, true, true);
             fs::remove_file(log).unwrap();
         }
 

@@ -151,7 +151,9 @@ fn a_runbook_lists_the_operational_step_and_gate_a_person_wrote_among_its_stacks
     );
     let mut first = steps[0].clone();
     assert!(first["done_at"].is_string(), "{first}");
+    assert!(first["written"].is_string(), "{first}");
     first.as_object_mut().unwrap().remove("done_at");
+    first.as_object_mut().unwrap().remove("written");
     assert_eq!(
         first,
         json!({
@@ -865,7 +867,7 @@ fn a_runbook_write_whose_publish_fails_answers_504_and_asks_to_read_the_runbook_
 }
 
 #[test]
-fn an_edit_turns_a_pull_request_step_into_a_command_step_that_names_no_pull_request() {
+fn an_edit_turns_a_pull_request_step_into_a_command_step_and_an_empty_field_clears_it() {
     let served = Served::new("runbook-edit-kind");
     served.wrote(
         "/api/runbooks",
@@ -879,9 +881,8 @@ fn an_edit_turns_a_pull_request_step_into_a_command_step_that_names_no_pull_requ
     );
     served.wrote(
         &format!("/api/runbooks/review/steps/{pull}/edit"),
-        json!({ "title": "Run it again", "pull_request": null }),
+        json!({ "title": "Run it again", "pull_request": null, "environment": "prod" }),
     );
-
     let step = &served.show("review")["steps"][0];
     assert_eq!(
         (
@@ -896,6 +897,16 @@ fn an_edit_turns_a_pull_request_step_into_a_command_step_that_names_no_pull_requ
             &json!("make it"),
             &json!("Run it again")
         )
+    );
+
+    served.wrote(
+        &format!("/api/runbooks/review/steps/{pull}/edit"),
+        json!({ "command": "", "environment": " " }),
+    );
+    let step = &served.show("review")["steps"][0];
+    assert_eq!(
+        (&step["command"], &step["environment"], &step["title"]),
+        (&Value::Null, &Value::Null, &json!("Run it again"))
     );
 }
 

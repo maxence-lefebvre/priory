@@ -1,0 +1,18 @@
+{
+  "id": "3d0f6b8e-4b41-5c1e-9d0a-0a3b7c2d9e11",
+  "type": "github.deployment.status",
+  "subject": "acme/shop@production",
+  "time": "2026-12-24T10:02:41Z",
+  "data": {
+    "repo": "acme/shop",
+    "environment": "production",
+    "deployment": 8761966114,
+    "ref": "v2.4.0",
+    "sha": "9c1d0e7a52b4f3e8d6a1c0b9f2e4d7a8b3c6e1f0",
+    "state": "success",
+    "time": "2026-12-24T10:02:41Z",
+    "succeeded": "2026-12-24T10:02:41Z",
+    "contains": ["18e5f79"]
+  },
+  "links": [{ "label": "deployments", "url": "https://github.com/acme/shop/deployments" }]
+}

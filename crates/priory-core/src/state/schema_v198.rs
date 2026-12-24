@@ -517,3 +517,28 @@ CREATE TABLE IF NOT EXISTS run_dialogs (
     "PRAGMA user_version = 227;
 "
 );
+
+// Each `deployed` condition of a hold, by its `holds` row: what it waits for, and what the inbox's
+// deployment events last said of it. `until` on the `holds` row is the end of its delay.
+// And the words of each later check that waits for a deploy, whose `until` stays empty: a side
+// table, unlike ADD COLUMN, runs again on a file the upgrade tests set back.
+pub(super) const SCHEMA_228: &str = "CREATE TABLE IF NOT EXISTS deploy_holds (
+  hold         INTEGER PRIMARY KEY,
+  repo         TEXT NOT NULL,
+  environment  TEXT NOT NULL,
+  pull_request INTEGER,
+  sha          TEXT,
+  then_minutes INTEGER,
+  give_up_days INTEGER NOT NULL,
+  give_up      TEXT NOT NULL,
+  deployed     TEXT,
+  deployment   INTEGER,
+  rolled_back  TEXT,
+  unreadable   TEXT
+);
+CREATE TABLE IF NOT EXISTS later_check_waits (
+  key   TEXT PRIMARY KEY,
+  waits TEXT NOT NULL
+);
+PRAGMA user_version = 228;
+";

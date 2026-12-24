@@ -269,7 +269,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   such as `s3f9a1c`. The id comes from the message's own id, so two adds never share one. `KIND` is `command` (the default), `apply`, `migration`, `flag`, `deploy` or
   `watch`.
 - `priory runbook edit [DIR] RUNBOOK STEP [--title TEXT] [--kind KIND] [--env TAG] [--command TEXT] [--by NAME]`:
-  changes the fields it names of an operational step, which keeps its place.
+  changes the fields it names of an operational step, which keeps its place. `--env ''` or
+  `--command ''` clears that field.
 - `priory runbook remove [DIR] RUNBOOK STEP [--by NAME]`: removes an operational step and its gates.
 - `priory runbook move [DIR] RUNBOOK STEP (--top | --before OTHER | --after OTHER) [--by NAME]`: moves
   a step of either kind. Each runner places the one move in the order it holds, so a move made at
@@ -423,11 +424,12 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [runners.md](../daemon/runners.md#room-on-the-log).
 - `priory move TASK [--band <band>] [--top | --before TASK | --after TASK] [--expected REVISION]`:
   moves a task to another band or place in the queue.
-- `priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--after-merge TASK]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]`:
+- `priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--after-merge TASK]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--deployed REF --environment ENV [--then DELAY] [--give-up-days N]] [--now] [--expected REVISION]`:
   holds a task back until a time, another task's end, the merge of another task's pull requests,
-  a merge or its last open blocker. A running
-  task is held at the end of its turn, or at once with `--now`. See
-  [runs.md](../daemon/runs.md#holds).
+  a merge, its last open blocker or a deploy. `--deployed` takes `owner/name@<sha>` or
+  `owner/name#<number>`, and `--then` takes `30m`, `24h`, `2d` or `full_utc_day`. A running task
+  is held at the end of its turn, or at once with `--now`. See [runs.md](../daemon/runs.md#holds)
+  and [Waiting for a deploy](../daemon/runs.md#waiting-for-a-deploy).
 - `priory release TASK [--expected REVISION]`: lets a held task go, or keeps a running task from
   being held after its turn. While priory is paused, a released task waits for the pause to end,
   at `priory unpause` or at its `--until` or `--for` end.

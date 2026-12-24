@@ -131,6 +131,52 @@ the page too when a smaller one happens to answer.
 Each `gh api` call runs in its own process group. Past `command_timeout` in `factory.toml`, 5
 minutes by default, the call is killed and the poll fails with `timed out after <n>s`.
 
+## Deployments
+
+An open [deploy hold](../daemon/runs.md#waiting-for-a-deploy) adds a watch
+`github:<owner/name>@deploy:<environment>:<sha>` to its runner's list once its commit is known (see
+[watches.md](watches.md)). A deploy watch polls only that environment's deployments, never the
+repository's four streams. Each environment is read once a poll, however many holds and runners
+wait on it:
+
+1. The newest 10 deployments of the environment, with the `ETag` of the last answer as
+   `If-None-Match`. GitHub answers 304 while nothing changed, and a 304 costs nothing of the rate
+   limit. A new status changes a deployment's `updated_at`, so it changes the list.
+2. The statuses of each deployment whose `updated_at` moved, newest first. A deployment that is
+   still queued, pending, waiting for approval or in progress publishes nothing yet, and is read
+   again only once its `updated_at` moves.
+3. A compare of each watched commit with each deployed commit of a successful or inactive
+   deployment, once while the intake runs, since a commit's history never changes. A 404 or 422
+   means GitHub does not know the watched commit.
+
+It publishes [`github.deployment.status`](../reference/events.md#githubdeploymentstatus) once per
+environment, deployment, state and status time. It publishes the newest success first, ordered by
+success time as the daemon orders them, so an older success that holds the commit never comes before
+the newer one that rolled it back. Each spelling of an environment is
+its own watch with its own events, since GitHub ignores the case of the name.
+[`github.deployment.live`](../reference/events.md#githubdeploymentlive) says a commit is live at the
+first good read of its watch, and again when the commit is watched anew.
+[`github.deployment.read`](../reference/events.md#githubdeploymentread) comes on the first good read
+of an environment while the intake runs, on the first after it was unreadable, and when the watched
+commits GitHub does not know change, after the statuses of that read. A commit leaves that list once
+a compare of it succeeds. A list that is empty asks once whether the environment exists.
+A 401, 403 or 404, or no such environment, publishes
+[`github.deployment.unreadable`](../reference/events.md#githubdeploymentunreadable) when the
+environment turns unreadable, then once a UTC day while it stays so, and fails nothing else. A
+restart during an outage publishes one more. A rate limit, primary or secondary, and any other failure fail the
+poll's GitHub health, and the next poll tries again.
+
+| Read | Requests |
+| ---- | -------- |
+| A watched environment where nothing changed | 1 list request a poll, answered 304: 60 an hour at one poll a minute, none of them counted |
+| The first read, as after a start | 1 list request, up to 10 status requests and up to 10 compares per watched commit |
+| A new deployment or status | 1 status request for each deployment it changed, and 1 compare per watched commit when it succeeded |
+| An empty list | 1 environment request, once while the intake runs |
+| A deployment that waits for approval | 1 status request, then none until its `updated_at` moves |
+
+The `ETag`, the states and the compares live in memory, so a restart, or each `--once` run, reads
+the first time again. herdr-bus drops the events it already holds.
+
 ## Tokens
 
 A fine-grained GitHub token or a GitHub App installation token covers one resource owner.
