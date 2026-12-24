@@ -55,7 +55,7 @@ pub(crate) fn follow(task: i64) -> Result<(), String> {
                 .map_err(|error| format!("{}: {error}", command[0]))?;
             // A detach leaves the session's pane running; a run that ended or was killed does not,
             // even before the daemon writes its end.
-            let detached = runtime::pane(&run.tmux, &run.session).is_some()
+            let detached = runtime::pane(&run.tmux, &run.session).live().is_some()
                 && state::live_run(&db, &state::Attach::Run(run.id)).is_ok();
             if !detached {
                 continue;

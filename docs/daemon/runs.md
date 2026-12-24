@@ -57,8 +57,22 @@ second, it checks every live run's [health](health.md). A git or tmux error ends
 `failed`, or blocks the task when no run exists yet.
 
 tmux owns the agents, so the daemon can stop and start again without stopping them. On start, it
-keeps every live run whose session still exists, and kills each tmux session whose tagged pane
-carries the session of an ended run that no live run continues there. A live run whose pane is gone
+lists every tagged pane in one tmux call. It keeps every live run whose session still exists, and
+kills each tmux session whose tagged pane carries the session of an ended run that no live run
+continues there. When that call times out or fails without saying the session or the server is
+gone, the start ends no run and kills no session. Each tick then makes the same call first, until
+these checks run. A tick whose call got no answer asks tmux nothing more, as below. A tmux server that is not running
+answers that every pane is gone, and one left running with no session answers `no current target`.
+
+Once a tmux call of a tick gets no answer, the tick asks tmux nothing more. It starts no run that
+needs a tmux process: each such task waits with the reason `waits for tmux to answer before it
+starts a process`, and starts on a later tick. A cloud run waits too, since its session starts in
+tmux, and the tick starts no idle compaction. A start whose `new-session` gets no answer, or whose
+client a signal killed, fails, and tmux may still make its session later: the next tick that gets
+an answer kills that session, so no agent runs behind a failed run or compaction. A tick whose kill
+gets no answer leaves the rest to the next one.
+
+A live run whose pane is gone
 was lost with its tmux server, by a reboot or a killed server, so the agent is not at fault. Unless
 its result, ask or wait ended the turn, the run ends `lost` and its task becomes `ready` with the
 prompt `Priory restarted and found tmux session <name> gone, as after a reboot, so this run was
@@ -668,6 +682,10 @@ enters the same view again before anyone answers, the daemon answers `keep` itse
 project or filter asks again; leaving a second view does not. A task that already ran gets no ask:
 its agent hears `linear.issue.left` as an event of its own key (see
 [tools.md](tools.md#subscriptions)). A batch entry gets the same ask.
+
+A [later check](../reference/tools.md#check_latertitle-text-when) is a task held until a time. When
+its parent task is dropped, by a person or by its workflow, a check still held is dropped too, on
+the tick after the drop, on whichever runner holds it. A revive of the parent brings none back.
 
 Events for a held task are kept for its first run, as for a queued one, and a schedule's tick for it
 is coalesced. `priory cancel` drops a held task and ends its hold.

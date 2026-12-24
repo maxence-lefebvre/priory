@@ -276,9 +276,10 @@ fn pasted(prompt: &str) -> &str {
         .unwrap_or(prompt)
 }
 
-/// A prompt marked `attempted`, to type into its run's tmux session.
+/// A queued prompt to type into its run's tmux session, once `attempt` marks it `attempted`.
 pub(crate) struct Attempt {
     pub outbox: i64,
+    pub run: i64,
     pub tmux: String,
     pub session: String,
     pub text: String,
@@ -289,73 +290,75 @@ pub(crate) struct Attempt {
 /// input reads keys, and takes keys that wait for it, an Enter among them, as one paste.
 const SETTLE: &str = "1 seconds";
 
-/// Marks the oldest queued prompt of an idle live run `attempted` and the run busy, in one
-/// transaction, before anything is typed. A gauge `/compact` goes ahead once the run's
-/// process took a prompt: in this run, or in the run it carries on from, which has no
-/// `SessionStart` of its own. So a new process's first prompt is never one. A task with an attempted or uncertain prompt gets none
-/// while the process it went to may still hold its text: its run is live, as a run carried into the
+/// The oldest queued prompt of an idle live run, which nothing marked yet. A gauge `/compact` goes
+/// ahead once the run's process took a prompt: in this run, or in the run it carries on from, which
+/// has no `SessionStart` of its own. So a new process's first prompt is never one. A task with an
+/// attempted or uncertain prompt gets none while the process it went to may still hold its text: its run is live, as a run carried into the
 /// next step takes over the prompts of the run it continues. A run whose keyboard a person holds
 /// gets none until the grant ends, a run gets none within `SETTLE` of its `SessionStart`, and a task
 /// gets none while a person's picks on its report may still come (`sections::PICKS`).
-pub(crate) fn attempt(db: &mut Connection) -> rusqlite::Result<Option<Attempt>> {
-    // Read first, so a pass with no prompt to send takes no write lock.
-    read_first(db, |tx| {
-        let next = tx
-        .query_row(
-            &format!("SELECT outbox.id, runs.id, runs.tmux, runs.session, outbox.text, outbox.compact FROM runs
-             JOIN outbox ON outbox.task = runs.task AND outbox.state = 'queued'
-             WHERE runs.ended IS NULL AND runs.idle = 1 AND runs.harness IS NOT 'claude-cloud'
-             AND (runs.session_started IS NULL
-               OR julianday(runs.session_started) <= julianday('now', '-{SETTLE}'))
-             AND NOT EXISTS (SELECT 1 FROM gates WHERE gates.run = runs.id AND gates.state = 'grading')
-             AND NOT EXISTS (SELECT 1 FROM pick_windows WHERE pick_windows.task = runs.task
-               AND julianday(pick_windows.until) > julianday('now'))
-             AND NOT EXISTS (
-               SELECT 1 FROM outbox AS open JOIN runs AS typed ON typed.id = open.run
-               WHERE open.task = runs.task AND open.state IN ('attempted', 'uncertain')
-               AND typed.ended IS NULL)
-             AND NOT EXISTS (SELECT 1 FROM keyboard_grants AS held WHERE held.run = runs.id
-               AND held.ended IS NULL AND julianday(held.ends) > julianday('now'))
-             ORDER BY EXISTS (SELECT 1 FROM gauge_compactions AS gauge
-               WHERE gauge.outbox = outbox.id) AND (runs.session_started IS NULL
-               OR EXISTS (SELECT 1 FROM outbox AS typed
-                 WHERE typed.run = runs.id AND typed.state = 'confirmed')) DESC, outbox.id LIMIT 1"),
-            [],
-            |row| {
-                Ok((
-                    row.get::<_, i64>(1)?,
-                    Attempt {
-                        outbox: row.get(0)?,
-                        tmux: row.get(2)?,
-                        session: row.get(3)?,
-                        text: row.get(4)?,
-                        compact: row.get(5)?,
-                    },
-                ))
-            },
-        )
-        .optional()?;
-        let Some((run, attempt)) = next else {
-            return Ok(None);
-        };
-        let outbox = attempt.outbox;
-        tx.execute(
-            &format!(
-                "UPDATE outbox SET state = 'attempted', run = ?2, attempted = {NOW} WHERE id = ?1"
-            ),
-            params![outbox, run],
-        )?;
-        // No UserPromptSubmit may stamp a compaction's turn, so its step timeout starts here.
-        tx.execute(
-            &format!(
-                "UPDATE runs SET idle = 0,
+pub(crate) fn next_attempt(db: &Connection) -> rusqlite::Result<Option<Attempt>> {
+    db
+    .query_row(
+        &format!("SELECT outbox.id, runs.id, runs.tmux, runs.session, outbox.text, outbox.compact FROM runs
+         JOIN outbox ON outbox.task = runs.task AND outbox.state = 'queued'
+         WHERE runs.ended IS NULL AND runs.idle = 1 AND runs.harness IS NOT 'claude-cloud'
+         AND (runs.session_started IS NULL
+           OR julianday(runs.session_started) <= julianday('now', '-{SETTLE}'))
+         AND NOT EXISTS (SELECT 1 FROM gates WHERE gates.run = runs.id AND gates.state = 'grading')
+         AND NOT EXISTS (SELECT 1 FROM pick_windows WHERE pick_windows.task = runs.task
+           AND julianday(pick_windows.until) > julianday('now'))
+         AND NOT EXISTS (
+           SELECT 1 FROM outbox AS open JOIN runs AS typed ON typed.id = open.run
+           WHERE open.task = runs.task AND open.state IN ('attempted', 'uncertain')
+           AND typed.ended IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM keyboard_grants AS held WHERE held.run = runs.id
+           AND held.ended IS NULL AND julianday(held.ends) > julianday('now'))
+         ORDER BY EXISTS (SELECT 1 FROM gauge_compactions AS gauge
+           WHERE gauge.outbox = outbox.id) AND (runs.session_started IS NULL
+           OR EXISTS (SELECT 1 FROM outbox AS typed
+             WHERE typed.run = runs.id AND typed.state = 'confirmed')) DESC, outbox.id LIMIT 1"),
+        [],
+        |row| {
+            Ok(Attempt {
+                outbox: row.get(0)?,
+                run: row.get(1)?,
+                tmux: row.get(2)?,
+                session: row.get(3)?,
+                text: row.get(4)?,
+                compact: row.get(5)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// Marks `attempt` `attempted` and its run busy, in one transaction, before anything is typed, or
+/// returns false when the prompt is no longer queued or its run no longer idle.
+pub(crate) fn attempt(db: &mut Connection, attempt: &Attempt) -> rusqlite::Result<bool> {
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let marked = tx.execute(
+        &format!(
+            "UPDATE outbox SET state = 'attempted', run = ?2, attempted = {NOW}
+             WHERE id = ?1 AND state = 'queued'
+             AND EXISTS (SELECT 1 FROM runs WHERE id = ?2 AND ended IS NULL AND idle = 1)"
+        ),
+        params![attempt.outbox, attempt.run],
+    )?;
+    if marked == 0 {
+        return Ok(false);
+    }
+    // No UserPromptSubmit may stamp a compaction's turn, so its step timeout starts here.
+    tx.execute(
+        &format!(
+            "UPDATE runs SET idle = 0,
              turn = CASE WHEN (SELECT compact FROM outbox WHERE id = ?2) THEN {NOW} ELSE turn END
              WHERE id = ?1"
-            ),
-            [run, outbox],
-        )?;
-        Ok(Some(attempt))
-    })
+        ),
+        [attempt.run, attempt.outbox],
+    )?;
+    tx.commit()?;
+    Ok(true)
 }
 
 /// Where a pasted prompt stands while the daemon waits for its `UserPromptSubmit`.
@@ -430,16 +433,18 @@ pub(crate) fn claim(db: &mut Connection, run: i64) -> rusqlite::Result<Option<St
     .optional()
 }
 
-/// The tmux sessions and harness sessions of ended runs that no live or kept run carries on in
-/// that tmux session. A shared harness session lives on in another task's tmux session.
+/// The tmux sessions and harness sessions of ended runs and idle compactions that no live run,
+/// kept run or idle compaction carries on in that tmux session. A shared harness session lives on
+/// in another task's tmux session.
 pub(crate) fn ended_sessions(
     db: &Connection,
 ) -> rusqlite::Result<std::collections::BTreeSet<(String, String)>> {
     let mut statement = db.prepare(
-        "SELECT DISTINCT tmux, session FROM runs WHERE ended IS NOT NULL
-         AND (tmux, session) NOT IN (SELECT tmux, session FROM runs WHERE ended IS NULL)
-         AND (tmux, session) NOT IN (SELECT runs.tmux, runs.session FROM kept_runs
-           JOIN runs ON runs.id = kept_runs.run)",
+        "SELECT tmux, session FROM runs WHERE ended IS NOT NULL
+         UNION SELECT tmux, session FROM idle_compactions WHERE ended IS NOT NULL
+         EXCEPT SELECT tmux, session FROM idle_compactions WHERE ended IS NULL
+         EXCEPT SELECT tmux, session FROM runs WHERE ended IS NULL
+         EXCEPT SELECT runs.tmux, runs.session FROM kept_runs JOIN runs ON runs.id = kept_runs.run",
     )?;
     statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?

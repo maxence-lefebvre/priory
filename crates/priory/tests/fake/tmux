@@ -7,10 +7,38 @@
 # refuses one. FAKE_DIR/tmux-hang-enter makes the next one send it and then hang, as one that runs
 # past the command timeout after tmux took it. FAKE_DIR/enters.log gets one line per Enter sent.
 # FAKE_DIR/tmux-calls.log gets one line per call: when it started, in Unix seconds, and its arguments.
+# FAKE_DIR/tmux-deny-pane holds a session name: listing that session's panes answers `Permission
+# denied`, exit 1, an error that says nothing of the pane.
+# FAKE_DIR/tmux-late-session makes the next `new-session` hang past the timeout while a detached
+# child makes the session 4 s later, as a hung server runs a queued command. Until then
+# FAKE_DIR/tmux-late-pending exists and `list-panes` hangs, as the server answers in order; the
+# child writes the real tmux's exit status to FAKE_DIR/late-made.log. FAKE_DIR/tmux-late-killed does
+# the same, but a signal kills the `new-session` client at once.
+# FAKE_DIR/tmux-hang-kill makes the next `kill-session` of a session that exists hang without killing it.
 real=$(PATH=${PATH#*:} command -v tmux)
 [ -z "${FAKE_DIR-}" ] || echo "$(date +%s.%N) $*" >> "$FAKE_DIR/tmux-calls.log"
 if [ "$1" = load-buffer ] && [ -e "$FAKE_DIR/tmux-hang" ]; then (trap '' TERM; sleep 60) & sleep 60; fi
 if [ "$1" = list-panes ] && [ -e "$FAKE_DIR/tmux-hang-panes" ]; then (trap '' TERM; sleep 60) & sleep 60; fi
+if [ "$1" = list-panes ] && [ -e "$FAKE_DIR/tmux-deny-pane" ] && [[ " $* " == *" =$(cat "$FAKE_DIR/tmux-deny-pane"): "* ]]; then
+  echo "error connecting to the server (Permission denied)" >&2
+  exit 1
+fi
+if [ "$1" = new-session ] && { [ -e "$FAKE_DIR/tmux-late-session" ] || [ -e "$FAKE_DIR/tmux-late-killed" ]; }; then
+  rm -f "$FAKE_DIR/tmux-late-session"
+  touch "$FAKE_DIR/tmux-late-pending"
+  setsid bash -c 'sleep 4; "$0" "$@" 2>> "$FAKE_DIR/late-made.err"; echo $? >> "$FAKE_DIR/late-made.log"; rm -f "$FAKE_DIR/tmux-late-pending"' \
+    "$real" "$@" </dev/null >/dev/null 2>&1 &
+  if [ -e "$FAKE_DIR/tmux-late-killed" ]; then
+    rm "$FAKE_DIR/tmux-late-killed"
+    kill -KILL $$
+  fi
+  sleep 60
+fi
+if [ "$1" = kill-session ] && [ -e "$FAKE_DIR/tmux-hang-kill" ] && "$real" has-session -t "$3" 2>/dev/null; then
+  rm "$FAKE_DIR/tmux-hang-kill"
+  sleep 60
+fi
+if [ "$1" = list-panes ] && [ -e "$FAKE_DIR/tmux-late-pending" ]; then (trap '' TERM; sleep 60) & sleep 60; fi
 if [ "$1" = list-clients ] && [ -e "$FAKE_DIR/tmux-fail-clients" ]; then echo "tmux: failed" >&2; exit 1; fi
 if [ "$1" = capture-pane ] && [ -e "$FAKE_DIR/tmux-fail-capture" ]; then
   echo >> "$FAKE_DIR/capture-fails.log"

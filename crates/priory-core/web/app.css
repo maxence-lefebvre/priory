@@ -336,6 +336,23 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .md .mdetails > summary .count { margin-left: auto; font: 400 var(--type-small) var(--font-ui); color: var(--text-3); white-space: nowrap; }
 .md .mdetails > .dbody { display: grid; gap: 10px; padding: 4px 0 0 23px; }
 @media (pointer: coarse) { .md .mdetails > summary { min-height: var(--control); } }
+.md .chart { display: grid; margin: 0; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; }
+.md .chartbox { overflow-x: auto; padding: 12px; }
+.md .chartbox > img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.md .chart > .chartnote { padding: 8px 12px 0; border-top: 1px solid var(--line); }
+.md .chart > .chartnote + .chartsrc { border-top: 0; }
+.md .chartbox:focus-visible { outline: 2px solid var(--action-text); outline-offset: -2px; }
+.md .chartsrc { display: grid; gap: 8px; border-top: 1px solid var(--line); }
+.md .chartsrc[open] { padding-bottom: 12px; }
+.md .chartsrc > summary { list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: var(--control-fine); padding: 0 12px; cursor: pointer; font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.md .chartsrc > summary::-webkit-details-marker { display: none; }
+.md .chartsrc .kind { flex: 1; min-width: 0; }
+.md .chartsrc .count { display: block; padding: 0; color: var(--text-3); }
+.md .chartsrc .srcbtn { display: inline-flex; align-items: center; gap: 6px; color: var(--action-text); font: 500 var(--type-small) var(--font-ui); }
+.md .chartsrc > :not(summary) { margin: 0 12px; }
+.md .chartnote { display: flex; align-items: flex-start; gap: 6px; color: var(--warn-text); font: 400 var(--type-small) var(--font-ui); }
+.md .chartnote .ico { flex: none; margin-top: 2px; }
+@media (pointer: coarse) { .md .chartsrc > summary { min-height: var(--control); } }
 .md .bapair { display: grid; gap: 10px; min-width: 0; }
 @container (min-width: 900px) {
   .md .bapair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

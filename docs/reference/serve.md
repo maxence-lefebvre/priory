@@ -802,6 +802,7 @@ and these arrays, oldest first unless the table says otherwise:
 | `context` | `run`, `kind` (`warned` or `compacted`), `percent`, `before`, `after`, `timed_out` and `time` of each context warning and compaction of the task's runs |
 | `consults` | `id`, `investigator`, `question`, `asked`, `outcome`, `report`, `reported`, `cost_usd`, `investigation`, `generation` and `step` of each of the task's consults |
 | `debates` | `id`, `step`, `commit_sha` (the branch head the first opening read), `started`, `ended` (null while the debate runs), `ended_as` (`agreed`, `asked` or `picked`, else null), `reason` (why it went to a person, else null) and `positions`: each position stored so far, oldest first, with `run`, `round` (0 for an opening), `agent`, `harness`, `model`, `verdict`, `argument`, `concedes`, `created` and `withheld`. A position is listed as soon as its turn calls `position`, before the debate's result exists. While a debate runs with one opening stored, that opening is `withheld: true`, with `agent`, `harness`, `model`, `verdict`, `argument` and `concedes` null, so the second opener cannot read it. Both openings show once both are stored, and every other position has `withheld: false`. See [debates.md](../daemon/debates.md) |
+| `checks` | `key`, `title`, `until` and `state` of each [later check](tools.md#check_latertitle-text-when) the task's agents left, oldest first. `state` is the check's on the runner that holds it, or null before a runner claims it. While one has not ended, `reason` ends with `Leaves a later check: <key> (<title>) waits until <time>.`, or `is <state>` for one that started |
 
 And these objects:
 
@@ -810,6 +811,7 @@ And these objects:
 | `brief` | object | `title` and `request`, the request's title and text, each null when it has none, `description`, the description of the issue the task came from, in Markdown and cut at 20,000 characters, or null, `url`, that issue's page, null without a description, `result`, the latest result of a step named `groom`, or null, `intent`, its trigger's [`intent`](triggers.md#intent-and-noop) or null, and `noop`, its trigger's no-op cases, `[]` with none, and `issue_state`, the state the newest event of a `linear:` task's issue names, as `name` and `at`, or null |
 | `plan` | object or null | The latest result of a step named `plan`, or else of a step whose name starts with `plan-`, such as `plan-implementation`. A result has `run`, `step`, `outcome`, `summary`, `evidence`, `commit_sha` and `created`. When it is null, `progress` holds the plan the agent published |
 | `plan_file` | object or null | The plan the task's latest approval ask shows, as Priory stored it when that ask's revision was raised. It has `ask`, `revision`, `step`, `run` and `files`, one entry per document shown, each with `path`, `text` and `truncated`. `path` is the file it was read from, or null when `text` is the summary of `run`'s result. `text` holds at most the first 64 KB, and `truncated` is true when the file is longer. `comments` lists every [comment](../daemon/asks.md#comments-on-a-plan) on the ask, oldest revision first: `id`, `revision`, `file`, `first`, `last`, `quote`, `body`, `at` and `reply`, the agent's reply or null. `earlier_comments` lists the comments on the task's earlier asks the same way, each with its `ask`. Null when no ask approved a plan, when a later `plan` result replaced an answered ask's plan, and when another runner holds the task. That runner's open ask then carries its plan in [`asks`](#asks) |
+| `check_of` | string or null | The key of the task that left this one as a later check, else null |
 | `pull_request` | object or null | The latest pull request the task owns that has stored GitHub events: `repo`, `number`, `title`, `url`, `branch`, `base`, `head_sha` (each from the newest event that carries it), `state` (`open`, `closed` or `merged`; a reopened pull request stays `closed`, since the intake publishes no reopen event), `review` (the latest review's state, or null) and `checks`, the latest conclusion of each check run on the head: `name`, `conclusion` and `at` |
 
 ## Another runner's task in detail
@@ -1271,7 +1273,7 @@ With `web = true`, the server sends these without the token:
 
 | Path | Type |
 | ---- | ---- |
-| `/boot.js`, `/app.js`, `/md-worker.js`, the worker that parses long markdown | `text/javascript; charset=utf-8` |
+| `/boot.js`, `/app.js`, `/md-worker.js`, the worker that parses long markdown, `/chart.js`, which draws charts | `text/javascript; charset=utf-8` |
 | `/app.css`, `/tokens/structure.css`, `/tokens/themes.css` | `text/css; charset=utf-8` |
 | `/fonts/<file>.woff2` | `font/woff2` |
 | `/sw.js`, the service worker | `text/javascript; charset=utf-8` |

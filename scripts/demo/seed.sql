@@ -160,8 +160,8 @@ INSERT INTO runs (id,task,step,tmux,session,agent,started,ended,ended_as) VALUES
 (106,4,'groom','demo','demo-106','groomer',strftime('%Y-%m-%dT%H:%M:%SZ','now','-170 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-160 minutes'),'moved'),
 (107,4,'plan','demo','demo-107','planner',strftime('%Y-%m-%dT%H:%M:%SZ','now','-150 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-130 minutes'),'moved');
 INSERT INTO results (run,task,step,outcome,summary) VALUES
-(106,4,'groom','passed','Paginate `GET /orders` with an opaque cursor.'||char(10)||char(10)||'**Acceptance**'||char(10)||char(10)||'1. A request with no cursor gets the first 50 orders and a `next` cursor.'||char(10)||'2. A request with the last cursor gets an empty page and no `next`.'||char(10)||'3. Clients that send no `limit` keep working.'||char(10)||'   - A `limit` over 100 is *capped*, not refused.'||char(10)||char(10)||'| Request | Response |'||char(10)||'| :--- | :--- |'||char(10)||'| no cursor | first 50, `next` |'||char(10)||'| last cursor | empty, no `next` |'||char(10)||char(10)||'> An offset would shift pages as orders arrive, so it is ~~kept~~ dropped.'||char(10)||char(10)||'```diff'||char(10)||' GET /orders'||char(10)||'- ?page=3'||char(10)||'+ ?cursor=b3JkZXItMTI0&limit=50'||char(10)||'```'||char(10)||char(10)||':::callout{kind=decision}'||char(10)||'The cursor is the last order id, base64. Ordering by id needs no new index.'||char(10)||':::'),
-(107,4,'plan','approved','1. Add a `cursor` and `limit` to the orders query in `orders/list.rs`.'||char(10)||'2. Encode the cursor as the last order id, base64.'||char(10)||'3. Cover the three acceptance cases in `tests/orders.rs`.'||char(10)||char(10)||'See [the API guide](https://example.com/api/pagination) for the cursor format.');
+(106,4,'groom','passed','Paginate `GET /orders` with an opaque cursor.'||char(10)||char(10)||'**Acceptance**'||char(10)||char(10)||'1. A request with no cursor gets the first 50 orders and a `next` cursor.'||char(10)||'2. A request with the last cursor gets an empty page and no `next`.'||char(10)||'3. Clients that send no `limit` keep working.'||char(10)||'   - A `limit` over 100 is *capped*, not refused.'||char(10)||char(10)||'| Request | Response |'||char(10)||'| :--- | :--- |'||char(10)||'| no cursor | first 50, `next` |'||char(10)||'| last cursor | empty, no `next` |'||char(10)||char(10)||'> An offset would shift pages as orders arrive, so it is ~~kept~~ dropped.'||char(10)||char(10)||'```diff'||char(10)||' GET /orders'||char(10)||'- ?page=3'||char(10)||'+ ?cursor=b3JkZXItMTI0&limit=50'||char(10)||'```'||char(10)||char(10)||'```mermaid'||char(10)||'flowchart LR'||char(10)||'  A[GET /orders] --> B[[[cursor]'||char(10)||'```'||char(10)||char(10)||':::callout{kind=decision}'||char(10)||'The cursor is the last order id, base64. Ordering by id needs no new index.'||char(10)||':::'),
+(107,4,'plan','approved','```mermaid'||char(10)||'sequenceDiagram'||char(10)||'  accTitle: A page of orders, with a cursor'||char(10)||'  participant B as Browser'||char(10)||'  participant H as orders handler'||char(10)||'  participant D as database'||char(10)||'  B->>H: GET /orders?cursor=c'||char(10)||'  H->>D: 25 orders after the cursor'||char(10)||'  D-->>H: 25 rows'||char(10)||'  H-->>B: 24 orders and next'||char(10)||'  Note over H,D: the 25th row only says a next page exists'||char(10)||'```'||char(10)||char(10)||'1. Add a `cursor` and `limit` to the orders query in `orders/list.rs`.'||char(10)||'2. Encode the cursor as the last order id, base64.'||char(10)||'3. Cover the three acceptance cases in `tests/orders.rs`.'||char(10)||char(10)||'See [the API guide](https://example.com/api/pagination) for the cursor format.');
 -- a live run: task 8's implement step is working now
 UPDATE tasks SET state='running', changed=strftime('%Y-%m-%dT%H:%M:%SZ','now','-6 minutes') WHERE id=8;
 INSERT INTO runs (id,task,step,tmux,session,agent,started) VALUES (108,8,'implement','demo','demo-108','implementer',strftime('%Y-%m-%dT%H:%M:%SZ','now','-6 minutes'));
@@ -215,6 +215,34 @@ A cursor names the last result shown, so the next page starts after it.
 | `search/query.rs` | `cursor` and `limit`, keyed on rank and id |
 | `templates/search.html` | Next and Previous links |
 | `tests/search_pages.rs` | the three criteria |
+
+```mermaid
+flowchart TD
+  accTitle: How a page of results loads
+  subgraph before[Before]
+    A[GET /search?page=3] --> B[Load every result]
+    B --> C[Slice 48 to 72]
+  end
+  subgraph after[After]
+    D[GET /search?cursor=c] --> E{Cursor valid?}
+    E -- yes --> F[24 results after the cursor]
+    E -- no --> G[First page]
+  end
+  before ~~~ after
+```
+
+```mermaid
+flowchart LR
+  accTitle: What an old page link does
+  A[GET /search?page=3] --> B[Read the page number] --> C[301 to the first page] --> D[Search with no cursor] --> E[First 24 results]
+  style C stroke-width:2px
+```
+
+```mermaid
+flowchart TD
+  accTitle: Who pays
+  A[Checkout] --> B[pay '||char(8238)||'001]
+```
 
 :::before
 Every result loads at once, and a page is a slice of them.

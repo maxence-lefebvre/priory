@@ -50,8 +50,13 @@ pub(crate) fn memory(run: i64, tmux: &str, session: &str) -> Option<u64> {
         _ if runtime::stopping() => return None,
         // The lock is not held while tmux runs.
         _ => {
-            let found = runtime::pane_pid(tmux, session)
-                .and_then(|pid| Some((pid, crate::memory::start_time(pid)?)));
+            let pid = match runtime::pane_pid(tmux, session) {
+                runtime::Found::Live(pid) => Some(pid),
+                runtime::Found::Gone => None,
+                // A tmux that gave no answer says nothing of the pane, so it is asked again.
+                runtime::Found::Unknown(_) => return None,
+            };
+            let found = pid.and_then(|pid| Some((pid, crate::memory::start_time(pid)?)));
             let pane = match found {
                 Some((pid, started)) => Pane::Found { pid, started },
                 None => Pane::Missing { at: Instant::now() },

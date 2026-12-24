@@ -699,6 +699,26 @@ pub(crate) fn tools() -> Value {
             },
         },
         {
+            "name": "check_later",
+            "description": "Leave a check that must run at a later date, such as comparing error counts on the first full day after a release. Priory requests a new task, held until then, in the workflow your factory names for checks; you can still end your step. The same title and time again add nothing. A task holds at most 3 open checks, each from now to 90 days ahead. It does not end your turn.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": text("What to check, in one line of at most 200 bytes: the check's title."),
+                    "text": text("What the check compares, where to look and what counts as a pass, with links."),
+                    "when": {
+                        "type": "object",
+                        "description": "When the check starts: {until} for an RFC 3339 instant or a duration such as 2 days.",
+                        "properties": { "until": text("An RFC 3339 instant, or a duration such as 36 hours.") },
+                        "required": ["until"],
+                        "additionalProperties": false,
+                    },
+                },
+                "required": ["title", "text", "when"],
+                "additionalProperties": false,
+            },
+        },
+        {
             "name": "remember",
             "description": "Save one fact for later runs, as a memory: a lesson about this factory's code or process that a later task would need. Your task's later runs see it at once; other tasks' runs see it once a person accepts it. Saving a name again writes a new version, which a person accepts in turn. At most 4096 bytes, and never a secret. It does not end your turn.",
             "inputSchema": {
