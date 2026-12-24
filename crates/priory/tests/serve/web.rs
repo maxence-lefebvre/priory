@@ -54,8 +54,8 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
     );
     assert!(files.len() > 12, "{files:?}");
 
-    for path in files {
-        let (status, head, body) = fetch(&address, &path);
+    for path in &files {
+        let (status, head, body) = fetch(&address, path);
         let expected = match path.rsplit('.').next().unwrap() {
             "html" => "text/html; charset=utf-8",
             "js" => "text/javascript; charset=utf-8",
@@ -82,11 +82,11 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
     let worker =
         fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../priory-core/web/sw.js"))
             .unwrap();
-    let files = worker
+    let cached = worker
         .lines()
         .find_map(|line| line.strip_prefix("const FILES = ["))
         .unwrap();
-    for path in files.split('"').filter(|part| part.starts_with('/')) {
+    for path in cached.split('"').filter(|part| part.starts_with('/')) {
         assert_eq!(fetch(&address, path).0, 200, "{path}");
     }
 
@@ -97,6 +97,14 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
     }
     let licenses = fs::read(root.join("crates/priory-core/web/dist/LICENSES.txt")).unwrap();
     assert_eq!(fetch(&address, "/licenses.txt").2, licenses);
+    let licenses = String::from_utf8(licenses).unwrap();
+    for font in files.iter().filter_map(|path| path.strip_prefix("/fonts/")) {
+        assert!(licenses.contains(font), "/licenses.txt names {font}");
+    }
+    assert!(
+        licenses.contains("lucide (ISC AND MIT)"),
+        "the icons' license"
+    );
     assert_eq!(fetch(&address, "/asks.js").0, 404);
 
     let (status, head, index) = fetch(&address, "/asks/42");
