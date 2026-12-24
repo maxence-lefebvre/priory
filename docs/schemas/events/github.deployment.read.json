@@ -1,0 +1,100 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/github.deployment.read.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "DeploymentRead": {
+      "additionalProperties": false,
+      "description": "The intake read an environment that a deploy hold watches: on its first good read while the\nintake runs, the first after it was unreadable, and whenever the watched commits GitHub does not\nknow change. It ends what an unreadable environment said.",
+      "properties": {
+        "environment": {
+          "description": "The GitHub environment.",
+          "type": "string"
+        },
+        "repo": {
+          "description": "`owner/name`.",
+          "type": "string"
+        },
+        "time": {
+          "description": "When the intake read it, RFC 3339.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "unknown": {
+          "description": "The watched commits GitHub's compare answered 404 or 422 for, such as a branch commit\nlost in a squash merge.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "repo",
+        "environment",
+        "unknown",
+        "time"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The intake read an environment that a deploy hold watches: on its first good read while the\nintake runs, the first after it was unreadable, and whenever the watched commits GitHub does not\nknow change. It ends what an unreadable environment said.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/DeploymentRead"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "github.deployment.read",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "github.deployment.read",
+  "type": "object"
+}

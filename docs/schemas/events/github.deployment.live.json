@@ -1,0 +1,113 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/github.deployment.live.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "DeploymentLive": {
+      "additionalProperties": false,
+      "description": "A watched commit was already live in its environment when the intake first read it.",
+      "properties": {
+        "commit": {
+          "description": "The watched commit.",
+          "type": "string"
+        },
+        "deployment": {
+          "description": "The environment's newest successful deployment, which contains `commit`.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "environment": {
+          "description": "The GitHub environment.",
+          "type": "string"
+        },
+        "ref": {
+          "description": "What that deployment deployed.",
+          "type": "string"
+        },
+        "repo": {
+          "description": "`owner/name`.",
+          "type": "string"
+        },
+        "sha": {
+          "description": "The commit GitHub resolved `ref` to.",
+          "type": "string"
+        },
+        "time": {
+          "description": "When `commit` went live: the success of the oldest deployment in the run of newest ones that\neach contain it, RFC 3339.",
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo",
+        "environment",
+        "commit",
+        "deployment",
+        "ref",
+        "sha",
+        "time"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A watched commit was already live in its environment when the intake first read it.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/DeploymentLive"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "github.deployment.live",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "github.deployment.live",
+  "type": "object"
+}

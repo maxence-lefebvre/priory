@@ -256,33 +256,114 @@ fn call<T: DeserializeOwned>(
     path: &str,
     fields: &[&str],
 ) -> Result<T, Failed> {
+    let output = run(fallback, path, fields)?;
+    if !output.status.success() {
+        return Err(failed(path, &output.stderr));
+    }
+    body(path, &output.stdout)
+}
+
+/// `gh api path fields...`, with the token of the repository it reads.
+fn run(
+    fallback: Option<&str>,
+    path: &str,
+    fields: &[&str],
+) -> Result<std::process::Output, Failed> {
     let mut command = Command::new("gh");
     command.args(["api", path]).args(fields);
     let token = token(path, fields, fallback)
         .map_err(|error| Failed::Other(format!("gh api {path}: {error}")))?;
     scope(&mut command, token);
-    let output = output_within(&mut command)
+    output_within(&mut command)
         .map_err(|error| Failed::Other(format!("gh api {path}: {error}")))?
         .ok_or_else(|| {
             let timeout = command_timeout().as_secs();
             Failed::Other(format!("gh api {path} timed out after {timeout}s"))
-        })?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let error = format!("gh api {path} failed: {}", stderr.trim());
-        return Err(if transient(&stderr) {
-            Failed::Transient(error)
-        } else {
-            Failed::Other(error)
-        });
+        })
+}
+
+fn failed(path: &str, stderr: &[u8]) -> Failed {
+    let stderr = String::from_utf8_lossy(stderr);
+    let error = format!("gh api {path} failed: {}", stderr.trim());
+    if transient(&stderr) {
+        Failed::Transient(error)
+    } else {
+        Failed::Other(error)
     }
-    serde_json::from_slice(&output.stdout).map_err(|error| {
+}
+
+fn body<T: DeserializeOwned>(path: &str, stdout: &[u8]) -> Result<T, Failed> {
+    serde_json::from_slice(stdout).map_err(|error| {
         let text = format!("gh api {path}: {error}");
         match error.is_eof() {
             true => Failed::Transient(text),
             false => Failed::Other(text),
         }
     })
+}
+
+/// What a conditional request answered: a new body with its `ETag`, or GitHub's 304, which costs
+/// nothing of the rate limit.
+pub(super) enum Conditional<T> {
+    Fresh { etag: Option<String>, body: T },
+    NotModified,
+}
+
+/// As `gh`, sending `etag` as `If-None-Match` and reading the answer's `ETag`, tried again as `gh`
+/// is.
+pub(super) fn conditional<T: DeserializeOwned>(
+    path: &str,
+    fields: &[&str],
+    etag: Option<&str>,
+) -> Result<Conditional<T>, String> {
+    let header = etag.map(|etag| format!("If-None-Match: {etag}"));
+    let mut all: Vec<&str> = fields.to_vec();
+    all.push("-i");
+    if let Some(header) = &header {
+        all.extend(["-H", header]);
+    }
+    let mut waits = BACKOFF.iter();
+    loop {
+        let answer = run(None, path, &all).and_then(|output| {
+            if output.status.success() {
+                let (etag, rest) = headed(&output.stdout);
+                return body(path, rest).map(|body| Conditional::Fresh { etag, body });
+            }
+            // gh exits 1 on a 304, which says the page is unchanged.
+            if String::from_utf8_lossy(&output.stderr).contains("HTTP 304") {
+                return Ok(Conditional::NotModified);
+            }
+            Err(failed(path, &output.stderr))
+        });
+        match answer {
+            Err(Failed::Transient(error)) => match waits.next() {
+                Some(wait) => std::thread::sleep(*wait),
+                None => return Err(error),
+            },
+            answer => return answer.map_err(Failed::text),
+        }
+    }
+}
+
+/// The `ETag` of `gh api -i`'s output, and its body. Output with no status line is all body.
+fn headed(stdout: &[u8]) -> (Option<String>, &[u8]) {
+    if !stdout.starts_with(b"HTTP/") {
+        return (None, stdout);
+    }
+    let (head, rest) = match stdout.windows(4).position(|window| window == b"\r\n\r\n") {
+        Some(at) => (&stdout[..at], &stdout[at + 4..]),
+        None => match stdout.windows(2).position(|window| window == b"\n\n") {
+            Some(at) => (&stdout[..at], &stdout[at + 2..]),
+            None => (stdout, &[][..]),
+        },
+    };
+    let etag = String::from_utf8_lossy(head).lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case("etag")
+            .then(|| value.trim().to_owned())
+    });
+    (etag, rest)
 }
 
 /// Whether `gh`'s `stderr` says GitHub failed on its side: an HTTP 5xx, the GraphQL error it
@@ -306,8 +387,19 @@ fn transient(stderr: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{owner_of, repo_of, transient};
+    use super::{headed, owner_of, repo_of, transient};
     use proptest::prelude::*;
+
+    #[test]
+    fn a_headed_answer_gives_its_etag_and_body_and_a_bare_one_is_all_body() {
+        let (etag, body) = headed(b"HTTP/2.0 200 OK\r\nEtag: W/\"abc\"\r\nX-Other: 1\r\n\r\n[1]");
+        assert_eq!(etag.as_deref(), Some("W/\"abc\""));
+        assert_eq!(body, b"[1]");
+        let (etag, body) = headed(b"HTTP/2.0 200 OK\nETag: \"x\"\n\n[]");
+        assert_eq!(etag.as_deref(), Some("\"x\""));
+        assert_eq!(body, b"[]");
+        assert_eq!(headed(b"[2]"), (None, &b"[2]"[..]));
+    }
 
     #[test]
     fn a_5xx_a_graphql_timeout_and_a_cut_answer_are_transient_and_a_4xx_is_not() {
@@ -357,6 +449,14 @@ mod tests {
     }
 
     proptest! {
+        #[test]
+        fn any_headed_output_is_split_without_panicking(stdout in proptest::collection::vec(any::<u8>(), 0..200)) {
+            let mut headed_out = b"HTTP/".to_vec();
+            headed_out.extend(&stdout);
+            let _ = headed(&headed_out);
+            let _ = headed(&stdout);
+        }
+
         #[test]
         fn any_stderr_is_classified_without_panicking(stderr in ".*") {
             transient(&stderr);

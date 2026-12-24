@@ -69,6 +69,63 @@
       ],
       "type": "string"
     },
+    "Deployed": {
+      "additionalProperties": false,
+      "description": "A hold's `deployed`: until commit `commit`, or pull request `pull_request`'s merge commit, is\nlive in `environment` of `repo`, then `then` more.",
+      "properties": {
+        "commit": {
+          "description": "The commit, 7 to 40 hexadecimal digits. Give it or `pull_request`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "environment": {
+          "description": "The GitHub environment, such as `production`.",
+          "type": "string"
+        },
+        "give_up_days": {
+          "description": "The days to wait for the deploy before a person is asked: 14 by default, at most 90.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pull_request": {
+          "description": "A pull request number in `repo`: its merge commit, once it merges.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "repo": {
+          "description": "`owner/name`. The task's repository when left out.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "then": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Then"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The delay after the deploy: none by default."
+        }
+      },
+      "required": [
+        "environment"
+      ],
+      "type": "object"
+    },
     "Hold": {
       "additionalProperties": false,
       "description": "Why a task is held, and the conditions that release it once all of them hold. With none, a\nperson does.",
@@ -98,6 +155,17 @@
         "blockers": {
           "description": "Until the task's Linear issue has no open blocker.",
           "type": "boolean"
+        },
+        "deployed": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Deployed"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Until a commit is live in a GitHub environment, as its deployments say, then a delay."
         },
         "if_closed": {
           "description": "What a pull request closed without a merge does: `release`, `drop` or `ask`, the default.",
@@ -179,6 +247,16 @@
         "url"
       ],
       "type": "object"
+    },
+    "Named": {
+      "description": "A delay by name.",
+      "oneOf": [
+        {
+          "const": "full_utc_day",
+          "description": "Until the next UTC day after the deploy, from 00:00 to 24:00, has passed.",
+          "type": "string"
+        }
+      ]
     },
     "OneOrMany_After": {
       "anyOf": [
@@ -521,6 +599,48 @@
         "rows"
       ],
       "type": "object"
+    },
+    "Span": {
+      "additionalProperties": false,
+      "description": "A delay in days, hours and minutes, added together.",
+      "properties": {
+        "days": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "hours": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "minutes": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Then": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Span"
+        },
+        {
+          "$ref": "#/definitions/Named"
+        }
+      ],
+      "description": "The delay after a deploy: a span such as `{ hours = 24 }`, or `\"full_utc_day\"`, which waits\nuntil the next UTC day from 00:00 to 24:00 has passed."
     }
   },
   "description": "A report a workflow writes for its task: ordered sections of rows. The latest one per task is\nkept, with a revision that each write and each pick raises.",

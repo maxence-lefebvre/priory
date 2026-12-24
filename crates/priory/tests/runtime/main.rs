@@ -12,6 +12,7 @@ mod ci_timeout;
 mod conform;
 mod consult;
 mod debate;
+mod deploy_holds;
 mod evidence;
 mod hold_running;
 mod journal;
