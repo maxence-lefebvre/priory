@@ -2104,7 +2104,7 @@ pub(crate) fn prune(db: &Connection) -> rusqlite::Result<usize> {
 
 /// The DELETEs of `prune`: heartbeats, then task posts and the wants an older build recorded as
 /// ignored, which no reader reads back. The types are literals, so the partial indexes
-/// `inbox_beats` and `inbox_posts` of schema 228 match.
+/// `inbox_beats` and `inbox_posts` of schema 226 match.
 fn pruning() -> [String; 2] {
     [
         format!(

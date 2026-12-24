@@ -53,7 +53,7 @@ fn the_upgrade_to_206_adds_the_abbot_panel_indexes_and_keeps_the_floor() {
 }
 
 #[test]
-fn the_upgrade_to_228_adds_the_prune_indexes_and_keeps_the_floor() {
+fn the_upgrade_to_226_adds_the_prune_indexes_and_keeps_the_floor() {
     let mut db = Connection::open_in_memory().unwrap();
     db.execute_batch(&MIGRATIONS[..225].concat()).unwrap();
     let floor = floor_after(0, 0);
@@ -62,7 +62,7 @@ fn the_upgrade_to_228_adds_the_prune_indexes_and_keeps_the_floor() {
     apply(&mut db, false).unwrap();
 
     let found = schema(&db).unwrap();
-    assert_eq!((found.version, found.floor), (228, floor));
+    assert_eq!((found.version, found.floor), (226, floor));
     // A release of schema 225 still opens the file.
     assert!(found.floor > 0 && found.floor <= 225);
     let indexes: Vec<String> = db
