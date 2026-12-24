@@ -81,6 +81,7 @@ mod give_held;
 mod guard;
 mod holds;
 mod hub;
+mod hung_panes;
 mod inbox;
 mod intake_decision;
 mod intake_polls;
