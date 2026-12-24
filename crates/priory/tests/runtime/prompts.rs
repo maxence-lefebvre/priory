@@ -473,11 +473,21 @@ fn a_say_whose_input_row_cannot_be_read_after_a_timed_out_enter_waits_to_read_it
     setup.hold("input-row");
     setup.hold("tmux-hang-enter");
     setup.hold("hold-submit");
-    setup.hold("tmux-fail-capture");
+    let enters = setup.dir.join("fake/enters.log");
+    let sent = || {
+        fs::read_to_string(&enters)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let before = sent();
 
     let said = setup.priory(&["say", "1", "Also fix the typo in the README."]);
 
     assert!(said.status.success(), "{said:?}");
+    // A pane tmux cannot read before the paste gets none, so the capture fails once the Enter hangs.
+    setup.until("outbox", |_| sent() > before);
+    setup.hold("tmux-fail-capture");
     setup.logged("cannot read its input row");
     // The daemon reads the row again every 0.3 s, and logs only the first failure.
     let fails = setup.dir.join("fake/capture-fails.log");
@@ -605,27 +615,75 @@ fn a_say_into_an_irreversible_step_a_dialog_took_gets_no_copy_and_stays_on_the_d
     assert!(items.contains(&"prompt".to_owned()), "{items:?}");
 }
 
-#[test]
-fn a_say_waits_while_a_dialog_shows_and_the_desk_names_the_wait() {
-    let mut setup = Setup::new("say-dialog-wait");
-    // Claude Code 2.1.357's LSP plugin offer, after the run's second turn: it takes every key.
+/// A run whose pane shows Claude Code 2.1.357's LSP plugin offer after its second turn, which
+/// takes every key, and a say for it.
+fn say_into_a_dialog(name: &str) -> Setup {
+    let mut setup = Setup::new(name);
     fs::write(
         setup.dir.join("fake/panel-2"),
-        "Install this LSP plugin?\n\u{276f} 1. Not now\n  2. Install\nEnter to confirm \u{b7} Esc to cancel\n",
+        "Install this LSP plugin?\n\u{276f} 1. Not now\n  2. Install\nenter to confirm \u{b7} esc to cancel\n",
     )
     .unwrap();
     setup.publish(&requested(42));
     setup.start();
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
-
+    std::thread::sleep(Duration::from_secs(2));
     let said = setup.priory(&["say", "1", "Also fix the typo in the README."]);
-
     assert!(said.status.success(), "{said:?}");
+    setup
+}
+
+/// Waits until the desk lists the say as a prompt held back with `why`.
+fn held_back_on_the_desk(setup: &Setup, why: &str) {
     let deadline = Instant::now() + Duration::from_secs(60);
-    while !desk(&setup, &[]).iter().any(|row| row[1] == "dialog") {
-        assert!(Instant::now() < deadline, "the desk never named the dialog");
+    while !desk(setup, &[]).iter().any(|row| {
+        row[1] == "prompt"
+            && row
+                .iter()
+                .any(|cell| cell.contains(why) && cell.contains("README"))
+    }) {
+        assert!(
+            Instant::now() < deadline,
+            "the desk never named the wait: {:?}",
+            desk(setup, &[])
+        );
         std::thread::sleep(Duration::from_millis(500));
     }
+}
+
+#[test]
+fn a_say_waits_while_a_dialog_shows_and_the_desk_names_the_wait() {
+    let setup = say_into_a_dialog("say-dialog-wait");
+
+    held_back_on_the_desk(
+        &setup,
+        "a dialog on the agent's pane holds this prompt back",
+    );
+
+    let outbox = setup.rows("outbox");
+    let say = outbox.iter().find(|row| row[4].contains("README")).unwrap();
+    assert_eq!(say[3], "queued", "{outbox:?}");
+}
+
+#[test]
+fn a_say_is_not_typed_into_a_dialog_while_tmux_cannot_read_its_pane() {
+    let setup = say_into_a_dialog("say-dialog-unread");
+    let enters = || {
+        fs::read_to_string(setup.dir.join("fake/enters.log"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let before = enters();
+    setup.logged("its pane shows a dialog");
+
+    setup.hold("tmux-fail-capture");
+    setup.logged("tmux cannot read its pane");
+    held_back_on_the_desk(&setup, "tmux cannot read the agent's pane");
+    setup.release("tmux-fail-capture");
+    std::thread::sleep(Duration::from_secs(2));
+
+    assert_eq!(enters(), before, "an Enter went into the dialog");
     let outbox = setup.rows("outbox");
     let say = outbox.iter().find(|row| row[4].contains("README")).unwrap();
     assert_eq!(say[3], "queued", "{outbox:?}");

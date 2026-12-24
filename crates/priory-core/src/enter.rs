@@ -350,12 +350,14 @@ fn lost(db: &Connection, factory: &Factory, pasted: &Pasted) -> rusqlite::Result
     Ok(())
 }
 
-/// Whether the prompt `outbox` went to a run at a step with an irreversible effect.
+/// Whether the prompt `outbox` was typed at a step with an irreversible effect. A next step that
+/// carries the prompt on does not change that.
 fn irreversible(db: &Connection, factory: &Factory, outbox: i64) -> rusqlite::Result<bool> {
     let step: Option<(String, String)> = db
         .query_row(
-            "SELECT tasks.workflow, runs.step FROM outbox JOIN runs ON runs.id = outbox.run
-             JOIN tasks ON tasks.id = runs.task WHERE outbox.id = ?1",
+            "SELECT tasks.workflow, typed.step FROM outbox_typed AS typed
+             JOIN outbox ON outbox.id = typed.outbox JOIN tasks ON tasks.id = outbox.task
+             WHERE typed.outbox = ?1",
             [outbox],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )

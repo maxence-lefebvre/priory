@@ -245,12 +245,15 @@ const DESK: &str = concat!(
                    OR EXISTS (SELECT 1 FROM outbox AS later WHERE later.task = outbox.task
                      AND later.id > outbox.id AND later.state = 'confirmed')))
                UNION ALL
-               SELECT 0, run_dialogs.since, 'dialog', runs.id, runs.task, tasks.lane,
-                 'a dialog on the agent''s pane holds its prompts back; answer it: priory attach '
-                   || runs.task
+               SELECT 0, run_dialogs.since, 'prompt', min(outbox.id), runs.task, tasks.lane,
+                 iif(run_dialogs.unread, 'tmux cannot read the agent''s pane, so no prompt is typed: ',
+                   'a dialog on the agent''s pane holds this prompt back; answer it: priory attach '
+                     || runs.task || ': ') || outbox.text
                FROM run_dialogs JOIN runs ON runs.id = run_dialogs.run AND runs.ended IS NULL
                JOIN tasks ON tasks.id = runs.task
+               JOIN outbox ON outbox.task = runs.task AND outbox.state = 'queued'
                WHERE julianday(run_dialogs.since) <= julianday('now', '-30 seconds')
+               GROUP BY run_dialogs.run
                UNION ALL
                SELECT 0, actions.ended, 'command', actions.id, actions.task, tasks.lane,
                  'Priory stopped while answer ' || json_quote(asks.answer) || ' to ask ' || asks.id

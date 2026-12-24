@@ -386,38 +386,46 @@ pub(super) fn tend(
         }
     }
     // Enter goes on a later tick, so the agent never reads it as part of the paste.
+    state::dialogs_settled(db)?;
     let mut waiting = Vec::new();
     while !runtime::stopping()
-        && let Some(attempt) = state::next_attempt(db, &waiting)?
+        && let Some(found) = state::next_attempt(db, &waiting)?
     {
         // The pane comes first, so a prompt tmux gave no answer for stays queued, never typed.
-        let pane = runtime::pane(&attempt.tmux, &attempt.session);
+        let pane = runtime::pane(&found.tmux, &found.session);
         if let runtime::Found::Unknown(_) = pane {
             break;
         }
         if let runtime::Found::Live(live) = &pane
-            && attempt.claude
+            && found.claude
         {
-            // A paste and its Enter would answer the dialog, so its prompts wait for a person. A
-            // pane tmux cannot capture tells nothing, and its paste goes as before.
-            match runtime::shows_dialog(live) {
-                Ok(true) => {
-                    if state::dialog_shows(db, attempt.run)? {
-                        eprintln!(
-                            "priory daemon: run {} shows a dialog, so its prompts wait",
-                            attempt.run
-                        );
+            // A paste and its Enter would answer a dialog, so its prompts wait for a person, and
+            // so they do while tmux cannot read the pane, as a dialog may show there.
+            let unread = match runtime::shows_dialog(live) {
+                Ok(false) => None,
+                Ok(true) => Some(false),
+                Err(_) => Some(true),
+            };
+            match unread {
+                None => state::dialog_gone(db, found.run)?,
+                Some(unread) => {
+                    if state::held_back(db, found.run, unread)? {
+                        let why = if unread {
+                            "tmux cannot read its pane"
+                        } else {
+                            "its pane shows a dialog"
+                        };
+                        eprintln!("priory daemon: run {} waits: {why}", found.run);
                     }
-                    waiting.push(attempt.run);
+                    waiting.push(found.run);
                     continue;
                 }
-                Ok(false) => state::dialog_gone(db, attempt.run)?,
-                Err(_) => {}
             }
         }
-        if !state::attempt(db, &attempt)? {
+        // The prompt as it reads now, unless a person took the keyboard or it changed state since.
+        let Some(attempt) = state::attempt(db, &found)? else {
             continue;
-        }
+        };
         let pasted = pane
             .live()
             .ok_or_else(|| "its pane is gone".to_owned())

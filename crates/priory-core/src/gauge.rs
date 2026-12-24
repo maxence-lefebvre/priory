@@ -598,7 +598,7 @@ mod tests {
         )
         .unwrap();
         let typed = crate::state::next_attempt(db, &[]).unwrap().unwrap();
-        assert!(crate::state::attempt(db, &typed).unwrap());
+        assert!(crate::state::attempt(db, &typed).unwrap().is_some());
         db.execute(
             "UPDATE outbox SET state = 'confirmed' WHERE id = ?1",
             [typed.outbox],

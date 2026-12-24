@@ -476,22 +476,28 @@ PRAGMA user_version = 225;
 
 // The copy queued of each prompt whose run's input row read empty with no submit: a dialog may have
 // taken its paste. The original stays `uncertain` and no longer blocks its task or shows on the desk.
-// The newest prompt typed into each run before its last `UserPromptSubmit`, as `attempted` keeps
-// only seconds, so a prompt the agent took under other words gets no
-// copy, and since when a dialog on its pane holds its prompts back. Side tables, so the upgrade
-// tests can run them again.
+// `merged` says another prompt joined the copy, so a late submit of the original leaves it queued.
+// Each prompt typed into a run, with the step it was typed at and whether a `UserPromptSubmit` came
+// on its run after it, so a prompt the agent took under other words gets no copy, even once a next
+// step carries it. And since when a dialog on a run's pane, or a pane tmux cannot read, holds its
+// prompts back. Side tables, so the upgrade tests can run them again.
 pub(super) const SCHEMA_226: &str = concat!(
     "CREATE TABLE IF NOT EXISTS outbox_resent (
   outbox INTEGER PRIMARY KEY,
-  copy   INTEGER NOT NULL UNIQUE
+  copy   INTEGER NOT NULL,
+  merged INTEGER NOT NULL DEFAULT 0
 );
-CREATE TABLE IF NOT EXISTS run_submits (
-  run   INTEGER PRIMARY KEY,
-  after INTEGER NOT NULL
+CREATE INDEX IF NOT EXISTS outbox_resent_by_copy ON outbox_resent (copy);
+CREATE TABLE IF NOT EXISTS outbox_typed (
+  outbox    INTEGER PRIMARY KEY,
+  step      TEXT NOT NULL,
+  submitted INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS run_dialogs (
-  run   INTEGER PRIMARY KEY,
-  since TEXT NOT NULL
+  run    INTEGER PRIMARY KEY,
+  since  TEXT NOT NULL,
+  unread INTEGER NOT NULL DEFAULT 0,
+  pushed INTEGER NOT NULL DEFAULT 0
 );
 ",
     bumps!("outbox_resent", "run_dialogs"),

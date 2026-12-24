@@ -278,8 +278,9 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 225 only adds `later_checks`: a release before it refuses `check_later`, as an unknown tool.
     Kind::Additive,
-    // 226 only adds `outbox_resent`, `run_submits` and `run_dialogs`: a release before it lets a
-    // resent prompt block its task again and shows no dialog's wait.
+    // 226 only adds `outbox_resent`, `outbox_typed` and `run_dialogs`: a release before it lets a
+    // resent prompt block its task again, shows no dialog's wait, and types no copy of a prompt it
+    // typed, as it writes no `outbox_typed` row.
     Kind::Additive,
 ];
 

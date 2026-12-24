@@ -105,30 +105,36 @@ its Enter. The prompt is then no longer in the input. The daemon treats a prompt
 when all of these hold after its Enters:
 
 - the run is idle between turns;
-- no `UserPromptSubmit` came on the run since the prompt was typed, under any words;
+- no `UserPromptSubmit` came on the run since the prompt was typed, under any words. Each
+  `UserPromptSubmit` marks every prompt of its run still `attempted` or `uncertain`, and a next
+  step that carries the prompt on keeps that mark;
 - Claude's input row is empty or shows only its hint, such as `Try "how does <filepath> work?"`.
   Words a person started to type are not empty.
 
 The prompt becomes `uncertain`, and the daemon queues a copy of it that opens with a line saying
 the agent may never have received it. The copy goes ahead of the task's other queued prompts, and
 the run takes prompts again. The original no longer blocks the task, and it leaves the desk. If a
-late `UserPromptSubmit` confirms the original while its copy is still queued, the copy becomes
-`withdrawn`. A `UserPromptSubmit` confirms the prompt typed last before an older one with the same
+late `UserPromptSubmit` confirms the original while its copy is still queued alone, the copy becomes
+`withdrawn`. A copy that other prompts joined stays queued, since they still wait. A `UserPromptSubmit` confirms the prompt typed last before an older one with the same
 words, and never an original whose copy the agent took.
 
 A prompt gets no copy, and stays on the desk for a person to judge, when any of these holds:
 
-- its step's effect is `irreversible`, as R5.4 of the [PRD](../prd.md) requires;
+- the step it was typed at has an `irreversible` effect, as R5.4 of the [PRD](../prd.md) requires;
 - it is a copy itself, or a `/compact`;
 - it became `uncertain` some other way, as when the daemon restarted.
 
-Before it pastes into a Claude Code run, the daemon reads the pane outside any write. A pane tmux
-cannot capture tells nothing, and its prompt is pasted as before. While the pane
-shows a dialog, an `Enter to confirm · Esc to cancel` hint among its last lines with no input row
-below it, the prompt stays queued and the daemon passes on to other runs. It never pastes into the
-dialog, since an Enter there would confirm whatever the dialog selected, such as trusting a folder.
-After 30 seconds the desk shows a `dialog` row for the run, until a person answers the dialog, for
-example with `priory attach`.
+Before it pastes into a Claude Code run, the daemon reads the pane outside any write. A dialog
+shows when one of the last three lines, with no input row below it, starts with `enter to confirm`,
+in any case and across a wrap. While a dialog shows, or tmux cannot capture the pane, the prompt
+stays queued and the daemon passes on to other runs. It never pastes into a dialog, since an Enter
+there would confirm whatever the dialog selected, such as trusting a folder. The daemon then checks
+again that the prompt is still the run's next one, and types its text as it reads at that moment. A
+keyboard grant that began in between stops it.
+
+After 30 seconds of such a wait, the desk lists the run's oldest queued prompt as an alarm `prompt`
+row, and one push says so. The row goes once a turn starts on the run, a person answers the
+dialog, for example with `priory attach`, or the run has no queued prompt left.
 
 A run whose keyboard a person holds gets no prompt while the grant is open
 ([A run's keyboard](serve.md#a-runs-keyboard)). A prompt pasted before the grant gets no Enter

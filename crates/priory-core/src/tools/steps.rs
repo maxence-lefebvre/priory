@@ -96,12 +96,12 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
         )?;
         tx.execute("DELETE FROM attach_prompts WHERE outbox = ?1", [old])?;
         tx.execute("DELETE FROM says WHERE outbox = ?1", [old])?;
-        // A merged copy stays one, so its original is never typed a third time.
+        // A merged copy stays one, so its original is never typed a third time. It holds other
+        // prompts now, so a late submit of its original no longer withdraws it.
         tx.execute(
-            "UPDATE OR IGNORE outbox_resent SET copy = ?1 WHERE copy = ?2",
+            "UPDATE outbox_resent SET copy = ?1, merged = 1 WHERE copy = ?2",
             [id, old],
         )?;
-        tx.execute("DELETE FROM outbox_resent WHERE copy = ?1", [old])?;
         tx.execute("DELETE FROM outbox WHERE id = ?1", [old])?;
     }
     // A queued `/compact` must be typed alone, so it follows the new prompt instead of joining it.

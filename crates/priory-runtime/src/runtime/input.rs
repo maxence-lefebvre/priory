@@ -22,9 +22,11 @@ fn empty(screen: &[String]) -> Option<bool> {
 }
 
 /// Whether `pane` shows a dialog where Claude Code's input row should be, as its offer to install
-/// an LSP plugin: an `Enter to confirm · Esc to cancel` hint among the last lines, with no input row
-/// below it. A paste and its Enter there answer the dialog. An error when tmux could not capture
-/// the pane.
+/// an LSP plugin: one of the last three lines, with no input row below it, starts its footer with
+/// `enter to confirm`. A live read of that offer in Claude Code 2.1.357 showed that footer, in lower
+/// case; 2.1.358 holds no such string whole, as it builds the footer from parts. A narrow pane
+/// wraps the footer, so the match reads on across the next lines. A paste and its Enter there
+/// answer the dialog. An error when tmux could not capture the pane.
 pub fn shows_dialog(pane: &str) -> Result<bool, String> {
     Ok(dialog(&captured(pane, false)?))
 }
@@ -32,9 +34,14 @@ pub fn shows_dialog(pane: &str) -> Result<bool, String> {
 fn dialog(screen: &[String]) -> bool {
     let below = input_row(screen).map_or(0, |at| at + 1);
     let tail = screen.len().saturating_sub(3).max(below);
-    screen[tail..].iter().any(|line| {
-        let line = line.to_lowercase();
-        line.contains("enter to confirm") && line.contains("esc to")
+    (tail..screen.len()).any(|from| {
+        let read: String = screen[from..]
+            .iter()
+            .flat_map(|line| line.chars())
+            .filter(|c| !c.is_whitespace())
+            .flat_map(char::to_lowercase)
+            .collect();
+        read.starts_with("entertoconfirm")
     })
 }
 
@@ -145,6 +152,10 @@ mod tests {
             "────────────────\n Accessing workspace:\n ❯ No, exit\n   Yes, I trust this folder\n Enter to confirm · Esc to cancel",
         );
         assert!(dialog(&trust));
+        let wrapped = lines(
+            "Install this LSP plugin?\n❯ 1. Not now\n  2. Install\nenter to\nconfirm · esc to cancel",
+        );
+        assert!(dialog(&wrapped), "a narrow pane wraps the footer");
     }
 
     #[test]
