@@ -393,14 +393,16 @@ while :; do
   if [ -n "$first" ]; then
     prompt="$first"$'\n'
   elif [ -e "$FAKE_DIR/burst" ]; then
-    # Reads key by key, as Claude does, and takes keys that arrive within 0.2s of a paste's end as
-    # part of the paste, as when it reads them in one burst: an Enter among them submits nothing.
+    # Takes keys that arrive within 0.2s of a paste's end as part of the paste, as Claude does when
+    # it reads them in one burst: an Enter among them submits nothing. The paste is read up to each
+    # escape at once, since a bash loop per key takes seconds on 5 KB under load, as Claude never does.
     stty -icanon
-    while IFS= read -r -N 1 key || exit 0; do
-      [ -z "$prompt" ] && [ "$key" = $'\n' ] && continue
-      prompt+=$key
-      [[ $prompt == *$'\e[201~' ]] && break
+    while IFS= read -r -d $'\e' chunk || exit 0; do
+      IFS= read -r -N 5 end || exit 0
+      prompt+=$chunk$'\e'$end
+      [ "$end" = '[201~' ] && break
     done
+    prompt=${prompt#"${prompt%%[!$'\n']*}"}
     printf '%s' "$prompt" > "$FAKE_DIR/pending"
     while IFS= read -r -N 1 -t 0.2 key; do
       [ "$key" = $'\n' ] && echo >> "$FAKE_DIR/dropped.log"
