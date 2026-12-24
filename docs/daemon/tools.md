@@ -226,7 +226,10 @@ Linear issue or a Slack thread, from the time of the event that requested it. So
 Slack thread that started a task wakes it, and a comment on its Linear issue reopens it once done.
 That subscription carries only what people say, edit, close or take out of a watched view. A check
 run, a label or a push on the task's own pull request wakes nothing, since each would start a run:
-the checks gate and waits take those. `subscribe` on the own key makes it carry every event.
+the checks gate and waits take those, and a red head reaches the owner once (see
+[Red checks with no wait](waits.md#red-checks-with-no-wait)). `subscribe` on the own key makes it
+carry every event. A check run reaches only a subscription made with `subscribe`: the one
+`open-pr` or a branch makes carries no check, since its red heads reach the task anyway.
 
 `subscribe` is refused while another active task owns the resource: `github:owner/name#57 belongs
 to task 3, not this one`. A done task does not block it. A close of a pull request or issue sets its

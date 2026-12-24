@@ -50,6 +50,11 @@ pub(crate) fn stop(
         &options,
         Some(ask.title),
     )?;
+    // The ask ends the streak: the fix after its answer starts a new one.
+    tx.execute(
+        "UPDATE red_heads SET counted = 0 WHERE task = ?1",
+        [ask.task],
+    )?;
     if let Some(run) = ask.run {
         tx.execute(
             "UPDATE asks SET run = ?2 WHERE name = ?1 AND answer IS NULL",

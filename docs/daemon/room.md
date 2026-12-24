@@ -318,7 +318,7 @@ priory memory: waited 10m for 8 GB behind 2 grants; the command did not run: let
 - The limit counts the command's own wait, not its request time. `--timeout` wins over it, and
   `lease` has none: CI cannot replace a server.
 - When a limit is set as a run starts, its MCP server's instructions tell the agent to push what it
-  committed and wait for CI, without asking a person, when `acquire` exits 75 and prints
+  committed and send its result, without asking a person, when `acquire` exits 75 and prints
   `the command did not run`. An investigator, which never pushes, is not told.
 - `priory gate` does not record a gate that failed because of a give-up (see
   [tools.md](tools.md#proofs)).

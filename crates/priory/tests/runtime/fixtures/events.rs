@@ -361,7 +361,7 @@ pub(crate) fn linear_7(kind: &str, blockers: &[&str]) -> Message {
     .subject("ENG-7")
 }
 
-pub(crate) const NUDGE: &str = "Your last turn ended in text only, so Priory cannot tell what comes next. Pick the one tool of the priory MCP server that fits, and call it to end this turn:\n- ask, when a person must decide or answer something before the step can finish. Do not call result with a guessed outcome instead.\n- wait, when you wait on something outside you, such as a pull request's checks, a review or a time.\n- result, only when the step is finished, with one of the outcomes listed below.\nEnd this step by calling the result tool of the priory MCP server with one of these outcomes: failed, passed.\n";
+pub(crate) const NUDGE: &str = "Your last turn ended in text only, so Priory cannot tell what comes next. Pick the one tool of the priory MCP server that fits, and call it to end this turn:\n- ask, when a person must decide or answer something before the step can finish. Do not call result with a guessed outcome instead.\n- wait, when you wait on something outside you, such as a review, a time, or checks that must pass before this step can act. Do not wait to see whether a pull request this task opened or took over turns red: send your result, and Priory wakes you when its CI turns red. Wait on the checks of any other pull request.\n- result, only when the step is finished, with one of the outcomes listed below.\nEnd this step by calling the result tool of the priory MCP server with one of these outcomes: failed, passed.\n";
 
 pub(crate) fn linear_event(kind: &str, issue: &str, extra: serde_json::Value) -> Message {
     let mut data = json!({
