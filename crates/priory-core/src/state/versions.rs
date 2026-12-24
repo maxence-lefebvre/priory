@@ -264,8 +264,8 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // request, as before.
     Kind::Additive,
     // 221 only adds `runbooks` and `runbook_backfill`: a release before it refuses standalone
-    // runbook writes, and each start after it rebuilds the runbooks they name, after the first
-    // upgrade and after a rollback alike.
+    // runbook writes, and each start after it rebuilds each runbook with a message above its mark,
+    // after the first upgrade and after a rollback alike.
     Kind::Additive,
     // 222 only adds `runbook_pull_requests`: a release before it refuses a `pull_request` step,
     // and the first start after it rebuilds the runbook that names one.

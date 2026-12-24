@@ -389,8 +389,8 @@ PRAGMA user_version = 220;
 
 // Each runbook that belongs to no batch, keyed `runbook:<slug>`. Its steps, gates, notes and order
 // sit in the `runbook_*` tables under that key. A release before it refused writes to such a key:
-// each start rebuilds a runbook with a message an older release refused above the inbox seq
-// `until`, which this release moves past every runbook message it folds. `fold` is the fold
+// each start rebuilds a runbook with a message above the inbox seq `until`, which this release
+// moves past every runbook message it folds. `fold` is the fold
 // version of the release that last started.
 pub(super) const SCHEMA_221: &str = concat!(
     "CREATE TABLE IF NOT EXISTS runbooks (

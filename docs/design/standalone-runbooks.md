@@ -296,8 +296,9 @@ standalone runbook comes first, then editing.
    shows a standalone runbook read-only, with its tab and header, so it does not break on one. A
    release before schema 221 ignores `opened` and `closed` and refuses the other writes to a
    standalone runbook. Each start of a release with that schema rebuilds, from all its messages in
-   log order, each runbook that has a message an older release ignored or refused above its mark,
-   so writes a rollback refused apply on the next upgrade too. A later slice that makes the fold
+   log order, each runbook that has a message above its mark, whatever its outcome, so writes a
+   rollback refused or applied in part apply in full on the next upgrade. A message once noted
+   skips the runner check, so a runner file removed since does not empty its runbook. A later slice that makes the fold
    apply a message it refused before raises `FOLD` in `runbook/fold.rs`, and adds any new table of
    a runbook's rows to `ROWS`. It needs no mark of its own. Nothing prunes runbook messages from
    the inbox, so a rebuild finds them all.
@@ -307,7 +308,8 @@ standalone runbook comes first, then editing.
    behind `new`'s lines and stdin; the page shows the pull request's title, name and status. The
    pull request sits in a side table, `runbook_pull_requests`, as the state's migrations need to
    run again. The fold version is 2, so the first start after an upgrade from a release before
-   schema 222 rebuilds each runbook that has a `pull_request` step that release refused.
+   schema 222 rebuilds each runbook from its messages, with the `pull_request` steps that release
+   refused, and the pull request an edit there left in place.
 3. Not built. The holder, its watch list entries for open runbooks' pull requests, and their 7 days
    of re-reads after a merge.
 4. Not built. The write endpoints of [the table above](#the-endpoints), each with its test, and
