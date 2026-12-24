@@ -57,8 +57,11 @@ second, it checks every live run's [health](health.md). A git or tmux error ends
 `failed`, or blocks the task when no run exists yet.
 
 tmux owns the agents, so the daemon can stop and start again without stopping them. On start, it
-keeps every live run whose session still exists, and kills each tmux session whose tagged pane
-carries the session of an ended run that no live run continues there. A live run whose pane is gone
+lists every tagged pane in one tmux call. It keeps every live run whose session still exists, and
+kills each tmux session whose tagged pane carries the session of an ended run that no live run
+continues there. When that call times out or fails without saying the session or the server is
+gone, the start ends no run and kills no session, and the [health](health.md) check decides once
+tmux answers. A tmux server that is not running answers that every pane is gone. A live run whose pane is gone
 was lost with its tmux server, by a reboot or a killed server, so the agent is not at fault. Unless
 its result, ask or wait ended the turn, the run ends `lost` and its task becomes `ready` with the
 prompt `Priory restarted and found tmux session <name> gone, as after a reboot, so this run was

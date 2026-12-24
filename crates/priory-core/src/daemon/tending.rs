@@ -56,7 +56,16 @@ pub(super) fn tend(
             direnv_failed(db, trace, &run, &error)?;
             run.direnv = 2;
         }
-        if runtime::pane(&run.tmux, &run.session).is_none() {
+        let gone = match runtime::pane(&run.tmux, &run.session) {
+            runtime::Found::Live(_) => false,
+            runtime::Found::Gone => true,
+            // A hung tmux says nothing of the pane: a later tick asks again.
+            runtime::Found::Unknown(error) => {
+                eprintln!("priory daemon: checking run {}: {error}", run.id);
+                continue;
+            }
+        };
+        if gone {
             // A dead pane that remain-on-exit keeps holds the session open.
             runtime::kill(&run.tmux);
             if tools::gone(db, &run.session, trace)? {
@@ -261,9 +270,17 @@ pub(super) fn tend(
         }
         if admission.kept {
             let kept = crate::kept::of(db, admission.task)?;
-            if kept.is_some_and(|kept| runtime::pane(&kept.tmux, &kept.session).is_some()) {
-                crate::kept::wake(db, admission.task, &admission.step)?;
-                continue;
+            match kept.map(|kept| runtime::pane(&kept.tmux, &kept.session)) {
+                Some(runtime::Found::Live(_)) => {
+                    crate::kept::wake(db, admission.task, &admission.step)?;
+                    continue;
+                }
+                // A hung tmux says nothing of the pane: the next tick asks again.
+                Some(runtime::Found::Unknown(error)) => {
+                    eprintln!("priory daemon: waking task {}: {error}", admission.task);
+                    break (pass.promised, None);
+                }
+                Some(runtime::Found::Gone) | None => {}
             }
             // Its pane died while it slept: the task resumes its session in a new process.
             crate::kept::stop(db, trace, admission.task, crate::kept::Stop::Pane, None)?;
@@ -359,6 +376,7 @@ pub(super) fn tend(
         && let Some(attempt) = state::attempt(db)?
     {
         let pasted = runtime::pane(&attempt.tmux, &attempt.session)
+            .live()
             .ok_or_else(|| "its pane is gone".to_owned())
             .and_then(|pane| runtime::paste(&pane, &attempt.text).map(|()| pane));
         match pasted {

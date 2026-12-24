@@ -51,6 +51,7 @@ pub(crate) fn memory(run: i64, tmux: &str, session: &str) -> Option<u64> {
         // The lock is not held while tmux runs.
         _ => {
             let found = runtime::pane_pid(tmux, session)
+                .live()
                 .and_then(|pid| Some((pid, crate::memory::start_time(pid)?)));
             let pane = match found {
                 Some((pid, started)) => Pane::Found { pid, started },

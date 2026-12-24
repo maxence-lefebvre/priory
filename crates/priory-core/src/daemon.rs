@@ -47,6 +47,7 @@ mod locks;
 mod pacing;
 mod pull_requests;
 mod reads;
+mod reconcile;
 mod serving;
 mod starts;
 mod tending;

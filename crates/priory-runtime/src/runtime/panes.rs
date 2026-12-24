@@ -1,9 +1,61 @@
 use super::*;
 
+/// What tmux said of a pane: it runs, it is gone, or tmux gave no answer, as when it hangs.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Found<T> {
+    Live(T),
+    Gone,
+    Unknown(String),
+}
+
+impl<T> Found<T> {
+    /// What runs, or none when it is gone or tmux gave no answer.
+    pub fn live(self) -> Option<T> {
+        match self {
+            Found::Live(found) => Some(found),
+            Found::Gone | Found::Unknown(_) => None,
+        }
+    }
+
+    /// What `find` finds in what runs, or `Gone` when it finds nothing.
+    fn find<U>(self, find: impl FnOnce(T) -> Option<U>) -> Found<U> {
+        match self {
+            Found::Live(found) => find(found).map_or(Found::Gone, Found::Live),
+            Found::Gone => Found::Gone,
+            Found::Unknown(error) => Found::Unknown(error),
+        }
+    }
+}
+
+/// The stdout of the tmux listing `command`, `Gone` when tmux answered that its session or its
+/// server does not exist, or `Unknown` when tmux gave no answer it can tell apart.
+fn listing(command: &mut Command) -> Found<String> {
+    let timeout = command_timeout();
+    let output = match fed_within(command, None, timeout) {
+        Ok(Some(output)) => output,
+        Ok(None) => {
+            let after = timeout.as_secs_f64().ceil();
+            return Found::Unknown(format!("{command:?}: timed out after {after}s"));
+        }
+        Err(error) => return Found::Unknown(format!("{command:?}: {error}")),
+    };
+    if output.status.success() {
+        return Found::Live(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    let error = String::from_utf8_lossy(&output.stderr);
+    let gone = error.contains("can't find session")
+        || error.contains("no server running on")
+        || (error.contains("error connecting to") && error.contains("No such file or directory"));
+    match (output.status.code(), gone) {
+        (Some(_), true) => Found::Gone,
+        _ => Found::Unknown(format!("{command:?}: {} ({})", error.trim(), output.status)),
+    }
+}
+
 /// The pane of the tmux session `name` that runs the harness session `session`, if its process
 /// lives. A tmux with `remain-on-exit` keeps a dead pane, which counts as gone.
-pub fn pane(name: &str, session: &str) -> Option<String> {
-    let panes = run(tmux().args([
+pub fn pane(name: &str, session: &str) -> Found<String> {
+    listing(tmux().args([
         "list-panes",
         "-s",
         "-t",
@@ -11,18 +63,19 @@ pub fn pane(name: &str, session: &str) -> Option<String> {
         "-F",
         "#{pane_id} #{pane_dead} #{@priory}",
     ]))
-    .ok()?;
-    panes.lines().find_map(|line| {
-        let mut fields = line.splitn(3, ' ');
-        let (pane, dead, tag) = (fields.next()?, fields.next()?, fields.next()?);
-        (dead == "0" && tag == session).then(|| pane.to_owned())
+    .find(|panes| {
+        panes.lines().find_map(|line| {
+            let mut fields = line.splitn(3, ' ');
+            let (pane, dead, tag) = (fields.next()?, fields.next()?, fields.next()?);
+            (dead == "0" && tag == session).then(|| pane.to_owned())
+        })
     })
 }
 
 /// The process id of the live pane of the tmux session `name` that runs the harness session
 /// `session`. A scope execs the agent in place, so it is the scope's process.
-pub fn pane_pid(name: &str, session: &str) -> Option<u32> {
-    let panes = run(tmux().args([
+pub fn pane_pid(name: &str, session: &str) -> Found<u32> {
+    listing(tmux().args([
         "list-panes",
         "-s",
         "-t",
@@ -30,27 +83,50 @@ pub fn pane_pid(name: &str, session: &str) -> Option<u32> {
         "-F",
         "#{pane_pid} #{pane_dead} #{@priory}",
     ]))
-    .ok()?;
-    panes.lines().find_map(|line| {
-        let mut fields = line.splitn(3, ' ');
-        let (pid, dead, tag) = (fields.next()?, fields.next()?, fields.next()?);
-        (dead == "0" && tag == session)
-            .then(|| pid.parse().ok())
-            .flatten()
+    .find(|panes| {
+        panes.lines().find_map(|line| {
+            let mut fields = line.splitn(3, ' ');
+            let (pid, dead, tag) = (fields.next()?, fields.next()?, fields.next()?);
+            (dead == "0" && tag == session)
+                .then(|| pid.parse().ok())
+                .flatten()
+        })
     })
 }
 
-/// Every tmux session with a pane Priory tagged, and that pane's harness session id.
-pub fn tagged() -> Vec<(String, String)> {
-    let panes = run(tmux().args(["list-panes", "-a", "-F", "#{session_name} #{@priory}"]))
-        .unwrap_or_default();
-    panes
+/// A pane Priory tagged: its tmux session, the harness session it runs, and whether it lives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tagged {
+    pub tmux: String,
+    pub session: String,
+    pub live: bool,
+}
+
+/// Every pane Priory tagged, in one tmux call: none when no tmux server runs, as after a reboot,
+/// or why tmux gave no answer.
+pub fn tagged() -> Result<Vec<Tagged>, String> {
+    let panes = match listing(tmux().args([
+        "list-panes",
+        "-a",
+        "-F",
+        "#{pane_dead} #{@priory} #{session_name}",
+    ])) {
+        Found::Live(panes) => panes,
+        Found::Gone => return Ok(Vec::new()),
+        Found::Unknown(error) => return Err(error),
+    };
+    Ok(panes
         .lines()
         .filter_map(|line| {
-            let (name, tag) = line.rsplit_once(' ')?;
-            (!tag.is_empty()).then(|| (name.to_owned(), tag.to_owned()))
+            let mut fields = line.splitn(3, ' ');
+            let (dead, session, tmux) = (fields.next()?, fields.next()?, fields.next()?);
+            (!session.is_empty()).then(|| Tagged {
+                tmux: tmux.to_owned(),
+                session: session.to_owned(),
+                live: dead == "0",
+            })
         })
-        .collect()
+        .collect())
 }
 
 /// The last 30 non-empty lines on the active pane of the tmux session `name`, each wrapped row
@@ -63,6 +139,7 @@ pub fn screen(name: &str) -> Vec<String> {
 /// `session`, whichever pane is active, or none once it is gone or the daemon was told to stop.
 pub fn agent_screen(name: &str, session: &str) -> Vec<String> {
     pane(name, session)
+        .live()
         .filter(|_| !stopping())
         .map_or_else(Vec::new, |pane| shown(&pane, false))
 }
@@ -359,6 +436,39 @@ mod tests {
             "{unstarted:?}"
         );
         assert!(matches!(refused, Err(Unpressed::Refused(_))), "{refused:?}");
+    }
+
+    fn listed(stderr: &str) -> Found<String> {
+        listing(Command::new("sh").args(["-c", "echo \"$0\" >&2; exit 1", stderr]))
+    }
+
+    #[test]
+    fn a_listing_is_gone_only_when_tmux_says_the_session_or_its_server_does_not_exist() {
+        let gone = [
+            "can't find session: priory-1",
+            "no server running on /tmp/tmux-1000/default",
+            "error connecting to /tmp/tmux-1000/default (No such file or directory)",
+        ];
+        for stderr in gone {
+            assert_eq!(listed(stderr), Found::Gone, "{stderr}");
+        }
+        let unknown = [
+            "error connecting to /tmp/tmux-1000/default (Permission denied)",
+            "server exited unexpectedly",
+        ];
+        for stderr in unknown {
+            assert!(matches!(listed(stderr), Found::Unknown(_)), "{stderr}");
+        }
+    }
+
+    #[test]
+    fn a_listing_that_never_started_or_was_killed_gave_no_answer() {
+        let unstarted = listing(&mut Command::new("/no/such/tmux"));
+        let killed =
+            listing(Command::new("sh").args(["-c", "echo \"can't find session\" >&2; kill -9 $$"]));
+
+        assert!(matches!(unstarted, Found::Unknown(_)), "{unstarted:?}");
+        assert!(matches!(killed, Found::Unknown(_)), "{killed:?}");
     }
 
     #[test]

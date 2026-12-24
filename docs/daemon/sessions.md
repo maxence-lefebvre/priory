@@ -406,8 +406,9 @@ The daemon stops a kept process and forgets the kept run when:
 - this runner's [filters](runners.md#placing-tasks-with-filters) exclude its task now, after an edit
   of its runner file or when a filter's window opens. A lead's, an investigator's or a sweeper's task
   stays, as it does for the filters' start check;
-- at the daemon's start, its pane is gone, as after a reboot, or it started with another kit than a
-  new run of its agent would get now ([skills.md](skills.md)).
+- at the daemon's start, tmux answers that its pane is gone, as after a reboot, or it started with
+  another kit than a new run of its agent would get now ([skills.md](skills.md)). A tmux call that
+  times out stops no kept process: a wake checks its pane again.
 
 The task stays asleep with its waits, and its next wake resumes the session in a new process.
 

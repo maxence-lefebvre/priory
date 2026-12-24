@@ -177,7 +177,7 @@ pub(super) fn handle_stalls(
         if let Some(panel) = handler::panel(&screen)
             && stalls.pressed.get(&run.run) != Some(&screen)
         {
-            let pane = runtime::pane(&run.tmux, &run.session);
+            let pane = runtime::pane(&run.tmux, &run.session).live();
             match pane.map(|pane| runtime::press(&pane, "Escape")) {
                 Some(Ok(())) => {
                     eprintln!(
