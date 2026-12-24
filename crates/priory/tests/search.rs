@@ -243,7 +243,7 @@ fn a_found_tasks_text_prints_its_control_characters_written_out() {
     setup.request("login", "Fix the \x1b[2Jlogin \u{202e}page", &[]);
     setup.once();
 
-    let found = setup.found(&["login"]);
+    let found = setup.found(&["Fix"]);
 
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(
