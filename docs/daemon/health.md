@@ -125,7 +125,9 @@ Known limits:
 A live run is stalled when it sent no hook event and its pane did not change for the factory's
 `stalled` duration ([factory.md](../reference/factory.md)). Each tick, the daemon reads the screen
 of every live run that reached `SessionStart`, shows no permission prompt and has no open ask or
-wait, in the pane Priory tagged for the agent.
+wait, in the pane Priory tagged for the agent. A tick whose tmux gives no answer decides nothing
+about stalls and applies no handler answer, and no run counts as still from before tmux answers
+again.
 
 On a stall, the daemon first looks for a Claude Code panel that holds the session until a key
 closes it, such as `Teach auto mode about your environment?`. It presses Esc once in the agent pane

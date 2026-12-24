@@ -94,7 +94,6 @@ pub(super) fn summarize(
 /// most `handler::CALLS` times per run, and posts a report once no handler can act.
 pub(super) fn handle_stalls(
     db: &mut Connection,
-    checks: &mut Checks,
     trace: &Trace,
     home: &Path,
     stalls: &mut Stalls,
@@ -110,16 +109,24 @@ pub(super) fn handle_stalls(
     stalls
         .pressed
         .retain(|run, _| quiet.iter().any(|quiet| quiet.run == *run));
+    // A tick that got no answer from tmux decides nothing, and holds the answers in flight.
+    if runtime::unanswered() {
+        stalls.hung = true;
+        return Ok(());
+    }
     for run in &quiet {
         // Each read costs a tmux call, so a stop does not wait for them all.
         if runtime::stopping() {
             break;
         }
-        let screen = match checks.pane(&run.tmux, &run.session) {
+        let shown = match runtime::pane(&run.tmux, &run.session) {
             runtime::Found::Live(pane) => runtime::agent_screen(&pane),
-            runtime::Found::Gone => Vec::new(),
-            // A hung tmux shows no screen, which is no redraw.
-            runtime::Found::Unknown(_) => continue,
+            runtime::Found::Gone => runtime::Found::Live(Vec::new()),
+            runtime::Found::Unknown(error) => runtime::Found::Unknown(error),
+        };
+        let runtime::Found::Live(screen) = shown else {
+            stalls.hung = true;
+            return Ok(());
         };
         // A read cut short by the stop shows nothing, which is no redraw.
         if runtime::stopping() {
@@ -140,6 +147,9 @@ pub(super) fn handle_stalls(
         {
             handler::redrawn(db, run.run)?;
         }
+    }
+    if std::mem::take(&mut stalls.hung) {
+        stalls.answered = Some(Instant::now());
     }
     for mut call in std::mem::take(&mut stalls.calls) {
         let Some((status, log)) = call.script.poll() else {
@@ -175,7 +185,10 @@ pub(super) fn handle_stalls(
         let Some((screen, changed)) = stalls.screens.get(&run.run) else {
             continue;
         };
-        let stalled_for = run.silent.min(changed.elapsed().as_secs() as i64);
+        let still = stalls
+            .answered
+            .map_or(*changed, |answered| answered.max(*changed));
+        let stalled_for = run.silent.min(still.elapsed().as_secs() as i64);
         if stalled_for < stalled {
             continue;
         }
@@ -183,7 +196,7 @@ pub(super) fn handle_stalls(
         if let Some(panel) = handler::panel(&screen)
             && stalls.pressed.get(&run.run) != Some(&screen)
         {
-            let pane = checks.pane(&run.tmux, &run.session).live();
+            let pane = runtime::pane(&run.tmux, &run.session).live();
             match pane.map(|pane| runtime::press(&pane, "Escape")) {
                 Some(Ok(())) => {
                     eprintln!(

@@ -342,10 +342,12 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
     let output = output
         .map_err(|error| failed(format!("tmux new-session could not run: {error}")))?
         .ok_or_else(|| {
-            failed(format!(
+            let error = format!(
                 "tmux new-session timed out after {}s",
                 command_timeout().as_secs()
-            ))
+            );
+            no_answer(&error, true);
+            failed(error)
         })?;
     if output.status.success() {
         return Ok(());

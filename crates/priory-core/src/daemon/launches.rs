@@ -250,7 +250,6 @@ pub(super) fn launch(
 /// session once Claude compacted it.
 pub(super) fn compact_idle(
     db: &Connection,
-    checks: &mut Checks,
     trace: &Trace,
     home: &Path,
     scope: &[String],
@@ -271,7 +270,7 @@ pub(super) fn compact_idle(
         if !live.ready {
             continue;
         }
-        let typed = match checks.pane(&live.tmux, &live.session) {
+        let typed = match runtime::pane(&live.tmux, &live.session) {
             runtime::Found::Live(pane) => runtime::type_text(&pane, "/compact"),
             runtime::Found::Gone => Err("its pane is gone".to_owned()),
             // Its deadline ends it if tmux never answers.

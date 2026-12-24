@@ -26,6 +26,15 @@ pub(super) fn check(
     Ok(true)
 }
 
+/// Kills the tmux session of each run that ended, read in one tmux call, as a start's `new-session`
+/// that got no answer may make after its run failed. Returns false when tmux gave no answer.
+pub(super) fn sweep(db: &Connection) -> Result<bool, Error> {
+    match runtime::tagged() {
+        Ok(panes) => kill_ended(db, &panes).map(|()| true),
+        Err(_) => Ok(false),
+    }
+}
+
 /// Kills the tmux session of each run that ended, since a crash between ending a run and killing its
 /// session leaves its agent running.
 fn kill_ended(db: &Connection, panes: &[Tagged]) -> Result<(), Error> {

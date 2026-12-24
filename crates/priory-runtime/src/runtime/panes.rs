@@ -27,15 +27,80 @@ impl<T> Found<T> {
     }
 }
 
+thread_local! {
+    /// Within an `Asking`: why tmux gave no answer, once a call got none, and whether a session
+    /// tmux may still make came from a `new-session` that got none.
+    static ASKING: std::cell::RefCell<Option<(Option<String>, bool)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// While it lives, this thread asks tmux nothing more once one call got no answer: a tick of the
+/// daemon, so a hung tmux costs it one timeout however many runs it reads.
+pub struct Asking(());
+
+/// Starts an `Asking`.
+pub fn asking() -> Asking {
+    ASKING.set(Some((None, false)));
+    Asking(())
+}
+
+impl Asking {
+    /// Whether every tmux call so far got an answer.
+    pub fn answered(&self) -> bool {
+        !unanswered()
+    }
+
+    /// Whether a `new-session` got no answer, so tmux may still make its session.
+    pub fn late(&self) -> bool {
+        ASKING.with_borrow(|asking| asking.as_ref().is_some_and(|(_, late)| *late))
+    }
+}
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        ASKING.set(None);
+    }
+}
+
+/// Whether a tmux call within the `Asking` around got no answer.
+pub fn unanswered() -> bool {
+    ASKING.with_borrow(|asking| asking.as_ref().is_some_and(|(error, _)| error.is_some()))
+}
+
+/// Records that a tmux call got no answer, for the `Asking` around, and that tmux may still run it
+/// when it was a `new-session`.
+pub fn no_answer(error: &str, late: bool) {
+    ASKING.with_borrow_mut(|asking| {
+        let Some((unanswered, made)) = asking else {
+            return;
+        };
+        *made |= late;
+        if unanswered.is_none() {
+            eprintln!(
+                "priory daemon: tmux gave no answer, so this tick asks it nothing more: {error}"
+            );
+            *unanswered = Some(error.to_owned());
+        }
+    });
+}
+
 /// The stdout of the tmux listing `command`, `Gone` when tmux answered that its session or its
-/// server does not exist, or `Unknown` when tmux gave no answer it can tell apart.
+/// server does not exist, or `Unknown` when tmux gave no answer it can tell apart. Within an
+/// `Asking` that met no answer, it asks tmux nothing.
 fn listing(command: &mut Command) -> Found<String> {
+    if let Some(error) =
+        ASKING.with_borrow(|asking| asking.as_ref().and_then(|(error, _)| error.clone()))
+    {
+        return Found::Unknown(error);
+    }
     let timeout = command_timeout();
     let output = match fed_within(command, None, timeout) {
         Ok(Some(output)) => output,
         Ok(None) => {
             let after = timeout.as_secs_f64().ceil();
-            return Found::Unknown(format!("{command:?}: timed out after {after}s"));
+            let error = format!("{command:?}: timed out after {after}s");
+            no_answer(&error, false);
+            return Found::Unknown(error);
         }
         Err(error) => return Found::Unknown(format!("{command:?}: {error}")),
     };
@@ -49,9 +114,15 @@ fn listing(command: &mut Command) -> Found<String> {
         || error.contains("no current target")
         || error.contains("no server running on")
         || (error.contains("error connecting to") && error.contains("No such file or directory"));
+    let error = format!("{command:?}: {} ({})", error.trim(), output.status);
     match (output.status.code(), gone) {
         (Some(_), true) => Found::Gone,
-        _ => Found::Unknown(format!("{command:?}: {} ({})", error.trim(), output.status)),
+        (Some(_), false) => Found::Unknown(error),
+        // A tmux killed by a signal gave no answer either.
+        (None, _) => {
+            no_answer(&error, false);
+            Found::Unknown(error)
+        }
     }
 }
 
@@ -138,12 +209,22 @@ pub fn screen(name: &str) -> Vec<String> {
     shown(&format!("={name}:"), true)
 }
 
-/// The last 30 non-empty lines on `pane`, whichever pane of its session is active, or none once it
-/// is gone or the daemon was told to stop.
-pub fn agent_screen(pane: &str) -> Vec<String> {
-    match stopping() {
-        true => Vec::new(),
-        false => shown(pane, false),
+/// The last 30 non-empty lines on `pane`, whichever pane of its session is active: none once it is
+/// gone or the daemon was told to stop, or `Unknown` when tmux gave no answer.
+pub fn agent_screen(pane: &str) -> Found<Vec<String>> {
+    if stopping() {
+        return Found::Live(Vec::new());
+    }
+    if unanswered() {
+        return Found::Unknown("an earlier tmux call gave no answer".to_owned());
+    }
+    match captured(pane, false) {
+        Ok(lines) => Found::Live(lines),
+        Err(error) if timed_out(&error) => {
+            no_answer(&error, false);
+            Found::Unknown(error)
+        }
+        Err(_) => Found::Live(Vec::new()),
     }
 }
 
@@ -283,18 +364,16 @@ pub fn attach(name: &str, session: &str, read_only: bool) -> Option<Vec<String>>
     )
 }
 
-/// How many tmux clients that can type are attached to the session `name`, or none when tmux
-/// cannot tell.
-pub fn clients(name: &str) -> Option<usize> {
-    run(tmux().args([
+/// How many tmux clients that can type are attached to the session `name`.
+pub fn clients(name: &str) -> Found<usize> {
+    listing(tmux().args([
         "list-clients",
         "-t",
         &format!("={name}"),
         "-F",
         "#{client_readonly}",
     ]))
-    .ok()
-    .map(|clients| clients.lines().filter(|line| *line == "0").count())
+    .find(|clients| Some(clients.lines().filter(|line| *line == "0").count()))
 }
 
 /// Kills the tmux session `name`, if it still exists.

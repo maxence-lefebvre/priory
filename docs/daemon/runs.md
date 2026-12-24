@@ -62,7 +62,15 @@ kills each tmux session whose tagged pane carries the session of an ended run th
 continues there. When that call times out or fails without saying the session or the server is
 gone, the start ends no run and kills no session. Each tick then makes the same call, and checks
 no pane of its own, until tmux answers and these checks run. A tmux server that is not running
-answers that every pane is gone, and one left running with no session answers `no current target`. A live run whose pane is gone
+answers that every pane is gone, and one left running with no session answers `no current target`.
+
+Once a tmux call of a tick gets no answer, the tick asks tmux nothing more. It starts no run that
+needs a tmux process: each such task waits with the reason `waits for tmux to answer before it
+starts a process`, and starts on a later tick. A cloud run has no pane, so it still starts. A start
+whose `new-session` gets no answer fails, and tmux may still make its session later: the next tick
+that gets an answer kills that session, so no agent runs behind a failed run.
+
+A live run whose pane is gone
 was lost with its tmux server, by a reboot or a killed server, so the agent is not at fault. Unless
 its result, ask or wait ended the turn, the run ends `lost` and its task becomes `ready` with the
 prompt `Priory restarted and found tmux session <name> gone, as after a reboot, so this run was
