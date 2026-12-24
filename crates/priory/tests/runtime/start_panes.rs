@@ -334,22 +334,51 @@ fn a_start_whose_session_tmux_makes_late_leaves_no_agent_behind_its_failed_run()
     let mut setup = Setup::new("late-session");
     let settings = "name = \"demo\"\ncommand_timeout = \"3s\"\n";
     fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
-    // Its start's checks ran, so the next start that meets the stopped server is the task's.
+    // Its start's checks ran, so the next tmux call that meets the late session is the task's.
     started_after(&mut setup);
-    setup.tmux_out(&["new-session", "-d", "-s", "other", "sleep 600"]);
-    let pid = setup.tmux_out(&["display-message", "-p", "-t", "=other:", "#{pid}"]);
-    let signal = |name: &str| {
-        let sent = harness::command("kill")
-            .args([name, pid.trim()])
-            .status()
-            .unwrap();
-        assert!(sent.success());
-    };
-    signal("-STOP");
+    fs::write(setup.dir.join("fake/tmux-late-session"), "").unwrap();
 
     setup.publish(&requested(42));
-    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] != "-");
-    signal("-CONT");
+    setup.until("tasks", |rows| rows.len() == 1 && rows[0][4] == "blocked");
+    let made = setup.dir.join("fake/late-made.log");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !made.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "tmux never made the late session"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(fs::read_to_string(&made).unwrap().trim(), "0");
 
     setup.gone("priory-1");
+}
+
+#[test]
+fn a_kept_task_tmux_answers_with_an_error_waits_and_holds_back_no_other_task() {
+    let mut setup = Setup::with_workflow("denied-kept", &kept_workflow());
+    setup.calls(&[hour()]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    fs::write(setup.dir.join("fake/tmux-deny-pane"), "priory-1").unwrap();
+
+    let said = setup.priory(&["say", "1", "Wake up."]);
+    assert!(said.status.success(), "{said:?}");
+    setup.publish(&requested(43));
+
+    // The tick returns, and the task behind the kept one starts.
+    let runs = setup.until("runs", |rows| rows.iter().any(|row| row[1] == "2"));
+    let reason = "waits for tmux to answer whether its kept process lives";
+    setup.until("tasks", |rows| rows[0][7] == reason);
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert_eq!(kept_stops(&setup, "1"), json!([]));
+    fs::remove_file(setup.dir.join("fake/tmux-deny-pane")).unwrap();
+
+    let runs = setup.until("runs", |rows| rows.len() == 3);
+    assert!(
+        runs.iter().filter(|row| row[1] == "1").count() == 2,
+        "{runs:?}"
+    );
+    assert_eq!(kept_stops(&setup, "1"), json!([]));
 }
