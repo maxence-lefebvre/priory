@@ -110,7 +110,7 @@ test("each section shows when the task holds it, agent text escaped", (t) => {
     scores: [{ run: "3", scorer: "brief", verdict: "pass", reason: "clear" }],
   });
   assert.deepEqual([...html.matchAll(/<section class="sect" id="(\w+)"/g)].map(([, id]) => id), ["brief", "progress", "plan", "pr", "activity"]);
-  assert.match(html, /Do <strong>this<\/strong> &#60;script&#62;/);
+  assert.match(html, /Do <strong>this<\/strong> &lt;script&gt;/);
   assert.match(html, /<li id="run-3"><span class="tile[^>]*>.*?<b>plan<\/b>, run <span class="mono">3<\/span>, planner, claude-opus-5-5, 5 min, planned/, "a run says its agent and model, under its own anchor");
   assert.match(html, /<ol class="scores" aria-label="Scores of run 3">/);
   assert.match(html, />acme\/shop\/pull\/1<\/a>/);
@@ -182,7 +182,7 @@ test("a task from an issue shows the issue's title under its heading, and an Iss
   assert.match(full, /<a href="#task" aria-current="true">Task<\/a><a href="#issue" aria-current="false">Issue<\/a><\/nav>/);
   assert.match(bare, /<p class="issuetitle">/);
   assert.doesNotMatch(bare, /href="#issue"/);
-  assert.match(body, /<section class="sect" id="issue">.*&#60;script&#62;x&#60;\/script&#62;.*<a href="https:\/\/linear.app\/acme\/issue\/ENG-7" rel="noopener noreferrer" target="_blank">.*Open the issue<\/a>/);
+  assert.match(body, /<section class="sect" id="issue">.*&lt;script&gt;x&lt;\/script&gt;.*<a href="https:\/\/linear.app\/acme\/issue\/ENG-7" rel="noopener noreferrer" target="_blank">.*Open the issue<\/a>/);
   assert.doesNotMatch(body, /<script/);
 });
 

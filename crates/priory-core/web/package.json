@@ -19,6 +19,11 @@
     "@dnd-kit/react": "0.5.4",
     "@tanstack/react-query": "5.107.1",
     "@tanstack/react-router": "1.170.46",
+    "mdast-util-directive": "3.2.1",
+    "mdast-util-from-markdown": "2.1.0",
+    "mdast-util-gfm": "3.1.0",
+    "micromark-extension-directive": "4.0.0",
+    "micromark-extension-gfm": "3.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   }
