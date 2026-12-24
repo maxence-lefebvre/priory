@@ -218,20 +218,23 @@ fn a_tick_that_meets_a_hung_tmux_checks_no_other_pane() {
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let calls = setup.dir.join("fake/tmux-calls.log");
     let before = fs::read_to_string(&calls).unwrap().lines().count();
-    let checks = |session: &str| {
+    // The sessions of the pane checks since the hang, in order.
+    let checked = || -> Vec<String> {
         let listed = fs::read_to_string(&calls).unwrap();
-        let check = format!("list-panes -s -t ={session}: -F #{{pane_id}}");
         listed
             .lines()
             .skip(before)
-            .filter(|line| line.contains(&check))
-            .count()
+            .filter(|line| line.contains(" -F #{pane_id} "))
+            .filter_map(|line| line.split_once("list-panes -s -t =")?.1.split_once(':'))
+            .map(|(session, _)| session.to_owned())
+            .collect()
     };
+    let runs_1 = |checked: &[String]| checked.iter().filter(|s| *s == "priory-1").count();
     setup.hold("tmux-hang-panes");
 
-    // Two passes, each of which met the hang at run 1's pane.
+    // A tick in flight may meet the hang past run 1, so its next tick is the one to watch.
     let deadline = Instant::now() + Duration::from_secs(60);
-    while checks("priory-1") < 3 {
+    while runs_1(&checked()) < 3 {
         assert!(
             Instant::now() < deadline,
             "the ticks never checked run 1 three times"
@@ -240,5 +243,15 @@ fn a_tick_that_meets_a_hung_tmux_checks_no_other_pane() {
     }
     setup.release("tmux-hang-panes");
 
-    assert_eq!(checks("priory-2"), 0);
+    let checked = checked();
+    let second = checked
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| *s == "priory-1")
+        .nth(1);
+    let after: Vec<_> = checked[second.unwrap().0 + 1..]
+        .iter()
+        .take_while(|s| *s != "priory-1")
+        .collect();
+    assert!(after.is_empty(), "{checked:?}");
 }
