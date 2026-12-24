@@ -111,7 +111,13 @@ fn a_runs_screen_takes_earlier_rows_up_to_its_cap_and_hashes_them_and_the_cli_ta
     ]);
     setup.tmux_out(&["set-option", "-p", "-t", new.trim(), "@priory", tag]);
     setup.tmux_out(&["kill-pane", "-t", old]);
-    let screen = screen_once(&address, |screen| screen.to_string().contains("\"2600\""));
+    // The count and the rows are two tmux reads, so the count can lag rows that hold 2600.
+    let screen = screen_once(&address, |screen| {
+        screen.to_string().contains("\"2600\"")
+            && screen["scrollback"]
+                .as_u64()
+                .is_some_and(|rows| rows > 2000)
+    });
     let height = screen["height"].as_u64().unwrap() as usize;
     assert_eq!(screen["earlier"], 0);
     assert!(

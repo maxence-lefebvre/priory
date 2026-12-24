@@ -7467,6 +7467,12 @@ const SCOPED_WAIT: Duration = Duration::from_secs(1);
 /// How long the whole lookup of a file tool's skills and memories may take.
 const SCOPED_DEADLINE: Duration = Duration::from_secs(3);
 
+/// What the added text says when the daemon recorded that the run got the file.
+const SCOPED_ONCE: &str = "This run gets it once.";
+
+/// What it says when the daemon did not answer within `SCOPED_WAIT`, so a later call may add it again.
+const SCOPED_UNCHECKED: &str = "Priory could not check whether this run already got it.";
+
 /// The Claude tools that read, edit or create the file their input names.
 const FILE_TOOLS: [&str; 5] = ["Read", "Edit", "Write", "MultiEdit", "NotebookEdit"];
 
@@ -7517,12 +7523,16 @@ fn scoped_context(input: &Value) -> Option<String> {
         .and_then(|reply| serde_json::from_str::<Result<String, String>>(&reply).ok())
         .and_then(Result::ok)
         .map(|new| new.lines().map(str::to_owned).collect());
+    let once = match new {
+        Some(_) => SCOPED_ONCE,
+        None => SCOPED_UNCHECKED,
+    };
     let texts: Vec<String> = matched
         .iter()
         .filter(|(entry, _)| new.as_ref().is_none_or(|new| new.contains(&entry.file)))
         .map(|(entry, glob)| {
             format!(
-                "Priory adds the {} `{}` ({}) because `{relative}` matches `{glob}`. This run gets it once.\n\n{}",
+                "Priory adds the {} `{}` ({}) because `{relative}` matches `{glob}`. {once}\n\n{}",
                 entry.kind,
                 entry.name,
                 entry.file,
