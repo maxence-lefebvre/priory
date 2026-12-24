@@ -533,8 +533,8 @@ fn a_daemon_that_does_not_answer_lets_a_call_through_although_news_waits() {
     let (printed, took) = guard_hook(&home, "gh pr create --title T --body B");
 
     assert_eq!(printed, "");
-    // A held call waits up to 5 s for its news.
-    assert!(took < Duration::from_secs(8), "{took:?}");
+    // A held call waits for its news until the hook's 23 s deadline, less what it keeps to print.
+    assert!(took < Duration::from_secs(25), "{took:?}");
     drop(silent.join());
 }
 
