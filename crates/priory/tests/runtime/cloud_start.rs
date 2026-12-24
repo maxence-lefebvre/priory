@@ -425,7 +425,7 @@ fn a_cloud_session_starts_from_the_pushed_task_branch_and_sees_no_other() {
         &[("CCR_FORCE_BUNDLE", "1")],
     );
 
-    setup.within(POLLED, "asks", |rows| rows.len() == 1);
+    setup.until("asks", |rows| rows.len() == 1);
     let seen = setup.cloud_seen();
     assert_eq!(seen.len(), 1, "{seen:?}");
     assert!(
@@ -673,7 +673,7 @@ fn feedback_during_a_cloud_run_reaches_the_next_steps_ask_and_keeps_the_push() {
 
     setup.start();
 
-    setup.within(POLLED, "asks", |rows| rows.len() == 1);
+    setup.until("asks", |rows| rows.len() == 1);
     let task = task_json(&setup, "1");
     assert_eq!(task["results"][0]["outcome"], "pushed", "{task}");
     assert!(
@@ -698,7 +698,7 @@ fn feedback_during_a_cloud_run_reaches_the_next_cloud_steps_prompt() {
 
     setup.start();
 
-    setup.within(POLLED, "runs", |rows| {
+    setup.until("runs", |rows| {
         rows.iter().any(|row| row[4] == "session_01Fake2")
     });
     let prompt = &setup.cloud_prompts()[1];
@@ -737,7 +737,7 @@ fn a_live_cloud_run_stays_one_when_its_agent_turns_local() {
 
     setup.start();
 
-    setup.within(POLLED, "asks", |rows| rows.len() == 1);
+    setup.until("asks", |rows| rows.len() == 1);
     let runs = setup.rows("runs");
     assert_eq!(runs.len(), 1, "{runs:?}");
     assert_eq!(task_json(&setup, "1")["results"][0]["outcome"], "pushed");
@@ -819,7 +819,7 @@ fn a_daemon_restart_keeps_a_live_cloud_run_and_claims_its_later_push() {
 
     setup.start();
 
-    setup.within(POLLED, "asks", |rows| rows.len() == 1);
+    setup.until("asks", |rows| rows.len() == 1);
     let runs = setup.rows("runs");
     assert_eq!(runs.len(), 1, "{runs:?}");
     assert_eq!(setup.cloud_prompts().len(), 1);
