@@ -25,7 +25,8 @@ const kept = (text) => {
 // read. `newing`: the form is open. `open`: the row whose menu is open, and `side` the step whose
 // panel is open, each { runbook, step }. `armed`: a Remove, Done or Close after its first press,
 // { act, runbook, step }. `busy`: a write is in flight. `note`: what the last write said,
-// { runbook, text }. `pending`: each write sent that no read has shown yet, oldest first.
+// { runbook, text, at, said }, kept on the device until a press clears it. `pending`: each write
+// sent that no read has shown yet, oldest first.
 const EMPTY = () => ({ draft: BLANK, warning: null, preview: null, previewed: null, newing: false, open: null, side: null, armed: null, busy: false, note: null, pending: [] });
 // The writes this machine has not folded stay on the device too, so a reload still says a runbook
 // is opening, and still waits for each fold.
@@ -44,19 +45,41 @@ const keptPending = () => {
     const kept = ids.filter((write) => Date.now() - (write.answered ?? 0) < KEPT_MS).slice(-KEPT_MOST);
     // An add dropped with the gates it carries says so once, under its runbook.
     const lost = ids.filter((write) => !kept.includes(write) && write.then?.length).at(-1);
-    return { pending: kept, note: lost ? { runbook: lost.runbook, text: LOST_GATE, at: Date.now(), said: [{ text: LOST_GATE, kinds: ["add", "gate"] }] } : null };
+    return { pending: kept, note: lost ? joined(keptNote(), { runbook: lost.runbook, text: LOST_GATE, at: Date.now(), said: [{ id: partId(), text: LOST_GATE, kinds: ["add", "gate"] }] }) : keptNote() };
   } catch {
-    return { pending: [], note: null };
+    return { pending: [], note: keptNote() };
   }
 };
+const NOTE_KEY = "priory.runbook.note";
+function keptNote() {
+  try {
+    const note = JSON.parse(localStorage.getItem(NOTE_KEY) || "null");
+    return typeof note?.runbook === "string" && typeof note.text === "string" && Array.isArray(note.said) && Date.now() - (note.at ?? 0) < KEPT_MS ? note : null;
+  } catch {
+    return null;
+  }
+}
+// A note kept from the last page and one this load says, under the same runbook, read as one.
+const joined = (older, newer) => (older?.runbook === newer.runbook ? { ...newer, text: `${older.text} ${newer.text}`, said: [...older.said, ...newer.said] } : newer);
+// Each part of a note keeps its id over a reload, and when a returned form says it again.
+let parts = 0;
+export const partId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${(parts += 1)}`;
 export const edits = store({ ...EMPTY(), ...kept(localStorage.getItem(DRAFT_KEY)), ...keptPending() });
 function change(part) {
   edits.set({ ...edits.get(), ...part });
+  if ("note" in part) keepNote(part.note);
   if (!("pending" in part)) return;
   const pending = part.pending.filter((write) => write.message).map((write) => Object.fromEntries(KEPT.filter((field) => field in write).map((field) => [field, write[field]])));
   try {
     if (pending.length) localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
     else localStorage.removeItem(PENDING_KEY);
+  } catch {}
+}
+
+function keepNote(note) {
+  try {
+    if (note) localStorage.setItem(NOTE_KEY, JSON.stringify(note));
+    else localStorage.removeItem(NOTE_KEY);
   } catch {}
 }
 
@@ -82,7 +105,7 @@ if (typeof window !== "undefined" && window.addEventListener) {
 }
 
 // The kept list is written once at load, so a write dropped from it stays dropped, and says so once.
-change({ pending: edits.get().pending });
+change({ pending: edits.get().pending, note: edits.get().note });
 
 onSignOut(() => {
   disarm();
@@ -93,6 +116,7 @@ onSignOut(() => {
   try {
     localStorage.removeItem(DRAFT_KEY);
     localStorage.removeItem(PENDING_KEY);
+    localStorage.removeItem(NOTE_KEY);
   } catch {}
   edits.set(EMPTY());
 });
@@ -356,22 +380,40 @@ const REFUSED = {
   move: () => "Priory did not make this move: the list changed before it was applied. Check the order.",
   remove: () => "Priory did not remove this step: the list changed before it was applied. Check the steps.",
   start: (write) => `Priory did not open ${write.title}: another opening of its key came first. Start it again under another title.`,
-  add: () => "Priory did not add this step: the list changed before it was applied. Its words are back in the form.",
-  edit: () => "Priory did not save this edit: the step changed before it was applied. Its words are back in the form.",
+  add: () => "Priory did not add this step: the list changed before it was applied.",
+  edit: () => "Priory did not save this edit: the step changed before it was applied.",
   done: (write) => `Priory did not ${write.body.undo ? "put this step back to do" : "mark this step done"}: it changed before it was applied. Check the step.`,
   gate: () => "Priory did not change this gate: the steps changed before it was applied. Check the gates.",
-  note: (write) => (write.body.remove ? "Priory did not remove this note: it was gone before it was applied." : "Priory did not save this note: the runbook changed before it was applied. Its words are back in the field."),
+  note: (write) => (write.body.remove ? "Priory did not remove this note: it was gone before it was applied." : "Priory did not save this note: the runbook changed before it was applied."),
   close: (write) => `Priory did not close ${write.title}: it changed before it was applied. Check the runbook.`,
 };
 
 // What the page says of a write that did not go: why, then what was to follow it and was not sent.
 const saying = (text, write) => (write?.unsent ? `${text} ${write.unsent}` : text);
 
-// Gives a refused write's words back to the field they came from: the step form's or a note's.
-let giveBack = () => {};
+// Where a refused write's words went, as `giveBack` answers: the open form, the form once the one
+// open closes, the note field, or nowhere since the field holds other words.
+const BACK = {
+  form: () => "Its words are back in the form.",
+  queued: () => "Its words come back in the form once you save or close the one open.",
+  field: () => "Its words are back in the field.",
+  kept: (write) => `The field holds other words, so its words are here: "${write.draft}".`,
+};
+const backSaying = (text, write, where) => saying(BACK[where] ? `${text} ${BACK[where](write)}` : text, write);
+
+// Gives a refused write's words back to the field they came from, and answers where they went.
+// `note` is what a returned form says once it opens.
+let giveBack = () => null;
 export const refusedTo = (back) => {
   giveBack = back;
 };
+
+/** Says why `write` did not go with `text`, gives its words back, and says where they went. */
+function refused(write, text) {
+  const id = partId();
+  const where = write.draft ? giveBack(write, { id, kinds: [write.kind], text: backSaying(text, write, "form") }) : null;
+  say(write.runbook, backSaying(text, write, where), write.kind, id);
+}
 
 // The ids of the messages the page waits for, which each read of the runbooks asks after.
 askFolded(() => edits.get().pending.filter((write) => write.message && !write.folded).map((write) => write.message));
@@ -407,8 +449,7 @@ async function lateCheck(id) {
     clearTimeout(write.timer);
     // Its words go back to their field: the page cannot tell whether Priory holds them.
     change({ pending: edits.get().pending.filter((each) => each.id !== id) });
-    if (write.warning) say(write.runbook, write.warning, write.kind);
-    return giveBack(write);
+    return refused(write, writeNote(504, {}));
   }
   change({ pending: edits.get().pending.map((each) => (each.id === id ? { ...each, late: true, lateAt: Date.now() } : each)) });
 }
@@ -417,17 +458,25 @@ function settle(gone, notes = []) {
   if (!gone.length) return;
   for (const write of gone) clearTimeout(write.timer);
   change({ pending: edits.get().pending.filter((write) => !gone.includes(write)) });
-  for (const note of notes) say(note.runbook, note.text, note.kind);
+  for (const note of notes) {
+    if (note.write) refused(note.write, note.text);
+    else say(note.runbook, note.text, note.kind);
+  }
 }
 
 // What the page says under a runbook's header. Words said within JOIN_MS of the last note of the same
 // runbook join it, as the writes of one read or one moment do, so none is lost behind another.
 // `said` keeps each part, with the kinds of write it is about.
 const JOIN_MS = 1000;
-function say(runbook, text, kind = null) {
+function say(runbook, text, kind = null, id = partId()) {
+  sayPart(runbook, { id, text, kinds: kind ? [kind] : [] });
+}
+
+/** Says `part`, `{ id, text, kinds }`, under runbook `runbook`. After a `press`, it is said alone. */
+export function sayPart(runbook, part, press = false) {
   const { note } = edits.get();
   const at = Date.now();
-  const said = [...(note?.runbook === runbook && at - (note.at ?? 0) < JOIN_MS ? note.said ?? [{ text: note.text, kinds: [] }] : []), { text, kinds: kind ? [kind] : [] }];
+  const said = [...(!press && note?.runbook === runbook && at - (note.at ?? 0) < JOIN_MS ? note.said ?? [{ id: partId(), text: note.text, kinds: [] }] : []), part];
   change({ note: { runbook, text: said.map((part) => part.text).join(" "), at, said } });
 }
 
@@ -458,8 +507,7 @@ export function seen(read) {
       // what was held back stays said.
       if (write.unsent && (write.unconfirmed || write.then?.length)) notes.push({ runbook: write.runbook, text: `Priory saved this ${WHAT[write.kind] ?? "change"} after all. ${write.unsent}`, kind: null });
     } else if (outcome === "refused") {
-      notes.push({ runbook: write.runbook, text: saying(REFUSED[write.kind](write), write), kind: write.kind });
-      giveBack(write);
+      notes.push({ runbook: write.runbook, text: REFUSED[write.kind](write), write });
       // A start emptied the form at its 200: the refused one gives its draft back, unless the
       // person typed another.
       if (write.kind === "start" && write.draft && sameDraft(BLANK)) {
@@ -578,10 +626,10 @@ async function write(runbook, change_, path, save = null) {
     sentAs(id, body.message);
     change({ pending: edits.get().pending.map((each) => (each.id === id ? { ...each, unconfirmed: true, warning: saying(writeNote(status, body), change_), answered: Date.now() } : each)) });
   } else if (status !== 200) {
-    const [refused] = mine();
+    const [lost] = mine();
     settle(mine());
-    say(runbook, saying(writeNote(status, body), change_), change_.kind);
-    if (refused) giveBack(refused);
+    if (lost) refused(lost, writeNote(status, body));
+    else say(runbook, saying(writeNote(status, body), change_), change_.kind);
   }
   else settle(mine());
   change({ busy: false });
