@@ -1146,7 +1146,9 @@ fn reverse(
 pub fn print(report: &Value) {
     let text = |value: &Value| match value {
         Value::Null => "-".to_owned(),
-        Value::String(text) => text.replace(['\n', '\t'], " "),
+        Value::String(text) => {
+            crate::listing::visible(&text.replace(['\n', '\t'], " ")).into_owned()
+        }
         value => value.to_string(),
     };
     let ended = match report["ended"].as_str() {
@@ -1175,17 +1177,24 @@ pub fn print(report: &Value) {
             ));
             crate::state::emit(&format!("  why: {}", text(&ask["why"])));
             if let Some(why) = ask["no_reverse"].as_str() {
-                crate::state::emit(&format!("  reverse: none. {why}"));
+                crate::state::emit(&format!(
+                    "  reverse: none. {}",
+                    crate::listing::visible(why)
+                ));
                 continue;
             }
             match (&ask["reverse"], ask["state"].as_str()) {
-                (Value::String(command), _) => crate::state::emit(&format!("  reverse: {command}")),
+                (Value::String(command), _) => {
+                    crate::state::emit(&format!("  reverse: {}", crate::listing::visible(command)))
+                }
                 (_, Some("answered")) => crate::state::emit(&format!(
                     "  now: answered {} by {}",
                     text(&ask["answer"]),
                     text(&ask["answered_by"])
                 )),
-                (_, Some(state)) => crate::state::emit(&format!("  now: {state}")),
+                (_, Some(state)) => {
+                    crate::state::emit(&format!("  now: {}", crate::listing::visible(state)))
+                }
                 _ => {}
             }
         }

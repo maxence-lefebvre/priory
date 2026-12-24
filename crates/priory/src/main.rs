@@ -950,7 +950,7 @@ fn recap(args: Vec<String>) -> ExitCode {
         }
         let recap = priory_core::recap::recap(&db, &start, &now, max_bytes)
             .map_err(|error| error.to_string())?;
-        print!("{recap}");
+        print!("{}", listing::lines(&recap));
         Ok(())
     });
     exit("recap", printed)
@@ -1421,7 +1421,7 @@ fn compare(args: &[String]) -> ExitCode {
             &base,
             &head,
             &options,
-            &mut |line| println!("{line}"),
+            &mut |line| println!("{}", listing::lines(line)),
         )?;
         println!();
         print!("{}", compared.table);
@@ -1518,13 +1518,16 @@ fn replay(args: &[String]) -> ExitCode {
             &factory,
             &loaded,
             &options,
-            &mut |line| println!("{line}"),
+            &mut |line| println!("{}", listing::lines(line)),
             &mut |_, _, _| Vec::new(),
         )?;
         if replayed.ending.incomplete() {
             println!("Incomplete");
         }
-        println!("ending: {}", replayed.ending);
+        println!(
+            "ending: {}",
+            listing::visible(&replayed.ending.to_string())
+        );
         println!(
             "spent: ${:.4} of ${budget:.4} in {}s",
             replayed.spent,
@@ -1532,7 +1535,7 @@ fn replay(args: &[String]) -> ExitCode {
         );
         println!("gh calls not recorded: {}", replayed.unrecorded.len());
         for call in &replayed.unrecorded {
-            println!("  gh {call}");
+            println!("  gh {}", listing::visible(call));
         }
         Ok(())
     });
@@ -3155,34 +3158,35 @@ fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                 );
             }
             "desk" => {
+                let banner = |line: &str| state::emit(&listing::visible(line));
                 if let Some(paused) = value["paused"].as_str() {
-                    state::emit(&with_folded(paused, &value["pause"]));
+                    banner(&with_folded(paused, &value["pause"]));
                 }
                 if let Some(until) = value["quiet_until"].as_str() {
-                    state::emit(&format!("notifications are quiet until {until}"));
+                    banner(&format!("notifications are quiet until {until}"));
                 }
                 if let Some(line) = autopilot::line(&value["autopilot"]) {
-                    state::emit(&line);
+                    banner(&line);
                 }
                 let spend_caps = value["spend_caps"].as_array().cloned().unwrap_or_default();
                 for cap in value["caps"].as_array().into_iter().flatten() {
                     let line = cap.as_str().unwrap_or_default();
                     match spend_caps.iter().find(|spend| spend["line"] == *cap) {
-                        Some(spend) => state::emit(&with_folded(line, spend)),
-                        None => state::emit(line),
+                        Some(spend) => banner(&with_folded(line, spend)),
+                        None => banner(line),
                     }
                 }
                 for review in value["reviews"].as_array().into_iter().flatten() {
-                    state::emit(review.as_str().unwrap_or_default());
+                    banner(review.as_str().unwrap_or_default());
                 }
                 for line in value["keep_busy"]["lines"].as_array().into_iter().flatten() {
-                    state::emit(line.as_str().unwrap_or_default());
+                    banner(line.as_str().unwrap_or_default());
                 }
                 if let Some(intake) = value["intake"].as_str() {
-                    state::emit(&with_log_folded(intake, &value["log"]));
+                    banner(&with_log_folded(intake, &value["log"]));
                 }
                 if let Some(reclaim) = value["reclaim"].as_str() {
-                    state::emit(reclaim);
+                    banner(reclaim);
                 }
                 if let Some(unrouted) = value["counts"]["unrouted"].as_u64().filter(|n| *n > 0) {
                     let events = if unrouted == 1 { "event" } else { "events" };
@@ -4148,7 +4152,7 @@ fn prompt_eval(args: Vec<String>) -> ExitCode {
         let _ = std::fs::remove_dir_all(&scratch);
         let report = report?;
         let table = eval::table(&report, &model, runs);
-        print!("{table}");
+        print!("{}", listing::lines(&table));
         match &loaded.doc {
             Some(doc) if case.is_none() && report.complete => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();

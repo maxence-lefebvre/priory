@@ -346,7 +346,7 @@ pub fn table(comparison: &Comparison) -> String {
         text.push_str(&format!("dropped case {case}: {why}\n"));
     }
     for line in &comparison.judges {
-        text.push_str(line);
+        text.push_str(&crate::listing::visible(line));
         text.push('\n');
     }
 
@@ -1235,6 +1235,20 @@ mod tests {
         );
         assert!(
             text.contains("\npassed  4/5   0       5/5   0       +16.7      1    1     0\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_judge_line_shows_its_controls_escaped() {
+        let mut judged = comparison(vec![case("c0", &passes(0, 3), &passes(3, 3))]);
+        judged.judges =
+            vec!["left out on both sides: tone: \x1b]0;pwn\x07 \u{202e}txet".to_owned()];
+
+        let text = table(&judged);
+
+        assert!(
+            text.contains(r"left out on both sides: tone: \u{1b}]0;pwn\u{7} \u{202e}txet"),
             "{text}"
         );
     }
