@@ -456,12 +456,30 @@ pub(super) const SCHEMA_224: &str = "CREATE TABLE IF NOT EXISTS runbook_holders 
 PRAGMA user_version = 224;
 ";
 
+// Each later check a task's agent left with `check_later`, by the check's key: `until` as resolved
+// and as written, a hash of its text, and how many times it was published again after it ended
+// without a run. The check's task lives on whichever runner claims the key; this row stays with
+// its parent.
+pub(super) const SCHEMA_225: &str = "CREATE TABLE IF NOT EXISTS later_checks (
+  key     TEXT PRIMARY KEY,
+  task    INTEGER NOT NULL,
+  title   TEXT NOT NULL,
+  until   TEXT NOT NULL,
+  written TEXT NOT NULL,
+  text    TEXT NOT NULL,
+  attempt INTEGER NOT NULL DEFAULT 0,
+  created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS later_checks_by_task ON later_checks (task);
+PRAGMA user_version = 225;
+";
+
 // The copy queued of each prompt whose run's input row read empty with no submit: a dialog may have
 // taken its paste. The original stays `uncertain` and no longer blocks its task or shows on the desk.
 // Each live run's last `UserPromptSubmit`, so a prompt the agent took under other words gets no
 // copy, and since when a dialog on its pane holds its prompts back. Side tables, so the upgrade
 // tests can run them again.
-pub(super) const SCHEMA_225: &str = concat!(
+pub(super) const SCHEMA_226: &str = concat!(
     "CREATE TABLE IF NOT EXISTS outbox_resent (
   outbox INTEGER PRIMARY KEY,
   copy   INTEGER NOT NULL UNIQUE
@@ -476,6 +494,6 @@ CREATE TABLE IF NOT EXISTS run_dialogs (
 );
 ",
     bumps!("outbox_resent", "run_dialogs"),
-    "PRAGMA user_version = 225;
+    "PRAGMA user_version = 226;
 "
 );

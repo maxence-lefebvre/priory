@@ -429,6 +429,13 @@
         "null"
       ]
     },
+    "check_later": {
+      "description": "The workflow of the later checks its agents leave with the `check_later` tool. The tool is\nrefused when unset.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "guard": {
       "allOf": [
         {

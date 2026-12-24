@@ -694,8 +694,8 @@ subcommand should stand, or a setting that can make git run a command. It lets t
   `-qe` letter by letter. It records `wget -e`, `wget --config`, curl `--resolve` and
   `--connect-to`, and an HTTPie or xh call that reads a body from stdin through a redirection or a
   pipe.
-- A tool of Priory's own MCP server other than `add`, `finding`, `answer`, `dismiss`, `message`,
-  `hand_over` and `runbook`, which act beyond the run, and an MCP tool whose name starts with `get_`,
+- A tool of Priory's own MCP server other than `add`, `finding`, `check_later`, `answer`, `dismiss`,
+  `message`, `hand_over` and `runbook`, which act beyond the run, and an MCP tool whose name starts with `get_`,
   `list_`, `search_` or `read_`, unless a built-in guard names it.
 
 Known limits:
