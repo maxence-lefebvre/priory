@@ -148,9 +148,21 @@ for each connector, in the worktree, in the background. The task waits with the 
 minutes, so most runs start with no check. The daemon also asks for `claude.ai <name> (2)`, the name
 Claude Code gives a second connector of the same name. It never keeps what `claude mcp get` prints.
 When `claude mcp get` finds no such server, it lists the servers it has, sorted, and shows the
-first 8. A lookup that fails, or whose list names no `claude.ai ` server, is tried 3 times, 3
-seconds apart, before the task is blocked. On the `claude.ai <name> (2)` lookup, a list cut
+first 8. A lookup that fails quickly, or whose list names no `claude.ai ` server, is tried 3 times,
+3 seconds apart, before the task is blocked. On the `claude.ai <name> (2)` lookup, a list cut
 before any `claude.ai ` server means no second connector, since the first lookup found one.
+
+The daemon looks up all of an agent's connectors at the same time, and a lookup that does not
+answer within 60 seconds is not tried again. When lookups hang, the task waits this long before it
+is blocked:
+
+| Hanging connectors | Wait up to 1.3.112 | Wait after 1.3.112 |
+| ------------------ | ------------------ | ------------------- |
+| 1 | 186 s: 3 tries of 60 s and two pauses of 3 s | 60 s |
+| 3 | 186 s: the check stopped at the first one | 60 s |
+
+When several connectors fail, the task is blocked with the reason of the first one in
+`connectors`, after every lookup has ended.
 
 | Message | Cause |
 | ------- | ----- |
