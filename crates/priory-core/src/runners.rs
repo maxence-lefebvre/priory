@@ -2098,22 +2098,24 @@ const UNREFERENCED: &str = "NOT EXISTS (SELECT 1 FROM results WHERE results.inbo
 /// the tables hold, so every machine deletes the same rows, and the task posts an older release
 /// noted. Keeps a row that a foreign key references. Returns how many it deleted.
 pub(crate) fn prune(db: &Connection) -> rusqlite::Result<usize> {
-    let beats = db.execute(
-        &format!(
-            "DELETE FROM inbox WHERE type IN (?1, ?2) AND outcome = 'noted'
+    let [beats, posts] = pruning();
+    Ok(db.execute(&beats, [BEATS_KEPT.as_secs()])? + db.execute(&posts, [])?)
+}
+
+/// The DELETEs of `prune`: heartbeats, then task posts and the wants an older build recorded as
+/// ignored, which no reader reads back. The types are literals, so the partial indexes
+/// `inbox_beats` and `inbox_posts` of schema 228 match.
+fn pruning() -> [String; 2] {
+    [
+        format!(
+            "DELETE FROM inbox WHERE type IN ('{ALIVE}', '{DIOCESE_ALIVE}') AND outcome = 'noted'
            AND julianday(time) < julianday(
              max(coalesce((SELECT max(alive) FROM leases), 0), coalesce((SELECT last FROM diocese), 0))
-               - ?3, 'unixepoch')
+               - ?1, 'unixepoch')
            AND {UNREFERENCED}"
         ),
-        params![ALIVE, DIOCESE_ALIVE, BEATS_KEPT.as_secs()],
-    )?;
-    // A task post, and a want an older build recorded as ignored: no reader reads them back.
-    let posts = db.execute(
-        &format!("DELETE FROM inbox WHERE type IN (?1, ?2) AND {UNREFERENCED}"),
-        [TASK_POSTED, WANTED],
-    )?;
-    Ok(beats + posts)
+        format!("DELETE FROM inbox WHERE type IN ('{TASK_POSTED}', '{WANTED}') AND {UNREFERENCED}"),
+    ]
 }
 
 /// Another runner's ask `ask` as this runner's mirror holds it, listed as `asks` lists it.
@@ -3715,6 +3717,34 @@ mod tests {
             ],
             "add a NOT EXISTS for the new key to `prune`"
         );
+    }
+
+    #[test]
+    fn prune_reads_only_indexes() {
+        let db = crate::state::memory();
+        let plans = pruning().map(|sql| {
+            let mut plan = db.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+            let nulls = vec![rusqlite::types::Null; plan.parameter_count()];
+            plan.query_map(rusqlite::params_from_iter(nulls), |row| {
+                row.get::<_, String>(3)
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+        });
+        for plan in &plans {
+            let scans: Vec<_> = plan
+                .iter()
+                .filter(|line| line.starts_with("SCAN"))
+                // The one-row `diocese`, and the partial index of the posts only.
+                .filter(|line| {
+                    !["SCAN diocese", "SCAN inbox USING INDEX inbox_posts"].contains(&line.as_str())
+                })
+                .collect();
+            assert!(scans.is_empty(), "{plan:#?}");
+        }
+        assert!(plans[0].contains(&"SEARCH inbox USING INDEX inbox_beats (<expr><?)".to_owned()));
+        assert!(plans[1].contains(&"SCAN inbox USING INDEX inbox_posts".to_owned()));
     }
 
     #[test]
