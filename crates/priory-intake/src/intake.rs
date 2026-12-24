@@ -476,8 +476,9 @@ pub struct Local {
     pub watches: Vec<Watch>,
 }
 
-/// Reads this machine's state file, or `None` when the intake runs without one.
-pub type Watched = fn() -> Result<Option<Local>, String>;
+/// Reads this machine's state file, given the factory's runner names, or `None` when the intake
+/// runs without one.
+pub type Watched = fn(&BTreeSet<String>) -> Result<Option<Local>, String>;
 
 /// How many tasks with a key have ended: done, failed or dropped.
 pub type Ended = fn(&str) -> Result<u64, String>;
@@ -829,7 +830,7 @@ fn watch_list(
         .read(bus, runners)
         .map_err(|error| format!("read the runners' watches: {error}"))?;
     let now = now()?;
-    Ok(match watched()? {
+    Ok(match watched(runners)? {
         None => postings.watches(runners, None, now),
         Some(local) if runners.len() < 2 => local.watches,
         Some(local) => {

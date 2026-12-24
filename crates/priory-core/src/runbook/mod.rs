@@ -4,6 +4,7 @@
 //! docs/design/standalone-runbooks.md).
 
 pub mod fold;
+pub mod held;
 pub mod lines;
 #[cfg(test)]
 mod states;

@@ -7,8 +7,9 @@ ties every runbook to a batch, so that list has no home. This note designs a sta
 request steps that no task owns, and editing in the web view. It reuses the `priory.runbook.*`
 messages, the Runbooks page and the cockpit note's slices wherever they fit.
 
-Status: partly built. Slices 1 and 2 are built: the `runbook:` key, the `opened` and `closed`
-messages, `priory runbook new` with a pasted list, `close`, and `pull_request` steps ([events.md](../reference/events.md#runbooks),
+Status: partly built. Slices 1 to 3 are built: the `runbook:` key, the `opened` and `closed`
+messages, `priory runbook new` with a pasted list, `close`, `pull_request` steps and the holder's
+watch list ([watches.md](../intake/watches.md#what-it-watches), [events.md](../reference/events.md#runbooks),
 [serve.md](../reference/serve.md#runbooks), [cli.md](../reference/cli.md#asking-for-work)). The
 mockups are on the author's machine: the page empty, with one runbook of 19 pull requests, with a
 blocked step, and with the editor open, each at 390 and 1280 px in Graphite light and dark. A
@@ -82,8 +83,9 @@ the CLI, and the task's person from an agent. The header shows "Opened by ana". 
 write to the view may edit a runbook, as with a batch's runbook today. Only Close records who ended
 it.
 
-The **holder** is the runner in the opening message's `runner`. From a view-only machine, or in a
-factory of one runner, it is the first runner by name in `runners/`. The holder posts the runbook's
+The **holder** is the runner in the `runner` of the message that first opened the key; a reopen
+keeps it. From a view-only machine, it is the first runner by name in `runners/`. A factory with no
+runner files has one runner, which holds every runbook. The holder posts the runbook's
 pull requests on its watch list and sends the push for a ready step (cockpit slice 4), so no push is
 sent twice. A holder whose file leaves `runners/` hands the runbook to the next by name.
 
@@ -310,8 +312,14 @@ standalone runbook comes first, then editing.
    run again. The fold version is 2, so the first start after an upgrade from a release before
    schema 223 rebuilds each runbook from its messages, with the `pull_request` steps that release
    refused, and the pull request an edit there left in place.
-3. Not built. The holder, its watch list entries for open runbooks' pull requests, and their 7 days
-   of re-reads after a merge.
+3. Built. The holder, its watch list entries for open runbooks' pull requests, and their 7 days
+   of re-reads after a merge. The runner of the first `opened` sits in a side table,
+   `runbook_holders`, at schema 224, and the fold version is 3, so the first start after an upgrade
+   rebuilds each runbook and gives it its holder. Each machine works the holder out from that
+   runner and the runner files, so a hand-off needs no message. An open pull request is watched at
+   rank 1; one merged or closed under 7 days ago at rank 3, which keeps its reviews, comments and
+   merge-commit checks read; a closed runbook watches none. Only a standalone runbook has a holder:
+   a `pull_request` step in a batch's runbook is not watched yet.
 4. Not built. The write endpoints of [the table above](#the-endpoints), each with its test, and
    `done`'s `undo`.
 5. Not built. The page's editor: New runbook and the empty page's form, Add step, the row's menu,

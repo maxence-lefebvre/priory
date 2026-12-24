@@ -6,6 +6,7 @@ use jiff::Timestamp;
 use priory_intake::intake::WATCH_POSTED;
 use rusqlite::Connection;
 use serde_json::json;
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 /// How long a changed list waits after the last posting, so a busy runner posts a few times a
@@ -22,10 +23,12 @@ type Watched = (String, String, u8);
 pub(crate) struct Posted(Option<(Vec<Watched>, Instant)>);
 
 /// Queues this runner's watches as `priory.watch.posted` on the first call after a start, when
-/// they changed at least `SETTLE` after the last posting, and every `AGAIN`.
+/// they changed at least `SETTLE` after the last posting, and every `AGAIN`. `runners` names the
+/// runner files, which say who holds each runbook.
 pub(crate) fn post(
     db: &mut Connection,
     runner: &str,
+    runners: &BTreeSet<String>,
     now: Timestamp,
     posted: &mut Posted,
 ) -> rusqlite::Result<()> {
@@ -36,7 +39,8 @@ pub(crate) fn post(
     {
         return Ok(());
     }
-    let watches = crate::state::watched(db)?;
+    let mut watches = crate::state::watched(db)?;
+    watches.extend(crate::runbook::held::watches(db, runner, runners)?);
     let last = posted
         .0
         .as_ref()
@@ -78,8 +82,9 @@ mod tests {
                 .unwrap()
         };
 
-        post(db, "a", Timestamp::now(), &mut posted).unwrap();
-        post(db, "a", Timestamp::now(), &mut posted).unwrap();
+        let runners = BTreeSet::new();
+        post(db, "a", &runners, Timestamp::now(), &mut posted).unwrap();
+        post(db, "a", &runners, Timestamp::now(), &mut posted).unwrap();
 
         assert_eq!(queued(db), 1);
     }

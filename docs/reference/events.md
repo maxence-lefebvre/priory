@@ -2581,6 +2581,9 @@ applied in part apply in full on the next upgrade, in their place in the log. A 
 schema 223 refuses a `pull_request` step, as a step write or among an `opened`'s steps. A release
 with that schema has a higher fold version, so its first start rebuilds each runbook with a
 message in the inbox.
+A release before schema 224 opens a runbook without recording the runner of its first `opened`,
+which names its holder. A release with that schema has fold version 3, so its first start rebuilds
+each runbook and records it.
 
 A stack step is never stored. Its id is its bottom entry's id, such as `e1`, so a gate or an order
 can name it. Every message carries these fields, with exactly one of `batch` and `runbook`:
@@ -2704,7 +2707,7 @@ changes the title. Both ignore `steps`, and on a key that does not exist it is `
 | `steps` | array, optional | At most 500 first steps in order, each with the `kind`, `title`, `environment`, `command` and `pull_request` of a [step](#prioryrunbookstep) add |
 | `runbook` | string | The runbook's key |
 | `by` | string | The person who opened it |
-| `runner` | string or null | The runner that published it; null from a view-only machine or in a factory of one runner |
+| `runner` | string or null | The runner that published it; null from a view-only machine or in a factory of one runner. The first `opened` of a key names the runbook's holder (see [watches.md](../intake/watches.md#what-it-watches)) |
 
 ```json
 {

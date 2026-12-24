@@ -14,7 +14,9 @@ names a pull request or branch in it (see [watches.md](watches.md)):
   after done reaches it. `open-pr` and the branch claim subscribe too (see
   [routing.md](../daemon/routing.md#resources-what-a-task-owns));
 - the branch of an active task, or of a task done in the last 10 minutes whose branch no event
-  named yet, so the intake sees a pull request its worker opened with `gh pr create`.
+  named yet, so the intake sees a pull request its worker opened with `gh pr create`;
+- a `pull_request` step of an open standalone runbook, on its holder's list, until 7 days after
+  the pull request merged or closed (see [watches.md](watches.md#what-it-watches)).
 
 A closed or merged pull request ends its subscriptions. Its repository stays polled while a task
 whose subscription the close ended is active, or done for less than 8 days, so feedback after a
@@ -84,15 +86,16 @@ The events' ids are on their own pages.
 | A repository with N open pull requests and nothing new | 5 `gh` calls: 4 REST requests (`issues/events`, `issues`, `pulls/comments` and `issues/comments`, one page each) and 1 GraphQL query |
 | N over 25 | 1 GraphQL request per page: ceil(N/25), or ceil(N/size) at a [smaller size](#page-size) |
 | New pull request events | 1 more GraphQL query per 25 pull requests they name, or per the smaller size |
-| A task pull request merged in the last 7 days | 1 more REST request per merge commit whose checks have not all completed ([why](pull-requests.md#check-runs-at-a-merge)), and another when it has a GitHub Actions check ([why](pull-requests.md#superseded-runs)) |
+| A task's or an open runbook's pull request merged in the last 7 days | 1 more REST request per merge commit whose checks have not all completed ([why](pull-requests.md#check-runs-at-a-merge)), and another when it has a GitHub Actions check ([why](pull-requests.md#superseded-runs)) |
 | An unread report of a red merge | the requests of [the recovery](pull-requests.md#when-the-base-branch-recovers) |
 | A token that may not read Actions | each GraphQL query above twice ([why](pull-requests.md#superseded-runs)) |
 | A review by `gh`'s login that is `COMMENTED` with an empty body | 1 more REST request for its thread comments, at most 20 per poll, newest first within equal failed tries, and none for a review already on `factory.intake` ([why](pull-requests.md#events)) |
 | Over 100 new events in a stream since the last poll | 1 more REST page per 100 |
 
-A subscription or a task branch adds no call for a repository a trigger already names. For one no
-trigger names, it adds that repository's 5 `gh` calls per poll, however many subscriptions and
-branches name it.
+A subscription, a task branch or a runbook's pull request adds no call for a repository a trigger
+already names. For one no trigger names, it adds that repository's 5 `gh` calls per poll, however
+many subscriptions, branches and runbook steps name it. A runbook of 19 pull requests in such a
+repository adds those 5, since its 19 fit in one GraphQL page.
 
 At one poll a minute, that is 240 REST requests and at least 60 GraphQL requests an hour per
 repository, each against GitHub's 5,000 an hour. A [very large repository](#page-size) can spend the GraphQL limit.
