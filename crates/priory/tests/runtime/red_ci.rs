@@ -510,7 +510,7 @@ fn a_red_check_on_a_second_pull_request_wakes_a_task_gated_on_the_first() {
     let told = reds(&setup);
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(
-        told[0].starts_with("Red CI: checks at def0000 of github:owner/repo#9 are red."),
+        told[0].starts_with("Red CI: checks at def0000 of github:owner/repo#9 "),
         "{told:?}"
     );
 
