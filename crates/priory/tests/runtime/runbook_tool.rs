@@ -281,12 +281,15 @@ fn the_tool_refuses_what_post_api_runbooks_refuses() {
             ),
             runbook(json!({ "title": "Review", "key": "review", "lines": ["two"] })),
             runbook(json!({ "key": "review", "close": false })),
+            runbook(json!({ "title": "Review", "lines": ["one"], "preview": true })),
         ],
     );
 
     let said: Vec<(String, bool)> = replies.iter().map(reply).collect();
     assert!(said.iter().all(|(_, error)| *error), "{said:?}");
     assert!(said[0].0.starts_with("unknown field `color`"), "{said:?}");
+    // `preview` is the web view's alone: the tool reads no list without publishing it.
+    assert!(said[7].0.starts_with("unknown field `preview`"), "{said:?}");
     assert_eq!(said[1].0, "title must be text of at most 200 bytes");
     assert_eq!(
         said[2].0,

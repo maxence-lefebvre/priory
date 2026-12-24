@@ -1228,7 +1228,9 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 /* Runbooks (DESIGN.md, Runbooks page). */
 .rail .runbooks { margin-top: auto; }
 .rail .runbooks + .journals { margin-top: 0; }
-.rbtabs { display: flex; gap: 6px; overflow-x: auto; padding: 8px var(--gutter) 0; }
+.rbtabs { display: flex; gap: 6px; align-items: center; padding: 8px var(--gutter) 0; }
+.rbtabs [role="tablist"] { display: flex; gap: 6px; min-width: 0; overflow-x: auto; }
+.rbtabs > .btn { flex: none; height: var(--chip); }
 .rbtabs a { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--chip); padding: 0 10px; border-radius: var(--radius-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font: 500 var(--type-small) var(--font-ui); color: var(--text); white-space: nowrap; }
 .rbtabs a .num { color: var(--text-3); font-size: 13px; }
 .rbtabs a[aria-selected="true"] { background: var(--emph); color: var(--on-emph); box-shadow: none; }
@@ -1248,7 +1250,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .rbfind input { flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; background: transparent; color: var(--text); font: 400 16px/1 var(--font-ui); outline: 0; }
 .rbfind input::placeholder { color: var(--text-3); }
 .rbsteps { list-style: none; border-top: 1px solid var(--line); }
-.rbstep { display: grid; grid-template-columns: 24px 160px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px 8px; border-bottom: 1px solid var(--line); font: 400 15px/20px var(--font-ui); }
+.rbstep { display: grid; grid-template-columns: 24px 160px minmax(0, 1fr) auto auto; gap: 12px; align-items: start; padding: 10px 8px; border-bottom: 1px solid var(--line); font: 400 15px/20px var(--font-ui); }
 .rbstep.ready { box-shadow: inset 2px 0 0 var(--count); }
 .rbstep .n { color: var(--text-3); }
 .rbpill { justify-self: start; display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; padding: 1px 7px; border-radius: var(--radius-sm); border: 1px solid var(--line); font: 500 13px/18px var(--font-ui); white-space: nowrap; }
@@ -1261,8 +1263,33 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .rbtitle .mono { font: 400 12.5px/18px var(--font-mono); color: var(--text); }
 .rbtitle .rbkeys .mono { color: var(--text-3); }
 .rbstep .lk { font: 400 13px/20px var(--font-ui); color: var(--text-2); white-space: nowrap; }
+.rbstep .menu { grid-column: 5; margin: -10px 0; color: var(--text-2); }
+.rbstep .emenu { grid-column: 2 / -1; align-items: center; }
+.rbto { flex: 0 1 340px; min-width: 0; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font: 500 var(--type-small) var(--font-ui); color: var(--text-2); }
+.rbto select { flex: 1; min-width: 0; height: var(--control); padding: 0 8px; border: 1px solid var(--control-line); border-radius: var(--radius-md); background: var(--surface); color: var(--text); font: 400 14px/1 var(--font-ui); }
+@media (pointer: fine) { .rbto select { height: var(--control-fine); } }
+.rbto small { font: 400 12px/16px var(--font-ui); color: var(--text-3); }
+.rbopening { padding: 16px var(--gutter); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+/* The New runbook form, its preview of the list read, and the line to start one from a terminal. */
+.rbnew { display: flex; flex-direction: column; gap: 8px; max-width: 920px; padding: 16px var(--gutter) 24px; }
+.rbnew h2 { font: 600 17px/22px var(--font-ui); }
+.rbnew .lede { max-width: 62ch; margin-bottom: 8px; color: var(--text-2); font: 400 var(--type-small) var(--font-ui); }
+.rbnew label { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; font: 600 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.rbnew label small { font: 400 12px/16px var(--font-ui); color: var(--text-3); }
+.rbnew textarea.mono { font: 400 13.5px/20px var(--font-mono); }
+.rbcount { margin-top: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.rbread { list-style: none; display: grid; grid-template-columns: 24px auto minmax(0, 1fr); gap: 2px 10px; padding: 6px 0; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.rbread li { display: contents; }
+.rbread .num { color: var(--text-3); }
+.rbread .mono { font: 400 12.5px/20px var(--font-mono); color: var(--text); }
+.rbnew .acts { display: flex; gap: 8px; margin-top: 6px; }
+.rbnew .meta { margin-top: 8px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
+.rbnew .meta code { font: 400 13px/20px var(--font-mono); color: var(--text); }
+.rbnew .field-error { margin-top: 6px; }
 @media (max-width: 599px) {
-  .rbstep { grid-template-columns: 20px minmax(0, 1fr); gap: 4px 10px; padding: 10px 0 10px 8px; }
+  .rbstep { grid-template-columns: 20px minmax(0, 1fr) auto; gap: 4px 10px; padding: 10px 0 10px 8px; }
+  .rbstep .menu { grid-column: 3; grid-row: 1; margin: -6px 0; }
+  .rbread { grid-template-columns: 20px auto minmax(0, 1fr); }
   .rbstep .rbpill, .rbstep .lk { grid-column: 2; }
   .rbstep .rbtitle { grid-column: 2; grid-row: 1; }
   .rbstep .n { grid-row: 1; }

@@ -138,6 +138,7 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
                 },
                 !given.is_empty(),
                 steps,
+                &priory_core::runbook::write::Sent::default(),
             )?;
             return Ok(key);
         }
