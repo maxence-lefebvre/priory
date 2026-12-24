@@ -602,7 +602,12 @@ fn each_runbook_write_endpoint_publishes_its_write_while_no_daemon_runs() {
         "/api/runbooks",
         json!({ "title": "Review", "repo": "owner/repo", "lines": ["#4", "$ make backfill"] }),
     );
-    assert_eq!(opened, json!({ "ok": "runbook:review" }));
+    assert_eq!(opened["ok"], "runbook:review");
+    assert_eq!(
+        opened["message"].as_str().map(str::len),
+        Some(36),
+        "{opened}"
+    );
     let [pull, backfill] = <[String; 2]>::try_from(served.ids("review")).unwrap();
     let base = "/api/runbooks/review";
 
@@ -924,12 +929,13 @@ fn two_new_runbooks_of_one_title_before_a_fold_each_get_a_key_of_their_own() {
     served.fold();
 
     assert_eq!(
-        (first, second),
-        (
-            (200, json!({ "ok": "runbook:review" })),
-            (200, json!({ "ok": "runbook:review-2" }))
-        )
+        [(first.0, &first.1["ok"]), (second.0, &second.1["ok"])],
+        [
+            (200, &json!("runbook:review")),
+            (200, &json!("runbook:review-2"))
+        ]
     );
+    assert_ne!(first.1["message"], second.1["message"]);
     assert_eq!(served.ids("review").len(), 1);
     assert_eq!(served.ids("review-2").len(), 1);
 }
