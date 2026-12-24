@@ -542,3 +542,13 @@ CREATE TABLE IF NOT EXISTS later_check_waits (
 );
 PRAGMA user_version = 228;
 ";
+
+// Each task that started ahead of the head of the queue while that head waited for room. A head
+// gives at most `admission::PASSES` of them in one wait.
+pub(super) const SCHEMA_229: &str = "CREATE TABLE IF NOT EXISTS queue_passes (
+  head INTEGER NOT NULL,
+  task INTEGER NOT NULL,
+  PRIMARY KEY (head, task)
+);
+PRAGMA user_version = 229;
+";

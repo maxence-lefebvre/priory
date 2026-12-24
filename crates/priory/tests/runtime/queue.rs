@@ -525,30 +525,6 @@ fn a_move_on_a_stale_revision_is_refused_and_moves_nothing() {
 }
 
 #[test]
-fn a_smaller_task_waits_behind_the_head_of_the_queue_that_has_no_room() {
-    let mut setup = Setup::new("head-of-line");
-    with_review(&setup, "6GB");
-    // 11 GB free keeps 6.4: room for the reviewer's 4 GB, not the implementer's 6.
-    setup.memory(11);
-    setup.publish(&requested_in(42, Some("now")));
-    setup.publish(&review_requested(43));
-
-    setup.start();
-
-    let waits = "waits for room: 11.0 GB of memory free, needs 6.0 GB and keeps 6.4 GB free";
-    let behind = "waits behind task 1, which waits for room";
-    setup.until("tasks", |rows| {
-        rows.len() == 2 && rows[0][7] == waits && rows[1][7] == behind
-    });
-    std::thread::sleep(Duration::from_millis(1500));
-    assert!(setup.rows("runs").is_empty());
-    setup.memory(13);
-    setup.until("tasks", |rows| rows[0][4] == "running");
-    setup.memory(20);
-    setup.until("tasks", |rows| rows[1][4] == "running");
-}
-
-#[test]
 fn a_head_that_can_never_fit_holds_back_no_one() {
     let mut setup = Setup::new("never-fits");
     // The runner's 90 % share of 64 GB is 57.6 GB.

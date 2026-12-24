@@ -1,5 +1,16 @@
 use super::*;
 
+/// How many tasks that fit may start ahead of a head that waits for room, in one wait.
+pub(crate) const PASSES: i64 = 2;
+
+/// The first task that waits for room, which the tasks behind it wait behind.
+struct Head {
+    task: i64,
+    cause: &'static str,
+    /// Whether a task behind it that fits may start first.
+    passes: bool,
+}
+
 /// A queued task the daemon may start a run for.
 pub(crate) struct Admission {
     pub task: i64,
@@ -21,6 +32,8 @@ pub(crate) struct Admission {
     pub kept: bool,
     pub band: Option<String>,
     pub batch: Option<i64>,
+    /// A person placed it in its band, so it starts before any task behind it.
+    pub placed: bool,
 }
 
 /// One pass over the queue.
@@ -50,7 +63,7 @@ pub(crate) fn admissible<'r>(
            EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = tasks.id),
            EXISTS (SELECT 1 FROM restarted WHERE restarted.task = tasks.id
              AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id
-               AND runs.id > restarted.after)), band, batch FROM tasks
+               AND runs.id > restarted.after)), band, batch, position IS NOT NULL FROM tasks
              WHERE state IN ('queued', 'ready')
              -- A breaker's ask's task never runs, whatever woke it.
              AND source IS NOT '{host}'
@@ -85,14 +98,16 @@ pub(crate) fn admissible<'r>(
                 restarted: row.get(9)?,
                 band: row.get(10)?,
                 batch: row.get(11)?,
+                placed: row.get(12)?,
                 kept: false,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let promised = promised(db, factory)?;
     let checks = crate::starts::Checks::new(db, factory, runner)?;
-    // The first task that waits for room: no task behind it starts, so it is never starved.
-    let mut head = None;
+    // The first task that waits for room: at most `PASSES` tasks behind it start first, so it is
+    // never starved.
+    let mut head: Option<Head> = None;
     let mut waiting = BTreeMap::new();
     let mut stall = None;
     // The head that waits for room, and what it lacks, for the queue's jam.
@@ -191,7 +206,7 @@ pub(crate) fn admissible<'r>(
             }
             (busy, _) => busy,
         };
-        let waits = match (busy, head) {
+        let waits = match (busy, &head) {
             (Some(reason), _) => Some(reason),
             // The sweeper and the jam agent free the room the queue waits for, so neither waits
             // for room itself.
@@ -203,9 +218,30 @@ pub(crate) fn admissible<'r>(
             }
             // A cloud run takes no room here, so it never waits for it or behind a task that does.
             (None, _) if agent.is_some_and(|(_, agent)| crate::cloud::is_cloud(agent)) => None,
-            (None, Some((head, cause))) => {
-                *waiting.entry(cause).or_default() += 1;
-                Some(format!("waits behind task {head}, which waits for room"))
+            (None, Some(head)) => {
+                let need = room::need(agent.map(|(_, agent)| agent));
+                let reason = match room() {
+                    Ok(measured) => match room::wait(measured, share, promised, need) {
+                        Some(short) => Some(short.reason),
+                        // A task stopped for a head leaves the room its stop freed to that head.
+                        None if head.passes && admission.preempted.is_none() => {
+                            db.execute(
+                                "INSERT OR IGNORE INTO queue_passes (head, task) VALUES (?1, ?2)",
+                                params![head.task, admission.task],
+                            )?;
+                            None
+                        }
+                        None => Some(format!(
+                            "waits behind task {}, which waits for room",
+                            head.task
+                        )),
+                    },
+                    Err(error) => Some(format!("waits for room: cannot measure it: {error}")),
+                };
+                if reason.is_some() {
+                    *waiting.entry(head.cause).or_default() += 1;
+                }
+                reason
             }
             (None, None) => {
                 let need = room::need(agent.map(|(_, agent)| agent));
@@ -232,7 +268,7 @@ pub(crate) fn admissible<'r>(
                             .as_ref()
                             .filter(|_| room::fits_ever(measured, share, need))
                         {
-                            head = Some((admission.task, short.cause()));
+                            let mut passes = !admission.placed;
                             jammed = Some((
                                 admission.task,
                                 room::Short {
@@ -256,14 +292,17 @@ pub(crate) fn admissible<'r>(
                                 if let Some(plan) =
                                     crate::preempt::plan(db, factory, share, &urgent, watched)?
                                 {
+                                    // The runs it stops free room for the head alone.
+                                    passes = false;
                                     reason = reason.map(|reason| format!("{reason}; {plan}"));
                                 }
                             }
+                            head = Some(waited(db, admission.task, short.cause(), passes)?);
                         }
                         reason
                     }
                     Err(error) => {
-                        head = Some((admission.task, room::UNMEASURED));
+                        head = Some(waited(db, admission.task, room::UNMEASURED, false)?);
                         jammed = Some((
                             admission.task,
                             room::Short {
@@ -284,6 +323,10 @@ pub(crate) fn admissible<'r>(
             if let Some((task, short)) = &jammed {
                 crate::jam::record(db, factory, runner, Some((*task, short)))?;
             }
+            // A head that starts ends its wait, so its next wait gives passes again.
+            if head.is_none() {
+                db.execute("DELETE FROM queue_passes WHERE head = ?1", [admission.task])?;
+            }
             return Ok(Pass {
                 admission: Some(admission),
                 promised,
@@ -303,6 +346,9 @@ pub(crate) fn admissible<'r>(
     if !planned {
         crate::preempt::withdraw(db)?;
     }
+    if head.is_none() {
+        db.execute("DELETE FROM queue_passes", [])?;
+    }
     crate::stall::record(db, stall.as_ref().map(|(task, short)| (*task, short)))?;
     crate::jam::record(
         db,
@@ -314,6 +360,22 @@ pub(crate) fn admissible<'r>(
         admission: None,
         promised,
         waiting,
+    })
+}
+
+/// The head `task`, which waits for `cause`. It ends the passes of any earlier head, and gives
+/// passes while it `may` and has given fewer than `PASSES` in this wait.
+fn waited(db: &Connection, task: i64, cause: &'static str, may: bool) -> rusqlite::Result<Head> {
+    db.execute("DELETE FROM queue_passes WHERE head != ?1", [task])?;
+    let given: i64 = db.query_row(
+        "SELECT count(*) FROM queue_passes WHERE head = ?1",
+        [task],
+        |row| row.get(0),
+    )?;
+    Ok(Head {
+        task,
+        cause,
+        passes: may && given < PASSES,
     })
 }
 
