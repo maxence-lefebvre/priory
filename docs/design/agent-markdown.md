@@ -216,7 +216,8 @@ so the daemon, `lineAnchor` and the quote check stay as they are.
   table row selects only that row's line, so a person comments on one row. A visually hidden
   button on each row, named by its lines, is the keyboard's way in. A tap on the comment box or a
   comment selects nothing, and while the field holds words a tap keeps its lines. Until those words
-  are sent or cancelled, no single key answers, snoozes or leaves the ask.
+  are sent or cancelled, no shortcut acts on the ask, and a held key brings the comment on screen
+  with the reason. A comment on a part that a new revision drops shows its words with Discard.
 - **Where a comment shows.** Under the row that holds the comment's last line, as today. A line
   between blocks, such as a blank one, belongs to the row above it.
 - **Source lines.** A toggle beside the note shows the numbered raw lines, as today, for a comment

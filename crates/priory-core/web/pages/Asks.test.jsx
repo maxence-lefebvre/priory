@@ -16,6 +16,7 @@ const { client, keyOf } = await import("../queries.js");
 const { AskDrawer, AskPage, AsksList, AsksPage, answered, answers, asksKey, listedOpen } = await import("./Asks.jsx");
 const { Place } = await import("./place.js");
 const { holdKeys, keepDraft, planDrafts, releaseKeys } = await import("../plandrafts.js");
+const { asks: asksEntry } = await import("../entries/asks.js");
 
 const LINKS = [{ pattern: String.raw`\b([A-Z]{2,5}-\d+)\b`, url: "https://linear.app/acme/issue/$1" }];
 const ask = (id, more = {}) => ({
@@ -231,7 +232,11 @@ test("keys typed while a plan comment's field is away press no option, in either
     const option = /data-answer="(\d)"/.exec(selector);
     return option ? { click: () => pressed.push(Number(option[1])) } : null;
   };
-  const type = (keys) => [...keys].forEach((one) => shortcut({ key: one, target: { closest: () => null }, preventDefault() {} }, { at: { ask: "3" }, rows: [], onBody: true, go() {}, add() {}, find: () => false, help() {}, keys: asksKey }));
+  // As useShortcuts does: the entry's held hook first, then the shortcut.
+  const type = (keys) => [...keys].forEach((one) => {
+    const event = { key: one, target: { closest: () => null }, preventDefault() {} };
+    if (!asksEntry.held(event)) shortcut(event, { at: { ask: "3" }, rows: [], onBody: true, go() {}, add() {}, find: () => false, help() {}, keys: asksKey });
+  });
   const here = (revision) => [{ ...ASKS[0], approves_plan: true, revision }, ...ASKS.slice(1)];
   const at = (revision, plan) => draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, asks: here(revision), task: { ...TASK, plan_file: plan } });
   go("/asks/3");
@@ -256,20 +261,25 @@ test("keys typed while a plan comment's field is away press no option, in either
   assert.deepEqual(pressed, [0], "once the comment is sent or cancelled, 1 presses the first option");
 });
 
-test("no single key answers, snoozes or leaves an ask while a comment on its plan holds unsent words, wherever the focus is", async (t) => {
+test("no key acts on the page while a comment on the ask's plan holds unsent words, wherever the focus is; Tab and a cancelled draft hold none", async (t) => {
   const { go } = await import("../router.js");
   const { shortcut } = await import("../shortcuts.js");
   const path = "/w/3/.priory/plan.md";
   const { querySelector, activeElement } = document;
   t.after(() => Object.assign(document, { querySelector, activeElement }));
   const pressed = [];
-  const left = [];
+  const acted = [];
   document.querySelector = (selector) => {
     const option = /data-answer="(\d)"/.exec(selector);
     return option ? { click: () => pressed.push(Number(option[1])) } : null;
   };
   const rows = [{ current: true, href: "/asks/3" }, { href: "/asks/5" }];
-  const type = (keys) => keys.forEach((one) => shortcut({ key: one, target: { closest: () => null }, preventDefault() {} }, { at: { ask: "3", listUrl: "/asks" }, rows, onBody: true, go: (to) => left.push(to), add() {}, find: () => false, help() {}, keys: asksKey }));
+  const context = { at: { ask: "3", listUrl: "/asks" }, rows, onBody: true, go: (to) => acted.push(`go ${to}`), add: () => acted.push("add"), find: () => acted.push("find") > 0, help: () => acted.push("help"), keys: asksKey, next: "5" };
+  // As useShortcuts does: the entries' held hook first, then the shortcut.
+  const type = (keys) => keys.forEach((one) => {
+    const event = { key: one, target: { closest: () => null }, preventDefault() {} };
+    if (!asksEntry.held(event)) shortcut(event, context, Date.now());
+  });
   go("/asks/3");
   for (const raw of [false, true]) {
     typedOn(t, 3, path);
@@ -278,13 +288,28 @@ test("no single key answers, snoozes or leaves an ask while a comment on its pla
     // The person clicked the comment box's padding: the focus went to the body. Or it sits on a block.
     for (const focus of [undefined, { closest: () => null }]) {
       document.activeElement = focus;
-      type(["1", "1", "s", "j", "k", "Escape"]);
+      type(["1", "1", "s", "j", "k", "Escape", "Enter", "n", "o", "?", "/", "g", "n", "1", "g", "d"]);
     }
-    assert.deepEqual([pressed, left], [[], []], `${raw ? "source lines" : "rendered"}: nothing answers, snoozes or leaves`);
+    assert.deepEqual([pressed, acted], [[], []], `${raw ? "source lines" : "rendered"}: no key answers, snoozes, adds, finds, helps or leaves`);
+    assert.equal(asksEntry.held({ key: "Tab" }), false, "Tab still moves the focus");
     planDrafts.set(new Map());
   }
+  keepDraft(`3\n${path}`, { text: TYPED, selected: null, cancelled: { from: 3, to: 3 }, revision: 3 });
   type(["1"]);
-  assert.deepEqual(pressed, [0], "once the comment is sent or cancelled, 1 presses the first option");
+  assert.deepEqual(pressed, [0], "a cancelled draft holds no keys: 1 presses the first option");
+  planDrafts.set(new Map());
+});
+
+test("a comment on a part the new revision dropped shows its words with Discard, and Discard frees the keys", async (t) => {
+  const { discard, unsent } = await import("../plandrafts.js");
+  const path = "/w/3/.priory/plan.md";
+  const gone = "/w/3/.priory/plan-api.md";
+  typedOn(t, 3, gone);
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, asks: [{ ...ASKS[0], approves_plan: true, revision: 3 }, ...ASKS.slice(1)], task: { ...TASK, plan_file: planOf(3, 3, path, "# Plan\n- a table") } });
+  assert.match(html, /<div class="gonedraft" role="status"><p class="warnline">Revision 3 no longer has [^<]*plan-api.md, so your comment on it was not sent:<\/p><span class="typed">Why a bump\?<\/span><button type="button" class="ghost">Discard<\/button><\/div>/);
+  assert.equal(unsent("3"), true, "its words hold the keys");
+  discard(`3\n${gone}`);
+  assert.equal(unsent("3"), false, "Discard frees them");
 });
 
 test("a plan comment being typed on another runner's ask waits for its plan, or moves with one read", (t) => {

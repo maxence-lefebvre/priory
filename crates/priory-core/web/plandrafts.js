@@ -5,12 +5,13 @@ import { store } from "./store.js";
 
 /**
  * `text`: the comment typed. `selected`: its lines, as picked on `revision`, which held `quote`.
- * `raw`: whether the part shows its source lines.
- * @typedef {{ text: string, selected: { from: number, to: number } | null, quote: string | null, revision: number | null, raw: boolean }} PlanDraft
+ * `raw`: whether the part shows its source lines. `cancelled`: the lines a person cancelled the
+ * comment on; its text comes back once they pick those lines again, and holds no keys meanwhile.
+ * @typedef {{ text: string, selected: { from: number, to: number } | null, quote: string | null, revision: number | null, raw: boolean, cancelled?: { from: number, to: number } | null }} PlanDraft
  */
 
 /** @type {PlanDraft} */
-export const NO_DRAFT = { text: "", selected: null, quote: null, revision: null, raw: false };
+export const NO_DRAFT = { text: "", selected: null, quote: null, revision: null, raw: false, cancelled: null };
 
 export const planDrafts = store(/** @type {Map<string, PlanDraft>} */ (new Map()));
 
@@ -33,6 +34,7 @@ export function sent(key, text) {
   if (draft.raw) drafts.set(key, { ...NO_DRAFT, raw: true });
   else drafts.delete(key);
   planDrafts.set(drafts);
+  plansHeldNote.set(false);
 }
 
 /** Drops the draft of each ask that `asks`, the asks list, no longer holds open. @param {any[] | undefined} asks */
@@ -74,14 +76,29 @@ export function keysHeld(id) {
   return !at || at === document.body || Boolean(at.closest?.("[data-plan-keys]"));
 }
 
-/** Whether a comment on the plan of ask `id` holds words not yet sent, in either view. @param {string | null} id */
+/** Whether a comment on the plan of ask `id` holds words not yet sent, in either view, and not cancelled. @param {string | null} id */
 export function unsent(id) {
   if (id === null) return false;
-  for (const [key, draft] of planDrafts.get()) if (askOf(key) === String(id) && draft.text.trim()) return true;
+  for (const [key, draft] of planDrafts.get()) if (askOf(key) === String(id) && draft.text.trim() && !draft.cancelled) return true;
   return false;
 }
 
+/** Whether a held key asked the page to say why the keys wait for a comment. */
+export const plansHeldNote = store(false);
+
+/** Drops the draft of `key`, as Discard does on a part a new revision dropped. @param {string} key */
+export function discard(key) {
+  const drafts = new Map(planDrafts.get());
+  drafts.delete(key);
+  planDrafts.set(drafts);
+  plansHeldNote.set(false);
+}
+
+/** The drafts of ask `id` with words, on parts other than `paths`. @param {string} id @param {string[]} paths */
+export const draftsElsewhere = (drafts, id, paths) => [...drafts].filter(([key, draft]) => askOf(key) === String(id) && draft.text.trim() && !draft.cancelled && !paths.includes(key.slice(key.indexOf("\n") + 1)));
+
 onSignOut(() => {
   typing = null;
+  plansHeldNote.set(false);
   planDrafts.set(new Map());
 });

@@ -419,6 +419,8 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .remark .meta { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .remark.carried { color: var(--text-2); }
 .resolved { display: grid; gap: 4px; color: var(--text-2); }
+.gonedraft { display: grid; gap: 4px; justify-items: start; margin: 6px 0; }
+.gonedraft .ghost { margin-left: -12px; }
 .cform { margin: 8px 0 12px; padding: 12px; display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius-card); }
 .cform label { font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
 .cacts { display: flex; gap: 8px; justify-content: flex-end; }

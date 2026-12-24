@@ -3,7 +3,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { lineAnchor, moveSelection, partComments, pickSource, pickSpan, planBlocks, planLines, planName, rowOf, writeComment } from "../asks.js";
 import { useStore } from "../hooks/useData.js";
-import { NO_DRAFT, draftKey, heldCaret, holdKeys, keepDraft, planDrafts, releaseKeys, sent } from "../plandrafts.js";
+import { NO_DRAFT, discard, draftKey, draftsElsewhere, heldCaret, holdKeys, keepDraft, planDrafts, plansHeldNote, releaseKeys, sent } from "../plandrafts.js";
 import { post } from "../session.js";
 import { ago } from "../times.js";
 import { Icon } from "./Icon.jsx";
@@ -125,7 +125,7 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo
   const back = useRef(null);
   useEffect(() => {
     if (back.current === null) return;
-    list.current?.querySelector(`[data-pick="${back.current}"]`)?.focus();
+    list.current?.querySelector(`[data-pick="${back.current}"]`)?.focus({ preventScroll: true });
     back.current = null;
   });
   const send = async (write) => {
@@ -138,14 +138,19 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo
     if (!why && write.anchor) sent(key, write.body);
   };
   const pick = (next, view = raw) => {
-    keepDraft(key, { selected: next, quote: next && lineAnchor(part, next.from, next.to).quote, revision: ask.revision, raw: view });
+    const change = { selected: next, quote: next && lineAnchor(part, next.from, next.to).quote, revision: ask.revision, raw: view };
+    // A cancelled comment's words come back on its own lines, and give way on any others.
+    const back = kept.cancelled;
+    if (back && next) Object.assign(change, { cancelled: null, text: Math.min(next.from, next.to) === back.from && Math.max(next.from, next.to) === back.to ? draft : "" });
+    keepDraft(key, change);
     setNote(null);
   };
-  // Cancel drops the words too, so no hidden comment keeps the ask's keys.
+  // Cancel keeps the words as a draft of these lines, which holds no keys.
   const cancel = () => {
     back.current = low;
-    keepDraft(key, { text: "" });
+    keepDraft(key, { cancelled: draft.trim() ? { from: low, to: high } : null });
     pick(null);
+    plansHeldNote.set(false);
   };
   // While the field holds words, a tap keeps its lines and its box: only Cancel or sending ends it.
   const holding = Boolean(selected) && draft.trim() !== "";
@@ -172,8 +177,10 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo
     holdKeys(key, caret);
   };
   const focusNote = (node) => node && heldCaret(key) && away() && node.focus();
+  const why = useStore(plansHeldNote);
   const composer = (
     <form className="cform" onSubmit={submit}>
+      {why ? <p className="warnline" role="status">Keys wait for this comment. Send it, or cancel it to use them.</p> : null}
       <label htmlFor={`comment-${part.from}`}>{`Comment on ${range(low, high)}`}</label>
       <textarea id={`comment-${part.from}`} rows="2" value={draft} ref={field} onFocus={track} onSelect={track} onBlur={leave} onKeyDown={(event) => { if (event.key === "Escape" && !draft.trim()) { event.preventDefault(); cancel(); } }} onChange={(event) => { keepDraft(key, { text: event.target.value }); track(event); }} />
       <span className="cacts"><button type="button" className="ghost" onClick={cancel}>Cancel</button><button type="submit" className="btn primary" aria-disabled={busy || !draft.trim() ? "true" : "false"}>Comment</button></span>
@@ -197,4 +204,22 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo
       {part.truncated ? <p className="note"><Icon name="file-text" size="s15" /><span>{`Showing the first 64 KB. Read the rest at ${part.path || part.from}.`}</span></p> : null}
     </>
   );
+});
+
+/**
+ * The words of each comment on a part that this revision no longer has: they show nowhere else, and
+ * they hold the ask's keys until sent or discarded.
+ */
+export const GoneDrafts = memo(function GoneDrafts({ ask, paths }) {
+  const gone = draftsElsewhere(useStore(planDrafts), ask.id, paths);
+  return gone.map(([key, draft]) => {
+    const path = key.slice(key.indexOf("\n") + 1);
+    return (
+      <div key={key} className="gonedraft" role="status">
+        <p className="warnline">{`Revision ${ask.revision} no longer has ${path ? planName(path) : "this part"}, so your comment on it was not sent:`}</p>
+        <span className="typed"><Linked text={draft.text} /></span>
+        <button type="button" className="ghost" onClick={() => discard(key)}>Discard</button>
+      </div>
+    );
+  });
 });

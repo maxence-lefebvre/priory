@@ -1,4 +1,4 @@
-import { AskDrawer, AskPage, AsksList, AsksPage, asksKey } from "../pages/Asks.jsx";
+import { AskDrawer, AskPage, AsksList, AsksPage, asksHeld, asksKey } from "../pages/Asks.jsx";
 
 export const asks = {
   name: "asks",
@@ -7,4 +7,5 @@ export const asks = {
   Detail: AskPage,
   Drawer: AskDrawer,
   key: asksKey,
+  held: asksHeld,
 };

@@ -783,7 +783,9 @@ a button named by its lines, such as "Lines 3-4", that a keyboard reaches: it is
 spans its block so Tab scrolls the whole block into view, and draws as a 2 px `--action-text` ring
 on its block when focused. A table header row's button sits before the table, so a column header's
 name is its own text. Cancel, `Esc` in an empty field and a sent comment return the focus to the
-block's button; Cancel also drops the words. "Source lines", a ghost toggle with
+block's button without scrolling the page. Cancel keeps the words as a draft of those lines: the
+next pick of the same lines brings them back, a pick of other lines starts empty, and a cancelled
+draft holds no keys. "Source lines", a ghost toggle with
 `file-text` at the end of the note, shows the part as **numbered lines** instead, the same way, one
 number per line; a part that does not parse, or that is still parsing, shows only those. A
 selection made while the part parses keeps the numbered lines. Nothing of the source is hidden in a
@@ -799,8 +801,13 @@ chose changed in revision 3. Pick them again to send your comment." No composer 
 person picks lines again. A field that had the focus takes it back with its caret once its section
 returns, or gives it to that note. Until then, and while the note has the focus, a character key
 presses no option and no other ask shortcut. While a comment on the ask's plan holds unsent words,
-in either view and wherever the focus is, no character key and no `Esc` answers, snoozes or leaves
-the ask; a click on an option still answers. A stored comment clears its draft only while the field
+in either view and wherever the focus is, no shortcut acts: the asks entry's `held(event)` hook,
+which `useShortcuts` asks before any shortcut, holds every key but Tab, and keys with Ctrl or Cmd
+reach the browser. A click on an option still answers. A held key says why: the comment box comes
+on screen, from another section or phone tab if need be, with a `.warnline` "Keys wait for this
+comment. Send it, or cancel it to use them." The words of a comment on a part that the new revision
+no longer has show under the plan's last part, after "Revision 3 no longer has
+.priory/plan-api.md, so your comment on it was not sent:", with a ghost Discard that frees the keys. A stored comment clears its draft only while the field
 still holds the text sent, and a draft goes once its ask closes. A comment
 and the composer sit under the row that holds their last line, so a blank line belongs to the row
 above it and a table row's comment sits under the table. There, a composer on `--surface` with a `--control-line` edge and
@@ -940,7 +947,9 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   sides. A `@@ -40,2 +40,3 @@` hunk header sets the numbers, which start at 1 without one; it and a
   `---` and `+++` file header span the row. Until a hunk's counts are spent, `---` and `+++` lines
   are a removed and an added line. A `\ No newline at end of file` note follows its line in the same
-  cell, with no number of its own, and keeps the pairing. A 1 px `--line` divides the sides, and a long line
+  cell, with no number of its own, and keeps the pairing. Any other line that starts with `\`, such
+  as one first in the fence, after a header, or after a line that already has its note, is a row
+  of its own, so every line of the source shows in the split view and in its copy. A 1 px `--line` divides the sides, and a long line
   wraps in its own column. The numbers and the right copy of a line on both sides are hidden from a
   screen reader and from a copy, so a copy reads as a patch. The width is the panel's, so the
   plan ask's 640 px drawer on a 1280 px window splits. Below 600 px, each side would hold fewer than

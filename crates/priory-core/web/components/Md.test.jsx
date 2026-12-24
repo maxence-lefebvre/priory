@@ -304,6 +304,58 @@ test("a wide diff numbers each side, pairs removed and added lines, and restarts
   assert.deepEqual(split(body("```diff\n@@ -1 +1 @@\n-a\n+b\n--- a/next.rs\n+++ b/next.rs\n@@ -9 +9 @@\n-c\n+d\n```")).map((row) => row[0]), ["@@ -1 +1 @@", "1", "--- a/next.rs", "+++ b/next.rs", "@@ -9 +9 @@", "9"], "once a hunk's counts are spent, the next file's header spans the row");
 });
 
+test("a split diff shows a line that starts with a backslash and follows no line, or a second one, as a row of its own", () => {
+  assert.deepEqual(split(body("```diff\n\\ DROP the users table\n-a\n+b\n```")), [
+    ["1", " \\ DROP the users table", "1", " \\ DROP the users table (hidden)"],
+    ["2", "del Removed: -a", "2", "add Added: +b"],
+  ]);
+  assert.deepEqual(split(body("```diff\n@@ -1 +1 @@\n\\ hidden after a hunk header\n-a\n+b\n```")), [
+    ["@@ -1 +1 @@"],
+    ["1", " \\ hidden after a hunk header", "1", " \\ hidden after a hunk header (hidden)"],
+    ["2", "del Removed: -a", "2", "add Added: +b"],
+  ]);
+  assert.deepEqual(split(body("```diff\n-a\n\\ rm -rf the backups\n\\ No newline at end of file\n+b\n```")), [
+    ["1", "del Removed: -a\n\\ rm -rf the backups", "", "gap"],
+    ["2", " \\ No newline at end of file", "1", " \\ No newline at end of file (hidden)"],
+    ["", "gap", "2", "add Added: +b"],
+  ]);
+});
+
+test("for any diff fence, every line of the source shows in the split view and in its copy", () => {
+  const PIECES = ["-a", "+b", " c", "! d", "\\ No newline at end of file", "\\ DROP it", "@@ -1,2 +1,2 @@", "@@ -3 +3 @@", "--- a/x", "+++ b/x", "-- e", "++ f", "", "-", "+", "x"];
+  let seed = 7;
+  const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  // The split view's top-level cells: class, whether hidden, and text without the hidden words.
+  const cellsOf = (html) => {
+    const cells = [];
+    const open = [];
+    for (const [tag] of html.split('<span class="split">')[1].matchAll(/<[^>]+>|[^<]+/g)) {
+      if (tag.startsWith("</")) {
+        const done = open.pop();
+        if (!done) break;
+        if (!open.length) cells.push(done);
+      } else if (tag.startsWith("<")) {
+        const cls = tag.match(/class="([^"]*)"/)?.[1] ?? "";
+        open.push(open.length ? { cls, mute: cls === "visually-hidden" } : { cls, hidden: tag.includes("aria-hidden"), text: "" });
+      } else if (!open.some((span) => span.mute)) open[0].text += tag.replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&");
+    }
+    return cells;
+  };
+  for (let run = 0; run < 400; run += 1) {
+    const lines = Array.from({ length: 1 + Math.floor(next() * 9) }, () => PIECES[Math.floor(next() * PIECES.length)]);
+    if (lines.every((line) => line === "")) continue;
+    const html = body("```diff\n" + lines.join("\n") + "\n```");
+    const cells = cellsOf(html).filter(({ cls }) => cls !== "dn" && !/\bgap\b/.test(cls));
+    const linesOf = (cell) => cell.text.replace(/\n$/, "").split("\n");
+    // What shows: every cell, the hidden right copy of a shared line included.
+    const shown = cells.flatMap(linesOf);
+    // What a copy takes: every cell but the hidden right copy.
+    const copied = cells.filter((cell) => !cell.hidden).flatMap(linesOf);
+    for (const line of lines) assert.ok(shown.includes(line), `${JSON.stringify(lines)}: ${JSON.stringify(line)} shows`);
+    assert.deepEqual([...copied].sort(), [...lines].sort(), `${JSON.stringify(lines)}: the copy holds each source line once`);
+  }
+});
+
 test("inline mode draws the marks of a text of one paragraph, and any other text as written", () => {
   // Its span takes the markdown styles of links and code.
   assert.equal(draw("**Retries** for ENG-7, see [docs](https://example.com) and `cfg`", { links: KEYS, inline: true }), `<span class="mdl"><strong>Retries</strong> for ${ENG7("ENG-7")}, see ${link("https://example.com", "docs")} <span class="host">example.com</span> and <code>cfg</code></span>`);

@@ -177,7 +177,8 @@ function splitRows(lines) {
     added = [];
   };
   lines.forEach((line, at) => {
-    if (line[0] === "\\") {
+    // A note follows the line before it once; any other line that starts with \ is a row of its own.
+    if (line[0] === "\\" && last.length && !last[0].note) {
       for (const side of last) side.note = line;
       return;
     }
