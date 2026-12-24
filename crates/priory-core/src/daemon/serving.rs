@@ -74,7 +74,13 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         drain(&*bus, &consumer, &mut db, &trace, counting.get(&home))?;
         reoffer_skipped(&mut db, &trace, counting.get(&home))?;
         if let Some(poster) = &poster {
-            crate::watches::post(&mut db, poster, intake::now()?, &mut posted)?;
+            crate::watches::post(
+                &mut db,
+                poster,
+                &factory.runners.keys().cloned().collect(),
+                intake::now()?,
+                &mut posted,
+            )?;
         }
         runners::flush(&db, &*bus)?;
         crate::held::tick(&mut db, &trace, intake::now()?)?;
@@ -475,7 +481,13 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if let Some(poster) = poster.as_deref().filter(|_| !behind) {
             pass!(
                 locked,
-                crate::watches::post(&mut db, poster, intake::now()?, &mut posted)
+                crate::watches::post(
+                    &mut db,
+                    poster,
+                    &factory.runners.keys().cloned().collect(),
+                    intake::now()?,
+                    &mut posted
+                )
             );
         }
         if let Some(drained) = drained {

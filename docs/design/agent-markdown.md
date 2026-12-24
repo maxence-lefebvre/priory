@@ -206,9 +206,13 @@ so the daemon, `lineAnchor` and the quote check stay as they are.
 - **Source lines.** A toggle beside the note shows the numbered raw lines, as today, for a comment
   on one line of a long block, such as one node of a chart.
   A selection made while the plan still parses keeps the source lines, so the comment box stays.
-  A new revision that parses in the worker keeps the old blocks until its tree is ready. A comment
-  not yet sent is still lost when a new revision lands, since the ask's revision and the task's
-  plan arrive in two reads.
+  A comment not yet sent survives a new revision, by ask and part, in whichever order the ask's
+  revision and the task's plan arrive. Its selection moves to the one place its quote now sits.
+  When the quote is gone or sits in more than one place, even on its old lines, the text stays, the
+  selection clears, and one line says that its lines changed, so a comment never goes on lines the
+  person did not pick. The field takes back its focus and caret when it returns, or the note takes
+  the focus, and the keys typed meanwhile press no option. While a new revision parses in the
+  worker, the part shows its numbered lines.
   A comment quotes at most 4 KB, so a longer block takes one only through its source lines.
 - **Nothing hidden.** A person approves a plan by what it shows, so every character of its source
   shows. A link with a title or an empty label, and every image, show as their source. Any other
