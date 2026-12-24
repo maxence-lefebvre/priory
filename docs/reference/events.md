@@ -2580,9 +2580,10 @@ release moved the mark past the ones it folded. So the writes a rolled-back rele
 applied in part apply in full on the next upgrade, in their place in the log. A release before
 schema 223 refuses a `pull_request` step, as a step write or among an `opened`'s steps. A release
 with that schema has a higher fold version, so its first start rebuilds each runbook with a
-message in the inbox. Fold version 3 reads an order's one-step move and a `done`'s `undo`. An older
-release applies the order's `steps` and marks an undone step done, and the first start of a
-release with fold version 3 rebuilds each runbook the same way.
+message in the inbox. Fold version 3 reads the holder's runner. Fold version 4 reads an order's
+one-step move and a `done`'s `undo`. An older release applies the order's `steps` and marks an
+undone step done, and the first start of a release with fold version 4 rebuilds each runbook the
+same way.
 
 A stack step is never stored. Its id is its bottom entry's id, such as `e1`, so a gate or an order
 can name it. Every message carries these fields, with exactly one of `batch` and `runbook`:
@@ -2679,16 +2680,17 @@ and the last 6 hex digits of the message's id, such as `n7c20e4`.
 ### `priory.runbook.order`
 
 A person moves a step. With `step`, each machine places that one step in the order it holds when it
-folds the message, so two people who move different steps at once both keep their move. It starts
-from `steps` only when the order it holds lacks one of them, such as a stack step. Without `step`,
-the list replaces the runbook's order. A stack step the list leaves out keeps its place among the
-stack steps it names, and an operational step it leaves out goes last. A release before fold
-version 3 reads only `steps`.
+folds the message, so two people who move different steps at once both keep their move. From
+`steps` it takes only a stack step the order it holds lacks, after the step the publisher saw
+before it. An operational step it lacks was removed, so a move of it or next to it is `refused`.
+Without `step`, the list replaces the runbook's order. A stack step the list leaves out keeps its
+place among the stack steps it names, and an operational step it leaves out goes last. A release
+before fold version 4 reads only `steps`.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `steps` | array of strings | Every step's id in order, at most 500, each once, as the publisher saw it with the move made |
-| `step` | string, optional | The one step moved. It needs one of `top`, `before` or `after`, and a step it names that the runbook lacks makes it `refused` |
+| `step` | string, optional | The one step moved. It needs one of `top`, `before` or `after`. A moved step or anchor that is neither in the order held nor a stack step of `steps` makes it `refused` |
 | `top` | boolean, optional | True moves `step` first |
 | `before` | string, optional | The step that `step` moves before |
 | `after` | string, optional | The step that `step` moves after |

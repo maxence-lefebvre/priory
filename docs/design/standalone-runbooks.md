@@ -320,9 +320,9 @@ standalone runbook comes first, then editing.
 4. Built. The write endpoints of [the table above](#the-endpoints), each with its test, and
    `done`'s `undo`, in `serve/runbooks.rs`. They share `runbook/write.rs` with the CLI, whose
    refusals now say which answer they get: `404`, `422`, or `503` for a log that cannot be reached.
-   A move names its one step, as [the endpoints](#the-endpoints) say. The fold version is 3, so the
-   first start after an upgrade rebuilds each runbook, with the moves and undos an older release
-   folded as a whole order and as a done.
+   A move names its one step, as [the endpoints](#the-endpoints) say. The fold version is 4, after
+   the holder's 3, so the first start after an upgrade rebuilds each runbook, with the moves and
+   undos an older release folded as a whole order and as a done.
 5. Not built. The page's editor: New runbook and the empty page's form, Add step, the row's menu,
    the step panel and the phone's sheet, Done, notes, gates and Close.
 6. Not built. The keys and the key hint bar, as cockpit slice 8 says, with `Shift+J` and `Shift+K`.

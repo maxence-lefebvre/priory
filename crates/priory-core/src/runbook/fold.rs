@@ -445,9 +445,9 @@ fn fold(
 /// of one, that an older build refused, ignored or left out raises it, and the first start after
 /// the upgrade rebuilds each runbook with a message in the inbox.
 ///
-/// 1: standalone runbooks. 2: `pull_request` steps. 3: an order's one-step move, and `done`'s
-/// `undo`.
-const FOLD: i64 = 3;
+/// 1: standalone runbooks. 2: `pull_request` steps. 3: the holder's runner. 4: an order's one-step
+/// move, and `done`'s `undo`.
+const FOLD: i64 = 4;
 /// Each table that holds a runbook's rows, with the column that holds the runbook's key.
 const ROWS: [(&str, &str); 6] = [
     ("runbooks", "key"),
@@ -683,16 +683,19 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
             steps,
             moved: Some((step, spot)),
         } => {
-            // The order held here, with any step it lacks that the publisher saw, such as a stack
-            // step, in the publisher's order.
-            let held = order(tx, batch)?;
-            let mut order = if steps.iter().all(|id| held.contains(id)) {
-                held
-            } else {
-                let mut merged = steps.clone();
-                merged.extend(held.into_iter().filter(|id| !steps.contains(id)));
-                merged
-            };
+            // The order held here, with each stack step it lacks that the publisher saw, after the
+            // step the publisher saw before it. An operational step it lacks was removed.
+            let mut order = order(tx, batch)?;
+            for (at, id) in steps.iter().enumerate() {
+                if operational_id(id) || order.contains(id) {
+                    continue;
+                }
+                let before = steps[..at]
+                    .iter()
+                    .rev()
+                    .find_map(|seen| order.iter().position(|id| id == seen));
+                order.insert(before.map_or(0, |at| at + 1), id.clone());
+            }
             if !order.contains(step) {
                 return Ok(false);
             }

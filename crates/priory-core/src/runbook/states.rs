@@ -511,7 +511,7 @@ fn a_pull_request_step_a_release_before_223_refused_applies_on_the_next_start() 
     let mut older = runner(&folder, &log[..1]);
     fold::replay(&mut older, &folder.factory).unwrap();
     // A rollback to fold 1 refuses the step and moves the mark past it.
-    as_fold_1_folded(&mut older, &log[1..], &[true]);
+    as_folded_by(1, &mut older, &log[1..], &[true]);
 
     fold::replay(&mut older, &folder.factory).unwrap();
 
@@ -548,16 +548,19 @@ fn a_batch_s_runbook_rebuilt_after_a_rollback_keeps_its_gates_and_order_on_stack
     assert_eq!(tables(&rolled), tables(&current));
 }
 
-/// Records `log` as a release of fold version 1 leaves it after it started: each message
-/// `refused` where `refused` says so, else `noted`, the mark past them and its fold version 1. It
+/// Records `log` as a release of fold version `fold` leaves it after it started: each message
+/// `refused` where `refused` says so, else `noted`, the mark past them and its fold version. It
 /// writes no rows, since a rebuild deletes the runbook's rows first.
-fn as_fold_1_folded(db: &mut Connection, log: &[Message], refused: &[bool]) {
+fn as_folded_by(fold: i64, db: &mut Connection, log: &[Message], refused: &[bool]) {
     let tx = db.transaction().unwrap();
     for (message, refused) in log.iter().zip(refused) {
         let outcome = if *refused { "refused" } else { "noted" };
         let seq = crate::state::record(&tx, message, None, outcome, None).unwrap();
-        tx.execute("UPDATE runbook_backfill SET until = ?1, fold = 1", [seq])
-            .unwrap();
+        tx.execute(
+            "UPDATE runbook_backfill SET until = ?1, fold = ?2",
+            [seq, fold],
+        )
+        .unwrap();
     }
     tx.commit().unwrap();
 }
@@ -627,7 +630,7 @@ fn a_runbook_a_fold_1_release_folded_around_pull_request_steps_matches_after_the
         let current = runner(&folder, &log);
         let mut upgraded = crate::state::memory();
         crate::runners::name(&upgraded, Some("b"), false).unwrap();
-        as_fold_1_folded(&mut upgraded, &log, &refused);
+        as_folded_by(1, &mut upgraded, &log, &refused);
 
         fold::replay(&mut upgraded, &folder.factory).unwrap();
 
@@ -908,4 +911,92 @@ fn a_step_done_then_undone_is_to_do_again_with_no_one_who_did_it() {
         (&step["id"], &step["status"], &step["done_by"]),
         (&json!(first), &json!("to do"), &Value::Null)
     );
+}
+
+#[test]
+fn three_people_who_move_and_remove_on_one_order_all_keep_their_change() {
+    let folder = Folder::new();
+    let opened = on_runbook(
+        "priory.runbook.opened",
+        json!({ "title": "T", "steps": [step("A"), step("B"), step("C"), step("D")] }),
+    );
+    let [a, b, c, d] = [1, 2, 3, 4].map(|at| format!("{}-{at}", minted("s", opened.id)));
+    let seen = json!([a, b, c, d]);
+    // All three saw A B C D: one moves D to the top, one removes B, one moves A after C.
+    let writes = [
+        on_runbook(
+            "priory.runbook.order",
+            json!({ "steps": seen, "step": d, "top": true }),
+        ),
+        on_runbook("priory.runbook.step", json!({ "step": b, "remove": true })),
+        on_runbook(
+            "priory.runbook.order",
+            json!({ "steps": seen, "step": a, "after": c }),
+        ),
+    ];
+    let db = runner(&folder, &[&[opened][..], &writes[..]].concat());
+
+    assert_eq!(outcomes(&db), ["noted", "noted", "noted", "noted"]);
+    assert_eq!(ids(&db), [d, c, a]);
+}
+
+#[test]
+fn a_move_of_or_next_to_a_removed_step_is_refused_and_leaves_the_order() {
+    let folder = Folder::new();
+    let opened = on_runbook(
+        "priory.runbook.opened",
+        json!({ "title": "T", "steps": [step("A"), step("B"), step("C")] }),
+    );
+    let [a, b, c] = [1, 2, 3].map(|at| format!("{}-{at}", minted("s", opened.id)));
+    let seen = json!([a, b, c]);
+    let writes = [
+        on_runbook("priory.runbook.step", json!({ "step": b, "remove": true })),
+        on_runbook(
+            "priory.runbook.order",
+            json!({ "steps": seen, "step": b, "top": true }),
+        ),
+        on_runbook(
+            "priory.runbook.order",
+            json!({ "steps": seen, "step": c, "before": b }),
+        ),
+    ];
+    let db = runner(&folder, &[&[opened][..], &writes[..]].concat());
+
+    assert_eq!(outcomes(&db), ["noted", "noted", "refused", "refused"]);
+    assert_eq!(ids(&db), [a.clone(), c.clone()]);
+    assert_eq!(fold::order(&db, RUNBOOK).unwrap(), [a, c]);
+}
+
+#[test]
+fn a_runbook_a_fold_3_release_folded_with_moves_and_an_undo_matches_after_the_upgrade() {
+    let folder = Folder::new();
+    let opened = on_runbook(
+        "priory.runbook.opened",
+        json!({ "title": "T", "steps": [step("A"), step("B"), step("C")] }),
+    );
+    let [a, b, c] = [1, 2, 3].map(|at| format!("{}-{at}", minted("s", opened.id)));
+    let seen = json!([a, b, c]);
+    // Fold 3, the holder's release, applies `steps` and reads the undo as a done.
+    let log = vec![
+        opened,
+        on_runbook(
+            "priory.runbook.order",
+            json!({ "steps": seen, "step": c, "top": true }),
+        ),
+        on_runbook(
+            "priory.runbook.order",
+            json!({ "steps": seen, "step": a, "after": b }),
+        ),
+        on_runbook("priory.runbook.done", json!({ "step": b })),
+        on_runbook("priory.runbook.done", json!({ "step": b, "undo": true })),
+    ];
+    let current = runner(&folder, &log);
+    let mut upgraded = crate::state::memory();
+    crate::runners::name(&upgraded, Some("b"), false).unwrap();
+    as_folded_by(3, &mut upgraded, &log, &[false; 5]);
+
+    fold::replay(&mut upgraded, &folder.factory).unwrap();
+
+    assert_eq!(ids(&current), [c, b, a]);
+    assert_eq!(tables(&upgraded), tables(&current));
 }
