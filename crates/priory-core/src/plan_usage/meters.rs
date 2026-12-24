@@ -1,6 +1,7 @@
 //! `GET /api/usage`: each account's plan windows against the factory's usage caps, for the web
 //! view's rail meters. See `docs/reference/serve.md#usage`.
 
+use super::kept::Notes;
 use super::{Reading, Snapshot, overrides, readings, today, too_old};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -17,6 +18,7 @@ const WINDOWS: [PlanWindow; 2] = [PlanWindow::FiveHour, PlanWindow::SevenDay];
 pub struct Account {
     pub id: String,
     pub stored: Option<Result<Snapshot, String>>,
+    pub notes: Notes,
     pub snapshot: Result<Snapshot, String>,
 }
 
@@ -24,8 +26,13 @@ pub struct Account {
 /// reading in Priory's `home` and the snapshot file.
 pub fn read(home: &Path, caps: &BTreeMap<PlanWindow, UsageCap>, now: Timestamp) -> Value {
     let id = readings::account();
+    let (stored, notes) = match readings::stored(home, &id) {
+        Some((stored, notes)) => (Some(Ok(stored)), notes),
+        None => (None, Notes::new()),
+    };
     let account = Account {
-        stored: readings::stored(home, &id).map(Ok),
+        stored,
+        notes,
         snapshot: super::read(),
         id,
     };
@@ -45,10 +52,9 @@ pub fn meters(
         .filter_map(|account| {
             let sources = WINDOWS.map(|window| {
                 let stored = account.stored.as_ref();
-                (
-                    window,
-                    readings::newest(window, stored, &account.snapshot, now),
-                )
+                let notes = &account.notes;
+                let picked = readings::newest(window, stored, notes, &account.snapshot, now);
+                (window, picked.source)
             });
             let api = sources
                 .iter()
@@ -63,7 +69,7 @@ pub fn meters(
                         let ceiling = cap.map(|cap| {
                             today(window, cap, overrides, now, &TimeZone::system()).ceiling
                         });
-                        meter(window, source, cap.zip(ceiling), now)
+                        meter(window, &source, cap.zip(ceiling), now)
                     })
                     .collect()
             };
@@ -155,6 +161,7 @@ mod tests {
         Account {
             id: "a1".to_owned(),
             stored,
+            notes: Notes::new(),
             snapshot: Err("missing".to_owned()),
         }
     }
@@ -252,6 +259,7 @@ mod tests {
         let mixed = Account {
             id: "a1".to_owned(),
             stored: Some(seven_day(51.0, 60, 3600)),
+            notes: Notes::new(),
             snapshot: parse(r#"{"at": 1796224222, "api": "API"}"#),
         };
         let caps = caps(r#"{"seven_day": {"ceiling": 60}}"#);
@@ -295,6 +303,7 @@ mod tests {
         let both = Account {
             id: "a1".to_owned(),
             stored: Some(seven_day(20.0, 300, 3600)),
+            notes: Notes::new(),
             snapshot: seven_day(30.0, 60, 3600),
         };
         let shown = meters(&[both], &BTreeMap::new(), &Default::default(), now());

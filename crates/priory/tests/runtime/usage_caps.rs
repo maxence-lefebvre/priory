@@ -29,7 +29,23 @@ fn capped(name: &str, cap: &str, snapshot: &str) -> Setup {
 
 /// `capped`, with each of `fake` written in the fake's folder first: a file name and its content.
 fn capped_with(name: &str, cap: &str, snapshot: &str, fake: &[(&str, String)]) -> Setup {
+    capped_kept(name, cap, snapshot, None, fake)
+}
+
+/// `capped_with`, with `kept` as the reading the daemon kept of its runs and probe, if given.
+fn capped_kept(
+    name: &str,
+    cap: &str,
+    snapshot: &str,
+    kept: Option<&str>,
+    fake: &[(&str, String)],
+) -> Setup {
     let mut setup = Setup::new(name);
+    if let Some(kept) = kept {
+        let file = setup.dir.join("home/usage/default.json");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, kept).unwrap();
+    }
     for (file, content) in fake {
         fs::write(setup.dir.join("fake").join(file), content).unwrap();
     }
@@ -380,4 +396,79 @@ fn usage_cap_keeps_waiting_when_the_probe_fails_and_probes_once_in_ten_minutes()
         waits(&setup),
         format!("waits: usage cap: no seven_day reading: {SNAPSHOT} is missing")
     );
+}
+
+/// The seven-day window of a reading taken `ago` seconds back at `used` percent, which resets at
+/// `resets`, with the kept reading's `source` when it has one.
+fn window(used: f64, ago: u64, resets: u64, source: &str) -> String {
+    format!(
+        r#"{{"at": {}, "seven_day": {{"used_percentage": {used}, "resets_at": {resets}{source}}}}}"#,
+        now() - ago
+    )
+}
+
+/// A probe's `rate_limit_info` at `utilization` of the seven-day window, which resets at `resets`.
+fn probe_reads(utilization: f64, resets: u64) -> (&'static str, String) {
+    let info = format!(
+        r#"{{"rateLimitType": "seven_day", "resetsAt": {resets}, "status": "allowed", "unifiedWindows": {{"seven_day": {{"utilization": {utilization}}}}}}}"#
+    );
+    ("rate-limit-info", info)
+}
+
+/// Runs `priory budget` with the daemon's HOME and time zone.
+fn budget(setup: &Setup) -> String {
+    let out = setup
+        .command(env!("CARGO_BIN_EXE_priory"))
+        .env("HOME", setup.dir.join("home"))
+        .arg("budget")
+        .arg(setup.dir.join("factory"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn usage_cap_probes_a_snapshot_far_below_the_kept_reading_and_takes_the_probe_s_reset() {
+    let resets = now() + 3600;
+    let setup = capped_kept(
+        "usage-reset",
+        "ceiling = 40\n",
+        &window(0.0, 0, resets, ""),
+        Some(&window(64.0, 60, resets, r#", "source": "run""#)),
+        &[probe_reads(0.0, resets)],
+    );
+    done(&setup);
+    assert_eq!(probes(&setup), 1);
+    let shown = budget(&setup);
+    assert!(
+        shown.starts_with(
+            "seven_day: 0% used of today's ceiling of 40%; new runs start; read by the probe at "
+        ),
+        "{shown}"
+    );
+    assert!(shown.contains(", from 64% to 0%"), "{shown}");
+}
+
+#[test]
+fn usage_cap_never_starts_on_a_stale_low_snapshot_and_probes_it_once() {
+    let resets = now() + 3600;
+    let setup = capped_kept(
+        "usage-stale-low",
+        "ceiling = 50\n",
+        &window(42.0, 0, resets, ""),
+        Some(&window(64.0, 60, resets, r#", "source": "run""#)),
+        &[probe_reads(0.64, resets)],
+    );
+    let held = "waits: usage cap: seven_day at 64% of its ceiling of 50%";
+    assert_eq!(waits(&setup), held);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while probes(&setup) == 0 {
+        assert!(Instant::now() < deadline, "no probe ran");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_secs(5));
+    assert_eq!(probes(&setup), 1);
+    assert_eq!(waits(&setup), held);
+    assert!(!budget(&setup).contains("waits for a probe"));
 }

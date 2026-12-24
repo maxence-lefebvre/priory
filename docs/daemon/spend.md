@@ -121,21 +121,48 @@ Each time it checks, the daemon takes, for each window, the newest reading of th
 The daemon keeps the latest reading of its runs and of the probe in `usage/<account>.json` in
 [Priory home](home.md), in the snapshot file's format. It drops a reading older than the one it
 keeps, and refuses one dated more than 2 minutes past its clock, which would hide every later
-reading until the clock caught up. It also refuses a reading that puts a window lower than the kept
-reading of the same window, the one with the same `resets_at`, so a run cannot lower a window's
-reading. A reading with a later `resets_at` is of a new window, and the daemon keeps it, so a run
-that sends a later `resets_at` still can. When it picks the newest source, it skips a snapshot file
-dated more than 2 minutes past its clock in the same way. The daemon names the account, never the
+reading until the clock caught up. When it picks the newest source, it skips a snapshot file dated
+more than 2 minutes past its clock in the same way. [When readings
+disagree](#when-readings-disagree) says which reading of one window counts. The daemon names the account, never the
 run, so the status line command never reads Claude's config. `<account>` is
 `oauthAccount.accountUuid` of `$CLAUDE_CONFIG_DIR/.claude.json`, else of `~/.claude.json`, or
 `default` when it names none. A run uses the daemon's account, so the daemon reads only that
 account's file: after a login to another account, the old account's readings no longer count. The
 snapshot file names no account, so it counts for whichever account is logged in.
 
+### When readings disagree
+
+Two readings of one window with the same `resets_at` are of the same window. Usage only grows
+until the reset, so the higher of the kept reading and the snapshot file's counts. The kept
+reading counts the time of the newer of the two, since the file's number confirms it.
+
+Only the probe can lower a window: it asks Claude itself, and no run can write its result. A run
+reading lower than the kept one is refused, and a lower snapshot never counts. Claude Code's status
+line input dates nothing in `rate_limits`, and an idle session redraws its last turn's numbers with
+a new `at`. Nothing tells an old number from a new one, so the probe decides:
+
+- A reading from a run or the snapshot 10 points or more below the kept one waits for a probe.
+- A probe 10 points or more below the kept reading records a reset, with its time, the kept number
+  and its own.
+- After a reset, a reading 10 points or more above the probe's and no higher than before the reset
+  waits for a probe too: it looks like an old session. It counts until the probe answers, so a
+  stale number never starts runs past a ceiling.
+- A probe refutes each waiting number 10 points or more from its own. A refuted number never
+  counts again in that window and never asks again.
+
+A reading with a different or missing `resets_at` is of a new window, and the newer reading
+counts. `<account>.json` keeps each window's source, its reset, and the numbers refuted or waiting,
+until the window resets.
+
+On the day of a reset, from 64% to 0% with a snapshot that shows 0, 60, 42 and 0 in 4 minutes, the
+daemon probes twice: once for the 0, then once for the 60 and the 42, 10 minutes later. A day with
+no reset and no number 10 points from the kept one adds no probe. Each other number adds at most
+one, and the limit of one probe each 10 minutes caps them all.
+
 ### The probe
 
-While a usage cap holds new runs for want of a fresh reading, a task is queued or ready, and the
-factory has a Claude agent, the daemon runs `claude -p --output-format stream-json --verbose
+While a usage cap holds new runs for want of a fresh reading, or while it holds and a reading
+waits for a probe, a task is queued or ready, and the factory has a Claude agent, the daemon runs `claude -p --output-format stream-json --verbose
 --model haiku --no-session-persistence --strict-mcp-config --setting-sources project hi` in
 `usage/` of Priory home. It keeps the `unifiedWindows` of each `rate_limit_event` line in the
 stream, whose `utilization` is a fraction of the window, as a reading of the daemon's account.
@@ -180,8 +207,8 @@ Friday's 80%.
 `priory budget set PERCENT` sets today's ceiling until the next budget day starts. It writes
 `usage/set.ceilings.json` in [Priory home](home.md), which every admission pass reads, so the
 daemon needs no restart and held tasks start once the new ceiling is above the reading. At the next
-budget day, the table applies again. `priory budget` shows each cap's ceiling today, its reading
-and whether it holds new runs.
+budget day, the table applies again. `priory budget` shows each cap's ceiling today, its reading,
+which source took it and when, a reset the probe saw, and whether it holds new runs.
 
 Nothing lifts a usage cap's hold but a higher ceiling, a lower reading, the end of its `when` or,
 with `stale = "start"`, the loss of a fresh reading. The hold and a person's

@@ -110,8 +110,34 @@ fn line(status: &Status, applies: bool, shown: &dyn Fn(Timestamp) -> String) -> 
         Verdict::Open if !applies => "holds nothing outside its when",
         Verdict::Open => "new runs start",
     };
-    format!(
+    let mut line = format!(
         "{window}: {used} of today's ceiling of {}%{set}; {state}",
         status.today.ceiling
-    )
+    );
+    let Some(seen) = &status.shown else {
+        return line;
+    };
+    let by = seen
+        .origin
+        .map(|origin| format!(" by {}", origin.shown()))
+        .unwrap_or_default();
+    line += &format!("; read{by} at {}", shown(seen.taken));
+    if let Some(reset) = seen.reset
+        && let Ok(at) = Timestamp::from_second(reset.at)
+    {
+        line += &format!(
+            "; a reset was seen at {}, from {}% to {}%",
+            shown(at),
+            reset.from,
+            reset.to
+        );
+    }
+    for pending in &seen.pending {
+        line += &format!(
+            "; {}% from {} waits for a probe",
+            pending.used,
+            pending.from.shown()
+        );
+    }
+    line
 }

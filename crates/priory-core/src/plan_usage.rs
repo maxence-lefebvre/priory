@@ -1,6 +1,7 @@
 //! Usage caps: new runs wait while the Claude plan's usage reading is at a cap's ceiling, or
 //! stale. See `docs/daemon/spend.md#usage-caps`.
 
+pub mod kept;
 pub mod meters;
 pub mod overrides;
 pub(crate) mod probe;
@@ -209,6 +210,8 @@ pub struct Status {
     /// The fresh reading and its time, or why there is none.
     pub reading: Result<(Timestamp, Reading), String>,
     pub verdict: Verdict,
+    /// Where the reading came from, a reset the probe saw, and the numbers that wait for a probe.
+    pub shown: Option<readings::Shown>,
 }
 
 impl Status {
@@ -221,8 +224,13 @@ impl Status {
             (Verdict::Open, Err(why)) => Some(format!("{why}; new runs start")),
             (Verdict::Open, Ok(_)) => None,
         };
+        let shown = self.shown.as_ref();
         serde_json::json!({
             "window": self.window.name(),
+            "source": shown.and_then(|shown| shown.origin).map(kept::Origin::name),
+            "taken": shown.map(|shown| shown.taken.to_string()),
+            "reset": shown.and_then(|shown| shown.reset),
+            "pending": shown.map(|shown| shown.pending.clone()).unwrap_or_default(),
             "ceiling": self.today.ceiling,
             "set_until": self.today.set_until.map(|until| until.to_string()),
             "next_day": self.today.next_day.to_string(),
@@ -252,6 +260,7 @@ pub fn status(
         today,
         reading,
         verdict,
+        shown: None,
     }
 }
 
@@ -409,7 +418,10 @@ pub fn statuses(
         return Vec::new();
     }
     let snapshot = read();
-    let stored = readings::stored(home, &readings::account()).map(Ok);
+    let (stored, notes) = match readings::stored(home, &readings::account()) {
+        Some((stored, notes)) => (Some(Ok(stored)), notes),
+        None => (None, kept::Notes::new()),
+    };
     let overrides = overrides::read(home);
     caps.iter()
         .map(|(window, cap)| {
@@ -417,26 +429,41 @@ pub fn statuses(
                 .source
                 .as_ref()
                 .map(|source| read_source(source, *window));
-            let source = pick(*window, stored.as_ref(), own.as_ref(), &snapshot, now);
+            let picked = pick(
+                *window,
+                stored.as_ref(),
+                &notes,
+                own.as_ref(),
+                &snapshot,
+                now,
+            );
             let today = today(*window, cap, &overrides, now, zone);
-            status(*window, cap, today, source, now, zone)
+            let status = status(*window, cap, today, &picked.source, now, zone);
+            Status {
+                shown: picked.shown,
+                ..status
+            }
         })
         .collect()
 }
 
 /// The newer of `stored` and the cap's file: its `own` source, else `snapshot`. When neither has
 /// a reading of `window`, a cap's `own` source gives its own error.
-fn pick<'s>(
+fn pick(
     window: PlanWindow,
-    stored: Option<&'s Result<Snapshot, String>>,
-    own: Option<&'s Result<Snapshot, String>>,
-    snapshot: &'s Result<Snapshot, String>,
+    stored: Option<&Result<Snapshot, String>>,
+    notes: &kept::Notes,
+    own: Option<&Result<Snapshot, String>>,
+    snapshot: &Result<Snapshot, String>,
     now: Timestamp,
-) -> &'s Result<Snapshot, String> {
-    let newest = readings::newest(window, stored, own.unwrap_or(snapshot), now);
-    match (newest, own) {
+) -> readings::Picked {
+    let newest = readings::newest(window, stored, notes, own.unwrap_or(snapshot), now);
+    match (&newest.source, own) {
         (Ok(Snapshot::Plan { windows, .. }), _) if windows.contains_key(&window) => newest,
-        (_, Some(own)) => own,
+        (_, Some(own)) => readings::Picked {
+            source: own.clone(),
+            shown: None,
+        },
         _ => newest,
     }
 }
@@ -751,10 +778,18 @@ mod tests {
         let own: Result<Snapshot, String> =
             Err("/u.json: .week.pct is not a percent: \"x\"".into());
         let none = Err("~/snapshot is missing".to_owned());
-        let picked = pick(PlanWindow::SevenDay, Some(&api), Some(&own), &none, now());
-        assert_eq!(picked, &own);
+        let notes = kept::Notes::new();
+        let picked = pick(
+            PlanWindow::SevenDay,
+            Some(&api),
+            &notes,
+            Some(&own),
+            &none,
+            now(),
+        );
+        assert_eq!(picked.source, own);
         assert_eq!(
-            reason(of(&cap(r#"{"ceiling": 40}"#), picked)),
+            reason(of(&cap(r#"{"ceiling": 40}"#), &picked.source)),
             "usage cap: no seven_day reading: /u.json: .week.pct is not a percent: \"x\""
         );
         let reading = snapshot(12.0, 60, 3600);
@@ -762,15 +797,17 @@ mod tests {
             pick(
                 PlanWindow::SevenDay,
                 Some(&api),
+                &notes,
                 Some(&reading),
                 &none,
                 now()
-            ),
-            &reading
+            )
+            .source,
+            reading
         );
         assert_eq!(
-            pick(PlanWindow::SevenDay, Some(&api), None, &none, now()),
-            &api
+            pick(PlanWindow::SevenDay, Some(&api), &notes, None, &none, now()).source,
+            api
         );
     }
 

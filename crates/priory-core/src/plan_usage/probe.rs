@@ -1,9 +1,12 @@
-//! The probe: while a usage cap holds new runs for want of a fresh reading and a task waits to
-//! start, a one-word `claude -p` call reads the plan's rate limits from its stream. See
+//! The probe: while a usage cap holds new runs for want of a fresh reading, or while it holds and a
+//! reading waits for a probe, and a task waits to start, a one-word `claude -p` call reads the
+//! plan's rate limits from its stream. See
 //! `docs/daemon/spend.md#the-probe`.
 
+use super::kept::Origin;
 use super::{Verdict, readings};
 use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use priory_factory::factory::{Factory, Harness};
 use priory_runtime::runtime;
 use priory_runtime::script::Script;
@@ -31,8 +34,9 @@ static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 /// When each account was last probed.
 static LAST: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
 
-/// Keeps the reading of a probe that ended, or starts one when a cap holds on a stale reading, a
-/// task waits, and this machine's account was not probed in the last 10 minutes.
+/// Keeps the reading of a probe that ended, or starts one when a cap holds on a stale reading or
+/// holds while a reading waits for a probe, a task waits, and this machine's account was not
+/// probed in the last 10 minutes.
 pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite::Result<()> {
     let mut running = RUNNING
         .lock()
@@ -46,7 +50,7 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
         let _ = std::fs::remove_file(&probe.stream);
         let now = Timestamp::now();
         let kept = match readings::probe_stream(&stream, now) {
-            Some(snapshot) => readings::keep(home, &probe.account, &snapshot, now),
+            Some(snapshot) => readings::keep(home, &probe.account, &snapshot, Origin::Probe, now),
             None => Err(format!("it gave no rate_limit_event ({status}): {log}")),
         };
         if let Err(error) = kept {
@@ -60,12 +64,31 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
             Harness::ClaudeCode | Harness::ClaudeCloud
         )
     });
-    let stale = || {
-        super::verdicts(factory)
-            .iter()
-            .any(|(_, verdict)| matches!(verdict, Verdict::Holds { stale: true, .. }))
-    };
-    if !claude || !stale() {
+    if !claude {
+        return Ok(());
+    }
+    let account = readings::account();
+    let statuses = super::statuses(
+        &super::caps(factory),
+        home,
+        Timestamp::now(),
+        &TimeZone::system(),
+    );
+    let mut stale = false;
+    let mut doubted = false;
+    for status in &statuses {
+        let pending = status
+            .shown
+            .as_ref()
+            .map(|shown| shown.pending.as_slice())
+            .unwrap_or_default();
+        readings::ask(home, &account, status.window, pending);
+        if let Verdict::Holds { stale: held, .. } = status.verdict {
+            stale |= held;
+            doubted |= !pending.is_empty();
+        }
+    }
+    if !stale && !doubted {
         return Ok(());
     }
     let waiting: bool = db.query_row(
@@ -76,7 +99,6 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
     if !waiting {
         return Ok(());
     }
-    let account = readings::account();
     let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if last.get(&account).is_some_and(|at| at.elapsed() < EVERY) {
         return Ok(());

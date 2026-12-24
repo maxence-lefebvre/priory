@@ -107,9 +107,11 @@ fn budget_reached_holds_new_starts() {
 
     let (ok, shown) = budget(&setup, &[]);
     assert!(ok, "{shown}");
-    assert_eq!(
-        shown,
-        "seven_day: 41% used of today's ceiling of 40%; new runs wait\n"
+    assert!(
+        shown.starts_with(
+            "seven_day: 41% used of today's ceiling of 40%; new runs wait; read by the snapshot at "
+        ),
+        "{shown}"
     );
     let (ok, json) = budget(&setup, &["--json"]);
     assert!(ok, "{json}");
