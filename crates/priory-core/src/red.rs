@@ -513,7 +513,8 @@ mod tests {
             })
             .unwrap();
         assert!(
-            woke.starts_with("Red CI: checks at bbb of github:o/n#7 are red."),
+            crate::state::unmarked(&woke)
+                .starts_with("Red CI: checks at bbb of github:o/n#7 are red."),
             "{woke}"
         );
     }

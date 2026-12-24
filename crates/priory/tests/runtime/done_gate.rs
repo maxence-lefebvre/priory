@@ -209,7 +209,7 @@ fn a_close_without_a_merge_with_a_check_still_running_wakes_the_agent() {
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with(
+        unmarked(&typed[2]).starts_with(
             "wait 2 fired: github:owner/repo#7 closed without a merge\ngithub.pull_request.closed owner/repo#7 {"
         ),
         "{typed:?}"
@@ -296,7 +296,7 @@ fn a_thread_comment_from_someone_else_wakes_the_agent_asleep_on_the_done_gate() 
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
-    let lines: Vec<_> = typed[2].lines().collect();
+    let lines: Vec<_> = unmarked(&typed[2]).lines().collect();
     assert_eq!(
         lines[0],
         "wait 2 fired: ana commented on src/lib.rs:12 of github:owner/repo#7: Rename this. https://github.com/owner/repo/pull/7#discussion_r802",
@@ -324,7 +324,7 @@ fn a_comment_written_before_the_done_gate_wakes_nothing_and_a_later_one_wakes_th
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with("wait 2 fired: sam commented"),
+        unmarked(&typed[2]).starts_with("wait 2 fired: sam commented"),
         "{typed:?}"
     );
 }
@@ -348,7 +348,7 @@ fn a_comment_on_a_pull_request_reopened_after_its_close_reopens_the_done_task() 
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     assert!(
-        setup.typed()[2].starts_with(
+        unmarked(&setup.typed()[2]).starts_with(
             "Feedback reopened this done task as generation 2: ana commented on github:owner/repo#7"
         ),
         "{:?}",
@@ -369,7 +369,7 @@ fn a_done_task_whose_open_pull_request_gets_a_comment_reopens_and_resumes_its_se
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with(
+        unmarked(&typed[2]).starts_with(
             "Feedback reopened this done task as generation 2: ana commented on github:owner/repo#7: One more thing. u\ngithub.pull_request.comment owner/repo#7 {"
         ),
         "{typed:?}"

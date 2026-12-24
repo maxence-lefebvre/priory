@@ -23,7 +23,7 @@ fn a_done_linear_task_hears_a_comment_on_the_pull_request_it_opened_and_reopens(
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let typed = setup.typed();
     assert!(
-        typed[1].starts_with(
+        unmarked(&typed[1]).starts_with(
             "Feedback reopened this done task as generation 2: ana commented on github:owner/repo#7: One more thing."
         ),
         "{typed:?}"

@@ -61,7 +61,7 @@ fn a_kept_step_that_sleeps_keeps_its_agent_and_a_wake_types_into_the_same_proces
     assert_eq!(runs.len(), 2);
     assert_eq!(runs[1][3..5], runs[0][3..5]);
     assert_eq!(fs::read_to_string(setup.dir.join("fake/pid")).unwrap(), pid);
-    assert!(setup.typed()[1].starts_with("github.check_run.completed owner/repo#7 {"));
+    assert!(unmarked(&setup.typed()[1]).starts_with("github.check_run.completed owner/repo#7 {"));
 }
 
 #[test]

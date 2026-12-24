@@ -74,7 +74,8 @@ pub(crate) fn gate_feedback(
         let line = crate::state::line(&message.kind, message.subject.as_deref(), &data);
         text = format!("{text}\n{line}");
     }
-    fire(tx, gate, task, &text, seq)?;
+    let from = crate::state::outside(&message.kind, &message.data.to_string());
+    fire(tx, gate, task, &crate::state::marked(&text, from), seq)?;
     Ok(true)
 }
 

@@ -509,7 +509,7 @@ fn a_duplicate_that_fires_the_checks_gate_tells_the_other_running_task_once() {
 
     setup.until("outbox", |rows| {
         rows.iter()
-            .any(|row| row[4].starts_with("wait 2 fired: Ana moved ENG-7 to Duplicate"))
+            .any(|row| unmarked(&row[4]).starts_with("wait 2 fired: Ana moved ENG-7 to Duplicate"))
     });
     let told = "Task 1 (linear:ENG-7) works on ENG-7, now a duplicate of ENG-9, your issue.";
     let printed = setup.hook_until(&other, "ls", told);
