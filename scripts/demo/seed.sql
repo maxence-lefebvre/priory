@@ -225,14 +225,20 @@ One query loads 24 results after the cursor.
 :::
 
 ```diff
+@@ -12,4 +12,4 @@ fn search
  GET /search?q=lamp
 - ?page=3
 + ?cursor=b3JkZXItMTI0&limit=24
-! templates/search.html: Next and Previous links
+! templates/search.html: Next and Previous links, each with the cursor of the first or the last result
+ Accept: text/html
 ```
 
 :::callout{kind=risk}
 The rank changes when the index rebuilds, so a cursor can skip a result during a rebuild.
+:::
+
+:::callout{kind=note}
+An old `?page=` link lands on the first page, so a bookmark still opens.
 :::
 ','truncated',json('false'))),'[null,null]');
 -- ask 2 snoozed until tomorrow 09:00

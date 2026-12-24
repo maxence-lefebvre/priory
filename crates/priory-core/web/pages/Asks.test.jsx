@@ -154,7 +154,7 @@ test("an open plan ask draws its plan as rendered blocks with their comments, an
   const comment = { id: 1, revision: 2, file: path, first: 2, last: 2, quote: "- a table", body: "Why a <b>table</b>?", at: "2026-11-25T10:00:00Z" };
   const plan_file = { ask: 3, revision: 2, step: "plan", run: 8, files: [{ path, text: "# Plan\n- a table", truncated: false }], comments: [comment] };
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
-  assert.match(html, /<ol class="pblocks" aria-label="Blocks of .priory\/plan.md"><li class=""><button type="button" class="pick" aria-pressed="false" aria-label="Line 1"><\/button><div class="md"><h3>Plan<\/h3><\/div><\/li>/);
+  assert.match(html, /<ol class="pblocks" aria-label="Blocks of .priory\/plan.md"><li class=""><button type="button" class="bpick" aria-pressed="false" aria-label="Line 1"><\/button><div class="md"><h3>Plan<\/h3><\/div><\/li>/);
   assert.match(html, /aria-label="Line 2"><\/button><div class="md"><ul><li>a table<\/li><\/ul><\/div><div class="remark">.*<span class="typed">Why a &lt;b&gt;table&lt;\/b&gt;\?<\/span><\/div><\/li><\/ol>/, "a comment sits under its block, escaped");
   assert.match(html, /<button type="button" class="ghost" aria-pressed="false"><svg[^>]*>.*?<\/svg>Source lines<\/button>/);
   assert.match(html, /<span>1 comment goes with your answer, whichever option you pick.<\/span>/);
@@ -181,8 +181,8 @@ test("each block, item and table row of a plan has a number named by its lines, 
   const comments = [on(1, 2, 4, 4), on(2, 2, 9, 10), { ...on(3, 1, 5, 5), first: 4, last: 4 }];
   const plan_file = { ask: 3, revision: 2, step: "plan", run: 8, files: [{ path, text, truncated: false }], comments };
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
-  assert.deepEqual([...html.matchAll(/class="pick"[^>]*aria-label="([^"]+)"/g)].map(([, label]) => label), ["Line 1", "Lines 3-4", "Line 5", "Line 7", "Line 9", "Line 11"]);
-  assert.match(html, /<tr data-line="9"><td><button type="button" class="pick" aria-pressed="false" aria-label="Line 9"><\/button>a.rs<\/td>/);
+  assert.deepEqual([...html.matchAll(/class="bpick"[^>]*aria-label="([^"]+)"/g)].map(([, label]) => label), ["Line 1", "Lines 3-4", "Line 5", "Line 7", "Line 9", "Line 11"]);
+  assert.match(html, /<tr data-line="9"><td><button type="button" class="bpick" aria-pressed="false" aria-label="Line 9"><\/button>a.rs<\/td>/);
   assert.doesNotMatch(html.slice(html.indexOf('<ol class="pblocks"')), /class="ln"|class="rn"/, "no line number beside the rendered plan");
   const blocks = html.slice(html.indexOf('<ol class="pblocks"')).split(/<li class="">(?=<(?:button|div) )/).slice(1);
   const held = blocks.map((block) => [...block.matchAll(/<span class="typed">(c\d)<\/span>/g)].map(([, body]) => body));

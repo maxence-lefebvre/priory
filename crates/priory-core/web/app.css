@@ -312,7 +312,7 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .jbody.jmd { font: 400 var(--type-small) var(--font-ui); color: var(--text); }
 .thread .bubble .md { font: 400 var(--type-body) var(--font-ui); color: var(--text); }
 .md li > :is(ul, ol) { margin-top: 4px; }
-.md blockquote { padding-left: 12px; border-left: 3px solid var(--line); color: var(--text-2); display: grid; gap: 10px; }
+.md blockquote { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); color: var(--text-2); display: grid; gap: 10px; }
 .md hr { border: 0; border-top: 1px solid var(--line); }
 .md del { color: var(--text-2); }
 .md .tablebox { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-md); max-width: 100%; }
@@ -349,10 +349,12 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 @container (min-width: 600px) {
   .md pre.diff { padding-inline: 0; }
   .md pre.diff .unified { display: none; }
-  .md pre.diff .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .md pre.diff .split > * { display: block; margin: 0; padding: 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* Old number, old line, new number, new line: a long line wraps in its own column. */
+  .md pre.diff .split { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); }
+  .md pre.diff .split > * { display: block; margin: 0; padding: 0 12px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .md pre.diff .split > .dn { padding: 0 0 0 8px; min-width: 4ch; text-align: right; color: var(--text-3); font-variant-numeric: tabular-nums; user-select: none; }
   .md pre.diff .split > .side { border-right: 1px solid var(--line); }
-  .md pre.diff .split > .both { grid-column: 1 / -1; }
+  .md pre.diff .split > .dhead { grid-column: 1 / -1; padding-inline: 12px; color: var(--text-3); }
 }
 .fact { display: grid; grid-template-columns: 18px 1fr; gap: 8px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .fact .ico { margin-top: 2px; color: var(--text-3); }
@@ -398,8 +400,9 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .pblocks > li { display: grid; position: relative; min-width: 0; }
 /* A block is its own tap target; its button shows only as the block's focus ring. */
 .pblocks > li > .md { padding: 4px 8px; margin: 0 -8px; border-radius: var(--radius-sm); cursor: pointer; }
-.pblocks .pick { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.pblocks .pick:focus-visible + .md, .pblocks .md tr:focus-within { outline: 2px solid var(--action-text); outline-offset: -2px; }
+@media (pointer: coarse) { .pblocks > li > .md { min-height: var(--control); align-content: center; } .pblocks .md tbody td { height: var(--control); } }
+.pblocks .bpick { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.pblocks .bpick:focus-visible + .md, .pblocks .md tr:focus-within { outline: 2px solid var(--action-text); outline-offset: -2px; }
 @media (hover: hover) { .pblocks > li:hover > .md, .pblocks .md tbody tr:hover > td { background: color-mix(in srgb, var(--raised) 55%, transparent); } }
 .pblocks > li.on > .md, .pblocks .md tr.on > :is(td, th) { background: var(--raised); }
 .pblocks .md h3 { margin-top: 0; }

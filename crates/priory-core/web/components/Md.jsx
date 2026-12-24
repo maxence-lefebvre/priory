@@ -155,26 +155,36 @@ const Directive = memo(function Directive({ node, depth }) {
 });
 
 // Each marked line keeps its mark, and a hidden word says it, so the meaning never rests on colour.
-// A wide box shows the split view: a run of removed and added lines pairs up row by row, a context
-// line shows on both sides, and a changed line spans both. CSS shows one view, so the other is out of
-// the reading order.
+// A wide box shows the split view: old lines on the left and new lines on the right, each side
+// numbered. A run of removed and added lines pairs up row by row; a context line and a changed line
+// show on both sides. A hunk header restarts the numbers, and a hunk or file header spans the row.
+// CSS shows one view, so the other is out of the reading order.
+const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 function splitRows(lines) {
   const rows = [];
   let removed = [];
   let added = [];
+  let old = 1;
+  let now = 1;
   const flush = () => {
     for (let at = 0; at < Math.max(removed.length, added.length); at += 1) rows.push({ left: removed[at] ?? null, right: added[at] ?? null });
     removed = [];
     added = [];
   };
-  for (const line of lines) {
-    if (line[0] === "-") removed.push(line);
-    else if (line[0] === "+") added.push(line);
+  lines.forEach((line, at) => {
+    const hunk = line.match(HUNK);
+    const file = (line.startsWith("--- ") && lines[at + 1]?.startsWith("+++ ")) || (line.startsWith("+++ ") && lines[at - 1]?.startsWith("--- "));
+    if (hunk || file) {
+      flush();
+      rows.push({ head: line });
+      if (hunk) [old, now] = [Number(hunk[1]), Number(hunk[2])];
+    } else if (line[0] === "-") removed.push({ line, n: old++ });
+    else if (line[0] === "+") added.push({ line, n: now++ });
     else {
       flush();
-      rows.push(line[0] === "!" ? { both: line } : { left: line, right: line, same: true });
+      rows.push({ left: { line, n: old++ }, right: { line, n: now++ }, copy: true });
     }
-  }
+  });
   flush();
   return rows;
 }
@@ -184,16 +194,20 @@ const DiffLine = ({ line, className = "", end = "\n" }) => {
   return <span className={[mark?.[0], className].filter(Boolean).join(" ") || undefined}>{mark ? <span className="visually-hidden">{mark[1]}</span> : null}{line}{end}</span>;
 };
 
+const Num = ({ side }) => <span className="dn" aria-hidden="true">{side?.n ?? ""}</span>;
+
 const Diff = memo(function Diff({ text }) {
   const lines = text.split("\n");
   return (
     <>
       <span className="unified">{lines.map((line, at) => (DIFF[line[0]] ? <DiffLine key={at} line={line} end={at < lines.length - 1 ? "\n" : ""} /> : <Fragment key={at}>{line}{at < lines.length - 1 ? "\n" : ""}</Fragment>))}</span>
-      <span className="split">{splitRows(lines).map((row, at) => (row.both !== undefined
-        ? <DiffLine key={at} line={row.both} className="both" />
+      <span className="split">{splitRows(lines).map((row, at) => (row.head !== undefined
+        ? <span key={at} className="dhead">{row.head}{"\n"}</span>
         : <Fragment key={at}>
-          {row.left === null ? <span className="side gap" /> : <DiffLine line={row.left} className="side" />}
-          {row.right === null ? <span className="gap" /> : row.same ? <span className="dup" aria-hidden="true">{row.right}</span> : <DiffLine line={row.right} />}
+          <Num side={row.left} />
+          {row.left ? <DiffLine line={row.left.line} className="side" /> : <span className="side gap" />}
+          <Num side={row.right} />
+          {!row.right ? <span className="gap" /> : row.copy ? <span className={row.right.line[0] === "!" ? "chg dup" : "dup"} aria-hidden="true">{row.right.line}</span> : <DiffLine line={row.right.line} />}
         </Fragment>))}</span>
     </>
   );

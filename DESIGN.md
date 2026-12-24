@@ -775,7 +775,8 @@ heading, paragraph, fence and top-level list item is a row, and a table is one r
 each select alone. A tap or click on a block selects its source lines, except on a link, a control
 or text being selected. A first tap selects its lines, a tap outside the selection extends it to
 cover both, and a tap inside it clears it. A block shows `--raised` at 55 % under a hovering
-pointer and `--raised` when selected, with 4 px by 8 px of room around its text. Each row also holds
+pointer and `--raised` when selected, with 4 px by 8 px of room around its text. On a coarse
+pointer each block and table row is at least `--control` tall. Each row also holds
 a button named by its lines, such as "Lines 3-4", that a keyboard reaches: it is visually hidden
 and draws as a 2 px `--action-text` ring on its block when focused. "Source lines", a ghost toggle with
 `file-text` at the end of the note, shows the part as **numbered lines** instead, the same way, one
@@ -926,11 +927,15 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   mode. The mark stays, and a visually hidden "Added: ", "Removed: " or "Changed: " starts the
   line, with `user-select: none` so a copied patch still applies. Its `diff` info line shows only
   in strict text or with more words. A fence of more than 1,000 lines draws as plain code.
-- In a container 600 px or wider, a `diff` fence is **split**: removed lines on the left and added
-  lines on the right, paired row by row with an empty cell where one side runs out, a context line
-  on both sides and a `!` line across both. A 1 px `--line` divides the sides, and long lines wrap.
-  The right copy of a context line is hidden from a screen reader and from a copy, so a copy reads
-  as a patch.
+- In a container 600 px or wider, a `diff` fence is **split**: old lines on the left and new lines
+  on the right, each side with its own line numbers in `--text-3`. Removed and added lines pair row
+  by row, with an empty cell where one side runs out. A context line and a `!` line show on both
+  sides. A `@@ -40,2 +40,3 @@` hunk header sets the numbers, which start at 1 without one; it and a
+  `---` and `+++` file header span the row. A 1 px `--line` divides the sides, and a long line
+  wraps in its own column. The numbers and the right copy of a line on both sides are hidden from a
+  screen reader and from a copy, so a copy reads as a patch. The width is the panel's, so the
+  plan ask's 640 px drawer on a 1280 px window splits. Below 600 px, each side would hold fewer than
+  about 30 characters, so a narrower panel keeps the unified view.
 - A text over 1 KiB shows as plain text, with its line breaks and autolinks, while it parses off
   the page's thread. So does a text that does not parse in time, that throws or that is over 64 KiB
   ([agent-markdown.md](docs/design/agent-markdown.md#limits)).
@@ -946,7 +951,8 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   `chevron-right` that turns 90 degrees when open, the heading, and a count in `--text-3`, such
   as "4 criteria". A brief opens with Goal and Scope expanded and the rest collapsed.
 - Links show their host after the text. Images do not load; they show their alt text and host.
-- A quote has a 3 px `--line` rule on its left and its text in `--text-2`. Strikethrough is in
+- A quote sits in a 1 px `--line` box with `--radius-md` and 8 px by 12 px of padding, its text in
+  `--text-2`. No block has a rule down one side. Strikethrough is in
   `--text-2`. A rule is a 1 px `--line`.
 - A table sits in a `--line` box with `--radius-md`, in `--type-small`, and scrolls inside it,
   never the page. Headers are weight 600 in `--text-2` on `--raised`. A cell is at most 28ch wide.

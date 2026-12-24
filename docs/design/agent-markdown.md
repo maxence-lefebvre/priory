@@ -276,8 +276,9 @@ flowchart in 451 ms and a sequence in 91 ms.
 
 ## The outline
 
-In a box 600 px or wider, such as an ask on a desktop, a `diff` fence is split: removed lines on
-the left, added lines on the right, paired row by row. A person reviewing the slice asked for this
+In a box 600 px or wider, such as an ask on a desktop, a `diff` fence is split: old lines on the
+left and new lines on the right, each side numbered, with removed and added lines paired row by
+row. A hunk header sets the numbers. A narrower box keeps the unified view. A person reviewing the slice asked for this
 on a desktop. A `diff` fence colours each line by its first character: `+` added on `--tile-ok` at
 16 %, `-` removed on `--tile-danger` at 14 %, and `!` changed on `--tile-warn` at 16 %. The text stays
 `--text`. The mockups coloured it `--ok-text`, `--danger-text` and `--warn-text`, but in light mode

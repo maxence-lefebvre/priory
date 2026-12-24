@@ -235,20 +235,62 @@ test("a person approving a plan sees every word of hostile text, or a closed par
 
 test("a diff fence keeps each mark, and a hidden word says it", () => {
   const hidden = (word) => `<span class="visually-hidden">${word}: </span>`;
+  const html = body("```diff\n GET /orders\n- ?page=3\n+ ?cursor=b3J\n! limit=24\n```");
   assert.equal(
-    body("```diff\n GET /orders\n- ?page=3\n+ ?cursor=b3J\n! limit=24\n```"),
-    `<pre class="diff"><code><span class="unified"> GET /orders\n<span class="del">${hidden("Removed")}- ?page=3\n</span><span class="add">${hidden("Added")}+ ?cursor=b3J\n</span><span class="chg">${hidden("Changed")}! limit=24</span></span>` +
-      `<span class="split"><span class="side"> GET /orders\n</span><span class="dup" aria-hidden="true"> GET /orders</span>` +
-      `<span class="del side">${hidden("Removed")}- ?page=3\n</span><span class="add">${hidden("Added")}+ ?cursor=b3J\n</span>` +
-      `<span class="chg both">${hidden("Changed")}! limit=24\n</span></span></code></pre>`,
+    html.split('<span class="split">')[0],
+    `<pre class="diff"><code><span class="unified"> GET /orders\n<span class="del">${hidden("Removed")}- ?page=3\n</span><span class="add">${hidden("Added")}+ ?cursor=b3J\n</span><span class="chg">${hidden("Changed")}! limit=24</span></span>`,
+    "the narrow view is the unified diff",
   );
-  const split = body("```diff\n- one\n- two\n+ uno\n same\n+ new\n```").split('<span class="split">')[1];
-  assert.equal(
-    split.replace(/<span class="visually-hidden">[^<]*<\/span>/g, ""),
-    `<span class="del side">- one\n</span><span class="add">+ uno\n</span><span class="del side">- two\n</span><span class="gap"></span>` +
-      `<span class="side"> same\n</span><span class="dup" aria-hidden="true"> same</span><span class="side gap"></span><span class="add">+ new\n</span></span></code></pre>`,
-    "removed and added lines pair row by row, and a context line shows on both sides",
-  );
+  assert.deepEqual(split(html), [
+    ["1", "  GET /orders", "1", "  GET /orders (hidden)"],
+    ["2", "del Removed: - ?page=3", "2", "add Added: + ?cursor=b3J"],
+    ["3", "chg Changed: ! limit=24", "3", "chg ! limit=24 (hidden)"],
+  ]);
+});
+
+// The split view's rows as cells: number, old line, number, new line, each with its class.
+function split(html) {
+  const cells = [];
+  let depth = 0;
+  let cell = null;
+  for (const [tag] of html.split('<span class="split">')[1].matchAll(/<[^>]+>|[^<]+/g)) {
+    if (tag.startsWith("</")) {
+      depth -= 1;
+      if (depth === 0) cells.push(cell);
+      if (depth < 0) break;
+    } else if (tag.startsWith("<")) {
+      if (depth === 0) cell = { cls: tag.match(/class="([^"]*)"/)?.[1] ?? "", text: "", hidden: tag.includes("aria-hidden") };
+      depth += 1;
+    } else cell.text += tag;
+  }
+  const out = [];
+  for (let at = 0; at < cells.length;) {
+    if (cells[at].cls === "dhead") out.push([cells[at++].text.trimEnd()]);
+    else {
+      const show = (c) => (c.cls === "dn" ? c.text : `${c.cls.replace(/\b(side|dup)\b/g, "").trim()} ${c.text.trimEnd()}${c.hidden ? " (hidden)" : ""}`.trimEnd());
+      out.push(cells.slice(at, at + 4).map(show));
+      at += 4;
+    }
+  }
+  return out;
+}
+
+test("a wide diff numbers each side, pairs removed and added lines, and restarts at a hunk", () => {
+  assert.deepEqual(split(body("```diff\n- one\n- two\n+ uno\n same\n+ new\n```")), [
+    ["1", "del Removed: - one", "1", "add Added: + uno"],
+    ["2", "del Removed: - two", "", "gap"],
+    ["3", "  same", "2", "  same (hidden)"],
+    ["", "gap", "3", "add Added: + new"],
+  ], "removed and added lines pair row by row, and a context line shows on both sides");
+  assert.deepEqual(split(body("```diff\n--- a/list.rs\n+++ b/list.rs\n@@ -40,2 +40,3 @@ fn list\n keep\n-old\n+new\n+more\n```")), [
+    ["--- a/list.rs"],
+    ["+++ b/list.rs"],
+    ["@@ -40,2 +40,3 @@ fn list"],
+    ["40", "  keep", "40", "  keep (hidden)"],
+    ["41", "del Removed: -old", "41", "add Added: +new"],
+    ["", "gap", "42", "add Added: +more"],
+  ], "a file header and a hunk header span the row, and the hunk sets the numbers");
+  assert.deepEqual(split(body("```diff\n-- a\n+ b\n```")), [["1", "del Removed: -- a", "1", "add Added: + b"]], "a removed line that starts with -- is no file header");
 });
 
 test("inline mode draws the marks of a text of one paragraph, and any other text as written", () => {

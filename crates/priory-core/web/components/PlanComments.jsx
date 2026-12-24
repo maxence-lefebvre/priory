@@ -47,7 +47,7 @@ export const Resolved = memo(function Resolved({ comments }) {
 // A button that selects a block's lines for a comment, named by them. It shows only as the block's
 // focus ring: a pointer taps the block itself.
 const Pick = ({ first, last, on, onPick }) => (
-  <button type="button" className="pick" aria-pressed={on ? "true" : "false"} aria-label={Range(first, last)} onClick={() => onPick(first, last)} />
+  <button type="button" className="bpick" aria-pressed={on ? "true" : "false"} aria-label={Range(first, last)} onClick={() => onPick(first, last)} />
 );
 
 // A tap on a link, a control or a text being selected does what it says, and never selects the block.
