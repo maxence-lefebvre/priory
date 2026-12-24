@@ -1,6 +1,6 @@
 // Issue, Brief, Progress, Plan, Links, Steps, PR, Inbox and Trace of a task, each left out when the task lacks it.
 import { memo } from "react";
-import { lostComments, planParts } from "../asks.js";
+import { lostComments, ownAskId, planParts } from "../asks.js";
 import { progressView } from "../desk.js";
 import { STATES, role } from "../icons.js";
 import { eventWords, handled } from "../inbox.js";
@@ -84,10 +84,11 @@ const PlanMeta = memo(function PlanMeta({ part }) {
   return <span className="mono" title={part.path || ""}>{part.from}</span>;
 });
 
+// A plan is what a person approves, so it hides nothing of its source, wherever it shows.
 const PlanBody = memo(function PlanBody({ part, repo }) {
   return (
     <>
-      <Markdown text={part.text} repo={repo} />
+      <Markdown text={part.text} repo={repo} strict />
       {part.truncated ? <p className="note"><Icon name="file-text" size="s15" /><span>{`Showing the first 64 KB. Read the rest at ${part.path || part.from}.`}</span></p> : null}
     </>
   );
@@ -97,8 +98,8 @@ const Plan = memo(function Plan({ task, ask }) {
   if (task.plan_file) {
     const [first, ...others] = planParts(task.plan_file);
     // Only an open ask that approves the plan of this revision takes comments on its lines.
-    const commented = ask?.state === "open" && task.plan_file.ask === ask.id && task.plan_file.revision === ask.revision;
-    const body = (part) => (commented ? <CommentedPart part={part} plan={task.plan_file} ask={ask} /> : <PlanBody part={part} repo={task.repo} />);
+    const commented = ask?.state === "open" && task.plan_file.ask === ownAskId(ask) && task.plan_file.revision === ask.revision;
+    const body = (part) => (commented ? <CommentedPart part={part} plan={task.plan_file} ask={ask} repo={task.repo} /> : <PlanBody part={part} repo={task.repo} />);
     return (
       <Section id="plan" icon="check" title="Plan" meta={<PlanMeta part={first} />}>
         {body(first)}

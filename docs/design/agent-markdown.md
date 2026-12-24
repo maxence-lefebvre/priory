@@ -6,7 +6,7 @@ lines. This note plans one renderer for all agent text, with GFM and a few named
 charts and coloured `diff` fences as its plugins, and comments that still anchor to plan lines.
 It builds nothing.
 
-Status: partly built. Slice 1, one renderer, is built. Slices 2 to 7 are not built.
+Status: partly built. Slices 1 and 2 are built. Slices 3 to 7 are not built.
 
 ## What exists
 
@@ -20,7 +20,7 @@ Status: partly built. Slice 1, one renderer, is built. Slices 2 to 7 are not bui
 - The page's policy, `WEB_HEADERS` in `crates/priory-core/src/serve.rs`, has
   `script-src 'self'; style-src 'self'; img-src 'self' blob:` and no `'unsafe-eval'`.
 - Before slice 1, `dist/app.js` was 808,081 bytes, and `build.mjs` capped it at 790 KiB (808,960
-  bytes), so 879 bytes were left. After slice 1 it is 911,202 bytes, under a cap of 900 KiB.
+  bytes), so 879 bytes were left. After slice 1 it is 911,202 bytes, under a cap of 940 KiB.
 
 ## Where agent text shows
 
@@ -143,7 +143,8 @@ gzip. The old `markdown.js` leaves the bundle with it.
 
 - **The parser and `Md.jsx` go in `app.js`.** Agent text is on the first screen of the Desk, an
   ask and a task. Loading it later would draw raw text and then jump. Slice 1 raises `BUDGET`
-  from 790 KiB to 900 KiB, with a comment, as earlier budget raises did.
+  from 790 KiB to 940 KiB, with a comment, as earlier budget raises did: 110 KiB for the parser
+  and 40 KiB for slices 2 to 6.
 - **Mermaid loads only on a page with a chart**, as `dist/chart.js`: 765.6 KiB, 279.2 KiB gzip.
   The page imports it the first time it shows a `mermaid` fence, and shows the fence as code
   until then.
@@ -186,6 +187,20 @@ so the daemon, `lineAnchor` and the quote check stay as they are.
   between blocks, such as a blank one, belongs to the row above it.
 - **Source lines.** A toggle beside the note shows the numbered raw lines, as today, for a comment
   on one line of a long block, such as one node of a chart.
+  A selection made while the plan still parses keeps the source lines, so the comment box stays.
+  A new revision that parses in the worker keeps the old blocks until its tree is ready. A comment
+  not yet sent is still lost when a new revision lands, since the ask's revision and the task's
+  plan arrive in two reads.
+  A comment quotes at most 4 KB, so a longer block takes one only through its source lines.
+- **Nothing hidden.** A person approves a plan by what it shows, so every character of its source
+  shows. A link with a title or an empty label, and every image, show as their source. Any other
+  link shows its full address. A fence wraps its long lines. A character that shows nothing or
+  reorders text, raw or from an entity such as `&ZeroWidthSpace;`, shows as its code point, such
+  as `<U+200B>`: every format, control and default-ignorable character, and the blank Braille
+  cell U+2800. An emoji's U+FE0F and the joiners inside an emoji sequence stay, so emoji draw. A test draws every node type and fails when a word of the source is missing, so the
+  blocks of later slices (callouts, charts, outlines) keep this rule in a plan.
+- **Line ends.** The daemon numbers lines at `\n` only, so the parser reads `\r\n` as `\n` and a
+  lone `\r` as a space.
 
 The mockups show a comment on a table row selecting line 38 only.
 
@@ -259,8 +274,9 @@ Each slice ships alone, and each makes something a person sees better.
    `dangerouslySetInnerHTML` removed, and its tests ported, the directive rules included. Every
    place that rendered markdown gains tables, nested lists, emphasis, quotes and strikethrough.
    Until slices 4 and 5, a container directive, a `diff` fence and a `mermaid` fence show as code.
-2. **A rendered plan ask.** Not built. `CommentedPart` on blocks, the table row numbers, the
-   "Source lines" toggle, and their tests. About 350 lines.
+2. **A rendered plan ask.** Built. `CommentedPart` on blocks, the table row numbers, the
+   "Source lines" toggle, and their tests. A part shows its source lines while the worker parses
+   it, and when it does not parse.
 3. **Every other place.** Not built. Notes, abbot messages, report threads, plan comments, memory
    candidates and string journal bodies on `Markdown`; report rows, criteria and pick notes on
    its `inline` mode. About 250 lines.

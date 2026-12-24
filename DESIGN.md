@@ -766,13 +766,28 @@ fails. The answer bar shows the same note. When a file is cut, a `.note.warn` un
 answer bar and in the answer sheet says "The plan is cut at 64 KB. Read the rest at ... before you
 answer.".
 
-While such an ask is open and its plan is read, the Plan section draws each part as **numbered
-lines** that take comments. Each line number is a button, `--type-mono` in `--text-3`, at least
-`--control` tall on a coarse pointer. A first tap selects its line, a tap on another line extends the
-selection, and a tap on a selected line clears it. Selected numbers turn `--emph` and their lines
-`--raised`. Under the last selected line, a composer on `--surface` with a `--control-line` edge and
+While such an ask is open and its plan is read, the Plan section draws each part as **rendered
+blocks** that take comments, through [Markdown](#markdown). Each heading, paragraph, fence and
+top-level list item is a row whose first source line is its number. A table is one row, with a number
+in a first column of each of its rows. Each number is a button named by its lines, such as "Lines
+3-4", `--type-mono` in `--text-3`, at least `--control` tall on a coarse pointer. A first tap selects
+its lines, a tap outside the selection extends it to cover both, and a tap inside it clears it.
+Selected numbers turn `--emph` and their blocks `--raised`. "Source lines", a ghost toggle with
+`file-text` at the end of the note, shows the part as **numbered lines** instead, the same way, one
+number per line; a part that does not parse, or that is still parsing, shows only those. A
+selection made while the part parses keeps the numbered lines. Nothing of the source is hidden in a
+plan: a link with a title or an empty label, and every image, show as their source; any other link
+shows its full address; a fence wraps its lines; and a character that shows nothing or reorders
+text, such as a zero-width space, a variation selector, a Hangul filler, a blank Braille cell or a
+bidirectional control, shows as its code point, such as `<U+200B>`, in the blocks and in the
+numbered lines. An emoji keeps its presentation selector and the joiners between its parts. A new
+revision that parses off the page's thread keeps the old blocks until its own are ready. A new
+revision still drops a comment not yet sent: the ask's revision and the task's plan arrive in two
+reads, and the plan section closes between them. A comment
+and the composer sit under the row that holds their last line, so a blank line belongs to the row
+above it and a table row's comment sits under the table. There, a composer on `--surface` with a `--control-line` edge and
 `--radius-card` holds "Comment on lines 14-15", a 16 px text field, a ghost Cancel and a primary
-Comment. A comment sits under its line between two hairlines: its age and a ghost Delete, then its
+Comment. A comment sits between two hairlines: its age and a ghost Delete, then its
 text. A comment of an earlier revision reads "From revision 2, line 21." in `--text-2`, and one whose
 lines are gone shows under "Resolved", with its quote struck through. One whose text now repeats
 adds ", whose text now repeats", and one on a dropped file names it and shows after the last part. While comments wait, a

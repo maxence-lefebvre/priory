@@ -98,7 +98,8 @@ function next() {
  * undefined while the worker parses it. `subscribe` hears when a text is no longer undefined.
  */
 export function parse(text) {
-  const source = String(text ?? "").replace(/\r\n?/g, "\n");
+  // The daemon and asks.js number lines at "\n" only, so a lone "\r" must not start a line here.
+  const source = String(text ?? "").replace(/\r\n/g, "\n").replace(/\r/g, " ");
   if (cache.has(source)) return cache.get(source);
   if (source.length > LIMITS.chars || broken) return keep(source, null);
   if (source.length <= LIMITS.now) return keep(source, treeOf(source));
@@ -112,13 +113,16 @@ export function parse(text) {
 
 /**
  * A snapshot of `parse` for one `Markdown`: it keeps its own result while its text is the same, so
- * the shared cache can drop that text and the component still draws once.
+ * the shared cache can drop that text and the component still draws once. With `keep`, a new text
+ * that parses in the worker gives the last result until its own is ready.
  */
-export function holder() {
+export function holder(keep = false) {
   let held = { text: undefined, parsed: undefined };
+  let last;
   return (text) => {
     if (held.text !== text || held.parsed === undefined) held = { text, parsed: parse(text) };
-    return held.parsed;
+    if (held.parsed !== undefined) last = held.parsed;
+    return keep ? last : held.parsed;
   };
 }
 
@@ -130,3 +134,10 @@ export function subscribe(listener) {
 /** The source text of a node, for what this view shows as written. GFM adds some links with no position. */
 export const sourceOf = (source, node) => (node.position ? source.slice(node.position.start.offset, node.position.end.offset) : plain(node));
 export const plain = (node) => node.value ?? (node.children ?? []).map(plain).join("");
+
+// A character that shows nothing or reorders text, such as a zero-width space, a variation selector,
+// a Hangul filler, a blank Braille cell or a bidirectional override. An emoji keeps its own
+// presentation selector and the joiners between its parts.
+const HIDDEN = /(?![\n\t])(?!(?<=\p{Emoji})\uFE0F)(?!(?<=\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]?)\u200D(?=\p{Extended_Pictographic}))[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+/** `text` with each hidden character written as its code point, such as `<U+200B>`, for a plan ask. */
+export const visible = (text) => text.replace(HIDDEN, (char) => `<U+${char.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}>`);
