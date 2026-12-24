@@ -24,7 +24,7 @@ pub fn subscribe(
         Some(state @ ("failed" | "dropped")) => Some(format!(
             "task {task} is {state}: a retired task subscribes to nothing"
         )),
-        Some(_) => crate::state::taken(&tx, task, resource)?,
+        Some(_) => crate::state::taken(&tx, task, resource, false)?,
     };
     if let Some(refused) = refused {
         return Ok(Err(refused));
