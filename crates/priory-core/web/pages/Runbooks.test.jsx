@@ -120,3 +120,22 @@ test("a pull request step shows its title, its name as a link, its review and ch
   assert.match(html, /<span class="rbpill t-dim" title="not seen yet"><svg[^]*?<\/svg><span class="st">not seen yet<\/span><\/span><span class="rbtitle"><span class="tt">acme\/shop#303<\/span><span class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/shop\/pull\/303"[^>]*>shop#303<\/a> <\/span>/);
   assert.doesNotMatch(html, /class="lk"/);
 });
+
+test("a runbook an agent's task opened names the task and offers Talk: Say while it runs, Add once it ended", (t) => {
+  const opened = (talk) => ({ runbook: { key: "runbook:review", title: "Review", issue: null, task: "cli:review", by: "ana", opened: "2026-11-21T09:00:00Z", closed: null, talk }, done: 0, total: 0, updated: "2026-11-21T09:00:00Z", steps: [], notes: [] });
+  const active = draw(t, [opened({ id: 7, active: true })], "/runbooks/review");
+  assert.match(active, /Opened by ana through task <a class="mono" href="\/tasks\/7">cli:review<\/a>\.<\/p><\/div><div class="rbacts"><a class="btn secondary" href="\/tasks\/7#say">Talk<\/a><\/div>/);
+  cache.clear();
+  const ended = draw(t, [opened({ id: 7, active: false })], "/runbooks/review");
+  assert.match(ended, /cli:review<\/a>, which ended\.<\/p><\/div><div class="rbacts"><button type="button" class="btn secondary">Talk<\/button><\/div>/);
+  cache.clear();
+  const elsewhere = draw(t, [opened(null)], "/runbooks/review");
+  assert.match(elsewhere, /Opened by ana through task <span class="mono">cli:review<\/span>\.<\/p><\/div>/);
+  assert.doesNotMatch(elsewhere, /Talk/);
+});
+
+test("a runbook a person opened has no Talk", (t) => {
+  const html = draw(t, [{ runbook: { key: "runbook:backfill", title: "Backfill", issue: null, task: null, by: "bo", opened: "2026-11-21T09:00:00Z", closed: null, talk: null }, done: 0, total: 0, updated: "2026-11-21T09:00:00Z", steps: [], notes: [] }], "/runbooks/backfill");
+  assert.match(html, /Opened by bo\.<\/p><\/div><\/div>/);
+  assert.doesNotMatch(html, /Talk/);
+});

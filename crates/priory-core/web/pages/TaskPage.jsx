@@ -177,8 +177,9 @@ export const TaskPage = memo(function TaskPage({ id }) {
   const loaded = Boolean(task);
   // A link from another page may name a section, which exists once the task is read.
   const hash = /#.*/.exec(href)?.[0];
+  // `#say`, from a runbook's Talk, also puts the caret in Say.
   useEffect(() => {
-    if (loaded && hash) toHash(hash, "auto");
+    if (loaded && hash && toHash(hash, "auto") && hash === "#say") document.getElementById("say").focus({ preventScroll: true });
   }, [loaded, hash]);
   // Opening a task clears its changed mark, for this person on every device, once a read from after
   // the page opened or the tab came back lands. One try, as the Desk.

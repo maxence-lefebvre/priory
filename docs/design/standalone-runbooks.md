@@ -7,9 +7,10 @@ ties every runbook to a batch, so that list has no home. This note designs a sta
 request steps that no task owns, and editing in the web view. It reuses the `priory.runbook.*`
 messages, the Runbooks page and the cockpit note's slices wherever they fit.
 
-Status: partly built. Slices 1 to 3 are built: the `runbook:` key, the `opened` and `closed`
-messages, `priory runbook new` with a pasted list, `close`, `pull_request` steps and the holder's
-watch list ([watches.md](../intake/watches.md#what-it-watches), [events.md](../reference/events.md#runbooks),
+Status: partly built. Slices 1 to 4 and 7 are built: the `runbook:` key, the `opened` and `closed`
+messages, `priory runbook new` with a pasted list, `close`, `pull_request` steps, the holder's
+watch list, the write endpoints, and the agents' `runbook` tool with Talk ([tools.md](../reference/tools.md#runbooktitle-key-issue-repo-lines-close-reason),
+[watches.md](../intake/watches.md#what-it-watches), [events.md](../reference/events.md#runbooks),
 [serve.md](../reference/serve.md#runbooks), [cli.md](../reference/cli.md#asking-for-work)). The
 mockups are on the author's machine: the page empty, with one runbook of 19 pull requests, with a
 blocked step, and with the editor open, each at 390 and 1280 px in Graphite light and dark. A
@@ -60,7 +61,7 @@ pull requests is one message, not 20.
 | ---- | --- |
 | The web view | New runbook on the Runbooks page, or the empty page's form: a title, a box for the list, and the repository that `#12` means. A preview under the box shows each step it read. Start runbook sends `POST /api/runbooks` |
 | The CLI | `priory runbook new [DIR] --title TEXT [--key SLUG] [--issue KEY] [--repo OWNER/NAME] [LINE...]`, or the lines on stdin. It prints the key |
-| An agent | A `runbook` tool with the endpoint's fields. `by` is the task's key, and the runbook records the task so Talk can open it |
+| An agent | A `runbook` tool with the endpoint's fields. `by` is the task's person, as [Who owns it](#who-owns-it) says, and the runbook records the task's key as `task` so Talk can open it |
 | A pasted list | The same box in the view, the same stdin in the CLI, and the same `lines` field in the tool, read by one parser |
 
 The parser reads one step from each line that is not blank:
@@ -79,7 +80,8 @@ a gate where a step must wait, such as a review that waits on the backfill.
 ### Who owns it
 
 The owner is the person in the opening message's `by`: `me` from the view, `$USER` or `--by` from
-the CLI, and the task's person from an agent. The header shows "Opened by ana". Any person who can
+the CLI, and the task's person from an agent: the person whose request created the task, or the
+task's key when no person asked for it, as for a task from an issue label. The header shows "Opened by ana". Any person who can
 write to the view may edit a runbook, as with a batch's runbook today. Only Close records who ended
 it.
 
@@ -317,7 +319,7 @@ standalone runbook comes first, then editing.
    apply a message it refused before raises `FOLD` in `runbook/fold.rs`, and adds any new table of
    a runbook's rows to `ROWS`. It needs no mark of its own. Nothing prunes runbook messages from
    the inbox, so a rebuild finds them all.
-   `priory runbook new` and `close` are person verbs, so a run cannot use them, until slice 7 gives
+   `priory runbook new` and `close` are person verbs, so a run cannot use them. Slice 7 gives
    agents their own tool.
 2. Built. The `pull_request` step kind and its status from `pull_request_at`; the list parser
    behind `new`'s lines and stdin; the page shows the pull request's title, name and status. The
@@ -346,7 +348,12 @@ standalone runbook comes first, then editing.
 5. Not built. The page's editor: New runbook and the empty page's form, Add step, the row's menu,
    the step panel and the phone's sheet, Done, notes, gates and Close.
 6. Not built. The keys and the key hint bar, as cockpit slice 8 says, with `Shift+J` and `Shift+K`.
-7. Not built. The agent's `runbook` tool, and Talk to the task that opened a runbook.
+7. Built. The agent's `runbook` tool, with the body and limits of `POST /api/runbooks` through
+   one `New` type, or `key` and `close`. It is offered where `notify` is: a task run and a jam
+   agent's run. A run closes, retitles or reopens only a runbook whose `task` is its own. Talk sits
+   in the header of a runbook that a task opened: `GET /api/runbooks` gives its head `talk`, the
+   newest task here with that key, and Talk opens its page at Say while it is active, or Add about
+   the runbook once it ended. The fold needed no change: `opened` already took `task`.
 
 Then the cockpit note's slices 4 (ready steps), 6 (Run…) and 9 (Every runbook) apply to both kinds
 of runbook.

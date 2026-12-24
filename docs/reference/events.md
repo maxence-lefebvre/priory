@@ -2704,7 +2704,7 @@ before fold version 4 reads only `steps`.
 
 ### `priory.runbook.opened`
 
-A person opens a runbook that belongs to no batch, with its first steps. It carries `runbook`, never
+A person, or an agent with the [`runbook` tool](tools.md#runbooktitle-key-issue-repo-lines-close-reason), opens a runbook that belongs to no batch, with its first steps. It carries `runbook`, never
 `batch`: an `opened` with `batch` is `refused`. A first step's id is `s`, the last 6 hex digits of the
 message's id, `-` and its 1-based place, such as `s3f9a1c-2`. Without `known`, it opens a new
 runbook, and on a key that exists it is `refused`. With `known` true, on a key that is open it
@@ -2719,7 +2719,7 @@ changes the title. Both ignore `steps`, and on a key that does not exist it is `
 | `task` | string or null, optional | The key of the agent's task that opened it, at most 200 bytes |
 | `steps` | array, optional | At most 500 first steps in order, each with the `kind`, `title`, `environment`, `command` and `pull_request` of a [step](#prioryrunbookstep) add |
 | `runbook` | string | The runbook's key |
-| `by` | string | The person who opened it |
+| `by` | string | The person who opened it. From the `runbook` tool, the person whose request created the task, or the task's key |
 | `runner` | string or null | The runner that published it; null from a view-only machine or in a factory of one runner. The first `opened` of a key names the runbook's holder (see [watches.md](../intake/watches.md#what-it-watches)) |
 
 ```json

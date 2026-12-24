@@ -878,6 +878,55 @@ nothing is stored. The reply names the note's inbox seq:
 noted as inbox 41; a person gets one notification. It does not end your turn.
 ```
 
+## `runbook(title?, key?, issue?, repo?, lines?, close?, reason?)`
+
+`runbook` opens a [runbook](../design/standalone-runbooks.md) that belongs to no batch, a checklist
+on a person's Runbooks page, or closes one that its own task opened. It does not end the turn. A
+task run and a jam agent's run get it; an investigator's run, `priory mcp --outside` and the gateway
+do not.
+
+To open, it takes the body of [`POST /api/runbooks`](serve.md#writes), with the same limits:
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `title` | string | The title, at most 200 bytes |
+| `key` | string, optional | The slug, such as `invoice-review`: lowercase letters, digits and hyphens that start with a letter, at most 64 bytes. Default: a slug of the title, with `-2`, `-3` and on when it is taken |
+| `issue` | string, optional | The issue it works on, such as `github:acme/shop#90`, at most 200 bytes |
+| `repo` | string, optional | The repository, `owner/name`, that `#12` means in `lines` |
+| `lines` | array of strings, optional | The first steps, read as `priory runbook new` reads its lines: a pull request link, `owner/name#12` or `#12` makes a pull request step, `$ ` and a command makes a command step, and any other line a step with that title. At most 500 steps, each title at most 200 bytes, and no pull request twice |
+
+The runbook records the task's key as `task`, so the page offers Talk to the task. Its owner, `by`,
+is the person whose request created the task, such as `priory request`'s `$USER`, or the task's key
+when no person asked for it. A `key` this machine already knows retitles the runbook, or reopens it
+when it is closed, keeping its steps; that takes no `lines`.
+
+To close, it takes `key`, a slug or a whole `runbook:` key, `close`, which must be true, and
+`reason`, optional text of at most 4,000 bytes. A person closes any runbook from the CLI or the web
+view; the tool closes, retitles or reopens only a runbook that this task opened.
+
+The tool adds 847 bytes, about 212 tokens, to each run's tool list.
+
+The reply names the runbook:
+
+```text
+opened runbook:invoice-review: every runner applies it as it reads the log. It does not end your turn.
+runbook:invoice-review closed: every runner applies it as it reads the log. It does not end your turn.
+```
+
+The daemon refuses, and nothing is published:
+
+| Refusal | When |
+| ------- | ---- |
+| `unknown field ...`, `missing field ...` | A field outside the table, or an open without `title` |
+| `close takes true: leave it out to open a runbook` | `close` is false |
+| `title must be text of at most 200 bytes`, `issue must be ...` | A title or an issue past its limit |
+| `runbook:<slug> is no runbook key: ...` | A `key` that is no slug |
+| `The list has 501 steps, and a runbook holds at most 500.` | More than 500 steps in `lines` |
+| `Line N names owner/name#12 again, after line M.` | A pull request named twice |
+| `runbook:<slug> exists, and a reopen keeps its steps: ...` | A known `key` with `lines` |
+| `runbook:<slug> was opened by <who>, not this task: a person closes or reopens it` | A close, retitle or reopen of a runbook another task or a person opened |
+| `batch:<id> is no standalone runbook: ...` | A close of a batch's runbook, which ends with its batch |
+
 ## `queue_move(task, why, band?, top?, before?, after?)` and `ask_release(task, text)`
 
 Only the run of a [jam agent](../daemon/room.md#jams), whose task has the trigger `priory/jam`, gets

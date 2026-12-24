@@ -923,7 +923,7 @@ steps, gates, notes and order come from the [`priory.runbook.*` messages](events
 | Field | Meaning |
 | ----- | ------- |
 | `batch` | A batch's runbook only: `id`, `key`, `title`, `repo`, `lane` and `went` |
-| `runbook` | A standalone runbook only: `key`, such as `runbook:invoice-review`, `title`, `issue`, `task`, `by` (who opened it), `opened`, and `closed`, `closed_by` and `reason`, null while it is open |
+| `runbook` | A standalone runbook only: `key`, such as `runbook:invoice-review`, `title`, `issue`, `task` (the key of the agent's task that opened it, or null), `talk`, `by` (who opened it), `opened`, and `closed`, `closed_by` and `reason`, null while it is open. `talk` is `id` and `active` of this machine's newest task with key `task`, which the page's Talk opens, or null when no task opened it or this machine holds none |
 | `done` | How many steps have status `merged` or `done`. A `dropped` step does not count |
 | `total` | How many steps the runbook has, but for a pull request step whose pull request closed unmerged |
 | `updated` | For a batch, the latest `changed` time among its entry tasks, or null. For a standalone runbook, the latest time a step was written or done or a note written, else `opened` |

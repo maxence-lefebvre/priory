@@ -3,7 +3,7 @@
 //! server itself, so it needs no daemon.
 
 use super::{Empty, Remote, decode};
-use crate::runbook::write::{Fields, Move, Opening, Refused, Runbook};
+use crate::runbook::write::{Fields, Move, New, Refused, Runbook};
 use priory_runtime::http::Reply;
 use rusqlite::Connection;
 use serde::de::DeserializeOwned;
@@ -42,18 +42,6 @@ impl<'a> Act<'a> {
             _ => None,
         }
     }
-}
-
-/// `POST /api/runbooks`'s body, as `priory runbook new`'s flags and lines.
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NewBody {
-    title: String,
-    key: Option<String>,
-    issue: Option<String>,
-    repo: Option<String>,
-    #[serde(default)]
-    lines: Vec<String>,
 }
 
 /// A step's fields, as `add` and `edit` take them, and for `add` its place.
@@ -134,23 +122,8 @@ fn written(db: &Connection, remote: &Remote, act: &Act, body: &[u8]) -> Written 
     let bad = |why: &str| Reply::error(400, why);
     let runners = &remote.runners[..];
     if let Act::New = act {
-        let body: NewBody = parse(body)?;
-        let opening = Opening {
-            title: &body.title,
-            slug: body.key.as_deref(),
-            issue: body.issue.as_deref(),
-        };
-        let lines = &body.lines;
-        let steps = || crate::runbook::lines::steps(lines, body.repo.as_deref());
-        let opened = crate::runbook::write::open(
-            (&remote.log, runners),
-            db,
-            BY,
-            opening,
-            !lines.is_empty(),
-            steps,
-        );
-        return said(opened);
+        let body: New = parse(body)?;
+        return said(body.open((&remote.log, runners), db, BY, None));
     }
     let (key, step) = match act {
         Act::New => unreachable!("opened above"),

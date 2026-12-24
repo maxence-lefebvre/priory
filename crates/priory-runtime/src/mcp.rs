@@ -886,6 +886,23 @@ pub(crate) fn tools() -> Value {
             },
         },
         {
+            "name": "runbook",
+            "description": "Open a runbook, a checklist on a person's desk, with one step per line of lines; or close one your task opened, with key and close. It does not end your turn.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": text("At most 200 bytes."),
+                    "key": text("A slug, such as invoice-review. Default: one from the title."),
+                    "issue": text("The issue it works on, such as github:acme/shop#90."),
+                    "repo": text("owner/name, the repository #12 means in lines."),
+                    "lines": { "type": "array", "items": { "type": "string" }, "description": "A pull request link, owner/name#12 or #12; $ and a command; or a step's title." },
+                    "close": { "type": "boolean" },
+                    "reason": text("Why you close it."),
+                },
+                "additionalProperties": false,
+            },
+        },
+        {
             "name": "queue_move",
             "description": "Jam agent only. Move a queued task, with the rules of priory move: to another band, to a place in its band's order, or both. A move to a higher band lets the task start before the head; a move down lets the head start first. It posts a note a person sees. It does not end your turn.",
             "inputSchema": {
@@ -951,6 +968,24 @@ mod tests {
         assert!(names(tools()).contains(&"notify".to_owned()));
         assert!(!names(outside_tools()).contains(&"notify".to_owned()));
         assert!(!names(gateway_tools()).contains(&"notify".to_owned()));
+    }
+
+    #[test]
+    fn a_task_run_and_a_jam_agent_serve_runbook_and_an_investigator_the_outside_and_the_gateway_do_not()
+     {
+        for set in [Tools::Worker, Tools::Asker, Tools::Jam] {
+            assert!(set.serves("runbook"), "{set:?}");
+        }
+        assert!(!Tools::Investigator.serves("runbook"));
+        let named = |tools: Value| {
+            tools
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|tool| tool["name"] == "runbook")
+        };
+        assert!(named(tools()));
+        assert!(!named(outside_tools()) && !named(gateway_tools()));
     }
 
     #[test]

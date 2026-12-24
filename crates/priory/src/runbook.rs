@@ -134,6 +134,7 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
                     title,
                     slug: flags.get("--key").map(String::as_str),
                     issue: flags.get("--issue").map(String::as_str),
+                    task: None,
                 },
                 !given.is_empty(),
                 steps,

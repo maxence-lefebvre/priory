@@ -389,11 +389,46 @@ impl<'a> Runbook<'a> {
     }
 }
 
-/// What `priory runbook new` names of a runbook: its title, its slug, and the issue it works on.
+/// What `priory runbook new` names of a runbook: its title, its slug, the issue it works on, and
+/// the key of the agent's task that opens it.
 pub struct Opening<'a> {
     pub title: &'a str,
     pub slug: Option<&'a str>,
     pub issue: Option<&'a str>,
+    pub task: Option<&'a str>,
+}
+
+/// A new runbook, as `POST /api/runbooks` and the agents' `runbook` tool take it: the flags and
+/// lines of `priory runbook new`.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct New {
+    pub title: String,
+    pub key: Option<String>,
+    pub issue: Option<String>,
+    pub repo: Option<String>,
+    #[serde(default)]
+    pub lines: Vec<String>,
+}
+
+impl New {
+    /// Opens this runbook by `by` on `log`, for `task` when an agent's task opens it.
+    pub fn open(
+        &self,
+        log: (&EventLog, &[String]),
+        db: &Connection,
+        by: &str,
+        task: Option<&str>,
+    ) -> Done {
+        let opening = Opening {
+            title: &self.title,
+            slug: self.key.as_deref(),
+            issue: self.issue.as_deref(),
+            task,
+        };
+        let steps = || super::lines::steps(&self.lines, self.repo.as_deref());
+        open(log, db, by, opening, !self.lines.is_empty(), steps)
+    }
 }
 
 /// Opens a standalone runbook titled `title`, keyed `runbook:<slug>`, and returns its key. Without
@@ -405,7 +440,12 @@ pub fn open(
     (log, runners): (&EventLog, &[String]),
     db: &Connection,
     by: &str,
-    Opening { title, slug, issue }: Opening,
+    Opening {
+        title,
+        slug,
+        issue,
+        task,
+    }: Opening,
     lines: bool,
     steps: impl FnOnce() -> Result<Vec<Value>, String>,
 ) -> Done {
@@ -429,7 +469,7 @@ pub fn open(
     // A key this machine knows retitles or reopens; any other opens a new runbook, which the fold
     // refuses if another open took the key first.
     let known = !super::show(db, &key).map_err(unsent)?.is_null();
-    let mut data = json!({ "title": title, "issue": issue });
+    let mut data = json!({ "title": title, "issue": issue, "task": task });
     if known {
         if lines {
             return Err(invalid(format!(
