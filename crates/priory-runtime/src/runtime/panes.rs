@@ -211,7 +211,8 @@ pub fn screen(name: &str) -> Vec<String> {
 }
 
 /// The last 30 non-empty lines on `pane`, whichever pane of its session is active: none once it is
-/// gone or the daemon was told to stop, or `Unknown` when tmux gave no answer.
+/// gone or the daemon was told to stop, or `Unknown` when tmux gave no answer within the loop
+/// timeout or a capture of it got no answer a short while ago.
 pub fn agent_screen(pane: &str) -> Found<Vec<String>> {
     if stopping() {
         return Found::Live(Vec::new());
@@ -222,7 +223,7 @@ pub fn agent_screen(pane: &str) -> Found<Vec<String>> {
     if let Some(error) = left_unread(pane) {
         return Found::Unknown(error);
     }
-    match captured(pane, false) {
+    match captured_soon(pane) {
         Ok(lines) => {
             read_answered(pane);
             Found::Live(lines)
