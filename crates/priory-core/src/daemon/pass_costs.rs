@@ -128,6 +128,7 @@ fn pass_costs() {
             &mut Entering::default(),
             &mut Vec::new(),
             &mut HashMap::new(),
+            &mut std::collections::HashSet::new(),
             &mut sweep::Sweeping::default(),
             &mut runners::wants::Wanting::default(),
             &mut lines,

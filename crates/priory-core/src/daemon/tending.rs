@@ -23,6 +23,7 @@ pub(super) fn tend(
     entering: &mut Entering,
     attaching: &mut Vec<crate::attach::Attaching>,
     starting: &mut HashMap<i64, Option<slice::Cpu>>,
+    vanished: &mut std::collections::HashSet<i64>,
     sweeping: &mut sweep::Sweeping,
     wanting: &mut runners::wants::Wanting,
     lines: &mut Lines,
@@ -43,6 +44,7 @@ pub(super) fn tend(
         live.iter().any(|run| run.session == session)
     });
     starting.retain(|id, _| live.iter().any(|run| run.id == *id && !run.ready));
+    vanished.retain(|id| live.iter().any(|run| run.id == *id));
     for mut run in live {
         // Each run can cost a tmux call, so a stop does not wait for them all.
         if runtime::stopping() {
@@ -74,20 +76,25 @@ pub(super) fn tend(
         if gone {
             // Asked before the kill, which ends the server along with its last session. A run
             // that waits for its repair's sweep already exited, and its kill may have ended it.
-            let server = match sweeping.repairing(run.id) {
-                true => runtime::Found::Live(()),
-                false => runtime::server_answers(),
+            let sessions = match sweeping.repairing(run.id) {
+                true => runtime::Found::Live(vec![run.tmux.clone()]),
+                false => runtime::sessions(),
             };
-            if let runtime::Found::Unknown(_) = server {
-                continue;
-            }
+            let died = match sessions {
+                runtime::Found::Unknown(_) => continue,
+                runtime::Found::Gone => true,
+                // remain-on-exit keeps the session of an agent that quit.
+                runtime::Found::Live(names) if names.contains(&run.tmux) => false,
+                // A server that is exiting can still answer: the next tick asks again.
+                runtime::Found::Live(_) if vanished.insert(run.id) => continue,
+                runtime::Found::Live(_) => false,
+            };
             // A dead pane that remain-on-exit keeps holds the session open.
             runtime::kill(&run.tmux);
             if tools::gone(db, &run.session, trace)? {
                 continue;
             }
-            // The agent did not quit: its tmux server died under it.
-            if server == runtime::Found::Gone {
+            if died {
                 tools::lost(db, trace, &run.session, &run.tmux)?;
                 continue;
             }

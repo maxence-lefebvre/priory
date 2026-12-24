@@ -510,7 +510,10 @@ fn a_codex_run_lost_before_its_session_start_hands_its_first_prompt_to_the_next_
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
     let prompt = fs::read_to_string(setup.dir.join("fake/codex-prompt")).unwrap();
-    assert!(prompt.starts_with("Priory restarted"), "{prompt}");
+    assert!(
+        prompt.starts_with("Priory found tmux session priory-1 gone"),
+        "{prompt}"
+    );
     assert!(prompt.contains("\nImplement the issue.\n"), "{prompt}");
 }
 

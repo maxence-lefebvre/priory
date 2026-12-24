@@ -57,7 +57,8 @@ Two limits keep a server that dies again and again from restarting runs in a loo
 A server that a person kills on purpose is the same case for the daemon. Each of its tasks resumes
 once, and a second kill before the runs make progress blocks them. To stop a run on purpose, hold
 or cancel its task instead. A person who kills only a run's tmux session, while the server answers,
-ends that run `exited`. A kill of the server's last session ends the server too, so it reads as a
+ends that run `exited` one tick later: a server that is exiting can still answer for a moment, so
+the daemon asks again before it decides. A kill of the server's last session ends the server too, so it reads as a
 killed server.
 
 ## Budget

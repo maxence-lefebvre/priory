@@ -177,9 +177,10 @@ pub struct Tagged {
     pub live: bool,
 }
 
-/// Whether a tmux server answers: `Gone` when none runs, as after a kill or a crash of it.
-pub fn server_answers() -> Found<()> {
-    listing(tmux().args(["list-sessions", "-F", ""])).find(|_| Some(()))
+/// The name of every tmux session: `Gone` when no server runs, as after a kill or a crash of it.
+pub fn sessions() -> Found<Vec<String>> {
+    listing(tmux().args(["list-sessions", "-F", "#{session_name}"]))
+        .find(|names| Some(names.lines().map(str::to_owned).collect()))
 }
 
 /// Every pane Priory tagged, in one tmux call: none when no tmux server runs, as after a reboot,
