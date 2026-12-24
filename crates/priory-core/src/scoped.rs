@@ -23,7 +23,6 @@ pub(crate) fn sent(
     db: &mut Connection,
     matched: &Matched,
 ) -> rusqlite::Result<Result<String, String>> {
-    std::thread::sleep(std::time::Duration::from_millis(1500));
     let run: Option<i64> = db
         .query_row(
             "SELECT id FROM runs WHERE session = ?1 AND ended IS NULL ORDER BY id DESC LIMIT 1",
