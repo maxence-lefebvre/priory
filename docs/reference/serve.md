@@ -986,6 +986,7 @@ when the step has none, else its name, such as `acme/shop#301`. Its `status`, fi
 | `done` | A person marked it done while it is open, or before the inbox saw it |
 | `waits on step N` | A gate on it holds: step N is neither `merged` nor `done` |
 | `<name> failing`, `changes requested`, `CI running`, `ready to merge`, `ready to review` | As for a stack step |
+| `repository read failing` | The inbox has no event of it, and the newest poll of its repository failed. The step's `error` holds that poll's error, such as `gh: Not Found (HTTP 404)` |
 | `not seen yet` | The inbox has no event of it yet |
 
 The intake publishes no event when a pull request reopens or is a draft. So a reopened pull request

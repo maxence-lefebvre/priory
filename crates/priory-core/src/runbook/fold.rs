@@ -91,6 +91,8 @@ pub(super) enum Write {
         title: String,
         issue: Option<String>,
         task: Option<String>,
+        /// The runner the message came from, none from a view-only machine.
+        runner: Option<String>,
         steps: Vec<(String, Step)>,
     },
     Close {
@@ -109,7 +111,8 @@ pub(super) struct Step {
     pub pull_request: Option<String>,
 }
 
-/// Whether `resource` names a pull request: `github:`, `owner/name`, `#` and its number.
+/// Whether `resource` names a pull request: `github:`, `owner/name`, `#` and its number. Neither
+/// part may be `.` or `..`, which would leave `repos/` in the intake's GitHub paths.
 pub fn pull_request_key(resource: &str) -> bool {
     let Some((repo, number)) = resource
         .strip_prefix("github:")
@@ -119,6 +122,8 @@ pub fn pull_request_key(resource: &str) -> bool {
     };
     let name = |part: &str| {
         !part.is_empty()
+            && part != "."
+            && part != ".."
             && part.len() <= 100
             && part
                 .bytes()
@@ -347,6 +352,7 @@ pub(super) fn parse(
                 title: text("title", 200)?.ok_or("a runbook needs a title")?,
                 issue: text("issue", 200)?,
                 task: text("task", 200)?,
+                runner: data["runner"].as_str().map(str::to_owned),
                 steps: steps
                     .iter()
                     .enumerate()
@@ -449,8 +455,9 @@ fn fold(
 /// move, and `done`'s `undo`.
 const FOLD: i64 = 4;
 /// Each table that holds a runbook's rows, with the column that holds the runbook's key.
-const ROWS: [(&str, &str); 6] = [
+const ROWS: [(&str, &str); 7] = [
     ("runbooks", "key"),
+    ("runbook_holders", "key"),
     ("runbook_pull_requests", "batch"),
     ("runbook_steps", "batch"),
     ("runbook_gates", "batch"),
@@ -717,6 +724,7 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
             title,
             issue,
             task,
+            runner,
             steps,
         } => {
             let reopened = tx.execute(
@@ -731,6 +739,11 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
                 "INSERT INTO runbooks (key, title, issue, task, by, opened)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![batch, title, issue, task, said.by, time],
+            )?;
+            tx.execute(
+                "INSERT INTO runbook_holders (key, runner) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET runner = excluded.runner",
+                params![batch, runner],
             )?;
             for (id, step) in steps {
                 tx.execute(
@@ -992,6 +1005,9 @@ mod tests {
             json!("acme/shop#301"),
             json!("github:acme#3"),
             json!("github:a/b#03"),
+            json!("github:../..#9"),
+            json!("github:./b#9"),
+            json!("github:a/..#9"),
         ] {
             assert!(
                 step(json!({ "kind": "pull_request", "title": "Review", "pull_request": pull }))
