@@ -476,7 +476,8 @@ PRAGMA user_version = 225;
 
 // The copy queued of each prompt whose run's input row read empty with no submit: a dialog may have
 // taken its paste. The original stays `uncertain` and no longer blocks its task or shows on the desk.
-// Each live run's last `UserPromptSubmit`, so a prompt the agent took under other words gets no
+// The newest prompt typed into each run before its last `UserPromptSubmit`, as `attempted` keeps
+// only seconds, so a prompt the agent took under other words gets no
 // copy, and since when a dialog on its pane holds its prompts back. Side tables, so the upgrade
 // tests can run them again.
 pub(super) const SCHEMA_226: &str = concat!(
@@ -485,8 +486,8 @@ pub(super) const SCHEMA_226: &str = concat!(
   copy   INTEGER NOT NULL UNIQUE
 );
 CREATE TABLE IF NOT EXISTS run_submits (
-  run INTEGER PRIMARY KEY,
-  at  TEXT NOT NULL
+  run   INTEGER PRIMARY KEY,
+  after INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS run_dialogs (
   run   INTEGER PRIMARY KEY,

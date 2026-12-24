@@ -215,10 +215,10 @@ pub(crate) fn signal(
                 [run],
             )?;
             tx.execute(
-                &format!(
-                    "INSERT INTO run_submits (run, at) VALUES (?1, {CONFIRMED})
-                     ON CONFLICT (run) DO UPDATE SET at = excluded.at"
-                ),
+                "INSERT INTO run_submits (run, after)
+                 SELECT ?1, max(id) FROM outbox WHERE run = ?1 AND attempted IS NOT NULL
+                 HAVING max(id) IS NOT NULL
+                 ON CONFLICT (run) DO UPDATE SET after = excluded.after",
                 [run],
             )?;
             // A `/compact` fires no UserPromptSubmit, so this turn started after one still typed.
@@ -463,7 +463,7 @@ pub(crate) fn resend(db: &Connection, outbox: i64) -> rusqlite::Result<Option<i6
              WHERE id = ?1 AND state = 'attempted' AND compact = 0
                AND id NOT IN (SELECT copy FROM outbox_resent)
                AND NOT EXISTS (SELECT 1 FROM run_submits WHERE run_submits.run = outbox.run
-                 AND julianday(run_submits.at) >= julianday(outbox.attempted))
+                 AND run_submits.after >= outbox.id)
              RETURNING id",
             params![outbox, RESENT_PREFACE],
             |row| row.get::<_, i64>(0),
@@ -663,6 +663,16 @@ mod tests {
 
         assert_eq!(state(&db, 1), "uncertain");
         assert_eq!(next(&mut db), None, "it stays for a person to judge");
+    }
+
+    #[test]
+    fn the_submit_of_the_prompt_before_it_leaves_a_lost_prompt_its_copy() {
+        let mut db = pasted();
+        hook(&mut db, "UserPromptSubmit", Some("A person says: push."));
+        end_turn(&db);
+        assert_eq!(next(&mut db), Some(2), "in the same second as that submit");
+
+        assert_eq!(resend(&db, 2).unwrap(), Some(3));
     }
 
     #[test]
