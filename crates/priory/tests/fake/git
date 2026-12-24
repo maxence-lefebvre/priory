@@ -3,17 +3,19 @@
 # helper that ignores TERM and keeps stdout open, as a stuck network fetch can. FAKE_DIR/git-hostile
 # holds an `.envrc`: after a fetch into a clone, and after a `worktree add` of priory/1, the ref that
 # the daemon could read next points to a commit with it, as another task's agent can arrange.
-# FAKE_DIR/git-ls-remotes gets a line per ls-remote, which FAKE_DIR/git-unreachable makes fail.
+# FAKE_DIR/git-ls-remotes gets a line per ls-remote with the ref it asks for, which
+# FAKE_DIR/git-unreachable makes fail.
 # FAKE_DIR/git-crash holds a subcommand, with hash-object's kind, such as `hash-object -t tree` or
 # `ls-files`, that git crashes on when it checks an `.envrc`, or `fetch` for every fetch.
 # git-hold-ls makes `ls-remote` read origin, write git-ls-held, and print what it read only once
 # git-hold-ls is gone, as a slow ls-remote that began before a push does.
 # git-hang-ls makes `ls-remote` hang, after it logs to git-ls.log what may prompt. git-no-commit
-# makes a fetch of a commit by its SHA fail, as a dropped connection does. git-shas
-# gets a line per such fetch. git-hang-status makes the status that lists every untracked file wait
-# until it is gone, after it writes git-status-held, and git-hang-merge makes a
-# merge hang. git-hang-log makes the private terms' log wait in the same way, after it writes
-# git-log-held, and git-hang-config makes each read or write of remote.origin.prune hang.
+# makes a fetch of a commit by its SHA fail, as a dropped connection does, and a fetch of every
+# branch leave out the `claude/` ones, so no other fetch brings a session's push.
+# git-hang-status makes the status that lists every untracked file wait until it is gone, after
+# it writes git-status-held, and git-hang-merge makes a merge hang. git-hang-log makes the private
+# terms' log wait in the same way, after it writes git-log-held, and git-hang-config makes each
+# read or write of remote.origin.prune hang.
 # git-lost-lock holds a count: while it is above 0, a fetch of every branch takes 1 from it and
 # fails as one whose ref another fetch moved. git-lost-lock-also adds another error to that failure.
 case " $* " in
@@ -43,7 +45,9 @@ case " $* " in
       echo 'fatal: the connection dropped' >&2
       exit 128
     fi
-    if [[ "$*" =~ [0-9a-f]{40} ]]; then echo sha >> "$FAKE_DIR/git-shas"; fi
+    if [ -e "$FAKE_DIR/git-no-commit" ] && [[ "$*" = *" fetch --quiet origin" ]]; then
+      set -- "$@" '+refs/heads/*:refs/remotes/origin/*' '^refs/heads/claude/*'
+    fi
     if [[ "$*" = *" fetch --quiet origin" ]] && [ -s "$FAKE_DIR/git-lost-lock" ]; then
       left=$(cat "$FAKE_DIR/git-lost-lock")
       if [ "$left" -gt 0 ]; then
@@ -55,7 +59,7 @@ case " $* " in
     fi
     ;;
   *" ls-remote "*)
-    echo ls-remote >> "$FAKE_DIR/git-ls-remotes"
+    echo "ls-remote ${*: -1}" >> "$FAKE_DIR/git-ls-remotes"
     if [ -e "$FAKE_DIR/git-hold-ls" ]; then
       seen=$(PATH=${PATH#*:} git "$@")
       echo held >> "$FAKE_DIR/git-ls-held"

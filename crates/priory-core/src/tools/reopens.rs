@@ -131,6 +131,36 @@ pub(crate) fn reopen(tx: &Transaction, trace: &Trace, task: i64, seq: i64) -> ru
     trace::reopened(tx, trace, task, &resource, pull_request)
 }
 
+/// Moves the done `task` back as `reopen` does, for the red checks `said` names at the head of
+/// its pull request `resource`, with the red check of the inbox entry `seq` as its prompt. With
+/// no `said`, a breaker's ask took the checks: the task sleeps until its answer.
+pub(crate) fn reopen_red(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    seq: i64,
+    resource: &str,
+    said: Option<&str>,
+) -> rusqlite::Result<()> {
+    let (workflow, at, generation): (String, String, i64) = tx.query_row(
+        "SELECT workflow, step, generation FROM tasks WHERE id = ?1",
+        [task],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let generation = reenter(tx, trace, task, &workflow, &at, generation, resource)?;
+    match said {
+        Some(said) => {
+            let text = format!("Red CI reopened this done task as generation {generation}: {said}");
+            wake_on(tx, task, &text, Some(seq))?;
+        }
+        None => {
+            tx.execute("UPDATE tasks SET state = 'asleep' WHERE id = ?1", [task])?;
+        }
+    }
+    crate::state::restart(tx, task)?;
+    trace::reopened(tx, trace, task, resource, Some(resource))
+}
+
 /// Makes the done `task` its next generation at the step whose result opened `resource`, or its
 /// workflow's `reopen` step, else the step it ended at, `at`. Returns the new generation.
 pub(super) fn reenter(

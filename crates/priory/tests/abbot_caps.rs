@@ -807,15 +807,27 @@ fn an_idle_pass_takes_no_write_lock_on_an_empty_a_settled_a_held_or_a_waiting_st
     }
     held.until(3, |reason| !reason.is_empty());
     waiting.until(3, |reason| !reason.is_empty());
-    let stalled: i64 = waiting
-        .db()
-        .query_row(
-            "SELECT count(*) FROM stalls WHERE ended IS NULL",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(stalled, 1, "the head waits for room: {}", waiting.log());
+    // The pass writes each task's reason before it opens the stall, in a later statement.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let stalled: i64 = waiting
+            .db()
+            .query_row(
+                "SELECT count(*) FROM stalls WHERE ended IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        if stalled == 1 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the head waits for room, with {stalled} open stalls: {}",
+            waiting.log()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
 
     // Past the first passes, which do the work each state holds.
     std::thread::sleep(Duration::from_secs(8));

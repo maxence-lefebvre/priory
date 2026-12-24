@@ -61,7 +61,7 @@ pub(crate) fn line(kind: &str, data: &Value) -> Option<String> {
 const FIELD_LIMIT: usize = 100;
 
 /// `text` on one line, without control characters and cut to `FIELD_LIMIT`.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
     crate::judge::cut(&words.replace(char::is_control, ""), FIELD_LIMIT)
 }

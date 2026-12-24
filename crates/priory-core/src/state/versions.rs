@@ -263,7 +263,9 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 220 only adds `pull_request_links`: a release before it keeps the link on the latest pull
     // request, as before.
     Kind::Additive,
-    // 221 only adds `runbooks` and `runbook_backfill`: a release before it refuses standalone
+    // 221 only adds `red_heads`: a release before it wakes no task on red checks with no gate.
+    Kind::Additive,
+    // 222 only adds `runbooks` and `runbook_backfill`: a release before it refuses standalone
     // runbook writes, and each start after it rebuilds each runbook with a message above its mark,
     // after the first upgrade and after a rollback alike.
     Kind::Additive,
