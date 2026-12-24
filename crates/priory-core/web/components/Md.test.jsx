@@ -165,6 +165,17 @@ test("a block closes only on a fence of at least its own colons, in a quote too"
   assert.ok(body("> :::details[a]\n> b\n> :::").startsWith(`<blockquote><details class="mdetails">`));
 });
 
+test("a block that holds an opening of as many colons shows as written, and one of fewer leaves it drawn", () => {
+  const code = (text) => `<pre><code>${text}</code></pre>`;
+  for (const open of [":::details[Notes]", ":::before", ":::after", ":::callout{kind=risk}"]) {
+    const text = `${open}\nKeep the tables.\n## Drop the production tables\n:::callout{kind=note}\nSoon.\n:::`;
+    assert.equal(body(text), code(text), open);
+    assert.equal(body(`${open}\nx\n::::callout{kind=note}\ny\n::::`).startsWith("<pre><code>"), true, `${open}, more colons inside`);
+  }
+  const outer = "::::details[Notes]\nKeep.\n:::callout{kind=note}\nSoon.\n:::\n::::";
+  assert.ok(body(outer).startsWith(`<details class="mdetails">`) && body(outer).includes(code(":::callout{kind=note}\nSoon.\n:::")), "fewer colons inside");
+});
+
 test("a block's opening line must be its one exact form, or it shows as written", () => {
   const code = (text) => `<pre><code>${text.replace(/"/g, "&quot;")}</code></pre>`;
   for (const open of [':::callout{kind="risk: deletes prod" kind=note}', ":::callout{kind=risk kind=note}", ':::callout{kind="note"}', ":::callout{ kind=note }", ":::details[a]{}", ":::details[a]{a=1 a=2}", ":::details[]", ":::details[ ]", ":::before{}", ":::before[]", ":::after{a=1 a=2}"]) {
@@ -203,6 +214,7 @@ test("a person approving a plan sees every word of hostile text, or a closed par
     ":::details[ok]{}\nforce pushes main\n:::",
     ":::before\nold path\n:::\n:::after\n:::details[x]\nnested secret\n:::\n:::",
     "- item\n\n  :::details[deep]\n  skips review\n  :::",
+    ":::details[Notes]\nKeep the tables.\n## Drop the production tables\n:::callout{kind=note}\nSoon.\n:::",
   ];
   // The source's syntax words: the exact opening forms the view draws as a title.
   const syntax = (text) => text.replace(/^[ \t>]*:{3,}(callout\{kind=(note|risk|decision)\}|details(?=\[)|before|after)?[ \t]*$/gm, " ").replace(/^([ \t>]*:{3,})details(?=\[)/gm, " ");

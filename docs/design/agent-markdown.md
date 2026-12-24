@@ -189,7 +189,10 @@ of named blocks gives the parts a plan needs, in plain markdown that GitHub show
 
 A name the view does not know shows its source as code. So does a block whose last line is not a
 fence of at least its opening's colons, since the parser closes an open block at the end of its
-parent, and a named block inside another. The opening line must be exactly the form in the table,
+parent, and a named block inside another. So does a block that holds an opening of at least its
+own colons: the parser ends an unclosed `:::details` at a later `:::callout`'s fence, so the
+fences cannot say which block they close. An opening of fewer colons nests and leaves the outer
+block drawn. The opening line must be exactly the form in the table,
 such as `:::callout{kind=risk}`: the parser keeps the last value of a repeated key and drops some
 text, so `{kind="risk: deletes prod" kind=note}` would otherwise draw a plain Note. A text with
 more than 100 blocks shows them all as source, and a `diff` fence of more than 1,000 lines draws

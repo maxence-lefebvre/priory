@@ -30,6 +30,8 @@ const OPEN = {
 // The parser closes an open block at the end of its parent, so the last line must be a fence of at
 // least the opening's colons.
 const CLOSE = /^[ \t>]*(:{3,})[ \t]*$/;
+// An opening inside of at least the block's colons can take the block's fence as its own.
+const INNER = /^[ \t>]*(:{3,})[A-Za-z]/;
 
 /** Whether a container directive is a named block this view draws; any other shows its source. */
 function named(source, node) {
@@ -38,6 +40,7 @@ function named(source, node) {
   const open = lines[0].match(OPEN[node.name]);
   const close = lines.length > 1 && lines.at(-1).match(CLOSE);
   if (!open || !close || close[1].length < open[1].length) return false;
+  if (lines.slice(1, -1).some((line) => (line.match(INNER)?.[1].length ?? 0) >= open[1].length)) return false;
   const label = labelOf(node);
   return node.name === "details" ? Boolean(label && plain(label).trim()) : !label;
 }

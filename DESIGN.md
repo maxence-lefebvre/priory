@@ -895,7 +895,8 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   exactly one of the forms below, with nothing else but trailing spaces, and its last line is a
   fence of at least as many colons as it opened with. Any other container directive shows its
   source as code: an unknown name, a block with no closing fence, a named block inside another, an
-  opening line in any other form, and every block of a text with more than 100 of them.
+  opening line in any other form, a block that holds an opening of as many colons or more, whose
+  fence could close either, and every block of a text with more than 100 of them.
   - `:::callout{kind=note|risk|decision}`: a box on `--raised` with `--radius-md` and a 3 px rule on
     its left, `--text-3` for a note, `--tile-warn` for a risk and `--emph` for a decision. A title
     line in 600 `--type-small` holds the icon and the word: `message-text` "Note",
