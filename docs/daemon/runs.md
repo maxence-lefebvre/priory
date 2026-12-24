@@ -66,9 +66,11 @@ answers that every pane is gone, and one left running with no session answers `n
 
 Once a tmux call of a tick gets no answer, the tick asks tmux nothing more. It starts no run that
 needs a tmux process: each such task waits with the reason `waits for tmux to answer before it
-starts a process`, and starts on a later tick. A cloud run has no pane, so it still starts. A start
-whose `new-session` gets no answer fails, and tmux may still make its session later: the next tick
-that gets an answer kills that session, so no agent runs behind a failed run.
+starts a process`, and starts on a later tick. A cloud run waits too, since its session starts in
+tmux, and the tick starts no idle compaction. A start whose `new-session` gets no answer, or whose
+client a signal killed, fails, and tmux may still make its session later: the next tick that gets
+an answer kills that session, so no agent runs behind a failed run or compaction. A tick whose kill
+gets no answer leaves the rest to the next one.
 
 A live run whose pane is gone
 was lost with its tmux server, by a reboot or a killed server, so the agent is not at fault. Unless
