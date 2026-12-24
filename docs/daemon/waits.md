@@ -262,22 +262,31 @@ event on any head, so a late event for an older head can fire it.
 
 ### A wait claims no work
 
-A task that only waits on a pull request, Linear issue or Slack thread does no work there. It holds
-the resource through its wait alone: the resource is not its key, it did not open, claim or stack
-that pull request, and it does not subscribe to it. Such a task does not count as active on the
-resource:
+A task that holds a pull request only through `pull_request` waits does no work there. Every other
+hold counts as work:
 
-- `priory say` and `priory revive` of a done or ended task that owns the resource are not refused
-  for it.
-- Feedback on the resource reopens the done task that works on it (see
+- its key;
+- a pull request it opened, claimed, stacked, linked or ran an action on;
+- a `checks` or `review` wait, including the daemon's checks gate, since such a wait names the pull
+  request a task works on;
+- a subscription, also one a close of the pull request ended;
+- taking up, with `hand_over`, a task that made the pull request.
+
+A task that only waits does not count as active on the pull request:
+
+- It does not block `priory say` or `priory revive` of a task that works on the pull request, and
+  an ended task that only waited revives while the maker is active again.
+- Feedback on the pull request reopens the done task that works on it (see
   [Feedback reopens a done task](routing.md#feedback-reopens-a-done-task)). The waiting task keeps
-  the event only when no task reopens.
-- The claim of a pull request by its branch is not held back by it.
+  the event only when no task reopens. A done task that only waited is reopened only after every
+  done task that worked on the pull request.
+- It does not hold back the claim of the pull request by its branch.
 
 Its wait still fires on what its condition names. So a task can wait for the merge of another
 task's pull request, and a review on that pull request still reopens the task that made it. The
-same review also fires a `pull_request` wait, which wakes the waiting task too. A task that also
-opened, claimed or subscribes to the resource counts as active, as before.
+same review also fires the `pull_request` wait, which wakes the waiting task too.
+
+A Linear or Slack wait still makes the task active on its issue or thread, as a wait always did.
 
 ### Feedback on a pull request
 

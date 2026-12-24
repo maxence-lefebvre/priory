@@ -161,7 +161,8 @@ pub(super) fn revive(
 }
 
 /// The active task that holds the `key` or a resource of the ended `task`, as why it cannot restart.
-/// A task that only waits on the resource holds it for no work, so it does not count.
+/// A resource that either task only waits on is no work shared, and a task that took up the
+/// ended one holds the pull requests it made.
 pub(crate) fn rival(tx: &Connection, task: i64, key: &str) -> rusqlite::Result<Option<String>> {
     let active = tx
         .query_row(
@@ -175,25 +176,31 @@ pub(crate) fn rival(tx: &Connection, task: i64, key: &str) -> rusqlite::Result<O
             "task {active} is already active on key {key}"
         )));
     }
-    tx.query_row(
-        &format!(
-            "SELECT held.resource, tasks.id FROM owned AS held JOIN owned AS mine ON mine.resource = held.resource
-             JOIN tasks ON tasks.id = held.task
-             WHERE mine.task = ?1 AND held.task != ?1 AND tasks.state NOT IN ('done', 'failed', 'dropped')
-             AND NOT {}
-             ORDER BY tasks.id LIMIT 1",
-            crate::state::WAITS_ONLY
-        ),
-        [task],
-        |row| {
-            Ok(format!(
-                "task {} is already active on {}",
-                row.get::<_, i64>(1)?,
-                row.get::<_, String>(0)?
-            ))
-        },
-    )
-    .optional()
+    // Each shared resource is tested apart: inside the join, the test scans `waits`, which has no
+    // index on its task or resource, once per pair of rows.
+    let shared = tx
+        .prepare(
+            "SELECT owned.resource, tasks.id FROM owned JOIN owned AS mine ON mine.resource = owned.resource
+             JOIN tasks ON tasks.id = owned.task
+             WHERE mine.task = ?1 AND owned.task != ?1 AND tasks.state NOT IN ('done', 'failed', 'dropped')
+             UNION SELECT made.resource, tasks.id FROM relations JOIN tasks ON tasks.id = relations.task
+             JOIN pull_requests AS made ON made.task = relations.other
+             WHERE relations.other = ?1 AND relations.kind = 'takes-up'
+             AND tasks.state NOT IN ('done', 'failed', 'dropped')
+             ORDER BY 2",
+        )?
+        .query_map([task], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (resource, other) in shared {
+        let on = [resource];
+        if !crate::state::only_waits(tx, other, &on)? && !crate::state::only_waits(tx, task, &on)? {
+            let [resource] = on;
+            return Ok(Some(format!(
+                "task {other} is already active on {resource}"
+            )));
+        }
+    }
+    Ok(None)
 }
 
 /// Makes `generation` the task's, withdrawing the open asks, waits and queued prompts of the
