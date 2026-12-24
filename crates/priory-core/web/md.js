@@ -113,16 +113,13 @@ export function parse(text) {
 
 /**
  * A snapshot of `parse` for one `Markdown`: it keeps its own result while its text is the same, so
- * the shared cache can drop that text and the component still draws once. With `keep`, a new text
- * that parses in the worker gives the last result until its own is ready.
+ * the shared cache can drop that text and the component still draws once.
  */
-export function holder(keep = false) {
+export function holder() {
   let held = { text: undefined, parsed: undefined };
-  let last;
   return (text) => {
     if (held.text !== text || held.parsed === undefined) held = { text, parsed: parse(text) };
-    if (held.parsed !== undefined) last = held.parsed;
-    return keep ? last : held.parsed;
+    return held.parsed;
   };
 }
 

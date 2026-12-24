@@ -130,11 +130,10 @@ const Table = memo(function Table({ node, depth }) {
 
 /**
  * `text` parsed, as `parse` gives it, drawn again when the worker answers. Each caller keeps its own
- * result, so a page of more texts than the cache holds still draws once. With `keep`, a new text
- * shows the last tree until its own is ready.
+ * result, so a page of more texts than the cache holds still draws once.
  */
-export const useParsed = (text, keep = false) => {
-  const [snapshot] = useState(() => holder(keep));
+export const useParsed = (text) => {
+  const [snapshot] = useState(() => holder());
   return useSyncExternalStore(subscribe, () => snapshot(text), () => snapshot(text));
 };
 
