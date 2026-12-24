@@ -174,6 +174,7 @@ pub fn serve(factory: &Factory, listen: SocketAddr) -> Result<(), String> {
         Vec::new(),
         &[PATH],
         BODY,
+        |_| http::WRITE,
         // Any method on `PATH` reaches the handler, which answers 405 to all but POST.
         |path| path == PATH,
         |_| Lane::Write,

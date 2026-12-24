@@ -542,3 +542,346 @@ fn runbook_new_reads_its_list_on_stdin_and_names_the_line_it_refuses() {
         ]
     );
 }
+
+/// A served factory with no daemon running, and a way to fold what the server published.
+struct Served {
+    setup: Setup,
+    address: String,
+}
+
+impl Served {
+    fn new(name: &str) -> Served {
+        let mut setup = Setup::new(name, SERVE);
+        succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
+        let address = setup.start(&["serve", &setup.factory()]);
+        Served { setup, address }
+    }
+
+    /// Posts `body` to `path` with the token, and says the status and the body read.
+    fn post(&self, path: &str, body: Value) -> (u16, Value) {
+        let (status, said) = post(&self.address, path, "", &body.to_string());
+        (status, serde_json::from_str(&said).unwrap_or(json!(said)))
+    }
+
+    /// Posts a write the server must take, and folds the log.
+    fn wrote(&self, path: &str, body: Value) -> Value {
+        let (status, said) = self.post(path, body);
+        assert_eq!(status, 200, "{path}: {said}");
+        self.fold();
+        said
+    }
+
+    fn fold(&self) {
+        succeeded(
+            &self
+                .setup
+                .priory(&["daemon", &self.setup.factory(), "--once"]),
+        );
+    }
+
+    fn show(&self, runbook: &str) -> Value {
+        let shown = self.setup.priory(&["runbook", "show", runbook, "--json"]);
+        succeeded(&shown);
+        serde_json::from_slice(&shown.stdout).unwrap()
+    }
+
+    fn ids(&self, runbook: &str) -> Vec<String> {
+        self.show(runbook)["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|step| step["id"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+#[test]
+fn each_runbook_write_endpoint_publishes_its_write_while_no_daemon_runs() {
+    let served = Served::new("runbook-writes");
+    let opened = served.wrote(
+        "/api/runbooks",
+        json!({ "title": "Review", "repo": "owner/repo", "lines": ["#4", "$ make backfill"] }),
+    );
+    assert_eq!(opened, json!({ "ok": "runbook:review" }));
+    let [pull, backfill] = <[String; 2]>::try_from(served.ids("review")).unwrap();
+    let base = "/api/runbooks/review";
+
+    let added = served.wrote(
+        &format!("{base}/steps"),
+        json!({ "title": "Check the totals", "after": pull }),
+    );
+    let check = added["id"].as_str().unwrap().to_owned();
+    served.wrote(
+        &format!("{base}/steps/{check}/edit"),
+        json!({ "command": "make check", "environment": "prod" }),
+    );
+    served.wrote(
+        &format!("{base}/steps/{backfill}/move"),
+        json!({ "top": true }),
+    );
+    served.wrote(&format!("{base}/steps/{backfill}/done"), json!({}));
+    served.wrote(
+        &format!("{base}/gates"),
+        json!({ "step": check, "after": backfill, "moment": "start" }),
+    );
+    let noted = served.wrote(
+        &format!("{base}/notes"),
+        json!({ "text": "Backfill first" }),
+    );
+    let shown = served.show("review");
+
+    assert_eq!(
+        served.ids("review"),
+        [backfill.clone(), pull.clone(), check.clone()]
+    );
+    let step = |id: &str| {
+        shown["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|step| step["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        (&step(&backfill)["status"], &step(&backfill)["done_by"]),
+        (&json!("done"), &json!("me"))
+    );
+    let edited = step(&check);
+    assert_eq!(
+        (&edited["title"], &edited["command"], &edited["environment"]),
+        (
+            &json!("Check the totals"),
+            &json!("make check"),
+            &json!("prod")
+        )
+    );
+    assert_eq!(edited["gates"][0]["after"], json!(backfill));
+    assert_eq!(shown["notes"][0]["id"], noted["id"]);
+
+    served.wrote(
+        &format!("{base}/steps/{backfill}/done"),
+        json!({ "undo": true }),
+    );
+    served.wrote(
+        &format!("{base}/gates"),
+        json!({ "step": check, "after": backfill, "remove": true }),
+    );
+    served.wrote(&format!("{base}/notes"), json!({ "remove": noted["id"] }));
+    served.wrote(&format!("{base}/steps/{check}/remove"), json!({}));
+    let unwound = served.show("review");
+    served.wrote(&format!("{base}/close"), json!({ "reason": "reviewed" }));
+
+    assert_eq!(unwound["steps"][0]["status"], "to do");
+    assert_eq!(unwound["steps"][0]["done_by"], Value::Null);
+    assert_eq!(unwound["notes"], json!([]));
+    assert_eq!(unwound["steps"].as_array().unwrap().len(), 2);
+    assert_eq!(served.show("review")["runbook"]["reason"], "reviewed");
+}
+
+#[test]
+fn a_runbook_write_answers_400_for_a_bad_body_404_for_what_is_not_here_and_422_for_a_refusal() {
+    let served = Served::new("runbook-refusals");
+    served.wrote(
+        "/api/runbooks",
+        json!({ "title": "Review", "lines": ["A", "B"] }),
+    );
+    let [a, b] = <[String; 2]>::try_from(served.ids("review")).unwrap();
+    let base = "/api/runbooks/review";
+    served.wrote(
+        &format!("{base}/gates"),
+        json!({ "step": b, "after": a, "moment": "start" }),
+    );
+
+    let status = |path: &str, body: Value| served.post(path, body).0;
+    assert_eq!(status(&format!("{base}/close"), json!({ "why": "x" })), 400);
+    assert_eq!(status(&format!("{base}/steps/{a}/move"), json!({})), 400);
+    assert_eq!(
+        status(
+            &format!("{base}/steps/{a}/move"),
+            json!({ "top": true, "after": b })
+        ),
+        400
+    );
+    assert_eq!(status("/api/runbooks/nothing-here/close", json!({})), 404);
+    assert_eq!(
+        status(&format!("{base}/steps/s000000/done"), json!({})),
+        404
+    );
+    assert_eq!(
+        status(&format!("{base}/notes"), json!({ "remove": "n000000" })),
+        404
+    );
+    assert_eq!(
+        status(
+            &format!("{base}/gates"),
+            json!({ "step": a, "after": b, "moment": "start" })
+        ),
+        422,
+        "a gate that closes a loop"
+    );
+    assert_eq!(
+        status(&format!("{base}/steps/{a}/done"), json!({ "undo": true })),
+        422
+    );
+    assert_eq!(
+        status(
+            &format!("{base}/steps"),
+            json!({ "title": "C", "kind": "dance" })
+        ),
+        422
+    );
+    served.fold();
+    assert_eq!(served.ids("review"), [a, b]);
+}
+
+#[test]
+fn a_runbook_write_without_the_token_or_from_a_foreign_origin_is_refused_and_publishes_nothing() {
+    let served = Served::new("runbook-guarded");
+    let body = r#"{"title": "Review"}"#;
+    let address = &served.address;
+
+    let tokenless = raw(
+        address,
+        &format!(
+            "POST /api/runbooks HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\n\
+             Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        ),
+    );
+    let foreign = post(
+        address,
+        "/api/runbooks",
+        "Origin: http://evil.example\r\n",
+        body,
+    );
+    served.fold();
+
+    assert_eq!(tokenless.0, 401, "{}", tokenless.1);
+    assert_eq!(foreign.0, 403, "{}", foreign.1);
+    assert_eq!(api(address, "/api/runbooks")["runbooks"], json!([]));
+    let shown = served
+        .setup
+        .priory(&["runbook", "show", "review", "--json"]);
+    assert!(!shown.status.success(), "{shown:?}");
+}
+
+#[test]
+fn two_people_who_move_different_steps_at_once_both_keep_their_move() {
+    let served = Served::new("runbook-moves");
+    served.wrote(
+        "/api/runbooks",
+        json!({ "title": "Review", "lines": ["A", "B", "C", "D"] }),
+    );
+    let [a, b, c, d] = <[String; 4]>::try_from(served.ids("review")).unwrap();
+
+    // Both posts read A B C D: no fold runs between them.
+    let first = served.post(
+        &format!("/api/runbooks/review/steps/{d}/move"),
+        json!({ "top": true }),
+    );
+    let second = served.post(
+        &format!("/api/runbooks/review/steps/{a}/move"),
+        json!({ "after": c }),
+    );
+    served.fold();
+
+    assert_eq!((first.0, second.0), (200, 200), "{first:?} {second:?}");
+    assert_eq!(served.ids("review"), [d, b, c, a]);
+}
+
+#[test]
+fn a_runbook_write_whose_publish_fails_answers_504_and_asks_to_read_the_runbook_first() {
+    let served = Served::new("runbook-unconfirmed");
+    served.wrote(
+        "/api/runbooks",
+        json!({ "title": "Review", "lines": ["A"] }),
+    );
+    let bus = rusqlite::Connection::open(served.setup.dir.join("bus.db")).unwrap();
+    bus.execute_batch(
+        "CREATE TRIGGER lost BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END;",
+    )
+    .unwrap();
+
+    let (status, said) = served.post("/api/runbooks/review/notes", json!({ "text": "n" }));
+
+    assert_eq!(status, 504, "{said}");
+    let said = said.to_string();
+    assert!(said.contains("read the runbook before you retry"), "{said}");
+    assert!(!said.contains("Nothing was sent"), "{said}");
+}
+
+#[test]
+fn an_edit_turns_a_pull_request_step_into_a_command_step_that_names_no_pull_request() {
+    let served = Served::new("runbook-edit-kind");
+    served.wrote(
+        "/api/runbooks",
+        json!({ "title": "Review", "lines": ["acme/shop#4"] }),
+    );
+    let [pull] = <[String; 1]>::try_from(served.ids("review")).unwrap();
+
+    served.wrote(
+        &format!("/api/runbooks/review/steps/{pull}/edit"),
+        json!({ "kind": "command", "title": "Run it", "command": "make it" }),
+    );
+    served.wrote(
+        &format!("/api/runbooks/review/steps/{pull}/edit"),
+        json!({ "title": "Run it again", "pull_request": null }),
+    );
+
+    let step = &served.show("review")["steps"][0];
+    assert_eq!(
+        (
+            &step["operation"],
+            &step["pull_request"],
+            &step["command"],
+            &step["title"]
+        ),
+        (
+            &json!("command"),
+            &Value::Null,
+            &json!("make it"),
+            &json!("Run it again")
+        )
+    );
+}
+
+#[test]
+fn a_new_runbook_of_500_long_lines_is_taken_and_a_larger_body_elsewhere_is_not() {
+    let served = Served::new("runbook-long");
+    let lines: Vec<String> = (1..=500)
+        .map(|n| format!("https://github.com/acme/shop/pull/{n} {}", "t".repeat(190)))
+        .collect();
+    let body = json!({ "title": "Review", "lines": lines });
+    assert!(body.to_string().len() > 64 * 1024);
+
+    served.wrote("/api/runbooks", body);
+
+    assert_eq!(served.ids("review").len(), 500);
+    let note = json!({ "text": "n".repeat(20 * 1024) });
+    assert_eq!(served.post("/api/runbooks/review/notes", note).0, 413);
+}
+
+#[test]
+fn two_new_runbooks_of_one_title_before_a_fold_each_get_a_key_of_their_own() {
+    let served = Served::new("runbook-same-title");
+    let first = served.post(
+        "/api/runbooks",
+        json!({ "title": "Review", "lines": ["A"] }),
+    );
+    let second = served.post(
+        "/api/runbooks",
+        json!({ "title": "Review", "lines": ["B"] }),
+    );
+    served.fold();
+
+    assert_eq!(
+        (first, second),
+        (
+            (200, json!({ "ok": "runbook:review" })),
+            (200, json!({ "ok": "runbook:review-2" }))
+        )
+    );
+    assert_eq!(served.ids("review").len(), 1);
+    assert_eq!(served.ids("review-2").len(), 1);
+}

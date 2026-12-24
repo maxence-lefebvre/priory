@@ -115,6 +115,10 @@ pub(super) fn handle_stalls(
             break;
         }
         let screen = runtime::agent_screen(&run.tmux, &run.session);
+        // A read cut short by the stop shows nothing, which is no redraw.
+        if runtime::stopping() {
+            break;
+        }
         let seen = stalls
             .screens
             .entry(run.run)

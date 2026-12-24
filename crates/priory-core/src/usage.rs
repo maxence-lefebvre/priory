@@ -46,6 +46,8 @@ pub(crate) fn memory(run: i64, tmux: &str, session: &str) -> Option<u64> {
             pid
         }
         Some(Pane::Missing { at }) if at.elapsed() < RETRY => return None,
+        // A stopping daemon starts no tmux call: the run is left unmeasured, as without systemd.
+        _ if runtime::stopping() => return None,
         // The lock is not held while tmux runs.
         _ => {
             let found = runtime::pane_pid(tmux, session)
