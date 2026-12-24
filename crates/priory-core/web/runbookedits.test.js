@@ -31,6 +31,7 @@ globalThis.fetch = async (path, options) => {
 };
 const { ARMING_MS, PENDING_MS, addNote, addStep, closeRunbook, closing, doneStep, drawnNotes, drawnSteps, editStep, edits, gateStep, keptElsewhere, keysHeld, moveBody, moveStep, noteOf, openNew, opening, pickKey, pickStep, previewWords, removeNote, removeStep, seen, shellQuote, startRunbook, startable, typeDraft } = await import("./runbookedits.js");
 const { runbooksPath } = await import("./reads/runbooks.js");
+const { KEPT_MS, toggleMenu } = await import("./runbookedits.js");
 const afterLoad = { ...edits.get() };
 await new Promise((done) => setTimeout(done, 350));
 const previewedAtLoad = { ...edits.get() };
@@ -821,11 +822,27 @@ test("a refused edit gives its form back, and a refused note its words, unless t
   const draft = { runbook: "five", step: "b", kind: "command", title: "Typed", pull_request: "", command: "", environment: "", place: "a", waits: false, was: null, error: null };
   await editStep("five", "b", { title: "Typed" }, draft);
   assert.deepEqual(forms.get().drafts.five, draft);
-  assert.match(noteOf("five"), /^Not sent: the step changed\./);
+  assert.equal(noteOf("five"), "Not sent: the step changed. Its words are back in the form.");
   forms.set({ ...forms.get(), drafts: {}, notes: { five: "" } });
   await addNote("five", "Lost words");
   assert.equal(forms.get().notes.five, "Lost words");
+  assert.equal(noteOf("five"), "Not sent: the step changed. Its words are back in the field.");
   forms.set({ ...forms.get(), notes: { five: "Newer" } });
   await addNote("five", "Older");
   assert.equal(forms.get().notes.five, "Newer");
+  assert.equal(noteOf("five"), 'Not sent: the step changed. The field holds other words, so its words are here: "Older".');
+});
+
+test("what the last write said stays on the device until a press clears it, for at most an hour", async () => {
+  answers = [{ status: 422, body: { error: "the step changed" } }];
+  await moveStep("five", STEPS, "b", "top");
+  const said = noteOf("five");
+  assert.equal(said, "Not sent: the step changed.");
+  assert.equal((await import(`./runbookedits.js?note=${Math.random()}`)).noteOf("five"), said, "a reload shows it");
+  const kept = stored.get("priory.runbook.note");
+  stored.set("priory.runbook.note", JSON.stringify({ ...JSON.parse(kept), at: Date.now() - KEPT_MS }));
+  assert.equal((await import(`./runbookedits.js?aged=${Math.random()}`)).noteOf("five"), null, "an hour old, it is gone");
+  stored.set("priory.runbook.note", kept);
+  toggleMenu("five", "a");
+  assert.equal((await import(`./runbookedits.js?pressed=${Math.random()}`)).noteOf("five"), null, "a press cleared it");
 });

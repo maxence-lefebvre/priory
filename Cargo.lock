@@ -1159,7 +1159,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 [[package]]
 name = "herdr-bus"
 version = "0.1.0"
-source = "git+https://github.com/flupke/herdr-bus#148eda3a56a70ab96c443a7dedc495b085dfc2e6"
+source = "git+https://github.com/maxence-lefebvre/herdr-bus?rev=cac2ed8346c607ba85ffe9a213c19cf07ceadcc7#cac2ed8346c607ba85ffe9a213c19cf07ceadcc7"
 dependencies = [
  "jiff",
  "rusqlite",
@@ -1889,7 +1889,7 @@ dependencies = [
 
 [[package]]
 name = "priory"
-version = "1.3.115"
+version = "1.3.116"
 dependencies = [
  "aes-gcm",
  "base64ct",
@@ -1917,7 +1917,7 @@ dependencies = [
 
 [[package]]
 name = "priory-core"
-version = "1.3.115"
+version = "1.3.116"
 dependencies = [
  "aes-gcm",
  "base64ct",
@@ -1945,7 +1945,7 @@ dependencies = [
 
 [[package]]
 name = "priory-factory"
-version = "1.3.115"
+version = "1.3.116"
 dependencies = [
  "jiff",
  "libc",
@@ -1961,7 +1961,7 @@ dependencies = [
 
 [[package]]
 name = "priory-intake"
-version = "1.3.115"
+version = "1.3.116"
 dependencies = [
  "herdr-bus",
  "hmac",
@@ -1984,7 +1984,7 @@ dependencies = [
 
 [[package]]
 name = "priory-runtime"
-version = "1.3.115"
+version = "1.3.116"
 dependencies = [
  "httparse",
  "libc",
@@ -2828,7 +2828,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

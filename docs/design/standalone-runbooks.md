@@ -379,9 +379,12 @@ standalone runbook comes first, then editing.
    Remove that arms. A gate is a row of its own before the step it holds, and an operational step
    to do that a gate holds shows "waits on step N", as a pull request step does. Each new write
    goes through the same path as part A's, so it is drawn at once, waits for its fold, and says
-   when it is late or refused. A refused add or edit opens its form again with its words, and a
-   refused note puts its text back in the field. The open form and each unsent note stay on the
-   device. A step shows when it was written, and an edit that sends `environment` or `command`
+   when it is late or refused. A refused add or edit opens its form again with its words. One
+   refused while another form is open waits behind it, oldest first, and opens with its own note
+   once the person saves or closes the open one. A refused note puts its text back in an empty
+   field, and otherwise quotes it in its note. The open form, the forms that wait, each unsent
+   note and the last note stay on the device, the last note until the next press. Forms that wait
+   are kept as long and as many as the writes the page waits for. A step shows when it was written, and an edit that sends `environment` or `command`
    empty clears it. The panel has no Run… and no "why it is ready" line: Run… is cockpit slice 6,
    and an operational step's status is only "to do" or "done" until cockpit slice 4.
 6. Built. The keys and the key hint bar, as cockpit slice 8 says, with `Shift+J` and `Shift+K`

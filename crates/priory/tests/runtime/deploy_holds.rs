@@ -447,7 +447,7 @@ fn deploy_hold_probe2_unreadable_after_its_deploy_asks_someone() {
     setup.publish(&Message::new(
         "github.deployment.unreadable",
         json!({ "repo": "owner/repo", "environment": "production",
-            "error": "Not Found (HTTP 404)", "time": hours_from_now(0) }),
+            "error": "Not Found (HTTP 404)", "time": hours_from_now(-2) }),
     ));
     setup.until("tasks", |rows| rows[0][7].contains("cannot read"));
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
@@ -466,4 +466,78 @@ fn deploy_hold_probe2_unreadable_after_its_deploy_asks_someone() {
         "{bumps} bumps against {quiet_bumps}"
     );
     assert_eq!(setup.rows("asks").len(), 1, "{:?}", setup.rows("asks"));
+}
+
+/// An event of production in owner/repo from the intake, at `hours` from now.
+fn read_event(kind: &str, hours: i64, extra: serde_json::Value) -> Message {
+    let mut data =
+        json!({ "repo": "owner/repo", "environment": "production", "time": hours_from_now(hours) });
+    for (key, value) in extra.as_object().unwrap() {
+        data[key] = value.clone();
+    }
+    Message::new(kind, data)
+}
+
+fn outage(hours: i64) -> Message {
+    read_event(
+        "github.deployment.unreadable",
+        hours,
+        json!({ "error": "Bad credentials (HTTP 401)" }),
+    )
+}
+
+fn good_read() -> Message {
+    read_event("github.deployment.read", 0, json!({ "unknown": [] }))
+}
+
+#[test]
+fn deploy_hold_whose_rollback_reads_after_an_outage_withdraws_the_ask_and_can_give_up_later() {
+    let setup = queued_without_room("deploy-hold-outage-rollback");
+    deploy_hold(&setup, &format!("owner/repo@{C}"), "3h");
+    setup.publish(&status(5, "success", &hours_from_now(-2), &[C]));
+    setup.until("tasks", |rows| rows[0][7].contains("deployed at"));
+    setup.publish(&outage(-2));
+    setup.until("tasks", |rows| rows[0][7].contains("cannot read"));
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute_batch("PRAGMA busy_timeout=5000; UPDATE deploy_holds SET then_minutes = 1; UPDATE holds SET until = '2026-01-01T00:00:00.000Z';").unwrap();
+    let asks = setup.until("asks", |rows| !rows.is_empty());
+    assert!(
+        asks[0].join(" ").contains("was deployed to production"),
+        "{asks:?}"
+    );
+
+    setup.publish(&status(6, "success", &hours_from_now(-1), &[]));
+    setup.publish(&good_read());
+    setup.until("tasks", |rows| rows[0][7].contains("rolled back"));
+    setup.until("asks", |rows| rows.is_empty());
+    let withdrawn: String = db
+        .query_row("SELECT withdrawn_reason FROM asks", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(withdrawn, "moved-on");
+    assert_eq!(held_as(&setup, "1")[0], "held");
+
+    db.execute_batch("UPDATE deploy_holds SET give_up = '2000-01-01T00:00:00.000Z';")
+        .unwrap();
+    let asks = setup.until("asks", |rows| !rows.is_empty());
+    assert!(
+        asks[0]
+            .join(" ")
+            .contains("is still not live in production"),
+        "{asks:?}"
+    );
+    setup.publish(&status(8, "success", &hours_from_now(-1), &[C]));
+    setup.until("tasks", |rows| rows[0][4] == "queued");
+}
+
+#[test]
+fn deploy_hold_past_its_delay_asks_no_one_for_one_fresh_bad_read() {
+    let setup = queued_without_room("deploy-hold-one-bad-read");
+    deploy_hold(&setup, &format!("owner/repo@{C}"), "3h");
+    setup.publish(&outage(0));
+    setup.publish(&status(5, "success", &hours_from_now(-5), &[C]));
+    setup.until("tasks", |rows| rows[0][7].contains("cannot read"));
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(setup.rows("asks").len(), 0, "{:?}", setup.rows("asks"));
+    setup.publish(&good_read());
+    setup.until("tasks", |rows| rows[0][4] == "queued");
 }

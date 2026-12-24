@@ -1,7 +1,7 @@
 // The step form and the note fields of the Runbooks page: what a person types, kept on the device,
 // and the writes Save step and Add note send through `runbookedits.js`.
 import { onSignOut } from "./session.js";
-import { addNote, addStep, edits, editStep, endSave, gateStep, holdSave, moveStep, pickStep, refusedTo } from "./runbookedits.js";
+import { addNote, addStep, edits, editStep, endSave, gateStep, holdSave, KEPT_MOST, KEPT_MS, moveStep, pickStep, refusedTo, sayPart } from "./runbookedits.js";
 import { store } from "./store.js";
 
 const KEY = "priory.runbook.form";
@@ -9,22 +9,29 @@ const KEY = "priory.runbook.form";
 export const OTHER = [["apply", "Apply"], ["migration", "Migration"], ["flag", "Flag"], ["deploy", "Deploy"], ["watch", "Watch"]];
 
 // `drafts`: each runbook's open step form, by its address. `notes`: each runbook's unsent note.
+// `returned`: each runbook's refused forms that wait behind its open one, oldest first, each
+// { form, note, at }, kept as long and as many as the writes the page waits for.
 const kept = () => {
   try {
-    const { drafts = {}, notes = {}, form = null } = JSON.parse(localStorage.getItem(KEY) || "{}");
+    const { drafts = {}, notes = {}, form = null, returned = {} } = JSON.parse(localStorage.getItem(KEY) || "{}");
     // A form an older page kept is its runbook's draft.
-    return { drafts: form?.runbook ? { [form.runbook]: form, ...drafts } : drafts, notes };
+    return { drafts: form?.runbook ? { [form.runbook]: form, ...drafts } : drafts, notes, returned: within(returned) };
   } catch {
-    return { drafts: {}, notes: {} };
+    return { drafts: {}, notes: {}, returned: {} };
   }
 };
+function within(returned) {
+  const lists = Object.entries(returned && typeof returned === "object" ? returned : {}).map(([runbook, list]) => [runbook, (Array.isArray(list) ? list : []).filter((each) => each?.form && Date.now() - (each.at ?? 0) < KEPT_MS)]);
+  const newest = new Set(lists.flatMap(([, list]) => list).sort((a, b) => a.at - b.at).slice(-KEPT_MOST));
+  return Object.fromEntries(lists.map(([runbook, list]) => [runbook, list.filter((each) => newest.has(each))]).filter(([, list]) => list.length));
+}
 export const forms = store(kept());
 function change(part) {
   forms.set({ ...forms.get(), ...part });
-  const { drafts, notes } = forms.get();
+  const { drafts, notes, returned } = forms.get();
   try {
-    if (!Object.keys(drafts).length && !Object.values(notes).some(Boolean)) localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, JSON.stringify({ drafts, notes }));
+    if (!Object.keys(drafts).length && !Object.values(notes).some(Boolean) && !Object.keys(returned).length) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, JSON.stringify({ drafts, notes, returned }));
   } catch {}
 }
 const setDraft = (runbook, form) => {
@@ -35,7 +42,7 @@ onSignOut(() => {
   try {
     localStorage.removeItem(KEY);
   } catch {}
-  forms.set({ drafts: {}, notes: {} });
+  forms.set({ drafts: {}, notes: {}, returned: {} });
 });
 
 /** Runbook `runbook`'s open step form, or null. */
@@ -100,13 +107,31 @@ export function openForm(runbook, steps, step = null, place = "end") {
 export function openStep(runbook, step) {
   const open = formOf(runbook);
   if (open && touched(open)) return false;
-  if (open) setDraft(runbook, null);
+  if (open) closeForm(runbook);
   pickStep(runbook, step);
   return true;
 }
 
 export const typeForm = (runbook, part) => setDraft(runbook, { ...formOf(runbook), ...part, error: null });
-export const closeForm = (runbook) => setDraft(runbook, null);
+
+/** Closes runbook `runbook`'s form: the oldest form that came back behind it opens in its place, and says its note again. */
+export function closeForm(runbook) {
+  setDraft(runbook, null);
+  openNext(runbook, true);
+}
+function openNext(runbook, press = false) {
+  const next = showNext(runbook);
+  if (next?.note) sayPart(runbook, next.note, press);
+}
+
+function showNext(runbook) {
+  if (formOf(runbook)) return null;
+  const { [runbook]: [next, ...rest] = [], ...others } = forms.get().returned;
+  if (!next) return null;
+  change({ returned: rest.length ? { ...others, [runbook]: rest } : others });
+  setDraft(runbook, next.form);
+  return next;
+}
 
 /** Why the form cannot be saved, or null. */
 export function formError(form) {
@@ -146,6 +171,8 @@ export async function saveForm(runbook, steps) {
     await sendForm(runbook, steps, form, save);
   } finally {
     endSave(save);
+    // The next form opens once the save's writes end, so their press does not clear its note.
+    openNext(runbook);
   }
 }
 
@@ -178,9 +205,22 @@ export async function sendNote(runbook) {
   await addNote(runbook, text);
 }
 
-// A refused add or edit, or one Priory never confirmed, reopens its form, and such a note fills its
-// field, unless the person typed another since.
-refusedTo((write) => {
-  if (["add", "edit"].includes(write.kind) && write.draft && !formOf(write.runbook)) setDraft(write.runbook, { ...write.draft, error: null });
-  if (write.kind === "note" && write.draft && !forms.get().notes[write.runbook]) typeNote(write.runbook, write.draft);
+// A refused add or edit, or one Priory never confirmed, reopens its form, or waits behind the open
+// one. Such a note fills its field, unless the person typed another since.
+refusedTo((write, note) => {
+  if (write.kind === "note") {
+    if (forms.get().notes[write.runbook]) return "kept";
+    typeNote(write.runbook, write.draft);
+    return "field";
+  }
+  if (!["add", "edit"].includes(write.kind)) return null;
+  const { returned } = forms.get();
+  const entry = { form: { ...write.draft, error: null }, note, at: Date.now() };
+  change({ returned: within({ ...returned, [write.runbook]: [...(returned[write.runbook] ?? []), entry] }) });
+  const shown = showNext(write.runbook);
+  if (shown && shown !== entry && shown.note) sayPart(write.runbook, shown.note);
+  return shown === entry ? "form" : "queued";
 });
+
+// A page that closed with a form waiting and none open shows it.
+for (const runbook of Object.keys(forms.get().returned)) showNext(runbook);

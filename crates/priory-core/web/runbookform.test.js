@@ -6,7 +6,7 @@ globalThis.localStorage = { getItem: (key) => stored.get(key) ?? null, setItem: 
 globalThis.location = { pathname: "/runbooks/five" };
 globalThis.document = { body: {}, activeElement: null, addEventListener() {} };
 globalThis.window = { addEventListener() {} };
-const { BUSY, drawnSteps, edits, gateStep, LOST_GATE, noteOf, PENDING_MS, seen, startRunbook } = await import("./runbookedits.js");
+const { BUSY, drawnSteps, edits, gateStep, KEPT_MOST, KEPT_MS, LOST_GATE, noteOf, PENDING_MS, seen, startRunbook } = await import("./runbookedits.js");
 const { boxOf, closeForm, formOf, forms, openForm, openStep, pullKey, saveForm, sendNote, typeForm, typeNote } = await import("./runbookform.js");
 
 const step = (id, at, extra = {}) => ({ id, position: at + 1, kind: "operational", operation: "command", title: id.toUpperCase(), status: "to do", command: null, environment: null, pull_request: null, gates: [], entries: [], pull_requests: [], ...extra });
@@ -74,6 +74,7 @@ beforeEach(() => {
   sent = [];
   server = serve();
   edits.set({ ...edits.get(), busy: false, note: null, pending: [] });
+  forms.set({ ...forms.get(), returned: {} });
   closeForm("five");
   closeForm("six");
 });
@@ -341,7 +342,7 @@ test("a gate that waited on its add's fold keeps the note the write before it le
   await noting;
   await settled();
   assert.equal(sent.at(-1)[0], "/gates", "the gate went");
-  assert.equal(noteOf("five"), "Could not send: the log cannot be reached.");
+  assert.equal(noteOf("five"), "Could not send: the log cannot be reached. Its words are back in the field.");
 });
 
 test("a gate that waited on its add's fold while Start runbook was in flight goes once Start ends", async () => {
@@ -379,6 +380,30 @@ test("a later write of a save keeps a refusal that a read brought while the save
   assert.match(noteOf("five"), /did not save this edit/);
 });
 
+test("forms refused while another is open wait behind it, oldest first, and each opens with its note", async () => {
+  openForm("five", STEPS, STEPS[2]);
+  typeForm("five", { title: "First" });
+  await saveForm("five", STEPS);
+  openForm("five", STEPS, STEPS[1]);
+  typeForm("five", { title: "Second" });
+  await saveForm("five", STEPS);
+  openForm("five", STEPS);
+  typeForm("five", { kind: "command", title: "Typing" });
+  delete server.rows.b; // another person removes steps b and c, so the fold refuses both edits
+  delete server.rows.c;
+  server.fold();
+  assert.equal(formOf("five").title, "Typing", "the open form stays");
+  assert.doesNotMatch(noteOf("five"), /are back in the form/);
+  assert.equal(noteOf("five").match(/Its words come back in the form once you save or close the one open\./g).length, 2);
+  await saveForm("five", STEPS);
+  assert.equal(formOf("five").title, "First", "saving the open form opens the oldest");
+  assert.equal(noteOf("five"), "Priory did not save this edit: the step changed before it was applied. Its words are back in the form.");
+  closeForm("five");
+  assert.equal(formOf("five").title, "Second", "closing it opens the next");
+  closeForm("five");
+  assert.equal(formOf("five"), null);
+});
+
 // These import the module again, which then takes the refusals: they run last.
 test("the open forms and an unsent note are kept on the device, so a reload draws them again", async () => {
   openForm("five", STEPS, STEPS[0]);
@@ -412,7 +437,24 @@ test("an add dropped after an hour with its gate says so when the page next open
   assert.equal(fresh.noteOf("five"), LOST_GATE);
   assert.deepEqual(fresh.edits.get().pending, []);
   const again = await import(`./runbookedits.js?again=${Math.random()}`);
-  assert.equal(again.noteOf("five"), null, "the note shows once");
+  assert.equal(again.noteOf("five"), LOST_GATE, "the note stays over a reload");
+  again.toggleMenu("five", "a");
+  const pressed = await import(`./runbookedits.js?pressed=${Math.random()}`);
+  assert.equal(pressed.noteOf("five"), null, "a press cleared it");
+});
+
+test("forms that came back wait over a reload, as long and as many as the writes the page waits for", async () => {
+  const back = (title, at) => ({ form: { runbook: "eight", step: null, kind: "command", title, pull_request: "", command: "", environment: "", place: "end", gated: null, waits: false, was: null, error: null }, note: { id: title, text: `${title} came back.`, kinds: ["add"] }, at });
+  const fresh = Array.from({ length: KEPT_MOST + 1 }, (_, at) => back(`T${at}`, Date.now() - 1000 + at));
+  stored.set("priory.runbook.form", JSON.stringify({ drafts: {}, notes: {}, returned: { eight: [back("Aged", Date.now() - KEPT_MS), ...fresh] } }));
+  const page = await import(`./runbookform.js?returned=${Math.random()}`);
+  const titles = [];
+  while (page.formOf("eight")) {
+    titles.push(page.formOf("eight").title);
+    page.closeForm("eight");
+  }
+  assert.deepEqual(titles, fresh.slice(1).map((each) => each.form.title), "the hour-old one and the oldest over 64 are gone");
+  assert.equal(noteOf("eight"), `T${KEPT_MOST} came back.`);
 });
 
 test("a form an older page kept opens as its runbook's", async () => {
