@@ -221,3 +221,49 @@ fn an_add_whose_call_id_meets_the_lock_goes_back_to_the_front_and_takes_its_id_o
     assert_eq!(setup.replies().len(), 1, "the retry took the call id once");
     assert!(waiting.is_empty());
 }
+
+#[test]
+fn a_persons_write_that_meets_the_lock_in_the_runs_phase_waits_for_the_next_pass() {
+    let mut setup = Locked::new("tend");
+    let (sender, socket) = channel();
+    let mut lines = Lines {
+        socket: &socket,
+        waiting: VecDeque::new(),
+        again: None,
+    };
+    let (off, reply) = line("t1", r#"{"autopilot":"off"}"#);
+    sender.send(off).unwrap();
+    let trace = trace(&setup.factory);
+    let share = Share::of(&setup.factory, None);
+    let kit = crate::kit::Fetchers::new(&setup.db, &setup.factory, &setup.dir).unwrap();
+
+    setup.lock();
+    let tended = tend(
+        &mut setup.db,
+        &trace,
+        &share,
+        &setup.dir,
+        &[],
+        &Ok(()),
+        &mut Vec::new(),
+        &mut crate::recipe::Running::default(),
+        &mut crate::connectors::Probes::default(),
+        kit.current(),
+        &mut Entering::default(),
+        &mut Vec::new(),
+        &mut HashMap::new(),
+        &mut sweep::Sweeping::default(),
+        &mut runners::wants::Wanting::default(),
+        &mut lines,
+    );
+    setup.free();
+    let unreplied = reply.try_recv();
+    lines.people(&mut setup.db, &trace).unwrap();
+
+    assert!(tended.is_ok(), "the lock ends no daemon: {tended:?}");
+    assert!(unreplied.is_err(), "no reply before the line applies");
+    let replied: Result<String, String> = serde_json::from_str(&reply.recv().unwrap()).unwrap();
+    assert!(replied.unwrap().contains("autopilot was not on"));
+    assert!(reply.try_recv().is_err(), "one reply");
+    assert_eq!(setup.replies().len(), 1);
+}

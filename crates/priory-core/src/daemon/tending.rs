@@ -185,7 +185,9 @@ pub(super) fn tend(
     tools::enter_queued(db, factory)?;
     state::disk_due(db, || room::measure(home).ok().map(|room| room.disk_free))?;
     memory::reclaim(db)?;
-    lines.people(db, trace)?;
+    if !people(lines, db, trace)? {
+        return Ok(());
+    }
     perform(db, trace, home, commands)?;
     crate::keyboard::sweep(db, trace)?;
     let now: String = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now')", [], |row| {
@@ -208,7 +210,9 @@ pub(super) fn tend(
     let mut last = None;
     let (promised, waiting) = loop {
         // Each pass reads the queue again, so an answer between two starts is one it sees.
-        lines.people(db, trace)?;
+        if !people(lines, db, trace)? {
+            return Ok(());
+        }
         // Measured again after each start, since its clone and worktree take disk.
         let measured = OnceCell::new();
         let room = || measured.get_or_init(|| room::measure(home));
@@ -608,6 +612,17 @@ fn verdict(
         let reason = format!("run {} timed out: its turn ran past {limit}s", run.id);
         ("timeout", reason, false)
     })
+}
+
+/// Applies what people sent, and says whether `tend` may go on. A locked state file ends `tend`
+/// early and not the daemon: the line waits in `lines.again`, and the pass's next `pass!` tries it
+/// again and reports the lock.
+fn people(lines: &mut Lines, db: &mut Connection, trace: &Trace) -> Result<bool, Error> {
+    match lines.people(db, trace) {
+        Ok(()) => Ok(true),
+        Err(error) if locks::locked(&error) => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]
