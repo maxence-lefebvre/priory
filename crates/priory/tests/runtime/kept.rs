@@ -1,21 +1,21 @@
 use super::*;
 
 /// The default workflow, whose model step keeps its process when it sleeps.
-fn kept_workflow() -> String {
+pub(crate) fn kept_workflow() -> String {
     WORKFLOW.replace(
         "prompt = \"Implement the issue.\"\n",
         "prompt = \"Implement the issue.\"\nkeep = true\n",
     )
 }
 
-fn alive(setup: &Setup, name: &str) -> bool {
+pub(crate) fn alive(setup: &Setup, name: &str) -> bool {
     setup
         .tmux(&["has-session", "-t", &format!("={name}")])
         .status
         .success()
 }
 
-fn hour() -> serde_json::Value {
+pub(crate) fn hour() -> serde_json::Value {
     wait(json!({ "type": "time", "until": "1 hour" }))
 }
 
@@ -260,7 +260,7 @@ fn filter(setup: &Setup, runner_file: &str) {
     write_atomic(&setup.dir.join("factory/runners/desktop.toml"), runner_file);
 }
 
-fn kept_stops(setup: &Setup, task: &str) -> serde_json::Value {
+pub(crate) fn kept_stops(setup: &Setup, task: &str) -> serde_json::Value {
     let shown = setup.priory(&["task", task, "--json"]);
     let task: serde_json::Value = serde_json::from_slice(&shown.stdout).unwrap();
     task["kept_stops"].clone()
