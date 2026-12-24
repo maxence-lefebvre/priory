@@ -1,8 +1,10 @@
-//! Runbooks: what is left to ship each going batch. Stack steps are read on each request from its
-//! entries and their pull requests; operational steps, gates and notes come from the log
-//! (docs/design/cockpit-patterns.md).
+//! Runbooks: what is left to ship each going batch, and the runbooks that belong to no batch. Stack
+//! steps are read on each request from its entries and their pull requests; operational steps,
+//! gates and notes come from the log (docs/design/cockpit-patterns.md,
+//! docs/design/standalone-runbooks.md).
 
 pub mod fold;
+pub mod lines;
 #[cfg(test)]
 mod states;
 pub mod write;
@@ -11,7 +13,8 @@ use crate::{batch, listing, stack};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
-/// Every going batch's runbook, oldest batch first, as `GET /api/runbooks` serves it.
+/// Every going batch's runbook and every open standalone runbook, in the order they started, as
+/// `GET /api/runbooks` serves them.
 pub fn list(db: &Connection) -> rusqlite::Result<Value> {
     let ids: Vec<i64> = db
         .prepare("SELECT id FROM batches WHERE went IS NOT NULL ORDER BY id")?
@@ -21,10 +24,54 @@ pub fn list(db: &Connection) -> rusqlite::Result<Value> {
     for id in ids {
         let shown = batch::one(db, id, true)?;
         if shown["state"] == "going" {
-            runbooks.push(runbook(db, &shown)?);
+            let went = shown["went"].as_str().unwrap_or_default().to_owned();
+            runbooks.push((went, runbook(db, &shown)?));
         }
     }
+    let keys: Vec<(String, String)> = db
+        .prepare("SELECT opened, key FROM runbooks WHERE closed IS NULL ORDER BY opened, key")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (opened, key) in keys {
+        runbooks.extend(standalone(db, &key)?.map(|shown| (opened, shown)));
+    }
+    runbooks.sort_by(|(one, _), (other, _)| one.cmp(other));
+    let runbooks: Vec<Value> = runbooks.into_iter().map(|(_, shown)| shown).collect();
     Ok(json!({ "runbooks": runbooks }))
+}
+
+/// Standalone runbook `key`, open or closed, or none when this machine never read it opened.
+fn standalone(db: &Connection, key: &str) -> rusqlite::Result<Option<Value>> {
+    let Some(head) = db
+        .query_row(
+            "SELECT json_object('key', key, 'title', title, 'issue', issue, 'task', task, 'by', by,
+               'opened', opened, 'closed', closed, 'closed_by', closed_by, 'reason', reason)
+             FROM runbooks WHERE key = ?1",
+            [key],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let head: Value = serde_json::from_str(&head).expect("SQLite writes JSON");
+    let steps = ordered(db, key, Vec::new())?;
+    let updated: Option<String> = db.query_row(
+        "SELECT max(time) FROM (
+           SELECT written AS time FROM runbook_steps WHERE batch = ?1
+           UNION ALL SELECT done_at FROM runbook_steps WHERE batch = ?1
+           UNION ALL SELECT written FROM runbook_notes WHERE batch = ?1)",
+        [key],
+        |row| row.get(0),
+    )?;
+    Ok(Some(json!({
+        "runbook": head,
+        "done": done(&steps),
+        "total": counted(&steps),
+        "updated": updated.or_else(|| head["opened"].as_str().map(str::to_owned)),
+        "steps": steps,
+        "notes": notes(db, key)?,
+    })))
 }
 
 /// The runbook of batch `shown`, as `batch::one` shows it with its entries.
@@ -51,16 +98,20 @@ fn runbook(db: &Connection, shown: &Value) -> rusqlite::Result<Value> {
             "went": shown["went"],
         },
         "done": done(&steps),
-        "total": steps.len(),
+        "total": counted(&steps),
         "updated": updated,
         "steps": steps,
         "notes": notes(db, key)?,
     }))
 }
 
-/// Batch `key`'s runbook as `priory runbook show` prints it: the whole runbook when this machine
-/// holds the batch, else the operational steps, gates and notes the log carried here.
+/// Runbook `key` as `priory runbook show` prints it. A batch's is whole when this machine holds the
+/// batch, else the operational steps, gates and notes the log carried here. A standalone runbook
+/// this machine never read opened is null.
 pub fn show(db: &Connection, key: &str) -> rusqlite::Result<Value> {
+    if fold::runbook_key(key) {
+        return Ok(standalone(db, key)?.unwrap_or(Value::Null));
+    }
     let id: Option<i64> = db
         .query_row("SELECT id FROM batches WHERE key = ?1", [key], |row| {
             row.get(0)
@@ -73,7 +124,7 @@ pub fn show(db: &Connection, key: &str) -> rusqlite::Result<Value> {
     Ok(json!({
         "batch": { "key": key },
         "done": done(&steps),
-        "total": steps.len(),
+        "total": counted(&steps),
         "steps": steps,
         "notes": notes(db, key)?,
     }))
@@ -87,6 +138,14 @@ pub fn unmatched(db: &Connection, key: &str) -> rusqlite::Result<Option<i64>> {
         |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
     )
     .map(|(held, matched)| (held > 0 && matched == 0).then_some(held))
+}
+
+/// The steps a runbook counts: all but a pull request step whose pull request closed unmerged.
+fn counted(steps: &[Value]) -> usize {
+    steps
+        .iter()
+        .filter(|step| step["status"] != "closed")
+        .count()
 }
 
 fn done(steps: &[Value]) -> usize {
@@ -146,6 +205,14 @@ fn ordered(db: &Connection, key: &str, stacks: Vec<Value>) -> rusqlite::Result<V
                 }))
             })
             .collect();
+        let open =
+            !["merged", "closed", "done"].contains(&step["status"].as_str().unwrap_or_default());
+        if step["pull_request"].is_string()
+            && open
+            && let Some(held) = waits.iter().find(|gate| gate["met"] == false)
+        {
+            step["status"] = json!(format!("waits on step {}", held["after_position"]));
+        }
         step["position"] = json!(at + 1);
         step["gates"] = json!(waits);
     }
@@ -185,6 +252,8 @@ fn operational(db: &Connection, key: &str) -> rusqlite::Result<Vec<Value>> {
            'status', CASE WHEN done_at IS NULL THEN 'to do' ELSE 'done' END,
            'environment', environment, 'command', command, 'by', by,
            'done_by', done_by, 'done_at', done_at, 'version', version,
+           'pull_request', (SELECT pull_request FROM runbook_pull_requests AS pull
+             WHERE pull.batch = runbook_steps.batch AND pull.id = runbook_steps.id),
            'entries', json_array(), 'pull_requests', json_array())
          FROM runbook_steps WHERE batch = ?1 ORDER BY written, id",
     )?
@@ -192,7 +261,43 @@ fn operational(db: &Connection, key: &str) -> rusqlite::Result<Vec<Value>> {
         let step: String = row.get(0)?;
         Ok(serde_json::from_str(&step).expect("SQLite writes JSON"))
     })?
+    .map(|step| step.and_then(|step| pulled(db, step)))
     .collect()
+}
+
+/// Operational step `step` with, when it names a pull request, that pull request as the inbox's
+/// events tell it, its status from them, and the pull request's title when it has none.
+fn pulled(db: &Connection, mut step: Value) -> rusqlite::Result<Value> {
+    let Some(resource) = step["pull_request"].as_str().map(str::to_owned) else {
+        return Ok(step);
+    };
+    let subject = resource.trim_start_matches("github:");
+    let read = listing::pull_request_at(db, subject)?.unwrap_or(Value::Null);
+    let checks = read["checks"].as_array().cloned().unwrap_or_default();
+    let review = read["review"].as_str();
+    let status = match read["state"].as_str() {
+        Some(ended @ ("merged" | "closed")) => ended.to_owned(),
+        _ if !step["done_at"].is_null() => "done".to_owned(),
+        Some(_) => pull_status(review, &checks),
+        None => "not seen yet".to_owned(),
+    };
+    if step["title"] == "" {
+        step["title"] = read["title"]
+            .as_str()
+            .map_or_else(|| json!(subject), |title| json!(title));
+    }
+    let (repo, number) = subject.rsplit_once('#').unwrap_or((subject, ""));
+    step["status"] = json!(status);
+    step["pull_requests"] = json!([{
+        "pull_request": resource,
+        "number": number.parse::<u64>().ok(),
+        "url": format!("https://github.com/{repo}/pull/{number}"),
+        "title": read["title"],
+        "state": read["state"],
+        "review": review,
+        "checks": checks,
+    }]);
+    Ok(step)
 }
 
 /// Batch `key`'s notes, oldest first.

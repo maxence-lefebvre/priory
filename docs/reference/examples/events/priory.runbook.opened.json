@@ -1,0 +1,21 @@
+{
+  "id": "5b1e8c2a-7d40-4f9e-a3b6-1c2d3e4f5a64",
+  "type": "priory.runbook.opened",
+  "subject": "runbook:invoice-review",
+  "time": "2026-11-21T08:00:00Z",
+  "data": {
+    "runbook": "runbook:invoice-review",
+    "title": "Review the invoice API",
+    "issue": "linear:ENG-412",
+    "steps": [
+      {
+        "kind": "command",
+        "title": "Run the backfill",
+        "command": "make backfill"
+      }
+    ],
+    "by": "ana",
+    "runner": null
+  },
+  "links": []
+}

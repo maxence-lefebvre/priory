@@ -34,7 +34,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/queue` | `priory queue --json` | an object: [Queue](#queue) |
 | `/api/batches` | `priory batch show --json` | `batches`: every batch, newest first, without its entries and closes. See [batches.md](../daemon/batches.md#priory-batch-show) |
 | `/api/batches/{id}` | `priory batch show ID --json` | one batch with its entries, closes and splits. `ID` is the batch's id or its key |
-| `/api/runbooks` | | `runbooks`: the [runbook](#runbooks) of each going batch, oldest batch first |
+| `/api/runbooks` | | `runbooks`: the [runbook](#runbooks) of each going batch and each open standalone runbook, in the order they started |
 | `/api/views` | `priory views --json` | an object: [Views](#views) |
 | `/api/request` | | what the web view's Add prefills: `workflow` and `band`, the [`[request]`](factory.md#request) defaults, each `null` when unset; `workflows`, the names of its [requestable](workflows.md#top-level-keys) workflows, sorted; `opted_out`, the names of its other workflows, sorted; and `bands`, its bands in order |
 | `/api/links` | `priory links --json` | an object: [Links](#links) |
@@ -882,18 +882,22 @@ A held task lists each condition of its hold, in the order it was given, under `
 
 ## Runbooks
 
-A runbook lists what is left to ship one going batch. Its stack steps are read from its entries and
-their pull requests on each request, and are never stored. Its operational steps, gates, notes and
-order come from the [`priory.runbook.*` messages](events.md#runbooks) that `priory runbook`
-publishes. See
-[docs/design/cockpit-patterns.md](../design/cockpit-patterns.md#the-runbooks-page).
+A runbook lists what is left to ship one going batch, or the steps of a runbook that belongs to no
+batch. `/api/runbooks` lists each going batch's runbook and each open standalone runbook, in the
+order they started: a batch's `went` and a standalone runbook's `opened`. A batch's stack steps are
+read from its entries and their pull requests on each request, and are never stored. Its operational
+steps, gates, notes and order come from the [`priory.runbook.*` messages](events.md#runbooks) that
+`priory runbook` publishes. See
+[docs/design/cockpit-patterns.md](../design/cockpit-patterns.md#the-runbooks-page) and
+[docs/design/standalone-runbooks.md](../design/standalone-runbooks.md).
 
 | Field | Meaning |
 | ----- | ------- |
-| `batch` | The batch: `id`, `key`, `title`, `repo`, `lane` and `went` |
+| `batch` | A batch's runbook only: `id`, `key`, `title`, `repo`, `lane` and `went` |
+| `runbook` | A standalone runbook only: `key`, such as `runbook:invoice-review`, `title`, `issue`, `task`, `by` (who opened it), `opened`, and `closed`, `closed_by` and `reason`, null while it is open |
 | `done` | How many steps have status `merged` or `done`. A `dropped` step does not count |
-| `total` | How many steps the runbook has |
-| `updated` | The latest `changed` time among the batch's entry tasks, or null |
+| `total` | How many steps the runbook has, but for a pull request step whose pull request closed unmerged |
+| `updated` | For a batch, the latest `changed` time among its entry tasks, or null. For a standalone runbook, the latest time a step was written or done or a note written, else `opened` |
 | `steps` | The steps in order, each a [step](#runbook-steps) |
 | `notes` | Each note, oldest first: `id`, `text`, `by` and `written` |
 
@@ -906,7 +910,7 @@ person moved them. Operational steps go where a person put them.
 | Field | Meaning |
 | ----- | ------- |
 | `position` | The step's number, from 1 |
-| `id` | A stack step's bottom entry id, such as `e1`, or an operational step's id, such as `s1` |
+| `id` | A stack step's bottom entry id, such as `e1`, or an operational step's id, such as `s3f9a1c` or `s3f9a1c-2` |
 | `kind` | `stack` or `operational` |
 | `gates` | Each step it waits on: `after` (its id), `after_position`, `moment` (`start` or `merge`) and `met`, true once that step is `merged` or `done` |
 | `title` | The bottom entry's title, or the operational step's |
@@ -935,11 +939,28 @@ and it has these fields too:
 
 | Field | Meaning |
 | ----- | ------- |
-| `operation` | `command`, `apply`, `migration`, `flag`, `deploy` or `watch` |
+| `operation` | `command`, `apply`, `migration`, `flag`, `deploy`, `watch` or `pull_request` |
+| `pull_request` | The pull request a `pull_request` step names, such as `github:acme/shop#301`, else null |
 | `environment` | Where it runs, such as `prod`, or null |
 | `command` | The command a person or agent runs, or null. Untrusted text |
 | `by` | Who last wrote it |
 | `done_by`, `done_at`, `version` | Who marked it done, when, and the version a deploy shipped; null until it is done |
+
+A `pull_request` step's `pull_requests` holds its one pull request, as a stack step's does but
+without `entry`, read on each request from the inbox's events. With no event yet, its `title`,
+`state` and `review` are null and `checks` is empty. The step's `title` is the pull request's title
+when the step has none, else its name, such as `acme/shop#301`. Its `status`, first match wins:
+
+| `status` | When |
+| -------- | ---- |
+| `merged`, `closed` | The newest `github.pull_request.closed` event, with `merged` true or false |
+| `done` | A person marked it done while it is open, or before the inbox saw it |
+| `waits on step N` | A gate on it holds: step N is neither `merged` nor `done` |
+| `<name> failing`, `changes requested`, `CI running`, `ready to merge`, `ready to review` | As for a stack step |
+| `not seen yet` | The inbox has no event of it yet |
+
+The intake publishes no event when a pull request reopens or is a draft. So a reopened pull request
+reads `closed` until it merges, and a draft reads as an open one, such as `ready to review`.
 
 ## Costs
 

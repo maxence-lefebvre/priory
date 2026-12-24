@@ -1,5 +1,6 @@
-// Runbooks (DESIGN.md, Runbooks page): what is left to ship each going batch, read-only. Titles
-// come from issues and pull requests, so each is a text child, never HTML or Markdown.
+// Runbooks (DESIGN.md, Runbooks page): what is left to ship each going batch, and each runbook that
+// belongs to no batch, read-only. Titles come from issues and pull requests, so each is a text
+// child, never HTML or Markdown.
 import { memo, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
@@ -7,7 +8,7 @@ import { Time } from "../components/Text.jsx";
 import { clock, date, today } from "../times.js";
 import { useStore } from "../hooks/useData.js";
 import { useRunbooks } from "../hooks/useRunbooks.js";
-import { filtered, isReady, left, picked, prName, prWords, statusLook, totals } from "../runbooks.js";
+import { filtered, isReady, left, named, picked, prName, prWords, statusLook, totals } from "../runbooks.js";
 import { session } from "../session.js";
 import { listClass, usePlace } from "./place.js";
 
@@ -22,17 +23,20 @@ export const Runbooks = memo(function Runbooks() {
       <div className="jhead"><h1>Runbooks</h1>{runbooks.length ? <span className="meta">{totals(runbooks)}</span> : null}</div>
       <div className="scroll">
         <Status read={read} />
-        {read.data && !runbooks.length ? <p className="empty">No runbooks yet. A batch gets one once it goes: start one with <code>priory batch add</code>, then answer its go ask.</p> : null}
+        {read.data && !runbooks.length ? <p className="empty">No runbooks yet. Start one with <code>priory runbook new --title TEXT</code>. A batch gets its own runbook once it goes.</p> : null}
         {runbooks.length ? (
           <div className="rbtabs" role="tablist" aria-label="Runbooks">
-            {runbooks.map((runbook) => (
-              <a key={runbook.batch.id} role="tab" href={`/runbooks/${runbook.batch.id}`} aria-selected={runbook === shown}>
-                {runbook.batch.title ?? runbook.batch.key}<span className="num">{`${left(runbook)} to do`}</span>
-              </a>
-            ))}
+            {runbooks.map((runbook) => {
+              const { id, title } = named(runbook);
+              return (
+                <a key={id} role="tab" href={`/runbooks/${id}`} aria-selected={runbook === shown}>
+                  {title}<span className="num">{`${left(runbook)} to do`}</span>
+                </a>
+              );
+            })}
           </div>
         ) : null}
-        {shown ? <Runbook key={shown.batch.id} runbook={shown} /> : null}
+        {shown ? <Runbook key={named(shown).id} runbook={shown} /> : null}
       </div>
     </div>
   );
@@ -51,13 +55,14 @@ const Runbook = memo(function Runbook({ runbook }) {
   const [query, setQuery] = useState("");
   const { batch, done, total } = runbook;
   const steps = filtered(runbook.steps, query);
-  const title = batch.title ?? batch.key;
+  const { title, tag } = named(runbook);
+  const opened = runbook.runbook;
   const progress = `${done} of ${total} done`;
   return (
     <section className="rbook" aria-label={title}>
       <div className="rbhead">
-        <h2>{title} <span className="mono">{`batch ${batch.id}`}</span></h2>
-        <p className="meta">{progress}{runbook.updated ? <>, updated <Time iso={runbook.updated} text={today(runbook.updated) ? clock(runbook.updated) : date(runbook.updated)} /></> : null}. <a className="mono" href={`/batches/${batch.id}`}>{batch.key}</a></p>
+        <h2>{title} <span className="mono">{tag}</span></h2>
+        <p className="meta">{progress}{runbook.updated ? <>, updated <Time iso={runbook.updated} text={today(runbook.updated) ? clock(runbook.updated) : date(runbook.updated)} /></> : null}. {batch ? <a className="mono" href={`/batches/${batch.id}`}>{batch.key}</a> : <>{`Opened by ${opened.by}.`}{opened.issue ? <> <span className="mono">{opened.issue}</span></> : null}</>}</p>
       </div>
       <div className="rbprog" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={progress}><span style={{ width: `${total ? (100 * done) / total : 0}%` }} /></div>
       <label className="find rbfind">
@@ -65,7 +70,7 @@ const Runbook = memo(function Runbook({ runbook }) {
         <input type="search" value={query} placeholder="Filter by title, task or pull request" autoComplete="off" spellCheck="false" onChange={(event) => setQuery(event.target.value)} />
       </label>
       {steps.length ? <ol className="rbsteps">{steps.map((step) => <Step key={step.position} step={step} />)}</ol>
-        : <p className="empty">{`No step of ${title} holds “${query.trim()}”.`}</p>}
+        : <p className="empty">{runbook.steps.length ? `No step of ${title} holds “${query.trim()}”.` : "No steps yet."}</p>}
     </section>
   );
 });
@@ -76,7 +81,7 @@ const Step = memo(function Step({ step }) {
   return (
     <li className={`rbstep${isReady(step.status) ? " ready" : ""}`}>
       <span className="n num">{step.position}</span>
-      <span className={`rbpill t-${role}`}><Icon name={icon} size="s15" />{step.status}</span>
+      <span className={`rbpill t-${role}`} title={step.status}><Icon name={icon} size="s15" /><span className="st">{step.status}</span></span>
       <span className="rbtitle">
         <span className="tt">{step.title}</span>
         {pulls.length ? <span className="rbprs">{pulls.map((pull) => (
@@ -84,7 +89,7 @@ const Step = memo(function Step({ step }) {
         ))}</span> : null}
         <span className="rbkeys">{step.entries.map((entry) => (entry.task ? <a key={entry.entry} className="mono" href={`/tasks/${entry.task}`}>{entry.key}</a> : <span key={entry.entry} className="mono">{entry.issue}</span>))}</span>
       </span>
-      <span className="lk">{pulls.length ? `${pulls.length} ${pulls.length === 1 ? "PR" : "PRs"}` : "no PR yet"}</span>
+      {step.kind === "stack" ? <span className="lk">{pulls.length ? `${pulls.length} ${pulls.length === 1 ? "PR" : "PRs"}` : "no PR yet"}</span> : null}
     </li>
   );
 });

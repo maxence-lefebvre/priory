@@ -7,10 +7,12 @@ ties every runbook to a batch, so that list has no home. This note designs a sta
 request steps that no task owns, and editing in the web view. It reuses the `priory.runbook.*`
 messages, the Runbooks page and the cockpit note's slices wherever they fit.
 
-Status: designed. No slice is built. The mockups are in `~/shared/runbooks-standalone/` on the
-author's machine: the page empty, with one runbook of 19 pull requests, with a blocked step, and
-with the editor open, each at 390 and 1280 px in Graphite light and dark. A person reviews them
-before any slice starts.
+Status: partly built. Slices 1 and 2 are built: the `runbook:` key, the `opened` and `closed`
+messages, `priory runbook new` with a pasted list, `close`, and `pull_request` steps ([events.md](../reference/events.md#runbooks),
+[serve.md](../reference/serve.md#runbooks), [cli.md](../reference/cli.md#asking-for-work)). The
+mockups are on the author's machine: the page empty, with one runbook of 19 pull requests, with a
+blocked step, and with the editor open, each at 390 and 1280 px in Graphite light and dark. A
+person reviewed them.
 
 Out of scope: the Herdr panel that the issue also asks for. It reads the same endpoints once they
 exist, and gets its own note.
@@ -109,7 +111,7 @@ column, which a later migration may rename.
 
 | Message | Change |
 | ------- | ------ |
-| `priory.runbook.opened` | New. `runbook`, `title` (at most 200 bytes), `issue` (optional), `task` (optional, the agent's task key) and `steps`, each as an add of `priory.runbook.step` carries it. A first step's id is `s`, the message id's last 6 hex digits, then `-` and its 1-based place, such as `s3f9a1c-4`, so the rule for an operational step's id widens to take that suffix. On an open key it changes the title only |
+| `priory.runbook.opened` | New. `runbook`, `title` (at most 200 bytes), `issue` (optional), `task` (optional, the agent's task key) and `steps`, each as an add of `priory.runbook.step` carries it. A first step's id is `s`, the message id's last 6 hex digits, then `-` and its 1-based place, such as `s3f9a1c-4`, so the rule for an operational step's id widens to take that suffix. Without `known`, it opens a new runbook and is refused on a key that exists, so two opens of one new slug never merge. With `known` true, on an open key it changes the title only, and on a closed key it reopens the runbook with the steps it had and the new title; both ignore `steps` |
 | `priory.runbook.closed` | New. `runbook`, and `reason`, optional text |
 | `priory.runbook.step` | Gains the kind `pull_request` and the field `pull_request`, such as `github:acme/shop#301`. Its `title` becomes optional: without one, the page shows the pull request's title |
 | `priory.runbook.done` | Gains `undo`, a boolean: true clears who and when, so a step ticked by mistake can be unticked |
@@ -288,11 +290,26 @@ The mockups show each of these.
 Each slice is one pull request of at most about 500 changed lines, with its tests and docs. The
 standalone runbook comes first, then editing.
 
-1. Not built. The `runbook:` key and the `opened` and `closed` messages in the fold;
+1. Built. The `runbook:` key and the `opened` and `closed` messages in the fold;
    `GET /api/runbooks` and `priory runbook show` serve standalone runbooks; `priory runbook new`
-   with `--title`, `--key` and `--issue`, and `close`. Steps are operational steps only.
-2. Not built. The `pull_request` step kind and its status from `pull_request_at`; the list parser
-   behind `new`'s lines and stdin; the page shows the pull request's title, name and status.
+   with `--title`, `--key` and `--issue`, and `close`. Steps are operational steps only. The page
+   shows a standalone runbook read-only, with its tab and header, so it does not break on one. A
+   release before schema 222 ignores `opened` and `closed` and refuses the other writes to a
+   standalone runbook. Each start of a release with that schema rebuilds, from all its messages in
+   log order, each runbook that has a message above its mark, whatever its outcome, so writes a
+   rollback refused or applied in part apply in full on the next upgrade. A message once noted
+   skips the runner check, so a runner file removed since does not empty its runbook. A later slice that makes the fold
+   apply a message it refused before raises `FOLD` in `runbook/fold.rs`, and adds any new table of
+   a runbook's rows to `ROWS`. It needs no mark of its own. Nothing prunes runbook messages from
+   the inbox, so a rebuild finds them all.
+   `priory runbook new` and `close` are person verbs, so a run cannot use them, until slice 7 gives
+   agents their own tool.
+2. Built. The `pull_request` step kind and its status from `pull_request_at`; the list parser
+   behind `new`'s lines and stdin; the page shows the pull request's title, name and status. The
+   pull request sits in a side table, `runbook_pull_requests`, as the state's migrations need to
+   run again. The fold version is 2, so the first start after an upgrade from a release before
+   schema 223 rebuilds each runbook from its messages, with the `pull_request` steps that release
+   refused, and the pull request an edit there left in place.
 3. Not built. The holder, its watch list entries for open runbooks' pull requests, and their 7 days
    of re-reads after a merge.
 4. Not built. The write endpoints of [the table above](#the-endpoints), each with its test, and

@@ -1,0 +1,128 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.runbook.opened.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "RunbookOpened": {
+      "additionalProperties": false,
+      "description": "A person opens a runbook that belongs to no batch, with its first steps, or with `known`\nretitles or reopens one. A first step's id is `s`, the last 6 hex digits of the message's id, `-`\nand its 1-based place. Without `known` it is refused on a key that exists; with it, it changes\nthe title and reopens the runbook with the steps it had, ignoring `steps`, and it is refused on a\nkey that does not exist.",
+      "properties": {
+        "by": {
+          "description": "Who opened it.",
+          "type": "string"
+        },
+        "issue": {
+          "description": "The issue it works on, such as `linear:ENG-412`, at most 200 bytes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "known": {
+          "description": "True retitles or reopens a runbook that exists; absent or false opens a new one.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "runbook": {
+          "description": "The runbook's key, such as `runbook:invoice-review`.",
+          "type": "string"
+        },
+        "runner": {
+          "description": "The runner that published it; null from a view-only machine or in a factory of one runner.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "steps": {
+          "description": "Its first steps in order, at most 500, each with the `kind`, `title`, `environment`,\n`command` and `pull_request` of a step add.",
+          "items": true,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "task": {
+          "description": "The key of the agent's task that opened it, at most 200 bytes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "Its title, at most 200 bytes.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runbook",
+        "title",
+        "by",
+        "runner"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A person opens a runbook that belongs to no batch, with its first steps, or with `known`\nretitles or reopens one. A first step's id is `s`, the last 6 hex digits of the message's id, `-`\nand its 1-based place. Without `known` it is refused on a key that exists; with it, it changes\nthe title and reopens the runbook with the steps it had, ignoring `steps`, and it is refused on a\nkey that does not exist.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/RunbookOpened"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.runbook.opened",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.runbook.opened",
+  "type": "object"
+}

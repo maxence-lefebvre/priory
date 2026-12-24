@@ -1744,20 +1744,25 @@ serve them.
 ### Runbooks page
 
 The Runbooks page walks a person through shipping each going [batch](#batch-page-and-lane-graph):
-which pull request stack to review or merge next, and what each one waits on. It only reads.
-`GET /api/runbooks` builds it on each read from the batch's entries and their pull requests, and
-stores nothing. It lives under More on a phone and above Journals on the rail, with the
+which pull request stack to review or merge next, and what each one waits on. It also shows each
+open runbook that belongs to no batch, which a person starts with `priory runbook new` (see
+[standalone-runbooks.md](docs/design/standalone-runbooks.md)). It only reads. `GET /api/runbooks`
+builds it on each read from the batches' entries and their pull requests and the steps on the log,
+and stores nothing. It lives under More on a phone and above Journals on the rail, with the
 `book-open` icon. Its pages are at most 960 px wide, like the task page. The
 [cockpit patterns note](docs/design/cockpit-patterns.md#the-runbooks-page) holds the later
 slices: operational steps, gates, notes, the step detail, Run and Done, the ready step on the
 Desk, and the keys.
 
-- **Title line**: "Runbooks", then "2 runbooks, 7 steps left, 2 ready" in `--text-3`. A step left is neither merged nor dropped.
-- **Tabs** (`/runbooks/ID`): one per going batch, oldest first, each its title and "5 to do" in
+- **Title line**: "Runbooks", then "2 runbooks, 7 steps left, 2 ready" in `--text-3`. A step left is neither done, merged, dropped nor closed.
+- **Tabs** (`/runbooks/ID`): one per going batch and per open standalone runbook, in the order they
+  started, each its title and "5 to do" in
   `--text-3`, `--chip` tall, on `--surface` with a `--line` edge. The picked tab is `--emph` with
   `--on-emph` text. The row scrolls sideways on a phone. `/runbooks` picks the first.
 - **Header**: the batch's title, 17 px semibold, with "batch 4" in mono `--text-3`. Under it, "2 of
-  7 done, updated 16:35." and the batch's key as a mono link to its batch page.
+  7 done, updated 16:35." and the batch's key as a mono link to its batch page. A standalone
+  runbook's header has its key, such as `runbook:invoice-review`, in place of "batch 4", and "Opened
+  by ana." and its issue in mono in place of the batch's key. Its tab is at `/runbooks/SLUG`.
 - **Progress bar**: 6 px, `--text-2` on `--raised`, a `progressbar` named "2 of 7 done".
 - **Filter**: a 16 px search box, `--control` tall, "Filter by title, task or pull request". It
   keeps the steps whose title, a task's title or key, or a pull request's name or title holds the
@@ -1765,7 +1770,8 @@ Desk, and the keys.
 - **Steps**: numbered rows, `--line` between them. Each row is its number in `--text-3`, a status
   pill, the title, then its pull requests bottom first, "shop#212 approved, 3/3", the name a mono
   link to GitHub, and its tasks' keys in mono `--text-3`, each a link to its task page. A
-  trailing "2 PRs" or "no PR yet" sits in `--text-2`. On a phone the title leads, with the pill
+  trailing "2 PRs", or "no PR yet" on a stack step, sits in `--text-2`. A pull request step
+  shows its one pull request the same way, with no count. On a phone the title leads, with the pill
   and the count under it.
 - **Status pill**: a 15 px icon and the status, 13 px, with a `--line` edge. The status comes from
   the lowest open pull request, as the [pull request summary](#pull-request-summary) reads it.
@@ -1776,8 +1782,9 @@ Desk, and the keys.
 | ready to review, ready to merge | `--count` | `clock` |
 | CI running, in progress | `--action-text` | `circle-dot` |
 | changes requested | `--warn-text` | `circle-alert` |
+| waits on step 4 | `--warn-text` | `lock` |
 | lint failing, failed | `--danger-text` | `circle-x` |
-| to do | `--text-3` | `circle-dashed` |
+| to do, done, not seen yet, closed | `--text-3` | `circle-dashed` |
 | dropped | `--text-3` | `x` |
 
 A ready step waits on the person, so its row has a 2 px `--count` edge at its start and its pill a
@@ -1787,7 +1794,8 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
 
 | State | What it shows |
 | ----- | ------------- |
-| Empty | "No runbooks yet. A batch gets one once it goes: start one with `priory batch add`, then answer its go ask." |
+| Empty | "No runbooks yet. Start one with `priory runbook new --title TEXT`. A batch gets its own runbook once it goes." |
+| No step | "No steps yet." on a runbook that has none |
 | No match | "No step of Daily quotas holds “quota”." |
 | Loading | "Loading the runbooks…". A page that has runbooks keeps them while it reads again. |
 | Offline | The strip under the header: "Reconnecting. Last update 2 min ago." Every row stays. |
