@@ -176,7 +176,9 @@ pub(crate) fn tool(
             parent.key
         )));
     }
-    let (at, written, hold) = match &arguments.when {
+    // `at` is what the replies say it is held until; `waits` the words of a deploy, whose time
+    // nobody knows yet, so `later_checks.until` stays empty and the page shows null.
+    let (at, written, waits, hold) = match &arguments.when {
         When::Until(Until { until }) => match due_at(&tx, until)? {
             Ok(at) => {
                 let hold = Hold {
@@ -184,7 +186,7 @@ pub(crate) fn tool(
                     until: Some(at.clone()),
                     ..Hold::default()
                 };
-                (at, until.clone(), hold)
+                (at, until.clone(), None, hold)
             }
             Err(error) => return Ok(Err(error)),
         },
@@ -199,14 +201,19 @@ pub(crate) fn tool(
                 deployed: Some(deployed),
                 ..Hold::default()
             };
-            (spec.awaited(), spec.awaited(), hold)
+            (spec.awaited(), spec.awaited(), Some(spec.awaited()), hold)
         }
     };
     let key = key_of(&parent.key, &arguments.title, &written);
     let text = hex(&arguments.text);
+    let until = match &waits {
+        Some(_) => String::new(),
+        None => at.clone(),
+    };
     let stored: Option<(String, String, i64)> = tx
         .query_row(
-            "SELECT until, text, attempt FROM later_checks WHERE key = ?1",
+            "SELECT coalesce(waits.waits, until), text, attempt FROM later_checks
+             LEFT JOIN later_check_waits AS waits USING (key) WHERE key = ?1",
             [&key],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
@@ -257,8 +264,9 @@ pub(crate) fn tool(
                 tx.execute(
                     "INSERT INTO later_checks (key, task, title, until, written, text, attempt)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
-                    params![key, parent.id, arguments.title, at, written, text],
+                    params![key, parent.id, arguments.title, until, written, text],
                 )?;
+                keep_waits(&tx, &key, waits.as_deref())?;
                 tx.commit()?;
                 return Ok(Ok(already(&key, &at, false)));
             }
@@ -274,12 +282,34 @@ pub(crate) fn tool(
         "INSERT INTO later_checks (key, task, title, until, written, text, attempt)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT (key) DO UPDATE SET until = ?4, text = ?6, attempt = ?7",
-        params![key, parent.id, arguments.title, at, written, text, attempt],
+        params![
+            key,
+            parent.id,
+            arguments.title,
+            until,
+            written,
+            text,
+            attempt
+        ],
     )?;
+    keep_waits(&tx, &key, waits.as_deref())?;
     tx.commit()?;
     Ok(Ok(format!(
         "left later check {key}: a new task in workflow {workflow}, held until {at}. It starts then, whether or not your task has ended, so you can end your step as usual. It does not end your turn."
     )))
+}
+
+/// Records the words a deploy check waits for, or none for a dated one.
+fn keep_waits(tx: &Transaction, key: &str, waits: Option<&str>) -> rusqlite::Result<()> {
+    match waits {
+        Some(waits) => tx.execute(
+            "INSERT INTO later_check_waits (key, waits) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET waits = ?2",
+            params![key, waits],
+        ),
+        None => tx.execute("DELETE FROM later_check_waits WHERE key = ?1", [key]),
+    }
+    .map(drop)
 }
 
 /// The reply to a call that names a check still open.
@@ -449,24 +479,31 @@ fn open_checks(db: &Connection, task: i64) -> rusqlite::Result<Vec<String>> {
 struct Check {
     key: String,
     title: String,
-    until: String,
+    /// Its time, or `None` for a deploy, whose words `waits` holds.
+    until: Option<String>,
+    waits: Option<String>,
     state: Option<String>,
 }
 
 fn checks(db: &Connection, task: i64) -> rusqlite::Result<Vec<Check>> {
     let rows = db
         .prepare(
-            "SELECT key, title, until FROM later_checks WHERE task = ?1 ORDER BY created, key",
+            "SELECT key, title, nullif(until, ''), waits.waits FROM later_checks
+             LEFT JOIN later_check_waits AS waits USING (key) WHERE task = ?1
+             ORDER BY created, key",
         )?
-        .query_map([task], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-        .collect::<rusqlite::Result<Vec<(String, String, String)>>>()?;
+        .query_map([task], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<rusqlite::Result<Vec<(String, String, Option<String>, Option<String>)>>>()?;
     rows.into_iter()
-        .map(|(key, title, until)| {
+        .map(|(key, title, until, waits)| {
             Ok(Check {
                 state: state_of(db, &key)?,
                 key,
                 title,
                 until,
+                waits,
             })
         })
         .collect()
@@ -478,7 +515,8 @@ pub(crate) fn json(db: &Connection, task: i64) -> rusqlite::Result<Value> {
         checks(db, task)?
             .into_iter()
             .map(|check| {
-                json!({ "key": check.key, "title": check.title, "until": check.until, "state": check.state })
+                json!({ "key": check.key, "title": check.title, "until": check.until,
+                    "waits": check.waits, "state": check.state })
             })
             .collect::<Vec<_>>(),
     ))
@@ -491,7 +529,12 @@ pub(crate) fn line(db: &Connection, task: i64) -> rusqlite::Result<Option<String
         .filter(|check| !ENDED.contains(&check.state.as_deref().unwrap_or_default()))
         .map(|check| {
             let now = match check.state.as_deref() {
-                Some("held") => format!("waits until {}", check.until),
+                Some("held") => match (&check.waits, &check.until) {
+                    (Some(waits), _) => format!("waits until {waits}"),
+                    (None, until) => {
+                        format!("waits until {}", until.as_deref().unwrap_or_default())
+                    }
+                },
                 Some(state) => format!("is {state}"),
                 None => "is not read by its runner yet".to_owned(),
             };

@@ -562,8 +562,9 @@ request fields, from that earlier poll, and:
 
 ### `github.deployment.status`
 
-One message per deployment and state, for each environment that an open
-[deploy hold](../daemon/runs.md#waiting-for-a-deploy) watches, once the deployment settles. Subject:
+One message per deployment, state and status time, for each environment that an open
+[deploy hold](../daemon/runs.md#waiting-for-a-deploy) watches, once the deployment settles. A
+deployment that turns active again is one more. Each spelling of an environment gets its own. Subject:
 `owner/name@<environment>`. No trigger starts a task from it. Its fields:
 
 | Field | Type | Meaning |
@@ -623,7 +624,7 @@ of the pull request that stands for it. Subject: `owner/name@<environment>`. Its
 ### `github.deployment.unreadable`
 
 One message a UTC day while the intake cannot read a watched environment: GitHub answered 401, 403
-or 404, or the list was empty and the environment does not exist. Subject:
+or 404, but not for a rate limit, or the list was empty and the environment does not exist. Subject:
 `owner/name@<environment>`. Its fields:
 
 | Field | Type | Meaning |
@@ -639,6 +640,30 @@ or 404, or the list was empty and the environment does not exist. Subject:
   "environment": "production",
   "error": "acme/shop has no environment production",
   "time": "2026-12-24T11:00:00Z"
+}
+```
+
+### `github.deployment.read`
+
+One message when the intake read a watched environment: its first good read while the intake runs,
+the first after the environment was unreadable, and each time the watched commits GitHub does not
+know change. It ends what a
+[`github.deployment.unreadable`](#githubdeploymentunreadable) said. Subject:
+`owner/name@<environment>`. Its fields:
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `repo` | string | `owner/name` |
+| `environment` | string | The GitHub environment |
+| `unknown` | array of strings | The watched commits that GitHub's compare answered 404 or 422 for, such as a branch commit lost in a squash merge |
+| `time` | RFC 3339 | When the intake read it |
+
+```json
+{
+  "repo": "acme/shop",
+  "environment": "production",
+  "unknown": ["4b2ee8e"],
+  "time": "2026-12-24T11:01:00Z"
 }
 ```
 

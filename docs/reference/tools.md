@@ -632,7 +632,9 @@ a commit to be live in a GitHub environment, then for `then`:
 ```
 
 `deployed` takes `repo`, the caller's repository when left out, `environment`, and `commit` or
-`pull_request`, a pull request that stands for its merge commit once it merges. `then` is
+`pull_request`, a pull request that stands for its merge commit once it merges. For work in a pull
+request, pass `pull_request`: a squash merge drops the branch's commits, so they never deploy, and
+the hold's reason says when GitHub does not know the commit. `then` is
 `{ "hours": 24 }`, with `days`, `hours` and `minutes` added together, or `"full_utc_day"`. It
 defaults to no delay. `give_up_days`, 14 by default and at most 90, says when a person is asked once
 whether to go on waiting. Their keys and limits are those of a hold's `deployed` (see
@@ -680,7 +682,7 @@ that failed keeps its checks, and so does its revive. The check's
 workflow decides what its end does: the [ship-and-watch example](../../examples/ship-and-watch/)
 ends a pass done and asks a person on a failure.
 
-The tool adds 1,885 bytes, about 470 tokens, to each run's tool list.
+The tool adds 1,993 bytes, about 500 tokens, to each run's tool list.
 
 | Refusal | When |
 | ------- | ---- |

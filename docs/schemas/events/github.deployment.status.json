@@ -5,7 +5,7 @@
   "definitions": {
     "DeploymentStatus": {
       "additionalProperties": false,
-      "description": "A deployment of an environment that a deploy hold watches reached a settled state. One per\ndeployment and state. No trigger starts a task from it.",
+      "description": "A deployment of an environment that a deploy hold watches reached a settled state. One per\nenvironment, deployment, state and status time, so a deployment active again is one more. No\ntrigger starts a task from it.",
       "properties": {
         "contains": {
           "description": "The watched commits that `sha` contains, as GitHub's compare says `ahead` or `identical`;\nempty unless `state` is `success` or `inactive`.",
@@ -84,7 +84,7 @@
       "type": "object"
     }
   },
-  "description": "A deployment of an environment that a deploy hold watches reached a settled state. One per\ndeployment and state. No trigger starts a task from it.",
+  "description": "A deployment of an environment that a deploy hold watches reached a settled state. One per\nenvironment, deployment, state and status time, so a deployment active again is one more. No\ntrigger starts a task from it.",
   "properties": {
     "data": {
       "$ref": "#/definitions/DeploymentStatus"

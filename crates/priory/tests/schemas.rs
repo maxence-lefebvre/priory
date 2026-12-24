@@ -82,6 +82,7 @@ fn generated() -> Vec<(String, Value)> {
         event::<DeploymentStatus>("github.deployment.status"),
         event::<DeploymentLive>("github.deployment.live"),
         event::<DeploymentUnreadable>("github.deployment.unreadable"),
+        event::<DeploymentRead>("github.deployment.read"),
         event::<CheckRuns>("github.pull_request.check_runs"),
         event::<PullRequestConflicted>("github.pull_request.conflicted"),
         event::<PullRequestConflictEnded>("github.pull_request.conflict_ended"),

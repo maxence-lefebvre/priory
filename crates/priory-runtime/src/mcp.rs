@@ -713,7 +713,7 @@ pub(crate) fn tools() -> Value {
                             "until": text("An RFC 3339 instant, or a duration such as 36 hours."),
                             "deployed": {
                                 "type": "object",
-                                "description": "{repo, commit, environment}, or pull_request in place of commit for its merge commit. repo defaults to your task's.",
+                                "description": "{repo, commit, environment}, or pull_request in place of commit for its merge commit. For work in a pull request, pass pull_request: a squash merge drops its branch commits, which never deploy. repo defaults to your task's.",
                                 "properties": {
                                     "repo": text("owner/name."),
                                     "commit": text("7 to 40 hexadecimal digits."),

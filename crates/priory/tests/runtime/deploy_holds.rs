@@ -291,3 +291,97 @@ fn deploy_hold_is_polled_by_the_intake_and_released_by_a_tag_deploy() {
         .count();
     assert_eq!(lists, 1, "{args}");
 }
+
+#[test]
+fn deploy_hold_past_its_delay_waits_while_its_environment_is_unreadable_then_a_read_releases_it() {
+    let setup = queued_without_room("deploy-hold-unread-delay");
+    deploy_hold(&setup, "owner/repo#7", "1h");
+    let recent = hours_from_now(-2);
+    setup.publish(&status(5, "success", &recent, &[MERGE]));
+    setup.publish(&Message::new(
+        "github.deployment.unreadable",
+        json!({ "repo": "owner/repo", "environment": "production",
+            "error": "Bad credentials (HTTP 401)", "time": hours_from_now(0) }),
+    ));
+    setup.publish(&on_pull(
+        "github.pull_request.closed",
+        json!({ "merged": true, "merge_commit": MERGE, "github_id": 401, "head_branch": "feature" }),
+    ));
+
+    setup.until("tasks", |rows| {
+        rows[0][4] == "held"
+            && rows[0][7].contains("deployed at")
+            && rows[0][7].contains(
+                "(cannot read deployments of production in owner/repo: Bad credentials (HTTP 401))",
+            )
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(held_as(&setup, "1")[0], "held");
+
+    setup.publish(&Message::new(
+        "github.deployment.read",
+        json!({ "repo": "owner/repo", "environment": "production", "unknown": [],
+            "time": hours_from_now(0) }),
+    ));
+    setup.until("tasks", |rows| rows[0][4] == "queued");
+}
+
+#[test]
+fn deploy_hold_on_a_commit_github_does_not_know_says_so() {
+    let setup = queued_without_room("deploy-hold-unknown");
+    deploy_hold(&setup, &format!("owner/repo@{C}"), "24h");
+
+    setup.publish(&Message::new(
+        "github.deployment.read",
+        json!({ "repo": "owner/repo", "environment": "production", "unknown": [C],
+            "time": hours_from_now(0) }),
+    ));
+
+    until_held_as(
+        &setup,
+        "held",
+        &format!(
+            "{} (GitHub does not know commit {C} in owner/repo: a commit lost in a squash merge never deploys, so hold on its pull request)",
+            waits(", then 24 h")
+        ),
+    );
+}
+
+#[test]
+fn deploy_later_check_keeps_until_null_and_names_what_it_waits_for() {
+    let mut setup = super::later_checks::leaving("deploy-later");
+    setup.calls(&[json!([
+        { "name": "check_later", "arguments": {
+            "title": "Compare errors",
+            "text": "Compare the error counts with the day before the deploy.",
+            "when": { "deployed": { "commit": C, "environment": "production" }, "then": { "hours": 24 } },
+        } },
+        result("passed")
+    ])]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| {
+        super::later_checks::checks_of(rows, super::later_checks::PARENT)
+            .iter()
+            .any(|row| row[4] == "held")
+    });
+
+    let parent = setup.task_json("1");
+    assert_eq!(
+        parent["checks"][0]["until"],
+        serde_json::Value::Null,
+        "{parent}"
+    );
+    assert_eq!(
+        parent["checks"][0]["waits"],
+        format!("owner/repo {C} is live in production, then 24 h"),
+        "{parent}"
+    );
+    let reason = parent["reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains(&format!(
+            "waits until owner/repo {C} is live in production, then 24 h"
+        )),
+        "{reason}"
+    );
+}

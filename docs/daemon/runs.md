@@ -663,12 +663,18 @@ from 00:00 to 24:00 has passed. It defaults to no delay, and takes at most 90 da
 
 The intake reads the environment's deployments (see
 [github-polling.md](../intake/github-polling.md#deployments)). The commit is live when the
-environment's newest successful deployment contains it: GitHub's compare of the commit and the
-deployed one says `ahead` or `identical`. A deploy of a tag, a branch or a sha all count, since a
-deployment names the commit its ref resolved to. A deployment that failed, errored or is still
-pending changes nothing. The delay counts from that deployment's success, not from the poll that
-saw it. When a run of newest deployments all contain the commit, it counts from the oldest of them,
-so a commit already live when the hold is set counts from its first deploy.
+environment's current deployment contains it: GitHub's compare of the commit and the deployed one
+says `ahead` or `identical`. Deployments count by when they succeeded, then by id, since two jobs of
+one release can finish in either order. The current one is the newest whose state is still
+`success`. A deploy of a tag, a branch or a sha all count, since a deployment names the commit its
+ref resolved to. A deployment that failed, errored or is still pending changes nothing. The delay
+counts from the success, not from the poll that saw it. When a run of deployments up to the current
+one all contain the commit, it counts from the oldest of them, so a commit already live when the
+hold is set counts from its first deploy.
+
+For work in a pull request, hold on the pull request. A squash merge drops the branch's commits, so
+they never deploy, and a sha GitHub does not know never goes live. When GitHub's compare answers 404
+or 422 for the commit, the reason says so.
 
 A newer successful deployment that does not contain the commit is a rollback. Before the delay
 ends, the hold waits for the commit again, and the delay starts over at its next deploy. After it
@@ -683,6 +689,7 @@ The task's reason follows each phase:
 | Live | `waits until 2026-12-26T00:00:00Z, deployed at 2026-12-24T10:02:41Z` |
 | Rolled back | the not-live reason, then `(rolled back at <time>)` |
 | Unreadable | the reason, then `(cannot read deployments of production in acme/shop: <why>)` |
+| Unknown commit | the not-live reason, then `(GitHub does not know commit 18e5f79 in acme/shop: a commit lost in a squash merge never deploys, so hold on its pull request)` |
 
 `--give-up-days`, 14 by default and at most 90, bounds the wait for the deploy. Past it, the
 daemon asks a person once: `Commit acme/shop 18e5f79 is still not live in production after 14
@@ -691,11 +698,19 @@ drop it?` The task stays held, so a deploy before the answer still releases it. 
 closed without a merge asks the same way.
 
 An environment the intake cannot read shows on the reason: a missing repository or environment,
-or a token that may not read deployments. The reason stays while the intake keeps saying so, for
-26 hours after it last did, and until it reads the environment again. A new hold on that
-environment is refused while it shows. The daemon judges every phase from the inbox again, so a
-restart in any phase finds the same state. A task given to another runner waits for a person there
-instead, since the hold's deploy is not carried over.
+or a token that may not read deployments. A rate limit is not one: it fails the intake's GitHub
+health, and the next poll tries again. The reason stays while the intake keeps saying so, for 26
+hours after it last did, and until it reads the environment again, which its first good read says.
+A new hold on that environment is refused while it shows. A hold whose delay ended stays held while
+it shows, since a rollback may have gone unseen, and is released once the intake reads the
+environment again and the commit is still live.
+
+The daemon judges every phase from the inbox again, so a restart in any phase finds the same
+state. When its delay ends, it judges the hold once more on what the inbox holds then. While the
+intake is down, no event comes, so a rollback during that time goes unseen: the hold is released
+when its delay ends, on the last deploy the inbox holds. The intake's stopped health shows on the
+desk then. A task given to another runner waits for a person there instead, since the hold's
+deploy is carried as a person's condition.
 
 Known limits: a pull request closed, reopened and merged later is judged on its newest close only,
 after `drop` or `ask` already acted. `--after <issue>` knows Linear's default state names, Done and

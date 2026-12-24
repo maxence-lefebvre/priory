@@ -267,7 +267,8 @@ pub struct PullRequestClosed {
 }
 
 /// A deployment of an environment that a deploy hold watches reached a settled state. One per
-/// deployment and state. No trigger starts a task from it.
+/// environment, deployment, state and status time, so a deployment active again is one more. No
+/// trigger starts a task from it.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeploymentStatus {
@@ -328,6 +329,24 @@ pub struct DeploymentUnreadable {
     pub environment: String,
     /// What GitHub or the intake said.
     pub error: String,
+    /// When the intake read it, RFC 3339.
+    #[schemars(extend("format" = "date-time"))]
+    pub time: String,
+}
+
+/// The intake read an environment that a deploy hold watches: on its first good read while the
+/// intake runs, the first after it was unreadable, and whenever the watched commits GitHub does not
+/// know change. It ends what an unreadable environment said.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeploymentRead {
+    /// `owner/name`.
+    pub repo: String,
+    /// The GitHub environment.
+    pub environment: String,
+    /// The watched commits GitHub's compare answered 404 or 422 for, such as a branch commit
+    /// lost in a squash merge.
+    pub unknown: Vec<String>,
     /// When the intake read it, RFC 3339.
     #[schemars(extend("format" = "date-time"))]
     pub time: String,

@@ -32,6 +32,7 @@ pub const INTAKE_TYPES: &[&str] = &[
     "github.branch.check_runs",
     "github.check_run.completed",
     "github.deployment.live",
+    "github.deployment.read",
     "github.deployment.status",
     "github.deployment.unreadable",
     "github.issues.closed",

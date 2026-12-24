@@ -1,7 +1,8 @@
 //! The deployments of each environment that a deploy hold watches: one conditional request a poll
 //! per environment, a status read per deployment that changed, and a compare per watched commit
-//! and deployed commit. It publishes one event per deployment and state, and one when a commit is
-//! first watched while it is already live.
+//! and deployed commit. It publishes one event per deployment, state and status time, one when a
+//! commit is first watched while it is already live, and one when what it read of an environment
+//! changed: its first good read, a read after it was unreadable, or a new set of unknown commits.
 
 use super::gh::{self, Conditional};
 use super::{Watch, id, publish};
@@ -14,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 pub const STATUS: &str = "github.deployment.status";
 pub const LIVE: &str = "github.deployment.live";
 pub const UNREADABLE: &str = "github.deployment.unreadable";
+pub const READ: &str = "github.deployment.read";
 
 /// The newest deployments of an environment each poll reads.
 const PAGE: &str = "per_page=10";
@@ -107,14 +109,20 @@ struct State {
 pub(super) struct Deployments {
     /// The `ETag` and deployments of each repository and environment's last fresh list.
     lists: HashMap<(String, String), (Option<String>, Vec<Listed>)>,
-    /// Each deployment's state, by repository and id, with the `updated_at` it was read at.
-    states: HashMap<(String, i64), (String, State)>,
+    /// Each deployment's settled state, or `None` while it is on its way, by repository and id,
+    /// with the `updated_at` it was read at.
+    states: HashMap<(String, i64), (String, Option<State>)>,
     /// Whether a deployed commit contains a watched one, by repository, watched and deployed sha.
     contains: HashMap<(String, String, String), bool>,
     /// The watched commits already asked whether they were live when first watched.
     asked: HashSet<(String, String, String)>,
     /// Whether an environment exists, once an empty list made the intake ask.
     exists: HashMap<(String, String), bool>,
+    /// The watched commits GitHub's compare does not know, by repository.
+    unknown: HashSet<(String, String)>,
+    /// The unknown commits each environment's last `read` event named; absent until a good read,
+    /// and again once the environment was unreadable.
+    reads: HashMap<(String, String), BTreeSet<String>>,
     /// The deployment states published while the intake runs.
     published: HashSet<String>,
 }
@@ -147,11 +155,20 @@ impl Deployments {
                     .insert(sha.to_ascii_lowercase());
             }
         }
+        // A commit watched again later is asked again whether it is live.
+        self.asked.retain(|(repo, environment, sha)| {
+            environments
+                .get(&(repo.clone(), environment.clone()))
+                .is_some_and(|shas| shas.contains(sha))
+        });
         let mut errors = Vec::new();
         for ((repo, environment), shas) in environments {
             match self.environment(bus, api, &repo, &environment, &shas, now) {
-                Ok(()) => {}
+                Ok(()) => self
+                    .read(bus, &repo, &environment, &shas, now)
+                    .map_err(|error| error.to_string())?,
                 Err(Read::Unreadable(why)) => {
+                    self.reads.remove(&(repo.clone(), environment.clone()));
                     publish(bus, &unreadable(&repo, &environment, &why, now))?
                 }
                 Err(Read::Failed(error)) => errors.push(error),
@@ -199,7 +216,10 @@ impl Deployments {
         }
         // Oldest first, so the inbox holds them in the order they happened.
         for (deployment, state) in read.iter().rev() {
-            let name = format!("{STATUS}:{repo}:{}:{}", deployment.id, state.state);
+            let name = format!(
+                "{STATUS}:{repo}:{environment}:{}:{}:{}",
+                deployment.id, state.state, state.time
+            );
             if self.published.contains(&name) {
                 continue;
             }
@@ -225,16 +245,50 @@ impl Deployments {
         }
         for sha in shas {
             let asked = (repo.to_owned(), environment.to_owned(), sha.clone());
-            if !self.asked.insert(asked) {
+            if self.asked.contains(&asked) {
                 continue;
             }
             self.live(bus, api, repo, environment, sha, &read, now)?;
+            self.asked.insert(asked);
         }
         Ok(())
     }
 
-    /// Publishes that `sha` is live, when the newest success of `read` contains it, since the
-    /// oldest success of the run of newest ones that each contain it.
+    /// Publishes that the intake read `environment`, on its first good read, the first after it
+    /// was unreadable, and whenever the watched commits GitHub does not know change.
+    fn read(
+        &mut self,
+        bus: &dyn Log,
+        repo: &str,
+        environment: &str,
+        shas: &BTreeSet<String>,
+        now: Timestamp,
+    ) -> Result<(), String> {
+        let unknown: BTreeSet<String> = shas
+            .iter()
+            .filter(|sha| self.unknown.contains(&(repo.to_owned(), (*sha).clone())))
+            .cloned()
+            .collect();
+        let key = (repo.to_owned(), environment.to_owned());
+        if self.reads.get(&key) == Some(&unknown) {
+            return Ok(());
+        }
+        let at = now.to_string();
+        let name = format!("{READ}:{repo}:{environment}:{at}");
+        let data =
+            json!({ "repo": repo, "environment": environment, "unknown": unknown, "time": at });
+        publish(
+            bus,
+            &message(READ, &name, repo, environment, data, &at, now),
+        )?;
+        self.reads.insert(key, unknown);
+        Ok(())
+    }
+
+    /// Publishes that `sha` is live, when the current deployment of `read` contains it, since the
+    /// oldest success of the run of newest ones that each contain it. Deployments count by when
+    /// they succeeded, then by id: two jobs of one release can finish in either order. The current
+    /// one is the newest whose state is still `success`.
     #[allow(clippy::too_many_arguments)]
     fn live(
         &mut self,
@@ -246,18 +300,28 @@ impl Deployments {
         read: &[(Listed, State)],
         now: Timestamp,
     ) -> Result<(), Read> {
-        let candidates: Vec<&(Listed, State)> = read
+        let mut candidates: Vec<&(Listed, State)> = read
             .iter()
             .filter(|(_, state)| matches!(state.state.as_str(), "success" | "inactive"))
             .collect();
-        let Some((top, top_state)) = candidates.first() else {
+        candidates.sort_by(|(a, a_state), (b, b_state)| {
+            let at = |state: &State| {
+                state
+                    .succeeded
+                    .clone()
+                    .unwrap_or_else(|| state.time.clone())
+            };
+            (at(b_state), b.id).cmp(&(at(a_state), a.id))
+        });
+        let Some(current) = candidates
+            .iter()
+            .position(|(_, state)| state.state == "success")
+        else {
             return Ok(());
         };
-        if top_state.state != "success" {
-            return Ok(());
-        }
+        let (top, _) = candidates[current];
         let mut since = None;
-        for (deployment, state) in &candidates {
+        for (deployment, state) in &candidates[current..] {
             if !self.contains(api, repo, sha, &deployment.sha)? {
                 break;
             }
@@ -278,7 +342,8 @@ impl Deployments {
         .map_err(Read::Publish)
     }
 
-    /// The settled state of `deployment`, read again only when its `updated_at` moved.
+    /// The settled state of `deployment`, or `None` while it is on its way, read again only when
+    /// its `updated_at` moved.
     fn state(
         &mut self,
         api: &mut dyn Api,
@@ -289,30 +354,28 @@ impl Deployments {
         if let Some((updated, state)) = self.states.get(&key)
             && *updated == deployment.updated_at
         {
-            return Ok(Some(state.clone()));
+            return Ok(state.clone());
         }
         let statuses = api.statuses(repo, deployment.id).map_err(Read::of)?;
-        let Some(newest) = statuses.first() else {
-            return Ok(None);
-        };
-        if !SETTLED.contains(&newest.state.as_str()) {
-            return Ok(None);
-        }
-        let state = State {
-            state: newest.state.clone(),
-            time: newest.created_at.clone(),
-            succeeded: statuses
-                .iter()
-                .find(|status| status.state == "success")
-                .map(|status| status.created_at.clone()),
-        };
+        let state = statuses
+            .first()
+            .filter(|newest| SETTLED.contains(&newest.state.as_str()))
+            .map(|newest| State {
+                state: newest.state.clone(),
+                time: newest.created_at.clone(),
+                succeeded: statuses
+                    .iter()
+                    .find(|status| status.state == "success")
+                    .map(|status| status.created_at.clone()),
+            });
+        // A deployment that waits for approval keeps its `updated_at`, so it costs one read.
         self.states
             .insert(key, (deployment.updated_at.clone(), state.clone()));
-        Ok(Some(state))
+        Ok(state)
     }
 
-    /// Whether the deployed commit `deployed` contains `sha`. A commit GitHub does not know
-    /// contains nothing.
+    /// Whether the deployed commit `deployed` contains `sha`. A commit GitHub's compare does not
+    /// know, as after a squash merge, contains nothing, and the next `read` event names it.
     fn contains(
         &mut self,
         api: &mut dyn Api,
@@ -329,7 +392,10 @@ impl Deployments {
         } else {
             match api.compare(repo, sha, deployed) {
                 Ok(status) => ["ahead", "identical"].contains(&status.as_str()),
-                Err(error) if error.contains("(HTTP 404)") || error.contains("(HTTP 422)") => false,
+                Err(error) if error.contains("(HTTP 404)") || error.contains("(HTTP 422)") => {
+                    self.unknown.insert((repo.to_owned(), sha.to_owned()));
+                    false
+                }
                 Err(error) => return Err(Read::of(error)),
             }
         };
@@ -355,7 +421,8 @@ impl Deployments {
 
 /// Why an environment's read stopped.
 enum Read {
-    /// GitHub refused it: a missing repository or a token that may not read deployments.
+    /// GitHub refused it: a missing repository or a token that may not read deployments. A rate
+    /// limit is a failure, since a later poll reads it.
     Unreadable(String),
     /// Any other failure, which the next poll tries again.
     Failed(String),
@@ -365,7 +432,9 @@ enum Read {
 
 impl Read {
     fn of(error: String) -> Read {
-        if ["(HTTP 403)", "(HTTP 404)", "(HTTP 401)"]
+        if error.to_ascii_lowercase().contains("rate limit") {
+            Read::Failed(error)
+        } else if ["(HTTP 403)", "(HTTP 404)", "(HTTP 401)"]
             .iter()
             .any(|code| error.contains(code))
         {
@@ -423,6 +492,7 @@ mod tests {
         /// The deployed shas that contain the watched commit.
         holding: HashSet<String>,
         environment_exists: bool,
+        compare_error: Option<String>,
         calls: BTreeMap<&'static str, u32>,
     }
 
@@ -463,6 +533,9 @@ mod tests {
 
         fn compare(&mut self, _: &str, _: &str, head: &str) -> Result<String, String> {
             *self.calls.entry("compare").or_default() += 1;
+            if let Some(error) = &self.compare_error {
+                return Err(error.clone());
+            }
             Ok(if self.holding.contains(head) {
                 "ahead"
             } else {
@@ -549,6 +622,7 @@ mod tests {
                             data["deployment"],
                             data["time"].as_str().unwrap()
                         ),
+                        READ => format!("read {}", data["unknown"]),
                         kind => format!("{kind} {}", data["error"].as_str().unwrap_or_default()),
                     }
                 })
@@ -608,6 +682,7 @@ mod tests {
                 "status 12 success main [\"18e5f79\"]",
                 "status 13 failure v2.0.0 []",
                 "live 18e5f79 12 2026-12-22T10:00:05Z",
+                "read []",
             ]
         );
         // The second poll's list is a 304, so it reads no status and compares nothing again.
@@ -638,7 +713,7 @@ mod tests {
 
         let published = poller.published();
         assert_eq!(
-            published[4..],
+            published[5..],
             [
                 "status 12 inactive main [\"18e5f79\"]",
                 "status 14 success v2.0.1 []"
@@ -660,7 +735,30 @@ mod tests {
             ..Fake::default()
         };
         poller.poll(&mut fake, &[C]);
-        assert!(poller.published().is_empty());
+        assert_eq!(poller.published(), ["read []"]);
+    }
+
+    #[test]
+    fn a_commit_github_does_not_know_is_named_by_the_next_read_and_once() {
+        let mut poller = Poller::new("unknown");
+        let mut fake = fake();
+        fake.compare_error = Some(
+            "gh api repos/acme/shop/compare/18e5f79...bbb failed: Not Found (HTTP 404)".to_owned(),
+        );
+        assert!(poller.poll(&mut fake, &[C]).is_empty());
+        poller.poll(&mut fake, &[C]);
+        let published = poller.published();
+        assert_eq!(
+            published
+                .iter()
+                .filter(|one| one.starts_with("read"))
+                .collect::<Vec<_>>(),
+            ["read [\"18e5f79\"]"]
+        );
+        assert!(
+            !published.iter().any(|one| one.starts_with("live")),
+            "{published:?}"
+        );
     }
 
     #[test]
@@ -707,6 +805,160 @@ mod tests {
         assert_eq!(parse("github:acme/shop@priory/7"), None);
         assert_eq!(parse("github:acme/shop#7"), None);
         assert_eq!(parse("github:acme/shop@deploy:production:main"), None);
+    }
+
+    fn one(id: i64, sha: &str) -> (serde_json::Value, (i64, Vec<(String, String)>)) {
+        let at = format!("2026-12-24T0{}:00:00Z", id % 10);
+        (
+            deployment(id, "main", sha, &at),
+            (id, vec![("success".to_owned(), at)]),
+        )
+    }
+
+    const B: &str = "bbbbbb1";
+
+    #[test]
+    fn a_commit_whose_first_compare_failed_is_asked_again_and_said_live() {
+        let mut poller = Poller::new("p-compare");
+        let mut fake = fake();
+        poller.poll(&mut fake, &[C]);
+        fake.compare_error = Some("gh api x timed out after 300s".to_owned());
+        let errors = poller.poll(&mut fake, &[C, B]);
+        assert_eq!(errors.len(), 1);
+        fake.compare_error = None;
+        for _ in 0..5 {
+            poller.poll(&mut fake, &[C, B]);
+        }
+        let published = poller.published();
+        assert!(
+            published.iter().any(|one| one.starts_with("live bbbbbb1")),
+            "{published:?}"
+        );
+    }
+
+    #[test]
+    fn a_commit_watched_again_after_a_deploy_is_said_live_from_that_deploy() {
+        let mut poller = Poller::new("p-again");
+        let mut fake = fake();
+        poller.poll(&mut fake, &[C, B]); // both live from 12
+        // The hold on B is met; C's hold goes on. 14 deploys, and contains both.
+        let (listed, statuses) = one(14, "bbb2");
+        fake.holding.insert("bbb2".to_owned());
+        fake.listed.insert(0, listed);
+        fake.statuses.insert(statuses.0, statuses.1);
+        fake.etag = Some("2".to_owned());
+        poller.poll(&mut fake, &[C]);
+        // A second hold on B.
+        for _ in 0..3 {
+            poller.poll(&mut fake, &[C, B]);
+        }
+        let published = poller.published();
+        assert!(
+            published
+                .iter()
+                .any(|one| one.contains(" 14 ") && one.contains(B)),
+            "{published:#?}"
+        );
+    }
+
+    #[test]
+    fn two_spellings_of_one_environment_each_get_their_events() {
+        let mut poller = Poller::new("p-case");
+        let mut fake = fake();
+        let mut both = watching(&[C]);
+        both.extend(watching(&[C]).into_iter().map(|mut one| {
+            one.resource = one.resource.replace("production", "Production");
+            one
+        }));
+        let now = "2026-12-24T12:00:00Z".parse().unwrap();
+        poller
+            .deployments
+            .poll(&poller.bus, &mut fake, &both, now)
+            .unwrap();
+        let (listed, statuses) = one(14, "bbb2");
+        fake.holding.insert("bbb2".to_owned());
+        fake.listed.insert(0, listed);
+        fake.statuses.insert(statuses.0, statuses.1);
+        fake.etag = Some("2".to_owned());
+        poller
+            .deployments
+            .poll(&poller.bus, &mut fake, &both, now)
+            .unwrap();
+        let mut envs: Vec<String> = Log::messages(&poller.bus, super::super::OUTPUT, None, 100)
+            .unwrap()
+            .into_iter()
+            .filter(|one| one.message.data["deployment"] == 14)
+            .map(|one| one.message.data["environment"].to_string())
+            .collect();
+        envs.sort();
+        assert_eq!(envs.len(), 2, "{envs:?}");
+    }
+
+    #[test]
+    fn a_rate_limit_fails_the_health_and_never_says_unreadable() {
+        let mut poller = Poller::new("p-limit");
+        let mut fake = fake();
+        poller.poll(&mut fake, &[C]);
+        fake.list_error = Some(
+            "gh api x failed: gh: API rate limit exceeded for installation (HTTP 403)".to_owned(),
+        );
+        let errors = poller.poll(&mut fake, &[C]);
+        assert_eq!(errors.len(), 1, "a rate limit fails the poll's health");
+        fake.list_error =
+            Some("gh api x failed: You have exceeded a secondary rate limit (HTTP 403)".to_owned());
+        assert_eq!(poller.poll(&mut fake, &[C]).len(), 1);
+        fake.list_error = None;
+        for _ in 0..5 {
+            poller.poll(&mut fake, &[C]);
+        }
+        let published = poller.published();
+        assert!(
+            !published.iter().any(|one| one.contains("unreadable")),
+            "{published:#?}"
+        );
+    }
+
+    #[test]
+    fn a_deployment_that_waits_for_approval_costs_one_status_read() {
+        let mut poller = Poller::new("p-pending");
+        let mut fake = Fake {
+            etag: Some("1".to_owned()),
+            ..Fake::default()
+        };
+        for id in 20..30 {
+            fake.listed
+                .push(deployment(id, "main", "bbb", "2026-12-24T09:00:00Z"));
+            fake.statuses.insert(
+                id,
+                vec![("waiting".to_owned(), "2026-12-24T09:00:00Z".to_owned())],
+            );
+        }
+        for _ in 0..60 {
+            poller.poll(&mut fake, &[C]);
+        }
+        assert_eq!(fake.calls["statuses"], 10);
+    }
+
+    #[test]
+    fn a_deployment_that_turns_active_again_is_published_again() {
+        let mut poller = Poller::new("p-react");
+        let mut fake = fake();
+        poller.poll(&mut fake, &[C]);
+        for (n, state) in ["inactive", "success"].iter().enumerate() {
+            let at = format!("2026-12-24T09:0{n}:00Z");
+            fake.listed[1] = deployment(12, "main", "bbb", &at);
+            fake.statuses
+                .get_mut(&12)
+                .unwrap()
+                .insert(0, ((*state).to_owned(), at));
+            fake.etag = Some(format!("r{n}"));
+            poller.poll(&mut fake, &[C]);
+        }
+        let published = poller.published();
+        assert!(
+            published.last().unwrap().contains("12 success"),
+            "{published:#?}"
+        );
     }
 
     proptest! {

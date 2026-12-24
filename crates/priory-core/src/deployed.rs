@@ -12,6 +12,9 @@ pub(crate) const STATUS: &str = "github.deployment.status";
 pub(crate) const LIVE: &str = "github.deployment.live";
 /// An environment the intake could not read.
 pub(crate) const UNREADABLE: &str = "github.deployment.unreadable";
+/// The intake read an environment: its first good read, one after it was unreadable, or a new set
+/// of watched commits GitHub does not know.
+pub(crate) const READ: &str = "github.deployment.read";
 
 /// A `holds` row's kind, with `deploy` for a deploy hold. The row itself says `time`, since the
 /// table's kinds are fixed: its `until` stays null until the deploy, so a release before 226 waits
@@ -261,6 +264,15 @@ pub(crate) fn text(tx: &Transaction, hold: i64) -> rusqlite::Result<String> {
     if let (None, Some(at)) = (&row.deployed, &row.rolled_back) {
         text.push_str(&format!(" (rolled back at {})", seconds(at)));
     }
+    if let (None, Some(sha)) = (&row.deployed, &row.sha)
+        && unknown(tx, &row.repo, &row.environment, sha)?
+    {
+        text.push_str(&format!(
+            " (GitHub does not know commit {} in {}: a commit lost in a squash merge never deploys, so hold on its pull request)",
+            short(sha),
+            row.repo
+        ));
+    }
     if let Some(why) = &row.unreadable {
         text.push_str(&format!(
             " (cannot read deployments of {} in {}: {why})",
@@ -345,6 +357,10 @@ pub(crate) fn judge(tx: &Transaction, hold: i64) -> rusqlite::Result<()> {
         [hold],
     )?;
     crate::hold::renew(tx, row.task)?;
+    // An environment the intake cannot read may have rolled back unseen: wait until it reads it.
+    if unreadable.is_some() {
+        return Ok(());
+    }
     let due: Option<String> = tx
         .query_row(
             &format!("SELECT until FROM holds WHERE id = ?1 AND met IS NULL AND until <= {NOW}"),
@@ -386,15 +402,34 @@ struct Live {
 #[derive(Default)]
 struct Deployment {
     state: Option<String>,
+    /// When it reached `state`, so an event published late never replaces a newer one.
+    state_time: Option<String>,
     succeeded: Option<String>,
     holds: bool,
     since: Option<String>,
 }
 
-/// Whether `sha` is live in `environment` of `repo`. The newest deployment whose state is
-/// `success`, or `inactive` once a newer success replaced it, decides. Only a success counts, so a
-/// failed or pending deploy changes nothing. The commit went live with the oldest deployment of
-/// the run of newest such deployments that each contain it.
+impl Deployment {
+    /// Its state, or `success` when only a live event names it, since that event names the
+    /// current deployment it read.
+    fn state(&self) -> Option<&str> {
+        self.state
+            .as_deref()
+            .or(self.since.as_ref().map(|_| "success"))
+    }
+
+    /// When it went live: the live event's time, else its success.
+    fn time(&self) -> Option<String> {
+        self.since.clone().or_else(|| self.succeeded.clone())
+    }
+}
+
+/// Whether `sha` is live in `environment` of `repo`. Deployments whose state is `success`, or
+/// `inactive` once a newer success replaced them, count by when they succeeded, then by id, since
+/// two jobs of one release can finish in either order. The current deployment is the newest whose
+/// state is still `success`, and it decides: only a success counts, so a failed or pending deploy
+/// changes nothing. The commit went live with the oldest deployment of the run, from the current
+/// one back, that each contain it.
 fn live(tx: &Transaction, repo: &str, environment: &str, sha: &str) -> rusqlite::Result<Live> {
     let mut deployments: BTreeMap<i64, Deployment> = BTreeMap::new();
     let mut statement = tx.prepare(
@@ -418,44 +453,73 @@ fn live(tx: &Transaction, repo: &str, environment: &str, sha: &str) -> rusqlite:
             }
             continue;
         }
-        deployment.state = row.get(2)?;
-        if let Some(succeeded) = row.get::<_, Option<String>>(3)? {
-            deployment.succeeded = Some(succeeded);
+        let time: Option<String> = row.get(6)?;
+        let newer = match (&deployment.state_time, &time) {
+            (Some(known), Some(time)) => normalized(time) >= normalized(known),
+            _ => true,
+        };
+        if newer {
+            deployment.state = row.get(2)?;
+            deployment.state_time = time;
+            if let Some(succeeded) = row.get::<_, Option<String>>(3)? {
+                deployment.succeeded = Some(succeeded);
+            }
         }
         let contains: String = row.get(4)?;
         let contains: Vec<String> = serde_json::from_str(&contains).unwrap_or_default();
         deployment.holds |= contains.iter().any(|one| one == sha);
     }
-    // A live event names the newest success it read, whose own status may not be in the inbox.
-    let candidates: Vec<(&i64, &Deployment)> = deployments
+    let mut candidates: Vec<(i64, &Deployment)> = deployments
         .iter()
-        .rev()
-        .filter(|(_, one)| {
-            matches!(one.state.as_deref(), Some("success" | "inactive"))
-                || (one.state.is_none() && one.since.is_some())
-        })
+        .filter(|(_, one)| matches!(one.state(), Some("success" | "inactive")))
+        .map(|(id, one)| (*id, one))
         .collect();
-    let Some((newest, top)) = candidates.first() else {
-        return Ok(Live::default());
-    };
-    let time = |one: &Deployment| one.since.clone().or_else(|| one.succeeded.clone());
-    if top.state.as_deref() == Some("inactive") || !top.holds {
-        let once = candidates.iter().any(|(_, one)| one.holds);
+    candidates.sort_by(|(a, one), (b, other)| {
+        let at = |one: &Deployment| one.time().as_deref().map(normalized);
+        (at(other), b).cmp(&(at(one), a))
+    });
+    let once = candidates.iter().any(|(_, one)| one.holds);
+    let Some(current) = candidates
+        .iter()
+        .position(|(_, one)| one.state() == Some("success"))
+    else {
         return Ok(Live {
-            rolled_back: once.then(|| time(top)).flatten(),
+            rolled_back: candidates
+                .first()
+                .filter(|_| once)
+                .and_then(|(_, one)| one.time()),
+            ..Live::default()
+        });
+    };
+    let (newest, top) = candidates[current];
+    if !top.holds {
+        return Ok(Live {
+            rolled_back: once.then(|| top.time()).flatten(),
             ..Live::default()
         });
     }
-    let deployed = candidates
+    let deployed = candidates[current..]
         .iter()
         .take_while(|(_, one)| one.holds)
-        .filter_map(|(_, one)| time(one))
+        .filter_map(|(_, one)| one.time())
         .min_by(|a, b| normalized(a).cmp(&normalized(b)));
     Ok(Live {
         deployed,
-        deployment: Some(**newest),
+        deployment: Some(newest),
         rolled_back: None,
     })
+}
+
+/// Whether the intake's newest read of `environment` of `repo` says GitHub does not know `sha`.
+fn unknown(tx: &Transaction, repo: &str, environment: &str, sha: &str) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM json_each(coalesce((SELECT json_extract(data, '$.unknown')
+           FROM inbox WHERE type = ?1 AND json_extract(data, '$.repo') = ?2
+           AND json_extract(data, '$.environment') = ?3 ORDER BY seq DESC LIMIT 1), '[]'))
+           WHERE value = ?4)",
+        params![READ, repo, environment, sha],
+        |row| row.get(0),
+    )
 }
 
 /// GitHub's `2026-12-24T10:00:00Z` and `...:00.000Z` compare by their seconds.
@@ -473,11 +537,11 @@ fn unreadable(tx: &Transaction, repo: &str, environment: &str) -> rusqlite::Resu
              AND json_extract(data, '$.environment') = ?4
              AND julianday('now') - julianday(json_extract(data, '$.time')) < {UNREADABLE_HOURS} / 24.0
              AND NOT EXISTS (SELECT 1 FROM inbox AS read WHERE read.seq > failed.seq
-               AND read.type IN (?2, ?5) AND json_extract(read.data, '$.repo') = ?3
+               AND read.type IN (?2, ?5, ?6) AND json_extract(read.data, '$.repo') = ?3
                AND json_extract(read.data, '$.environment') = ?4)
              ORDER BY seq DESC LIMIT 1"
         ),
-        params![UNREADABLE, STATUS, repo, environment, LIVE],
+        params![UNREADABLE, STATUS, repo, environment, LIVE, READ],
         |row| row.get(0),
     )
     .optional()
@@ -505,9 +569,22 @@ pub(crate) fn event(tx: &Transaction, resources: &[String]) -> rusqlite::Result<
     Ok(())
 }
 
-/// Asks a person once about each open deploy hold whose deploy has not come by its give-up time.
+/// Judges each open deploy hold whose delay has passed, which meets it unless the inbox now says
+/// otherwise, then asks a person once about each whose deploy has not come by its give-up time.
 /// The hold keeps waiting: a deploy before the answer still releases it.
 pub(crate) fn due(tx: &Transaction) -> rusqlite::Result<()> {
+    let passed: Vec<i64> = tx
+        .prepare(&format!(
+            "SELECT holds.id FROM holds JOIN deploy_holds AS d ON d.hold = holds.id
+             JOIN tasks ON tasks.id = holds.task
+             WHERE holds.released IS NULL AND holds.met IS NULL AND tasks.state = 'held'
+             AND holds.until <= {NOW} ORDER BY holds.id"
+        ))?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for hold in passed {
+        judge(tx, hold)?;
+    }
     let late: Vec<(i64, i64, String)> = tx
         .prepare(&format!(
             "SELECT holds.id, holds.task, d.repo, d.environment, d.sha, d.pull_request,
@@ -676,6 +753,43 @@ mod tests {
     const C: &str = "18e5f79";
 
     #[test]
+    fn a_status_published_late_never_replaces_a_newer_one_and_a_success_again_counts() {
+        let at = "2026-12-20T10:00:00Z";
+        let later = "2026-12-21T10:00:00Z";
+        let late = live_of(&[
+            status(5, "success", later, &[C]),
+            status(5, "inactive", at, &[C]),
+        ]);
+        assert_eq!(late.deployed.as_deref(), Some(later));
+        let again = live_of(&[
+            status(5, "success", at, &[C]),
+            status(5, "inactive", later, &[C]),
+            status(5, "success", "2026-12-22T10:00:00Z", &[C]),
+        ]);
+        assert_eq!(again.deployment, Some(5));
+    }
+
+    #[test]
+    fn the_newest_read_says_whether_github_knows_the_commit() {
+        let read = |unknown: &[&str]| {
+            (
+                READ,
+                serde_json::json!({ "repo": "acme/shop", "environment": "production",
+                    "unknown": unknown, "time": "2026-12-24T10:00:00Z" }),
+            )
+        };
+        let known = |events: &[(&str, serde_json::Value)]| {
+            let mut db = inbox(events);
+            let tx = db.transaction().unwrap();
+            unknown(&tx, "acme/shop", "production", C).unwrap()
+        };
+        assert!(!known(&[]));
+        assert!(known(&[read(&[C])]));
+        assert!(!known(&[read(&[C]), read(&[])]));
+        assert!(!known(&[read(&["deadbee"])]));
+    }
+
+    #[test]
     fn only_the_newest_success_decides_and_the_run_that_holds_the_commit_dates_it() {
         let first = "2026-12-20T10:00:00Z";
         let second = "2026-12-21T10:00:00Z";
@@ -710,6 +824,51 @@ mod tests {
         assert_eq!(rolled_back.rolled_back.as_deref(), Some(third));
         let torn_down = live_of(&[status(1, "inactive", first, &[C])]);
         assert_eq!(torn_down.deployed, None);
+    }
+
+    /// Four jobs of one release, recorded from a public repository's environment.
+    #[test]
+    fn parallel_deploys_of_one_commit_are_live_whatever_order_they_finished_in() {
+        let found = live_of(&[
+            status(8357754062, "inactive", "2026-12-07T19:00:52Z", &[C]),
+            status(8357590888, "inactive", "2026-12-07T19:02:02Z", &[C]),
+            status(8357590871, "inactive", "2026-12-07T19:02:24Z", &[C]),
+            status(8357590890, "success", "2026-12-07T19:02:20Z", &[C]),
+        ]);
+        assert!(found.deployed.is_some(), "{found:?}");
+    }
+
+    #[test]
+    fn an_older_deployment_that_succeeded_last_decides() {
+        let found = live_of(&[
+            status(7, "success", "2026-12-07T19:00:00Z", &[C]),
+            status(6, "success", "2026-12-07T19:05:00Z", &[]),
+        ]);
+        assert_eq!(found.deployed, None);
+    }
+
+    #[test]
+    fn a_given_task_carries_its_deploy_condition_as_a_person() {
+        let path = std::env::temp_dir().join(format!("priory-rev1025-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let mut db = crate::state::open_at(&path).unwrap();
+        db.execute_batch("PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON;")
+            .unwrap();
+        let tx = db.transaction().unwrap();
+        tx.execute_batch("INSERT INTO holds (id, task, reason, kind, until, resume) VALUES (1, 1, 'r', 'time', '2026-12-25T00:00:00.000Z', 'queued');
+          INSERT INTO holds (id, task, reason, kind, resource, resume) VALUES (2, 1, 'r', 'time', 'github:acme/shop@deploy:production', 'queued');").unwrap();
+        insert(&tx, 2, &checked(&deployed(C), None).unwrap()).unwrap();
+        let spec = crate::hold::spec(&tx, 1).unwrap().unwrap();
+        let kinds: Vec<_> = spec["conditions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|one| one["kind"].as_str().unwrap())
+            .collect();
+        assert!(
+            kinds.contains(&"person") || kinds.contains(&"deploy"),
+            "{spec}"
+        );
     }
 
     #[test]

@@ -406,7 +406,8 @@ pub(crate) fn filed(
 
 /// The open hold of `task` as the log carries it to another runner: its reason and unmet
 /// conditions, each task it waits on named by its key. A batch entry's edge on another task stays
-/// with its runner, and a hold with no condition left to carry waits for a person.
+/// with its runner, a deploy condition goes as a person's, and a hold with no condition left to carry
+/// waits for a person.
 pub(crate) fn spec(tx: &Transaction, task: i64) -> rusqlite::Result<Option<serde_json::Value>> {
     let mut statement = tx.prepare(&format!(
         "SELECT holds.reason, {}, holds.until, holds.resource, holds.if_closed,
@@ -437,6 +438,8 @@ pub(crate) fn spec(tx: &Transaction, task: i64) -> rusqlite::Result<Option<serde
         .filter_map(|(_, kind, until, resource, if_closed, _, target)| {
             Some(match kind.as_str() {
                 "person" => serde_json::json!({ "kind": kind }),
+                // Another runner keeps no deploy row, so a person releases the task there.
+                "deploy" => serde_json::json!({ "kind": "person" }),
                 "time" => serde_json::json!({ "kind": kind, "until": until }),
                 "task" => serde_json::json!({ "kind": kind, "key": target.or(resource)? }),
                 "merge" => serde_json::json!({ "kind": kind, "resource": resource, "if_closed": if_closed }),
@@ -823,15 +826,15 @@ fn due_conditions(tx: &Transaction) -> rusqlite::Result<()> {
     let due: Vec<(i64, String)> = tx
         .prepare(
             "SELECT holds.id, CASE
-               WHEN EXISTS (SELECT 1 FROM deploy_holds WHERE deploy_holds.hold = holds.id)
-                 THEN holds.resource || ' deployed, and ' || holds.until || ' passed'
                WHEN holds.kind = 'time' THEN holds.until || ' passed'
                WHEN holds.target IS NULL THEN holds.resource || ' ended'
                ELSE 'task ' || target.id || ' is ' || target.state END
              FROM holds JOIN tasks ON tasks.id = holds.task
              LEFT JOIN tasks AS target ON target.id = holds.target
              WHERE holds.released IS NULL AND holds.met IS NULL AND tasks.state = 'held'
-             AND ((holds.kind = 'time' AND holds.until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+             -- A deploy hold is judged again before it is met: see deployed::due.
+             AND ((holds.kind = 'time' AND holds.until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                 AND NOT EXISTS (SELECT 1 FROM deploy_holds WHERE deploy_holds.hold = holds.id))
                OR (holds.kind = 'task' AND target.state IN ('done', 'failed', 'dropped')
                  -- A task given to another runner goes on there, so its key decides.
                  AND NOT (target.state = 'dropped' AND EXISTS (SELECT 1 FROM claims
