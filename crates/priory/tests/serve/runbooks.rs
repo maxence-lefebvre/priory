@@ -602,7 +602,12 @@ fn each_runbook_write_endpoint_publishes_its_write_while_no_daemon_runs() {
         "/api/runbooks",
         json!({ "title": "Review", "repo": "owner/repo", "lines": ["#4", "$ make backfill"] }),
     );
-    assert_eq!(opened, json!({ "ok": "runbook:review" }));
+    assert_eq!(opened["ok"], "runbook:review");
+    assert_eq!(
+        opened["message"].as_str().map(str::len),
+        Some(36),
+        "{opened}"
+    );
     let [pull, backfill] = <[String; 2]>::try_from(served.ids("review")).unwrap();
     let base = "/api/runbooks/review";
 
@@ -791,6 +796,53 @@ fn two_people_who_move_different_steps_at_once_both_keep_their_move() {
 }
 
 #[test]
+fn a_write_names_its_message_and_the_list_says_once_this_machine_folded_it_noted_or_refused() {
+    let served = Served::new("runbook-folded");
+    served.wrote(
+        "/api/runbooks",
+        json!({ "title": "Review", "lines": ["A", "B"] }),
+    );
+    let [a, b] = <[String; 2]>::try_from(served.ids("review")).unwrap();
+    // B goes first in the log, so the fold refuses the move after it.
+    let gone = served.post(&format!("/api/runbooks/review/steps/{b}/remove"), json!({}));
+    let moved = served.post(
+        &format!("/api/runbooks/review/steps/{a}/move"),
+        json!({ "after": b }),
+    );
+    let [gone, moved] = [&gone.1["message"], &moved.1["message"]].map(|id| id.as_str().unwrap());
+    let asked = format!("/api/runbooks?folded={gone},{moved},{}", uuid(7));
+    assert_eq!(api(&served.address, &asked)["folded"], json!({}));
+    let before = api(&served.address, "/api/runbooks")["revision"].clone();
+
+    served.fold();
+
+    let read = api(&served.address, &asked);
+    assert_eq!(read["folded"], json!({ gone: "noted", moved: "refused" }));
+    assert_eq!(
+        read["runbooks"][0]["runbook"]["key"], "runbook:review",
+        "{read}"
+    );
+    assert_ne!(read["revision"], before);
+    assert_eq!(api(&served.address, "/api/runbooks").get("folded"), None);
+    for query in [
+        "folded=7",
+        "since=1",
+        &format!("folded={}", vec![uuid(1); 65].join(",")),
+    ] {
+        let (status, _) = get(
+            &served.address,
+            &format!("/api/runbooks?{query}"),
+            Some(TOKEN),
+        );
+        assert_eq!(status, 400, "{query}");
+    }
+}
+
+fn uuid(n: u8) -> String {
+    format!("00000000-0000-4000-8000-{n:012}")
+}
+
+#[test]
 fn a_runbook_write_whose_publish_fails_answers_504_and_asks_to_read_the_runbook_first() {
     let served = Served::new("runbook-unconfirmed");
     served.wrote(
@@ -806,6 +858,7 @@ fn a_runbook_write_whose_publish_fails_answers_504_and_asks_to_read_the_runbook_
     let (status, said) = served.post("/api/runbooks/review/notes", json!({ "text": "n" }));
 
     assert_eq!(status, 504, "{said}");
+    assert_eq!(said["message"].as_str().map(str::len), Some(36), "{said}");
     let said = said.to_string();
     assert!(said.contains("read the runbook before you retry"), "{said}");
     assert!(!said.contains("Nothing was sent"), "{said}");
@@ -876,12 +929,53 @@ fn two_new_runbooks_of_one_title_before_a_fold_each_get_a_key_of_their_own() {
     served.fold();
 
     assert_eq!(
-        (first, second),
-        (
-            (200, json!({ "ok": "runbook:review" })),
-            (200, json!({ "ok": "runbook:review-2" }))
-        )
+        [(first.0, &first.1["ok"]), (second.0, &second.1["ok"])],
+        [
+            (200, &json!("runbook:review")),
+            (200, &json!("runbook:review-2"))
+        ]
     );
+    assert_ne!(first.1["message"], second.1["message"]);
     assert_eq!(served.ids("review").len(), 1);
     assert_eq!(served.ids("review-2").len(), 1);
+}
+
+#[test]
+fn a_preview_of_a_new_runbook_reads_its_list_with_the_inbox_titles_and_publishes_nothing() {
+    let served = Served::new("runbook-preview");
+    let db = rusqlite::Connection::open(served.setup.dir.join("priory.db")).unwrap();
+    db.execute_batch(
+        r#"INSERT INTO inbox (id, time, type, subject, data, links, outcome) VALUES
+          ('p1', '2026-11-17T10:10:00Z', 'github.pull_request.opened', 'owner/repo#4',
+           '{"repo":"owner/repo","pull_request":4,"head_sha":"abc1","title":"Split the invoice model"}', '[]', 'routed');"#,
+    )
+    .unwrap();
+    let preview = |lines: Value| {
+        served.post(
+            "/api/runbooks",
+            json!({ "title": "Review", "repo": "owner/repo", "lines": lines, "preview": true }),
+        )
+    };
+
+    let (status, read) = preview(json!(["#4", "owner/repo#5 Rename it", "$ make backfill"]));
+    let (refused, why) = preview(json!(["#4", "#4"]));
+    served.fold();
+
+    assert_eq!(status, 200, "{read}");
+    assert_eq!(
+        read,
+        json!({ "steps": [
+            { "kind": "pull_request", "pull_request": "github:owner/repo#4", "title": "Split the invoice model" },
+            { "kind": "pull_request", "pull_request": "github:owner/repo#5", "title": "Rename it" },
+            { "kind": "command", "title": "make backfill", "command": "make backfill" },
+        ] })
+    );
+    assert_eq!(
+        (refused, why),
+        (
+            422,
+            json!({ "error": "Line 2 names owner/repo#4 again, after line 1." })
+        )
+    );
+    assert_eq!(api(&served.address, "/api/runbooks")["runbooks"], json!([]));
 }

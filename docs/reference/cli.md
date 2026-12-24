@@ -423,8 +423,9 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [runners.md](../daemon/runners.md#room-on-the-log).
 - `priory move TASK [--band <band>] [--top | --before TASK | --after TASK] [--expected REVISION]`:
   moves a task to another band or place in the queue.
-- `priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]`:
-  holds a task back until a time, another task's end, a merge or its last open blocker. A running
+- `priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--after-merge TASK]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]`:
+  holds a task back until a time, another task's end, the merge of another task's pull requests,
+  a merge or its last open blocker. A running
   task is held at the end of its turn, or at once with `--now`. See
   [runs.md](../daemon/runs.md#holds).
 - `priory release TASK [--expected REVISION]`: lets a held task go, or keeps a running task from

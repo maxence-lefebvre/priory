@@ -331,7 +331,7 @@ pub const COMMANDS: &[Command] = &[
         verb: "hold",
         summary: "Holds a task back until its conditions are met",
         usage: &[
-            "priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]",
+            "priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--after-merge TASK]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]",
             "priory hold --lane LANE --reason TEXT [--until TIME] [--expected REVISION]",
         ],
         about: "Holds a task back until a time, another task's end, a merge or its last open blocker. A running task is held at the end of its turn.",
@@ -345,6 +345,10 @@ pub const COMMANDS: &[Command] = &[
             (
                 "--after TASK-OR-ISSUE",
                 "until that task or issue ends; repeatable",
+            ),
+            (
+                "--after-merge TASK",
+                "until that task's pull requests merge, or it ends with none; repeatable",
             ),
             ("--merge PR", "until that pull request merges; repeatable"),
             (

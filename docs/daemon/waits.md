@@ -199,7 +199,10 @@ daemon withdraws the others. The task still owns their resources, so a later eve
 reaches the agent as a line of a prompt.
 
 A pull request, Linear or Slack condition makes the task own the pull request, `linear:<issue>` or
-`slack:<channel>:<thread_ts>`, and is refused when another active task owns it. A Linear or Slack
+`slack:<channel>:<thread_ts>`. A `checks`, `review`, Linear or Slack condition is refused when
+another active task works on its resource. A task that only waits there (see
+[A wait claims no work](#a-wait-claims-no-work)) refuses nothing, and no task refuses a
+`pull_request` condition, since it claims no work. A Linear or Slack
 wait also takes the events on its resource since the agent's last prompt that the daemon ignored
 because no task owned it, and the intake watches the issue or thread from then on (see
 [watches.md](../intake/watches.md)).
@@ -281,6 +284,7 @@ A task that only waits does not count as active on the pull request:
   the event only when no task reopens. A done task that only waited is reopened only after every
   done task that worked on the pull request.
 - It does not hold back the claim of the pull request by its branch.
+- It does not refuse another task's wait or subscription on the pull request.
 
 Its wait still fires on what its condition names. So a task can wait for the merge of another
 task's pull request, and a review on that pull request still reopens the task that made it. The
@@ -340,7 +344,7 @@ wait that is asked or set again clears all three. The reason is one of:
 | ------ | -- | ---------------- |
 | `dismissed` | ask, wait | A person dismissed the ask. Its run's open waits go with it |
 | `answered-elsewhere` | wait | A person answered the ask of the wait's run |
-| `sibling-fired` | ask, wait | Another wait of the same run fired first, or another gate of the stack fired. Only old asks carry it, from before a firing kept the ask open |
+| `sibling-fired` | ask, wait | Another wait of the same run fired first, another gate of the stack fired, or red CI on another pull request of the task woke it (see [Red checks with no wait](#red-checks-with-no-wait)). Only old asks carry it, from before a firing kept the ask open |
 | `moved-on` | ask, wait | A later run of the task called `ask`, `consult` or `position`, which withdraw earlier asks and agent waits, or `result`, `hand_over`, `compact` or `wait`, which withdraw earlier agent waits. No other tool withdraws either |
 | `task-ended` | ask | The task was dropped, done or failed |
 | `revived` | wait | A person revived the task, or feedback reopened it, as its next generation. Old asks carry it too |
@@ -645,14 +649,25 @@ The owner is the task that made the pull request or took it over: the newest tas
 whose `pull_requests` row holds it open. That row comes from the `open-pr` action, a stack or the
 task's branch opening the pull request. A task that handed its work over with `hand_over` is
 replaced by the task that took it up: the active one, else the newest done one, which reopens. A
-key, a subscription or a `checks` or `review` wait makes no owner: a task that reviews a person's
-pull request, or waits on another task's, has no work in its red CI.
+key, a subscription or a `checks` or `review` wait makes no owner by itself: a task that reviews a
+person's pull request, or waits on another task's, has no work in its red CI. When no task made
+the pull request, a task that holds it by its key or such a wait owns a head that a result of
+one of its pushing steps named: a step whose `effect` is `irreversible` in the task's workflow. A
+result of a `read`, `reversible` or `none` step may name the commit it reviewed, so it owns
+nothing, and neither does a result of a step the workflow no longer has. A red head the person
+pushed stays theirs.
 
-A head pushed from a fork reaches nobody, unless the task opened the pull request from that fork. An
-open `checks` wait or gate of the owner on the pull request decides instead, and so does a
-subscription the agent of a task that is not done chose with `subscribe`, which hears every check. A
-wait or gate that fired on the same event takes it too, as does an open ask of the daemon's own,
-such as `ci-fix-exhausted`.
+A head pushed from a fork reaches nobody, unless the task opened the pull request from that fork or
+pushed the head. An open gate of the owner on the pull request decides instead. So does an open
+`checks` wait of its agent there that can still fire on the head: one pinned to no head, to this
+head, or to a head the intake has not seen on the pull request yet, such as a push still on its
+way. A wait pinned to an older head decides nothing. A subscription the agent of a task that is
+not done chose with `subscribe` decides too, since it hears every check. A wait or gate that fired
+on the same event takes it, as does an open ask of the daemon's own, such as `ci-fix-exhausted`.
+
+A gate on another pull request of the task does not hold the red head back. The task wakes, and
+its gates end as `sibling-fired`, as when a gate of a stack fires. Its next `done` stores fresh
+ones.
 
 The daemon reads the same events as the gate and judges red by its rules: superseded runs, cancelled
 runs, skipped and neutral ones as passing, late checks and conflict events of the task's earlier
