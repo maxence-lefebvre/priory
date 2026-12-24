@@ -1277,6 +1277,7 @@ With `web = true`, the server sends these without the token:
 | `/app.css`, `/tokens/structure.css`, `/tokens/themes.css` | `text/css; charset=utf-8` |
 | `/fonts/<file>.woff2` | `font/woff2` |
 | `/sw.js`, the service worker | `text/javascript; charset=utf-8` |
+| `/licenses.txt`, the license text of each package that `/app.js`, `/md-worker.js` and `/chart.js` bundle | `text/plain; charset=utf-8` |
 | `/manifest.webmanifest` | `application/manifest+json` |
 | `/favicon.ico`, `/favicon.svg`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`, `/icon-maskable-192.png`, `/icon-maskable-512.png` | the image's type |
 | any other path outside `/hooks`, such as `/`, `/asks/42` or `/batches/4` | the page, `text/html; charset=utf-8` |

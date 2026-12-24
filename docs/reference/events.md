@@ -1171,10 +1171,11 @@ One message per `priory request`, and one per report pick whose option requests 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `text` | string | The request, as typed |
-| `person` | string or null | `$USER`, or for the Slack shortcut the user who sent the form, as `<username> (<user id>)` |
+| `person` | string or null | `$USER`, or for the Slack shortcut the user who sent the form, as `<username> (<user id>)`. Absent when `by` is set |
+| `by` | string, optional | `daemon` when the daemon published it for a run of `task`: a `priory add` or `priory request` inside the run, a later check or a finding's fix task |
 | `time` | RFC 3339 | When the command ran |
 | `repo` | string or null | `--repo` |
-| `task` | integer, optional | The task whose run asked for it, by its number on `runner`, when the daemon published it for that run |
+| `task` | integer, optional | The task whose run asked for it, by its number on `runner`, when `by` is `daemon` |
 | `runner` | string, optional | The runner that holds `task`, in a factory with runners |
 
 ```json

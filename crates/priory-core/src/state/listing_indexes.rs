@@ -51,3 +51,38 @@ fn the_upgrade_to_206_adds_the_abbot_panel_indexes_and_keeps_the_floor() {
         .unwrap();
     assert_eq!(indexes, ["tasks_by_abbot", "trace_by_task"]);
 }
+
+#[test]
+fn the_upgrade_to_226_adds_the_prune_indexes_and_keeps_the_floor() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(&MIGRATIONS[..225].concat()).unwrap();
+    let floor = floor_after(0, 0);
+    db.pragma_update(None, "application_id", floor).unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    let found = schema(&db).unwrap();
+    assert_eq!((found.version, found.floor), (VERSION, floor));
+    // A release of schema 225 still opens the file.
+    assert!(found.floor > 0 && found.floor <= 225);
+    let indexes: Vec<String> = db
+        .prepare(
+            "SELECT name FROM sqlite_schema WHERE name IN ('results_by_inbox', 'actions_by_inbox',
+               'waits_by_inbox', 'inbox_beats', 'inbox_posts') ORDER BY name",
+        )
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        indexes,
+        [
+            "actions_by_inbox",
+            "inbox_beats",
+            "inbox_posts",
+            "results_by_inbox",
+            "waits_by_inbox"
+        ]
+    );
+}

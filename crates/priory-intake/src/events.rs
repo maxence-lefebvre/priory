@@ -1074,15 +1074,19 @@ pub struct CliRequested {
     /// The request, as typed.
     pub text: String,
     /// `$USER`, or the Slack user who sent the shortcut's form as `<username> (<user id>)`; null when
-    /// `$USER` is unset.
+    /// `$USER` is unset. Absent when `by` is set.
+    #[serde(default)]
     pub person: Option<String>,
+    /// `daemon` when the daemon published it for a run of `task`: a `priory add` or `priory
+    /// request` inside the run, a later check or a finding's fix task.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
     /// When the command ran, RFC 3339.
     #[schemars(extend("format" = "date-time"))]
     pub time: String,
     /// `--repo`, a GitHub `owner/name`: `priory request` refuses any other shape.
     pub repo: Option<String>,
-    /// The task whose run asked for it, by its number on `runner`, when the daemon published it
-    /// for that run.
+    /// The task whose run asked for it, by its number on `runner`, when `by` is `daemon`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task: Option<i64>,
     /// The runner that holds `task`, in a factory with runners.

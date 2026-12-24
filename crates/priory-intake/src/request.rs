@@ -451,7 +451,7 @@ fn held(task: &Message) -> Option<String> {
 }
 
 fn added(factory: &Factory, add: &Add, screened: bool) -> Result<Published, Refused> {
-    prepare(factory, add, screened, None)?.publish(&Cancel::default())
+    prepare(factory, add, screened, None, By::Person(None))?.publish(&Cancel::default())
 }
 
 /// A request that passed every check, with the `pre` script that still screens it. It holds no
@@ -469,6 +469,7 @@ enum Publish {
         keys: Vec<String>,
         request: Box<Request>,
         text: String,
+        by: By,
     },
     Full {
         key: String,
@@ -479,12 +480,14 @@ enum Publish {
 
 /// Checks `add` as `add_screened` does when `screened`, and runs no script: `Prepared::publish`
 /// runs the `pre` script and publishes. A `worker` takes only a workflow of its abbot's
-/// `workflows`, with no `--intervention` or `--auto-answer` (see `Worker::apply`).
+/// `workflows`, with no `--intervention` or `--auto-answer` (see `Worker::apply`). The source
+/// event names `by`.
 pub fn prepare(
     factory: &Factory,
     add: &Add,
     screened: bool,
     worker: Option<&Worker>,
+    by: By,
 ) -> Result<Prepared, Refused> {
     let (keys, repos) = linked(factory, &add.text);
     let repo = match &repos[..] {
@@ -502,6 +505,7 @@ pub fn prepare(
             keys,
             request: Box::new(request),
             text: add.text.clone(),
+            by,
         },
         screen: Screen::of(factory, screened),
         log: factory.log().clone(),
@@ -509,15 +513,14 @@ pub fn prepare(
 }
 
 /// Checks `request` as `priory request` does, for the daemon to publish on behalf of a run of task
-/// `task` on `runner`: the source event names that task and its runner, if the factory has runners,
-/// and `person`, the `$USER` the run's CLI sent. A run
+/// `task` on `runner`: the source event names that task, as `By::Task`, and its runner, if the
+/// factory has runners. A run
 /// of an abbot's wake starts its `worker`, as `prepare` does, and no request parks a task.
 pub fn prepare_request(
     factory: &Factory,
     request: &Request,
     task: i64,
     runner: Option<&str>,
-    person: Option<&str>,
     worker: Option<&Worker>,
 ) -> Result<Prepared, Refused> {
     if request.hold.as_ref().is_some_and(|hold| hold.parked) {
@@ -535,9 +538,7 @@ pub fn prepare_request(
     }
     check(factory, &request)?;
     let request = request.resolved(factory);
-    let (key, mut source) = sourced(&request, None);
-    source.data["person"] = json!(person);
-    source.data["task"] = json!(task);
+    let (key, mut source) = sourced(&request, None, &By::Task(task));
     if let Some(runner) = runner {
         source.data["runner"] = json!(runner);
     }
@@ -567,12 +568,13 @@ impl Prepared {
                 keys,
                 request,
                 text,
+                by,
             } => {
                 let bus = open_log(&log)?;
                 if let [key] = &keys[..] {
-                    return published_as(&*bus, &request, key, &text, screen.as_ref(), cancel);
+                    return published_as(&*bus, &request, key, &text, &by, screen.as_ref(), cancel);
                 }
-                claim_daily(&*bus, &request, "cli", screen.as_ref(), cancel)
+                claim_daily(&*bus, &request, "cli", &by, screen.as_ref(), cancel)
             }
             Publish::Full { key, source, task } => {
                 let (task, failed) = screened_by(screen.as_ref(), &source, *task, cancel)?;
@@ -594,6 +596,7 @@ fn published_as(
     request: &Request,
     key: &str,
     text: &str,
+    by: &By,
     screen: Option<&Screen>,
     cancel: &Cancel,
 ) -> Result<Published, Refused> {
@@ -601,6 +604,7 @@ fn published_as(
         request,
         key,
         &format!("{REQUESTED}:{}:{key}:{text}", key.len()),
+        by,
     );
     let (task, failed) = screened_by(screen, &source, task(request, key, &source), cancel)?;
     // Both ids derive from the text, so the bus keeps the first of each. A task request that
@@ -624,6 +628,7 @@ fn claim_daily(
     bus: &dyn Log,
     request: &Request,
     prefix: &str,
+    by: &By,
     screen: Option<&Screen>,
     cancel: &Cancel,
 ) -> Result<Published, Refused> {
@@ -632,14 +637,14 @@ fn claim_daily(
     // The script reads the key before one is claimed, so it reads the day's first. Its id names
     // this add's time and text, so each add differs from every other one and from the claimed
     // source, whose id names its key.
-    let probe = source(request, &first, "");
+    let probe = source(request, &first, "", by);
     let probe = probe.clone().id(intake::id(&format!(
         "{REQUESTED}:add:{prefix}:{}:{}",
         probe.time, request.text
     )));
     let (decided, failed) = screened_by(screen, &probe, task(request, &first, &probe), cancel)?;
     if let Some(printed) = decided.subject.clone().filter(|key| *key != first) {
-        if !claim(bus, request, &printed, &decided)? {
+        if !claim(bus, request, &printed, by, &decided)? {
             return Err(format!("{printed} is taken, so nothing was added").into());
         }
         return Ok(Published {
@@ -650,7 +655,7 @@ fn claim_daily(
     }
     for n in 1.. {
         let key = format!("{prefix}:{today}-{n}");
-        if claim(bus, request, &key, &decided)? {
+        if claim(bus, request, &key, by, &decided)? {
             return Ok(Published {
                 key,
                 failed,
@@ -772,6 +777,7 @@ pub fn add_batch(factory: &Factory, batch: &Batch) -> Result<String, Refused> {
         &*open(factory)?,
         &request,
         "batch",
+        &By::Person(None),
         None,
         &Cancel::default(),
     )
@@ -816,18 +822,19 @@ fn linear_issue(issue: &str) -> bool {
     })
 }
 
-/// Publishes `add` as a request under `key`, such as a Slack thread's `slack:<channel>:<ts>`, with
-/// the factory's defaults for what it leaves unset. Only the first request for a key publishes.
-pub fn add_to(factory: &Factory, add: &Add, key: &str) -> Result<String, Refused> {
-    add_as(factory, add, key, 0, None)
+/// Publishes `add` as a request that task `task` made under `key`, with the factory's defaults for
+/// what it leaves unset. Only the first request for a key publishes.
+pub fn add_to(factory: &Factory, add: &Add, key: &str, task: i64) -> Result<String, Refused> {
+    published(factory, &quick(factory, add, None)?, key, 0, By::Task(task))
 }
 
-/// As `add_as` after `ended` ended tasks of `key`, with the task created held by `hold` and
+/// As `add_to` after `ended` ended tasks of `key`, with the task created held by `hold` and
 /// titled `tldr`.
 pub fn add_held(
     factory: &Factory,
     add: &Add,
     key: &str,
+    task: i64,
     ended: u64,
     hold: Hold,
     tldr: &str,
@@ -837,7 +844,7 @@ pub fn add_held(
         tldr: Some(tldr.to_owned()),
         ..quick(factory, add, None)?
     };
-    published(factory, &request, key, ended, None)
+    published(factory, &request, key, ended, By::Task(task))
 }
 
 /// As `add_to`, once `ended` tasks with `key` have ended, and from `person` rather than `$USER`.
@@ -850,7 +857,8 @@ pub fn add_as(
     ended: u64,
     person: Option<&str>,
 ) -> Result<String, Refused> {
-    published(factory, &quick(factory, add, None)?, key, ended, person)
+    let by = By::Person(person.map(str::to_owned));
+    published(factory, &quick(factory, add, None)?, key, ended, by)
 }
 
 fn published(
@@ -858,17 +866,14 @@ fn published(
     request: &Request,
     key: &str,
     ended: u64,
-    person: Option<&str>,
+    by: By,
 ) -> Result<String, Refused> {
     let bus = open(factory)?;
     let name = match ended {
         0 => format!("{REQUESTED}:add:{key}"),
         ended => format!("{REQUESTED}:add:{key}:ended:{ended}"),
     };
-    let mut source = source(request, key, &name);
-    if let Some(person) = person {
-        source.data["person"] = json!(person);
-    }
+    let source = source(request, key, &name, &by);
     let seq = bus
         .publish(OUTPUT, &source)
         .map_err(|error| format!("publish on {OUTPUT}: {error}"))?;
@@ -925,8 +930,14 @@ fn quick(factory: &Factory, add: &Add, repo: Option<String>) -> Result<Request, 
 /// Publishes `request` under `key` unless another request owns the key, with the task request
 /// `decided` moved to that key: the key alone names the source event, so the first to publish it
 /// owns the key.
-fn claim(bus: &dyn Log, request: &Request, key: &str, decided: &Message) -> Result<bool, String> {
-    let source = source(request, key, &format!("{REQUESTED}:add:{key}"));
+fn claim(
+    bus: &dyn Log,
+    request: &Request,
+    key: &str,
+    by: &By,
+    decided: &Message,
+) -> Result<bool, String> {
+    let source = source(request, key, &format!("{REQUESTED}:add:{key}"), by);
     let seq = bus
         .publish(OUTPUT, &source)
         .map_err(|error| format!("publish on {OUTPUT}: {error}"))?;
@@ -1302,7 +1313,7 @@ fn requested(
 ) -> Result<Published, String> {
     check(factory, request)?;
     let request = &request.resolved(factory);
-    let (key, source) = sourced(request, nonce);
+    let (key, source) = sourced(request, nonce, &By::Person(None));
     let (task, failed) = screen(factory, screened, &source, task(request, &key, &source))?;
     let key = task.subject.clone().unwrap_or(key);
     let held = held(&task);
@@ -1315,7 +1326,7 @@ fn requested(
 
 /// The task key of the resolved `request`, and its source event, whose id a report pick's `nonce`
 /// names when it has one.
-fn sourced(request: &Request, nonce: Option<&str>) -> (String, Message) {
+fn sourced(request: &Request, nonce: Option<&str>, by: &By) -> (String, Message) {
     let key = request.task_key();
     // `--again` sends a new request, though an earlier one had its key and text.
     let again = match request.again {
@@ -1331,20 +1342,35 @@ fn sourced(request: &Request, nonce: Option<&str>) -> (String, Message) {
             request.text
         ),
     };
-    let source = source(request, &key, &name);
+    let source = source(request, &key, &name, by);
     (key, source)
 }
 
-/// The source event of `request` under `key`, its id named by `name`.
-fn source(request: &Request, key: &str, name: &str) -> Message {
-    let person = std::env::var("USER").ok();
+/// Who a request comes from: a person, named by `$USER` when not given, or a run of a task, through
+/// the daemon, so no reader takes it for a person's act.
+#[derive(Clone, Debug)]
+pub enum By {
+    Person(Option<String>),
+    Task(i64),
+}
+
+/// The source event of `request` under `key`, its id named by `name`, from `by`.
+fn source(request: &Request, key: &str, name: &str, by: &By) -> Message {
     let time = Timestamp::now();
-    let data = json!({
+    let mut data = json!({
         "text": request.text,
-        "person": person,
         "time": time.to_string(),
         "repo": request.repo,
     });
+    match by {
+        By::Person(person) => {
+            data["person"] = json!(person.clone().or_else(|| std::env::var("USER").ok()));
+        }
+        By::Task(task) => {
+            data["by"] = json!("daemon");
+            data["task"] = json!(task);
+        }
+    }
     Message::new(REQUESTED, data)
         .id(intake::id(name))
         .subject(key)
@@ -1540,7 +1566,7 @@ mod tests {
         .unwrap();
         let (factory, _) = factory::load(std::path::Path::new("/nonexistent-factory"));
 
-        let refused = match prepare_request(&factory, &request, 1, None, None, None) {
+        let refused = match prepare_request(&factory, &request, 1, None, None) {
             Ok(_) => panic!("a parked request was prepared"),
             Err(refused) => refused.to_string(),
         };
@@ -1563,7 +1589,7 @@ mod tests {
             "Fix it",
         ];
         let (_, request) = parse(args.map(str::to_owned).to_vec()).unwrap();
-        let source = source(&request, &request.task_key(), "name");
+        let source = source(&request, &request.task_key(), "name", &By::Person(None));
 
         let task = task(&request, &request.task_key(), &source);
 

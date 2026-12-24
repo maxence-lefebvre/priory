@@ -474,11 +474,24 @@ CREATE INDEX IF NOT EXISTS later_checks_by_task ON later_checks (task);
 PRAGMA user_version = 225;
 ";
 
+// Indexes for the hourly prune of heartbeats: each foreign key into the inbox, and the rows of the
+// types it deletes. `runners::prune` writes the same types as literals, so its DELETEs use them.
+pub(super) const SCHEMA_226: &str = "CREATE INDEX IF NOT EXISTS results_by_inbox ON results (inbox)
+  WHERE inbox IS NOT NULL;
+CREATE INDEX IF NOT EXISTS actions_by_inbox ON actions (inbox) WHERE inbox IS NOT NULL;
+CREATE INDEX IF NOT EXISTS waits_by_inbox ON waits (inbox) WHERE inbox IS NOT NULL;
+CREATE INDEX IF NOT EXISTS inbox_beats ON inbox (julianday(time))
+  WHERE type IN ('priory.runner.alive', 'priory.diocese.alive') AND outcome = 'noted';
+CREATE INDEX IF NOT EXISTS inbox_posts ON inbox (seq)
+  WHERE type IN ('priory.task.posted', 'priory.runner.wanted');
+PRAGMA user_version = 226;
+";
+
 // Each `deployed` condition of a hold, by its `holds` row: what it waits for, and what the inbox's
 // deployment events last said of it. `until` on the `holds` row is the end of its delay.
 // And the words of each later check that waits for a deploy, whose `until` stays empty: a side
 // table, unlike ADD COLUMN, runs again on a file the upgrade tests set back.
-pub(super) const SCHEMA_226: &str = "CREATE TABLE IF NOT EXISTS deploy_holds (
+pub(super) const SCHEMA_227: &str = "CREATE TABLE IF NOT EXISTS deploy_holds (
   hold         INTEGER PRIMARY KEY,
   repo         TEXT NOT NULL,
   environment  TEXT NOT NULL,
@@ -496,5 +509,5 @@ CREATE TABLE IF NOT EXISTS later_check_waits (
   key   TEXT PRIMARY KEY,
   waits TEXT NOT NULL
 );
-PRAGMA user_version = 226;
+PRAGMA user_version = 227;
 ";
