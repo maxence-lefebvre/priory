@@ -65,14 +65,3 @@ export function autolink(text, links, repo) {
   if (at < text.length) spans.push({ text: text.slice(at) });
   return spans;
 }
-
-const escapeText = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-/** `text` as escaped HTML with its autolinks. */
-export function linked(text, links, repo) {
-  return autolink(String(text), links, repo)
-    .map((span) => span.url
-      ? `<a class="autolink" href="${escapeText(span.url)}" rel="noopener noreferrer" target="_blank">${escapeText(span.text)}</a>`
-      : escapeText(span.text))
-    .join("");
-}
