@@ -813,11 +813,13 @@ pub fn add_to(factory: &Factory, add: &Add, key: &str) -> Result<String, Refused
     add_as(factory, add, key, 0, None)
 }
 
-/// As `add_to`, with the task created held by `hold` and titled `tldr`.
+/// As `add_as` after `ended` ended tasks of `key`, with the task created held by `hold` and
+/// titled `tldr`.
 pub fn add_held(
     factory: &Factory,
     add: &Add,
     key: &str,
+    ended: u64,
     hold: Hold,
     tldr: &str,
 ) -> Result<String, Refused> {
@@ -826,7 +828,7 @@ pub fn add_held(
         tldr: Some(tldr.to_owned()),
         ..quick(factory, add, None)?
     };
-    published(factory, &request, key, 0, None)
+    published(factory, &request, key, ended, None)
 }
 
 /// As `add_to`, once `ended` tasks with `key` have ended, and from `person` rather than `$USER`.

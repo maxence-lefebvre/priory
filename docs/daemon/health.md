@@ -4,7 +4,7 @@ Each second, the daemon gives every live run one of these verdicts, in this orde
 
 | Verdict | Detected by | Run ends | Task | Reason |
 | ------- | ----------- | -------- | ---- | ------ |
-| Unexpected exit | the tagged pane is gone, or dead under `remain-on-exit`, and no result, ask or wait ended the turn | `exited` | `failed`, then repaired: see [Repair](#repair) | `run <id> exited: claude no longer runs in tmux session <name>` |
+| Unexpected exit | tmux answers that the tagged pane is gone, or dead under `remain-on-exit`, and no result, ask or wait ended the turn. A tmux call that times out is no answer: the next tick asks again, and checks no other pane in this one | `exited` | `failed`, then repaired: see [Repair](#repair) | `run <id> exited: claude no longer runs in tmux session <name>` |
 | Trust dialog | the screen of a run with no `SessionStart` shows the harness's trust dialog | `exited` | `blocked` | `claude asked whether to trust <worktree>; Priory never answers it. ...` |
 | Unresumed | a run that resumed a session shows its input box but sent no `SessionStart` in time, in a slice that was not throttled ([sessions.md](sessions.md#when-a-resume-never-starts)) | `unresumed` | `ready`, repaired with a new session | `claude showed no SessionStart within 60s when Priory resumed session <id>` |
 | No `SessionStart` | no `SessionStart` within 60 seconds, 180 with recorded trust or 600 while direnv loads ([sessions.md](sessions.md#trusting-the-worktrees-and-the-clone)) | `exited` | `blocked` | `claude showed no SessionStart within 60s; ...`, then the cause it can see, then `Resume the task to try again` |
@@ -125,7 +125,9 @@ Known limits:
 A live run is stalled when it sent no hook event and its pane did not change for the factory's
 `stalled` duration ([factory.md](../reference/factory.md)). Each tick, the daemon reads the screen
 of every live run that reached `SessionStart`, shows no permission prompt and has no open ask or
-wait, in the pane Priory tagged for the agent.
+wait, in the pane Priory tagged for the agent. A tick whose tmux gives no answer decides nothing
+about stalls and applies no handler answer, and no run counts as still from before tmux answers
+again.
 
 On a stall, the daemon first looks for a Claude Code panel that holds the session until a key
 closes it, such as `Teach auto mode about your environment?`. It presses Esc once in the agent pane

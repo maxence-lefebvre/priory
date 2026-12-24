@@ -1,9 +1,9 @@
 use super::*;
 
-const PARENT: &str = "github:owner/repo#42";
+pub(crate) const PARENT: &str = "github:owner/repo#42";
 
 /// The implement workflow, whose agents leave checks in `verify`.
-const LEAVES: &str = r#"
+pub(crate) const LEAVES: &str = r#"
 start = "implement"
 check_later = "verify"
 
@@ -17,7 +17,7 @@ next = { passed = "done", failed = "stop" }
 "#;
 
 /// A read-only check, which may itself leave a check.
-const VERIFY: &str = r#"
+pub(crate) const VERIFY: &str = r#"
 start = "verify"
 check_later = "verify"
 
@@ -30,13 +30,13 @@ effect = "none"
 next = { passed = "done", failed = "stop" }
 "#;
 
-fn leaving(name: &str) -> Setup {
+pub(crate) fn leaving(name: &str) -> Setup {
     let setup = Setup::with_workflow(name, LEAVES);
     fs::write(setup.dir.join("factory/workflows/verify.toml"), VERIFY).unwrap();
     setup
 }
 
-fn check_later(title: &str, until: &str) -> serde_json::Value {
+pub(crate) fn check_later(title: &str, until: &str) -> serde_json::Value {
     json!({ "name": "check_later", "arguments": {
         "title": title,
         "text": "Compare the error counts with the day before the release.",
@@ -45,7 +45,7 @@ fn check_later(title: &str, until: &str) -> serde_json::Value {
 }
 
 /// The rows of `priory tasks` whose key is a later check of `parent`.
-fn checks_of(rows: &[Vec<String>], parent: &str) -> Vec<Vec<String>> {
+pub(crate) fn checks_of(rows: &[Vec<String>], parent: &str) -> Vec<Vec<String>> {
     let prefix = format!("later:{parent}:");
     rows.iter()
         .filter(|row| row[1].starts_with(&prefix))
@@ -54,16 +54,16 @@ fn checks_of(rows: &[Vec<String>], parent: &str) -> Vec<Vec<String>> {
 }
 
 /// Whether the parent's row of `priory tasks` is in `state`.
-fn parent_is(rows: &[Vec<String>], state: &str) -> bool {
+pub(crate) fn parent_is(rows: &[Vec<String>], state: &str) -> bool {
     rows.iter().any(|row| row[1] == PARENT && row[4] == state)
 }
 
-fn replies(setup: &Setup) -> Vec<(String, bool)> {
+pub(crate) fn replies(setup: &Setup) -> Vec<(String, bool)> {
     setup.replies().iter().map(reply).collect()
 }
 
 /// Task 1 leaves one check held an hour, then ends done; returns once the check is held.
-fn left_and_done(name: &str) -> Setup {
+pub(crate) fn left_and_done(name: &str) -> Setup {
     let mut setup = leaving(name);
     setup.calls(&[json!([
         check_later("Compare errors", "1 hour"),
@@ -206,12 +206,30 @@ fn later_check_refuses_a_fourth_open_check_a_past_date_and_one_past_90_days() {
         check_later("Far", "91 days"),
         result("passed"),
     ])]);
-    setup.publish(&requested(42));
+    let mut request = requested_in(42, Some("today"));
+    request.data["lane"] = json!("a/x");
+    request.data["labels"] = json!({ "project": "oss" });
+    setup.publish(&request);
     setup.start();
 
-    let rows = setup.until("tasks", |rows| parent_is(rows, "done"));
+    let rows = setup.until("tasks", |rows| {
+        parent_is(rows, "done") && checks_of(rows, PARENT).len() == 3
+    });
+    std::thread::sleep(Duration::from_secs(2));
 
-    assert_eq!(checks_of(&rows, PARENT).len(), 3, "{rows:?}");
+    let checks = checks_of(&setup.rows("tasks"), PARENT);
+    assert_eq!(checks.len(), 3, "{rows:?}");
+    for check in &checks {
+        assert_eq!(
+            check[5..7],
+            ["today", "a/x"],
+            "the check takes the parent's band and lane"
+        );
+        assert_eq!(
+            setup.task_json(&check[0])["labels"],
+            json!({ "project": "oss" })
+        );
+    }
     let replies = replies(&setup);
     assert!(
         replies[3].1

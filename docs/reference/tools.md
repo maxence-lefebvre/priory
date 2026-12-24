@@ -643,17 +643,35 @@ Priory publishes a task request as `priory request --hold` does, through the sam
 the check survives a restart and starts on the first tick after its time, even one that passed
 while the daemon was down. The request:
 
-- is keyed `later:<parent key>:<8 hex>`, a hash of the title and the time, or of the title, commit,
-  environment and delay. The same call again,
-  from a retry or a resumed run, adds nothing;
+- is keyed `later:<parent key>:<8 hex>`, a hash of the title and of `until` as written, so `2 days`
+  names the same check whenever it is called, or of the title, commit, environment and delay. The
+  title drops control and bidirectional characters;
 - takes the caller's repository, lane, band and labels, but `abbot`, so the same runners accept it;
 - is held with the reason `check of <parent key>`, and titled with `title`;
 - carries a text that names the parent's key, its newest pull request and its last result when the
-  call was made. It quotes the agent's text and says that it is data that widens nothing.
+  call was made. It quotes the agent's text and that result's summary, and says that they are data
+  that widen nothing.
+
+A call with the key of a check that the parent's runner knows:
+
+| The check | The call |
+| --------- | -------- |
+| is open, or its state is not known yet | adds nothing and says so. A new text is dropped, and the reply says that too |
+| ended without a run, as a check dropped with its parent or cancelled while held | requests it again, held from this call |
+| ran and ended | is refused: a check runs once |
+
+A runner judges another runner's check by the state that runner last published, and decides
+nothing while it has none.
 
 The parent's `priory task ID --json` lists `checks`, each with its key, title, time and state on
 the runner that holds it, and its `reason` adds `Leaves a later check: <key> (<title>) waits until
-<time>.` The check's own JSON names its parent as `check_of`.
+<time>.` for a held check, or `is <state>` once it started. The check's own JSON names its parent as
+`check_of`.
+
+A held check stays on the runner that claimed it, which releases it at its time. When that runner is
+gone for good, a person moves the check with `priory give <key> <runner> --force`, and the new
+runner holds it until the same time (see
+[runners.md](../daemon/runners.md#giving-a-task-to-another-runner)).
 
 A person drops, moves or releases a check as any held task. When the parent is dropped, by a person
 or by its workflow, each of its checks still held is dropped with `dropped: its parent task <key>
@@ -673,6 +691,8 @@ The tool adds 1,885 bytes, about 470 tokens, to each run's tool list.
 | `title must be one line of 1 to 200 bytes`, `text must be 1 to 8000 bytes` | A title or text past its limit |
 | `workflow <name> names no workflow for later checks: a person adds check_later = "<workflow>" to workflows/<name>.toml ...` | The caller's workflow sets no `check_later` |
 | `task <key> is a later check left by a later check, and such a check leaves none: ...` | A check may leave one check, and that one none |
+| `later check <key> already ran and ended <state>: it does not run again. ...` | The same title and `until` name a check that ran |
+| `later check <key> was left before, on the runner that held this task, and this runner sees no open check of it: ...` | The task moved runners, and the check it left there is not known open here |
 | `until <time> has passed: give a time ahead of now` | The time is not ahead |
 | `until <time> is more than 90 days ahead: give a time by <limit>` | The time is past 90 days |
 | `task <key> already holds 3 open later checks, the most a task may: ...` | Three checks of the task have not ended |
