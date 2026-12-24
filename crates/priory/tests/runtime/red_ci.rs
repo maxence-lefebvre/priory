@@ -4,7 +4,7 @@
 use super::*;
 
 /// A red check `name` at `commit`, GitHub's check run `id`, one of `failing` red ones there.
-fn red(id: u64, name: &str, commit: &str, failing: u64) -> Message {
+pub(super) fn red(id: u64, name: &str, commit: &str, failing: u64) -> Message {
     let mut red = check(id, 0);
     red.data["name"] = json!(name);
     red.data["conclusion"] = json!("failure");
@@ -15,7 +15,7 @@ fn red(id: u64, name: &str, commit: &str, failing: u64) -> Message {
 }
 
 /// A wait an hour long.
-fn an_hour() -> serde_json::Value {
+pub(super) fn an_hour() -> serde_json::Value {
     wait(json!({ "type": "time", "until": "1 hour" }))
 }
 
@@ -47,7 +47,7 @@ fn made(name: &str, calls: &[serde_json::Value]) -> Setup {
 
 /// `made`, whose result at `ABC` passes its checks: task 1 is done on a green gate, and `calls`
 /// are its later turns.
-fn done_green(name: &str, calls: &[serde_json::Value]) -> Setup {
+pub(super) fn done_green(name: &str, calls: &[serde_json::Value]) -> Setup {
     let mut all = vec![passed_at(ABC)];
     all.extend_from_slice(calls);
     let setup = made(name, &all);
@@ -67,7 +67,7 @@ fn prompts(setup: &Setup, task: &str) -> Vec<String> {
 }
 
 /// Publishes `messages`, waits until the inbox holds them, then gives the daemon time to act.
-fn publish_routed(setup: &Setup, messages: &[Message]) {
+pub(super) fn publish_routed(setup: &Setup, messages: &[Message]) {
     let before = setup.rows("inbox").len();
     for message in messages {
         setup.publish(message);
