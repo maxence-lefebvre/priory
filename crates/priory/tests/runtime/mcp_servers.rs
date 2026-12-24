@@ -523,6 +523,21 @@ fn a_failed_list_on_the_second_connector_lookup_is_not_taken_as_no_twin() {
 }
 
 #[test]
+fn a_list_cut_before_the_connectors_on_the_second_lookup_starts_the_run() {
+    let mut setup = connector_list_failing("connector-list-cut", 0);
+    let local: String = (0..8).map(|n| format!("aa-{n}\n")).collect();
+    fs::write(setup.dir.join("fake/local-servers"), local).unwrap();
+
+    setup.start();
+
+    setup.until("runs", |rows| !rows.is_empty());
+    assert_eq!(
+        fs::read_to_string(setup.dir.join("fake/mcp-get.log")).unwrap(),
+        "claude.ai Linear\nclaude.ai Linear (2)\n"
+    );
+}
+
+#[test]
 fn a_codex_run_turns_off_every_mcp_server_of_the_persons_codex_config_its_agent_does_not_name() {
     let mut setup = Setup::new("mcp-codex-none");
     plant_codex_servers(&setup);

@@ -127,12 +127,12 @@ fn check(names: &[String], dir: &Path, env: &Env) -> Verdict {
     for name in names {
         let server = servers::connector_server(name);
         let twin = format!("{server} (2)");
-        if !finds(name, &server, dir, env)? {
+        if !finds(name, &server, false, dir, env)? {
             return Err(format!(
                 "names connector {name}, which the claude.ai account that claude signs in with on this runner does not have: connect it in claude.ai under Settings, Connectors, then resume the task"
             ));
         }
-        if finds(name, &twin, dir, env)? {
+        if finds(name, &twin, true, dir, env)? {
             return Err(format!(
                 "names connector {name}, which the claude.ai account holds twice, as {server} and {twin}: rename one in claude.ai, then resume the task"
             ));
@@ -142,12 +142,15 @@ fn check(names: &[String], dir: &Path, env: &Env) -> Verdict {
 }
 
 /// Whether `claude mcp get <server>` finds it, asked up to `TRIES` times while it fails or lists
-/// no claude.ai connector. A failed list is never taken as an absent server.
-fn finds(name: &str, server: &str, dir: &Path, env: &Env) -> Result<bool, String> {
+/// no claude.ai connector. A failed list is never taken as an absent server. A list cut before
+/// any connector counts as absent only once a lookup found the connector, `loaded`.
+fn finds(name: &str, server: &str, loaded: bool, dir: &Path, env: &Env) -> Result<bool, String> {
     let mut tries = 1;
     loop {
         let failed = match runtime::claude_finds(dir, server, env, TIMEOUT) {
             Ok(Lookup::NoConnectors) => "lists no claude.ai connector, so claude on this runner could not load the account's connector list or the account has none: check claude's sign-in and network, then resume the task".to_owned(),
+            Ok(Lookup::Cut) if loaded => return Ok(false),
+            Ok(Lookup::Cut) => "did not find it, and its list of servers is cut before any claude.ai connector: run claude mcp list on this runner to see whether the account has it, then resume the task".to_owned(),
             Ok(Lookup::Found) => return Ok(true),
             Ok(Lookup::Absent) => return Ok(false),
             Err(error) => error,

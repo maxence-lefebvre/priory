@@ -152,8 +152,9 @@ if [ "${1-}" = --cloud ] && [[ " $* " != *" -p "* ]]; then
 fi
 # `claude mcp get NAME` logs NAME to mcp-get.log, then finds it as Claude Code 2.1.358 does when
 # FAKE_DIR/connectors lists it, one name a line. Otherwise it exits 1 naming no such server, and
-# lists the servers it has: a local one and those connectors. While FAKE_DIR/mcp-get-fails holds a
-# count above 0, it counts down and lists the local server alone, as a failed connector fetch does.
+# lists the servers it has, sorted, 8 at most: sentry, those of FAKE_DIR/local-servers and those
+# connectors. While FAKE_DIR/mcp-get-fails holds a count above 0, it counts down and lists sentry
+# alone, as a failed connector fetch does.
 # FAKE_DIR/mcp-get-probe, a shell script, runs first.
 if [ "${1-}" = mcp ] && [ "${2-}" = get ]; then
   [ -e "$FAKE_DIR/mcp-get-probe" ] && sh "$FAKE_DIR/mcp-get-probe"
@@ -168,7 +169,10 @@ if [ "${1-}" = mcp ] && [ "${2-}" = get ]; then
     printf '%s:\n  Scope: claude.ai\n  Status: \xe2\x9c\x93 Connected\n' "$3"
     exit 0
   fi
-  listed=$( { echo sentry; cat "$FAKE_DIR/connectors" 2>/dev/null; } | paste -sd, - | sed 's/,/, /g')
+  all=$( { echo sentry; cat "$FAKE_DIR/local-servers" "$FAKE_DIR/connectors" 2>/dev/null; } | LC_ALL=C sort)
+  listed=$(head -n 8 <<< "$all" | paste -sd, - | sed 's/,/, /g')
+  more=$(( $(wc -l <<< "$all") - 8 ))
+  [ "$more" -gt 0 ] && listed="$listed (and $more more $(printf '\xe2\x80\x94') run \`claude mcp list\` to see all)"
   printf 'No MCP server named "%s". Configured servers: %s\n' "$3" "$listed" >&2
   exit 1
 fi

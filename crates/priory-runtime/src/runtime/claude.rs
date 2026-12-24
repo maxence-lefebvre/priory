@@ -188,9 +188,12 @@ pub enum Lookup {
     Found,
     /// It has no server of that name, and its list of servers names a claude.ai connector.
     Absent,
-    /// It has no server of that name, and its list names no claude.ai connector: it could not
-    /// load the account's connector list, or the account has none.
+    /// It has no server of that name, and its full list names no claude.ai connector: it could
+    /// not load the account's connector list, or the account has none.
     NoConnectors,
+    /// It has no server of that name, and its list is cut before it names a claude.ai connector,
+    /// so the line cannot tell whether the account's connector list loaded.
+    Cut,
 }
 
 /// Whether the person's `claude`, run in `dir`, finds the MCP server `server`, as
@@ -233,20 +236,29 @@ pub fn claude_finds(
     }
 }
 
-/// What `claude mcp get` printed, when it says it has no such server: Claude Code 2.1.358 ends
-/// that line with `Configured servers: a, b`, or with no list when it has none.
+/// What `claude mcp get` printed, when it says it has no such server. Claude Code 2.1.358 ends
+/// that line with `Configured servers: a, b`, sorted, of which it shows 8 and then
+/// `(and N more`, or with no list when it has none.
 fn missing(printed: &str) -> Option<Lookup> {
     let line = printed
         .lines()
         .find(|line| line.starts_with("No MCP server named "))?;
-    let connector = line
-        .split_once("Configured servers: ")
-        .is_some_and(|(_, list)| {
-            list.split(", ")
-                .any(|name| name.starts_with(crate::servers::CONNECTOR))
-        });
-    Some(if connector {
-        Lookup::Absent
+    let Some((_, list)) = line.split_once("Configured servers: ") else {
+        return Some(Lookup::NoConnectors);
+    };
+    if list
+        .split(", ")
+        .any(|name| name.starts_with(crate::servers::CONNECTOR))
+    {
+        return Some(Lookup::Absent);
+    }
+    let cut = list.split_once(" (and ").is_some_and(|(_, rest)| {
+        rest.split_once(" more").is_some_and(|(count, _)| {
+            !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit())
+        })
+    });
+    Some(if cut {
+        Lookup::Cut
     } else {
         Lookup::NoConnectors
     })
@@ -277,10 +289,16 @@ mod tests {
             ),
             Some(Lookup::Absent)
         );
+        assert_eq!(
+            missing(
+                "No MCP server named \"claude.ai Nope (2)\". Configured servers: aws-mcp, chrome-devtools, claude.ai Amplitude, claude.ai Claude Docs, claude.ai Figma, claude.ai Framer, claude.ai Gmail, claude.ai Google Calendar (and 15 more \u{2014} run `claude mcp list` to see all)"
+            ),
+            Some(Lookup::Absent)
+        );
     }
 
     #[test]
-    fn a_list_of_local_servers_alone_or_no_list_means_no_connectors() {
+    fn a_full_list_of_local_servers_alone_or_no_list_means_no_connectors() {
         assert_eq!(
             missing(
                 "No MCP server named \"claude.ai Honeycomb\". Configured servers: aws-mcp, plugin:playwright:playwright"
@@ -292,6 +310,16 @@ mod tests {
                 "No MCP server named \"claude.ai Honeycomb\". Run `claude mcp add` to add one."
             ),
             Some(Lookup::NoConnectors)
+        );
+    }
+
+    #[test]
+    fn a_list_cut_before_any_connector_tells_nothing() {
+        assert_eq!(
+            missing(
+                "No MCP server named \"claude.ai Nope\". Configured servers: aa-1, aa-2, bb-1, cc-1, dd-1, ee-1, mm-1, mm-2 (and 2 more \u{2014} run `claude mcp list` to see all)"
+            ),
+            Some(Lookup::Cut)
         );
     }
 
