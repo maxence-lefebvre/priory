@@ -229,9 +229,12 @@ fn an_owner_hears_its_red_checks_once_whenever_they_come_and_never_green_ones() 
         .filter(|line| line.starts_with("- job "))
         .count();
     assert_eq!(jobs, 3, "{queued:?}");
+    // A green check makes no prompt of its own: the wake carries it among the unread events.
     assert!(
-        queued.iter().all(|text| !text.contains("check 1")),
-        "a green check queues nothing: {queued:?}"
+        queued
+            .iter()
+            .all(|text| !text.starts_with("github.check_run.completed")),
+        "{queued:?}"
     );
     assert_eq!(setup.rows("runs").len(), 2, "one wake");
 }
