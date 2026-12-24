@@ -1,5 +1,5 @@
-// A plan part that takes a person's comments, on an open ask that approves it: rendered, with a
-// number on each block, or as its numbered source lines.
+// A plan part that takes a person's comments, on an open ask that approves it: rendered, where a tap
+// on a block selects it, or as its numbered source lines.
 import { memo, useState } from "react";
 import { lineAnchor, moveSelection, partComments, pickSource, pickSpan, planBlocks, planLines, planName, rowOf, writeComment } from "../asks.js";
 import { useStore } from "../hooks/useData.js";
@@ -44,10 +44,14 @@ export const Resolved = memo(function Resolved({ comments }) {
   );
 });
 
-// A number that selects its lines for a comment, named by them.
+// A button that selects a block's lines for a comment, named by them. It shows only as the block's
+// focus ring: a pointer taps the block itself.
 const Pick = ({ first, last, on, onPick }) => (
-  <button type="button" className="ln" aria-pressed={on ? "true" : "false"} aria-label={Range(first, last)} onClick={() => onPick(first, last)}>{first}</button>
+  <button type="button" className="pick" aria-pressed={on ? "true" : "false"} aria-label={Range(first, last)} onClick={() => onPick(first, last)} />
 );
+
+// A tap on a link, a control or a text being selected does what it says, and never selects the block.
+const tapped = (event) => !event.target.closest("a, button, summary, input, textarea, [role=region]:focus-visible") && !getSelection()?.toString();
 
 const RawLines = ({ part, under, low, high, onPick, remarks, composer }) => (
   <ol className="plines" aria-label={`Lines of ${part.from}`}>{planLines(part).map((text, at) => {
@@ -72,15 +76,23 @@ const Rendered = ({ part, parsed, repo, under, low, high, onPick, remarks, compo
   const covers = (first, last) => low !== null && first >= low && last <= high;
   const number = (tr) => {
     const { line } = tr.position.start;
-    return <Pick first={line} last={line} on={covers(line, line)} onPick={onPick} />;
+    return { on: covers(line, line), button: <Pick first={line} last={line} on={covers(line, line)} onPick={onPick} /> };
+  };
+  const tap = (event, row) => {
+    if (!tapped(event)) return;
+    const tr = event.target.closest("tr[data-line]");
+    const line = tr ? Number(tr.dataset.line) : null;
+    if (line) onPick(line, line);
+    else onPick(row.first, row.last);
   };
   return (
     <ol className="pblocks" aria-label={`Blocks of ${part.from}`}>{rows.map((row, at) => {
       const table = row.node.type === "table";
       const on = covers(row.first, row.last);
       return (
-        <li key={at} className={on ? "on" : ""}>
-          {table ? <span className="ln" /> : <Pick first={row.first} last={row.last} on={on} onPick={onPick} />}
+        // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- the row's Pick button is its keyboard path
+        <li key={at} className={on ? "on" : ""} onClick={(event) => tap(event, row)}>
+          {table ? null : <Pick first={row.first} last={row.last} on={on} onPick={onPick} />}
           <Block node={row.node} list={row.list} at={row.at} source={parsed.source} repo={repo} number={table ? number : null} />
           {remarks(held[at])}
           {low !== null && rowOf(rows, high) === at ? composer : null}
@@ -91,9 +103,8 @@ const Rendered = ({ part, parsed, repo, under, low, high, onPick, remarks, compo
 };
 
 /**
- * A plan part that takes comments, on an open ask that approves it: rendered, with a number on each
- * block, list item and table row that selects its source lines, or with "Source lines" as numbered
- * lines. A part that does not parse, or while it parses, shows its lines.
+ * A plan part that takes comments, on an open ask that approves it: rendered, where a tap on a block,
+ * list item or table row selects its source lines, or with "Source lines" as numbered lines. A part that does not parse, or while it parses, shows its lines.
  */
 export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo = null }) {
   const key = draftKey(ask, part);
@@ -150,7 +161,7 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo
   const shared = { part, under, low, high, remarks, composer };
   return (
     <>
-      <p className="note pnote"><span>{`Tap a ${lines ? "line " : ""}number to comment on it, and another to take in a range. Comments go with your answer to revision ${ask.revision}.`}</span>
+      <p className="note pnote"><span>{`Tap a ${lines ? "line number" : "block"} to comment on it, and another to take in a range. Comments go with your answer to revision ${ask.revision}.`}</span>
         {parsed ? <button type="button" className="ghost" aria-pressed={raw ? "true" : "false"} onClick={() => keepDraft(key, { raw: !raw })}><Icon name="file-text" size="s15" />Source lines</button> : null}</p>
       {lines
         // A selection made while the plan parses keeps the source lines, so the tree landing never takes the comment box away.

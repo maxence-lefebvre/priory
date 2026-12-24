@@ -209,7 +209,9 @@ each of its eight colours included, reach 4.5:1 on their fill, and so does `--on
 reach 3:1; the count reaches 3:1 on `--bg`, and 4.5:1 on `--bg`, `--bar` and `--raised` in
 Graphite and Slate, where it is also a word. In Slate, `--text-3` also reaches 4.5:1 on
 `--raised`. `--text` reaches 4.5:1 on each line tint of a `diff` fence over `--raised`: `--tile-ok`
-at 16 %, `--tile-danger` at 14 % and `--tile-warn` at 16 %. `corepack pnpm web:check` runs `crates/priory-core/web/contrast.js`, which checks
+at 16 %, `--tile-danger` at 14 % and `--tile-warn` at 16 %. On a risk callout's `--tile-warn` at
+12 %, `--text` reaches 4.5:1 and its `--warn-text` icon 3:1. `corepack pnpm web:check` runs
+`crates/priory-core/web/contrast.js`, which checks
 every pair in every theme and mode and fails when one drops below its minimum.
 
 ### The illuminated initial is dropped
@@ -768,12 +770,14 @@ answer bar and in the answer sheet says "The plan is cut at 64 KB. Read the rest
 answer.".
 
 While such an ask is open and its plan is read, the Plan section draws each part as **rendered
-blocks** that take comments, through [Markdown](#markdown). Each heading, paragraph, fence and
-top-level list item is a row whose first source line is its number. A table is one row, with a number
-in a first column of each of its rows. Each number is a button named by its lines, such as "Lines
-3-4", `--type-mono` in `--text-3`, at least `--control` tall on a coarse pointer. A first tap selects
-its lines, a tap outside the selection extends it to cover both, and a tap inside it clears it.
-Selected numbers turn `--emph` and their blocks `--raised`. "Source lines", a ghost toggle with
+blocks** that take comments, through [Markdown](#markdown), with no line numbers beside them. Each
+heading, paragraph, fence and top-level list item is a row, and a table is one row whose own rows
+each select alone. A tap or click on a block selects its source lines, except on a link, a control
+or text being selected. A first tap selects its lines, a tap outside the selection extends it to
+cover both, and a tap inside it clears it. A block shows `--raised` at 55 % under a hovering
+pointer and `--raised` when selected, with 4 px by 8 px of room around its text. Each row also holds
+a button named by its lines, such as "Lines 3-4", that a keyboard reaches: it is visually hidden
+and draws as a 2 px `--action-text` ring on its block when focused. "Source lines", a ghost toggle with
 `file-text` at the end of the note, shows the part as **numbered lines** instead, the same way, one
 number per line; a part that does not parse, or that is still parsing, shows only those. A
 selection made while the part parses keeps the numbered lines. Nothing of the source is hidden in a
@@ -902,10 +906,10 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   source as code: an unknown name, a block with no closing fence, a named block inside another, an
   opening line in any other form, a block that holds an opening of as many colons or more, whose
   fence could close either, and every block of a text with more than 100 of them.
-  - `:::callout{kind=note|risk|decision}`: a box on `--raised` with `--radius-md` and a 3 px rule on
-    its left, `--text-3` for a note, `--tile-warn` for a risk and `--emph` for a decision. A title
-    line in 600 `--type-small` holds the icon and the word: `message-text` "Note",
-    `triangle-alert` "Risk" in `--warn-text`, or `check` "Decision".
+  - `:::callout{kind=note|risk|decision}`: a box on `--raised` with `--radius-md` and 12 px of
+    padding, and no rule down one side. A risk's box is `--tile-warn` at 12 % over `--raised`. A
+    title line in 600 `--type-small` holds the icon and the word, 8 px apart: `message-text`
+    "Note", `triangle-alert` "Risk" in `--warn-text`, or `check` "Decision".
   - `:::details[label]`: a `details` row, closed, at least `--control-fine` tall (`--control` on a
     coarse pointer), with a `chevron-right` in `--text-3` that turns 90 degrees when open, the label
     in weight 600, and "3 more lines, 41 words" in `--text-3` at its end. The count says how much
@@ -922,6 +926,11 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   mode. The mark stays, and a visually hidden "Added: ", "Removed: " or "Changed: " starts the
   line, with `user-select: none` so a copied patch still applies. Its `diff` info line shows only
   in strict text or with more words. A fence of more than 1,000 lines draws as plain code.
+- In a container 600 px or wider, a `diff` fence is **split**: removed lines on the left and added
+  lines on the right, paired row by row with an empty cell where one side runs out, a context line
+  on both sides and a `!` line across both. A 1 px `--line` divides the sides, and long lines wrap.
+  The right copy of a context line is hidden from a screen reader and from a copy, so a copy reads
+  as a patch.
 - A text over 1 KiB shows as plain text, with its line breaks and autolinks, while it parses off
   the page's thread. So does a text that does not parse in time, that throws or that is over 64 KiB
   ([agent-markdown.md](docs/design/agent-markdown.md#limits)).

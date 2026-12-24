@@ -24,6 +24,9 @@ const PAIRS = [
   ["text", "tile-ok", 4.5, 0.16],
   ["text", "tile-danger", 4.5, 0.14],
   ["text", "tile-warn", 4.5, 0.16],
+  // A risk callout: its text and its icon on the warn tint.
+  ["text", "tile-warn", 4.5, 0.12],
+  ["warn-text", "tile-warn", 3, 0.12],
 ];
 // Where the count is also a word, it is small text on every ground it sits on.
 const WORD_COUNT = [["count", "bg", 4.5], ["count", "bar", 4.5], ["count", "raised", 4.5]];

@@ -237,7 +237,17 @@ test("a diff fence keeps each mark, and a hidden word says it", () => {
   const hidden = (word) => `<span class="visually-hidden">${word}: </span>`;
   assert.equal(
     body("```diff\n GET /orders\n- ?page=3\n+ ?cursor=b3J\n! limit=24\n```"),
-    `<pre class="diff"><code> GET /orders\n<span class="del">${hidden("Removed")}- ?page=3\n</span><span class="add">${hidden("Added")}+ ?cursor=b3J\n</span><span class="chg">${hidden("Changed")}! limit=24</span></code></pre>`,
+    `<pre class="diff"><code><span class="unified"> GET /orders\n<span class="del">${hidden("Removed")}- ?page=3\n</span><span class="add">${hidden("Added")}+ ?cursor=b3J\n</span><span class="chg">${hidden("Changed")}! limit=24</span></span>` +
+      `<span class="split"><span class="side"> GET /orders\n</span><span class="dup" aria-hidden="true"> GET /orders</span>` +
+      `<span class="del side">${hidden("Removed")}- ?page=3\n</span><span class="add">${hidden("Added")}+ ?cursor=b3J\n</span>` +
+      `<span class="chg both">${hidden("Changed")}! limit=24\n</span></span></code></pre>`,
+  );
+  const split = body("```diff\n- one\n- two\n+ uno\n same\n+ new\n```").split('<span class="split">')[1];
+  assert.equal(
+    split.replace(/<span class="visually-hidden">[^<]*<\/span>/g, ""),
+    `<span class="del side">- one\n</span><span class="add">+ uno\n</span><span class="del side">- two\n</span><span class="gap"></span>` +
+      `<span class="side"> same\n</span><span class="dup" aria-hidden="true"> same</span><span class="side gap"></span><span class="add">+ new\n</span></span></code></pre>`,
+    "removed and added lines pair row by row, and a context line shows on both sides",
   );
 });
 

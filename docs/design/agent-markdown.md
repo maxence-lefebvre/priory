@@ -26,7 +26,7 @@ Status: partly built. Slices 1 to 4 are built. Slices 5 to 7 are not built.
 
 | Place | Today | Change |
 | ----- | ----- | ------ |
-| An open plan ask's plan (`CommentedPart`) | numbered raw lines | rendered blocks, each with its first line's number; "Source lines" shows the raw lines |
+| An open plan ask's plan (`CommentedPart`) | numbered raw lines | rendered blocks that a tap selects, with no line numbers; "Source lines" shows the numbered raw lines |
 | An ask's text and body (`Asks.jsx`) | `markdown.js` subset | full renderer |
 | The task page: brief, groom result, plan, story parts (`TaskSections.jsx`) | `markdown.js` subset | full renderer |
 | An issue's description (`TaskSections.jsx`) | `markdown.js` subset | full renderer; GitHub and Linear write GFM |
@@ -209,11 +209,12 @@ The open ask renders the plan with the same component, and comments still anchor
 so the daemon, `lineAnchor` and the quote check stay as they are.
 
 - **Blocks.** Each top-level block is a row: a heading, a paragraph, a fence, a callout. A list
-  shows one row per item, nested items inside it. A table is one row, with a number at the start
-  of each of its rows. Each row shows its first source line as a number to tap.
-- **Selecting.** A tap on a number selects its block's lines, from its first to its last. A tap on
-  another number extends the selection to cover both, and a tap inside the selection clears it.
-  A table row's number selects only that row's line, so a person comments on one row.
+  shows one row per item, nested items inside it. A table is one row. No line number shows beside
+  the rendered plan: a person asked for the markdown alone, and "Source lines" keeps the numbers.
+- **Selecting.** A tap on a block selects its lines, from its first to its last. A tap on another
+  block extends the selection to cover both, and a tap inside the selection clears it. A tap on a
+  table row selects only that row's line, so a person comments on one row. A visually hidden
+  button on each row, named by its lines, is the keyboard's way in.
 - **Where a comment shows.** Under the row that holds the comment's last line, as today. A line
   between blocks, such as a blank one, belongs to the row above it.
 - **Source lines.** A toggle beside the note shows the numbered raw lines, as today, for a comment
@@ -275,8 +276,10 @@ flowchart in 451 ms and a sequence in 91 ms.
 
 ## The outline
 
-A `diff` fence colours each line by its first character: `+` added on `--tile-ok` at 16 %, `-`
-removed on `--tile-danger` at 14 %, and `!` changed on `--tile-warn` at 16 %. The text stays
+In a box 600 px or wider, such as an ask on a desktop, a `diff` fence is split: removed lines on
+the left, added lines on the right, paired row by row. A person reviewing the slice asked for this
+on a desktop. A `diff` fence colours each line by its first character: `+` added on `--tile-ok` at
+16 %, `-` removed on `--tile-danger` at 14 %, and `!` changed on `--tile-warn` at 16 %. The text stays
 `--text`. The mockups coloured it `--ok-text`, `--danger-text` and `--warn-text`, but in light mode
 those reach 3.55:1 to 4.47:1 on these tints over `--raised`, and `--ok-text` reaches only 4.59:1 on
 `--raised` alone. `--text` reaches 4.5:1 on every tint up to 29 %. The mark stays as text, and a
@@ -311,8 +314,9 @@ Each slice ships alone, and each makes something a person sees better.
    `dangerouslySetInnerHTML` removed, and its tests ported, the directive rules included. Every
    place that rendered markdown gains tables, nested lists, emphasis, quotes and strikethrough.
    Until slice 5, a `mermaid` fence shows as code.
-2. **A rendered plan ask.** Built. `CommentedPart` on blocks, the table row numbers, the
-   "Source lines" toggle, and their tests. A part shows its source lines while the worker parses
+2. **A rendered plan ask.** Built. `CommentedPart` on blocks, a table row's own pick, the
+   "Source lines" toggle, and their tests. Slice 4 took the line numbers away from the rendered
+   blocks, which a tap now selects. A part shows its source lines while the worker parses
    it, and when it does not parse.
 3. **Every other place.** Built. Notes, abbot messages, an agent's report thread comments, memory
    candidates (strict) and string journal bodies on `Markdown`, a journal's with a Source toggle;

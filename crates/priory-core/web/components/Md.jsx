@@ -7,7 +7,7 @@ import { useLinks } from "../hooks/useData.js";
 import { spanNodes } from "./Text.jsx";
 import { Icon } from "./Icon.jsx";
 
-// `number(row)`, when set, draws the first cell of each table row: a plan ask's line number. `strict`
+// `number(row)`, when set, gives a table row's `{ button, on }`: a plan ask's pick of that row's line. `strict`
 // is a plan ask, where a person approves what they see, so no part of the source may be hidden.
 const Source = createContext({ repo: null, source: "", number: null, strict: false });
 
@@ -155,12 +155,48 @@ const Directive = memo(function Directive({ node, depth }) {
 });
 
 // Each marked line keeps its mark, and a hidden word says it, so the meaning never rests on colour.
+// A wide box shows the split view: a run of removed and added lines pairs up row by row, a context
+// line shows on both sides, and a changed line spans both. CSS shows one view, so the other is out of
+// the reading order.
+function splitRows(lines) {
+  const rows = [];
+  let removed = [];
+  let added = [];
+  const flush = () => {
+    for (let at = 0; at < Math.max(removed.length, added.length); at += 1) rows.push({ left: removed[at] ?? null, right: added[at] ?? null });
+    removed = [];
+    added = [];
+  };
+  for (const line of lines) {
+    if (line[0] === "-") removed.push(line);
+    else if (line[0] === "+") added.push(line);
+    else {
+      flush();
+      rows.push(line[0] === "!" ? { both: line } : { left: line, right: line, same: true });
+    }
+  }
+  flush();
+  return rows;
+}
+
+const DiffLine = ({ line, className = "", end = "\n" }) => {
+  const mark = DIFF[line[0]];
+  return <span className={[mark?.[0], className].filter(Boolean).join(" ") || undefined}>{mark ? <span className="visually-hidden">{mark[1]}</span> : null}{line}{end}</span>;
+};
+
 const Diff = memo(function Diff({ text }) {
-  return text.split("\n").map((line, at, all) => {
-    const end = at < all.length - 1 ? "\n" : "";
-    const mark = DIFF[line[0]];
-    return mark ? <span key={at} className={mark[0]}><span className="visually-hidden">{mark[1]}</span>{line}{end}</span> : <Fragment key={at}>{line}{end}</Fragment>;
-  });
+  const lines = text.split("\n");
+  return (
+    <>
+      <span className="unified">{lines.map((line, at) => (DIFF[line[0]] ? <DiffLine key={at} line={line} end={at < lines.length - 1 ? "\n" : ""} /> : <Fragment key={at}>{line}{at < lines.length - 1 ? "\n" : ""}</Fragment>))}</span>
+      <span className="split">{splitRows(lines).map((row, at) => (row.both !== undefined
+        ? <DiffLine key={at} line={row.both} className="both" />
+        : <Fragment key={at}>
+          {row.left === null ? <span className="side gap" /> : <DiffLine line={row.left} className="side" />}
+          {row.right === null ? <span className="gap" /> : row.same ? <span className="dup" aria-hidden="true">{row.right}</span> : <DiffLine line={row.right} />}
+        </Fragment>))}</span>
+    </>
+  );
 });
 
 // Autolinking takes time that grows with the square of a text's length, so each piece stays short.
@@ -209,15 +245,18 @@ const Item = memo(function Item({ node, depth, checks }) {
 const Table = memo(function Table({ node, depth }) {
   const { number } = useContext(Source);
   const [head, ...body] = node.children;
-  const first = (row) => (number ? <td className="rn">{number(row)}</td> : null);
-  const cells = (row, Cell) => row.children.map((cell, at) => (
-    <Cell key={at} scope={Cell === "th" ? "col" : undefined} className={node.align?.[at] ? `al-${node.align[at]}` : undefined}><Kids node={cell} depth={depth + 2} /></Cell>
-  ));
+  const line = (row, Cell) => {
+    const pick = number ? number(row) : null;
+    const cells = row.children.map((cell, at) => (
+      <Cell key={at} scope={Cell === "th" ? "col" : undefined} className={node.align?.[at] ? `al-${node.align[at]}` : undefined}>{at ? null : pick?.button}<Kids node={cell} depth={depth + 2} /></Cell>
+    ));
+    return <tr className={pick?.on ? "on" : undefined} data-line={pick ? row.position.start.line : undefined}>{cells}</tr>;
+  };
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a wide table scrolls sideways, so a keyboard must reach it
     <div className="tablebox" role="region" aria-label={`Table, ${head.children.length} columns`} tabIndex="0"><table>
-      <thead><tr>{first(head)}{cells(head, "th")}</tr></thead>
-      {body.length ? <tbody>{body.map((row, at) => <tr key={at}>{first(row)}{cells(row, "td")}</tr>)}</tbody> : null}
+      <thead>{line(head, "th")}</thead>
+      {body.length ? <tbody>{body.map((row, at) => <Fragment key={at}>{line(row, "td")}</Fragment>)}</tbody> : null}
     </table></div>
   );
 });
@@ -236,7 +275,7 @@ const Plain = ({ text, repo, strict = false }) => <Source.Provider value={{ repo
 
 /**
  * One block of a parsed text, as a row of a plan ask: a list item shows inside a list of its own,
- * numbered as in its list. `number(row)` draws the first cell of each row of a table.
+ * numbered as in its list. `number(row)` gives the pick of each row of a table.
  */
 export const Block = memo(function Block({ node, list = null, at = 0, source, repo = null, number = null }) {
   const one = list ? { ...list, start: (list.start ?? 1) + at, children: [node] } : null;

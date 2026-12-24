@@ -324,19 +324,17 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .md :is(th, td).al-right { text-align: right; }
 .md.plain { white-space: pre-wrap; display: block; }
 /* Named blocks and the outline. */
-.md :is(.callout, .ba) { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 10px 14px; background: var(--raised); border-radius: var(--radius-md); }
-.md .callout { border-left: 3px solid var(--text-3); }
-.md .callout.c-risk { border-left-color: var(--tile-warn); }
-.md .callout.c-decision { border-left-color: var(--emph); }
-.md .btitle { display: flex; align-items: center; gap: 6px; font: 600 var(--type-small) var(--font-ui); color: var(--text); }
+.md :is(.callout, .ba) { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 12px; background: var(--raised); border-radius: var(--radius-md); }
+.md .callout.c-risk { background: color-mix(in srgb, var(--tile-warn) 12%, var(--raised)); }
+.md .btitle { display: flex; align-items: center; gap: 8px; font: 600 var(--type-small) var(--font-ui); color: var(--text); }
 .md .ba .btitle { color: var(--text-2); }
 .md .callout.c-risk .btitle .ico { color: var(--warn-text); }
-.md .mdetails > summary { list-style: none; min-height: var(--control-fine); display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; }
+.md .mdetails > summary { list-style: none; min-height: var(--control-fine); display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
 .md .mdetails > summary::-webkit-details-marker { display: none; }
 .md .mdetails > summary .ico { flex: none; color: var(--text-3); }
 .md .mdetails[open] > summary .ico { rotate: 90deg; }
 .md .mdetails > summary .count { margin-left: auto; font: 400 var(--type-small) var(--font-ui); color: var(--text-3); white-space: nowrap; }
-.md .mdetails > .dbody { display: grid; gap: 10px; padding: 6px 0 0 21px; }
+.md .mdetails > .dbody { display: grid; gap: 10px; padding: 4px 0 0 23px; }
 @media (pointer: coarse) { .md .mdetails > summary { min-height: var(--control); } }
 .md .bapair { display: grid; gap: 10px; min-width: 0; }
 @container (min-width: 900px) { .md .bapair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
@@ -346,6 +344,16 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .md pre.diff .add { background: color-mix(in srgb, var(--tile-ok) 16%, transparent); }
 .md pre.diff .del { background: color-mix(in srgb, var(--tile-danger) 14%, transparent); }
 .md pre.diff .chg { background: color-mix(in srgb, var(--tile-warn) 16%, transparent); }
+.md pre.diff .split { display: none; }
+.md pre.diff .dup { user-select: none; }
+@container (min-width: 600px) {
+  .md pre.diff { padding-inline: 0; }
+  .md pre.diff .unified { display: none; }
+  .md pre.diff .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .md pre.diff .split > * { display: block; margin: 0; padding: 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .md pre.diff .split > .side { border-right: 1px solid var(--line); }
+  .md pre.diff .split > .both { grid-column: 1 / -1; }
+}
 .fact { display: grid; grid-template-columns: 18px 1fr; gap: 8px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .fact .ico { margin-top: 2px; color: var(--text-3); }
 .fact b { color: var(--text); font-weight: 650; }
@@ -386,16 +394,16 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .plines .lt.h { font-weight: 650; }
 .pnote { justify-content: space-between; align-items: center; flex-wrap: wrap; }
 .pnote .ghost { margin-left: -12px; }
-.pblocks { list-style: none; margin: 0; padding: 0; display: grid; row-gap: 6px; max-width: calc(var(--measure) + 52px); }
-.pblocks > li { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 12px; align-items: start; }
-.pblocks > li > :not(.ln) { grid-column: 2; }
-.pblocks .ln { font: 400 var(--type-mono) var(--font-mono); color: var(--text-3); text-align: right; padding: 2px 6px 0 0; min-height: 24px; }
-.pblocks .ln[aria-pressed="true"] { background: var(--emph); color: var(--on-emph); }
-.pblocks > li.on > .md { background: var(--raised); border-radius: var(--radius-sm); }
+.pblocks { list-style: none; margin: 0; padding: 0; display: grid; row-gap: 4px; max-width: var(--measure); }
+.pblocks > li { display: grid; position: relative; min-width: 0; }
+/* A block is its own tap target; its button shows only as the block's focus ring. */
+.pblocks > li > .md { padding: 4px 8px; margin: 0 -8px; border-radius: var(--radius-sm); cursor: pointer; }
+.pblocks .pick { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.pblocks .pick:focus-visible + .md, .pblocks .md tr:focus-within { outline: 2px solid var(--action-text); outline-offset: -2px; }
+@media (hover: hover) { .pblocks > li:hover > .md, .pblocks .md tbody tr:hover > td { background: color-mix(in srgb, var(--raised) 55%, transparent); } }
+.pblocks > li.on > .md, .pblocks .md tr.on > :is(td, th) { background: var(--raised); }
 .pblocks .md h3 { margin-top: 0; }
 :is(.pblocks .md, .md.strict) pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.pblocks .md td.rn { padding: 0; width: 40px; border-right: 1px solid var(--line); vertical-align: top; }
-.pblocks .md td.rn .ln { display: block; width: 100%; padding: 8px 8px 0 0; }
 .remark { border-block: 1px solid var(--line); padding: 8px 0; margin: 6px 0; display: grid; gap: 4px; }
 .remark .meta { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .remark.carried { color: var(--text-2); }
@@ -403,7 +411,7 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .cform { margin: 8px 0 12px; padding: 12px; display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius-card); }
 .cform label { font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
 .cacts { display: flex; gap: 8px; justify-content: flex-end; }
-@media (pointer: coarse) { :is(.plines, .pblocks) .ln { min-height: var(--control); } }
+@media (pointer: coarse) { .plines .ln { min-height: var(--control); } }
 .ugroup { padding: 12px var(--gutter); border-top: 1px solid var(--line); }
 .ugroup .l1 { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 4px; }
 .ugroup .l1 .num { color: var(--text-3); font-variant-numeric: tabular-nums; }
