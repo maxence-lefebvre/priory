@@ -152,17 +152,12 @@ first 8. A lookup that fails quickly, or whose list names no `claude.ai ` server
 3 seconds apart, before the task is blocked. On the `claude.ai <name> (2)` lookup, a list cut
 before any `claude.ai ` server means no second connector, since the first lookup found one.
 
-The daemon looks up all of an agent's connectors at the same time, and a lookup that does not
-answer within 60 seconds is not tried again. When lookups hang, the task waits this long before it
-is blocked:
-
-| Hanging connectors | Wait up to 1.3.112 | Wait after 1.3.112 |
-| ------------------ | ------------------ | ------------------- |
-| 1 | 186 s: 3 tries of 60 s and two pauses of 3 s | 60 s |
-| 3 | 186 s: the check stopped at the first one | 60 s |
-
-When several connectors fail, the task is blocked with the reason of the first one in
-`connectors`, after every lookup has ended.
+The daemon looks up 2 of an agent's connectors at a time, since each lookup starts a `claude`. A
+lookup that does not answer within 60 seconds is tried once more, so a hanging connector blocks the
+task after about 123 seconds: 2 tries of 60 seconds with a 3 second pause between them. Once a connector is found
+wrong, no other connector's lookup starts, so 3 hanging connectors also block it after about 123
+seconds. The task is blocked with the reason of the first connector in `connectors` that was found
+wrong.
 
 | Message | Cause |
 | ------- | ----- |

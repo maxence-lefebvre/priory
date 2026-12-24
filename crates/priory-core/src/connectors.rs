@@ -8,19 +8,24 @@ use priory_runtime::script::Env;
 use priory_runtime::servers;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How long a found connector counts as found, so most runs start without a check.
 const FOUND_FOR: Duration = Duration::from_secs(10 * 60);
 
-/// How long a lookup may take, how often it is tried, and the pause after each failed try.
+/// How long a lookup may take, how often it is tried, the pause after each failed try, and how
+/// many connectors are looked up at once.
 #[derive(Debug, Clone, Copy)]
 struct Limits {
     /// How long one `claude mcp get` may take, with its fetch of the account's connector list.
     timeout: Duration,
     tries: u32,
+    /// How many of those tries may time out: one slow start of `claude` should not block a task.
+    timed_out_tries: u32,
     pause: Duration,
+    /// Each lookup starts a whole `claude`, so a short machine runs only this many at once.
+    at_once: usize,
 }
 
 impl Default for Limits {
@@ -28,7 +33,9 @@ impl Default for Limits {
         Limits {
             timeout: Duration::from_secs(60),
             tries: 3,
+            timed_out_tries: 2,
             pause: Duration::from_secs(3),
+            at_once: 2,
         }
     }
 }
@@ -134,21 +141,43 @@ impl Probes {
     }
 }
 
-/// Asks `claude mcp get` in `dir` for each of `names`, all at once, and for a second connector of
-/// that name, which Claude Code names `claude.ai <name> (2)`. Each call starts with `env`. The
-/// verdict is that of the first name, in `names`' order, whose check found something wrong.
+/// Asks `claude mcp get` in `dir` for each of `names`, `limits.at_once` of them at a time, and
+/// for a second connector of that name, which Claude Code names `claude.ai <name> (2)`. Each call
+/// starts with `env`. Once a name's check finds something wrong, no further name starts. The
+/// verdict is that of the first such name in `names`' order, as a check of one name after the
+/// other would give, since names start in that order.
 fn check(names: &[String], dir: &Path, env: &Env, limits: Limits) -> Verdict {
+    // The next name to start, and whether a check found something wrong.
+    let next = Mutex::new((0, false));
+    let verdicts: Vec<Mutex<Option<Verdict>>> = names.iter().map(|_| Mutex::new(None)).collect();
     std::thread::scope(|scope| {
-        let checks: Vec<_> = names
-            .iter()
-            .map(|name| scope.spawn(move || check_one(name, dir, env, limits)))
-            .collect();
-        checks.into_iter().try_for_each(|check| {
-            check.join().unwrap_or_else(|_| {
-                Err("cannot check its connectors: a lookup panicked".to_owned())
-            })
-        })
-    })
+        for _ in 0..limits.at_once.clamp(1, names.len().max(1)) {
+            scope.spawn(|| {
+                loop {
+                    let index = {
+                        let mut next = next.lock().unwrap_or_else(PoisonError::into_inner);
+                        if next.1 || next.0 == names.len() {
+                            break;
+                        }
+                        next.0 += 1;
+                        next.0 - 1
+                    };
+                    let verdict = check_one(&names[index], dir, env, limits);
+                    if verdict.is_err() {
+                        next.lock().unwrap_or_else(PoisonError::into_inner).1 = true;
+                    }
+                    *verdicts[index]
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner) = Some(verdict);
+                }
+            });
+        }
+    });
+    verdicts
+        .into_iter()
+        .filter_map(|verdict| verdict.into_inner().unwrap_or_else(PoisonError::into_inner))
+        .find(Result::is_err)
+        .unwrap_or(Ok(()))
 }
 
 /// Checks that the account holds connector `name` once.
@@ -169,9 +198,9 @@ fn check_one(name: &str, dir: &Path, env: &Env, limits: Limits) -> Verdict {
 }
 
 /// Whether `claude mcp get <server>` finds it, asked up to `limits.tries` times while it fails
-/// quickly or lists no claude.ai connector. A lookup that timed out is not asked again, since a
-/// hung fetch would hang again. A failed list is never taken as an absent server. A list cut
-/// before any connector counts as absent only once a lookup found the connector, `loaded`.
+/// or lists no claude.ai connector, and at most `limits.timed_out_tries` times while it times out.
+/// A failed list is never taken as an absent server. A list cut before any connector counts as
+/// absent only once a lookup found the connector, `loaded`.
 fn finds(
     name: &str,
     server: &str,
@@ -180,7 +209,7 @@ fn finds(
     env: &Env,
     limits: Limits,
 ) -> Result<bool, String> {
-    let mut tries = 1;
+    let (mut tries, mut timed_out) = (1, 0);
     loop {
         let failed = match runtime::claude_finds(dir, server, env, limits.timeout) {
             Ok(Lookup::NoConnectors) => "lists no claude.ai connector, so claude on this runner could not load the account's connector list or the account has none: check claude's sign-in and network, then resume the task".to_owned(),
@@ -189,13 +218,12 @@ fn finds(
             Ok(Lookup::Found) => return Ok(true),
             Ok(Lookup::Absent) => return Ok(false),
             Err(failure @ LookupFailure::TimedOut(_)) => {
-                return Err(format!(
-                    "cannot check its connector {name}: claude mcp get \"{server}\" {failure}"
-                ));
+                timed_out += 1;
+                failure.to_string()
             }
             Err(LookupFailure::Failed(error)) => error,
         };
-        if tries >= limits.tries {
+        if tries >= limits.tries || timed_out >= limits.timed_out_tries {
             return Err(format!(
                 "cannot check its connector {name}: claude mcp get \"{server}\" {failed}"
             ));
@@ -212,13 +240,17 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
-    const SHORT: Limits = Limits {
-        timeout: Duration::from_secs(1),
-        tries: 3,
-        pause: Duration::ZERO,
-    };
+    /// Today's tries, with a short timeout and no pause.
+    fn short(timeout: u64) -> Limits {
+        Limits {
+            timeout: Duration::from_secs(timeout),
+            pause: Duration::ZERO,
+            ..Limits::default()
+        }
+    }
 
-    /// A folder whose `claude` logs each server it is asked for to `asked`, then runs `body`.
+    /// A folder whose `claude` logs each server it is asked for to `asked`, then runs `body` with
+    /// the folder as `$D`.
     fn fake(name: &str, body: &str) -> (PathBuf, Env) {
         let dir =
             std::env::temp_dir().join(format!("priory-connectors-{name}-{}", std::process::id()));
@@ -228,7 +260,7 @@ mod tests {
         fs::write(
             &script,
             format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$3\" >> \"{}/asked\"\n{body}\n",
+                "#!/bin/sh\nD='{}'\nprintf '%s\\n' \"$3\" >> \"$D/asked\"\n{body}\n",
                 dir.display()
             ),
         )
@@ -242,33 +274,92 @@ mod tests {
         (dir, Env::persons().set("PATH", path))
     }
 
-    fn asked(dir: &Path) -> String {
-        fs::read_to_string(dir.join("asked")).unwrap_or_default()
+    /// The servers the fake was asked for, sorted, since lookups run at the same time.
+    fn asked(dir: &Path) -> Vec<String> {
+        let mut lines: Vec<String> = fs::read_to_string(dir.join("asked"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        lines.sort_unstable();
+        lines
+    }
+
+    fn names(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    /// A `claude` that answers a `(2)` lookup at once, with no second connector, and finds any other
+    /// server once each of `servers` has a lookup running, with its marker file in `$D`.
+    fn meeting(servers: &[&str]) -> String {
+        let waits: String = servers
+            .iter()
+            .map(|server| format!(" [ -e \"$D/in-{server}\" ] &&"))
+            .collect();
+        format!(
+            r#"case "$3" in *"(2)") echo "No MCP server named \"$3\". Configured servers: claude.ai Figma" >&2; exit 1 ;; esac
+touch "$D/in-$3"
+until{waits} true; do sleep 0.05; done"#
+        )
     }
 
     #[test]
-    fn a_lookup_that_hangs_is_tried_once_and_three_hang_at_the_same_time() {
+    fn a_lookup_that_hangs_is_tried_twice_then_blocks() {
         let (dir, env) = fake("hang", "sleep 30");
-        let names: Vec<String> = ["Linear", "Slack", "Figma"].map(String::from).to_vec();
 
-        let started = Instant::now();
-        let verdict = check(&names, &dir, &env, SHORT);
+        let verdict = check(&names(&["Linear"]), &dir, &env, short(1));
 
-        assert!(
-            started.elapsed() < Duration::from_secs(2),
-            "{:?}",
-            started.elapsed()
-        );
         assert_eq!(
             verdict,
             Err("cannot check its connector Linear: claude mcp get \"claude.ai Linear\" did not answer within 1s".to_owned())
         );
-        let asked = asked(&dir);
-        let mut lines: Vec<&str> = asked.lines().collect();
-        lines.sort_unstable();
+        assert_eq!(asked(&dir), ["claude.ai Linear", "claude.ai Linear"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn two_connectors_are_looked_up_at_the_same_time() {
+        let (dir, env) = fake(
+            "overlap",
+            &meeting(&["claude.ai Linear", "claude.ai Slack"]),
+        );
+
+        let verdict = check(&names(&["Linear", "Slack"]), &dir, &env, short(20));
+
+        assert_eq!(verdict, Ok(()));
         assert_eq!(
-            lines,
-            ["claude.ai Figma", "claude.ai Linear", "claude.ai Slack"]
+            asked(&dir),
+            [
+                "claude.ai Linear",
+                "claude.ai Linear (2)",
+                "claude.ai Slack",
+                "claude.ai Slack (2)"
+            ]
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn no_more_than_two_connectors_are_looked_up_at_once() {
+        let (dir, env) = fake(
+            "at-once",
+            &meeting(&["claude.ai Figma", "claude.ai Linear", "claude.ai Slack"]),
+        );
+
+        let verdict = check(&names(&["Figma", "Linear", "Slack"]), &dir, &env, short(1));
+
+        assert_eq!(
+            verdict,
+            Err("cannot check its connector Figma: claude mcp get \"claude.ai Figma\" did not answer within 1s".to_owned())
+        );
+        assert_eq!(
+            asked(&dir),
+            [
+                "claude.ai Figma",
+                "claude.ai Figma",
+                "claude.ai Linear",
+                "claude.ai Linear"
+            ]
         );
         let _ = fs::remove_dir_all(&dir);
     }
@@ -277,18 +368,22 @@ mod tests {
     fn a_lookup_that_fails_once_then_answers_is_tried_twice_and_passes() {
         let (dir, env) = fake(
             "once",
-            r#"[ "$(grep -c . "$(dirname "$0")/asked")" = 1 ] && exit 1
+            r#"[ "$(grep -c . "$D/asked")" = 1 ] && exit 1
 [ "$3" = "claude.ai Linear" ] && exit 0
 echo "No MCP server named \"$3\". Configured servers: claude.ai Linear" >&2
 exit 1"#,
         );
 
-        let verdict = check(&["Linear".to_owned()], &dir, &env, SHORT);
+        let verdict = check(&names(&["Linear"]), &dir, &env, short(1));
 
         assert_eq!(verdict, Ok(()));
         assert_eq!(
             asked(&dir),
-            "claude.ai Linear\nclaude.ai Linear\nclaude.ai Linear (2)\n"
+            [
+                "claude.ai Linear",
+                "claude.ai Linear",
+                "claude.ai Linear (2)"
+            ]
         );
         let _ = fs::remove_dir_all(&dir);
     }
@@ -302,16 +397,16 @@ echo "No MCP server named \"$3\". Configured servers: claude.ai Figma" >&2
 exit 1"#,
         );
 
-        let verdict = check(
-            &["Slack".to_owned(), "Linear".to_owned()],
-            &dir,
-            &env,
-            SHORT,
-        );
+        let verdict = check(&names(&["Slack", "Linear", "Figma"]), &dir, &env, short(1));
 
         assert_eq!(
             verdict,
             Err("cannot check its connector Slack: claude mcp get \"claude.ai Slack\" did not answer within 1s".to_owned())
+        );
+        assert_eq!(
+            asked(&dir),
+            ["claude.ai Linear", "claude.ai Slack", "claude.ai Slack"],
+            "no connector starts once Linear is found missing"
         );
         let _ = fs::remove_dir_all(&dir);
     }
