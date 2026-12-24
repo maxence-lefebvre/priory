@@ -3,9 +3,11 @@ import { session } from "../session.js";
 
 export const abbot = (id) => ({ queryKey: ["abbot", id], meta: { read: (api, signal) => api(`/api/abbots/${encodeURIComponent(id)}`, signal) } });
 
+// A refresh never reads it again: each read makes a new object URL, and the face changes only with the factory.
 export const avatar = (path) => ({
   queryKey: ["avatar", path],
   staleTime: Infinity,
+  meta: { once: true },
   queryFn: async ({ signal }) => {
     const response = await fetch(path, { headers: { Authorization: `Bearer ${session.get().token}` }, signal });
     if (!response.ok) throw new Error(`${path} answered ${response.status}`);

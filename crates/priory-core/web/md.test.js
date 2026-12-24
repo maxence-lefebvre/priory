@@ -61,16 +61,27 @@ const SHAPES = {
   "nested quotes": (size) => ">".repeat(size - 2) + " x",
 };
 
-test("a text of up to 1 KiB parses on the page's thread in under 50 ms, whatever its shape", () => {
+// Plain prose of the same size, whose parse load slows as it slows the shapes'. Each parse is the
+// page thread's CPU time, which load stretches far less than wall time.
+const PROSE = to(LIMITS.now, "", "A paragraph with `code`, **bold** and [a link](https://e.f).\n\n- item\n").slice(0, LIMITS.now);
+const spent = (text) => {
+  const start = process.threadCpuUsage();
+  treeOf(text);
+  const { user, system } = process.threadCpuUsage(start);
+  return (user + system) / 1000;
+};
+
+// The shapes take 4 to 9 times plain prose, idle or beside a busy build; one that went quadratic again takes many more.
+test("a text of up to 1 KiB parses on the page's thread within 12 times plain prose, whatever its shape", () => {
+  for (let round = 0; round < 10; round += 1) spent(PROSE);
   for (const [name, make] of Object.entries(SHAPES)) {
     const text = make(LIMITS.now).slice(0, LIMITS.now);
-    let best = Infinity;
-    for (let round = 0; round < 3; round += 1) {
-      const start = performance.now();
-      treeOf(text);
-      best = Math.min(best, performance.now() - start);
+    let [best, plain] = [Infinity, Infinity];
+    for (let round = 0; round < 5; round += 1) {
+      best = Math.min(best, spent(text));
+      plain = Math.min(plain, spent(PROSE));
     }
-    assert.ok(best < 50, `${name}: ${best.toFixed(1)} ms`);
+    assert.ok(best < 12 * plain, `${name}: ${best.toFixed(1)} ms, ${(best / plain).toFixed(1)} times plain prose`);
   }
 });
 

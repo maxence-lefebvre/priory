@@ -132,7 +132,6 @@ const MCP_READS: &[&str] = &["get_", "list_", "search_", "read_"];
 const PRIORY_WRITES: &[&str] = &[
     "add",
     "finding",
-    "check_later",
     "answer",
     "dismiss",
     "message",
@@ -1533,7 +1532,6 @@ mod tests {
         for tool in [
             "mcp__priory__add",
             "mcp__priory__finding",
-            "mcp__priory__check_later",
             "mcp__priory__answer",
             "mcp__priory__dismiss",
             "mcp__priory__message",

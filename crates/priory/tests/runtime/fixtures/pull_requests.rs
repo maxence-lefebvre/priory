@@ -614,13 +614,13 @@ impl Setup {
         String::from_utf8(hook.wait_with_output().unwrap().stdout).unwrap()
     }
 
-    /// What `hook_call` prints once it shows `news`, calling it again until then, for 60 s at most.
-    /// The hook gives the daemon 1 s for news and prints none when it answers later.
-    pub(crate) fn news_call(&self, session: &str, command: &str, news: &str) -> String {
+    /// What `hook_call` prints once it shows `text`, calling it again until then, for 60 s at most.
+    /// The hook gives the daemon 1 s for news or a notice and prints none when it answers later.
+    pub(crate) fn hook_until(&self, session: &str, command: &str, text: &str) -> String {
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             let printed = self.hook_call(session, command, None);
-            if printed.contains(news) || Instant::now() > deadline {
+            if printed.contains(text) || Instant::now() > deadline {
                 return printed;
             }
         }

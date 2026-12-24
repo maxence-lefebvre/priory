@@ -15,14 +15,6 @@ posts only after you approve it.
 | `approve-announcement` | You read the draft and pick `post` or `skip`. |
 | `announce` | The agent posts the approved message to Slack. |
 
-## Checks after the hour
-
-A check that needs more than the hour, such as a full day of errors, goes to `check_later`: the
-task ends, and `workflows/verify.toml` runs the check at its date. It only reads. A pass ends done,
-and `fail` or `unsure` asks you at its `look` step. An ask, not a blocked task, since it carries
-the agent's evidence and reaches your phone. See
-[tools.md](../../docs/reference/tools.md#check_latertitle-text-when).
-
 ## Did the change hold?
 
 `scorers/held-a-week.toml` grades each merged task a week after its merge. It fails when a revert,

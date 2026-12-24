@@ -711,11 +711,9 @@ fn merge_condition(
     }))
 }
 
-/// Settles the marked tasks that left their run, drops the held later checks of a dropped task,
-/// then meets every condition that is due.
+/// Settles the marked tasks that left their run, then meets every condition that is due.
 pub(crate) fn due(tx: &Transaction) -> rusqlite::Result<()> {
     marked(tx)?;
-    crate::later::orphaned(tx)?;
     due_conditions(tx)
 }
 

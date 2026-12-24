@@ -24,6 +24,8 @@ const KEY_LIMIT: usize = 40;
 const PATH_LIMIT: usize = 300;
 
 /// The hook's reading of its transcript: `{"gauge": {"session": ..., "context": N, "model": ...}}`.
+/// The hook sends it again with `"heard": true` once it shows the warning, and the daemon records
+/// the warning only then, so a late answer loses nothing.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Line {
@@ -37,6 +39,8 @@ pub(crate) struct Reading {
     pub context: u64,
     #[serde(default)]
     pub model: Option<String>,
+    #[serde(default)]
+    pub heard: bool,
 }
 
 /// What a run's hook reads its gauge from: `PRIORY_CONTEXT_GAUGE`, and `PRIORY_CONTEXT_WINDOW`
@@ -66,8 +70,8 @@ fn step(percent: u64, threshold: u8) -> Option<u64> {
 }
 
 /// The line the run's hook adds to its context when `reading` reaches a step past its agent's
-/// gauge that no run of the session heard yet, recorded as `factory.context.warned`. Empty
-/// otherwise.
+/// gauge that no run of the session heard yet. A heard reading records it as
+/// `factory.context.warned`. Empty otherwise.
 pub(crate) fn warned(
     db: &mut Connection,
     reading: &Reading,
@@ -101,6 +105,12 @@ pub(crate) fn warned(
     if step as i64 <= heard {
         return Ok(Ok(String::new()));
     }
+    let text = format!(
+        "Context at {percent}%. Finish the current step, then record what the next step needs in the journal or your handoff."
+    );
+    if !reading.heard {
+        return Ok(Ok(text));
+    }
     tx.execute(
         "INSERT INTO gauge_sessions (session, warned) VALUES (?1, ?2)
          ON CONFLICT (session) DO UPDATE SET warned = excluded.warned",
@@ -109,9 +119,7 @@ pub(crate) fn warned(
     let fields = json!({ "percent": percent, "tokens": reading.context, "window": window });
     crate::trace::terminal(&tx, trace, "factory.context.warned", run.id, fields)?;
     tx.commit()?;
-    Ok(Ok(format!(
-        "Context at {percent}%. Finish the current step, then record what the next step needs in the journal or your handoff."
-    )))
+    Ok(Ok(text))
 }
 
 /// The context size, in tokens, from which `agent`'s gauge compacts a run whose transcript names
@@ -332,13 +340,20 @@ mod tests {
         db
     }
 
+    /// The hook's reading of `context`, then its `heard` line once the reading warned, as the hook sends them.
     fn read(db: &mut Connection, trace: &Trace, context: u64) -> String {
-        let reading = Reading {
+        let mut reading = Reading {
             session: "s".into(),
             context,
             model: None,
+            heard: false,
         };
-        warned(db, &reading, trace).unwrap().unwrap()
+        let text = warned(db, &reading, trace).unwrap().unwrap();
+        if !text.is_empty() {
+            reading.heard = true;
+            warned(db, &reading, trace).unwrap().unwrap();
+        }
+        text
     }
 
     #[test]
@@ -362,6 +377,29 @@ mod tests {
             )
             .unwrap();
         assert_eq!(warnings, 2);
+    }
+
+    #[test]
+    fn a_warning_the_hook_never_heard_warns_again_on_the_next_reading() {
+        let factory = factory();
+        let trace = trace(&factory);
+        let mut db = running();
+        let late = Reading {
+            session: "s".into(),
+            context: 8600,
+            model: None,
+            heard: false,
+        };
+
+        assert!(
+            warned(&mut db, &late, &trace)
+                .unwrap()
+                .unwrap()
+                .starts_with("Context at 86%.")
+        );
+
+        assert!(read(&mut db, &trace, 8600).starts_with("Context at 86%."));
+        assert_eq!(read(&mut db, &trace, 8600), "");
     }
 
     #[test]

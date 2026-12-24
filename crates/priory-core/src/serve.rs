@@ -67,8 +67,6 @@ const WEB: &[(&str, &str, &[u8])] = &[
         JS,
         "crates/priory-core/web/dist/md-worker.js"
     ),
-    // Mermaid, which the page imports only when it shows a chart.
-    asset!("/chart.js", JS, "crates/priory-core/web/dist/chart.js"),
     asset!("/sw.js", JS, "crates/priory-core/web/sw.js"),
     asset!(
         "/manifest.webmanifest",

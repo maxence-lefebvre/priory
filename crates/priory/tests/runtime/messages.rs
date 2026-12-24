@@ -146,7 +146,7 @@ fn a_message_to_a_running_task_stays_queued_when_shown_and_goes_once_a_held_call
         ("task 2 has your message".to_owned(), false)
     );
     let receiver = setup.rows("runs")[1][4].clone();
-    let shown = setup.news_call(&receiver, "ls", "> I continue.");
+    let shown = setup.hook_until(&receiver, "ls", "> I continue.");
     assert!(shown.contains("> I continue."), "{shown}");
     assert_eq!(carrying(&setup, "> I continue."), ["queued"]);
     let held = setup.hook_call(&receiver, "git push origin priory/2", None);
@@ -469,7 +469,7 @@ fn a_duplicate_of_an_issue_another_running_task_works_on_tells_both_once_and_rel
         "{reason}"
     );
     let told = "Task 2 (linear:ENG-7) works on ENG-7, now a duplicate of ENG-9, your issue.";
-    let printed = setup.news_call(&other, "ls", told);
+    let printed = setup.hook_until(&other, "ls", told);
     assert_eq!(printed.matches(told).count(), 1, "{printed}");
     let graph = String::from_utf8(setup.priory(&["tasks", "--graph"]).stdout).unwrap();
     assert!(graph.contains("2 relates 1"), "{graph}");
@@ -512,7 +512,7 @@ fn a_duplicate_that_fires_the_checks_gate_tells_the_other_running_task_once() {
             .any(|row| row[4].starts_with("wait 2 fired: Ana moved ENG-7 to Duplicate"))
     });
     let told = "Task 1 (linear:ENG-7) works on ENG-7, now a duplicate of ENG-9, your issue.";
-    let printed = setup.news_call(&other, "ls", told);
+    let printed = setup.hook_until(&other, "ls", told);
     assert_eq!(printed.matches(told).count(), 1, "{printed}");
 }
 

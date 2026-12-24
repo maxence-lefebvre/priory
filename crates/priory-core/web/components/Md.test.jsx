@@ -494,11 +494,3 @@ test("a plan block shows a link's full address, and hidden and bidirectional cha
   assert.doesNotMatch(text, /[\p{Cf}\p{Default_Ignorable_Code_Point}]/u);
   assert.ok(!draw("[plain](https://example.com/shown/path)").includes("shown/path</span>"), "outside a plan, a link shows its host");
 });
-
-test("a mermaid fence shows as code until its chart draws, and a chart over the limit says why above its code", () => {
-  assert.equal(drawBlock("```mermaid\nflowchart TD\n  A --> B\n```").html, `<div class="md"><p class="info">mermaid</p><pre><code>flowchart TD\n  A --&gt; B</code></pre></div>`);
-  const source = "# Plan\n\n```mermaid\nflowchart TD\n" + "  A --> B\n".repeat(2300) + "```";
-  const { html } = drawBlock(source);
-  assert.ok(html.startsWith(`<div class="md"><h3>Plan</h3></div><div class="md"><p class="chartnote" role="note"><svg`), html.slice(0, 200));
-  assert.match(html, /<span>This chart did not draw: it is 23,012 characters, over the limit of 20,000\.<\/span><\/p><p class="info">mermaid<\/p><pre><code>flowchart TD\n {2}A --&gt; B\n/);
-});

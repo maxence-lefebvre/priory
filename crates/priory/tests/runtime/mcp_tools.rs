@@ -121,7 +121,6 @@ fn the_mcp_server_lists_its_tools() {
             "message",
             "hand_over",
             "finding",
-            "check_later",
             "remember",
             "forget",
             "memory",

@@ -3370,15 +3370,6 @@ fn check_workflow(factory: &Factory, workflow: &Loaded<Workflow>, problems: &mut
             format!("reopen `{reopen}` is not a model step"),
         ));
     }
-    if let Some(check) = &workflow.value.check_later
-        && !factory.workflows.contains_key(check.as_str())
-    {
-        problems.push(problem(
-            workflow,
-            workflow.lines.field("check_later"),
-            format!("check_later `{check}` is not a workflow"),
-        ));
-    }
     let reached = reachable(&steps, start, |_| false);
     for (index, step) in workflow.value.steps.iter().enumerate() {
         let mut report = |message: String| {

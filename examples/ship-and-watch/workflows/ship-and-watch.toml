@@ -1,7 +1,6 @@
 #:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/workflow.json
 start = "implement"
 band = "today"
-check_later = "verify"
 
 [[steps]]
 id = "implement"
@@ -27,7 +26,7 @@ id = "watch"
 after = "merged"
 decides = "model"
 agent = "shipper"
-prompt = "The change merged. Watch its release every 10 minutes for an hour. End with quiet, or with problem as soon as you find one. When a check needs more data than an hour gives, such as a full day of errors, leave it with check_later before you end."
+prompt = "The change merged. Watch its release every 10 minutes for an hour. End with quiet, or with problem as soon as you find one."
 effect = "read"
 next = { quiet = "draft", problem = "look" }
 

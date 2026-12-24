@@ -46,8 +46,9 @@ Context at 87%. Finish the current step, then record what the next step needs in
 
 It adds it once per 5 points: at 85, at 90 and at 95, and not at 87. Every run of the session
 shares those steps. A turn whose context reads below the threshold at its `Stop` starts them over.
-A subagent's call, and a call the daemon does not answer within a second, hear nothing. Each line is
-a `factory.context.warned` trace record.
+A subagent's call hears nothing. The hook tells the daemon once a call shows the line, and the daemon
+records it as a `factory.context.warned` trace record only then. A call that the daemon does not
+answer within a second hears nothing, and the line comes with a later call.
 
 The same threshold compacts the conversation at the turn's `Stop`, as `compactAt` does (see
 [Compacting a long session](#compacting-a-long-session)), so before the task sleeps on an ask, a

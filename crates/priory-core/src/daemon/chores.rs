@@ -125,11 +125,6 @@ pub(super) fn handle_stalls(
             runtime::Found::Unknown(error) => runtime::Found::Unknown(error),
         };
         let runtime::Found::Live(screen) = shown else {
-            // An error that is no timeout says nothing of the other runs.
-            if !runtime::unanswered() {
-                stalls.screens.remove(&run.run);
-                continue;
-            }
             stalls.hung = true;
             return Ok(());
         };

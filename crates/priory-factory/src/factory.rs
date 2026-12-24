@@ -2632,9 +2632,6 @@ pub struct Workflow {
     /// The most pull requests a task's stack may hold: `open-pr` refuses a longer one. No cap
     /// when unset.
     pub max_prs: Option<std::num::NonZeroUsize>,
-    /// The workflow of the later checks its agents leave with the `check_later` tool. The tool is
-    /// refused when unset.
-    pub check_later: Option<String>,
     /// The sandbox of `factory.toml` that every model step of the workflow runs its agent in.
     /// None runs agents with the person's whole user, as before.
     pub sandbox: Option<String>,
