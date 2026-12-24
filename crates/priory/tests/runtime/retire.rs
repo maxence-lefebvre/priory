@@ -385,9 +385,11 @@ fn the_sweep_deletes_one_build_folder_per_tick() {
             |row| row.get(0),
         )
         .unwrap();
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default();
     assert!(
         gap >= 0.5,
-        "the second folder waits for the next tick: {gap}s"
+        "the second folder waits for the next tick: {gap}s\n{:?}\n{log}",
+        trace_records(&setup, "factory.worktree.reclaimed")
     );
 }
 

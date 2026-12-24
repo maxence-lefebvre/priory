@@ -143,5 +143,6 @@ pub(crate) fn settle(
     }
     let kill = crate::kept::rest(tx, trace.factory, run)?;
     set(tx, run.task, "asleep", None, None)?;
+    crate::red::settled(tx, trace, run.task, trace.factory)?;
     Ok(Some(kill))
 }

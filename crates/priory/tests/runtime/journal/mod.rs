@@ -604,15 +604,24 @@ fn journal_tables(setup: &Setup) -> Vec<String> {
     rows
 }
 
-/// Waits until runner `b`'s journal tables are runner `a`'s, and returns them.
-fn same_journals(a: &Setup, b: &Setup) -> Vec<String> {
+/// Waits until runner `b`'s journal tables are runner `a`'s, and returns them. `after` names the
+/// start of b that the failure message is about.
+fn same_journals(a: &Setup, b: &Setup, after: &str) -> Vec<String> {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let (old, new) = (journal_tables(a), journal_tables(b));
         if old == new {
             return old;
         }
-        assert!(Instant::now() < deadline, "{old:#?}\n{new:#?}");
+        if Instant::now() >= deadline {
+            let cursors: Vec<(String, i64)> = (b.bus().connections().unwrap().into_iter())
+                .map(|connection| (connection.consumer, connection.cursor.0))
+                .collect();
+            panic!(
+                "b never matched a after {after}\na: {old:#?}\nb: {new:#?}\ncursors: {cursors:?}\nb's daemon: {}",
+                fs::read_to_string(b.dir.join("daemon.log")).unwrap_or_default()
+            );
+        }
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -682,7 +691,7 @@ fn a_new_runner_replays_a_compacted_log_into_the_journals_of_runs_a_prune_and_a_
     });
 
     b.start_as(exe);
-    let before = same_journals(&a, &b);
+    let before = same_journals(&a, &b, "its first start");
     let compact = a.priory(&["log", "compact", factory]);
     let said = String::from_utf8_lossy(&compact.stdout);
     assert!(
@@ -703,5 +712,8 @@ fn a_new_runner_replays_a_compacted_log_into_the_journals_of_runs_a_prune_and_a_
     }
     b.start_as(exe);
     b.rows("tasks");
-    assert_eq!(same_journals(&a, &b), before);
+    assert_eq!(
+        same_journals(&a, &b, "its start on a deleted state file"),
+        before
+    );
 }
