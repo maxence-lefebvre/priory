@@ -475,7 +475,7 @@ pub(crate) fn unconfirmed(db: &Connection, outbox: i64) -> rusqlite::Result<()> 
 pub(crate) const RESENT: &str = "(SELECT outbox FROM outbox_resent)";
 
 /// What a copy of a prompt whose paste was lost opens with.
-const RESENT_PREFACE: &str = "Priory typed the prompt below once already, but no submit came and your input then read empty, so it may never have reached you. If you already acted on it, skip it.\n\n";
+pub(crate) const RESENT_PREFACE: &str = "Priory typed the prompt below once already, but no submit came and your input then read empty, so it may never have reached you. If you already acted on it, skip it.\n\n";
 
 /// Marks the attempted prompt `outbox` `uncertain` and queues a copy of it that says so, since its
 /// run's input row read empty between turns with no `UserPromptSubmit`: a dialog may have taken

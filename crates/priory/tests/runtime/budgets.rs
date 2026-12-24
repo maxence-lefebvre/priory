@@ -348,7 +348,9 @@ const DEARER: &str =
 
 #[test]
 fn a_run_past_most_of_its_steps_budget_hears_it_once_during_its_turn() {
-    let turn = json!([bash("ls"), bash("ls"), result("passed")]);
+    let mut first = bash("ls");
+    first["until"] = "Priory: this step spent".into();
+    let turn = json!([first, bash("ls"), result("passed")]);
     let setup = Setup::spend_held("budget-notice", "1.25", DEARER, &[turn], &["hold-call"]);
     setup.written("fake/submitted");
     let session = setup.rows("runs")[0][4].clone();
@@ -371,6 +373,33 @@ fn a_run_past_most_of_its_steps_budget_hears_it_once_during_its_turn() {
         replies[0]
     );
     assert_eq!(context(&replies[1]), None, "{}", replies[1]);
+    setup.until_task("done");
+}
+
+#[test]
+fn a_budget_notice_the_daemon_answers_too_late_comes_with_the_next_call_once() {
+    let setup = Setup::spend_held(
+        "budget-notice-late",
+        "1.25",
+        DEARER,
+        &[result("passed")],
+        &["hold-call"],
+    );
+    setup.written("fake/submitted");
+    let session = setup.rows("runs")[0][4].clone();
+    setup.written(&format!("home/news/{session}/budget"));
+    let daemon = setup.daemon.as_ref().unwrap().id();
+
+    send_signal(daemon, "STOP");
+    let late = setup.hook_call(&session, "ls", None);
+    send_signal(daemon, "CONT");
+    let shown = setup.hook_until(&session, "ls", "Priory: this step spent");
+    let after = setup.hook_call(&session, "ls", None);
+
+    assert!(!late.contains("Priory: this step spent"), "{late}");
+    assert!(shown.contains("Priory: this step spent $1.12"), "{shown}");
+    assert!(!after.contains("Priory: this step spent"), "{after}");
+    setup.release("hold-call");
     setup.until_task("done");
 }
 

@@ -123,7 +123,7 @@ fn a_pull_request_failing_checks_its_red_base_fails_waits_for_the_base_and_wakes
         .find(|row| row[4].contains("is green again"))
         .unwrap();
     assert!(
-        line[4].starts_with(
+        unmarked(&line[4]).starts_with(
             "wait 2 fired: main of owner/repo is green again at m2. Merge origin/main into your \
              branch (no rebase), push, and send your result again with the new commit"
         ),

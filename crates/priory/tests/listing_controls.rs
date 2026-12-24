@@ -148,3 +148,86 @@ fn report_list_escapes_a_greeting() {
     setup.seed(&format!("{TASK} {REPORT}"));
     setup.shows_it_visibly(&["report", "list"]);
 }
+
+#[test]
+fn queue_escapes_an_asleep_tasks_key_and_what_it_waits_on() {
+    let setup = Setup::new("queue-asleep");
+    setup.seed(&format!(
+        "{TASK} INSERT INTO runs (task, step, tmux, session) VALUES (1, 'work', 'priory-1', 's1');
+         INSERT INTO waits (task, run, kind, resource, created)
+           VALUES (1, 1, 'review', 'HOSTILE', '2026-12-23T10:00:00Z');"
+    ));
+    let text = String::from_utf8(setup.priory(&["queue"]).stdout).unwrap();
+    let asleep = text.split("\nasleep\tkey").nth(1).unwrap_or_default();
+    assert_eq!(asleep.matches(SHOWN).count(), 2, "{text}");
+    setup.shows_it_visibly(&["queue"]);
+}
+
+#[test]
+fn memories_escapes_a_candidates_name() {
+    let setup = Setup::new("memories");
+    setup.seed(&format!(
+        "{TASK} INSERT INTO memory_candidates (id, name, key, task, written, logged)
+           VALUES ('m1', 'HOSTILE', 'cli-1', 1, '2026-12-23T10:00:00Z', 1);"
+    ));
+    setup.shows_it_visibly(&["memories"]);
+}
+
+#[test]
+fn evidence_escapes_a_caption() {
+    let setup = Setup::new("evidence");
+    setup.seed(&format!(
+        "{TASK} INSERT INTO runs (task, step, tmux, session) VALUES (1, 'work', 'priory-1', 's1');
+         INSERT INTO evidence (task, run, kind, media, caption, commit_sha, bytes, sha256)
+           VALUES (1, 1, 'image', 'image/png', 'HOSTILE', 'abc', 1, 'f00');"
+    ));
+    setup.shows_it_visibly(&["evidence", "1"]);
+}
+
+const POOL_FACTORY: [(&str, &str); 5] = [
+    ("factory.toml", "name = \"demo\"\n"),
+    (
+        "agents/implementer/agent.md",
+        "+++\ndescription = \"Implements one task.\"\nharness = \"claude-code\"\n+++\n",
+    ),
+    (
+        "workflows/implement.toml",
+        "start = \"work\"\n\n[[steps]]\nid = \"work\"\ndecides = \"model\"\nagent = \"implementer\"\n\
+         prompt = \"Do it.\"\neffect = \"reversible\"\nnext = { passed = \"done\", failed = \"stop\" }\n",
+    ),
+    (
+        "triggers/backlog.toml",
+        "source = \"linear.view\"\nview = \"6b3c2f9a1d4e\"\non = \"issue.entered\"\n\
+         repo = \"owner/repo\"\nworkflow = \"implement\"\nkey = \"issue.identifier\"\npool = \"backlog\"\n",
+    ),
+    (
+        "keep-busy.toml",
+        "depth = 1\n\n[[pools]]\nname = \"backlog\"\n",
+    ),
+];
+
+#[test]
+fn pools_escapes_an_items_key_and_title() {
+    let setup = Setup::new("pools");
+    let factory = setup.dir.join("factory");
+    for (path, content) in POOL_FACTORY {
+        let path = factory.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    setup.seed(
+        "INSERT INTO pool_items (pool, key, id, request, title, zone)
+           VALUES ('backlog', 'HOSTILE', 'i1', '{}', 'HOSTILE', 'yellow');",
+    );
+    let factory = factory.to_str().unwrap();
+    let text = String::from_utf8(setup.priory(&["pools", factory]).stdout).unwrap();
+    assert!(!text.contains(['\x1b', '\x07', '\u{202e}']), "{text:?}");
+    assert_eq!(
+        text.matches(SHOWN).count(),
+        3,
+        "key, title and next: {text}"
+    );
+    let json = String::from_utf8(setup.priory(&["pools", factory, "--json"]).stdout).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert!(contains(&json, HOSTILE), "{json}");
+}

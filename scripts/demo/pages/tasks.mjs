@@ -1,26 +1,23 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/tasks", "/api/abbots/order /api/desk /api/runs /api/tasks"],
+  ["/tasks", "/api/abbots/order /api/desk /api/runs?live=1 /api/tasks"],
   ["/tasks/1", "/api/abbots/order /api/asks /api/desk /api/tasks /api/tasks/1"],
 ];
 
 // A refresh, a failed read or a lost connection keeps the very row elements.
 const LIST = 'document.querySelector("#app .list .scroll")';
-const REMOTE = 'document.querySelector("#app tr.remote [data-action=remote-open]")';
 const HELD = `({ row: ${LIST}?.querySelector("tr[data-href]") })`;
 export async function check({ hooked, evaluate, until, sleep, change, screen }) {
   await screen(1440, 900);
-  await hooked("Tasks keeps its rows, an open remote row, a facet's focus and its scroll through a refresh", "/tasks", REMOTE, {}, async () => {
+  await hooked("Tasks keeps its rows, a facet's focus and its scroll through a refresh", "/tasks", `${LIST}?.querySelector("tr[data-href]")`, {}, async () => {
     await sleep(1500);
-    await evaluate(`${REMOTE}.click()`);
-    await until('document.querySelector("#app tr.remote-acts")', "the remote row's actions");
     await evaluate(`globalThis.held = ${HELD}; document.querySelector("#app .facet summary").focus(); ${LIST}.scrollTop = 20; reads.length = 0`);
     const scroll = await evaluate(`${LIST}.scrollTop`);
     change();
     await until('reads.includes("/api/tasks")', "Tasks to read again");
     await sleep(1000);
-    const found = await evaluate(`({ same: ${HELD}.row === held.row, open: Boolean(document.querySelector("#app tr.remote-acts")), focus: document.activeElement.matches(".facet summary"), scroll: ${LIST}.scrollTop })`);
-    return found.same && found.open && found.focus && found.scroll === scroll ? true : { ...found, before: scroll };
+    const found = await evaluate(`({ same: ${HELD}.row === held.row, focus: document.activeElement.matches(".facet summary"), scroll: ${LIST}.scrollTop })`);
+    return found.same && found.focus && found.scroll === scroll ? true : { ...found, before: scroll };
   });
   await hooked("Tasks whose first read fails says why in the list's place, and draws its rows once it reads", "/tasks", 'document.querySelector("#app .pagestate")', { cold: true, fails: ["/api/tasks"] }, async () => {
     const said = await evaluate('document.querySelector("#app .pagestate")?.innerText ?? ""');

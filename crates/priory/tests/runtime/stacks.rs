@@ -146,7 +146,7 @@ fn the_bottom_pull_request_merging_wakes_the_task_to_restack_the_rest() {
         .find(|row| row[4].contains("merged; rebase"))
         .unwrap();
     assert!(
-        woke[4].starts_with("#7 merged; rebase #8 and #9 onto main\\n"),
+        unmarked(&woke[4]).starts_with("#7 merged; rebase #8 and #9 onto main\\n"),
         "{woke:?}"
     );
     let gates: Vec<_> = withdrawn_reasons(&setup, "waits")
@@ -443,8 +443,9 @@ fn a_comment_on_a_claimed_stack_reaches_the_running_task_naming_the_place() {
     setup.publish(&comment);
 
     setup.until("outbox", |rows| {
-        rows.iter()
-            .any(|row| row[4].starts_with("#8, 2 of 2: github.pull_request.comment owner/repo#8 {"))
+        rows.iter().any(|row| {
+            unmarked(&row[4]).starts_with("#8, 2 of 2: github.pull_request.comment owner/repo#8 {")
+        })
     });
 }
 

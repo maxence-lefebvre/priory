@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the real tmux, found on PATH after this directory. FAKE_DIR/tmux-hang makes `load-buffer` hang
 # in a helper that ignores TERM and keeps stdout open. FAKE_DIR/tmux-hang-panes makes `list-panes` hang the same way.
+# FAKE_DIR/tmux-hang-capture makes `capture-pane` hang for 10 minutes.
 # FAKE_DIR/tmux-fail-clients makes `list-clients` fail, and FAKE_DIR/tmux-fail-capture `capture-pane`,
 # one line in FAKE_DIR/capture-fails.log each.
 # FAKE_DIR/tmux-fail-enter makes the next `send-keys` of Enter exit 1 without sending it, as tmux
@@ -19,6 +20,7 @@ real=$(PATH=${PATH#*:} command -v tmux)
 [ -z "${FAKE_DIR-}" ] || echo "$(date +%s.%N) $*" >> "$FAKE_DIR/tmux-calls.log"
 if [ "$1" = load-buffer ] && [ -e "$FAKE_DIR/tmux-hang" ]; then (trap '' TERM; sleep 60) & sleep 60; fi
 if [ "$1" = list-panes ] && [ -e "$FAKE_DIR/tmux-hang-panes" ]; then (trap '' TERM; sleep 60) & sleep 60; fi
+if [ "$1" = capture-pane ] && [ -e "$FAKE_DIR/tmux-hang-capture" ]; then (trap '' TERM; sleep 600) & sleep 600; fi
 if [ "$1" = list-panes ] && [ -e "$FAKE_DIR/tmux-deny-pane" ] && [[ " $* " == *" =$(cat "$FAKE_DIR/tmux-deny-pane"): "* ]]; then
   echo "error connecting to the server (Permission denied)" >&2
   exit 1

@@ -522,7 +522,10 @@ pub(crate) fn route_in(
     let outbox = if let Some(task) =
         task.filter(|_| running && !debating && !quiet && typed && outcome == "kept")
     {
-        let mut text = placed(tx, task, &resources, &heard_line(message))?;
+        let mut text = marked(
+            &placed(tx, task, &resources, &heard_line(message))?,
+            outside(&message.kind, &message.data.to_string()),
+        );
         if crate::triage::item(&message.kind, &message.data).is_some() {
             text = format!("{text}\n{}", crate::triage::RULE);
         }
@@ -863,6 +866,7 @@ fn delivered(
         )
     };
     let line = heard_line(message);
+    let from = outside(&message.kind, &message.data.to_string());
     // An event the task keeps that was written while it ran, such as the agent's own comment,
     // wakes nothing: its next wake carries it. To the second, as waits: the last second is after.
     // A comment the intake knows no agent wrote is a person's, whenever it was written.
@@ -877,7 +881,8 @@ fn delivered(
             |row| row.get(0),
         )?);
     if fresh && wakes(tx, task, factory)? {
-        crate::tools::wake_on(tx, task, &placed(tx, task, resources, &line)?, kept)?;
+        let text = marked(&placed(tx, task, resources, &line)?, from);
+        crate::tools::wake_on(tx, task, &text, kept)?;
         return Ok(Some(("woke", queued(tx)?)));
     }
     if fresh && crate::tools::gate_feedback(tx, task, message, kept)? {
@@ -887,7 +892,7 @@ fn delivered(
         && tx.execute(
             "INSERT INTO outbox (task, text) SELECT id, ?2 FROM tasks WHERE id = ?1 AND state = 'running'
              AND NOT EXISTS (SELECT 1 FROM debates WHERE task = ?1 AND ended IS NULL)",
-            params![task, placed(tx, task, resources, &line)?],
+            params![task, marked(&placed(tx, task, resources, &line)?, from)],
         )? == 1
     {
         return Ok(Some(("kept", Some(tx.last_insert_rowid()))));

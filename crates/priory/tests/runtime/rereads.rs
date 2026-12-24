@@ -47,7 +47,8 @@ fn a_stale_wait_on_a_pull_request_whose_close_was_lost_wakes_the_task() {
 
     setup.within(120, "outbox", |rows| with(rows, 3, "confirmed") >= 2);
     assert!(
-        setup.typed()[1].starts_with("wait 1 fired: github:owner/repo#7 is already merged\n"),
+        unmarked(&setup.typed()[1])
+            .starts_with("wait 1 fired: github:owner/repo#7 is already merged\n"),
         "{:?}",
         setup.typed()
     );
@@ -122,7 +123,8 @@ fn a_gate_whose_close_was_lost_wakes_the_agent() {
     setup.within(120, "outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with("wait 2 fired: github:owner/repo#7 closed without a merge\n"),
+        unmarked(&typed[2])
+            .starts_with("wait 2 fired: github:owner/repo#7 closed without a merge\n"),
         "{typed:?}"
     );
 }
@@ -167,7 +169,7 @@ fn a_stacked_merge_the_reread_recorded_restacks_once_onto_the_base_the_stack_hol
     let outbox = setup.within(120, "outbox", |rows| restacks(rows).len() == 1);
     let restack = restacks(&outbox);
     assert!(
-        restack[0].starts_with("#7 merged; rebase #8 onto main"),
+        unmarked(&restack[0]).starts_with("#7 merged; rebase #8 onto main"),
         "{restack:?}"
     );
     assert_eq!(closes(&setup).0, 1);
