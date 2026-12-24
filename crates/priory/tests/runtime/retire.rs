@@ -362,38 +362,6 @@ fn a_staged_deletion_inside_a_build_folder_keeps_it() {
 }
 
 #[test]
-fn the_sweep_deletes_one_build_folder_per_tick() {
-    let (setup, target) = asleep_with_build_output("reclaim-tick");
-    let link = setup.worktree(1).join("link");
-    fs::create_dir_all(&link).unwrap();
-    fs::write(link.join("out.o"), vec![1u8; 1 << 10]).unwrap();
-
-    setup.disk(30);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while trace_records(&setup, "factory.worktree.reclaimed").len() < 2 {
-        assert!(Instant::now() < deadline, "two reclaims");
-        std::thread::sleep(Duration::from_millis(100));
-    }
-
-    assert!(!target.exists() && !link.exists());
-    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
-    let gap: f64 = db
-        .query_row(
-            "SELECT (julianday(max(time)) - julianday(min(time))) * 86400 FROM trace
-             WHERE type = 'factory.worktree.reclaimed'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default();
-    assert!(
-        gap >= 0.5,
-        "the second folder waits for the next tick: {gap}s\n{:?}\n{log}",
-        trace_records(&setup, "factory.worktree.reclaimed")
-    );
-}
-
-#[test]
 fn a_retirement_waits_for_the_reclaim_to_take_the_build_output() {
     let (mut setup, target) = asleep_with_build_output("reclaim-retire");
     // Ignored, so it does not itself keep the worktree from retiring.

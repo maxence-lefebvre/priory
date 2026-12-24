@@ -1840,6 +1840,54 @@ mod tests {
     }
 
     #[test]
+    fn reclaim_moves_one_build_folder_per_tick_and_none_while_a_delete_runs() {
+        let mut home = Home::new("one-per-tick");
+        let text = "name = \"demo\"\n[repos.\"o/r\"]\nbuild = [\"target\", \"link\"]\n";
+        std::fs::write(home.dir.join("factory.toml"), text).unwrap();
+        home.factory = priory_factory::factory::load(&home.dir).0;
+        let tree = home.task(1, "asleep");
+        std::fs::create_dir_all(tree.join("link")).unwrap();
+        std::fs::write(tree.join("link/out.o"), "built").unwrap();
+        let left = || {
+            let folders = ["target", "link"].into_iter();
+            folders.filter(|folder| tree.join(folder).exists()).count()
+        };
+        home.walk();
+        home.tick(false, true);
+        assert_eq!(left(), 1, "the first tick moves one folder");
+
+        // The first delete runs until `go`, whatever its folder's size.
+        let first = home.reclaim.delete.take().expect("a delete runs");
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || {
+            wait.recv().unwrap();
+            first.thread.join().unwrap()
+        });
+        home.reclaim.delete = Some(Delete::new(first.output, thread));
+        for _ in 0..3 {
+            home.tick(false, true);
+        }
+        assert_eq!(
+            (left(), home.traced()),
+            (1, 0),
+            "no move while a delete runs"
+        );
+
+        go.send(()).unwrap();
+        home.deleted();
+        home.tick(false, true);
+        assert_eq!(
+            (left(), home.traced()),
+            (0, 1),
+            "one record and the next folder"
+        );
+        home.deleted();
+        home.tick(false, true);
+        assert_eq!(home.traced(), 2);
+        assert!(tree.join("a.txt").exists());
+    }
+
+    #[test]
     fn reclaim_clears_what_a_stopped_daemon_left_even_with_room() {
         let mut home = Home::new("left");
         std::fs::create_dir_all(home.dir.join("reclaim/7-111111111111111111/debug")).unwrap();
