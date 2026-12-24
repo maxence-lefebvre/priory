@@ -116,13 +116,15 @@ pub(crate) fn unwatched(
                  OR EXISTS (SELECT 1 FROM consults WHERE consults.task = runs.task
                       AND outcome IS NULL))
                AND NOT EXISTS (SELECT 1 FROM outbox WHERE outbox.task = runs.task
-                 AND outbox.state IN ('queued', 'attempted', 'uncertain'))
+                 AND outbox.state IN ('queued', 'attempted', 'uncertain')
+                 AND outbox.id NOT IN {RESENT})
                AND NOT EXISTS (SELECT 1 FROM results WHERE results.run = runs.id)
              FROM runs LEFT JOIN run_watches ON run_watches.run = runs.id
              WHERE ended IS NULL
                AND EXISTS (SELECT 1 FROM outbox JOIN attach_prompts ON attach_prompts.outbox = outbox.id
                  WHERE outbox.run = runs.id)
-             ORDER BY id"
+             ORDER BY id",
+            RESENT = crate::state::RESENT
         ))?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;

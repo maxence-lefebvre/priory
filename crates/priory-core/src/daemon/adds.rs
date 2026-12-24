@@ -3,7 +3,7 @@
 //! `RUNNING` threads run at once, and the rest wait in turn.
 
 use super::*;
-use priory_intake::request::{self, Prepared, Published, Refused};
+use priory_intake::request::{self, By, Prepared, Published, Refused};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
@@ -258,16 +258,16 @@ pub(super) struct AddLine {
 }
 
 /// `priory request`'s line from a run whose log needs the connection string the run lacks:
-/// `{"request": {...}, "run": ..., "factory": ..., "person": ...}`, with the factory folder the
-/// CLI loaded and its `$USER`.
+/// `{"request": {...}, "run": ..., "factory": ...}`, with the factory folder the CLI loaded.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RequestLine {
     pub(super) request: Box<request::Request>,
     pub(super) run: String,
     pub(super) factory: std::path::PathBuf,
-    #[serde(default)]
-    pub(super) person: Option<String>,
+    // An older CLI sends its `$USER`; the source event names the run's task instead.
+    #[serde(default, rename = "person")]
+    _person: Option<serde::de::IgnoredAny>,
 }
 
 /// Who sent an add line: a person, a person's process that the daemon cannot read, or a run of
@@ -375,14 +375,14 @@ fn prepared(
         return Ok(Err(missing));
     }
     let prepared = match adder {
-        Adder::Person => request::prepare(factory, add, false, None),
-        Adder::Unread => request::prepare(factory, add, true, None),
+        Adder::Person => request::prepare(factory, add, false, None, By::Person(None)),
+        Adder::Unread => request::prepare(factory, add, true, None, By::Person(None)),
         Adder::Run {
             task,
             abbot,
             project,
         } => match worker_of(db, factory, task, abbot, project, "add")? {
-            Ok(worker) => request::prepare(factory, add, true, worker.as_ref()),
+            Ok(worker) => request::prepare(factory, add, true, worker.as_ref(), By::Task(task)),
             Err(refused) => return Ok(Err(refused)),
         },
     };
@@ -460,9 +460,8 @@ fn run_request(
         Err(refused) => return Ok(Err(refused)),
     };
     let runner = crate::runners::me(db)?;
-    let person = line.person.as_deref();
     let worker = worker.as_ref();
-    match request::prepare_request(factory, request, task, runner.as_deref(), person, worker) {
+    match request::prepare_request(factory, request, task, runner.as_deref(), worker) {
         Ok(prepared) => Ok(Ok(prepared)),
         Err(why) => refused(why.to_string()),
     }

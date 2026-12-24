@@ -327,10 +327,14 @@ pub(crate) fn due(
         return Ok(None);
     };
     let (unconfirmed, held, waits): (bool, bool, bool) = db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM outbox WHERE run = ?1 AND state IN ('attempted', 'uncertain')),
+        &format!(
+            "SELECT EXISTS (SELECT 1 FROM outbox WHERE run = ?1 AND state IN ('attempted', 'uncertain')
+               AND id NOT IN {}),
            EXISTS (SELECT 1 FROM keyboard_grants WHERE run = ?1 AND ended IS NULL
              AND julianday(ends) > julianday('now')),
            EXISTS (SELECT 1 FROM tasks WHERE id = ?2 AND state IN ('queued', 'ready'))",
+            crate::state::RESENT
+        ),
         params![run, head],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
@@ -347,13 +351,14 @@ pub(crate) fn due(
 /// The live runs marked to stop that sit idle between turns with no prompt attempted: none of
 /// them has a turn end to wait for.
 pub(crate) fn idle(db: &Connection) -> rusqlite::Result<Vec<String>> {
-    let mut statement = db.prepare(
+    let mut statement = db.prepare(&format!(
         "SELECT session FROM runs WHERE ended IS NULL AND preempted_for IS NOT NULL
            AND idle = 1 AND ready = 1
            AND NOT EXISTS (SELECT 1 FROM outbox WHERE outbox.run = runs.id
-             AND outbox.state IN ('attempted', 'uncertain'))
+             AND outbox.state IN ('attempted', 'uncertain') AND outbox.id NOT IN {})
          ORDER BY id",
-    )?;
+        crate::state::RESENT
+    ))?;
     statement.query_map([], |row| row.get(0))?.collect()
 }
 

@@ -634,3 +634,27 @@ fn check_refuses_a_pattern_least_below_two() {
     );
     assert!(said.contains("`least` is 1: give at least 2"), "{said}");
 }
+
+#[test]
+fn a_reasons_control_characters_print_written_out_and_stay_raw_in_json() {
+    let setup = Setup::new("controls", 2);
+    let reason = "cargo test failed: \x1b[2J3 tests \u{202e}failed";
+    setup.stop(1, "failed", "implement", reason, 2);
+    setup.stop(2, "failed", "implement", reason, 1);
+    setup.find(&[]);
+    let written = r"cargo test failed: \u{1b}[2J3 tests \u{202e}failed";
+
+    let listed = setup.priory(&["patterns"]);
+    succeeded(&listed);
+    let listed = String::from_utf8(listed.stdout).unwrap();
+    let id = setup.listed(false)[0]["id"].as_str().unwrap().to_owned();
+    let shown = setup.priory(&["patterns", "show", &id]);
+    succeeded(&shown);
+    let shown = String::from_utf8(shown.stdout).unwrap();
+
+    for printed in [&listed, &shown] {
+        assert!(printed.contains(written), "{printed:?}");
+        assert!(!printed.contains(['\x1b', '\u{202e}']), "{printed:?}");
+    }
+    assert_eq!(setup.listed(false)[0]["text"], reason);
+}

@@ -480,7 +480,7 @@ fn requested(
         [task],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     )?;
-    let mut said = match (
+    let event = match (
         &title,
         &text,
         serde_json::from_str::<serde_json::Value>(data),
@@ -499,6 +499,10 @@ fn requested(
             }
             line(kind, subject, &value.to_string())
         }
+    };
+    let mut said = match outside(kind, data) {
+        true => format!("{OUTSIDE}\n{event}"),
+        false => event,
     };
     if let Some(context) = context {
         let by = by.unwrap_or_default();
@@ -597,11 +601,14 @@ fn share(tx: &Transaction, run: &NewRun) -> rusqlite::Result<()> {
 }
 
 /// Queues again the prompt `run` was launched with when it never reached `SessionStart`, so it never
-/// took it.
+/// took it. A resent prompt stays, since its copy carries it.
 pub(crate) fn requeue_unready(tx: &Transaction, run: i64) -> rusqlite::Result<()> {
     tx.execute(
-        "UPDATE outbox SET state = 'queued', run = NULL, attempted = NULL
-         WHERE run = ?1 AND state IN ('attempted', 'uncertain') AND (SELECT NOT ready FROM runs WHERE id = ?1)",
+        &format!(
+            "UPDATE outbox SET state = 'queued', run = NULL, attempted = NULL
+             WHERE run = ?1 AND state IN ('attempted', 'uncertain') AND id NOT IN {RESENT}
+             AND (SELECT NOT ready FROM runs WHERE id = ?1)"
+        ),
         [run],
     )
     .map(drop)

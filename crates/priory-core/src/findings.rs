@@ -89,7 +89,7 @@ pub(crate) fn tool(
             labels: Vec::new(),
             alongside: false,
         };
-        match add_to(factory, &add, &fix) {
+        match add_to(factory, &add, &fix, task) {
             Ok(_) | Err(Refused::Repeated(_)) => {}
             Err(refused) => return Ok(Err(refused.to_string())),
         }

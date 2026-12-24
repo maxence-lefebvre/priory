@@ -1,9 +1,11 @@
 // Bundles main.jsx, with the React pages, the view models and the packages, into dist/app.js, and
-// md-worker.js into dist/md-worker.js and chart.js into dist/chart.js, the files serve.rs embeds. With --check, builds into memory
-// and fails when a file differs or a bundle is too big.
+// md-worker.js into dist/md-worker.js and chart.js into dist/chart.js, and their packages' license texts
+// into dist/LICENSES.txt, the files serve.rs embeds. With --check, builds into memory and fails when a
+// file differs, a bundle is too big or a package has no license file.
 import { build } from "esbuild";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { licensesOf } from "./licenses.mjs";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // The bundle once the port ended, 590,978 bytes, plus 10%, then 5 KB for the task page's story sections,
@@ -13,9 +15,9 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // then 4 KB for other runners' reports, then 3 KB for link cards, then 117 KB for the abbot rail's drag
 // on @dnd-kit/react (docs/design/shadcn-web-view.md, slice 0), then 2 KB for the Desk's planned holds,
 // then 110 KB for the markdown parser (docs/design/agent-markdown.md, slice 1), then 40 KB for its
-// slices 2 to 6, then 8 KB for the runbook's step panel, step form, notes and Close
+// slices 2 to 6, then 12 KB for the runbook's step panel, step form, notes and Close
 // (docs/design/standalone-runbooks.md, slice 5).
-const BUDGET = 948 * 1024;
+const BUDGET = 952 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;
@@ -23,7 +25,7 @@ const WORKER_BUDGET = 136 * 1024;
 // Mermaid, which the page imports only when it shows a chart (docs/design/agent-markdown.md, slice 5).
 const CHART_BUDGET = 800 * 1024;
 
-const bundleOf = async (entry, format, conditions = []) => (await build({
+const bundleOf = async (entry, format, conditions = []) => await build({
   entryPoints: [here(entry)],
   conditions,
   jsx: "automatic",
@@ -36,13 +38,25 @@ const bundleOf = async (entry, format, conditions = []) => (await build({
   target: "es2022",
   write: false,
   logLevel: "warning",
-})).outputFiles[0].contents;
+  metafile: true,
+});
 
-const outputs = [
-  { name: "app.js", bytes: await bundleOf("./main.jsx", "esm"), budget: BUDGET },
+const builds = [
+  { name: "app.js", result: await bundleOf("./main.jsx", "esm"), budget: BUDGET },
   // A worker has no document, so its packages give their worker build.
-  { name: "md-worker.js", bytes: await bundleOf("./md-worker.js", "iife", ["worker"]), budget: WORKER_BUDGET },
-  { name: "chart.js", bytes: await bundleOf("./chart.js", "esm"), budget: CHART_BUDGET },
+  { name: "md-worker.js", result: await bundleOf("./md-worker.js", "iife", ["worker"]), budget: WORKER_BUDGET },
+  { name: "chart.js", result: await bundleOf("./chart.js", "esm"), budget: CHART_BUDGET },
+];
+let licenses;
+try {
+  licenses = licensesOf(builds.map(({ result }) => result.metafile), process.cwd());
+} catch (error) {
+  console.error(`dist/LICENSES.txt: ${error.message}`);
+  process.exit(1);
+}
+const outputs = [
+  ...builds.map(({ name, result, budget }) => ({ name, bytes: result.outputFiles[0].contents, budget })),
+  { name: "LICENSES.txt", bytes: new TextEncoder().encode(licenses), budget: Infinity },
 ];
 
 for (const { name, bytes, budget } of outputs) {
