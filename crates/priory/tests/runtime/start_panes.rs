@@ -439,7 +439,17 @@ fn a_tick_that_meets_a_hung_tmux_starts_no_idle_compaction() {
     setup.release("tmux-hang-panes");
 
     assert!(!calls.contains("new-session"), "{calls}");
-    setup.until_compactions(1);
+    // Once tmux answers, the compaction begins; its worktree may be swept by then.
+    let begun = || -> i64 {
+        let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+        let count = "SELECT count(*) FROM idle_compactions";
+        db.query_row(count, [], |row| row.get(0)).unwrap()
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while begun() == 0 {
+        assert!(Instant::now() < deadline, "no compaction began");
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 #[test]
