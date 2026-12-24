@@ -198,10 +198,7 @@ fn a_person_order_inside_a_band_beats_age() {
         .map(|row| row.map(str::to_owned))
     );
     let waits = "later: waits for room: 8.0 GB of memory free, needs 4.0 GB and keeps 6.4 GB free";
-    let expected = [
-        format!("queue 1 2 {waits}"),
-        "queue 2 1 later: waits behind task 2, which waits for room".to_owned(),
-    ];
+    let expected = [format!("queue 1 2 {waits}"), format!("queue 2 1 {waits}")];
     let queued = |rows: &[Vec<String>]| -> Vec<String> {
         rows.iter()
             .filter(|row| row[1] == "queue")

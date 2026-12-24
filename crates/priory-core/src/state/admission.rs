@@ -325,7 +325,7 @@ pub(crate) fn admissible<'r>(
             }
             // A head that starts ends its wait, so its next wait gives passes again.
             if head.is_none() {
-                db.execute("DELETE FROM queue_passes WHERE head = ?1", [admission.task])?;
+                clear(db, "head = ?1", &[admission.task])?;
             }
             return Ok(Pass {
                 admission: Some(admission),
@@ -347,7 +347,7 @@ pub(crate) fn admissible<'r>(
         crate::preempt::withdraw(db)?;
     }
     if head.is_none() {
-        db.execute("DELETE FROM queue_passes", [])?;
+        clear(db, "1", &[])?;
     }
     crate::stall::record(db, stall.as_ref().map(|(task, short)| (*task, short)))?;
     crate::jam::record(
@@ -366,7 +366,7 @@ pub(crate) fn admissible<'r>(
 /// The head `task`, which waits for `cause`. It ends the passes of any earlier head, and gives
 /// passes while it `may` and has given fewer than `PASSES` in this wait.
 fn waited(db: &Connection, task: i64, cause: &'static str, may: bool) -> rusqlite::Result<Head> {
-    db.execute("DELETE FROM queue_passes WHERE head != ?1", [task])?;
+    clear(db, "head != ?1", &[task])?;
     let given: i64 = db.query_row(
         "SELECT count(*) FROM queue_passes WHERE head = ?1",
         [task],
@@ -377,6 +377,23 @@ fn waited(db: &Connection, task: i64, cause: &'static str, may: bool) -> rusqlit
         cause,
         passes: may && given < PASSES,
     })
+}
+
+/// Deletes the passes `filter` matches, with `args` as its parameters. It reads first, so an idle
+/// pass takes no write lock.
+fn clear(db: &Connection, filter: &str, args: &[i64]) -> rusqlite::Result<()> {
+    let found: bool = db.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM queue_passes WHERE {filter})"),
+        rusqlite::params_from_iter(args),
+        |row| row.get(0),
+    )?;
+    if found {
+        db.execute(
+            &format!("DELETE FROM queue_passes WHERE {filter}"),
+            rusqlite::params_from_iter(args),
+        )?;
+    }
+    Ok(())
 }
 
 /// Why this runner's filters hold `task` now, if they do. They hold only a task that never ran a
