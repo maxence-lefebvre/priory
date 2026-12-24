@@ -329,6 +329,23 @@ export function pickSpan(selected, first, last) {
   return { from: Math.min(low, first), to: Math.max(high, last) };
 }
 
+// A slice past the end is null, since a cut one would join to "", a blank line's quote.
+const quoteAt = (/** @type {string[]} */ lines, /** @type {number} */ start, /** @type {number} */ span) => (start >= 1 && start - 1 + span <= lines.length ? lines.slice(start - 1, start - 1 + span).join("\n") : null);
+// Every first line where `quote`, of `span` lines, sits in `lines`.
+const startsOf = (/** @type {string[]} */ lines, /** @type {number} */ span, /** @type {string} */ quote) => lines.map((_, at) => at + 1).filter((start) => quoteAt(lines, start, span) === quote);
+
+/**
+ * A selection of `quote` held over a new text of its part: the one place the quote now sits, else
+ * null, since no comment goes on lines nobody picked. Its old lines holding the quote are not
+ * enough while the quote also sits elsewhere.
+ * @param {{ text: string }} part @param {{ from: number, to: number, quote: string }} held
+ */
+export function moveSelection(part, held) {
+  const span = Math.abs(held.to - held.from) + 1;
+  const places = startsOf(planLines(part), span, held.quote);
+  return places.length === 1 ? { from: places[0], to: places[0] + span - 1 } : null;
+}
+
 /**
  * The comments on one part, for the ask's `revision`: each placed under the last line its quote
  * now spans, `from` the revision it was written on. A carried comment keeps its lines while they
@@ -338,15 +355,13 @@ export function pickSpan(selected, first, last) {
  */
 export function partComments(plan, part, revision) {
   const lines = planLines(part);
-  // Null past the part's end: a cut slice would join to "", the quote of a blank line.
-  const quoteAt = (/** @type {number} */ first, /** @type {number} */ span) => (first >= 1 && first - 1 + span <= lines.length ? lines.slice(first - 1, first - 1 + span).join("\n") : null);
   /** @type {Map<number, any[]>} */
   const under = new Map();
   const resolved = [];
   for (const comment of plan.comments || []) {
     if ((comment.file ?? null) !== (part.path ?? null) || comment.revision > revision) continue;
     const span = comment.last - comment.first + 1;
-    const matches = comment.revision === revision || quoteAt(comment.first, span) === comment.quote ? [comment.first] : lines.map((_, at) => at + 1).filter((first) => quoteAt(first, span) === comment.quote);
+    const matches = comment.revision === revision || quoteAt(lines, comment.first, span) === comment.quote ? [comment.first] : startsOf(lines, span, comment.quote);
     if (matches.length !== 1) {
       resolved.push({ ...comment, why: matches.length ? "repeated" : "gone" });
       continue;
