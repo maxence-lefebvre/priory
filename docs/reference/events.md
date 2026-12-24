@@ -2571,11 +2571,13 @@ too unless that runbook is open. `GET /api/runbooks` and `priory runbook show` r
 A release before state schema 221 records `opened` and `closed` as `ignored`, and refuses every other
 write to a runbook that belongs to no batch. A release with that schema keeps a mark: the inbox seq
 of the last runbook message it applied, and the fold version of the release that last started. On
-each start, a runbook with a message above the mark that an older release ignored or refused is
-rebuilt: its rows are deleted, then every message of it is applied again in log order, in one
-transaction with the mark. After an upgrade to a higher fold version, every message counts, since
-the older release moved the mark past the ones it refused. So the writes a rolled-back release
-refused apply on the next upgrade too, and in their place in the log.
+each start, a runbook with a message above the mark is rebuilt, whatever that message's outcome:
+its rows are deleted, then every message of it is applied again in log order, in one transaction
+with the mark. An older release may have applied a message and left out a part it does not know,
+such as a step's pull request. A message that was once `noted` applies though its runner's file is
+gone since. After an upgrade to a higher fold version, every message counts, since the older
+release moved the mark past the ones it folded. So the writes a rolled-back release refused or
+applied in part apply in full on the next upgrade, in their place in the log.
 
 A stack step is never stored. Its id is its bottom entry's id, such as `e1`, so a gate or an order
 can name it. Every message carries these fields, with exactly one of `batch` and `runbook`:

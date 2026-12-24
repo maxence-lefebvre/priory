@@ -296,8 +296,9 @@ standalone runbook comes first, then editing.
    shows a standalone runbook read-only, with its tab and header, so it does not break on one. A
    release before schema 221 ignores `opened` and `closed` and refuses the other writes to a
    standalone runbook. Each start of a release with that schema rebuilds, from all its messages in
-   log order, each runbook that has a message an older release ignored or refused above its mark,
-   so writes a rollback refused apply on the next upgrade too. A later slice that makes the fold
+   log order, each runbook that has a message above its mark, whatever its outcome, so writes a
+   rollback refused or applied in part apply in full on the next upgrade. A message once noted
+   skips the runner check, so a runner file removed since does not empty its runbook. A later slice that makes the fold
    apply a message it refused before raises `FOLD` in `runbook/fold.rs`, and adds any new table of
    a runbook's rows to `ROWS`. It needs no mark of its own. Nothing prunes runbook messages from
    the inbox, so a rebuild finds them all.

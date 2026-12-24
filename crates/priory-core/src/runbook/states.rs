@@ -526,3 +526,200 @@ fn a_batch_s_runbook_rebuilt_after_a_rollback_keeps_its_gates_and_order_on_stack
 
     assert_eq!(tables(&rolled), tables(&current));
 }
+
+#[test]
+fn a_rebuild_keeps_the_writes_of_a_runner_whose_file_left_since() {
+    let folder = Folder::new();
+    for log in [writes(), standalone()[..3].to_vec()] {
+        let mut db = runner(&folder, &log);
+        let before = tables(&db);
+        let file = folder.dir.join("runners/a.toml");
+        std::fs::remove_file(&file).unwrap();
+        let (later, problems) = priory_factory::factory::load(&folder.dir);
+        assert!(problems.is_empty(), "{problems:?}");
+        db.execute("UPDATE runbook_backfill SET until = 0, fold = 0", [])
+            .unwrap();
+
+        fold::replay(&mut db, &later).unwrap();
+
+        assert_eq!(tables(&db), before);
+        std::fs::write(file, "platform = { os = \"linux\" }\n").unwrap();
+    }
+}
+
+/// A log of 40 runbook messages over two standalone runbooks and `BATCH`, valid and invalid
+/// writes mixed, from runners `a`, `b` and one with no file, drawn from `seed`.
+fn random_log(seed: u64) -> Vec<Message> {
+    let mut x = seed;
+    let mut draw = move |n: usize| {
+        x = x
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((x >> 33) as usize) % n
+    };
+    let keys = ["runbook:one", "runbook:two", BATCH];
+    let mut steps: Vec<Vec<String>> = vec![vec![], vec![], vec!["e1".into(), "e2".into()]];
+    let mut notes: Vec<Vec<String>> = vec![vec![], vec![], vec![]];
+    let mut log = vec![];
+    for n in 0..40 {
+        let k = draw(3);
+        let pick = |of: &[String], draw: &mut dyn FnMut(usize) -> usize| {
+            if of.is_empty() || draw(12) == 0 {
+                "sdead00".to_owned()
+            } else {
+                of[draw(of.len())].clone()
+            }
+        };
+        let new_step = |draw: &mut dyn FnMut(usize) -> usize| {
+            if draw(3) == 0 {
+                json!({ "kind": "pull_request", "pull_request": format!("github:acme/shop#{}", 1 + draw(9)) })
+            } else {
+                json!({ "kind": "command", "title": format!("Step {n}") })
+            }
+        };
+        let (kind, mut data) = match draw(14) {
+            0 | 1 => {
+                let opened: Vec<Value> = (0..draw(4)).map(|_| new_step(&mut draw)).collect();
+                let known = draw(2) == 0;
+                (
+                    "opened",
+                    json!({ "title": format!("T{n}"), "steps": opened, "known": known }),
+                )
+            }
+            2 => ("closed", json!({ "reason": "r" })),
+            3..=6 => {
+                let mut data = new_step(&mut draw);
+                match draw(3) {
+                    0 => data["after"] = Value::Null,
+                    1 => data["after"] = json!(pick(&steps[k], &mut draw)),
+                    _ => {}
+                }
+                ("step", data)
+            }
+            7 => {
+                let mut data = new_step(&mut draw);
+                data["step"] = json!(pick(&steps[k], &mut draw));
+                ("step", data)
+            }
+            8 => (
+                "step",
+                json!({ "step": pick(&steps[k], &mut draw), "remove": true }),
+            ),
+            9 => {
+                let (step, after) = (pick(&steps[k], &mut draw), pick(&steps[k], &mut draw));
+                let mut data = json!({ "step": step, "after": after });
+                if draw(4) == 0 {
+                    data["remove"] = json!(true);
+                } else {
+                    data["moment"] = json!("start");
+                }
+                ("gate", data)
+            }
+            10 => ("done", json!({ "step": pick(&steps[k], &mut draw) })),
+            11 => ("note", json!({ "text": format!("note {n}") })),
+            12 => (
+                "note",
+                json!({ "note": pick(&notes[k], &mut draw), "remove": true }),
+            ),
+            _ => {
+                let mut order = steps[k].clone();
+                if order.len() > 1 {
+                    let moved = order.remove(draw(order.len()));
+                    order.insert(0, moved);
+                }
+                ("order", json!({ "steps": order }))
+            }
+        };
+        let field = if kind == "opened" || kind == "closed" || k < 2 {
+            "runbook"
+        } else {
+            "batch"
+        };
+        data[field] = json!(keys[k]);
+        data["by"] = json!("ana");
+        data["runner"] = json!(if draw(15) == 0 {
+            "gone"
+        } else {
+            ["a", "b"][draw(2)]
+        });
+        let message = Message::new(format!("priory.runbook.{kind}"), data.clone()).subject(keys[k]);
+        let id = minted("s", message.id);
+        match kind {
+            "opened" => {
+                let count = data["steps"].as_array().unwrap().len();
+                steps[k].extend((1..=count).map(|place| format!("{id}-{place}")));
+            }
+            "step" if data.get("step").is_none() => steps[k].push(id),
+            "note" if data.get("note").is_none() => notes[k].push(minted("n", message.id)),
+            _ => {}
+        }
+        log.push(message);
+    }
+    log
+}
+
+#[test]
+fn any_log_an_older_build_folded_in_part_rebuilds_to_the_current_build_s_runbooks() {
+    let folder = Folder::new();
+    // Two states migrated once, and cleared before each log, as a migration takes about a second.
+    let (mut current, mut older) = (crate::state::memory(), crate::state::memory());
+    for db in [&current, &older] {
+        crate::runners::name(db, Some("b"), false).unwrap();
+    }
+    let clear = |db: &Connection| {
+        db.execute_batch(
+            "DELETE FROM inbox; DELETE FROM runbooks; DELETE FROM runbook_steps;
+             DELETE FROM runbook_gates; DELETE FROM runbook_notes; DELETE FROM runbook_orders;
+             UPDATE runbook_backfill SET until = 0, fold = 0;",
+        )
+        .unwrap();
+    };
+    for seed in 0..60 {
+        let log = random_log(seed);
+        clear(&current);
+        for message in &log {
+            crate::state::handle(&mut current, message, &folder.trace(Some("b")), None).unwrap();
+        }
+        // An older build noted fewer messages, and kept none of their rows.
+        clear(&older);
+        let tx = older.transaction().unwrap();
+        for (at, (message, outcome)) in log.iter().zip(outcomes(&current)).enumerate() {
+            let outcome = match (outcome.as_str(), (seed as usize + at) % 3) {
+                ("noted", 0) => "refused",
+                ("noted", 1) => "ignored",
+                (outcome, _) => outcome,
+            };
+            crate::state::record(&tx, message, None, outcome, None).unwrap();
+        }
+        tx.commit().unwrap();
+
+        fold::replay(&mut older, &folder.factory).unwrap();
+
+        assert_eq!(tables(&older), tables(&current), "seed {seed}");
+        assert_eq!(outcomes(&older), outcomes(&current), "seed {seed}");
+        let changes = older.total_changes();
+        fold::replay(&mut older, &folder.factory).unwrap();
+        assert!(
+            older.total_changes() - changes <= 1,
+            "seed {seed}: a later start rebuilt again"
+        );
+    }
+}
+
+#[test]
+fn a_runbook_whose_messages_an_older_build_noted_but_applied_in_part_is_rebuilt() {
+    let folder = Folder::new();
+    let log = standalone()[..3].to_vec();
+    let current = runner(&folder, &log);
+    // The older build noted the done and left out what it did not know: here, all of it.
+    let mut older = runner(&folder, &log[..2]);
+    let tx = older.transaction().unwrap();
+    crate::state::record(&tx, &log[2], None, "noted", None).unwrap();
+    tx.execute("UPDATE runbook_backfill SET until = 0, fold = 0", [])
+        .unwrap();
+    tx.commit().unwrap();
+
+    fold::replay(&mut older, &folder.factory).unwrap();
+
+    assert_eq!(tables(&older), tables(&current));
+}
