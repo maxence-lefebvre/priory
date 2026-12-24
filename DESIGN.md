@@ -957,16 +957,23 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   about 30 characters, so a narrower panel keeps the unified view, and so does a diff inside a
   before and after pair that sits side by side.
 - A **`mermaid` fence** draws as a chart: a flowchart or a sequence diagram, as an SVG image in a
-  `--line` box with `--radius-md` on `--surface`, 12 px of padding, never wider than its box. The
+  `--line` box with `--radius-md` on `--surface`, 12 px of padding, never wider than its box and
+  never under 75 % of its own size: past that, it scrolls sideways in its box, a region named by
+  the chart's `alt` that a keyboard reaches. The
   image's colours are the theme's tokens and its font is the platform's sans, since an image loads
   no font. It draws again when the theme or the mode changes. A bar under it, at least
   `--control-fine` tall (`--control` on a coarse pointer), shows the chart's `alt` in
   `--type-caption` `--text-2`, then "Source" with a `file-text` icon in `--action-text`: a closed
   `details` that holds the fence as code. In strict text the bar also counts the fence's lines and
-  words in `--text-3`. Until `chart.js` draws it, the fence shows as code. A chart that does not
-  parse, is over 20,000 characters or 500 edges, takes over 3 s or whose file does not load stays
-  as code under one note in `--type-small` `--warn-text` with a `triangle-alert` icon: "This chart
-  did not draw: line 19 does not parse." A chart never holds an answer back
+  words, the opening line's other words included, in `--text-3`. Until `chart.js` draws it, the
+  fence shows as code, and so it stays while the file does not load. A chart that does not parse,
+  is over a limit or takes over 3 s once the file loaded stays as code under one note in
+  `--type-small` `--warn-text` with a `triangle-alert` icon: "This chart did not draw: line 19 does
+  not parse." A limit's note names the size found. In strict text, a chart with a character that
+  shows nothing or reorders text stays as code under such a note. One whose fence has other words
+  on its opening line, or whose source styles, configures or comments, draws with its Source row
+  open under the note "This chart sets styles or holds text that the drawing may not show." A
+  chart never holds an answer back
   ([agent-markdown.md](docs/design/agent-markdown.md#charts)).
 - A text over 1 KiB shows as plain text, with its line breaks and autolinks, while it parses off
   the page's thread. So does a text that does not parse in time, that throws or that is over 64 KiB

@@ -259,7 +259,7 @@ The first round of this note measured the renderers. Its numbers still hold:
 With the CPU slowed four times at 390 px, the recommended file loads in 422 ms and draws a
 flowchart in 451 ms and a sequence in 91 ms.
 
-The built `dist/chart.js` is 785,342 bytes. Mermaid 13 draws without a document, so its tests run
+The built `dist/chart.js` is 785,658 bytes. Mermaid 13 draws without a document, so its tests run
 on Node against the committed file.
 
 - **Drawn as an image.** `chart.js` renders the SVG string with `securityLevel: "stricter"`, and
@@ -274,14 +274,31 @@ on Node against the committed file.
   variables and CSS, and the font to that list, so a chart keeps the page's colours.
 - **Limits.** `maxTextSize: 20000` and `maxEdges: 500` refuse oversized charts: a 1 MB chart in
   under 1 ms. `Md.jsx` checks the same limit of characters first, so a longer chart never loads
-  `chart.js`. A 3 s timer races the load and the render. A timer cannot stop a layout once it
-  starts, so the limits bound it first.
+  `chart.js`. A 3 s timer races the render once the module has loaded, so a slow download never
+  fails a chart: the fence shows as code until the module comes. A module that does not load is
+  tried again on the next chart and when the page reads again. A timer cannot stop a layout once
+  it starts, so the limits bound it first. The note says which limit and the size found, such as
+  "it has 23,013 characters, over the limit of 20,000".
 - **Theme.** Colours are the theme's tokens, resolved to `rgb()` through a probe element. The
   chart uses the platform's sans, because an image cannot load the page's fonts.
 - **Failure.** A chart that does not parse, is over a limit or times out stays as code, under one
   note in `--warn-text` that names the plan line, such as "This chart did not draw: line 19 does
   not parse." A chart never feeds `planUnread`, so approving is never blocked by one.
-- **Reading.** The chart fits its box. Its `alt` is its `accTitle` when it has one, else its kind
+- **Size.** The chart fits its box, but never under 75 % of its own size, so a label of 14 px
+  never draws under about 10 px. Past that, it scrolls sideways in its box, which a keyboard
+  reaches. A 5-node `flowchart LR` shrank its labels to about 4 px at 390 px before this rule.
+- **In a plan.** Strict text hides nothing a person approves, so a chart there follows three more
+  rules. A chart whose source holds a character that shows nothing or reorders text, raw or on
+  the fence's opening line, stays as code under the note "it holds a character that shows nothing
+  or reorders text", since the image would show `A[pay \u202E001]` as "pay 100". A chart whose
+  fence has words after `mermaid` on its opening line, or whose source styles, configures or
+  comments, still draws, but its Source row starts open under the note "This chart sets styles or
+  holds text that the drawing may not show." A transparent `style`, a `classDef` of opacity 0, an
+  init that hides participants and a `%%` comment can each hide a step. One check finds them: the
+  source names `%%`, `---`, `style`, `class`, `:::`, `@{`, a colour, `fill`, `stroke`, `opacity`,
+  `font`, `hide`, `init`, `config`, `theme`, `link`, `box` or `rect`. It errs towards opening. The
+  count includes the opening line's words.
+- **Reading.** Its `alt` is its `accTitle` when it has one, else its kind
   and its number of lines, and a bar under the chart shows it. "Source" in that bar is a closed
   `details` that holds the fence as code. In strict text the bar also counts its lines and words,
   as a closed named block does, so a plan hides nothing it does not count. "Open large" opens a
@@ -349,7 +366,8 @@ Each slice ships alone, and each makes something a person sees better.
    seed.
 5. **Charts.** Built. The Mermaid packages, `dist/chart.js` with its budget of 800 KiB and its
    `asset!` line, the image under `"stricter"`, the limits, timer, theme and note, the Source
-   row, and the fifth service worker shell. `app.js` grew by 1,995 bytes for the loader.
+   row, the smallest size, the plan rules, and the fifth service worker shell. `app.js` grew by
+   3,238 bytes for the loader, the chart and its rules.
 6. **Open large.** Not built. The dialog, zoom, focus and `Esc`. About 200 lines.
 7. **What agents are told.** Not built. The prompt lines in the starters' plan steps, the line in
    the writing guide, and an eval case in `examples/writing.eval.toml`. About 80 lines.

@@ -1,11 +1,12 @@
 // Agent markdown as React elements, never an HTML string. Agent text is untrusted: raw HTML, a
 // link that is not https: and a directive show as their source text, and an image never loads.
-import { Component, Fragment, createContext, memo, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Component, Fragment, createContext, memo, useContext, useState, useSyncExternalStore } from "react";
 import { holder, plain, sourceOf, subscribe, visible } from "../md.js";
 import { autolink } from "../links.js";
 import { useLinks } from "../hooks/useData.js";
 import { spanNodes } from "./Text.jsx";
 import { Icon } from "./Icon.jsx";
+import { Chart, countOf } from "./Chart.jsx";
 
 // `number(row)`, when set, gives a table row's `{ button, on }`: a plan ask's pick of that row's line. `strict`
 // is a plan ask, where a person approves what they see, so no part of the source may be hidden.
@@ -55,9 +56,6 @@ const tooMany = (source) => {
 const drawn = (source, node, inBlock) => node?.type === "containerDirective" && !inBlock && !tooMany(source) && named(source, node);
 
 const DIFF = { "+": ["add", "Added: "], "-": ["del", "Removed: "], "!": ["chg", "Changed: "] };
-const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-// Words, and not only lines, so one long line still says how much a closed part holds.
-const countOf = (lines, label) => `${plural(lines.length, label)}, ${plural(lines.join("\n").match(/[\p{L}\p{N}]+/gu)?.length ?? 0, "word")}`;
 
 const httpsHost = (url) => {
   try {
@@ -106,7 +104,7 @@ const Node = memo(function Node({ node, depth, block }) {
     case "code": {
       const diff = node.lang === "diff" && node.value.split("\n", MOST.diff + 1).length <= MOST.diff;
       const code = <>{node.lang && (strict || node.meta || !diff) ? <p className="info">{show([node.lang, node.meta].filter(Boolean).join(" "))}</p> : null}<pre className={diff ? "diff" : undefined} onCopy={diff ? copyDiff : undefined}><code>{diff ? <Diff text={show(node.value)} /> : show(node.value)}</code></pre></>;
-      return node.lang === "mermaid" ? <Chart node={node} code={code} /> : code;
+      return node.lang === "mermaid" ? <Chart node={node} code={code} strict={strict} /> : code;
     }
     case "table": return <Table node={node} depth={depth} />;
     case "html": return block ? <p><Lines text={node.value} /></p> : <Lines text={node.value} />;
@@ -152,71 +150,6 @@ const Directive = memo(function Directive({ node, depth }) {
     );
   }
   return <section className={`ba ${node.name}`}><p className="btitle">{node.name === "before" ? "Before" : "After"}</p>{body}</section>;
-});
-
-// The page imports chart.js once, the first time it shows a mermaid fence. A chart over chart.js's
-// limit of characters never loads it.
-const CHART = "/chart.js";
-const CHART_MOST = 20000;
-const CHART_WAIT = 3000;
-let charts = null;
-const loadCharts = () => (charts ??= import(CHART).catch((error) => {
-  charts = null;
-  throw error;
-}));
-const DARK = "(prefers-color-scheme: dark)";
-const lookOf = () => `${document.documentElement.dataset.theme} ${document.documentElement.dataset.mode} ${matchMedia(DARK).matches}`;
-const onLook = (changed) => {
-  const seen = new MutationObserver(changed);
-  seen.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-mode"] });
-  const media = matchMedia(DARK);
-  media.addEventListener("change", changed);
-  return () => {
-    seen.disconnect();
-    media.removeEventListener("change", changed);
-  };
-};
-
-// A chart draws as an image, which runs nothing and loads nothing, and shows as `code` until then.
-// It never holds an answer back: a chart that fails or times out keeps its code under a note.
-const Chart = memo(function Chart({ node, code }) {
-  const { strict } = useContext(Source);
-  const look = useSyncExternalStore(onLook, lookOf, () => "");
-  const line = node.position?.start.line ?? 0;
-  const tooLong = node.value.length > CHART_MOST;
-  const [shown, setShown] = useState(null);
-  const held = useRef(null);
-  useEffect(() => () => held.current && URL.revokeObjectURL(held.current), []);
-  useEffect(() => {
-    if (tooLong) return undefined;
-    let open = true;
-    const finish = (drawn) => {
-      if (!open) return drawn.url && URL.revokeObjectURL(drawn.url);
-      open = false;
-      if (held.current) URL.revokeObjectURL(held.current);
-      held.current = drawn.url ?? null;
-      setShown(drawn);
-    };
-    // A timer cannot stop a layout that started, so chart.js's limits bound it first.
-    const timer = setTimeout(() => finish({ error: `it took longer than ${CHART_WAIT / 1000} s` }), CHART_WAIT);
-    loadCharts().then((module) => module.render(node.value, line)).catch(() => ({ error: "the chart module did not load" })).then(finish);
-    return () => {
-      open = false;
-      clearTimeout(timer);
-    };
-  }, [node.value, line, look, tooLong]);
-  const error = tooLong ? `it is over the limit of ${CHART_MOST.toLocaleString("en")} characters` : shown?.error;
-  if (error) return <><p className="chartnote" role="note"><Icon name="triangle-alert" size="s15" /><span>{`This chart did not draw: ${error}.`}</span></p>{code}</>;
-  if (!shown) return code;
-  return (
-    <figure className="chart">
-      <img src={shown.url} alt={shown.alt} width={shown.width} height={shown.height} />
-      <details className="chartsrc">
-        <summary><span className="kind">{shown.alt}{strict ? <span className="count">{countOf(node.value.split("\n"), "line")}</span> : null}</span><span className="srcbtn"><Icon name="file-text" size="s15" />Source</span></summary>
-        {code}
-      </details>
-    </figure>
-  );
 });
 
 // Each marked line keeps its mark, and a hidden word says it, so the meaning never rests on colour.

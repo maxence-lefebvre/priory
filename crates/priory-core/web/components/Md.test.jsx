@@ -500,5 +500,5 @@ test("a mermaid fence shows as code until its chart draws, and a chart over the 
   const source = "# Plan\n\n```mermaid\nflowchart TD\n" + "  A --> B\n".repeat(2300) + "```";
   const { html } = drawBlock(source);
   assert.ok(html.startsWith(`<div class="md"><h3>Plan</h3></div><div class="md"><p class="chartnote" role="note"><svg`), html.slice(0, 200));
-  assert.match(html, /<span>This chart did not draw: it is over the limit of 20,000 characters\.<\/span><\/p><p class="info">mermaid<\/p><pre><code>flowchart TD\n {2}A --&gt; B\n/);
+  assert.match(html, /<span>This chart did not draw: it is 23,012 characters, over the limit of 20,000\.<\/span><\/p><p class="info">mermaid<\/p><pre><code>flowchart TD\n {2}A --&gt; B\n/);
 });

@@ -46,9 +46,20 @@ test("a hostile chart draws with nothing that runs or loads, and keeps the page'
   }
 });
 
+test("a chart's own config cannot change the page's theme, font or look", async () => {
+  const init = "%%{init: {\"theme\": \"dark\", \"darkMode\": true, \"fontFamily\": \"EvilFont\", \"look\": \"handDrawn\", \"themeCSS\": \".node rect { fill: #ff0000 }\", \"themeVariables\": {\"fontFamily\": \"EvilFont\", \"primaryColor\": \"#ff0000\"}}}%%\nflowchart TD\n  A --> B";
+  const front = "---\nconfig:\n  theme: dark\n  fontFamily: EvilFont\n  themeVariables:\n    primaryColor: '#ff0000'\n---\nflowchart TD\n  A --> B";
+  const plain = await svgOf(await render("flowchart TD\n  A --> B", 1));
+  for (const source of [init, front]) {
+    const svg = await svgOf(await render(source, 1));
+    assert.doesNotMatch(svg, /EvilFont|#ff0000|rgb\(255, 0, 0\)/i);
+    assert.equal(svg.replace(/chart-\d+/g, ""), plain.replace(/chart-\d+/g, ""), "the same drawing as without its config");
+  }
+});
+
 test("a chart over a limit, or that does not parse, fails at once and names the line of the text", async () => {
   const started = performance.now();
-  assert.deepEqual(await render("flowchart TD\n" + "  A --> B\n".repeat(110_000), 5), { error: "it is over the limit of 20,000 characters" });
+  assert.deepEqual(await render("flowchart TD\n" + "  A --> B\n".repeat(110_000), 5), { error: "it has 1,100,013 characters, over the limit of 20,000" });
   assert.ok(performance.now() - started < 200, "a 1 MB chart is refused before its layout");
   assert.deepEqual(await render("flowchart TD\n" + Array.from({ length: 501 }, (_, at) => `  A --> B${at}`).join("\n"), 5), { error: "it has more than 500 edges" });
   assert.deepEqual(await render("flowchart LR\n  A --> \n  B[[[", 16), { error: "line 19 does not parse" });

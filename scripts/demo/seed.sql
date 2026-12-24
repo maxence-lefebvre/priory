@@ -231,6 +231,19 @@ flowchart TD
   before ~~~ after
 ```
 
+```mermaid
+flowchart LR
+  accTitle: What an old page link does
+  A[GET /search?page=3] --> B[Read the page number] --> C[301 to the first page] --> D[Search with no cursor] --> E[First 24 results]
+  style C stroke-width:2px
+```
+
+```mermaid
+flowchart TD
+  accTitle: Who pays
+  A[Checkout] --> B[pay '||char(8238)||'001]
+```
+
 :::before
 Every result loads at once, and a page is a slice of them.
 :::

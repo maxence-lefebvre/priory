@@ -40,8 +40,28 @@ function colors() {
   return out;
 }
 
+// What Mermaid's limit error measured, in the words of each limit.
+const LIMITS = {
+  maxSourceLength: "characters",
+  maxEdges: "edges",
+  maxNodes: "nodes",
+  maxDepth: "levels of groups",
+  maxOutputLength: "characters of drawing",
+  maxLayoutWork: "steps of layout",
+};
+const count = (number) => (Number.isFinite(number) ? number.toLocaleString("en") : null);
+// The sizes sit on the error's cause, when Mermaid knows them; the edge limit gives none.
+const OURS = { maxSourceLength: MOST.text, maxEdges: MOST.edges };
+const over = ({ limit, cause }) => {
+  const what = LIMITS[limit];
+  const max = cause?.max ?? OURS[limit];
+  const found = cause?.found;
+  if (!what || !count(max)) return "it is too large to draw";
+  return count(found) ? `it has ${count(found)} ${what}, over the limit of ${count(max)}` : `it has more than ${count(max)} ${what}`;
+};
+
 const why = (error, line) => {
-  if (error?.code === "LIMIT") return error.limit === "maxEdges" ? `it has more than ${MOST.edges} edges` : `it is over the limit of ${MOST.text.toLocaleString("en")} characters`;
+  if (error?.code === "LIMIT") return over(error);
   if (error?.code === "SYNTAX" && Number.isInteger(error.line)) return `line ${line + error.line} does not parse`;
   if (error?.code === "UNSUPPORTED_DIAGRAM") return "only flowcharts and sequence diagrams draw";
   return "its source does not parse";
