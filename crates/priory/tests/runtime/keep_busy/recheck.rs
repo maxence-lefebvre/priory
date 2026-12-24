@@ -455,6 +455,8 @@ fn a_persons_pull_request_the_task_waited_on_still_ends_the_task() {
     setup.enter("ENG-5", &["zone:yellow"], json!({}));
     setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &linear_key());
     setup.until("waits", |rows| rows.len() == 1);
+    // A review read before the first turn ends reaches that live run, which would start no second.
+    setup.until("tasks", |rows| rows[0][4] == "asleep");
     // A person reviews their own competing pull request, which wakes the agent's wait.
     let reviewed = json!({ "repo": "acme/app", "pull_request": 12, "head_branch": "someone-else",
         "base_branch": "main", "state": "approved" });

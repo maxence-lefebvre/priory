@@ -80,7 +80,7 @@ impl Locked {
 }
 
 /// Whether `error` says another connection held the state file.
-fn locked(error: &Error) -> bool {
+pub(super) fn locked(error: &Error) -> bool {
     if let Some(error) = error.downcast_ref::<rusqlite::Error>() {
         return matches!(
             error.sqlite_error_code(),
