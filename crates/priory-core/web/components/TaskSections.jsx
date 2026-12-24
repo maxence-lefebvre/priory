@@ -5,7 +5,7 @@ import { progressView } from "../desk.js";
 import { STATES, role } from "../icons.js";
 import { eventWords, handled } from "../inbox.js";
 import { tokenText } from "../runs.js";
-import { prStack, stateWords } from "../stack.js";
+import { prStack, pullUrl, stateWords } from "../stack.js";
 import { taskLabel, triageWords } from "../tasks.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { resultLinks } from "../cards.js";
@@ -168,11 +168,17 @@ const Triage = memo(function Triage({ triage }) {
   );
 });
 
+// The number links to the pull request; the title is a sibling, so its own links never nest in it.
+const PullTitle = memo(function PullTitle({ pr }) {
+  const number = `#${pr.number}`;
+  return <>{pr.repo ? <a className="autolink mono" href={pullUrl(pr.repo, pr.number)} rel="noopener noreferrer" target="_blank">{number}</a> : number}{" "}<Linked text={pr.title || ""} repo={pr.repo ?? null} /></>;
+});
+
 const PullRequest = memo(function PullRequest({ task, stack }) {
   const pr = task.pull_request;
   if (pr) {
     return (
-      <Section id="pr" icon="workflow" title={`#${pr.number} ${pr.title || ""}`} meta={stateWords(pr.review)}>
+      <Section id="pr" icon="workflow" title={<PullTitle pr={pr} />} meta={stateWords(pr.review)}>
         <p className="meta">{`${pr.branch} into ${pr.base}, head `}<span className="mono">{String(pr.head_sha).slice(0, 7)}</span>{`, ${pr.state}`}</p>
         <Checks key={pr.number} checks={pr.checks} />
         <Stack stack={task.stack} latest={pr} /><Triage triage={task.triage} />

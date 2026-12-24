@@ -272,3 +272,13 @@ test("the Links tab shows whenever the Links section does, also when only the ru
   assert.deepEqual(tab(dropped).slice(0, 3), ["links", "Links", null]);
   assert.match(draw(t, dropped), /id="links"/);
 });
+
+test("the PR heading links the number to the pull request in its own repository, and the title's links beside it", (t) => {
+  const pr = { repo: "other/lib", number: 9, title: "Fix #12 <b>", branch: "b", base: "main", head_sha: "abc1234def", state: "open", checks: [] };
+  const html = draw(t, { pull_request: pr });
+  const heading = html.match(/<section class="sect" id="pr"><div class="sh">(.*?)<span class="meta">/)[1];
+  assert.match(heading, /<\/svg><a class="autolink mono" href="https:\/\/github\.com\/other\/lib\/pull\/9" rel="noopener noreferrer" target="_blank">#9<\/a> Fix <a class="autolink" href="https:\/\/github\.com\/other\/lib\/issues\/12" rel="noopener noreferrer" target="_blank">#12<\/a> &lt;b&gt;$/);
+  assert.match(html, /<p class="meta">b into main, head <span class="mono">abc1234<\/span>, open<\/p>/, "the head stays text");
+  const bare = draw(t, { pull_request: { ...pr, repo: null, title: "Fix #12" } }).match(/id="pr"><div class="sh">(.*?)<span class="meta">/)[1];
+  assert.match(bare, /<\/svg>#9 Fix #12$/, "with no repository, nothing links");
+});
