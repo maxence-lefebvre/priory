@@ -34,6 +34,11 @@ impl Setup {
 
 #[test]
 fn unrouted_events_split_into_ended_owners_with_their_follow_up_and_a_count_per_source() {
+    // Inside a run, the follow-up's `priory add` goes through a daemon, and none runs here.
+    if let Some(marker) = priory_runtime::peer::run_marker() {
+        eprintln!("skipped, since the test process runs inside a run ({marker})");
+        return;
+    }
     let mut setup = Setup::new("unrouted", SERVE);
     // An issue id no shell should run, whose owner is still active, so its follow-up names it.
     let hostile = herdr_bus::Message::new(

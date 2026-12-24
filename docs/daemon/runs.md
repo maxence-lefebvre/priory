@@ -61,7 +61,9 @@ lists every tagged pane in one tmux call. It keeps every live run whose session 
 kills each tmux session whose tagged pane carries the session of an ended run that no live run
 continues there. When that call times out or fails without saying the session or the server is
 gone, the start ends no run and kills no session. Each tick then makes the same call first, until
-these checks run. A tick whose call got no answer asks tmux nothing more, as below. A tmux server that is not running
+these checks run. Until then, a tick ends no run whose pane it finds gone: the checks end it
+`lost` once tmux answers them, as a tmux server killed while they waited can answer the first call
+with an error and the next with no server at all. A tick whose call got no answer asks tmux nothing more, as below. A tmux server that is not running
 answers that every pane is gone, and one left running with no session answers `no current target`.
 
 Once a tmux call of a tick gets no answer, the tick asks tmux nothing more. It starts no run that

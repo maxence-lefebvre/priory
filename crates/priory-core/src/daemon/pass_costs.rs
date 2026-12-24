@@ -131,6 +131,7 @@ fn pass_costs() {
             &mut sweep::Sweeping::default(),
             &mut runners::wants::Wanting::default(),
             &mut lines,
+            true,
         )
         .unwrap();
     });

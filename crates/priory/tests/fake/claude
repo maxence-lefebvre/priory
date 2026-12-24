@@ -11,7 +11,7 @@
 # die (show its content and exit before any hook, as a harness that fails to start), and
 # crash (exit before the turn's Stop, leaving a dead pane as a tmux with remain-on-exit does).
 # input-row draws Claude's empty input row once a prompt is submitted. empty-enter.log gets one
-# line per Enter on an empty input.
+# line per Enter on an empty input. stops.log gets a turn's number once the daemon answered its Stop.
 # A prompt after `--` is the first turn. FAKE_LAZY_START fires SessionStart with the first turn, as
 # Codex 0.170 does, rather than at startup.
 # Each turn pops the first line of FAKE_DIR/calls, if any: a tools/call params object such as
@@ -508,8 +508,10 @@ while :; do
   fi
   status_line
   wait_while hold-stop
-  hook Stop
+  # Claude draws its reply before its Stop hook runs, so the turn's screen is final by then.
   printf 'fake turn %s ended\n' "$turn"
+  hook Stop
+  echo "$turn" >> "$FAKE_DIR/stops.log"
   # FAKE_DIR/panel-<n> holds a panel shown after turn n, which takes every key until an Esc closes it.
   if [ -e "$FAKE_DIR/panel-$turn" ]; then
     cat "$FAKE_DIR/panel-$turn"

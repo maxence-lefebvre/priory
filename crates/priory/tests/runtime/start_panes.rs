@@ -212,10 +212,13 @@ fn a_run_whose_server_died_after_a_start_without_answer_ends_lost() {
     setup.logged("tmux gave no answer to the start's pane checks");
 
     setup.tmux(&["kill-server"]);
+    // The start's next check meets the server mid-exit; the tick's own check then finds no server.
+    setup.hold("tmux-dying");
     setup.release("tmux-hang-panes");
 
     let runs = setup.until("runs", |rows| rows[0][7] != "-");
-    assert_eq!(runs[0][7], "lost");
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default();
+    assert_eq!(runs[0][7], "lost", "{log}");
 }
 
 #[test]

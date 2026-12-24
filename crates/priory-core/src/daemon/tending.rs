@@ -26,6 +26,7 @@ pub(super) fn tend(
     sweeping: &mut sweep::Sweeping,
     wanting: &mut runners::wants::Wanting,
     lines: &mut Lines,
+    checked: bool,
 ) -> Result<(), Error> {
     let factory = trace.factory;
     let live = state::live(db)?;
@@ -64,6 +65,8 @@ pub(super) fn tend(
         }
         let gone = match runtime::pane(&run.tmux, &run.session) {
             runtime::Found::Live(_) => false,
+            // The start's checks end it as lost once tmux answers them.
+            runtime::Found::Gone if !checked => continue,
             runtime::Found::Gone => true,
             // A hung tmux says nothing of the pane, and would hang a timeout's kill too.
             runtime::Found::Unknown(_) => continue,
