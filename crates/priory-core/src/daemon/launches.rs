@@ -284,6 +284,10 @@ pub(super) fn compact_idle(
         }
         idle::typed(db, live.id)?;
     }
+    // A tick that got no answer from tmux starts no compaction, as it starts no run.
+    if runtime::unanswered() || runtime::stopping() {
+        return Ok(());
+    }
     for (name, agent) in &trace.factory.agents {
         let Some(limit) = agent.value.idle_compact_at else {
             continue;

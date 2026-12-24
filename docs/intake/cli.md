@@ -15,8 +15,8 @@ priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane
                [--repo <owner/name>] [--tldr <text>] [--intervention plan|hands-off]
                [--auto-answer high|medium] [--relates <kind>:<task>]... [--label <key>=<value>]...
                [--issue <ID>] [--again]
-               [--hold <reason> [--until <time>] [--after <task-or-issue>]... [--merge <pr>]...
-                               [--if-closed release|drop|ask] [--blockers]]
+               [--hold <reason> [--until <time>] [--after <task-or-issue>]... [--after-merge <task>]...
+                               [--merge <pr>]... [--if-closed release|drop|ask] [--blockers]]
                [--] <text>
 ```
 
@@ -34,7 +34,7 @@ priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane
 | `--label` | A label of the task, such as `project=oss`, which [runner filters](../reference/runners.md#filters) match. It repeats. A key is lower case letters, digits, `_`, `.` and `-`. A value is letters, digits, `_`, `.`, `:`, `/` and `-` |
 | `--issue` | The Linear issue the task is about, such as `ENG-7`; `eng-7` reads as `ENG-7`. The task hears the issue's comments and state changes as a task keyed `linear:ENG-7` does, and drops when the issue closes (see [linear.md](linear.md#closed-issues)). The key alone ties the task to no issue's events or close, even when it names one. It also sets the subject `linear:ENG-7` |
 | `--again` | Sends the request anew, though an earlier request had its key and text: without it, the log reads the two as one request, and the second starts nothing. An active task of the key or subject still takes the request |
-| `--hold` | Files the task held, with the conditions that follow it (see [`hold`](task-requests.md#hold)). `--after` and `--merge` repeat |
+| `--hold` | Files the task held, with the conditions that follow it (see [`hold`](task-requests.md#hold)). `--after`, `--after-merge` and `--merge` repeat |
 | `text` | The request |
 
 A flag value cannot start with `--`. Put `--` before text that does.

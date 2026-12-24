@@ -6299,6 +6299,13 @@ fn hold(args: Vec<String>) -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             },
+            "--after-merge" => match value.parse() {
+                Ok(other) => hold.after_merge.push(other),
+                Err(_) => {
+                    eprintln!("priory hold: --after-merge takes a task id, not {value:?}");
+                    return ExitCode::FAILURE;
+                }
+            },
             "--merge" => hold.merge.push(value),
             "--if-closed" => hold.if_closed = Some(value),
             "--expected" if task.len() == 1 => task.extend([flag, value]),

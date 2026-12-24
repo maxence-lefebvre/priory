@@ -2,10 +2,10 @@
 // It never stores /api replies; the page keeps its last listings itself.
 // A new name whenever the served files change shape, so an offline start never mixes generations:
 // the first shell's app.js imported modules, the second's drew half its pages without React, and
-// the fourth's parses long markdown in md-worker.js.
-const SHELL = "priory-shell-4";
+// the fourth's parses long markdown in md-worker.js, and the fifth's draws charts with chart.js.
+const SHELL = "priory-shell-5";
 // The page loaded these before the worker controlled it, so it fetches them again for offline starts.
-const FILES = ["/", "/boot.js", "/app.js", "/md-worker.js", "/app.css", "/tokens/structure.css", "/tokens/themes.css", "/favicon.svg", "/icon-192.png"];
+const FILES = ["/", "/boot.js", "/app.js", "/md-worker.js", "/chart.js", "/app.css", "/tokens/structure.css", "/tokens/themes.css", "/favicon.svg", "/icon-192.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(SHELL).then((cache) => cache.addAll(FILES)));

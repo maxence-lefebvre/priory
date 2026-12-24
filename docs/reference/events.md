@@ -1370,7 +1370,7 @@ key.
 | `generation` | integer, optional | The task's generation: 1, then one more at each revive or reopen. The owner publishes it again when it moves. A write from another machine names it |
 | `spec` | object or null | The task's open hold, null when it has none. The owner publishes it again when it changes. A runner given the task holds it so; a message without it leaves the hold to the task's request |
 | `spec.reason` | string | Why the task waits |
-| `spec.conditions` | array | Its unmet conditions, each with `kind`: `person`, `time` with `until`, `task` with the other task's `key`, `merge` with `resource` and `if_closed`, `blockers`, `issue` or `parked` with `resource`. A batch entry's edge stays behind, and a hold left with none waits for a person |
+| `spec.conditions` | array | Its unmet conditions, each with `kind`: `person`, `time` with `until`, `task` with the other task's `key`, `merge` with `resource` and `if_closed`, `blockers`, `issue` or `parked` with `resource`. A batch entry's edge and an `after_merge` condition stay behind, and a hold left with none waits for a person |
 | `state` | string, optional | The task's state, such as `queued`, `running`, `asleep`, `done` or `dropped`. The owner publishes it again when the state or the step changes. Every other machine shows the task in this state, and lists it as ended once it is `done`, `failed` or `dropped`. A build before it sends none |
 | `step` | string, optional | The task's step. Left out before its first |
 | `changed` | string, optional | When the task's state last changed, RFC 3339. An ended task counts as ended at this time |
