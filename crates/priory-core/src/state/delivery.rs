@@ -667,7 +667,7 @@ mod tests {
 
     #[test]
     fn a_waiting_run_is_passed_over_and_its_prompt_stays_queued() {
-        let mut db = pasted();
+        let db = pasted();
         resend(&db, 1).unwrap();
 
         assert!(next_attempt(&db, &[1]).unwrap().is_none());
