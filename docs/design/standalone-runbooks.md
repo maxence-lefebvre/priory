@@ -7,9 +7,9 @@ ties every runbook to a batch, so that list has no home. This note designs a sta
 request steps that no task owns, and editing in the web view. It reuses the `priory.runbook.*`
 messages, the Runbooks page and the cockpit note's slices wherever they fit.
 
-Status: partly built. Slices 1 to 4 and 7 are built: the `runbook:` key, the `opened` and `closed`
+Status: partly built. Slices 1 to 5 and 7 are built: the `runbook:` key, the `opened` and `closed`
 messages, `priory runbook new` with a pasted list, `close`, `pull_request` steps, the holder's
-watch list, the write endpoints, and the agents' `runbook` tool with Talk ([tools.md](../reference/tools.md#runbooktitle-key-issue-repo-lines-close-reason),
+watch list, the write endpoints, the page's editor, and the agents' `runbook` tool with Talk ([tools.md](../reference/tools.md#runbooktitle-key-issue-repo-lines-close-reason),
 [watches.md](../intake/watches.md#what-it-watches), [events.md](../reference/events.md#runbooks),
 [serve.md](../reference/serve.md#runbooks), [cli.md](../reference/cli.md#asking-for-work)). The
 mockups are on the author's machine: the page empty, with one runbook of 19 pull requests, with a
@@ -345,7 +345,7 @@ standalone runbook comes first, then editing.
    A move names its one step, as [the endpoints](#the-endpoints) say. The fold version is 4, after
    the holder's 3, so the first start after an upgrade rebuilds each runbook, with the moves and
    undos an older release folded as a whole order and as a done.
-5. Part A built: New runbook and the empty page's form, whose preview comes from
+5. Built, in two parts. Part A: New runbook and the empty page's form, whose preview comes from
    `POST /api/runbooks` with `"preview": true`, so one parser reads the list and the inbox titles
    its pull requests. Each row's menu holds Move up, Move down, Move to… and Remove, inline under
    the row as the batch page's entry menu is. Move to… is a native list of places, which a phone
@@ -359,8 +359,21 @@ standalone runbook comes first, then editing.
    order. 10 s after the answer the page reads once more, then says the list has not caught up,
    until the fold lands, and draws the list read again. A 504 that has not folded by then leaves
    the wait, and its warning stays as a note. A write kept on the device an hour leaves too. A write that answers 504 makes the page read the runbooks again and say
-   so, and it never sends the write again by itself. Not built yet: Add step, Edit, Add after and Add a gate in the
-   menu, the step panel and the phone's sheet, Done, notes and Close.
+   so, and it never sends the write again by itself.
+   Part B: Add step and Close runbook in the header, and Edit, Add after and Add a gate… in the
+   row's menu. A row's title opens the step panel, which a phone shows as a sheet. The step form
+   takes the panel's place. Its "Step N waits on this step" box sends a gate after the add or
+   edit. Add a gate… is a native list of steps, like Move to…, and names a step the row already
+   waits on as "Stop waiting on step N". Done and Close arm first, as Remove does. A step marked
+   done offers Undo done, which needs no arming. Notes sit under the steps, with a field and a
+   Remove that arms. A gate is a row of its own before the step it holds, and an operational step
+   to do that a gate holds shows "waits on step N", as a pull request step does. Each new write
+   goes through the same path as part A's, so it is drawn at once, waits for its fold, and says
+   when it is late or refused. A refused add or edit opens its form again with its words, and a
+   refused note puts its text back in the field. The open form and each unsent note stay on the
+   device. A step shows when it was written, and an edit that sends `environment` or `command`
+   empty clears it. The panel has no Run… and no "why it is ready" line: Run… is cockpit slice 6,
+   and an operational step's status is only "to do" or "done" until cockpit slice 4.
 6. Not built. The keys and the key hint bar, as cockpit slice 8 says, with `Shift+J` and `Shift+K`.
 7. Built. The agent's `runbook` tool, with the body and limits of `POST /api/runbooks` through
    one `New` type, or `key` and `close`. It is offered where `notify` is: a task run and a jam

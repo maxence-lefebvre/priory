@@ -155,8 +155,11 @@ impl<'a> Runbook<'a> {
     pub fn edit(&self, step: &str, fields: Fields) -> Done {
         let steps = self.steps()?;
         let current = self.operational(&steps, step)?;
-        let kept = |field: Option<String>, name: &str| {
-            field.or_else(|| current[name].as_str().map(str::to_owned))
+        // A field left out keeps its value, and one sent empty clears it.
+        let kept = |field: Option<String>, name: &str| match field {
+            Some(text) if text.trim().is_empty() => None,
+            Some(text) => Some(text),
+            None => current[name].as_str().map(str::to_owned),
         };
         // The title shown may be the pull request's: keep the one the step holds, if any.
         let stored: Option<String> = self

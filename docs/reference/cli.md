@@ -269,7 +269,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   such as `s3f9a1c`. The id comes from the message's own id, so two adds never share one. `KIND` is `command` (the default), `apply`, `migration`, `flag`, `deploy` or
   `watch`.
 - `priory runbook edit [DIR] RUNBOOK STEP [--title TEXT] [--kind KIND] [--env TAG] [--command TEXT] [--by NAME]`:
-  changes the fields it names of an operational step, which keeps its place.
+  changes the fields it names of an operational step, which keeps its place. `--env ''` or
+  `--command ''` clears that field.
 - `priory runbook remove [DIR] RUNBOOK STEP [--by NAME]`: removes an operational step and its gates.
 - `priory runbook move [DIR] RUNBOOK STEP (--top | --before OTHER | --after OTHER) [--by NAME]`: moves
   a step of either kind. Each runner places the one move in the order it holds, so a move made at
