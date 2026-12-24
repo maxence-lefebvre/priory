@@ -17,7 +17,8 @@ use tmux_dir::TmuxDir;
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const REAL: &str = env!("CARGO_BIN_EXE_priory");
 
-/// Runs `$FAKE/exe` for each unit. With `$FAKE/kill-<verb>`, it kills the helper that calls it once.
+/// Runs `$FAKE/exe` for each unit, and appends how its process ended to `$FAKE/<unit>.exit`. With
+/// `$FAKE/kill-<verb>`, it kills the helper that calls it once, and never a daemon that calls it.
 const SYSTEMCTL: &str = r#"#!/bin/sh
 shift
 verb=$1
@@ -28,6 +29,7 @@ alive() {
   [ -n "$state" ] && [ "$state" != Z ]
 }
 pid() { cat "$FAKE/$1.pid" 2>/dev/null || echo 0; }
+helper() { grep -qa helper_process "/proc/$PPID/cmdline"; }
 case "$verb" in
   stop)
     for unit in "$@"; do
@@ -44,11 +46,17 @@ case "$verb" in
       verb_of=daemon
       case "$unit" in *intake*) verb_of=intake ;; esac
       ulimit -S -f unlimited 2>/dev/null
+      rm -f "$FAKE/$unit.pid"
       (
-        [ -e "$FAKE/env" ] && . "$FAKE/env"
-        exec "$FAKE/exe" "$verb_of" "$FAKE/factory"
-      ) >> "$FAKE/$unit.log" 2>&1 < /dev/null &
-      echo $! > "$FAKE/$unit.pid"
+        (
+          [ -e "$FAKE/env" ] && . "$FAKE/env"
+          exec "$FAKE/exe" "$verb_of" "$FAKE/factory"
+        ) >> "$FAKE/$unit.log" 2>&1 < /dev/null &
+        echo $! > "$FAKE/$unit.pid.partial" && mv "$FAKE/$unit.pid.partial" "$FAKE/$unit.pid"
+        wait $!
+        echo "pid $! ended with status $? at $(date +%T.%N)" >> "$FAKE/$unit.exit"
+      ) > /dev/null 2>&1 < /dev/null &
+      while [ ! -e "$FAKE/$unit.pid" ]; do sleep 0.01; done
       rm -f "$FAKE/$unit.stopped"
     done ;;
   show)
@@ -66,7 +74,7 @@ case "$verb" in
       *ExecStart*) echo "{ path=$FAKE/exe ; argv[]=$FAKE/exe daemon ; }" ;;
     esac ;;
 esac
-if [ -e "$FAKE/kill-$verb" ]; then
+if [ -e "$FAKE/kill-$verb" ] && helper; then
   rm "$FAKE/kill-$verb"
   kill -9 $PPID
 fi
@@ -290,6 +298,7 @@ impl Setup {
             "helper.log",
             "daemon.log",
             "priory-daemon.service.log",
+            "priory-daemon.service.exit",
             "systemctl.log",
         ]
         .map(|name| {
@@ -984,6 +993,7 @@ fn a_helper_killed_in_any_phase_ends_on_one_binary() {
     let killed_in_check = fake(
         CURRENT,
         "case $0 in *next) exit 0 ;; esac; \
+         grep -qa helper_process /proc/$PPID/cmdline || exit 0; \
          [ -e \"$FAKE/killed\" ] || { : > \"$FAKE/killed\"; kill -9 $PPID; }; exit 0",
         ":",
     );
@@ -1026,11 +1036,13 @@ fn a_helper_killed_in_any_phase_ends_on_one_binary() {
 
         setup.helper();
 
-        let killed = setup.path("killed").exists()
-            || ["stop", "start", "show"]
+        let killed = match kill {
+            None => setup.path("killed").exists(),
+            Some(_) => ["stop", "start", "show"]
                 .iter()
-                .all(|verb| !setup.path(&format!("kill-{verb}")).exists());
-        assert!(killed, "{name}: nothing was killed");
+                .all(|verb| !setup.path(&format!("kill-{verb}")).exists()),
+        };
+        assert!(killed, "{name}: nothing was killed\n{}", setup.logs());
         if installs {
             assert_eq!(setup.installed(), *new, "{name}\n{}", setup.logs());
             assert_eq!(

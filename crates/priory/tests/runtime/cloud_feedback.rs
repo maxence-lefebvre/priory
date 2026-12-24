@@ -1,17 +1,12 @@
 use super::*;
 
-/// Waits until file `name` of the fake's folder has `lines` lines.
-fn faked_lines(setup: &Setup, name: &str, lines: usize) {
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while fs::read_to_string(setup.dir.join("fake").join(name))
+/// How many times a cloud poll listed the session branches on `origin`.
+fn polls(setup: &Setup) -> usize {
+    fs::read_to_string(setup.dir.join("fake/git-ls-remotes"))
         .unwrap_or_default()
         .lines()
+        .filter(|line| line.ends_with("refs/heads/claude/*"))
         .count()
-        < lines
-    {
-        assert!(Instant::now() < deadline, "{name} has under {lines} lines");
-        std::thread::sleep(Duration::from_millis(50));
-    }
 }
 
 #[test]
@@ -100,9 +95,15 @@ fn a_push_of_a_cancelled_cloud_run_moves_nothing() {
     setup.cloud_started();
     setup.crash();
     setup.cloud_push(0);
+    let polled = polls(&setup);
     setup.start();
-    faked_lines(&setup, "git-shas", 1);
-    // The second poll checks the worktree before it takes the push.
+    // The first poll after the start only sees the push. The second checks the worktree before it
+    // takes it.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while polls(&setup) == polled {
+        assert!(Instant::now() < deadline, "no poll after the start");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     setup.hold("git-hang-status");
     setup.written("fake/git-status-held");
 
