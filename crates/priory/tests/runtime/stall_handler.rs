@@ -151,10 +151,11 @@ fn a_left_stall_gets_no_second_call_even_after_a_daemon_restart() {
         assert!(Instant::now() < deadline, "no handler call");
         std::thread::sleep(Duration::from_millis(100));
     }
+    assert_eq!(calls_on_the_last_screen(&setup), 1, "{:?}", setup.handled());
     setup.crash();
     setup.start();
     std::thread::sleep(Duration::from_secs(5));
-    assert_eq!(setup.handled().len(), 1);
+    assert_eq!(calls_on_the_last_screen(&setup), 1, "{:?}", setup.handled());
     let records = setup.handler_records();
     assert_eq!(
         [&records[0]["data"]["action"], &records[0]["data"]["text"]],
@@ -304,6 +305,25 @@ fn stall_reports(setup: &Setup) -> Vec<String> {
         .collect()
 }
 
+/// Waits for a handler call that read the run's last screen, which ends in `fake turn 2 ended`,
+/// and returns how many did. The fake draws that line after its Stop hook returns, which can be
+/// past the 2 s stall under load: a call on the screen before it is then a stall of its own.
+fn calls_on_the_last_screen(setup: &Setup) -> usize {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let calls = setup
+            .handled()
+            .iter()
+            .filter(|asked| asked.contains("fake turn 2 ended"))
+            .count();
+        if calls > 0 {
+            return calls;
+        }
+        assert!(Instant::now() < deadline, "{:?}", setup.handled());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// Polls the desk until it shows `count` stall reports, and returns them.
 fn until_stall_reports(setup: &Setup, count: usize) -> Vec<String> {
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -432,9 +452,14 @@ fn a_stall_the_handler_leaves_reaches_the_desk() {
         reports[0].starts_with("stall: run 1 of task 1 "),
         "{reports:?}"
     );
+    assert_eq!(calls_on_the_last_screen(&setup), 1, "{:?}", setup.handled());
     let records = setup.handler_records();
-    assert_eq!(records.len(), 1, "{records:?}");
-    assert_eq!(records[0]["data"]["action"], "leave");
+    assert!(
+        records
+            .iter()
+            .all(|record| record["data"]["action"] == "leave"),
+        "{records:?}"
+    );
 }
 
 #[test]

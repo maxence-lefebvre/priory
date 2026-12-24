@@ -896,9 +896,28 @@ impl Setup {
             }
             // What the server said so far, so a failure names its cause.
             let said = fs::read_to_string(self.dir.join("server.log")).unwrap_or_default();
-            assert!(Instant::now() < deadline, "{requests:?}\nserver: {said}");
+            if Instant::now() >= deadline {
+                let (pending, threads) = (self.pending(), self.threads());
+                panic!("{requests:?}\npending: {pending}\nserver: {said}\nthreads:\n{threads}");
+            }
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    /// Each thread of the running server with the kernel call it waits in, to name a silent stall.
+    fn threads(&self) -> String {
+        let pid = self.server.as_ref().map_or(0, Child::id);
+        let tasks = fs::read_dir(format!("/proc/{pid}/task"))
+            .into_iter()
+            .flatten();
+        tasks
+            .flatten()
+            .map(|task| {
+                let read = |name| fs::read_to_string(task.path().join(name)).unwrap_or_default();
+                let (comm, wchan, call) = (read("comm"), read("wchan"), read("syscall"));
+                format!("{} wchan={wchan} syscall={}\n", comm.trim(), call.trim())
+            })
+            .collect()
     }
 
     fn pending(&self) -> i64 {
