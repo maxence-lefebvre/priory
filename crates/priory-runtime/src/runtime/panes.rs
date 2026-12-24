@@ -219,14 +219,73 @@ pub fn agent_screen(pane: &str) -> Found<Vec<String>> {
     if unanswered() {
         return Found::Unknown("an earlier tmux call gave no answer".to_owned());
     }
+    if let Some(error) = left_unread(pane) {
+        return Found::Unknown(error);
+    }
     match captured(pane, false) {
-        Ok(lines) => Found::Live(lines),
+        Ok(lines) => {
+            read_answered(pane);
+            Found::Live(lines)
+        }
         Err(error) if timed_out(&error) => {
-            no_answer(&error, false);
+            read_hung(pane, &error);
             Found::Unknown(error)
         }
         Err(_) => Found::Live(Vec::new()),
     }
+}
+
+/// How long the loop leaves a pane unread after a capture of it got no answer.
+const HUNG_RETRY: Duration = Duration::from_secs(300);
+
+thread_local! {
+    static HUNG: std::cell::RefCell<Hung> = std::cell::RefCell::new(Hung::default());
+}
+
+/// The panes whose capture got no answer, each with when, so no tick waits on one again soon.
+#[derive(Default)]
+struct Hung(std::collections::HashMap<String, Instant>);
+
+impl Hung {
+    fn skips(&self, pane: &str, now: Instant) -> bool {
+        self.0
+            .get(pane)
+            .is_some_and(|at| now.saturating_duration_since(*at) < HUNG_RETRY)
+    }
+
+    fn hung(&mut self, pane: &str, now: Instant) {
+        self.0
+            .retain(|_, at| now.saturating_duration_since(*at) < HUNG_RETRY);
+        self.0.insert(pane.to_owned(), now);
+    }
+
+    fn answered(&mut self, pane: &str) {
+        self.0.remove(pane);
+    }
+}
+
+/// Why the loop does not capture `pane` now: a capture of it got no answer less than
+/// `HUNG_RETRY` ago.
+pub(super) fn left_unread(pane: &str) -> Option<String> {
+    HUNG.with_borrow(|hung| hung.skips(pane, Instant::now()))
+        .then(|| {
+            format!(
+                "a capture of {pane} got no answer less than {}s ago",
+                HUNG_RETRY.as_secs()
+            )
+        })
+}
+
+/// Records that a capture of `pane` got no answer, so the tick asks tmux nothing more and later
+/// ticks leave the pane unread for `HUNG_RETRY`.
+pub(super) fn read_hung(pane: &str, error: &str) {
+    HUNG.with_borrow_mut(|hung| hung.hung(pane, Instant::now()));
+    no_answer(error, false);
+}
+
+/// Records that tmux captured `pane`.
+pub(super) fn read_answered(pane: &str) {
+    HUNG.with_borrow_mut(|hung| hung.answered(pane));
 }
 
 pub(super) fn shown(target: &str, joined: bool) -> Vec<String> {
@@ -235,6 +294,19 @@ pub(super) fn shown(target: &str, joined: bool) -> Vec<String> {
 
 /// As `shown`, or why tmux could not capture the pane.
 pub(super) fn captured(target: &str, joined: bool) -> Result<Vec<String>, String> {
+    captured_by(target, joined, run)
+}
+
+/// As `captured`, giving up after the loop timeout.
+pub(super) fn captured_soon(target: &str) -> Result<Vec<String>, String> {
+    captured_by(target, false, soon)
+}
+
+fn captured_by(
+    target: &str,
+    joined: bool,
+    run: fn(&mut Command) -> Result<String, String>,
+) -> Result<Vec<String>, String> {
     let mut capture = tmux();
     capture.args(["capture-pane", "-p", "-t", target]);
     if joined {
@@ -515,6 +587,20 @@ pub fn key_bytes(key: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pane_whose_capture_hung_is_left_unread_until_the_retry() {
+        let at = Instant::now();
+        let mut hung = Hung::default();
+        assert!(!hung.skips("%1", at));
+        hung.hung("%1", at);
+        assert!(hung.skips("%1", at + Duration::from_secs(1)));
+        assert!(!hung.skips("%2", at + Duration::from_secs(1)));
+        assert!(!hung.skips("%1", at + HUNG_RETRY));
+        hung.hung("%1", at + HUNG_RETRY);
+        hung.answered("%1");
+        assert!(!hung.skips("%1", at + HUNG_RETRY + Duration::from_secs(1)));
+    }
 
     #[test]
     fn a_press_that_never_started_or_exited_with_an_error_sent_nothing() {

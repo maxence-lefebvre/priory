@@ -138,15 +138,26 @@ A prompt gets no copy, and stays on the desk for a person to judge, when any of 
 
 Before it pastes into a Claude Code run, the daemon reads the pane outside any write. A dialog
 shows when one of the last three lines, with no input row below it, starts with `enter to confirm`,
-in any case and across a wrap. While a dialog shows, or tmux cannot capture the pane, the prompt
-stays queued and the daemon passes on to other runs. It never pastes into a dialog, since an Enter
-there would confirm whatever the dialog selected, such as trusting a folder. The daemon then checks
-again that the prompt is still the run's next one, and types its text as it reads at that moment. A
-keyboard grant that began in between stops it.
+in any case and across a wrap. A person's unsent draft fills the input row down to its closing
+rule, so the daemon reads only below that rule. While a dialog shows, or tmux cannot capture the
+pane, the prompt stays queued and the daemon passes on to other runs. It never pastes into a dialog,
+since an Enter there would confirm whatever the dialog selected, such as trusting a folder. The
+daemon then checks again that the prompt is still the run's next one, and types its text as it
+reads at that moment. A keyboard grant that began in between stops it.
+
+A pane with no input row whose last lines of agent text start with `enter to confirm` also reads as
+a dialog. No rule tells that text apart from every dialog, so the daemon waits there rather than
+risk typing into a real one. The desk shows that wait.
+
+This read gives up after 30 seconds, not after `command_timeout`. A read that gets no answer stops
+the tick's other tmux calls, and the daemon leaves that pane unread for 5 minutes. Its prompts wait
+as for a pane tmux cannot capture. When tmux gives no answer to the listing of a run's panes, of any
+harness, its prompts wait the same way.
 
 After 30 seconds of such a wait, the desk lists the run's oldest queued prompt as an alarm `prompt`
-row, and one push says so. The row goes once a turn starts on the run, a person answers the
-dialog, for example with `priory attach`, or the run has no queued prompt left.
+row, and one push says so. `priory snooze prompt ID` hides the row. The row goes once a turn starts
+on the run, a person answers the dialog, for example with `priory attach`, tmux reads the pane
+again, or the run has no queued prompt left.
 
 A run whose keyboard a person holds gets no prompt while the grant is open
 ([A run's keyboard](serve.md#a-runs-keyboard)). A prompt pasted before the grant gets no Enter
