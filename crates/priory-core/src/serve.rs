@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 
 mod relay;
 mod reports;
+mod runbooks;
 
 const GITHUB: &str = "/hooks/github";
 const LINEAR: &str = "/hooks/linear";
@@ -624,8 +625,13 @@ fn route(
             None => Reply::error(503, "no key yet: start `priory daemon` once to make it"),
         };
     }
-    // The abbots' order is read and written on one path.
-    let written = Write::of(path).is_some_and(|write| !matches!(write, Write::AbbotOrder));
+    // The abbots' order and the runbooks are read and written on one path.
+    let written = Write::of(path).is_some_and(|write| {
+        !matches!(
+            write,
+            Write::AbbotOrder | Write::Runbook(runbooks::Act::New)
+        )
+    });
     if written || Typing::of(path).is_some() {
         return Reply {
             headers: Cow::Borrowed("Allow: POST\r\n"),
@@ -1078,6 +1084,8 @@ enum Write<'a> {
     AbbotSay(&'a str),
     /// The order a person keeps the abbots in.
     AbbotOrder,
+    /// A person's write to a runbook.
+    Runbook(runbooks::Act<'a>),
 }
 
 impl<'a> Write<'a> {
@@ -1100,6 +1108,9 @@ impl<'a> Write<'a> {
             "/api/abbots/order" => return Some(Write::AbbotOrder),
             "/api/autopilot/off" => return Some(Write::AutopilotOff),
             _ => {}
+        }
+        if path.starts_with("/api/runbooks") {
+            return runbooks::Act::of(path).map(Write::Runbook);
         }
         if let Some(id) = path
             .strip_prefix("/api/abbots/")
@@ -1422,6 +1433,9 @@ fn write(
     }
     if let Write::AbbotSay(id) = write {
         return abbot_say(db, served, remote, id, request.body);
+    }
+    if let Write::Runbook(act) = &write {
+        return runbooks::write(db, remote, act, request.body);
     }
     let line = match write {
         Write::AbbotOrder => abbot_order(served, request.body).map(|line| (line, Sent::Nothing)),
@@ -2031,6 +2045,7 @@ fn write_line(
         Write::Memory(..) => unreachable!("write publishes a memory verdict on the log itself"),
         Write::AbbotSay(_) => unreachable!("write publishes an abbot's message on the log itself"),
         Write::AbbotOrder => unreachable!("write checks the abbots' order against the factory"),
+        Write::Runbook(_) => unreachable!("write publishes a runbook's write on the log itself"),
         Write::Move(task) => {
             let body: MoveBody = serde_json::from_slice(body).map_err(bad)?;
             let place = match (body.top, body.before, body.after) {

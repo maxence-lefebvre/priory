@@ -71,6 +71,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `POST /api/tasks/{id}/release` | `priory release ID [--expected N]` | as above |
 | `POST /api/inbox/{seq}/read` | `priory inbox read SEQ` | as above |
 | `POST /api/memories/{id}/accept` | `priory memories accept [DIR] ID` | `{"ok": "<what the CLI prints>"}`. See [Writes](#writes) |
+| `POST /api/runbooks` | `priory runbook new`, and under `/api/runbooks/{key}/` `add`, `edit`, `remove`, `move`, `done`, `gate`, `note` and `close` | `{"ok": "<what the CLI prints>"}`. See [Writes](#writes) |
 | `POST /api/memories/{id}/drop` | `priory memories drop [DIR] ID` | as above |
 | `POST /api/tasks/{id}/say` | `priory say ID TEXT` | as above |
 | `POST /api/tasks/{runner}:{key}/{act}` | `priory ACT [DIR] RUNNER:KEY [--generation N]` | `202` `{"sent", "submission"}`: resume, revive, cancel, release or say on another runner's task. See [Writes](#writes) |
@@ -235,6 +236,15 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | `POST /api/inbox/{seq}/read` | `{}`: marks the report read, so its row leaves the desk. A sequence number that is not a report gets `422` |
 | `POST /api/abbots/{id}/say` | `text`, a string that is not blank: a person's message to the abbot, as `priory abbot say ID TEXT`, and optionally `key`, a random (version 4) UUID the client picks once per message. The server publishes it on the factory's log itself, so it needs no daemon. With `key`, the `heard` entry's id is `key`, so a retry of the same message is the same message: a `key` this machine already holds publishes nothing and answers the same `heard`. It answers `{"ok": "<what the CLI prints>", "heard": "<id>"}`, where `heard` is the id of the `heard` entry the abbot's journal lists once a runner applies the message. An unknown abbot gets `404`, a blank text, a `key` of another UUID version or an abbot with no message trigger `400`, and a log that cannot be reached `500`. See [abbots.md](abbots.md#messages) |
 | `POST /api/memories/{id}/accept`, `POST /api/memories/{id}/drop` | `{}`. The server publishes the verdict on the factory's log itself, as the CLI does, so it needs no daemon; every runner's daemon applies it as it reads the log, and the candidate stays on the desk until then. `drop` of an accepted candidate retires it. A candidate this runner never read gets `404`, one not on the log yet or already decided `409`, and a log that cannot be reached `503`. A publish that failed gets `504`: the log may hold the verdict, so read the candidates before you retry. See [memories.md](memories.md#candidates) |
+| `POST /api/runbooks` | `title`, then optionally `key`, a slug, `issue`, `repo`, the repository that `#12` means, and `lines`, an array of strings, as [`priory runbook new`](cli.md#asking-for-work). It answers `{"ok": "<key>"}`. See [Runbook writes](#runbook-writes) |
+| `POST /api/runbooks/{key}/steps` | optionally `kind`, `title`, `pull_request`, `environment` and `command`, and one of `"top": true` or `after`, a step's id, as `priory runbook add`. It answers the new step's `id` beside `ok` |
+| `POST /api/runbooks/{key}/steps/{step}/edit` | the fields of `add` to change, without a place, as `priory runbook edit` |
+| `POST /api/runbooks/{key}/steps/{step}/remove` | `{}`, as `priory runbook remove` |
+| `POST /api/runbooks/{key}/steps/{step}/move` | one of `"top": true`, `before` or `after`, a step's id, as `priory runbook move`. The message names the one move, so two people who move different steps at once both keep theirs |
+| `POST /api/runbooks/{key}/steps/{step}/done` | optionally `version`, or `"undo": true` alone, which unmarks a step marked done, as `priory runbook done` |
+| `POST /api/runbooks/{key}/gates` | `step`, `after`, and one of `moment`, `start` or `merge`, or `"remove": true`, as `priory runbook gate` |
+| `POST /api/runbooks/{key}/notes` | one of `text` or `remove`, a note's id, as `priory runbook note`. A new note's `id` comes beside `ok` |
+| `POST /api/runbooks/{key}/close` | optionally `reason`, as `priory runbook close` |
 | `POST /api/reports/pick` | `pick`, the pick's id, `option`, one of its options, `revision`, the report's revision the client showed, and optionally `report`, the report's `task` as a string. Each report verb takes `report`. Name the report with it whenever the client knows it. Ids are unique on one machine only, so without it, a pick or row on reports of more than one machine gets `422` |
 | `POST /api/reports/comment` | `row`, the row's id, `text`, a string, and `revision`, the report's revision the client showed. A comment verb takes `text` only with `comment` and `reply`, and `revision` only with `comment` |
 | `POST /api/reports/reply` | `comment`, an integer, or `<runner>:<id>` for a comment on another runner's report, and `text`, a string |
@@ -292,6 +302,21 @@ curl -X POST http://127.0.0.1:7340/api/asks/42/answer -H "Authorization: Bearer 
 | `404`, `422` `{"error"}` | The ask, task or pick is gone, or the daemon refused for another reason, such as a resume of a task that is not blocked, a say to a task with no run yet, or a comment on a stale report revision. `error` is the CLI's sentence |
 | `503` `{"error"}` | No daemon listens on the socket, or the log cannot be reached for another runner's ask or task, so nothing was sent. Reads keep working |
 | `504` `{"error"}` | The daemon took the line but did not reply within 10 seconds, or the publish of a write for another runner's ask or task failed. It may have applied it: read the state before you retry. The error of the second ends `The log may hold it: read the ask before you retry`, or `the task` |
+
+### Runbook writes
+
+Each runbook write checks its body against this machine's state with the code that `priory runbook`
+runs, then publishes the write on the factory's log itself, so it needs no daemon. Every runner
+applies it as it reads the log. `{key}` is a batch id, a standalone runbook's slug, or its whole key,
+and `by` is `me`. See [standalone-runbooks.md](../design/standalone-runbooks.md#the-endpoints).
+
+| Reply | When |
+| ----- | ---- |
+| `200` `{"ok": "<what the CLI prints>"}` | The write is on the log. An add and a new note carry its `id` too |
+| `400` `{"error"}` | The body is malformed: a field it does not take, or two places for one move |
+| `404` `{"error"}` | The runbook, or the step, gate or note it names, is not here |
+| `422` `{"error"}` | The fold would refuse it, such as a gate that closes a loop, a write to a closed runbook, or an undo of a step that is not done |
+| `503` `{"error"}` | The log cannot be reached, so nothing was sent |
 
 ## `POST /hooks/github`
 

@@ -26,7 +26,7 @@ const VALUED: [&str; 12] = [
     "--by",
 ];
 /// The flags each verb takes alone.
-const SWITCHES: [&str; 4] = ["--top", "--merge", "--remove", "--json"];
+const SWITCHES: [&str; 5] = ["--top", "--merge", "--remove", "--undo", "--json"];
 
 /// Runs `priory runbook` with the arguments after the verb.
 pub(crate) fn run(args: Vec<String>) -> ExitCode {
@@ -66,7 +66,7 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
         "remove" => &["--by"],
         "move" => &["--top", "--before", "--after", "--by"],
         "gate" => &["--after", "--merge", "--remove", "--by"],
-        "done" => &["--version", "--by"],
+        "done" => &["--version", "--undo", "--by"],
         "note" => &["--remove", "--by"],
         "new" => &["--title", "--key", "--issue", "--repo", "--by"],
         "close" => &["--reason", "--by"],
@@ -109,6 +109,7 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
             .unwrap_or_else(|| "a person".to_owned())
     });
     let switch = |name: &str| switches.contains(&name);
+    let runners: Vec<String> = factory.runners.keys().cloned().collect();
     let done = state::read_only().and_then(|db| {
         if verb == "new" {
             let title = flags.get("--title").ok_or_else(|| usage_of("new"))?;
@@ -126,7 +127,7 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
                 priory_core::runbook::lines::steps(&lines, repo)
             };
             let key = priory_core::runbook::write::open(
-                &factory,
+                (factory.log(), &runners),
                 &db,
                 &by,
                 priory_core::runbook::write::Opening {
@@ -139,7 +140,7 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
             )?;
             return Ok(key);
         }
-        let runbook = Runbook::of(&factory, &db, batch, &by)?;
+        let runbook = Runbook::of(factory.log(), &runners, &db, batch, &by)?;
         let fields = Fields {
             kind: flags.get("--kind").cloned(),
             title: flags.get("--title").cloned(),
@@ -147,14 +148,14 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
             command: flags.get("--command").cloned(),
             pull_request: None,
         };
-        match verb.as_str() {
+        let written = match verb.as_str() {
             "add" => {
                 let place = match (switch("--top"), flags.get("--after")) {
                     (true, None) => Some(None),
                     (false, after) => after.map(|after| Some(after.clone())),
                     (true, Some(_)) => return Err(usage_of("add")),
                 };
-                runbook.add(fields, place)
+                runbook.add(fields, place).map(|(_, said)| said)
             }
             "edit" => runbook.edit(item, fields),
             "remove" => runbook.remove(item),
@@ -177,12 +178,17 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
                     }
                 }
             }
+            "done" if switch("--undo") => match flags.get("--version") {
+                None => runbook.undo(item),
+                Some(_) => return Err(usage_of("done")),
+            },
             "done" => runbook.done(item, flags.get("--version").map(String::as_str)),
             "note" if switch("--remove") => runbook.unnote(item),
-            "note" => runbook.note(item),
+            "note" => runbook.note(item).map(|(_, said)| said),
             "close" => runbook.close(flags.get("--reason").map(String::as_str)),
-            _ => Err(usage_of(verb)),
-        }
+            _ => return Err(usage_of(verb)),
+        };
+        written.map_err(String::from)
     });
     super::reply("runbook", done)
 }

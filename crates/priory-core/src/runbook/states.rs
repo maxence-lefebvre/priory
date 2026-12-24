@@ -863,3 +863,49 @@ fn a_pull_request_step_a_fold_1_release_edited_into_a_command_names_no_pull_requ
 
     assert_eq!(tables(&rolled), tables(&current));
 }
+
+#[test]
+fn two_moves_made_on_one_order_both_keep_their_place() {
+    let folder = Folder::new();
+    let opened = on_runbook(
+        "priory.runbook.opened",
+        json!({ "title": "T", "steps": [step("A"), step("B"), step("C"), step("D")] }),
+    );
+    let [a, b, c, d] = [1, 2, 3, 4].map(|at| format!("{}-{at}", minted("s", opened.id)));
+    let seen = json!([a, b, c, d]);
+    // Both people saw A B C D: one moves D to the top, the other moves A after C.
+    let moves = [
+        on_runbook(
+            "priory.runbook.order",
+            json!({ "steps": seen, "step": d, "top": true }),
+        ),
+        on_runbook(
+            "priory.runbook.order",
+            json!({ "steps": seen, "step": a, "after": c }),
+        ),
+    ];
+    let db = runner(&folder, &[&[opened][..], &moves[..]].concat());
+
+    assert_eq!(outcomes(&db), ["noted", "noted", "noted"]);
+    assert_eq!(ids(&db), [d, b, c, a]);
+}
+
+#[test]
+fn a_step_done_then_undone_is_to_do_again_with_no_one_who_did_it() {
+    let folder = Folder::new();
+    let log = standalone();
+    let first = format!("{}-1", minted("s", log[0].id));
+    let undo = on_runbook(
+        "priory.runbook.done",
+        json!({ "step": first, "undo": true }),
+    );
+    let db = runner(&folder, &[&log[..3], &[undo][..]].concat());
+
+    assert_eq!(outcomes(&db), ["noted", "noted", "noted", "noted"]);
+    let shown = crate::runbook::show(&db, RUNBOOK).unwrap();
+    let step = &shown["steps"][0];
+    assert_eq!(
+        (&step["id"], &step["status"], &step["done_by"]),
+        (&json!(first), &json!("to do"), &Value::Null)
+    );
+}

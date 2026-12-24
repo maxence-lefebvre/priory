@@ -3,13 +3,42 @@
 
 use super::fold::{self, minted};
 use herdr_bus::Message;
-use priory_factory::factory::Factory;
+use priory_factory::factory::EventLog;
 use priory_intake::intake::{
     RUNBOOK_CLOSED, RUNBOOK_DONE, RUNBOOK_GATE, RUNBOOK_NOTE, RUNBOOK_OPENED, RUNBOOK_ORDER,
     RUNBOOK_STEP,
 };
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
+
+/// Why a write was not published: each tells the web view's answer.
+#[derive(Debug)]
+pub enum Refused {
+    /// The runbook, or the step, gate or note it names, is not here: `404`.
+    Missing(String),
+    /// The fold would refuse the write: `422`.
+    Invalid(String),
+    /// The log cannot be reached, or the publish failed: `503`.
+    Unsent(String),
+}
+
+impl From<Refused> for String {
+    fn from(refused: Refused) -> String {
+        match refused {
+            Refused::Missing(why) | Refused::Invalid(why) | Refused::Unsent(why) => why,
+        }
+    }
+}
+
+type Done = Result<String, Refused>;
+
+fn invalid(why: impl Into<String>) -> Refused {
+    Refused::Invalid(why.into())
+}
+
+fn unsent(error: impl ToString) -> Refused {
+    Refused::Unsent(error.to_string())
+}
 
 /// Where `priory runbook move` puts a step.
 pub enum Move {
@@ -31,7 +60,8 @@ pub struct Fields {
 
 /// Runbook `batch`, a batch's or a standalone one, as a person on this machine writes it.
 pub struct Runbook<'a> {
-    factory: &'a Factory,
+    log: &'a EventLog,
+    runners: &'a [String],
     db: &'a Connection,
     batch: String,
     by: String,
@@ -41,38 +71,48 @@ const SENT: &str = "every runner applies it as it reads the log";
 
 impl<'a> Runbook<'a> {
     /// The runbook `batch` names: a key such as `batch:2026-11-21-1` or `runbook:invoice-review`,
-    /// a batch id here, or a standalone runbook's slug. A standalone runbook must be open here.
+    /// a batch id here, or a standalone runbook's slug. A standalone runbook must be open here. It
+    /// publishes on `log`, from one of `runners`, the factory's.
     pub fn of(
-        factory: &'a Factory,
+        log: &'a EventLog,
+        runners: &'a [String],
         db: &'a Connection,
         batch: &str,
         by: &str,
-    ) -> Result<Self, String> {
-        let batch = key(db, batch)?;
+    ) -> Result<Self, Refused> {
+        let batch = key(db, batch).map_err(Refused::Missing)?;
         if fold::runbook_key(&batch) {
-            let shown = super::show(db, &batch).map_err(|error| error.to_string())?;
+            let shown = super::show(db, &batch).map_err(unsent)?;
             if shown.is_null() {
-                return Err(format!("there is no runbook {batch} here"));
+                return Err(Refused::Missing(format!(
+                    "there is no runbook {batch} here"
+                )));
             }
             if !shown["runbook"]["closed"].is_null() {
-                return Err(format!(
+                return Err(invalid(format!(
                     "{batch} is closed: `priory runbook new --key {}` reopens it",
                     &batch["runbook:".len()..]
-                ));
+                )));
             }
         }
         Ok(Self {
-            factory,
+            log,
+            runners,
             db,
             batch,
             by: by.to_owned(),
         })
     }
 
-    /// Adds an operational step at `place`: `None` last, `Some(None)` first, or after a step.
-    pub fn add(&self, fields: Fields, place: Option<Option<String>>) -> Result<String, String> {
-        if fields.title.is_none() {
-            return Err("a new step needs a title".to_owned());
+    /// Adds an operational step at `place`: `None` last, `Some(None)` first, or after a step. It
+    /// returns the new step's id, and what the CLI prints.
+    pub fn add(
+        &self,
+        fields: Fields,
+        place: Option<Option<String>>,
+    ) -> Result<(String, String), Refused> {
+        if fields.title.is_none() && fields.pull_request.is_none() {
+            return Err(invalid("a new step needs a title"));
         }
         let steps = self.steps()?;
         // Last after an operational step goes without `after`, so adds that race land in log order.
@@ -89,11 +129,12 @@ impl<'a> Runbook<'a> {
             data["after"] = after;
         }
         let id = minted("s", self.send(RUNBOOK_STEP, data)?);
-        Ok(format!("step {id} added to {}: {SENT}", self.batch))
+        let said = format!("step {id} added to {}: {SENT}", self.batch);
+        Ok((id, said))
     }
 
     /// Changes the fields `fields` sets of operational step `step`, which keeps its place.
-    pub fn edit(&self, step: &str, fields: Fields) -> Result<String, String> {
+    pub fn edit(&self, step: &str, fields: Fields) -> Done {
         let steps = self.steps()?;
         let current = self.operational(&steps, step)?;
         let kept = |field: Option<String>, name: &str| {
@@ -108,7 +149,7 @@ impl<'a> Runbook<'a> {
                 |row| row.get(0),
             )
             .optional()
-            .map_err(|error| error.to_string())?;
+            .map_err(unsent)?;
         let fields = Fields {
             kind: kept(fields.kind, "operation"),
             title: fields.title.or(stored).filter(|title| !title.is_empty()),
@@ -123,14 +164,16 @@ impl<'a> Runbook<'a> {
     }
 
     /// Removes operational step `step`, with its gates.
-    pub fn remove(&self, step: &str) -> Result<String, String> {
+    pub fn remove(&self, step: &str) -> Done {
         self.operational(&self.steps()?, step)?;
         self.send(RUNBOOK_STEP, json!({ "step": step, "remove": true }))?;
         Ok(format!("step {step} of {} removed: {SENT}", self.batch))
     }
 
-    /// Moves step `step`, of either kind, to `to`.
-    pub fn shift(&self, step: &str, to: Move) -> Result<String, String> {
+    /// Moves step `step`, of either kind, to `to`. The message names the one move, which the fold
+    /// places in the order it holds, so a move made at the same time elsewhere keeps its place too.
+    /// It carries the order this machine sees, with the move made, for a release that reads only that.
+    pub fn shift(&self, step: &str, to: Move) -> Done {
         let steps = self.steps()?;
         self.find(&steps, step)?;
         let mut order: Vec<String> = steps
@@ -139,31 +182,38 @@ impl<'a> Runbook<'a> {
             .filter(|other| *other != step)
             .map(str::to_owned)
             .collect();
-        let at = match &to {
-            Move::Top => 0,
+        let (at, mut data) = match &to {
+            Move::Top => (0, json!({ "top": true })),
             Move::Before(other) | Move::After(other) => {
+                if other == step {
+                    return Err(invalid(format!("step {step} cannot move beside itself")));
+                }
                 let at = order
                     .iter()
                     .position(|id| id == other)
                     .ok_or_else(|| self.missing(other))?;
-                at + usize::from(matches!(to, Move::After(_)))
+                let after = matches!(to, Move::After(_));
+                let field = if after { "after" } else { "before" };
+                (at + usize::from(after), json!({ field: other }))
             }
         };
         order.insert(at, step.to_owned());
-        self.send(RUNBOOK_ORDER, json!({ "steps": order }))?;
+        data["step"] = json!(step);
+        data["steps"] = json!(order);
+        self.send(RUNBOOK_ORDER, data)?;
         Ok(format!("step {step} of {} moved: {SENT}", self.batch))
     }
 
     /// Makes step `step` wait on step `after`, at its `moment`: `start` or `merge`.
-    pub fn gate(&self, step: &str, after: &str, moment: &str) -> Result<String, String> {
+    pub fn gate(&self, step: &str, after: &str, moment: &str) -> Done {
         let steps = self.steps()?;
         self.find(&steps, step)?;
         self.find(&steps, after)?;
-        let gates = fold::gates(self.db, &self.batch).map_err(|error| error.to_string())?;
+        let gates = fold::gates(self.db, &self.batch).map_err(unsent)?;
         if fold::loops(&gates, step, after) {
-            return Err(format!(
+            return Err(invalid(format!(
                 "step {after} already waits on step {step}: a gate cannot close a loop"
-            ));
+            )));
         }
         let data = json!({ "step": step, "after": after, "moment": moment });
         self.send(RUNBOOK_GATE, data)?;
@@ -174,13 +224,13 @@ impl<'a> Runbook<'a> {
     }
 
     /// Removes the gate that makes step `step` wait on step `after`.
-    pub fn ungate(&self, step: &str, after: &str) -> Result<String, String> {
-        let gates = fold::gates(self.db, &self.batch).map_err(|error| error.to_string())?;
+    pub fn ungate(&self, step: &str, after: &str) -> Done {
+        let gates = fold::gates(self.db, &self.batch).map_err(unsent)?;
         if !gates.contains(&(step.to_owned(), after.to_owned())) {
-            return Err(format!(
+            return Err(Refused::Missing(format!(
                 "step {step} of {} does not wait on step {after}",
                 self.batch
-            ));
+            )));
         }
         let data = json!({ "step": step, "after": after, "remove": true });
         self.send(RUNBOOK_GATE, data)?;
@@ -191,78 +241,104 @@ impl<'a> Runbook<'a> {
     }
 
     /// Marks operational step `step` done, with the version a deploy shipped.
-    pub fn done(&self, step: &str, version: Option<&str>) -> Result<String, String> {
-        let steps = self.steps()?;
-        if self.operational(&steps, step)?["status"] == "done" {
-            return Err(format!("step {step} of {} is done already", self.batch));
+    pub fn done(&self, step: &str, version: Option<&str>) -> Done {
+        if self.marked(step)? {
+            return Err(invalid(format!(
+                "step {step} of {} is done already",
+                self.batch
+            )));
         }
         self.send(RUNBOOK_DONE, json!({ "step": step, "version": version }))?;
         Ok(format!("step {step} of {} done: {SENT}", self.batch))
     }
 
-    /// Writes a new note.
-    pub fn note(&self, text: &str) -> Result<String, String> {
+    /// Unmarks operational step `step`, which a person marked done by mistake.
+    pub fn undo(&self, step: &str) -> Done {
+        if !self.marked(step)? {
+            return Err(invalid(format!(
+                "step {step} of {} is not marked done",
+                self.batch
+            )));
+        }
+        self.send(RUNBOOK_DONE, json!({ "step": step, "undo": true }))?;
+        Ok(format!(
+            "step {step} of {} is to do again: {SENT}",
+            self.batch
+        ))
+    }
+
+    /// Whether a person marked operational step `step` done.
+    fn marked(&self, step: &str) -> Result<bool, Refused> {
+        Ok(!self.operational(&self.steps()?, step)?["done_at"].is_null())
+    }
+
+    /// Writes a new note, and returns its id and what the CLI prints.
+    pub fn note(&self, text: &str) -> Result<(String, String), Refused> {
         let id = minted("n", self.send(RUNBOOK_NOTE, json!({ "text": text }))?);
-        Ok(format!("note {id} added to {}: {SENT}", self.batch))
+        let said = format!("note {id} added to {}: {SENT}", self.batch);
+        Ok((id, said))
     }
 
     /// Removes note `note`.
-    pub fn unnote(&self, note: &str) -> Result<String, String> {
+    pub fn unnote(&self, note: &str) -> Done {
         let notes = self.show()?["notes"]
             .as_array()
             .cloned()
             .unwrap_or_default();
         if !notes.iter().any(|other| other["id"] == note) {
-            return Err(format!("{} has no note {note}", self.batch));
+            return Err(Refused::Missing(format!(
+                "{} has no note {note}",
+                self.batch
+            )));
         }
         self.send(RUNBOOK_NOTE, json!({ "note": note, "remove": true }))?;
         Ok(format!("note {note} of {} removed: {SENT}", self.batch))
     }
 
     /// Closes this standalone runbook, with why.
-    pub fn close(&self, reason: Option<&str>) -> Result<String, String> {
+    pub fn close(&self, reason: Option<&str>) -> Done {
         if !fold::runbook_key(&self.batch) {
-            return Err(format!(
+            return Err(invalid(format!(
                 "{} is a batch's runbook: it ends with its batch",
                 self.batch
-            ));
+            )));
         }
         self.send(RUNBOOK_CLOSED, json!({ "reason": reason }))?;
         Ok(format!("{} closed: {SENT}", self.batch))
     }
 
-    fn show(&self) -> Result<Value, String> {
-        super::show(self.db, &self.batch).map_err(|error| error.to_string())
+    fn show(&self) -> Result<Value, Refused> {
+        super::show(self.db, &self.batch).map_err(unsent)
     }
 
-    fn steps(&self) -> Result<Vec<Value>, String> {
+    fn steps(&self) -> Result<Vec<Value>, Refused> {
         Ok(self.show()?["steps"]
             .as_array()
             .cloned()
             .unwrap_or_default())
     }
 
-    fn find<'s>(&self, steps: &'s [Value], id: &str) -> Result<&'s Value, String> {
+    fn find<'s>(&self, steps: &'s [Value], id: &str) -> Result<&'s Value, Refused> {
         steps
             .iter()
             .find(|step| step["id"] == id)
             .ok_or_else(|| self.missing(id))
     }
 
-    fn missing(&self, id: &str) -> String {
-        format!(
+    fn missing(&self, id: &str) -> Refused {
+        Refused::Missing(format!(
             "{} has no step {id} here: `priory runbook show {}` lists its steps",
             self.batch, self.batch
-        )
+        ))
     }
 
-    fn operational<'s>(&self, steps: &'s [Value], id: &str) -> Result<&'s Value, String> {
+    fn operational<'s>(&self, steps: &'s [Value], id: &str) -> Result<&'s Value, Refused> {
         let step = self.find(steps, id)?;
         if step["kind"] == "stack" {
-            return Err(format!(
+            return Err(invalid(format!(
                 "step {id} of {} is a stack step: its pull requests say how it stands",
                 self.batch
-            ));
+            )));
         }
         Ok(step)
     }
@@ -281,7 +357,7 @@ impl<'a> Runbook<'a> {
     }
 
     /// Publishes `data` as a message of `kind`, once the fold would apply it, and returns its id.
-    fn send(&self, kind: &str, mut data: Value) -> Result<uuid::Uuid, String> {
+    fn send(&self, kind: &str, mut data: Value) -> Result<uuid::Uuid, Refused> {
         let field = if fold::runbook_key(&self.batch) {
             "runbook"
         } else {
@@ -289,12 +365,13 @@ impl<'a> Runbook<'a> {
         };
         data[field] = json!(self.batch);
         data["by"] = json!(self.by);
-        data["runner"] = json!(publisher(self.db).map_err(|error| error.to_string())?);
+        data["runner"] = json!(publisher(self.db).map_err(unsent)?);
         let message = Message::new(kind, data).subject(self.batch.clone());
-        let known = |runner: &str| self.factory.runners.contains_key(runner);
-        fold::parse(kind, &message.data, message.id, &known)?;
-        crate::link::refuse_while_unreachable(self.db)?;
-        crate::runners::publish(self.factory.log(), &message).map_err(|why| why.said("runbook"))?;
+        let known = |runner: &str| self.runners.iter().any(|known| known == runner);
+        fold::parse(kind, &message.data, message.id, &known).map_err(Refused::Invalid)?;
+        crate::link::refuse_while_unreachable(self.db).map_err(Refused::Unsent)?;
+        crate::runners::publish(self.log, &message)
+            .map_err(|why| Refused::Unsent(why.said("runbook")))?;
         Ok(message.id)
     }
 }
@@ -312,44 +389,43 @@ pub struct Opening<'a> {
 /// the steps `steps` reads, which it calls for a new runbook only. `lines` says whether the person
 /// gave lines, which a known runbook refuses.
 pub fn open(
-    factory: &Factory,
+    (log, runners): (&EventLog, &[String]),
     db: &Connection,
     by: &str,
     Opening { title, slug, issue }: Opening,
     lines: bool,
     steps: impl FnOnce() -> Result<Vec<Value>, String>,
-) -> Result<String, String> {
+) -> Done {
     let key = match slug {
         Some(slug) => format!("runbook:{slug}"),
-        None => free(db, &slugged(title))?,
+        None => free(db, &slugged(title)).map_err(Refused::Unsent)?,
     };
     if !fold::runbook_key(&key) {
-        return Err(format!(
+        return Err(invalid(format!(
             "{key} is no runbook key: a slug of lowercase letters, digits and hyphens that starts \
              with a letter, at most 64 bytes"
-        ));
+        )));
     }
     let runbook = Runbook {
-        factory,
+        log,
+        runners,
         db,
         batch: key.clone(),
         by: by.to_owned(),
     };
     // A key this machine knows retitles or reopens; any other opens a new runbook, which the fold
     // refuses if another open took the key first.
-    let known = !super::show(db, &key)
-        .map_err(|error| error.to_string())?
-        .is_null();
+    let known = !super::show(db, &key).map_err(unsent)?.is_null();
     let mut data = json!({ "title": title, "issue": issue });
     if known {
         if lines {
-            return Err(format!(
+            return Err(invalid(format!(
                 "{key} exists, and a reopen keeps its steps: `priory runbook add` adds one"
-            ));
+            )));
         }
         data["known"] = json!(true);
     } else {
-        let steps = steps()?;
+        let steps = steps().map_err(Refused::Invalid)?;
         if !steps.is_empty() {
             data["steps"] = json!(steps);
         }
