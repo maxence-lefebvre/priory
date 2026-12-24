@@ -20,7 +20,7 @@ Status: partly built. Slices 1 and 2 are built. Slices 3 to 7 are not built.
 - The page's policy, `WEB_HEADERS` in `crates/priory-core/src/serve.rs`, has
   `script-src 'self'; style-src 'self'; img-src 'self' blob:` and no `'unsafe-eval'`.
 - Before slice 1, `dist/app.js` was 808,081 bytes, and `build.mjs` capped it at 790 KiB (808,960
-  bytes), so 879 bytes were left. After slice 1 it is 911,202 bytes, under a cap of 900 KiB.
+  bytes), so 879 bytes were left. After slice 1 it is 911,202 bytes, under a cap of 940 KiB.
 
 ## Where agent text shows
 
@@ -143,7 +143,8 @@ gzip. The old `markdown.js` leaves the bundle with it.
 
 - **The parser and `Md.jsx` go in `app.js`.** Agent text is on the first screen of the Desk, an
   ask and a task. Loading it later would draw raw text and then jump. Slice 1 raises `BUDGET`
-  from 790 KiB to 900 KiB, with a comment, as earlier budget raises did.
+  from 790 KiB to 940 KiB, with a comment, as earlier budget raises did: 110 KiB for the parser
+  and 40 KiB for slices 2 to 6.
 - **Mermaid loads only on a page with a chart**, as `dist/chart.js`: 765.6 KiB, 279.2 KiB gzip.
   The page imports it the first time it shows a `mermaid` fence, and shows the fence as code
   until then.
