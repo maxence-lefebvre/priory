@@ -159,7 +159,7 @@ pub fn no_pane(run: &Attached) -> String {
     )
 }
 
-/// The rows of `query`, each column as text and `-` for null, tab-separated after `header`.
+/// The rows of `query`, each column as visible text and `-` for null, tab-separated after `header`.
 pub fn print(
     db: &Connection,
     header: &str,
@@ -176,7 +176,7 @@ pub fn print(
                 Ok(match row.get_ref(i)? {
                     rusqlite::types::ValueRef::Null => "-".to_owned(),
                     rusqlite::types::ValueRef::Integer(n) => n.to_string(),
-                    value => value.as_str()?.to_owned(),
+                    value => crate::listing::visible(value.as_str()?).into_owned(),
                 })
             })
             .collect::<rusqlite::Result<Vec<_>>>()?;
