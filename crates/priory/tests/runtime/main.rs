@@ -127,6 +127,7 @@ mod revive;
 mod risk;
 mod routing;
 mod row_comments;
+mod runbook_tool;
 mod runbooks;
 mod runners;
 mod say_at_stop;
