@@ -8,12 +8,7 @@ fn a_crash_on_a_full_disk_the_sweep_cannot_free_fails_without_a_restart() {
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
     setup.disk(10);
 
-    assert!(
-        setup
-            .tmux(&["kill-session", "-t", "priory-1"])
-            .status
-            .success()
-    );
+    setup.quit("priory-1");
 
     let tasks = setup.until("tasks", |rows| rows[0][4] == "failed");
     let cause = "disk full (10.0 GB of disk free, keeps 20.0 GB free)";

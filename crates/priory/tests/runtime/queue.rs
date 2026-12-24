@@ -32,12 +32,7 @@ fn a_derived_lane_is_derived_again_when_the_first_run_gives_the_task_a_branch() 
             rows.iter()
                 .any(|row| row[3] == "confirmed" && row[4].starts_with(typed))
         });
-        assert!(
-            setup
-                .tmux(&["kill-session", "-t", "priory-1"])
-                .status
-                .success()
-        );
+        setup.quit("priory-1");
     }
     setup.until("tasks", |rows| rows[0][4] == "failed");
     let desk = setup.priory(&["desk"]);
@@ -74,12 +69,7 @@ fn a_derived_lane_stays_when_the_task_runs_again_after_lanes_toml_changed() {
     setup.crash();
     setup.start();
 
-    assert!(
-        setup
-            .tmux(&["kill-session", "-t", "priory-1"])
-            .status
-            .success()
-    );
+    setup.quit("priory-1");
 
     setup.until("runs", |rows| rows.len() == 2);
     assert_eq!(setup.rows("tasks")[0][6], "FND/desktop");

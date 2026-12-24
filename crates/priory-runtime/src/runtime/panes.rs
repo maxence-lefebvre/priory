@@ -177,6 +177,11 @@ pub struct Tagged {
     pub live: bool,
 }
 
+/// Whether a tmux server answers: `Gone` when none runs, as after a kill or a crash of it.
+pub fn server_answers() -> Found<()> {
+    listing(tmux().args(["list-sessions", "-F", ""])).find(|_| Some(()))
+}
+
 /// Every pane Priory tagged, in one tmux call: none when no tmux server runs, as after a reboot,
 /// or why tmux gave no answer.
 pub fn tagged() -> Result<Vec<Tagged>, String> {

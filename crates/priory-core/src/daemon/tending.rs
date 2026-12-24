@@ -72,9 +72,23 @@ pub(super) fn tend(
             runtime::Found::Unknown(_) => continue,
         };
         if gone {
+            // Asked before the kill, which ends the server along with its last session. A run
+            // that waits for its repair's sweep already exited, and its kill may have ended it.
+            let server = match sweeping.repairing(run.id) {
+                true => runtime::Found::Live(()),
+                false => runtime::server_answers(),
+            };
+            if let runtime::Found::Unknown(_) = server {
+                continue;
+            }
             // A dead pane that remain-on-exit keeps holds the session open.
             runtime::kill(&run.tmux);
             if tools::gone(db, &run.session, trace)? {
+                continue;
+            }
+            // The agent did not quit: its tmux server died under it.
+            if server == runtime::Found::Gone {
+                tools::lost(db, trace, &run.session, &run.tmux)?;
                 continue;
             }
             // A sweep can free the disk the run exited on. It takes several ticks.
@@ -300,7 +314,12 @@ pub(super) fn tend(
                 Some(runtime::Found::Gone) | None => {}
             }
             // Its pane died while it slept: the task resumes its session in a new process.
-            crate::kept::stop(db, trace, admission.task, crate::kept::Stop::Pane, None)?;
+            // remain-on-exit keeps its dead pane, whose session would hold the new run's name.
+            if let Some(tmux) =
+                crate::kept::stop(db, trace, admission.task, crate::kept::Stop::Pane, None)?
+            {
+                runtime::kill(&tmux);
+            }
         }
         if crate::abbots::wakes::repeated(db, trace, &admission)? {
             continue;

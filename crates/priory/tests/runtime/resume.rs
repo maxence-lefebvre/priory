@@ -269,7 +269,7 @@ fn resume_three_failed_launches(mut setup: Setup) -> String {
     setup.typed().remove(0)
 }
 
-const INTERRUPTED: &str = "Priory restarted and found tmux session priory-2 gone, as after a reboot, so this run was interrupted. Check the worktree, then continue.\nEnd this step by calling the result tool of the priory MCP server with one of these outcomes: hopeless, ready, unsure.\n";
+const INTERRUPTED: &str = "Priory found tmux session priory-2 gone, as after a reboot or a killed tmux server, so this run was interrupted. Check the worktree, then continue.\nEnd this step by calling the result tool of the priory MCP server with one of these outcomes: hopeless, ready, unsure.\n";
 
 #[test]
 fn a_daemon_started_after_its_tmux_server_died_resumes_each_lost_run_once() {

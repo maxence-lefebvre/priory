@@ -267,6 +267,16 @@ impl Setup {
         self.command("tmux").args(args).output().unwrap()
     }
 
+    /// Kills the process in the agent's pane of the tmux session `name`, as a crash of the agent does.
+    pub(crate) fn quit(&self, name: &str) {
+        let target = format!("={name}:");
+        let pid = self.tmux(&["display-message", "-p", "-t", &target, "#{pane_pid}"]);
+        let pid = String::from_utf8(pid.stdout).unwrap();
+        assert!(!pid.trim().is_empty(), "no pane in {name}");
+        let killed = harness::command("kill").args(["-9", pid.trim()]).status();
+        assert!(killed.unwrap().success());
+    }
+
     pub(crate) fn start(&mut self) {
         self.start_as(Path::new(env!("CARGO_BIN_EXE_priory")));
     }

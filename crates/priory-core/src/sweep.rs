@@ -401,6 +401,11 @@ impl Sweeping {
         Ok(waits)
     }
 
+    /// Whether `run` exited and waits for a sweep to repair it.
+    pub(crate) fn repairing(&self, run: i64) -> bool {
+        self.repairs.contains_key(&run)
+    }
+
     /// Forgets the repairs of the runs that are not `live`.
     pub(crate) fn forget_repairs(&mut self, live: impl Fn(i64) -> bool) {
         self.repairs.retain(|run, _| live(*run));

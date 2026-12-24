@@ -205,7 +205,7 @@ pub(super) fn reentry(
     Ok(named.or(opened).unwrap_or_else(|| at.to_owned()))
 }
 
-/// Ends the live run of `session`, whose tmux session was gone when the daemon started, as `lost`.
+/// Ends the live run of `session`, whose tmux session was lost with its server, as `lost`.
 /// Its task becomes `ready` with a prompt that says so, unless the task's previous run was lost too
 /// and this one stored no ask or wait: then the task blocks. A result would have settled it instead.
 pub(crate) fn lost(
@@ -243,7 +243,7 @@ pub(crate) fn lost(
         set(&tx, run.task, "blocked", None, Some(&reason))?;
     } else {
         let text = format!(
-            "Priory restarted and found tmux session {tmux} gone, as after a reboot, so this run was interrupted. Check the worktree, then continue."
+            "Priory found tmux session {tmux} gone, as after a reboot or a killed tmux server, so this run was interrupted. Check the worktree, then continue."
         );
         wake(&tx, run.task, &text)?;
         set(&tx, run.task, "ready", None, None)?;

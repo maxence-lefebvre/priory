@@ -4,7 +4,8 @@ Each second, the daemon gives every live run one of these verdicts, in this orde
 
 | Verdict | Detected by | Run ends | Task | Reason |
 | ------- | ----------- | -------- | ---- | ------ |
-| Unexpected exit | tmux answers that the tagged pane is gone, or dead under `remain-on-exit`, and no result, ask or wait ended the turn. A tmux call that times out is no answer: the next tick asks again, and checks no other pane in this one. While the start's pane checks wait for tmux, a gone pane waits for them, and they end the run `lost` | `exited` | `failed`, then repaired: see [Repair](#repair) | `run <id> exited: claude no longer runs in tmux session <name>` |
+| Unexpected exit | tmux answers that the tagged pane is gone or dead while its server still answers, and no result, ask or wait ended the turn. A tmux call that times out is no answer: the next tick asks again, and checks no other pane in this one. While the start's pane checks wait for tmux, a gone pane waits for them, and they end the run `lost` | `exited` | `failed`, then repaired: see [Repair](#repair) | `run <id> exited: claude no longer runs in tmux session <name>` |
+| Lost server | tmux answers that the tagged pane is gone and that no tmux server runs, and no result, ask or wait ended the turn: see [A tmux server that dies](#a-tmux-server-that-dies) | `lost` | `ready`, or `blocked` when lost twice in a row | `run <id> was lost again before it made progress: tmux session <name> is gone` |
 | Trust dialog | the screen of a run with no `SessionStart` shows the harness's trust dialog | `exited` | `blocked` | `claude asked whether to trust <worktree>; Priory never answers it. ...` |
 | Unresumed | a run that resumed a session shows its input box but sent no `SessionStart` in time, in a slice that was not throttled ([sessions.md](sessions.md#when-a-resume-never-starts)) | `unresumed` | `ready`, repaired with a new session | `claude showed no SessionStart within 60s when Priory resumed session <id>` |
 | No `SessionStart` | no `SessionStart` within 60 seconds, 180 with recorded trust or 600 while direnv loads ([sessions.md](sessions.md#trusting-the-worktrees-and-the-clone)) | `exited` | `blocked` | `claude showed no SessionStart within 60s; ...`, then the cause it can see, then `Resume the task to try again` |
@@ -36,6 +37,28 @@ but before its `Stop`, is an unexpected exit.
 Priory never approves a permission prompt. Each run's `PermissionRequest` hook denies every
 request and tells the agent to go on without it, or to call `ask` or `result`. A prompt that shows
 anyway, when that hook failed, sends a `PermissionPrompt` signal and ends the run on the next tick.
+
+## A tmux server that dies
+
+Each run's window keeps `remain-on-exit` on, so an agent that quits leaves a dead pane, and its
+tmux server keeps answering until the daemon kills the session. A pane is gone with no server
+running only when the server itself died: a kernel that killed it for memory, a crash, or a person
+who ran `tmux kill-server`. The agent is not at fault, so every run on that server ends `lost`, as
+after a reboot ([runs.md](runs.md)). Each task becomes `ready` and its next run resumes the same
+session, after the room check admits it.
+
+Two limits keep a server that dies again and again from restarting runs in a loop:
+
+- A run lost right after a lost run of the same task, with no ask or wait of its own, blocks its
+  task with `run <id> was lost again before it made progress`. A person reads it on the desk.
+- Each restart passes the [room check](room.md) first. A server that died for want of memory
+  restarts nothing until the room has memory for the run again.
+
+A server that a person kills on purpose is the same case for the daemon. Each of its tasks resumes
+once, and a second kill before the runs make progress blocks them. To stop a run on purpose, hold
+or cancel its task instead. A person who kills only a run's tmux session, while the server answers,
+ends that run `exited`. A kill of the server's last session ends the server too, so it reads as a
+killed server.
 
 ## Budget
 
