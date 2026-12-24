@@ -16,6 +16,7 @@ fn posting(runner: &str, sha: &str) -> Message {
             }]
         }),
     )
+    .subject(runner)
 }
 
 #[test]

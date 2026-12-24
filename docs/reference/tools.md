@@ -662,7 +662,7 @@ that failed keeps its checks, and so does its revive. The check's
 workflow decides what its end does: the [ship-and-watch example](../../examples/ship-and-watch/)
 ends a pass done and asks a person on a failure.
 
-The tool adds 1,038 bytes, about 260 tokens, to each run's tool list.
+The tool adds 1,885 bytes, about 470 tokens, to each run's tool list.
 
 | Refusal | When |
 | ------- | ---- |
