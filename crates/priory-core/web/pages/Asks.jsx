@@ -12,6 +12,7 @@ import { searchOf, where } from "../frame.js";
 import { emptyDetail } from "../inbox.js";
 import { keyOf } from "../queries.js";
 import { go, history, hrefOf, selecting } from "../router.js";
+import { keepOpen, keysHeld } from "../plandrafts.js";
 import { onSignOut, post, refuse, session } from "../session.js";
 import { store } from "../store.js";
 import { filtered, taskLabel } from "../tasks.js";
@@ -205,7 +206,12 @@ function useAsksBody(list, wide) {
   return { head, rows: total[current] || unloaded ? rows : <p className="empty">{EMPTY_WORDS[current]}</p> };
 }
 
-const useAsksList = () => useAsks(useStore(asked));
+const useAsksList = () => {
+  const result = useAsks(useStore(asked));
+  // A plan comment's draft goes with its ask once the list holds it closed.
+  useEffect(() => keepOpen(result.data?.asks), [result.data]);
+  return result;
+};
 
 const AsksRows = memo(function AsksRows({ list, wide, phone }) {
   useMinute();
@@ -414,8 +420,12 @@ function keepDraft(field) {
 
 const typeDraft = (ask, text) => set({ drafts: new Map(answers.get().drafts).set(ask.id, text) });
 
-/** S snoozes the ask on screen for 1 h, T opens its task, 1 to 9 press its options. Never inside an input. */
+/**
+ * S snoozes the ask on screen for 1 h, T opens its task, 1 to 9 press its options. Never inside an
+ * input, nor while a plan comment's field is away: its keys press nothing.
+ */
 export function asksKey(event) {
+  if (event.key.length === 1 && keysHeld(shownId() ?? null)) return true;
   const ask = onScreen.id !== null && onScreen.id === shownId() ? onScreen.ask : null;
   if (event.key === "s" || event.key === "S") {
     const body = ask && !offline() && !answers.get().pending && snoozeShortcut(ask, Date.now());
