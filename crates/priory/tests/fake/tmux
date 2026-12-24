@@ -6,7 +6,9 @@
 # FAKE_DIR/tmux-fail-enter makes the next `send-keys` of Enter exit 1 without sending it, as tmux
 # refuses one. FAKE_DIR/tmux-hang-enter makes the next one send it and then hang, as one that runs
 # past the command timeout after tmux took it. FAKE_DIR/enters.log gets one line per Enter sent.
+# FAKE_DIR/tmux-calls.log gets one line per call: when it started, in Unix seconds, and its arguments.
 real=$(PATH=${PATH#*:} command -v tmux)
+[ -z "${FAKE_DIR-}" ] || echo "$(date +%s.%N) $*" >> "$FAKE_DIR/tmux-calls.log"
 if [ "$1" = load-buffer ] && [ -e "$FAKE_DIR/tmux-hang" ]; then (trap '' TERM; sleep 60) & sleep 60; fi
 if [ "$1" = list-panes ] && [ -e "$FAKE_DIR/tmux-hang-panes" ]; then (trap '' TERM; sleep 60) & sleep 60; fi
 if [ "$1" = list-clients ] && [ -e "$FAKE_DIR/tmux-fail-clients" ]; then echo "tmux: failed" >&2; exit 1; fi

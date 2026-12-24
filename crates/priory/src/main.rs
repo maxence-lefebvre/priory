@@ -8,6 +8,7 @@ use priory_factory::{explain, factory, plural, readiness, rules};
 use priory_intake::{intake, request};
 use priory_runtime::{eval, mcp, runtime};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -389,18 +390,23 @@ fn take_value(args: &mut Vec<OsString>, flag: &str) -> Result<Option<OsString>, 
 }
 
 /// Runs `run` on the factory in `dir`, once it loads with no problems.
-/// This runner's name and the open waits the intake polls for, read from `PRIORY_DB`; none when the
-/// intake runs without a state file.
-fn watched() -> Result<Option<intake::Local>, String> {
+/// This runner's name and the open waits the intake polls for, with the pull requests of the
+/// runbooks it holds among the runner files `names`, read from `PRIORY_DB`; none when the intake
+/// runs without a state file.
+fn watched(names: &BTreeSet<String>) -> Result<Option<intake::Local>, String> {
     if std::env::var_os("PRIORY_DB").is_none() {
         return Ok(None);
     }
     let db = state::open()?;
     let runner = runners::me(&db).map_err(|error| format!("this runner: {error}"))?;
     let watched = state::watched(&db).map_err(|error| format!("open waits: {error}"))?;
-    let watches = watched
-        .into_iter()
-        .map(|(resource, since, rank)| {
+    let me = runner.as_deref().unwrap_or_default();
+    let held = priory_core::runbook::held::watches(&db, me, names)
+        .map_err(|error| format!("runbook pull requests: {error}"))?;
+    let marked = watched.into_iter().map(|watch| (watch, false));
+    let watches = marked
+        .chain(held.into_iter().map(|watch| (watch, true)))
+        .map(|((resource, since, rank), runbook)| {
             let since = since
                 .parse()
                 .map_err(|error| format!("wait on {resource} since `{since}`: {error}"))?;
@@ -408,6 +414,7 @@ fn watched() -> Result<Option<intake::Local>, String> {
                 resource,
                 since,
                 rank,
+                runbook,
             })
         })
         .collect::<Result<_, String>>()?;

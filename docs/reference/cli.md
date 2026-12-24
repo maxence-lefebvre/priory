@@ -272,12 +272,14 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   changes the fields it names of an operational step, which keeps its place.
 - `priory runbook remove [DIR] RUNBOOK STEP [--by NAME]`: removes an operational step and its gates.
 - `priory runbook move [DIR] RUNBOOK STEP (--top | --before OTHER | --after OTHER) [--by NAME]`: moves
-  a step of either kind.
+  a step of either kind. Each runner places the one move in the order it holds, so a move made at
+  the same time elsewhere keeps its place too.
 - `priory runbook gate [DIR] RUNBOOK STEP --after OTHER [--merge | --remove] [--by NAME]`: makes
   `STEP` wait on `OTHER`, at its start, or at its merge with `--merge`. `--remove` removes the gate.
   A gate that closes a loop is refused.
-- `priory runbook done [DIR] RUNBOOK STEP [--version VERSION] [--by NAME]`: marks an operational step
-  done, with the version a deploy shipped.
+- `priory runbook done [DIR] RUNBOOK STEP [--version VERSION | --undo] [--by NAME]`: marks an
+  operational step done, with the version a deploy shipped. `--undo` unmarks a step marked done by
+  mistake, so it is to do again.
 - `priory runbook note [DIR] RUNBOOK (TEXT | --remove NOTE) [--by NAME]`: writes a note under the
   steps and prints its id, such as `n7c20e4`, or removes one.
 

@@ -1662,6 +1662,7 @@ newest list for 7 days after its `time` ([watches.md](../intake/watches.md)). Su
 | `watches[].resource` | string | `github:<owner/name>#<number>`, `github:<owner/name>@<branch>`, `linear:<issue>` or `slack:<channel>:<thread ts>` |
 | `watches[].since` | string | The time the intake reads it from, RFC 3339 |
 | `watches[].rank` | integer | Which the intake reads first when a source limits its reads: 0 for an open wait or hold, 1 for an active task, 2 for a task that ended, 3 for a pull request a task owned that closed in the last 7 days, whose reviews and comments the intake still reads |
+| `watches[].runbook` | boolean, optional | True for a `pull_request` step of a runbook the runner holds; absent on any other watch. A failed read of a repository that only such watches name stays out of the GitHub source's health, and the intake reads such a pull request by number once when it is not open ([github-polling.md](../intake/github-polling.md#runbook-pull-requests)) |
 
 ```json
 {
@@ -2581,6 +2582,11 @@ applied in part apply in full on the next upgrade, in their place in the log. A 
 schema 223 refuses a `pull_request` step, as a step write or among an `opened`'s steps. A release
 with that schema has a higher fold version, so its first start rebuilds each runbook with a
 message in the inbox.
+A release before schema 224 opens a runbook without recording the runner of its first `opened`,
+which names its holder. A release with that schema has fold version 3, so its first start rebuilds
+each runbook and records it. Fold version 4 reads an order's one-step move and a `done`'s `undo`.
+An older release applies the order's `steps` and marks an undone step done, and the first start of
+a release with fold version 4 rebuilds each runbook the same way.
 
 A stack step is never stored. Its id is its bottom entry's id, such as `e1`, so a gate or an order
 can name it. Every message carries these fields, with exactly one of `batch` and `runbook`:
@@ -2647,12 +2653,13 @@ only shows it.
 
 ### `priory.runbook.done`
 
-A person marks an operational step done. The message's `time` is when.
+A person marks an operational step done, or with `undo` unmarks it. The message's `time` is when.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `step` | string | The operational step's id |
-| `version` | string or null | The version a deploy shipped, at most 64 bytes |
+| `version` | string or null, optional | The version a deploy shipped, at most 64 bytes. An undo takes none |
+| `undo` | boolean, optional | True clears who marked the step done, when and its version, so it is to do again |
 
 ```json
 { "batch": "batch:2026-11-21-1", "step": "s3f9a1c", "version": null, "by": "ana", "runner": null }
@@ -2675,15 +2682,24 @@ and the last 6 hex digits of the message's id, such as `n7c20e4`.
 
 ### `priory.runbook.order`
 
-A person moves a step. The list replaces the runbook's order. A stack step the list leaves out keeps
-its place among the stack steps it names, and an operational step it leaves out goes last.
+A person moves a step. With `step`, each machine places that one step in the order it holds when it
+folds the message, so two people who move different steps at once both keep their move. From
+`steps` it takes only a stack step the order it holds lacks, after the step the publisher saw
+before it. An operational step it lacks was removed, so a move of it or next to it is `refused`.
+Without `step`, the list replaces the runbook's order. A stack step the list leaves out keeps its
+place among the stack steps it names, and an operational step it leaves out goes last. A release
+before fold version 4 reads only `steps`.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `steps` | array of strings | Every step's id in order, at most 500, each once |
+| `steps` | array of strings | Every step's id in order, at most 500, each once, as the publisher saw it with the move made |
+| `step` | string, optional | The one step moved. It needs one of `top`, `before` or `after`. A moved step or anchor that is neither in the order held nor a stack step of `steps` makes it `refused` |
+| `top` | boolean, optional | True moves `step` first |
+| `before` | string, optional | The step that `step` moves before |
+| `after` | string, optional | The step that `step` moves after |
 
 ```json
-{ "batch": "batch:2026-11-21-1", "steps": ["e1", "s3f9a1c", "e2"], "by": "ana", "runner": "desktop" }
+{ "batch": "batch:2026-11-21-1", "steps": ["e1", "s3f9a1c", "e2"], "step": "s3f9a1c", "after": "e1", "by": "ana", "runner": "desktop" }
 ```
 
 ### `priory.runbook.opened`
@@ -2704,7 +2720,7 @@ changes the title. Both ignore `steps`, and on a key that does not exist it is `
 | `steps` | array, optional | At most 500 first steps in order, each with the `kind`, `title`, `environment`, `command` and `pull_request` of a [step](#prioryrunbookstep) add |
 | `runbook` | string | The runbook's key |
 | `by` | string | The person who opened it |
-| `runner` | string or null | The runner that published it; null from a view-only machine or in a factory of one runner |
+| `runner` | string or null | The runner that published it; null from a view-only machine or in a factory of one runner. The first `opened` of a key names the runbook's holder (see [watches.md](../intake/watches.md#what-it-watches)) |
 
 ```json
 {

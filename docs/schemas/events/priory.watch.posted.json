@@ -58,6 +58,13 @@
           "description": "`github:<owner/name>#<number>`, `github:<owner/name>@<branch>`, `linear:<issue>` or\n`slack:<channel>:<thread ts>`.",
           "type": "string"
         },
+        "runbook": {
+          "description": "True for a pull request step of a runbook the runner holds. A failed read of a repository\nthat only such watches name stays out of the GitHub source's health, and the intake reads\nsuch a pull request by number once when it is not open. Absent on any other watch.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "since": {
           "description": "The time the intake reads it from, RFC 3339.",
           "type": "string"

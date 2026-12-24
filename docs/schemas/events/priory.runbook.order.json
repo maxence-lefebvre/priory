@@ -23,10 +23,24 @@
     },
     "RunbookOrder": {
       "additionalProperties": false,
-      "description": "A person reorders the steps of a runbook. The list replaces the runbook's order.",
+      "description": "A person moves a step of a runbook: the one `step`, or without it a list that replaces the order.",
       "properties": {
+        "after": {
+          "description": "The step that `step` moves after.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "batch": {
           "description": "The batch's key, such as `batch:2026-11-21-1`. Absent with `runbook`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "before": {
+          "description": "The step that `step` moves before.",
           "type": [
             "string",
             "null"
@@ -50,12 +64,26 @@
             "null"
           ]
         },
+        "step": {
+          "description": "The one step a person moved. Each machine places it in the order it holds, at `top`, `before`\nor `after`, so two moves made at once both keep their place.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "steps": {
-          "description": "Every step's id in order, at most 500.",
+          "description": "Every step's id in order, at most 500, as the publisher saw it with the move made. Without\n`step`, the list replaces the runbook's order.",
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "top": {
+          "description": "True moves `step` first.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [
@@ -66,7 +94,7 @@
       "type": "object"
     }
   },
-  "description": "A person reorders the steps of a runbook. The list replaces the runbook's order.",
+  "description": "A person moves a step of a runbook: the one `step`, or without it a list that replaces the order.",
   "properties": {
     "data": {
       "$ref": "#/definitions/RunbookOrder"

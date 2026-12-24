@@ -7,8 +7,9 @@ ties every runbook to a batch, so that list has no home. This note designs a sta
 request steps that no task owns, and editing in the web view. It reuses the `priory.runbook.*`
 messages, the Runbooks page and the cockpit note's slices wherever they fit.
 
-Status: partly built. Slices 1 and 2 are built: the `runbook:` key, the `opened` and `closed`
-messages, `priory runbook new` with a pasted list, `close`, and `pull_request` steps ([events.md](../reference/events.md#runbooks),
+Status: partly built. Slices 1 to 3 are built: the `runbook:` key, the `opened` and `closed`
+messages, `priory runbook new` with a pasted list, `close`, `pull_request` steps and the holder's
+watch list ([watches.md](../intake/watches.md#what-it-watches), [events.md](../reference/events.md#runbooks),
 [serve.md](../reference/serve.md#runbooks), [cli.md](../reference/cli.md#asking-for-work)). The
 mockups are on the author's machine: the page empty, with one runbook of 19 pull requests, with a
 blocked step, and with the editor open, each at 390 and 1280 px in Graphite light and dark. A
@@ -82,8 +83,9 @@ the CLI, and the task's person from an agent. The header shows "Opened by ana". 
 write to the view may edit a runbook, as with a batch's runbook today. Only Close records who ended
 it.
 
-The **holder** is the runner in the opening message's `runner`. From a view-only machine, or in a
-factory of one runner, it is the first runner by name in `runners/`. The holder posts the runbook's
+The **holder** is the runner in the `runner` of the message that first opened the key; a reopen
+keeps it. From a view-only machine, it is the first runner by name in `runners/`. A factory with no
+runner files has one runner, which holds every runbook. The holder posts the runbook's
 pull requests on its watch list and sends the push for a ready step (cockpit slice 4), so no push is
 sent twice. A holder whose file leaves `runners/` hands the runbook to the next by name.
 
@@ -115,7 +117,8 @@ column, which a later migration may rename.
 | `priory.runbook.closed` | New. `runbook`, and `reason`, optional text |
 | `priory.runbook.step` | Gains the kind `pull_request` and the field `pull_request`, such as `github:acme/shop#301`. Its `title` becomes optional: without one, the page shows the pull request's title |
 | `priory.runbook.done` | Gains `undo`, a boolean: true clears who and when, so a step ticked by mistake can be unticked |
-| `priory.runbook.gate`, `.note`, `.order` | No change beyond the key |
+| `priory.runbook.order` | Gains `step` and one of `top`, `before` or `after`: the one step a person moved, which each machine places in the order it holds. `steps` stays, as the publisher saw it with the move made |
+| `priory.runbook.gate`, `.note` | No change beyond the key |
 
 A message that names a closed runbook, other than `opened`, is `refused`. An `opened` with the key
 of a batch is `refused`.
@@ -162,6 +165,14 @@ A merge reaches the step through the closed event on the `issues/events` stream.
 on a closed pull request are read for 7 days when a task owned it. A runbook's pull requests join
 that set, so a late check after a merge still shows.
 
+A first poll reads only the newest page of events, so a pull request that closed before its
+repository joined the list would stay "not seen yet". The intake reads each runbook pull request
+that is not open by number, once while it runs: 2 REST requests for a closed one, 1 for a number
+GitHub does not know (see [github-polling.md](../intake/github-polling.md#runbook-pull-requests)).
+A repository that only runbook steps name, such as a mistyped one, fails on those steps as
+"repository read failing", and raises no alarm. A repository a trigger or task names keeps its
+alarm.
+
 ## Editing in the view
 
 ### The endpoints
@@ -186,7 +197,11 @@ would refuse, such as a gate that closes a loop, `422`.
 | `POST /api/runbooks/{key}/close` | `priory runbook close` | optionally `reason` |
 
 A move sends one place, not the whole order, so two people who move different steps at once both
-keep their move. The server turns it into the `priory.runbook.order` message, as the CLI does.
+keep their move. The server and the CLI publish it as a `priory.runbook.order` that names the one
+step and its place, and each machine places it in the order it holds when it folds the message. An
+order that carried only the whole list, as before slice 4, made the second of two moves undo the
+first. The message still carries `steps`, the order the publisher saw with the move made, for a
+release that reads only that, and for a step, such as a stack step, that the order held here lacks.
 
 ### Each action on a phone and with the keys
 
@@ -310,10 +325,24 @@ standalone runbook comes first, then editing.
    run again. The fold version is 2, so the first start after an upgrade from a release before
    schema 223 rebuilds each runbook from its messages, with the `pull_request` steps that release
    refused, and the pull request an edit there left in place.
-3. Not built. The holder, its watch list entries for open runbooks' pull requests, and their 7 days
-   of re-reads after a merge.
-4. Not built. The write endpoints of [the table above](#the-endpoints), each with its test, and
-   `done`'s `undo`.
+3. Built. The holder, its watch list entries for open runbooks' pull requests, and their 7 days
+   of re-reads after a merge. The runner of the first `opened` sits in a side table,
+   `runbook_holders`, at schema 224, and the fold version is 3, so the first start after an upgrade
+   rebuilds each runbook and gives it its holder. Each machine works the holder out from that
+   runner and the runner files, so a hand-off needs no message. An open pull request is watched at
+   rank 1; one merged or closed under 7 days ago at rank 3, which keeps its reviews, comments and
+   merge-commit checks read; a closed runbook watches none. Only a standalone runbook has a holder:
+   a `pull_request` step in a batch's runbook is not watched yet. Under two runner files, the
+   machine goes by its hostname, so it holds every runbook. Each watch of a step is marked
+   `runbook`: a repository that only such watches name keeps its fetch error on its steps, out of
+   the source's health, and a pull request that is not open is read by number once. A pull request
+   key may not name `.` or `..` as its owner or repository.
+4. Built. The write endpoints of [the table above](#the-endpoints), each with its test, and
+   `done`'s `undo`, in `serve/runbooks.rs`. They share `runbook/write.rs` with the CLI, whose
+   refusals now say which answer they get: `404`, `422`, or `503` for a log that cannot be reached.
+   A move names its one step, as [the endpoints](#the-endpoints) say. The fold version is 4, after
+   the holder's 3, so the first start after an upgrade rebuilds each runbook, with the moves and
+   undos an older release folded as a whole order and as a done.
 5. Not built. The page's editor: New runbook and the empty page's form, Add step, the row's menu,
    the step panel and the phone's sheet, Done, notes, gates and Close.
 6. Not built. The keys and the key hint bar, as cockpit slice 8 says, with `Shift+J` and `Shift+K`.

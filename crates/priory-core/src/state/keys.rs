@@ -365,7 +365,7 @@ pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {
         .collect()
 }
 
-/// The merged pull requests of a task, the pull request's repository, number, head and base branch,
+/// The merged pull requests of a task or an open runbook, the pull request's repository, number, head and base branch,
 /// merge commit and merge time, merged since `since` and with no check run event at the merge
 /// commit that saw every check complete: the commits the intake still reads check runs at.
 pub fn merges(db: &Connection, since: &str) -> rusqlite::Result<Vec<priory_intake::intake::Merge>> {
@@ -379,7 +379,11 @@ pub fn merges(db: &Connection, since: &str) -> rusqlite::Result<Vec<priory_intak
          AND (EXISTS (SELECT 1 FROM pull_requests WHERE resource = 'github:'
                || json_extract(closed.data, '$.repo') || '#' || json_extract(closed.data, '$.pull_request'))
            OR EXISTS (SELECT 1 FROM owns WHERE resource = 'github:'
-               || json_extract(closed.data, '$.repo') || '@' || json_extract(closed.data, '$.head_branch')))
+               || json_extract(closed.data, '$.repo') || '@' || json_extract(closed.data, '$.head_branch'))
+           OR EXISTS (SELECT 1 FROM runbook_pull_requests AS pull
+             JOIN runbooks ON runbooks.key = pull.batch AND runbooks.closed IS NULL
+             WHERE pull.pull_request = 'github:'
+               || json_extract(closed.data, '$.repo') || '#' || json_extract(closed.data, '$.pull_request')))
          AND NOT EXISTS (SELECT 1 FROM inbox WHERE type = ?3
            AND json_extract(data, '$.repo') = json_extract(closed.data, '$.repo')
            AND json_extract(data, '$.head_sha') = json_extract(closed.data, '$.merge_commit')

@@ -1,5 +1,5 @@
 use super::branch_checks::{branch_checks, red_bases};
-use super::gh::{Login, pages};
+use super::gh::{Login, gh, pages};
 use super::mergeable::Merging;
 use super::pulls::{
     comment, issue_comments, merge_checks, open_pulls, pull_requests, reviews_and_checks,
@@ -22,6 +22,8 @@ struct Label {
 #[derive(Deserialize)]
 struct Issue {
     id: u64,
+    #[serde(default)]
+    state: String,
     number: u64,
     title: String,
     body: Option<String>,
@@ -43,16 +45,20 @@ struct IssueEvent {
 
 /// One poll of `repo`'s streams. Pull request events need a GraphQL query for their branches.
 /// `owned_closed` names the pull requests a task owned that closed lately, read with the others.
+/// `unseen` names runbook pull requests to read by number once, since one that closed before its
+/// repository was watched has no close in the newest page of events.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn fetch_repo(
     repo: &str,
     cursors: &Cursors,
     merges: &[Merge],
     owned_closed: &BTreeSet<u64>,
+    unseen: &BTreeSet<u64>,
     unchecked: &mut HashSet<String>,
     merging: &Merging,
 ) -> Result<Vec<Polled>, String> {
     let cursor = |kind| cursors.get(&(repo.to_string(), kind)).copied();
-    let (events, events_top): (Vec<IssueEvent>, _) = pages(
+    let (mut events, events_top): (Vec<IssueEvent>, _) = pages(
         &format!("repos/{repo}/issues/events?"),
         cursor(LABELED),
         |event: &IssueEvent| event.id,
@@ -62,6 +68,18 @@ pub(super) fn fetch_repo(
         cursor(OPENED),
         |issue: &Issue| issue.number,
     )?;
+    let open = open_pulls(repo)?;
+    let shut: BTreeSet<u64> = unseen
+        .iter()
+        .copied()
+        .filter(|number| !open.iter().any(|pull| pull.number == *number))
+        .collect();
+    // A close the page holds publishes as news, so a trigger on it still starts its workflow.
+    let paged: BTreeSet<u64> = events.iter().map(|event| event.id).collect();
+    let mut late_closes = closes(repo, &shut)?;
+    late_closes.retain(|close| !paged.contains(&close.id));
+    let late_ids: BTreeSet<u64> = late_closes.iter().map(|event| event.id).collect();
+    events.extend(late_closes);
     let numbers: BTreeSet<u64> = events
         .iter()
         .map(|event| &event.issue)
@@ -127,6 +145,8 @@ pub(super) fn fetch_repo(
                 &event.created_at,
             );
             observed.name = format!("github:{repo}:issues/events:{}", event.id);
+            // An old close read by number is history: it requests no task.
+            observed.baseline |= late_ids.contains(&event.id);
             if kind == PR_CLOSED {
                 // The pull request's state is today's: only its last close can be the merge.
                 let last = last_close.get(&event.issue.number) == Some(&event.id);
@@ -164,7 +184,6 @@ pub(super) fn fetch_repo(
             observed
         })
         .collect();
-    let open = open_pulls(repo)?;
     let threads = thread_comments(repo)?;
     let comments = issue_comments(repo)?;
     let since = super::now()? - SignedDuration::from_hours(24 * i64::from(CLOSED_FEEDBACK_DAYS));
@@ -288,6 +307,45 @@ pub(super) fn fetch_repo(
             top: issues_top,
         },
     ])
+}
+
+#[derive(Deserialize)]
+struct Close {
+    id: u64,
+    event: String,
+    created_at: String,
+    actor: Option<Login>,
+}
+
+/// The newest close of each pull request of `repo` that `numbers` names and that is closed: its
+/// issue, then its first 100 events, 2 REST requests. A number GitHub does not know, or one of an
+/// issue, costs 1 and is skipped.
+fn closes(repo: &str, numbers: &BTreeSet<u64>) -> Result<Vec<IssueEvent>, String> {
+    let mut closes = Vec::new();
+    for number in numbers {
+        let issue: Issue = match gh(&format!("repos/{repo}/issues/{number}"), &[]) {
+            Err(error) if error.contains("(HTTP 404)") || error.contains("(HTTP 410)") => continue,
+            answer => answer?,
+        };
+        if issue.pull_request.is_none() || issue.state != "closed" {
+            continue;
+        }
+        let events: Vec<Close> = gh(
+            &format!("repos/{repo}/issues/{number}/events?per_page=100"),
+            &[],
+        )?;
+        if let Some(close) = events.into_iter().rfind(|event| event.event == "closed") {
+            closes.push(IssueEvent {
+                id: close.id,
+                event: close.event,
+                created_at: close.created_at,
+                actor: close.actor,
+                label: None,
+                issue,
+            });
+        }
+    }
+    Ok(closes)
 }
 
 /// Whether a comment from the REST API on `repo` could reach a task once its pull request closed:

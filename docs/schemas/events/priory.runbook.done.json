@@ -23,7 +23,7 @@
     },
     "RunbookDone": {
       "additionalProperties": false,
-      "description": "A person marks an operational step of a runbook done. The message's `time` is when.",
+      "description": "A person marks an operational step of a runbook done, or with `undo` unmarks it. The message's\n`time` is when.",
       "properties": {
         "batch": {
           "description": "The batch's key, such as `batch:2026-11-21-1`. Absent with `runbook`.",
@@ -54,8 +54,15 @@
           "description": "The operational step's id.",
           "type": "string"
         },
+        "undo": {
+          "description": "True unmarks the step: it clears who marked it done, when, and its version.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "version": {
-          "description": "The version a deploy shipped, at most 64 bytes.",
+          "description": "The version a deploy shipped, at most 64 bytes. Absent from an undo.",
           "type": [
             "string",
             "null"
@@ -64,14 +71,13 @@
       },
       "required": [
         "step",
-        "version",
         "by",
         "runner"
       ],
       "type": "object"
     }
   },
-  "description": "A person marks an operational step of a runbook done. The message's `time` is when.",
+  "description": "A person marks an operational step of a runbook done, or with `undo` unmarks it. The message's\n`time` is when.",
   "properties": {
     "data": {
       "$ref": "#/definitions/RunbookDone"

@@ -416,6 +416,9 @@ pub struct Watch {
     /// for an active task, 2 for a task that ended, 3 for a pull request a task owned that closed in
     /// the last 7 days, whose reviews and comments the intake still reads.
     pub rank: u8,
+    /// Whether a pull request step of a runbook names it: a failed read of a repository that only
+    /// such watches name stays out of the source's health.
+    pub runbook: bool,
 }
 
 /// A task's pull request merged recently: the intake reads the check runs at its merge commit on the
@@ -476,8 +479,9 @@ pub struct Local {
     pub watches: Vec<Watch>,
 }
 
-/// Reads this machine's state file, or `None` when the intake runs without one.
-pub type Watched = fn() -> Result<Option<Local>, String>;
+/// Reads this machine's state file, given the factory's runner names, or `None` when the intake
+/// runs without one.
+pub type Watched = fn(&BTreeSet<String>) -> Result<Option<Local>, String>;
 
 /// How many tasks with a key have ended: done, failed or dropped.
 pub type Ended = fn(&str) -> Result<u64, String>;
@@ -616,6 +620,8 @@ pub fn run(
     let mut published = HashSet::new();
     // Merge commits that have no check runs past the grace period, so they are not read again.
     let mut unchecked = HashSet::new();
+    // Runbook pull requests read by number, so each is asked for once while the intake runs.
+    let mut asked = HashSet::new();
     let mut known = pulls::Known::default();
     let mut merging = mergeable::Merging::read(bus)?;
     // Each schedule's last slot published or skipped, so each slot is decided once.
@@ -670,6 +676,7 @@ pub fn run(
             &merges,
             &watching,
             &mut unchecked,
+            &mut asked,
             &merging,
         );
         let mut fetched: Repos = polled
@@ -679,7 +686,10 @@ pub fn run(
         let mut errors = Vec::new();
         for (repo, error) in repo_errors {
             fetched.insert(repo.to_owned(), Some(error.clone()));
-            errors.push(error);
+            // A mistyped repository in a runbook shows on its step, not as the source's alarm.
+            if repos.contains(repo) || !runbook_only(&watching, repo) {
+                errors.push(error);
+            }
         }
         // A publish error ends the intake: its restart recovers the source it left behind.
         let hooked = factory.github_webhook().is_some().then_some(&repos);
@@ -829,7 +839,7 @@ fn watch_list(
         .read(bus, runners)
         .map_err(|error| format!("read the runners' watches: {error}"))?;
     let now = now()?;
-    Ok(match watched()? {
+    Ok(match watched(runners)? {
         None => postings.watches(runners, None, now),
         Some(local) if runners.len() < 2 => local.watches,
         Some(local) => {
@@ -837,6 +847,14 @@ fn watch_list(
             local.watches.into_iter().chain(others).collect()
         }
     })
+}
+
+/// Whether every watch that names `repo` is a runbook's pull request step.
+fn runbook_only(watching: &[Watch], repo: &str) -> bool {
+    watching
+        .iter()
+        .filter(|watch| pull_request_repo(watch) == Some(repo))
+        .all(|watch| watch.runbook)
 }
 
 /// The repository of a pull request wait, `owner/name` from `github:owner/name#42`.
@@ -946,18 +964,39 @@ fn fetch<'a>(
     merges: &[Merge],
     watches: &[Watch],
     unchecked: &mut HashSet<String>,
+    asked: &mut HashSet<String>,
     merging: &mergeable::Merging,
 ) -> (Vec<Polled>, Vec<(&'a str, String)>) {
     let mut polled = Vec::new();
     let mut failed = Vec::new();
     for repo in repos {
         let closed = closed_pulls(watches, repo);
-        match issues::fetch_repo(repo, cursors, merges, &closed, unchecked, merging) {
-            Ok(found) => polled.extend(found),
+        let unseen = unseen_pulls(watches, repo, asked);
+        match issues::fetch_repo(repo, cursors, merges, &closed, &unseen, unchecked, merging) {
+            Ok(found) => {
+                polled.extend(found);
+                asked.extend(
+                    unseen
+                        .iter()
+                        .map(|number| format!("github:{repo}#{number}")),
+                );
+            }
             Err(error) => failed.push((*repo, error)),
         }
     }
     (polled, failed)
+}
+
+/// The open runbook pull requests of `repo` that this intake has not `asked` for by number yet.
+fn unseen_pulls(watches: &[Watch], repo: &str, asked: &HashSet<String>) -> BTreeSet<u64> {
+    watches
+        .iter()
+        .filter(|watch| watch.runbook && watch.rank == 1 && !asked.contains(&watch.resource))
+        .filter_map(|watch| {
+            let pull = watch.resource.strip_prefix("github:")?.strip_prefix(repo)?;
+            pull.strip_prefix('#')?.parse().ok()
+        })
+        .collect()
 }
 
 /// The pull requests of `repo` whose task is active or done for under 8 days: the watches of
@@ -1442,6 +1481,7 @@ pub fn try_trigger(factory: &Factory, name: &str) -> Result<Tried, String> {
         &cursors,
         &[],
         &BTreeSet::new(),
+        &BTreeSet::new(),
         &mut HashSet::new(),
         &mergeable::Merging::default(),
     )?;
@@ -1766,6 +1806,28 @@ pub(crate) fn id(name: &str) -> Uuid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_runbook_pull_request_is_read_by_number_once_while_its_runbook_has_it_open() {
+        let watch = |resource: &str, rank, runbook| Watch {
+            resource: resource.to_owned(),
+            since: Timestamp::UNIX_EPOCH,
+            rank,
+            runbook,
+        };
+        let watches = [
+            watch("github:o/n#1", 1, true),
+            watch("github:o/n#2", 3, true),
+            watch("github:o/n#3", 1, false),
+            watch("github:o/nx#4", 1, true),
+        ];
+        let mut asked = HashSet::new();
+
+        assert_eq!(unseen_pulls(&watches, "o/n", &asked), BTreeSet::from([1]));
+        asked.insert("github:o/n#1".to_owned());
+        assert_eq!(unseen_pulls(&watches, "o/n", &asked), BTreeSet::new());
+        assert!(runbook_only(&watches[..2], "o/n") && !runbook_only(&watches, "o/n"));
+    }
 
     #[test]
     fn a_published_comment_is_judged_with_no_permission_lookup() {

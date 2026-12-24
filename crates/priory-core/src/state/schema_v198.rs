@@ -444,3 +444,14 @@ pub(super) const SCHEMA_223: &str = "CREATE TABLE IF NOT EXISTS runbook_pull_req
 );
 PRAGMA user_version = 223;
 ";
+
+// The runner of the message that first opened each standalone runbook, null from a view-only
+// machine. The holder comes from it and the runner files: a side table, so the upgrade tests can
+// run it again. A release before it opens a runbook with no row, and the first start after it
+// rebuilds every runbook.
+pub(super) const SCHEMA_224: &str = "CREATE TABLE IF NOT EXISTS runbook_holders (
+  key    TEXT PRIMARY KEY,
+  runner TEXT
+);
+PRAGMA user_version = 224;
+";

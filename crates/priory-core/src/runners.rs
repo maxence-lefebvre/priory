@@ -3929,7 +3929,14 @@ mod tests {
             )
             .unwrap();
         let mut posted = crate::watches::Posted::default();
-        crate::watches::post(&mut pair.dbs[1], "b", Timestamp::now(), &mut posted).unwrap();
+        crate::watches::post(
+            &mut pair.dbs[1],
+            "b",
+            &std::collections::BTreeSet::new(),
+            Timestamp::now(),
+            &mut posted,
+        )
+        .unwrap();
         let published = Published::default();
         flush(&pair.dbs[1], &published).unwrap();
         for message in published.0.into_inner() {

@@ -67,16 +67,23 @@ pub(super) enum Write {
         after: String,
         moment: Option<String>,
     },
+    /// `undo` clears who marked it done, when, and its version.
     Done {
         step: String,
         version: Option<String>,
+        undo: bool,
     },
     /// A new note, whose id comes from the message's id, or `text` none to remove one.
     Note {
         id: String,
         text: Option<String>,
     },
-    Order(Vec<String>),
+    /// The whole order, as the publisher saw it, and the one step it moves, if any. A move is placed
+    /// in the order this machine holds when it folds, so two moves made at once both keep theirs.
+    Order {
+        steps: Vec<String>,
+        moved: Option<(String, Spot)>,
+    },
     /// Opens a new standalone runbook with its first steps, or, when `known`, retitles an open one
     /// or reopens a closed one with the steps it had.
     Open {
@@ -84,6 +91,8 @@ pub(super) enum Write {
         title: String,
         issue: Option<String>,
         task: Option<String>,
+        /// The runner the message came from, none from a view-only machine.
+        runner: Option<String>,
         steps: Vec<(String, Step)>,
     },
     Close {
@@ -102,7 +111,8 @@ pub(super) struct Step {
     pub pull_request: Option<String>,
 }
 
-/// Whether `resource` names a pull request: `github:`, `owner/name`, `#` and its number.
+/// Whether `resource` names a pull request: `github:`, `owner/name`, `#` and its number. Neither
+/// part may be `.` or `..`, which would leave `repos/` in the intake's GitHub paths.
 pub fn pull_request_key(resource: &str) -> bool {
     let Some((repo, number)) = resource
         .strip_prefix("github:")
@@ -112,6 +122,8 @@ pub fn pull_request_key(resource: &str) -> bool {
     };
     let name = |part: &str| {
         !part.is_empty()
+            && part != "."
+            && part != ".."
             && part.len() <= 100
             && part
                 .bytes()
@@ -130,6 +142,14 @@ pub fn pull_request_key(resource: &str) -> bool {
 pub(super) enum Place {
     Last,
     Top,
+    After(String),
+}
+
+/// Where an order message moves its one step.
+#[derive(Debug, PartialEq)]
+pub(super) enum Spot {
+    Top,
+    Before(String),
     After(String),
 }
 
@@ -262,10 +282,22 @@ pub(super) fn parse(
                 moment,
             }
         }
-        RUNBOOK_DONE => Write::Done {
-            step: id("step")?,
-            version: text("version", 64)?,
-        },
+        RUNBOOK_DONE => {
+            let undo = match data["undo"] {
+                Value::Bool(undo) => undo,
+                Value::Null => false,
+                _ => return Err("undo must be a boolean".to_owned()),
+            };
+            let version = text("version", 64)?;
+            if undo && version.is_some() {
+                return Err("an undo takes no version".to_owned());
+            }
+            Write::Done {
+                step: id("step")?,
+                version,
+                undo,
+            }
+        }
         RUNBOOK_NOTE => match (named("note"), remove) {
             (false, false) => Write::Note {
                 id: minted("n", message),
@@ -290,7 +322,19 @@ pub(super) fn parse(
                     "steps must be at most {LONGEST_ORDER} different step ids"
                 ));
             }
-            Write::Order(ids)
+            let spot = match (&data["top"], named("before"), named("after")) {
+                (Value::Null, false, false) => None,
+                (Value::Bool(true), false, false) => Some(Spot::Top),
+                (Value::Null, true, false) => Some(Spot::Before(id("before")?)),
+                (Value::Null, false, true) => Some(Spot::After(id("after")?)),
+                _ => return Err("a move takes one of top, before or after".to_owned()),
+            };
+            let moved = match (named("step"), spot) {
+                (false, None) => None,
+                (true, Some(spot)) => Some((id("step")?, spot)),
+                _ => return Err("a move names its step and one place".to_owned()),
+            };
+            Write::Order { steps: ids, moved }
         }
         RUNBOOK_OPENED => {
             let steps = match &data["steps"] {
@@ -308,6 +352,7 @@ pub(super) fn parse(
                 title: text("title", 200)?.ok_or("a runbook needs a title")?,
                 issue: text("issue", 200)?,
                 task: text("task", 200)?,
+                runner: data["runner"].as_str().map(str::to_owned),
                 steps: steps
                     .iter()
                     .enumerate()
@@ -406,11 +451,13 @@ fn fold(
 /// of one, that an older build refused, ignored or left out raises it, and the first start after
 /// the upgrade rebuilds each runbook with a message in the inbox.
 ///
-/// 1: standalone runbooks. 2: `pull_request` steps.
-const FOLD: i64 = 2;
+/// 1: standalone runbooks. 2: `pull_request` steps. 3: the holder's runner. 4: an order's one-step
+/// move, and `done`'s `undo`.
+const FOLD: i64 = 4;
 /// Each table that holds a runbook's rows, with the column that holds the runbook's key.
-const ROWS: [(&str, &str); 6] = [
+const ROWS: [(&str, &str); 7] = [
     ("runbooks", "key"),
+    ("runbook_holders", "key"),
     ("runbook_pull_requests", "batch"),
     ("runbook_steps", "batch"),
     ("runbook_gates", "batch"),
@@ -603,11 +650,20 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
                 params![batch, step, after, moment, said.by],
             )?;
         }
-        Write::Done { step, version } => {
+        Write::Done {
+            step,
+            version,
+            undo,
+        } => {
+            let (by, at) = if *undo {
+                (None, None)
+            } else {
+                (Some(&said.by), Some(time))
+            };
             let done = tx.execute(
                 "UPDATE runbook_steps SET done_by = ?3, done_at = ?4, version = ?5
                  WHERE batch = ?1 AND id = ?2",
-                params![batch, step, said.by, time, version],
+                params![batch, step, by, at, version],
             )?;
             return Ok(done == 1);
         }
@@ -629,12 +685,46 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
             )?;
             return Ok(added == 1);
         }
-        Write::Order(steps) => set_order(tx, batch, steps)?,
+        Write::Order { steps, moved: None } => set_order(tx, batch, steps)?,
+        Write::Order {
+            steps,
+            moved: Some((step, spot)),
+        } => {
+            // The order held here, with each stack step it lacks that the publisher saw, after the
+            // step the publisher saw before it. An operational step it lacks was removed.
+            let mut order = order(tx, batch)?;
+            for (at, id) in steps.iter().enumerate() {
+                if operational_id(id) || order.contains(id) {
+                    continue;
+                }
+                let before = steps[..at]
+                    .iter()
+                    .rev()
+                    .find_map(|seen| order.iter().position(|id| id == seen));
+                order.insert(before.map_or(0, |at| at + 1), id.clone());
+            }
+            if !order.contains(step) {
+                return Ok(false);
+            }
+            order.retain(|other| other != step);
+            let at = match spot {
+                Spot::Top => 0,
+                Spot::Before(other) | Spot::After(other) => {
+                    let Some(at) = order.iter().position(|id| id == other) else {
+                        return Ok(false);
+                    };
+                    at + usize::from(matches!(spot, Spot::After(_)))
+                }
+            };
+            order.insert(at, step.clone());
+            set_order(tx, batch, &order)?;
+        }
         Write::Open {
             known,
             title,
             issue,
             task,
+            runner,
             steps,
         } => {
             let reopened = tx.execute(
@@ -649,6 +739,11 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
                 "INSERT INTO runbooks (key, title, issue, task, by, opened)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![batch, title, issue, task, said.by, time],
+            )?;
+            tx.execute(
+                "INSERT INTO runbook_holders (key, runner) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET runner = excluded.runner",
+                params![batch, runner],
             )?;
             for (id, step) in steps {
                 tx.execute(
@@ -814,7 +909,7 @@ mod tests {
             prop_oneof![
                 proptest::collection::vec(inner.clone(), 0..4).prop_map(Value::from),
                 proptest::collection::btree_map(
-                    "(batch|runbook|by|runner|step|after|kind|title|environment|command|moment|remove|version|note|text|steps|issue|task|reason)",
+                    "(batch|runbook|by|runner|step|after|kind|title|environment|command|moment|remove|version|note|text|steps|issue|task|reason|top|before|undo)",
                     inner,
                     0..8
                 )
@@ -910,6 +1005,9 @@ mod tests {
             json!("acme/shop#301"),
             json!("github:acme#3"),
             json!("github:a/b#03"),
+            json!("github:../..#9"),
+            json!("github:./b#9"),
+            json!("github:a/..#9"),
         ] {
             assert!(
                 step(json!({ "kind": "pull_request", "title": "Review", "pull_request": pull }))

@@ -6,6 +6,7 @@ use jiff::Timestamp;
 use priory_intake::intake::WATCH_POSTED;
 use rusqlite::Connection;
 use serde_json::json;
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 /// How long a changed list waits after the last posting, so a busy runner posts a few times a
@@ -14,18 +15,21 @@ const SETTLE: Duration = Duration::from_secs(30);
 /// How often an unchanged list is posted again: an intake forgets a posting 7 days old.
 const AGAIN: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// A watched resource, the time the intake reads it from, and its rank.
-type Watched = (String, String, u8);
+/// A watched resource, the time the intake reads it from, its rank, and whether only a runbook's
+/// pull request step names it.
+type Watched = ((String, String, u8), bool);
 
 /// The watches this daemon last posted, and when.
 #[derive(Default)]
 pub(crate) struct Posted(Option<(Vec<Watched>, Instant)>);
 
 /// Queues this runner's watches as `priory.watch.posted` on the first call after a start, when
-/// they changed at least `SETTLE` after the last posting, and every `AGAIN`.
+/// they changed at least `SETTLE` after the last posting, and every `AGAIN`. `runners` names the
+/// runner files, which say who holds each runbook.
 pub(crate) fn post(
     db: &mut Connection,
     runner: &str,
+    runners: &BTreeSet<String>,
     now: Timestamp,
     posted: &mut Posted,
 ) -> rusqlite::Result<()> {
@@ -36,7 +40,11 @@ pub(crate) fn post(
     {
         return Ok(());
     }
-    let watches = crate::state::watched(db)?;
+    let held = crate::runbook::held::watches(db, runner, runners)?;
+    let watches: Vec<Watched> = (crate::state::watched(db)?.into_iter())
+        .map(|watch| (watch, false))
+        .chain(held.into_iter().map(|watch| (watch, true)))
+        .collect();
     let last = posted
         .0
         .as_ref()
@@ -46,9 +54,13 @@ pub(crate) fn post(
     }
     let listed: Vec<_> = watches
         .iter()
-        .map(
-            |(resource, since, rank)| json!({ "resource": resource, "since": since, "rank": rank }),
-        )
+        .map(|((resource, since, rank), runbook)| {
+            let mut watch = json!({ "resource": resource, "since": since, "rank": rank });
+            if *runbook {
+                watch["runbook"] = json!(true);
+            }
+            watch
+        })
         .collect();
     let data = json!({ "runner": runner, "watches": listed });
     let tx = db.transaction()?;
@@ -78,8 +90,9 @@ mod tests {
                 .unwrap()
         };
 
-        post(db, "a", Timestamp::now(), &mut posted).unwrap();
-        post(db, "a", Timestamp::now(), &mut posted).unwrap();
+        let runners = BTreeSet::new();
+        post(db, "a", &runners, Timestamp::now(), &mut posted).unwrap();
+        post(db, "a", &runners, Timestamp::now(), &mut posted).unwrap();
 
         assert_eq!(queued(db), 1);
     }
@@ -87,9 +100,12 @@ mod tests {
     #[test]
     fn a_change_waits_for_the_settle_time_and_an_unchanged_list_for_a_day() {
         let one = [(
-            "github:o/n#1".to_owned(),
-            "2026-11-26T10:00:00Z".to_owned(),
-            0,
+            (
+                "github:o/n#1".to_owned(),
+                "2026-11-26T10:00:00Z".to_owned(),
+                0,
+            ),
+            false,
         )];
         let second = Duration::from_secs(1);
 

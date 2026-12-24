@@ -60,9 +60,11 @@ pub fn screen(name: &str) -> Vec<String> {
 }
 
 /// The last 30 non-empty lines on the pane of the tmux session `name` that runs the harness session
-/// `session`, whichever pane is active, or none once it is gone.
+/// `session`, whichever pane is active, or none once it is gone or the daemon was told to stop.
 pub fn agent_screen(name: &str, session: &str) -> Vec<String> {
-    pane(name, session).map_or_else(Vec::new, |pane| shown(&pane, false))
+    pane(name, session)
+        .filter(|_| !stopping())
+        .map_or_else(Vec::new, |pane| shown(&pane, false))
 }
 
 pub(super) fn shown(target: &str, joined: bool) -> Vec<String> {

@@ -806,6 +806,7 @@ mod pulls;
 mod reload;
 mod retries;
 mod review_requests;
+mod runbooks;
 mod schedules;
 mod slack;
 mod tokens;

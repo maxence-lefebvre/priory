@@ -19,8 +19,8 @@ const FIRST_BYTE: Duration = Duration::from_secs(1);
 /// The largest body a hook path of `priory serve` reads; a longer one gets 413 before any of it is
 /// read.
 pub const BODY: usize = 1024 * 1024;
-/// The largest body a `POST` with the token reads.
-const WRITE: usize = 16 * 1024;
+/// The largest body a `POST` with the token reads, unless `serve`'s `write_body` names more for its path.
+pub const WRITE: usize = 16 * 1024;
 
 /// Where a request is handled, so a slow kind of request holds no worker of another kind.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -108,7 +108,8 @@ impl<'a> Request<'a> {
 /// a slow client holds only its own connection's thread, never a worker. `wait` handles `Lane::Wait`
 /// on that thread. Each worker calls `make` once for its own handler, which gets each request that carries `token`, and each `POST` to one of
 /// `hooks` with its body of at most `hook_body` bytes and no token: the handler authenticates those
-/// itself. A request to a
+/// itself. A `POST` with the token reads a body of at most `write_body` of its path, once the
+/// token and origin passed. A request to a
 /// `public` path needs no token either. A `POST` from a page of another origin gets 403, unless
 /// that origin is one of `origins`, exactly.
 #[allow(clippy::too_many_arguments)]
@@ -118,6 +119,7 @@ pub fn serve<M, H, W>(
     origins: Vec<String>,
     hooks: &'static [&'static str],
     hook_body: usize,
+    write_body: fn(&str) -> usize,
     public: fn(&str) -> bool,
     lane: fn(&Request) -> Lane,
     wait: W,
@@ -133,6 +135,7 @@ where
         origins,
         hooks,
         hook_body,
+        write_body,
         public,
     });
     let make = Arc::new(make);
@@ -269,6 +272,7 @@ struct Gate {
     origins: Vec<String>,
     hooks: &'static [&'static str],
     hook_body: usize,
+    write_body: fn(&str) -> usize,
     public: fn(&str) -> bool,
 }
 
@@ -537,7 +541,13 @@ fn respond(
         return Reply::error(401, "send the token as `Authorization: Bearer <token>`");
     }
     if method == "POST" {
-        return match read_body(stream, deadline, &request, &read[end..], WRITE) {
+        return match read_body(
+            stream,
+            deadline,
+            &request,
+            &read[end..],
+            (gate.write_body)(bare),
+        ) {
             Ok(body) => handle(&Request {
                 body: &body,
                 ..request
@@ -617,6 +627,7 @@ mod tests {
             Vec::new(),
             &[],
             BODY,
+            |_| WRITE,
             |_| false,
             |_| Lane::Read,
             |_| Reply::error(404, "nothing waits"),
@@ -651,6 +662,7 @@ mod tests {
             Vec::new(),
             &[],
             BODY,
+            |_| WRITE,
             |_| false,
             |request| match request.path {
                 "/slow-listing" => Lane::Listing,
@@ -712,6 +724,7 @@ mod tests {
             Vec::new(),
             &["/hook"],
             BODY,
+            |_| WRITE,
             |_| false,
             |_| Lane::Read,
             |_| Reply::error(404, "nothing waits"),
