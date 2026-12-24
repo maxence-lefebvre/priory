@@ -31,7 +31,7 @@ fn opened() -> Message {
 
 /// Task 1, for issue 42, which made pull request 7 from its branch in its first turn, with
 /// `calls` for its turns. Returns once its first run ended.
-fn made(name: &str, calls: &[serde_json::Value]) -> Setup {
+pub(super) fn made(name: &str, calls: &[serde_json::Value]) -> Setup {
     let mut setup = Setup::new(name);
     setup.calls(calls);
     setup.hold("hold-submit");

@@ -199,7 +199,10 @@ daemon withdraws the others. The task still owns their resources, so a later eve
 reaches the agent as a line of a prompt.
 
 A pull request, Linear or Slack condition makes the task own the pull request, `linear:<issue>` or
-`slack:<channel>:<thread_ts>`, and is refused when another active task owns it. A Linear or Slack
+`slack:<channel>:<thread_ts>`. A `checks`, `review`, Linear or Slack condition is refused when
+another active task works on its resource. A task that only waits there (see
+[A wait claims no work](#a-wait-claims-no-work)) refuses nothing, and no task refuses a
+`pull_request` condition, since it claims no work. A Linear or Slack
 wait also takes the events on its resource since the agent's last prompt that the daemon ignored
 because no task owned it, and the intake watches the issue or thread from then on (see
 [watches.md](../intake/watches.md)).
@@ -281,6 +284,7 @@ A task that only waits does not count as active on the pull request:
   the event only when no task reopens. A done task that only waited is reopened only after every
   done task that worked on the pull request.
 - It does not hold back the claim of the pull request by its branch.
+- It does not refuse another task's wait or subscription on the pull request.
 
 Its wait still fires on what its condition names. So a task can wait for the merge of another
 task's pull request, and a review on that pull request still reopens the task that made it. The
