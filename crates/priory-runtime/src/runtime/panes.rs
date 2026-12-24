@@ -379,7 +379,14 @@ pub fn clients(name: &str) -> Found<usize> {
 
 /// Kills the tmux session `name`, if it still exists.
 pub fn kill(name: &str) {
-    let _ = run(tmux().args(["kill-session", "-t", &format!("={name}")]));
+    killed(name);
+}
+
+/// As `kill`, returning false when tmux gave no answer.
+pub fn killed(name: &str) -> bool {
+    let mut kill = tmux();
+    kill.args(["kill-session", "-t", &format!("={name}")]);
+    matches!(fed_within(&mut kill, None, command_timeout()), Ok(Some(output)) if output.status.code().is_some())
 }
 
 /// The clone a worktree belongs to: the folder holding its common `.git`.

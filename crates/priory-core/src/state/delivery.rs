@@ -433,16 +433,18 @@ pub(crate) fn claim(db: &mut Connection, run: i64) -> rusqlite::Result<Option<St
     .optional()
 }
 
-/// The tmux sessions and harness sessions of ended runs that no live or kept run carries on in
-/// that tmux session. A shared harness session lives on in another task's tmux session.
+/// The tmux sessions and harness sessions of ended runs and idle compactions that no live run,
+/// kept run or idle compaction carries on in that tmux session. A shared harness session lives on
+/// in another task's tmux session.
 pub(crate) fn ended_sessions(
     db: &Connection,
 ) -> rusqlite::Result<std::collections::BTreeSet<(String, String)>> {
     let mut statement = db.prepare(
-        "SELECT DISTINCT tmux, session FROM runs WHERE ended IS NOT NULL
-         AND (tmux, session) NOT IN (SELECT tmux, session FROM runs WHERE ended IS NULL)
-         AND (tmux, session) NOT IN (SELECT runs.tmux, runs.session FROM kept_runs
-           JOIN runs ON runs.id = kept_runs.run)",
+        "SELECT tmux, session FROM runs WHERE ended IS NOT NULL
+         UNION SELECT tmux, session FROM idle_compactions WHERE ended IS NOT NULL
+         EXCEPT SELECT tmux, session FROM idle_compactions WHERE ended IS NULL
+         EXCEPT SELECT tmux, session FROM runs WHERE ended IS NULL
+         EXCEPT SELECT runs.tmux, runs.session FROM kept_runs JOIN runs ON runs.id = kept_runs.run",
     )?;
     statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?

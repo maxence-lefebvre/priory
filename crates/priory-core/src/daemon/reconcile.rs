@@ -26,29 +26,33 @@ pub(super) fn check(
     Ok(true)
 }
 
-/// Kills the tmux session of each run that ended, read in one tmux call, as a start's `new-session`
-/// that got no answer may make after its run failed. Returns false when tmux gave no answer.
+/// Kills the tmux session of each run or idle compaction that ended, read in one tmux call, as a
+/// start's `new-session` that got no answer may make after it failed. Returns false when tmux gave
+/// no answer or the sweep did not finish.
 pub(super) fn sweep(db: &Connection) -> Result<bool, Error> {
     match runtime::tagged() {
-        Ok(panes) => kill_ended(db, &panes).map(|()| true),
+        Ok(panes) => kill_ended(db, &panes),
         Err(_) => Ok(false),
     }
 }
 
-/// Kills the tmux session of each run that ended, since a crash between ending a run and killing its
-/// session leaves its agent running.
-fn kill_ended(db: &Connection, panes: &[Tagged]) -> Result<(), Error> {
+/// Kills the tmux session of each run or idle compaction that ended, since a crash between ending
+/// it and killing its session leaves its agent running. Returns false when a stop or a kill that
+/// got no answer left the rest to a later call.
+fn kill_ended(db: &Connection, panes: &[Tagged]) -> Result<bool, Error> {
     let ended = state::ended_sessions(db)?;
     for pane in panes {
         // Each kill is a tmux call, so a stop leaves the rest to the next start.
         if runtime::stopping() {
-            break;
+            return Ok(false);
         }
-        if ended.contains(&(pane.tmux.clone(), pane.session.clone())) {
-            runtime::kill(&pane.tmux);
+        if ended.contains(&(pane.tmux.clone(), pane.session.clone()))
+            && !runtime::killed(&pane.tmux)
+        {
+            return Ok(false);
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Ends each live run whose pane is gone, as after a reboot or a killed tmux server, and stops each
