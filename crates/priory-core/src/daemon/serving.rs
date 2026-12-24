@@ -322,7 +322,54 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     };
     let mut adds = Adds::default();
     let mut locked = Locked::new(&home);
+    // The wait before the next pass, which the pass before it sets: none after a held pass.
+    let mut next: Option<Pace> = None;
+    let mut behind = false;
     'pass: loop {
+        // Lines apply at once; the next whole tick waits for its pace, or a pasted prompt's Enter.
+        if let Some(mut pace) = next.take().filter(|_| !runtime::stopping()) {
+            let trace = live.trace(&trace);
+            while let Some(wait) = pace.wait(Instant::now(), behind, entering.due()) {
+                if !pace.takes_lines() {
+                    std::thread::sleep(wait);
+                    break;
+                }
+                let line = match lines.waiting.pop_front() {
+                    Some(line) => Ok(line),
+                    None => listening.lines.recv_timeout(wait),
+                };
+                match line {
+                    Ok(line) => {
+                        ticks::begin();
+                        ticks::phase("signals");
+                        let applied = apply(
+                            &mut db,
+                            line,
+                            &trace,
+                            counting.get(&home),
+                            kit.current(),
+                            &searching,
+                            &mut adds,
+                            &mut lines.waiting,
+                        );
+                        crate::watchdog::ended(&home);
+                        // A line that met a lock is back in `waiting`, for the next try.
+                        match applied {
+                            Ok(pass) => pace.line(pass),
+                            Err(error) if locked.met(&error, Instant::now()) => pace.lock(),
+                            Err(error) => return Err(error),
+                        }
+                        if runtime::stopping() {
+                            break;
+                        }
+                    }
+                    Err(RecvTimeoutError::Timeout) => break,
+                    Err(RecvTimeoutError::Disconnected) => {
+                        return Err("the signal socket closed".into());
+                    }
+                }
+            }
+        }
         if runtime::stopping() {
             let trace = live.trace(&trace);
             adds.stop(&mut db, &trace, counting.get(&home))?;
@@ -346,6 +393,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                         &mut adds,
                         &mut unapplied,
                     )
+                    .map(drop)
                 }
             };
             for line in waiting {
@@ -354,6 +402,8 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             return listening.stop(answer);
         }
         let tick = Instant::now();
+        // A pass that meets a lock ends with `pass!`, and the next tries again at this pace.
+        next = Some(Pace::after_lock(tick));
         peer::new_tick();
         if !std::mem::take(&mut holding) {
             ticks::begin();
@@ -396,7 +446,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             )
         });
         // What a runner says follows from the whole log, so it says nothing before it read it.
-        let behind = matches!(drained, Some(Ok(false)));
+        behind = matches!(drained, Some(Ok(false)));
         pass!(locked, crate::journals::prune(&db));
         holds_lines = behind && trace.runner.is_some();
         if let Some(me) = &trace.runner
@@ -437,6 +487,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if behind && trace.runner.is_some() {
             ticks::record(tick.elapsed());
             holding = true;
+            next = None;
             continue;
         }
         ticks::phase("signals");
@@ -462,6 +513,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if behind && catching_up {
             ticks::record(tick.elapsed());
             holding = true;
+            next = None;
             continue;
         }
         // A stop starts after the phase in progress, not after the whole tick.
@@ -678,35 +730,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         locked.passed();
         ticks::record(tick.elapsed());
         crate::watchdog::ended(&home);
-        // A pasted prompt's Enter is due before the next whole tick.
-        let wait = match behind {
-            true => Duration::ZERO,
-            false => entering.due().map_or(EVERY, |due| due.min(EVERY)),
-        };
-        let line = match lines.waiting.pop_front() {
-            Some(line) => Ok(line),
-            None => listening.lines.recv_timeout(wait),
-        };
-        match line {
-            Ok(line) => {
-                ticks::begin();
-                ticks::phase("signals");
-                let applied = apply(
-                    &mut db,
-                    line,
-                    &trace,
-                    counting.get(&home),
-                    kit.current(),
-                    &searching,
-                    &mut adds,
-                    &mut lines.waiting,
-                );
-                crate::watchdog::ended(&home);
-                pass!(locked, applied);
-            }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Err("the signal socket closed".into()),
-        }
+        next = Some(Pace::after(tick));
     }
 }
 

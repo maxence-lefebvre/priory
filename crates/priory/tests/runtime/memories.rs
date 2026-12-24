@@ -400,6 +400,7 @@ fn the_daily_pull_request_carries_each_accepted_memory_as_a_file_in_the_kit_and_
     a.until("runs", |rows| {
         rows.first().is_some_and(|row| row[7] == "asleep")
     });
+    a.until_written(3);
     a.crash();
 
     b.start_with(exe, &[("PRIORY_NOW", T0)]);
@@ -669,6 +670,7 @@ fn the_daily_pull_request_goes_to_the_memories_repository_when_the_factory_names
     a.until("runs", |rows| {
         rows.first().is_some_and(|row| row[7] == "asleep")
     });
+    a.until_written(2);
     a.crash();
 
     b.start_with(exe, &[("PRIORY_NOW", T0)]);

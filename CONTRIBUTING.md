@@ -77,7 +77,7 @@ the one CI uses.
   Read with a hook of `hooks/`; a new read is a file of its own in `reads/`. Add the page's reads and checks to
   `scripts/demo/pages/<page>.mjs`. Keep view models (`asks.js`, `desk.js` and the others) plain
   modules with their `*.test.js` beside them, and render agent markdown only through `Markdown` in
-  `components/Text.jsx`, the one `dangerouslySetInnerHTML`.
+  `components/Md.jsx`. No component writes an HTML string.
 - Follow [DESIGN.md](DESIGN.md) for tokens, components, states, touch and copy. Change it in the
   same pull request when the UI needs something it lacks.
 - Retake the README's screenshots from synthetic data. Run `scripts/demo/serve.sh DIR` with a new
