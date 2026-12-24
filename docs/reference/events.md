@@ -623,8 +623,8 @@ of the pull request that stands for it. Subject: `owner/name@<environment>`. Its
 
 ### `github.deployment.unreadable`
 
-One message when a watched environment turns unreadable, then one a UTC day while it stays so, and
-one more after an intake restart during the outage: GitHub answered 401, 403 or 404, but not for a
+One message when a watched environment turns unreadable, then one a UTC day while it stays so, even
+across intake restarts: GitHub answered 401, 403 or 404, but not for a
 rate limit, or the list was empty and the environment does not exist. Subject:
 `owner/name@<environment>`. Its fields:
 
@@ -633,6 +633,7 @@ rate limit, or the list was empty and the environment does not exist. Subject:
 | `repo` | string | `owner/name` |
 | `environment` | string | The GitHub environment |
 | `error` | string | What GitHub or the intake said |
+| `since` | RFC 3339 | When the environment turned unreadable |
 | `time` | RFC 3339 | When the intake read it |
 
 ```json
@@ -640,14 +641,15 @@ rate limit, or the list was empty and the environment does not exist. Subject:
   "repo": "acme/shop",
   "environment": "production",
   "error": "acme/shop has no environment production",
+  "since": "2026-12-24T11:00:00Z",
   "time": "2026-12-24T11:00:00Z"
 }
 ```
 
 ### `github.deployment.read`
 
-One message when the intake read a watched environment: its first good read while the intake runs,
-the first after the environment was unreadable, and each time the watched commits GitHub does not
+One message when the intake read a watched environment: its first good read, the first after the
+environment was unreadable, and each time the watched commits GitHub does not
 know change. It comes after the statuses of that read. Only it ends what a
 [`github.deployment.unreadable`](#githubdeploymentunreadable) said, since a status may be an old
 one. Subject:

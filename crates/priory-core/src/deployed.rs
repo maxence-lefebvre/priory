@@ -28,6 +28,12 @@ const GIVE_UP_DAYS: u32 = 14;
 const MOST_DAYS: u32 = 90;
 /// How long an unreadable environment shows on the reason with no newer word of it.
 const UNREADABLE_HOURS: u32 = 26;
+/// How long an environment stays unreadable after a deploy's delay before a person is asked, so
+/// one failed read asks no one.
+const ASK_UNREADABLE_MINUTES: u32 = 60;
+/// The words only the ask of a deploy whose environment turned unreadable holds, so a read that
+/// shows the commit is not live withdraws it.
+const UNSEEN: &str = "so a rollback would go unseen";
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
 /// A `deployed` condition, checked, as `deploy_holds` stores it.
@@ -365,6 +371,9 @@ pub(crate) fn judge(tx: &Transaction, hold: i64) -> rusqlite::Result<()> {
     if unreadable.is_some() {
         return Ok(());
     }
+    if live.deployed.is_none() {
+        withdraw_unseen(tx, hold)?;
+    }
     let due: Option<String> = tx
         .query_row(
             &format!("SELECT until FROM holds WHERE id = ?1 AND met IS NULL AND until <= {NOW}"),
@@ -382,6 +391,21 @@ pub(crate) fn judge(tx: &Transaction, hold: i64) -> rusqlite::Result<()> {
             seconds(&until)
         );
         crate::hold::meet(tx, hold, &how)?;
+    }
+    Ok(())
+}
+
+/// Withdraws the open ask of `hold` that said its commit was deployed while its environment was
+/// unreadable, once a read shows the commit is not live, so the give-up ask can still come.
+fn withdraw_unseen(tx: &Transaction, hold: i64) -> rusqlite::Result<()> {
+    let withdrawn = tx.execute(
+        "UPDATE asks SET withdrawn = 1, withdrawn_reason = 'moved-on'
+         WHERE id = (SELECT ask FROM holds WHERE id = ?1) AND answer IS NULL
+         AND withdrawn IS NULL AND instr(question, ?2) > 0",
+        params![hold, UNSEEN],
+    )?;
+    if withdrawn > 0 {
+        tx.execute("UPDATE holds SET ask = NULL WHERE id = ?1", [hold])?;
     }
     Ok(())
 }
@@ -615,11 +639,19 @@ pub(crate) fn due(tx: &Transaction) -> rusqlite::Result<()> {
              WHERE holds.released IS NULL AND holds.met IS NULL
              AND holds.ask IS NULL AND tasks.state = 'held'
              AND ((d.deployed IS NULL AND d.give_up <= {NOW})
-               -- Deployed and past its delay, but unreadable since: it may never be read again.
-               OR (d.deployed IS NOT NULL AND d.unreadable IS NOT NULL AND holds.until <= {NOW}))
+               -- Deployed and past its delay, but unreadable for a while: it may never be read again.
+               OR (d.deployed IS NOT NULL AND d.unreadable IS NOT NULL AND holds.until <= {NOW}
+                 AND EXISTS (SELECT 1 FROM inbox AS failed WHERE failed.type = ?1
+                   AND json_extract(failed.data, '$.repo') = d.repo
+                   AND json_extract(failed.data, '$.environment') = d.environment
+                   AND julianday('now') - julianday(json_extract(failed.data, '$.time'))
+                     >= {ASK_UNREADABLE_MINUTES} / 1440.0
+                   AND NOT EXISTS (SELECT 1 FROM inbox AS read WHERE read.seq > failed.seq
+                     AND read.type = ?2 AND json_extract(read.data, '$.repo') = d.repo
+                     AND json_extract(read.data, '$.environment') = d.environment))))
              ORDER BY holds.id"
         ))?
-        .query_map([], |row| {
+        .query_map(params![UNREADABLE, READ], |row| {
             let (task, repo, environment): (i64, String, String) =
                 (row.get(1)?, row.get(2)?, row.get(3)?);
             let what = match row.get::<_, Option<String>>(4)? {
@@ -634,7 +666,7 @@ pub(crate) fn due(tx: &Transaction) -> rusqlite::Result<()> {
                 (row.get(8)?, row.get(9)?);
             let question = match (deployed, unreadable) {
                 (Some(deployed), Some(why)) => format!(
-                    "{what} was deployed to {environment} at {}, and its delay has passed, but the intake cannot read deployments of {environment} since ({why}), so a rollback would go unseen. Task {task} waits on it: {reason}. It keeps waiting until the intake reads them or you answer. Release the task, or drop it?",
+                    "{what} was deployed to {environment} at {}, and its delay has passed, but the intake cannot read deployments of {environment} since ({why}), {UNSEEN}. Task {task} waits on it: {reason}. It keeps waiting until the intake reads them or you answer. Release the task, or drop it?",
                     seconds(&deployed)
                 ),
                 _ => format!(

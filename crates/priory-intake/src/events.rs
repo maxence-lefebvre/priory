@@ -329,13 +329,16 @@ pub struct DeploymentUnreadable {
     pub environment: String,
     /// What GitHub or the intake said.
     pub error: String,
+    /// When the environment turned unreadable, RFC 3339. A restart continues the outage.
+    #[schemars(extend("format" = "date-time"))]
+    pub since: String,
     /// When the intake read it, RFC 3339.
     #[schemars(extend("format" = "date-time"))]
     pub time: String,
 }
 
-/// The intake read an environment that a deploy hold watches: on its first good read while the
-/// intake runs, the first after it was unreadable, and whenever the watched commits GitHub does not
+/// The intake read an environment that a deploy hold watches: on its first good read, the first
+/// after it was unreadable, and whenever the watched commits GitHub does not
 /// know change. It ends what an unreadable environment said.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]

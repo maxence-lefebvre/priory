@@ -96,13 +96,15 @@ impl Api for Gh {
     }
 }
 
-/// An environment that turned unreadable: since when, whether it still is, and how many times it
-/// turned so while the intake runs. A restart in an outage starts a new one, so it says so once.
+/// An environment that turned unreadable: since when, whether it still is, how many times it
+/// turned so while the intake runs, and the UTC day it last said so. A restart continues the
+/// outage the output's newest event of the environment says.
 #[derive(Default)]
 struct Outage {
     since: String,
     open: bool,
     turns: u32,
+    said: String,
 }
 
 /// A deployment's newest state, the time of that state and of its success, if it had one.
@@ -129,6 +131,8 @@ pub(super) struct Deployments {
     exists: HashMap<(String, String), bool>,
     /// The watched commits GitHub's compare does not know, by repository.
     unknown: HashSet<(String, String)>,
+    /// The watched commits a compare answered, by repository: GitHub knows them.
+    known: HashSet<(String, String)>,
     /// The unknown commits each environment's last `read` event named; absent until a good read,
     /// and again once the environment was unreadable.
     reads: HashMap<(String, String), BTreeSet<String>>,
@@ -150,6 +154,46 @@ pub(super) fn parse(resource: &str) -> Option<(&str, &str, &str)> {
 }
 
 impl Deployments {
+    /// What the output's newest `unreadable` or `read` event of each environment says, back as
+    /// far as the intake reads it at a start: an outage to continue, or the unknown commits read.
+    pub(super) fn read_back(bus: &dyn Log) -> Result<Self, String> {
+        let mut deployments = Deployments::default();
+        let news = super::lately(bus, |message| {
+            [UNREADABLE, READ].contains(&message.kind.as_str())
+        })?;
+        for message in news {
+            let data = &message.data;
+            let (Some(repo), Some(environment)) =
+                (data["repo"].as_str(), data["environment"].as_str())
+            else {
+                continue;
+            };
+            let key = (repo.to_owned(), environment.to_owned());
+            if deployments.outages.contains_key(&key) || deployments.reads.contains_key(&key) {
+                continue;
+            }
+            let text = |field: &str| data[field].as_str().unwrap_or_default().to_owned();
+            if message.kind == READ {
+                let unknown = data["unknown"].as_array().into_iter().flatten();
+                let unknown = unknown.filter_map(|sha| sha.as_str().map(str::to_owned));
+                deployments.reads.insert(key, unknown.collect());
+                continue;
+            }
+            let said = text("time").get(..10).unwrap_or_default().to_owned();
+            let since = data["since"]
+                .as_str()
+                .map_or_else(|| text("time"), str::to_owned);
+            let outage = Outage {
+                since,
+                open: true,
+                turns: 0,
+                said,
+            };
+            deployments.outages.insert(key, outage);
+        }
+        Ok(deployments)
+    }
+
     /// Polls every environment `watching` names and publishes what changed. Returns the errors of
     /// the environments that failed for another reason than access.
     pub(super) fn poll(
@@ -193,14 +237,19 @@ impl Deployments {
                         outage.open = true;
                         outage.since = now.to_string();
                         outage.turns += 1;
+                        outage.said.clear();
+                    }
+                    let day = now.strftime("%Y-%m-%d").to_string();
+                    if outage.said == day {
+                        continue;
                     }
                     let name = format!(
-                        "{UNREADABLE}:{repo}:{environment}:{}:{}:{}",
-                        outage.since,
-                        outage.turns,
-                        now.strftime("%Y-%m-%d")
+                        "{UNREADABLE}:{repo}:{environment}:{}:{}:{day}",
+                        outage.since, outage.turns
                     );
-                    publish(bus, &unreadable(&repo, &environment, &why, &name, now))?
+                    let message = unreadable(&repo, &environment, &why, &outage.since, &name, now);
+                    outage.said = day;
+                    publish(bus, &message)?
                 }
                 Err(Read::Failed(error)) => errors.push(error),
                 Err(Read::Publish(error)) => return Err(error),
@@ -436,11 +485,17 @@ impl Deployments {
         } else {
             match api.compare(repo, sha, deployed) {
                 Ok(status) => {
-                    self.unknown.remove(&(repo.to_owned(), sha.to_owned()));
+                    let watched = (repo.to_owned(), sha.to_owned());
+                    self.unknown.remove(&watched);
+                    self.known.insert(watched);
                     ["ahead", "identical"].contains(&status.as_str())
                 }
+                // A 404 may mean the deployed commit is gone, so a commit once found stays known.
                 Err(error) if error.contains("(HTTP 404)") || error.contains("(HTTP 422)") => {
-                    self.unknown.insert((repo.to_owned(), sha.to_owned()));
+                    let watched = (repo.to_owned(), sha.to_owned());
+                    if !self.known.contains(&watched) {
+                        self.unknown.insert(watched);
+                    }
                     false
                 }
                 Err(error) => return Err(Read::of(error)),
@@ -512,11 +567,20 @@ fn message(
         )
 }
 
-/// Says that `environment` of `repo` cannot be read, under `name`: once when it turns so, then
-/// once a UTC day while it stays so.
-fn unreadable(repo: &str, environment: &str, why: &str, name: &str, now: Timestamp) -> Message {
+/// Says that `environment` of `repo` cannot be read since `since`, under `name`: once when it
+/// turns so, then once a UTC day while it stays so.
+fn unreadable(
+    repo: &str,
+    environment: &str,
+    why: &str,
+    since: &str,
+    name: &str,
+    now: Timestamp,
+) -> Message {
     let at = now.to_string();
-    let data = json!({ "repo": repo, "environment": environment, "error": why, "time": at });
+    let data = json!({
+        "repo": repo, "environment": environment, "error": why, "since": since, "time": at,
+    });
     message(UNREADABLE, name, repo, environment, data, &at, now)
 }
 
@@ -1183,6 +1247,124 @@ mod tests {
             .find(|one| one.message.kind == READ)
             .unwrap();
         assert_eq!(last.message.data["unknown"], json!([]));
+    }
+
+    fn at_minute(minute: i64) -> Timestamp {
+        let start: Timestamp = "2026-12-24T00:00:00Z".parse().unwrap();
+        Timestamp::from_second(start.as_second() + minute * 60).unwrap()
+    }
+
+    fn count(poller: &Poller, kind: &str) -> usize {
+        let mut before = None;
+        let mut found = 0;
+        loop {
+            let page = Log::messages(&poller.bus, super::super::OUTPUT, before, 500).unwrap();
+            let Some(oldest) = page.last() else {
+                return found;
+            };
+            before = Some(oldest.seq);
+            found += page.iter().filter(|one| one.message.kind == kind).count();
+        }
+    }
+
+    /// The `unreadable` and `read` events of 240 polls a minute apart, each failing with a 401
+    /// unless `flap` makes every second one read, and with a start before each when `restart`.
+    fn polled(name: &str, restart: bool, flap: bool) -> (usize, usize) {
+        let mut poller = Poller::new(name);
+        let mut fake = fake();
+        for minute in 0..240 {
+            if restart {
+                poller.deployments = Deployments::read_back(&poller.bus).unwrap();
+            }
+            let bad = !flap || minute % 2 == 0;
+            fake.list_error = bad.then(|| "gh: Bad credentials (HTTP 401)".to_owned());
+            poller
+                .deployments
+                .poll(&poller.bus, &mut fake, &watching(&[C]), at_minute(minute))
+                .unwrap();
+        }
+        (count(&poller, UNREADABLE), count(&poller, READ))
+    }
+
+    #[test]
+    fn a_restart_in_an_outage_continues_it_and_a_flapping_one_says_each_turn() {
+        assert_eq!(polled("steady", false, false), (1, 0));
+        assert_eq!(polled("restarts", true, false), (1, 0));
+        assert_eq!(polled("flap", false, true), (120, 120));
+        assert_eq!(polled("flap-restarts", true, true), (120, 120));
+    }
+
+    #[test]
+    fn a_restart_after_a_good_read_says_nothing_new() {
+        let mut poller = Poller::new("read-restarts");
+        let mut fake = fake();
+        for minute in 0..3 {
+            poller.deployments = Deployments::read_back(&poller.bus).unwrap();
+            poller
+                .deployments
+                .poll(&poller.bus, &mut fake, &watching(&[C]), at_minute(minute))
+                .unwrap();
+        }
+        assert_eq!(count(&poller, READ), 1);
+    }
+
+    #[test]
+    fn an_outage_says_so_once_a_utc_day_across_restarts() {
+        let mut poller = Poller::new("days");
+        let mut fake = fake();
+        fake.list_error = Some("gh: Bad credentials (HTTP 401)".to_owned());
+        for minute in (0..3 * 1440).step_by(10) {
+            if minute % 60 == 0 {
+                poller.deployments = Deployments::read_back(&poller.bus).unwrap();
+            }
+            poller
+                .deployments
+                .poll(&poller.bus, &mut fake, &watching(&[C]), at_minute(minute))
+                .unwrap();
+        }
+        let messages = Log::messages(&poller.bus, super::super::OUTPUT, None, 100).unwrap();
+        let since: Vec<_> = messages
+            .iter()
+            .map(|one| one.message.data["since"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(since, ["2026-12-24T00:00:00Z"; 3]);
+    }
+
+    /// The newest deployed commit compares; an older one is gone.
+    #[test]
+    fn a_commit_one_compare_found_stays_known_when_an_older_deployed_commit_is_gone() {
+        struct Gone(Fake);
+        impl Api for Gone {
+            fn deployments(
+                &mut self,
+                repo: &str,
+                environment: &str,
+                etag: Option<&str>,
+            ) -> Result<Conditional<Vec<Listed>>, String> {
+                self.0.deployments(repo, environment, etag)
+            }
+            fn statuses(&mut self, repo: &str, deployment: i64) -> Result<Vec<Status>, String> {
+                self.0.statuses(repo, deployment)
+            }
+            fn compare(&mut self, repo: &str, base: &str, head: &str) -> Result<String, String> {
+                if head == "aaa" {
+                    return Err("gh: Not Found (HTTP 404)".to_owned());
+                }
+                self.0.compare(repo, base, head)
+            }
+            fn environment(&mut self, repo: &str, environment: &str) -> Result<(), String> {
+                self.0.environment(repo, environment)
+            }
+        }
+        let mut poller = Poller::new("gone");
+        let mut inner = fake();
+        inner.holding.clear();
+        let mut gone = Gone(inner);
+        poller
+            .deployments
+            .poll(&poller.bus, &mut gone, &watching(&[C]), at_minute(0))
+            .unwrap();
+        assert_eq!(poller.published().last().unwrap(), "read []");
     }
 
     proptest! {
