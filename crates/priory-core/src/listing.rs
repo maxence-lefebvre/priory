@@ -240,9 +240,20 @@ const DESK: &str = concat!(
                FROM outbox JOIN tasks ON tasks.id = outbox.task
                LEFT JOIN runs ON runs.id = outbox.run
                WHERE outbox.state = 'uncertain' AND tasks.state NOT IN ('done', 'failed', 'dropped')
+                 AND outbox.id NOT IN (SELECT outbox FROM outbox_resent)
                  AND NOT (runs.ended IS NOT NULL AND (tasks.step IS NOT runs.step
                    OR EXISTS (SELECT 1 FROM outbox AS later WHERE later.task = outbox.task
                      AND later.id > outbox.id AND later.state = 'confirmed')))
+               UNION ALL
+               SELECT 0, run_dialogs.since, 'prompt', min(outbox.id), runs.task, tasks.lane,
+                 iif(run_dialogs.unread, 'tmux cannot read the agent''s pane, so no prompt is typed: ',
+                   'a dialog on the agent''s pane holds this prompt back; answer it: priory attach '
+                     || runs.task || ': ') || outbox.text
+               FROM run_dialogs JOIN runs ON runs.id = run_dialogs.run AND runs.ended IS NULL
+               JOIN tasks ON tasks.id = runs.task
+               JOIN outbox ON outbox.task = runs.task AND outbox.state = 'queued'
+               WHERE julianday(run_dialogs.since) <= julianday('now', '-30 seconds')
+               GROUP BY run_dialogs.run
                UNION ALL
                SELECT 0, actions.ended, 'command', actions.id, actions.task, tasks.lane,
                  'Priory stopped while answer ' || json_quote(asks.answer) || ' to ask ' || asks.id
@@ -2919,6 +2930,10 @@ mod tests {
             prompts(),
             ["a prompt was typed but never confirmed: Your last turn ended in text only."]
         );
+        db.execute_batch("INSERT INTO outbox_resent (outbox, copy) VALUES (1, 9)")
+            .unwrap();
+        assert_eq!(prompts(), Vec::<String>::new(), "its copy settles it");
+        db.execute_batch("DELETE FROM outbox_resent").unwrap();
         db.execute_batch("UPDATE runs SET ended = '2026-01-01T00:05:00Z' WHERE id = 1")
             .unwrap();
         assert_eq!(prompts().len(), 1, "nothing later was confirmed");

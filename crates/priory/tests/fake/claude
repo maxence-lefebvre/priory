@@ -433,6 +433,12 @@ while :; do
       dropped || break
     done
   fi
+  # FAKE_DIR/dialog: a startup dialog takes this paste and its Enter, then leaves an empty input row.
+  if [ -e "$FAKE_DIR/dialog" ]; then
+    rm "$FAKE_DIR/dialog"
+    printf '\n────────────────\n❯ \n────────────────\n'
+    continue
+  fi
   [ -e "$FAKE_DIR/input-row" ] && printf '\n────────────────\n❯ \n'
   prompt=${prompt//$'\e[200~'/}
   prompt=${prompt//$'\e[201~'/}
