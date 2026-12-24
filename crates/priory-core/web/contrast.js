@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const TEXT = ["text", "text-2", "text-3", "warn-text", "danger-text", "ok-text", "action-text"];
 const TERMINAL = ["term-fg", "term-dim", "term-black", "term-red", "term-green", "term-yellow", "term-blue", "term-magenta", "term-cyan", "term-white"];
 
-/** [foreground, ground, minimum ratio], checked in every theme and mode. */
+/** [foreground, ground, minimum ratio, ground's tint over `--raised`], checked in every theme and mode. */
 const PAIRS = [
   ...TEXT.flatMap((token) => [[token, "bg", 4.5], [token, "surface", 4.5]]),
   ["action-text", "action-soft", 4.5],
@@ -21,6 +21,9 @@ const PAIRS = [
   ["control-line", "bg", 3],
   ["control-line", "surface", 3],
   ["count", "bg", 3],
+  ["text", "tile-ok", 4.5, 0.16],
+  ["text", "tile-danger", 4.5, 0.14],
+  ["text", "tile-warn", 4.5, 0.16],
 ];
 // Where the count is also a word, it is small text on every ground it sits on.
 const WORD_COUNT = [["count", "bg", 4.5], ["count", "bar", 4.5], ["count", "raised", 4.5]];
@@ -85,9 +88,10 @@ export function parse(color) {
 const over = (top, under) => top.rgb.map((channel, at) => channel * top.alpha + under[at] * (1 - top.alpha));
 const luminance = ([r, g, b]) => 0.2126 * decode(r) + 0.7152 * decode(g) + 0.0722 * decode(b);
 
-/** The WCAG 2 contrast ratio of `fg` over `ground`, where `page` sits under a translucent ground. */
-export function ratio(fg, ground, page = "#FFFFFF") {
-  const base = over(parse(ground), parse(page).rgb);
+/** The WCAG 2 contrast ratio of `fg` over `ground` at `tint`, where `page` sits under a translucent ground. */
+export function ratio(fg, ground, page = "#FFFFFF", tint = 1) {
+  const color = parse(ground);
+  const base = over({ ...color, alpha: color.alpha * tint }, parse(page).rgb);
   const [one, two] = [luminance(over(parse(fg), base)), luminance(base)];
   return (Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05);
 }
@@ -101,10 +105,10 @@ export function check(css) {
     result.missing.push(...tokens.filter((token) => !(token in values)).map((token) => `${name}: --${token}`));
     for (const mode of ["light", "dark"]) {
       const color = (token) => modes(values[token])[mode];
-      for (const [fg, ground, minimum] of [...PAIRS, ...(ADDED[name] ?? [])]) {
+      for (const [fg, ground, minimum, tint] of [...PAIRS, ...(ADDED[name] ?? [])]) {
         if (!(fg in values) || !(ground in values)) continue;
         result.pairs += 1;
-        const measured = ratio(color(fg), color(ground), color("bg"));
+        const measured = tint ? ratio(color(fg), color(ground), color("raised"), tint) : ratio(color(fg), color(ground), color("bg"));
         if (measured < minimum) result.failures.push({ theme: name, mode, fg, ground, ratio: measured, minimum });
       }
     }

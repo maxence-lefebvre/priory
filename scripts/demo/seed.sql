@@ -160,7 +160,7 @@ INSERT INTO runs (id,task,step,tmux,session,agent,started,ended,ended_as) VALUES
 (106,4,'groom','demo','demo-106','groomer',strftime('%Y-%m-%dT%H:%M:%SZ','now','-170 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-160 minutes'),'moved'),
 (107,4,'plan','demo','demo-107','planner',strftime('%Y-%m-%dT%H:%M:%SZ','now','-150 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-130 minutes'),'moved');
 INSERT INTO results (run,task,step,outcome,summary) VALUES
-(106,4,'groom','passed','Paginate `GET /orders` with an opaque cursor.'||char(10)||char(10)||'**Acceptance**'||char(10)||char(10)||'1. A request with no cursor gets the first 50 orders and a `next` cursor.'||char(10)||'2. A request with the last cursor gets an empty page and no `next`.'||char(10)||'3. Clients that send no `limit` keep working.'||char(10)||'   - A `limit` over 100 is *capped*, not refused.'||char(10)||char(10)||'| Request | Response |'||char(10)||'| :--- | :--- |'||char(10)||'| no cursor | first 50, `next` |'||char(10)||'| last cursor | empty, no `next` |'||char(10)||char(10)||'> An offset would shift pages as orders arrive, so it is ~~kept~~ dropped.'),
+(106,4,'groom','passed','Paginate `GET /orders` with an opaque cursor.'||char(10)||char(10)||'**Acceptance**'||char(10)||char(10)||'1. A request with no cursor gets the first 50 orders and a `next` cursor.'||char(10)||'2. A request with the last cursor gets an empty page and no `next`.'||char(10)||'3. Clients that send no `limit` keep working.'||char(10)||'   - A `limit` over 100 is *capped*, not refused.'||char(10)||char(10)||'| Request | Response |'||char(10)||'| :--- | :--- |'||char(10)||'| no cursor | first 50, `next` |'||char(10)||'| last cursor | empty, no `next` |'||char(10)||char(10)||'> An offset would shift pages as orders arrive, so it is ~~kept~~ dropped.'||char(10)||char(10)||'```diff'||char(10)||' GET /orders'||char(10)||'- ?page=3'||char(10)||'+ ?cursor=b3JkZXItMTI0&limit=50'||char(10)||'```'||char(10)||char(10)||':::callout{kind=decision}'||char(10)||'The cursor is the last order id, base64. Ordering by id needs no new index.'||char(10)||':::'),
 (107,4,'plan','approved','1. Add a `cursor` and `limit` to the orders query in `orders/list.rs`.'||char(10)||'2. Encode the cursor as the last order id, base64.'||char(10)||'3. Cover the three acceptance cases in `tests/orders.rs`.'||char(10)||char(10)||'See [the API guide](https://example.com/api/pagination) for the cursor format.');
 -- a live run: task 8's implement step is working now
 UPDATE tasks SET state='running', changed=strftime('%Y-%m-%dT%H:%M:%SZ','now','-6 minutes') WHERE id=8;
@@ -190,6 +190,12 @@ INSERT INTO ask_plans (ask,step,run,files,contents) VALUES
 - **D2.** Show 24 results a page, the grid''s three full rows on a desktop.
 - **D3.** Keep the `?page=` links working: redirect them to the first page.
 
+:::details[Why not an offset]
+An offset counts rows from the top. A product added while a person reads page 2 pushes one result onto page 3, so they see it twice.
+
+A cursor names the last result shown, so the next page starts after it.
+:::
+
 ## Acceptance criteria
 
 1. A search with no cursor shows the first 24 results and a Next link.
@@ -210,7 +216,24 @@ INSERT INTO ask_plans (ask,step,run,files,contents) VALUES
 | `templates/search.html` | Next and Previous links |
 | `tests/search_pages.rs` | the three criteria |
 
-Risk: the rank changes when the index rebuilds, so a cursor can skip a result during a rebuild.
+:::before
+Every result loads at once, and a page is a slice of them.
+:::
+
+:::after
+One query loads 24 results after the cursor.
+:::
+
+```diff
+ GET /search?q=lamp
+- ?page=3
++ ?cursor=b3JkZXItMTI0&limit=24
+! templates/search.html: Next and Previous links
+```
+
+:::callout{kind=risk}
+The rank changes when the index rebuilds, so a cursor can skip a result during a rebuild.
+:::
 ','truncated',json('false'))),'[null,null]');
 -- ask 2 snoozed until tomorrow 09:00
 INSERT INTO snoozes (kind,item,task,snoozed,until) VALUES ('ask',2,2,strftime('%Y-%m-%dT%H:%M:%SZ','now','-30 minutes'),strftime('%Y-%m-%dT09:00:00Z','now','+1 day'));

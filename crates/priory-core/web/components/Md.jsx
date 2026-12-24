@@ -5,14 +5,34 @@ import { holder, plain, sourceOf, subscribe, visible } from "../md.js";
 import { autolink } from "../links.js";
 import { useLinks } from "../hooks/useData.js";
 import { spanNodes } from "./Text.jsx";
+import { Icon } from "./Icon.jsx";
 
 // `number(row)`, when set, draws the first cell of each table row: a plan ask's line number. `strict`
 // is a plan ask, where a person approves what they see, so no part of the source may be hidden.
 const Source = createContext({ repo: null, source: "", number: null, strict: false });
 
 const InLink = createContext(false);
+const InBlock = createContext(false);
 const DEPTH = 32;
-const BLOCKS = new Set(["root", "blockquote", "listItem"]);
+const BLOCKS = new Set(["root", "blockquote", "listItem", "containerDirective"]);
+
+const CALLOUTS = { note: ["message-text", "Note"], risk: ["triangle-alert", "Risk"], decision: ["check", "Decision"] };
+const labelOf = (node) => (node.children[0]?.data?.directiveLabel ? node.children[0] : null);
+
+// The parser closes an open block at the end of its parent, so a named block must end with its own fence.
+const closed = (source, node) => /^[\s>]*:{3,}\s*$/.test(sourceOf(source, node).split("\n").at(-1));
+
+/** Whether a container directive is a named block this view draws; any other shows its source. */
+function named(source, node) {
+  if (!node.position || !closed(source, node)) return false;
+  const keys = Object.keys(node.attributes ?? {});
+  const label = Boolean(labelOf(node));
+  if (node.name === "callout") return !label && keys.length === 1 && Object.hasOwn(CALLOUTS, node.attributes.kind);
+  if (node.name === "details") return label && !keys.length;
+  return (node.name === "before" || node.name === "after") && !label && !keys.length;
+}
+
+const DIFF = { "+": ["add", "Added: "], "-": ["del", "Removed: "], "!": ["chg", "Changed: "] };
 
 const httpsHost = (url) => {
   try {
@@ -44,7 +64,8 @@ const Node = memo(function Node({ node, depth, block }) {
     case "thematicBreak": return <hr />;
     case "blockquote": return <blockquote>{kids}</blockquote>;
     case "list": return <List node={node} depth={depth} />;
-    case "code": return <>{node.lang ? <p className="info">{show([node.lang, node.meta].filter(Boolean).join(" "))}</p> : null}<pre><code>{show(node.value)}</code></pre></>;
+    // A diff fence's colours already say what it is, except where nothing of the source may hide.
+    case "code": return <>{node.lang && (strict || node.meta || node.lang !== "diff") ? <p className="info">{show([node.lang, node.meta].filter(Boolean).join(" "))}</p> : null}<pre className={node.lang === "diff" ? "diff" : undefined}><code>{node.lang === "diff" ? <Diff text={show(node.value)} /> : show(node.value)}</code></pre></>;
     case "table": return <Table node={node} depth={depth} />;
     case "html": return block ? <p><Lines text={node.value} /></p> : <Lines text={node.value} />;
     case "text": return <Lines text={node.value} />;
@@ -64,9 +85,41 @@ const Node = memo(function Node({ node, depth, block }) {
       const host = strict ? null : httpsHost(node.url);
       return host ? <><span className="img">{node.alt}</span> <span className="host">{host}</span></> : <Lines text={sourceOf(source, node)} />;
     }
-    case "containerDirective": return <pre><code>{show(sourceOf(source, node))}</code></pre>;
+    case "containerDirective": return <Directive node={node} depth={depth} />;
     default: return block ? <p><Lines text={sourceOf(source, node)} /></p> : <Lines text={sourceOf(source, node)} />;
   }
+});
+
+// A named block inside another shows its source, so a closed part never folds a second one away.
+const Directive = memo(function Directive({ node, depth }) {
+  const { source, strict } = useContext(Source);
+  const inBlock = useContext(InBlock);
+  if (inBlock || !named(source, node)) return <pre><code>{(strict ? visible : String)(sourceOf(source, node))}</code></pre>;
+  const label = labelOf(node);
+  const body = <InBlock.Provider value><Kids node={label ? { ...node, children: node.children.slice(1) } : node} depth={depth} /></InBlock.Provider>;
+  if (node.name === "callout") {
+    const [icon, title] = CALLOUTS[node.attributes.kind];
+    return <aside className={`callout ${node.attributes.kind}`}><p className="btitle"><Icon name={icon} size="s15" />{title}</p>{body}</aside>;
+  }
+  if (node.name === "details") {
+    const lines = node.position.end.line - node.position.start.line - 1;
+    return (
+      <details className="mdetails">
+        <summary><Icon name="chevron-right" size="s15" /><span><Kids node={label} depth={depth + 1} /></span><span className="count">{lines === 1 ? "1 more line" : `${lines} more lines`}</span></summary>
+        <div className="dbody">{body}</div>
+      </details>
+    );
+  }
+  return <section className={`ba ${node.name}`}><p className="btitle">{node.name === "before" ? "Before" : "After"}</p>{body}</section>;
+});
+
+// Each marked line keeps its mark, and a hidden word says it, so the meaning never rests on colour.
+const Diff = memo(function Diff({ text }) {
+  return text.split("\n").map((line, at, all) => {
+    const end = at < all.length - 1 ? "\n" : "";
+    const mark = DIFF[line[0]];
+    return mark ? <span key={at} className={mark[0]}><span className="visually-hidden">{mark[1]}</span>{line}{end}</span> : <Fragment key={at}>{line}{end}</Fragment>;
+  });
 });
 
 // Autolinking takes time that grows with the square of a text's length, so each piece stays short.

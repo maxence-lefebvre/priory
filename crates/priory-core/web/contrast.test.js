@@ -16,7 +16,7 @@ function broken(theme, token, value) {
 test("every theme passes every pair in both modes", () => {
   const result = check(CSS);
   assert.deepEqual(result.themes, ["graphite", "indigo", "ink", "parchment", "abbey", "slate"]);
-  assert.equal(result.pairs, 6 * 2 * 34 + 2 * 3 + 2 * 4);
+  assert.equal(result.pairs, 6 * 2 * 37 + 2 * 3 + 2 * 4);
   assert.deepEqual(result.failures.map(brief), []);
   assert.deepEqual(result.missing, []);
 });

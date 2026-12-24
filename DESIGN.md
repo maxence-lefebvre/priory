@@ -208,7 +208,8 @@ each of its eight colours included, reach 4.5:1 on their fill, and so does `--on
 `--tile-danger`, which is also the danger button; state icons, `--on-wait` and `--control-line`
 reach 3:1; the count reaches 3:1 on `--bg`, and 4.5:1 on `--bg`, `--bar` and `--raised` in
 Graphite and Slate, where it is also a word. In Slate, `--text-3` also reaches 4.5:1 on
-`--raised`. `corepack pnpm web:check` runs `crates/priory-core/web/contrast.js`, which checks
+`--raised`. `--text` reaches 4.5:1 on each line tint of a `diff` fence over `--raised`: `--tile-ok`
+at 16 %, `--tile-danger` at 14 % and `--tile-warn` at 16 %. `corepack pnpm web:check` runs `crates/priory-core/web/contrast.js`, which checks
 every pair in every theme and mode and fails when one drops below its minimum.
 
 ### The illuminated initial is dropped
@@ -887,9 +888,28 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
 - `Markdown` in `components/Md.jsx` renders GitHub markdown as React elements: paragraphs,
   headings, quotes, bullet, numbered and check lists, nested lists, tables, rules, bold, italics,
   strikethrough, inline code, fenced code blocks, links and images. A newline inside a paragraph
-  breaks the line. Raw HTML and directives show as their source text, and a container directive
-  shows its source as code. A fence line's other words show as a `.info` line in mono over the
-  block. A link or image whose target is not `https:` shows as its source text.
+  breaks the line. Raw HTML and text and leaf directives show as their source text. A fence line's
+  other words show as a `.info` line in mono over the block. A link or image whose target is not
+  `https:` shows as its source text.
+- Four **named blocks** draw from container directives. Any other container directive shows its
+  source as code: an unknown name, a block with no closing `:::`, a named block inside another,
+  and a block with a label or an attribute its name does not take.
+  - `:::callout{kind=note|risk|decision}`: a box on `--raised` with `--radius-md` and a 3 px rule on
+    its left, `--text-3` for a note, `--tile-warn` for a risk and `--emph` for a decision. A title
+    line in 600 `--type-small` holds the icon and the word: `message-text` "Note",
+    `triangle-alert` "Risk" in `--warn-text`, or `check` "Decision".
+  - `:::details[label]`: a `details` row, closed, at least `--control-fine` tall (`--control` on a
+    coarse pointer), with a `chevron-right` in `--text-3` that turns 90 degrees when open, the label
+    in weight 600, and "3 more lines" in `--text-3` at its end. The count says that the part holds
+    more, so a closed part hides nothing a person approves. Its text stays in the page.
+  - `:::before` and `:::after`: a box each, as a callout without a rule, titled "Before" and
+    "After" in `--text-2`. A before followed by an after sit side by side in a container 900 px or
+    wider, and stack in a narrower one. In a plan ask each is a row of its own, so they stack.
+- A **`diff` fence** marks each line by its first character, on a tint of the block's width: `+`
+  on `--tile-ok` at 16 %, `-` on `--tile-danger` at 14 % and `!` on `--tile-warn` at 16 %. Its
+  text stays `--text`, since `--ok-text` falls under 4.5:1 on any tint of `--raised` in light
+  mode. The mark stays, and a visually hidden "Added: ", "Removed: " or "Changed: " starts the
+  line. Its `diff` info line shows only in strict text or with more words.
 - A text over 1 KiB shows as plain text, with its line breaks and autolinks, while it parses off
   the page's thread. So does a text that does not parse in time, that throws or that is over 64 KiB
   ([agent-markdown.md](docs/design/agent-markdown.md#limits)).

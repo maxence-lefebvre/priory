@@ -6,7 +6,7 @@ lines. This note plans one renderer for all agent text, with GFM and a few named
 charts and coloured `diff` fences as its plugins, and comments that still anchor to plan lines.
 It builds nothing.
 
-Status: partly built. Slices 1 to 3 are built. Slices 4 to 7 are not built.
+Status: partly built. Slices 1 to 4 are built. Slices 5 to 7 are not built.
 
 ## What exists
 
@@ -187,8 +187,14 @@ of named blocks gives the parts a plan needs, in plain markdown that GitHub show
 | A chart | a `mermaid` fence | the chart, below |
 | An outline | a `diff` fence | coloured lines, below |
 
-A name the view does not know shows its source as code. A new block is a case in `Md.jsx` and a
-line in DESIGN.md, reviewed like any component.
+A name the view does not know shows its source as code. So does a block with no closing `:::`,
+since the parser closes it at the end of its parent, a named block inside another, and a block
+with a label or an attribute its name does not take. A new block is a case in `Md.jsx` and a line
+in DESIGN.md, reviewed like any component.
+
+A closed details part in a plan says it holds more, as "3 more lines" at the end of its row, and
+its text stays in the page. Like a chart, it never feeds `planUnread`: the options wait for the
+plan of the ask's revision to be read, not for each part to be opened.
 
 ## A rendered plan, with comments on its lines
 
@@ -258,12 +264,14 @@ flowchart in 451 ms and a sequence in 91 ms.
 
 ## The outline
 
-A `diff` fence colours each line by its first character: `+` added in `--ok-text` on `--tile-ok`
-at 16 %, `-` removed in `--danger-text` on `--tile-danger` at 14 %, and `!` changed in
-`--warn-text` on `--tile-warn` at 16 %. The mark stays as text, and a visually hidden "Added: ",
-"Removed: " or "Changed: " starts each marked line, so the meaning never rests on colour. One
-fence covers a data shape, a file tree and a call tree. `web:check`'s contrast check gains the
-three pairs.
+A `diff` fence colours each line by its first character: `+` added on `--tile-ok` at 16 %, `-`
+removed on `--tile-danger` at 14 %, and `!` changed on `--tile-warn` at 16 %. The text stays
+`--text`. The mockups coloured it `--ok-text`, `--danger-text` and `--warn-text`, but in light mode
+those reach 3.55:1 to 4.47:1 on these tints over `--raised`, and `--ok-text` reaches only 4.59:1 on
+`--raised` alone. `--text` reaches 4.5:1 on every tint up to 29 %. The mark stays as text, and a
+visually hidden "Added: ", "Removed: " or "Changed: " starts each marked line, so the meaning
+never rests on colour. One fence covers a data shape, a file tree and a call tree. `web:check`'s
+contrast check gains the three pairs, `--text` on each tint.
 
 ## What agents are told
 
@@ -291,7 +299,7 @@ Each slice ships alone, and each makes something a person sees better.
    `Markdown` and its `inline` mode, the budget raise, `markdown.js` and its
    `dangerouslySetInnerHTML` removed, and its tests ported, the directive rules included. Every
    place that rendered markdown gains tables, nested lists, emphasis, quotes and strikethrough.
-   Until slices 4 and 5, a container directive, a `diff` fence and a `mermaid` fence show as code.
+   Until slice 5, a `mermaid` fence shows as code.
 2. **A rendered plan ask.** Built. `CommentedPart` on blocks, the table row numbers, the
    "Source lines" toggle, and their tests. A part shows its source lines while the worker parses
    it, and when it does not parse.
@@ -301,8 +309,9 @@ Each slice ships alone, and each makes something a person sees better.
    a person's thread comment and every plan comment stay as typed: `snake_case_name`, `*.rs` and
    `src/*.rs or tests/*.rs` would keep their characters as markdown, but `__init__.py` would turn
    bold.
-4. **Named blocks and the outline.** Not built. Callout, details, before and after, the `diff`
-   colours, the contrast pairs and the DESIGN.md Markdown rules. About 250 lines.
+4. **Named blocks and the outline.** Built. Callout, details, before and after, the `diff`
+   colours, the contrast pairs and the DESIGN.md Markdown rules, with the blocks in the demo's
+   seed.
 5. **Charts.** Not built. The Mermaid packages, `dist/chart.js` with its budget and `asset!` line,
    the image, limits, timer, theme and note. It needs those packages approved. About 450 lines.
 6. **Open large.** Not built. The dialog, zoom, focus and `Esc`. About 200 lines.

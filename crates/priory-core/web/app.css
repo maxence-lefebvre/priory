@@ -323,6 +323,30 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .md :is(th, td).al-center { text-align: center; }
 .md :is(th, td).al-right { text-align: right; }
 .md.plain { white-space: pre-wrap; display: block; }
+/* Named blocks and the outline. */
+.md :is(.callout, .ba) { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 10px 14px; background: var(--raised); border-radius: var(--radius-md); }
+.md .callout { border-left: 3px solid var(--text-3); }
+.md .callout.risk { border-left-color: var(--tile-warn); }
+.md .callout.decision { border-left-color: var(--emph); }
+.md .btitle { display: flex; align-items: center; gap: 6px; font: 600 var(--type-small) var(--font-ui); color: var(--text); }
+.md .ba .btitle { color: var(--text-2); }
+.md .callout.risk .btitle .ico { color: var(--warn-text); }
+.md .mdetails > summary { list-style: none; min-height: var(--control-fine); display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; }
+.md .mdetails > summary::-webkit-details-marker { display: none; }
+.md .mdetails > summary .ico { flex: none; color: var(--text-3); }
+.md .mdetails[open] > summary .ico { rotate: 90deg; }
+.md .mdetails > summary .count { margin-left: auto; font: 400 var(--type-small) var(--font-ui); color: var(--text-3); white-space: nowrap; }
+.md .mdetails > .dbody { display: grid; gap: 10px; padding: 6px 0 0 21px; }
+@media (pointer: coarse) { .md .mdetails > summary { min-height: var(--control); } }
+@container (min-width: 900px) {
+  .md:has(> .ba.before + .ba.after) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .md:has(> .ba.before + .ba.after) > * { grid-column: 1 / -1; }
+  .md > .ba.before:has(+ .ba.after), .md > .ba.before + .ba.after { grid-column: auto; }
+}
+.md pre.diff :is(.add, .del, .chg) { display: block; color: var(--text); margin: 0 -12px; padding: 0 12px; }
+.md pre.diff .add { background: color-mix(in srgb, var(--tile-ok) 16%, transparent); }
+.md pre.diff .del { background: color-mix(in srgb, var(--tile-danger) 14%, transparent); }
+.md pre.diff .chg { background: color-mix(in srgb, var(--tile-warn) 16%, transparent); }
 .fact { display: grid; grid-template-columns: 18px 1fr; gap: 8px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .fact .ico { margin-top: 2px; color: var(--text-3); }
 .fact b { color: var(--text); font-weight: 650; }

@@ -14,6 +14,7 @@ Object.assign(globalThis, {
 const { client, keyOf } = await import("../queries.js");
 const { Block, Markdown } = await import("./Md.jsx");
 const { treeOf } = await import("../md.js");
+const { Icon } = await import("./Icon.jsx");
 
 const KEYS = [{ pattern: String.raw`\b[A-Z]{2,5}-\d+\b`, url: "https://linear.app/i/$0" }];
 const draw = (text, { links = [], inline = false, strict = false } = {}) => {
@@ -128,7 +129,36 @@ test("text shown as its source keeps its autolinks and its line breaks", () => {
 
 test("a time and a key:value stay text, and a directive shows as written", () => {
   assert.equal(body("Meet at 10:30, with key:value and :name[label]{a=1}."), "<p>Meet at 10:30, with key:value and :name[label]{a=1}.</p>");
-  assert.equal(body("::leaf[x]\n\n:::callout{kind=risk}\nShip it.\n:::"), "<p>::leaf[x]</p><pre><code>:::callout{kind=risk}\nShip it.\n:::</code></pre>");
+  assert.equal(body("::leaf[x]\n\n:::note\nShip it.\n:::"), "<p>::leaf[x]</p><pre><code>:::note\nShip it.\n:::</code></pre>");
+});
+
+const ICON = (name) => renderToStaticMarkup(<Icon name={name} size="s15" />);
+
+test("draws a callout, a closed details part, and a before and an after", () => {
+  assert.equal(body(":::callout{kind=risk}\nShip *it*.\n:::"), `<aside class="callout risk"><p class="btitle">${ICON("triangle-alert")}Risk</p><p>Ship <em>it</em>.</p></aside>`);
+  assert.equal(
+    body(":::details[Why not **an** offset]\nPages shift.\n\nRows move.\n:::"),
+    `<details class="mdetails"><summary>${ICON("chevron-right")}<span>Why not <strong>an</strong> offset</span><span class="count">3 more lines</span></summary><div class="dbody"><p>Pages shift.</p><p>Rows move.</p></div></details>`,
+  );
+  const { html } = drawBlock(":::details[Why]\nRows move.\n:::");
+  assert.ok(html.includes(`<details class="mdetails"><summary>`) && html.includes("1 more line") && html.includes("Rows move."), "a plan says a closed part holds more, and holds its text");
+  assert.equal(body(":::before\nOne query.\n:::\n:::after\nTwo.\n:::"), `<section class="ba before"><p class="btitle">Before</p><p>One query.</p></section><section class="ba after"><p class="btitle">After</p><p>Two.</p></section>`);
+});
+
+test("an unknown, unclosed, nested or misnamed block shows its source and hides no text", () => {
+  const code = (text) => `<pre><code>${text.replace(/>/g, "&gt;")}</code></pre>`;
+  for (const text of [":::warning\nHidden?\n:::", ":::callout{kind=risk .wide}\nx\n:::", ":::callout{kind=fyi}\nx\n:::", ":::callout[Label]{kind=note}\nx\n:::", ":::details\nNo label.\n:::", ":::before{x=1}\nx\n:::"]) assert.equal(body(text), code(text), text);
+  assert.equal(body(":::details[Why]\nNever closed.\n\nStill here."), code(":::details[Why]\nNever closed.\n\nStill here."));
+  assert.equal(body("> :::callout{kind=note}\n> Quoted.\n\nAfter."), `<blockquote>${code(":::callout{kind=note}\n> Quoted.")}</blockquote><p>After.</p>`);
+  assert.equal(body("::::callout{kind=note}\n:::details[Inner]\nDeep.\n:::\n::::"), `<aside class="callout note"><p class="btitle">${ICON("message-text")}Note</p>${code(":::details[Inner]\nDeep.\n:::")}</aside>`);
+});
+
+test("a diff fence keeps each mark, and a hidden word says it", () => {
+  const hidden = (word) => `<span class="visually-hidden">${word}: </span>`;
+  assert.equal(
+    body("```diff\n GET /orders\n- ?page=3\n+ ?cursor=b3J\n! limit=24\n```"),
+    `<pre class="diff"><code> GET /orders\n<span class="del">${hidden("Removed")}- ?page=3\n</span><span class="add">${hidden("Added")}+ ?cursor=b3J\n</span><span class="chg">${hidden("Changed")}! limit=24</span></code></pre>`,
+  );
 });
 
 test("inline mode draws the marks of a text of one paragraph, and any other text as written", () => {
@@ -226,10 +256,12 @@ const PLAN = [
   "A note[^footone].\n\n[^footone]: The footnote words.",
   "| Head one | Head two |\n| --- | :-: |\n| cell one | cell two |",
   ":::callout{kind=risk}\nCallout words\n:::\n\n::leafname[leaf words]\n\nA :textname[text words] here.",
+  ":::details[Summary words]\nFolded words\n:::\n\n:::before\nBefore words\n:::\n\n:::after\nAfter words\n:::\n\n:::unknown\nUnknown words\n:::",
+  "```diff\n+ added words\n- removed words\n! changed words\n```",
 ];
 const decoded = (html) => html.replace(/<br\/>/g, "\n").replace(/<[^>]*>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
-// A list number and a task's box are drawn by the list, not as words.
-const words = (text) => (text.replace(/&[#\w]+;/g, " ").replace(/^\s*(\d+[.)]|[-*+])\s+(\[[ x]\]\s+)?/gm, " ").match(/[\p{L}\p{N}]+/gu) ?? []);
+// A list number, a task's box and a named block's name and attributes are drawn by their block, not as words.
+const words = (text) => (text.replace(/&[#\w]+;/g, " ").replace(/^\s*(\d+[.)]|[-*+])\s+(\[[ x]\]\s+)?/gm, " ").replace(/^:{3,}[\w-]*(\{[^}\n]*\})?/gm, " ").match(/[\p{L}\p{N}]+/gu) ?? []);
 const drawBlock = (source) => {
   const cache = client({ api: async () => ({}) });
   cache.setQueryData(keyOf("links"), []);
