@@ -456,15 +456,11 @@ pub(super) const SCHEMA_224: &str = "CREATE TABLE IF NOT EXISTS runbook_holders 
 PRAGMA user_version = 224;
 ";
 
-// Another pull request takes 225, and its own migration replaces this one when it merges first.
-pub(super) const SCHEMA_225: &str = "PRAGMA user_version = 225;
-";
-
 // Each later check a task's agent left with `check_later`, by the check's key: `until` as resolved
 // and as written, a hash of its text, and how many times it was published again after it ended
 // without a run. The check's task lives on whichever runner claims the key; this row stays with
 // its parent.
-pub(super) const SCHEMA_226: &str = "CREATE TABLE IF NOT EXISTS later_checks (
+pub(super) const SCHEMA_225: &str = "CREATE TABLE IF NOT EXISTS later_checks (
   key     TEXT PRIMARY KEY,
   task    INTEGER NOT NULL,
   title   TEXT NOT NULL,
@@ -475,5 +471,5 @@ pub(super) const SCHEMA_226: &str = "CREATE TABLE IF NOT EXISTS later_checks (
   created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS later_checks_by_task ON later_checks (task);
-PRAGMA user_version = 226;
+PRAGMA user_version = 225;
 ";
