@@ -1872,13 +1872,13 @@ Desk, and the keys.
 
 | Status | Text | Icon |
 | ------ | ---- | ---- |
-| merged | `--ok-text` | `check` |
+| merged, done | `--ok-text` | `check` |
 | ready to review, ready to merge | `--count` | `clock` |
 | CI running, in progress | `--action-text` | `circle-dot` |
 | changes requested | `--warn-text` | `circle-alert` |
 | waits on step 4 | `--warn-text` | `lock` |
 | lint failing, failed | `--danger-text` | `circle-x` |
-| to do, done, not seen yet, closed | `--text-3` | `circle-dashed` |
+| to do, not seen yet, closed | `--text-3` | `circle-dashed` |
 | dropped | `--text-3` | `x` |
 
 A ready step waits on the person, so its row has a 2 px `--count` edge at its start and its pill a

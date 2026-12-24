@@ -8,7 +8,7 @@ export const isReady = (status) => READY.includes(status);
 
 /** A status's text role and icon. @param {string} status */
 export function statusLook(status) {
-  if (status === "merged") return ["ok", "check"];
+  if (status === "merged" || status === "done") return ["ok", "check"];
   if (status === "dropped") return ["dim", "x"];
   if (isReady(status)) return ["wait", "clock"];
   if (status === "CI running" || status === "in progress") return ["live", "circle-dot"];

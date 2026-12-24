@@ -129,6 +129,11 @@ test("a dropped step reads dim and is neither done nor left to do", () => {
   assert.equal(left({ ...RUNBOOK, total: 3, steps: [...STEPS, dropped] }), 1);
 });
 
+test("a done step reads ok with a check, apart from a step to do", () => {
+  assert.deepEqual(statusLook("done"), ["ok", "check"]);
+  assert.deepEqual(statusLook("to do"), ["dim", "circle-dashed"]);
+});
+
 test("a runbook that belongs to no batch is addressed by its slug and says who opened it", (t) => {
   const step = { position: 1, id: "s3f9a1c-1", kind: "operational", operation: "command", title: "Run the backfill", status: "to do", command: "make backfill", environment: "prod", gates: [], entries: [], pull_requests: [] };
   const opened = { runbook: { key: "runbook:invoice-review", title: "Review the invoice API", issue: "linear:ENG-412", by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 1, updated: "2026-11-21T08:00:00Z", steps: [step] };
