@@ -600,11 +600,20 @@ met. The flags are in [cli.md](../reference/cli.md):
 | `--until <time>` | the time passes: an RFC 3339 instant, or a duration from the hold |
 | `--after <task>` | the other task is done, failed or dropped |
 | `--after <issue>` | the Linear issue, such as `ENG-7`, is Done or Canceled |
+| `--after-merge <task>` | every pull request of the other task merged, or the task ended with none |
 | `--merge <pr>` | the pull request merges: `owner/name#42`, or `42` in the task's repository |
 | `--blockers` | the task's Linear issue has no open blocker left |
 | `parked`, set by `priory adopt` | a comment or review trigger requests a task for the task's pull request (see [routing.md](routing.md#parked-pull-requests)) |
 
-`--if-closed` says what a pull request closed without a merge does to every `--merge`: `release`
+`--after <task>` releases a build task once it is done, which comes before its pull request is
+reviewed and merged. `--after-merge <task>` waits for that merge, so a slice built on the task
+starts on merged code. The other task's pull requests are those of its stack, else the one it made.
+It also counts as merged once the task enters a step that runs after its merge. A task that is done,
+failed or dropped with no pull request meets the condition, as `--after` does. One that fails or
+is dropped with a pull request still open asks a person to release or drop the held task.
+
+`--if-closed` says what a pull request closed without a merge does to every `--merge` and
+`--after-merge`: `release`
 meets the condition, `drop` drops the task with `<pr> closed without a merge`, and `ask`, the
 default, puts an ask with `release` and `drop` on the desk while the task stays held. A merge after
 the ask meets the condition and answers the ask. A close whose `merged` is null, as when GitHub no

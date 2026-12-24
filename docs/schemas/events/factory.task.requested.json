@@ -128,6 +128,17 @@
           ],
           "description": "Other tasks' ids, or Linear issues such as `ENG-7`: until each task ends and each issue is\nDone or Canceled. One value or a list."
         },
+        "after_merge": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/OneOrMany_int64"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Other tasks' ids: until every pull request of each merged, or it ended with none. A pull\nrequest closed without a merge does what `if_closed` says. One value or a list."
+        },
         "blockers": {
           "description": "Until the task's Linear issue has no open blocker.",
           "type": "boolean"
@@ -270,6 +281,22 @@
         {
           "items": {
             "$ref": "#/definitions/After"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "One value, or a list of them; null reads as none, as the single values it replaced did."
+    },
+    "OneOrMany_int64": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "items": {
+            "format": "int64",
+            "type": "integer"
           },
           "type": "array"
         }

@@ -215,7 +215,9 @@ fn condition(tx: &Transaction, run: &Run, on: &Value) -> rusqlite::Result<Result
                 Ok(named) => named,
                 Err(error) => return Ok(Err(error)),
             };
-            if let Some(refused) = crate::state::taken(tx, run.task, &resource)? {
+            if let Some(refused) =
+                crate::state::taken(tx, run.task, &resource, kind == "pull_request")?
+            {
                 return Ok(Err(refused));
             }
             tx.execute(
