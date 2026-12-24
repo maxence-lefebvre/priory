@@ -377,3 +377,12 @@ CREATE TABLE IF NOT EXISTS cloud_trailer_asks (
 );
 PRAGMA user_version = 219;
 ";
+
+// The pull request a task's link moved to: one of its own open ones that a result's commit or a
+// close chose over the latest. `steps::pull_request` reads it while that pull request is open.
+pub(super) const SCHEMA_220: &str = "CREATE TABLE IF NOT EXISTS pull_request_links (
+  task     INTEGER PRIMARY KEY,
+  resource TEXT NOT NULL
+);
+PRAGMA user_version = 220;
+";

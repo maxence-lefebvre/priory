@@ -1,8 +1,9 @@
 use super::*;
 
-/// Applies a line from the socket and replies to its sender. A run its line ended is killed after
-/// the reply, so the hook that sent it is not killed first. A line that failed before its reply
-/// goes back to the front of `unapplied`, for a pass that met a locked state file to try again.
+/// Applies a line from the socket and replies to its sender, and says when the next full pass may
+/// start. A run its line ended is killed after the reply, so the hook that sent it is not killed
+/// first. A line that failed before its reply goes back to the front of `unapplied`, for a pass
+/// that met a locked state file to try again.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply(
     db: &mut Connection,
@@ -13,17 +14,27 @@ pub(super) fn apply(
     searching: &Sender<search::Asked>,
     adds: &mut Adds,
     unapplied: &mut VecDeque<Line>,
-) -> Result<(), Error> {
+) -> Result<Pass, Error> {
     // A search writes nothing, so it needs no call id.
     if let Ok(call) = serde_json::from_str::<Call>(&calls::inner(&line.text))
         && call.tool == "search"
     {
         let _ = searching.send((call, line.applied));
-        return Ok(());
+        return Ok(Pass::Paced);
     }
     let Some(line) = adds.start(db, line, trace, unapplied)? else {
-        return Ok(());
+        return Ok(Pass::Paced);
     };
+    // A person's write, and a turn's end, which may end its run or carry its result to the next step.
+    let urgent =
+        serde_json::from_str::<Input>(&calls::parts(&line.text).1).is_ok_and(
+            |input| match &input {
+                Input::Outside(line) => OutsideTool::parse(&line.outside.tool)
+                    .is_some_and(|tool| tool.person().is_some()),
+                Input::Signal(signal) => signal.event == "Stop",
+                input => input.line().sender() == lines::Sender::Person,
+            },
+        );
     let (reply, kill) = match take(db, &line.text, line.peer, trace, counter, kit) {
         Ok(taken) => taken,
         Err(error) => {
@@ -32,8 +43,13 @@ pub(super) fn apply(
         }
     };
     let _ = line.applied.send(reply);
+    // A run's end kills its session, and frees its room for the next start.
+    let pass = match urgent || kill.is_some() {
+        true => Pass::Now,
+        false => Pass::Paced,
+    };
     kill.inspect(|tmux| runtime::kill(tmux));
-    Ok(())
+    Ok(pass)
 }
 
 /// A person's answer, dismiss, desk action or other write from the desk or a CLI verb, which waits

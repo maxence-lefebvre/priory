@@ -598,14 +598,37 @@ fn reusing_a_pull_request_on_another_base_than_the_branch_below_fails() {
     );
 }
 
-#[test]
-fn stack_result_with_a_siblings_head_is_refused() {
+/// The checks gates of task 1, as (pull request, pinned head), once there are `count` of them.
+fn gates(setup: &Setup, count: usize) -> Vec<(String, Option<String>)> {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let found: Vec<(String, Option<String>)> =
+            rusqlite::Connection::open(setup.dir.join("priory.db"))
+                .unwrap()
+                .prepare(
+                    "SELECT resource, head_sha FROM waits WHERE kind = 'checks' AND daemon
+                     AND fired IS NULL AND withdrawn IS NULL ORDER BY resource",
+                )
+                .unwrap()
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+        if found.len() >= count {
+            return found;
+        }
+        assert!(Instant::now() < deadline, "gates: {found:?}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Task 1 with the stack 7 and 8, whose result names 7's head: its gates are 7 pinned there and 8.
+fn pinned_below(name: &str) -> Setup {
     let lower = format!("7{}", "0".repeat(39));
-    let top = format!("8{}", "0".repeat(39));
-    let mut setup = Setup::new("stack-sibling-head");
+    let mut setup = Setup::new(name);
     setup.calls(&[
         wait(json!({ "type": "review", "repo": "owner/repo", "pull_request": 8 })),
-        json!([passed_at(&lower), passed_at(&top)]),
+        passed_at(&lower),
     ]);
     setup.publish(&requested(42));
     setup.start();
@@ -621,17 +644,73 @@ fn stack_result_with_a_siblings_head_is_refused() {
         json!({ "state": "approved", "actor": "ana", "github_id": 300 }),
     ));
 
-    setup.until("runs", |_| setup.replies().len() == 3);
-    let (refused, error) = reply(&setup.replies()[1]);
-    assert!(error, "{refused}");
+    setup.until("runs", |_| setup.replies().len() == 2);
+    let (stored, error) = reply(&setup.replies()[1]);
+    assert!(!error, "{stored}");
     assert_eq!(
-        refused,
-        format!(
-            "commit {lower} is not on github:owner/repo#8, whose head is {top}: it is the head of github:owner/repo#7. Send the commit you pushed to github:owner/repo#8; if you just pushed {lower} there, send the result again once the intake sees the push"
-        )
+        gates(&setup, 2),
+        [
+            ("github:owner/repo#7".to_owned(), Some(lower)),
+            ("github:owner/repo#8".to_owned(), None)
+        ]
+    );
+    setup
+}
+
+#[test]
+fn a_stack_result_at_the_lower_pull_requests_head_is_pinned_there() {
+    pinned_below("stack-sibling-head");
+}
+
+#[test]
+fn a_gated_top_the_result_does_not_pin_closing_wakes_the_worker_and_asks_no_one() {
+    let setup = pinned_below("stack-unpinned-top-closed");
+
+    setup.publish(&on_stack(
+        8,
+        "github.pull_request.closed",
+        json!({ "merged": false, "github_id": 480 }),
+    ));
+
+    setup.until("runs", |_| {
+        setup
+            .typed()
+            .iter()
+            .any(|text| text.contains("github:owner/repo#8 closed without a merge"))
+    });
+    assert!(setup.rows("asks").is_empty(), "{:?}", setup.rows("asks"));
+}
+
+#[test]
+fn the_top_closed_without_a_merge_wakes_the_worker_and_moves_the_link_to_the_one_below() {
+    let lower = format!("7{}", "0".repeat(39));
+    let setup = asleep_with_a_branch(
+        "stack-top-closed",
+        json!([passed_at(&lower), passed_at(&lower)]),
+    );
+    let mut closed = opened_on(8, "priory/1", "priory/1-a");
+    closed.kind = "github.pull_request.closed".to_owned();
+    closed.data["merged"] = json!(false);
+    closed.data["github_id"] = json!(480);
+    setup.publish(&opened_on(7, "priory/1-a", "main"));
+    setup.publish(&opened_on(8, "priory/1", "priory/1-a"));
+    setup.until("inbox", |rows| rows.len() == 3);
+
+    setup.publish(&closed);
+
+    setup.until("runs", |_| setup.replies().len() == 3);
+    let (held, error) = reply(&setup.replies()[1]);
+    assert!(
+        error && held.contains("closed pull request owner/repo#8 without merging it"),
+        "{held}"
     );
     let (stored, error) = reply(&setup.replies()[2]);
     assert!(!error, "{stored}");
+    assert_eq!(
+        gates(&setup, 1),
+        [("github:owner/repo#7".to_owned(), Some(lower))]
+    );
+    assert!(setup.rows("asks").is_empty(), "{:?}", setup.rows("asks"));
 }
 
 #[test]
