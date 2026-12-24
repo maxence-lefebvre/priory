@@ -168,10 +168,10 @@ const Triage = memo(function Triage({ triage }) {
   );
 });
 
-// The number links to the pull request; the title is a sibling, so its own links never nest in it.
+// One span, so the heading's flex row keeps it one item; the title's links sit beside the number's, never in it.
 const PullTitle = memo(function PullTitle({ pr }) {
   const number = `#${pr.number}`;
-  return <>{pr.repo ? <a className="autolink mono" href={pullUrl(pr.repo, pr.number)} rel="noopener noreferrer" target="_blank">{number}</a> : number}{" "}<Linked text={pr.title || ""} repo={pr.repo ?? null} /></>;
+  return <span>{pr.repo ? <a className="autolink" href={pullUrl(pr.repo, pr.number)} rel="noopener noreferrer" target="_blank">{number}</a> : number}{" "}<Linked text={pr.title || ""} repo={pr.repo ?? null} /></span>;
 });
 
 const PullRequest = memo(function PullRequest({ task, stack }) {
