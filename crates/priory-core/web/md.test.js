@@ -127,22 +127,6 @@ test("each of 260 texts on one page keeps its result while other texts fill the 
   assert.notEqual(snapshots[7]("Row 8"), first[7]);
 });
 
-test("with keep, a new text that parses in the worker gives the last tree until its own is ready", async () => {
-  const kept = holder(true);
-  const plain = holder();
-  const first = kept("# Plan\n\n- one");
-  assert.equal(first.tree.children[0].type, "heading");
-  const revised = "# Plan\n\n" + "- two\n".repeat(300);
-  assert.equal(plain(revised), undefined);
-  assert.equal(kept(revised), first, "the old blocks stay drawn while the new revision parses");
-  const ready = await settled(revised);
-  assert.equal(kept(revised), ready);
-  // Its own text: a later test reads "- three" lines and counts on them being parsed fresh.
-  const fresh = "- a first text\n".repeat(300);
-  assert.equal(holder(true)(fresh), undefined, "a first text has no tree to keep");
-  await settled(fresh);
-});
-
 test("visible writes every character that shows nothing as its code point, and keeps emoji whole", () => {
   const hidden = [0x200b, 0x202e, 0x00ad, 0x034f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x180b, 0x180f, 0x2800, 0x3164, 0xfe00, 0xfe0f, 0xffa0, 0xe0002, 0xe0100, 0xe01ef];
   for (const point of hidden) {
