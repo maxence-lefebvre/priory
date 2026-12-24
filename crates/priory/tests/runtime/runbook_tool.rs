@@ -95,18 +95,28 @@ fn a_run_opens_a_runbook_from_lines_for_its_task_and_closes_only_one_its_task_op
         opened["runbook"]["talk"],
         json!({ "id": 1, "active": true })
     );
-    let kinds: Vec<_> = opened["steps"]
+    let steps: Vec<_> = opened["steps"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|step| (step["kind"].clone(), step["title"].clone()))
+        .map(|step| {
+            (
+                step["title"].clone(),
+                step["pull_request"].clone(),
+                step["command"].clone(),
+            )
+        })
         .collect();
     assert_eq!(
-        kinds,
+        steps,
         [
-            (json!("pull_request"), json!("Split totals")),
-            (json!("command"), json!("make backfill")),
-            (json!("command"), json!("Tell the team")),
+            (
+                json!("Split totals"),
+                json!("github:acme/shop#304"),
+                json!(null)
+            ),
+            (json!("make backfill"), json!(null), json!("make backfill")),
+            (json!("Tell the team"), json!(null), json!(null)),
         ]
     );
     shown(&setup, "runbook:backfill", |shown| {

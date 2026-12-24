@@ -335,3 +335,6 @@ INSERT INTO holds (task,reason,kind,target,resume,created) VALUES
 -- a person's comment on the first line of the plan ask's brief, in markdown
 INSERT INTO ask_comments (ask,revision,file,first,last,quote,body) VALUES
 (91,1,'/home/me/worktrees/acme/shop/eng-270/.priory/brief.md',1,1,'# ENG-270: paginate the search results page','Keep the **page size** at 20, as `search.rs` does today.');
+-- a runbook that task 4's agent opened with the runbook tool, so its header offers Talk
+INSERT INTO runbooks (key,title,issue,task,by,opened) VALUES
+('runbook:review-the-order-history','Review the order history pages','linear:ENG-231','ENG-231','ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-50 minutes'));
