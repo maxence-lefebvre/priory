@@ -137,7 +137,10 @@ test("with keep, a new text that parses in the worker gives the last tree until 
   assert.equal(kept(revised), first, "the old blocks stay drawn while the new revision parses");
   const ready = await settled(revised);
   assert.equal(kept(revised), ready);
-  assert.equal(holder(true)("- three\n".repeat(300)), undefined, "a first text has no tree to keep");
+  // Its own text: a later test reads "- three" lines and counts on them being parsed fresh.
+  const fresh = "- a first text\n".repeat(300);
+  assert.equal(holder(true)(fresh), undefined, "a first text has no tree to keep");
+  await settled(fresh);
 });
 
 test("visible writes every character that shows nothing as its code point, and keeps emoji whole", () => {
