@@ -61,8 +61,12 @@ the one CI uses.
   extension imports some of the web view's components: after you change one, or the extension's
   JavaScript, run `corepack pnpm github:build` and commit `adapters/github/dist/frame.js`.
   `corepack pnpm github:check` fails on its stale bundle. Each build also writes `dist/LICENSES.txt`
-  beside its bundles, with the license text of every package they hold: commit it too. Each check
-  fails on a stale `LICENSES.txt`, and on a bundled package with no license file. [ADR 0004](docs/adr/0004-the-web-view-is-a-react-app-whose-built-bundle-is-committed.md)
+  beside its bundles, with the license text of every package they hold, of the work copied into
+  their files and of every font in `design/fonts` or `adapters/github/vendor`: commit it too. Each
+  check fails on a stale `LICENSES.txt`, and on a bundled package, a copied work or a font with no
+  license file. A font's license file sits beside it, named `<ID>-<family without dashes>.txt`,
+  such as `OFL-alegreyasans.txt`. When you copy work others made into a file, such as a Lucide
+  icon, list the file under its work in `COPIED` in `crates/priory-core/web/licenses.mjs`. [ADR 0004](docs/adr/0004-the-web-view-is-a-react-app-whose-built-bundle-is-committed.md)
   says why the bundle is committed.
 - Check that a refresh keeps the page drawn: with the demo served, run
   `node scripts/demo/refresh.mjs DIR [CHROMIUM]`. It changes the demo's data while a page is open

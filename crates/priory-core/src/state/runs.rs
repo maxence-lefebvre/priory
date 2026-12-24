@@ -602,11 +602,14 @@ fn share(tx: &Transaction, run: &NewRun) -> rusqlite::Result<()> {
 }
 
 /// Queues again the prompt `run` was launched with when it never reached `SessionStart`, so it never
-/// took it.
+/// took it. A resent prompt stays, since its copy carries it.
 pub(crate) fn requeue_unready(tx: &Transaction, run: i64) -> rusqlite::Result<()> {
     tx.execute(
-        "UPDATE outbox SET state = 'queued', run = NULL, attempted = NULL
-         WHERE run = ?1 AND state IN ('attempted', 'uncertain') AND (SELECT NOT ready FROM runs WHERE id = ?1)",
+        &format!(
+            "UPDATE outbox SET state = 'queued', run = NULL, attempted = NULL
+             WHERE run = ?1 AND state IN ('attempted', 'uncertain') AND id NOT IN {RESENT}
+             AND (SELECT NOT ready FROM runs WHERE id = ?1)"
+        ),
         [run],
     )
     .map(drop)

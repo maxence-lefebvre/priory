@@ -57,7 +57,7 @@ export async function check({ hooked, page, evaluate, until, sleep, change, scre
     await evaluate(`${ROW("ENG-250")}.querySelector(".rpick button:nth-child(3)").click()`);
     await sleep(5500);
     const found = await evaluate(`({ posts, note: ${ROW("ENG-250")}.querySelector(".warnline")?.innerText })`);
-    const sent = JSON.stringify(found.posts) === JSON.stringify([["/api/reports/pick", { pick: "demo_agree_eng-250", option: "Drop", revision: 2 }]]);
+    const sent = JSON.stringify(found.posts) === JSON.stringify([["/api/reports/pick", { pick: "demo_agree_eng-250", option: "Drop", revision: 2, report: "21" }]]);
     return waiting?.includes('Picking "Later"') && undone && sent && found.note === "Drop: Not sent: refused by the check." ? true : { waiting, undone, ...found };
   });
   await hooked("Change reopens an agreed pick and Keep closes it; Next pick reaches the open one; the arrows read the older report", "/reports", READY, {}, async () => {
@@ -101,7 +101,7 @@ export async function check({ hooked, page, evaluate, until, sleep, change, scre
     await until("posts.length === 4", "the reopen");
     await sleep(800);
     const found = await evaluate(`({ posts, notes: [...document.querySelectorAll("#app .rrow .warnline")].map((note) => note.innerText) })`);
-    const wanted = [["/api/reports/comment", { row: "eng-250", text: "hello", revision: 2 }], ["/api/reports/reply", { comment: 1, text: "re" }], ["/api/reports/resolve", { comment: 1 }], ["/api/reports/reopen", { comment: 3 }]];
+    const wanted = [["/api/reports/comment", { row: "eng-250", text: "hello", revision: 2, report: "21" }], ["/api/reports/reply", { comment: 1, text: "re", report: "21" }], ["/api/reports/resolve", { comment: 1, report: "21" }], ["/api/reports/reopen", { comment: 3, report: "21" }]];
     return JSON.stringify(found.posts) === JSON.stringify(wanted) && kept === "hello" && found.notes.length === 2 ? true : { kept, ...found };
   });
 }

@@ -475,7 +475,8 @@ const focused = await evaluate('(() => { const row = document.activeElement; ret
 report(focused.at === foldAt && focused.tag === "LI" && focused.tabIndex === -1, "opening the Activity fold moves the focus to its first revealed row", JSON.stringify({ foldAt, ...focused }));
 await hooked("typing to another runner's task keeps the field", "/tasks", 'document.querySelector("tr.remote")', {}, async () => {
   await sleep(1500);
-  await evaluate('document.querySelector("tr.remote [data-action=remote-open]").click()');
+  // Its page offers Say only while its hold keeps it.
+  await evaluate('[...document.querySelectorAll("tr.remote")].find((row) => row.innerText.includes("kept")).querySelector("a").click()');
   await until(SAYS, "the remote task's Say");
   await evaluate(`globalThis.saySeen = ${SAYS}; saySeen.focus()`);
   for (const text of ["a", "b"]) await page("Input.insertText", { text });
