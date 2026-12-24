@@ -138,6 +138,17 @@ fn a_prompt_taken_while_tmux_hangs_reaches_the_agent_once_tmux_answers() {
     setup.publish(&requested(42));
     setup.start();
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    // Between turns, so the next pass takes the prompt.
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let idle = || -> i64 {
+        db.query_row("SELECT idle FROM runs WHERE id = 1", [], |row| row.get(0))
+            .unwrap()
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while idle() != 1 {
+        assert!(Instant::now() < deadline, "run 1 never went idle");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let before = fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default();
     setup.hold("tmux-hang-panes");
 
