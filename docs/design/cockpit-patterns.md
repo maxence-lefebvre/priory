@@ -338,8 +338,11 @@ reviews the boards. Smallest first within each change; change 1 first.
    proposal published as messages.
 6. Not built. Runbooks, change 1: Run…, which requests a task for the step and marks it done with that task.
 7. Not built. Runbooks, change 1: merge gates hold a workflow's merge step, once open question 3 is settled.
-8. Not built. Runbooks, change 1: the keys and the key hint bar, the `g b` chord, and the Runbook group in the
-   `?` sheet.
+8. Built in part. Runbooks, change 1: the keys and the key hint bar, the `g b` chord, and the Runbook group in the
+   `?` sheet, built by slice 6 of [standalone-runbooks.md](standalone-runbooks.md#later-slices)
+   ([DESIGN.md](../../DESIGN.md#runbooks-page)). `r` and `t` wait on Run… (slice 6), `R` on
+   Refresh (slice 9), `Ctrl+P` on the palette (slice 16), and `v` on a picked step apart from
+   the cursor, which `Enter` opens for now.
 9. Not built. Runbooks, change 1: Every runbook and Refresh, which polls the runbook's pull requests at once.
 10. Built. Keyboard, change 3: the `g n` chord ([DESIGN.md](../../DESIGN.md#accessibility)).
 11. Built. Desk, change 2: the next card's options ([DESIGN.md, Desk](../../DESIGN.md#desk)).
