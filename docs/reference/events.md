@@ -2578,7 +2578,7 @@ such as a step's pull request. A message that was once `noted` applies though it
 gone since. After an upgrade to a higher fold version, every message counts, since the older
 release moved the mark past the ones it folded. So the writes a rolled-back release refused or
 applied in part apply in full on the next upgrade, in their place in the log. A release before
-schema 222 refuses a `pull_request` step, as a step write or among an `opened`'s steps. A release
+schema 223 refuses a `pull_request` step, as a step write or among an `opened`'s steps. A release
 with that schema has a higher fold version, so its first start rebuilds each runbook with a
 message in the inbox.
 
