@@ -19,6 +19,11 @@
           "description": "`owner/name`.",
           "type": "string"
         },
+        "since": {
+          "description": "When the environment turned unreadable, RFC 3339. A restart continues the outage.",
+          "format": "date-time",
+          "type": "string"
+        },
         "time": {
           "description": "When the intake read it, RFC 3339.",
           "format": "date-time",
@@ -29,6 +34,7 @@
         "repo",
         "environment",
         "error",
+        "since",
         "time"
       ],
       "type": "object"

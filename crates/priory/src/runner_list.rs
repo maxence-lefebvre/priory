@@ -39,9 +39,13 @@ pub(crate) fn text(listed: &Value) -> String {
             true => full(&want["full"]),
             false => "-".to_owned(),
         };
+        let cell = priory_core::listing::visible;
         out.push_str(&format!(
-            "{}\t{alive}\t{features}\t{room}\t{full}\n",
-            runner["runner"].as_str().unwrap_or_default()
+            "{}\t{alive}\t{}\t{}\t{}\n",
+            cell(runner["runner"].as_str().unwrap_or_default()),
+            cell(&features),
+            cell(&room),
+            cell(&full)
         ));
     }
     out

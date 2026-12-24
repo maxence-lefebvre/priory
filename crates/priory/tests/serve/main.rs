@@ -904,20 +904,9 @@ impl Setup {
         }
     }
 
-    /// Each thread of the running server with the kernel call it waits in, to name a silent stall.
+    /// What the running server waits on, to name a silent stall.
     fn threads(&self) -> String {
-        let pid = self.server.as_ref().map_or(0, Child::id);
-        let tasks = fs::read_dir(format!("/proc/{pid}/task"))
-            .into_iter()
-            .flatten();
-        tasks
-            .flatten()
-            .map(|task| {
-                let read = |name| fs::read_to_string(task.path().join(name)).unwrap_or_default();
-                let (comm, wchan, call) = (read("comm"), read("wchan"), read("syscall"));
-                format!("{} wchan={wchan} syscall={}\n", comm.trim(), call.trim())
-            })
-            .collect()
+        stall::dump(self.server.as_ref().map_or(0, Child::id))
     }
 
     fn pending(&self) -> i64 {
@@ -952,6 +941,7 @@ mod revisions;
 mod runbooks;
 mod schedules;
 mod sentry;
+mod stall;
 mod startup;
 mod tasks;
 mod unrouted;

@@ -7,6 +7,7 @@
     "repo": "acme/shop",
     "environment": "production",
     "error": "acme/shop has no environment production",
+    "since": "2026-12-24T11:00:00Z",
     "time": "2026-12-24T11:00:00Z"
   },
   "links": [{ "label": "deployments", "url": "https://github.com/acme/shop/deployments" }]

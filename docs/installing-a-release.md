@@ -96,6 +96,8 @@ It prints the version you installed.
 Each release also holds `priory-herdr.tar.gz`, the [Herdr commands](adapters/herdr.md) `attach` and `deliver`,
 `priory-github-extension.zip`, the [GitHub extension](adapters/github.md), and
 `priory-claude-plugin.tar.gz`, the [Claude Code plugin](adapters/claude-plugin.md).
+Each of these three archives holds the repository's `LICENSE`: in the `herdr/` and `claude-plugin/`
+folders, and at the root of the extension's zip.
 
 The release binaries leave out the cargo features. A build from source can add them: the
 in-process embedding model for search with `--features model`, and the Postgres event log, which

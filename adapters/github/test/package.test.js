@@ -20,13 +20,13 @@ test("CI checks the extension's committed bundle", () => {
   assert.match(read(".github/workflows/ci.yml"), /corepack pnpm github:check/);
 });
 
-test("the release zip holds the files the extension loads, and no source, build file or test", { skip: !(has("zip") && has("unzip")) && "needs zip and unzip" }, () => {
+test("the release zip holds the files the extension loads and LICENSE, and no source, build file or test", { skip: !(has("zip") && has("unzip")) && "needs zip and unzip" }, () => {
   const line = read(".github/workflows/release.yml").split("\n").find((row) => row.includes("cd adapters/github && zip"));
   assert.ok(line, "release.yml packs adapters/github with zip");
   const out = mkdtempSync(join(tmpdir(), "priory-extension-"));
   try {
     const zip = join(out, "extension.zip");
-    execFileSync("bash", ["-c", line.trim().replace("../../dist/priory-github-extension.zip", zip)], { cwd: repo });
+    execFileSync("bash", ["-c", line.trim().replaceAll("../../dist/priory-github-extension.zip", zip)], { cwd: repo });
     const entries = execFileSync("unzip", ["-Z1", zip], { encoding: "utf8" }).split("\n").filter((entry) => entry && !entry.endsWith("/"));
     const extra = entries.filter((entry) => /^(test|node_modules)\/|\.jsx$|^(build\.mjs|package\.json|\.oxlintrc\.json)$/.test(entry));
     assert.deepEqual(extra, []);
@@ -34,6 +34,8 @@ test("the release zip holds the files the extension loads, and no source, build 
     const pages = ["frame.html", "command.html"].flatMap((page) => [...read(`adapters/github/${page}`).matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => match[1]));
     const loaded = ["manifest.json", ...Object.values(manifest.icons), manifest.side_panel.default_path, ...manifest.content_scripts.flatMap((script) => script.js), ...manifest.web_accessible_resources.flatMap((entry) => entry.resources), ...pages];
     assert.deepEqual(loaded.filter((path) => !entries.includes(path)), []);
+    execFileSync("unzip", ["-o", zip, "LICENSE", "-d", out]);
+    assert.equal(readFileSync(join(out, "LICENSE"), "utf8"), read("LICENSE"));
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
