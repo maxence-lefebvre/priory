@@ -1768,6 +1768,12 @@ Desk, and the keys.
   7 done, updated 16:35." and the batch's key as a mono link to its batch page. A standalone
   runbook's header has its key, such as `runbook:invoice-review`, in place of "batch 4", and "Opened
   by ana." and its issue in mono in place of the batch's key. Its tab is at `/runbooks/SLUG`.
+  When an agent's task opened it, the line reads "Opened by ana through task cli:review.", the
+  key a mono link to the task page, with ", which ended." once the task ended. **Talk**, a `.btn
+  secondary` at the header's right, wraps under the line on a phone. While the task is active it
+  opens the task page with Say focused (`/tasks/ID#say`). Once the task ended it opens Add with
+  "About runbook:SLUG: " in its field. A runbook a person opened, or whose task this machine does
+  not hold, has no Talk.
 - **Progress bar**: 6 px, `--text-2` on `--raised`, a `progressbar` named "2 of 7 done".
 - **Filter**: a 16 px search box, `--control` tall, "Filter by title, task or pull request". It
   keeps the steps whose title, a task's title or key, or a pull request's name or title holds the

@@ -127,6 +127,7 @@ mod revive;
 mod risk;
 mod routing;
 mod row_comments;
+mod runbook_tool;
 mod runbooks;
 mod runners;
 mod say_at_stop;
@@ -155,6 +156,7 @@ mod triage;
 mod trust;
 mod usage_budget;
 mod usage_caps;
+mod waiters;
 mod waits;
 mod wants;
 

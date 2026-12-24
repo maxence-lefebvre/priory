@@ -35,6 +35,9 @@ export function checkState(conclusion) {
 /** A review or check state in plain words: `changes_requested` reads "changes requested", `success` "passed". @param {string | null} state */
 export const stateWords = (state) => (state === "success" ? "passed" : String(state ?? "").replaceAll("_", " "));
 
+/** A pull request's page on GitHub, in its own repository `owner/name`. @param {string} repo @param {number} number */
+export const pullUrl = (repo, number) => `https://github.com/${repo}/pull/${number}`;
+
 /**
  * A task's `stack` for the views; one pull request keeps the single PR look. Only `latest`, the
  * task's `pull_request`, has known checks.
@@ -56,7 +59,7 @@ export function prStack(stack, latest = null) {
     label: `${stack.length} PRs`,
     entries: stack.map((pull, at) => ({
       number: pull.number,
-      url: `https://github.com/${String(pull.pull_request).replace(/^github:/, "").replace(/#\d+$/, "")}/pull/${pull.number}`,
+      url: pullUrl(String(pull.pull_request).replace(/^github:/, "").replace(/#\d+$/, ""), pull.number),
       branch: pull.branch,
       base: pull.base,
       state: pull.state,

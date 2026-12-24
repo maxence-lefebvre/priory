@@ -134,7 +134,8 @@ fn the_mcp_server_lists_its_tools() {
             "report",
             "search",
             "progress",
-            "notify"
+            "notify",
+            "runbook"
         ]
     );
     let on = &replies[1]["result"]["tools"][2]["inputSchema"]["properties"]["on"];

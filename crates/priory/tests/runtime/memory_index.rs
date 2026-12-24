@@ -75,6 +75,34 @@ fn added_context(reply: &serde_json::Value) -> Option<&str> {
         .flatten()
 }
 
+/// What the hook says when the daemon did not answer in time, so a later call may add a file again.
+const UNCHECKED: &str = "Priory could not check whether this run already got it.";
+
+/// Whether a later matching call kept "once": it added nothing, or the daemon did not answer it.
+fn not_again(reply: &serde_json::Value) -> bool {
+    added_context(reply).is_none_or(|text| text.contains(UNCHECKED))
+}
+
+/// The run and file of each `scoped_sent` row, once there are `count` or 30 s passed. A line the
+/// daemon answered after the hook stopped waiting is still applied, so the rows catch up.
+fn scoped_sent(setup: &Setup, count: usize) -> Vec<(i64, String)> {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let rows: Vec<(i64, String)> = db
+            .prepare("SELECT run, file FROM scoped_sent ORDER BY file")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        if rows.len() >= count || std::time::Instant::now() > deadline {
+            return rows;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 #[test]
 fn a_run_that_reads_or_edits_a_path_under_a_glob_gets_its_memory_or_skill_once() {
     let mut setup = Setup::new("paths-scoped");
@@ -112,19 +140,70 @@ fn a_run_that_reads_or_edits_a_path_under_a_glob_gets_its_memory_or_skill_once()
         memory.contains("`docs/guides/release.md` matches `docs/**/*.md`"),
         "{memory}"
     );
-    assert_eq!(
-        added_context(&replies[2]),
-        None,
-        "once per run: {}",
-        replies[2]
-    );
+    assert!(not_again(&replies[2]), "once per run: {}", replies[2]);
     let skill = added_context(&replies[3]).unwrap_or_else(|| panic!("{}", replies[3]));
     assert!(skill.contains("Take the next free version."), "{skill}");
     assert!(skill.contains("skills/migrations/SKILL.md"), "{skill}");
-    assert_eq!(added_context(&replies[4]), None, "{}", replies[4]);
+    assert!(not_again(&replies[4]), "once per run: {}", replies[4]);
     assert!(
         !memory.contains("four minutes"),
         "a memory without paths stays in the index only"
+    );
+    let sent = scoped_sent(&setup, 2);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent[0].0, sent[1].0, "one run: {sent:?}");
+    for file in ["memories/release-day.md", "skills/migrations/SKILL.md"] {
+        assert!(
+            sent.iter().any(|(_, sent)| sent.ends_with(file)),
+            "{sent:?}"
+        );
+    }
+}
+
+#[test]
+fn with_no_daemon_to_ask_a_call_under_a_glob_still_gets_its_memory() {
+    let setup = Setup::new("paths-no-daemon");
+    let worktree = setup.dir.join("worktree");
+    fs::create_dir_all(&worktree).unwrap();
+    let listed = setup.dir.join("paths.json");
+    let scoped = json!([{
+        "kind": "memory",
+        "name": "release-day",
+        "file": "/kit/memories/release-day.md",
+        "globs": ["CHANGELOG.md"],
+        "text": "Releases go out on Tuesdays.\n",
+    }]);
+    fs::write(&listed, scoped.to_string()).unwrap();
+    let input = json!({ "session_id": "s-no-daemon", "hook_event_name": "PreToolUse",
+        "tool_name": "Edit", "tool_input": { "file_path": "CHANGELOG.md" }, "cwd": worktree });
+    let mut hook = setup
+        .command(env!("CARGO_BIN_EXE_priory"))
+        .args(["hook", "PreToolUse"])
+        .env("PRIORY_PATHS", &listed)
+        .env("PRIORY_WORKTREE", &worktree)
+        .env("PRIORY_SESSION", "s-no-daemon")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(
+        &mut hook.stdin.take().unwrap(),
+        input.to_string().as_bytes(),
+    )
+    .unwrap();
+    let output = hook.wait_with_output().unwrap();
+    let reply: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output.stdout)));
+    assert_eq!(
+        added_context(&reply),
+        Some(
+            format!(
+                "Priory adds the memory `release-day` (/kit/memories/release-day.md) because \
+                 `CHANGELOG.md` matches `CHANGELOG.md`. {UNCHECKED}\n\nReleases go out on Tuesdays."
+            )
+            .as_str()
+        ),
+        "{reply}"
     );
 }
 

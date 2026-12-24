@@ -489,6 +489,48 @@ pub(crate) fn owner(tx: &Connection, resources: &[String]) -> rusqlite::Result<O
     Ok(owners(tx, resources)?.into_iter().next())
 }
 
+/// An SQL condition on `held`, a row of `owned`: its task holds the resource only through
+/// `pull_request` waits, so it does no work there. A `checks` or `review` wait names the pull
+/// request a task works on, as `steps::pull_request` reads it, and so do its key, a pull request
+/// it opened, claimed, linked or acted on, a subscription, open or ended by a close, and taking
+/// up a task that made it.
+pub(crate) const WAITS_ONLY: &str = "(coalesce((SELECT min(waits.kind = 'pull_request') FROM waits
+    WHERE waits.task = held.task AND waits.resource = held.resource), 0) = 1
+  AND NOT EXISTS (SELECT 1 FROM tasks AS waiter WHERE waiter.id = held.task
+    AND waiter.key = held.resource)
+  AND NOT EXISTS (SELECT 1 FROM pull_requests WHERE pull_requests.task = held.task
+    AND pull_requests.resource = held.resource)
+  AND NOT EXISTS (SELECT 1 FROM pull_request_links WHERE pull_request_links.task = held.task
+    AND pull_request_links.resource = held.resource)
+  AND NOT EXISTS (SELECT 1 FROM actions WHERE actions.task = held.task
+    AND actions.pull_request = held.resource)
+  AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE subscriptions.task = held.task
+    AND subscriptions.resource = held.resource)
+  AND NOT EXISTS (SELECT 1 FROM closed_subscriptions WHERE closed_subscriptions.task = held.task
+    AND closed_subscriptions.resource = held.resource)
+  AND NOT EXISTS (SELECT 1 FROM relations JOIN pull_requests AS made ON made.task = relations.other
+    WHERE relations.task = held.task AND relations.kind = 'takes-up'
+    AND made.resource = held.resource))";
+
+/// Whether `task` holds those of `resources` it owns only through waits.
+pub(crate) fn only_waits(
+    tx: &Connection,
+    task: i64,
+    resources: &[String],
+) -> rusqlite::Result<bool> {
+    let resources = serde_json::to_string(resources).expect("resources serialize");
+    tx.query_row(
+        &format!(
+            "SELECT EXISTS (SELECT 1 FROM owned AS held WHERE held.task = ?1
+               AND held.resource IN (SELECT value FROM json_each(?2)))
+             AND NOT EXISTS (SELECT 1 FROM owned AS held WHERE held.task = ?1
+               AND held.resource IN (SELECT value FROM json_each(?2)) AND NOT {WAITS_ONLY})"
+        ),
+        params![task, resources],
+        |row| row.get(0),
+    )
+}
+
 /// Why `task` cannot take `resource`: another task owns it and `task` does not own it yet.
 pub(crate) fn taken(
     tx: &Transaction,
