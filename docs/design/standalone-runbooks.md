@@ -350,11 +350,15 @@ standalone runbook comes first, then editing.
    its pull requests. Each row's menu holds Move up, Move down, Move to… and Remove, inline under
    the row as the batch page's entry menu is. Move to… is a native list of places, which a phone
    opens as its own picker. New runbook sits beside the tabs, since the mockups draw no place for
-   it. The list changes only once the daemon folds a write, so each move, removal and start stays
-   pending, drawn as made, until a read shows it or 10 s pass. A move is drawn at once and the next
-   press works from that order, rather than holding the menu, so quick presses each send their
-   own place and the fold applies them in order. A write that answers 504 makes the page read the
-   runbooks again and say so, and it never sends the write again by itself. Not built yet: Add step, Edit, Add after and Add a gate in the
+   it. The list changes only once the daemon folds a write, so each write answers the id of its
+   message, and `GET /api/runbooks?folded=` says when this machine folded it, `noted` or
+   `refused`. The fold records the message in the inbox even when it changes nothing, so the
+   revision moves and the page reads again. Until then the page draws each move and removal over
+   the list it read. A move is drawn at once and the next press works from that order, rather than
+   holding the menu, so quick presses each send their own place and the fold applies them in
+   order. 10 s after the answer the page reads once more, then says the list has not caught up,
+   until the fold lands. A write that answers 504 makes the page read the runbooks again and say
+   so, and it never sends the write again by itself. Not built yet: Add step, Edit, Add after and Add a gate in the
    menu, the step panel and the phone's sheet, Done, notes and Close.
 6. Not built. The keys and the key hint bar, as cockpit slice 8 says, with `Shift+J` and `Shift+K`.
 7. Built. The agent's `runbook` tool, with the body and limits of `POST /api/runbooks` through

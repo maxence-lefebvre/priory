@@ -3,19 +3,19 @@
 import { ARM_MS } from "./asks.js";
 import { refresh } from "./data.js";
 import { plural } from "./desk.js";
-import { named } from "./runbooks.js";
-import { onSignOut, post, refuse } from "./session.js";
+import { askFolded, runbooksPath } from "./reads/runbooks.js";
+import { api, onSignOut, post, refuse } from "./session.js";
 import { store } from "./store.js";
 
 // The New form's draft and its warning live on the device until Start lands, as the Add sheet's do.
 const DRAFT_KEY = "priory.runbook.draft";
 const BLANK = { title: "", lines: "", repo: "" };
-const kept = () => {
+const kept = (text) => {
   try {
-    const { draft, warning } = JSON.parse(localStorage.getItem(DRAFT_KEY) || "{}");
-    return draft ? { draft: { ...BLANK, ...draft }, warning: warning ?? null, newing: true } : {};
+    const { draft, warning } = JSON.parse(text || "{}");
+    return draft ? { draft: { ...BLANK, ...draft }, warning: warning ?? null } : { draft: BLANK, warning: null };
   } catch {
-    return {};
+    return { draft: BLANK, warning: null };
   }
 };
 
@@ -25,20 +25,37 @@ const kept = () => {
 // the first press, each { runbook, step }. `busy`: a write is in flight. `note`: what the last write
 // said, { runbook, text }. `pending`: each write sent that no read has shown yet, oldest first.
 const EMPTY = () => ({ draft: BLANK, warning: null, preview: null, previewed: null, newing: false, open: null, armed: null, busy: false, note: null, pending: [] });
-export const edits = store({ ...EMPTY(), ...kept() });
+export const edits = store({ ...EMPTY(), ...kept(localStorage.getItem(DRAFT_KEY)) });
 const change = (part) => edits.set({ ...edits.get(), ...part });
 
+// A full storage keeps the draft on this page only: typing and the preview go on.
 function keep() {
   const { draft, warning } = edits.get();
-  if (!warning && !draft.title && !draft.lines && !draft.repo) localStorage.removeItem(DRAFT_KEY);
-  else localStorage.setItem(DRAFT_KEY, JSON.stringify({ draft, warning }));
+  try {
+    if (!warning && !draft.title && !draft.lines && !draft.repo) localStorage.removeItem(DRAFT_KEY);
+    else localStorage.setItem(DRAFT_KEY, JSON.stringify({ draft, warning }));
+  } catch {}
+}
+
+/** Takes the draft another tab kept, or emptied as it started it, and reads its preview again. */
+export function keptElsewhere(text) {
+  stopPreview();
+  change({ ...kept(text), preview: null, previewed: null });
+  readSoon(edits.get().draft);
+}
+if (typeof window !== "undefined" && window.addEventListener) {
+  window.addEventListener("storage", (event) => {
+    if (event.key === DRAFT_KEY) keptElsewhere(event.newValue);
+  });
 }
 
 onSignOut(() => {
   disarm();
   stopPreview();
   for (const write of edits.get().pending) clearTimeout(write.timer);
-  localStorage.removeItem(DRAFT_KEY);
+  try {
+    localStorage.removeItem(DRAFT_KEY);
+  } catch {}
   edits.set(EMPTY());
 });
 
@@ -69,12 +86,6 @@ export function writeNote(status, body) {
   return `Not sent: ${body.error || `the server answered ${status}`}.`;
 }
 
-/** What the last write to the runbook at `runbook` said, or null. */
-export function noteOf(runbook) {
-  const { note } = edits.get();
-  return note && note.runbook === runbook ? note.text : null;
-}
-
 async function send(path, body) {
   try {
     return await post(path, body);
@@ -97,9 +108,16 @@ export function typeDraft(part) {
   keep();
   if (!("lines" in part) && !("repo" in part)) return;
   stopPreview();
+  readSoon(draft);
+}
+
+function readSoon(draft) {
   if (!draft.lines.trim()) return change({ preview: { steps: [] }, previewed: readOf(draft) });
   timer = setTimeout(() => readPreview(draft), 300);
 }
+
+// A draft kept over a reload reads its preview once, so Start can send it.
+if (edits.get().draft.lines.trim()) readSoon(edits.get().draft);
 
 async function readPreview(draft) {
   const at = asked;
@@ -122,13 +140,15 @@ export async function startRunbook(go) {
   const { status, body } = await send("/api/runbooks", newBody(state.draft));
   if (status === 401) return refuse();
   if (status !== 200) {
+    // The fold of a start the log may hold takes the warning and the draft it sent away.
+    if (status === 504 && body.message) pend({ runbook: null, kind: "start", title: state.draft.title.trim(), draft: state.draft, message: body.message, unconfirmed: true });
     change({ busy: false, warning: writeNote(status, body) });
     keep();
     return refresh();
   }
   const slug = String(body.ok).replace(/^runbook:/, "");
-  pend({ runbook: slug, kind: "start", title: state.draft.title.trim() });
-  const unchanged = JSON.stringify(edits.get().draft) === JSON.stringify(state.draft);
+  pend({ runbook: slug, kind: "start", title: state.draft.title.trim(), message: body.message });
+  const unchanged = sameDraft(state.draft);
   change({ busy: false, ...(unchanged ? { draft: BLANK, preview: null, previewed: null, newing: false } : {}) });
   keep();
   if (location.pathname === from) {
@@ -138,7 +158,9 @@ export async function startRunbook(go) {
   refresh();
 }
 
-/** The start of the runbook at `runbook` that no read has shown yet, or null. */
+const sameDraft = (draft) => JSON.stringify(edits.get().draft) === JSON.stringify(draft);
+
+/** The start of the runbook at `runbook` that this machine has not folded yet, or null. */
 export const opening = (runbook) => edits.get().pending.find((write) => write.kind === "start" && write.runbook === runbook) ?? null;
 
 export const openNew = (newing) => change({ newing, open: null, note: null });
@@ -167,7 +189,7 @@ export function moveBody(steps, id, where) {
   return where !== id && steps[at - 1]?.id !== where ? { after: where } : null;
 }
 
-/** `steps` with `write`, a move or a removal, made. A step it names that is gone leaves them as they are. */
+/** `steps` with `write`, a move or a removal, made. A step it names that is gone leaves them as they are. Made twice, it changes nothing more. */
 function made(steps, write) {
   const at = steps.findIndex((step) => step.id === write.step);
   if (at < 0) return steps;
@@ -180,23 +202,19 @@ function made(steps, write) {
   return [...rest.slice(0, to), steps[at], ...rest.slice(to)];
 }
 
-/** Whether `steps`, as a read holds them, show `write`. */
-function shows(steps, write) {
-  const at = steps.findIndex((step) => step.id === write.step);
-  if (write.kind === "remove") return at < 0;
-  const { top, before, after } = write.body;
-  if (top) return at === 0;
-  const other = steps.findIndex((step) => step.id === (before ?? after));
-  return at >= 0 && other >= 0 && at === other + (after ? 1 : -1);
-}
-
-/** Runbook `runbook`'s `steps` as the person sees them: each write still pending made, and numbered in that order. */
+/**
+ * Runbook `runbook`'s `steps` as the person sees them: the list read, with each of their writes
+ * this machine has not folded yet made over it, and numbered in that order. A write that answered
+ * 504 is not drawn: its warning says it may be saved.
+ */
 export function drawnSteps(runbook, steps) {
-  const writes = edits.get().pending.filter((write) => write.runbook === runbook && write.kind !== "start");
+  const writes = edits.get().pending.filter((write) => write.runbook === runbook && write.kind !== "start" && !write.unconfirmed);
   if (!writes.length) return steps;
   return writes.reduce(made, steps).map((step, at) => ({ ...step, position: at + 1 }));
 }
 
+// A write waits this long from the server's answer for this machine's fold, then reads once more
+// before it says the list has not caught up.
 export const PENDING_MS = 10000;
 let writes = 0;
 const LATE = {
@@ -204,40 +222,67 @@ const LATE = {
   remove: () => "The list has not caught up with this removal after 10 s. Priory took it: check the steps before you remove one again.",
   start: (write) => `${write.title} has not reached the list after 10 s. Priory took it: check the runbooks before you start it again.`,
 };
+const REFUSED = {
+  move: () => "Priory did not make this move: the list changed before it was applied. Check the order.",
+  remove: () => "Priory did not remove this step: the list changed before it was applied. Check the steps.",
+  start: (write) => `Priory did not open ${write.title}: another opening of its key came first. Start it again under another title.`,
+};
 
+// The ids of the messages the page waits for, which each read of the runbooks asks after.
+askFolded(() => edits.get().pending.filter((write) => write.message).map((write) => write.message));
+
+/** Adds `write`, and once its message is known, starts its wait. Returns its id. */
 function pend(write) {
   writes += 1;
   const id = writes;
-  const timer = setTimeout(() => {
-    const late = edits.get().pending.find((each) => each.id === id);
-    if (!late) return;
-    change({ pending: edits.get().pending.filter((each) => each.id !== id), note: { runbook: late.runbook, text: LATE[late.kind](late) } });
-  }, PENDING_MS);
-  change({ pending: [...edits.get().pending, { ...write, id, timer }] });
+  change({ pending: [...edits.get().pending, { ...write, id, late: false, timer: null }] });
+  if (write.message) sentAs(id, write.message);
   return id;
 }
 
-function settle(gone) {
+/** Write `id` published message `message`: its wait starts now. */
+function sentAs(id, message) {
+  const timer = setTimeout(() => lateCheck(id), PENDING_MS);
+  change({ pending: edits.get().pending.map((write) => (write.id === id ? { ...write, message, timer } : write)) });
+}
+
+// It reads once more, whether or not the page is open, before it says anything.
+async function lateCheck(id) {
+  const waiting = () => edits.get().pending.find((write) => write.id === id);
+  if (!waiting()) return;
+  try {
+    seen(await api(runbooksPath()));
+  } catch {}
+  if (!waiting()) return;
+  change({ pending: edits.get().pending.map((write) => (write.id === id ? { ...write, late: true } : write)) });
+}
+
+function settle(gone, notes = []) {
   if (!gone.length) return;
   for (const write of gone) clearTimeout(write.timer);
-  change({ pending: edits.get().pending.filter((write) => !gone.includes(write)) });
+  const pending = edits.get().pending.filter((write) => !gone.includes(write));
+  change({ pending, ...(notes.length ? { note: notes.at(-1) } : {}) });
 }
 
 /**
- * What a read of `runbooks` shows. The log folds a runbook's writes in order, so once a read shows
- * one, it holds every earlier one of that runbook too.
+ * What a read of the runbooks, `{ runbooks, folded }`, says of the person's writes: each whose
+ * message this machine folded is settled, and the list read holds it. One the fold refused says so.
  */
-export function seen(runbooks) {
-  const { pending } = edits.get();
-  const byId = new Map(runbooks.map((runbook) => [named(runbook).id, runbook]));
+export function seen(read) {
+  const folded = read?.folded ?? {};
   const gone = [];
-  for (const runbook of new Set(pending.map((write) => write.runbook))) {
-    const its = pending.filter((write) => write.runbook === runbook);
-    const read = byId.get(runbook);
-    const newest = its.findLastIndex((write) => (write.kind === "start" ? Boolean(read) : Boolean(read) && shows(read.steps, write)));
-    if (newest >= 0) gone.push(...its.slice(0, newest + 1));
+  const notes = [];
+  for (const write of edits.get().pending) {
+    const outcome = write.message && folded[write.message];
+    if (!outcome) continue;
+    gone.push(write);
+    if (write.kind === "start" && write.unconfirmed) {
+      // A start that answered 504 took the draft it sent once it opened.
+      if (edits.get().warning) change({ warning: null, ...(outcome === "noted" && sameDraft(write.draft) ? { draft: BLANK, preview: null, previewed: null } : {}) });
+      keep();
+    } else if (outcome === "refused") notes.push({ runbook: write.runbook, text: REFUSED[write.kind](write) });
   }
-  settle(gone);
+  settle(gone, notes);
 }
 
 /** Moves step `id` one place, to the top, or after another, in `steps` as drawn: one place, so a move made elsewhere at once keeps its own. */
@@ -247,21 +292,24 @@ export async function moveStep(runbook, steps, id, where) {
   await write(runbook, { kind: "move", step: id, body }, `/api/runbooks/${encodeURIComponent(runbook)}/steps/${encodeURIComponent(id)}/move`);
 }
 
-/** Remove arms on its first press and sends on a second within ARM_MS. The second click of a double click, `click` 2, is part of the first press. */
-export async function removeStep(runbook, id, click = 1) {
+// A press this soon after the one that armed Remove is part of it, as the second tap of a quick pair.
+export const ARMING_MS = 300;
+
+/** Remove arms on its first press and sends on a second, from ARMING_MS to ARM_MS after it. */
+export async function removeStep(runbook, id) {
   const { armed, busy } = edits.get();
   if (busy) return;
   if (!(armed?.runbook === runbook && armed.step === id)) {
     disarm();
     return change({ armed: { runbook, step: id, at: Date.now(), timer: setTimeout(() => change({ armed: null }), ARM_MS) } });
   }
-  if (click > 1) return;
+  if (Date.now() - armed.at < ARMING_MS) return;
   disarm();
   change({ open: null });
   await write(runbook, { kind: "remove", step: id }, `/api/runbooks/${encodeURIComponent(runbook)}/steps/${encodeURIComponent(id)}/remove`);
 }
 
-// The write is drawn as soon as it is sent, and stays drawn until a read shows it, PENDING_MS pass,
+// The write is drawn as soon as it is sent, and stays drawn until this machine folds its message,
 // or the server refuses it.
 async function write(runbook, change_, path) {
   const id = pend({ runbook, ...change_ });
@@ -269,10 +317,30 @@ async function write(runbook, change_, path) {
   holdKeys();
   const { status, body } = await send(path, change_.body ?? {});
   if (status === 401) return refuse();
-  if (status !== 200) settle(edits.get().pending.filter((each) => each.id === id));
-  change({ busy: false, note: status === 200 ? null : { runbook, text: writeNote(status, body) } });
+  const mine = () => edits.get().pending.filter((each) => each.id === id);
+  if (status === 200 && body.message) sentAs(id, body.message);
+  else if (status === 504 && body.message) {
+    sentAs(id, body.message);
+    change({ pending: edits.get().pending.map((each) => (each.id === id ? { ...each, unconfirmed: true, warning: writeNote(status, body) } : each)) });
+  } else if (status !== 200) settle(mine(), [{ runbook, text: writeNote(status, body) }]);
+  else settle(mine());
+  change({ busy: false });
   holdKeys();
   refresh();
+}
+
+/**
+ * What the page says under runbook `runbook`'s header, or at its address: a write that answered
+ * 504, one this machine has not folded 10 s on, or what the last write said.
+ */
+export function noteOf(runbook) {
+  const { note, pending } = edits.get();
+  const waiting = pending.filter((write) => write.runbook === runbook);
+  const unconfirmed = waiting.findLast((write) => write.unconfirmed && write.warning);
+  if (unconfirmed) return unconfirmed.warning;
+  const late = waiting.findLast((write) => write.late);
+  if (late) return LATE[late.kind](late);
+  return note && note.runbook === runbook ? note.text : null;
 }
 
 /** Whether a key on a closed list of places changes its value without opening it, as an arrow or a letter does in Chrome on Linux. */

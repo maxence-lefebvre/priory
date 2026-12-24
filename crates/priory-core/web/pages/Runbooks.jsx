@@ -23,15 +23,18 @@ export const Runbooks = memo(function Runbooks() {
   const runbooks = read.data?.runbooks ?? [];
   const { newing } = useStore(edits);
   useEffect(() => {
-    if (read.data) seen(read.data.runbooks);
+    if (read.data) seen(read.data);
   }, [read.data]);
+  // An address that names a runbook the list lacks shows none of the others: it is opening, a write
+  // to it says why it is not here, or there is no such runbook.
   const id = addressed(href);
-  const listed = runbooks.some((runbook) => named(runbook).id === id);
+  const listed = !id || runbooks.some((runbook) => named(runbook).id === id);
   const starting = listed ? null : opening(id);
-  const late = listed || starting ? null : noteOf(id);
-  const shown = starting || late ? null : picked(runbooks, href);
+  const said = listed ? null : noteOf(id);
+  const unknown = read.data && !listed && !starting && !said;
+  const shown = listed ? picked(runbooks, href) : null;
   // One place in the tree for the form, so it keeps its element and focus as the first runbook lands.
-  const form = read.data && (newing || (!runbooks.length && !starting && !late));
+  const form = read.data && (newing || (!runbooks.length && !starting && !said));
   const page = useRef(null);
   useKeptFocus(page);
   return (
@@ -55,8 +58,9 @@ export const Runbooks = memo(function Runbooks() {
             <button type="button" id="rb-new" className="btn secondary" aria-expanded={form ? "true" : "false"} onClick={() => openNew(!form)}><Icon name="plus" size="s15" />New runbook</button>
           </div>
         ) : null}
-        {!form && starting ? <p className="rbopening" role="status">{`Opening ${starting.title}…`}</p> : null}
-        {!form && late ? <p className="note" role="status">{late}</p> : null}
+        {said ? <p className="note" role="status">{said}</p> : null}
+        {!said && starting ? <p className="rbopening" role="status">{`Opening ${starting.title}…`}</p> : null}
+        {unknown ? <p className="rbopening" role="status">{`There is no runbook ${id} here.`}</p> : null}
         {form ? <NewRunbook cancel={runbooks.length ? () => openNew(false) : null} /> : null}
         {shown && !form ? <Runbook key={named(shown).id} runbook={shown} /> : null}
       </div>
@@ -219,12 +223,21 @@ const StepMenu = memo(function StepMenu({ at, step, order, armed, busy }) {
     const off = busy || !moveBody(order, step.id, where);
     return <button type="button" className="btn secondary" id={rowId(at, step.id, where)} aria-disabled={off ? "true" : "false"} onKeyDown={once} onClick={() => { if (!off) move(where, where); }}><Icon name={glyph} size="s15" />{label}</button>;
   };
-  // A closed list changes its value on an arrow or a letter: that only picks a place, and Enter sends it.
+  // A closed list changes its value on an arrow or a letter: that only picks a place, and Enter sends
+  // it. A pick by pointer, or in the list a phone or Space opens, sends at once.
   const onKeyDown = (event) => {
     once(event);
     if (event.key === "Enter" && choice) {
       event.preventDefault();
       if (!event.repeat) move(choice, "to");
+      setChoice("");
+      return;
+    }
+    // Escape puts back "Pick a place", and the hint goes with the place picked.
+    if (event.key === "Escape" && choice) {
+      event.preventDefault();
+      event.stopPropagation();
+      keyed.current = false;
       setChoice("");
       return;
     }
@@ -238,8 +251,8 @@ const StepMenu = memo(function StepMenu({ at, step, order, armed, busy }) {
   };
   const index = order.findIndex((other) => other.id === step.id);
   const next = order[index + 1] ?? order[index - 1];
-  const remove = (event) => {
-    removeStep(at, step.id, event.detail);
+  const remove = () => {
+    removeStep(at, step.id);
     refocus(rowId(at, step.id, "remove"), next && rowId(at, next.id, "menu"));
   };
   return (
@@ -247,7 +260,7 @@ const StepMenu = memo(function StepMenu({ at, step, order, armed, busy }) {
       {item("up", "arrow-up", "Move up")}
       {item("down", "arrow-down", "Move down")}
       <label className="rbto"><span>Move to…</span>
-        <select id={rowId(at, step.id, "to")} value={choice} aria-disabled={busy ? "true" : "false"} onKeyDown={onKeyDown} onChange={onChange} onBlur={() => setChoice("")}>
+        <select id={rowId(at, step.id, "to")} value={choice} aria-disabled={busy ? "true" : "false"} onKeyDown={onKeyDown} onPointerDown={() => { keyed.current = false; setChoice(""); }} onChange={onChange} onBlur={() => setChoice("")}>
           <option value="" disabled>Pick a place</option>
           <option value="top" disabled={!moveBody(order, step.id, "top")}>To the top</option>
           {order.filter((other) => other.id && other.id !== step.id).map((other) => <option key={other.id} value={other.id} disabled={!moveBody(order, step.id, other.id)}>{`After step ${other.position}, ${other.title}`}</option>)}
@@ -256,7 +269,7 @@ const StepMenu = memo(function StepMenu({ at, step, order, armed, busy }) {
       </label>
       {step.kind === "stack" ? null : armed
         ? <button type="button" className="btn secondary act armed" id={rowId(at, step.id, "remove")} onKeyDown={once} onClick={remove}><span><small>Tap again to remove</small>Remove</span><Drain at={armed.at} /></button>
-        : <button type="button" className="btn secondary" id={rowId(at, step.id, "remove")} aria-disabled={busy ? "true" : "false"} onKeyDown={once} onClick={(event) => { if (!busy) removeStep(at, step.id, event.detail); }}><Icon name="minus" size="s15" />Remove</button>}
+        : <button type="button" className="btn secondary" id={rowId(at, step.id, "remove")} aria-disabled={busy ? "true" : "false"} onKeyDown={once} onClick={() => { if (!busy) removeStep(at, step.id); }}><Icon name="minus" size="s15" />Remove</button>}
     </span>
   );
 });

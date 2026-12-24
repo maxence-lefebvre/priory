@@ -196,6 +196,14 @@ test("the address of a runbook just started says it is opening, and a start the 
   assert.match(draw(t, [], "/runbooks/review"), /<p class="note" role="status">Review has not reached the list after 10 s\.<\/p>/);
 });
 
+test("an address that names a runbook the list lacks says so, and shows no other runbook or its menus", (t) => {
+  t.after(reset);
+  const html = draw(t, [RUNBOOK], "/runbooks/nothing-here");
+  assert.match(html, /<p class="rbopening" role="status">There is no runbook nothing-here here\.<\/p>/);
+  assert.doesNotMatch(html, /aria-selected="true"|class="rbook"|iconbtn menu/);
+  assert.match(draw(t, [RUNBOOK], "/runbooks"), /class="rbook"/, "the bare address shows the first");
+});
+
 test("the list of places keeps its focus while a write runs, and the CLI line quotes the title for the shell", (t) => {
   t.after(reset);
   const op = { position: 1, id: "s1-1", kind: "operational", operation: "command", title: "Run", status: "to do", gates: [], entries: [], pull_requests: [] };
