@@ -10,6 +10,12 @@ use priory_intake::intake::{
 };
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
+use std::cell::Cell;
+use uuid::Uuid;
+
+/// The id of the message a write published, or tried to: the web view waits for this machine's
+/// fold of it.
+pub type Sent = Cell<Option<Uuid>>;
 
 /// Why a write was not published: each tells the web view's answer.
 #[derive(Debug)]
@@ -70,6 +76,7 @@ pub struct Runbook<'a> {
     db: &'a Connection,
     batch: String,
     by: String,
+    sent: Sent,
 }
 
 const SENT: &str = "every runner applies it as it reads the log";
@@ -106,7 +113,13 @@ impl<'a> Runbook<'a> {
             db,
             batch,
             by: by.to_owned(),
+            sent: Sent::default(),
         })
+    }
+
+    /// The id of the message the last write published, or tried to once the log may hold it.
+    pub fn sent(&self) -> Option<Uuid> {
+        self.sent.get()
     }
 
     /// Adds an operational step at `place`: `None` last, `Some(None)` first, or after a step. It
@@ -381,6 +394,7 @@ impl<'a> Runbook<'a> {
         let known = |runner: &str| self.runners.iter().any(|known| known == runner);
         fold::parse(kind, &message.data, message.id, &known).map_err(Refused::Invalid)?;
         crate::link::refuse_while_unreachable(self.db).map_err(Refused::Unsent)?;
+        self.sent.set(Some(message.id));
         crate::runners::publish(self.log, &message).map_err(|unsent| match unsent {
             crate::runners::Unsent::Nothing(why) => Refused::Unsent(why),
             unconfirmed => Refused::Unconfirmed(unconfirmed.said("runbook")),
@@ -420,6 +434,18 @@ impl New {
         by: &str,
         task: Option<&str>,
     ) -> Done {
+        self.open_sent(log, db, by, task, &Sent::default())
+    }
+
+    /// `open`, and the id of the message it published, or tried to, in `sent`.
+    pub fn open_sent(
+        &self,
+        log: (&EventLog, &[String]),
+        db: &Connection,
+        by: &str,
+        task: Option<&str>,
+        sent: &Sent,
+    ) -> Done {
         let opening = Opening {
             title: &self.title,
             slug: self.key.as_deref(),
@@ -427,7 +453,7 @@ impl New {
             task,
         };
         let steps = || super::lines::steps(&self.lines, self.repo.as_deref());
-        open(log, db, by, opening, !self.lines.is_empty(), steps)
+        open(log, db, by, opening, !self.lines.is_empty(), steps, sent)
     }
 }
 
@@ -435,7 +461,8 @@ impl New {
 /// `slug`, the slug comes from the title, with `-2`, `-3` and on when it is taken here. A `slug`
 /// open here takes the new title; one closed here reopens with its steps. A new runbook starts with
 /// the steps `steps` reads, which it calls for a new runbook only. `lines` says whether the person
-/// gave lines, which a known runbook refuses.
+/// gave lines, which a known runbook refuses. `sent` gets the id of the message it published, or
+/// tried to.
 pub fn open(
     (log, runners): (&EventLog, &[String]),
     db: &Connection,
@@ -448,6 +475,7 @@ pub fn open(
     }: Opening,
     lines: bool,
     steps: impl FnOnce() -> Result<Vec<Value>, String>,
+    sent: &Sent,
 ) -> Done {
     let key = match slug {
         Some(slug) => format!("runbook:{}", slug.strip_prefix("runbook:").unwrap_or(slug)),
@@ -465,6 +493,7 @@ pub fn open(
         db,
         batch: key.clone(),
         by: by.to_owned(),
+        sent: Sent::default(),
     };
     // A key this machine knows retitles or reopens; any other opens a new runbook, which the fold
     // refuses if another open took the key first.
@@ -499,7 +528,9 @@ pub fn open(
             data["steps"] = json!(steps);
         }
     }
-    runbook.send(RUNBOOK_OPENED, data)?;
+    let opened = runbook.send(RUNBOOK_OPENED, data);
+    sent.set(runbook.sent());
+    opened?;
     Ok(key)
 }
 

@@ -353,9 +353,14 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
         return Ok(());
     }
     let stderr = one_line(&String::from_utf8_lossy(&output.stderr));
-    Err(failed(if stderr.is_empty() {
+    let error = if stderr.is_empty() {
         format!("tmux new-session failed with {}", output.status)
     } else {
         format!("tmux new-session failed: {stderr}")
-    }))
+    };
+    // A client killed by a signal gave no answer, and its server may still make the session.
+    if output.status.code().is_none() {
+        no_answer(&error, true);
+    }
+    Err(failed(error))
 }

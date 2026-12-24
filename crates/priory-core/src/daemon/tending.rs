@@ -220,16 +220,6 @@ pub(super) fn tend(
     entering.tick(db, factory)?;
     // The last measurement of this tick, for the metrics.
     let mut last = None;
-    // A start in a tmux that gives no answer may make its session after the start failed.
-    let cloud = |admission: &state::Admission| {
-        factory
-            .workflows
-            .get(&admission.workflow)
-            .and_then(|workflow| workflow.value.step(&admission.step))
-            .and_then(|step| step.agent.as_ref())
-            .and_then(|name| factory.agents.get(name))
-            .is_some_and(|agent| crate::cloud::is_cloud(&agent.value))
-    };
     // Kept tasks whose pane check got no answer: held for the rest of the tick, whatever tmux said,
     // so the pass never admits one again.
     let unknown = std::cell::RefCell::new(std::collections::HashSet::new());
@@ -242,7 +232,9 @@ pub(super) fn tend(
         let measured = OnceCell::new();
         let room = || measured.get_or_init(|| room::measure(home));
         let checking = |admission: &state::Admission| {
-            if runtime::unanswered() && !cloud(admission) {
+            // A start in a tmux that gives no answer may make its session after the start
+            // failed, a cloud start's among them.
+            if runtime::unanswered() {
                 return Some(UNANSWERED.to_owned());
             }
             if unknown.borrow().contains(&admission.task) {

@@ -487,6 +487,15 @@ impl Condition {
         })
     }
 
+    /// What an unmerged close does, as a person reads it.
+    fn closed_does(&self) -> &'static str {
+        match self.if_closed.as_deref() {
+            Some("release") => "releases it",
+            Some("drop") => "drops it",
+            _ => "asks",
+        }
+    }
+
     fn text(&self) -> String {
         let resource = self.resource.as_deref().unwrap_or_default();
         let target = self.target.unwrap_or_default();
@@ -500,16 +509,16 @@ impl Condition {
             ),
             "task" if self.target.is_none() => format!("until {resource} ends"),
             "task" => format!("until task {target} ends"),
+            "merged" if self.if_closed.is_some() => format!(
+                "until the pull requests of task {target} merge, and {} if one closes unmerged",
+                self.closed_does()
+            ),
             "merged" => format!("until task {target} merges"),
             "waiting" => format!("until task {target} waits on its pull request"),
-            "merge" => {
-                let does = match self.if_closed.as_deref() {
-                    Some("release") => "releases it",
-                    Some("drop") => "drops it",
-                    _ => "asks",
-                };
-                format!("until {resource} merges, and {does} if it closes unmerged")
-            }
+            "merge" => format!(
+                "until {resource} merges, and {} if it closes unmerged",
+                self.closed_does()
+            ),
             _ => "until a person releases it".to_owned(),
         }
     }
@@ -522,8 +531,10 @@ fn conditions(
     hold: &Hold,
     factory: &Factory,
 ) -> rusqlite::Result<Result<Vec<Condition>, String>> {
-    if hold.if_closed.is_some() && hold.merge.is_empty() {
-        return Ok(Err("if_closed goes with merge only".to_owned()));
+    if hold.if_closed.is_some() && hold.merge.is_empty() && hold.after_merge.is_empty() {
+        return Ok(Err(
+            "if_closed goes with merge or after_merge only".to_owned()
+        ));
     }
     if hold.parked {
         return parked_condition(tx, task, hold);
@@ -541,6 +552,12 @@ fn conditions(
     }
     for after in &hold.after {
         match after_condition(tx, task, after)? {
+            Ok(condition) => conditions.push(condition),
+            Err(error) => return Ok(Err(error)),
+        }
+    }
+    for other in &hold.after_merge {
+        match after_merge_condition(tx, task, *other, hold.if_closed.as_deref())? {
             Ok(condition) => conditions.push(condition),
             Err(error) => return Ok(Err(error)),
         }
@@ -678,6 +695,46 @@ fn after_condition(
     }))
 }
 
+/// What a pull request closed without a merge does, `ask` unless `if_closed` names another.
+fn if_closed(if_closed: Option<&str>) -> Result<&str, String> {
+    match if_closed {
+        None => Ok("ask"),
+        Some(known @ ("release" | "drop" | "ask")) => Ok(known),
+        Some(other) => Err(format!(
+            "if_closed takes release, drop or ask, not {other:?}"
+        )),
+    }
+}
+
+/// The condition that every pull request of task `other` merges, or that it ends with none, doing
+/// `if_closed` if one closes unmerged. A `merged` row with `if_closed` set is a person's, never a
+/// batch edge.
+fn after_merge_condition(
+    tx: &Transaction,
+    task: i64,
+    other: i64,
+    closed: Option<&str>,
+) -> rusqlite::Result<Result<Condition, String>> {
+    let closed = match if_closed(closed) {
+        Ok(closed) => closed,
+        Err(error) => return Ok(Err(error)),
+    };
+    let known = tx
+        .query_row("SELECT 1 FROM tasks WHERE id = ?1", [other], |_| Ok(()))
+        .optional()?;
+    if known.is_none() || other == task {
+        return Ok(Err(format!(
+            "after_merge must name another task, not {other}"
+        )));
+    }
+    Ok(Ok(Condition {
+        kind: "merged".to_owned(),
+        target: Some(other),
+        if_closed: Some(closed.to_owned()),
+        ..Condition::default()
+    }))
+}
+
 /// The condition that the pull request `merge` merges, doing `if_closed` if it closes unmerged.
 fn merge_condition(
     tx: &Transaction,
@@ -686,14 +743,9 @@ fn merge_condition(
     if_closed: Option<&str>,
     factory: &Factory,
 ) -> rusqlite::Result<Result<Condition, String>> {
-    let if_closed = match if_closed {
-        None => "ask",
-        Some(known @ ("release" | "drop" | "ask")) => known,
-        Some(other) => {
-            return Ok(Err(format!(
-                "if_closed takes release, drop or ask, not {other:?}"
-            )));
-        }
+    let if_closed = match self::if_closed(if_closed) {
+        Ok(if_closed) => if_closed,
+        Err(error) => return Ok(Err(error)),
     };
     let (trigger, repo): (String, Option<String>) = tx.query_row(
         "SELECT trigger, repo FROM tasks WHERE id = ?1",
@@ -756,6 +808,16 @@ fn due_conditions(tx: &Transaction) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// An open `merged` or `waiting` condition of the held `task` on task `other`.
+struct Edge {
+    id: i64,
+    task: i64,
+    kind: String,
+    other: i64,
+    ask: Option<i64>,
+    if_closed: Option<String>,
+}
+
 /// Judges every open `merged` or `waiting` condition, a batch entry's edge on another task.
 /// `merged` is met once every pull request of the other task's stack merged, once that task
 /// entered a step that waits for its merge, or once it is done owning no pull request. `waiting`
@@ -768,24 +830,33 @@ pub(crate) fn merged(
     factory: &Factory,
     head: &dyn Fn(&str, &str) -> Option<String>,
 ) -> rusqlite::Result<()> {
-    let open: Vec<(i64, i64, String, i64, Option<i64>)> = tx
+    let open: Vec<Edge> = tx
         .prepare(
-            "SELECT holds.id, holds.task, holds.kind, holds.target, holds.ask
+            "SELECT holds.id, holds.task, holds.kind, holds.target, holds.ask, holds.if_closed
              FROM holds JOIN tasks ON tasks.id = holds.task
              WHERE holds.kind IN ('merged', 'waiting') AND holds.released IS NULL
              AND holds.met IS NULL AND tasks.state = 'held' ORDER BY holds.id",
         )?
         .query_map([], |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-            ))
+            Ok(Edge {
+                id: row.get(0)?,
+                task: row.get(1)?,
+                kind: row.get(2)?,
+                other: row.get(3)?,
+                ask: row.get(4)?,
+                if_closed: row.get(5)?,
+            })
         })?
         .collect::<rusqlite::Result<_>>()?;
-    for (id, task, kind, other, ask) in open {
+    for Edge {
+        id,
+        task,
+        kind,
+        other,
+        ask,
+        if_closed,
+    } in open
+    {
         let (key, state, workflow, step, batch): (String, String, String, String, i64) = tx
             .query_row(
                 "SELECT key, state, workflow, step, coalesce(batch, 0) FROM tasks WHERE id = ?1",
@@ -802,6 +873,10 @@ pub(crate) fn merged(
             )?;
         if let Some(how) = merged_as(tx, factory, other, &state, &workflow, &step)? {
             meet(tx, id, &how)?;
+            continue;
+        }
+        if let Some(if_closed) = if_closed {
+            after_merge(tx, (id, task, other, ask), &key, &state, &if_closed)?;
             continue;
         }
         if kind == "waiting" && waits_on_pull_request(tx, other, &state)? {
@@ -824,6 +899,40 @@ pub(crate) fn merged(
         ask_person(tx, id, task, &question)?;
     }
     Ok(())
+}
+
+/// Judges the unmet `merged` condition `id` of a person's hold of `task` on task `other`, keyed
+/// `key`, in `state`: met when `other` ended with no pull request, as `after` is, and `if_closed`
+/// on an unmerged close. A person is asked when `other` failed or was dropped with one still open.
+fn after_merge(
+    tx: &Transaction,
+    (id, task, other, ask): (i64, i64, i64, Option<i64>),
+    key: &str,
+    state: &str,
+    if_closed: &str,
+) -> rusqlite::Result<()> {
+    let ended = ["failed", "dropped"].contains(&state);
+    if ended && crate::tools::pull_request(tx, other)?.is_none() {
+        return meet(tx, id, &format!("task {other} is {state}"));
+    }
+    let lost = if crate::tools::closed_unmerged(tx, other)? {
+        let unmerged = format!("a pull request of task {other} closed without a merge");
+        match if_closed {
+            "release" => return meet(tx, id, &unmerged),
+            "drop" => return drop_task(tx, task, &unmerged),
+            _ => format!("A pull request of task {other} ({key}) closed without a merge"),
+        }
+    } else if ended {
+        format!("Task {other} ({key}) {state} before its pull request merged")
+    } else {
+        return Ok(());
+    };
+    if ask.is_some() {
+        return Ok(());
+    }
+    let question =
+        format!("{lost}, and task {task} was held until it merged. Release the task, or drop it?");
+    ask_person(tx, id, task, &question)
 }
 
 /// Records on the entry `task` the open pull request, branch and head of `parent`, the task it

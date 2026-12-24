@@ -279,7 +279,7 @@ pub(crate) fn performed_in(
     trace: &Trace,
 ) -> rusqlite::Result<()> {
     for pull in &done.stack {
-        if let Some(refused) = crate::state::taken(tx, task, &pull.resource)? {
+        if let Some(refused) = crate::state::taken(tx, task, &pull.resource, false)? {
             done.status = "failed";
             done.error = Some(refused);
             done.pull_request = None;
