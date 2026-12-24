@@ -30,6 +30,7 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
             "/boot.js",
             "/app.js",
             "/md-worker.js",
+            "/chart.js",
             "/sw.js",
             "/app.css",
             "/manifest.webmanifest",
@@ -87,8 +88,8 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
         assert_eq!(fetch(&address, path).0, 200, "{path}");
     }
 
-    // app.js and md-worker.js are the committed bundles; the view models they hold are not served on their own.
-    for name in ["app.js", "md-worker.js"] {
+    // The bundles are committed; the view models they hold are not served on their own.
+    for name in ["app.js", "md-worker.js", "chart.js"] {
         let bundle = fs::read(root.join("crates/priory-core/web/dist").join(name)).unwrap();
         assert_eq!(fetch(&address, &format!("/{name}")).2, bundle, "{name}");
     }

@@ -67,6 +67,8 @@ const WEB: &[(&str, &str, &[u8])] = &[
         JS,
         "crates/priory-core/web/dist/md-worker.js"
     ),
+    // Mermaid, which the page imports only when it shows a chart.
+    asset!("/chart.js", JS, "crates/priory-core/web/dist/chart.js"),
     asset!("/sw.js", JS, "crates/priory-core/web/sw.js"),
     asset!(
         "/manifest.webmanifest",
@@ -822,9 +824,12 @@ fn route(
                 sections::show(db, None)?.unwrap_or(serde_json::Value::Null),
             ))
         }),
-        "/api/runbooks" => {
-            listing::revised(db, "runbooks", |db| crate::runbook::list(db).map(Some))
-        }
+        "/api/runbooks" => match runbooks::asked(query) {
+            Ok(asked) => {
+                listing::revised(db, "runbooks", |db| runbooks::listed(db, &asked).map(Some))
+            }
+            Err(reply) => return reply,
+        },
         "/api/costs" => return costs(db, served, query),
         "/api/grades" => return grades(db, query),
         "/api/attention" => return attention(db, query),

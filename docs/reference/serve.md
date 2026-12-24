@@ -35,6 +35,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/batches` | `priory batch show --json` | `batches`: every batch, newest first, without its entries and closes. See [batches.md](../daemon/batches.md#priory-batch-show) |
 | `/api/batches/{id}` | `priory batch show ID --json` | one batch with its entries, closes and splits. `ID` is the batch's id or its key |
 | `/api/runbooks` | | `runbooks`: the [runbook](#runbooks) of each going batch and each open standalone runbook, in the order they started |
+| `/api/runbooks?folded=ID,ID` | | the same, and `folded`: for each of at most 64 message ids that this machine has folded, `noted` or `refused`. An id it has not folded is left out. See [Runbook writes](#runbook-writes) |
 | `/api/views` | `priory views --json` | an object: [Views](#views) |
 | `/api/request` | | what the web view's Add prefills: `workflow` and `band`, the [`[request]`](factory.md#request) defaults, each `null` when unset; `workflows`, the names of its [requestable](workflows.md#top-level-keys) workflows, sorted; `opted_out`, the names of its other workflows, sorted; and `bands`, its bands in order |
 | `/api/links` | `priory links --json` | an object: [Links](#links) |
@@ -112,7 +113,7 @@ or a reason, is untrusted: render it as text.
 | ---- | ---- |
 | `200` | The endpoint answered |
 | `202` | A signed webhook delivery was taken: published, or dropped on purpose |
-| `400` | The request does not parse, or its target does not start with `/`; `/api/events` lacks `since` or has a parameter out of range; `/api/desk` has a parameter other than `person`, or a broken escape; `/api/asks` has a parameter other than `band`, `risk` and `all=1`, a band the factory does not have, or a risk other than the eight [below](#asks); `/api/tasks` has a parameter other than `all=1`, or a `pr` that is not a pull request such as `github:owner/repo#7`; `/api/runs` has a parameter other than `all=1`; a run screen's `history` is not a whole number; `/api/costs` has a parameter other than `since` and `by`, a broken escape, a `since` that cannot form a window (see [trace.md](../daemon/trace.md#costs)), or a `by` other than the six [below](#costs); `/api/grades` has a parameter other than `since`, a broken escape, or a `since` that does not parse; `/api/attention` has the same faults, with a `by` other than the three [below](#attention); `/api/journals/{trigger}` has a parameter other than `before` and `kind`, a `before` that is not a whole number, or a broken escape; a journal's documents path has any parameter; a write's body is not the shape [below](#writes); a keys body whose text or key the [Keyboard](#keyboard) section refuses; for a webhook, it sends two `Content-Length`, or its payload lacks a field its event needs |
+| `400` | The request does not parse, or its target does not start with `/`; `/api/events` lacks `since` or has a parameter out of range; `/api/desk` has a parameter other than `person`, or a broken escape; `/api/asks` has a parameter other than `band`, `risk` and `all=1`, a band the factory does not have, or a risk other than the eight [below](#asks); `/api/tasks` has a parameter other than `all=1`, or a `pr` that is not a pull request such as `github:owner/repo#7`; `/api/runs` has a parameter other than `all=1`; `/api/runbooks` has a parameter other than `folded`, or more than 64 ids or one that is not a message id; a run screen's `history` is not a whole number; `/api/costs` has a parameter other than `since` and `by`, a broken escape, a `since` that cannot form a window (see [trace.md](../daemon/trace.md#costs)), or a `by` other than the six [below](#costs); `/api/grades` has a parameter other than `since`, a broken escape, or a `since` that does not parse; `/api/attention` has the same faults, with a `by` other than the three [below](#attention); `/api/journals/{trigger}` has a parameter other than `before` and `kind`, a `before` that is not a whole number, or a broken escape; a journal's documents path has any parameter; a write's body is not the shape [below](#writes); a keys body whose text or key the [Keyboard](#keyboard) section refuses; for a webhook, it sends two `Content-Length`, or its payload lacks a field its event needs |
 | `401` | The token is missing or wrong on a path under `/api`; for a webhook, the signature is |
 | `403` | A `POST` carries an `Origin` whose host and port differ from its `Host`, such as a page on another site, and that is not one of [`[serve] extension_origins`](factory.md#serve). Or a keys or keyboard return request whose secret matches no open grant of the run |
 | `404` | No such path, task, report, ask, batch, memory candidate, evidence item, abbot, avatar or web view file; a run screen whose run ended or does not exist; any run screen with `[serve] terminal = "off"`; any [keyboard](#keyboard) path, for any method, unless `[serve] terminal = "type"` |
@@ -236,7 +237,7 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | `POST /api/inbox/{seq}/read` | `{}`: marks the report read, so its row leaves the desk. A sequence number that is not a report gets `422` |
 | `POST /api/abbots/{id}/say` | `text`, a string that is not blank: a person's message to the abbot, as `priory abbot say ID TEXT`, and optionally `key`, a random (version 4) UUID the client picks once per message. The server publishes it on the factory's log itself, so it needs no daemon. With `key`, the `heard` entry's id is `key`, so a retry of the same message is the same message: a `key` this machine already holds publishes nothing and answers the same `heard`. It answers `{"ok": "<what the CLI prints>", "heard": "<id>"}`, where `heard` is the id of the `heard` entry the abbot's journal lists once a runner applies the message. An unknown abbot gets `404`, a blank text, a `key` of another UUID version or an abbot with no message trigger `400`, and a log that cannot be reached `500`. See [abbots.md](abbots.md#messages) |
 | `POST /api/memories/{id}/accept`, `POST /api/memories/{id}/drop` | `{}`. The server publishes the verdict on the factory's log itself, as the CLI does, so it needs no daemon; every runner's daemon applies it as it reads the log, and the candidate stays on the desk until then. `drop` of an accepted candidate retires it. A candidate this runner never read gets `404`, one not on the log yet or already decided `409`, and a log that cannot be reached `503`. A publish that failed gets `504`: the log may hold the verdict, so read the candidates before you retry. See [memories.md](memories.md#candidates) |
-| `POST /api/runbooks` | `title`, then optionally `key`, a slug, `issue`, `repo`, the repository that `#12` means, and `lines`, an array of strings, as [`priory runbook new`](cli.md#asking-for-work). It answers `{"ok": "<key>"}`. See [Runbook writes](#runbook-writes) |
+| `POST /api/runbooks` | `title`, then optionally `key`, a slug, `issue`, `repo`, the repository that `#12` means, and `lines`, an array of strings, as [`priory runbook new`](cli.md#asking-for-work). It answers `{"ok": "<key>"}`. With `"preview": true` it publishes nothing and answers `{"steps": [...]}`, the steps `lines` reads, each untitled pull request with its title from the inbox, or `422` with the line it refuses. See [Runbook writes](#runbook-writes) |
 | `POST /api/runbooks/{key}/steps` | optionally `kind`, `title`, `pull_request`, `environment` and `command`, and one of `"top": true` or `after`, a step's id, as `priory runbook add`. It answers the new step's `id` beside `ok` |
 | `POST /api/runbooks/{key}/steps/{step}/edit` | the fields of `add` to change, without a place, as `priory runbook edit` |
 | `POST /api/runbooks/{key}/steps/{step}/remove` | `{}`, as `priory runbook remove` |
@@ -312,12 +313,17 @@ and `by` is `me`. See [standalone-runbooks.md](../design/standalone-runbooks.md#
 
 | Reply | When |
 | ----- | ---- |
-| `200` `{"ok": "<what the CLI prints>"}` | The write is on the log. An add and a new note carry its `id` too |
+| `200` `{"ok": "<what the CLI prints>", "message"}` | The write is on the log, as the message `message` names. An add and a new note carry its `id` too |
 | `400` `{"error"}` | The body is malformed: a field it does not take, or two places for one move |
 | `404` `{"error"}` | The runbook, or the step, gate or note it names, is not here |
 | `422` `{"error"}` | The fold would refuse it, such as a gate that closes a loop, a write to a closed runbook, or an undo of a step that is not done |
 | `503` `{"error"}` | The log cannot be reached, so nothing was sent |
-| `504` `{"error"}` | The publish failed, and the log may hold the write. The error ends `The log may hold it: read the runbook before you retry`, since a retry of an add or a note would add a second one |
+| `504` `{"error", "message"}` | The publish failed, and the log may hold the write as the message `message` names. The error ends `The log may hold it: read the runbook before you retry`, since a retry of an add or a note would add a second one |
+
+A write shows in `/api/runbooks` only once this machine's daemon folds its message, often a second
+later. `/api/runbooks?folded=` with its `message` says when: the fold records each message in the
+inbox, also one it refused or one that changed nothing, so the revision moves and the
+[`/api/events`](#apievents) wait wakes a waiting read.
 
 `POST /api/runbooks` takes a body of at most 256 KiB, so a list of 500 lines fits. Every other
 runbook write takes at most 16 KiB.
@@ -1267,7 +1273,7 @@ With `web = true`, the server sends these without the token:
 
 | Path | Type |
 | ---- | ---- |
-| `/boot.js`, `/app.js`, `/md-worker.js`, the worker that parses long markdown | `text/javascript; charset=utf-8` |
+| `/boot.js`, `/app.js`, `/md-worker.js`, the worker that parses long markdown, `/chart.js`, which draws charts | `text/javascript; charset=utf-8` |
 | `/app.css`, `/tokens/structure.css`, `/tokens/themes.css` | `text/css; charset=utf-8` |
 | `/fonts/<file>.woff2` | `font/woff2` |
 | `/sw.js`, the service worker | `text/javascript; charset=utf-8` |

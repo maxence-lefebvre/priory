@@ -956,6 +956,25 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   plan ask's 640 px drawer on a 1280 px window splits. Below 600 px, each side would hold fewer than
   about 30 characters, so a narrower panel keeps the unified view, and so does a diff inside a
   before and after pair that sits side by side.
+- A **`mermaid` fence** draws as a chart: a flowchart or a sequence diagram, as an SVG image in a
+  `--line` box with `--radius-md` on `--surface`, 12 px of padding, never wider than its box and
+  never under 75 % of its own size: past that, it scrolls sideways in its box, a region named by
+  the chart's `alt` that a keyboard reaches. The
+  image's colours are the theme's tokens and its font is the platform's sans, since an image loads
+  no font. It draws again when the theme or the mode changes. A bar under it, at least
+  `--control-fine` tall (`--control` on a coarse pointer), shows the chart's `alt` in
+  `--type-caption` `--text-2`, then "Source" with a `file-text` icon in `--action-text`: a closed
+  `details` that holds the fence as code. In strict text the bar also counts the fence's lines and
+  words, the opening line's other words included, in `--text-3`. Until `chart.js` draws it, the
+  fence shows as code, and so it stays while the file does not load. A chart that does not parse,
+  is over a limit or takes over 3 s once the file loaded stays as code under one note in
+  `--type-small` `--warn-text` with a `triangle-alert` icon: "This chart did not draw: line 19 does
+  not parse." A limit's note names the size found. In strict text, a chart with a character that
+  shows nothing or reorders text stays as code under such a note. One whose fence has other words
+  on its opening line, or whose source styles, configures or comments, draws with its Source row
+  open under the note "This chart sets styles or holds text that the drawing may not show." A
+  chart never holds an answer back
+  ([agent-markdown.md](docs/design/agent-markdown.md#charts)).
 - A text over 1 KiB shows as plain text, with its line breaks and autolinks, while it parses off
   the page's thread. So does a text that does not parse in time, that throws or that is over 64 KiB
   ([agent-markdown.md](docs/design/agent-markdown.md#limits)).
@@ -1813,7 +1832,8 @@ serve them.
 The Runbooks page walks a person through shipping each going [batch](#batch-page-and-lane-graph):
 which pull request stack to review or merge next, and what each one waits on. It also shows each
 open runbook that belongs to no batch, which a person starts with `priory runbook new` (see
-[standalone-runbooks.md](docs/design/standalone-runbooks.md)). It only reads. `GET /api/runbooks`
+[standalone-runbooks.md](docs/design/standalone-runbooks.md)) with its New runbook form, and
+moves or removes a step from the row's menu. `GET /api/runbooks`
 builds it on each read from the batches' entries and their pull requests and the steps on the log,
 and stores nothing. It lives under More on a phone and above Journals on the rail, with the
 `book-open` icon. Its pages are at most 960 px wide, like the task page. The
@@ -1863,11 +1883,33 @@ Desk, and the keys.
 A ready step waits on the person, so its row has a 2 px `--count` edge at its start and its pill a
 `--count` edge. Nothing else on the page takes `--count`.
 
+- **New runbook**: a `.btn secondary` after the tabs opens the form in place of the runbook. On
+  the empty page the form is the page. "Start a runbook", one line on how a list reads, then
+  Title, Steps (a mono box, "Links, owner/repo#12, or #12 in the repository below") and
+  "Repository for #12". Under them, "6 steps: 5 pull requests and 1 command." and one row per step
+  it lists: its place, its pull request in mono or "command", and its title. A refused line shows
+  under the box in `--danger-text` with `circle-x`. Start runbook is the primary, off until the
+  list reads at least one step and refuses none. The form ends with the CLI line.
+- **Row menu**: the `more` button at the end of each row opens Move up, Move down, Move to… (a
+  list of places) and Remove inline under the row. Remove arms first, as Cancel task does, and a
+  stack step has none. From the keyboard, an arrow or a letter on the closed list only picks a
+  place, "Enter moves it there" shows, and Enter sends it. A write's refusal shows under the
+  header of its runbook.
+- **Pending writes**: a move or a removal draws at once over the list read, and the next press
+  works from that order. It stays drawn until the server says this machine folded its message,
+  or 10 s on, when the list read holds again. Of the notes under a runbook, the newest shows. A
+  removal moves the focus to the next row's menu button. A runbook just started shows "Opening
+  Invoice API review…" at its address until its fold. An address that names no runbook here says
+  "There is no runbook invoice-review here." and shows no other runbook.
 - **Agent text**: titles come from issues and pull requests, so each is a text child, never HTML.
 
 | State | What it shows |
 | ----- | ------------- |
-| Empty | "No runbooks yet. Start one with `priory runbook new --title TEXT`. A batch gets its own runbook once it goes." |
+| Empty | The New runbook form. It ends "Or from a terminal: `priory runbook new --title "TITLE" < list.txt`. A batch gets its own runbook once it goes." |
+| A list that reads nothing | "No step in this list. Paste a pull request link, owner/name#12 or #12, one per line." Start runbook stays off. |
+| Unconfirmed write | "Priory may have saved this but did not confirm it. The page read the runbooks again: check them before you send it again." |
+| List behind a write | 10 s after the answer, and one more read: "The list has not caught up with this move after 10 s. Priory took it: check the order before you move a step again." It goes once the fold lands. The page never sends it again. |
+| Write the fold refused | "Priory did not make this move: the list changed before it was applied. Check the order." |
 | No step | "No steps yet." on a runbook that has none |
 | No match | "No step of Daily quotas holds “quota”." |
 | Loading | "Loading the runbooks…". A page that has runbooks keeps them while it reads again. |

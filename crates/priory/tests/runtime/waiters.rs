@@ -2,7 +2,7 @@
 //! it still reopens on a say or feedback, and the wait still fires
 //! (docs/daemon/waits.md#a-wait-claims-no-work).
 
-use super::red_ci::{an_hour, done_green, publish_routed};
+use super::red_ci::{an_hour, done_green, made, publish_routed};
 use super::*;
 
 /// Task 1 made pull request 7 and is done on green checks; task 2, for issue 8, sleeps on a wait
@@ -225,4 +225,44 @@ fn a_late_comment_on_a_closed_pull_request_stays_with_a_waiter_that_subscribed_t
     let inbox = setup.rows("inbox");
     assert_ne!(inbox.last().unwrap()[4], "reopened", "{inbox:?}");
     assert_eq!(setup.rows("tasks")[0][4], "done");
+}
+
+/// The pull request 7 waits of `task`, as `[task, kind, resource]`.
+fn merge_waits(setup: &Setup, task: &str) -> Vec<Vec<String>> {
+    setup
+        .rows("waits")
+        .into_iter()
+        .filter(|row| row[1] == task && row[3] == "pull_request")
+        .map(|row| vec![row[1].clone(), row[3].clone(), row[4].clone()])
+        .collect()
+}
+
+#[test]
+fn a_second_task_waits_for_the_merge_beside_a_task_that_only_waits_on_it() {
+    let setup = waited_on("two-waiters", &[wait(on_pull_7("pull_request")), an_hour()]);
+
+    setup.publish(&requested(9));
+
+    setup.until("runs", |rows| rows.len() == 3 && rows[2][7] == "asleep");
+    assert_eq!(
+        merge_waits(&setup, "3"),
+        [["3", "pull_request", "github:owner/repo#7"]]
+    );
+}
+
+#[test]
+fn a_task_waits_for_the_merge_of_a_pull_request_whose_maker_still_works_on_it() {
+    let setup = made(
+        "maker-active",
+        &[passed_at(ABC), wait(on_pull_7("pull_request")), an_hour()],
+    );
+    assert_eq!(setup.rows("tasks")[0][4], "asleep");
+
+    setup.publish(&requested(8));
+
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+    assert_eq!(
+        merge_waits(&setup, "2"),
+        [["2", "pull_request", "github:owner/repo#7"]]
+    );
 }
