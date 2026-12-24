@@ -185,7 +185,7 @@ fn budget_on_a_stale_reading_above_the_ceiling_keeps_holding() {
     let (_, shown) = budget(&setup, &[]);
     assert!(
         shown.starts_with("seven_day: no fresh reading (no seven_day reading since ")
-            && shown.ends_with("of today's ceiling of 40%; new runs wait\n"),
+            && shown.contains("of today's ceiling of 40%; new runs wait; read by the snapshot at "),
         "{shown}"
     );
 }
