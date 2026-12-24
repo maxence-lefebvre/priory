@@ -142,7 +142,7 @@ test("each part of each save ends on the server or named on the page, and its wo
     server.midway = random() < 0.5 ? 0.3 : 0;
     let page = (server.page = await openPage());
     const saves = [];
-    const counted = new WeakSet();
+    const counted = new Set();
     const named = { primary: 0, move: 0, gate: 0 };
     // What the page shows once it is idle: the parts of its note, each counted once, and the
     // words a form holds again.
@@ -150,17 +150,14 @@ test("each part of each save ends on the server or named on the page, and its wo
       const { note } = page.edits.get();
       if (note?.runbook === "five" && page.noteOf("five") === note.text) {
         for (const part of note.said ?? []) {
-          if (counted.has(part)) continue;
-          counted.add(part);
+          if (counted.has(part.id)) continue;
+          counted.add(part.id);
           T(`NOTE ${part.kinds} ${part.text}`);
           for (const [kind, count] of Object.entries(names(part))) named[kind] += count;
         }
       }
       const form = page.formOf("five");
-      // A runbook has one step form: words that come back while it holds another save's words do not
-      // go back. That is a known gap of the design, which such a save is excused from.
       if (form) for (const save of saves) if (save.title === form.title) save.back = true;
-      else if (form.was || form.title) save.crowded = true;
     };
     // Time passes in steps, and the page is looked at after each.
     const pass = async (ms) => {
@@ -171,10 +168,9 @@ test("each part of each save ends on the server or named on the page, and its wo
         look();
       }
     };
-    // The page is looked at once more before it closes: notes are not kept over a reload.
+    // A reload can come before the page is looked at: what it said must still show after it.
     const reopen = async () => {
       T("RELOAD");
-      look();
       clock();
       t.mock.timers.tick(now);
       page = server.page = await openPage();
@@ -197,7 +193,7 @@ test("each part of each save ends on the server or named on the page, and its wo
         const form = page.formOf("five");
         const box = page.boxOf(form, steps);
         const had = Boolean(form.step && steps.find((step) => step.id === box.gated)?.gates?.some((gate) => gate.after === form.step));
-        const save = { n: saves.length, title: form.title, step: form.step, move: Boolean(form.step) && form.place !== form.was.place && page.moveBody(steps, form.step, form.place) !== null, gate: box.gated && box.waits !== had ? box.gated : null, remove: !box.waits, back: false, crowded: false };
+        const save = { n: saves.length, title: form.title, step: form.step, move: Boolean(form.step) && form.place !== form.was.place && page.moveBody(steps, form.step, form.place) !== null, gate: box.gated && box.waits !== had ? box.gated : null, remove: !box.waits, back: false };
         server.save = save.n;
         await page.saveForm("five", steps);
         server.save = null;
@@ -242,6 +238,13 @@ test("each part of each save ends on the server or named on the page, and its wo
       look();
       await pass(10500);
     }
+    // The person closes each form that shows, and the next that came back opens in its place.
+    for (let shown = 0; page.formOf("five") && shown < 200; shown++) {
+      T(`CLOSE ${page.formOf("five").title}`);
+      page.closeForm("five");
+      await flush();
+      look();
+    }
     // A gate is the save's whose pair it is, the step it holds and the one it waits on: each gate
     // the server took counts for one save only.
     const madeBy = new Map(server.done.filter((write) => write.kind === "add").map((write) => [write.save, write.made]));
@@ -252,7 +255,7 @@ test("each part of each save ends on the server or named on the page, and its wo
       const own = server.done.filter((write) => write.save === save.n);
       const primary = own.find((write) => (write.kind === "add" || write.kind === "edit") && write.body.title === save.title);
       if (!primary) missing.primary += 1;
-      if (!primary && !save.back && !save.crowded && !server.done.some((write) => write.body.title === save.title)) lost.push(save.title);
+      if (!primary && !save.back && !server.done.some((write) => write.body.title === save.title)) lost.push(save.title);
       if (save.move && !own.some((write) => write.kind === "move")) missing.move += 1;
       const after = save.step ?? madeBy.get(save.n);
       const gate = save.gate ? gates.findIndex((write) => write.body.step === save.gate && write.body.after === after && Boolean(write.body.remove) === save.remove) : -1;
