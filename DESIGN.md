@@ -1744,7 +1744,7 @@ and stores nothing. It lives under More on a phone and above Journals on the rai
 slices: operational steps, gates, notes, the step detail, Run and Done, the ready step on the
 Desk, and the keys.
 
-- **Title line**: "Runbooks", then "2 runbooks, 7 steps left, 2 ready" in `--text-3`. A step left is neither done, merged nor dropped.
+- **Title line**: "Runbooks", then "2 runbooks, 7 steps left, 2 ready" in `--text-3`. A step left is neither done, merged, dropped nor closed.
 - **Tabs** (`/runbooks/ID`): one per going batch and per open standalone runbook, in the order they
   started, each its title and "5 to do" in
   `--text-3`, `--chip` tall, on `--surface` with a `--line` edge. The picked tab is `--emph` with
@@ -1760,7 +1760,8 @@ Desk, and the keys.
 - **Steps**: numbered rows, `--line` between them. Each row is its number in `--text-3`, a status
   pill, the title, then its pull requests bottom first, "shop#212 approved, 3/3", the name a mono
   link to GitHub, and its tasks' keys in mono `--text-3`, each a link to its task page. A
-  trailing "2 PRs", or "no PR yet" on a stack step, sits in `--text-2`. On a phone the title leads, with the pill
+  trailing "2 PRs", or "no PR yet" on a stack step, sits in `--text-2`. A pull request step
+  shows its one pull request the same way, with no count. On a phone the title leads, with the pill
   and the count under it.
 - **Status pill**: a 15 px icon and the status, 13 px, with a `--line` edge. The status comes from
   the lowest open pull request, as the [pull request summary](#pull-request-summary) reads it.
@@ -1771,8 +1772,9 @@ Desk, and the keys.
 | ready to review, ready to merge | `--count` | `clock` |
 | CI running, in progress | `--action-text` | `circle-dot` |
 | changes requested | `--warn-text` | `circle-alert` |
+| waits on step 4 | `--warn-text` | `lock` |
 | lint failing, failed | `--danger-text` | `circle-x` |
-| to do | `--text-3` | `circle-dashed` |
+| to do, done, not seen yet, closed | `--text-3` | `circle-dashed` |
 | dropped | `--text-3` | `x` |
 
 A ready step waits on the person, so its row has a 2 px `--count` edge at its start and its pill a

@@ -2323,12 +2323,18 @@ pub struct RunbookStep {
     /// The step's id in the runbook, such as `s3f9a1c`. Absent from an add.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
-    /// What it is: `command`, `apply`, `migration`, `flag`, `deploy` or `watch`. Absent from a removal.
+    /// What it is: `command`, `apply`, `migration`, `flag`, `deploy`, `watch` or `pull_request`.
+    /// Absent from a removal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
-    /// Its title, at most 200 bytes. Absent from a removal.
+    /// Its title, at most 200 bytes. Absent from a removal, and optional on a `pull_request` step,
+    /// which then shows its pull request's title.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The pull request a `pull_request` step names, such as `github:acme/shop#301`. Absent from
+    /// every other step.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<String>,
     /// Where it runs, such as `prod`, `infra` or `logs`, at most 32 bytes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub environment: Option<String>,
@@ -2462,8 +2468,8 @@ pub struct RunbookOpened {
     /// The key of the agent's task that opened it, at most 200 bytes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
-    /// Its first steps in order, at most 500, each with the `kind`, `title`, `environment` and
-    /// `command` of a step add.
+    /// Its first steps in order, at most 500, each with the `kind`, `title`, `environment`,
+    /// `command` and `pull_request` of a step add.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steps: Option<Vec<serde_json::Value>>,
     /// Who opened it.

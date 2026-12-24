@@ -241,12 +241,22 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   that does not hold the batch, it lists only the operational steps. When this machine holds batches and none has that key, it also
   warns that the key matches no batch here: `priory batch show` lists the batches. `--json` prints
   the runbook as [`/api/runbooks`](serve.md#runbooks) shows it, with its notes.
-- `priory runbook new [DIR] --title TEXT [--key SLUG] [--issue KEY] [--by NAME]`: opens a runbook
-  that belongs to no batch and prints its key, such as `runbook:invoice-review`. The slug comes from
+- `priory runbook new [DIR] --title TEXT [--key SLUG] [--issue KEY] [--repo OWNER/NAME] [--by NAME] [LINE...]`:
+  opens a runbook that belongs to no batch and prints its key, such as `runbook:invoice-review`.
+  Its first steps come from each `LINE`, or, with no `LINE` and stdin not a terminal, from the lines
+  on stdin, read only for a new key. It waits until stdin ends, so a script or a `while read` loop
+  that runs it with no list gives it `</dev/null`. A blank line makes no step. A line that starts with a pull request makes a
+  `pull_request` step, with the rest of the line as its title: `https://github.com/owner/name/pull/12`,
+  `owner/name#12`, or `#12` in the repository `--repo` names. A line that starts with `$ ` makes a
+  `command` step whose command and title are the rest. Any other line makes a `command` step titled
+  with it. A line that names a pull request again, `#12` without `--repo`, a title over 200 bytes or
+  a list of more than 500 steps is refused, and the error names the line. `DIR` is a folder with a
+  `factory.toml`; any other first word is a line. The slug comes from
   `--key`, or else from the title, with `-2`, `-3` and on when it is taken here. A slug is lowercase
   letters, digits and hyphens, starts with a letter, and is at most 64 bytes. `--issue` names the
   issue it works on, such as `linear:ENG-412`. A key this machine knows that is open takes the new
-  title, and one that is closed reopens with its steps. Any other key opens a new runbook. It prints
+  title, and one that is closed reopens with its steps; either refuses lines, since `priory runbook
+  add` adds a step. Any other key opens a new runbook. It prints
   the key before the daemon folds the open, so it cannot say whether the open held: when two `new`
   pick one key before either folds, the later one is `refused` on the log, its runbook is not
   opened, and `priory runbook show KEY` shows the first one's title and issue. A run cannot use it:

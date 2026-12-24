@@ -111,6 +111,7 @@ fn tables(db: &Connection) -> Vec<String> {
          ORDER BY batch, step, after",
         "SELECT json_array(batch, id, text, by, written) FROM runbook_notes ORDER BY batch, id",
         "SELECT json_array(batch, steps) FROM runbook_orders ORDER BY batch",
+        "SELECT json_array(batch, id, pull_request) FROM runbook_pull_requests ORDER BY batch, id",
         "SELECT json_array(key, title, issue, task, by, opened, closed, closed_by, reason)
          FROM runbooks ORDER BY key",
         "SELECT json_array(id, outcome) FROM inbox WHERE type LIKE 'priory.runbook.%' ORDER BY seq",
@@ -499,6 +500,26 @@ fn a_gate_on_a_step_a_standalone_runbook_lacks_is_refused_and_an_add_after_one_g
 }
 
 #[test]
+fn a_pull_request_step_a_release_before_223_refused_applies_on_the_next_start() {
+    let folder = Folder::new();
+    let mut log = standalone()[..1].to_vec();
+    log.push(on_runbook(
+        "priory.runbook.step",
+        json!({ "kind": "pull_request", "pull_request": "github:acme/shop#7" }),
+    ));
+    let current = runner(&folder, &log);
+    let mut older = runner(&folder, &log[..1]);
+    fold::replay(&mut older, &folder.factory).unwrap();
+    // A rollback to fold 1 refuses the step and moves the mark past it.
+    as_fold_1_folded(&mut older, &log[1..], &[true]);
+
+    fold::replay(&mut older, &folder.factory).unwrap();
+
+    assert_eq!(tables(&older), tables(&current));
+    assert_eq!(outcomes(&older), ["noted", "noted"]);
+}
+
+#[test]
 fn a_batch_s_runbook_rebuilt_after_a_rollback_keeps_its_gates_and_order_on_stack_steps() {
     let folder = Folder::new();
     let first = said("priory.runbook.step", step("Apply the quota table"));
@@ -525,6 +546,93 @@ fn a_batch_s_runbook_rebuilt_after_a_rollback_keeps_its_gates_and_order_on_stack
     fold::replay(&mut rolled, &folder.factory).unwrap();
 
     assert_eq!(tables(&rolled), tables(&current));
+}
+
+/// Records `log` as a release of fold version 1 leaves it after it started: each message
+/// `refused` where `refused` says so, else `noted`, the mark past them and its fold version 1. It
+/// writes no rows, since a rebuild deletes the runbook's rows first.
+fn as_fold_1_folded(db: &mut Connection, log: &[Message], refused: &[bool]) {
+    let tx = db.transaction().unwrap();
+    for (message, refused) in log.iter().zip(refused) {
+        let outcome = if *refused { "refused" } else { "noted" };
+        let seq = crate::state::record(&tx, message, None, outcome, None).unwrap();
+        tx.execute("UPDATE runbook_backfill SET until = ?1, fold = 1", [seq])
+            .unwrap();
+    }
+    tx.commit().unwrap();
+}
+
+#[test]
+fn a_runbook_a_fold_1_release_folded_around_pull_request_steps_matches_after_the_upgrade() {
+    let folder = Folder::new();
+    let pull = |number: i64| json!({ "kind": "pull_request", "pull_request": format!("github:acme/shop#{number}") });
+    let id = |message: &Message| minted("s", message.id);
+    let open = || {
+        on_runbook(
+            "priory.runbook.opened",
+            json!({ "title": "T", "steps": [step("Backfill")] }),
+        )
+    };
+    // Opened with a pull request step, which fold 1 refuses, so it refuses every write after.
+    let a = on_runbook(
+        "priory.runbook.opened",
+        json!({ "title": "T", "steps": [pull(7), step("Backfill")] }),
+    );
+    let opened_with_a_pull = vec![
+        a.clone(),
+        on_runbook(
+            "priory.runbook.done",
+            json!({ "step": format!("{}-1", id(&a)) }),
+        ),
+        on_runbook("priory.runbook.step", step("Added later")),
+        on_runbook("priory.runbook.note", json!({ "text": "n" })),
+        on_runbook("priory.runbook.closed", json!({})),
+    ];
+    let added = on_runbook("priory.runbook.step", pull(8));
+    let added_then_removed = vec![
+        open(),
+        added.clone(),
+        on_runbook(
+            "priory.runbook.step",
+            json!({ "step": id(&added), "remove": true }),
+        ),
+    ];
+    let b = open();
+    let moved = on_runbook("priory.runbook.step", pull(9));
+    let added_then_moved_first = vec![
+        b.clone(),
+        moved.clone(),
+        on_runbook(
+            "priory.runbook.order",
+            json!({ "steps": [id(&moved), format!("{}-1", id(&b))] }),
+        ),
+    ];
+    let c = open();
+    let first = format!("{}-1", id(&c));
+    let mut to_pull = pull(10);
+    to_pull["step"] = json!(first);
+    let mut back = step("Final title");
+    back["step"] = json!(first);
+    let edited_to_a_pull_and_back = vec![
+        c,
+        on_runbook("priory.runbook.step", to_pull),
+        on_runbook("priory.runbook.step", back),
+    ];
+    for (log, refused) in [
+        (opened_with_a_pull, vec![true, true, true, true, true]),
+        (added_then_removed, vec![false, true, true]),
+        (added_then_moved_first, vec![false, true, false]),
+        (edited_to_a_pull_and_back, vec![false, true, false]),
+    ] {
+        let current = runner(&folder, &log);
+        let mut upgraded = crate::state::memory();
+        crate::runners::name(&upgraded, Some("b"), false).unwrap();
+        as_fold_1_folded(&mut upgraded, &log, &refused);
+
+        fold::replay(&mut upgraded, &folder.factory).unwrap();
+
+        assert_eq!(tables(&upgraded), tables(&current), "{refused:?}");
+    }
 }
 
 #[test]
@@ -670,7 +778,7 @@ fn any_log_an_older_build_folded_in_part_rebuilds_to_the_current_build_s_runbook
         db.execute_batch(
             "DELETE FROM inbox; DELETE FROM runbooks; DELETE FROM runbook_steps;
              DELETE FROM runbook_gates; DELETE FROM runbook_notes; DELETE FROM runbook_orders;
-             UPDATE runbook_backfill SET until = 0, fold = 0;",
+             DELETE FROM runbook_pull_requests; UPDATE runbook_backfill SET until = 0, fold = 0;",
         )
         .unwrap();
     };
@@ -722,4 +830,36 @@ fn a_runbook_whose_messages_an_older_build_noted_but_applied_in_part_is_rebuilt(
     fold::replay(&mut older, &folder.factory).unwrap();
 
     assert_eq!(tables(&older), tables(&current));
+}
+
+#[test]
+fn a_pull_request_step_a_fold_1_release_edited_into_a_command_names_no_pull_request_after_the_upgrade()
+ {
+    let folder = Folder::new();
+    let added = on_runbook(
+        "priory.runbook.step",
+        json!({ "kind": "pull_request", "pull_request": "github:acme/shop#7" }),
+    );
+    let mut edit = step("Run the backfill");
+    edit["step"] = json!(minted("s", added.id));
+    let log = vec![
+        standalone().remove(0),
+        added,
+        on_runbook("priory.runbook.step", edit),
+    ];
+    let current = runner(&folder, &log);
+    // After a rollback, fold 1 notes the edit and keeps the pull request it does not know of.
+    let mut rolled = runner(&folder, &log);
+    rolled
+        .execute_batch(&format!(
+            "INSERT INTO runbook_pull_requests (batch, id, pull_request)
+             VALUES ('{RUNBOOK}', '{}', 'github:acme/shop#7');
+             UPDATE runbook_backfill SET fold = 1;",
+            minted("s", log[1].id)
+        ))
+        .unwrap();
+
+    fold::replay(&mut rolled, &folder.factory).unwrap();
+
+    assert_eq!(tables(&rolled), tables(&current));
 }

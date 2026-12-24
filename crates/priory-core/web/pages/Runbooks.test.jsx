@@ -54,8 +54,8 @@ test("a runbook shows its tab, header, progress and each stack step with its pul
   assert.match(html, /<a role="tab" href="\/runbooks\/4" aria-selected="true">Daily quotas<span class="num">1 to do<\/span><\/a>/);
   assert.match(html, /<h2>Daily quotas <span class="mono">batch 4<\/span><\/h2><p class="meta">1 of 2 done, updated <time/);
   assert.match(html, /role="progressbar" aria-valuemin="0" aria-valuemax="2" aria-valuenow="1" aria-label="1 of 2 done"><span style="width:50%"><\/span>/);
-  assert.match(html, /<li class="rbstep"><span class="n num">1<\/span><span class="rbpill t-ok">.*?merged<\/span>/);
-  assert.match(html, /<li class="rbstep ready"><span class="n num">2<\/span><span class="rbpill t-wait">.*?ready to merge<\/span><span class="rbtitle"><span class="tt">Enforcement<\/span><span class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/api\/pull\/2198"[^>]*>api#2198<\/a> approved, 2\/2<\/span><\/span>/);
+  assert.match(html, /<li class="rbstep"><span class="n num">1<\/span><span class="rbpill t-ok" title="merged">.*?<span class="st">merged<\/span><\/span>/);
+  assert.match(html, /<li class="rbstep ready"><span class="n num">2<\/span><span class="rbpill t-wait" title="ready to merge">.*?<span class="st">ready to merge<\/span><\/span><span class="rbtitle"><span class="tt">Enforcement<\/span><span class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/api\/pull\/2198"[^>]*>api#2198<\/a> approved, 2\/2<\/span><\/span>/);
   assert.match(html, /<a class="mono" href="\/tasks\/4">ENG-2<\/a><span class="mono">ENG-3<\/span>/);
   assert.doesNotMatch(html, /<b>Banner/);
 });
@@ -102,4 +102,21 @@ test("a runbook with no step says so, not that a filter missed", (t) => {
   const html = draw(t, [empty], "/runbooks/empty");
   assert.match(html, /<p class="empty">No steps yet\.<\/p>/);
   assert.doesNotMatch(html, /No step of/);
+});
+
+test("a pull request step shows its title, its name as a link, its review and checks, and a held or unseen status", (t) => {
+  const pr = (position, number, status, read) => ({ position, id: `s3f9a1c-${position}`, kind: "operational", operation: "pull_request", pull_request: `github:acme/shop#${number}`, title: read?.title ?? `acme/shop#${number}`, status, gates: [], entries: [],
+    pull_requests: [{ pull_request: `github:acme/shop#${number}`, number, url: `https://github.com/acme/shop/pull/${number}`, title: read?.title ?? null, state: read?.state ?? null, review: read?.review ?? null, checks: read?.checks ?? [] }] });
+  const green = [1, 2, 3, 4].map((n) => ({ name: `c${n}`, conclusion: "success" }));
+  const steps = [
+    pr(1, 301, "ready to merge", { title: "Split the invoice model", state: "open", review: "approved", checks: green }),
+    pr(2, 302, "waits on step 1", { title: "Rename the endpoint", state: "open", review: null, checks: [] }),
+    pr(3, 303, "not seen yet"),
+  ];
+  const opened = { runbook: { key: "runbook:review", title: "Review", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 3, updated: null, steps };
+  const html = draw(t, [opened], "/runbooks/review");
+  assert.match(html, /<span class="tt">Split the invoice model<\/span><span class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/shop\/pull\/301"[^>]*>shop#301<\/a> approved, 4\/4<\/span><\/span>/);
+  assert.match(html, /<span class="rbpill t-warn" title="waits on step 1"><svg[^]*?<\/svg><span class="st">waits on step 1<\/span><\/span>/);
+  assert.match(html, /<span class="rbpill t-dim" title="not seen yet"><svg[^]*?<\/svg><span class="st">not seen yet<\/span><\/span><span class="rbtitle"><span class="tt">acme\/shop#303<\/span><span class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/shop\/pull\/303"[^>]*>shop#303<\/a> <\/span>/);
+  assert.doesNotMatch(html, /class="lk"/);
 });

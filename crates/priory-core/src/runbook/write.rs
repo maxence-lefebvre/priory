@@ -25,6 +25,8 @@ pub struct Fields {
     pub title: Option<String>,
     pub environment: Option<String>,
     pub command: Option<String>,
+    /// The pull request of a `pull_request` step, such as `github:acme/shop#301`.
+    pub pull_request: Option<String>,
 }
 
 /// Runbook `batch`, a batch's or a standalone one, as a person on this machine writes it.
@@ -97,11 +99,22 @@ impl<'a> Runbook<'a> {
         let kept = |field: Option<String>, name: &str| {
             field.or_else(|| current[name].as_str().map(str::to_owned))
         };
+        // The title shown may be the pull request's: keep the one the step holds, if any.
+        let stored: Option<String> = self
+            .db
+            .query_row(
+                "SELECT title FROM runbook_steps WHERE batch = ?1 AND id = ?2",
+                [&self.batch, step],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| error.to_string())?;
         let fields = Fields {
             kind: kept(fields.kind, "operation"),
-            title: kept(fields.title, "title"),
+            title: fields.title.or(stored).filter(|title| !title.is_empty()),
             environment: kept(fields.environment, "environment"),
             command: kept(fields.command, "command"),
+            pull_request: kept(fields.pull_request, "pull_request"),
         };
         let mut data = self.step_data(fields.kind.as_deref().unwrap_or("command"), &fields);
         data["step"] = json!(step);
@@ -255,12 +268,16 @@ impl<'a> Runbook<'a> {
     }
 
     fn step_data(&self, kind: &str, fields: &Fields) -> Value {
-        json!({
+        let mut data = json!({
             "kind": kind,
             "title": fields.title,
             "environment": fields.environment,
             "command": fields.command,
-        })
+        });
+        if let Some(pull) = &fields.pull_request {
+            data["pull_request"] = json!(pull);
+        }
+        data
     }
 
     /// Publishes `data` as a message of `kind`, once the fold would apply it, and returns its id.
@@ -282,16 +299,25 @@ impl<'a> Runbook<'a> {
     }
 }
 
+/// What `priory runbook new` names of a runbook: its title, its slug, and the issue it works on.
+pub struct Opening<'a> {
+    pub title: &'a str,
+    pub slug: Option<&'a str>,
+    pub issue: Option<&'a str>,
+}
+
 /// Opens a standalone runbook titled `title`, keyed `runbook:<slug>`, and returns its key. Without
 /// `slug`, the slug comes from the title, with `-2`, `-3` and on when it is taken here. A `slug`
-/// open here takes the new title; one closed here reopens with its steps.
+/// open here takes the new title; one closed here reopens with its steps. A new runbook starts with
+/// the steps `steps` reads, which it calls for a new runbook only. `lines` says whether the person
+/// gave lines, which a known runbook refuses.
 pub fn open(
     factory: &Factory,
     db: &Connection,
     by: &str,
-    title: &str,
-    slug: Option<&str>,
-    issue: Option<&str>,
+    Opening { title, slug, issue }: Opening,
+    lines: bool,
+    steps: impl FnOnce() -> Result<Vec<Value>, String>,
 ) -> Result<String, String> {
     let key = match slug {
         Some(slug) => format!("runbook:{slug}"),
@@ -316,7 +342,17 @@ pub fn open(
         .is_null();
     let mut data = json!({ "title": title, "issue": issue });
     if known {
+        if lines {
+            return Err(format!(
+                "{key} exists, and a reopen keeps its steps: `priory runbook add` adds one"
+            ));
+        }
         data["known"] = json!(true);
+    } else {
+        let steps = steps()?;
+        if !steps.is_empty() {
+            data["steps"] = json!(steps);
+        }
     }
     runbook.send(RUNBOOK_OPENED, data)?;
     Ok(key)

@@ -181,7 +181,7 @@ pub const COMMANDS: &[Command] = &[
         summary: "Writes a batch's runbook, or a runbook that belongs to no batch",
         usage: &[
             "priory runbook show RUNBOOK [--json]",
-            "priory runbook new [DIR] --title TEXT [--key SLUG] [--issue KEY] [--by NAME]",
+            "priory runbook new [DIR] --title TEXT [--key SLUG] [--issue KEY] [--repo OWNER/NAME] [--by NAME] [LINE...]",
             "priory runbook close [DIR] RUNBOOK [--reason TEXT] [--by NAME]",
             "priory runbook add [DIR] RUNBOOK --title TEXT [--kind KIND] [--env TAG] [--command TEXT] [--top | --after STEP] [--by NAME]",
             "priory runbook edit [DIR] RUNBOOK STEP [--title TEXT] [--kind KIND] [--env TAG] [--command TEXT] [--by NAME]",
@@ -191,7 +191,7 @@ pub const COMMANDS: &[Command] = &[
             "priory runbook done [DIR] RUNBOOK STEP [--version VERSION] [--by NAME]",
             "priory runbook note [DIR] RUNBOOK (TEXT | --remove NOTE) [--by NAME]",
         ],
-        about: "show prints a runbook: its stack steps and operational steps in order, and the gates each waits on. The other verbs publish a person's write on the log, and every runner applies it as it reads the log. RUNBOOK is a batch key, such as batch:2026-11-21-1, a batch id here, or a runbook that belongs to no batch, such as runbook:invoice-review or invoice-review. new opens such a runbook and prints its key. close ends it, and new with its key reopens it with its steps. A stack step's id is its bottom entry's, such as e1; an operational step's is s1, s2 and on. add puts a step last unless told otherwise. A stack step can move and take gates, but not be edited, removed or marked done: its pull requests say how it stands.",
+        about: "show prints a runbook: its stack steps and operational steps in order, and the gates each waits on. The other verbs publish a person's write on the log, and every runner applies it as it reads the log. RUNBOOK is a batch key, such as batch:2026-11-21-1, a batch id here, or a runbook that belongs to no batch, such as runbook:invoice-review or invoice-review. new opens such a runbook and prints its key. Its first steps come from each LINE, or from the lines on stdin: a pull request link, owner/name#12, or #12 in --repo makes a pull request step, a line that starts with \"$ \" a command, and any other line a step titled with it. close ends it, and new with its key reopens it with its steps. A stack step's id is its bottom entry's, such as e1; an operational step's is s1, s2 and on. add puts a step last unless told otherwise. A stack step can move and take gates, but not be edited, removed or marked done: its pull requests say how it stands.",
         flags: &[
             ("--json", "prints JSON"),
             ("--title TEXT", "the step's or the new runbook's title"),
@@ -202,6 +202,10 @@ pub const COMMANDS: &[Command] = &[
             (
                 "--issue KEY",
                 "the issue the new runbook works on, such as linear:ENG-412",
+            ),
+            (
+                "--repo OWNER/NAME",
+                "the repository that #12 means in the new runbook's lines",
             ),
             ("--reason TEXT", "why the runbook closes"),
             (
