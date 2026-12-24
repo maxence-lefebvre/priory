@@ -330,3 +330,10 @@ test("an open note's Read lines up with Open task", () => {
   assert.match(last[1], /margin:\s*0;/);
   assert.ok(rules.findIndex(([selector]) => selector === ".task-acts") < rules.indexOf(last), "it comes after the rule that adds the margin");
 });
+
+// An inline text, in a report row, a pick note or a criterion, sits in `.mdl`, outside any `.md`.
+test("inline markdown's links and code take the markdown styles", () => {
+  const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
+  const selectors = [...css.matchAll(/([^{}]+)\{[^}]*\}/g)].map(([, selector]) => selector.trim());
+  for (const part of ["a", "code"]) assert.ok(selectors.includes(`:is(.md, .mdl) ${part}`), part);
+});

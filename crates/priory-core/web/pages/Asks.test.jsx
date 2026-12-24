@@ -188,6 +188,24 @@ test("each block, item and table row of a plan has a number named by its lines, 
   assert.match(html, /From revision 1, line 4\. /, "a carried comment names the lines it was written on");
 });
 
+test("another runner's plan ask takes comments on its blocks, and its plan hides nothing", (t) => {
+  const text = "# Plan\n\nSee [docs](https://example.com/very/long/path \"secret\") and ![pic](https://example.com/p.png) a\u200Bb";
+  const plan_file = { ask: 4, revision: 2, step: "plan", run: 8, files: [{ path: "/w/5/.priory/plan.md", text, truncated: false }], comments: [] };
+  const remote = ask("laptop:4", { task: 5, key: "linear:ENG-263", runner: "laptop", submissions: [], approves_plan: true, plan_file });
+  const html = draw(t, AskPage, { size: "compact", ask: "laptop:4", asks: [remote], props: { id: "laptop:4" } });
+  assert.match(html, /<ol class="pblocks" aria-label="Blocks of .priory\/plan.md">/, "its id is laptop:4, its plan file's ask is 4");
+  const shown = html.replace(/<[^>]*>/g, "");
+  for (const part of ["[docs](https://example.com/very/long/path &quot;secret&quot;)", "![pic](https://example.com/p.png)", "a&lt;U+200B&gt;b"]) assert.ok(shown.includes(part), part);
+});
+
+test("a plan the ask does not approve, as on a task page, hides nothing either", (t) => {
+  const text = "See [docs](https://example.com/very/long/path \"secret\") and a\u202Eb";
+  const plan_file = { ask: 99, revision: 1, step: "plan", run: 8, files: [{ path: "/w/3/.priory/plan.md", text, truncated: false }], comments: [] };
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
+  assert.match(html, /<div class="md strict"><p>See \[docs\]/);
+  assert.ok(html.replace(/<[^>]*>/g, "").includes("a&lt;U+202E&gt;b"));
+});
+
 test("a plan part that does not parse shows its numbered source lines, with no toggle", (t) => {
   ASKS[0].approves_plan = true;
   t.after(() => delete ASKS[0].approves_plan);

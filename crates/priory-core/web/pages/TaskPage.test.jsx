@@ -119,8 +119,8 @@ test("each section shows when the task holds it, agent text escaped", (t) => {
 test("an acceptance criterion of one paragraph shows its marks on its line, and a longer one shows as written", (t) => {
   const acceptanceCriteria = [{ id: "C1", description: "Retries **3** times for ENG-3", required: true }, { id: "C2", description: "Keep the API.\n\nDo NOT delete rows.", required: true }];
   const html = draw(t, { progress: { goal: "Ship", acceptanceCriteria } });
-  assert.match(html, /<span class="mono">C1<\/span><span>Retries <strong>3<\/strong> times for ENG-3<\/span>/);
-  assert.match(html, /<span class="mono">C2<\/span><span>Keep the API\.<br\/><br\/>Do NOT delete rows\.<\/span>/);
+  assert.match(html, /<span class="mono">C1<\/span><span><span class="mdl">Retries <strong>3<\/strong> times for ENG-3<\/span><\/span>/);
+  assert.match(html, /<span class="mono">C2<\/span><span><span class="mdl">Keep the API\.<br\/><br\/>Do NOT delete rows\.<\/span><\/span>/);
 });
 
 test("the Activity timeline draws every answered ask, event and run, newest first, and folds a long stretch", (t) => {

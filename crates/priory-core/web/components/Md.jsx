@@ -176,7 +176,8 @@ class Guard extends Component {
 export const Markdown = memo(function Markdown({ text, repo = null, inline = false, strict = false }) {
   const parsed = useParsed(text);
   const lines = <Plain text={text} repo={repo} strict={strict} />;
-  const fallback = inline ? lines : <div className="md plain">{lines}</div>;
+  // An inline text sits in a span of its own, so its links and code take the markdown styles.
+  const fallback = inline ? <span className="mdl">{lines}</span> : <div className="md plain">{lines}</div>;
   if (!parsed) return fallback;
   const { tree, source } = parsed;
   const one = tree.children.length === 1 && tree.children[0].type === "paragraph";
@@ -184,7 +185,7 @@ export const Markdown = memo(function Markdown({ text, repo = null, inline = fal
     <Guard key={source} fallback={fallback}>
       <Source.Provider value={{ repo, source, number: null, strict }}>
         {inline
-          ? (one ? <Kids node={tree.children[0]} depth={1} /> : fallback)
+          ? (one ? <span className="mdl"><Kids node={tree.children[0]} depth={1} /></span> : fallback)
           : <div className={strict ? "md strict" : "md"}><Kids node={tree} depth={0} /></div>}
       </Source.Provider>
     </Guard>

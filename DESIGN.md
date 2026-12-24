@@ -781,8 +781,9 @@ shows its full address; a fence wraps its lines; and a character that shows noth
 text, such as a zero-width space, a variation selector, a Hangul filler, a blank Braille cell or a
 bidirectional control, shows as its code point, such as `<U+200B>`, in the blocks and in the
 numbered lines. An emoji keeps its presentation selector and the joiners between its parts. A new
-revision that parses off the page's thread keeps the old blocks until its own are ready, so a
-comment being typed keeps its box. A comment
+revision that parses off the page's thread keeps the old blocks until its own are ready. A new
+revision still drops a comment not yet sent: the ask's revision and the task's plan arrive in two
+reads, and the plan section closes between them. A comment
 and the composer sit under the row that holds their last line, so a blank line belongs to the row
 above it and a table row's comment sits under the table. There, a composer on `--surface` with a `--control-line` edge and
 `--radius-card` holds "Comment on lines 14-15", a 16 px text field, a ghost Cancel and a primary
@@ -877,8 +878,9 @@ Agent text renders as sanitized Markdown, never as HTML (principle 9): ask text,
 notes, an abbot's messages, an agent's report thread comments, memory candidates and string
 journal bodies. Report rows, acceptance criteria and pick notes take its `inline` mode: a text of
 one paragraph shows its bold, italics, code and links on one line, and any other text shows as
-written. Text a person approves or accepts is `strict`, as a plan is: a memory candidate's text and
-current text. Text a person typed shows as typed, with autolinks and line breaks, since GFM would
+written, in a `.mdl` span that takes the Markdown link and code styles. Text a person approves or
+accepts is `strict`, as a plan is: every plan, and a memory candidate's text and current text, with
+its name and description showing hidden characters as code points. Text a person typed shows as typed, with autolinks and line breaks, since GFM would
 read `__init__.py` or `a *b* c` as emphasis: their message to an abbot, their report thread
 comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.md)).
 

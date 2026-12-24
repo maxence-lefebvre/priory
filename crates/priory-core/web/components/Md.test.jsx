@@ -132,10 +132,11 @@ test("a time and a key:value stay text, and a directive shows as written", () =>
 });
 
 test("inline mode draws the marks of a text of one paragraph, and any other text as written", () => {
-  assert.equal(draw("**Retries** for ENG-7", { links: KEYS, inline: true }), `<strong>Retries</strong> for ${ENG7("ENG-7")}`);
-  assert.equal(draw("Keep the API.\n\nDo NOT delete rows.", { inline: true }), "Keep the API.<br/><br/>Do NOT delete rows.");
-  assert.equal(draw("**Retries**\n\n- one", { inline: true }), "**Retries**<br/><br/>- one");
-  assert.equal(draw("# Title", { inline: true }), "# Title");
+  // Its span takes the markdown styles of links and code.
+  assert.equal(draw("**Retries** for ENG-7, see [docs](https://example.com) and `cfg`", { links: KEYS, inline: true }), `<span class="mdl"><strong>Retries</strong> for ${ENG7("ENG-7")}, see ${link("https://example.com", "docs")} <span class="host">example.com</span> and <code>cfg</code></span>`);
+  assert.equal(draw("Keep the API.\n\nDo NOT delete rows.", { inline: true }), `<span class="mdl">Keep the API.<br/><br/>Do NOT delete rows.</span>`);
+  assert.equal(draw("**Retries**\n\n- one", { inline: true }), `<span class="mdl">**Retries**<br/><br/>- one</span>`);
+  assert.equal(draw("# Title", { inline: true }), `<span class="mdl"># Title</span>`);
 });
 
 test("strict hides nothing of a text a person accepts: a link's address and title, an image, a hidden character", () => {

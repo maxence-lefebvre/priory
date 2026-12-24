@@ -65,6 +65,9 @@ export const planCut = (ask, task) => {
 /** Why an ask's options wait for its plan. @param {any} ask @param {string | null | undefined} error why the read failed */
 export const planWait = (ask, error) => (error ? `Could not read the plan: ${error}. It must load before you answer.` : `Reading the plan of revision ${ask.revision} before you answer.`);
 
+/** An ask's number on its own runner: `4` for `laptop:4`, as that runner's plan file names it. @param {any} ask */
+export const ownAskId = (ask) => (runnerOf(ask) ? Number(String(ask.id).slice(String(ask.id).lastIndexOf(":") + 1)) : ask.id);
+
 /** The runner of another runner's ask, which alone lists `submissions`, else null. @param {any} ask */
 export const runnerOf = (ask) => (Array.isArray(ask?.submissions) ? ask.runner : null);
 
