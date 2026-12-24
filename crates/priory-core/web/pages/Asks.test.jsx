@@ -146,16 +146,74 @@ test("answering a middle ask opens the one after it, the last opens the first le
   assert.equal(hrefOf(history.location), "/");
 });
 
-test("an open plan ask draws its plan as numbered lines with their comments, and says the comments go with the answer", (t) => {
+test("an open plan ask draws its plan as rendered blocks with their comments, and says the comments go with the answer", (t) => {
   ASKS[0].approves_plan = true;
   t.after(() => delete ASKS[0].approves_plan);
   const path = "/w/3/.priory/plan.md";
   const comment = { id: 1, revision: 2, file: path, first: 2, last: 2, quote: "- a table", body: "Why a <b>table</b>?", at: "2026-11-25T10:00:00Z" };
   const plan_file = { ask: 3, revision: 2, step: "plan", run: 8, files: [{ path, text: "# Plan\n- a table", truncated: false }], comments: [comment] };
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
-  assert.match(html, /<ol class="plines" aria-label="Lines of .priory\/plan.md"><li class=""><button type="button" class="ln" aria-pressed="false" aria-label="Line 1">1<\/button><span class="lt h"># Plan<\/span><\/li>/);
-  assert.match(html, /aria-label="Line 2">2<\/button><span class="lt">- a table<\/span><div class="remark">.*<span>Why a &lt;b&gt;table&lt;\/b&gt;\?<\/span><\/div><\/li><\/ol>/, "a comment sits under its line, escaped");
+  assert.match(html, /<ol class="pblocks" aria-label="Blocks of .priory\/plan.md"><li class=""><button type="button" class="ln" aria-pressed="false" aria-label="Line 1">1<\/button><div class="md"><h3>Plan<\/h3><\/div><\/li>/);
+  assert.match(html, /aria-label="Line 2">2<\/button><div class="md"><ul><li>a table<\/li><\/ul><\/div><div class="remark">.*<span>Why a &lt;b&gt;table&lt;\/b&gt;\?<\/span><\/div><\/li><\/ol>/, "a comment sits under its block, escaped");
+  assert.match(html, /<button type="button" class="ghost" aria-pressed="false"><svg[^>]*>.*?<\/svg>Source lines<\/button>/);
   assert.match(html, /<span>1 comment goes with your answer, whichever option you pick.<\/span>/);
+});
+
+test("each block, item and table row of a plan has a number named by its lines, and comments sit under the block of their last line", (t) => {
+  ASKS[0].approves_plan = true;
+  t.after(() => delete ASKS[0].approves_plan);
+  const path = "/w/3/.priory/plan.md";
+  const text = "# Plan\n\n- D1. A cursor,\n  not an offset.\n- D2. 24 a page\n\n| File | Change |\n| --- | --- |\n| a.rs | add |\n\nRisk: a rebuild.";
+  const lines = text.split("\n");
+  const on = (id, revision, first, last) => ({ id, revision, file: path, first, last, quote: lines.slice(first - 1, last).join("\n"), body: `c${id}`, at: "2026-11-25T10:00:00Z" });
+  // Made on source lines before blocks rendered: one inside an item, one on a table row and the blank line after it.
+  const comments = [on(1, 2, 4, 4), on(2, 2, 9, 10), { ...on(3, 1, 5, 5), first: 4, last: 4 }];
+  const plan_file = { ask: 3, revision: 2, step: "plan", run: 8, files: [{ path, text, truncated: false }], comments };
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
+  assert.deepEqual([...html.matchAll(/class="ln"[^>]*aria-label="([^"]+)">(\d+)</g)].map(([, label, number]) => `${number} ${label}`), ["1 Line 1", "3 Lines 3-4", "5 Line 5", "7 Line 7", "9 Line 9", "11 Line 11"]);
+  assert.match(html, /<td class="rn"><button type="button" class="ln" aria-pressed="false" aria-label="Line 9">9<\/button><\/td><td>a.rs<\/td>/);
+  const blocks = html.slice(html.indexOf('<ol class="pblocks"')).split(/<li class="">(?=<(?:button|span) )/).slice(1);
+  const held = blocks.map((block) => [...block.matchAll(/<span>(c\d)<\/span>/g)].map(([, body]) => body));
+  assert.deepEqual(held, [[], ["c1"], ["c3"], ["c2"], []], "an item's line, a carried comment that moved to its quote, a table row's comment under the table");
+  assert.match(html, /From revision 1, line 4\. /, "a carried comment names the lines it was written on");
+});
+
+test("another runner's plan ask takes comments on its blocks, and its plan hides nothing", (t) => {
+  const text = "# Plan\n\nSee [docs](https://example.com/very/long/path \"secret\") and ![pic](https://example.com/p.png) a\u200Bb";
+  const plan_file = { ask: 4, revision: 2, step: "plan", run: 8, files: [{ path: "/w/5/.priory/plan.md", text, truncated: false }], comments: [] };
+  const remote = ask("laptop:4", { task: 5, key: "linear:ENG-263", runner: "laptop", submissions: [], approves_plan: true, plan_file });
+  const html = draw(t, AskPage, { size: "compact", ask: "laptop:4", asks: [remote], props: { id: "laptop:4" } });
+  assert.match(html, /<ol class="pblocks" aria-label="Blocks of .priory\/plan.md">/, "its id is laptop:4, its plan file's ask is 4");
+  const shown = html.replace(/<[^>]*>/g, "");
+  for (const part of ["[docs](https://example.com/very/long/path &quot;secret&quot;)", "![pic](https://example.com/p.png)", "a&lt;U+200B&gt;b"]) assert.ok(shown.includes(part), part);
+});
+
+test("a plan the ask does not approve, as on a task page, hides nothing either", (t) => {
+  const text = "See [docs](https://example.com/very/long/path \"secret\") and a\u202Eb";
+  const plan_file = { ask: 99, revision: 1, step: "plan", run: 8, files: [{ path: "/w/3/.priory/plan.md", text, truncated: false }], comments: [] };
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
+  assert.match(html, /<div class="md strict"><p>See \[docs\]/);
+  assert.ok(html.replace(/<[^>]*>/g, "").includes("a&lt;U+202E&gt;b"));
+});
+
+test("a plan part that does not parse shows its numbered source lines, with no toggle", (t) => {
+  ASKS[0].approves_plan = true;
+  t.after(() => delete ASKS[0].approves_plan);
+  const text = `# Plan\n${"x".repeat(70 * 1024)}`;
+  const plan_file = { ask: 3, revision: 2, step: "plan", run: 8, files: [{ path: "/w/3/.priory/plan.md", text, truncated: true }], comments: [] };
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
+  assert.match(html, /<ol class="plines" aria-label="Lines of .priory\/plan.md"><li class=""><button type="button" class="ln" aria-pressed="false" aria-label="Line 1">1<\/button><span class="lt h"># Plan<\/span><\/li>/);
+  assert.doesNotMatch(html, /Source lines/);
+});
+
+test("source lines write a character that shows nothing as its code point, and keep emoji whole", (t) => {
+  ASKS[0].approves_plan = true;
+  t.after(() => delete ASKS[0].approves_plan);
+  const text = `# Plan\nrm\u3164-rf and a\uFE00b and \u2800\nShip it \u{1F44D}\uFE0F \u{1F468}\u200D\u{1F469}\u200D\u{1F467}\n${"x".repeat(70 * 1024)}`;
+  const plan_file = { ask: 3, revision: 2, step: "plan", run: 8, files: [{ path: "/w/3/.priory/plan.md", text, truncated: true }], comments: [] };
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
+  assert.match(html, /<span class="lt">rm&lt;U\+3164&gt;-rf and a&lt;U\+FE00&gt;b and &lt;U\+2800&gt;<\/span>/);
+  assert.ok(html.includes("<span class=\"lt\">Ship it \u{1F44D}\uFE0F \u{1F468}\u200D\u{1F469}\u200D\u{1F467}</span>"));
 });
 
 test("a comment on a plan file the next revision dropped shows under the plan's Resolved, with its file", (t) => {

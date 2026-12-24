@@ -12,7 +12,8 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { Markdown } = await import("./Md.jsx");
+const { Block, Markdown } = await import("./Md.jsx");
+const { treeOf } = await import("../md.js");
 
 const KEYS = [{ pattern: String.raw`\b[A-Z]{2,5}-\d+\b`, url: "https://linear.app/i/$0" }];
 const draw = (text, { links = [], inline = false } = {}) => {
@@ -174,7 +175,83 @@ test("a long plain text draws line by line, and a long line in pieces, in time t
   }
 });
 
+// Autolinking the whole text at once took 9.8 s for these 256 KB in a browser, and 16 s in a test:
+// each rule that does not match read to the end of the text once for each link before it.
+test("256 KB of issue references draws as plain text line by line, unslowed by rules that do not match", () => {
+  const issues = { pattern: String.raw`#(\d+)`, url: "https://github.com/o/r/issues/$1" };
+  const others = ["ENG", "OPS", "WEB", "API"].map((key) => ({ pattern: `${key}-\\d+`, url: "https://linear.app/i/$0" }));
+  const text = "#1\n".repeat(256 * 1024 / 3);
+  const time = (links) => {
+    const started = performance.now();
+    const html = draw(text, { links });
+    const took = performance.now() - started;
+    assert.ok(html.startsWith(`<div class="md plain">`));
+    assert.equal(html.split(`href="https://github.com/o/r/issues/1"`).length - 1, 256 * 1024 / 3 | 0);
+    return took;
+  };
+  const one = time([issues]);
+  const five = time([issues, ...others]);
+  assert.ok(five < one * 2 + 250 && five < 8000, `${one.toFixed(0)} ms with one rule, ${five.toFixed(0)} ms with five`);
+});
+
 test("levels past 32 show as their source", () => {
   const deep = "*a ".repeat(40) + "b" + " a*".repeat(40);
   assert.ok(draw(deep).includes("*a *a b a* a*"));
+});
+
+// Every node type the parser makes. A person approves a plan by what it shows, so a plan block must
+// draw every word of its source, and a block a later slice adds must keep to that.
+const TYPES = ["blockquote", "break", "code", "containerDirective", "definition", "delete", "emphasis", "footnoteDefinition", "footnoteReference", "heading", "html", "image", "imageReference", "inlineCode", "leafDirective", "link", "linkReference", "list", "listItem", "paragraph", "root", "strong", "table", "tableCell", "tableRow", "text", "textDirective", "thematicBreak"];
+const PLAN = [
+  "# Heading one\n\nA paragraph with *emphasis*, **strong**, ~~deleted~~ and `inline code`.  \nAfter a break.",
+  "> A quote\n\n---",
+  "- [ ] open task\n- [x] done task\n\n1. first step\n2. second step\n   - nested point",
+  "```js meta words\nconst longline = 'a fence line that goes on' + 'and on';\n```",
+  "<div>raw html block</div>\n\nInline <b>raw</b> html.",
+  "[label](https://example.com/path/to/page \"secret title\") and [](https://example.com/emptylabel) and [plain](https://example.com/shown/path)",
+  "![alt words](https://example.com/picture.png \"picture title\") and <https://example.com/auto>",
+  "[ref label][refname] and ![ref image][refname]\n\n[refname]: https://example.com/definition \"definition title\"",
+  "A note[^footone].\n\n[^footone]: The footnote words.",
+  "| Head one | Head two |\n| --- | :-: |\n| cell one | cell two |",
+  ":::callout{kind=risk}\nCallout words\n:::\n\n::leafname[leaf words]\n\nA :textname[text words] here.",
+];
+const decoded = (html) => html.replace(/<br\/>/g, "\n").replace(/<[^>]*>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
+// A list number and a task's box are drawn by the list, not as words.
+const words = (text) => (text.replace(/&[#\w]+;/g, " ").replace(/^\s*(\d+[.)]|[-*+])\s+(\[[ x]\]\s+)?/gm, " ").match(/[\p{L}\p{N}]+/gu) ?? []);
+const drawBlock = (source) => {
+  const cache = client({ api: async () => ({}) });
+  cache.setQueryData(keyOf("links"), []);
+  const tree = treeOf(source);
+  return { tree, html: tree.children.map((node) => renderToStaticMarkup(<QueryClientProvider client={cache}><Block node={node} source={source} /></QueryClientProvider>)).join("") };
+};
+const typesOf = (node, into = new Set()) => {
+  into.add(node.type);
+  for (const child of node.children ?? []) typesOf(child, into);
+  return into;
+};
+
+test("a plan block draws every word of its source, for every node type", () => {
+  const seen = new Set();
+  for (const source of PLAN) {
+    const { tree, html } = drawBlock(source);
+    typesOf(tree, seen);
+    const drawn = words(decoded(html));
+    const left = [...drawn];
+    for (const word of words(source)) {
+      const at = left.indexOf(word);
+      assert.ok(at >= 0, `"${word}" of ${JSON.stringify(source)} is not drawn: ${decoded(html)}`);
+      left.splice(at, 1);
+    }
+  }
+  assert.deepEqual([...seen].sort(), TYPES);
+});
+
+test("a plan block shows a link's full address, and hidden and bidirectional characters as code points", () => {
+  const { html } = drawBlock("[plain](https://example.com/shown/path) &ZeroWidthSpace;a&#x200F;b \u202Egnp.exe `c\u200Bd`\n\n```\nx\u2066y\n```\n\n:::note\nrun\u202Eexe.sh and z\u3164z\n:::");
+  const text = decoded(html);
+  assert.ok(text.includes("https://example.com/shown/path"));
+  for (const point of ["U+200B", "U+200F", "U+202E", "U+2066", "U+3164"]) assert.ok(text.includes(`<${point}>`), point);
+  assert.ok(text.includes("run<U+202E>exe.sh"), "inside a container directive too");
+  assert.doesNotMatch(text, /[\p{Cf}\p{Default_Ignorable_Code_Point}]/u);
+  assert.ok(!draw("[plain](https://example.com/shown/path)").includes("shown/path</span>"), "outside a plan, a link shows its host");
 });
