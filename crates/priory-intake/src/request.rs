@@ -802,6 +802,24 @@ pub fn add_to(factory: &Factory, add: &Add, key: &str) -> Result<String, Refused
     add_as(factory, add, key, 0, None)
 }
 
+/// As `add_as` after `ended` ended tasks of `key`, with the task created held by `hold` and
+/// titled `tldr`.
+pub fn add_held(
+    factory: &Factory,
+    add: &Add,
+    key: &str,
+    ended: u64,
+    hold: Hold,
+    tldr: &str,
+) -> Result<String, Refused> {
+    let request = Request {
+        hold: Some(hold),
+        tldr: Some(tldr.to_owned()),
+        ..quick(factory, add, None)?
+    };
+    published(factory, &request, key, ended, None)
+}
+
 /// As `add_to`, once `ended` tasks with `key` have ended, and from `person` rather than `$USER`.
 /// Only the first request for a key and a count of ended tasks publishes, so a key whose task
 /// ended takes a new one.
@@ -812,13 +830,22 @@ pub fn add_as(
     ended: u64,
     person: Option<&str>,
 ) -> Result<String, Refused> {
-    let request = quick(factory, add, None)?;
+    published(factory, &quick(factory, add, None)?, key, ended, person)
+}
+
+fn published(
+    factory: &Factory,
+    request: &Request,
+    key: &str,
+    ended: u64,
+    person: Option<&str>,
+) -> Result<String, Refused> {
     let bus = open(factory)?;
     let name = match ended {
         0 => format!("{REQUESTED}:add:{key}"),
         ended => format!("{REQUESTED}:add:{key}:ended:{ended}"),
     };
-    let mut source = source(&request, key, &name);
+    let mut source = source(request, key, &name);
     if let Some(person) = person {
         source.data["person"] = json!(person);
     }
@@ -828,7 +855,7 @@ pub fn add_as(
     let first = bus.message(seq).map_err(|error| error.to_string())?.message;
     // The task request's id derives from the first source's, so an add that stopped between the
     // two is completed here, and one that did not keeps its task. Its own time tells them apart.
-    let task = task(&request, key, &first).time(Timestamp::now());
+    let task = task(request, key, &first).time(Timestamp::now());
     let seq = bus
         .publish(OUTPUT, &task)
         .map_err(|error| format!("publish on {OUTPUT}: {error}"))?;

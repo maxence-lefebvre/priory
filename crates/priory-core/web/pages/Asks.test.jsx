@@ -191,6 +191,13 @@ test("each block, item and table row of a plan has a number named by its lines, 
   assert.match(html, /From revision 1, line 4\. /, "a carried comment names the lines it was written on");
 });
 
+test("a plan whose chart never draws still takes an approval, and shows the chart as code", (t) => {
+  const text = "# Plan\n\n```mermaid\nflowchart TD\n  A --> B\n```";
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, asks: [{ ...ASKS[0], approves_plan: true, revision: 3 }, ...ASKS.slice(1)], task: { ...TASK, plan_file: planOf(3, 3, "/w/3/.priory/plan.md", text) } });
+  assert.match(html, /<p class="info">mermaid<\/p><pre><code>flowchart TD\n {2}A --&gt; B<\/code><\/pre>/);
+  assert.match(html, /id="bar-answer" class="btn primary " data-answer="0" aria-disabled="false"/);
+});
+
 // A comment typed on line 3 of revision 2, as the composer keeps it, then the reads of revision 3.
 const TYPED = "Why a bump?";
 const typedOn = (t, id, path) => {
