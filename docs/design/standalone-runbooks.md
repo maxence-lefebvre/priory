@@ -117,7 +117,8 @@ column, which a later migration may rename.
 | `priory.runbook.closed` | New. `runbook`, and `reason`, optional text |
 | `priory.runbook.step` | Gains the kind `pull_request` and the field `pull_request`, such as `github:acme/shop#301`. Its `title` becomes optional: without one, the page shows the pull request's title |
 | `priory.runbook.done` | Gains `undo`, a boolean: true clears who and when, so a step ticked by mistake can be unticked |
-| `priory.runbook.gate`, `.note`, `.order` | No change beyond the key |
+| `priory.runbook.order` | Gains `step` and one of `top`, `before` or `after`: the one step a person moved, which each machine places in the order it holds. `steps` stays, as the publisher saw it with the move made |
+| `priory.runbook.gate`, `.note` | No change beyond the key |
 
 A message that names a closed runbook, other than `opened`, is `refused`. An `opened` with the key
 of a batch is `refused`.
@@ -196,7 +197,11 @@ would refuse, such as a gate that closes a loop, `422`.
 | `POST /api/runbooks/{key}/close` | `priory runbook close` | optionally `reason` |
 
 A move sends one place, not the whole order, so two people who move different steps at once both
-keep their move. The server turns it into the `priory.runbook.order` message, as the CLI does.
+keep their move. The server and the CLI publish it as a `priory.runbook.order` that names the one
+step and its place, and each machine places it in the order it holds when it folds the message. An
+order that carried only the whole list, as before slice 4, made the second of two moves undo the
+first. The message still carries `steps`, the order the publisher saw with the move made, for a
+release that reads only that, and for a step, such as a stack step, that the order held here lacks.
 
 ### Each action on a phone and with the keys
 
@@ -332,8 +337,12 @@ standalone runbook comes first, then editing.
    `runbook`: a repository that only such watches name keeps its fetch error on its steps, out of
    the source's health, and a pull request that is not open is read by number once. A pull request
    key may not name `.` or `..` as its owner or repository.
-4. Not built. The write endpoints of [the table above](#the-endpoints), each with its test, and
-   `done`'s `undo`.
+4. Built. The write endpoints of [the table above](#the-endpoints), each with its test, and
+   `done`'s `undo`, in `serve/runbooks.rs`. They share `runbook/write.rs` with the CLI, whose
+   refusals now say which answer they get: `404`, `422`, or `503` for a log that cannot be reached.
+   A move names its one step, as [the endpoints](#the-endpoints) say. The fold version is 4, after
+   the holder's 3, so the first start after an upgrade rebuilds each runbook, with the moves and
+   undos an older release folded as a whole order and as a done.
 5. Not built. The page's editor: New runbook and the empty page's form, Add step, the row's menu,
    the step panel and the phone's sheet, Done, notes, gates and Close.
 6. Not built. The keys and the key hint bar, as cockpit slice 8 says, with `Shift+J` and `Shift+K`.

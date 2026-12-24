@@ -2385,7 +2385,8 @@ pub struct RunbookGate {
     pub runner: Option<String>,
 }
 
-/// A person marks an operational step of a runbook done. The message's `time` is when.
+/// A person marks an operational step of a runbook done, or with `undo` unmarks it. The message's
+/// `time` is when.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunbookDone {
@@ -2398,8 +2399,12 @@ pub struct RunbookDone {
     pub runbook: Option<String>,
     /// The operational step's id.
     pub step: String,
-    /// The version a deploy shipped, at most 64 bytes.
+    /// The version a deploy shipped, at most 64 bytes. Absent from an undo.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// True unmarks the step: it clears who marked it done, when, and its version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub undo: Option<bool>,
     /// Who did it.
     pub by: String,
     /// The runner that published it; null from a view-only machine or in a factory of one runner.
@@ -2433,7 +2438,7 @@ pub struct RunbookNote {
     pub runner: Option<String>,
 }
 
-/// A person reorders the steps of a runbook. The list replaces the runbook's order.
+/// A person moves a step of a runbook: the one `step`, or without it a list that replaces the order.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunbookOrder {
@@ -2444,8 +2449,22 @@ pub struct RunbookOrder {
     /// `batch`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runbook: Option<String>,
-    /// Every step's id in order, at most 500.
+    /// Every step's id in order, at most 500, as the publisher saw it with the move made. Without
+    /// `step`, the list replaces the runbook's order.
     pub steps: Vec<String>,
+    /// The one step a person moved. Each machine places it in the order it holds, at `top`, `before`
+    /// or `after`, so two moves made at once both keep their place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    /// True moves `step` first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top: Option<bool>,
+    /// The step that `step` moves before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    /// The step that `step` moves after.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
     /// Who moved them.
     pub by: String,
     /// The runner that published it; null from a view-only machine or in a factory of one runner.
