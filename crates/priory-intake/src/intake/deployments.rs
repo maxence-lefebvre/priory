@@ -96,6 +96,15 @@ impl Api for Gh {
     }
 }
 
+/// An environment that turned unreadable: since when, whether it still is, and how many times it
+/// turned so while the intake runs. A restart in an outage starts a new one, so it says so once.
+#[derive(Default)]
+struct Outage {
+    since: String,
+    open: bool,
+    turns: u32,
+}
+
 /// A deployment's newest state, the time of that state and of its success, if it had one.
 #[derive(Clone)]
 struct State {
@@ -123,6 +132,10 @@ pub(super) struct Deployments {
     /// The unknown commits each environment's last `read` event named; absent until a good read,
     /// and again once the environment was unreadable.
     reads: HashMap<(String, String), BTreeSet<String>>,
+    /// Each environment's outages while the intake runs.
+    outages: HashMap<(String, String), Outage>,
+    /// The `read` events published while the intake runs, so two in one second stay two.
+    reads_published: u64,
     /// The deployment states published while the intake runs.
     published: HashSet<String>,
 }
@@ -164,12 +177,30 @@ impl Deployments {
         let mut errors = Vec::new();
         for ((repo, environment), shas) in environments {
             match self.environment(bus, api, &repo, &environment, &shas, now) {
-                Ok(()) => self
-                    .read(bus, &repo, &environment, &shas, now)
-                    .map_err(|error| error.to_string())?,
+                Ok(()) => {
+                    if let Some(outage) = self.outages.get_mut(&(repo.clone(), environment.clone()))
+                    {
+                        outage.open = false;
+                    }
+                    self.read(bus, &repo, &environment, &shas, now)
+                        .map_err(|error| error.to_string())?
+                }
                 Err(Read::Unreadable(why)) => {
-                    self.reads.remove(&(repo.clone(), environment.clone()));
-                    publish(bus, &unreadable(&repo, &environment, &why, now))?
+                    let key = (repo.clone(), environment.clone());
+                    self.reads.remove(&key);
+                    let outage = self.outages.entry(key).or_default();
+                    if !outage.open {
+                        outage.open = true;
+                        outage.since = now.to_string();
+                        outage.turns += 1;
+                    }
+                    let name = format!(
+                        "{UNREADABLE}:{repo}:{environment}:{}:{}:{}",
+                        outage.since,
+                        outage.turns,
+                        now.strftime("%Y-%m-%d")
+                    );
+                    publish(bus, &unreadable(&repo, &environment, &why, &name, now))?
                 }
                 Err(Read::Failed(error)) => errors.push(error),
                 Err(Read::Publish(error)) => return Err(error),
@@ -214,8 +245,20 @@ impl Deployments {
                 read.push((deployment.clone(), state));
             }
         }
-        // Oldest first, so the inbox holds them in the order they happened.
-        for (deployment, state) in read.iter().rev() {
+        // The current deployment first, then older ones, by success as `live` orders them: the
+        // daemon judges after each event, so an older success that holds the commit must never
+        // come before the newer one that rolled it back.
+        let mut ordered: Vec<&(Listed, State)> = read.iter().collect();
+        ordered.sort_by(|(a, a_state), (b, b_state)| {
+            let at = |state: &State| {
+                state
+                    .succeeded
+                    .clone()
+                    .unwrap_or_else(|| state.time.clone())
+            };
+            (at(b_state), b.id).cmp(&(at(a_state), a.id))
+        });
+        for (deployment, state) in ordered {
             let name = format!(
                 "{STATUS}:{repo}:{environment}:{}:{}:{}",
                 deployment.id, state.state, state.time
@@ -274,7 +317,8 @@ impl Deployments {
             return Ok(());
         }
         let at = now.to_string();
-        let name = format!("{READ}:{repo}:{environment}:{at}");
+        self.reads_published += 1;
+        let name = format!("{READ}:{repo}:{environment}:{at}:{}", self.reads_published);
         let data =
             json!({ "repo": repo, "environment": environment, "unknown": unknown, "time": at });
         publish(
@@ -391,7 +435,10 @@ impl Deployments {
             true
         } else {
             match api.compare(repo, sha, deployed) {
-                Ok(status) => ["ahead", "identical"].contains(&status.as_str()),
+                Ok(status) => {
+                    self.unknown.remove(&(repo.to_owned(), sha.to_owned()));
+                    ["ahead", "identical"].contains(&status.as_str())
+                }
                 Err(error) if error.contains("(HTTP 404)") || error.contains("(HTTP 422)") => {
                     self.unknown.insert((repo.to_owned(), sha.to_owned()));
                     false
@@ -465,13 +512,12 @@ fn message(
         )
 }
 
-/// Says that `environment` of `repo` cannot be read, once a UTC day while it stays so.
-fn unreadable(repo: &str, environment: &str, why: &str, now: Timestamp) -> Message {
-    let day = now.strftime("%Y-%m-%d").to_string();
-    let name = format!("{UNREADABLE}:{repo}:{environment}:{day}");
+/// Says that `environment` of `repo` cannot be read, under `name`: once when it turns so, then
+/// once a UTC day while it stays so.
+fn unreadable(repo: &str, environment: &str, why: &str, name: &str, now: Timestamp) -> Message {
     let at = now.to_string();
     let data = json!({ "repo": repo, "environment": environment, "error": why, "time": at });
-    message(UNREADABLE, &name, repo, environment, data, &at, now)
+    message(UNREADABLE, name, repo, environment, data, &at, now)
 }
 
 #[cfg(test)]
@@ -678,9 +724,9 @@ mod tests {
         assert_eq!(
             poller.published(),
             [
-                "status 11 inactive aaa []",
-                "status 12 success main [\"18e5f79\"]",
                 "status 13 failure v2.0.0 []",
+                "status 12 success main [\"18e5f79\"]",
+                "status 11 inactive aaa []",
                 "live 18e5f79 12 2026-12-22T10:00:05Z",
                 "read []",
             ]
@@ -715,8 +761,8 @@ mod tests {
         assert_eq!(
             published[5..],
             [
-                "status 12 inactive main [\"18e5f79\"]",
-                "status 14 success v2.0.1 []"
+                "status 14 success v2.0.1 []",
+                "status 12 inactive main [\"18e5f79\"]"
             ]
         );
         assert_eq!(fake.calls["statuses"], 5);
@@ -959,6 +1005,184 @@ mod tests {
             published.last().unwrap().contains("12 success"),
             "{published:#?}"
         );
+    }
+
+    #[test]
+    fn probe2_unreadable_twice_in_a_day() {
+        let mut poller = Poller::new("p2-twice");
+        let mut fake = fake();
+        poller.poll(&mut fake, &[C]);
+        for _ in 0..2 {
+            fake.list_error = Some("gh api x failed: gh: Bad credentials (HTTP 401)".to_owned());
+            poller
+                .deployments
+                .poll(
+                    &poller.bus,
+                    &mut fake,
+                    &watching(&[C]),
+                    "2026-12-24T12:10:00Z".parse().unwrap(),
+                )
+                .unwrap();
+            let published = poller.published();
+            assert!(
+                published.last().unwrap().contains("unreadable"),
+                "{published:#?}"
+            );
+            fake.list_error = None;
+            poller
+                .deployments
+                .poll(
+                    &poller.bus,
+                    &mut fake,
+                    &watching(&[C]),
+                    "2026-12-24T12:20:00Z".parse().unwrap(),
+                )
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn probe2_requests_in_an_hour() {
+        let mut poller = Poller::new("p2-hour");
+        let mut fake = Fake {
+            etag: Some("1".to_owned()),
+            ..Fake::default()
+        };
+        for id in 20..30 {
+            fake.listed
+                .push(deployment(id, "main", "bbb", "2026-12-24T09:00:00Z"));
+            fake.statuses.insert(
+                id,
+                vec![("waiting".to_owned(), "2026-12-24T09:00:00Z".to_owned())],
+            );
+        }
+        for _ in 0..60 {
+            poller.poll(&mut fake, &[C]);
+        }
+        // 60 lists, each a 304 after the first, and one status read per waiting deployment.
+        assert_eq!(fake.calls["deployments"], 60);
+        assert_eq!(fake.calls["statuses"], 10);
+        fake.calls.clear();
+        fake.list_error =
+            Some("gh: You have exceeded a secondary rate limit (HTTP 403)".to_owned());
+        let mut errors = 0;
+        for _ in 0..60 {
+            errors += poller.poll(&mut fake, &[C]).len();
+        }
+        assert_eq!(errors, 60, "each limited poll fails the health");
+        assert_eq!(fake.calls.get("statuses"), None);
+        assert!(
+            !poller
+                .published()
+                .iter()
+                .any(|one| one.contains("unreadable")),
+            "{:?}",
+            poller.published()
+        );
+        fake.list_error = None;
+        fake.calls.clear();
+        for _ in 0..60 {
+            poller.poll(&mut fake, &[C]);
+        }
+        assert_eq!(fake.calls["deployments"], 60);
+        assert_eq!(fake.calls.get("statuses"), None, "the states stay cached");
+    }
+
+    #[test]
+    fn probe2_active_inactive_active() {
+        let mut poller = Poller::new("p2-aia");
+        let mut fake = fake();
+        for _ in 0..3 {
+            poller.poll(&mut fake, &[C]);
+        }
+        for (n, state) in ["inactive", "success"].iter().enumerate() {
+            let at = format!("2026-12-24T09:0{n}:00Z");
+            fake.listed[1] = deployment(12, "main", "bbb", &at);
+            fake.statuses
+                .get_mut(&12)
+                .unwrap()
+                .insert(0, ((*state).to_owned(), at));
+            fake.etag = Some(format!("r{n}"));
+            for _ in 0..3 {
+                poller.poll(&mut fake, &[C]);
+            }
+        }
+        // A restart reads everything again, and the bus drops what it already holds.
+        poller.deployments = Deployments::default();
+        poller.poll(&mut fake, &[C]);
+        let twelve: Vec<String> = poller
+            .published()
+            .into_iter()
+            .filter(|one| one.starts_with("status 12 "))
+            .collect();
+        assert_eq!(twelve.len(), 3, "{twelve:#?}");
+        assert!(twelve[2].starts_with("status 12 success"), "{twelve:#?}");
+    }
+
+    /// The newest success lacks the commit, and the older one stays `success`, as many
+    /// repositories have it.
+    #[test]
+    fn probe2_first_read_says_the_current_deployment_first() {
+        let mut poller = Poller::new("p2-order");
+        let mut fake = fake();
+        let (listed, statuses) = one(14, "zzz");
+        fake.listed.insert(0, listed);
+        fake.statuses.insert(statuses.0, statuses.1);
+        poller.poll(&mut fake, &[C]);
+        let published = poller.published();
+        let at = |what: &str| {
+            published
+                .iter()
+                .position(|one| one.starts_with(what))
+                .unwrap()
+        };
+        assert!(at("status 14") < at("status 12"), "{published:#?}");
+    }
+
+    /// Three jobs deploy one commit and stay `success`; a second commit is watched afterwards.
+    #[test]
+    fn probe2_new_commit_watched_among_several_successes() {
+        let mut poller = Poller::new("p2-several");
+        let mut fake = Fake {
+            etag: Some("1".to_owned()),
+            ..Fake::default()
+        };
+        for id in [13, 12, 11] {
+            let (listed, statuses) = one(id, "ccc");
+            fake.listed.push(listed);
+            fake.statuses.insert(statuses.0, statuses.1);
+        }
+        fake.holding.insert("ccc".to_owned());
+        poller.poll(&mut fake, &[C]);
+        poller.poll(&mut fake, &[C, "bbbbbb1"]);
+        let published = poller.published();
+        assert!(
+            published
+                .iter()
+                .any(|one| one == "live bbbbbb1 13 2026-12-24T01:00:00Z"),
+            "{published:#?}"
+        );
+    }
+
+    /// The deployed commit is gone, not the watched one, which a later compare finds.
+    #[test]
+    fn probe2_unknown_is_withdrawn_once_a_compare_answers() {
+        let mut poller = Poller::new("p2-unknown");
+        let mut fake = fake();
+        fake.compare_error = Some("gh: Not Found (HTTP 404)".to_owned());
+        poller.poll(&mut fake, &[C]);
+        fake.compare_error = None;
+        let (listed, statuses) = one(14, "zzz");
+        fake.listed.insert(0, listed);
+        fake.statuses.insert(statuses.0, statuses.1);
+        fake.etag = Some("2".to_owned());
+        poller.poll(&mut fake, &[C]);
+        let last = Log::messages(&poller.bus, super::super::OUTPUT, None, 100)
+            .unwrap()
+            .into_iter()
+            .find(|one| one.message.kind == READ)
+            .unwrap();
+        assert_eq!(last.message.data["unknown"], json!([]));
     }
 
     proptest! {

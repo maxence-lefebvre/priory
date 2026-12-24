@@ -337,11 +337,14 @@ pub(crate) fn judge(tx: &Transaction, hold: i64) -> rusqlite::Result<()> {
     let sha = row.sha.clone().unwrap_or_default();
     let live = live(tx, &row.repo, &row.environment, &sha)?;
     let unreadable = unreadable(tx, &row.repo, &row.environment)?;
+    // Each write only when something changed, so a hold judged on every tick bumps nothing.
     tx.execute(
         "UPDATE deploy_holds SET
            deployed = strftime('%Y-%m-%dT%H:%M:%fZ', ?2), deployment = ?3,
            rolled_back = strftime('%Y-%m-%dT%H:%M:%fZ', ?4), unreadable = ?5
-         WHERE hold = ?1",
+         WHERE hold = ?1 AND (deployed IS NOT strftime('%Y-%m-%dT%H:%M:%fZ', ?2)
+           OR deployment IS NOT ?3 OR rolled_back IS NOT strftime('%Y-%m-%dT%H:%M:%fZ', ?4)
+           OR unreadable IS NOT ?5)",
         params![
             hold,
             live.deployed,
@@ -352,7 +355,8 @@ pub(crate) fn judge(tx: &Transaction, hold: i64) -> rusqlite::Result<()> {
     )?;
     tx.execute(
         &format!(
-            "UPDATE holds SET until = (SELECT {UNTIL} FROM deploy_holds WHERE hold = ?1) WHERE id = ?1"
+            "UPDATE holds SET until = (SELECT {UNTIL} FROM deploy_holds WHERE hold = ?1)
+             WHERE id = ?1 AND until IS NOT (SELECT {UNTIL} FROM deploy_holds WHERE hold = ?1)"
         ),
         [hold],
     )?;
@@ -460,8 +464,17 @@ fn live(tx: &Transaction, repo: &str, environment: &str, sha: &str) -> rusqlite:
         };
         if newer {
             deployment.state = row.get(2)?;
+            let succeeded: Option<String> = row.get(3)?;
+            // A success after the live event starts the deployment's run again, from itself.
+            if deployment.since.is_some()
+                && deployment.state.as_deref() == Some("success")
+                && deployment.state_time.is_some()
+                && succeeded != deployment.succeeded
+            {
+                deployment.since = None;
+            }
             deployment.state_time = time;
-            if let Some(succeeded) = row.get::<_, Option<String>>(3)? {
+            if let Some(succeeded) = succeeded {
                 deployment.succeeded = Some(succeeded);
             }
         }
@@ -474,8 +487,15 @@ fn live(tx: &Transaction, repo: &str, environment: &str, sha: &str) -> rusqlite:
         .filter(|(_, one)| matches!(one.state(), Some("success" | "inactive")))
         .map(|(id, one)| (*id, one))
         .collect();
+    // By success: the live event's `since` is its run's oldest success, so it orders only a
+    // deployment whose own status the inbox lacks.
     candidates.sort_by(|(a, one), (b, other)| {
-        let at = |one: &Deployment| one.time().as_deref().map(normalized);
+        let at = |one: &Deployment| {
+            one.succeeded
+                .as_deref()
+                .or(one.since.as_deref())
+                .map(normalized)
+        };
         (at(other), b).cmp(&(at(one), a))
     });
     let once = candidates.iter().any(|(_, one)| one.holds);
@@ -528,7 +548,8 @@ fn normalized(time: &str) -> String {
 }
 
 /// Why the intake last could not read `environment` of `repo`, when it said so less than
-/// `UNREADABLE_HOURS` ago and no event since read it.
+/// `UNREADABLE_HOURS` ago and no `read` event since says it read it again. A status event does
+/// not: it may be an old one, published after the outage.
 fn unreadable(tx: &Transaction, repo: &str, environment: &str) -> rusqlite::Result<Option<String>> {
     tx.query_row(
         &format!(
@@ -537,11 +558,11 @@ fn unreadable(tx: &Transaction, repo: &str, environment: &str) -> rusqlite::Resu
              AND json_extract(data, '$.environment') = ?4
              AND julianday('now') - julianday(json_extract(data, '$.time')) < {UNREADABLE_HOURS} / 24.0
              AND NOT EXISTS (SELECT 1 FROM inbox AS read WHERE read.seq > failed.seq
-               AND read.type IN (?2, ?5, ?6) AND json_extract(read.data, '$.repo') = ?3
+               AND read.type = ?2 AND json_extract(read.data, '$.repo') = ?3
                AND json_extract(read.data, '$.environment') = ?4)
              ORDER BY seq DESC LIMIT 1"
         ),
-        params![UNREADABLE, STATUS, repo, environment, LIVE, READ],
+        params![UNREADABLE, READ, repo, environment],
         |row| row.get(0),
     )
     .optional()
@@ -588,12 +609,15 @@ pub(crate) fn due(tx: &Transaction) -> rusqlite::Result<()> {
     let late: Vec<(i64, i64, String)> = tx
         .prepare(&format!(
             "SELECT holds.id, holds.task, d.repo, d.environment, d.sha, d.pull_request,
-               d.give_up_days, holds.reason
+               d.give_up_days, holds.reason, d.deployed, d.unreadable
              FROM holds JOIN deploy_holds AS d ON d.hold = holds.id
              JOIN tasks ON tasks.id = holds.task
              WHERE holds.released IS NULL AND holds.met IS NULL
-             AND holds.ask IS NULL AND tasks.state = 'held' AND d.deployed IS NULL
-             AND d.give_up <= {NOW} ORDER BY holds.id"
+             AND holds.ask IS NULL AND tasks.state = 'held'
+             AND ((d.deployed IS NULL AND d.give_up <= {NOW})
+               -- Deployed and past its delay, but unreadable since: it may never be read again.
+               OR (d.deployed IS NOT NULL AND d.unreadable IS NOT NULL AND holds.until <= {NOW}))
+             ORDER BY holds.id"
         ))?
         .query_map([], |row| {
             let (task, repo, environment): (i64, String, String) =
@@ -606,9 +630,17 @@ pub(crate) fn due(tx: &Transaction) -> rusqlite::Result<()> {
                 ),
             };
             let (days, reason): (i64, String) = (row.get(6)?, row.get(7)?);
-            let question = format!(
-                "{what} is still not live in {environment} after {days} days, and task {task} waits on it: {reason}. It keeps waiting until you answer. Release the task, or drop it?"
-            );
+            let (deployed, unreadable): (Option<String>, Option<String>) =
+                (row.get(8)?, row.get(9)?);
+            let question = match (deployed, unreadable) {
+                (Some(deployed), Some(why)) => format!(
+                    "{what} was deployed to {environment} at {}, and its delay has passed, but the intake cannot read deployments of {environment} since ({why}), so a rollback would go unseen. Task {task} waits on it: {reason}. It keeps waiting until the intake reads them or you answer. Release the task, or drop it?",
+                    seconds(&deployed)
+                ),
+                _ => format!(
+                    "{what} is still not live in {environment} after {days} days, and task {task} waits on it: {reason}. It keeps waiting until you answer. Release the task, or drop it?"
+                ),
+            };
             Ok((row.get(0)?, task, question))
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -869,6 +901,40 @@ mod tests {
             kinds.contains(&"person") || kinds.contains(&"deploy"),
             "{spec}"
         );
+    }
+
+    fn live_event(id: i64, at: &str) -> (&'static str, serde_json::Value) {
+        (
+            LIVE,
+            serde_json::json!({ "repo": "acme/shop", "environment": "production",
+            "deployment": id, "commit": C, "time": at }),
+        )
+    }
+
+    /// Three jobs, all still `success`, read before C was watched; then C is watched and live.
+    #[test]
+    fn probe2_live_event_among_several_successes() {
+        let found = live_of(&[
+            status(11, "success", "2026-12-20T10:00:00Z", &[]),
+            status(12, "success", "2026-12-20T10:01:00Z", &[]),
+            status(13, "success", "2026-12-20T10:02:00Z", &[]),
+            live_event(13, "2026-12-20T10:00:00Z"),
+        ]);
+        assert!(found.deployed.is_some(), "{found:?}");
+    }
+
+    /// 5 live at the hold (live event), rolled back by 6, then 5 made active again.
+    #[test]
+    fn probe2_delay_restarts_after_a_rollback_undone_on_the_same_deployment() {
+        let found = live_of(&[
+            status(5, "success", "2026-12-20T10:00:00Z", &[C]),
+            live_event(5, "2026-12-20T10:00:00Z"),
+            status(5, "inactive", "2026-12-20T12:00:00Z", &[C]),
+            status(6, "success", "2026-12-20T12:00:00Z", &[]),
+            status(6, "inactive", "2026-12-20T15:00:00Z", &[]),
+            status(5, "success", "2026-12-20T15:00:00Z", &[C]),
+        ]);
+        assert_eq!(found.deployed.as_deref(), Some("2026-12-20T15:00:00Z"));
     }
 
     #[test]

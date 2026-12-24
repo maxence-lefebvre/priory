@@ -385,3 +385,85 @@ fn deploy_later_check_keeps_until_null_and_names_what_it_waits_for() {
         "{reason}"
     );
 }
+
+#[test]
+fn deploy_hold_probe2_rolled_back_before_the_hold() {
+    let setup = queued_without_room("deploy-hold-p2");
+    deploy_hold(&setup, &format!("owner/repo@{C}"), "1h");
+    let at = "2026-01-01T10:00:00Z";
+    let list = json!([{ "id": 10, "sha": "0000000000000000000000000000000000000001", "ref": "v1.1.0", "environment": "production",
+        "updated_at": "2026-01-02T10:00:00Z" }, { "id": 9, "sha": MERGE, "ref": "v1.2.0", "environment": "production",
+        "updated_at": at }]);
+    let statuses = json!([{ "state": "success", "created_at": at }]);
+    let gh = setup.dir.join("bin/gh");
+    fs::create_dir_all(gh.parent().unwrap()).unwrap();
+    for (name, answer) in [
+        ("list", &list),
+        ("statuses", &statuses),
+        (
+            "statuses10",
+            &json!([{ "state": "success", "created_at": "2026-01-02T10:00:00Z" }]),
+        ),
+    ] {
+        fs::write(
+            setup.dir.join(format!("gh-{name}.json")),
+            answer.to_string(),
+        )
+        .unwrap();
+    }
+    fs::write(
+        &gh,
+        format!(
+            "#!/bin/sh\necho \"$*\" >> '{dir}/gh-args'\ncase \"$*\" in\n  \"api repos/owner/repo/deployments/9/statuses\"*) cat '{dir}/gh-statuses.json' ;;\n  \"api repos/owner/repo/deployments/10/statuses\"*) cat '{dir}/gh-statuses10.json' ;;\n  \"api repos/owner/repo/deployments\"*) cat '{dir}/gh-list.json' ;;\n  \"api repos/owner/repo/compare/{C}...{MERGE}\"*) echo '{{\"status\":\"ahead\"}}' ;;\n  \"api repos/owner/repo/compare/\"*) echo '{{\"status\":\"behind\"}}' ;;\n  *) echo '[]' ;;\nesac\n",
+            dir = setup.dir.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+
+    setup.intake();
+
+    // Deployment 9 holds the commit and stays `success`, but 10, deployed after it, does not.
+    std::thread::sleep(Duration::from_secs(5));
+    assert_eq!(held_as(&setup, "1")[0], "held", "{:?}", setup.rows("tasks"));
+}
+
+#[test]
+fn deploy_hold_probe2_unreadable_after_its_deploy_asks_someone() {
+    let setup = queued_without_room("deploy-hold-p2-ask");
+    deploy_hold(&setup, &format!("owner/repo@{C}"), "3h");
+    setup.publish(&status(5, "success", &hours_from_now(-2), &[C]));
+    setup.until("tasks", |rows| rows[0][7].contains("deployed at"));
+    let quiet = || {
+        rusqlite::Connection::open(setup.dir.join("priory.db"))
+            .unwrap()
+            .query_row("SELECT value FROM revision", [], |row| row.get::<_, i64>(0))
+            .unwrap()
+    };
+    std::thread::sleep(Duration::from_secs(3));
+    let first = quiet();
+    std::thread::sleep(Duration::from_secs(10));
+    let quiet_bumps = quiet() - first;
+    setup.publish(&Message::new(
+        "github.deployment.unreadable",
+        json!({ "repo": "owner/repo", "environment": "production",
+            "error": "Not Found (HTTP 404)", "time": hours_from_now(0) }),
+    ));
+    setup.until("tasks", |rows| rows[0][7].contains("cannot read"));
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute_batch("PRAGMA busy_timeout=5000; UPDATE deploy_holds SET give_up = '2000-01-01T00:00:00.000Z', then_minutes = 1; UPDATE holds SET until = '2026-01-01T00:00:00.000Z';").unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    let revision = || {
+        db.query_row("SELECT value FROM revision", [], |row| row.get::<_, i64>(0))
+            .unwrap()
+    };
+    let before = revision();
+    std::thread::sleep(Duration::from_secs(10));
+    // Judged on every tick, it writes no more than a quiet hold does.
+    let bumps = revision() - before;
+    assert!(
+        bumps <= quiet_bumps + 1,
+        "{bumps} bumps against {quiet_bumps}"
+    );
+    assert_eq!(setup.rows("asks").len(), 1, "{:?}", setup.rows("asks"));
+}

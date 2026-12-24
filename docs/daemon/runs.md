@@ -695,18 +695,22 @@ The task's reason follows each phase:
 daemon asks a person once: `Commit acme/shop 18e5f79 is still not live in production after 14
 days, and task 12 waits on it: <reason>. It keeps waiting until you answer. Release the task, or
 drop it?` The task stays held, so a deploy before the answer still releases it. A pull request
-closed without a merge asks the same way.
+closed without a merge asks the same way. So does a hold whose delay ended while its environment is
+unreadable, once: it names the deploy and why the intake cannot read the environment, and the task
+stays held until the intake reads it again or the person answers.
 
 An environment the intake cannot read shows on the reason: a missing repository or environment,
 or a token that may not read deployments. A rate limit is not one: it fails the intake's GitHub
 health, and the next poll tries again. The reason stays while the intake keeps saying so, for 26
-hours after it last did, and until it reads the environment again, which its first good read says.
+hours after it last did, and until it reads the environment again, which only its
+`github.deployment.read` event says.
 A new hold on that environment is refused while it shows. A hold whose delay ended stays held while
 it shows, since a rollback may have gone unseen, and is released once the intake reads the
 environment again and the commit is still live.
 
 The daemon judges every phase from the inbox again, so a restart in any phase finds the same
-state. When its delay ends, it judges the hold once more on what the inbox holds then. While the
+state. When its delay ends, it judges the hold once more on what the inbox holds then, and on each
+tick after that while it stays held, writing only what changed. While the
 intake is down, no event comes, so a rollback during that time goes unseen: the hold is released
 when its delay ends, on the last deploy the inbox holds. The intake's stopped health shows on the
 desk then. A task given to another runner waits for a person there instead, since the hold's

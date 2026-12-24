@@ -150,16 +150,20 @@ wait on it:
    means GitHub does not know the watched commit.
 
 It publishes [`github.deployment.status`](../reference/events.md#githubdeploymentstatus) once per
-environment, deployment, state and status time, oldest first. Each spelling of an environment is
+environment, deployment, state and status time. It publishes the newest success first, ordered by
+success time as the daemon orders them, so an older success that holds the commit never comes before
+the newer one that rolled it back. Each spelling of an environment is
 its own watch with its own events, since GitHub ignores the case of the name.
 [`github.deployment.live`](../reference/events.md#githubdeploymentlive) says a commit is live at the
 first good read of its watch, and again when the commit is watched anew.
 [`github.deployment.read`](../reference/events.md#githubdeploymentread) comes on the first good read
 of an environment while the intake runs, on the first after it was unreadable, and when the watched
-commits GitHub does not know change. A list that is empty asks once whether the environment exists.
+commits GitHub does not know change, after the statuses of that read. A commit leaves that list once
+a compare of it succeeds. A list that is empty asks once whether the environment exists.
 A 401, 403 or 404, or no such environment, publishes
-[`github.deployment.unreadable`](../reference/events.md#githubdeploymentunreadable) at most once a
-UTC day and fails nothing else. A rate limit, primary or secondary, and any other failure fail the
+[`github.deployment.unreadable`](../reference/events.md#githubdeploymentunreadable) when the
+environment turns unreadable, then once a UTC day while it stays so, and fails nothing else. A
+restart during an outage publishes one more. A rate limit, primary or secondary, and any other failure fail the
 poll's GitHub health, and the next poll tries again.
 
 | Read | Requests |

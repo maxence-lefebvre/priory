@@ -623,8 +623,9 @@ of the pull request that stands for it. Subject: `owner/name@<environment>`. Its
 
 ### `github.deployment.unreadable`
 
-One message a UTC day while the intake cannot read a watched environment: GitHub answered 401, 403
-or 404, but not for a rate limit, or the list was empty and the environment does not exist. Subject:
+One message when a watched environment turns unreadable, then one a UTC day while it stays so, and
+one more after an intake restart during the outage: GitHub answered 401, 403 or 404, but not for a
+rate limit, or the list was empty and the environment does not exist. Subject:
 `owner/name@<environment>`. Its fields:
 
 | Field | Type | Meaning |
@@ -647,8 +648,9 @@ or 404, but not for a rate limit, or the list was empty and the environment does
 
 One message when the intake read a watched environment: its first good read while the intake runs,
 the first after the environment was unreadable, and each time the watched commits GitHub does not
-know change. It ends what a
-[`github.deployment.unreadable`](#githubdeploymentunreadable) said. Subject:
+know change. It comes after the statuses of that read. Only it ends what a
+[`github.deployment.unreadable`](#githubdeploymentunreadable) said, since a status may be an old
+one. Subject:
 `owner/name@<environment>`. Its fields:
 
 | Field | Type | Meaning |

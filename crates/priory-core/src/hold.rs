@@ -152,7 +152,7 @@ pub(crate) fn renew(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
         return Ok(());
     }
     tx.execute(
-        "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND state = 'held'",
+        "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND state = 'held' AND reason IS NOT ?2",
         params![task, format!("held: {why}")],
     )?;
     show_mark(tx, task)
