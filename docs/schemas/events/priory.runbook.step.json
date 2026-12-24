@@ -23,7 +23,7 @@
     },
     "RunbookStep": {
       "additionalProperties": false,
-      "description": "A person adds, edits or removes an operational step of a batch's runbook, with `priory runbook`.\nAn add names no `step`: its id is `s` and the last 6 hex digits of the message's id. An edit names\n`step` and no `after`. A removal names `step` with `remove` true, and removes its gates too.",
+      "description": "A person adds, edits or removes an operational step of a runbook, with `priory runbook`.\nAn add names no `step`: its id is `s` and the last 6 hex digits of the message's id. An edit names\n`step` and no `after`. A removal names `step` with `remove` true, and removes its gates too.",
       "properties": {
         "after": {
           "description": "An add's place: the step it goes after, or null for first. Absent puts it last.",
@@ -33,8 +33,11 @@
           ]
         },
         "batch": {
-          "description": "The batch's key, such as `batch:2026-11-21-1`.",
-          "type": "string"
+          "description": "The batch's key, such as `batch:2026-11-21-1`. Absent with `runbook`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "by": {
           "description": "Who wrote it.",
@@ -68,6 +71,13 @@
             "null"
           ]
         },
+        "runbook": {
+          "description": "The key of a runbook that belongs to no batch, such as `runbook:invoice-review`. Absent with\n`batch`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "runner": {
           "description": "The runner that published it; null from a view-only machine or in a factory of one runner.",
           "type": [
@@ -91,14 +101,13 @@
         }
       },
       "required": [
-        "batch",
         "by",
         "runner"
       ],
       "type": "object"
     }
   },
-  "description": "A person adds, edits or removes an operational step of a batch's runbook, with `priory runbook`.\nAn add names no `step`: its id is `s` and the last 6 hex digits of the message's id. An edit names\n`step` and no `after`. A removal names `step` with `remove` true, and removes its gates too.",
+  "description": "A person adds, edits or removes an operational step of a runbook, with `priory runbook`.\nAn add names no `step`: its id is `s` and the last 6 hex digits of the message's id. An edit names\n`step` and no `after`. A removal names `step` with `remove` true, and removes its gates too.",
   "properties": {
     "data": {
       "$ref": "#/definitions/RunbookStep"

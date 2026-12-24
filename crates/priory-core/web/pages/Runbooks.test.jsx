@@ -32,7 +32,7 @@ function draw(t, listed, href = "/runbooks", { error = null } = {}) {
 
 test("no going batch says how a runbook starts", (t) => {
   const html = draw(t, []);
-  assert.match(html, /<p class="empty">No runbooks yet\. A batch gets one once it goes: start one with <code>priory batch add<\/code>, then answer its go ask\.<\/p>/);
+  assert.match(html, /<p class="empty">No runbooks yet\. Start one with <code>priory runbook new --title TEXT<\/code>\. A batch gets its own runbook once it goes\.<\/p>/);
   assert.doesNotMatch(html, /role="tablist"/);
 });
 
@@ -74,4 +74,32 @@ test("a dropped step reads dim and is neither done nor left to do", () => {
   const dropped = { ...STEPS[0], position: 3, title: "Gone", status: "dropped", pull_requests: [pull(2201, "closed", null, [])] };
   assert.deepEqual(statusLook("dropped"), ["dim", "x"]);
   assert.equal(left({ ...RUNBOOK, total: 3, steps: [...STEPS, dropped] }), 1);
+});
+
+test("a runbook that belongs to no batch is addressed by its slug and says who opened it", (t) => {
+  const step = { position: 1, id: "s3f9a1c-1", kind: "operational", operation: "command", title: "Run the backfill", status: "to do", command: "make backfill", environment: "prod", gates: [], entries: [], pull_requests: [] };
+  const opened = { runbook: { key: "runbook:invoice-review", title: "Review the invoice API", issue: "linear:ENG-412", by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 1, updated: "2026-11-21T08:00:00Z", steps: [step] };
+  const html = draw(t, [RUNBOOK, opened], "/runbooks/invoice-review");
+  assert.match(html, /<a role="tab" href="\/runbooks\/4" aria-selected="false">Daily quotas/);
+  assert.match(html, /<a role="tab" href="\/runbooks\/invoice-review" aria-selected="true">Review the invoice API<span class="num">1 to do<\/span><\/a>/);
+  assert.match(html, /<h2>Review the invoice API <span class="mono">runbook:invoice-review<\/span><\/h2><p class="meta">0 of 1 done, updated <time[^]*?<\/time>\. Opened by ana\. <span class="mono">linear:ENG-412<\/span><\/p>/);
+  assert.match(html, /Run the backfill/);
+});
+
+test("a done operational step is not left to do and shows no pull request count", (t) => {
+  const done = { position: 1, id: "s3f9a1c-1", kind: "operational", operation: "command", title: "Run the backfill", status: "done", command: null, environment: null, gates: [], entries: [], pull_requests: [] };
+  const todo = { ...done, position: 2, id: "s3f9a1c-2", title: "Turn the flag on", status: "to do" };
+  const opened = { runbook: { key: "runbook:flags", title: "Flags", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 1, total: 2, updated: null, steps: [done, todo] };
+  assert.equal(left(opened), 1);
+  const html = draw(t, [opened], "/runbooks/flags");
+  assert.match(html, /Flags<span class="num">1 to do<\/span>/);
+  assert.match(html, /<span class="meta">1 runbook, 1 step left<\/span>/);
+  assert.doesNotMatch(html, /no PR yet|class="lk"/);
+});
+
+test("a runbook with no step says so, not that a filter missed", (t) => {
+  const empty = { runbook: { key: "runbook:empty", title: "Empty", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 0, updated: null, steps: [] };
+  const html = draw(t, [empty], "/runbooks/empty");
+  assert.match(html, /<p class="empty">No steps yet\.<\/p>/);
+  assert.doesNotMatch(html, /No step of/);
 });

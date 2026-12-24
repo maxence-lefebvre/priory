@@ -157,6 +157,8 @@ fn generated() -> Vec<(String, Value)> {
         event::<RunbookDone>("priory.runbook.done"),
         event::<RunbookNote>("priory.runbook.note"),
         event::<RunbookOrder>("priory.runbook.order"),
+        event::<RunbookOpened>("priory.runbook.opened"),
+        event::<RunbookClosed>("priory.runbook.closed"),
     ]
 }
 

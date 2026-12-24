@@ -4,7 +4,8 @@
 use herdr_bus::Message;
 use priory_factory::factory::Factory;
 use priory_intake::intake::{
-    RUNBOOK_DONE, RUNBOOK_GATE, RUNBOOK_NOTE, RUNBOOK_ORDER, RUNBOOK_STEP,
+    RUNBOOK_CLOSED, RUNBOOK_DONE, RUNBOOK_GATE, RUNBOOK_NOTE, RUNBOOK_OPENED, RUNBOOK_ORDER,
+    RUNBOOK_STEP,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value;
@@ -16,17 +17,20 @@ pub const KINDS: [&str; 6] = ["command", "apply", "migration", "flag", "deploy",
 /// What a gate holds of the step that waits: its start, or its merge.
 pub const MOMENTS: [&str; 2] = ["start", "merge"];
 const LONGEST_ORDER: usize = 500;
-const TYPES: [&str; 5] = [
+const TYPES: [&str; 7] = [
     RUNBOOK_STEP,
     RUNBOOK_GATE,
     RUNBOOK_DONE,
     RUNBOOK_NOTE,
     RUNBOOK_ORDER,
+    RUNBOOK_OPENED,
+    RUNBOOK_CLOSED,
 ];
 
 /// One runbook message, read.
 #[derive(Debug, PartialEq)]
 pub(super) struct Said {
+    /// The runbook's key: a batch's key, or a standalone runbook's `runbook:<slug>`.
     pub batch: String,
     pub by: String,
     pub write: Write,
@@ -64,6 +68,18 @@ pub(super) enum Write {
         text: Option<String>,
     },
     Order(Vec<String>),
+    /// Opens a new standalone runbook with its first steps, or, when `known`, retitles an open one
+    /// or reopens a closed one with the steps it had.
+    Open {
+        known: bool,
+        title: String,
+        issue: Option<String>,
+        task: Option<String>,
+        steps: Vec<(String, Step)>,
+    },
+    Close {
+        reason: Option<String>,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -91,6 +107,18 @@ pub fn batch_key(key: &str) -> bool {
             .is_some_and(|rest| !rest.is_empty())
 }
 
+/// Whether `key` names a runbook that no batch owns: `runbook:` and a slug of lowercase letters,
+/// digits and hyphens that starts with a letter, at most 64 bytes.
+pub fn runbook_key(key: &str) -> bool {
+    key.strip_prefix("runbook:").is_some_and(|slug| {
+        slug.len() <= 64
+            && slug.starts_with(|char: char| char.is_ascii_lowercase())
+            && slug
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    })
+}
+
 /// Whether `id` can name a step or a note: up to 64 visible characters.
 pub fn step_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|char| char.is_ascii_graphic())
@@ -103,11 +131,20 @@ pub(super) fn minted(prefix: &str, message: Uuid) -> String {
     format!("{prefix}{}", &hex[hex.len() - 6..])
 }
 
-/// Whether `id` is shaped as an operational step's id. Any other id names a stack step, whose
-/// entries only the machine holding the batch knows.
+/// Whether `id` is shaped as an operational step's id: `s` and 6 hex digits, then for a step an
+/// `opened` brought, `-` and its place. Any other id names a stack step, whose entries only the
+/// machine holding the batch knows.
 fn operational_id(id: &str) -> bool {
-    id.strip_prefix('s')
-        .is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    let Some(rest) = id.strip_prefix('s') else {
+        return false;
+    };
+    let (hex, place) = rest.split_once('-').unwrap_or((rest, "1"));
+    hex.len() == 6
+        && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && !place.is_empty()
+        && !place.starts_with('0')
+        && place.len() <= 3
+        && place.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// Reads runbook message `message`. Anyone can publish on the log, so a malformed one is refused, as is
@@ -124,15 +161,7 @@ pub(super) fn parse(
         Value::String(runner) => return Err(format!("runner {runner} has no runner file")),
         _ => return Err("runner must be a string".to_owned()),
     }
-    let text = |field: &str, longest: usize| -> Result<Option<String>, String> {
-        match &data[field] {
-            Value::Null => Ok(None),
-            Value::String(text) if !text.trim().is_empty() && text.len() <= longest => {
-                Ok(Some(text.clone()))
-            }
-            _ => Err(format!("{field} must be text of at most {longest} bytes")),
-        }
-    };
+    let text = |field: &str, longest: usize| text_in(data, field, longest);
     let id = |field: &str| id_in(data, field);
     let remove = match data["remove"] {
         Value::Bool(remove) => remove,
@@ -140,26 +169,19 @@ pub(super) fn parse(
         _ => return Err("remove must be a boolean".to_owned()),
     };
     let named = |field: &str| !data[field].is_null();
-    let batch = data["batch"]
-        .as_str()
-        .filter(|key| batch_key(key))
-        .ok_or("no well-formed batch")?
-        .to_owned();
+    let standalone = [RUNBOOK_OPENED, RUNBOOK_CLOSED].contains(&kind);
+    let batch = match (&data["batch"], &data["runbook"]) {
+        (Value::String(_), _) if standalone => {
+            return Err(format!("{kind} names a runbook, never a batch"));
+        }
+        (Value::String(key), Value::Null) if batch_key(key) => key.clone(),
+        (Value::Null, Value::String(key)) if runbook_key(key) => key.clone(),
+        _ => return Err("no well-formed batch or runbook".to_owned()),
+    };
     let by = text("by", 100)?.ok_or("no by")?;
     let write = match kind {
         RUNBOOK_STEP => {
-            let step = || -> Result<Step, String> {
-                Ok(Step {
-                    kind: data["kind"]
-                        .as_str()
-                        .filter(|kind| KINDS.contains(kind))
-                        .ok_or_else(|| format!("kind must be one of {}", KINDS.join(", ")))?
-                        .to_owned(),
-                    title: text("title", 200)?.ok_or("a step needs a title")?,
-                    environment: text("environment", 32)?,
-                    command: text("command", 4000)?,
-                })
-            };
+            let step = || step_in(data);
             match (named("step"), remove) {
                 (false, false) => {
                     let place = match data.get("after") {
@@ -235,9 +257,59 @@ pub(super) fn parse(
             }
             Write::Order(ids)
         }
+        RUNBOOK_OPENED => {
+            let steps = match &data["steps"] {
+                Value::Null => Vec::new(),
+                Value::Array(steps) if steps.len() <= LONGEST_ORDER => steps.clone(),
+                _ => return Err(format!("steps must be a list of at most {LONGEST_ORDER}")),
+            };
+            let first = minted("s", message);
+            Write::Open {
+                known: match data["known"] {
+                    Value::Bool(known) => known,
+                    Value::Null => false,
+                    _ => return Err("known must be a boolean".to_owned()),
+                },
+                title: text("title", 200)?.ok_or("a runbook needs a title")?,
+                issue: text("issue", 200)?,
+                task: text("task", 200)?,
+                steps: steps
+                    .iter()
+                    .enumerate()
+                    .map(|(at, step)| Ok((format!("{first}-{}", at + 1), step_in(step)?)))
+                    .collect::<Result<_, String>>()?,
+            }
+        }
+        RUNBOOK_CLOSED => Write::Close {
+            reason: text("reason", 4000)?,
+        },
         _ => return Err(format!("{kind} is no runbook message")),
     };
     Ok(Said { batch, by, write })
+}
+
+fn text_in(data: &Value, field: &str, longest: usize) -> Result<Option<String>, String> {
+    match &data[field] {
+        Value::Null => Ok(None),
+        Value::String(text) if !text.trim().is_empty() && text.len() <= longest => {
+            Ok(Some(text.clone()))
+        }
+        _ => Err(format!("{field} must be text of at most {longest} bytes")),
+    }
+}
+
+/// The operational step `data` describes, as a step write or an `opened` carries it.
+fn step_in(data: &Value) -> Result<Step, String> {
+    Ok(Step {
+        kind: data["kind"]
+            .as_str()
+            .filter(|kind| KINDS.contains(kind))
+            .ok_or_else(|| format!("kind must be one of {}", KINDS.join(", ")))?
+            .to_owned(),
+        title: text_in(data, "title", 200)?.ok_or("a step needs a title")?,
+        environment: text_in(data, "environment", 32)?,
+        command: text_in(data, "command", 4000)?,
+    })
 }
 
 fn id_in(data: &Value, field: &str) -> Result<String, String> {
@@ -258,14 +330,22 @@ pub(crate) fn handle(
     if !TYPES.contains(&message.kind.as_str()) {
         return Ok(None);
     }
-    let outcome = fold(tx, factory, message)?;
-    crate::state::record(tx, message, None, outcome, None)?;
+    let outcome = fold(tx, factory, message, false)?;
+    let seq = crate::state::record(tx, message, None, outcome, None)?;
+    tx.execute("UPDATE runbook_backfill SET until = max(until, ?1)", [seq])?;
     Ok(Some(()))
 }
 
-/// Applies `message`, and says its outcome: `noted`, or `refused`.
-fn fold(tx: &Transaction, factory: &Factory, message: &Message) -> rusqlite::Result<&'static str> {
-    let known = |runner: &str| factory.runners.contains_key(runner);
+/// Applies `message`, and says its outcome: `noted`, or `refused`. `was_noted` says a rebuild
+/// folds a message some build once noted: its runner is not checked against today's factory, since
+/// a runner file removed since would refuse every write it made.
+fn fold(
+    tx: &Transaction,
+    factory: &Factory,
+    message: &Message,
+    was_noted: bool,
+) -> rusqlite::Result<&'static str> {
+    let known = |runner: &str| was_noted || factory.runners.contains_key(runner);
     let applied = match parse(&message.kind, &message.data, message.id, &known) {
         Ok(said) => apply(tx, &said, &message.time.to_string())?,
         Err(_) => false,
@@ -273,9 +353,27 @@ fn fold(tx: &Transaction, factory: &Factory, message: &Message) -> rusqlite::Res
     Ok(if applied { "noted" } else { "refused" })
 }
 
-/// On a daemon's start: applies every runbook message a build before runbooks recorded as
-/// `ignored` here, in log order, and notes its outcome, so a second start finds none left. This
-/// build folds every runbook message it reads, so each `ignored` one is an older build's.
+/// What this build's fold applies. A change that makes the fold apply a runbook message, or a part
+/// of one, that an older build refused, ignored or left out raises it, and the first start after
+/// the upgrade rebuilds each runbook with a message in the inbox.
+const FOLD: i64 = 1;
+/// Each table that holds a runbook's rows, with the column that holds the runbook's key.
+const ROWS: [(&str, &str); 5] = [
+    ("runbooks", "key"),
+    ("runbook_steps", "batch"),
+    ("runbook_gates", "batch"),
+    ("runbook_notes", "batch"),
+    ("runbook_orders", "batch"),
+];
+
+/// On a daemon's start: rebuilds each runbook with a runbook message above the mark, whatever its
+/// outcome, since an older build may have noted a message and missed a part of it that it does not
+/// know. A rebuild deletes the runbook's rows, then folds every message of it again in log order
+/// and notes each outcome. A message once noted skips the runner check. The mark in `runbook_backfill` holds the seq of the
+/// last runbook message this build folded and the `FOLD` of the build that last started. A message
+/// above it is an older build's, from before the first upgrade or from a rollback since. After an
+/// upgrade to a higher `FOLD`, every message counts, since the older build moved the mark past the
+/// ones it folded.
 pub(crate) fn replay(db: &mut Connection, factory: &Factory) -> rusqlite::Result<()> {
     let tx = db.transaction()?;
     replay_in(&tx, factory)?;
@@ -283,42 +381,83 @@ pub(crate) fn replay(db: &mut Connection, factory: &Factory) -> rusqlite::Result
 }
 
 pub(crate) fn replay_in(tx: &Transaction, factory: &Factory) -> rusqlite::Result<()> {
-    let ignored = tx
-        .prepare(
-            "SELECT seq, id, type, time, data FROM inbox
-             WHERE outcome = 'ignored' AND type IN (?1, ?2, ?3, ?4, ?5) ORDER BY seq",
-        )?
+    let (until, folded): (i64, i64) =
+        tx.query_row("SELECT until, fold FROM runbook_backfill", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+    let from = if folded < FOLD { 0 } else { until };
+    let messages = |filter: &str| -> rusqlite::Result<Vec<Row>> {
+        tx.prepare(&format!(
+            "SELECT seq, id, type, time, data, outcome FROM inbox
+             WHERE type IN (?1, ?2, ?3, ?4, ?5, ?6, ?7) {filter} ORDER BY seq"
+        ))?
         .query_map(TYPES, |row| {
             Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
             ))
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (seq, id, kind, time, data) in ignored {
-        let mut message = Message::new(kind, serde_json::from_str(&data).unwrap_or_default());
-        let outcome = match (id.parse(), time.parse()) {
-            (Ok(id), Ok(time)) => {
-                (message.id, message.time) = (id, time);
-                fold(tx, factory, &message)?
-            }
-            _ => "refused",
-        };
-        tx.execute(
-            "UPDATE inbox SET outcome = ?2 WHERE seq = ?1",
-            params![seq, outcome],
-        )?;
+        .collect()
+    };
+    let left = messages(&format!("AND seq > {from}"))?;
+    let keys: BTreeSet<String> = left.iter().filter_map(|row| key_of(&row.4)).collect();
+    for (seq, ..) in left.iter().filter(|row| key_of(&row.4).is_none()) {
+        tx.execute("UPDATE inbox SET outcome = 'refused' WHERE seq = ?1", [seq])?;
     }
+    if !keys.is_empty() {
+        for key in &keys {
+            for (table, column) in ROWS {
+                tx.execute(&format!("DELETE FROM {table} WHERE {column} = ?1"), [key])?;
+            }
+        }
+        for (seq, id, kind, time, data, was) in messages("")? {
+            if !key_of(&data).is_some_and(|key| keys.contains(&key)) {
+                continue;
+            }
+            let mut message = Message::new(kind, serde_json::from_str(&data).unwrap_or_default());
+            let outcome = match (id.parse(), time.parse()) {
+                (Ok(id), Ok(time)) => {
+                    (message.id, message.time) = (id, time);
+                    fold(tx, factory, &message, was == "noted")?
+                }
+                _ => "refused",
+            };
+            tx.execute(
+                "UPDATE inbox SET outcome = ?2 WHERE seq = ?1",
+                params![seq, outcome],
+            )?;
+        }
+    }
+    tx.execute(
+        "UPDATE runbook_backfill
+         SET until = max(until, (SELECT coalesce(max(seq), 0) FROM inbox)), fold = ?1",
+        [FOLD],
+    )?;
     Ok(())
 }
 
-/// Applies `said`, written at `time`. False when it names a step, gate or note that does not exist,
-/// or a gate that would make a loop.
+/// An inbox row: its seq, id, type, time, data and outcome.
+type Row = (i64, String, String, String, String, String);
+
+/// The runbook key the runbook message `data` names, when it names one as text.
+fn key_of(data: &str) -> Option<String> {
+    let data: Value = serde_json::from_str(data).ok()?;
+    [&data["runbook"], &data["batch"]]
+        .into_iter()
+        .find_map(|key| key.as_str().map(str::to_owned))
+}
+
+/// Applies `said`, written at `time`. False when it names a standalone runbook that is not open,
+/// a step, gate or note that does not exist, or a gate that would make a loop.
 fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
     let batch = &said.batch;
+    if !matches!(said.write, Write::Open { .. }) && runbook_key(batch) && !open(tx, batch)? {
+        return Ok(false);
+    }
     match &said.write {
         Write::Remove { id } => {
             let removed = tx.execute(
@@ -356,7 +495,7 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
                 return Ok(false);
             }
             let mut order = order(tx, batch)?;
-            placed(&mut order, id, place);
+            placed(&mut order, id, place, runbook_key(batch));
             set_order(tx, batch, &order)?;
         }
         Write::Edit { id, step } => {
@@ -394,7 +533,7 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
             moment: Some(moment),
         } => {
             for id in [step, after] {
-                if operational_id(id) && !stored(tx, batch, id)? {
+                if (operational_id(id) || runbook_key(batch)) && !stored(tx, batch, id)? {
                     return Ok(false);
                 }
             }
@@ -434,20 +573,86 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
             return Ok(added == 1);
         }
         Write::Order(steps) => set_order(tx, batch, steps)?,
+        Write::Open {
+            known,
+            title,
+            issue,
+            task,
+            steps,
+        } => {
+            let reopened = tx.execute(
+                "UPDATE runbooks SET title = ?2, closed = NULL, closed_by = NULL, reason = NULL
+                 WHERE key = ?1 AND ?3",
+                params![batch, title, known],
+            )?;
+            if *known || exists(tx, batch)? {
+                return Ok(reopened == 1);
+            }
+            tx.execute(
+                "INSERT INTO runbooks (key, title, issue, task, by, opened)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![batch, title, issue, task, said.by, time],
+            )?;
+            for (id, step) in steps {
+                tx.execute(
+                    "INSERT INTO runbook_steps (batch, id, kind, title, environment, command, by, written)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![
+                        batch,
+                        id,
+                        step.kind,
+                        step.title,
+                        step.environment,
+                        step.command,
+                        said.by,
+                        time
+                    ],
+                )?;
+            }
+            let ids: Vec<String> = steps.iter().map(|(id, _)| id.clone()).collect();
+            set_order(tx, batch, &ids)?;
+        }
+        Write::Close { reason } => {
+            tx.execute(
+                "UPDATE runbooks SET closed = ?2, closed_by = ?3, reason = ?4 WHERE key = ?1",
+                params![batch, time, said.by, reason],
+            )?;
+        }
     }
     Ok(true)
 }
 
+/// Whether standalone runbook `key` exists here, open or closed.
+fn exists(tx: &Transaction, key: &str) -> rusqlite::Result<bool> {
+    Ok(tx
+        .query_row("SELECT 1 FROM runbooks WHERE key = ?1", [key], |_| Ok(()))
+        .optional()?
+        .is_some())
+}
+
+/// Whether standalone runbook `key` is open here.
+fn open(tx: &Transaction, key: &str) -> rusqlite::Result<bool> {
+    Ok(tx
+        .query_row(
+            "SELECT 1 FROM runbooks WHERE key = ?1 AND closed IS NULL",
+            [key],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
 /// Puts new step `id` at `place` in `order`. A step placed after a stack step the order lacks goes
-/// last, after it; one placed after an operational step the order lacks goes last.
-fn placed(order: &mut Vec<String>, id: &str, place: &Place) {
+/// last, after it; one placed after an operational step the order lacks goes last, as does one in a
+/// `standalone` runbook, which has no stack steps.
+fn placed(order: &mut Vec<String>, id: &str, place: &Place, standalone: bool) {
     order.retain(|other| other != id);
     match place {
         Place::Last => order.push(id.to_owned()),
         Place::Top => order.insert(0, id.to_owned()),
         Place::After(after) => match order.iter().position(|other| other == after) {
             Some(at) => order.insert(at + 1, id.to_owned()),
-            None if operational_id(after) => order.push(id.to_owned()),
+            None if standalone || operational_id(after) => order.push(id.to_owned()),
             None => order.extend([after.clone(), id.to_owned()]),
         },
     }
@@ -527,14 +732,14 @@ mod tests {
             Just(Value::Null),
             any::<bool>().prop_map(Value::from),
             any::<i64>().prop_map(Value::from),
-            "(batch:1|s[0-9]|e[0-9]|start|merge|migration|a|b| |[a-z: #/-]{0,10})"
+            "(batch:1|runbook:a|s[0-9]|sa00001-2|e[0-9]|start|merge|migration|a|b| |[a-z: #/-]{0,10})"
                 .prop_map(Value::from),
         ];
         leaf.prop_recursive(3, 32, 6, |inner| {
             prop_oneof![
                 proptest::collection::vec(inner.clone(), 0..4).prop_map(Value::from),
                 proptest::collection::btree_map(
-                    "(batch|by|runner|step|after|kind|title|environment|command|moment|remove|version|note|text|steps)",
+                    "(batch|runbook|by|runner|step|after|kind|title|environment|command|moment|remove|version|note|text|steps|issue|task|reason)",
                     inner,
                     0..8
                 )
@@ -549,7 +754,7 @@ mod tests {
         #[test]
         fn a_runbook_message_of_any_shape_is_read_or_refused_without_panicking(data in value()) {
             let known = |runner: &str| runner == "a";
-            for kind in [RUNBOOK_STEP, RUNBOOK_GATE, RUNBOOK_DONE, RUNBOOK_NOTE, RUNBOOK_ORDER] {
+            for kind in TYPES {
                 let _ = parse(kind, &data, Uuid::now_v7(), &known);
             }
         }
@@ -587,11 +792,16 @@ mod tests {
     fn a_new_step_lands_after_a_step_the_order_holds_or_last_after_an_unknown_one() {
         let mut order = vec!["e1".to_owned(), "e2".to_owned()];
 
-        placed(&mut order, "sa00001", &Place::After("e1".to_owned()));
-        placed(&mut order, "sa00002", &Place::Top);
-        placed(&mut order, "sa00003", &Place::Last);
-        placed(&mut order, "sa00004", &Place::After("e9".to_owned()));
-        placed(&mut order, "sa00005", &Place::After("sdead00".to_owned()));
+        placed(&mut order, "sa00001", &Place::After("e1".to_owned()), false);
+        placed(&mut order, "sa00002", &Place::Top, false);
+        placed(&mut order, "sa00003", &Place::Last, false);
+        placed(&mut order, "sa00004", &Place::After("e9".to_owned()), false);
+        placed(
+            &mut order,
+            "sa00005",
+            &Place::After("sdead00".to_owned()),
+            false,
+        );
 
         assert_eq!(
             order,

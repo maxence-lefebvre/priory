@@ -23,11 +23,14 @@
     },
     "RunbookNote": {
       "additionalProperties": false,
-      "description": "A person writes or removes a note of a batch's runbook. A new note names no `note`: its id is\n`n` and the last 6 hex digits of the message's id.",
+      "description": "A person writes or removes a note of a runbook. A new note names no `note`: its id is\n`n` and the last 6 hex digits of the message's id.",
       "properties": {
         "batch": {
-          "description": "The batch's key.",
-          "type": "string"
+          "description": "The batch's key, such as `batch:2026-11-21-1`. Absent with `runbook`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "by": {
           "description": "Who wrote it.",
@@ -47,6 +50,13 @@
             "null"
           ]
         },
+        "runbook": {
+          "description": "The key of a runbook that belongs to no batch, such as `runbook:invoice-review`. Absent with\n`batch`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "runner": {
           "description": "The runner that published it; null from a view-only machine or in a factory of one runner.",
           "type": [
@@ -63,14 +73,13 @@
         }
       },
       "required": [
-        "batch",
         "by",
         "runner"
       ],
       "type": "object"
     }
   },
-  "description": "A person writes or removes a note of a batch's runbook. A new note names no `note`: its id is\n`n` and the last 6 hex digits of the message's id.",
+  "description": "A person writes or removes a note of a runbook. A new note names no `note`: its id is\n`n` and the last 6 hex digits of the message's id.",
   "properties": {
     "data": {
       "$ref": "#/definitions/RunbookNote"

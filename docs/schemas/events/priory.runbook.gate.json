@@ -23,15 +23,18 @@
     },
     "RunbookGate": {
       "additionalProperties": false,
-      "description": "A person makes one step of a batch's runbook wait on another, or removes that gate.",
+      "description": "A person makes one step of a runbook wait on another, or removes that gate.",
       "properties": {
         "after": {
           "description": "The step it waits on.",
           "type": "string"
         },
         "batch": {
-          "description": "The batch's key.",
-          "type": "string"
+          "description": "The batch's key, such as `batch:2026-11-21-1`. Absent with `runbook`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "by": {
           "description": "Who wrote it.",
@@ -51,6 +54,13 @@
             "null"
           ]
         },
+        "runbook": {
+          "description": "The key of a runbook that belongs to no batch, such as `runbook:invoice-review`. Absent with\n`batch`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "runner": {
           "description": "The runner that published it; null from a view-only machine or in a factory of one runner.",
           "type": [
@@ -64,7 +74,6 @@
         }
       },
       "required": [
-        "batch",
         "step",
         "after",
         "by",
@@ -73,7 +82,7 @@
       "type": "object"
     }
   },
-  "description": "A person makes one step of a batch's runbook wait on another, or removes that gate.",
+  "description": "A person makes one step of a runbook wait on another, or removes that gate.",
   "properties": {
     "data": {
       "$ref": "#/definitions/RunbookGate"

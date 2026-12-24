@@ -17,8 +17,8 @@ export function statusLook(status) {
   return ["dim", "circle-dashed"];
 }
 
-/** The steps neither merged nor dropped. */
-export const left = (runbook) => runbook.steps.filter((step) => !["merged", "dropped"].includes(step.status)).length;
+/** The steps neither done, merged nor dropped. */
+export const left = (runbook) => runbook.steps.filter((step) => !["done", "merged", "dropped"].includes(step.status)).length;
 
 /** The line under the page's title: "2 runbooks, 7 steps left, 2 ready". */
 export function totals(runbooks) {
@@ -55,8 +55,15 @@ export function filtered(steps, query) {
   return steps.filter((step) => texts(step).some((text) => text && String(text).toLowerCase().includes(want)));
 }
 
-/** The runbook an address such as `/runbooks/4` names, else the first. */
+/** What names a runbook: its address part, title and key, a batch's by its id and a standalone one by its slug. */
+export function named(runbook) {
+  if (runbook.batch) return { id: String(runbook.batch.id), title: runbook.batch.title ?? runbook.batch.key, tag: `batch ${runbook.batch.id}` };
+  const key = runbook.runbook.key;
+  return { id: key.replace(/^runbook:/, ""), title: runbook.runbook.title, tag: key };
+}
+
+/** The runbook an address such as `/runbooks/4` or `/runbooks/invoice-review` names, else the first. */
 export function picked(runbooks, href) {
   const id = String(href ?? "").split(/[?#]/)[0].split("/").filter(Boolean)[1];
-  return runbooks.find((runbook) => String(runbook.batch.id) === id) ?? runbooks[0] ?? null;
+  return runbooks.find((runbook) => named(runbook).id === id) ?? runbooks[0] ?? null;
 }

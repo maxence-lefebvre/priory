@@ -1,4 +1,5 @@
-//! The runbook fold on whole states: an older build's ignored messages, and ids that never collide.
+//! The runbook fold on whole states: an older build's ignored messages, ids that never collide, and
+//! runbooks that belong to no batch.
 
 use super::fold::{self, minted};
 use crate::trace::Trace;
@@ -110,6 +111,8 @@ fn tables(db: &Connection) -> Vec<String> {
          ORDER BY batch, step, after",
         "SELECT json_array(batch, id, text, by, written) FROM runbook_notes ORDER BY batch, id",
         "SELECT json_array(batch, steps) FROM runbook_orders ORDER BY batch",
+        "SELECT json_array(key, title, issue, task, by, opened, closed, closed_by, reason)
+         FROM runbooks ORDER BY key",
         "SELECT json_array(id, outcome) FROM inbox WHERE type LIKE 'priory.runbook.%' ORDER BY seq",
     ]
     .iter()
@@ -124,12 +127,13 @@ fn tables(db: &Connection) -> Vec<String> {
     .collect()
 }
 
-/// As a build before runbooks leaves a state that read `log`: each message `ignored`, no row.
+/// As a build before runbooks leaves a state that read `log`, once migrated: each message
+/// `ignored`, no row, and the mark at 0.
 fn as_an_older_build_left_it(db: &Connection) {
     db.execute_batch(
         "UPDATE inbox SET outcome = 'ignored' WHERE type LIKE 'priory.runbook.%';
          DELETE FROM runbook_steps; DELETE FROM runbook_gates; DELETE FROM runbook_notes;
-         DELETE FROM runbook_orders;",
+         DELETE FROM runbook_orders; UPDATE runbook_backfill SET until = 0;",
     )
     .unwrap();
 }
@@ -252,4 +256,470 @@ fn a_gate_on_a_removed_step_and_an_add_whose_id_exists_are_refused() {
         kept,
         ("Apply the quota table".to_owned(), Some("ana".to_owned()))
     );
+}
+
+const RUNBOOK: &str = "runbook:invoice-review";
+
+/// A message by ana on the standalone runbook `RUNBOOK`, from runner `a`.
+fn on_runbook(kind: &str, mut data: Value) -> Message {
+    data["runbook"] = json!(RUNBOOK);
+    data["by"] = json!("ana");
+    data["runner"] = json!("a");
+    Message::new(kind, data).subject(RUNBOOK)
+}
+
+/// A standalone runbook opened with two steps, then a third added, the first done, and a close.
+fn standalone() -> Vec<Message> {
+    let opened = on_runbook(
+        "priory.runbook.opened",
+        json!({ "title": "Review the invoice API", "issue": "linear:ENG-412",
+                "steps": [step("Run the backfill"), step("Turn the flag on")] }),
+    );
+    let first = format!("{}-1", minted("s", opened.id));
+    vec![
+        opened,
+        on_runbook("priory.runbook.step", step("Watch the error rate")),
+        on_runbook("priory.runbook.done", json!({ "step": first })),
+        on_runbook("priory.runbook.closed", json!({ "reason": "shipped" })),
+    ]
+}
+
+fn ids(db: &Connection) -> Vec<String> {
+    crate::runbook::show(db, RUNBOOK).unwrap()["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_standalone_runbook_folds_to_the_same_steps_and_ids_on_a_runner_and_a_view_only_machine() {
+    let folder = Folder::new();
+    let log = standalone();
+    let open = &log[..3];
+    let on_runner = runner(&folder, open);
+    let on_view = view_only(&folder, open);
+
+    assert_eq!(outcomes(&on_runner), ["noted", "noted", "noted"]);
+    assert_eq!(tables(&on_runner), tables(&on_view));
+    let opened = minted("s", log[0].id);
+    let expected = [
+        format!("{opened}-1"),
+        format!("{opened}-2"),
+        minted("s", log[1].id),
+    ];
+    assert_eq!(ids(&on_view), expected);
+    let listed = crate::runbook::list(&on_view).unwrap();
+    assert_eq!(
+        (
+            &listed["runbooks"][0]["runbook"]["key"],
+            &listed["runbooks"][0]["runbook"]["issue"],
+            &listed["runbooks"][0]["done"],
+            &listed["runbooks"][0]["total"],
+        ),
+        (
+            &json!(RUNBOOK),
+            &json!("linear:ENG-412"),
+            &json!(1),
+            &json!(3)
+        )
+    );
+
+    let closed = view_only(&folder, &log);
+    assert_eq!(
+        crate::runbook::list(&closed).unwrap()["runbooks"],
+        json!([])
+    );
+    assert_eq!(
+        crate::runbook::show(&closed, RUNBOOK).unwrap()["runbook"]["reason"],
+        "shipped"
+    );
+}
+
+#[test]
+fn a_batch_keyed_open_and_writes_to_a_closed_or_unknown_runbook_are_refused_and_a_reopen_keeps_steps()
+ {
+    let folder = Folder::new();
+    let mut log = vec![
+        said("priory.runbook.opened", json!({ "title": "A batch's" })),
+        on_runbook("priory.runbook.step", step("Too early")),
+    ];
+    log.extend(standalone());
+    log.push(on_runbook("priory.runbook.step", step("Too late")));
+    log.push(on_runbook("priory.runbook.closed", json!({})));
+    log.push(on_runbook(
+        "priory.runbook.opened",
+        json!({ "title": "Review it again", "known": true, "steps": [step("Ignored on a reopen")] }),
+    ));
+    log.push(on_runbook("priory.runbook.step", step("After the reopen")));
+    let db = runner(&folder, &log);
+
+    assert_eq!(
+        outcomes(&db),
+        [
+            "refused", "refused", "noted", "noted", "noted", "noted", "refused", "refused",
+            "noted", "noted"
+        ]
+    );
+    let shown = crate::runbook::show(&db, RUNBOOK).unwrap();
+    let titles: Vec<&str> = shown["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            "Run the backfill",
+            "Turn the flag on",
+            "Watch the error rate",
+            "After the reopen"
+        ]
+    );
+    assert_eq!(
+        (&shown["runbook"]["title"], &shown["runbook"]["closed"]),
+        (&json!("Review it again"), &Value::Null)
+    );
+}
+
+#[test]
+fn a_state_whose_older_build_ignored_the_open_and_refused_the_writes_matches_after_its_first_start()
+{
+    let folder = Folder::new();
+    let log = standalone();
+    let current = runner(&folder, &log[..3]);
+    let mut upgraded = runner(&folder, &log[..3]);
+    let mut viewer = view_only(&folder, &log[..3]);
+    for db in [&upgraded, &viewer] {
+        db.execute_batch(
+            "UPDATE inbox SET outcome = 'ignored' WHERE type = 'priory.runbook.opened';
+             UPDATE inbox SET outcome = 'refused' WHERE type IN ('priory.runbook.step', 'priory.runbook.done');
+             DELETE FROM runbooks; DELETE FROM runbook_steps; DELETE FROM runbook_orders;
+             UPDATE runbook_backfill SET until = 0;",
+        )
+        .unwrap();
+    }
+
+    fold::replay(&mut upgraded, &folder.factory).unwrap();
+    crate::runners::replay_ignored(&mut viewer, "v", &folder.factory).unwrap();
+
+    assert_eq!(tables(&upgraded), tables(&current));
+    assert_eq!(ids(&viewer), ids(&current));
+    // A second start replays nothing: a write refused after the first stays refused.
+    upgraded
+        .execute(
+            "UPDATE inbox SET outcome = 'refused' WHERE type = 'priory.runbook.done'",
+            [],
+        )
+        .unwrap();
+    fold::replay(&mut upgraded, &folder.factory).unwrap();
+    assert_eq!(outcomes(&upgraded), ["noted", "noted", "refused"]);
+}
+
+#[test]
+fn a_rollback_s_refused_writes_apply_on_the_next_upgrade_as_on_a_machine_that_never_rolled_back() {
+    let folder = Folder::new();
+    let log = standalone();
+    let current = runner(&folder, &log[..3]);
+    let mut rolled = runner(&folder, &log[..1]);
+    fold::replay(&mut rolled, &folder.factory).unwrap();
+    // The release before 222 opens the file and refuses the add and the done: they name no batch.
+    for message in &log[1..3] {
+        let tx = rolled.transaction().unwrap();
+        crate::state::record(&tx, message, None, "refused", None).unwrap();
+        tx.commit().unwrap();
+    }
+
+    fold::replay(&mut rolled, &folder.factory).unwrap();
+
+    assert_eq!(tables(&rolled), tables(&current));
+    let mark: i64 = rolled
+        .query_row("SELECT until FROM runbook_backfill", [], |row| row.get(0))
+        .unwrap();
+    let last: i64 = rolled
+        .query_row("SELECT max(seq) FROM inbox", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(mark, last);
+}
+
+#[test]
+fn a_second_open_of_a_taken_key_is_refused_and_a_known_open_of_a_new_key_too() {
+    let folder = Folder::new();
+    let log = [
+        on_runbook(
+            "priory.runbook.opened",
+            json!({ "title": "Review", "issue": "linear:ENG-1" }),
+        ),
+        on_runbook(
+            "priory.runbook.opened",
+            json!({ "title": "Review", "issue": "linear:ENG-2" }),
+        ),
+        on_runbook(
+            "priory.runbook.opened",
+            json!({ "title": "Review it", "known": true }),
+        ),
+    ];
+    let mut other = on_runbook(
+        "priory.runbook.opened",
+        json!({ "title": "Other", "known": true }),
+    );
+    other.data["runbook"] = json!("runbook:other");
+    let db = runner(&folder, &[&log[..], &[other]].concat());
+
+    assert_eq!(outcomes(&db), ["noted", "refused", "noted", "refused"]);
+    let shown = crate::runbook::show(&db, RUNBOOK).unwrap();
+    assert_eq!(
+        (&shown["runbook"]["title"], &shown["runbook"]["issue"]),
+        (&json!("Review it"), &json!("linear:ENG-1"))
+    );
+}
+
+#[test]
+fn a_gate_on_a_step_a_standalone_runbook_lacks_is_refused_and_an_add_after_one_goes_last() {
+    let folder = Folder::new();
+    let log = standalone();
+    let first = format!("{}-1", minted("s", log[0].id));
+    let writes = [
+        on_runbook(
+            "priory.runbook.gate",
+            json!({ "step": first, "after": "e1", "moment": "start" }),
+        ),
+        on_runbook(
+            "priory.runbook.step",
+            json!({ "kind": "apply", "title": "Last", "after": "e9" }),
+        ),
+    ];
+    let db = runner(&folder, &[&log[..1], &writes[..]].concat());
+
+    assert_eq!(outcomes(&db), ["noted", "refused", "noted"]);
+    assert_eq!(fold::order(&db, RUNBOOK).unwrap().len(), 3);
+    assert_eq!(ids(&db).len(), 3);
+}
+
+#[test]
+fn a_batch_s_runbook_rebuilt_after_a_rollback_keeps_its_gates_and_order_on_stack_steps() {
+    let folder = Folder::new();
+    let first = said("priory.runbook.step", step("Apply the quota table"));
+    let x = minted("s", first.id);
+    let log = vec![
+        first,
+        said(
+            "priory.runbook.gate",
+            json!({ "step": "e2", "after": x, "moment": "merge" }),
+        ),
+        said("priory.runbook.order", json!({ "steps": ["e1", x, "e2"] })),
+        said("priory.runbook.note", json!({ "text": "In the morning." })),
+    ];
+    let current = runner(&folder, &log);
+    let mut rolled = runner(&folder, &log[..2]);
+    fold::replay(&mut rolled, &folder.factory).unwrap();
+    // An older release refuses the order and the note: the rebuild folds every message again.
+    for message in &log[2..] {
+        let tx = rolled.transaction().unwrap();
+        crate::state::record(&tx, message, None, "refused", None).unwrap();
+        tx.commit().unwrap();
+    }
+
+    fold::replay(&mut rolled, &folder.factory).unwrap();
+
+    assert_eq!(tables(&rolled), tables(&current));
+}
+
+#[test]
+fn a_rebuild_keeps_the_writes_of_a_runner_whose_file_left_since() {
+    let folder = Folder::new();
+    for log in [writes(), standalone()[..3].to_vec()] {
+        let mut db = runner(&folder, &log);
+        let before = tables(&db);
+        let file = folder.dir.join("runners/a.toml");
+        std::fs::remove_file(&file).unwrap();
+        let (later, problems) = priory_factory::factory::load(&folder.dir);
+        assert!(problems.is_empty(), "{problems:?}");
+        db.execute("UPDATE runbook_backfill SET until = 0, fold = 0", [])
+            .unwrap();
+
+        fold::replay(&mut db, &later).unwrap();
+
+        assert_eq!(tables(&db), before);
+        std::fs::write(file, "platform = { os = \"linux\" }\n").unwrap();
+    }
+}
+
+/// A log of 40 runbook messages over two standalone runbooks and `BATCH`, valid and invalid
+/// writes mixed, from runners `a`, `b` and one with no file, drawn from `seed`.
+fn random_log(seed: u64) -> Vec<Message> {
+    let mut x = seed;
+    let mut draw = move |n: usize| {
+        x = x
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((x >> 33) as usize) % n
+    };
+    let keys = ["runbook:one", "runbook:two", BATCH];
+    let mut steps: Vec<Vec<String>> = vec![vec![], vec![], vec!["e1".into(), "e2".into()]];
+    let mut notes: Vec<Vec<String>> = vec![vec![], vec![], vec![]];
+    let mut log = vec![];
+    for n in 0..40 {
+        let k = draw(3);
+        let pick = |of: &[String], draw: &mut dyn FnMut(usize) -> usize| {
+            if of.is_empty() || draw(12) == 0 {
+                "sdead00".to_owned()
+            } else {
+                of[draw(of.len())].clone()
+            }
+        };
+        let new_step = |draw: &mut dyn FnMut(usize) -> usize| {
+            if draw(3) == 0 {
+                json!({ "kind": "pull_request", "pull_request": format!("github:acme/shop#{}", 1 + draw(9)) })
+            } else {
+                json!({ "kind": "command", "title": format!("Step {n}") })
+            }
+        };
+        let (kind, mut data) = match draw(14) {
+            0 | 1 => {
+                let opened: Vec<Value> = (0..draw(4)).map(|_| new_step(&mut draw)).collect();
+                let known = draw(2) == 0;
+                (
+                    "opened",
+                    json!({ "title": format!("T{n}"), "steps": opened, "known": known }),
+                )
+            }
+            2 => ("closed", json!({ "reason": "r" })),
+            3..=6 => {
+                let mut data = new_step(&mut draw);
+                match draw(3) {
+                    0 => data["after"] = Value::Null,
+                    1 => data["after"] = json!(pick(&steps[k], &mut draw)),
+                    _ => {}
+                }
+                ("step", data)
+            }
+            7 => {
+                let mut data = new_step(&mut draw);
+                data["step"] = json!(pick(&steps[k], &mut draw));
+                ("step", data)
+            }
+            8 => (
+                "step",
+                json!({ "step": pick(&steps[k], &mut draw), "remove": true }),
+            ),
+            9 => {
+                let (step, after) = (pick(&steps[k], &mut draw), pick(&steps[k], &mut draw));
+                let mut data = json!({ "step": step, "after": after });
+                if draw(4) == 0 {
+                    data["remove"] = json!(true);
+                } else {
+                    data["moment"] = json!("start");
+                }
+                ("gate", data)
+            }
+            10 => ("done", json!({ "step": pick(&steps[k], &mut draw) })),
+            11 => ("note", json!({ "text": format!("note {n}") })),
+            12 => (
+                "note",
+                json!({ "note": pick(&notes[k], &mut draw), "remove": true }),
+            ),
+            _ => {
+                let mut order = steps[k].clone();
+                if order.len() > 1 {
+                    let moved = order.remove(draw(order.len()));
+                    order.insert(0, moved);
+                }
+                ("order", json!({ "steps": order }))
+            }
+        };
+        let field = if kind == "opened" || kind == "closed" || k < 2 {
+            "runbook"
+        } else {
+            "batch"
+        };
+        data[field] = json!(keys[k]);
+        data["by"] = json!("ana");
+        data["runner"] = json!(if draw(15) == 0 {
+            "gone"
+        } else {
+            ["a", "b"][draw(2)]
+        });
+        let message = Message::new(format!("priory.runbook.{kind}"), data.clone()).subject(keys[k]);
+        let id = minted("s", message.id);
+        match kind {
+            "opened" => {
+                let count = data["steps"].as_array().unwrap().len();
+                steps[k].extend((1..=count).map(|place| format!("{id}-{place}")));
+            }
+            "step" if data.get("step").is_none() => steps[k].push(id),
+            "note" if data.get("note").is_none() => notes[k].push(minted("n", message.id)),
+            _ => {}
+        }
+        log.push(message);
+    }
+    log
+}
+
+#[test]
+fn any_log_an_older_build_folded_in_part_rebuilds_to_the_current_build_s_runbooks() {
+    let folder = Folder::new();
+    // Two states migrated once, and cleared before each log, as a migration takes about a second.
+    let (mut current, mut older) = (crate::state::memory(), crate::state::memory());
+    for db in [&current, &older] {
+        crate::runners::name(db, Some("b"), false).unwrap();
+    }
+    let clear = |db: &Connection| {
+        db.execute_batch(
+            "DELETE FROM inbox; DELETE FROM runbooks; DELETE FROM runbook_steps;
+             DELETE FROM runbook_gates; DELETE FROM runbook_notes; DELETE FROM runbook_orders;
+             UPDATE runbook_backfill SET until = 0, fold = 0;",
+        )
+        .unwrap();
+    };
+    for seed in 0..60 {
+        let log = random_log(seed);
+        clear(&current);
+        for message in &log {
+            crate::state::handle(&mut current, message, &folder.trace(Some("b")), None).unwrap();
+        }
+        // An older build noted fewer messages, and kept none of their rows.
+        clear(&older);
+        let tx = older.transaction().unwrap();
+        for (at, (message, outcome)) in log.iter().zip(outcomes(&current)).enumerate() {
+            let outcome = match (outcome.as_str(), (seed as usize + at) % 3) {
+                ("noted", 0) => "refused",
+                ("noted", 1) => "ignored",
+                (outcome, _) => outcome,
+            };
+            crate::state::record(&tx, message, None, outcome, None).unwrap();
+        }
+        tx.commit().unwrap();
+
+        fold::replay(&mut older, &folder.factory).unwrap();
+
+        assert_eq!(tables(&older), tables(&current), "seed {seed}");
+        assert_eq!(outcomes(&older), outcomes(&current), "seed {seed}");
+        let changes = older.total_changes();
+        fold::replay(&mut older, &folder.factory).unwrap();
+        assert!(
+            older.total_changes() - changes <= 1,
+            "seed {seed}: a later start rebuilt again"
+        );
+    }
+}
+
+#[test]
+fn a_runbook_whose_messages_an_older_build_noted_but_applied_in_part_is_rebuilt() {
+    let folder = Folder::new();
+    let log = standalone()[..3].to_vec();
+    let current = runner(&folder, &log);
+    // The older build noted the done and left out what it did not know: here, all of it.
+    let mut older = runner(&folder, &log[..2]);
+    let tx = older.transaction().unwrap();
+    crate::state::record(&tx, &log[2], None, "noted", None).unwrap();
+    tx.execute("UPDATE runbook_backfill SET until = 0, fold = 0", [])
+        .unwrap();
+    tx.commit().unwrap();
+
+    fold::replay(&mut older, &folder.factory).unwrap();
+
+    assert_eq!(tables(&older), tables(&current));
 }

@@ -402,3 +402,33 @@ pub(super) const SCHEMA_221: &str = "CREATE TABLE IF NOT EXISTS red_heads (
 );
 PRAGMA user_version = 221;
 ";
+
+// Each runbook that belongs to no batch, keyed `runbook:<slug>`. Its steps, gates, notes and order
+// sit in the `runbook_*` tables under that key. A release before it refused writes to such a key:
+// each start rebuilds a runbook with a message above the inbox seq `until`, which this release
+// moves past every runbook message it folds. `fold` is the fold version of the release that last
+// started.
+pub(super) const SCHEMA_222: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS runbooks (
+  key       TEXT PRIMARY KEY,
+  title     TEXT NOT NULL,
+  issue     TEXT,
+  task      TEXT,
+  by        TEXT NOT NULL,
+  opened    TEXT NOT NULL,
+  closed    TEXT,
+  closed_by TEXT,
+  reason    TEXT
+);
+CREATE TABLE IF NOT EXISTS runbook_backfill (
+  id    INTEGER PRIMARY KEY CHECK (id = 1),
+  until INTEGER NOT NULL,
+  fold  INTEGER NOT NULL
+);
+INSERT INTO runbook_backfill (id, until, fold) SELECT 1, 0, 0
+WHERE NOT EXISTS (SELECT 1 FROM runbook_backfill);
+",
+    bumps!("runbooks"),
+    "PRAGMA user_version = 222;
+"
+);
