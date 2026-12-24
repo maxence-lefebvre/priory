@@ -6,7 +6,7 @@ lines. This note plans one renderer for all agent text, with GFM and a few named
 charts and coloured `diff` fences as its plugins, and comments that still anchor to plan lines.
 It builds nothing.
 
-Status: partly built. Slices 1 to 6 are built. Slice 7 is not built.
+Status: built. Slices 1 to 7 are built.
 
 ## What exists
 
@@ -341,10 +341,36 @@ the `groom` step of `examples/groom/workflows/groom.toml`:
 > a change to one file or under about 50 lines. Keep a chart under 15 nodes, with labels of a few
 > words, and start it with an `accTitle:` line. Put a risk in a `:::callout{kind=risk}` block.
 
-They are 665 bytes, about 165 tokens, paid once per plan run. The writing guide
-([writing.md](../daemon/writing.md)) is the wrong place: the daemon appends it to every run of
-every agent, and most runs write no plan. A shorter line can go in the guide once slice 3 ships:
-"Your text renders as GitHub markdown everywhere a person reads it."
+They take the `groom` prompt from 231 to 896 bytes: 665 bytes, about 165 tokens, paid once per
+plan run. It is the only starter step that writes a plan in prose: `plan-batch` sends its plan as
+`result(batch)` fields. The writing guide ([writing.md](../daemon/writing.md)) is the wrong place
+for them: the daemon appends it to every run of every agent, and most runs write no plan. The
+guide gains one shorter line instead, "Your text renders as GitHub markdown everywhere a person
+reads it.", 69 bytes or about 17 tokens on every run, which takes it from 1,154 to 1,223 bytes.
+
+`examples/groom/groom.eval.toml` runs the `groom` step with and without these lines, both with the
+guide. Its `fences` setting names the `mermaid` and `diff` fences of the result
+([prompt-evals.md](../reference/prompt-evals.md)). One ticket moves webhook delivery from the
+request to an outbox and a worker, which deserves a chart. The other changes one function of about
+20 lines, which deserves none. The eval sits beside the starter and not in
+`examples/writing.eval.toml`, since that file's variants turn the guide on and off, not the
+step's prompt.
+
+On Sonnet, the starter's model, the lines brought a chart to all three webhook plans and an outline
+to two, and no fence to any small plan. Without them, no plan held a fence. A replayed webhook plan's chart
+drew with `dist/chart.js` on Node. On Haiku, the webhook plans drew one chart in three and an outline in all three,
+and the small plans stayed plain. Three runs per case show a direction, not a rate.
+
+<!-- priory eval groom.eval.toml -->
+Model `sonnet`, runs per case: 3, $0.9174 spent.
+
+| Case | Variant | Expected | Hits | What the agent did |
+| ---- | ------- | -------- | ---- | ------------------ |
+| queued-webhooks | old | result mermaid diff | 0/3 | result plain 3 |
+| queued-webhooks | new | result mermaid diff | 2/3 | result mermaid diff 2, result mermaid 1 |
+| local-midnight | old | result plain | 2/3 | result plain 2, result plain before the prompt 1 |
+| local-midnight | new | result plain | 3/3 | result plain 3 |
+<!-- /priory eval -->
 
 ## Later slices
 
@@ -374,8 +400,8 @@ Each slice ships alone, and each makes something a person sees better.
    3,238 bytes for the loader, the chart and its rules.
 6. **Open large.** Built. The dialog under `body`, its zoom from the fitting size, the pan box
    with its pinch, Close, `Esc` and the focus back on the button. `app.js` grew by 2,413 bytes.
-7. **What agents are told.** Not built. The prompt lines in the starters' plan steps, the line in
-   the writing guide, and an eval case in `examples/writing.eval.toml`. About 80 lines.
+7. **What agents are told.** Built. The lines in the `groom` step's prompt, the line in the
+   starters' writing guide, the eval's `fences` setting, and `examples/groom/groom.eval.toml`.
 
 ## Open questions
 

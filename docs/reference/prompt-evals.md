@@ -32,7 +32,7 @@ A run's ending is its agent's first `result`, `ask` or `wait` call after the pro
 
 | Ending | The agent called |
 | ------ | ---------------- |
-| `result <outcome>` | `result`, with that outcome |
+| `result <outcome>` | `result`, with that outcome; with `fences`, `result` and the fences its text opens |
 | `ask` | `ask` |
 | `wait <type>` | `wait`, with that condition type in `on`, or `any` for a list |
 | `no exit` | none of the three |
@@ -60,6 +60,7 @@ A TOML file, named `<prompt>.eval.toml` and kept beside the text it tests.
 | `tool` | string, optional | A tool of Priory's MCP server whose description each variant replaces. Unset, each variant fills `{prompt}`. |
 | `doc` | path, optional | The doc whose table the command rewrites, relative to this file. |
 | `shape` | bool, optional | Default `false`. When `true`, an `ask` ending names the ask's shape: `short` when its question is one line of at most 25 words, then `whatWaits` and `nextAction` when it filled them. A case then expects `ask short whatWaits nextAction`, or the part it wants. |
+| `fences` | bool, optional | Default `false`. When `true`, a `result` ending names the fences its text fields open in place of its outcome: `mermaid`, then `diff`, or `plain` when it opens neither. A case then expects `result mermaid`, `result mermaid diff` or `result plain`. |
 | `[[variants]]` | table list | The texts to compare, in the table's order. |
 | `variants.name` | string | The variant's name in the table, such as `old`. |
 | `variants.text` | string | The variant's text. |
