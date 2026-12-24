@@ -789,3 +789,99 @@ fn two_people_who_move_different_steps_at_once_both_keep_their_move() {
     assert_eq!((first.0, second.0), (200, 200), "{first:?} {second:?}");
     assert_eq!(served.ids("review"), [d, b, c, a]);
 }
+
+#[test]
+fn a_runbook_write_whose_publish_fails_answers_504_and_asks_to_read_the_runbook_first() {
+    let served = Served::new("runbook-unconfirmed");
+    served.wrote(
+        "/api/runbooks",
+        json!({ "title": "Review", "lines": ["A"] }),
+    );
+    let bus = rusqlite::Connection::open(served.setup.dir.join("bus.db")).unwrap();
+    bus.execute_batch(
+        "CREATE TRIGGER lost BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END;",
+    )
+    .unwrap();
+
+    let (status, said) = served.post("/api/runbooks/review/notes", json!({ "text": "n" }));
+
+    assert_eq!(status, 504, "{said}");
+    let said = said.to_string();
+    assert!(said.contains("read the runbook before you retry"), "{said}");
+    assert!(!said.contains("Nothing was sent"), "{said}");
+}
+
+#[test]
+fn an_edit_turns_a_pull_request_step_into_a_command_step_that_names_no_pull_request() {
+    let served = Served::new("runbook-edit-kind");
+    served.wrote(
+        "/api/runbooks",
+        json!({ "title": "Review", "lines": ["acme/shop#4"] }),
+    );
+    let [pull] = <[String; 1]>::try_from(served.ids("review")).unwrap();
+
+    served.wrote(
+        &format!("/api/runbooks/review/steps/{pull}/edit"),
+        json!({ "kind": "command", "title": "Run it", "command": "make it" }),
+    );
+    served.wrote(
+        &format!("/api/runbooks/review/steps/{pull}/edit"),
+        json!({ "title": "Run it again", "pull_request": null }),
+    );
+
+    let step = &served.show("review")["steps"][0];
+    assert_eq!(
+        (
+            &step["operation"],
+            &step["pull_request"],
+            &step["command"],
+            &step["title"]
+        ),
+        (
+            &json!("command"),
+            &Value::Null,
+            &json!("make it"),
+            &json!("Run it again")
+        )
+    );
+}
+
+#[test]
+fn a_new_runbook_of_500_long_lines_is_taken_and_a_larger_body_elsewhere_is_not() {
+    let served = Served::new("runbook-long");
+    let lines: Vec<String> = (1..=500)
+        .map(|n| format!("https://github.com/acme/shop/pull/{n} {}", "t".repeat(190)))
+        .collect();
+    let body = json!({ "title": "Review", "lines": lines });
+    assert!(body.to_string().len() > 64 * 1024);
+
+    served.wrote("/api/runbooks", body);
+
+    assert_eq!(served.ids("review").len(), 500);
+    let note = json!({ "text": "n".repeat(20 * 1024) });
+    assert_eq!(served.post("/api/runbooks/review/notes", note).0, 413);
+}
+
+#[test]
+fn two_new_runbooks_of_one_title_before_a_fold_each_get_a_key_of_their_own() {
+    let served = Served::new("runbook-same-title");
+    let first = served.post(
+        "/api/runbooks",
+        json!({ "title": "Review", "lines": ["A"] }),
+    );
+    let second = served.post(
+        "/api/runbooks",
+        json!({ "title": "Review", "lines": ["B"] }),
+    );
+    served.fold();
+
+    assert_eq!(
+        (first, second),
+        (
+            (200, json!({ "ok": "runbook:review" })),
+            (200, json!({ "ok": "runbook:review-2" }))
+        )
+    );
+    assert_eq!(served.ids("review").len(), 1);
+    assert_eq!(served.ids("review-2").len(), 1);
+}
