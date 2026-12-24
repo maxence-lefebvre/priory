@@ -275,7 +275,7 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 224 only adds `runbook_holders`: a release before it opens a runbook without its row, and
     // the first start after it rebuilds every runbook.
     Kind::Additive,
-    // 225 adds `outbox_resent` and a push trigger that reads it: a release before it keeps both.
+    // 225 only adds `outbox_resent`: a release before it lets a resent prompt block its task again.
     Kind::Additive,
 ];
 

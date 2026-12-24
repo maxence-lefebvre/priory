@@ -457,20 +457,13 @@ PRAGMA user_version = 224;
 ";
 
 // The copy queued of each prompt whose run's input row read empty with no submit: a dialog may have
-// taken its paste. The original stays `uncertain` and no longer blocks its task, and its push goes.
+// taken its paste. The original stays `uncertain` and no longer blocks its task or shows on the desk.
 // A side table, so the upgrade tests can run it again.
 pub(super) const SCHEMA_225: &str = concat!(
     "CREATE TABLE IF NOT EXISTS outbox_resent (
   outbox INTEGER PRIMARY KEY,
   copy   INTEGER NOT NULL UNIQUE
 );
-DROP TRIGGER IF EXISTS push_an_uncertain_prompt;
-CREATE TRIGGER push_an_uncertain_prompt AFTER UPDATE OF state ON outbox
-  WHEN NEW.state = 'uncertain' AND OLD.state IS NOT 'uncertain'
-  AND NOT EXISTS (SELECT 1 FROM outbox_resent WHERE outbox_resent.outbox = NEW.id)
-  AND EXISTS (SELECT 1 FROM push_subscriptions) BEGIN
-  INSERT INTO push_queue (kind, item, state) VALUES ('alarm', NEW.id, 'prompt');
-END;
 ",
     bumps!("outbox_resent"),
     "PRAGMA user_version = 225;

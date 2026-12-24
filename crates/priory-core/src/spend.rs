@@ -594,7 +594,7 @@ pub(crate) fn tick(
                  WHERE claims.key = tasks.key AND claims.runner = ?1)))
              OR (tasks.state = 'running' AND runs.ready AND runs.idle = 1 AND NOT EXISTS (
                SELECT 1 FROM outbox WHERE outbox.run = runs.id
-               AND outbox.state IN ('attempted', 'uncertain') AND outbox.id NOT IN {})))
+               AND outbox.state IN ('attempted', 'uncertain') AND outbox.id NOT IN {}))
              ORDER BY tasks.id",
             crate::preempt::KEYBOARD_HELD,
             crate::state::RESENT
