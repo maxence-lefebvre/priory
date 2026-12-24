@@ -267,6 +267,7 @@ pub(crate) fn keys(
     )?;
     tx.commit()?;
     let sent = runtime::pane(&run.tmux, &run.session)
+        .live()
         .ok_or_else(|| state::no_pane(&run))
         .and_then(|pane| match &keys.input {
             Input::Text(text) => runtime::paste(&pane, text),

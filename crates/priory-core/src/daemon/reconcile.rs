@@ -1,0 +1,93 @@
+use super::*;
+use priory_runtime::runtime::Tagged;
+
+/// Runs the start's pane checks on every pane Priory tagged, read in one tmux call. Returns false,
+/// and checks nothing, when the daemon is stopping or tmux gave no answer: each tick asks again, and
+/// checks no pane of its own until these ran.
+pub(super) fn check(
+    db: &mut Connection,
+    trace: &Trace,
+    kit: crate::kit::Current<'_>,
+) -> Result<bool, Error> {
+    if runtime::stopping() {
+        return Ok(false);
+    }
+    let panes = match runtime::tagged() {
+        Ok(panes) => panes,
+        Err(error) => {
+            eprintln!(
+                "priory daemon: tmux gave no answer to the start's pane checks, so the daemon ends no run and stops no kept process until it does: {error}"
+            );
+            return Ok(false);
+        }
+    };
+    kill_ended(db, &panes)?;
+    end_gone(db, trace, kit, &panes)?;
+    Ok(true)
+}
+
+/// Kills the tmux session of each run that ended, read in one tmux call, as a start's `new-session`
+/// that got no answer may make after its run failed. Returns false when tmux gave no answer.
+pub(super) fn sweep(db: &Connection) -> Result<bool, Error> {
+    match runtime::tagged() {
+        Ok(panes) => kill_ended(db, &panes).map(|()| true),
+        Err(_) => Ok(false),
+    }
+}
+
+/// Kills the tmux session of each run that ended, since a crash between ending a run and killing its
+/// session leaves its agent running.
+fn kill_ended(db: &Connection, panes: &[Tagged]) -> Result<(), Error> {
+    let ended = state::ended_sessions(db)?;
+    for pane in panes {
+        // Each kill is a tmux call, so a stop leaves the rest to the next start.
+        if runtime::stopping() {
+            break;
+        }
+        if ended.contains(&(pane.tmux.clone(), pane.session.clone())) {
+            runtime::kill(&pane.tmux);
+        }
+    }
+    Ok(())
+}
+
+/// Ends each live run whose pane is gone, as after a reboot or a killed tmux server, and stops each
+/// kept process whose pane is gone or that started with another kit.
+fn end_gone(
+    db: &mut Connection,
+    trace: &Trace,
+    kit: crate::kit::Current<'_>,
+    panes: &[Tagged],
+) -> Result<(), Error> {
+    let live = |tmux: &str, session: &str| {
+        panes
+            .iter()
+            .any(|pane| pane.live && pane.tmux == tmux && pane.session == session)
+    };
+    for run in state::live(db)? {
+        if runtime::stopping() {
+            return Ok(());
+        }
+        if run.harness.as_deref() == Some(crate::cloud::HARNESS) || live(&run.tmux, &run.session) {
+            continue;
+        }
+        runtime::kill(&run.tmux);
+        if !tools::gone(db, &run.session, trace)? {
+            tools::lost(db, trace, &run.session, &run.tmux)?;
+        }
+    }
+    for held in crate::kept::all(db)? {
+        if runtime::stopping() {
+            return Ok(());
+        }
+        let reason = match live(&held.tmux, &held.session) {
+            false => crate::kept::Stop::Pane,
+            true if kept_kit(db, trace.factory, kit, &held)? => continue,
+            true => crate::kept::Stop::Kit,
+        };
+        if let Some(tmux) = crate::kept::stop(db, trace, held.task, reason, None)? {
+            runtime::kill(&tmux);
+        }
+    }
+    Ok(())
+}
