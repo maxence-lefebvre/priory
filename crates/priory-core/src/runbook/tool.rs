@@ -20,10 +20,17 @@ struct Close {
     reason: Option<String>,
 }
 
-/// The task of a live run: its key, and who the runbook names as its owner.
+/// The most runbooks one task holds open, since each repository they name is polled.
+const MOST: usize = 5;
+
+/// The most bytes of a message's `by`.
+const BY: usize = 100;
+
+/// The task of a live run: its key, cut to fit a `by`, which signs each of its acts, and the
+/// person whose request created it, whom only the opening names.
 struct Opener {
     task: String,
-    by: String,
+    person: Option<String>,
 }
 
 /// What a `runbook` call asks: to open a runbook, or to close one.
@@ -69,28 +76,79 @@ pub(crate) fn tool(
             if let Some(refused) = foreign(db, &key, &opener.task)? {
                 return Ok(Err(refused));
             }
-            let closed = Runbook::of(log.0, log.1, db, &key, &opener.by)
+            let closed = Runbook::of(log.0, log.1, db, &key, &opener.task)
                 .and_then(|runbook| runbook.close(close.reason.as_deref()));
             Ok(closed
                 .map(|said| format!("{said}. {ON}"))
                 .map_err(String::from))
         }
         Act::Open(new) => {
+            let key = new.key.as_deref().map(keyed);
             // A slug that is no runbook key reaches open, which says why.
-            if let Some(key) = new.key.as_deref().map(keyed)
-                && fold::runbook_key(&key)
-                && let Some(refused) = foreign(db, &key, &opener.task)?
-            {
+            let known = match key.as_deref().filter(|key| fold::runbook_key(key)) {
+                Some(key) => {
+                    if let Some(refused) = foreign(db, key, &opener.task)? {
+                        return Ok(Err(refused));
+                    }
+                    let shown = super::show(db, key)?;
+                    let closer = &shown["runbook"]["closed_by"];
+                    if !closer.is_null() && *closer != *opener.task {
+                        return Ok(Err(format!(
+                            "{key} was closed by {}: a person reopens it",
+                            closer.as_str().unwrap_or("a person")
+                        )));
+                    }
+                    !shown.is_null()
+                }
+                None => false,
+            };
+            if !known && let Some(refused) = full(db, factory, &opener.task)? {
                 return Ok(Err(refused));
             }
-            let opened = new.open(log, db, &opener.by, Some(&opener.task));
+            // Only the opening names the person; a retitle or a reopen is the task's act.
+            let by = match (&opener.person, known) {
+                (Some(person), false) => person,
+                _ => &opener.task,
+            };
+            let opened = new.open(log, db, by, Some(&opener.task));
             Ok(opened
                 .map(|key| {
-                    format!("opened {key}: every runner applies it as it reads the log. {ON}")
+                    format!(
+                        "sent the opening of {key}: every runner applies it as it reads the log, \
+                         and another opening of the same key may win. {ON}"
+                    )
                 })
                 .map_err(String::from))
         }
     }
+}
+
+/// Why task `task` may open no other runbook: it holds `MOST` open, counting those it sent that
+/// this machine has not read yet.
+fn full(db: &Connection, factory: &Factory, task: &str) -> rusqlite::Result<Option<String>> {
+    let mut held: Vec<String> = db
+        .prepare("SELECT key FROM runbooks WHERE task = ?1 AND closed IS NULL")?
+        .query_map([task], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let sent = super::write::openings(factory.log()).unwrap_or_default();
+    for data in sent
+        .iter()
+        .filter(|data| data["task"] == task && data["known"].is_null())
+    {
+        if let Some(key) = data["runbook"].as_str()
+            && !held.iter().any(|held| held == key)
+            && super::show(db, key)?.is_null()
+        {
+            held.push(key.to_owned());
+        }
+    }
+    Ok((held.len() >= MOST).then(|| {
+        format!(
+            "this task holds {} open runbooks, the most a task may: close one with key and close \
+             before you open another",
+            held.len()
+        )
+    }))
 }
 
 /// `key` as a runbook key: a slug gains `runbook:`.
@@ -126,8 +184,8 @@ fn foreign(db: &Connection, key: &str, task: &str) -> rusqlite::Result<Option<St
     )))
 }
 
-/// The task of the live run of `session`: its key, and the person whose request, such as `priory
-/// request`'s, created it, or the key when no person asked for it.
+/// The task of the live run of `session`: its key, cut to `BY` bytes, and the person whose
+/// request, such as `priory request`'s, created it: text that is not blank and fits a `by`.
 fn opener(db: &mut Connection, session: &str) -> rusqlite::Result<Option<Opener>> {
     let tx = db.transaction()?;
     let Some(run) = crate::tools::live_run(&tx, session)? else {
@@ -141,16 +199,25 @@ fn opener(db: &mut Connection, session: &str) -> rusqlite::Result<Option<Opener>
             "SELECT asked.data ->> '$.person' FROM inbox AS created
              JOIN inbox AS asked ON asked.id = created.data ->> '$.source'
              WHERE created.task = ?1 AND created.type = 'factory.task.requested'
-               AND asked.data ->> '$.person' IS NOT NULL
+               AND json_type(asked.data, '$.person') = 'text'
              ORDER BY created.seq LIMIT 1",
             params![run.task],
             |row| row.get(0),
         )
         .optional()?;
     Ok(Some(Opener {
-        by: person.unwrap_or_else(|| task.clone()),
-        task,
+        task: signed(&task).to_owned(),
+        person: person.filter(|person| !person.trim().is_empty() && person.len() <= BY),
     }))
+}
+
+/// `key`, cut to at most `BY` bytes on a character's edge.
+fn signed(key: &str) -> &str {
+    let mut end = key.len().min(BY);
+    while !key.is_char_boundary(end) {
+        end -= 1;
+    }
+    &key[..end]
 }
 
 #[cfg(test)]
@@ -165,6 +232,14 @@ mod tests {
             Ok(Act::Close(close)) => format!("close {}", close.key),
             Err(refused) => refused,
         }
+    }
+
+    #[test]
+    fn a_task_key_past_a_bys_limit_is_cut_on_a_characters_edge() {
+        let long = format!("cli:x{}", "é".repeat(60));
+        assert_eq!(signed(&long).len(), 100 - 1);
+        assert!(long.starts_with(signed(&long)));
+        assert_eq!(signed("cli:review"), "cli:review");
     }
 
     #[test]

@@ -88,11 +88,17 @@ function Opener({ opened }) {
 }
 
 /** Talk to the task that opened the runbook: Say on its page while it is active, else Add about the runbook. */
+// Names runbook `key` in an empty Add draft; an unsent draft stays as the person left it.
+export function prefill(key) {
+  const { draft, phase } = adding.get();
+  if (phase === "empty" && !draft.text.trim()) changeAdd({ draft: { ...draft, text: `About ${key}: ` } });
+}
+
 function Talk({ opened }) {
   const { talk } = opened;
   if (talk.active) return <a className="btn secondary" href={`/tasks/${talk.id}#say`}>Talk</a>;
   const about = () => {
-    changeAdd({ draft: { ...adding.get().draft, text: `About ${opened.key}: ` } });
+    prefill(opened.key);
     openAdd();
   };
   return <button type="button" className="btn secondary" onClick={about}>Talk</button>;

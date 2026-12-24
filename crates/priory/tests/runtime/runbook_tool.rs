@@ -7,11 +7,16 @@ use serde_json::Value;
 /// Runner `a` with one task, `cli:review`, that ana requested, in a turn that stays live. Returns
 /// the setup and the run's harness session.
 fn asked_by_ana(name: &str) -> (Setup, String) {
+    asked_by(name, json!("ana"))
+}
+
+/// Runner `a` with one task, `cli:review`, whose source names `person`.
+fn asked_by(name: &str, person: Value) -> (Setup, String) {
     let mut setup = runner(name, "a", None);
     setup.calls(&[Value::Null]);
     let source = Message::new(
         "priory.task.requested.cli",
-        json!({ "text": "Review the invoice API", "person": "ana", "time": "2026-11-21T09:00:00Z", "repo": "owner/repo" }),
+        json!({ "text": "Review the invoice API", "person": person, "time": "2026-11-21T09:00:00Z", "repo": "owner/repo" }),
     )
     .subject("cli:review");
     let task = Message::new(
@@ -79,7 +84,7 @@ fn a_run_opens_a_runbook_from_lines_for_its_task_and_closes_only_one_its_task_op
     assert_eq!(
         reply(&replies[0]),
         (
-            "opened runbook:review-the-invoice-api: every runner applies it as it reads the log. It does not end your turn.".to_owned(),
+            "sent the opening of runbook:review-the-invoice-api: every runner applies it as it reads the log, and another opening of the same key may win. It does not end your turn.".to_owned(),
             false
         )
     );
@@ -100,6 +105,7 @@ fn a_run_opens_a_runbook_from_lines_for_its_task_and_closes_only_one_its_task_op
         .unwrap()
         .iter()
         .map(|step| {
+            assert_eq!(step["by"], "cli:review", "the task wrote {step}");
             (
                 step["title"].clone(),
                 step["pull_request"].clone(),
@@ -167,9 +173,15 @@ fn a_run_opens_a_runbook_from_lines_for_its_task_and_closes_only_one_its_task_op
             &closed["runbook"]["closed_by"],
             &closed["runbook"]["reason"]
         ),
-        (&json!("ana"), &json!("All reviewed"))
+        (&json!("cli:review"), &json!("All reviewed"))
     );
     assert!(shown(&setup, "runbook:backfill", |_| true)["runbook"]["closed"].is_null());
+    let read = setup.priory(&["runbook", "show", "runbook:review-the-invoice-api"]);
+    let said = String::from_utf8_lossy(&read.stderr);
+    assert!(
+        said.contains(" by task cli:review: All reviewed."),
+        "{said}"
+    );
 
     // A person closes a runbook an agent opened.
     let by_person = setup.priory(&[
@@ -184,6 +196,64 @@ fn a_run_opens_a_runbook_from_lines_for_its_task_and_closes_only_one_its_task_op
     shown(&setup, "runbook:second-pass", |shown| {
         shown["runbook"]["closed_by"] == "bo"
     });
+
+    // The task reopens what it closed, and only that.
+    let replies = setup.mcp(
+        &session,
+        &[
+            runbook(json!({ "key": "second-pass", "title": "Second pass again" })),
+            runbook(json!({ "key": "runbook:review-the-invoice-api", "title": "Review again" })),
+            runbook(
+                json!({ "key": "review-the-invoice-api", "title": "Review", "issue": "ENG-9" }),
+            ),
+        ],
+    );
+    assert_eq!(
+        reply(&replies[0]),
+        (
+            "runbook:second-pass was closed by bo: a person reopens it".to_owned(),
+            true
+        )
+    );
+    assert!(!reply(&replies[1]).1, "{:?}", reply(&replies[1]));
+    assert_eq!(
+        reply(&replies[2]),
+        (
+            "runbook:review-the-invoice-api exists, and a retitle or a reopen keeps its issue: leave the issue out".to_owned(),
+            true
+        )
+    );
+    let reopened = shown(&setup, "runbook:review-the-invoice-api", |shown| {
+        shown["runbook"]["closed"].is_null()
+    });
+    assert_eq!(
+        (&reopened["runbook"]["title"], &reopened["runbook"]["by"]),
+        (&json!("Review again"), &json!("ana"))
+    );
+    assert!(shown(&setup, "runbook:second-pass", |_| true)["runbook"]["closed"].is_string());
+}
+
+#[test]
+fn a_source_whose_person_is_no_name_leaves_the_task_as_the_opener_and_the_daemon_up() {
+    for (name, person) in [
+        ("runbook-tool-number", json!(7)),
+        ("runbook-tool-blank", json!("  ")),
+        ("runbook-tool-long", json!("p".repeat(101))),
+    ] {
+        let (setup, session) = asked_by(name, person.clone());
+        let replies = setup.mcp(
+            &session,
+            &[runbook(json!({ "title": "Plan", "key": "runbook:plan" }))],
+        );
+        assert!(!reply(&replies[0]).1, "{person}: {:?}", reply(&replies[0]));
+        let opened = shown(&setup, "runbook:plan", |_| true);
+        assert_eq!(opened["runbook"]["by"], "cli:review", "{person}");
+        let replies = setup.mcp(
+            &session,
+            &[runbook(json!({ "key": "plan", "close": true }))],
+        );
+        assert!(!reply(&replies[0]).1, "{person}: {:?}", reply(&replies[0]));
+    }
 }
 
 #[test]
@@ -240,4 +310,51 @@ fn the_tool_refuses_what_post_api_runbooks_refuses() {
         1,
         "nothing refused reached the runbook"
     );
+}
+
+#[test]
+fn a_task_opens_one_runbook_per_key_and_at_most_five() {
+    let (setup, session) = asked_by_ana("runbook-tool-most");
+    let replies = setup.mcp(
+        &session,
+        &[
+            runbook(json!({ "title": "One", "key": "dup" })),
+            runbook(json!({ "title": "Two", "key": "dup", "lines": ["Lost"] })),
+            runbook(json!({ "title": "Second" })),
+            runbook(json!({ "title": "Third" })),
+            runbook(json!({ "title": "Fourth" })),
+            runbook(json!({ "title": "Fifth" })),
+            runbook(json!({ "title": "Sixth" })),
+        ],
+    );
+
+    let said: Vec<(String, bool)> = replies.iter().map(reply).collect();
+    assert!(!said[0].1, "{said:?}");
+    assert_eq!(
+        said[1],
+        (
+            "runbook:dup is being opened by a message on the log that is not read yet: pick another key, or retitle it once it shows".to_owned(),
+            true
+        )
+    );
+    assert!(said[2..6].iter().all(|(_, error)| !error), "{said:?}");
+    assert_eq!(
+        said[6],
+        (
+            "this task holds 5 open runbooks, the most a task may: close one with key and close before you open another".to_owned(),
+            true
+        )
+    );
+    assert_eq!(
+        shown(&setup, "runbook:dup", |_| true)["runbook"]["title"],
+        "One"
+    );
+    let replies = setup.mcp(&session, &[runbook(json!({ "key": "dup", "close": true }))]);
+    assert!(!reply(&replies[0]).1, "{:?}", reply(&replies[0]));
+    shown(&setup, "runbook:dup", |shown| {
+        shown["runbook"]["closed"].is_string()
+    });
+    let replies = setup.mcp(&session, &[runbook(json!({ "title": "Sixth" }))]);
+    assert!(!reply(&replies[0]).1, "{:?}", reply(&replies[0]));
+    shown(&setup, "runbook:sixth", |_| true);
 }

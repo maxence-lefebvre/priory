@@ -232,6 +232,12 @@ fn show(batch: &str, json: bool) -> ExitCode {
         let closed = &shown["runbook"];
         if let Some(at) = closed["closed"].as_str() {
             let by = listing::visible(closed["closed_by"].as_str().unwrap_or("someone"));
+            // A task signs its agent's close with its key, which the opening names.
+            let by = if closed["task"] == closed["closed_by"] {
+                format!("task {by}")
+            } else {
+                by.into_owned()
+            };
             let why = closed["reason"]
                 .as_str()
                 .map(|why| format!(": {}", listing::visible(why)))

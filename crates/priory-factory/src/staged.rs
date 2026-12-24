@@ -136,6 +136,7 @@ const PRIORY_WRITES: &[&str] = &[
     "dismiss",
     "message",
     "hand_over",
+    "runbook",
 ];
 
 /// The `GIT_*` variables that cannot make git run a command or read another config.
@@ -1535,6 +1536,7 @@ mod tests {
             "mcp__priory__dismiss",
             "mcp__priory__message",
             "mcp__priory__hand_over",
+            "mcp__priory__runbook",
         ] {
             assert_eq!(writes(tool, None, None, &no_git), [tool], "{tool}");
         }

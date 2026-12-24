@@ -2719,7 +2719,7 @@ changes the title. Both ignore `steps`, and on a key that does not exist it is `
 | `task` | string or null, optional | The key of the agent's task that opened it, at most 200 bytes |
 | `steps` | array, optional | At most 500 first steps in order, each with the `kind`, `title`, `environment`, `command` and `pull_request` of a [step](#prioryrunbookstep) add |
 | `runbook` | string | The runbook's key |
-| `by` | string | The person who opened it. From the `runbook` tool, the person whose request created the task, or the task's key |
+| `by` | string | The person who opened it. From the `runbook` tool, the person whose request created the task, or the task's key. The first steps are signed with `task` when it is set |
 | `runner` | string or null | The runner that published it; null from a view-only machine or in a factory of one runner. The first `opened` of a key names the runbook's holder (see [watches.md](../intake/watches.md#what-it-watches)) |
 
 ```json
@@ -2735,14 +2735,14 @@ changes the title. Both ignore `steps`, and on a key that does not exist it is `
 
 ### `priory.runbook.closed`
 
-A person closes a runbook that belongs to no batch. A closed runbook leaves `GET /api/runbooks`, and
+A person, or an agent with the [`runbook` tool](tools.md#runbooktitle-key-issue-repo-lines-close-reason), closes a runbook that belongs to no batch. A closed runbook leaves `GET /api/runbooks`, and
 any write to it but an `opened` is `refused`. A `closed` of a runbook that is not open is `refused`.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `reason` | string or null, optional | Why it closed, at most 4,000 bytes |
 | `runbook` | string | The runbook's key |
-| `by` | string | The person who closed it |
+| `by` | string | The person who closed it, or from the `runbook` tool the task's key |
 | `runner` | string or null | The runner that published it; null from a view-only machine or in a factory of one runner |
 
 ```json

@@ -353,7 +353,12 @@ standalone runbook comes first, then editing.
    agent's run. A run closes, retitles or reopens only a runbook whose `task` is its own. Talk sits
    in the header of a runbook that a task opened: `GET /api/runbooks` gives its head `talk`, the
    newest task here with that key, and Talk opens its page at Say while it is active, or Add about
-   the runbook once it ended. The fold needed no change: `opened` already took `task`.
+   the runbook once it ended. The fold signs an opening's first steps with its `task` when it has
+   one. Each other write of the tool is signed with the task's key, and only the opening names the
+   person. A run reopens only a runbook that its task closed, and a task holds at most 5 open
+   runbooks, since the holder polls each repository they name. The daemon checks who may write as
+   it sends the message, and the fold does not check it again, so anyone who can write to the log
+   can still forge a close.
 
 Then the cockpit note's slices 4 (ready steps), 6 (Run…) and 9 (Every runbook) apply to both kinds
 of runbook.

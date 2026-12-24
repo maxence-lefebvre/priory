@@ -10,7 +10,8 @@ Object.assign(globalThis, {
   addEventListener() {},
   location: { origin: "http://localhost" },
 });
-const { Runbooks } = await import("./Runbooks.jsx");
+const { Runbooks, prefill } = await import("./Runbooks.jsx");
+const { adding } = await import("../components/AddSheet.jsx");
 const { cache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { runbooks } = await import("../reads/runbooks.js");
@@ -138,4 +139,17 @@ test("a runbook a person opened has no Talk", (t) => {
   const html = draw(t, [{ runbook: { key: "runbook:backfill", title: "Backfill", issue: null, task: null, by: "bo", opened: "2026-11-21T09:00:00Z", closed: null, talk: null }, done: 0, total: 0, updated: "2026-11-21T09:00:00Z", steps: [], notes: [] }], "/runbooks/backfill");
   assert.match(html, /Opened by bo\.<\/p><\/div><\/div>/);
   assert.doesNotMatch(html, /Talk/);
+});
+
+test("Talk on an ended task names the runbook in an empty Add draft and leaves an unsent one as it is", () => {
+  adding.set({ ...adding.get(), phase: "empty", draft: { text: " ", lane: "web" } });
+  prefill("runbook:review");
+  assert.deepEqual(adding.get().draft, { text: "About runbook:review: ", lane: "web" });
+  const unsent = { text: "Fix the totals", band: "low" };
+  adding.set({ ...adding.get(), phase: "empty", draft: unsent });
+  prefill("runbook:review");
+  assert.equal(adding.get().draft, unsent);
+  adding.set({ ...adding.get(), phase: "unsure", draft: { text: "" } });
+  prefill("runbook:review");
+  assert.deepEqual([adding.get().phase, adding.get().draft], ["unsure", { text: "" }]);
 });
