@@ -1,0 +1,81 @@
+# Temporary: loops the sentry restart test to reproduce its silent stall. Removed before review.
+name: Stall loop
+
+on:
+  push:
+    branches: [priory/key-drum-1909]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-nextest@0.9.152
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo nextest archive --workspace --archive-file tests.tar.zst && ls -l tests.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: loop-tests
+          path: tests.tar.zst
+          retention-days: 1
+          compression-level: 0
+
+  loop:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [shard, shard, shard, shard, alone, alone]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-nextest@0.9.152
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: loop-tests
+      - name: Install tmux and gdb, and let gdb attach to a sibling
+        run: |
+          sudo apt-get update && sudo apt-get install -y tmux gdb
+          sudo sysctl -w kernel.yama.ptrace_scope=0
+      - run: mkdir -p target/tmp
+      - name: Loop
+        env:
+          PRIORY_FACTORY: /nonexistent/factory
+          PRIORY_HOME: /nonexistent/home
+          PRIORY_DB: /nonexistent/priory.db
+          HERDR_BUS_DB: /nonexistent/bus.db
+          FROM: --archive-file tests.tar.zst --workspace-remap . --extract-to . --extract-overwrite --profile ci
+          MODE: ${{ matrix.mode }}
+        run: |
+          test=sentry::a_server_whose_triggers_lost_their_pre_still_publishes_stored_requests_past_a_broken_one
+          if [ "$MODE" = shard ]; then
+            set -- --partition slice:2/12 -E 'binary(readiness) | binary(serve) | binary(factory_folder) | binary(check) | binary(host_env)'
+          else
+            set -- -E "binary(serve) & test(=$test)"
+          fi
+          end=$((SECONDS + 780)); runs=0; failed=0
+          while [ $SECONDS -lt $end ]; do
+            runs=$((runs + 1))
+            if ! cargo-nextest nextest run $FROM "$@" > out.txt 2>&1; then
+              failed=$((failed + 1))
+              echo "::group::failure in run $runs"; cat out.txt; echo "::endgroup::"
+            fi
+            grep -q "a_server_whose_triggers_lost.* FAILED" out.txt && echo "run $runs: the sentry test failed"
+          done
+          echo "mode=$MODE runs=$runs failed=$failed" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$failed" -eq 0 ]
