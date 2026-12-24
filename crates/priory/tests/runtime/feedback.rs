@@ -123,7 +123,7 @@ fn a_comment_kept_during_the_turn_refuses_a_wait_until_the_agent_read_it() {
 }
 
 /// A task at its `approve` step of `IMPLEMENT_THEN_APPROVE`, asking its first revision.
-fn at_approve(name: &str) -> Setup {
+pub(super) fn at_approve(name: &str) -> Setup {
     let mut setup = Setup::with_workflow(name, IMPLEMENT_THEN_APPROVE);
     setup.calls(&[result("passed")]);
     setup.publish(&requested(42));
@@ -196,7 +196,8 @@ fn say_while_a_person_decides_joins_the_steps_ask_and_reaches_the_next_agent_run
     let typed = setup.typed();
     assert!(
         typed[1].starts_with("Implement the issue.")
-            && typed[1].contains("\nA person says: Use the v2 API."),
+            && typed[1].contains("\nA person says: Use the v2 API.")
+            && !typed[1].contains(OUTSIDE),
         "{typed:?}"
     );
 }
@@ -386,9 +387,9 @@ fn a_comment_on_the_tasks_issue_while_it_sleeps_at_its_checks_gate_wakes_the_age
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with(
-            "wait 2 fired: ana commented on github:owner/repo#42: Also the empty case. u\ngithub.issues.comment owner/repo#42 {"
-        ),
+        typed[2].starts_with(&format!(
+            "{OUTSIDE}\nwait 2 fired: ana commented on github:owner/repo#42: Also the empty case. u\ngithub.issues.comment owner/repo#42 {{"
+        )) && typed[2].matches(OUTSIDE).count() == 1,
         "{typed:?}"
     );
 }
@@ -427,7 +428,7 @@ fn a_check_run_on_a_task_keyed_on_its_pull_request_wakes_nothing_and_a_comment_d
     setup.publish(&off_branch(commented()));
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     assert!(
-        setup.typed()[1].starts_with("github.pull_request.comment owner/repo#7 {"),
+        unmarked(&setup.typed()[1]).starts_with("github.pull_request.comment owner/repo#7 {"),
         "{:?}",
         setup.typed()
     );
@@ -452,7 +453,7 @@ fn an_explicit_subscribe_to_the_tasks_own_pull_request_wakes_it_on_a_check_run()
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     assert!(
-        setup.typed()[1].starts_with("github.check_run.completed owner/repo#7 {"),
+        unmarked(&setup.typed()[1]).starts_with("github.check_run.completed owner/repo#7 {"),
         "{:?}",
         setup.typed()
     );
@@ -470,7 +471,7 @@ fn a_comment_on_an_issue_wakes_the_task_keyed_on_it() {
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let typed = setup.typed();
     assert!(
-        typed[1].starts_with("github.issues.comment owner/repo#42 {")
+        unmarked(&typed[1]).starts_with("github.issues.comment owner/repo#42 {")
             && typed[1].contains("Also the empty case."),
         "{typed:?}"
     );

@@ -340,10 +340,14 @@ pub(crate) fn first_prompt(
     if !text.is_empty() {
         let prompt = match entry {
             Some(entry) => {
+                let queued: String =
+                    tx.query_row("SELECT text FROM outbox WHERE id = ?1", [entry], |row| {
+                        row.get(0)
+                    })?;
+                let lead = lead.map_or_else(String::new, |lead| format!("{lead}\n"));
                 tx.execute(
-                    "UPDATE outbox SET text = coalesce(?3 || char(10), '') || text || char(10) || ?2
-                     WHERE id = ?1",
-                    params![entry, text, lead],
+                    "UPDATE outbox SET text = ?2 WHERE id = ?1",
+                    params![entry, once(&format!("{lead}{queued}\n{text}"))],
                 )?;
                 entry
             }
@@ -353,7 +357,7 @@ pub(crate) fn first_prompt(
                 }
                 tx.execute(
                     "INSERT INTO outbox (task, text) VALUES (?1, ?2)",
-                    params![task, text],
+                    params![task, once(&text)],
                 )?;
                 tx.last_insert_rowid()
             }
@@ -432,7 +436,7 @@ pub(crate) fn unread(
         let data = row.get::<_, String>(4)?;
         let line = match row.get::<_, bool>(5)? {
             true => requested(tx, task, &kind, subject.as_deref(), &data)?,
-            false => line(&kind, subject.as_deref(), &data),
+            false => event(&kind, subject.as_deref(), &data),
         };
         events.push((row.get(0)?, row.get(1)?, line));
     }
@@ -500,10 +504,7 @@ fn requested(
             line(kind, subject, &value.to_string())
         }
     };
-    let mut said = match outside(kind, data) {
-        true => format!("{OUTSIDE}\n{event}"),
-        false => event,
-    };
+    let mut said = marked(&event, outside(kind, data));
     if let Some(context) = context {
         let by = by.unwrap_or_default();
         said.push_str(&format!(

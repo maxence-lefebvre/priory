@@ -54,7 +54,7 @@ fn a_run_waiting_on_checks_sleeps_and_only_the_last_check_wakes_it() {
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let typed = setup.typed();
-    let lines: Vec<_> = typed[1].lines().collect();
+    let lines: Vec<_> = unmarked(&typed[1]).lines().collect();
     assert!(
         lines[0].starts_with("github.check_run.completed owner/repo#7 {")
             && lines[0].contains(r#""github_id":2"#),
@@ -128,7 +128,7 @@ fn a_merge_or_a_close_wakes_a_task_waiting_on_the_checks_or_reviews_of_its_pull_
         setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
         let typed = setup.typed();
         assert!(
-            typed[1].starts_with("github.pull_request.closed owner/repo#7 {"),
+            unmarked(&typed[1]).starts_with("github.pull_request.closed owner/repo#7 {"),
             "{name}: {typed:?}"
         );
         assert!(setup.rows("waits").is_empty(), "{name}");
@@ -192,7 +192,10 @@ fn an_event_on_a_key_goes_to_its_task_and_still_fires_another_owners_wait() {
     setup.until("runs", |_| setup.replies().len() == 3);
     let (text, error) = reply(&setup.replies()[2]);
     assert!(!error, "{text}");
-    assert!(text.starts_with("wait 3 already holds"), "{text}");
+    assert!(
+        unmarked(&text).starts_with("wait 3 already holds"),
+        "{text}"
+    );
     // Task 2 still reads the review that fired task 1's wait.
     setup.publish(&check(1, 0));
     let outbox = setup.until("outbox", |rows| {
@@ -220,7 +223,7 @@ fn an_event_that_does_not_match_the_wait_stays_kept_and_reaches_the_next_run() {
     std::thread::sleep(Duration::from_millis(1500));
     let typed = setup.typed();
     assert_eq!(typed.len(), 3, "{typed:?}");
-    let lines: Vec<_> = typed[1].lines().collect();
+    let lines: Vec<_> = unmarked(&typed[1]).lines().collect();
     assert!(
         lines[0].starts_with("github.pull_request.closed owner/repo#7 {"),
         "{typed:?}"
@@ -288,7 +291,7 @@ fn a_task_wait_fires_when_the_other_task_is_done() {
         rows.iter().any(|row| {
             row[1] == "1"
                 && row[3] == "confirmed"
-                && row[4].starts_with("wait 1 fired: task 2 is done\\nEnd this step")
+                && unmarked(&row[4]).starts_with("wait 1 fired: task 2 is done\\nEnd this step")
         })
     });
     assert_eq!(setup.rows("tasks")[0][4], "running");
@@ -311,9 +314,12 @@ fn an_event_that_already_satisfies_the_wait_when_it_is_stored_wakes_the_task_at_
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let (text, error) = reply(&setup.replies()[0]);
     assert!(!error, "{text}");
-    assert!(text.starts_with("wait 1 already holds"), "{text}");
     assert!(
-        setup.typed()[1].starts_with("github.pull_request.closed owner/repo#7 {"),
+        unmarked(&text).starts_with("wait 1 already holds"),
+        "{text}"
+    );
+    assert!(
+        unmarked(&setup.typed()[1]).starts_with("github.pull_request.closed owner/repo#7 {"),
         "{:?}",
         setup.typed()
     );
@@ -470,7 +476,7 @@ fn a_linear_comment_wait_fires_on_a_comment_on_its_issue_and_not_another() {
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let typed = setup.typed();
     assert!(
-        typed[1].starts_with("linear.comment.created ENG-7 {")
+        unmarked(&typed[1]).starts_with("linear.comment.created ENG-7 {")
             && typed[1].contains("Please cover the empty case."),
         "{typed:?}"
     );
@@ -498,7 +504,7 @@ fn a_linear_state_wait_fires_when_its_issue_moves_to_its_state_and_not_otherwise
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let typed = setup.typed();
-    let lines: Vec<_> = typed[1].lines().collect();
+    let lines: Vec<_> = unmarked(&typed[1]).lines().collect();
     assert!(
         lines[0].starts_with("linear.issue.state_changed ENG-7 {")
             && lines[0].contains(r#""to":"Done""#),
@@ -551,7 +557,7 @@ fn a_wait_on_a_merge_or_a_linear_state_wakes_on_the_first_and_withdraws_the_othe
 
     let typed = setup.typed();
     assert!(
-        typed[1].starts_with("github.pull_request.closed owner/repo#7 {"),
+        unmarked(&typed[1]).starts_with("github.pull_request.closed owner/repo#7 {"),
         "{typed:?}"
     );
     assert_eq!(setup.rows("waits"), Vec::<Vec<String>>::new());
@@ -587,7 +593,7 @@ fn a_linear_state_wait_on_an_issue_already_in_that_state_wakes_the_task_at_once(
         )
     );
     assert!(
-        setup.typed()[1].starts_with("wait 1 fired: ENG-7 is already Done\n"),
+        unmarked(&setup.typed()[1]).starts_with("wait 1 fired: ENG-7 is already Done\n"),
         "{:?}",
         setup.typed()
     );
@@ -682,7 +688,7 @@ fn a_time_wait_beside_an_ask_fires_and_the_next_run_sleeps_on_the_ask_until_its_
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let woken = &setup.typed()[1];
-    assert!(woken.starts_with("wait 1 fired: "), "{woken}");
+    assert!(unmarked(woken).starts_with("wait 1 fired: "), "{woken}");
     assert!(
         woken.contains(
             "\nask 1 is still open: a person's answer comes as a later prompt; call ask again to replace it\n"
@@ -721,7 +727,8 @@ fn a_pull_request_wait_on_one_already_merged_wakes_the_task_at_once() {
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     assert!(
-        setup.typed()[1].starts_with("wait 2 fired: github:owner/repo#7 is already merged\n"),
+        unmarked(&setup.typed()[1])
+            .starts_with("wait 2 fired: github:owner/repo#7 is already merged\n"),
         "{:?}",
         setup.typed()
     );
@@ -790,7 +797,8 @@ fn a_pull_request_wait_whose_first_read_fails_reads_again_and_wakes_the_task() {
 
     setup.within(120, "outbox", |rows| with(rows, 3, "confirmed") >= 2);
     assert!(
-        setup.typed()[1].starts_with("wait 1 fired: github:owner/repo#7 is already merged\n"),
+        unmarked(&setup.typed()[1])
+            .starts_with("wait 1 fired: github:owner/repo#7 is already merged\n"),
         "{:?}",
         setup.typed()
     );

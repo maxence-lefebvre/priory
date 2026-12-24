@@ -156,9 +156,7 @@ fn a_done_task_with_no_gate_reopens_on_a_red_check_of_its_pull_request() {
     setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
     let typed = setup.typed();
     assert!(
-        typed
-            .last()
-            .unwrap()
+        unmarked(typed.last().unwrap())
             .starts_with("Red CI reopened this done task as generation 2: checks at abc0000"),
         "{typed:?}"
     );
@@ -178,7 +176,8 @@ fn ten_red_checks_at_one_head_wake_the_owner_once_with_each_name_on_one_line() {
     assert_eq!(setup.rows("runs").len(), 2, "one wake");
     let woke = setup.typed().last().unwrap().clone();
     assert!(
-        woke.starts_with("Red CI: checks at abc0000 of github:owner/repo#7 are red. Each check's"),
+        unmarked(&woke)
+            .starts_with("Red CI: checks at abc0000 of github:owner/repo#7 are red. Each check's"),
         "{woke}"
     );
     let jobs = woke
@@ -217,11 +216,11 @@ fn an_owner_hears_its_red_checks_once_whenever_they_come_and_never_green_ones() 
     let queued = prompts(&setup, "1");
     let red: Vec<&String> = queued
         .iter()
-        .filter(|text| text.starts_with("Red CI"))
+        .filter(|text| unmarked(text).starts_with("Red CI"))
         .collect();
     assert_eq!(red.len(), 1, "{queued:?}");
     assert!(
-        red[0].starts_with("Red CI: checks at abc0000"),
+        unmarked(red[0]).starts_with("Red CI: checks at abc0000"),
         "{queued:?}"
     );
     let jobs = red[0]
@@ -233,7 +232,7 @@ fn an_owner_hears_its_red_checks_once_whenever_they_come_and_never_green_ones() 
     assert!(
         queued
             .iter()
-            .all(|text| !text.starts_with("github.check_run.completed")),
+            .all(|text| !unmarked(text).starts_with("github.check_run.completed")),
         "{queued:?}"
     );
     assert_eq!(setup.rows("runs").len(), 2, "one wake");
@@ -297,7 +296,7 @@ fn a_red_check_on_a_handed_over_pull_request_wakes_the_task_that_took_it_up() {
     assert_eq!(setup.rows("runs")[2][1], "2");
     setup.until("outbox", |rows| {
         rows.iter()
-            .any(|row| row[1] == "2" && row[4].starts_with("Red CI: checks at abc0000"))
+            .any(|row| row[1] == "2" && unmarked(&row[4]).starts_with("Red CI: checks at abc0000"))
     });
 }
 
@@ -315,7 +314,7 @@ fn a_task_that_never_ran_starts_with_its_own_prompt_and_is_not_told_twice() {
     assert!(
         prompts(&setup, "1")
             .iter()
-            .all(|text| !text.starts_with("Red CI")),
+            .all(|text| !unmarked(text).starts_with("Red CI")),
         "{:?}",
         prompts(&setup, "1")
     );
@@ -387,7 +386,8 @@ fn a_done_task_that_subscribed_to_its_pull_request_reopens_on_red_ci() {
 
     setup.until("runs", |rows| rows.len() == 2);
     setup.until("outbox", |rows| {
-        rows.iter().any(|row| row[4].starts_with("Red CI reopened"))
+        rows.iter()
+            .any(|row| unmarked(&row[4]).starts_with("Red CI reopened"))
     });
 }
 
@@ -413,7 +413,7 @@ fn an_owner_asleep_on_a_review_wait_hears_its_red_ci() {
     setup.until("runs", |rows| rows.len() == 2);
     setup.until("outbox", |rows| {
         rows.iter()
-            .any(|row| row[4].starts_with("Red CI: checks at abc0000"))
+            .any(|row| unmarked(&row[4]).starts_with("Red CI: checks at abc0000"))
     });
 }
 
@@ -432,7 +432,7 @@ fn a_red_check_during_a_turn_that_ends_on_a_review_wait_reaches_the_owner_once()
     std::thread::sleep(Duration::from_millis(1500));
     let red = prompts(&setup, "1")
         .into_iter()
-        .filter(|text| text.starts_with("Red CI"))
+        .filter(|text| unmarked(text).starts_with("Red CI"))
         .count();
     assert_eq!(red, 1);
     assert_eq!(setup.rows("runs").len(), 2);
@@ -474,7 +474,7 @@ fn a_red_check_on_a_handed_over_pull_request_reopens_the_done_task_that_took_it_
     assert_eq!(setup.rows("runs")[2][1], "2");
     setup.until("outbox", |rows| {
         rows.iter()
-            .any(|row| row[1] == "2" && row[4].starts_with("Red CI reopened"))
+            .any(|row| row[1] == "2" && unmarked(&row[4]).starts_with("Red CI reopened"))
     });
 }
 
@@ -490,7 +490,7 @@ fn red_on(number: u64, branch: &str, id: u64, commit: &str) -> Message {
 fn reds(setup: &Setup) -> Vec<String> {
     prompts(setup, "1")
         .into_iter()
-        .filter(|text| text.starts_with("Red CI"))
+        .filter(|text| unmarked(text).starts_with("Red CI"))
         .collect()
 }
 
@@ -510,7 +510,7 @@ fn a_red_check_on_a_second_pull_request_wakes_a_task_gated_on_the_first() {
     let told = reds(&setup);
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(
-        told[0].starts_with("Red CI: checks at def0000 of github:owner/repo#9 "),
+        unmarked(&told[0]).starts_with("Red CI: checks at def0000 of github:owner/repo#9 "),
         "{told:?}"
     );
 
@@ -532,7 +532,10 @@ fn a_checks_wait_pinned_to_an_older_head_does_not_hide_a_red_head() {
     setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
     let told = reds(&setup);
     assert_eq!(told.len(), 1, "{told:?}");
-    assert!(told[0].starts_with("Red CI: checks at def0000"), "{told:?}");
+    assert!(
+        unmarked(&told[0]).starts_with("Red CI: checks at def0000"),
+        "{told:?}"
+    );
 
     publish_routed(&setup, &[red(2, "test", DEF, 1)]);
     assert_eq!(reds(&setup).len(), 1);
@@ -560,7 +563,8 @@ fn a_red_check_at_a_commit_the_task_pushed_to_a_persons_pull_request_reopens_it(
     let told = reds(&setup);
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(
-        told[0].starts_with("Red CI reopened this done task as generation 2: checks at abc0000"),
+        unmarked(&told[0])
+            .starts_with("Red CI reopened this done task as generation 2: checks at abc0000"),
         "{told:?}"
     );
 

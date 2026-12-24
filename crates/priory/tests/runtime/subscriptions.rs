@@ -12,7 +12,7 @@ fn a_comment_on_a_subscribed_pull_request_wakes_the_asleep_task() {
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let typed = setup.typed();
     assert!(
-        typed[1].starts_with("github.pull_request.comment owner/repo#7 {"),
+        unmarked(&typed[1]).starts_with("github.pull_request.comment owner/repo#7 {"),
         "{typed:?}"
     );
 }
@@ -31,7 +31,7 @@ fn a_comment_on_a_subscribed_pull_request_is_queued_while_the_task_runs() {
     let outbox = setup.until("outbox", |rows| rows.len() == 2);
     assert_eq!(outbox[1][3], "queued");
     assert!(
-        outbox[1][4].starts_with("github.pull_request.comment owner/repo#7 {"),
+        unmarked(&outbox[1][4]).starts_with("github.pull_request.comment owner/repo#7 {"),
         "{outbox:?}"
     );
     setup.release("hold-stop");
@@ -187,7 +187,7 @@ fn a_closed_pull_request_wakes_its_subscriber_and_ends_its_subscriptions() {
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     assert!(
-        setup.typed()[1].starts_with("github.pull_request.closed owner/repo#7 {"),
+        unmarked(&setup.typed()[1]).starts_with("github.pull_request.closed owner/repo#7 {"),
         "{:?}",
         setup.typed()
     );

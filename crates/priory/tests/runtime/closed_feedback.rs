@@ -120,11 +120,11 @@ fn a_comment_on_a_merged_pull_request_queues_a_prompt_for_its_running_owner() {
 
     let outbox = setup.until("outbox", |rows| {
         rows.iter()
-            .any(|row| row[4].starts_with("github.pull_request.comment"))
+            .any(|row| unmarked(&row[4]).starts_with("github.pull_request.comment"))
     });
     let queued = outbox
         .iter()
-        .find(|row| row[4].starts_with("github.pull_request.comment"))
+        .find(|row| unmarked(&row[4]).starts_with("github.pull_request.comment"))
         .unwrap();
     assert_eq!(queued[3], "queued");
     assert!(queued[4].contains(&note("merged")), "{queued:?}");
@@ -196,11 +196,11 @@ fn a_comment_on_a_merged_pull_request_reopens_only_the_newest_of_its_done_owners
 
     let outbox = setup.until("outbox", |rows| {
         rows.iter()
-            .any(|row| row[4].starts_with("Feedback reopened"))
+            .any(|row| unmarked(&row[4]).starts_with("Feedback reopened"))
     });
     let reopened: Vec<_> = outbox
         .iter()
-        .filter(|row| row[4].starts_with("Feedback reopened"))
+        .filter(|row| unmarked(&row[4]).starts_with("Feedback reopened"))
         .map(|row| row[1].as_str())
         .collect();
     assert_eq!(reopened, ["2"], "{outbox:?}");
@@ -253,7 +253,7 @@ fn feedback_read_closed_before_its_close_arrives_reopens_once_and_its_copy_and_t
     let reopened = setup
         .typed()
         .iter()
-        .filter(|text| text.starts_with("Feedback reopened"))
+        .filter(|text| unmarked(text).starts_with("Feedback reopened"))
         .count();
     assert_eq!(reopened, 1, "{:?}", setup.typed());
 }
@@ -333,7 +333,7 @@ fn on_a_merged_pull_request_only_a_persons_comment_written_after_done_reopens_it
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     assert!(
-        setup.typed()[1].starts_with("Feedback reopened this done task as generation 2"),
+        unmarked(&setup.typed()[1]).starts_with("Feedback reopened this done task as generation 2"),
         "{:?}",
         setup.typed()
     );
@@ -386,7 +386,7 @@ fn a_comment_1_day_after_its_owner_ended_reopens_it() {
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     assert!(
-        setup.typed()[1].starts_with("Feedback reopened this done task as generation 2"),
+        unmarked(&setup.typed()[1]).starts_with("Feedback reopened this done task as generation 2"),
         "{:?}",
         setup.typed()
     );

@@ -47,7 +47,8 @@ fn a_stale_wait_on_a_pull_request_whose_close_was_lost_wakes_the_task() {
 
     setup.within(120, "outbox", |rows| with(rows, 3, "confirmed") >= 2);
     assert!(
-        setup.typed()[1].starts_with("wait 1 fired: github:owner/repo#7 is already merged\n"),
+        unmarked(&setup.typed()[1])
+            .starts_with("wait 1 fired: github:owner/repo#7 is already merged\n"),
         "{:?}",
         setup.typed()
     );
@@ -122,7 +123,8 @@ fn a_gate_whose_close_was_lost_wakes_the_agent() {
     setup.within(120, "outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with("wait 2 fired: github:owner/repo#7 closed without a merge\n"),
+        unmarked(&typed[2])
+            .starts_with("wait 2 fired: github:owner/repo#7 closed without a merge\n"),
         "{typed:?}"
     );
 }

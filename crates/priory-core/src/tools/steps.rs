@@ -78,7 +78,7 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
     tx.execute(
         "INSERT INTO outbox (task, text, wakes) VALUES (?1, ?2, (SELECT coalesce(max(wakes), 0)
            FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 0))",
-        params![task, merged],
+        params![task, crate::state::once(&merged)],
     )?;
     let id = tx.last_insert_rowid();
     hear(tx, id, said.as_deref())?;

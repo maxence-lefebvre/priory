@@ -58,7 +58,8 @@ fn a_conflict_wakes_the_worker_at_once_with_no_ask() {
 
     setup.until("runs", |rows| rows.len() == 3);
     setup.until("outbox", |rows| {
-        rows.iter().any(|row| row[4].starts_with("wait 2 fired"))
+        rows.iter()
+            .any(|row| unmarked(&row[4]).starts_with("wait 2 fired"))
     });
     assert_eq!(woke_with(&setup, "wait 2 fired").len(), 1);
     assert!(
@@ -78,7 +79,8 @@ fn a_conflict_after_a_cloud_run_asks_only_for_a_merge() {
     setup.publish(&conflicted());
 
     setup.until("outbox", |rows| {
-        rows.iter().any(|row| row[4].starts_with("wait 2 fired"))
+        rows.iter()
+            .any(|row| unmarked(&row[4]).starts_with("wait 2 fired"))
     });
     let woke = woke_with(&setup, "wait 2 fired");
     assert!(

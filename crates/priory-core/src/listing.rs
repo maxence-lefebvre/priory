@@ -2691,6 +2691,11 @@ pub fn shown(value: &Value) -> String {
     }
 }
 
+/// `text` through [`visible`] line by line, so its line breaks stay.
+pub fn lines(text: &str) -> String {
+    text.split('\n').map(visible).collect::<Vec<_>>().join("\n")
+}
+
 /// `text` with every character a terminal would act on written out: `\n` and `\t`, and `\u{1b}`
 /// for the other C0 and C1 controls, DEL and the bidirectional controls, so stored text cannot
 /// recolor, retitle or reorder what a person reads.

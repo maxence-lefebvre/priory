@@ -230,7 +230,7 @@ fn adopt_skips_a_pull_request_a_done_task_owns_and_its_next_comment_reopens_that
     setup.publish(&commented());
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     assert!(
-        setup.typed()[2].starts_with("Feedback reopened this done task as generation 2"),
+        unmarked(&setup.typed()[2]).starts_with("Feedback reopened this done task as generation 2"),
         "{:?}",
         setup.typed()
     );
