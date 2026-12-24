@@ -54,7 +54,7 @@ Each runner's list holds what its state file has of:
 | subscriptions | every resource a task subscribes to, its own key's among them (see `subscribe` in [tools.md](../reference/tools.md#subscribeon-and-unsubscribeon)) |
 | task branches | `github:<owner/name>@priory/<task>` of an active task, or of one done in the last 10 minutes whose branch no event named yet |
 | pool items | `linear:<issue>` of each item a pool holds, so a label edit can change its zone (see [runs.md](../daemon/runs.md#keep-busy)) |
-| open runbooks | `github:<owner/name>#<number>` of each `pull_request` step of a standalone runbook this runner holds, while it is open and for 7 days after it merged or closed (see [standalone-runbooks.md](../design/standalone-runbooks.md#who-owns-it)) |
+| open runbooks | `github:<owner/name>#<number>` of each `pull_request` step of a standalone runbook this runner holds, while it is open and for 7 days after it merged or closed, marked `runbook` (see [standalone-runbooks.md](../design/standalone-runbooks.md#who-owns-it)). With under two runner files, the one machine holds every runbook |
 
 It skips the waits and holds of a task that is `done`, `failed` or `dropped`, and the subscriptions
 of one that is `failed` or `dropped`, except its own key while it is the newest task on that key.

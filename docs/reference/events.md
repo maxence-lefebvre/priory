@@ -1662,6 +1662,7 @@ newest list for 7 days after its `time` ([watches.md](../intake/watches.md)). Su
 | `watches[].resource` | string | `github:<owner/name>#<number>`, `github:<owner/name>@<branch>`, `linear:<issue>` or `slack:<channel>:<thread ts>` |
 | `watches[].since` | string | The time the intake reads it from, RFC 3339 |
 | `watches[].rank` | integer | Which the intake reads first when a source limits its reads: 0 for an open wait or hold, 1 for an active task, 2 for a task that ended, 3 for a pull request a task owned that closed in the last 7 days, whose reviews and comments the intake still reads |
+| `watches[].runbook` | boolean, optional | True for a `pull_request` step of a runbook the runner holds; absent on any other watch. A failed read of a repository that only such watches name stays out of the GitHub source's health, and the intake reads such a pull request by number once when it is not open ([github-polling.md](../intake/github-polling.md#runbook-pull-requests)) |
 
 ```json
 {

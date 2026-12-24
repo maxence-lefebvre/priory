@@ -276,10 +276,24 @@ fn pulled(db: &Connection, mut step: Value) -> rusqlite::Result<Value> {
     let read = listing::pull_request_at(db, subject)?.unwrap_or(Value::Null);
     let checks = read["checks"].as_array().cloned().unwrap_or_default();
     let review = read["review"].as_str();
+    let (repo, number) = subject.rsplit_once('#').unwrap_or((subject, ""));
+    // The newest poll's error of a repository the inbox has no event of, such as a mistyped one.
+    let error: Option<String> = match read.is_null() {
+        true => db
+            .query_row(
+                "SELECT error FROM intake_repos WHERE repo = ?1 ORDER BY polled DESC LIMIT 1",
+                [repo],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten(),
+        false => None,
+    };
     let status = match read["state"].as_str() {
         Some(ended @ ("merged" | "closed")) => ended.to_owned(),
         _ if !step["done_at"].is_null() => "done".to_owned(),
         Some(_) => pull_status(review, &checks),
+        None if error.is_some() => "repository read failing".to_owned(),
         None => "not seen yet".to_owned(),
     };
     if step["title"] == "" {
@@ -287,8 +301,10 @@ fn pulled(db: &Connection, mut step: Value) -> rusqlite::Result<Value> {
             .as_str()
             .map_or_else(|| json!(subject), |title| json!(title));
     }
-    let (repo, number) = subject.rsplit_once('#').unwrap_or((subject, ""));
     step["status"] = json!(status);
+    if let Some(error) = error {
+        step["error"] = json!(error);
+    }
     step["pull_requests"] = json!([{
         "pull_request": resource,
         "number": number.parse::<u64>().ok(),

@@ -164,6 +164,14 @@ A merge reaches the step through the closed event on the `issues/events` stream.
 on a closed pull request are read for 7 days when a task owned it. A runbook's pull requests join
 that set, so a late check after a merge still shows.
 
+A first poll reads only the newest page of events, so a pull request that closed before its
+repository joined the list would stay "not seen yet". The intake reads each runbook pull request
+that is not open by number, once while it runs: 2 REST requests for a closed one, 1 for a number
+GitHub does not know (see [github-polling.md](../intake/github-polling.md#runbook-pull-requests)).
+A repository that only runbook steps name, such as a mistyped one, fails on those steps as
+"repository read failing", and raises no alarm. A repository a trigger or task names keeps its
+alarm.
+
 ## Editing in the view
 
 ### The endpoints
@@ -319,7 +327,11 @@ standalone runbook comes first, then editing.
    runner and the runner files, so a hand-off needs no message. An open pull request is watched at
    rank 1; one merged or closed under 7 days ago at rank 3, which keeps its reviews, comments and
    merge-commit checks read; a closed runbook watches none. Only a standalone runbook has a holder:
-   a `pull_request` step in a batch's runbook is not watched yet.
+   a `pull_request` step in a batch's runbook is not watched yet. Under two runner files, the
+   machine goes by its hostname, so it holds every runbook. Each watch of a step is marked
+   `runbook`: a repository that only such watches name keeps its fetch error on its steps, out of
+   the source's health, and a pull request that is not open is read by number once. A pull request
+   key may not name `.` or `..` as its owner or repository.
 4. Not built. The write endpoints of [the table above](#the-endpoints), each with its test, and
    `done`'s `undo`.
 5. Not built. The page's editor: New runbook and the empty page's form, Add step, the row's menu,

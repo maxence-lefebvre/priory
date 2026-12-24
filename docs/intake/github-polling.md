@@ -87,6 +87,7 @@ The events' ids are on their own pages.
 | N over 25 | 1 GraphQL request per page: ceil(N/25), or ceil(N/size) at a [smaller size](#page-size) |
 | New pull request events | 1 more GraphQL query per 25 pull requests they name, or per the smaller size |
 | A task's or an open runbook's pull request merged in the last 7 days | 1 more REST request per merge commit whose checks have not all completed ([why](pull-requests.md#check-runs-at-a-merge)), and another when it has a GitHub Actions check ([why](pull-requests.md#superseded-runs)) |
+| A runbook pull request that is not open, once while the intake runs | 2 REST requests when it closed, 1 when GitHub does not know it ([why](#runbook-pull-requests)) |
 | An unread report of a red merge | the requests of [the recovery](pull-requests.md#when-the-base-branch-recovers) |
 | A token that may not read Actions | each GraphQL query above twice ([why](pull-requests.md#superseded-runs)) |
 | A review by `gh`'s login that is `COMMENTED` with an empty body | 1 more REST request for its thread comments, at most 20 per poll, newest first within equal failed tries, and none for a review already on `factory.intake` ([why](pull-requests.md#events)) |
@@ -194,12 +195,23 @@ drops the rest, so after a restart the first poll offers every current review an
 A poll publishes reviews and checks before the issue streams. So a crash after a pull request's
 `closed` event cannot skip the reviews and checks that only that event made the poll read.
 
+## Runbook pull requests
+
+A first poll reads only the newest page of `issues/events`, so a pull request that closed before
+its repository was watched has no close there. The intake reads each runbook pull request that is
+not open by number, once while it runs: its issue, then, when the issue is a closed pull request,
+its first 100 events, whose newest `closed` it publishes as `github.pull_request.closed` with
+`baseline: true`, so it starts no task. That costs 2 REST requests per closed pull request and 1
+per number GitHub does not know, plus the pull request's GraphQL query that any close brings. An
+open pull request costs nothing more, since the open query reads it. A restart of the intake asks
+once again.
+
 ## Failures
 
 | What fails | Then |
 | ---------- | ---- |
 | `gh` with a 5xx, GitHub's GraphQL timeout or an answer cut short | the pull request query asks for a [smaller page](#page-size) first. Otherwise the call is tried again after 1 second, then after 3 seconds. If the third try fails too, it fails like any other `gh` error |
-| `gh` for one repository | that repository publishes nothing; the others still publish |
+| `gh` for one repository | that repository publishes nothing; the others still publish. When only runbook steps name it, such as a mistyped `missing/repo#1`, its error shows on those steps and stays out of the source's health: no banner, no alarm, and `--once` exits 0 |
 | `gh` for a review's thread comments | that review is not published, and the next poll tries again; the rest publishes. A rate limit or a timeout ends the poll's other such calls. The tenth failed try of a review, rate limits aside, publishes it as the person's |
 | `gh`, without `--once` | the error is logged and retried on the next poll. With `PRIORY_DB` set, it shows as a banner on the desk until a poll succeeds, and as an alarm once it has failed for `[intake] alarm_after`: see [desk.md](../daemon/desk.md#intake-banner) |
 | `gh`, with `--once` | the intake polls the other sources, records the failure, then exits non-zero |

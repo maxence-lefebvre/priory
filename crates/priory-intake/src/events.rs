@@ -1665,6 +1665,10 @@ pub struct Watched {
     /// for an active task, 2 for a task that ended, 3 for a pull request a task owned that closed in
     /// the last 7 days, whose reviews and comments the intake still reads.
     pub rank: u8,
+    /// True for a pull request step of a runbook the runner holds. A failed read of a repository
+    /// that only such watches name stays out of the GitHub source's health, and the intake reads
+    /// such a pull request by number once when it is not open. Absent on any other watch.
+    pub runbook: Option<bool>,
 }
 
 /// The diocese's view daemon says the log is up, once a minute. A runner's lease does not run

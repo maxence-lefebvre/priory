@@ -337,4 +337,29 @@ mod tests {
         fold_one(db, &factory, "priory.runbook.closed", None, json!({}));
         assert!(merges(db).is_empty());
     }
+
+    #[test]
+    fn a_step_in_a_repository_the_intake_cannot_read_says_so_with_the_error() {
+        let (factory, _dir) = factory(&["a", "b"]);
+        let db = &mut crate::state::memory();
+        opened(db, &factory);
+        let step = |db: &Connection, at: usize| {
+            crate::runbook::show(db, "runbook:review").unwrap()["steps"][at].clone()
+        };
+        assert_eq!(step(db, 0)["status"], "not seen yet");
+
+        db.execute(
+            "INSERT INTO intake_repos (host, repo, polled, error, failing_since)
+             VALUES ('h', 'o/n', '2026-12-01T10:00:00Z', 'gh: Not Found (HTTP 404)',
+               '2026-12-01T10:00:00Z')",
+            [],
+        )
+        .unwrap();
+
+        assert_eq!(step(db, 0)["status"], "repository read failing");
+        assert_eq!(step(db, 0)["error"], "gh: Not Found (HTTP 404)");
+        closed(db, 2, "-1 days");
+        assert_eq!(step(db, 1)["status"], "merged");
+        assert!(step(db, 1).get("error").is_none());
+    }
 }

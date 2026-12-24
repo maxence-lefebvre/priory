@@ -399,13 +399,14 @@ fn watched(names: &BTreeSet<String>) -> Result<Option<intake::Local>, String> {
     }
     let db = state::open()?;
     let runner = runners::me(&db).map_err(|error| format!("this runner: {error}"))?;
-    let mut watched = state::watched(&db).map_err(|error| format!("open waits: {error}"))?;
+    let watched = state::watched(&db).map_err(|error| format!("open waits: {error}"))?;
     let me = runner.as_deref().unwrap_or_default();
-    let held = priory_core::runbook::held::watches(&db, me, names);
-    watched.extend(held.map_err(|error| format!("runbook pull requests: {error}"))?);
-    let watches = watched
-        .into_iter()
-        .map(|(resource, since, rank)| {
+    let held = priory_core::runbook::held::watches(&db, me, names)
+        .map_err(|error| format!("runbook pull requests: {error}"))?;
+    let marked = watched.into_iter().map(|watch| (watch, false));
+    let watches = marked
+        .chain(held.into_iter().map(|watch| (watch, true)))
+        .map(|((resource, since, rank), runbook)| {
             let since = since
                 .parse()
                 .map_err(|error| format!("wait on {resource} since `{since}`: {error}"))?;
@@ -413,6 +414,7 @@ fn watched(names: &BTreeSet<String>) -> Result<Option<intake::Local>, String> {
                 resource,
                 since,
                 rank,
+                runbook,
             })
         })
         .collect::<Result<_, String>>()?;
