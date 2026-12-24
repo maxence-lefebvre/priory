@@ -1206,7 +1206,8 @@ fn a_daemon_counts_the_tasks_waiting_for_room_by_what_the_head_lacks() {
     let mut setup = Setup::new("metrics-room-causes");
     with_review(&setup, "6GB");
     setup.metrics(&collector, ROOM);
-    setup.memory(11);
+    // 10 GB free keeps 6.4: room for neither the 6 GB implementer nor the 4 GB reviewer.
+    setup.memory(10);
     setup.publish(&requested_in(42, Some("now")));
     setup.publish(&review_requested(43));
 

@@ -31,14 +31,20 @@ person, or when its tree cannot be read. So two runs admitted in turn cannot tak
 room, and no run starts into memory a build holds or is about to take.
 
 A task that does not fit stays `queued` or `ready`, and `priory tasks` shows its reason, such as
-`waits for room: load 7.50 on 8 CPUs, keeps it under 7.20`. The first task waiting for room holds
-back every task behind it in the queue, even a smaller one that fits, with the reason `waits behind
-task <id>, which waits for room`. A higher band only starts earlier and never skips the room check,
-so a large task never starves behind smaller ones that keep taking its room. The cost is idle room
-while it waits. Some tasks hold back no one: a task that can never fit, since its agent declares
-more memory than the runner's share or more disk than the disk holds above its floor; a task waiting
-for a [shared session](sessions.md#shared-sessions); the sweeper; and a cloud run, which takes no
-room here.
+`waits for room: load 7.50 on 8 CPUs, keeps it under 7.20`. The first task waiting for room is the
+head of the queue. Each task behind it gets its own room check, so a load or a room that cannot be
+measured shows the same reason on every task, since it holds them all. A task behind that fits
+starts first only while the head waits for its own larger memory or disk, and only twice in one
+wait. The third task that fits waits with the reason `waits behind task <id>, which waits for
+room`, so a large task never starves behind smaller ones that keep taking its room. The cost is
+idle room while it waits. The count survives a restart and starts again once the head starts or
+another task becomes the head. A head gives no such start when a person placed it with `priory
+move`, or when its [urgent wake](#urgent-wakes) stops runs to make its room. A task stopped for a
+head never starts ahead of it. A higher band only starts earlier and never skips the room check.
+Some tasks hold back no one: a task that can never fit, since its agent declares more memory than
+the runner's share or more disk than the disk holds above its floor; a task waiting for a [shared
+session](sessions.md#shared-sessions), a usage cap, a lane or a runner's filter; the sweeper; and a
+cloud run, which takes no room here.
 
 While the head of the queue waits for room it would lack even with no live run, the queue is
 stalled. A head that waits only for live runs' promises to end is ordinary backpressure, which

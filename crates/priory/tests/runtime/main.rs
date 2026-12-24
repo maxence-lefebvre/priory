@@ -107,6 +107,7 @@ mod outside_events;
 mod outside_peer;
 mod outside_tools;
 mod overlap;
+mod passes;
 mod paused_holds;
 mod person_claims;
 mod persons_calls;
