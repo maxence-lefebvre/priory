@@ -101,6 +101,10 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
     for font in files.iter().filter_map(|path| path.strip_prefix("/fonts/")) {
         assert!(licenses.contains(font), "/licenses.txt names {font}");
     }
+    assert!(
+        licenses.contains("lucide (ISC AND MIT)"),
+        "the icons' license"
+    );
     assert_eq!(fetch(&address, "/asks.js").0, 404);
 
     let (status, head, index) = fetch(&address, "/asks/42");

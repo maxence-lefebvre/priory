@@ -297,8 +297,9 @@ and the rubric red `--count`.
 - **Flat or two-tone:** below 24 px, and in Ink, the mark is flat in the row's text color. From
   24 px, the book takes `--text` and the ribbon `--action`. The favicon alone drops the P, whose
   counter closes at 16 px.
-- **Interface icons** come from [Lucide](https://lucide.dev) (ISC license), inlined as SVG. The
-  mark never stands for a panel, a state or an action.
+- **Interface icons** come from [Lucide](https://lucide.dev) (ISC license), inlined as SVG in
+  `crates/priory-core/web/icons.js`, with Lucide's license text in `LICENSE-lucide.txt` beside it.
+  The mark never stands for a panel, a state or an action.
 
 ## Components
 

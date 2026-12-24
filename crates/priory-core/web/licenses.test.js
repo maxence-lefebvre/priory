@@ -37,7 +37,7 @@ test("lists each bundled package once, sorted, with its license and notice texts
     assert.equal(
       text,
       [
-        "The packages bundled in this folder, then the fonts shipped with them, each with its license text. build.mjs writes this file.",
+        "The packages bundled in this folder, the work copied into its bundles, then the fonts shipped with them, each with its license text. build.mjs writes this file.",
         "",
         rule, "@a/core 2.0.0 (MIT)", rule, "", "MIT a\n\nported from b", "",
         rule, "zed 1.0.0 (ISC)", rule, "", "ISC zed", "",
@@ -56,6 +56,42 @@ test("fails naming each bundled package that has no license file", () => {
   try {
     const inputs = { "node_modules/bare/index.js": {}, "node_modules/kept/index.js": {} };
     assert.throws(() => licensesOf([{ inputs }], root), { message: "no license file found for bare@0.1.0." });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("adds each copied work that the bundles hold, after the packages, with its license text", () => {
+  const root = folder({
+    "node_modules/kept": { "package.json": manifest("kept", "1.0.0", "MIT"), "LICENSE": "MIT kept" },
+    web: { "icons.js": "", "Md.jsx": "", "LICENSE-icons.txt": "ISC icons\r\n", "other.js": "" },
+  });
+  const copied = [
+    { name: "unused", license: "MIT", text: "web/LICENSE-unused.txt", files: ["web/other.js"] },
+    { name: "icons", license: "ISC", text: "web/LICENSE-icons.txt", files: ["web/icons.js", "web/Md.jsx", "web/gone.js"] },
+  ];
+  try {
+    const inputs = { "node_modules/kept/index.js": {}, "web/icons.js": {}, "./web/Md.jsx": {} };
+    const rule = "=".repeat(80);
+    assert.equal(
+      licensesOf([{ inputs }], root, copied, root),
+      [
+        "The packages bundled in this folder, the work copied into its bundles, then the fonts shipped with them, each with its license text. build.mjs writes this file.",
+        "",
+        rule, "kept 1.0.0 (MIT)", rule, "", "MIT kept", "",
+        rule, "icons (ISC): web/icons.js, web/Md.jsx", rule, "", "ISC icons", "",
+      ].join("\n"),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("fails naming each copied work in the bundles that has no license file", () => {
+  const root = folder({ web: { "icons.js": "" } });
+  const copied = [{ name: "icons", license: "ISC", text: "web/LICENSE-icons.txt", files: ["web/icons.js"] }];
+  try {
+    assert.throws(() => licensesOf([{ inputs: { "icons.js": {} } }], join(root, "web"), copied, root), { message: "no license file found for icons (web/LICENSE-icons.txt)." });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

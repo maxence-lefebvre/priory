@@ -1,11 +1,28 @@
-// Writes the license text of every package that esbuild bundled, from the builds' metafiles, and of
-// every font shipped beside the bundles, so each copy keeps the notices its packages and fonts ask for.
+// Writes the license text of every package that esbuild bundled, from the builds' metafiles, of the
+// work copied into the bundled files and of every font shipped beside the bundles, so each copy keeps
+// the notices they ask for.
 import { readFileSync, readdirSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const LICENSE = /^(licen[cs]e|copying)([.-]|$)/i;
 const NOTICE = /^(notice|third_party_notices)([.-]|$)/i;
 const RULE = "=".repeat(80);
+
+/**
+ * Files of this repository that hold work others made: the work's name, its license, the license
+ * file committed beside it and the files that hold it, all relative to the repository root.
+ */
+const REPOSITORY = fileURLToPath(new URL("../../..", import.meta.url));
+
+export const COPIED = [
+  {
+    name: "lucide",
+    license: "ISC AND MIT",
+    text: "crates/priory-core/web/LICENSE-lucide.txt",
+    files: ["crates/priory-core/web/icons.js", "crates/priory-core/web/components/Md.jsx"],
+  },
+];
 
 /** The folder of the package that holds `file`: the one named after the last node_modules. */
 function packageRoot(file) {
@@ -20,16 +37,19 @@ const licenseOf = ({ license, licenses }) =>
   typeof license === "string" ? license : license?.type ?? licenses?.map((entry) => entry.type ?? entry).join(" OR ") ?? "no license field";
 
 /**
- * One text with each bundled package's name, version, license and license files, sorted by name.
- * `metafiles` are esbuild metafiles whose input paths are relative to `workingDir`. Throws naming
- * each package with no license file.
+ * One text with each bundled package's name, version, license and license files, sorted by name,
+ * then each entry of `copied` whose files the bundles hold, with its license text. `metafiles` are
+ * esbuild metafiles whose input paths are relative to `workingDir`; the paths in `copied` are
+ * relative to `repository`. Throws naming each package and each copied work with no license file.
  */
-export function licensesOf(metafiles, workingDir) {
+export function licensesOf(metafiles, workingDir, copied = COPIED, repository = REPOSITORY) {
   const roots = new Set();
+  const inputs = new Set();
   for (const metafile of metafiles) {
     for (const input of Object.keys(metafile.inputs)) {
       const root = packageRoot(resolve(workingDir, input));
       if (root) roots.add(root);
+      inputs.add(relative(repository, resolve(workingDir, input)).split(sep).join("/"));
     }
   }
   const packages = new Map();
@@ -42,11 +62,29 @@ export function licensesOf(metafiles, workingDir) {
     const texts = [...licenses, ...files.filter((file) => NOTICE.test(file))].map((file) => readFileSync(join(root, file), "utf8").trim());
     packages.set(`${manifest.name}@${manifest.version}`, { manifest, texts });
   }
+  const works = [];
+  for (const work of [...copied].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+    const held = work.files.filter((file) => inputs.has(file));
+    if (held.length === 0) continue;
+    let text;
+    try {
+      text = readFileSync(join(repository, work.text), "utf8").replaceAll("\r\n", "\n").trim();
+    } catch {
+      missing.push(`${work.name} (${work.text})`);
+      continue;
+    }
+    works.push([RULE, `${work.name} (${work.license}): ${held.join(", ")}`, RULE, "", text, ""].join("\n"));
+  }
   if (missing.length > 0) throw new Error(`no license file found for ${missing.sort().join(", ")}.`);
   const sections = [...packages.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([, { manifest, texts }]) => [RULE, `${manifest.name} ${manifest.version} (${licenseOf(manifest)})`, RULE, "", texts.join("\n\n"), ""].join("\n"));
-  return ["The packages bundled in this folder, then the fonts shipped with them, each with its license text. build.mjs writes this file.", "", ...sections].join("\n");
+  return [
+    "The packages bundled in this folder, the work copied into its bundles, then the fonts shipped with them, each with its license text. build.mjs writes this file.",
+    "",
+    ...sections,
+    ...works,
+  ].join("\n");
 }
 
 /**
