@@ -201,7 +201,8 @@ A first poll reads only the newest page of `issues/events`, so a pull request th
 its repository was watched has no close there. The intake reads each runbook pull request that is
 not open by number, once while it runs: its issue, then, when the issue is a closed pull request,
 its first 100 events, whose newest `closed` it publishes as `github.pull_request.closed` with
-`baseline: true`, so it starts no task. That costs 2 REST requests per closed pull request and 1
+`baseline: true`, so it starts no task. A close that the newest page holds too, such as one
+made while the intake was down, publishes from the page as news. That costs 2 REST requests per closed pull request and 1
 per number GitHub does not know, plus the pull request's GraphQL query that any close brings. An
 open pull request costs nothing more, since the open query reads it. A restart of the intake asks
 once again.

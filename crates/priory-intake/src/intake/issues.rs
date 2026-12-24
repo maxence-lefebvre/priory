@@ -74,7 +74,10 @@ pub(super) fn fetch_repo(
         .copied()
         .filter(|number| !open.iter().any(|pull| pull.number == *number))
         .collect();
-    let late_closes = closes(repo, &shut)?;
+    // A close the page holds publishes as news, so a trigger on it still starts its workflow.
+    let paged: BTreeSet<u64> = events.iter().map(|event| event.id).collect();
+    let mut late_closes = closes(repo, &shut)?;
+    late_closes.retain(|close| !paged.contains(&close.id));
     let late_ids: BTreeSet<u64> = late_closes.iter().map(|event| event.id).collect();
     events.extend(late_closes);
     let numbers: BTreeSet<u64> = events

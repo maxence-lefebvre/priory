@@ -32,7 +32,24 @@ impl Setup {
         let open = json!({ "data": { "repository": { "pullRequests": {
             "nodes": open, "pageInfo": { "hasNextPage": false } } } } });
         let open = file("open-pulls.json", &open.to_string());
+        // Pull request 7 of other/repo closes once the file `paged` exists, on the newest page too.
+        let seven = |state: &str| {
+            json!({ "id": 700, "number": 7, "title": "Bump the parser", "body": null,
+                "html_url": "https://github.com/other/repo/pull/7", "user": { "login": "sam" },
+                "created_at": "2026-12-01T09:00:00Z", "state": state, "pull_request": {} })
+        };
+        let close = json!({ "id": 9007, "event": "closed", "created_at": "2026-12-02T10:00:00Z",
+            "actor": { "login": "sam" } });
+        let mut paged = close.clone();
+        paged["issue"] = seven("closed");
+        let (open7, closed7) = (
+            file("open-7.json", &seven("open").to_string()),
+            file("closed-7.json", &seven("closed").to_string()),
+        );
+        let events7 = file("events-7.json", &json!([close]).to_string());
+        let page7 = file("page-7.json", &json!([paged]).to_string());
         let (calls, down) = (self.dir.join("calls"), self.dir.join("down"));
+        let shut = self.dir.join("paged").display().to_string();
         let script = format!(
             "#!/bin/sh\necho \"$*\" >> '{}'\n\
              missing() {{ echo 'gh: Not Found (HTTP 404)' >&2; exit 1; }}\n\
@@ -44,6 +61,11 @@ impl Setup {
              *\"-F first=\"*) cat '{open}' ;;\n\
              \"api repos/other/repo/issues/5/events?per_page=100\") cat '{events}' ;;\n\
              \"api repos/other/repo/issues/5\") cat '{issue}' ;;\n\
+             \"api repos/other/repo/issues/events?per_page=100&page=1\")\n\
+             if [ -e '{shut}' ]; then cat '{page7}'; else echo '[]'; fi ;;\n\
+             \"api repos/other/repo/issues/7/events?per_page=100\") cat '{events7}' ;;\n\
+             \"api repos/other/repo/issues/7\")\n\
+             if [ -e '{shut}' ]; then cat '{closed7}'; else cat '{open7}'; fi ;;\n\
              \"api repos/\"*\"/issues/\"[0-9]*) missing ;;\n\
              *) echo '[]' ;;\n\
              esac\n",
@@ -240,4 +262,31 @@ fn a_pull_request_that_closed_before_its_repository_was_watched_is_read_once_by_
     assert_eq!(closed[0]["pull_request"], 5);
     assert_eq!(closed[0]["github_id"], 9005);
     assert_eq!(closed[0]["baseline"], true);
+}
+
+#[test]
+fn a_close_the_newest_page_holds_is_news_though_the_runbook_also_reads_it_by_number() {
+    let setup = Setup::new("runbook-close-in-page", &[]);
+    setup.counting();
+    setup.called();
+    setup.runbook("runbook:bump", "other/repo", [7]);
+    // The baseline poll of other/repo stores its cursor; pull request 7 is still open.
+    setup.called();
+
+    // A restart forgets what it read by number, and the close is on the newest page too.
+    write(&setup.dir.join("paged"), "");
+    let calls = setup.called();
+
+    assert!(calls.contains(&"api repos/other/repo/issues/7/events?per_page=100".to_owned()));
+    let closes: Vec<_> = setup
+        .published()
+        .into_iter()
+        .filter(|stored| stored.message.kind == "github.pull_request.closed")
+        .map(|stored| stored.message.data)
+        .collect();
+    assert_eq!(closes.len(), 1, "{closes:?}");
+    assert_eq!(
+        (&closes[0]["github_id"], &closes[0]["baseline"]),
+        (&json!(9007), &json!(false))
+    );
 }
