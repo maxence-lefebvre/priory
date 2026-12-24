@@ -483,6 +483,14 @@ how the daemon judges it.
 | `then` | table or string | no | no delay | The delay after the deploy: `{ days, hours, minutes }`, added together, or `"full_utc_day"`, the next UTC day from 00:00 to 24:00. At most 90 days | `{ hours = 24 }` |
 | `give_up_days` | integer | no | `14` | The days to wait for the deploy before one ask to a person, 1 to 90 | `30` |
 
+`deployed.then`, as a table, takes these keys, added together:
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `days` | integer | no | `0` | Days after the deploy | `1` |
+| `hours` | integer | no | `0` | Hours after the deploy | `24` |
+| `minutes` | integer | no | `0` | Minutes after the deploy | `30` |
+
 ## `intervention` and `lead`
 
 `intervention` sets how much a person steps in on the trigger's tasks. `priory request

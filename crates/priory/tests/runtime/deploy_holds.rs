@@ -31,21 +31,25 @@ fn live(commit: &str, id: i64, at: &str) -> Message {
 
 /// Holds task 1 until `reference` is live in production, then `then`.
 fn deploy_hold(setup: &Setup, reference: &str, then: &str) -> String {
-    person(
-        setup,
+    let output = setup.priory(&[
         "hold",
-        &[
-            "1",
-            "--reason",
-            "check the error rate",
-            "--deployed",
-            reference,
-            "--environment",
-            "production",
-            "--then",
-            then,
-        ],
-    )
+        "1",
+        "--reason",
+        "check the error rate",
+        "--deployed",
+        reference,
+        "--environment",
+        "production",
+        "--then",
+        then,
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}\ndaemon.log: {}",
+        String::from_utf8_lossy(&output.stderr),
+        std::fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default()
+    );
+    String::from_utf8(output.stdout).unwrap()
 }
 
 /// Waits until task 1's state and reason are `state` and `reason`.
