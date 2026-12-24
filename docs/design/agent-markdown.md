@@ -6,7 +6,7 @@ lines. This note plans one renderer for all agent text, with GFM and a few named
 charts and coloured `diff` fences as its plugins, and comments that still anchor to plan lines.
 It builds nothing.
 
-Status: partly built. Slices 1 and 2 are built. Slices 3 to 7 are not built.
+Status: partly built. Slices 1 to 3 are built. Slices 4 to 7 are not built.
 
 ## What exists
 
@@ -32,13 +32,13 @@ Status: partly built. Slices 1 and 2 are built. Slices 3 to 7 are not built.
 | An issue's description (`TaskSections.jsx`) | `markdown.js` subset | full renderer; GitHub and Linear write GFM |
 | A note's body, from `notify` (`Desk.jsx`) | paragraphs as plain text | full renderer |
 | An abbot's message (`Abbot.jsx`) | plain text | full renderer |
-| A person's own message to an abbot (`Abbot.jsx`) | plain text | full renderer, so it reads as the abbot will read it |
-| A report thread's comments (`Reports.jsx`) | plain text | full renderer |
-| A plan comment and its reply (`PlanComments.jsx`) | plain text | full renderer |
-| A memory candidate's text (`Memories.jsx`) | plain text | full renderer; a memory file is markdown |
+| A person's own message to an abbot (`Abbot.jsx`) | plain text | stays as typed, with autolinks: GFM reads `__init__.py` and `a *b* c` as emphasis |
+| A report thread's comments (`Reports.jsx`) | plain text | full renderer for an agent's comment; a person's stays as typed |
+| A plan comment (`PlanComments.jsx`) | plain text | stays as typed, with autolinks: a person writes it |
+| A memory candidate's text and current text (`Memories.jsx`) | plain text | full renderer, strict: a person accepts it |
 | A journal entry whose body is a string (`Journals.jsx`) | `pre` | full renderer, with "Source" to see the stored text |
-| A report row (`Reports.jsx`) | `markdown.js` subset | inline marks only: bold, italics, code, links |
-| A pick's note, an acceptance criterion | plain text with autolinks | inline marks only |
+| A report row (`Reports.jsx`) | `markdown.js` subset | inline marks of a text of one paragraph |
+| A pick's note, an acceptance criterion | plain text with autolinks | inline marks of a text of one paragraph |
 
 These stay plain text, with the factory's autolinks where they have them today:
 
@@ -52,6 +52,24 @@ These stay plain text, with the factory's autolinks where they have them today:
 
 `Markdown` in `components/Md.jsx` is the one component that renders agent markdown, with an
 `inline` mode for rows, so every place above changes by swapping a text child for `Markdown`.
+`inline` draws the marks of a text that is one paragraph and nothing else. Any other text shows
+as written, with its line breaks, so "Keep the API." never hides a second paragraph.
+
+Three rules say how a place draws its text:
+
+- **A person approves or accepts it: strict.** Nothing of its source is hidden: a link shows its
+  full address, a link with a title, an empty label and every image show as their source, a
+  fence wraps, and a character that shows nothing shows as its code point. A plan ask's plan is
+  strict, since the person approves it. A memory candidate's text and current text are strict,
+  since the accepted text reaches every later run.
+- **A person picks an option: not strict.** An ask's text, a report row and a pick's note sit
+  beside options. The answer is the option, a label the person reads as plain text, and the agent
+  text around it is not adopted. "Pick all recommended" sends each row's recommended option, which
+  each row shows by name.
+- **A person typed it: as typed.** It shows with autolinks and line breaks, never as markdown, since
+  GFM would change `Fix __init__.py`, `src/**/*.ts` and `C:\_tmp\*.log`. This covers a person's
+  message to an abbot, a person's comment in a report thread, and every plan comment. A report
+  thread's comment is markdown only when its author is `agent`.
 
 ## The parser
 
@@ -277,9 +295,12 @@ Each slice ships alone, and each makes something a person sees better.
 2. **A rendered plan ask.** Built. `CommentedPart` on blocks, the table row numbers, the
    "Source lines" toggle, and their tests. A part shows its source lines while the worker parses
    it, and when it does not parse.
-3. **Every other place.** Not built. Notes, abbot messages, report threads, plan comments, memory
-   candidates and string journal bodies on `Markdown`; report rows, criteria and pick notes on
-   its `inline` mode. About 250 lines.
+3. **Every other place.** Built. Notes, abbot messages, an agent's report thread comments, memory
+   candidates (strict) and string journal bodies on `Markdown`, a journal's with a Source toggle;
+   report rows, criteria and pick notes on its `inline` mode. A person's own message to an abbot,
+   a person's thread comment and every plan comment stay as typed: `snake_case_name`, `*.rs` and
+   `src/*.rs or tests/*.rs` would keep their characters as markdown, but `__init__.py` would turn
+   bold.
 4. **Named blocks and the outline.** Not built. Callout, details, before and after, the `diff`
    colours, the contrast pairs and the DESIGN.md Markdown rules. About 250 lines.
 5. **Charts.** Not built. The Mermaid packages, `dist/chart.js` with its budget and `asset!` line,

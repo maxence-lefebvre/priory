@@ -20,6 +20,7 @@ import { PageState, readError } from "../components/PageState.jsx";
 import { PageTop, Panel } from "../components/PhonePage.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
+import { Markdown } from "../components/Md.jsx";
 import { Linked, Time } from "../components/Text.jsx";
 import { useAsks, useDesk, useQueue, useStore, useTasks, useViews } from "../hooks/useData.js";
 import { useKeptFocus } from "../hooks/useKeptFocus.js";
@@ -302,7 +303,7 @@ const NoteRow = memo(function NoteRow({ item, revision }) {
   );
 });
 
-// The note open (DESIGN.md, Desk): its whole text in paragraphs, Open task and Read. It closes once its
+// The note open (DESIGN.md, Desk): its whole text as markdown, Open task and Read. It closes once its
 // Read succeeds, or once the note leaves the desk, read anywhere else.
 const NoteSheet = memo(function NoteSheet({ reports, revision, tasks }) {
   const open = useStore(opened);
@@ -332,7 +333,7 @@ const NoteSheet = memo(function NoteSheet({ reports, revision, tasks }) {
     <dialog ref={dialog} className="sheet note-sheet" aria-labelledby="note-title" onClose={closed} onClick={(event) => { if (event.target === dialog.current) dialog.current.close(); }}>{note ? <>
       <div className="shead"><h2 id="note-title">{note.title}</h2><button type="button" className="ghost" aria-label="Close" onClick={() => dialog.current.close()}><Icon name="x" size="s20" /></button></div>
       <p className="l1"><NoteFrom item={item} note={note} /><Time iso={item.since} /></p>
-      <div className="note-body">{note.paragraphs.map((text, at) => <p key={at}><Linked text={text} repo={taskRepo(tasks, item.task)} /></p>)}</div>
+      <div className="note-body"><Markdown text={note.text} repo={taskRepo(tasks, item.task)} /></div>
       <div className="acts">{item.task ? <a className="btn secondary" href={`/tasks/${item.task}`}>Open task</a> : null}<RowActs item={item} revision={revision} prefix="note-" /></div></> : null}</dialog>
   );
 });

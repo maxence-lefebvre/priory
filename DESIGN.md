@@ -457,8 +457,8 @@ The desk is the "Needs me" view. It lists, top to bottom:
    table row, or `Enter` on its focused title, opens the **note sheet**; Read and the task key act
    on their own. The row has the pointer cursor and `.row:active`, as an ask's row. The sheet is a
    modal `dialog` over `--scrim` like [Add](#add)'s: the title in the
-   display role and Close, the key and age in `--type-caption`, then the whole text in
-   `--type-read`, one paragraph per block between blank lines, and Open task (`.btn secondary`)
+   display role and Close, the key and age in `--type-caption`, then the whole text as
+   [Markdown](#markdown) in `--type-read`, and Open task (`.btn secondary`)
    and Read (`--action`) at the bottom right. It slides up on a phone and sits centered, 560 px
    wide, from 600 px. `Esc`, Close and a tap on the scrim close it, and focus returns to the row.
    Read reads "Reading…" while its request runs, and closes the sheet once the request succeeds,
@@ -537,7 +537,7 @@ the page shows everything a person needs before they tap:
 - Per candidate, in a section: a small memories tile, the name in mono, a tag, and the age. The tag
   is `new`, `forget`, or in `--warn-text` `replaces a memory runs get`, `forgets a memory runs
   get` or `may replace a memory runs get`, when this machine cannot tell, such as one with no kit
-  checkout. It never says `new` unless the server confirmed it. Then the description in `--text-2`, the full text on `--raised` with `--radius-md`, never
+  checkout. It never says `new` unless the server confirmed it. Then the description in `--text-2`, the full text as strict [Markdown](#markdown) on `--raised` with `--radius-md`, never
   cut, and for a candidate that replaces a memory, the current text behind a "Current text"
   disclosure, closed by default, which stays as the person left it across redraws. Then "Written by KEY on RUNNER, candidate ID" in `--text-3`.
 - Accept in `.btn primary` and Drop in `.btn secondary`. Accept arms on its first tap, as Cancel
@@ -874,7 +874,15 @@ A **command ask** (R6.8) binds one option to a command. Its answer runs the comm
 
 ### Markdown
 
-Ask text, briefs and plans render as sanitized Markdown, never as HTML (principle 9).
+Agent text renders as sanitized Markdown, never as HTML (principle 9): ask text, briefs and plans,
+notes, an abbot's messages, an agent's report thread comments, memory candidates and string
+journal bodies. Report rows, acceptance criteria and pick notes take its `inline` mode: a text of
+one paragraph shows its bold, italics, code and links on one line, and any other text shows as
+written, in a `.mdl` span that takes the Markdown link and code styles. Text a person approves or
+accepts is `strict`, as a plan is: every plan, and a memory candidate's text and current text, with
+its name and description showing hidden characters as code points. Text a person typed shows as typed, with autolinks and line breaks, since GFM would
+read `__init__.py` or `a *b* c` as emphasis: their message to an abbot, their report thread
+comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.md)).
 
 - `Markdown` in `components/Md.jsx` renders GitHub markdown as React elements: paragraphs,
   headings, quotes, bullet, numbered and check lists, nested lists, tables, rules, bold, italics,
@@ -1449,7 +1457,7 @@ The web view's `/reports`: the report written last. On a phone it sits under Mor
   under the chip bar, or the last section once the list is scrolled to its end. On a phone the
   chip strip scrolls sideways to keep the lit chip in view.
 - **Row**: its tile, its key in mono, its text, then a caption line with its meta, owner and time.
-  The text draws as [Markdown](#markdown), so a link shows its label with its host after it, and
+  The text draws as inline [Markdown](#markdown), so a link shows its label with its host after it, and
   the key takes the factory's autolinks. The meta stops at 2 lines within `--measure`, with its
   full text in its `title`. With 720 px of panel width, a pick's control sits right of the text
   and meta, its Picking line under it; narrower, it follows the meta.
@@ -1470,7 +1478,7 @@ The web view's `/reports`: the report written last. On a phone it sits under Mor
   in Sentry` with a secondary "Undo all 9"; each row in it says "With the batch" under its control.
 - **Threads** sit under their row, indented to the row's text, oldest first. An open thread is a
   `--surface` card: each comment's author in `--text-2` weight 600 and its time in `--text-3`, on
-  one caption line, then its text in `--type-small`; replies follow in the same card. Reply and
+  one caption line, then its text in `--type-small`, as [Markdown](#markdown) for an agent and as typed for a person; replies follow in the same card. Reply and
   Resolve are ghost buttons in the card. A resolved thread folds to one `--text-3` caption line, a
   `check` in `--ok-text`, "Resolved: " and its text, with Reopen. A
   row's threads fold behind a disclosure, `message-text` and "2 comments", which opens them with
@@ -1606,13 +1614,15 @@ like the task page.
   Under them, an Entries and Documents segmented control, each with its count.
 - **Entries**: kind chips, with All kinds first, when the journal has two kinds or more. Each entry
   shows its kind as a mono tag, who wrote it (its task, as a link when this runner has it, or
-  "imported by a person"), its time, and a one-line summary. Under them, the body sits as plain
-  text in a `pre` block on `--raised`, clipped to 64 px when it runs past four lines.
+  "imported by a person"), its time, and a one-line summary. Under them, a string body draws as
+  [Markdown](#markdown) on `--raised`, with a ghost Source toggle that shows the stored text in a
+  `pre` block. An object body stays its JSON in a `pre` block. Either clips to 64 px when it runs
+  past four lines.
   "Show the whole entry" opens it. "Show older entries" reads the next 50.
 - **Documents** (`/journals/NAME/documents`): one row per document, its name, who put it, when
-  and its size. A row opens to its body in a `pre` block, with Copy and "Open its run".
+  and its size. A row opens to its body, drawn as an entry's is, with Copy and "Open its run".
 - **Summary**: the body's `summary` string when it has one, else its first line.
-- **Agent text**: bodies and summaries are text children, never HTML or [Markdown](#markdown).
+- **Agent text**: a summary is a text child, never HTML. A string body is [Markdown](#markdown).
 - **Usage bar**: `--tile-live` on `--raised`. Over 80 % of 8 MB, the bar is `--tile-warn` and its
   size `--warn-text`. Nothing else changes color.
 - **New entries**: an entry that arrives while the page is open fades in from `--action-soft`, as
@@ -1710,8 +1720,8 @@ the task page.
   `--surface` with a `--line` edge, "NAME · time · task N" in `--text-3`, and the text. An open
   ask's bubble has a `--count` edge and its heading, with its options as the Desk's option
   buttons when they fit, else Answer…. A note whose body is an object shows its `text` or
-  `summary` field. Its text is a text child, never HTML or Markdown. The person's messages sit on
-  the right, a bubble on `--raised` with no face and "You · time". A message this page sent shows
+  `summary` field. Its text draws as [Markdown](#markdown). The person's messages sit on
+  the right, a bubble on `--raised` with no face and "You · time", their text as typed with autolinks. A message this page sent shows
   at once, marked "Sending", then "Sent, waiting for the factory to read it" until its `heard`
   entry arrives. A failed one has a `--danger-text` edge, "Not sent: WHY. Your text is kept.",
   and Retry. The newest message stays in view, unless the person scrolled up.

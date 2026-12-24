@@ -154,9 +154,19 @@ test("an open plan ask draws its plan as rendered blocks with their comments, an
   const plan_file = { ask: 3, revision: 2, step: "plan", run: 8, files: [{ path, text: "# Plan\n- a table", truncated: false }], comments: [comment] };
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
   assert.match(html, /<ol class="pblocks" aria-label="Blocks of .priory\/plan.md"><li class=""><button type="button" class="ln" aria-pressed="false" aria-label="Line 1">1<\/button><div class="md"><h3>Plan<\/h3><\/div><\/li>/);
-  assert.match(html, /aria-label="Line 2">2<\/button><div class="md"><ul><li>a table<\/li><\/ul><\/div><div class="remark">.*<span>Why a &lt;b&gt;table&lt;\/b&gt;\?<\/span><\/div><\/li><\/ol>/, "a comment sits under its block, escaped");
+  assert.match(html, /aria-label="Line 2">2<\/button><div class="md"><ul><li>a table<\/li><\/ul><\/div><div class="remark">.*<span class="typed">Why a &lt;b&gt;table&lt;\/b&gt;\?<\/span><\/div><\/li><\/ol>/, "a comment sits under its block, escaped");
   assert.match(html, /<button type="button" class="ghost" aria-pressed="false"><svg[^>]*>.*?<\/svg>Source lines<\/button>/);
   assert.match(html, /<span>1 comment goes with your answer, whichever option you pick.<\/span>/);
+});
+
+test("a plan comment shows as the person typed it, with its keys linked", (t) => {
+  ASKS[0].approves_plan = true;
+  t.after(() => delete ASKS[0].approves_plan);
+  const path = "/w/3/.priory/plan.md";
+  const comment = { id: 1, revision: 2, file: path, first: 2, last: 2, quote: "- a table", body: "Rename __init__.py and src/**/*.ts\nfor ENG-3", at: "2026-11-25T10:00:00Z" };
+  const plan_file = { ask: 3, revision: 2, step: "plan", run: 8, files: [{ path, text: "# Plan\n- a table", truncated: false }], comments: [comment] };
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
+  assert.match(html, /<span class="typed">Rename __init__.py and src\/\*\*\/\*.ts\nfor <a class="autolink" href="https:\/\/linear.app\/acme\/issue\/ENG-3"/);
 });
 
 test("each block, item and table row of a plan has a number named by its lines, and comments sit under the block of their last line", (t) => {
@@ -173,7 +183,7 @@ test("each block, item and table row of a plan has a number named by its lines, 
   assert.deepEqual([...html.matchAll(/class="ln"[^>]*aria-label="([^"]+)">(\d+)</g)].map(([, label, number]) => `${number} ${label}`), ["1 Line 1", "3 Lines 3-4", "5 Line 5", "7 Line 7", "9 Line 9", "11 Line 11"]);
   assert.match(html, /<td class="rn"><button type="button" class="ln" aria-pressed="false" aria-label="Line 9">9<\/button><\/td><td>a.rs<\/td>/);
   const blocks = html.slice(html.indexOf('<ol class="pblocks"')).split(/<li class="">(?=<(?:button|span) )/).slice(1);
-  const held = blocks.map((block) => [...block.matchAll(/<span>(c\d)<\/span>/g)].map(([, body]) => body));
+  const held = blocks.map((block) => [...block.matchAll(/<span class="typed">(c\d)<\/span>/g)].map(([, body]) => body));
   assert.deepEqual(held, [[], ["c1"], ["c3"], ["c2"], []], "an item's line, a carried comment that moved to its quote, a table row's comment under the table");
   assert.match(html, /From revision 1, line 4\. /, "a carried comment names the lines it was written on");
 });
@@ -222,7 +232,7 @@ test("a comment on a plan file the next revision dropped shows under the plan's 
   const comment = { id: 1, revision: 1, file: "/w/3/.priory/plan.md", first: 2, last: 2, quote: "- a table", body: "Why a table?", at: "2026-11-25T10:00:00Z" };
   const plan_file = { ask: 3, revision: 2, step: "plan", run: 8, files: [{ path: null, text: "Done: a summary.", truncated: false }], comments: [comment] };
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
-  assert.match(html, /<div class="resolved"><p class="meta">Resolved, 1: their lines are no longer in the plan.<\/p><div class="remark carried"><span class="meta">From revision 1, line 2 of .priory\/plan.md:<\/span><s>- a table<\/s><span>Why a table\?<\/span><\/div><\/div>/);
+  assert.match(html, /<div class="resolved"><p class="meta">Resolved, 1: their lines are no longer in the plan.<\/p><div class="remark carried"><span class="meta">From revision 1, line 2 of .priory\/plan.md:<\/span><s>- a table<\/s><span class="typed">Why a table\?<\/span><\/div><\/div>/);
 });
 
 test("an ask's task key links its task page, also once answered, and another runner's to the Tasks list searched for it", (t) => {

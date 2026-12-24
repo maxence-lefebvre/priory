@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { noteView, nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, countWords, memoryNote, memoryTag, capsuleWords, countHead, deskBanners, autopilotView, arrivalAsk, plural, taskRepo } from "./desk.js";
 import { autolink } from "./links.js";
 
@@ -285,10 +286,10 @@ test("offline, the autopilot banner says what the last read showed and how old i
   });
 });
 
-test("noteView gives a note's title and its paragraphs, and an older report's line as both", () => {
+test("noteView gives a note's title and its text, and an older report's line as both", () => {
   const note = { kind: "report", id: 4, key: null, what: "linear-sync: x", note: { title: "3 issues moved.", text: "3 issues moved.\n\n  ENG-12 lost its assignee.\n\n\n", source: "linear-sync", key: "cli:b", runner: "runner-b" } };
-  assert.deepEqual(noteView(note), { title: "3 issues moved.", paragraphs: ["3 issues moved.", "ENG-12 lost its assignee."], key: "cli:b", runner: "runner-b", from: "from linear-sync" });
-  assert.deepEqual(noteView({ kind: "report", id: 5, key: "ENG-5", what: "backup: done" }), { title: "backup: done", paragraphs: ["backup: done"], key: "ENG-5", runner: null, from: null });
+  assert.deepEqual(noteView(note), { title: "3 issues moved.", text: note.note.text, key: "cli:b", runner: "runner-b", from: "from linear-sync" });
+  assert.deepEqual(noteView({ kind: "report", id: 5, key: "ENG-5", what: "backup: done" }), { title: "backup: done", text: "backup: done", key: "ENG-5", runner: null, from: null });
 });
 
 test("a chain of planned holds is one Also waiting line in its oldest member's place, and no count holds it", async () => {
@@ -318,4 +319,21 @@ test("a desk with no planned field lists its held items as before", async () => 
 
   assert.deepEqual(model.waiting, [held]);
   assert.equal(model.needs, 1);
+});
+
+// Open task and Read sit in one row of `.acts`, centred: a top margin on Read's `.task-acts` drops it by half.
+test("an open note's Read lines up with Open task", () => {
+  const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
+  const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body]);
+  const last = rules.filter(([selector, body]) => /^\.note-sheet \.task-acts$/.test(selector) && /margin/.test(body)).at(-1);
+  assert.ok(last, "no rule sets the margin of the note's actions");
+  assert.match(last[1], /margin:\s*0;/);
+  assert.ok(rules.findIndex(([selector]) => selector === ".task-acts") < rules.indexOf(last), "it comes after the rule that adds the margin");
+});
+
+// An inline text, in a report row, a pick note or a criterion, sits in `.mdl`, outside any `.md`.
+test("inline markdown's links and code take the markdown styles", () => {
+  const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
+  const selectors = [...css.matchAll(/([^{}]+)\{[^}]*\}/g)].map(([, selector]) => selector.trim());
+  for (const part of ["a", "code"]) assert.ok(selectors.includes(`:is(.md, .mdl) ${part}`), part);
 });

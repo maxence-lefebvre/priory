@@ -7,7 +7,7 @@ import { ago } from "../times.js";
 import { Icon } from "./Icon.jsx";
 import { visible } from "../md.js";
 import { Block, useParsed } from "./Md.jsx";
-import { Time } from "./Text.jsx";
+import { Linked, Time } from "./Text.jsx";
 
 const range = (low, high) => (low === high ? `line ${low}` : `lines ${low}-${high}`);
 const Range = (low, high) => (low === high ? `Line ${low}` : `Lines ${low}-${high}`);
@@ -17,7 +17,7 @@ const Remark = memo(function Remark({ comment, onRemove, busy }) {
   return (
     <div className={comment.carried ? "remark carried" : "remark"}>
       <span className="meta">{`${from}`}<Time iso={comment.at} />{onRemove && !comment.carried ? <button type="button" className="ghost" aria-disabled={busy ? "true" : "false"} onClick={() => !busy && onRemove(comment.id)}>Delete</button> : null}</span>
-      <span>{comment.body}</span>
+      <span className="typed"><Linked text={comment.body} /></span>
     </div>
   );
 });
@@ -34,7 +34,7 @@ export const Resolved = memo(function Resolved({ comments }) {
   const why = comments.some((comment) => comment.why === "repeated") ? "their lines are gone or now repeat" : "their lines are no longer in the plan";
   return (
     <div className="resolved"><p className="meta">{`Resolved, ${comments.length}: ${why}.`}</p>{comments.map((comment) => (
-      <div key={comment.id} className="remark carried"><span className="meta">{`From revision ${comment.revision}, ${range(comment.first, comment.last)}${WHY[comment.why](comment)}:`}</span><s>{comment.quote}</s><span>{comment.body}</span></div>
+      <div key={comment.id} className="remark carried"><span className="meta">{`From revision ${comment.revision}, ${range(comment.first, comment.last)}${WHY[comment.why](comment)}:`}</span><s>{comment.quote}</s><span className="typed"><Linked text={comment.body} /></span></div>
     ))}</div>
   );
 });

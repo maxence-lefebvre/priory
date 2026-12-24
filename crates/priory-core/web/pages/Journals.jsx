@@ -1,8 +1,9 @@
 // Journals (DESIGN.md, Journals panel): what each trigger's runs keep between them, read-only. A
-// journal's bodies and summaries are agent text, so each is a text child, never HTML or Markdown.
+// journal's string bodies render as agent markdown, through Markdown; summaries stay text.
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
+import { Markdown } from "../components/Md.jsx";
 import { Time } from "../components/Text.jsx";
 import { useStore } from "../hooks/useData.js";
 import { useJournalDocument, useJournalDocuments, useJournalEntries, useJournals } from "../hooks/useJournals.js";
@@ -162,6 +163,18 @@ function useArrivals(entries, scope) {
   return { fresh: seen.fresh, unseen: seen.unseen, top, list };
 }
 
+// A string body is agent markdown, with Source for the stored text. An object body stays its JSON.
+const Body = ({ body, text, className }) => {
+  const [source, setSource] = useState(false);
+  if (typeof body !== "string") return <pre className={className}>{text}</pre>;
+  return (
+    <>
+      {source ? <pre className={className}>{body}</pre> : <div className={`${className} jmd`}><Markdown text={body} /></div>}
+      <button type="button" className="ghost" aria-pressed={source ? "true" : "false"} onClick={() => setSource(!source)}>Source</button>
+    </>
+  );
+};
+
 const Entry = memo(function Entry({ entry, fresh }) {
   const [whole, setWhole] = useState(false);
   const text = bodyText(entry.body);
@@ -170,7 +183,7 @@ const Entry = memo(function Entry({ entry, fresh }) {
     <li className={fresh ? "jentry fresh" : "jentry"} data-id={entry.id}>
       <p className="l1"><span className="tag mono">{entry.kind}</span><span className="meta">{entry.task_id ? <a className="mono" href={`/tasks/${entry.task_id}`}>{writer(entry)}</a> : writer(entry)}</span><span className="sp" /><Time iso={entry.written} /></p>
       <p className="jsum">{summary(entry.body)}</p>
-      <pre className={long && !whole ? "jbody clip" : "jbody"}>{text}</pre>
+      <Body body={entry.body} text={text} className={long && !whole ? "jbody clip" : "jbody"} />
       {long ? <button type="button" className="ghost" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? "Show less" : "Show the whole entry"}</button> : null}
     </li>
   );
@@ -213,7 +226,7 @@ const Opened = memo(function Opened({ trigger, document }) {
   return (
     <div className="jopen">
       <Status read={read} what={`the document ${document.name}`} shape="detail" />
-      {read.data ? <pre className="jbody">{text}</pre> : null}
+      {read.data ? <Body body={read.data.body} text={text} className="jbody" /> : null}
       <p className="acts">{read.data ? <button type="button" className="btn secondary" onClick={copy}>{copied ? "Copied" : "Copy"}</button> : null}{document.task_id ? <a className="btn ghost" href={`/tasks/${document.task_id}`}>Open its run</a> : null}</p>
     </div>
   );

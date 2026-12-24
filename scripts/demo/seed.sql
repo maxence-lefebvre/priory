@@ -132,7 +132,7 @@ INSERT INTO inbox (id,type,subject,time,data,links,outcome,task) VALUES
 ('k4','github.pull_request.comment','acme/shop#190',strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 hours'),'{"repo":"acme/shop","pull_request":190,"body":"This broke the CSV export of old invoices.","url":"https://github.com/acme/shop/pull/190#c4","actor":"reviewer-b"}','[]','kept',11);
 -- two memory candidates that wait for a person: one replaces the factory's release-day, one is new
 INSERT INTO memory_candidates (id,name,description,text,key,runner,written,logged) VALUES
-('0193f0a2-mem-0001','release-day','When releases go out. Read it before you plan or merge a change near a release.','Releases go out on Wednesdays since November 2026, not Tuesdays. Merge nothing risky on a Tuesday afternoon.'||char(10)||char(10)||'The release train freezes main at 14:00 UTC, so a pull request merged after that waits a week.','ENG-212','laptop',strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 hours'),1),
+('0193f0a2-mem-0001','release-day','When releases go out. Read it before you plan or merge a change near a release.','Releases go out on **Wednesdays** since November 2026, not Tuesdays. Merge nothing risky on a Tuesday afternoon.'||char(10)||char(10)||'The release train freezes main at 14:00 UTC, so a pull request merged after that waits a week.','ENG-212','laptop',strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 hours'),1),
 ('0193f0a2-mem-0002','search-staging','Which search cluster the integration tests use.','staging-a refuses connections from runners outside the VPN. Run the search integration tests against staging-b, and rerun the two index-version tests once if they fail.','ENG-224',NULL,strftime('%Y-%m-%dT%H:%M:%SZ','now','-25 minutes'),2);
 -- scores: two scorers on the demo's runs, and a week of scores across workflows for the Costs panel
 INSERT INTO trace (id,type,time,event)
@@ -230,7 +230,7 @@ INSERT INTO inbox (id,type,subject,time,data,links,outcome) VALUES
 -- a note an agent sent with notify, in short paragraphs: its row shows the title, and a click opens the rest
 INSERT INTO inbox (id,type,subject,time,data,links,outcome) VALUES
 ('note-1','priory.report','notify',strftime('%Y-%m-%dT%H:%M:%SZ','now','-4 minutes'),json_object('task',4,'title','The order history endpoint pages by order id now',
-  'text','The order history endpoint pages by order id, as you chose. Pull request acme/shop#231 is open.'||char(10)||char(10)||'Two orders that share a second keep their order across pages. A test covers it.'||char(10)||char(10)||'The checks run now. I notify you again only if one fails.',
+  'text','The order history endpoint pages by order id, as you chose. Pull request acme/shop#231 is open.'||char(10)||char(10)||'Two orders that share a second keep their order across pages. A test covers it.'||char(10)||char(10)||'**Next:**'||char(10)||'- The checks run now.'||char(10)||'- I notify you again only if one fails.',
   'line','The order history endpoint pages by order id now: The order history endpoint pages by order id, as you chose.'),'[]','report');
 -- two reports for the Reports page: an older one, and the newest with an open, an agreed and an applied pick and a thread
 INSERT INTO reports (task,revision,report,put) VALUES
@@ -252,8 +252,8 @@ INSERT INTO reports (task,revision,report,put) VALUES
     json_object('id',NULL,'key',NULL,'text','Notes on cursor pagination under a rebuilding index','meta','8 min','state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()))))),
  strftime('%Y-%m-%dT%H:%M:%fZ','now','-20 minutes'));
 INSERT INTO row_comments (task,row,reply_to,author,text,created,resolved) VALUES
-(21,'eng-250',NULL,'lead','Does this hold across a schema change?',strftime('%Y-%m-%dT%H:%M:%SZ','now','-50 minutes'),0),
-(21,'eng-250',1,'agent','Yes: the cache key holds the schema version.',strftime('%Y-%m-%dT%H:%M:%SZ','now','-45 minutes'),0),
+(21,'eng-250',NULL,'person','Does this hold across a schema change in __init__.py?',strftime('%Y-%m-%dT%H:%M:%SZ','now','-50 minutes'),0),
+(21,'eng-250',1,'agent','Yes: the cache key holds the *schema version*, in `cache_key()`.',strftime('%Y-%m-%dT%H:%M:%SZ','now','-45 minutes'),0),
 (21,'eng-224',NULL,'lead','Ping the reviewer.',strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 hours'),1);
 -- autopilot is on until 8 hours from now, and left ENG-231's ask
 INSERT INTO autopilot_windows (id,setting,started,until,level,lanes) VALUES
@@ -272,7 +272,7 @@ INSERT INTO journal_entries (id,trigger,kind,body,task,runner,written,at,seq) VA
 ('j7','weekly-retro','run','{"summary":"Ranked 5 fixes; CI cache first","fixes":5}','ENG-219','desktop',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days'),0,9007),
 ('j8','abbot-lookout','triage','{"outcome":"act","summary":"The morning report left 3 picks open","trigger":"daily-report","wake":5}','ENG-201','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-26 hours'),0,9011),
 ('j9','abbot-lookout','said','"Sent the morning report. Nothing is left open."','ENG-201','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-25 hours'),0,9012),
-('j10','abbot-lookout','said','"The retry pull request is ready. Open it when you have read the 40 lines it adds."','ENG-212','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-50 minutes'),0,9013);
+('j10','abbot-lookout','said','"The retry pull request is ready. Open it when you have read the **40 lines** it adds:\n\n- `retry.rs`: the backoff\n- `retry_test.rs`: three cases"','ENG-212','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-50 minutes'),0,9013);
 INSERT INTO journal_documents (trigger,name,id,body,task,runner,written,seq) VALUES
 ('daily-report','history','jd1','{"last_report":41,"open_picks":["ci-cache","e2e-flake","sso-renewal"],"seen_prs":[198,205,212],"quiet_days":0}','ENG-212','workstation',strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 hours'),9008),
 ('daily-report','seeds','jd2','"# Seeds\n\nThe report reads these sections in order: payments, search, infra."','',NULL,strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 days'),9009),
@@ -332,3 +332,6 @@ INSERT INTO holds (task,reason,kind,target,resume,created) VALUES
 (120,'needs the paged endpoint','task',4,'ready',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours')),
 (121,'needs the paged export','task',120,'ready',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours')),
 (122,'needs the filters','task',121,'ready',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 hours'));
+-- a person's comment on the first line of the plan ask's brief, in markdown
+INSERT INTO ask_comments (ask,revision,file,first,last,quote,body) VALUES
+(91,1,'/home/me/worktrees/acme/shop/eng-270/.priory/brief.md',1,1,'# ENG-270: paginate the search results page','Keep the **page size** at 20, as `search.rs` does today.');

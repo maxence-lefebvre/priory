@@ -37,7 +37,8 @@ test("HTML-looking bodies and summaries render as text, never as elements", (t) 
   assert.doesNotMatch(page, /<img|<script|<b>/);
   assert.match(page, /<p class="jsum">&lt;b&gt;bold&lt;\/b&gt; claim<\/p>/);
   assert.match(page, /<p class="jsum">&lt;script&gt;alert\(2\)&lt;\/script&gt;<\/p>/, "a summary falls back to the first line");
-  assert.match(page, /<pre class="jbody">&lt;script&gt;alert\(2\)&lt;\/script&gt;\nsecond line<\/pre>/);
+  // A string body is markdown, and a raw HTML block shows as its text.
+  assert.match(page, /<div class="jbody jmd"><div class="md"><p>&lt;script&gt;alert\(2\)&lt;\/script&gt;<\/p><p>second line<\/p><\/div><\/div><button type="button" class="ghost" aria-pressed="false">Source<\/button>/);
 });
 
 test("a trigger's page shows its usage near the limit, keep, reads, tabs and kind chips", (t) => {

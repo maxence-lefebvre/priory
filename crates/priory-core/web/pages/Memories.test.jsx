@@ -41,6 +41,26 @@ test("each candidate shows its text escaped, its tag, its writer and its actions
   assert.match(html, /<button type="button" id="memory-accept-c1" class="btn primary act " aria-disabled="false">Accept<\/button><button type="button" id="memory-drop-c1" class="btn secondary act " aria-disabled="false">Drop<\/button>/);
 });
 
+test("a candidate's name and description show a hidden character as its code point", (t) => {
+  const html = draw(t, [{ ...CANDIDATE, name: "release\u200B-day", description: "When releases go out.\u202E" }]);
+  assert.ok(html.includes("release&lt;U+200B&gt;-day</span>"), "the name");
+  assert.ok(html.includes(`<p class="desc">When releases go out.&lt;U+202E&gt;</p>`), "the description");
+});
+
+test("a candidate a person accepts hides nothing: link addresses and titles, images and hidden characters show", (t) => {
+  const text = "Read [the runbook](https://example.com/runbook/v2 \"title\") and [ops](https://example.com/ops/page) first.\n\n![chart](https://example.com/c.png) a\u202Eb";
+  const html = draw(t, [{ ...CANDIDATE, text, current_text: text }]);
+  assert.equal(html.match(/<div class="md strict">/g)?.length, 2, "both texts, with wrapped code");
+  const shown = html.replace(/<[^>]*>/g, "");
+  for (const part of ["[the runbook](https://example.com/runbook/v2 &quot;title&quot;)", "ops https://example.com/ops/page", "![chart](https://example.com/c.png)", "a&lt;U+202E&gt;b"]) assert.equal(shown.split(part).length - 1, 2, part);
+});
+
+test("a candidate's text and its current text render as markdown, and raw HTML as text", (t) => {
+  const html = draw(t, [{ ...CANDIDATE, text: "Ship on **Tuesdays**.\nNot <b>Mondays</b>.", current_text: "- Mondays\n- [docs](javascript:x)" }]);
+  assert.match(html, /<div class="text"><div class="md strict"><p>Ship on <strong>Tuesdays<\/strong>\.<br\/>Not &lt;b&gt;Mondays&lt;\/b&gt;\.<\/p><\/div><\/div>/);
+  assert.match(html, /<div class="text"><div class="md strict"><ul><li>Mondays<\/li><li>\[docs\]\(javascript:x\)<\/li><\/ul><\/div><\/div>/);
+});
+
 test("no candidate says how agents write them, and a phone's page has no box", (t) => {
   const html = draw(t, null, "compact");
   assert.match(html, /^<div class="flat">/);
