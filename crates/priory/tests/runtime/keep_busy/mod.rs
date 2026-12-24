@@ -838,3 +838,62 @@ fn a_zone_change_after_the_pick_changes_no_task() {
     assert_eq!(zone_fields(&setup), picked);
     assert_eq!(picked[0][2], "plan");
 }
+
+/// A keep-busy runner with an empty queue, held by a kept 64% that the snapshot's 0% doubts: the
+/// probe runs with no task waiting, reads the reset, and the pool requests work again.
+#[test]
+fn rev_empty_queue_after_a_reset() {
+    let mut setup = Setup::pooled("rev-pool-reset");
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[caps.usage.seven_day]\nceiling = 40\n",
+    )
+    .unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let resets = now + 3600;
+    let home = setup.dir.join("home");
+    let file = home.join(".cache/over9k/usage/claude.json");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::create_dir_all(home.join("usage")).unwrap();
+    fs::write(
+        &file,
+        format!(r#"{{"at": {now}, "seven_day": {{"used_percentage": 0, "resets_at": {resets}}}}}"#),
+    )
+    .unwrap();
+    fs::write(
+        home.join("usage/default.json"),
+        format!(
+            r#"{{"at": {}, "seven_day": {{"used_percentage": 64, "resets_at": {resets}, "source": "run", "refuted": [{{"used": 42.0, "at": {now}}}], "pending": [{{"used": 12.0, "from": "run"}}], "reset": {{"at": {now}, "from": 70.0, "to": 1.0}}}}}}"#,
+            now - 60
+        ),
+    )
+    .unwrap();
+    fs::write(
+        setup.dir.join("fake/rate-limit-info"),
+        format!(
+            r#"{{"rateLimitType": "seven_day", "resetsAt": {resets}, "status": "allowed", "unifiedWindows": {{"seven_day": {{"utilization": 0}}}}}}"#
+        ),
+    )
+    .unwrap();
+    setup.calls(&[result("passed")]);
+    setup.enter("ENG-5", &["zone:yellow"], json!({}));
+    let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
+    setup.start_with(exe, &[("HOME", home.to_str().unwrap())]);
+    setup.until_items(|items| items.len() == 1);
+
+    setup.until_keys(|keys| keys == ["linear:ENG-5"]);
+    let kept: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(home.join("usage/default.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        [
+            &kept["seven_day"]["used_percentage"],
+            &kept["seven_day"]["source"]
+        ],
+        [&json!(0.0), &json!("probe")],
+        "{kept}"
+    );
+}

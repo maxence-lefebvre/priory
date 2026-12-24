@@ -133,45 +133,57 @@ snapshot file names no account, so it counts for whichever account is logged in.
 ### When readings disagree
 
 Two readings of one window with the same `resets_at` are of the same window. Usage only grows
-until the reset, so the higher of the kept reading and the snapshot file's counts. The kept
-reading counts the time of the newer of the two, since the file's number confirms it.
+until the reset, so the higher of the kept reading and the snapshot file's counts, unless the file
+was read before the kept reading.
 
-Only the probe can lower a window: it asks Claude itself, and no run can write its result. A run
-reading lower than the kept one is refused, and a lower snapshot never counts. Claude Code's status
-line input dates nothing in `rate_limits`, and an idle session redraws its last turn's numbers with
-a new `at`. Nothing tells an old number from a new one, so the probe decides:
+Claude Code's status line input dates nothing in `rate_limits`, and an idle session redraws its
+last turn's numbers with a new `at`. Nothing tells an old number from a new one, so the probe
+decides, and only a run or the probe dates a window:
 
-- A reading from a run or the snapshot 10 points or more below the kept one waits for a probe.
+- Only the probe can lower a window: it asks Claude itself, and no run can write its result. A run
+  reading lower than the kept one is refused, and a lower snapshot never counts.
+- A run's higher reading always lands, since a live run read it at its last turn.
+- The snapshot can raise a window's number but never makes it fresh. With no run reporting, the
+  reading goes stale after `max_age`, and the probe reads it again.
+- A reading 10 points or more from the kept one, above or below, waits for a probe. A higher one
+  counts until the probe answers, so a stale number never starts runs past a ceiling.
 - A probe 10 points or more below the kept reading records a reset, with its time, the kept number
   and its own.
-- After a reset, a reading 10 points or more above the probe's and no higher than before the reset
-  waits for a probe too: it looks like an old session. It counts until the probe answers, so a
-  stale number never starts runs past a ceiling.
-- A probe refutes each waiting number 10 points or more from its own. A refuted number never
-  counts again in that window and never asks again.
+- A probe refutes each waiting number 10 points or more from its own. For an hour, a refuted number
+  from the snapshot neither counts nor asks again, while it stays 10 points or more from the kept
+  one. Once real use comes near it, it counts again.
 
-A reading with a different or missing `resets_at` is of a new window, and the newer reading
-counts. `<account>.json` keeps each window's source, its reset, and the numbers refuted or waiting,
-until the window resets.
+Each window keeps its own time, so a reading that lands for one window never makes the other
+fresh. A reading with a different or missing `resets_at` is of a new window, and the newer reading
+counts. `<account>.json` keeps each window's source, time, reset, and the numbers refuted or
+waiting, until the window resets.
 
 On the day of a reset, from 64% to 0% with a snapshot that shows 0, 60, 42 and 0 in 4 minutes, the
-daemon probes twice: once for the 0, then once for the 60 and the 42, 10 minutes later. A day with
-no reset and no number 10 points from the kept one adds no probe. Each other number adds at most
-one, and the limit of one probe each 10 minutes caps them all.
+daemon probes twice: once for the 0, then once for the 60 and the 42, 10 minutes later. A number
+that an idle session keeps redrawing asks again each hour, up to 24 probes a day.
 
 ### The probe
 
-While a usage cap holds new runs for want of a fresh reading, or while it holds and a reading
-waits for a probe, a task is queued or ready, and the factory has a Claude agent, the daemon runs `claude -p --output-format stream-json --verbose
---model haiku --no-session-persistence --strict-mcp-config --setting-sources project hi` in
-`usage/` of Priory home. It keeps the `unifiedWindows` of each `rate_limit_event` line in the
-stream, whose `utilization` is a fraction of the window, as a reading of the daemon's account.
+The factory needs a Claude agent. The daemon then probes in either case:
+
+- A usage cap holds, and a reading waits for a probe.
+- A usage cap holds for want of a fresh reading, and a task is queued or ready or the factory has a
+  keep-busy pool. The pool requests no work while a cap holds, so it waits for the probe too.
+
+It runs `claude -p --output-format stream-json --verbose --model haiku --no-session-persistence
+--strict-mcp-config --setting-sources project hi` in `usage/` of Priory home. It keeps the
+`unifiedWindows` of each `rate_limit_event` line in the stream, whose `utilization` is a fraction
+of the window, as a reading of the daemon's account.
 
 At most one probe runs at a time, and the daemon probes an account at most once every 10 minutes,
 so a probe that fails never loops. A probe that fails, gives no `rate_limit_event`, or runs past 60
 seconds keeps nothing: the daemon logs why, and new runs keep waiting with the stale reason. A
 probe spends a one-word prompt on the cheapest model of the plan. A daemon that restarts may probe
 again at once.
+
+A cap that holds while no run reports goes stale every `max_age`, 10 minutes by default, so the
+daemon probes about every 10 to 11 minutes: 131 to 144 probes a day. A keep-busy pool adds the same
+while its queue is empty. While runs report, a day adds only the probes for doubted numbers.
 
 ### When new runs wait
 

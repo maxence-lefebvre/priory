@@ -1,6 +1,6 @@
-//! The probe: while a usage cap holds new runs for want of a fresh reading, or while it holds and a
-//! reading waits for a probe, and a task waits to start, a one-word `claude -p` call reads the
-//! plan's rate limits from its stream. See
+//! The probe: while a usage cap holds and a reading waits for a probe, or while it holds for want
+//! of a fresh reading and a task or a keep-busy pool waits to start, a one-word `claude -p` call
+//! reads the plan's rate limits from its stream. See
 //! `docs/daemon/spend.md#the-probe`.
 
 use super::kept::Origin;
@@ -34,9 +34,9 @@ static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 /// When each account was last probed.
 static LAST: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
 
-/// Keeps the reading of a probe that ended, or starts one when a cap holds on a stale reading or
-/// holds while a reading waits for a probe, a task waits, and this machine's account was not
-/// probed in the last 10 minutes.
+/// Keeps the reading of a probe that ended, or starts one when a cap holds while a reading waits
+/// for a probe, or holds on a stale reading while a task or a keep-busy pool waits, and this
+/// machine's account was not probed in the last 10 minutes.
 pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite::Result<()> {
     let mut running = RUNNING
         .lock()
@@ -93,12 +93,14 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
     if !stale && !doubted {
         return Ok(());
     }
-    let waiting: bool = db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM tasks WHERE state IN ('queued', 'ready'))",
-        [],
-        |row| row.get(0),
-    )?;
-    if !waiting {
+    // A keep-busy pool requests no work while a cap holds, so it waits on the probe too.
+    let waiting = factory.keep_busy.is_some()
+        || db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM tasks WHERE state IN ('queued', 'ready'))",
+            [],
+            |row| row.get(0),
+        )?;
+    if !waiting && !doubted {
         return Ok(());
     }
     let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

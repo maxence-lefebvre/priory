@@ -472,3 +472,24 @@ fn usage_cap_never_starts_on_a_stale_low_snapshot_and_probes_it_once() {
     assert_eq!(waits(&setup), held);
     assert!(!budget(&setup).contains("waits for a probe"));
 }
+
+/// A stale snapshot of 60%, read before the probe that reads 0%: the probe's reading counts.
+#[test]
+fn rev_probe_newer_than_an_old_snapshot() {
+    let resets = now() + 3600;
+    let setup = capped_with(
+        "rev-old-snap",
+        "ceiling = 40\n",
+        &window(60.0, 700, resets, ""),
+        &[probe_reads(0.0, resets)],
+    );
+    done(&setup);
+    assert_eq!(probes(&setup), 1);
+    let shown = budget(&setup);
+    assert!(
+        shown.starts_with(
+            "seven_day: 0% used of today's ceiling of 40%; new runs start; read by the probe at "
+        ),
+        "{shown}"
+    );
+}

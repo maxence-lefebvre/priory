@@ -6,6 +6,8 @@ pub mod meters;
 pub mod overrides;
 pub(crate) mod probe;
 pub mod readings;
+#[cfg(test)]
+mod review_tests;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;

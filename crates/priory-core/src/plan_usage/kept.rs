@@ -11,6 +11,9 @@ use std::collections::BTreeMap;
 /// How many points apart two readings of one window are before the daemon asks the probe.
 pub const FAR: f64 = 10.0;
 
+/// How long a probe's refutation of a number lasts, in seconds.
+pub const LIFE: i64 = 3600;
+
 /// How close two percents are to count as the same number.
 const SAME: f64 = 0.5;
 
@@ -61,16 +64,26 @@ pub struct Pending {
     pub from: Origin,
 }
 
+/// A number a probe at `at`, in Unix seconds, read 10 points or more away from.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Refuted {
+    pub used: f64,
+    pub at: i64,
+}
+
 /// What the daemon knows of a kept window beyond its reading, for as long as its `resets_at` holds.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Note {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<Origin>,
+    /// When its source read the window, in Unix seconds: the file's `at` is the newest window's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub taken: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reset: Option<Reset>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub refuted: Vec<f64>,
+    pub refuted: Vec<Refuted>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pending: Vec<Pending>,
 }
@@ -78,22 +91,24 @@ pub struct Note {
 /// Each kept window's note.
 pub type Notes = BTreeMap<PlanWindow, Note>;
 
+/// Whether two readings of a window are far enough apart to ask the probe.
+fn far(kept: f64, used: f64) -> bool {
+    (kept - used).abs() >= FAR
+}
+
 impl Note {
-    /// Whether a probe read far from `used` after it was seen.
-    pub fn refutes(&self, used: f64) -> bool {
-        self.refuted.iter().any(|old| (old - used).abs() < SAME)
+    /// Whether a probe in the last hour refuted `used`, while it is still far from the `kept`
+    /// number: once real use comes near it, the number counts again.
+    pub fn refutes(&self, kept: f64, used: f64, now: Timestamp) -> bool {
+        far(kept, used)
+            && self.refuted.iter().any(|refuted| {
+                (refuted.used - used).abs() < SAME && now.as_second() - refuted.at < LIFE
+            })
     }
 
-    /// Whether `used` disagrees enough with the kept `kept` to ask the probe: far below it, or,
-    /// after a reset, far above it and no higher than before the reset, as an old session shows.
-    pub fn doubts(&self, kept: f64, used: f64) -> bool {
-        if self.refutes(used) {
-            return false;
-        }
-        used <= kept - FAR
-            || self
-                .reset
-                .is_some_and(|reset| used >= kept + FAR && used <= reset.from)
+    /// Whether `used` is far from the `kept` number and no probe refuted it, so it asks the probe.
+    pub fn doubts(&self, kept: f64, used: f64, now: Timestamp) -> bool {
+        far(kept, used) && !self.refutes(kept, used, now)
     }
 
     /// Adds `used` from `from` to the numbers that wait for a probe, once.
@@ -112,14 +127,13 @@ impl Note {
         true
     }
 
-    fn refute(&mut self, used: f64) {
-        if self.refutes(used) {
-            return;
-        }
+    fn refute(&mut self, used: f64, at: i64) {
+        self.refuted
+            .retain(|refuted| (refuted.used - used).abs() >= SAME && at - refuted.at < LIFE);
         if self.refuted.len() >= MOST {
             self.refuted.remove(0);
         }
-        self.refuted.push(used);
+        self.refuted.push(Refuted { used, at });
     }
 }
 
@@ -134,7 +148,8 @@ pub enum Taken {
 
 /// What `new`, read by `origin` at `at`, does to the kept window `old`. A probe reading always
 /// lands: it records a reset when it is far below, and refutes each waiting number far from it. A
-/// run cannot lower a window or bring back a refuted number.
+/// run cannot lower a window: a number far below waits for a probe instead. A run's higher number
+/// always lands, since a live run read it at its last turn.
 pub fn take(
     window: PlanWindow,
     old: Option<(&Reading, &Note)>,
@@ -146,6 +161,7 @@ pub fn take(
     let Some((old, note)) = same else {
         return Taken::Kept(Note {
             source: Some(origin),
+            taken: Some(at.as_second()),
             ..Note::default()
         });
     };
@@ -157,41 +173,35 @@ pub fn take(
                 from: old.used,
                 to: new.used,
             });
-            note.refute(old.used);
+            note.refute(old.used, at.as_second());
         }
         for pending in std::mem::take(&mut note.pending) {
-            if (pending.used - new.used).abs() >= FAR {
-                note.refute(pending.used);
+            if far(new.used, pending.used) {
+                note.refute(pending.used, at.as_second());
             }
         }
-        note.source = Some(origin);
-        return Taken::Kept(note);
-    }
-    if note.refutes(new.used) {
-        let why = format!(
-            "its {window} reading of {}% is one a probe refuted",
-            new.used
-        );
-        return Taken::Refused(note, why);
-    }
-    if note.doubts(old.used, new.used) {
-        note.ask(new.used, origin);
-    }
-    if new.used < old.used {
-        let why = format!(
-            "its {window} reading of {}% is below the kept {}% of the same window",
-            new.used, old.used
-        );
-        return Taken::Refused(note, why);
+    } else {
+        let lower = new.used < old.used;
+        if (lower && note.doubts(old.used, new.used, at)) || (!lower && far(old.used, new.used)) {
+            note.ask(new.used, origin);
+        }
+        if new.used < old.used {
+            let why = format!(
+                "its {window} reading of {}% is below the kept {}% of the same window",
+                new.used, old.used
+            );
+            return Taken::Refused(note, why);
+        }
     }
     note.source = Some(origin);
+    note.taken = Some(at.as_second());
     Taken::Kept(note)
 }
 
 /// The reading that counts of a window, kept at `kept.0` and read from a file at `file.0`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Counted {
-    /// The time that says how fresh the reading is.
+    /// The time that says how fresh the reading is: only a run or the probe makes it fresh.
     pub at: Timestamp,
     pub reading: Reading,
     pub origin: Option<Origin>,
@@ -201,13 +211,16 @@ pub struct Counted {
     pub doubted: bool,
 }
 
-/// The reading that counts when the kept reading and the file's have the same `resets_at`: the
-/// higher one, since usage only grows until the reset, unless a probe refuted the file's number.
-/// None for two windows, when the newer counts.
+/// The reading that counts at `now` when the kept reading and the file's have the same
+/// `resets_at`: the higher one, since usage only grows until the reset. A file read before the
+/// kept reading, or whose number a probe refuted, does not count. The file never makes the
+/// reading fresher, since an idle session stamps its old number with a new time. None for two
+/// windows, when the newer counts.
 pub fn count(
     kept: (Timestamp, &Reading),
     note: &Note,
     file: (Timestamp, &Reading),
+    now: Timestamp,
 ) -> Option<Counted> {
     let ((kept_at, kept), (file_at, file)) = (kept, file);
     if kept.resets_at.is_none() || kept.resets_at != file.resets_at {
@@ -220,25 +233,20 @@ pub fn count(
         taken: kept_at,
         doubted: false,
     };
-    if note.refutes(file.used) {
+    if file_at <= kept_at || note.refutes(kept.used, file.used, now) {
         return Some(ours);
     }
-    let at = kept_at.max(file_at);
-    let doubted = note.doubts(kept.used, file.used);
+    let doubted = note.doubts(kept.used, file.used, now);
     if file.used > kept.used {
         return Some(Counted {
-            at,
             reading: *file,
             origin: Some(Origin::Snapshot),
             taken: file_at,
             doubted,
+            ..ours
         });
     }
-    Some(Counted {
-        at,
-        doubted,
-        ..ours
-    })
+    Some(Counted { doubted, ..ours })
 }
 
 #[cfg(test)]
@@ -248,6 +256,7 @@ mod tests {
     /// The `resetsAt` a probe read after the reset of the brief.
     const RESETS: i64 = 1_798_520_400;
     const NOW: i64 = 1_798_150_000;
+    const WINDOW: PlanWindow = PlanWindow::SevenDay;
 
     fn at(second: i64) -> Timestamp {
         Timestamp::from_second(second).unwrap()
@@ -267,193 +276,130 @@ mod tests {
         }
     }
 
-    fn refused(note: Taken) -> (Note, String) {
-        match note {
-            Taken::Refused(note, why) => (note, why),
-            Taken::Kept(note) => panic!("kept: {note:?}"),
-        }
+    fn run(old: f64, note: &Note, new: f64, second: i64) -> Taken {
+        take(
+            WINDOW,
+            Some((&used(old), note)),
+            &used(new),
+            Origin::Run,
+            at(second),
+        )
     }
 
-    const WINDOW: PlanWindow = PlanWindow::SevenDay;
+    fn probe(old: f64, note: &Note, new: f64, second: i64) -> Note {
+        kept(take(
+            WINDOW,
+            Some((&used(old), note)),
+            &used(new),
+            Origin::Probe,
+            at(second),
+        ))
+    }
 
     /// The kept 64% of a run, then the probe's 0% of the same window: the reset of the brief.
     fn after_reset() -> Note {
-        let run = kept(take(WINDOW, None, &used(64.0), Origin::Run, at(NOW)));
-        kept(take(
-            WINDOW,
-            Some((&used(64.0), &run)),
-            &used(0.0),
-            Origin::Probe,
-            at(NOW + 60),
-        ))
+        let first = kept(take(WINDOW, None, &used(64.0), Origin::Run, at(NOW)));
+        probe(64.0, &first, 0.0, NOW + 60)
+    }
+
+    fn counted(kept: f64, note: &Note, file: f64, second: i64) -> (f64, bool) {
+        let counted = count(
+            (at(NOW + 60), &used(kept)),
+            note,
+            (at(second), &used(file)),
+            at(second),
+        )
+        .unwrap();
+        (counted.reading.used, counted.doubted)
     }
 
     #[test]
     fn plan_usage_lets_the_probe_lower_a_window_and_records_the_reset() {
         let note = after_reset();
         assert_eq!(note.source, Some(Origin::Probe));
-        assert_eq!(
-            note.reset,
-            Some(Reset {
-                at: NOW + 60,
-                from: 64.0,
-                to: 0.0
-            })
-        );
-        let run = kept(take(WINDOW, None, &used(64.0), Origin::Run, at(NOW)));
-        let (note, why) = refused(take(
-            WINDOW,
-            Some((&used(64.0), &run)),
-            &used(0.0),
-            Origin::Run,
-            at(NOW + 60),
-        ));
+        assert_eq!(note.taken, Some(NOW + 60));
+        let reset = note.reset.unwrap();
+        assert_eq!((reset.at, reset.from, reset.to), (NOW + 60, 64.0, 0.0));
+        let first = kept(take(WINDOW, None, &used(64.0), Origin::Run, at(NOW)));
+        let Taken::Refused(note, why) = run(64.0, &first, 0.0, NOW + 60) else {
+            panic!("a run lowered the window");
+        };
         assert!(why.contains("below the kept 64%"), "{why}");
+        assert_eq!(note.taken, Some(NOW), "a refused reading dates nothing");
+        assert_eq!(note.pending.len(), 1);
+    }
+
+    #[test]
+    fn plan_usage_takes_a_run_s_higher_number_and_asks_the_probe_when_it_is_far() {
+        let note = kept(run(0.0, &after_reset(), 64.0, NOW + 120));
         assert_eq!(
-            note.pending,
-            [Pending {
-                used: 0.0,
-                from: Origin::Run
-            }]
+            (note.source, note.taken),
+            (Some(Origin::Run), Some(NOW + 120))
         );
+        assert_eq!(note.pending.len(), 1);
+        let note = kept(run(0.0, &after_reset(), 2.0, NOW + 120));
+        assert!(note.pending.is_empty());
     }
 
     #[test]
-    fn plan_usage_refuses_a_run_s_old_number_after_the_probe_saw_a_reset() {
-        let note = after_reset();
-        let (_, why) = refused(take(
-            WINDOW,
-            Some((&used(0.0), &note)),
-            &used(64.0),
-            Origin::Run,
-            at(NOW + 120),
-        ));
-        assert!(why.contains("a probe refuted"), "{why}");
-        let grown = kept(take(
-            WINDOW,
-            Some((&used(0.0), &note)),
-            &used(2.0),
-            Origin::Run,
-            at(NOW + 120),
-        ));
-        assert!(grown.pending.is_empty());
-        assert_eq!(grown.reset, note.reset);
-    }
-
-    #[test]
-    fn plan_usage_reads_the_higher_of_the_kept_reading_and_the_snapshot_of_one_window() {
-        let run = kept(take(WINDOW, None, &used(64.0), Origin::Run, at(NOW)));
-        let counted = count((at(NOW), &used(64.0)), &run, (at(NOW + 60), &used(60.0))).unwrap();
-        assert_eq!(counted.reading.used, 64.0);
-        assert_eq!(counted.at, at(NOW + 60));
-        assert_eq!(counted.taken, at(NOW));
-        assert!(!counted.doubted, "60% is not 10 points below 64%");
-        let counted = count((at(NOW), &used(64.0)), &run, (at(NOW + 60), &used(0.0))).unwrap();
-        assert_eq!(counted.reading.used, 64.0);
-        assert!(counted.doubted);
-        let counted = count((at(NOW), &used(64.0)), &run, (at(NOW + 60), &used(66.0))).unwrap();
-        assert_eq!(counted.origin, Some(Origin::Snapshot));
-        assert_eq!(counted.reading.used, 66.0);
+    fn plan_usage_counts_a_newer_higher_snapshot_without_making_it_fresh() {
+        let note = kept(take(WINDOW, None, &used(64.0), Origin::Run, at(NOW + 60)));
+        let file = (at(NOW + 120), &used(66.0));
+        let higher = count((at(NOW + 60), &used(64.0)), &note, file, at(NOW + 120)).unwrap();
+        assert_eq!(
+            (higher.reading.used, higher.origin),
+            (66.0, Some(Origin::Snapshot))
+        );
+        assert_eq!((higher.at, higher.taken), (at(NOW + 60), at(NOW + 120)));
+        assert_eq!(counted(64.0, &note, 60.0, NOW + 120), (64.0, false));
+        assert_eq!(counted(64.0, &note, 0.0, NOW + 120), (64.0, true));
+        assert_eq!(
+            counted(0.0, &note, 60.0, NOW),
+            (0.0, false),
+            "read before the kept"
+        );
         let other = Reading {
             used: 3.0,
             resets_at: Some(at(RESETS + 604_800)),
         };
+        let file = (at(NOW + 120), &other);
         assert_eq!(
-            count((at(NOW), &used(64.0)), &run, (at(NOW + 60), &other)),
+            count((at(NOW), &used(64.0)), &note, file, at(NOW + 120)),
             None
         );
     }
 
     #[test]
-    fn plan_usage_counts_an_old_session_s_number_until_a_probe_refutes_it() {
+    fn plan_usage_counts_an_old_session_s_number_until_a_probe_refutes_it_for_an_hour() {
         let mut note = after_reset();
-        let kept_reading = used(0.0);
         let mut seen = Vec::new();
-        for snapshot in [0.0, 60.0, 42.0, 0.0] {
-            let counted = count(
-                (at(NOW + 60), &kept_reading),
-                &note,
-                (at(NOW + 120), &used(snapshot)),
-            )
-            .unwrap();
-            if counted.doubted {
-                note.ask(snapshot, Origin::Snapshot);
+        for file in [0.0, 60.0, 42.0, 0.0] {
+            let (counts, doubted) = counted(0.0, &note, file, NOW + 120);
+            if doubted {
+                note.ask(file, Origin::Snapshot);
             }
-            seen.push((counted.reading.used, counted.doubted));
+            seen.push((counts, doubted));
         }
         assert_eq!(
             seen,
             [(0.0, false), (60.0, true), (42.0, true), (0.0, false)]
         );
-        assert_eq!(note.pending.len(), 2);
-        let note = kept(take(
-            WINDOW,
-            Some((&kept_reading, &note)),
-            &used(1.0),
-            Origin::Probe,
-            at(NOW + 660),
-        ));
+        let note = probe(0.0, &note, 0.0, NOW + 660);
         assert!(note.pending.is_empty());
-        for snapshot in [60.0, 42.0] {
-            let counted = count(
-                (at(NOW + 660), &used(1.0)),
-                &note,
-                (at(NOW + 700), &used(snapshot)),
-            )
-            .unwrap();
-            assert_eq!((counted.reading.used, counted.doubted), (1.0, false));
+        for file in [60.0, 42.0] {
+            assert_eq!(counted(0.0, &note, file, NOW + 700), (0.0, false));
         }
+        let later = NOW + 660 + LIFE;
+        assert_eq!(counted(0.0, &note, 60.0, later), (60.0, true));
     }
 
     #[test]
-    fn plan_usage_takes_real_use_after_a_reset_once_the_probe_confirms_it() {
-        let note = after_reset();
-        let counted = count(
-            (at(NOW + 60), &used(0.0)),
-            &note,
-            (at(NOW + 120), &used(11.0)),
-        )
-        .unwrap();
-        assert_eq!((counted.reading.used, counted.doubted), (11.0, true));
-        let mut asked = note.clone();
-        asked.ask(11.0, Origin::Snapshot);
-        let confirmed = kept(take(
-            WINDOW,
-            Some((&used(0.0), &asked)),
-            &used(11.0),
-            Origin::Probe,
-            at(NOW + 660),
-        ));
-        assert!(confirmed.refuted.iter().all(|refuted| *refuted != 11.0));
-        let counted = count(
-            (at(NOW + 660), &used(11.0)),
-            &confirmed,
-            (at(NOW + 700), &used(12.0)),
-        )
-        .unwrap();
-        assert_eq!((counted.reading.used, counted.doubted), (12.0, false));
-    }
-
-    #[test]
-    fn plan_usage_refutes_a_low_number_the_probe_did_not_confirm() {
-        let run = kept(take(WINDOW, None, &used(64.0), Origin::Run, at(NOW)));
-        let mut asked = run.clone();
-        asked.ask(0.0, Origin::Snapshot);
-        let confirmed = kept(take(
-            WINDOW,
-            Some((&used(64.0), &asked)),
-            &used(64.0),
-            Origin::Probe,
-            at(NOW + 60),
-        ));
-        assert_eq!(confirmed.reset, None);
-        assert_eq!(confirmed.refuted, [0.0]);
-        let counted = count(
-            (at(NOW + 60), &used(64.0)),
-            &confirmed,
-            (at(NOW + 120), &used(0.0)),
-        )
-        .unwrap();
-        assert_eq!((counted.reading.used, counted.doubted), (64.0, false));
+    fn plan_usage_counts_a_refuted_number_once_real_use_comes_near_it() {
+        let mut note = after_reset();
+        note.ask(60.0, Origin::Snapshot);
+        let note = probe(0.0, &note, 1.0, NOW + 660);
+        assert_eq!(counted(1.0, &note, 60.0, NOW + 700), (1.0, false));
+        let note = kept(run(1.0, &note, 55.0, NOW + 800));
+        assert_eq!(counted(55.0, &note, 60.0, NOW + 900), (60.0, false));
     }
 }

@@ -308,9 +308,8 @@ fn plan(
     }
 }
 
-/// The source a cap on `window` reads, from the kept reading and the snapshot file. Of one window,
-/// with the same `resets_at`, the higher reading counts, unless a probe refuted it
-/// (`kept::count`). Else the newer of the two that has a reading of `window` counts, leaving out
+/// The source a cap on `window` reads, from the kept reading, dated by its window's own time, and
+/// the snapshot file. Of one window, with the same `resets_at`, `kept::count` says which counts. Else the newer of the two that has a reading of `window` counts, leaving out
 /// one dated past `now`, which would win until the clock caught up; else the kept reading, which
 /// says the window has none; else the file.
 pub(crate) fn newest(
@@ -321,7 +320,12 @@ pub(crate) fn newest(
     now: Timestamp,
 ) -> Picked {
     let note = notes.get(&window).cloned().unwrap_or_default();
-    let ours = stored.and_then(|stored| plan(window, stored, now));
+    let taken = note
+        .taken
+        .and_then(|second| Timestamp::from_second(second).ok());
+    let ours = stored
+        .and_then(|stored| plan(window, stored, now))
+        .map(|(at, reading)| (taken.unwrap_or(at), reading));
     let file = plan(window, snapshot, now);
     let shown = |origin, taken, reset, pending| {
         Some(Shown {
@@ -331,8 +335,11 @@ pub(crate) fn newest(
             pending,
         })
     };
-    let from_kept = |at: Timestamp| Picked {
-        source: stored.cloned().expect("a kept reading"),
+    let from_kept = |(at, reading): (Timestamp, Reading)| Picked {
+        source: Ok(Snapshot::Plan {
+            at,
+            windows: BTreeMap::from([(window, reading)]),
+        }),
         shown: shown(note.source, at, note.reset, note.pending.clone()),
     };
     let from_file = |at: Timestamp| Picked {
@@ -341,10 +348,10 @@ pub(crate) fn newest(
     };
     match (ours, file) {
         (Some((kept_at, kept)), Some((file_at, file))) => {
-            let Some(counted) = kept::count((kept_at, &kept), &note, (file_at, &file)) else {
+            let Some(counted) = kept::count((kept_at, &kept), &note, (file_at, &file), now) else {
                 return match file_at >= kept_at {
                     true => from_file(file_at),
-                    false => from_kept(kept_at),
+                    false => from_kept((kept_at, kept)),
                 };
             };
             let Counted {
@@ -369,7 +376,7 @@ pub(crate) fn newest(
                 shown: shown(origin, taken, note.reset, pending),
             }
         }
-        (Some((kept_at, _)), None) => from_kept(kept_at),
+        (Some(ours), None) => from_kept(ours),
         (None, Some((file_at, _))) => from_file(file_at),
         (None, None) => Picked {
             source: stored.unwrap_or(snapshot).clone(),
@@ -537,7 +544,7 @@ mod tests {
     }
 
     #[test]
-    fn plan_usage_keeps_the_probe_s_reset_and_reads_it_over_an_old_session_s_snapshot() {
+    fn plan_usage_keeps_the_probe_s_reset_and_dates_an_old_session_s_number_by_the_probe() {
         let home = std::env::temp_dir().join(format!("priory-usage-{}", uuid::Uuid::new_v4()));
         let home = home.as_path();
         let reset = 1_798_520_400;
@@ -551,14 +558,12 @@ mod tests {
         let probe = r#"{"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"seven_day","resetsAt":1798520400,"unifiedWindows":{"seven_day":{"utilization":0}}}}"#;
         let probed = probe_stream(probe, at(1_798_149_600)).unwrap();
         keep(home, "a-1", &probed, Origin::Probe, now).unwrap();
-        let lowered = keep(home, "a-1", &reading(1_798_149_700, 64.0), Origin::Run, now);
-        assert!(lowered.unwrap_err().contains("refuted"));
         let (kept, notes) = stored(home, "a-1").unwrap();
         let kept = Ok(kept);
         assert_eq!(seven_day(&kept), Some((1_798_149_600, 0.0)));
         let old_session = Ok(reading(1_798_149_900, 60.0));
         let picked = newest(PlanWindow::SevenDay, Some(&kept), &notes, &old_session, now);
-        assert_eq!(seven_day(&picked.source), Some((1_798_149_900, 60.0)));
+        assert_eq!(seven_day(&picked.source), Some((1_798_149_600, 60.0)));
         let shown = picked.shown.unwrap();
         assert_eq!(shown.origin, Some(Origin::Snapshot));
         assert_eq!(
