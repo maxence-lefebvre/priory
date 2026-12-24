@@ -187,13 +187,17 @@ of named blocks gives the parts a plan needs, in plain markdown that GitHub show
 | A chart | a `mermaid` fence | the chart, below |
 | An outline | a `diff` fence | coloured lines, below |
 
-A name the view does not know shows its source as code. So does a block with no closing `:::`,
-since the parser closes it at the end of its parent, a named block inside another, and a block
-with a label or an attribute its name does not take. A new block is a case in `Md.jsx` and a line
+A name the view does not know shows its source as code. So does a block whose last line is not a
+fence of at least its opening's colons, since the parser closes an open block at the end of its
+parent, and a named block inside another. The opening line must be exactly the form in the table,
+such as `:::callout{kind=risk}`: the parser keeps the last value of a repeated key and drops some
+text, so `{kind="risk: deletes prod" kind=note}` would otherwise draw a plain Note. A text with
+more than 100 blocks shows them all as source, and a `diff` fence of more than 1,000 lines draws
+as plain code: each costs the page's thread. A new block is a case in `Md.jsx` and a line
 in DESIGN.md, reviewed like any component.
 
-A closed details part in a plan says it holds more, as "3 more lines" at the end of its row, and
-its text stays in the page. Like a chart, it never feeds `planUnread`: the options wait for the
+A closed details part in a plan says how much it holds, as "3 more lines, 41 words" at the end of
+its row, and its text stays in the page. An empty label shows the block as source. Like a chart, it never feeds `planUnread`: the options wait for the
 plan of the ask's revision to be read, not for each part to be opened.
 
 ## A rendered plan, with comments on its lines

@@ -19,20 +19,40 @@ const BLOCKS = new Set(["root", "blockquote", "listItem", "containerDirective"])
 const CALLOUTS = { note: ["message-text", "Note"], risk: ["triangle-alert", "Risk"], decision: ["check", "Decision"] };
 const labelOf = (node) => (node.children[0]?.data?.directiveLabel ? node.children[0] : null);
 
-// The parser closes an open block at the end of its parent, so a named block must end with its own fence.
-const closed = (source, node) => /^[\s>]*:{3,}\s*$/.test(sourceOf(source, node).split("\n").at(-1));
+// The one opening line each block takes. The parser keeps the last of a repeated key and drops some
+// text, so its attributes cannot say what a person sees.
+const OPEN = {
+  callout: /^(:{3,})callout\{kind=(?:note|risk|decision)\}[ \t]*$/,
+  details: /^(:{3,})details\[.*\][ \t]*$/,
+  before: /^(:{3,})before[ \t]*$/,
+  after: /^(:{3,})after[ \t]*$/,
+};
+// The parser closes an open block at the end of its parent, so the last line must be a fence of at
+// least the opening's colons.
+const CLOSE = /^[ \t>]*(:{3,})[ \t]*$/;
 
 /** Whether a container directive is a named block this view draws; any other shows its source. */
 function named(source, node) {
-  if (!node.position || !closed(source, node)) return false;
-  const keys = Object.keys(node.attributes ?? {});
-  const label = Boolean(labelOf(node));
-  if (node.name === "callout") return !label && keys.length === 1 && Object.hasOwn(CALLOUTS, node.attributes.kind);
-  if (node.name === "details") return label && !keys.length;
-  return (node.name === "before" || node.name === "after") && !label && !keys.length;
+  if (!node.position || !Object.hasOwn(OPEN, node.name) || Object.keys(node.attributes ?? {}).length > (node.name === "callout" ? 1 : 0)) return false;
+  const lines = sourceOf(source, node).split("\n");
+  const open = lines[0].match(OPEN[node.name]);
+  const close = lines.length > 1 && lines.at(-1).match(CLOSE);
+  if (!open || !close || close[1].length < open[1].length) return false;
+  const label = labelOf(node);
+  return node.name === "details" ? Boolean(label && plain(label).trim()) : !label;
 }
 
+// Past these, a text's blocks and a fence's lines draw as written: each costs the page's thread.
+const MOST = { blocks: 100, diff: 1000 };
+let counted = { source: null, many: false };
+const tooMany = (source) => {
+  if (counted.source !== source) counted = { source, many: (source.match(/^[ \t>]*:{3,}[A-Za-z]/gm) ?? []).length > MOST.blocks };
+  return counted.many;
+};
+const drawn = (source, node, inBlock) => node?.type === "containerDirective" && !inBlock && !tooMany(source) && named(source, node);
+
 const DIFF = { "+": ["add", "Added: "], "-": ["del", "Removed: "], "!": ["chg", "Changed: "] };
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 const httpsHost = (url) => {
   try {
@@ -44,9 +64,22 @@ const httpsHost = (url) => {
 };
 
 const Kids = memo(function Kids({ node, depth }) {
+  const { source } = useContext(Source);
+  const inBlock = useContext(InBlock);
   const block = BLOCKS.has(node.type);
-  // A child's place in the tree is its identity.
-  return (node.children ?? []).map((child, at) => <Node key={at} node={child} depth={depth + 1} block={block} />);
+  const children = node.children ?? [];
+  const out = [];
+  // A child's place in the tree is its identity. A before and the after that follows it share a row.
+  for (let at = 0; at < children.length; at += 1) {
+    const one = <Node key={at} node={children[at]} depth={depth + 1} block={block} />;
+    if (children[at].name !== "before" || children[at + 1]?.name !== "after" || !drawn(source, children[at], inBlock) || !drawn(source, children[at + 1], inBlock)) {
+      out.push(one);
+      continue;
+    }
+    out.push(<div key={at} className="bapair">{one}<Node node={children[at + 1]} depth={depth + 1} block={block} /></div>);
+    at += 1;
+  }
+  return out;
 });
 
 const Node = memo(function Node({ node, depth, block }) {
@@ -65,7 +98,10 @@ const Node = memo(function Node({ node, depth, block }) {
     case "blockquote": return <blockquote>{kids}</blockquote>;
     case "list": return <List node={node} depth={depth} />;
     // A diff fence's colours already say what it is, except where nothing of the source may hide.
-    case "code": return <>{node.lang && (strict || node.meta || node.lang !== "diff") ? <p className="info">{show([node.lang, node.meta].filter(Boolean).join(" "))}</p> : null}<pre className={node.lang === "diff" ? "diff" : undefined}><code>{node.lang === "diff" ? <Diff text={show(node.value)} /> : show(node.value)}</code></pre></>;
+    case "code": {
+      const diff = node.lang === "diff" && node.value.split("\n", MOST.diff + 1).length <= MOST.diff;
+      return <>{node.lang && (strict || node.meta || !diff) ? <p className="info">{show([node.lang, node.meta].filter(Boolean).join(" "))}</p> : null}<pre className={diff ? "diff" : undefined}><code>{diff ? <Diff text={show(node.value)} /> : show(node.value)}</code></pre></>;
+    }
     case "table": return <Table node={node} depth={depth} />;
     case "html": return block ? <p><Lines text={node.value} /></p> : <Lines text={node.value} />;
     case "text": return <Lines text={node.value} />;
@@ -94,18 +130,20 @@ const Node = memo(function Node({ node, depth, block }) {
 const Directive = memo(function Directive({ node, depth }) {
   const { source, strict } = useContext(Source);
   const inBlock = useContext(InBlock);
-  if (inBlock || !named(source, node)) return <pre><code>{(strict ? visible : String)(sourceOf(source, node))}</code></pre>;
+  if (!drawn(source, node, inBlock)) return <pre><code>{(strict ? visible : String)(sourceOf(source, node))}</code></pre>;
   const label = labelOf(node);
   const body = <InBlock.Provider value><Kids node={label ? { ...node, children: node.children.slice(1) } : node} depth={depth} /></InBlock.Provider>;
   if (node.name === "callout") {
     const [icon, title] = CALLOUTS[node.attributes.kind];
-    return <aside className={`callout ${node.attributes.kind}`}><p className="btitle"><Icon name={icon} size="s15" />{title}</p>{body}</aside>;
+    return <aside className={`callout c-${node.attributes.kind}`}><p className="btitle"><Icon name={icon} size="s15" />{title}</p>{body}</aside>;
   }
   if (node.name === "details") {
-    const lines = node.position.end.line - node.position.start.line - 1;
+    // Words, and not only lines, so one long line still says how much it folds.
+    const inside = sourceOf(source, node).split("\n").slice(1, -1);
+    const words = inside.join("\n").match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
     return (
       <details className="mdetails">
-        <summary><Icon name="chevron-right" size="s15" /><span><Kids node={label} depth={depth + 1} /></span><span className="count">{lines === 1 ? "1 more line" : `${lines} more lines`}</span></summary>
+        <summary><Icon name="chevron-right" size="s15" /><span><Kids node={label} depth={depth + 1} /></span><span className="count">{`${plural(inside.length, "more line")}, ${plural(words, "word")}`}</span></summary>
         <div className="dbody">{body}</div>
       </details>
     );

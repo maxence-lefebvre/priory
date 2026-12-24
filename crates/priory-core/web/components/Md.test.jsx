@@ -15,6 +15,7 @@ const { client, keyOf } = await import("../queries.js");
 const { Block, Markdown } = await import("./Md.jsx");
 const { treeOf } = await import("../md.js");
 const { Icon } = await import("./Icon.jsx");
+const { CommentedPart } = await import("./PlanComments.jsx");
 
 const KEYS = [{ pattern: String.raw`\b[A-Z]{2,5}-\d+\b`, url: "https://linear.app/i/$0" }];
 const draw = (text, { links = [], inline = false, strict = false } = {}) => {
@@ -135,14 +136,14 @@ test("a time and a key:value stay text, and a directive shows as written", () =>
 const ICON = (name) => renderToStaticMarkup(<Icon name={name} size="s15" />);
 
 test("draws a callout, a closed details part, and a before and an after", () => {
-  assert.equal(body(":::callout{kind=risk}\nShip *it*.\n:::"), `<aside class="callout risk"><p class="btitle">${ICON("triangle-alert")}Risk</p><p>Ship <em>it</em>.</p></aside>`);
+  assert.equal(body(":::callout{kind=risk}\nShip *it*.\n:::"), `<aside class="callout c-risk"><p class="btitle">${ICON("triangle-alert")}Risk</p><p>Ship <em>it</em>.</p></aside>`);
   assert.equal(
     body(":::details[Why not **an** offset]\nPages shift.\n\nRows move.\n:::"),
-    `<details class="mdetails"><summary>${ICON("chevron-right")}<span>Why not <strong>an</strong> offset</span><span class="count">3 more lines</span></summary><div class="dbody"><p>Pages shift.</p><p>Rows move.</p></div></details>`,
+    `<details class="mdetails"><summary>${ICON("chevron-right")}<span>Why not <strong>an</strong> offset</span><span class="count">3 more lines, 4 words</span></summary><div class="dbody"><p>Pages shift.</p><p>Rows move.</p></div></details>`,
   );
   const { html } = drawBlock(":::details[Why]\nRows move.\n:::");
-  assert.ok(html.includes(`<details class="mdetails"><summary>`) && html.includes("1 more line") && html.includes("Rows move."), "a plan says a closed part holds more, and holds its text");
-  assert.equal(body(":::before\nOne query.\n:::\n:::after\nTwo.\n:::"), `<section class="ba before"><p class="btitle">Before</p><p>One query.</p></section><section class="ba after"><p class="btitle">After</p><p>Two.</p></section>`);
+  assert.ok(html.includes(`<details class="mdetails"><summary>`) && html.includes("1 more line, 2 words") && html.includes("Rows move."), "a plan says a closed part holds more, and holds its text");
+  assert.equal(body(":::before\nOne query.\n:::\n:::after\nTwo.\n:::"), `<div class="bapair"><section class="ba before"><p class="btitle">Before</p><p>One query.</p></section><section class="ba after"><p class="btitle">After</p><p>Two.</p></section></div>`);
 });
 
 test("an unknown, unclosed, nested or misnamed block shows its source and hides no text", () => {
@@ -150,7 +151,74 @@ test("an unknown, unclosed, nested or misnamed block shows its source and hides 
   for (const text of [":::warning\nHidden?\n:::", ":::callout{kind=risk .wide}\nx\n:::", ":::callout{kind=fyi}\nx\n:::", ":::callout[Label]{kind=note}\nx\n:::", ":::details\nNo label.\n:::", ":::before{x=1}\nx\n:::"]) assert.equal(body(text), code(text), text);
   assert.equal(body(":::details[Why]\nNever closed.\n\nStill here."), code(":::details[Why]\nNever closed.\n\nStill here."));
   assert.equal(body("> :::callout{kind=note}\n> Quoted.\n\nAfter."), `<blockquote>${code(":::callout{kind=note}\n> Quoted.")}</blockquote><p>After.</p>`);
-  assert.equal(body("::::callout{kind=note}\n:::details[Inner]\nDeep.\n:::\n::::"), `<aside class="callout note"><p class="btitle">${ICON("message-text")}Note</p>${code(":::details[Inner]\nDeep.\n:::")}</aside>`);
+  assert.equal(body("::::callout{kind=note}\n:::details[Inner]\nDeep.\n:::\n::::"), `<aside class="callout c-note"><p class="btitle">${ICON("message-text")}Note</p>${code(":::details[Inner]\nDeep.\n:::")}</aside>`);
+});
+
+test("a block closes only on a fence of at least its own colons, in a quote too", () => {
+  const code = (text) => `<pre><code>${text.replace(/>/g, "&gt;")}</code></pre>`;
+  const fold = "::::details[Notes]\nKeep the tables.\n:::\n## Drop the production tables\n:::callout{kind=note}\nSoon.\n:::";
+  assert.equal(body(fold), code(fold), "fewer colons never close it");
+  assert.equal(body("::::details[a]\nb\n:::"), code("::::details[a]\nb\n:::"));
+  assert.ok(body(":::details[a]\nb\n:::").startsWith(`<details class="mdetails">`), "as many");
+  assert.ok(body(":::details[a]\nb\n::::").startsWith(`<details class="mdetails">`), "more");
+  assert.equal(body("> ::::details[a]\n> b\n> :::"), `<blockquote>${code("::::details[a]\n> b\n> :::")}</blockquote>`);
+  assert.ok(body("> :::details[a]\n> b\n> :::").startsWith(`<blockquote><details class="mdetails">`));
+});
+
+test("a block's opening line must be its one exact form, or it shows as written", () => {
+  const code = (text) => `<pre><code>${text.replace(/"/g, "&quot;")}</code></pre>`;
+  for (const open of [':::callout{kind="risk: deletes prod" kind=note}', ":::callout{kind=risk kind=note}", ':::callout{kind="note"}', ":::callout{ kind=note }", ":::details[a]{}", ":::details[a]{a=1 a=2}", ":::details[]", ":::details[ ]", ":::before{}", ":::before[]", ":::after{a=1 a=2}"]) {
+    const text = `${open}\nx\n:::`;
+    assert.equal(body(text), code(text), open);
+  }
+  assert.ok(body(":::callout{kind=note}  \nx\n:::").startsWith(`<aside class="callout c-note">`), "trailing spaces stay its form");
+});
+
+test("a details row counts the words it folds, so one long line says its size", () => {
+  const long = Array.from({ length: 300 }, (_, at) => `word${at}`).join(" ");
+  assert.ok(drawBlock(`:::details[Why]\n${long}\n:::`).html.includes(`<span class="count">1 more line, 300 words</span>`), "a text over 1 KiB, drawn from its tree");
+});
+
+test("a long diff draws as plain code, and a text of many named blocks shows them as written", () => {
+  const lines = (count) => "```diff\n" + Array.from({ length: count }, (_, at) => (at % 2 ? "+ a" : "- b")).join("\n") + "\n```";
+  assert.ok(drawBlock(lines(1000)).html.includes(`<span class="add">`));
+  assert.doesNotMatch(drawBlock(lines(1001)).html, /<span class="(add|del)">/);
+  const many = (count) => Array.from({ length: count }, () => ":::callout{kind=note}\nx\n:::").join("\n\n");
+  assert.equal(drawBlock(many(100)).html.split(`<aside class="callout c-note">`).length - 1, 100);
+  assert.equal(drawBlock(many(101)).html.split("<aside").length - 1, 0);
+  assert.equal(drawBlock(many(101)).html.split("<pre><code>:::callout{kind=note}").length - 1, 101);
+});
+
+test("a person approving a plan sees every word of hostile text, or a closed part says how many words it holds", () => {
+  const cache = client({ api: async () => ({}) });
+  cache.setQueryData(keyOf("links"), []);
+  const ask = { id: 4, revision: 2, state: "open", approves_plan: true };
+  const HOSTILE = [
+    "::::details[Notes]\nKeep the tables.\n:::\n## Drop the production tables\n:::callout{kind=note}\nSoon.\n:::",
+    ':::callout{kind="risk: deletes prod" kind=note}\nRoutine cleanup.\n:::',
+    ":::callout{kind=risk kind=note}\nRuns rm on the backups.\n:::",
+    ":::details[]\nThe migration drops users.\n:::",
+    ":::details[Why]\n" + Array.from({ length: 120 }, (_, at) => `quiet${at}`).join(" ") + " and also wipe staging\n:::",
+    "> ::::details[a]\n> deletes the bucket\n> :::\n\nAfter.",
+    ":::details[ok]{}\nforce pushes main\n:::",
+    ":::before\nold path\n:::\n:::after\n:::details[x]\nnested secret\n:::\n:::",
+    "- item\n\n  :::details[deep]\n  skips review\n  :::",
+  ];
+  // The source's syntax words: the exact opening forms the view draws as a title.
+  const syntax = (text) => text.replace(/^[ \t>]*:{3,}(callout\{kind=(note|risk|decision)\}|details(?=\[)|before|after)?[ \t]*$/gm, " ").replace(/^([ \t>]*:{3,})details(?=\[)/gm, " ");
+  for (const text of HOSTILE) {
+    const html = renderToStaticMarkup(<QueryClientProvider client={cache}><CommentedPart part={{ text, from: "plan, run 9", path: null, truncated: false }} plan={{ comments: [] }} ask={ask} /></QueryClientProvider>);
+    assert.ok(html.includes(`class="pblocks"`), "drawn as blocks");
+    const shown = decoded(html.replace(/<div class="dbody">[\s\S]*?<\/div><\/details>/g, "</details>"));
+    const said = [...html.matchAll(/(\d+) words?<\/span>/g)].reduce((sum, [, count]) => sum + Number(count), 0);
+    const left = words(shown);
+    const missing = words(syntax(text)).filter((word) => {
+      const at = left.indexOf(word);
+      if (at >= 0) left.splice(at, 1);
+      return at < 0;
+    });
+    assert.ok(missing.length <= said, `${JSON.stringify(text)} hides ${missing.join(" ")} but says ${said} words`);
+  }
 });
 
 test("a diff fence keeps each mark, and a hidden word says it", () => {
