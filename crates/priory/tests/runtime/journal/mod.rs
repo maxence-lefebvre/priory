@@ -326,7 +326,7 @@ fn a_person_appends_and_puts_from_their_shell_within_the_limits_and_a_runs_shell
     assert!(appended.status.success(), "{appended:?}");
     let put = write(
         &["put", "notes", "--trigger", "agent-label"],
-        "# Upgraded by hand\n",
+        "# Upgraded by hand\n\x1b[31mred \u{202e}txt.exe\n",
         None,
     );
     assert!(put.status.success(), "{put:?}");
@@ -357,7 +357,23 @@ fn a_person_appends_and_puts_from_their_shell_within_the_limits_and_a_runs_shell
         assert!(Instant::now() < deadline, "the document never applied");
         std::thread::sleep(Duration::from_millis(50));
     };
-    assert_eq!(String::from_utf8_lossy(&get.stdout), "# Upgraded by hand\n");
+    assert_eq!(
+        String::from_utf8_lossy(&get.stdout),
+        "# Upgraded by hand\n\\u{1b}[31mred \\u{202e}txt.exe\n"
+    );
+    let raw = setup.priory(&[
+        "journal",
+        "get",
+        "notes",
+        "--trigger",
+        "agent-label",
+        "--json",
+    ]);
+    let raw: serde_json::Value = serde_json::from_slice(&raw.stdout).unwrap();
+    assert_eq!(
+        raw["body"], "# Upgraded by hand\n\x1b[31mred \u{202e}txt.exe\n",
+        "--json stays raw"
+    );
     let read = setup.priory(&["journal", "read", "--trigger", "agent-label", "--json"]);
     let read: serde_json::Value = serde_json::from_slice(&read.stdout).unwrap();
     assert_eq!(

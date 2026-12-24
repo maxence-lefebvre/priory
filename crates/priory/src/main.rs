@@ -1647,7 +1647,7 @@ fn patterns(args: Vec<String>) -> ExitCode {
                         pattern.step,
                         pattern.tasks.len(),
                         pattern.last,
-                        pattern.text
+                        listing::visible(&pattern.text)
                     );
                 }
                 Ok(())
@@ -1689,7 +1689,7 @@ fn patterns(args: Vec<String>) -> ExitCode {
                         } else {
                             "tasks"
                         },
-                        pattern.text
+                        listing::visible(&pattern.text)
                     );
                 }
                 Ok(())
@@ -1711,13 +1711,17 @@ fn patterns(args: Vec<String>) -> ExitCode {
                     pattern.step,
                     pattern.tasks.len(),
                     pattern.last,
-                    pattern.text
+                    listing::visible(&pattern.text)
                 );
                 println!("task\tkey\tkind\thappened\ttext");
                 for found in &pattern.matches {
                     println!(
                         "{}\t{}\t{}\t{}\t{}",
-                        found.task, found.key, found.kind, found.happened, found.text
+                        found.task,
+                        listing::visible(&found.key),
+                        found.kind,
+                        found.happened,
+                        listing::visible(&found.text)
                     );
                 }
                 Ok(())
@@ -3740,7 +3744,6 @@ fn request_from_run(
         "request": request,
         "run": marker,
         "factory": folder,
-        "person": std::env::var("USER").ok(),
     });
     let replied = runtime::call_for_run(&runtime::home(), &line.to_string(), runtime::REPLY)
         .map_err(|error| {
@@ -5109,17 +5112,14 @@ fn journal(args: Vec<String>) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let read: Value = serde_json::from_str(&text).unwrap_or_default();
-    let field = |value: &Value| match value {
-        Value::String(text) => text.clone(),
-        value => value.to_string(),
-    };
+    let field = listing::shown;
     if let Some(entries) = read["entries"].as_array() {
         for entry in entries {
             println!(
                 "{}\t{}\t{}",
                 field(&entry["written"]),
                 field(&entry["kind"]),
-                entry["body"]
+                listing::visible(&entry["body"].to_string())
             );
         }
     } else if let Some(documents) = read["documents"].as_array() {
@@ -5132,7 +5132,16 @@ fn journal(args: Vec<String>) -> ExitCode {
             );
         }
     } else {
-        print!("{}", field(&read["body"]));
+        let body = match &read["body"] {
+            Value::String(body) => body.clone(),
+            body => body.to_string(),
+        };
+        for line in body.split_inclusive('\n') {
+            match line.strip_suffix('\n') {
+                Some(line) => println!("{}", listing::visible(line)),
+                None => print!("{}", listing::visible(line)),
+            }
+        }
     }
     ExitCode::SUCCESS
 }

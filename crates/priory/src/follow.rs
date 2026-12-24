@@ -1,6 +1,6 @@
 //! `priory attach TASK --read-only --follow`: one read-only view of a task across its runs.
 
-use priory_core::state;
+use priory_core::{listing, state};
 use priory_runtime::runtime;
 use std::process::Command;
 use std::time::Duration;
@@ -65,7 +65,8 @@ pub(crate) fn follow(task: i64) -> Result<(), String> {
             }
             return Err(format!("{} exited with {status}", command[0]));
         }
-        let line = waiting(task, &now, state::sleeps_on(&db, task)?);
+        let line =
+            listing::visible(&waiting(task, &now, state::sleeps_on(&db, task)?)).into_owned();
         if said.as_ref() != Some(&line) {
             println!("{line}");
             said = Some(line);

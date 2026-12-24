@@ -202,7 +202,15 @@ pub(crate) fn tool(
         ..Hold::default()
     };
     let attempts = u64::try_from(attempt).unwrap_or_default();
-    match add_held(factory, &add, &key, attempts, hold, &arguments.title) {
+    match add_held(
+        factory,
+        &add,
+        &key,
+        parent.id,
+        attempts,
+        hold,
+        &arguments.title,
+    ) {
         Ok(_) | Err(Refused::Repeated(_)) if stored.is_some() => {}
         Ok(_) => {}
         // Only a runner that held the parent before sent this request, so its row is there.
