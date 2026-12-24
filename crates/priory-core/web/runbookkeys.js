@@ -2,7 +2,7 @@
 // the keys): a cursor over the steps drawn, and the actions on the step under it. Done, Close and
 // Remove arm on a first press, as their buttons do.
 import { closeRunbook, doneStep, edits, moveStep, toggleMenu } from "./runbookedits.js";
-import { openForm, openStep } from "./runbookform.js";
+import { formOf, openForm, openStep } from "./runbookform.js";
 import { rowId } from "./runbooks.js";
 import { go } from "./router.js";
 import { store } from "./store.js";
@@ -84,11 +84,13 @@ export function runbooksKey(event) {
   } else if (key === "x") {
     if (!doable(step)) return true;
     // On a wide screen Done is drawn in the step's panel, so the panel shows the press it arms.
+    // A form that came back may open as the panel's form closes, and hide Done.
     if (!compact && edits.get().side?.step !== step.id && !openStep(at, step.id)) return true;
+    if (!compact && formOf(at)) return true;
     doneStep(at, step.id);
   } else if (key === "Enter") {
     if (document.activeElement && document.activeElement !== document.body) return false;
-    if (openStep(at, step.id) && !compact) focus(rowId(at, step.id, "done"));
+    if (openStep(at, step.id) && !compact && !formOf(at)) focus(rowId(at, step.id, "done"));
   } else return false;
   return true;
 }

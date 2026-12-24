@@ -164,3 +164,25 @@ test("a held x or Shift+D arms once and never sends by itself, and its repeats p
   runbooksKey({ key: "j", repeat: true });
   assert.equal(under(), "s1-2", "j and k repeat");
 });
+
+test("e, a, x and Enter keep the words of a form that came back and waits behind the open one", () => {
+  show();
+  press("j");
+  press("a");
+  const back = { runbook: "flags", step: null, kind: "command", title: "Rotate the keys", pull_request: "", command: "bin/rotate", environment: "", place: "end", gated: null, waits: false, was: null, error: null };
+  forms.set({ ...forms.get(), returned: { flags: [{ form: back, note: null, at: Date.now() }] } });
+  const words = () => [forms.get().drafts.flags, ...(forms.get().returned.flags ?? []).map((each) => each.form)].filter((form) => form?.title === "Rotate the keys").length;
+  for (const key of ["e", "a"]) {
+    press(key);
+    assert.equal(words(), 1, key);
+  }
+  press("x");
+  assert.equal(forms.get().drafts.flags?.title, "Rotate the keys", "x closed the untouched form, so the one that came back opened");
+  assert.equal(edits.get().armed, null, "x arms no Done the open form hides");
+  for (const key of ["x", "Enter", "e", "a"]) {
+    press(key);
+    assert.equal(forms.get().drafts.flags?.title, "Rotate the keys", key);
+  }
+  assert.equal(edits.get().armed, null);
+  forms.set({ ...forms.get(), returned: {} });
+});
