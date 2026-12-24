@@ -40,27 +40,22 @@ fn a_start_while_tmux_hangs_ends_no_run_and_stops_no_kept_process() {
     setup.hold("tmux-hang-panes");
 
     let took = started_after(&mut setup);
-    // The ticks check the live run's pane into the hang too.
-    std::thread::sleep(Duration::from_secs(12));
-    setup.release("tmux-hang-panes");
-    std::thread::sleep(Duration::from_secs(3));
+    setup.logged("tmux gave no answer at the start");
 
     eprintln!("the start took {took:?}");
-    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default();
     let runs = setup.rows("runs");
-    assert_eq!(
-        [&runs[0][7], &runs[1][7]],
-        ["asleep", "-"],
-        "{runs:?}\n{log}"
-    );
-    assert_eq!(kept_stops(&setup, "1"), json!([]), "{log}");
+    assert_eq!([&runs[0][7], &runs[1][7]], ["asleep", "-"], "{runs:?}");
+    assert_eq!(kept_stops(&setup, "1"), json!([]));
     assert!(alive(&setup, "priory-1") && alive(&setup, "priory-2"));
     // One listing of 5 seconds, where each pane check cost its own 5 seconds.
     assert!(took < Duration::from_secs(10), "{took:?}");
-
+    // Once tmux answers, the start's checks run: a pane gone in the meantime was lost with it.
     setup.tmux_out(&["kill-session", "-t", "=priory-2"]);
+    setup.release("tmux-hang-panes");
 
-    setup.until("runs", |rows| rows[1][7] != "-");
+    let runs = setup.until("runs", |rows| rows[1][7] != "-");
+    assert_eq!(runs[1][7], "lost");
+    assert!(alive(&setup, "priory-1"));
 }
 
 #[test]
@@ -73,4 +68,166 @@ fn a_start_after_the_tmux_server_died_ends_the_live_run_and_stops_the_kept_proce
     setup.until("runs", |rows| rows[1][7] == "lost");
     let stops = kept_stops(&setup, "1");
     assert_eq!(stops[0]["reason"], json!("pane"), "{stops}");
+}
+
+/// Waits until the daemon's log holds `text` `times` times.
+fn logged_times(setup: &Setup, text: &str, times: usize) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default();
+        if log.matches(text).count() >= times {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{text:?} not {times} times in: {log}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A daemon whose tmux calls time out after 5 seconds, with task 1's run live in priory-1.
+fn live(name: &str) -> Setup {
+    let mut setup = Setup::new(name);
+    let settings = "name = \"demo\"\ncommand_timeout = \"5s\"\n";
+    fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
+    setup.hold("hold-stop");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+    setup
+}
+
+#[test]
+fn a_session_killed_on_a_server_that_outlives_its_sessions_ends_its_run() {
+    let setup = live("exit-empty-off");
+    setup.tmux_out(&["set-option", "-g", "exit-empty", "off"]);
+
+    setup.tmux_out(&["kill-session", "-t", "=priory-1"]);
+
+    let runs = setup.until("runs", |rows| rows[0][7] != "-");
+    assert_eq!(runs[0][7], "exited");
+}
+
+#[test]
+fn a_kept_task_whose_pane_gives_no_answer_holds_back_no_other_task() {
+    let mut setup = Setup::with_workflow("kept-unanswered", &kept_workflow());
+    let settings = "name = \"demo\"\ncommand_timeout = \"5s\"\n";
+    fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
+    setup.calls(&[hour()]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.hold("tmux-hang-panes");
+
+    let said = setup.priory(&["say", "1", "Wake up."]);
+    assert!(said.status.success(), "{said:?}");
+    setup.publish(&requested(43));
+
+    let runs = setup.until("runs", |rows| rows.iter().any(|row| row[1] == "2"));
+    assert_eq!(runs[0][7], "asleep", "{runs:?}");
+    assert_eq!(kept_stops(&setup, "1"), json!([]));
+    setup.release("tmux-hang-panes");
+}
+
+#[test]
+fn a_prompt_taken_while_tmux_hangs_reaches_the_agent_once_tmux_answers() {
+    let mut setup = Setup::new("say-while-hung");
+    let settings = "name = \"demo\"\ncommand_timeout = \"5s\"\n";
+    fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    let before = fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default();
+    setup.hold("tmux-hang-panes");
+
+    let said = setup.priory(&["say", "1", "Also fix the typo."]);
+    assert!(said.status.success(), "{said:?}");
+    // Two passes that met the hang.
+    logged_times(
+        &setup,
+        "timed out after",
+        before.matches("timed out after").count() + 2,
+    );
+    setup.release("tmux-hang-panes");
+
+    let outbox = setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    let typed = setup.typed();
+    let says = typed
+        .iter()
+        .filter(|text| text.contains("Also fix the typo."))
+        .count();
+    assert_eq!(says, 1, "{typed:?}\n{outbox:?}");
+}
+
+#[test]
+fn a_kept_process_with_another_kit_stops_once_tmux_answers_after_a_start_without_answer() {
+    let mut setup = Setup::with_workflow("kept-kit-unanswered", &kept_workflow());
+    let settings = "name = \"demo\"\ncommand_timeout = \"5s\"\n";
+    fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
+    setup.calls(&[hour()]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.crash();
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute("UPDATE runs SET kit_hash = 'stale'", [])
+        .unwrap();
+    setup.hold("tmux-hang-panes");
+    setup.start();
+    setup.logged("tmux gave no answer at the start");
+    setup.release("tmux-hang-panes");
+
+    setup.priory(&["say", "1", "Wake up."]);
+
+    setup.until("runs", |rows| rows.len() >= 2);
+    let stops = kept_stops(&setup, "1");
+    assert_eq!(stops[0]["reason"], json!("kit"), "{stops}");
+}
+
+#[test]
+fn a_run_whose_server_died_after_a_start_without_answer_ends_lost() {
+    let mut setup = live("dead-after-unanswered");
+    setup.crash();
+    setup.hold("tmux-hang-panes");
+    setup.start();
+    setup.logged("tmux gave no answer at the start");
+
+    setup.tmux(&["kill-server"]);
+    setup.release("tmux-hang-panes");
+
+    let runs = setup.until("runs", |rows| rows[0][7] != "-");
+    assert_eq!(runs[0][7], "lost");
+}
+
+#[test]
+fn a_tick_that_meets_a_hung_tmux_checks_no_other_pane() {
+    let setup = live("hung-tick");
+    setup.publish(&requested(43));
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    let calls = setup.dir.join("fake/tmux-calls.log");
+    let before = fs::read_to_string(&calls).unwrap().lines().count();
+    let checks = |session: &str| {
+        let listed = fs::read_to_string(&calls).unwrap();
+        let check = format!("list-panes -s -t ={session}: -F #{{pane_id}}");
+        listed
+            .lines()
+            .skip(before)
+            .filter(|line| line.contains(&check))
+            .count()
+    };
+    setup.hold("tmux-hang-panes");
+
+    // Two passes, each of which met the hang at run 1's pane.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while checks("priory-1") < 3 {
+        assert!(
+            Instant::now() < deadline,
+            "the ticks never checked run 1 three times"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    setup.release("tmux-hang-panes");
+
+    assert_eq!(checks("priory-2"), 0);
 }
