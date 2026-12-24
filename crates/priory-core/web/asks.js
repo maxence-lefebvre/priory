@@ -65,6 +65,9 @@ export const planCut = (ask, task) => {
 /** Why an ask's options wait for its plan. @param {any} ask @param {string | null | undefined} error why the read failed */
 export const planWait = (ask, error) => (error ? `Could not read the plan: ${error}. It must load before you answer.` : `Reading the plan of revision ${ask.revision} before you answer.`);
 
+/** An ask's number on its own runner: `4` for `laptop:4`, as that runner's plan file names it. @param {any} ask */
+export const ownAskId = (ask) => (runnerOf(ask) ? Number(String(ask.id).slice(String(ask.id).lastIndexOf(":") + 1)) : ask.id);
+
 /** The runner of another runner's ask, which alone lists `submissions`, else null. @param {any} ask */
 export const runnerOf = (ask) => (Array.isArray(ask?.submissions) ? ask.runner : null);
 
@@ -258,6 +261,9 @@ export function cutAt(text, max) {
 /** The full question, for the detail's body when its heading does not show all of it, else null. @param {any} ask */
 export const askBody = (ask) => (ask?.question && askHeading(ask) !== ask.question ? ask.question : null);
 
+// The daemon's limit on a comment's quote, in `plan/comments.rs`.
+const COMMENT_BYTES = 4 * 1024;
+
 /** A plan part's lines, numbered from 1 as the daemon numbers them. @param {{ text: string }} part */
 export const planLines = (part) => part.text.split("\n");
 
@@ -281,6 +287,46 @@ export function pickLine(selected, line) {
   const [low, high] = [Math.min(selected.from, selected.to), Math.max(selected.from, selected.to)];
   if (line >= low && line <= high) return null;
   return { from: selected.from, to: line };
+}
+
+/**
+ * A plan part's selection and view after a tap on source line `line`. A tap while the part parses
+ * keeps its source lines, so the tree landing never takes the comment box away.
+ * @param {{ selected: { from: number, to: number } | null, raw: boolean }} view @param {number} line @param {boolean} parsing
+ */
+export const pickSource = (view, line, parsing) => ({ selected: pickLine(view.selected, line), raw: view.raw || parsing });
+
+/**
+ * A parsed plan part as the rows a person comments on: one per top-level block, and one per item of
+ * a top-level list, each with the source lines it spans. @param {any} tree an mdast root
+ */
+export function planBlocks(tree) {
+  const span = (/** @type {any} */ node) => ({ first: node.position.start.line, last: node.position.end.line });
+  return tree.children.flatMap((/** @type {any} */ node) => (node.type === "list" ? node.children.map((/** @type {any} */ item, /** @type {number} */ at) => ({ node: item, list: node, at, ...span(item) })) : [{ node, ...span(node) }]));
+}
+
+/**
+ * The index of the row that shows line `line`: the last row that starts at or before it, so a
+ * blank line between blocks belongs to the row above. @param {{ first: number }[]} rows @param {number} line
+ */
+export function rowOf(rows, line) {
+  let found = 0;
+  rows.forEach((row, at) => {
+    if (row.first <= line) found = at;
+  });
+  return found;
+}
+
+/**
+ * The selection after a tap on the number of a block of lines `first` to `last`: a first tap selects
+ * them, a tap outside the selection extends it to cover both, and a tap inside it clears it.
+ * @param {{ from: number, to: number } | null} selected @param {number} first @param {number} last
+ */
+export function pickSpan(selected, first, last) {
+  if (!selected) return { from: first, to: last };
+  const [low, high] = [Math.min(selected.from, selected.to), Math.max(selected.from, selected.to)];
+  if (first >= low && last <= high) return null;
+  return { from: Math.min(low, first), to: Math.max(high, last) };
 }
 
 /**
@@ -337,6 +383,7 @@ const commentCalls = new Map();
  * @param {any} ask @param {{ anchor?: any, body?: string, remove?: number }} write @param {(iso: string) => string} ago
  */
 export async function writeComment(post, ask, { anchor, body, remove }, ago) {
+  if (anchor && new TextEncoder().encode(anchor.quote).length > COMMENT_BYTES) return "These lines are over 4 KB, more than a comment can quote. Open Source lines and pick fewer lines.";
   const id = encodeURIComponent(ask.id);
   const key = JSON.stringify([ask.id, ask.revision, anchor ?? null, body ?? null, remove ?? null]);
   if (!commentCalls.has(key)) commentCalls.set(key, crypto.randomUUID());
