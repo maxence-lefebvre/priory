@@ -161,6 +161,8 @@ pub(super) fn revive(
 }
 
 /// The active task that holds the `key` or a resource of the ended `task`, as why it cannot restart.
+/// A resource that either task only waits on is no work shared, and a task that took up the
+/// ended one holds the pull requests it made.
 pub(crate) fn rival(tx: &Connection, task: i64, key: &str) -> rusqlite::Result<Option<String>> {
     let active = tx
         .query_row(
@@ -174,21 +176,31 @@ pub(crate) fn rival(tx: &Connection, task: i64, key: &str) -> rusqlite::Result<O
             "task {active} is already active on key {key}"
         )));
     }
-    tx.query_row(
-        "SELECT owned.resource, tasks.id FROM owned JOIN owned AS mine ON mine.resource = owned.resource
-         JOIN tasks ON tasks.id = owned.task
-         WHERE mine.task = ?1 AND owned.task != ?1 AND tasks.state NOT IN ('done', 'failed', 'dropped')
-         ORDER BY tasks.id LIMIT 1",
-        [task],
-        |row| {
-            Ok(format!(
-                "task {} is already active on {}",
-                row.get::<_, i64>(1)?,
-                row.get::<_, String>(0)?
-            ))
-        },
-    )
-    .optional()
+    // Each shared resource is tested apart: inside the join, the test scans `waits`, which has no
+    // index on its task or resource, once per pair of rows.
+    let shared = tx
+        .prepare(
+            "SELECT owned.resource, tasks.id FROM owned JOIN owned AS mine ON mine.resource = owned.resource
+             JOIN tasks ON tasks.id = owned.task
+             WHERE mine.task = ?1 AND owned.task != ?1 AND tasks.state NOT IN ('done', 'failed', 'dropped')
+             UNION SELECT made.resource, tasks.id FROM relations JOIN tasks ON tasks.id = relations.task
+             JOIN pull_requests AS made ON made.task = relations.other
+             WHERE relations.other = ?1 AND relations.kind = 'takes-up'
+             AND tasks.state NOT IN ('done', 'failed', 'dropped')
+             ORDER BY 2",
+        )?
+        .query_map([task], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (resource, other) in shared {
+        let on = [resource];
+        if !crate::state::only_waits(tx, other, &on)? && !crate::state::only_waits(tx, task, &on)? {
+            let [resource] = on;
+            return Ok(Some(format!(
+                "task {other} is already active on {resource}"
+            )));
+        }
+    }
+    Ok(None)
 }
 
 /// Makes `generation` the task's, withdrawing the open asks, waits and queued prompts of the
@@ -287,5 +299,41 @@ mod tests {
         assert_eq!(parts.len(), 6, "{text}");
         assert!(parts[0].len() < 300, "{}", parts[0]);
         assert_eq!(parts[5], "While this waited: and 3 more.");
+    }
+
+    #[test]
+    fn a_rival_is_found_in_well_under_a_second_beside_5000_waits_of_other_tasks() {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 502)
+             INSERT INTO tasks (id, key, workflow, step, state, band, lane, lane_derived, trigger,
+               source, entered)
+             SELECT v, 'cli:' || v, 'build', 'implement', iif(v = 2, 'asleep', 'done'), 'now',
+               'cli', 0, 'cli', 's' || v, '2026-12-01T00:00:00Z' FROM n;
+             INSERT INTO runs (id, task, step, agent, tmux, session, transcript, started)
+             VALUES (1, 2, 'implement', 'implementer', 'priory-2', 's', '/t', '2026-12-01T00:00:00Z');
+             INSERT INTO pull_requests (task, resource, branch, base)
+             VALUES (1, 'github:owner/repo#7', 'priory/1', 'main');
+             INSERT INTO owns (task, resource) VALUES (1, 'github:owner/repo#7'),
+               (2, 'github:owner/repo#7');
+             INSERT INTO waits (task, run, kind, resource)
+             VALUES (2, 1, 'pull_request', 'github:owner/repo#7');
+             WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 5000)
+             INSERT INTO waits (task, run, kind, resource, fired)
+             SELECT v % 500 + 3, 1, 'checks', 'github:other/repo#' || v, 1 FROM n;
+             INSERT OR IGNORE INTO owns (task, resource)
+             SELECT task, resource FROM waits WHERE task > 2;",
+        )
+        .unwrap();
+
+        let started = std::time::Instant::now();
+        let found = rival(&db, 1, "cli:1").unwrap();
+
+        assert_eq!(found, None);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
     }
 }
