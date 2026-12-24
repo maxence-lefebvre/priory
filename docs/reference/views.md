@@ -124,7 +124,9 @@ same items as messages. It only reads: a row opens the ask or the task, as the D
 The web view's Runbooks page is no panel of a view either: it sits under More on a phone and above
 Journals on the rail. It shows one tab per going batch, with how many of its steps are done, and
 each step: a stack of the batch's entries with every pull request, its review and its checks, and
-the status the stack waits on, such as "ready to review" or "lint failing". It only reads. See
+the status the stack waits on, such as "ready to review" or "lint failing". A person starts,
+edits and closes a runbook that belongs to no batch there, with the pointer or the keys that `?`
+lists. See
 [serve.md's Runbooks](serve.md#runbooks) and
 [docs/design/cockpit-patterns.md](../design/cockpit-patterns.md#the-runbooks-page).
 

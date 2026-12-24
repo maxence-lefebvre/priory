@@ -6,6 +6,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { adding, changeAdd, openAdd } from "../components/AddSheet.jsx";
 import { Drain } from "../components/TaskActs.jsx";
 import { Icon } from "../components/Icon.jsx";
+import { openKeys } from "../components/KeysSheet.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { Time } from "../components/Text.jsx";
 import { clock, date, today } from "../times.js";
@@ -14,11 +15,12 @@ import { useKeptFocus } from "../hooks/useKeptFocus.js";
 import { useRunbooks } from "../hooks/useRunbooks.js";
 import { armedFor, closeRunbook, closing, drawnNotes, drawnSteps, edits, gateStep, moveBody, moveStep, noteOf, openNew, opening, pickKey, previewWords, removeNote, removeStep, seen, shellQuote, startable, startRunbook, toggleMenu, typeDraft } from "../runbookedits.js";
 import { forms, openForm, openStep, sendNote, typeNote } from "../runbookform.js";
+import { cursor, cursorOf, showRunbook } from "../runbookkeys.js";
 import { go } from "../router.js";
-import { addressed, filtered, isReady, left, named, picked, progressWords, prName, prWords, shownStatus, statusLook, totals } from "../runbooks.js";
+import { addressed, filtered, isReady, left, named, picked, progressWords, prName, prWords, rowId, shownStatus, statusLook, totals } from "../runbooks.js";
 import { session } from "../session.js";
 import { listClass, usePlace } from "./place.js";
-import { once, refocus, rowId, StepSide } from "./RunbookStep.jsx";
+import { once, refocus, StepSide } from "./RunbookStep.jsx";
 
 // A form the person typed in stays open in place of what they pressed: the focus goes to it.
 const toForm = (opened) => {
@@ -48,6 +50,9 @@ export const Runbooks = memo(function Runbooks() {
   const form = read.data && (newing || (!runbooks.length && !starting && !said));
   const page = useRef(null);
   useKeptFocus(page);
+  const tabs = runbooks.map((runbook) => named(runbook).id).join(" ");
+  useEffect(() => showRunbook({ tabs: tabs.split(" ") }), [tabs]);
+  useEffect(() => () => showRunbook(null), []);
   const book = shown && !form ? named(shown) : null;
   const order = book ? drawnSteps(book.id, shown.steps) : [];
   const step = book && side?.runbook === book.id && order.some((each) => each.id === side.step);
@@ -78,9 +83,21 @@ export const Runbooks = memo(function Runbooks() {
         {unknown ? <p className="rbopening" role="status">{`There is no runbook ${id} here.`}</p> : null}
         {shut ? <p className="rbopening" role="status">{`Closing runbook:${id}…`}</p> : null}
         {form ? <NewRunbook cancel={runbooks.length ? () => openNew(false) : null} /> : null}
-        {book ? <Runbook key={book.id} runbook={shown} order={order} picked={open && step ? side.step : null} /> : null}
+        {book ? <Runbook key={book.id} runbook={shown} order={order} picked={open && step ? side.step : null} compact={size === "compact"} /> : null}
       </div>
+      {book && size !== "compact" ? <RunbookKeys /> : null}
       {book ? <StepSide at={book.id} title={book.title} order={order} compact={size === "compact"} /> : null}
+    </div>
+  );
+});
+
+/** The keys of a runbook, at the foot of a wide screen. */
+const RunbookKeys = memo(function RunbookKeys() {
+  return (
+    <div className="keys">
+      <span><kbd>J</kbd><kbd>K</kbd>move</span><span><kbd>A</kbd>add</span><span><kbd>E</kbd>edit</span><span><kbd>X</kbd>done</span>
+      <span><kbd>Shift</kbd><kbd>J</kbd><kbd>K</kbd>reorder</span><span><kbd>M</kbd>menu</span><span><kbd>/</kbd>filter</span>
+      <button type="button" data-action="keys-open" aria-haspopup="dialog" aria-keyshortcuts="?" onClick={openKeys}><kbd>?</kbd>all keys</button>
     </div>
   );
 });
@@ -131,12 +148,15 @@ const Read = memo(function Read({ at, step }) {
   return <li><span className="num">{at + 1}</span><span className="mono">{name}</span><span>{step.title ?? ""}</span></li>;
 });
 
-const Runbook = memo(function Runbook({ runbook, order, picked }) {
+const Runbook = memo(function Runbook({ runbook, order, picked, compact }) {
   const [query, setQuery] = useState("");
   const { busy } = useStore(edits);
   const { batch } = runbook;
   const { id, title, tag } = named(runbook);
   const steps = filtered(order, query);
+  const under = useStore(cursor)[id] ?? null;
+  useEffect(() => showRunbook({ at: id, title, batch: Boolean(batch), order, steps, compact }));
+  useEffect(() => () => showRunbook({ at: null }), []);
   const note = noteOf(id);
   const opened = runbook.runbook;
   const { done, total, words } = progressWords(order);
@@ -158,11 +178,11 @@ const Runbook = memo(function Runbook({ runbook, order, picked }) {
       <div className="rbprog" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={words}><span style={{ width: `${total ? (100 * done) / total : 0}%` }} /></div>
       <label className="find rbfind">
         <Icon name="search" size="s15" /><span className="sr">Filter steps</span>
-        <input type="search" value={query} placeholder="Filter by title, task or pull request" autoComplete="off" spellCheck="false" onChange={(event) => setQuery(event.target.value)} />
+        <input type="search" data-search value={query} placeholder="Filter by title, task or pull request" autoComplete="off" spellCheck="false" onChange={(event) => setQuery(event.target.value)} />
       </label>
       {steps.length ? <ol className="rbsteps">{steps.flatMap((step) => [
         ...(step.gates ?? []).map((gate) => <li key={`gate ${step.id} ${gate.after}`} className={`rbgate${gate.met ? " met" : ""}`}><Icon name="lock" size="s15" />{`Step ${step.position} waits on step ${gate.after_position}, ${order[gate.after_position - 1]?.title ?? gate.after}`}</li>),
-        <Step key={step.id ?? step.position} step={step} at={id} order={order} picked={picked === step.id} />,
+        <Step key={step.id ?? step.position} step={step} at={id} order={order} picked={picked === step.id} under={under === cursorOf(step)} />,
       ])}</ol>
         : <p className="empty">{runbook.steps.length ? `No step of ${title} holds “${query.trim()}”.` : "No steps yet."}</p>}
       <Notes at={id} notes={drawnNotes(id, runbook.notes ?? [])} busy={busy} />
@@ -238,14 +258,14 @@ function Talk({ opened }) {
   return <button type="button" className="btn secondary" onClick={about}>Talk</button>;
 }
 
-const Step = memo(function Step({ step, at, order, picked }) {
+const Step = memo(function Step({ step, at, order, picked, under }) {
   const status = shownStatus(step);
   const [role, icon] = statusLook(status);
   const pulls = step.pull_requests;
   const { open, busy } = useStore(edits);
   const menu = open?.runbook === at && open.step === step.id;
   return (
-    <li className={`rbstep${isReady(step.status) ? " ready" : ""}${picked ? " picked" : ""}`}>
+    <li className={`rbstep${isReady(step.status) ? " ready" : ""}${picked ? " picked" : ""}${under ? " cursor" : ""}`}>
       <span className="n num">{step.position}</span>
       <span className={`rbpill t-${role}`} title={status}><Icon name={icon} size="s15" /><span className="st">{status}</span></span>
       <span className="rbtitle">
