@@ -1,7 +1,8 @@
 use super::*;
 
-/// The pane checks of one tick. Once one gets no answer from tmux, the others ask tmux nothing, so
-/// a hung tmux costs the tick one timeout however many runs it has.
+/// The pane checks of one tick, its runs', prompts', compactions' and screen reads'. Once one gets
+/// no answer from tmux, the others ask tmux nothing, so a hung tmux costs the tick one timeout
+/// however many runs it has.
 pub(super) struct Checks {
     unanswered: Option<String>,
 }
@@ -13,7 +14,7 @@ impl Checks {
         Checks { unanswered }
     }
 
-    fn pane(&mut self, tmux: &str, session: &str) -> runtime::Found<String> {
+    pub(super) fn pane(&mut self, tmux: &str, session: &str) -> runtime::Found<String> {
         if let Some(error) = &self.unanswered {
             return runtime::Found::Unknown(error.clone());
         }

@@ -535,9 +535,10 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if !checked {
             checked = reconcile::check(&mut db, &trace, fetched)?;
         }
+        let mut checks = Checks::new(checked);
         tend(
             &mut db,
-            &mut Checks::new(checked),
+            &mut checks,
             &trace,
             &share,
             &home,
@@ -566,9 +567,9 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         }
         pass!(locked, lines.people(&mut db, &trace));
         ticks::phase("background work");
-        compact_idle(&db, &trace, &home, &scope, fetched)?;
+        compact_idle(&db, &mut checks, &trace, &home, &scope, fetched)?;
         pass!(locked, crate::gauge::time_out(&mut db, &trace));
-        handle_stalls(&mut db, &trace, &home, &mut stalls)?;
+        handle_stalls(&mut db, &mut checks, &trace, &home, &mut stalls)?;
         let counter = counting.get(&home);
         summarize(&mut db, &trace, &summaries, &mut summarizing, counter)?;
         if let Some(export) = &mut export {

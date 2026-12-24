@@ -94,6 +94,7 @@ pub(super) fn summarize(
 /// most `handler::CALLS` times per run, and posts a report once no handler can act.
 pub(super) fn handle_stalls(
     db: &mut Connection,
+    checks: &mut Checks,
     trace: &Trace,
     home: &Path,
     stalls: &mut Stalls,
@@ -114,7 +115,12 @@ pub(super) fn handle_stalls(
         if runtime::stopping() {
             break;
         }
-        let screen = runtime::agent_screen(&run.tmux, &run.session);
+        let screen = match checks.pane(&run.tmux, &run.session) {
+            runtime::Found::Live(pane) => runtime::agent_screen(&pane),
+            runtime::Found::Gone => Vec::new(),
+            // A hung tmux shows no screen, which is no redraw.
+            runtime::Found::Unknown(_) => continue,
+        };
         // A read cut short by the stop shows nothing, which is no redraw.
         if runtime::stopping() {
             break;
@@ -177,7 +183,7 @@ pub(super) fn handle_stalls(
         if let Some(panel) = handler::panel(&screen)
             && stalls.pressed.get(&run.run) != Some(&screen)
         {
-            let pane = runtime::pane(&run.tmux, &run.session).live();
+            let pane = checks.pane(&run.tmux, &run.session).live();
             match pane.map(|pane| runtime::press(&pane, "Escape")) {
                 Some(Ok(())) => {
                     eprintln!(
