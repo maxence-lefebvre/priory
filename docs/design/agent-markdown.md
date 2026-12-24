@@ -214,7 +214,9 @@ so the daemon, `lineAnchor` and the quote check stay as they are.
 - **Selecting.** A tap on a block selects its lines, from its first to its last. A tap on another
   block extends the selection to cover both, and a tap inside the selection clears it. A tap on a
   table row selects only that row's line, so a person comments on one row. A visually hidden
-  button on each row, named by its lines, is the keyboard's way in.
+  button on each row, named by its lines, is the keyboard's way in. A tap on the comment box or a
+  comment selects nothing, and while the field holds words a tap keeps its lines. Until those words
+  are sent or cancelled, no single key answers, snoozes or leaves the ask.
 - **Where a comment shows.** Under the row that holds the comment's last line, as today. A line
   between blocks, such as a blank one, belongs to the row above it.
 - **Source lines.** A toggle beside the note shows the numbered raw lines, as today, for a comment
@@ -278,7 +280,7 @@ flowchart in 451 ms and a sequence in 91 ms.
 
 In a box 600 px or wider, such as an ask on a desktop, a `diff` fence is split: old lines on the
 left and new lines on the right, each side numbered, with removed and added lines paired row by
-row. A hunk header sets the numbers. A narrower box keeps the unified view. A person reviewing the slice asked for this
+row. A hunk header sets the numbers. A narrower box keeps the unified view, and so does a diff inside a before and after pair that sits side by side. A person reviewing the slice asked for this
 on a desktop. A `diff` fence colours each line by its first character: `+` added on `--tile-ok` at
 16 %, `-` removed on `--tile-danger` at 14 %, and `!` changed on `--tile-warn` at 16 %. The text stays
 `--text`. The mockups coloured it `--ok-text`, `--danger-text` and `--warn-text`, but in light mode

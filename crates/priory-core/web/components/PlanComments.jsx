@@ -1,6 +1,6 @@
 // A plan part that takes a person's comments, on an open ask that approves it: rendered, where a tap
 // on a block selects it, or as its numbered source lines.
-import { memo, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { lineAnchor, moveSelection, partComments, pickSource, pickSpan, planBlocks, planLines, planName, rowOf, writeComment } from "../asks.js";
 import { useStore } from "../hooks/useData.js";
 import { NO_DRAFT, draftKey, heldCaret, holdKeys, keepDraft, planDrafts, releaseKeys, sent } from "../plandrafts.js";
@@ -47,19 +47,20 @@ export const Resolved = memo(function Resolved({ comments }) {
 // A button that selects a block's lines for a comment, named by them. It shows only as the block's
 // focus ring: a pointer taps the block itself.
 const Pick = ({ first, last, on, onPick }) => (
-  <button type="button" className="bpick" aria-pressed={on ? "true" : "false"} aria-label={Range(first, last)} onClick={() => onPick(first, last)} />
+  <button type="button" className="bpick" data-pick={first} aria-pressed={on ? "true" : "false"} aria-label={Range(first, last)} onClick={() => onPick(first, last)} />
 );
 
-// A tap on a link, a control or a text being selected does what it says, and never selects the block.
-const tapped = (event) => !event.target.closest("a, button, summary, input, textarea, [role=region]:focus-visible") && !getSelection()?.toString();
+// A tap lands on the block's own content, not on its comment box or remarks. A tap on a link, a
+// control or a text being selected does what it says, and never selects the block.
+const tapped = (event) => event.currentTarget.querySelector(":scope > .md")?.contains(event.target) && !event.target.closest("a, button, summary, input, textarea") && !getSelection()?.toString();
 
-const RawLines = ({ part, under, low, high, onPick, remarks, composer }) => (
-  <ol className="plines" aria-label={`Lines of ${part.from}`}>{planLines(part).map((text, at) => {
+const RawLines = ({ part, under, low, high, onPick, remarks, composer, list }) => (
+  <ol className="plines" ref={list} aria-label={`Lines of ${part.from}`}>{planLines(part).map((text, at) => {
     const line = at + 1;
     const on = low !== null && line >= low && line <= high;
     return (
       <li key={line} className={on ? "on" : ""}>
-        <button type="button" className="ln" aria-pressed={on ? "true" : "false"} aria-label={`Line ${line}`} onClick={() => onPick(line)}>{line}</button>
+        <button type="button" className="ln" data-pick={line} aria-pressed={on ? "true" : "false"} aria-label={`Line ${line}`} onClick={() => onPick(line)}>{line}</button>
         <span className={text.startsWith("#") ? "lt h" : "lt"}>{visible(text.replace(/\r$/, ""))}</span>
         {remarks(under.get(line) || [])}
         {line === high ? composer : null}
@@ -69,7 +70,7 @@ const RawLines = ({ part, under, low, high, onPick, remarks, composer }) => (
 );
 
 // A list item and a table row are rows of their own, so a person comments on one decision or one row.
-const Rendered = ({ part, parsed, repo, under, low, high, onPick, remarks, composer }) => {
+const Rendered = ({ part, parsed, repo, under, low, high, onPick, remarks, composer, list }) => {
   const rows = planBlocks(parsed.tree);
   const held = rows.map(() => []);
   for (const [line, comments] of under) held[rowOf(rows, line)].push(...comments);
@@ -86,7 +87,7 @@ const Rendered = ({ part, parsed, repo, under, low, high, onPick, remarks, compo
     else onPick(row.first, row.last);
   };
   return (
-    <ol className="pblocks" aria-label={`Blocks of ${part.from}`}>{rows.map((row, at) => {
+    <ol className="pblocks" ref={list} aria-label={`Blocks of ${part.from}`}>{rows.map((row, at) => {
       const table = row.node.type === "table";
       const on = covers(row.first, row.last);
       return (
@@ -119,9 +120,19 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo
   const { under, resolved } = partComments(plan, part, ask.revision);
   const low = selected ? Math.min(selected.from, selected.to) : null;
   const high = selected ? Math.max(selected.from, selected.to) : null;
+  // After Cancel or a sent comment, the focus goes back to the block the comment was on.
+  const list = useRef(null);
+  const back = useRef(null);
+  useEffect(() => {
+    if (back.current === null) return;
+    list.current?.querySelector(`[data-pick="${back.current}"]`)?.focus();
+    back.current = null;
+  });
   const send = async (write) => {
     setBusy(true);
+    const from = low;
     const why = await writeComment(post, ask, write, ago).catch((error) => `Could not send: ${error.message}.`);
+    if (!why && write.anchor) back.current = from;
     setBusy(false);
     setNote(why);
     if (!why && write.anchor) sent(key, write.body);
@@ -129,6 +140,18 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo
   const pick = (next, view = raw) => {
     keepDraft(key, { selected: next, quote: next && lineAnchor(part, next.from, next.to).quote, revision: ask.revision, raw: view });
     setNote(null);
+  };
+  // Cancel drops the words too, so no hidden comment keeps the ask's keys.
+  const cancel = () => {
+    back.current = low;
+    keepDraft(key, { text: "" });
+    pick(null);
+  };
+  // While the field holds words, a tap keeps its lines and its box: only Cancel or sending ends it.
+  const holding = Boolean(selected) && draft.trim() !== "";
+  const held = (then) => (...args) => {
+    if (holding) document.getElementById(`comment-${part.from}`)?.focus();
+    else then(...args);
   };
   const submit = (event) => {
     event.preventDefault();
@@ -152,21 +175,21 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo
   const composer = (
     <form className="cform" onSubmit={submit}>
       <label htmlFor={`comment-${part.from}`}>{`Comment on ${range(low, high)}`}</label>
-      <textarea id={`comment-${part.from}`} rows="2" value={draft} ref={field} onFocus={track} onSelect={track} onBlur={leave} onChange={(event) => { keepDraft(key, { text: event.target.value }); track(event); }} />
-      <span className="cacts"><button type="button" className="ghost" onClick={() => pick(null)}>Cancel</button><button type="submit" className="btn primary" aria-disabled={busy || !draft.trim() ? "true" : "false"}>Comment</button></span>
+      <textarea id={`comment-${part.from}`} rows="2" value={draft} ref={field} onFocus={track} onSelect={track} onBlur={leave} onKeyDown={(event) => { if (event.key === "Escape" && !draft.trim()) { event.preventDefault(); cancel(); } }} onChange={(event) => { keepDraft(key, { text: event.target.value }); track(event); }} />
+      <span className="cacts"><button type="button" className="ghost" onClick={cancel}>Cancel</button><button type="submit" className="btn primary" aria-disabled={busy || !draft.trim() ? "true" : "false"}>Comment</button></span>
     </form>
   );
   const remarks = (comments) => comments.map((comment) => <Remark key={comment.id} comment={comment} busy={busy} onRemove={(remove) => send({ remove })} />);
   const lines = raw || !parsed;
-  const shared = { part, under, low, high, remarks, composer };
+  const shared = { part, under, low, high, remarks, composer, list };
   return (
     <>
       <p className="note pnote"><span>{`Tap a ${lines ? "line number" : "block"} to comment on it, and another to take in a range. Comments go with your answer to revision ${ask.revision}.`}</span>
         {parsed ? <button type="button" className="ghost" aria-pressed={raw ? "true" : "false"} onClick={() => keepDraft(key, { raw: !raw })}><Icon name="file-text" size="s15" />Source lines</button> : null}</p>
       {lines
         // A selection made while the plan parses keeps the source lines, so the tree landing never takes the comment box away.
-        ? <RawLines {...shared} onPick={(line) => { const next = pickSource({ selected, raw }, line, !parsed); pick(next.selected, next.raw); }} />
-        : <Rendered {...shared} parsed={parsed} repo={repo} onPick={(first, last) => pick(pickSpan(selected, first, last))} />}
+        ? <RawLines {...shared} onPick={held((line) => { const next = pickSource({ selected, raw }, line, !parsed); pick(next.selected, next.raw); })} />
+        : <Rendered {...shared} parsed={parsed} repo={repo} onPick={held((first, last) => pick(pickSpan(selected, first, last)))} />}
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the note holds the focus for its comment's keys, and lets them go once the focus leaves */}
       {moved ? <p className="warnline" role="status" tabIndex="-1" data-plan-keys="" ref={focusNote} onBlur={leave}>{`The lines you chose changed in revision ${ask.revision}. Pick them again to send your comment.`}</p> : null}
       {note ? <p className="warnline" role="status">{note}</p> : null}

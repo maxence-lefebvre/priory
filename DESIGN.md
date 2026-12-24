@@ -772,13 +772,18 @@ answer.".
 While such an ask is open and its plan is read, the Plan section draws each part as **rendered
 blocks** that take comments, through [Markdown](#markdown), with no line numbers beside them. Each
 heading, paragraph, fence and top-level list item is a row, and a table is one row whose own rows
-each select alone. A tap or click on a block selects its source lines, except on a link, a control
-or text being selected. A first tap selects its lines, a tap outside the selection extends it to
-cover both, and a tap inside it clears it. A block shows `--raised` at 55 % under a hovering
+each select alone. A tap or click on a block's own content selects its source lines, except on a
+link, a control or text being selected; a tap on its comment box or its comments selects nothing.
+A first tap selects its lines, a tap outside the selection extends it to cover both, and a tap
+inside it clears it. While the comment field holds words, a tap keeps its lines and its box and
+moves the focus to the field: only Cancel or sending ends it. A block shows `--raised` at 55 % under a hovering
 pointer and `--raised` when selected, with 4 px by 8 px of room around its text. On a coarse
 pointer each block and table row is at least `--control` tall. Each row also holds
-a button named by its lines, such as "Lines 3-4", that a keyboard reaches: it is visually hidden
-and draws as a 2 px `--action-text` ring on its block when focused. "Source lines", a ghost toggle with
+a button named by its lines, such as "Lines 3-4", that a keyboard reaches: it is visually hidden,
+spans its block so Tab scrolls the whole block into view, and draws as a 2 px `--action-text` ring
+on its block when focused. A table header row's button sits before the table, so a column header's
+name is its own text. Cancel, `Esc` in an empty field and a sent comment return the focus to the
+block's button; Cancel also drops the words. "Source lines", a ghost toggle with
 `file-text` at the end of the note, shows the part as **numbered lines** instead, the same way, one
 number per line; a part that does not parse, or that is still parsing, shows only those. A
 selection made while the part parses keeps the numbered lines. Nothing of the source is hidden in a
@@ -793,7 +798,9 @@ than one place, even on its old lines, the selection clears, and a `.warnline` s
 chose changed in revision 3. Pick them again to send your comment." No composer opens until the
 person picks lines again. A field that had the focus takes it back with its caret once its section
 returns, or gives it to that note. Until then, and while the note has the focus, a character key
-presses no option and no other ask shortcut. A stored comment clears its draft only while the field
+presses no option and no other ask shortcut. While a comment on the ask's plan holds unsent words,
+in either view and wherever the focus is, no character key and no `Esc` answers, snoozes or leaves
+the ask; a click on an option still answers. A stored comment clears its draft only while the field
 still holds the text sent, and a draft goes once its ask closes. A comment
 and the composer sit under the row that holds their last line, so a blank line belongs to the row
 above it and a table row's comment sits under the table. There, a composer on `--surface` with a `--control-line` edge and
@@ -931,11 +938,14 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   on the right, each side with its own line numbers in `--text-3`. Removed and added lines pair row
   by row, with an empty cell where one side runs out. A context line and a `!` line show on both
   sides. A `@@ -40,2 +40,3 @@` hunk header sets the numbers, which start at 1 without one; it and a
-  `---` and `+++` file header span the row. A 1 px `--line` divides the sides, and a long line
+  `---` and `+++` file header span the row. Until a hunk's counts are spent, `---` and `+++` lines
+  are a removed and an added line. A `\ No newline at end of file` note follows its line in the same
+  cell, with no number of its own, and keeps the pairing. A 1 px `--line` divides the sides, and a long line
   wraps in its own column. The numbers and the right copy of a line on both sides are hidden from a
   screen reader and from a copy, so a copy reads as a patch. The width is the panel's, so the
   plan ask's 640 px drawer on a 1280 px window splits. Below 600 px, each side would hold fewer than
-  about 30 characters, so a narrower panel keeps the unified view.
+  about 30 characters, so a narrower panel keeps the unified view, and so does a diff inside a
+  before and after pair that sits side by side.
 - A text over 1 KiB shows as plain text, with its line breaks and autolinks, while it parses off
   the page's thread. So does a text that does not parse in time, that throws or that is over 64 KiB
   ([agent-markdown.md](docs/design/agent-markdown.md#limits)).

@@ -291,6 +291,17 @@ test("a wide diff numbers each side, pairs removed and added lines, and restarts
     ["", "gap", "42", "add Added: +more"],
   ], "a file header and a hunk header span the row, and the hunk sets the numbers");
   assert.deepEqual(split(body("```diff\n-- a\n+ b\n```")), [["1", "del Removed: -- a", "1", "add Added: + b"]], "a removed line that starts with -- is no file header");
+  assert.deepEqual(split(body("```diff\n@@ -1,2 +1,2 @@\n-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n same\n```")), [
+    ["@@ -1,2 +1,2 @@"],
+    ["1", "del Removed: -old\n\\ No newline at end of file", "1", "add Added: +new\n\\ No newline at end of file"],
+    ["2", "  same", "2", "  same (hidden)"],
+  ], "a no-newline note takes no number and keeps its lines paired");
+  assert.deepEqual(split(body("```diff\n@@ -5,2 +5,2 @@\n--- x\n+++ x\n keep\n```")), [
+    ["@@ -5,2 +5,2 @@"],
+    ["5", "del Removed: --- x", "5", "add Added: +++ x"],
+    ["6", "  keep", "6", "  keep (hidden)"],
+  ], "inside a hunk, --- and +++ lines are a removed and an added line");
+  assert.deepEqual(split(body("```diff\n@@ -1 +1 @@\n-a\n+b\n--- a/next.rs\n+++ b/next.rs\n@@ -9 +9 @@\n-c\n+d\n```")).map((row) => row[0]), ["@@ -1 +1 @@", "1", "--- a/next.rs", "+++ b/next.rs", "@@ -9 +9 @@", "9"], "once a hunk's counts are spent, the next file's header spans the row");
 });
 
 test("inline mode draws the marks of a text of one paragraph, and any other text as written", () => {

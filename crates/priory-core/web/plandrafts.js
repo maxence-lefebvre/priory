@@ -74,6 +74,13 @@ export function keysHeld(id) {
   return !at || at === document.body || Boolean(at.closest?.("[data-plan-keys]"));
 }
 
+/** Whether a comment on the plan of ask `id` holds words not yet sent, in either view. @param {string | null} id */
+export function unsent(id) {
+  if (id === null) return false;
+  for (const [key, draft] of planDrafts.get()) if (askOf(key) === String(id) && draft.text.trim()) return true;
+  return false;
+}
+
 onSignOut(() => {
   typing = null;
   planDrafts.set(new Map());

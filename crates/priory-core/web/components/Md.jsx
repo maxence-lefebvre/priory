@@ -103,7 +103,7 @@ const Node = memo(function Node({ node, depth, block }) {
     // A diff fence's colours already say what it is, except where nothing of the source may hide.
     case "code": {
       const diff = node.lang === "diff" && node.value.split("\n", MOST.diff + 1).length <= MOST.diff;
-      return <>{node.lang && (strict || node.meta || !diff) ? <p className="info">{show([node.lang, node.meta].filter(Boolean).join(" "))}</p> : null}<pre className={diff ? "diff" : undefined}><code>{diff ? <Diff text={show(node.value)} /> : show(node.value)}</code></pre></>;
+      return <>{node.lang && (strict || node.meta || !diff) ? <p className="info">{show([node.lang, node.meta].filter(Boolean).join(" "))}</p> : null}<pre className={diff ? "diff" : undefined} onCopy={diff ? copyDiff : undefined}><code>{diff ? <Diff text={show(node.value)} /> : show(node.value)}</code></pre></>;
     }
     case "table": return <Table node={node} depth={depth} />;
     case "html": return block ? <p><Lines text={node.value} /></p> : <Lines text={node.value} />;
@@ -159,39 +159,69 @@ const Directive = memo(function Directive({ node, depth }) {
 // numbered. A run of removed and added lines pairs up row by row; a context line and a changed line
 // show on both sides. A hunk header restarts the numbers, and a hunk or file header spans the row.
 // CSS shows one view, so the other is out of the reading order.
-const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 function splitRows(lines) {
   const rows = [];
   let removed = [];
   let added = [];
   let old = 1;
   let now = 1;
+  // The old and new lines the current hunk still holds: inside it, `---` and `+++` are lines.
+  let oldLeft = 0;
+  let newLeft = 0;
+  // The cells the latest line went to, which a "\ No newline at end of file" note follows.
+  let last = [];
   const flush = () => {
     for (let at = 0; at < Math.max(removed.length, added.length); at += 1) rows.push({ left: removed[at] ?? null, right: added[at] ?? null });
     removed = [];
     added = [];
   };
   lines.forEach((line, at) => {
+    if (line[0] === "\\") {
+      for (const side of last) side.note = line;
+      return;
+    }
     const hunk = line.match(HUNK);
-    const file = (line.startsWith("--- ") && lines[at + 1]?.startsWith("+++ ")) || (line.startsWith("+++ ") && lines[at - 1]?.startsWith("--- "));
+    const inside = oldLeft > 0 || newLeft > 0;
+    const file = !inside && ((line.startsWith("--- ") && lines[at + 1]?.startsWith("+++ ")) || (line.startsWith("+++ ") && lines[at - 1]?.startsWith("--- ")));
     if (hunk || file) {
       flush();
       rows.push({ head: line });
-      if (hunk) [old, now] = [Number(hunk[1]), Number(hunk[2])];
-    } else if (line[0] === "-") removed.push({ line, n: old++ });
-    else if (line[0] === "+") added.push({ line, n: now++ });
-    else {
+      if (hunk) [old, oldLeft, now, newLeft] = [Number(hunk[1]), Number(hunk[2] ?? 1), Number(hunk[3]), Number(hunk[4] ?? 1)];
+      last = [];
+    } else if (line[0] === "-") {
+      last = [{ line, n: old++ }];
+      removed.push(last[0]);
+      oldLeft -= 1;
+    } else if (line[0] === "+") {
+      last = [{ line, n: now++ }];
+      added.push(last[0]);
+      newLeft -= 1;
+    } else {
       flush();
-      rows.push({ left: { line, n: old++ }, right: { line, n: now++ }, copy: true });
+      const row = { left: { line, n: old++ }, right: { line, n: now++ }, copy: true };
+      rows.push(row);
+      last = [row.left, row.right];
+      oldLeft -= 1;
+      newLeft -= 1;
     }
   });
   flush();
   return rows;
 }
 
-const DiffLine = ({ line, className = "", end = "\n" }) => {
+const DiffLine = ({ line, note = null, className = "", end = "\n" }) => {
   const mark = DIFF[line[0]];
-  return <span className={[mark?.[0], className].filter(Boolean).join(" ") || undefined}>{mark ? <span className="visually-hidden">{mark[1]}</span> : null}{line}{end}</span>;
+  return <span className={[mark?.[0], className].filter(Boolean).join(" ") || undefined}>{mark ? <span className="visually-hidden">{mark[1]}</span> : null}{line}{end}{note ? `${note}\n` : null}</span>;
+};
+
+// A split row whose old side is empty starts the copy with a line break of its own, as each cell is
+// a grid block. Selection.toString() serializes as the copy does, so the copy drops that break.
+const copyDiff = (event) => {
+  const text = getSelection()?.toString() ?? "";
+  if (!text.startsWith("\n")) return;
+  event.preventDefault();
+  event.clipboardData.setData("text/plain", text.slice(1));
 };
 
 const Num = ({ side }) => <span className="dn" aria-hidden="true">{side?.n ?? ""}</span>;
@@ -205,9 +235,9 @@ const Diff = memo(function Diff({ text }) {
         ? <span key={at} className="dhead">{row.head}{"\n"}</span>
         : <Fragment key={at}>
           <Num side={row.left} />
-          {row.left ? <DiffLine line={row.left.line} className="side" /> : <span className="side gap" />}
+          {row.left ? <DiffLine line={row.left.line} note={row.left.note} className="side" /> : <span className="side gap" />}
           <Num side={row.right} />
-          {!row.right ? <span className="gap" /> : row.copy ? <span className={row.right.line[0] === "!" ? "chg dup" : "dup"} aria-hidden="true">{row.right.line}</span> : <DiffLine line={row.right.line} />}
+          {!row.right ? <span className="gap" /> : row.copy ? <span className={row.right.line[0] === "!" ? "chg dup" : "dup"} aria-hidden="true">{row.right.note ? `${row.right.line}\n${row.right.note}` : row.right.line}</span> : <DiffLine line={row.right.line} note={row.right.note} />}
         </Fragment>))}</span>
     </>
   );
@@ -259,16 +289,18 @@ const Item = memo(function Item({ node, depth, checks }) {
 const Table = memo(function Table({ node, depth }) {
   const { number } = useContext(Source);
   const [head, ...body] = node.children;
+  // A header row's pick sits before the table, so a column header's name is its own text.
+  const top = number ? number(head) : null;
   const line = (row, Cell) => {
-    const pick = number ? number(row) : null;
+    const pick = Cell === "th" ? top : number ? number(row) : null;
     const cells = row.children.map((cell, at) => (
-      <Cell key={at} scope={Cell === "th" ? "col" : undefined} className={node.align?.[at] ? `al-${node.align[at]}` : undefined}>{at ? null : pick?.button}<Kids node={cell} depth={depth + 2} /></Cell>
+      <Cell key={at} scope={Cell === "th" ? "col" : undefined} className={node.align?.[at] ? `al-${node.align[at]}` : undefined}>{at || Cell === "th" ? null : pick?.button}<Kids node={cell} depth={depth + 2} /></Cell>
     ));
     return <tr className={pick?.on ? "on" : undefined} data-line={pick ? row.position.start.line : undefined}>{cells}</tr>;
   };
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a wide table scrolls sideways, so a keyboard must reach it
-    <div className="tablebox" role="region" aria-label={`Table, ${head.children.length} columns`} tabIndex="0"><table>
+    <div className="tablebox" role="region" aria-label={`Table, ${head.children.length} columns`} tabIndex="0">{top?.button}<table>
       <thead>{line(head, "th")}</thead>
       {body.length ? <tbody>{body.map((row, at) => <Fragment key={at}>{line(row, "td")}</Fragment>)}</tbody> : null}
     </table></div>

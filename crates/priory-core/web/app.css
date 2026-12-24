@@ -337,7 +337,13 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .md .mdetails > .dbody { display: grid; gap: 10px; padding: 4px 0 0 23px; }
 @media (pointer: coarse) { .md .mdetails > summary { min-height: var(--control); } }
 .md .bapair { display: grid; gap: 10px; min-width: 0; }
-@container (min-width: 900px) { .md .bapair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@container (min-width: 900px) {
+  .md .bapair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  /* The query measures the panel, so a diff in half of it would split into narrow columns. */
+  .md .bapair pre.diff { padding-inline: 12px; }
+  .md .bapair pre.diff .unified { display: inline; }
+  .md .bapair pre.diff .split { display: none; }
+}
 .md pre.diff :is(.add, .del, .chg) { display: block; color: var(--text); margin: 0 -12px; padding: 0 12px; }
 /* The hidden word is for a screen reader, so a copied patch still applies. */
 .md pre.diff .visually-hidden { user-select: none; }
@@ -401,8 +407,10 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 /* A block is its own tap target; its button shows only as the block's focus ring. */
 .pblocks > li > .md { padding: 4px 8px; margin: 0 -8px; border-radius: var(--radius-sm); cursor: pointer; }
 @media (pointer: coarse) { .pblocks > li > .md { min-height: var(--control); align-content: center; } .pblocks .md tbody td { height: var(--control); } }
-.pblocks .bpick { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.pblocks .bpick:focus-visible + .md, .pblocks .md tr:focus-within { outline: 2px solid var(--action-text); outline-offset: -2px; }
+/* It spans its block, clipped to nothing, so Tab scrolls the whole block into view under the sticky sections. */
+.pblocks .bpick { position: absolute; inset: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; scroll-margin-block: 64px 16px; }
+.pblocks .md :is(.tablebox, tr[data-line]) { position: relative; }
+.pblocks .bpick:focus-visible + .md, .pblocks .md tr:focus-within, .pblocks .md .tablebox > .bpick:focus-visible + table thead tr { outline: 2px solid var(--action-text); outline-offset: -2px; }
 @media (hover: hover) { .pblocks > li:hover > .md, .pblocks .md tbody tr:hover > td { background: color-mix(in srgb, var(--raised) 55%, transparent); } }
 .pblocks > li.on > .md, .pblocks .md tr.on > :is(td, th) { background: var(--raised); }
 .pblocks .md h3 { margin-top: 0; }

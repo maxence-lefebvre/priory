@@ -12,7 +12,7 @@ import { searchOf, where } from "../frame.js";
 import { emptyDetail } from "../inbox.js";
 import { keyOf } from "../queries.js";
 import { go, history, hrefOf, selecting } from "../router.js";
-import { keepOpen, keysHeld } from "../plandrafts.js";
+import { keepOpen, keysHeld, unsent } from "../plandrafts.js";
 import { onSignOut, post, refuse, session } from "../session.js";
 import { store } from "../store.js";
 import { filtered, taskLabel } from "../tasks.js";
@@ -426,6 +426,9 @@ const typeDraft = (ask, text) => set({ drafts: new Map(answers.get().drafts).set
  */
 export function asksKey(event) {
   if (event.key.length === 1 && keysHeld(shownId() ?? null)) return true;
+  // A comment with unsent words keeps every key from answering, snoozing or leaving, wherever the
+  // focus is: a click on the comment box's padding drops it to the body. A click still answers.
+  if ((event.key.length === 1 || event.key === "Escape") && unsent(shownId() ?? null)) return true;
   const ask = onScreen.id !== null && onScreen.id === shownId() ? onScreen.ask : null;
   if (event.key === "s" || event.key === "S") {
     const body = ask && !offline() && !answers.get().pending && snoozeShortcut(ask, Date.now());
