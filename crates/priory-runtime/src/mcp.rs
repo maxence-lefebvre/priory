@@ -700,7 +700,7 @@ pub(crate) fn tools() -> Value {
         },
         {
             "name": "check_later",
-            "description": "Leave a check that must run at a later date, such as comparing error counts on the first full day after a release. Priory requests a new task, held until then, in the workflow your factory names for checks; you can still end your step. The same title and time again add nothing. A task holds at most 3 open checks, each from now to 90 days ahead. It does not end your turn.",
+            "description": "Leave a check that must run later, at a date or after a deploy, such as comparing error counts on the first full UTC day after the production deploy. Priory requests a new task, held until then, in the workflow your factory names for checks; you can still end your step. The same title and when again add nothing. A task holds at most 3 open checks, each from now to 90 days ahead. It does not end your turn.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -708,9 +708,24 @@ pub(crate) fn tools() -> Value {
                     "text": text("What the check compares, where to look and what counts as a pass, with links."),
                     "when": {
                         "type": "object",
-                        "description": "When the check starts: {until} for an RFC 3339 instant or a duration such as 2 days.",
-                        "properties": { "until": text("An RFC 3339 instant, or a duration such as 36 hours.") },
-                        "required": ["until"],
+                        "description": "When the check starts: {until} for an RFC 3339 instant or a duration such as 2 days, or {deployed, then} once a commit is live in a GitHub environment and the delay passed.",
+                        "properties": {
+                            "until": text("An RFC 3339 instant, or a duration such as 36 hours."),
+                            "deployed": {
+                                "type": "object",
+                                "description": "{repo, commit, environment}, or pull_request in place of commit for its merge commit. For work in a pull request, pass pull_request: a squash merge drops its branch commits, which never deploy. repo defaults to your task's.",
+                                "properties": {
+                                    "repo": text("owner/name."),
+                                    "commit": text("7 to 40 hexadecimal digits."),
+                                    "pull_request": { "type": "integer" },
+                                    "environment": text("Such as production."),
+                                },
+                                "required": ["environment"],
+                                "additionalProperties": false,
+                            },
+                            "then": { "description": "The delay after the deploy: {days, hours, minutes}, or \"full_utc_day\" for the next UTC day from 00:00 to 24:00. None by default." },
+                            "give_up_days": { "type": "integer", "description": "Days to wait for the deploy before a person is asked, 14 by default, at most 90." },
+                        },
                         "additionalProperties": false,
                     },
                 },

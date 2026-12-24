@@ -177,7 +177,7 @@ fn an_event_kept_during_a_step_reaches_the_agent_after_the_next_step_prompt() {
     assert!(typed.len() >= 2, "{typed:?}");
     assert!(
         typed[1].starts_with(&format!(
-            "{}\ngithub.issues.labeled owner/repo#42 {{",
+            "{}\n{OUTSIDE}\ngithub.issues.labeled owner/repo#42 {{",
             prompted("Implement the plan.", "failed, passed")
         )),
         "{typed:?}"

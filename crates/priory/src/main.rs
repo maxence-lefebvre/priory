@@ -2855,10 +2855,10 @@ fn pools(mut args: Vec<String>) -> ExitCode {
             println!(
                 "{}\t{}\t{}\t{}\t{}",
                 pool["name"].as_str().unwrap_or_default(),
-                item["key"].as_str().unwrap_or_default(),
+                listing::visible(item["key"].as_str().unwrap_or_default()),
                 item["zone"].as_str().unwrap_or_default(),
                 item["skipped"].as_str().unwrap_or("-"),
-                item["title"].as_str().unwrap_or_default(),
+                listing::visible(item["title"].as_str().unwrap_or_default()),
             );
         }
     }
@@ -2866,7 +2866,7 @@ fn pools(mut args: Vec<String>) -> ExitCode {
         println!("green: picked as green whoever set its label");
     }
     match listed["next"]["key"].as_str() {
-        Some(key) => println!("next: {key}"),
+        Some(key) => println!("next: {}", listing::visible(key)),
         None => println!("next: none"),
     }
     ExitCode::SUCCESS
@@ -3302,10 +3302,15 @@ fn print_asleep(asleep: &Value) {
             .flatten()
             .map(|wait| {
                 let text = |field: &str| wait[field].as_str().unwrap_or("-").to_owned();
-                format!("{} {} since {}", text("kind"), text("on"), text("since"))
+                format!(
+                    "{} {} since {}",
+                    text("kind"),
+                    listing::visible(&text("on")),
+                    text("since")
+                )
             })
             .collect();
-        let cell = |field: &str| task[field].as_str().map_or("-".to_owned(), str::to_owned);
+        let cell = |field: &str| listing::visible(task[field].as_str().unwrap_or("-")).into_owned();
         state::emit(&format!(
             "{}\t{}\t{}\t{}",
             task["id"],
@@ -4691,7 +4696,7 @@ fn evidence(args: Vec<String>) -> ExitCode {
             state::emit("id\trun\tkind\tcaption\tcommit\tbytes\tsha256\tcreated\tapproved");
             for item in items.as_array().into_iter().flatten() {
                 let cell = |name: &str| match &item[name] {
-                    Value::String(text) => text.clone(),
+                    Value::String(text) => listing::visible(text).into_owned(),
                     Value::Bool(true) => "yes".to_owned(),
                     Value::Bool(false) | Value::Null => "-".to_owned(),
                     other => other.to_string(),
@@ -4966,7 +4971,7 @@ fn memories(args: Vec<String>) -> ExitCode {
         println!(
             "{}\t{}\t{kind}\t{}\t{}\t{}\t{}",
             field("id"),
-            field("name"),
+            listing::visible(&field("name")),
             field("state"),
             field("task"),
             field("runner"),
@@ -5136,12 +5141,7 @@ fn journal(args: Vec<String>) -> ExitCode {
             Value::String(body) => body.clone(),
             body => body.to_string(),
         };
-        for line in body.split_inclusive('\n') {
-            match line.strip_suffix('\n') {
-                Some(line) => println!("{}", listing::visible(line)),
-                None => print!("{}", listing::visible(line)),
-            }
-        }
+        print!("{}", listing::lines(&body));
     }
     ExitCode::SUCCESS
 }
@@ -5755,7 +5755,7 @@ fn consult(args: Vec<String>) -> ExitCode {
     });
     match asked {
         Ok((outcome, told)) => {
-            println!("{told}");
+            println!("{}", listing::lines(&told));
             if outcome == "reported" {
                 ExitCode::SUCCESS
             } else {
@@ -6277,6 +6277,7 @@ fn hold(args: Vec<String>) -> ExitCode {
     let mut hold = factory::Hold::default();
     let (mut reason, mut task) = (None, vec![task]);
     let mut now = false;
+    let (mut deployed, mut environment, mut then, mut give_up) = (None, None, None, None);
     while let Some(flag) = args.next() {
         if flag == "--now" {
             now = true;
@@ -6308,6 +6309,10 @@ fn hold(args: Vec<String>) -> ExitCode {
             },
             "--merge" => hold.merge.push(value),
             "--if-closed" => hold.if_closed = Some(value),
+            "--deployed" if deployed.is_none() => deployed = Some(value),
+            "--environment" if environment.is_none() => environment = Some(value),
+            "--then" if then.is_none() => then = Some(value),
+            "--give-up-days" if give_up.is_none() => give_up = Some(value),
             "--expected" if task.len() == 1 => task.extend([flag, value]),
             _ => return usage(),
         }
@@ -6315,6 +6320,24 @@ fn hold(args: Vec<String>) -> ExitCode {
     let Some(reason) = reason else {
         return usage();
     };
+    match (deployed, environment) {
+        (Some(reference), Some(environment)) => {
+            match factory::Deployed::from_flags(
+                &reference,
+                environment,
+                then.as_deref(),
+                give_up.as_deref(),
+            ) {
+                Ok(deployed) => hold.deployed = Some(deployed),
+                Err(error) => {
+                    eprintln!("priory hold: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        (None, None) if then.is_none() && give_up.is_none() => {}
+        _ => return usage(),
+    }
     hold.reason = reason;
     act("hold", task, Some(hold), now)
 }

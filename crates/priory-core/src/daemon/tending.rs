@@ -391,9 +391,16 @@ pub(super) fn tend(
     while !runtime::stopping()
         && let Some(found) = state::next_attempt(db, &waiting)?
     {
-        // The pane comes first, so a prompt tmux gave no answer for stays queued, never typed.
+        // The pane comes first, so a prompt tmux gave no answer for stays queued, never typed, and
+        // the desk shows its wait as for a pane tmux cannot capture.
         let pane = runtime::pane(&found.tmux, &found.session);
-        if let runtime::Found::Unknown(_) = pane {
+        if let runtime::Found::Unknown(error) = &pane {
+            if state::held_back(db, found.run, true)? {
+                eprintln!(
+                    "priory daemon: run {} waits: tmux cannot list its pane: {error}",
+                    found.run
+                );
+            }
             break;
         }
         if let runtime::Found::Live(live) = &pane
@@ -421,6 +428,8 @@ pub(super) fn tend(
                     continue;
                 }
             }
+        } else {
+            state::dialog_gone(db, found.run)?;
         }
         // The prompt as it reads now, unless a person took the keyboard or it changed state since.
         let Some(attempt) = state::attempt(db, &found)? else {

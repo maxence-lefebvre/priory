@@ -19,7 +19,7 @@ fn a_red_check_at_the_result_commit_wakes_the_agent_with_the_failure() {
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
-    let lines: Vec<_> = typed[2].lines().collect();
+    let lines: Vec<_> = unmarked(&typed[2]).lines().collect();
     assert_eq!(
         lines[0],
         "wait 2 fired: check test at abc0000000000000000000000000000000000000 concluded failure https://github.com/owner/repo/runs/1",
@@ -163,7 +163,7 @@ fn a_head_that_moved_from_the_result_commit_wakes_the_agent() {
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
-    let lines: Vec<_> = typed[2].lines().collect();
+    let lines: Vec<_> = unmarked(&typed[2]).lines().collect();
     assert_eq!(
         lines[0],
         "wait 2 fired: the head of github:owner/repo#7 moved to def0000000000000000000000000000000000000, away from your result's commit abc0000000000000000000000000000000000000",
@@ -451,7 +451,7 @@ fn a_head_that_moved_after_green_checks_kept_before_the_final_stop_wakes_the_age
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     assert!(
-        setup.typed()[2].starts_with("wait 2 fired: the head of github:owner/repo#7 moved to def0000000000000000000000000000000000000"),
+        unmarked(&setup.typed()[2]).starts_with("wait 2 fired: the head of github:owner/repo#7 moved to def0000000000000000000000000000000000000"),
         "{:?}",
         setup.typed()
     );
@@ -600,7 +600,7 @@ fn a_green_check_counting_a_failure_wakes_the_agent_with_the_failed_check() {
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with("wait 2 fired: check test at abc0000000000000000000000000000000000000 concluded failure\n"),
+        unmarked(&typed[2]).starts_with("wait 2 fired: check test at abc0000000000000000000000000000000000000 concluded failure\n"),
         "{typed:?}"
     );
     assert_eq!(
@@ -660,7 +660,7 @@ fn a_red_check_a_later_run_of_it_superseded_wakes_no_agent_and_a_later_real_one_
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with(&format!(
+        unmarked(&typed[2]).starts_with(&format!(
             "wait 2 fired: check lint at {ABC} concluded failure\n"
         )),
         "{typed:?}"
@@ -697,7 +697,7 @@ fn a_red_check_of_one_workflow_fires_though_another_workflow_has_a_later_green_j
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with(&format!(
+        unmarked(&typed[2]).starts_with(&format!(
             "wait 2 fired: check gate at {ABC} concluded failure\n"
         )),
         "{typed:?}"
@@ -715,7 +715,7 @@ fn a_red_check_stored_without_an_origin_fires_though_a_later_check_of_its_name_h
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with(&format!(
+        unmarked(&typed[2]).starts_with(&format!(
             "wait 2 fired: check gate at {ABC} concluded failure\n"
         )),
         "{typed:?}"
