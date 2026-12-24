@@ -42,7 +42,11 @@ pub(crate) fn hold(
             params![
                 task,
                 hold.reason,
-                condition.kind,
+                // The table's kinds are fixed: a deploy hold is a time hold with its own row.
+                match condition.deploy {
+                    Some(_) => "time",
+                    None => condition.kind.as_str(),
+                },
                 condition.until,
                 condition.target,
                 condition.resource,
@@ -116,10 +120,11 @@ fn open(tx: &Transaction, task: i64) -> rusqlite::Result<(Vec<i64>, String)> {
     let mut ids = vec![];
     let mut texts = vec![];
     let mut reason = String::new();
-    let mut statement = tx.prepare(
-        "SELECT id, reason, kind, until, target, resource, if_closed FROM holds
+    let mut statement = tx.prepare(&format!(
+        "SELECT id, reason, {} AS kind, until, target, resource, if_closed FROM holds
          WHERE task = ?1 AND released IS NULL ORDER BY id",
-    )?;
+        crate::deployed::KIND
+    ))?;
     let mut rows = statement.query([task])?;
     while let Some(row) = rows.next()? {
         if ids.is_empty() {
@@ -403,12 +408,13 @@ pub(crate) fn filed(
 /// conditions, each task it waits on named by its key. A batch entry's edge on another task stays
 /// with its runner, and a hold with no condition left to carry waits for a person.
 pub(crate) fn spec(tx: &Transaction, task: i64) -> rusqlite::Result<Option<serde_json::Value>> {
-    let mut statement = tx.prepare(
-        "SELECT holds.reason, holds.kind, holds.until, holds.resource, holds.if_closed,
+    let mut statement = tx.prepare(&format!(
+        "SELECT holds.reason, {}, holds.until, holds.resource, holds.if_closed,
            holds.met IS NOT NULL, target.key
          FROM holds LEFT JOIN tasks AS target ON target.id = holds.target
          WHERE holds.task = ?1 AND holds.released IS NULL ORDER BY holds.id",
-    )?;
+        crate::deployed::KIND
+    ))?;
     let rows = statement
         .query_map([task], |row| {
             Ok((
@@ -764,14 +770,16 @@ pub(crate) fn due(tx: &Transaction) -> rusqlite::Result<()> {
 fn due_conditions(tx: &Transaction) -> rusqlite::Result<()> {
     let due: Vec<(i64, String)> = tx
         .prepare(
-            "SELECT holds.id, CASE WHEN holds.kind = 'time' THEN holds.until || ' passed'
-               WHEN holds.kind = 'deploy' THEN holds.resource || ' deployed, and ' || holds.until || ' passed'
+            "SELECT holds.id, CASE
+               WHEN EXISTS (SELECT 1 FROM deploy_holds WHERE deploy_holds.hold = holds.id)
+                 THEN holds.resource || ' deployed, and ' || holds.until || ' passed'
+               WHEN holds.kind = 'time' THEN holds.until || ' passed'
                WHEN holds.target IS NULL THEN holds.resource || ' ended'
                ELSE 'task ' || target.id || ' is ' || target.state END
              FROM holds JOIN tasks ON tasks.id = holds.task
              LEFT JOIN tasks AS target ON target.id = holds.target
              WHERE holds.released IS NULL AND holds.met IS NULL AND tasks.state = 'held'
-             AND ((holds.kind IN ('time', 'deploy') AND holds.until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+             AND ((holds.kind = 'time' AND holds.until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
                OR (holds.kind = 'task' AND target.state IN ('done', 'failed', 'dropped')
                  -- A task given to another runner goes on there, so its key decides.
                  AND NOT (target.state = 'dropped' AND EXISTS (SELECT 1 FROM claims
@@ -1350,10 +1358,13 @@ pub(crate) fn entered(tx: &Transaction, resource: &str, origin: &str) -> rusqlit
 fn judge(tx: &Transaction, id: i64) -> rusqlite::Result<()> {
     let open = tx
         .query_row(
-            "SELECT holds.task, holds.kind, holds.reason, holds.resource, holds.if_closed, holds.ask
-             FROM holds JOIN tasks ON tasks.id = holds.task
-             WHERE holds.id = ?1 AND holds.released IS NULL AND holds.met IS NULL
-             AND tasks.state = 'held' AND holds.resource IS NOT NULL",
+            &format!(
+                "SELECT holds.task, {}, holds.reason, holds.resource, holds.if_closed, holds.ask
+                 FROM holds JOIN tasks ON tasks.id = holds.task
+                 WHERE holds.id = ?1 AND holds.released IS NULL AND holds.met IS NULL
+                 AND tasks.state = 'held' AND holds.resource IS NOT NULL",
+                crate::deployed::KIND
+            ),
             [id],
             |row| {
                 Ok((

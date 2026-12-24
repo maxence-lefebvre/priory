@@ -344,7 +344,7 @@ const WATCHED: &str = "SELECT resource, since, rank FROM (
              holds.created, 0
            FROM holds JOIN deploy_holds AS d ON d.hold = holds.id
            JOIN tasks ON tasks.id = holds.task AND tasks.state NOT IN ('done', 'failed', 'dropped')
-           WHERE holds.kind = 'deploy' AND holds.released IS NULL AND holds.met IS NULL
+           WHERE holds.released IS NULL AND holds.met IS NULL
            UNION ALL
            SELECT 3, owns.rowid, owns.resource, tasks.changed,
              CASE WHEN tasks.state IN ('done', 'failed', 'dropped') THEN 2 ELSE 1 END FROM owns

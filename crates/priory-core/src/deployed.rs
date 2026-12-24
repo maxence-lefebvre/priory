@@ -13,6 +13,12 @@ pub(crate) const LIVE: &str = "github.deployment.live";
 /// An environment the intake could not read.
 pub(crate) const UNREADABLE: &str = "github.deployment.unreadable";
 
+/// A `holds` row's kind, with `deploy` for a deploy hold. The row itself says `time`, since the
+/// table's kinds are fixed: its `until` stays null until the deploy, so a release before 226 waits
+/// until the delay's end once this one wrote it.
+pub(crate) const KIND: &str = "CASE WHEN EXISTS (SELECT 1 FROM deploy_holds
+  WHERE deploy_holds.hold = holds.id) THEN 'deploy' ELSE holds.kind END";
+
 /// The days a deploy is waited for before a person is asked, unless the hold says.
 const GIVE_UP_DAYS: u32 = 14;
 /// The most days a hold may wait for its deploy, and the longest delay after it.
@@ -486,7 +492,7 @@ pub(crate) fn event(tx: &Transaction, resources: &[String]) -> rusqlite::Result<
         .prepare(
             "SELECT holds.id FROM holds JOIN deploy_holds AS d ON d.hold = holds.id
              JOIN tasks ON tasks.id = holds.task
-             WHERE holds.kind = 'deploy' AND holds.released IS NULL AND holds.met IS NULL
+             WHERE holds.released IS NULL AND holds.met IS NULL
              AND tasks.state = 'held' AND d.sha IS NULL
              AND 'github:' || d.repo || '#' || d.pull_request IN (SELECT value FROM json_each(?1))
              ORDER BY holds.id",
@@ -508,7 +514,7 @@ pub(crate) fn due(tx: &Transaction) -> rusqlite::Result<()> {
                d.give_up_days, holds.reason
              FROM holds JOIN deploy_holds AS d ON d.hold = holds.id
              JOIN tasks ON tasks.id = holds.task
-             WHERE holds.kind = 'deploy' AND holds.released IS NULL AND holds.met IS NULL
+             WHERE holds.released IS NULL AND holds.met IS NULL
              AND holds.ask IS NULL AND tasks.state = 'held' AND d.deployed IS NULL
              AND d.give_up <= {NOW} ORDER BY holds.id"
         ))?

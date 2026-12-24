@@ -278,8 +278,9 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 225 only adds `later_checks`: a release before it refuses `check_later`, as an unknown tool.
     Kind::Additive,
-    // 226 only adds `deploy_holds`: a release before it reads a `deploy` hold as a person's, so its
-    // task waits until a person releases it.
+    // 226 only adds `deploy_holds`. A deploy hold's `holds` row is a `time` hold whose `until` stays
+    // null until the deploy, so a release before 226 holds its task until a person releases it, or
+    // until the delay's end once 226 wrote it.
     Kind::Additive,
 ];
 
