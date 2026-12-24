@@ -37,6 +37,7 @@ mod acquire;
 mod actions;
 mod admission;
 mod adopt;
+mod after_merge;
 mod agent_asks;
 mod answers;
 mod approvals;

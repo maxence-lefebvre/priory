@@ -541,12 +541,16 @@ pub(crate) fn only_waits(
     )
 }
 
-/// Why `task` cannot take `resource`: another task owns it and `task` does not own it yet.
+/// Why `task` cannot take `resource`: another task works on it and `task` does not own it yet. A
+/// `pull_request` wait, `merge_wait`, claims no work, so no task refuses it, and a task that only
+/// waits on `resource` refuses nothing.
 pub(crate) fn taken(
     tx: &Transaction,
     task: i64,
     resource: &str,
+    merge_wait: bool,
 ) -> rusqlite::Result<Option<String>> {
+    let resources = [resource.to_owned()];
     let owns = tx
         .query_row(
             "SELECT 1 FROM owned WHERE task = ?1 AND resource = ?2",
@@ -554,11 +558,18 @@ pub(crate) fn taken(
             |_| Ok(()),
         )
         .optional()?;
-    if owns.is_some() {
+    if owns.is_some() || merge_wait {
         return Ok(None);
     }
-    let other = owner(tx, &[resource.to_owned()])?.filter(|other| other.id != task);
-    Ok(other.map(|other| format!("{resource} belongs to task {}, not this one", other.id)))
+    for other in owners(tx, &resources)? {
+        if other.id != task && !only_waits(tx, other.id, &resources)? {
+            return Ok(Some(format!(
+                "{resource} belongs to task {}, not this one",
+                other.id
+            )));
+        }
+    }
+    Ok(None)
 }
 
 /// Every active task that owns any of `resources`, in the order `owner` ranks them. The oldest

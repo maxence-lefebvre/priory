@@ -105,7 +105,7 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
     let (mut reason, mut until, mut if_closed) = (None, None, None);
     let (mut deployed, mut environment, mut then, mut give_up) = (None, None, None, None);
     let (mut after, mut merge, mut relates) = (vec![], vec![], vec![]);
-    let mut labels = vec![];
+    let (mut labels, mut after_merge) = (vec![], vec![]);
     let (mut blockers, mut again, mut alongside) = (false, false, false);
     let mut positional = vec![];
     let mut args = args.into_iter();
@@ -128,6 +128,10 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
             "--until" if until.is_none() => &mut until,
             "--after" => {
                 after.push(args.next()?.parse().ok()?);
+                continue;
+            }
+            "--after-merge" => {
+                after_merge.push(args.next()?.parse().ok()?);
                 continue;
             }
             "--merge" => {
@@ -180,13 +184,18 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
         (None, None) if then.is_none() && give_up.is_none() => None,
         _ => return None,
     };
-    let conditions =
-        until.is_some() || !after.is_empty() || !merge.is_empty() || blockers || deployed.is_some();
+    let conditions = until.is_some()
+        || !after.is_empty()
+        || !after_merge.is_empty()
+        || !merge.is_empty()
+        || blockers
+        || deployed.is_some();
     let hold = match reason {
         Some(reason) => Some(Hold {
             reason,
             until,
             after,
+            after_merge,
             merge,
             if_closed,
             blockers,
@@ -1471,6 +1480,7 @@ mod tests {
             Just("--hold".to_owned()),
             Just("--until".to_owned()),
             Just("--after".to_owned()),
+            Just("--after-merge".to_owned()),
             Just("--merge".to_owned()),
             Just("--relates".to_owned()),
             Just("--if-closed".to_owned()),

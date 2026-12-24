@@ -2478,6 +2478,15 @@ pub struct Hold {
     )]
     #[schemars(with = "Option<OneOrMany<String>>")]
     pub merge: Vec<String>,
+    /// Other tasks' ids: until every pull request of each merged, or it ended with none. A pull
+    /// request closed without a merge does what `if_closed` says. One value or a list.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "one_or_many"
+    )]
+    #[schemars(with = "Option<OneOrMany<i64>>")]
+    pub after_merge: Vec<i64>,
     /// What a pull request closed without a merge does: `release`, `drop` or `ask`, the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub if_closed: Option<String>,

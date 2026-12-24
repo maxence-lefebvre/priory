@@ -66,9 +66,11 @@ answers that every pane is gone, and one left running with no session answers `n
 
 Once a tmux call of a tick gets no answer, the tick asks tmux nothing more. It starts no run that
 needs a tmux process: each such task waits with the reason `waits for tmux to answer before it
-starts a process`, and starts on a later tick. A cloud run has no pane, so it still starts. A start
-whose `new-session` gets no answer fails, and tmux may still make its session later: the next tick
-that gets an answer kills that session, so no agent runs behind a failed run.
+starts a process`, and starts on a later tick. A cloud run waits too, since its session starts in
+tmux, and the tick starts no idle compaction. A start whose `new-session` gets no answer, or whose
+client a signal killed, fails, and tmux may still make its session later: the next tick that gets
+an answer kills that session, so no agent runs behind a failed run or compaction. A tick whose kill
+gets no answer leaves the rest to the next one.
 
 A live run whose pane is gone
 was lost with its tmux server, by a reboot or a killed server, so the agent is not at fault. Unless
@@ -598,12 +600,21 @@ met. The flags are in [cli.md](../reference/cli.md):
 | `--until <time>` | the time passes: an RFC 3339 instant, or a duration from the hold |
 | `--after <task>` | the other task is done, failed or dropped |
 | `--after <issue>` | the Linear issue, such as `ENG-7`, is Done or Canceled |
+| `--after-merge <task>` | every pull request of the other task merged, or the task ended with none |
 | `--merge <pr>` | the pull request merges: `owner/name#42`, or `42` in the task's repository |
 | `--blockers` | the task's Linear issue has no open blocker left |
 | `--deployed <ref> --environment <env>` | the commit is live in that GitHub environment, and `--then` has passed since (see [Waiting for a deploy](#waiting-for-a-deploy)) |
 | `parked`, set by `priory adopt` | a comment or review trigger requests a task for the task's pull request (see [routing.md](routing.md#parked-pull-requests)) |
 
-`--if-closed` says what a pull request closed without a merge does to every `--merge`: `release`
+`--after <task>` releases a build task once it is done, which comes before its pull request is
+reviewed and merged. `--after-merge <task>` waits for that merge, so a slice built on the task
+starts on merged code. The other task's pull requests are those of its stack, else the one it made.
+It also counts as merged once the task enters a step that runs after its merge. A task that is done,
+failed or dropped with no pull request meets the condition, as `--after` does. One that fails or
+is dropped with a pull request still open asks a person to release or drop the held task.
+
+`--if-closed` says what a pull request closed without a merge does to every `--merge` and
+`--after-merge`: `release`
 meets the condition, `drop` drops the task with `<pr> closed without a merge`, and `ask`, the
 default, puts an ask with `release` and `drop` on the desk while the task stays held. A merge after
 the ask meets the condition and answers the ask. A close whose `merged` is null, as when GitHub no
