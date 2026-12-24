@@ -53,6 +53,11 @@ fn checks_of(rows: &[Vec<String>], parent: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// Whether the parent's row of `priory tasks` is in `state`.
+fn parent_is(rows: &[Vec<String>], state: &str) -> bool {
+    rows.iter().any(|row| row[1] == PARENT && row[4] == state)
+}
+
 fn replies(setup: &Setup) -> Vec<(String, bool)> {
     setup.replies().iter().map(reply).collect()
 }
@@ -67,7 +72,7 @@ fn left_and_done(name: &str) -> Setup {
     setup.publish(&requested(42));
     setup.start();
     setup.until("tasks", |rows| {
-        rows[0][4] == "done" && checks_of(rows, PARENT).iter().any(|row| row[4] == "held")
+        parent_is(rows, "done") && checks_of(rows, PARENT).iter().any(|row| row[4] == "held")
     });
     setup
 }
@@ -156,7 +161,7 @@ fn later_check_whose_date_passed_while_the_daemon_was_down_starts_on_its_next_st
     setup.publish(&requested(42));
     setup.start();
     setup.until("tasks", |rows| {
-        rows[0][4] == "done" && checks_of(rows, PARENT).iter().any(|row| row[4] == "held")
+        parent_is(rows, "done") && checks_of(rows, PARENT).iter().any(|row| row[4] == "held")
     });
 
     setup.crash();
@@ -176,9 +181,12 @@ fn later_check_the_same_call_twice_leaves_one_check() {
     setup.publish(&requested(42));
     setup.start();
 
-    let rows = setup.until("tasks", |rows| rows[0][4] == "done");
+    let rows = setup.until("tasks", |rows| {
+        parent_is(rows, "done") && !checks_of(rows, PARENT).is_empty()
+    });
+    std::thread::sleep(Duration::from_secs(2));
 
-    assert_eq!(checks_of(&rows, PARENT).len(), 1, "{rows:?}");
+    assert_eq!(checks_of(&setup.rows("tasks"), PARENT).len(), 1, "{rows:?}");
     let replies = replies(&setup);
     assert!(
         !replies[1].1 && replies[1].0.contains("is already left"),
@@ -201,7 +209,7 @@ fn later_check_refuses_a_fourth_open_check_a_past_date_and_one_past_90_days() {
     setup.publish(&requested(42));
     setup.start();
 
-    let rows = setup.until("tasks", |rows| rows[0][4] == "done");
+    let rows = setup.until("tasks", |rows| parent_is(rows, "done"));
 
     assert_eq!(checks_of(&rows, PARENT).len(), 3, "{rows:?}");
     let replies = replies(&setup);
@@ -262,7 +270,7 @@ fn later_check_is_refused_when_the_workflow_names_none() {
     setup.publish(&requested(42));
     setup.start();
 
-    let rows = setup.until("tasks", |rows| rows[0][4] == "done");
+    let rows = setup.until("tasks", |rows| parent_is(rows, "done"));
 
     assert_eq!(rows.len(), 1, "{rows:?}");
     let replies = replies(&setup);
@@ -273,28 +281,32 @@ fn later_check_is_refused_when_the_workflow_names_none() {
 }
 
 #[test]
-fn later_check_a_dropped_parent_drops_its_held_check_and_a_revived_one_keeps_it() {
-    let setup = left_and_done("later-revive");
-    person(&setup, "revive", &["1"]);
-    std::thread::sleep(Duration::from_secs(3));
-    assert!(
-        checks_of(&setup.rows("tasks"), PARENT)
-            .iter()
-            .all(|row| row[4] == "held")
-    );
-
-    person(&setup, "cancel", &["1"]);
+fn later_check_a_dropped_parent_drops_its_held_check_and_a_revive_leaves_it_dropped() {
+    let mut setup = leaving("later-revive");
+    setup.calls(&[json!([
+        check_later("Compare errors", "1 hour"),
+        result("failed")
+    ])]);
+    setup.publish(&requested(42));
+    setup.start();
 
     let rows = setup.until("tasks", |rows| {
-        checks_of(rows, PARENT)
-            .iter()
-            .any(|row| row[4] == "dropped")
+        parent_is(rows, "dropped")
+            && checks_of(rows, PARENT)
+                .iter()
+                .any(|row| row[4] == "dropped")
     });
     let check = &checks_of(&rows, PARENT)[0];
     assert_eq!(
         check[7],
         format!("dropped: its parent task {PARENT} was dropped")
     );
+
+    person(&setup, "revive", &["1"]);
+    std::thread::sleep(Duration::from_secs(3));
+    let after = checks_of(&setup.rows("tasks"), PARENT);
+    assert_eq!(after.len(), 1, "{after:?}");
+    assert_eq!(after[0][4], "dropped", "{after:?}");
 }
 
 #[test]
@@ -314,14 +326,16 @@ fn later_check_given_to_another_runner_stays_held_there_and_the_parent_page_foll
     let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
     a.start_with(exe, &[("PRIORY_NOW", T0)]);
     b.start_with(exe, &[("PRIORY_NOW", T0)]);
-    let rows = a.until_own_tasks(|rows| {
-        rows[0][4] == "done" && checks_of(rows, PARENT).iter().any(|row| row[4] == "held")
+    let rows = a.until("tasks", |rows| {
+        parent_is(rows, "done") && checks_of(rows, PARENT).iter().any(|row| row[4] == "held")
     });
-    let key = checks_of(&rows, PARENT)[0][1].clone();
-
-    let factory = b.dir.join("factory");
-    let given = b.priory(&["give", factory.to_str().unwrap(), &key, "b", "--force"]);
-    assert!(given.status.success(), "{given:?}");
+    let check = checks_of(&rows, PARENT)[0].clone();
+    let key = check[1].clone();
+    if check[13] == "a" {
+        let factory = b.dir.join("factory");
+        let given = b.priory(&["give", factory.to_str().unwrap(), &key, "b", "--force"]);
+        assert!(given.status.success(), "{given:?}");
+    }
 
     let held = b.until_own_tasks(|rows| rows.iter().any(|row| row[1] == key && row[4] == "held"));
     let check = held.iter().find(|row| row[1] == key).unwrap();

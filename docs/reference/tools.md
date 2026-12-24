@@ -638,13 +638,14 @@ The parent's `priory task ID --json` lists `checks`, each with its key, title, t
 the runner that holds it, and its `reason` adds `Leaves a later check: <key> (<title>) waits until
 <time>.` The check's own JSON names its parent as `check_of`.
 
-A person drops, moves or releases a check as any held task. When the parent is dropped, each of its
-checks still held is dropped with `dropped: its parent task <key> was dropped`; a check that
-started goes on. A revived parent keeps its checks, and they count toward its limit. The check's
+A person drops, moves or releases a check as any held task. When the parent is dropped, by a person
+or by its workflow, each of its checks still held is dropped with `dropped: its parent task <key>
+was dropped`, and a revive of the parent brings none back. A check that started goes on. A parent
+that failed keeps its checks, and so does its revive. The check's
 workflow decides what its end does: the [ship-and-watch example](../../examples/ship-and-watch/)
 ends a pass done and asks a person on a failure.
 
-The tool adds about 1,000 bytes to each run's tool list.
+The tool adds 1,038 bytes, about 260 tokens, to each run's tool list.
 
 | Refusal | When |
 | ------- | ---- |

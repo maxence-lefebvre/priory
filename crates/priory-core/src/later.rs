@@ -257,23 +257,23 @@ fn prompt(
     ))
 }
 
-/// The newest state of a task with `key` on any runner: this runner's own, else the one its
-/// owner last published. None when no runner read a claim of it yet.
+/// The newest state of a task with `key` on the runner whose claim holds it: another runner's as
+/// it last published it, else this runner's own. None when no runner read a claim of it yet.
 fn state_of(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
-    let own = db
+    let elsewhere = db
         .query_row(
-            "SELECT state FROM tasks WHERE key = ?1 ORDER BY id DESC LIMIT 1",
+            "SELECT said.state FROM claims JOIN held_states AS said ON said.key = claims.key
+               AND said.runner = claims.runner
+             WHERE claims.key = ?1 AND claims.runner IS NOT (SELECT name FROM runner WHERE id = 1)",
             [key],
             |row| row.get(0),
         )
         .optional()?;
-    if own.is_some() {
-        return Ok(own);
+    if elsewhere.is_some() {
+        return Ok(elsewhere);
     }
     db.query_row(
-        "SELECT said.state FROM claims JOIN held_states AS said ON said.key = claims.key
-           AND said.runner = claims.runner
-         WHERE claims.key = ?1",
+        "SELECT state FROM tasks WHERE key = ?1 ORDER BY id DESC LIMIT 1",
         [key],
         |row| row.get(0),
     )
