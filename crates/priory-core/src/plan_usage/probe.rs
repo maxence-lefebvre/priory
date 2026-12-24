@@ -82,7 +82,9 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
             .as_ref()
             .map(|shown| shown.pending.as_slice())
             .unwrap_or_default();
-        readings::ask(home, &account, status.window, pending);
+        if !pending.is_empty() {
+            readings::ask(home, &account, status.window, pending);
+        }
         if let Verdict::Holds { stale: held, .. } = status.verdict {
             stale |= held;
             doubted |= !pending.is_empty();
