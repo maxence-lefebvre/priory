@@ -20,6 +20,8 @@
 # capitalized or mcp__ name first runs the PreToolUse hooks its matcher matches and logs a decision
 # they print. Otherwise an mcp__ call logs {"passed": name}, and a capitalized name is a built-in tool that needs permission: it runs the PermissionRequest hooks, and
 # when none decides, shows the prompt through the permission_prompt Notification hooks.
+# A call with an "until" text repeats, for 60 s at most, until its reply holds that text, as an agent
+# makes more calls, and tools.log keeps only its last reply.
 # Under FAKE_CODEX_MODEL, as the fake codex runs it, a turn writes Codex's session file instead.
 # Each turn n, counted across launches in FAKE_DIR/turns, appends to FAKE_DIR/transcript.jsonl, as
 # Claude's session transcript, one assistant message written as two lines, as Claude writes one per
@@ -278,6 +280,18 @@ ran() {
 
 # Calls one tool as Claude does: start the server, initialize, then tools/call.
 tool() {
+  if jq -e 'has("until")' <<<"$1" > /dev/null; then
+    local want call kept deadline=$((SECONDS + 60))
+    want=$(jq -r .until <<<"$1")
+    call=$(jq -c 'del(.until)' <<<"$1")
+    while :; do
+      kept=$(cat "$FAKE_DIR/tools.log" 2>/dev/null | wc -l)
+      tool "$call"
+      tail -n +"$((kept + 1))" "$FAKE_DIR/tools.log" | grep -qF -- "$want" && return
+      [ "$SECONDS" -lt "$deadline" ] || return
+      sed -i "$((kept + 1)),\$d" "$FAKE_DIR/tools.log"
+    done
+  fi
   if jq -e 'has("output")' <<<"$1" > /dev/null; then
     ran "$1"
     return
@@ -418,6 +432,12 @@ while :; do
       fi
       dropped || break
     done
+  fi
+  # FAKE_DIR/dialog: a startup dialog takes this paste and its Enter, then leaves an empty input row.
+  if [ -e "$FAKE_DIR/dialog" ]; then
+    rm "$FAKE_DIR/dialog"
+    printf '\n────────────────\n❯ \n────────────────\n'
+    continue
   fi
   [ -e "$FAKE_DIR/input-row" ] && printf '\n────────────────\n❯ \n'
   prompt=${prompt//$'\e[200~'/}

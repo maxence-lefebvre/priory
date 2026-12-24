@@ -48,6 +48,6 @@ the committed `dist/frame.js`, on the small DOM in `test/dom.js`. They need no b
 - `test/dom.js`: a small DOM for the tests, so `content.js` and the React frame run in Node. It
   covers only what they use.
 - `test/fixtures/`: pull request pages, scrubbed to placeholders (`octo/demo`, `#1`, `alice`).
-- `vendor/`: copies of the fonts and style sheets in `design/`, since an unpacked extension cannot
-  reach outside its folder. A test checks that they match.
+- `vendor/`: copies of the fonts, their license texts and the style sheets in `design/`, since an
+  unpacked extension cannot reach outside its folder. A test checks that they match.
 - `test/`: the Node.js tests.

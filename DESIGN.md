@@ -297,8 +297,9 @@ and the rubric red `--count`.
 - **Flat or two-tone:** below 24 px, and in Ink, the mark is flat in the row's text color. From
   24 px, the book takes `--text` and the ribbon `--action`. The favicon alone drops the P, whose
   counter closes at 16 px.
-- **Interface icons** come from [Lucide](https://lucide.dev) (ISC license), inlined as SVG. The
-  mark never stands for a panel, a state or an action.
+- **Interface icons** come from [Lucide](https://lucide.dev) (ISC license), inlined as SVG in
+  `crates/priory-core/web/icons.js`, with Lucide's license text in `LICENSE-lucide.txt` beside it.
+  The mark never stands for a panel, a state or an action.
 
 ## Components
 
@@ -964,7 +965,14 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   no font. It draws again when the theme or the mode changes. A bar under it, at least
   `--control-fine` tall (`--control` on a coarse pointer), shows the chart's `alt` in
   `--type-caption` `--text-2`, then "Source" with a `file-text` icon in `--action-text`: a closed
-  `details` that holds the fence as code. In strict text the bar also counts the fence's lines and
+  `details` that holds the fence as code, and "Open large" with a `maximize-2` icon in the same
+  type, on the bar's right. It opens a modal `dialog`: full screen under 600 px, and from 600 px
+  inset 6 % with a `--line` border, `--radius-card` and `--shadow-sheet`, over `--scrim`. Its head,
+  on `--bg` above a `--line` hairline, holds the chart's `alt` in 600 `--type-body`, a Zoom range
+  from 25 to 400 % in `--type-small` `--text-2`, and Close as a secondary button. Under it a box
+  that a keyboard reaches scrolls to pan and takes a two-finger pinch. The chart opens at the size
+  that fits the box, never over its own. Close and `Esc` return the focus to "Open large". In
+  strict text the bar also counts the fence's lines and
   words, the opening line's other words included, in `--text-3`. Until `chart.js` draws it, the
   fence shows as code, and so it stays while the file does not load. A chart that does not parse,
   is over a limit or takes over 3 s once the file loaded stays as code under one note in
