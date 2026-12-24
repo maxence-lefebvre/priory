@@ -87,7 +87,8 @@ connection whose line passes 1 MiB, newline included, without a reply, so a clie
 memory.
 
 On `SIGTERM` the daemon finishes the step of its tick in progress, takes no more connections,
-answers those it has within 20 seconds, and starts no run after it. A step can take as long as its
+answers those it has within 20 seconds, and starts no run after it. A stop during the start's
+checks of live panes ends the check in progress and leaves the rest to the next start. A step can take as long as its
 command's timeout, so the stop takes that plus 20 seconds. systemd kills the daemon after
 `TimeoutStopSec`, 90 seconds by default: raise it when the command timeout is over about 60 seconds.
 The daemon does not cut a command short, since it reads a tmux call that timed out as a run that
