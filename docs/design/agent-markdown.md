@@ -349,7 +349,7 @@ Each slice ships alone, and each makes something a person sees better.
    seed.
 5. **Charts.** Built. The Mermaid packages, `dist/chart.js` with its budget of 800 KiB and its
    `asset!` line, the image under `"stricter"`, the limits, timer, theme and note, the Source
-   row, and the fifth service worker shell. `app.js` grew by 1,992 bytes for the loader.
+   row, and the fifth service worker shell. `app.js` grew by 1,995 bytes for the loader.
 6. **Open large.** Not built. The dialog, zoom, focus and `Esc`. About 200 lines.
 7. **What agents are told.** Not built. The prompt lines in the starters' plan steps, the line in
    the writing guide, and an eval case in `examples/writing.eval.toml`. About 80 lines.

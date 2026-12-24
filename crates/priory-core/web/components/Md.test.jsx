@@ -496,7 +496,7 @@ test("a plan block shows a link's full address, and hidden and bidirectional cha
 });
 
 test("a mermaid fence shows as code until its chart draws, and a chart over the limit says why above its code", () => {
-  assert.equal(body("```mermaid\nflowchart TD\n  A --> B\n```"), `<p class="info">mermaid</p><pre><code>flowchart TD\n  A --&gt; B</code></pre>`);
+  assert.equal(drawBlock("```mermaid\nflowchart TD\n  A --> B\n```").html, `<div class="md"><p class="info">mermaid</p><pre><code>flowchart TD\n  A --&gt; B</code></pre></div>`);
   const source = "# Plan\n\n```mermaid\nflowchart TD\n" + "  A --> B\n".repeat(2300) + "```";
   const { html } = drawBlock(source);
   assert.ok(html.startsWith(`<div class="md"><h3>Plan</h3></div><div class="md"><p class="chartnote" role="note"><svg`), html.slice(0, 200));

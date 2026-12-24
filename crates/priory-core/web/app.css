@@ -343,7 +343,7 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .md .chartsrc > summary { list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: var(--control-fine); padding: 0 12px; cursor: pointer; font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
 .md .chartsrc > summary::-webkit-details-marker { display: none; }
 .md .chartsrc .kind { flex: 1; min-width: 0; }
-.md .chartsrc .count { color: var(--text-3); }
+.md .chartsrc .count { display: block; padding: 0; color: var(--text-3); }
 .md .chartsrc .srcbtn { display: inline-flex; align-items: center; gap: 6px; color: var(--action-text); font: 500 var(--type-small) var(--font-ui); }
 .md .chartsrc > :not(summary) { margin: 0 12px; }
 .md .chartnote { display: flex; align-items: flex-start; gap: 6px; color: var(--warn-text); font: 400 var(--type-small) var(--font-ui); }

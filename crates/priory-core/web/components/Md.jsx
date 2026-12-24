@@ -212,7 +212,7 @@ const Chart = memo(function Chart({ node, code }) {
     <figure className="chart">
       <img src={shown.url} alt={shown.alt} width={shown.width} height={shown.height} />
       <details className="chartsrc">
-        <summary><span className="kind">{shown.alt}</span>{strict ? <span className="count">{countOf(node.value.split("\n"), "line")}</span> : null}<span className="srcbtn"><Icon name="file-text" size="s15" />Source</span></summary>
+        <summary><span className="kind">{shown.alt}{strict ? <span className="count">{countOf(node.value.split("\n"), "line")}</span> : null}</span><span className="srcbtn"><Icon name="file-text" size="s15" />Source</span></summary>
         {code}
       </details>
     </figure>
