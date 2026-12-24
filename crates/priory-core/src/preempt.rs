@@ -116,6 +116,10 @@ pub(crate) fn plan(
     let mut rows = statement.query([])?;
     let mut candidates = Vec::new();
     while let Some(row) = rows.next()? {
+        // A stopping daemon starts nothing, so it marks no run to stop for it.
+        if priory_runtime::runtime::stopping() {
+            return Ok(None);
+        }
         let (run, task, step, agent, tmux): (i64, i64, String, String, String) = (
             row.get(0)?,
             row.get(1)?,
@@ -166,6 +170,9 @@ pub(crate) fn plan(
     let mut candidates: Vec<Candidate> = candidates.into_iter().map(|(_, c)| c).collect();
     // Read only for the runs it may pick, since each read runs tmux.
     for candidate in candidates.iter_mut().filter(|c| c.protected.is_none()) {
+        if priory_runtime::runtime::stopping() {
+            return Ok(None);
+        }
         if watched(&candidate.tmux) {
             candidate.protected = Some(format!("task {} is watched in tmux", candidate.task));
         }
