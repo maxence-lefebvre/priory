@@ -110,8 +110,8 @@ fn a_session_killed_on_a_server_that_outlives_its_sessions_ends_its_run() {
 }
 
 #[test]
-fn a_kept_task_whose_pane_gives_no_answer_holds_back_no_other_task() {
-    let mut setup = Setup::with_workflow("kept-unanswered", &kept_workflow());
+fn a_hung_tmux_starts_no_task_until_it_answers() {
+    let mut setup = Setup::with_workflow("hung-admission", &kept_workflow());
     let settings = "name = \"demo\"\ncommand_timeout = \"5s\"\n";
     fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
     setup.calls(&[hour()]);
@@ -124,10 +124,17 @@ fn a_kept_task_whose_pane_gives_no_answer_holds_back_no_other_task() {
     assert!(said.status.success(), "{said:?}");
     setup.publish(&requested(43));
 
-    let runs = setup.until("runs", |rows| rows.iter().any(|row| row[1] == "2"));
-    assert_eq!(runs[0][7], "asleep", "{runs:?}");
+    let tasks = setup.until("tasks", |rows| {
+        rows.len() == 2 && rows.iter().all(|row| row[7].starts_with("waits for tmux"))
+    });
+    let runs = setup.rows("runs");
+    assert_eq!(runs.len(), 1, "{runs:?}\n{tasks:?}");
     assert_eq!(kept_stops(&setup, "1"), json!([]));
     setup.release("tmux-hang-panes");
+
+    let runs = setup.until("runs", |rows| rows.len() == 3);
+    assert!(runs.iter().any(|row| row[1] == "2"), "{runs:?}");
+    assert_eq!(kept_stops(&setup, "1"), json!([]));
 }
 
 #[test]
@@ -218,23 +225,17 @@ fn a_tick_that_meets_a_hung_tmux_checks_no_other_pane() {
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let calls = setup.dir.join("fake/tmux-calls.log");
     let before = fs::read_to_string(&calls).unwrap().lines().count();
-    // The sessions of the pane checks since the hang, in order.
-    let checked = || -> Vec<String> {
+    // Every tmux call since the hang, in order.
+    let called = || -> Vec<String> {
         let listed = fs::read_to_string(&calls).unwrap();
-        listed
-            .lines()
-            .skip(before)
-            .filter(|line| line.contains(" -F #{pane_id} "))
-            .filter_map(|line| line.split_once("list-panes -s -t =")?.1.split_once(':'))
-            .map(|(session, _)| session.to_owned())
-            .collect()
+        listed.lines().skip(before).map(str::to_owned).collect()
     };
-    let runs_1 = |checked: &[String]| checked.iter().filter(|s| *s == "priory-1").count();
+    let run_1 = |call: &String| call.contains("list-panes -s -t =priory-1: -F #{pane_id}");
     setup.hold("tmux-hang-panes");
 
     // A tick in flight may meet the hang past run 1, so its next tick is the one to watch.
     let deadline = Instant::now() + Duration::from_secs(60);
-    while runs_1(&checked()) < 3 {
+    while called().iter().filter(|call| run_1(call)).count() < 3 {
         assert!(
             Instant::now() < deadline,
             "the ticks never checked run 1 three times"
@@ -243,15 +244,112 @@ fn a_tick_that_meets_a_hung_tmux_checks_no_other_pane() {
     }
     setup.release("tmux-hang-panes");
 
-    let checked = checked();
-    let second = checked
+    let called = called();
+    let second = called
         .iter()
         .enumerate()
-        .filter(|(_, s)| *s == "priory-1")
+        .filter(|(_, call)| run_1(call))
         .nth(1);
-    let after: Vec<_> = checked[second.unwrap().0 + 1..]
+    let after: Vec<_> = called[second.unwrap().0 + 1..]
         .iter()
-        .take_while(|s| *s != "priory-1")
+        .take_while(|call| !run_1(call))
         .collect();
-    assert!(after.is_empty(), "{checked:?}");
+    assert!(after.is_empty(), "{called:#?}");
+}
+
+#[test]
+fn a_run_that_works_through_a_hung_tmux_is_not_taken_for_stalled() {
+    let mut setup = stalls("hung-stall", WORKFLOW);
+    let settings =
+        "name = \"demo\"\nhandler = \"implementer\"\nstalled = \"2s\"\ncommand_timeout = \"3s\"\n";
+    fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
+    setup.answers(&[json!({ "action": "restart", "why": "wedged" })]);
+    setup.hold("hold-stop");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+    let pane = setup.tmux_out(&["list-panes", "-s", "-t", "=priory-1:", "-F", "#{pane_id}"]);
+    let log = || fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default();
+    let hung = log().matches("tmux gave no answer").count();
+    setup.hold("tmux-hang-panes");
+
+    // The agent keeps drawing through three ticks that meet the hang.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut drawn = 0;
+    while log().matches("tmux gave no answer").count() < hung + 3 {
+        assert!(Instant::now() < deadline, "the ticks never met the hang");
+        drawn += 1;
+        setup.shows(pane.trim(), &format!("working {drawn}"));
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    setup.release("tmux-hang-panes");
+
+    let runs = setup.rows("runs");
+    assert_eq!(runs[0][7], "-", "{runs:?}\n{}", log());
+    assert!(setup.handled().is_empty(), "{:?}", setup.handled());
+}
+
+#[test]
+fn a_start_after_a_hung_start_reads_no_pane_until_tmux_answers() {
+    let mut setup = live("hung-reads");
+    setup.publish(&requested(43));
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    setup.crash();
+    let calls = setup.dir.join("fake/tmux-calls.log");
+    fs::remove_file(&calls).unwrap();
+    setup.hold("tmux-hang-panes");
+    setup.start();
+    let listings = || {
+        let listed = fs::read_to_string(&calls).unwrap_or_default();
+        listed
+            .lines()
+            .filter(|line| line.contains("list-panes -a"))
+            .count()
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while listings() < 3 {
+        assert!(
+            Instant::now() < deadline,
+            "the start's checks were never asked three times"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    setup.release("tmux-hang-panes");
+
+    // Every tmux call from the start's first listing to its third, the ticks' own reads among them.
+    let listed = fs::read_to_string(&calls).unwrap();
+    let calls: Vec<_> = listed.lines().collect();
+    let listing: Vec<_> = (0..calls.len())
+        .filter(|at| calls[*at].contains("list-panes -a"))
+        .collect();
+    let others: Vec<_> = calls[listing[0]..listing[2]]
+        .iter()
+        .filter(|line| !line.contains("list-panes -a"))
+        .collect();
+    assert!(others.is_empty(), "{others:#?}");
+}
+
+#[test]
+fn a_start_whose_session_tmux_makes_late_leaves_no_agent_behind_its_failed_run() {
+    let mut setup = Setup::new("late-session");
+    let settings = "name = \"demo\"\ncommand_timeout = \"3s\"\n";
+    fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
+    setup.start();
+    listening(&setup);
+    setup.tmux_out(&["new-session", "-d", "-s", "other", "sleep 600"]);
+    let pid = setup.tmux_out(&["display-message", "-p", "-t", "=other:", "#{pid}"]);
+    let signal = |name: &str| {
+        let sent = harness::command("kill")
+            .args([name, pid.trim()])
+            .status()
+            .unwrap();
+        assert!(sent.success());
+    };
+    signal("-STOP");
+
+    setup.publish(&requested(42));
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] != "-");
+    signal("-CONT");
+
+    setup.gone("priory-1");
 }
