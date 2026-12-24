@@ -31,6 +31,7 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
             "/app.js",
             "/md-worker.js",
             "/chart.js",
+            "/licenses.txt",
             "/sw.js",
             "/app.css",
             "/manifest.webmanifest",
@@ -59,6 +60,7 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
             "html" => "text/html; charset=utf-8",
             "js" => "text/javascript; charset=utf-8",
             "css" => "text/css; charset=utf-8",
+            "txt" => "text/plain; charset=utf-8",
             "woff2" => "font/woff2",
             "ico" => "image/x-icon",
             "svg" => "image/svg+xml",
@@ -93,6 +95,8 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
         let bundle = fs::read(root.join("crates/priory-core/web/dist").join(name)).unwrap();
         assert_eq!(fetch(&address, &format!("/{name}")).2, bundle, "{name}");
     }
+    let licenses = fs::read(root.join("crates/priory-core/web/dist/LICENSES.txt")).unwrap();
+    assert_eq!(fetch(&address, "/licenses.txt").2, licenses);
     assert_eq!(fetch(&address, "/asks.js").0, 404);
 
     let (status, head, index) = fetch(&address, "/asks/42");
