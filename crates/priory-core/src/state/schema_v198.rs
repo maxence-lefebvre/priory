@@ -458,14 +458,24 @@ PRAGMA user_version = 224;
 
 // The copy queued of each prompt whose run's input row read empty with no submit: a dialog may have
 // taken its paste. The original stays `uncertain` and no longer blocks its task or shows on the desk.
-// A side table, so the upgrade tests can run it again.
+// Each live run's last `UserPromptSubmit`, so a prompt the agent took under other words gets no
+// copy, and since when a dialog on its pane holds its prompts back. Side tables, so the upgrade
+// tests can run them again.
 pub(super) const SCHEMA_225: &str = concat!(
     "CREATE TABLE IF NOT EXISTS outbox_resent (
   outbox INTEGER PRIMARY KEY,
   copy   INTEGER NOT NULL UNIQUE
 );
+CREATE TABLE IF NOT EXISTS run_submits (
+  run INTEGER PRIMARY KEY,
+  at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS run_dialogs (
+  run   INTEGER PRIMARY KEY,
+  since TEXT NOT NULL
+);
 ",
-    bumps!("outbox_resent"),
+    bumps!("outbox_resent", "run_dialogs"),
     "PRAGMA user_version = 225;
 "
 );

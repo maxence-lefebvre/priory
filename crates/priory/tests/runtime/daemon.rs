@@ -220,7 +220,7 @@ fn a_stop_during_a_hung_tmux_call_skips_the_rest_of_the_tick() {
 #[test]
 fn a_stop_during_the_starts_pane_checks_skips_the_rest_of_them() {
     let mut setup = two_live_runs("stop-mid-start");
-    // The start lists tagged panes, then checks each live run's pane: each call hangs.
+    // The start lists the tagged panes in one call, which hangs.
     let calls = setup.dir.join("fake/tmux-calls.log");
     // The first daemon's calls, and its socket, would pass for this one's.
     fs::remove_file(&calls).unwrap();
@@ -229,7 +229,7 @@ fn a_stop_during_the_starts_pane_checks_skips_the_rest_of_them() {
     let deadline = Instant::now() + Duration::from_secs(60);
     while !fs::read_to_string(&calls)
         .unwrap_or_default()
-        .contains("#{session_name} #{@priory}")
+        .contains("list-panes -a")
     {
         assert!(
             Instant::now() < deadline,

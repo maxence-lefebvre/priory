@@ -574,6 +574,63 @@ fn a_say_a_dialog_took_is_typed_again_with_a_note_and_leaves_the_desk() {
     assert!(!items.contains(&"prompt".to_owned()), "{items:?}");
 }
 
+#[test]
+fn a_say_into_an_irreversible_step_a_dialog_took_gets_no_copy_and_stays_on_the_desk() {
+    let workflow = WORKFLOW.replace(
+        "effect = \"reversible\"",
+        "effect = \"irreversible\"\nautonomous = \"it only files issues\"",
+    );
+    let mut setup = Setup::with_workflow("say-dialog-irreversible", &workflow);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    setup.hold("dialog");
+
+    let said = setup.priory(&["say", "1", "Also fix the typo in the README."]);
+
+    assert!(said.status.success(), "{said:?}");
+    setup.until("outbox", |rows| with(rows, 3, "uncertain") == 1);
+    std::thread::sleep(Duration::from_secs(2));
+    let outbox = setup.rows("outbox");
+    assert!(
+        !outbox
+            .iter()
+            .any(|row| row[4].starts_with("Priory typed the prompt below")),
+        "{outbox:?}"
+    );
+    let items: Vec<_> = desk(&setup, &[])
+        .into_iter()
+        .map(|row| row[1].clone())
+        .collect();
+    assert!(items.contains(&"prompt".to_owned()), "{items:?}");
+}
+
+#[test]
+fn a_say_waits_while_a_dialog_shows_and_the_desk_names_the_wait() {
+    let mut setup = Setup::new("say-dialog-wait");
+    // Claude Code 2.1.357's LSP plugin offer, after the run's second turn: it takes every key.
+    fs::write(
+        setup.dir.join("fake/panel-2"),
+        "Install this LSP plugin?\n\u{276f} 1. Not now\n  2. Install\nEnter to confirm \u{b7} Esc to cancel\n",
+    )
+    .unwrap();
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+
+    let said = setup.priory(&["say", "1", "Also fix the typo in the README."]);
+
+    assert!(said.status.success(), "{said:?}");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !desk(&setup, &[]).iter().any(|row| row[1] == "dialog") {
+        assert!(Instant::now() < deadline, "the desk never named the dialog");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let outbox = setup.rows("outbox");
+    let say = outbox.iter().find(|row| row[4].contains("README")).unwrap();
+    assert_eq!(say[3], "queued", "{outbox:?}");
+}
+
 /// Says `text` to an idle run whose agent, as the say is pasted, starts a turn of its own for a
 /// finished background task, one that outlasts the daemon's second Enter.
 fn say_into_a_turn_of_its_own(name: &str, text: &str) -> Setup {

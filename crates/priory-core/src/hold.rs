@@ -227,7 +227,9 @@ pub(crate) fn forget_unprompted(tx: &Transaction, run: i64) -> rusqlite::Result<
                WHERE own.session = runs.session AND outbox.state = 'confirmed')
              AND (EXISTS (SELECT 1 FROM outbox WHERE {LAUNCHED})
                OR read = 0 AND NOT (idle = 1 AND EXISTS (SELECT 1 FROM outbox
-                 WHERE outbox.run = runs.id AND outbox.state IN ('attempted', 'uncertain'))))"
+                 WHERE outbox.run = runs.id AND outbox.state IN ('attempted', 'uncertain')
+                 AND outbox.id NOT IN {})))",
+            crate::state::RESENT
         ),
         [run],
     )?;

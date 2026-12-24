@@ -9,18 +9,33 @@ pub fn holds_paste(pane: &str, text: &str) -> Result<Option<bool>, String> {
     Ok(input_holds(&captured(pane, false)?, text))
 }
 
+/// Whether Claude Code's input row on `pane` is empty or shows only its hint, such as
+/// `Try "how does <filepath> work?"`. A person's half-typed words are not empty. None when the pane
+/// shows no input row. An error when tmux could not capture the pane.
+pub fn input_empty(pane: &str) -> Result<Option<bool>, String> {
+    Ok(empty(&captured(pane, false)?))
+}
+
+fn empty(screen: &[String]) -> Option<bool> {
+    let row = screen[input_row(screen)?].strip_prefix('❯')?.trim();
+    Some(row.is_empty() || (row.starts_with("Try \"") && row.ends_with('"')))
+}
+
 /// Whether `pane` shows a dialog where Claude Code's input row should be, as its offer to install
-/// an LSP plugin: an `Enter to confirm` hint with no input row below it. A paste and its Enter
-/// there answer the dialog. An error when tmux could not capture the pane.
+/// an LSP plugin: an `Enter to confirm · Esc to cancel` hint among the last lines, with no input row
+/// below it. A paste and its Enter there answer the dialog. An error when tmux could not capture
+/// the pane.
 pub fn shows_dialog(pane: &str) -> Result<bool, String> {
     Ok(dialog(&captured(pane, false)?))
 }
 
 fn dialog(screen: &[String]) -> bool {
     let below = input_row(screen).map_or(0, |at| at + 1);
-    screen[below..]
-        .iter()
-        .any(|line| line.to_lowercase().contains("enter to confirm"))
+    let tail = screen.len().saturating_sub(3).max(below);
+    screen[tail..].iter().any(|line| {
+        let line = line.to_lowercase();
+        line.contains("enter to confirm") && line.contains("esc to")
+    })
 }
 
 /// Where Claude Code draws its input row: `❯ ` right below a rule of `─`, the last such pair.
@@ -100,6 +115,21 @@ mod tests {
         assert_eq!(input_holds(&[], SAY), None);
     }
 
+    #[test]
+    fn only_an_empty_row_or_its_hint_reads_empty() {
+        assert_eq!(empty(&screen("❯")), Some(true));
+        assert_eq!(
+            empty(&screen("❯ Try \"how does main.rs work?\"")),
+            Some(true)
+        );
+        assert_eq!(empty(&screen("❯ wait, I am typ")), Some(false));
+        assert_eq!(
+            empty(&screen("❯ wait[Pasted text #1 +4 lines]")),
+            Some(false)
+        );
+        assert_eq!(empty(&["$ fake turn 1 ended".to_owned()]), None);
+    }
+
     fn lines(screen: &str) -> Vec<String> {
         screen.lines().map(str::to_owned).collect()
     }
@@ -124,6 +154,8 @@ mod tests {
         shown.insert(0, "  Press enter to confirm the plan".to_owned());
         assert!(!dialog(&shown));
         assert!(!dialog(&["$ fake turn 1 ended".to_owned()]));
+        let quoted = lines("The page says: press Enter to confirm.\n› Ask Codex");
+        assert!(!dialog(&quoted));
     }
 
     proptest! {
@@ -134,6 +166,7 @@ mod tests {
         ) {
             let _ = input_holds(&lines, &text);
             let _ = dialog(&lines);
+            let _ = empty(&lines);
         }
     }
 }

@@ -1,5 +1,11 @@
 use super::*;
 
+/// Why a task that starts a tmux process waits in a tick that got no answer from tmux.
+const UNANSWERED: &str = "waits for tmux to answer before it starts a process";
+
+/// Why a kept task waits when tmux answered its pane check with an error it cannot tell apart.
+const KEPT_UNANSWERED: &str = "waits for tmux to answer whether its kept process lives";
+
 /// Ends runs that exited, timed out or wait on a prompt, fires due waits, starts every run that
 /// fits in the room, and types prompts.
 #[allow(clippy::too_many_arguments)]
@@ -56,7 +62,13 @@ pub(super) fn tend(
             direnv_failed(db, trace, &run, &error)?;
             run.direnv = 2;
         }
-        if runtime::pane(&run.tmux, &run.session).is_none() {
+        let gone = match runtime::pane(&run.tmux, &run.session) {
+            runtime::Found::Live(_) => false,
+            runtime::Found::Gone => true,
+            // A hung tmux says nothing of the pane, and would hang a timeout's kill too.
+            runtime::Found::Unknown(_) => continue,
+        };
+        if gone {
             // A dead pane that remain-on-exit keeps holds the session open.
             runtime::kill(&run.tmux);
             if tools::gone(db, &run.session, trace)? {
@@ -205,9 +217,22 @@ pub(super) fn tend(
     let at = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
     crate::abbots::caps::tick(db, factory, home, at)?;
     // Before admission, so a run's slow start never delays another run's Enter.
-    entering.tick(db)?;
+    entering.tick(db, factory)?;
     // The last measurement of this tick, for the metrics.
     let mut last = None;
+    // A start in a tmux that gives no answer may make its session after the start failed.
+    let cloud = |admission: &state::Admission| {
+        factory
+            .workflows
+            .get(&admission.workflow)
+            .and_then(|workflow| workflow.value.step(&admission.step))
+            .and_then(|step| step.agent.as_ref())
+            .and_then(|name| factory.agents.get(name))
+            .is_some_and(|agent| crate::cloud::is_cloud(&agent.value))
+    };
+    // Kept tasks whose pane check got no answer: held for the rest of the tick, whatever tmux said,
+    // so the pass never admits one again.
+    let unknown = std::cell::RefCell::new(std::collections::HashSet::new());
     let (promised, waiting) = loop {
         // Each pass reads the queue again, so an answer between two starts is one it sees.
         if !people(lines, db, trace)? {
@@ -217,6 +242,12 @@ pub(super) fn tend(
         let measured = OnceCell::new();
         let room = || measured.get_or_init(|| room::measure(home));
         let checking = |admission: &state::Admission| {
+            if runtime::unanswered() && !cloud(admission) {
+                return Some(UNANSWERED.to_owned());
+            }
+            if unknown.borrow().contains(&admission.task) {
+                return Some(KEPT_UNANSWERED.to_owned());
+            }
             // A check of its agent's claude.ai connectors runs in the background.
             if probes.checking(admission.task) {
                 return Some(crate::connectors::CHECKING.to_owned());
@@ -261,9 +292,17 @@ pub(super) fn tend(
         }
         if admission.kept {
             let kept = crate::kept::of(db, admission.task)?;
-            if kept.is_some_and(|kept| runtime::pane(&kept.tmux, &kept.session).is_some()) {
-                crate::kept::wake(db, admission.task, &admission.step)?;
-                continue;
+            match kept.map(|kept| runtime::pane(&kept.tmux, &kept.session)) {
+                Some(runtime::Found::Live(_)) => {
+                    crate::kept::wake(db, admission.task, &admission.step)?;
+                    continue;
+                }
+                // The tasks behind it still start when tmux answered with an error and set no latch.
+                Some(runtime::Found::Unknown(_)) => {
+                    unknown.borrow_mut().insert(admission.task);
+                    continue;
+                }
+                Some(runtime::Found::Gone) | None => {}
             }
             // Its pane died while it slept: the task resumes its session in a new process.
             crate::kept::stop(db, trace, admission.task, crate::kept::Stop::Pane, None)?;
@@ -355,10 +394,42 @@ pub(super) fn tend(
         }
     }
     // Enter goes on a later tick, so the agent never reads it as part of the paste.
+    let mut waiting = Vec::new();
     while !runtime::stopping()
-        && let Some(attempt) = state::attempt(db, &mut |next| entering.ready(next))?
+        && let Some(attempt) = state::next_attempt(db, &waiting)?
     {
-        let pasted = runtime::pane(&attempt.tmux, &attempt.session)
+        // The pane comes first, so a prompt tmux gave no answer for stays queued, never typed.
+        let pane = runtime::pane(&attempt.tmux, &attempt.session);
+        if let runtime::Found::Unknown(_) = pane {
+            break;
+        }
+        if let runtime::Found::Live(live) = &pane
+            && attempt.claude
+        {
+            // A paste and its Enter would answer the dialog, so its prompts wait for a person.
+            match runtime::shows_dialog(live) {
+                Ok(false) => state::dialog_gone(db, attempt.run)?,
+                Ok(true) => {
+                    if state::dialog_shows(db, attempt.run)? {
+                        eprintln!(
+                            "priory daemon: run {} shows a dialog, so its prompts wait",
+                            attempt.run
+                        );
+                    }
+                    waiting.push(attempt.run);
+                    continue;
+                }
+                Err(_) => {
+                    waiting.push(attempt.run);
+                    continue;
+                }
+            }
+        }
+        if !state::attempt(db, &attempt)? {
+            continue;
+        }
+        let pasted = pane
+            .live()
             .ok_or_else(|| "its pane is gone".to_owned())
             .and_then(|pane| runtime::paste(&pane, &attempt.text).map(|()| pane));
         match pasted {
@@ -372,7 +443,7 @@ pub(super) fn tend(
 /// Whether a person may be typing in the tmux session `name`: a client that can type is attached,
 /// or tmux cannot tell. A read-only view, as Herdr opens by itself, protects nothing.
 pub(super) fn watched(name: &str) -> bool {
-    runtime::clients(name).is_none_or(|clients| clients > 0)
+    !matches!(runtime::clients(name), runtime::Found::Live(0))
 }
 
 /// What a `Short` says is missing, such as `10.0 GB of disk free, keeps 20.0 GB free`.

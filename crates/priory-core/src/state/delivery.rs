@@ -214,17 +214,27 @@ pub(crate) fn signal(
                 &format!("UPDATE runs SET idle = 0, turn = {NOW}, nudgeable = 0 WHERE id = ?1"),
                 [run],
             )?;
+            tx.execute(
+                &format!(
+                    "INSERT INTO run_submits (run, at) VALUES (?1, {CONFIRMED})
+                     ON CONFLICT (run) DO UPDATE SET at = excluded.at"
+                ),
+                [run],
+            )?;
             // A `/compact` fires no UserPromptSubmit, so this turn started after one still typed.
             tx.execute(
                 "UPDATE gauge_compactions SET interrupted = 1 WHERE outbox IN (SELECT id FROM outbox
                  WHERE run = ?1 AND compact = 1 AND state IN ('attempted', 'uncertain'))",
                 [run],
             )?;
-            // A resent prompt and its copy can both wait on the run.
+            // The prompt just typed goes first, since an older one with its words can still wait.
+            // An original whose copy the agent took is settled.
             let attempted = tx
                 .prepare(
                     "SELECT id, text, nudge FROM outbox WHERE run = ?1 AND state IN ('attempted', 'uncertain')
-                     AND compact = 0 ORDER BY id",
+                     AND compact = 0 AND id NOT IN (SELECT outbox FROM outbox_resent
+                       JOIN outbox AS copy ON copy.id = outbox_resent.copy WHERE copy.state = 'confirmed')
+                     ORDER BY state = 'attempted' DESC, id DESC",
                 )?
                 .query_map([run], |row| {
                     Ok((
@@ -283,7 +293,7 @@ fn pasted(prompt: &str) -> &str {
         .unwrap_or(prompt)
 }
 
-/// A prompt marked `attempted`, to type into its run's tmux session.
+/// A queued prompt to type into its run's tmux session, once `attempt` marks it `attempted`.
 pub(crate) struct Attempt {
     pub outbox: i64,
     pub run: i64,
@@ -291,94 +301,90 @@ pub(crate) struct Attempt {
     pub session: String,
     pub text: String,
     pub compact: bool,
+    /// Whether its run is Claude Code's, whose dialogs Priory can read.
+    pub claude: bool,
 }
 
 /// How long after its `SessionStart` a run first gets a prompt. Claude fires the hook before its
 /// input reads keys, and takes keys that wait for it, an Enter among them, as one paste.
 const SETTLE: &str = "1 seconds";
 
-/// Marks the oldest queued prompt of an idle live run `attempted` and the run busy, in one
-/// transaction, before anything is typed. A gauge `/compact` goes ahead once the run's
-/// process took a prompt: in this run, or in the run it carries on from, which has no
-/// `SessionStart` of its own. So a new process's first prompt is never one. A task with an attempted or uncertain prompt gets none
-/// while the process it went to may still hold its text: its run is live, as a run carried into the
+/// The oldest queued prompt of an idle live run, which nothing marked yet. A gauge `/compact` goes
+/// ahead once the run's process took a prompt: in this run, or in the run it carries on from, which
+/// has no `SessionStart` of its own. So a new process's first prompt is never one. A task with an
+/// attempted or uncertain prompt gets none while the process it went to may still hold its text: its run is live, as a run carried into the
 /// next step takes over the prompts of the run it continues. A run whose keyboard a person holds
 /// gets none until the grant ends, a run gets none within `SETTLE` of its `SessionStart`, and a task
 /// gets none while a person's picks on its report may still come (`sections::PICKS`). A prompt
-/// resent as a copy blocks nothing. A run that `ready` turns down, as one showing a dialog, is
-/// passed over. A copy of a resent prompt goes ahead of the prompts queued after its original.
-pub(crate) fn attempt(
-    db: &mut Connection,
-    ready: &mut dyn FnMut(&Attempt) -> bool,
-) -> rusqlite::Result<Option<Attempt>> {
-    // Read first, so a pass with no prompt to send takes no write lock.
-    read_first(db, |tx| {
-        let mut unready = Vec::new();
-        let next = loop {
-            let next = tx
-        .query_row(
-            &format!("SELECT outbox.id, runs.id, runs.tmux, runs.session, outbox.text, outbox.compact FROM runs
-             JOIN outbox ON outbox.task = runs.task AND outbox.state = 'queued'
-             WHERE runs.ended IS NULL AND runs.idle = 1 AND runs.harness IS NOT 'claude-cloud'
-             AND (runs.session_started IS NULL
-               OR julianday(runs.session_started) <= julianday('now', '-{SETTLE}'))
-             AND NOT EXISTS (SELECT 1 FROM gates WHERE gates.run = runs.id AND gates.state = 'grading')
-             AND NOT EXISTS (SELECT 1 FROM pick_windows WHERE pick_windows.task = runs.task
-               AND julianday(pick_windows.until) > julianday('now'))
-             AND NOT EXISTS (
-               SELECT 1 FROM outbox AS open JOIN runs AS typed ON typed.id = open.run
-               WHERE open.task = runs.task AND open.state IN ('attempted', 'uncertain')
-               AND open.id NOT IN {RESENT} AND typed.ended IS NULL)
-             AND runs.id NOT IN (SELECT value FROM json_each(?1))
-             AND NOT EXISTS (SELECT 1 FROM keyboard_grants AS held WHERE held.run = runs.id
-               AND held.ended IS NULL AND julianday(held.ends) > julianday('now'))
-             ORDER BY EXISTS (SELECT 1 FROM gauge_compactions AS gauge
-               WHERE gauge.outbox = outbox.id) AND (runs.session_started IS NULL
-               OR EXISTS (SELECT 1 FROM outbox AS typed
-                 WHERE typed.run = runs.id AND typed.state = 'confirmed')) DESC,
-               outbox.id IN (SELECT copy FROM outbox_resent) DESC, outbox.id LIMIT 1"),
-            [serde_json::to_string(&unready).expect("ids serialize")],
-            |row| {
-                Ok((
-                    row.get::<_, i64>(1)?,
-                    Attempt {
-                        outbox: row.get(0)?,
-                        run: row.get(1)?,
-                        tmux: row.get(2)?,
-                        session: row.get(3)?,
-                        text: row.get(4)?,
-                        compact: row.get(5)?,
-                    },
-                ))
-            },
-        )
-        .optional()?;
-            match next {
-                Some((run, attempt)) if !ready(&attempt) => unready.push(run),
-                next => break next,
-            }
-        };
-        let Some((run, attempt)) = next else {
-            return Ok(None);
-        };
-        let outbox = attempt.outbox;
-        tx.execute(
-            &format!(
-                "UPDATE outbox SET state = 'attempted', run = ?2, attempted = {NOW} WHERE id = ?1"
-            ),
-            params![outbox, run],
-        )?;
-        // No UserPromptSubmit may stamp a compaction's turn, so its step timeout starts here.
-        tx.execute(
-            &format!(
-                "UPDATE runs SET idle = 0,
+/// resent as a copy blocks nothing, and the copy goes ahead of the prompts queued after its
+/// original. The runs in `waiting`, as one whose pane shows a dialog, are passed over.
+pub(crate) fn next_attempt(db: &Connection, waiting: &[i64]) -> rusqlite::Result<Option<Attempt>> {
+    db.query_row(
+        &format!(
+            "SELECT outbox.id, runs.id, runs.tmux, runs.session, outbox.text, outbox.compact,
+           runs.harness IS 'claude-code' FROM runs
+         JOIN outbox ON outbox.task = runs.task AND outbox.state = 'queued'
+         WHERE runs.ended IS NULL AND runs.idle = 1 AND runs.harness IS NOT 'claude-cloud'
+         AND (runs.session_started IS NULL
+           OR julianday(runs.session_started) <= julianday('now', '-{SETTLE}'))
+         AND NOT EXISTS (SELECT 1 FROM gates WHERE gates.run = runs.id AND gates.state = 'grading')
+         AND NOT EXISTS (SELECT 1 FROM pick_windows WHERE pick_windows.task = runs.task
+           AND julianday(pick_windows.until) > julianday('now'))
+         AND NOT EXISTS (
+           SELECT 1 FROM outbox AS open JOIN runs AS typed ON typed.id = open.run
+           WHERE open.task = runs.task AND open.state IN ('attempted', 'uncertain')
+           AND open.id NOT IN {RESENT} AND typed.ended IS NULL)
+         AND runs.id NOT IN (SELECT value FROM json_each(?1))
+         AND NOT EXISTS (SELECT 1 FROM keyboard_grants AS held WHERE held.run = runs.id
+           AND held.ended IS NULL AND julianday(held.ends) > julianday('now'))
+         ORDER BY EXISTS (SELECT 1 FROM gauge_compactions AS gauge
+           WHERE gauge.outbox = outbox.id) AND (runs.session_started IS NULL
+           OR EXISTS (SELECT 1 FROM outbox AS typed
+             WHERE typed.run = runs.id AND typed.state = 'confirmed')) DESC,
+           outbox.id IN (SELECT copy FROM outbox_resent) DESC, outbox.id LIMIT 1"
+        ),
+        [serde_json::to_string(waiting).expect("ids serialize")],
+        |row| {
+            Ok(Attempt {
+                outbox: row.get(0)?,
+                run: row.get(1)?,
+                tmux: row.get(2)?,
+                session: row.get(3)?,
+                text: row.get(4)?,
+                compact: row.get(5)?,
+                claude: row.get(6)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// Marks `attempt` `attempted` and its run busy, in one transaction, before anything is typed, or
+/// returns false when the prompt is no longer queued or its run no longer idle.
+pub(crate) fn attempt(db: &mut Connection, attempt: &Attempt) -> rusqlite::Result<bool> {
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let marked = tx.execute(
+        &format!(
+            "UPDATE outbox SET state = 'attempted', run = ?2, attempted = {NOW}
+             WHERE id = ?1 AND state = 'queued'
+             AND EXISTS (SELECT 1 FROM runs WHERE id = ?2 AND ended IS NULL AND idle = 1)"
+        ),
+        params![attempt.outbox, attempt.run],
+    )?;
+    if marked == 0 {
+        return Ok(false);
+    }
+    // No UserPromptSubmit may stamp a compaction's turn, so its step timeout starts here.
+    tx.execute(
+        &format!(
+            "UPDATE runs SET idle = 0,
              turn = CASE WHEN (SELECT compact FROM outbox WHERE id = ?2) THEN {NOW} ELSE turn END
              WHERE id = ?1"
-            ),
-            [run, outbox],
-        )?;
-        Ok(Some(attempt))
-    })
+        ),
+        [attempt.run, attempt.outbox],
+    )?;
+    tx.commit()?;
+    Ok(true)
 }
 
 /// Where a pasted prompt stands while the daemon waits for its `UserPromptSubmit`.
@@ -445,8 +451,9 @@ const RESENT_PREFACE: &str = "Priory typed the prompt below once already, but no
 
 /// Marks the attempted prompt `outbox` `uncertain` and queues a copy of it that says so, since its
 /// run's input row read empty between turns with no `UserPromptSubmit`: a dialog may have taken
-/// the paste. The run takes prompts again. A `/compact` or a copy gets no copy of its own, so a
-/// task loses at most one more paste. Returns the copy.
+/// the paste. The run takes prompts again. A prompt gets no copy when any `UserPromptSubmit` came on
+/// its run since it was typed, as one under other words, since the agent may have taken it. Nor
+/// does a `/compact` or a copy, so a task loses at most one more paste. Returns the copy.
 pub(crate) fn resend(db: &Connection, outbox: i64) -> rusqlite::Result<Option<i64>> {
     let tx = db.unchecked_transaction()?;
     let copy = tx
@@ -455,6 +462,8 @@ pub(crate) fn resend(db: &Connection, outbox: i64) -> rusqlite::Result<Option<i6
              SELECT task, ?2 || text, nudge, wakes, pair FROM outbox
              WHERE id = ?1 AND state = 'attempted' AND compact = 0
                AND id NOT IN (SELECT copy FROM outbox_resent)
+               AND NOT EXISTS (SELECT 1 FROM run_submits WHERE run_submits.run = outbox.run
+                 AND julianday(run_submits.at) >= julianday(outbox.attempted))
              RETURNING id",
             params![outbox, RESENT_PREFACE],
             |row| row.get::<_, i64>(0),
@@ -481,6 +490,28 @@ pub(crate) fn resend(db: &Connection, outbox: i64) -> rusqlite::Result<Option<i6
     )?;
     tx.commit()?;
     Ok(copy)
+}
+
+/// Notes that a dialog on the pane of `run` holds its prompts back, from now if it is new. Returns
+/// whether it is new.
+pub(crate) fn dialog_shows(db: &Connection, run: i64) -> rusqlite::Result<bool> {
+    let new: bool = db.query_row(
+        "SELECT NOT EXISTS (SELECT 1 FROM run_dialogs WHERE run = ?1)",
+        [run],
+        |row| row.get(0),
+    )?;
+    if new {
+        db.execute(
+            &format!("INSERT INTO run_dialogs (run, since) VALUES (?1, {NOW})"),
+            [run],
+        )?;
+    }
+    Ok(new)
+}
+
+/// Notes that no dialog holds back the prompts of `run`.
+pub(crate) fn dialog_gone(db: &Connection, run: i64) -> rusqlite::Result<()> {
+    delete_any(db, "run_dialogs WHERE run = ?1", &[&run]).map(drop)
 }
 
 /// Marks the task's oldest queued prompt `attempted` by `run`, which takes it as its first prompt
@@ -535,7 +566,8 @@ mod tests {
                (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered, branch)
              VALUES ('cli:a', 'build', 'implement', 'running', 'now', 'cli', 0, 'cli', 'a',
                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'priory/1');
-             INSERT INTO runs (task, step, agent, tmux, session, idle) VALUES (1, 'implement', 'i', 't', 's', 1);
+             INSERT INTO runs (task, step, agent, tmux, session, idle, ready)
+               VALUES (1, 'implement', 'i', 't', 's', 1, 1);
              INSERT INTO outbox (task, text) VALUES (1, 'A person says: push.'), (1, 'A person says: rebase.');
              INSERT INTO says (outbox, said) VALUES (1, 'push.');",
         )
@@ -544,10 +576,11 @@ mod tests {
         db
     }
 
+    /// Marks the next prompt attempted, as the daemon does before it pastes it.
     fn next(db: &mut Connection) -> Option<i64> {
-        attempt(db, &mut |_| true)
-            .unwrap()
-            .map(|typed| typed.outbox)
+        let next = next_attempt(db, &[]).unwrap()?;
+        assert!(attempt(db, &next).unwrap());
+        Some(next.outbox)
     }
 
     fn state(db: &Connection, outbox: i64) -> String {
@@ -557,7 +590,7 @@ mod tests {
         .unwrap()
     }
 
-    fn submit(db: &mut Connection, prompt: &str) {
+    fn hook(db: &mut Connection, event: &str, prompt: Option<&str>) {
         let factory = Factory::default();
         let trace = Trace {
             factory: &factory,
@@ -567,15 +600,21 @@ mod tests {
             usage: |_, _| None,
         };
         let signal = Signal {
-            event: "UserPromptSubmit".into(),
+            event: event.into(),
             session: "s".into(),
-            prompt: Some(prompt.into()),
+            prompt: prompt.map(Into::into),
             message: None,
             transcript: None,
             thread: None,
             source: None,
         };
         super::signal(db, &signal, None, &trace, &|_| false).unwrap();
+    }
+
+    /// Ends the run's turn as its `Stop` does, without the nudge a turn in text only gets.
+    fn end_turn(db: &Connection) {
+        db.execute("UPDATE runs SET idle = 1, turn = NULL", [])
+            .unwrap();
     }
 
     #[test]
@@ -611,14 +650,32 @@ mod tests {
     }
 
     #[test]
-    fn an_unready_run_is_passed_over_and_its_prompt_stays_queued() {
+    fn a_prompt_the_agent_took_under_other_words_gets_no_copy() {
+        let mut db = pasted();
+        hook(
+            &mut db,
+            "UserPromptSubmit",
+            Some("A person says: push. And be quick."),
+        );
+        hook(&mut db, "Stop", None);
+
+        assert_eq!(resend(&db, 1).unwrap(), None);
+
+        assert_eq!(state(&db, 1), "uncertain");
+        assert_eq!(next(&mut db), None, "it stays for a person to judge");
+    }
+
+    #[test]
+    fn a_waiting_run_is_passed_over_and_its_prompt_stays_queued() {
         let mut db = pasted();
         resend(&db, 1).unwrap();
 
-        assert!(attempt(&mut db, &mut |_| false).unwrap().is_none());
+        assert!(next_attempt(&db, &[1]).unwrap().is_none());
 
-        assert_eq!(state(&db, 3), "queued");
-        assert_eq!(next(&mut db), Some(3));
+        assert_eq!(
+            next_attempt(&db, &[]).unwrap().map(|next| next.outbox),
+            Some(3)
+        );
     }
 
     #[test]
@@ -626,9 +683,79 @@ mod tests {
         let mut db = pasted();
         resend(&db, 1).unwrap();
 
-        submit(&mut db, "A person says: push.");
+        hook(&mut db, "UserPromptSubmit", Some("A person says: push."));
 
         assert_eq!(state(&db, 1), "confirmed");
         assert_eq!(state(&db, 3), "withdrawn");
+    }
+
+    #[test]
+    fn a_later_prompt_with_a_lost_ones_words_confirms_itself() {
+        let mut db = pasted();
+        resend(&db, 1).unwrap();
+        assert_eq!(next(&mut db), Some(3));
+        hook(
+            &mut db,
+            "UserPromptSubmit",
+            Some(&format!("{RESENT_PREFACE}A person says: push.")),
+        );
+        end_turn(&db);
+        assert_eq!(next(&mut db), Some(2));
+        hook(&mut db, "UserPromptSubmit", Some("A person says: rebase."));
+        end_turn(&db);
+        db.execute(
+            "INSERT INTO outbox (task, text) VALUES (1, 'A person says: push.')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(next(&mut db), Some(4));
+
+        hook(&mut db, "UserPromptSubmit", Some("A person says: push."));
+
+        assert_eq!(state(&db, 4), "confirmed");
+        assert_eq!(state(&db, 1), "uncertain");
+    }
+
+    #[test]
+    fn a_prompt_lost_in_a_turn_leaves_its_run_busy() {
+        let mut db = pasted();
+        db.execute(
+            "UPDATE runs SET turn = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+            [],
+        )
+        .unwrap();
+
+        resend(&db, 1).unwrap();
+
+        assert_eq!(next(&mut db), None, "the turn's Stop frees the run");
+    }
+
+    #[test]
+    fn a_resent_prompt_blocks_no_hold_preemption_nudge_or_requeue() {
+        let mut db = pasted();
+        resend(&db, 1).unwrap();
+        let factory = Factory::default();
+        db.execute_batch(
+            "INSERT INTO holds (task, reason, kind, resume) VALUES (1, 'room', 'person', 'ready');
+             UPDATE runs SET preempted_for = 2;",
+        )
+        .unwrap();
+
+        assert!(
+            crate::hold::stops(&db, 1, &factory).unwrap(),
+            "a hold stops it"
+        );
+        assert_eq!(
+            crate::preempt::idle(&db).unwrap(),
+            ["s"],
+            "a preemption stops it"
+        );
+        let handed = crate::handler::prompt(&db, &factory, 1, 0, &[]).unwrap();
+        assert!(!handed.contains("may still sit in its input"), "{handed}");
+        db.execute_batch("UPDATE runs SET ready = 0").unwrap();
+        let tx = db.transaction().unwrap();
+        requeue_unready(&tx, 1).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(state(&db, 1), "uncertain", "its copy carries it");
     }
 }

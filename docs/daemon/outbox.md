@@ -100,19 +100,34 @@ A task with an `attempted` or `uncertain` prompt gets no further prompt while th
 live, since the text may still sit in the agent's input. A run carried into the next step takes
 over that prompt. Once the run ended any other way, the task's next run gets its prompts.
 
-A prompt whose run is idle, with an empty input row and no submit after its Enters, is no longer in
-the input. A startup dialog of Claude Code, such as its offer to install an LSP plugin, can take
-the paste and the Enter this way. The prompt becomes `uncertain`, and the daemon queues a copy of it
-that opens with a line saying the agent may never have received it. The copy goes ahead of the
-task's other queued prompts, and the run takes prompts again. The original no longer blocks the
-task, and it leaves the desk. If a late `UserPromptSubmit` confirms the original while its copy is
-still queued, the copy becomes `withdrawn`. A copy that is lost too gets no copy of its own and
-becomes `uncertain` as before. A `/compact` gets no copy.
+A startup dialog of Claude Code, such as its offer to install an LSP plugin, can take a paste and
+its Enter. The prompt is then no longer in the input. The daemon treats a prompt as lost this way
+when all of these hold after its Enters:
 
-Before it pastes, the daemon reads the run's pane. While the pane shows a dialog, an
-`Enter to confirm` hint below the last input row, the prompt stays queued and the daemon passes on
-to other runs. After 30 seconds it pastes anyway, since it cannot tell whether the dialog ever goes.
-If the dialog then takes the paste, the copy above recovers it.
+- the run is idle between turns;
+- no `UserPromptSubmit` came on the run since the prompt was typed, under any words;
+- Claude's input row is empty or shows only its hint, such as `Try "how does <filepath> work?"`.
+  Words a person started to type are not empty.
+
+The prompt becomes `uncertain`, and the daemon queues a copy of it that opens with a line saying
+the agent may never have received it. The copy goes ahead of the task's other queued prompts, and
+the run takes prompts again. The original no longer blocks the task, and it leaves the desk. If a
+late `UserPromptSubmit` confirms the original while its copy is still queued, the copy becomes
+`withdrawn`. A `UserPromptSubmit` confirms the prompt typed last before an older one with the same
+words, and never an original whose copy the agent took.
+
+A prompt gets no copy, and stays on the desk for a person to judge, when any of these holds:
+
+- its step's effect is `irreversible`, as R5.4 of the [PRD](../prd.md) requires;
+- it is a copy itself, or a `/compact`;
+- it became `uncertain` some other way, as when the daemon restarted.
+
+Before it pastes into a Claude Code run, the daemon reads the pane outside any write. While the pane
+shows a dialog, an `Enter to confirm · Esc to cancel` hint among its last lines with no input row
+below it, the prompt stays queued and the daemon passes on to other runs. It never pastes into the
+dialog, since an Enter there would confirm whatever the dialog selected, such as trusting a folder.
+After 30 seconds the desk shows a `dialog` row for the run, until a person answers the dialog, for
+example with `priory attach`.
 
 A run whose keyboard a person holds gets no prompt while the grant is open
 ([A run's keyboard](serve.md#a-runs-keyboard)). A prompt pasted before the grant gets no Enter

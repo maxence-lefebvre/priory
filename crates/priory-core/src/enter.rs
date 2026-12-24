@@ -4,8 +4,9 @@
 //! pasted again. A turn the agent starts by itself defers each Enter to the turn's end.
 
 use crate::state::{self, Delivery};
+use priory_factory::factory::{Effect, Factory};
 use priory_runtime::runtime;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use std::time::{Duration, Instant};
 
 /// How long after a paste Enter goes.
@@ -17,8 +18,6 @@ pub(crate) const UNCONFIRMED: Duration = Duration::from_secs(10);
 /// How long a prompt's presses may keep failing, or its input row stay unread, before it is
 /// `uncertain`.
 pub(crate) const FAILING: Duration = Duration::from_secs(60);
-/// How long a prompt waits for a dialog on its run's pane to go before it is pasted anyway.
-pub(crate) const DIALOG: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Stage {
@@ -168,44 +167,13 @@ impl Pasted {
     }
 }
 
-/// The pasted prompts that wait for an Enter or for their `UserPromptSubmit`, and since when each
-/// run whose pane shows a dialog has waited for it to go.
+/// The pasted prompts that wait for an Enter or for their `UserPromptSubmit`.
 #[derive(Default)]
 pub(crate) struct Entering {
     pasted: Vec<Pasted>,
-    dialogs: std::collections::HashMap<i64, Instant>,
 }
 
 impl Entering {
-    /// Whether the prompt `next` may be pasted: its pane shows no dialog that would take the paste
-    /// and its Enter, or one has shown for `DIALOG`, which Priory cannot tell will ever go.
-    pub(crate) fn ready(&mut self, next: &state::Attempt) -> bool {
-        self.dialogs.retain(|_, since| since.elapsed() < DIALOG * 2);
-        let dialog = runtime::pane(&next.tmux, &next.session)
-            .is_some_and(|pane| runtime::shows_dialog(&pane).unwrap_or(false));
-        if !dialog {
-            self.dialogs.remove(&next.run);
-            return true;
-        }
-        let since = *self.dialogs.entry(next.run).or_insert_with(|| {
-            eprintln!(
-                "priory daemon: prompt {} waits for the dialog on its run's pane to go",
-                next.outbox
-            );
-            Instant::now()
-        });
-        if since.elapsed() < DIALOG {
-            return false;
-        }
-        eprintln!(
-            "priory daemon: prompt {} is pasted though a dialog still shows after {}s",
-            next.outbox,
-            DIALOG.as_secs()
-        );
-        self.dialogs.remove(&next.run);
-        true
-    }
-
     /// Notes that the text of the attempted prompt `outbox` was pasted into `pane`.
     pub(crate) fn pasted(&mut self, outbox: i64, pane: String, text: String, compact: bool) {
         self.pasted.push(Pasted {
@@ -235,7 +203,7 @@ impl Entering {
     /// Enter. A `/compact` leaves once its Enter is pressed: its end is a `SessionStart`, which can
     /// take minutes. While a person holds the run's keyboard, or the agent is in a turn of its own,
     /// each wait starts over.
-    pub(crate) fn tick(&mut self, db: &Connection) -> rusqlite::Result<()> {
+    pub(crate) fn tick(&mut self, db: &Connection, factory: &Factory) -> rusqlite::Result<()> {
         let mut kept = Vec::with_capacity(self.pasted.len());
         for mut pasted in std::mem::take(&mut self.pasted) {
             if pasted.at.elapsed() < pasted.wait() {
@@ -326,7 +294,7 @@ impl Entering {
                             &pasted,
                             "two Enters left it pasted in the agent's input",
                         )?,
-                        Ok(Some(false)) => lost(db, &pasted)?,
+                        Ok(Some(false)) => lost(db, factory, &pasted)?,
                         _ => uncertain(
                             db,
                             &pasted,
@@ -351,8 +319,23 @@ const ENDED: &str = "its run ended before it was submitted";
 const UNSEEN: &str =
     "its Enter's press timed out, and the pane shows no input row to tell whether it took";
 
-/// Marks the prompt `uncertain`, as its input row reads empty with no submit, and queues its copy.
-fn lost(db: &Connection, pasted: &Pasted) -> rusqlite::Result<()> {
+/// Marks the prompt `uncertain`, as no submit came, and queues its copy when its input row reads
+/// empty. A prompt of an irreversible step goes to the desk instead, as a person must judge it.
+fn lost(db: &Connection, factory: &Factory, pasted: &Pasted) -> rusqlite::Result<()> {
+    if runtime::input_empty(&pasted.pane) != Ok(Some(true)) {
+        return uncertain(
+            db,
+            pasted,
+            "its input row holds other text and no UserPromptSubmit came",
+        );
+    }
+    if irreversible(db, factory, pasted.outbox)? {
+        return uncertain(
+            db,
+            pasted,
+            "its input row reads empty, and its step is irreversible",
+        );
+    }
     let why = "its input row reads empty and no UserPromptSubmit confirmed it";
     match state::resend(db, pasted.outbox)? {
         Some(copy) => eprintln!(
@@ -365,6 +348,25 @@ fn lost(db: &Connection, pasted: &Pasted) -> rusqlite::Result<()> {
         ),
     }
     Ok(())
+}
+
+/// Whether the prompt `outbox` went to a run at a step with an irreversible effect.
+fn irreversible(db: &Connection, factory: &Factory, outbox: i64) -> rusqlite::Result<bool> {
+    let step: Option<(String, String)> = db
+        .query_row(
+            "SELECT tasks.workflow, runs.step FROM outbox JOIN runs ON runs.id = outbox.run
+             JOIN tasks ON tasks.id = runs.task WHERE outbox.id = ?1",
+            [outbox],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    Ok(step.is_some_and(|(workflow, step)| {
+        factory
+            .workflows
+            .get(&workflow)
+            .and_then(|flow| flow.value.step(&step))
+            .is_some_and(|at| at.effect == Effect::Irreversible)
+    }))
 }
 
 /// Marks the prompt `uncertain` and logs `why`.
@@ -438,14 +440,14 @@ mod tests {
         let (db, mut entering) = pasted_into_a_gone_session("A person says: push.", false);
 
         due(&mut entering);
-        entering.tick(&db).unwrap();
+        entering.tick(&db, &Factory::default()).unwrap();
 
         assert!(entering.due().is_some(), "a failed Enter keeps the prompt");
         assert_eq!(state(&db, 1), "attempted");
 
         end_run(&db);
         due(&mut entering);
-        entering.tick(&db).unwrap();
+        entering.tick(&db, &Factory::default()).unwrap();
 
         assert_eq!(state(&db, 1), "uncertain");
         assert!(entering.due().is_none());
@@ -456,7 +458,7 @@ mod tests {
         let (db, mut entering) = pasted_into_a_gone_session("/compact the plan", true);
 
         due(&mut entering);
-        entering.tick(&db).unwrap();
+        entering.tick(&db, &Factory::default()).unwrap();
 
         assert!(
             entering.due().is_some(),
@@ -466,7 +468,7 @@ mod tests {
 
         end_run(&db);
         due(&mut entering);
-        entering.tick(&db).unwrap();
+        entering.tick(&db, &Factory::default()).unwrap();
 
         assert_eq!(state(&db, 1), "uncertain");
         assert!(entering.due().is_none());
@@ -476,9 +478,9 @@ mod tests {
     fn a_prompt_whose_enter_tmux_keeps_refusing_turns_uncertain_after_a_minute() {
         let (db, mut entering) = pasted_into_a_gone_session("A person says: push.", false);
         due(&mut entering);
-        entering.tick(&db).unwrap();
+        entering.tick(&db, &Factory::default()).unwrap();
         due(&mut entering);
-        entering.tick(&db).unwrap();
+        entering.tick(&db, &Factory::default()).unwrap();
         assert_eq!(state(&db, 1), "attempted");
 
         for pasted in &mut entering.pasted {
@@ -487,7 +489,7 @@ mod tests {
             }
         }
         due(&mut entering);
-        entering.tick(&db).unwrap();
+        entering.tick(&db, &Factory::default()).unwrap();
 
         assert_eq!(state(&db, 1), "uncertain");
         assert!(entering.due().is_none());
@@ -507,7 +509,7 @@ mod tests {
     fn a_held_keyboard_after_one_refused_enter_does_not_run_out_its_minute() {
         let (db, mut entering) = pasted_into_a_gone_session("A person says: push.", false);
         due(&mut entering);
-        entering.tick(&db).unwrap();
+        entering.tick(&db, &Factory::default()).unwrap();
         db.execute_batch(
             "INSERT INTO keyboard_grants (run, hash, label, started, ends)
              VALUES (1, 'h', 'l', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
@@ -515,13 +517,13 @@ mod tests {
         )
         .unwrap();
         age(&mut entering, Duration::from_secs(70));
-        entering.tick(&db).unwrap();
+        entering.tick(&db, &Factory::default()).unwrap();
         assert_eq!(state(&db, 1), "attempted", "while held");
 
         db.execute_batch("UPDATE keyboard_grants SET ended = ends")
             .unwrap();
         due(&mut entering);
-        entering.tick(&db).unwrap();
+        entering.tick(&db, &Factory::default()).unwrap();
 
         assert_eq!(state(&db, 1), "attempted");
     }
@@ -530,16 +532,16 @@ mod tests {
     fn a_turn_of_its_own_after_one_refused_enter_does_not_run_out_its_minute() {
         let (db, mut entering) = pasted_into_a_gone_session("A person says: push.", false);
         due(&mut entering);
-        entering.tick(&db).unwrap();
+        entering.tick(&db, &Factory::default()).unwrap();
         db.execute_batch("UPDATE runs SET turn = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')")
             .unwrap();
         age(&mut entering, Duration::from_secs(70));
-        entering.tick(&db).unwrap();
+        entering.tick(&db, &Factory::default()).unwrap();
         assert_eq!(state(&db, 1), "attempted", "in the turn");
 
         db.execute_batch("UPDATE runs SET turn = NULL").unwrap();
         due(&mut entering);
-        entering.tick(&db).unwrap();
+        entering.tick(&db, &Factory::default()).unwrap();
 
         assert_eq!(state(&db, 1), "attempted");
     }
@@ -548,11 +550,11 @@ mod tests {
     fn a_press_that_goes_through_starts_the_next_failures_minute_over() {
         let (db, mut entering) = pasted_into_a_gone_session("A person says: push.", false);
         due(&mut entering);
-        entering.tick(&db).unwrap();
+        entering.tick(&db, &Factory::default()).unwrap();
         entering.pasted[0].pressed(Ok(()), Pressed::Entered);
         age(&mut entering, Duration::from_secs(70));
 
-        entering.tick(&db).unwrap();
+        entering.tick(&db, &Factory::default()).unwrap();
 
         assert_eq!(state(&db, 1), "attempted");
         assert!(entering.due().is_some());
