@@ -69,7 +69,7 @@ fn a_branch_of_another_run_or_off_the_start_commit_ends_nothing() {
 
     setup.start();
 
-    setup.within(60, "runs", |rows| {
+    setup.within(POLLED, "runs", |rows| {
         rows.first().is_some_and(|row| row[7] != "-")
     });
     let task = task_json(&setup, "1");
@@ -103,7 +103,7 @@ fn two_branches_with_the_runs_trailer_at_different_commits_end_nothing() {
 
     setup.start();
 
-    setup.within(60, "runs", |rows| {
+    setup.within(POLLED, "runs", |rows| {
         rows.first().is_some_and(|row| row[7] != "-")
     });
     let task = task_json(&setup, "1");
@@ -318,7 +318,7 @@ fn a_sweep_keeps_a_copy_that_existed_before_the_first_commit_was_taken() {
 
     assert!(answered.status.success(), "{answered:?}");
     setup.within(POLLED, "actions", |rows| rows.len() == 1);
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + Duration::from_secs(POLLED);
     while swept(&setup) == 0 {
         assert!(Instant::now() < deadline, "the sweep never ran");
         std::thread::sleep(Duration::from_millis(300));
@@ -561,7 +561,7 @@ fn a_retried_step_is_not_told_to_mark_the_ended_run() {
     let answered = setup.priory(&["answer", "1", "again", "--revision", "1"]);
 
     assert!(answered.status.success(), "{answered:?}");
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + Duration::from_secs(POLLED);
     while setup.cloud_prompts().len() < 2 {
         assert!(Instant::now() < deadline, "no second prompt");
         std::thread::sleep(Duration::from_millis(200));
