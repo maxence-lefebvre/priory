@@ -445,10 +445,17 @@ pub(crate) fn full_scans<T>(
 /// With `new`, only to a file that has no schema yet.
 pub(super) fn apply(db: &mut Connection, new: bool) -> Result<(), String> {
     let at = |error: rusqlite::Error| error.to_string();
-    // Immediate, so two processes opening a new file do not both create its schema.
-    let tx = db
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(at)?;
+    // Immediate, so two processes opening a new file do not both create its schema. The other's
+    // creation can pass the busy timeout on a loaded machine, so it gets as long as a migration.
+    let until = std::time::Instant::now() + MIGRATES_WITHIN;
+    let tx = loop {
+        match db.transaction_with_behavior(TransactionBehavior::Immediate) {
+            Err(error)
+                if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
+                    && std::time::Instant::now() < until => {}
+            begun => break begun.map_err(at)?,
+        }
+    };
     let found = schema(&tx).map_err(at)?;
     if new && found.version != 0 {
         return Ok(());
@@ -583,6 +590,33 @@ mod tests {
                 }
             }
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_daemon_waits_for_another_process_that_creates_a_new_files_schema_past_the_busy_timeout() {
+        let dir = std::env::temp_dir().join(format!("priory-new-schema-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.db");
+        let _ = std::fs::remove_file(&path);
+        let (began, begun) = mpsc::channel();
+        let holder = {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                let db = Connection::open(&path).unwrap();
+                db.pragma_update(None, "journal_mode", "WAL").unwrap();
+                db.execute_batch("BEGIN IMMEDIATE").unwrap();
+                began.send(()).unwrap();
+                std::thread::sleep(BUSY + Duration::from_secs(1));
+                db.execute_batch("COMMIT").unwrap();
+            })
+        };
+        begun.recv().unwrap();
+
+        let migrated = migrate_at(&path).map(|db| schema(&db).unwrap().version);
+
+        holder.join().unwrap();
+        assert_eq!(migrated, Ok(VERSION));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

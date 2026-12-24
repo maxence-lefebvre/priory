@@ -418,8 +418,11 @@ one `priory answer` or `priory dismiss` gives, such as `ask 14 is already answer
 `wait` stores a wait on one condition, `on`, or on a list of them, `any`. A call takes one of the
 two. The agent then ends its turn and sleeps with no process. The event that satisfies a condition
 arrives as its next prompt, and the other conditions are withdrawn with the reason `sibling-fired`
-([withdrawal reasons](../daemon/waits.md#why-an-ask-or-wait-was-withdrawn)). For example, to sleep until a
-pull request's checks finish:
+([withdrawal reasons](../daemon/waits.md#why-an-ask-or-wait-was-withdrawn)). An agent needs no wait
+on the checks of a pull request its task opened or took over: it pushes and sends its result, and a
+red check wakes it
+([Red checks with no wait](../daemon/waits.md#red-checks-with-no-wait)). For example, to sleep until
+another task's pull request's checks finish:
 
 ```json
 { "on": { "type": "checks", "repo": "owner/name", "pull_request": 57 } }
@@ -838,7 +841,7 @@ every earlier value (see [the trace schema](../trace-schema.md)).
 `priory progress TASK JSON` does the same for any task, through the daemon:
 
 ```sh
-priory progress 7 '{"nextAction": "Wait for CI"}'
+priory progress 7 '{"nextAction": "Fix the red lint check"}'
 ```
 
 `priory tasks --json`, `/api/tasks` and `/api/tasks/ID` show the stored value as `progress`.
