@@ -356,7 +356,7 @@ pub(super) fn tend(
     }
     // Enter goes on a later tick, so the agent never reads it as part of the paste.
     while !runtime::stopping()
-        && let Some(attempt) = state::attempt(db)?
+        && let Some(attempt) = state::attempt(db, &mut |next| entering.ready(next))?
     {
         let pasted = runtime::pane(&attempt.tmux, &attempt.session)
             .ok_or_else(|| "its pane is gone".to_owned())

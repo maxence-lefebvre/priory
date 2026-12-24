@@ -318,7 +318,8 @@ pub(crate) fn stops(tx: &Connection, run: i64, factory: &Factory) -> rusqlite::R
              WHERE runs.id = ?1 AND runs.ended IS NULL AND {MARKED} AND {PROMPTED}
              AND NOT EXISTS (SELECT 1 FROM gates WHERE gates.run = runs.id AND gates.state = 'grading')
              AND NOT EXISTS (SELECT 1 FROM outbox WHERE outbox.run = runs.id
-               AND outbox.state IN ('attempted', 'uncertain'))"
+               AND outbox.state IN ('attempted', 'uncertain') AND outbox.id NOT IN {})",
+            crate::state::RESENT
         ),
         [run],
         |row| row.get(0),

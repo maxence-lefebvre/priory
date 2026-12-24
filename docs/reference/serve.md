@@ -1313,7 +1313,7 @@ gets it:
 | `ask` | on | a new ask, and an ask asked again |
 | `stopped` | on | a task that turns `blocked` or `failed`, and an answer whose delivery failed |
 | `intake` | on | a report the intake posts when a poll fails |
-| `uncertain` | on | a prompt or an answer's command that turns `uncertain` |
+| `uncertain` | on | a prompt or an answer's command that turns `uncertain`, except a prompt the daemon [queues again](../daemon/outbox.md) |
 | `cap` | on | a `day` or `week` spend cap reached |
 | `landed` | off | a merge that landed wrong |
 | `stall` | off | a queue stall whose desk row turned an alarm, after 5 minutes |

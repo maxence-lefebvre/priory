@@ -59,7 +59,8 @@ prompt:
    line, or when the pane shows no input row, it presses Enter once more. It never pastes the text
    again.
 5. If none arrives within 10 seconds of the second Enter, the prompt becomes `uncertain`. The
-   daemon logs whether the paste still sat in the input.
+   daemon logs whether the paste still sat in the input. When Claude's input row then reads
+   empty, the paste is gone, so the daemon queues a copy of the prompt (see below).
 
 A press of Enter can fail in two ways:
 
@@ -98,6 +99,20 @@ escape sequence could end the paste and reach the terminal as keystrokes. The ou
 A task with an `attempted` or `uncertain` prompt gets no further prompt while the run it went to is
 live, since the text may still sit in the agent's input. A run carried into the next step takes
 over that prompt. Once the run ended any other way, the task's next run gets its prompts.
+
+A prompt whose run is idle, with an empty input row and no submit after its Enters, is no longer in
+the input. A startup dialog of Claude Code, such as its offer to install an LSP plugin, can take
+the paste and the Enter this way. The prompt becomes `uncertain`, and the daemon queues a copy of it
+that opens with a line saying the agent may never have received it. The copy goes ahead of the
+task's other queued prompts, and the run takes prompts again. The original no longer blocks the
+task, and it leaves the desk. If a late `UserPromptSubmit` confirms the original while its copy is
+still queued, the copy becomes `withdrawn`. A copy that is lost too gets no copy of its own and
+becomes `uncertain` as before. A `/compact` gets no copy.
+
+Before it pastes, the daemon reads the run's pane. While the pane shows a dialog, an
+`Enter to confirm` hint below the last input row, the prompt stays queued and the daemon passes on
+to other runs. After 30 seconds it pastes anyway, since it cannot tell whether the dialog ever goes.
+If the dialog then takes the paste, the copy above recovers it.
 
 A run whose keyboard a person holds gets no prompt while the grant is open
 ([A run's keyboard](serve.md#a-runs-keyboard)). A prompt pasted before the grant gets no Enter

@@ -536,6 +536,55 @@ fn a_say_whose_input_row_cannot_be_read_after_a_good_enter_gets_no_second_enter_
     });
 }
 
+#[test]
+fn a_say_a_dialog_took_is_typed_again_with_a_note_and_the_says_behind_it_follow() {
+    let mut setup = Setup::new("say-dialog");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    setup.hold("dialog");
+
+    for text in ["Also fix the typo in the README.", "Then push."] {
+        let said = setup.priory(&["say", "1", text]);
+        assert!(said.status.success(), "{said:?}");
+    }
+
+    let outbox = setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[3] == "confirmed" && row[4].starts_with("A person says: Then push."))
+    });
+    let states: Vec<_> = outbox
+        .iter()
+        .filter(|row| row[4].contains("README") || row[4].contains("Then push"))
+        .map(|row| row[3].as_str())
+        .collect();
+    assert_eq!(
+        states,
+        ["uncertain", "confirmed", "confirmed"],
+        "{outbox:?}"
+    );
+    let typed: Vec<_> = setup
+        .typed()
+        .into_iter()
+        .filter(|typed| typed.contains("README") || typed.contains("Then push"))
+        .collect();
+    assert_eq!(typed.len(), 2, "{typed:?}");
+    assert!(
+        typed[0].starts_with("Priory typed the prompt below once already")
+            && typed[0].contains("A person says: Also fix the typo in the README."),
+        "{typed:?}"
+    );
+    assert!(
+        typed[1].starts_with("A person says: Then push."),
+        "{typed:?}"
+    );
+    let items: Vec<_> = desk(&setup, &[])
+        .into_iter()
+        .map(|row| row[1].clone())
+        .collect();
+    assert!(!items.contains(&"prompt".to_owned()), "{items:?}");
+}
+
 /// Says `text` to an idle run whose agent, as the say is pasted, starts a turn of its own for a
 /// finished background task, one that outlasts the daemon's second Enter.
 fn say_into_a_turn_of_its_own(name: &str, text: &str) -> Setup {

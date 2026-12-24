@@ -240,6 +240,7 @@ const DESK: &str = concat!(
                FROM outbox JOIN tasks ON tasks.id = outbox.task
                LEFT JOIN runs ON runs.id = outbox.run
                WHERE outbox.state = 'uncertain' AND tasks.state NOT IN ('done', 'failed', 'dropped')
+                 AND outbox.id NOT IN (SELECT outbox FROM outbox_resent)
                  AND NOT (runs.ended IS NOT NULL AND (tasks.step IS NOT runs.step
                    OR EXISTS (SELECT 1 FROM outbox AS later WHERE later.task = outbox.task
                      AND later.id > outbox.id AND later.state = 'confirmed')))
@@ -2911,6 +2912,10 @@ mod tests {
             prompts(),
             ["a prompt was typed but never confirmed: Your last turn ended in text only."]
         );
+        db.execute_batch("INSERT INTO outbox_resent (outbox, copy) VALUES (1, 9)")
+            .unwrap();
+        assert_eq!(prompts(), Vec::<String>::new(), "its copy settles it");
+        db.execute_batch("DELETE FROM outbox_resent").unwrap();
         db.execute_batch("UPDATE runs SET ended = '2026-01-01T00:05:00Z' WHERE id = 1")
             .unwrap();
         assert_eq!(prompts().len(), 1, "nothing later was confirmed");

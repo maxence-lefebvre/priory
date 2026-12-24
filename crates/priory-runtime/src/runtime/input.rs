@@ -9,14 +9,30 @@ pub fn holds_paste(pane: &str, text: &str) -> Result<Option<bool>, String> {
     Ok(input_holds(&captured(pane, false)?, text))
 }
 
-/// Claude Code draws its input row as `❯ ` right below a rule of `─`.
+/// Whether `pane` shows a dialog where Claude Code's input row should be, as its offer to install
+/// an LSP plugin: an `Enter to confirm` hint with no input row below it. A paste and its Enter
+/// there answer the dialog. An error when tmux could not capture the pane.
+pub fn shows_dialog(pane: &str) -> Result<bool, String> {
+    Ok(dialog(&captured(pane, false)?))
+}
+
+fn dialog(screen: &[String]) -> bool {
+    let below = input_row(screen).map_or(0, |at| at + 1);
+    screen[below..]
+        .iter()
+        .any(|line| line.to_lowercase().contains("enter to confirm"))
+}
+
+/// Where Claude Code draws its input row: `❯ ` right below a rule of `─`, the last such pair.
+fn input_row(screen: &[String]) -> Option<usize> {
+    (1..screen.len()).rev().find(|&at| {
+        let rule = screen[at - 1].trim();
+        !rule.is_empty() && rule.chars().all(|c| c == '─') && screen[at].starts_with('❯')
+    })
+}
+
 fn input_holds(screen: &[String], text: &str) -> Option<bool> {
-    let row = screen.windows(2).rev().find_map(|pair| {
-        let rule = pair[0].trim();
-        let ruled = !rule.is_empty() && rule.chars().all(|c| c == '─');
-        pair[1].strip_prefix('❯').filter(|_| ruled)
-    })?;
-    let row = row.trim();
+    let row = screen[input_row(screen)?].strip_prefix('❯')?.trim();
     let typed = typable(text);
     let head: String = typed
         .lines()
@@ -84,6 +100,32 @@ mod tests {
         assert_eq!(input_holds(&[], SAY), None);
     }
 
+    fn lines(screen: &str) -> Vec<String> {
+        screen.lines().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_startup_dialog_in_place_of_the_input_row_is_a_dialog() {
+        // Claude Code 2.1.357's LSP plugin offer, as a resumed run showed it.
+        let offer = lines(
+            "Claude Code v2.1.357\n Install this LSP plugin?\n ❯ 1. Not now\n   2. Install\n enter to confirm · esc to cancel",
+        );
+        assert!(dialog(&offer));
+        let trust = lines(
+            "────────────────\n Accessing workspace:\n ❯ No, exit\n   Yes, I trust this folder\n Enter to confirm · Esc to cancel",
+        );
+        assert!(dialog(&trust));
+    }
+
+    #[test]
+    fn an_input_row_below_an_old_hint_is_no_dialog() {
+        assert!(!dialog(&screen("❯")));
+        let mut shown = screen("❯");
+        shown.insert(0, "  Press enter to confirm the plan".to_owned());
+        assert!(!dialog(&shown));
+        assert!(!dialog(&["$ fake turn 1 ended".to_owned()]));
+    }
+
     proptest! {
         #[test]
         fn any_screen_and_text_returns_without_panicking(
@@ -91,6 +133,7 @@ mod tests {
             text in ".{0,80}",
         ) {
             let _ = input_holds(&lines, &text);
+            let _ = dialog(&lines);
         }
     }
 }

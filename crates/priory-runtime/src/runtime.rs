@@ -38,7 +38,7 @@ pub use panes::*;
 pub use socket::*;
 
 mod input;
-pub use input::holds_paste;
+pub use input::{holds_paste, shows_dialog};
 
 #[cfg(test)]
 mod tests;
