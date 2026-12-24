@@ -122,7 +122,8 @@ A prompt gets no copy, and stays on the desk for a person to judge, when any of 
 - it is a copy itself, or a `/compact`;
 - it became `uncertain` some other way, as when the daemon restarted.
 
-Before it pastes into a Claude Code run, the daemon reads the pane outside any write. While the pane
+Before it pastes into a Claude Code run, the daemon reads the pane outside any write. A pane tmux
+cannot capture tells nothing, and its prompt is pasted as before. While the pane
 shows a dialog, an `Enter to confirm · Esc to cancel` hint among its last lines with no input row
 below it, the prompt stays queued and the daemon passes on to other runs. It never pastes into the
 dialog, since an Enter there would confirm whatever the dialog selected, such as trusting a folder.

@@ -406,9 +406,9 @@ pub(super) fn tend(
         if let runtime::Found::Live(live) = &pane
             && attempt.claude
         {
-            // A paste and its Enter would answer the dialog, so its prompts wait for a person.
+            // A paste and its Enter would answer the dialog, so its prompts wait for a person. A
+            // pane tmux cannot capture tells nothing, and its paste goes as before.
             match runtime::shows_dialog(live) {
-                Ok(false) => state::dialog_gone(db, attempt.run)?,
                 Ok(true) => {
                     if state::dialog_shows(db, attempt.run)? {
                         eprintln!(
@@ -419,10 +419,8 @@ pub(super) fn tend(
                     waiting.push(attempt.run);
                     continue;
                 }
-                Err(_) => {
-                    waiting.push(attempt.run);
-                    continue;
-                }
+                Ok(false) => state::dialog_gone(db, attempt.run)?,
+                Err(_) => {}
             }
         }
         if !state::attempt(db, &attempt)? {
