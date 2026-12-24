@@ -336,7 +336,7 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .md .mdetails > summary .count { margin-left: auto; font: 400 var(--type-small) var(--font-ui); color: var(--text-3); white-space: nowrap; }
 .md .mdetails > .dbody { display: grid; gap: 10px; padding: 4px 0 0 23px; }
 @media (pointer: coarse) { .md .mdetails > summary { min-height: var(--control); } }
-.md .chart { display: grid; margin: 0; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; }
+.md .chart { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; }
 .md .chartbox { overflow-x: auto; padding: 12px; }
 .md .chartbox > img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 .md .chart > .chartnote { padding: 8px 12px 0; border-top: 1px solid var(--line); }
@@ -353,6 +353,30 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .md .chartnote { display: flex; align-items: flex-start; gap: 6px; color: var(--warn-text); font: 400 var(--type-small) var(--font-ui); }
 .md .chartnote .ico { flex: none; margin-top: 2px; }
 @media (pointer: coarse) { .md .chartsrc > summary { min-height: var(--control); } }
+/* Open large sits on the Source row, so the row leaves it room. */
+.md .chart > * { grid-column: 1 / -1; }
+.md .chart > .chartnote { grid-row: 2; }
+.md .chart > .chartsrc { grid-row: 3; }
+.md .chart > .chartsrc > summary { padding-right: 128px; }
+.md .chart > .openlarge { grid-column: 2; grid-row: 3; align-self: start; z-index: 1; display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-fine); padding: 0 12px; border: 0; background: none; color: var(--action-text); font: 500 var(--type-small) var(--font-ui); cursor: pointer; }
+.md .chart > .openlarge:focus-visible { outline: 2px solid var(--action-text); outline-offset: -2px; }
+@media (pointer: coarse) { .md .chart > .openlarge { min-height: var(--control); } }
+.chartlarge { position: fixed; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--text); overflow: hidden; overscroll-behavior: contain; }
+.chartlarge[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.chartlarge::backdrop { background: var(--scrim); }
+.chartlarge .lhead { display: flex; align-items: center; gap: 12px; padding: calc(8px + env(safe-area-inset-top)) var(--gutter) 8px; border-bottom: 1px solid var(--line); }
+.chartlarge h2 { flex: 1; min-width: 0; font: 600 var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
+.chartlarge label { display: flex; align-items: center; gap: 8px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.chartlarge input[type="range"] { width: 112px; height: var(--control); accent-color: var(--action); }
+.chartlarge .lpan { display: grid; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+.chartlarge .lpan:focus-visible { outline: 2px solid var(--action-text); outline-offset: -2px; }
+.chartlarge .lpan > img { display: block; max-width: none; margin: auto; }
+@media (min-width: 600px) {
+  .chartlarge { inset: 6vh 6vw; border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-sheet); }
+  .chartlarge .lhead { padding: 8px 12px 8px 16px; }
+  .chartlarge input[type="range"] { width: 160px; }
+}
+@media (pointer: fine) { .chartlarge .btn { height: var(--control-fine); } }
 .md .bapair { display: grid; gap: 10px; min-width: 0; }
 @container (min-width: 900px) {
   .md .bapair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
