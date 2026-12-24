@@ -1,7 +1,8 @@
 // Runbooks (DESIGN.md, Runbooks page): what is left to ship each going batch, and each runbook that
-// belongs to no batch, with the New runbook form and each row's menu. Titles come from issues and
-// pull requests, so each is a text child, never HTML or Markdown.
+// belongs to no batch, with the New runbook form, each row's menu, and Talk to the task that opened
+// one. Titles come from issues and pull requests, so each is a text child, never HTML or Markdown.
 import { memo, useEffect, useRef, useState } from "react";
+import { adding, changeAdd, openAdd } from "../components/AddSheet.jsx";
 import { Drain } from "../components/TaskActs.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
@@ -122,8 +123,11 @@ const Runbook = memo(function Runbook({ runbook }) {
   return (
     <section className="rbook" aria-label={title}>
       <div className="rbhead">
-        <h2>{title} <span className="mono">{tag}</span></h2>
-        <p className="meta">{progress}{runbook.updated ? <>, updated <Time iso={runbook.updated} text={today(runbook.updated) ? clock(runbook.updated) : date(runbook.updated)} /></> : null}. {batch ? <a className="mono" href={`/batches/${batch.id}`}>{batch.key}</a> : <>{`Opened by ${opened.by}.`}{opened.issue ? <> <span className="mono">{opened.issue}</span></> : null}</>}</p>
+        <div>
+          <h2>{title} <span className="mono">{tag}</span></h2>
+          <p className="meta">{progress}{runbook.updated ? <>, updated <Time iso={runbook.updated} text={today(runbook.updated) ? clock(runbook.updated) : date(runbook.updated)} /></> : null}. {batch ? <a className="mono" href={`/batches/${batch.id}`}>{batch.key}</a> : <><Opener opened={opened} />{opened.issue ? <> <span className="mono">{opened.issue}</span></> : null}</>}</p>
+        </div>
+        {opened?.talk ? <div className="rbacts"><Talk opened={opened} /></div> : null}
       </div>
       {note ? <p className="note" role="status">{note}</p> : null}
       <div className="rbprog" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={progress}><span style={{ width: `${total ? (100 * done) / total : 0}%` }} /></div>
@@ -136,6 +140,31 @@ const Runbook = memo(function Runbook({ runbook }) {
     </section>
   );
 });
+
+/** Who opened a standalone runbook, and the agent's task that did, linked when this machine holds it. */
+function Opener({ opened }) {
+  if (!opened.task) return `Opened by ${opened.by}.`;
+  const { talk } = opened;
+  const task = talk ? <a className="mono" href={`/tasks/${talk.id}`}>{opened.task}</a> : <span className="mono">{opened.task}</span>;
+  return <>{`Opened by ${opened.by} through task `}{task}{talk && !talk.active ? ", which ended." : "."}</>;
+}
+
+/** Talk to the task that opened the runbook: Say on its page while it is active, else Add about the runbook. */
+// Names runbook `key` in an empty Add draft; an unsent draft stays as the person left it.
+export function prefill(key) {
+  const { draft, phase } = adding.get();
+  if (phase === "empty" && !draft.text.trim()) changeAdd({ draft: { ...draft, text: `About ${key}: ` } });
+}
+
+function Talk({ opened }) {
+  const { talk } = opened;
+  if (talk.active) return <a className="btn secondary" href={`/tasks/${talk.id}#say`}>Talk</a>;
+  const about = () => {
+    prefill(opened.key);
+    openAdd();
+  };
+  return <button type="button" className="btn secondary" onClick={about}>Talk</button>;
+}
 
 const Step = memo(function Step({ step, at, order }) {
   const [role, icon] = statusLook(step.status);

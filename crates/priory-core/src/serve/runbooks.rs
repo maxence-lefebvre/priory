@@ -3,7 +3,7 @@
 //! server itself, so it needs no daemon.
 
 use super::{Empty, Remote, decode};
-use crate::runbook::write::{Fields, Move, Opening, Refused, Runbook};
+use crate::runbook::write::{Fields, Move, New, Refused, Runbook};
 use priory_runtime::http::Reply;
 use rusqlite::Connection;
 use serde::de::DeserializeOwned;
@@ -42,21 +42,6 @@ impl<'a> Act<'a> {
             _ => None,
         }
     }
-}
-
-/// `POST /api/runbooks`'s body, as `priory runbook new`'s flags and lines.
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NewBody {
-    title: String,
-    key: Option<String>,
-    issue: Option<String>,
-    repo: Option<String>,
-    #[serde(default)]
-    lines: Vec<String>,
-    /// Answer the steps `lines` reads, and publish nothing.
-    #[serde(default)]
-    preview: bool,
 }
 
 /// A step's fields, as `add` and `edit` take them, and for `add` its place.
@@ -120,13 +105,27 @@ const BY: &str = "me";
 /// the fold would refuse, and `503` when the log cannot be reached. A preview of a new runbook's
 /// list answers `{"steps": [...]}`, or `422` with the line it refuses.
 pub(super) fn write(db: &Connection, remote: &Remote, act: &Act, body: &[u8]) -> Reply {
+    // `preview` belongs to the web view alone, so it leaves the body before `New`, which the
+    // agents' `runbook` tool shares, reads it.
+    let mut stripped = None;
     if let Act::New = act {
-        match parse::<NewBody>(body) {
-            Ok(new) if new.preview => return preview(db, &new),
+        let mut new: serde_json::Map<String, serde_json::Value> = match parse(body) {
+            Ok(new) => new,
             Err(reply) => return reply,
-            Ok(_) => {}
+        };
+        match new.remove("preview") {
+            None | Some(serde_json::Value::Bool(false)) => {}
+            Some(serde_json::Value::Bool(true)) => {
+                return match serde_json::from_value(new.into()) {
+                    Ok(new) => preview(db, &new),
+                    Err(error) => Reply::error(400, &error.to_string()),
+                };
+            }
+            Some(_) => return Reply::error(400, "preview is true or false"),
         }
+        stripped = Some(serde_json::Value::from(new).to_string());
     }
+    let body = stripped.as_ref().map_or(body, |body| body.as_bytes());
     match written(db, remote, act, body) {
         Ok((said, id)) => {
             let mut reply = json!({ "ok": said });
@@ -139,7 +138,7 @@ pub(super) fn write(db: &Connection, remote: &Remote, act: &Act, body: &[u8]) ->
     }
 }
 
-fn preview(db: &Connection, new: &NewBody) -> Reply {
+fn preview(db: &Connection, new: &New) -> Reply {
     let steps = match crate::runbook::lines::steps(&new.lines, new.repo.as_deref()) {
         Ok(steps) => steps,
         Err(why) => return Reply::error(422, &why),
@@ -156,23 +155,8 @@ fn written(db: &Connection, remote: &Remote, act: &Act, body: &[u8]) -> Written 
     let bad = |why: &str| Reply::error(400, why);
     let runners = &remote.runners[..];
     if let Act::New = act {
-        let body: NewBody = parse(body)?;
-        let opening = Opening {
-            title: &body.title,
-            slug: body.key.as_deref(),
-            issue: body.issue.as_deref(),
-        };
-        let lines = &body.lines;
-        let steps = || crate::runbook::lines::steps(lines, body.repo.as_deref());
-        let opened = crate::runbook::write::open(
-            (&remote.log, runners),
-            db,
-            BY,
-            opening,
-            !lines.is_empty(),
-            steps,
-        );
-        return said(opened);
+        let body: New = parse(body)?;
+        return said(body.open((&remote.log, runners), db, BY, None));
     }
     let (key, step) = match act {
         Act::New => unreachable!("opened above"),

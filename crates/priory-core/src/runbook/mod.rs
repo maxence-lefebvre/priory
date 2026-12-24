@@ -8,6 +8,7 @@ pub mod held;
 pub mod lines;
 #[cfg(test)]
 mod states;
+pub(crate) mod tool;
 pub mod write;
 
 use crate::{batch, listing, stack};
@@ -55,7 +56,8 @@ fn standalone(db: &Connection, key: &str) -> rusqlite::Result<Option<Value>> {
     else {
         return Ok(None);
     };
-    let head: Value = serde_json::from_str(&head).expect("SQLite writes JSON");
+    let mut head: Value = serde_json::from_str(&head).expect("SQLite writes JSON");
+    head["talk"] = talk(db, head["task"].as_str())?;
     let steps = ordered(db, key, Vec::new())?;
     let updated: Option<String> = db.query_row(
         "SELECT max(time) FROM (
@@ -73,6 +75,23 @@ fn standalone(db: &Connection, key: &str) -> rusqlite::Result<Option<Value>> {
         "steps": steps,
         "notes": notes(db, key)?,
     })))
+}
+
+/// The newest task here with key `task`, the one that opened a runbook, as `{id, active}` for its
+/// Talk; none when no task opened it or this machine holds none with that key.
+fn talk(db: &Connection, task: Option<&str>) -> rusqlite::Result<Value> {
+    let Some(task) = task else {
+        return Ok(Value::Null);
+    };
+    let found = db
+        .query_row(
+            "SELECT id, state NOT IN ('done', 'failed', 'dropped') FROM tasks WHERE key = ?1
+             ORDER BY id DESC LIMIT 1",
+            [task],
+            |row| Ok(json!({ "id": row.get::<_, i64>(0)?, "active": row.get::<_, bool>(1)? })),
+        )
+        .optional()?;
+    Ok(found.unwrap_or(Value::Null))
 }
 
 /// The runbook of batch `shown`, as `batch::one` shows it with its entries.

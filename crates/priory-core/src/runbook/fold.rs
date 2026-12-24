@@ -745,6 +745,8 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
                  ON CONFLICT (key) DO UPDATE SET runner = excluded.runner",
                 params![batch, runner],
             )?;
+            // An agent's first steps are its task's act: only the runbook names the person.
+            let wrote = task.as_deref().unwrap_or(&said.by);
             for (id, step) in steps {
                 tx.execute(
                     "INSERT INTO runbook_steps (batch, id, kind, title, environment, command, by,
@@ -757,7 +759,7 @@ fn apply(tx: &Transaction, said: &Said, time: &str) -> rusqlite::Result<bool> {
                         step.title,
                         step.environment,
                         step.command,
-                        said.by,
+                        wrote,
                         time
                     ],
                 )?;
