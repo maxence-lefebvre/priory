@@ -388,6 +388,12 @@ fn the_real_claude_loads_a_connector_only_without_strict_mcp_config_and_mcp_get_
         "{absent:?}"
     );
     assert!(
+        String::from_utf8_lossy(&absent.stderr)
+            .split_once("Configured servers: ")
+            .is_some_and(|(_, list)| list.contains(&server)),
+        "the list loaded, so its line names the account's connectors"
+    );
+    assert!(
         !strict.iter().any(|loaded| loaded.starts_with("claude.ai ")),
         "{strict:?}"
     );
@@ -439,6 +445,96 @@ fn a_claude_run_whose_connector_the_account_holds_twice_is_blocked_as_ambiguous(
         "agent implementer names connector Linear, which the claude.ai account holds twice, as claude.ai Linear and claude.ai Linear (2): rename one in claude.ai, then resume the task"
     );
     assert!(!setup.dir.join("fake/args.log").exists(), "claude started");
+}
+
+/// The implementer names connector Linear, which the account has, and the fake's lookups print
+/// no claude.ai connector while `fails` lasts, as a failed fetch of the account's list does.
+fn connector_list_failing(name: &str, fails: u32) -> Setup {
+    let setup = Setup::new(name);
+    plant_connectors(&setup, &["claude.ai Linear"]);
+    fs::write(setup.dir.join("fake/mcp-get-fails"), fails.to_string()).unwrap();
+    fs::write(
+        setup.dir.join("factory/agents/implementer/agent.md"),
+        with_connectors("[\"Linear\"]"),
+    )
+    .unwrap();
+    setup.publish(&requested(42));
+    setup
+}
+
+const NO_LIST: &str = "lists no claude.ai connector, so claude on this runner could not load the account's connector list or the account has none: check claude's sign-in and network, then resume the task";
+
+#[test]
+fn a_connector_list_that_fails_once_then_loads_starts_the_run() {
+    let mut setup = connector_list_failing("connector-list-once", 1);
+
+    setup.start();
+
+    setup.until("runs", |rows| !rows.is_empty());
+    assert_eq!(
+        fs::read_to_string(setup.dir.join("fake/mcp-get.log")).unwrap(),
+        "claude.ai Linear\nclaude.ai Linear\nclaude.ai Linear (2)\n"
+    );
+}
+
+#[test]
+fn a_connector_list_that_keeps_failing_blocks_as_unchecked_not_missing() {
+    let mut setup = connector_list_failing("connector-list-fails", 99);
+
+    setup.start();
+
+    let tasks = setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "blocked")
+    });
+    assert_eq!(
+        tasks[0][7],
+        format!(
+            "agent implementer cannot check its connector Linear: claude mcp get \"claude.ai Linear\" {NO_LIST}"
+        )
+    );
+    assert_eq!(
+        fs::read_to_string(setup.dir.join("fake/mcp-get.log")).unwrap(),
+        "claude.ai Linear\n".repeat(3)
+    );
+    assert!(setup.rows("runs").is_empty());
+}
+
+#[test]
+fn a_failed_list_on_the_second_connector_lookup_is_not_taken_as_no_twin() {
+    let mut setup = connector_list_failing("connector-twin-list-fails", 0);
+    fs::write(
+        setup.dir.join("fake/mcp-get-probe"),
+        "grep -qxF 'claude.ai Linear' \"$FAKE_DIR/mcp-get.log\" && echo 9 > \"$FAKE_DIR/mcp-get-fails\"\n",
+    )
+    .unwrap();
+
+    setup.start();
+
+    let tasks = setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "blocked")
+    });
+    assert_eq!(
+        tasks[0][7],
+        format!(
+            "agent implementer cannot check its connector Linear: claude mcp get \"claude.ai Linear (2)\" {NO_LIST}"
+        )
+    );
+    assert!(setup.rows("runs").is_empty());
+}
+
+#[test]
+fn a_list_cut_before_the_connectors_on_the_second_lookup_starts_the_run() {
+    let mut setup = connector_list_failing("connector-list-cut", 0);
+    let local: String = (0..8).map(|n| format!("aa-{n}\n")).collect();
+    fs::write(setup.dir.join("fake/local-servers"), local).unwrap();
+
+    setup.start();
+
+    setup.until("runs", |rows| !rows.is_empty());
+    assert_eq!(
+        fs::read_to_string(setup.dir.join("fake/mcp-get.log")).unwrap(),
+        "claude.ai Linear\nclaude.ai Linear (2)\n"
+    );
 }
 
 #[test]
