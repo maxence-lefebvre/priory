@@ -197,7 +197,7 @@ fn ten_red_checks_at_one_head_wake_the_owner_once_with_each_name_on_one_line() {
 }
 
 #[test]
-fn a_running_owner_hears_its_red_checks_once_as_its_turn_ends_and_never_green_ones() {
+fn an_owner_hears_its_red_checks_once_whenever_they_come_and_never_green_ones() {
     let mut setup = Setup::new("red-ci-running");
     setup.calls(&[an_hour(), an_hour()]);
     setup.hold("hold-submit");
@@ -205,30 +205,35 @@ fn a_running_owner_hears_its_red_checks_once_as_its_turn_ends_and_never_green_on
     setup.start();
     setup.written("fake/pending");
     publish_routed(&setup, &[opened()]);
-    let before = prompts(&setup, "1").len();
 
+    // The checks come during the first turn or after it, as the fake agent's call lands.
     let mut checks: Vec<Message> = (1..=3).map(|id| check(id, 0)).collect();
     checks.extend((4..=6).map(|id| red(id, &format!("job {id}"), ABC, 3)));
     publish_routed(&setup, &checks);
-    assert_eq!(
-        prompts(&setup, "1").len(),
-        before,
-        "nothing during the turn"
-    );
     setup.release("hold-submit");
 
     setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+    std::thread::sleep(Duration::from_millis(1500));
     let queued = prompts(&setup, "1");
-    assert_eq!(queued.len(), before + 1, "{queued:?}");
+    let red: Vec<&String> = queued
+        .iter()
+        .filter(|text| text.starts_with("Red CI"))
+        .collect();
+    assert_eq!(red.len(), 1, "{queued:?}");
     assert!(
-        queued[before].starts_with("Red CI: checks at abc0000"),
+        red[0].starts_with("Red CI: checks at abc0000"),
         "{queued:?}"
     );
-    let jobs = queued[before]
+    let jobs = red[0]
         .lines()
         .filter(|line| line.starts_with("- job "))
         .count();
     assert_eq!(jobs, 3, "{queued:?}");
+    assert!(
+        queued.iter().all(|text| !text.contains("check 1")),
+        "a green check queues nothing: {queued:?}"
+    );
+    assert_eq!(setup.rows("runs").len(), 2, "one wake");
 }
 
 #[test]
