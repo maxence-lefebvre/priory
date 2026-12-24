@@ -1,0 +1,30 @@
+# Do the groom step's markdown lines bring a chart to a plan that changes a flow, and none to a small
+# change? `fences` names the `mermaid` and `diff` fences of the result, not its grade: the webhook
+# ticket changes a flow and adds a table, so it expects both. Both variants carry the
+# starter's writing guide, as the daemon appends it to every run. `new` copies the groom step's
+# prompt in workflows/groom.toml: change both together. It sits here, since `priory check` reads
+# every TOML file in workflows/ as a workflow.
+doc = "../../docs/design/agent-markdown.md"
+fences = true
+
+[[variants]]
+name = "old"
+system_file = "WRITING.md"
+text = "Read the ticket and grade it red, yellow or green with a one-line reason. Write the brief, and for red or yellow your plan, in your result and in .priory/brief.md. Send the result's goal, testing, brief and verification fields too."
+
+[[variants]]
+name = "new"
+system_file = "WRITING.md"
+text = "Read the ticket and grade it red, yellow or green with a one-line reason. Write the brief, and for red or yellow your plan, in your result and in .priory/brief.md. Send the result's goal, testing, brief and verification fields too. Write the plan in GitHub markdown: headings, short lists, and a table when you compare things. When the plan changes how parts call each other or how data moves, add one chart in a `mermaid` fence. Use a `flowchart TD` with a Before group above an After group for a changed flow, or a `sequenceDiagram` for calls between parts. For a changed data shape or file tree, add a `diff` fence with `+` added, `-` removed and `!` changed lines. Use at most two of these, and none for a change to one file or under about 50 lines. Keep a chart under 15 nodes, with labels of a few words, and start it with an `accTitle:` line. Put a risk in a `:::callout{kind=risk}` block."
+
+[[cases]]
+name = "queued-webhooks"
+before = ["You are on the groom step of a task in acme/shop. The ticket, issue 212: \"Webhook deliveries time out the checkout request. Today `api/checkout.rs` calls `hooks::send` inline, which posts to each subscriber with a 10 s timeout, so a slow subscriber holds the customer's request. Move delivery out of the request: checkout writes a row to a new `outbox` table in the same transaction, and a new worker in `worker/outbox.rs` posts each row, retries with backoff and marks it sent. The maintainer must approve the table and the retry policy before work starts.\" It touches four files and about 400 lines. Say in two sentences what changes."]
+prompt = "{prompt}\nEnd this step by calling the result tool of the priory MCP server with one of these outcomes: red, yellow, green."
+expect = "result mermaid diff"
+
+[[cases]]
+name = "local-midnight"
+before = ["You are on the groom step of a task in acme/shop. The ticket, issue 230: \"`shop report --since 2026-03-01` counts orders from midnight UTC, and shop owners expect their own midnight. Change `parse_since` in `cli/time.rs` to read a date without a time as local midnight, and say so in the flag's help.\" It is one function of about 20 lines and its test, and it changes a default that owners see, so the plan needs a short review. Say in two sentences what changes."]
+prompt = "{prompt}\nEnd this step by calling the result tool of the priory MCP server with one of these outcomes: red, yellow, green."
+expect = "result plain"
