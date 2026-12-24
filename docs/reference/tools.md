@@ -608,8 +608,8 @@ constant, not a setting.
 ## `check_later(title, text, when)`
 
 `check_later` leaves a [later check](../concepts.md#terms-that-build-on-them): a new task that
-checks the caller's work at a date, such as the error counts on the first full day after a
-release. It does not end the turn, and the caller ends its step as usual. The task's workflow
+checks the caller's work at a date, or after a deploy, such as the error counts on the first full
+UTC day after the production deploy. It does not end the turn, and the caller ends its step as usual. The task's workflow
 comes from the caller's workflow file, its [`check_later`](workflows.md) key, never from the agent.
 
 ```json
@@ -621,13 +621,30 @@ comes from the caller's workflow file, its [`check_later`](workflows.md) key, ne
 | ----- | ---- | ------- |
 | `title` | string | One line of at most 200 bytes: the check's title |
 | `text` | string | What to compare and what counts as a pass, at most 8,000 bytes |
-| `when` | object | When the check starts. `until`: an RFC 3339 instant, or a duration such as `2 days` from the call |
+| `when` | object | When the check starts: `{ "until": TIME }`, or `{ "deployed": {...}, "then": DELAY, "give_up_days": N }` |
 
-Priory publishes a task request as `priory request --hold --until` does, through the same hold, so
+`until` is an RFC 3339 instant, or a duration such as `2 days` from the call. `deployed` waits for
+a commit to be live in a GitHub environment, then for `then`:
+
+```json
+{ "deployed": { "repo": "acme/shop", "commit": "18e5f79", "environment": "production" },
+  "then": "full_utc_day" }
+```
+
+`deployed` takes `repo`, the caller's repository when left out, `environment`, and `commit` or
+`pull_request`, a pull request that stands for its merge commit once it merges. `then` is
+`{ "hours": 24 }`, with `days`, `hours` and `minutes` added together, or `"full_utc_day"`. It
+defaults to no delay. `give_up_days`, 14 by default and at most 90, says when a person is asked once
+whether to go on waiting. Their keys and limits are those of a hold's `deployed` (see
+[triggers.md](triggers.md#hold)), and [Waiting for a
+deploy](../daemon/runs.md#waiting-for-a-deploy) says how the daemon judges it.
+
+Priory publishes a task request as `priory request --hold` does, through the same hold, so
 the check survives a restart and starts on the first tick after its time, even one that passed
 while the daemon was down. The request:
 
-- is keyed `later:<parent key>:<8 hex>`, a hash of the title and the time. The same call again,
+- is keyed `later:<parent key>:<8 hex>`, a hash of the title and the time, or of the title, commit,
+  environment and delay. The same call again,
   from a retry or a resumed run, adds nothing;
 - takes the caller's repository, lane, band and labels, but `abbot`, so the same runners accept it;
 - is held with the reason `check of <parent key>`, and titled with `title`;
@@ -649,7 +666,10 @@ The tool adds 1,038 bytes, about 260 tokens, to each run's tool list.
 
 | Refusal | When |
 | ------- | ---- |
-| `check_later takes title, text and when = {"until": TIME}: ...` | A field is missing or unknown, or `when` holds another key |
+| `check_later takes title, text and when = {"until": TIME} or {"deployed": ...}: ...` | A field is missing or unknown, or `when` holds another key |
+| `deployed takes one of commit or pull_request`, `deployed commit takes 7 to 40 hexadecimal digits ...`, `deployed repo takes owner/name ...` | `deployed` names no commit, two, or a malformed one or repository |
+| `deployed then is more than 90 days ...`, `deployed give_up_days takes 1 to 90 ...` | A delay or wait past its limit |
+| `cannot read deployments of <environment> in <repo>: <why>` | The intake said in the last 26 hours that it cannot read that environment, and has not read it since |
 | `title must be one line of 1 to 200 bytes`, `text must be 1 to 8000 bytes` | A title or text past its limit |
 | `workflow <name> names no workflow for later checks: a person adds check_later = "<workflow>" to workflows/<name>.toml ...` | The caller's workflow sets no `check_later` |
 | `task <key> is a later check left by a later check, and such a check leaves none: ...` | A check may leave one check, and that one none |

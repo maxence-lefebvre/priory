@@ -423,10 +423,12 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [runners.md](../daemon/runners.md#room-on-the-log).
 - `priory move TASK [--band <band>] [--top | --before TASK | --after TASK] [--expected REVISION]`:
   moves a task to another band or place in the queue.
-- `priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]`:
-  holds a task back until a time, another task's end, a merge or its last open blocker. A running
-  task is held at the end of its turn, or at once with `--now`. See
-  [runs.md](../daemon/runs.md#holds).
+- `priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--deployed REF --environment ENV [--then DELAY] [--give-up-days N]] [--now] [--expected REVISION]`:
+  holds a task back until a time, another task's end, a merge, its last open blocker or a deploy.
+  `--deployed` takes `owner/name@<sha>` or `owner/name#<number>`, and `--then` takes `30m`, `24h`,
+  `2d` or `full_utc_day`. A running task is held at the end of its turn, or at once with `--now`.
+  See [runs.md](../daemon/runs.md#holds) and
+  [Waiting for a deploy](../daemon/runs.md#waiting-for-a-deploy).
 - `priory release TASK [--expected REVISION]`: lets a held task go, or keeps a running task from
   being held after its turn. While priory is paused, a released task waits for the pause to end,
   at `priory unpause` or at its `--until` or `--for` end.

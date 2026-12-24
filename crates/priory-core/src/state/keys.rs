@@ -337,6 +337,15 @@ const WATCHED: &str = "SELECT resource, since, rank FROM (
            SELECT 5, pool_items.rowid, pool_items.key, pool_items.entered, 2 FROM pool_items
            WHERE pool_items.key GLOB 'linear:*'
            UNION ALL
+           -- A deploy hold: its pull request until it merges, then its commit in its environment.
+           SELECT 6, holds.id,
+             CASE WHEN d.sha IS NULL THEN 'github:' || d.repo || '#' || d.pull_request
+               ELSE 'github:' || d.repo || '@deploy:' || d.environment || ':' || d.sha END,
+             holds.created, 0
+           FROM holds JOIN deploy_holds AS d ON d.hold = holds.id
+           JOIN tasks ON tasks.id = holds.task AND tasks.state NOT IN ('done', 'failed', 'dropped')
+           WHERE holds.kind = 'deploy' AND holds.released IS NULL AND holds.met IS NULL
+           UNION ALL
            SELECT 3, owns.rowid, owns.resource, tasks.changed,
              CASE WHEN tasks.state IN ('done', 'failed', 'dropped') THEN 2 ELSE 1 END FROM owns
            JOIN tasks ON tasks.id = owns.task
@@ -354,7 +363,8 @@ const WATCHED: &str = "SELECT resource, since, rank FROM (
 /// active task, or of a task done in the last 10 minutes whose branch no event named yet, so the
 /// intake sees a pull request its worker opened itself, then each pull request whose close ended a
 /// subscription of a task still active or done for under 8 days, then each Linear issue a pool
-/// holds, from its entry on. Each comes with its rank: 0 for an open wait or hold, 1 for an active
+/// holds, from its entry on, then each open deploy hold's pull request until it merges and its
+/// commit in its environment after. Each comes with its rank: 0 for an open wait or hold, 1 for an active
 /// task, 2 for one that ended or a pool item, 3 for a closed pull request, whose feedback the intake
 /// reads.
 pub fn watched(db: &Connection) -> rusqlite::Result<Vec<(String, String, u8)>> {

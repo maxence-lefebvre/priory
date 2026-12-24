@@ -560,6 +560,88 @@ request fields, from that earlier poll, and:
 }
 ```
 
+### `github.deployment.status`
+
+One message per deployment and state, for each environment that an open
+[deploy hold](../daemon/runs.md#waiting-for-a-deploy) watches, once the deployment settles. Subject:
+`owner/name@<environment>`. No trigger starts a task from it. Its fields:
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `repo` | string | `owner/name` |
+| `environment` | string | The GitHub environment |
+| `deployment` | integer | GitHub's deployment id |
+| `ref` | string | What was deployed: a branch, a tag or a sha |
+| `sha` | string | The commit GitHub resolved `ref` to |
+| `state` | string | Its newest status: `success`, `failure`, `error` or `inactive`. A newer success makes the one before it `inactive` |
+| `time` | RFC 3339 | When it reached `state` |
+| `succeeded` | RFC 3339 or null | When it succeeded; null when it never did |
+| `contains` | array of strings | The watched commits `sha` contains, as GitHub's compare says `ahead` or `identical`. Empty unless `state` is `success` or `inactive` |
+
+```json
+{
+  "repo": "acme/shop",
+  "environment": "production",
+  "deployment": 8761966114,
+  "ref": "v2.4.0",
+  "sha": "9c1d0e7a52b4f3e8d6a1c0b9f2e4d7a8b3c6e1f0",
+  "state": "success",
+  "time": "2026-12-24T10:02:41Z",
+  "succeeded": "2026-12-24T10:02:41Z",
+  "contains": ["18e5f79"]
+}
+```
+
+### `github.deployment.live`
+
+One message when the intake first reads a watched commit that the environment's newest successful
+deployment already contains, such as a commit deployed before its hold, or before the merge event
+of the pull request that stands for it. Subject: `owner/name@<environment>`. Its fields:
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `repo` | string | `owner/name` |
+| `environment` | string | The GitHub environment |
+| `commit` | string | The watched commit |
+| `deployment` | integer | The newest successful deployment, which contains `commit` |
+| `ref` | string | What that deployment deployed |
+| `sha` | string | The commit GitHub resolved `ref` to |
+| `time` | RFC 3339 | When `commit` went live: the success of the oldest deployment in the run of newest ones that each contain it |
+
+```json
+{
+  "repo": "acme/shop",
+  "environment": "production",
+  "commit": "18e5f79",
+  "deployment": 8761966114,
+  "ref": "main",
+  "sha": "9c1d0e7a52b4f3e8d6a1c0b9f2e4d7a8b3c6e1f0",
+  "time": "2026-12-23T15:20:07Z"
+}
+```
+
+### `github.deployment.unreadable`
+
+One message a UTC day while the intake cannot read a watched environment: GitHub answered 401, 403
+or 404, or the list was empty and the environment does not exist. Subject:
+`owner/name@<environment>`. Its fields:
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `repo` | string | `owner/name` |
+| `environment` | string | The GitHub environment |
+| `error` | string | What GitHub or the intake said |
+| `time` | RFC 3339 | When the intake read it |
+
+```json
+{
+  "repo": "acme/shop",
+  "environment": "production",
+  "error": "acme/shop has no environment production",
+  "time": "2026-12-24T11:00:00Z"
+}
+```
+
 ## Linear
 
 Subject: the issue identifier, such as `ENG-7`. Every Linear event but `linear.view.changed` carries

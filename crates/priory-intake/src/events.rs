@@ -266,6 +266,73 @@ pub struct PullRequestClosed {
     pub source: Source,
 }
 
+/// A deployment of an environment that a deploy hold watches reached a settled state. One per
+/// deployment and state. No trigger starts a task from it.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeploymentStatus {
+    /// `owner/name`.
+    pub repo: String,
+    /// The GitHub environment, such as `production`.
+    pub environment: String,
+    /// GitHub's deployment id.
+    pub deployment: i64,
+    /// What was deployed: a branch, a tag or a sha.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// The commit GitHub resolved `ref` to.
+    pub sha: String,
+    /// `success`, `failure`, `error` or `inactive`, its newest status.
+    pub state: String,
+    /// When it reached `state`, RFC 3339.
+    #[schemars(extend("format" = "date-time"))]
+    pub time: String,
+    /// When it succeeded, RFC 3339; null when it never did.
+    pub succeeded: Option<String>,
+    /// The watched commits that `sha` contains, as GitHub's compare says `ahead` or `identical`;
+    /// empty unless `state` is `success` or `inactive`.
+    pub contains: Vec<String>,
+}
+
+/// A watched commit was already live in its environment when the intake first read it.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeploymentLive {
+    /// `owner/name`.
+    pub repo: String,
+    /// The GitHub environment.
+    pub environment: String,
+    /// The watched commit.
+    pub commit: String,
+    /// The environment's newest successful deployment, which contains `commit`.
+    pub deployment: i64,
+    /// What that deployment deployed.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// The commit GitHub resolved `ref` to.
+    pub sha: String,
+    /// When `commit` went live: the success of the oldest deployment in the run of newest ones that
+    /// each contain it, RFC 3339.
+    #[schemars(extend("format" = "date-time"))]
+    pub time: String,
+}
+
+/// The intake could not read the deployments of an environment: a missing repository or
+/// environment, or a token that may not read them. At most one a UTC day for each.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeploymentUnreadable {
+    /// `owner/name`.
+    pub repo: String,
+    /// The GitHub environment.
+    pub environment: String,
+    /// What GitHub or the intake said.
+    pub error: String,
+    /// When the intake read it, RFC 3339.
+    #[schemars(extend("format" = "date-time"))]
+    pub time: String,
+}
+
 /// A review submitted on a pull request; pending reviews are skipped.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]

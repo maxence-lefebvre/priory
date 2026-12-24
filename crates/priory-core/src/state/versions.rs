@@ -30,6 +30,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_202, SCHEMA_203, SCHEMA_204, SCHEMA_205, SCHEMA_206, SCHEMA_207, SCHEMA_208, SCHEMA_209,
     SCHEMA_210, SCHEMA_211, SCHEMA_212, SCHEMA_213, SCHEMA_214, SCHEMA_215, SCHEMA_216, SCHEMA_217,
     SCHEMA_218, SCHEMA_219, SCHEMA_220, SCHEMA_221, SCHEMA_222, SCHEMA_223, SCHEMA_224, SCHEMA_225,
+    SCHEMA_226,
 ];
 
 /// What a migration does to the releases before it.
@@ -276,6 +277,9 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // the first start after it rebuilds every runbook.
     Kind::Additive,
     // 225 only adds `later_checks`: a release before it refuses `check_later`, as an unknown tool.
+    Kind::Additive,
+    // 226 only adds `deploy_holds`: a release before it reads a `deploy` hold as a person's, so its
+    // task waits until a person releases it.
     Kind::Additive,
 ];
 

@@ -103,6 +103,7 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
     let (mut workflow, mut key, mut band, mut lane, mut repo) = (None, None, None, None, None);
     let (mut tldr, mut intervention, mut auto_answer, mut issue) = (None, None, None, None);
     let (mut reason, mut until, mut if_closed) = (None, None, None);
+    let (mut deployed, mut environment, mut then, mut give_up) = (None, None, None, None);
     let (mut after, mut merge, mut relates) = (vec![], vec![], vec![]);
     let mut labels = vec![];
     let (mut blockers, mut again, mut alongside) = (false, false, false);
@@ -142,6 +143,10 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
                 continue;
             }
             "--if-closed" => &mut if_closed,
+            "--deployed" if deployed.is_none() => &mut deployed,
+            "--environment" if environment.is_none() => &mut environment,
+            "--then" if then.is_none() => &mut then,
+            "--give-up-days" if give_up.is_none() => &mut give_up,
             "--blockers" => {
                 blockers = true;
                 continue;
@@ -162,7 +167,21 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
         *flag = Some(args.next().filter(|value| !value.starts_with("--"))?);
     }
     let (dir, text) = dir_and_text(positional)?;
-    let conditions = until.is_some() || !after.is_empty() || !merge.is_empty() || blockers;
+    let deployed = match (deployed, environment) {
+        (Some(reference), Some(environment)) => Some(
+            priory_factory::factory::Deployed::from_flags(
+                &reference,
+                environment,
+                then.as_deref(),
+                give_up.as_deref(),
+            )
+            .ok()?,
+        ),
+        (None, None) if then.is_none() && give_up.is_none() => None,
+        _ => return None,
+    };
+    let conditions =
+        until.is_some() || !after.is_empty() || !merge.is_empty() || blockers || deployed.is_some();
     let hold = match reason {
         Some(reason) => Some(Hold {
             reason,
@@ -172,6 +191,7 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
             if_closed,
             blockers,
             parked: false,
+            deployed,
         }),
         None if conditions || if_closed.is_some() => return None,
         None => None,

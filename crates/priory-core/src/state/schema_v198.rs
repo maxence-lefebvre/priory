@@ -468,3 +468,22 @@ pub(super) const SCHEMA_225: &str = "CREATE TABLE IF NOT EXISTS later_checks (
 CREATE INDEX IF NOT EXISTS later_checks_by_task ON later_checks (task);
 PRAGMA user_version = 225;
 ";
+
+// Each `deployed` condition of a hold, by its `holds` row: what it waits for, and what the inbox's
+// deployment events last said of it. `until` on the `holds` row is the end of its delay.
+pub(super) const SCHEMA_226: &str = "CREATE TABLE IF NOT EXISTS deploy_holds (
+  hold         INTEGER PRIMARY KEY,
+  repo         TEXT NOT NULL,
+  environment  TEXT NOT NULL,
+  pull_request INTEGER,
+  sha          TEXT,
+  then_minutes INTEGER,
+  give_up_days INTEGER NOT NULL,
+  give_up      TEXT NOT NULL,
+  deployed     TEXT,
+  deployment   INTEGER,
+  rolled_back  TEXT,
+  unreadable   TEXT
+);
+PRAGMA user_version = 226;
+";

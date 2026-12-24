@@ -50,6 +50,9 @@ pub(crate) fn hold(
                 if state == "queued" { "queued" } else { "ready" }
             ],
         )?;
+        if let Some(spec) = &condition.deploy {
+            crate::deployed::insert(tx, tx.last_insert_rowid(), spec)?;
+        }
     }
     if state == "running" {
         show_mark(tx, task)?;
@@ -124,7 +127,10 @@ fn open(tx: &Transaction, task: i64) -> rusqlite::Result<(Vec<i64>, String)> {
         }
         ids.push(row.get("id")?);
         let condition = Condition::read(row)?;
-        let mut text = condition.text();
+        let mut text = match condition.kind.as_str() {
+            "deploy" => crate::deployed::text(tx, row.get("id")?)?,
+            _ => condition.text(),
+        };
         if condition.kind == "blockers" {
             let resource = condition.resource.as_deref().unwrap_or_default();
             text.push_str(&release_note(tx, resource)?);
@@ -132,6 +138,19 @@ fn open(tx: &Transaction, task: i64) -> rusqlite::Result<(Vec<i64>, String)> {
         texts.push(text);
     }
     Ok((ids, format!("{reason}, {}", texts.join(" and "))))
+}
+
+/// Gives the held `task` the reason its open hold now says, as a deploy hold's phase moves.
+pub(crate) fn renew(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
+    let (ids, why) = open(tx, task)?;
+    if ids.is_empty() {
+        return Ok(());
+    }
+    tx.execute(
+        "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND state = 'held'",
+        params![task, format!("held: {why}")],
+    )?;
+    show_mark(tx, task)
 }
 
 /// Holds the queued or ready `task` with its open hold, and returns its new reason.
@@ -471,6 +490,8 @@ struct Condition {
     target: Option<i64>,
     resource: Option<String>,
     if_closed: Option<String>,
+    /// A `deployed` condition's spec, which `deploy_holds` records beside its row.
+    deploy: Option<crate::deployed::Spec>,
 }
 
 impl Condition {
@@ -481,6 +502,7 @@ impl Condition {
             target: row.get("target")?,
             resource: row.get("resource")?,
             if_closed: row.get("if_closed")?,
+            deploy: None,
         })
     }
 
@@ -499,6 +521,7 @@ impl Condition {
             "task" => format!("until task {target} ends"),
             "merged" => format!("until task {target} merges"),
             "waiting" => format!("until task {target} waits on its pull request"),
+            "deploy" => format!("until its commit is live in {resource}"),
             "merge" => {
                 let does = match self.if_closed.as_deref() {
                     Some("release") => "releases it",
@@ -545,6 +568,23 @@ fn conditions(
     for merge in &hold.merge {
         match merge_condition(tx, task, merge, hold.if_closed.as_deref(), factory)? {
             Ok(condition) => conditions.push(condition),
+            Err(error) => return Ok(Err(error)),
+        }
+    }
+    if let Some(deployed) = &hold.deployed {
+        let (trigger, repo): (String, Option<String>) = tx.query_row(
+            "SELECT trigger, repo FROM tasks WHERE id = ?1",
+            [task],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let repo = crate::daemon::repo_of(factory, &trigger, repo.as_deref());
+        match crate::deployed::spec(tx, deployed, repo)? {
+            Ok(spec) => conditions.push(Condition {
+                kind: "deploy".to_owned(),
+                resource: Some(spec.resource()),
+                deploy: Some(spec),
+                ..Condition::default()
+            }),
             Err(error) => return Ok(Err(error)),
         }
     }
@@ -716,7 +756,8 @@ fn merge_condition(
 pub(crate) fn due(tx: &Transaction) -> rusqlite::Result<()> {
     marked(tx)?;
     crate::later::orphaned(tx)?;
-    due_conditions(tx)
+    due_conditions(tx)?;
+    crate::deployed::due(tx)
 }
 
 /// Meets every open condition whose time passed or whose other task ended.
@@ -724,12 +765,13 @@ fn due_conditions(tx: &Transaction) -> rusqlite::Result<()> {
     let due: Vec<(i64, String)> = tx
         .prepare(
             "SELECT holds.id, CASE WHEN holds.kind = 'time' THEN holds.until || ' passed'
+               WHEN holds.kind = 'deploy' THEN holds.resource || ' deployed, and ' || holds.until || ' passed'
                WHEN holds.target IS NULL THEN holds.resource || ' ended'
                ELSE 'task ' || target.id || ' is ' || target.state END
              FROM holds JOIN tasks ON tasks.id = holds.task
              LEFT JOIN tasks AS target ON target.id = holds.target
              WHERE holds.released IS NULL AND holds.met IS NULL AND tasks.state = 'held'
-             AND ((holds.kind = 'time' AND holds.until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+             AND ((holds.kind IN ('time', 'deploy') AND holds.until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
                OR (holds.kind = 'task' AND target.state IN ('done', 'failed', 'dropped')
                  -- A task given to another runner goes on there, so its key decides.
                  AND NOT (target.state = 'dropped' AND EXISTS (SELECT 1 FROM claims
@@ -910,7 +952,12 @@ pub(crate) fn revived(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
 
 /// Asks a person whether to release or drop `task`, held on the condition `id` that can no
 /// longer be met.
-fn ask_person(tx: &Transaction, id: i64, task: i64, question: &str) -> rusqlite::Result<()> {
+pub(crate) fn ask_person(
+    tx: &Transaction,
+    id: i64,
+    task: i64,
+    question: &str,
+) -> rusqlite::Result<()> {
     tx.execute(
         "INSERT INTO asks (task, step, kind, question, options)
          SELECT id, step, 'agent', ?2, '[\"release\",\"drop\"]' FROM tasks WHERE id = ?1",
@@ -1090,6 +1137,7 @@ pub(crate) fn event(tx: &Transaction, resources: &[String]) -> rusqlite::Result<
     for id in open {
         judge(tx, id)?;
     }
+    crate::deployed::event(tx, resources)?;
     for resource in resources {
         if let Some(state) = issue_state(tx, resource)?.filter(|state| closes(state)) {
             closed_outside(tx, resource, &state)?;
@@ -1322,6 +1370,9 @@ fn judge(tx: &Transaction, id: i64) -> rusqlite::Result<()> {
     let Some((task, kind, reason, resource, if_closed, ask)) = open else {
         return Ok(());
     };
+    if kind == "deploy" {
+        return crate::deployed::judge(tx, id);
+    }
     if kind == "blockers" {
         if unblocked(tx, &resource)? == Some(true) {
             meet(tx, id, &format!("{resource} has no open blocker"))?;

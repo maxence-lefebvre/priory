@@ -588,6 +588,7 @@ met. The flags are in [cli.md](../reference/cli.md):
 | `--after <issue>` | the Linear issue, such as `ENG-7`, is Done or Canceled |
 | `--merge <pr>` | the pull request merges: `owner/name#42`, or `42` in the task's repository |
 | `--blockers` | the task's Linear issue has no open blocker left |
+| `--deployed <ref> --environment <env>` | the commit is live in that GitHub environment, and `--then` has passed since (see [Waiting for a deploy](#waiting-for-a-deploy)) |
 | `parked`, set by `priory adopt` | a comment or review trigger requests a task for the task's pull request (see [routing.md](routing.md#parked-pull-requests)) |
 
 `--if-closed` says what a pull request closed without a merge does to every `--merge`: `release`
@@ -618,6 +619,60 @@ A held task has the reason `held: <reason>, <condition> and <condition>`, such a
 schema, until github:owner/repo#7 merges, and asks if it closes unmerged`. The JSON listings carry
 each condition under `conditions`, with `met` and `met_as`. A batch entry is held on one `merged`
 condition per entry it starts after (see [batches.md](batches.md)).
+
+### Waiting for a deploy
+
+`--deployed` holds a task until a commit is live in a GitHub environment, then for a delay. It
+suits a check such as "on the first full UTC day after the production deploy", whose date nobody
+knows when the work ends:
+
+```sh
+priory hold 12 --reason "compare the error counts" --deployed acme/shop@18e5f79 \
+  --environment production --then full_utc_day
+```
+
+`<ref>` is `owner/name@<sha>`, with 7 to 40 hexadecimal digits, or `owner/name#<number>`, a pull
+request that stands for its merge commit once it merges. Without `owner/name`, it is in the task's
+repository. `--then` is `30m`, `24h`, `2d` or `full_utc_day`, which waits until the next UTC day
+from 00:00 to 24:00 has passed. It defaults to no delay, and takes at most 90 days. A hold's
+`deployed` key, a task request's and `check_later`'s `when` take the same values (see
+[triggers.md](../reference/triggers.md#hold)).
+
+The intake reads the environment's deployments (see
+[github-polling.md](../intake/github-polling.md#deployments)). The commit is live when the
+environment's newest successful deployment contains it: GitHub's compare of the commit and the
+deployed one says `ahead` or `identical`. A deploy of a tag, a branch or a sha all count, since a
+deployment names the commit its ref resolved to. A deployment that failed, errored or is still
+pending changes nothing. The delay counts from that deployment's success, not from the poll that
+saw it. When a run of newest deployments all contain the commit, it counts from the oldest of them,
+so a commit already live when the hold is set counts from its first deploy.
+
+A newer successful deployment that does not contain the commit is a rollback. Before the delay
+ends, the hold waits for the commit again, and the delay starts over at its next deploy. After it
+ended, the hold was met and stays met.
+
+The task's reason follows each phase:
+
+| Phase | Reason |
+| ----- | ------ |
+| A pull request not merged yet | `waits for acme/shop#42 to merge, then for its merge commit in production, then 24 h` |
+| Not live | `waits for acme/shop 18e5f79 in production, then 24 h` |
+| Live | `waits until 2026-12-26T00:00:00Z, deployed at 2026-12-24T10:02:41Z` |
+| Rolled back | the not-live reason, then `(rolled back at <time>)` |
+| Unreadable | the reason, then `(cannot read deployments of production in acme/shop: <why>)` |
+
+`--give-up-days`, 14 by default and at most 90, bounds the wait for the deploy. Past it, the
+daemon asks a person once: `Commit acme/shop 18e5f79 is still not live in production after 14
+days, and task 12 waits on it: <reason>. It keeps waiting until you answer. Release the task, or
+drop it?` The task stays held, so a deploy before the answer still releases it. A pull request
+closed without a merge asks the same way.
+
+An environment the intake cannot read shows on the reason: a missing repository or environment,
+or a token that may not read deployments. The reason stays while the intake keeps saying so, for
+26 hours after it last did, and until it reads the environment again. A new hold on that
+environment is refused while it shows. The daemon judges every phase from the inbox again, so a
+restart in any phase finds the same state. A task given to another runner waits for a person there
+instead, since the hold's deploy is not carried over.
 
 Known limits: a pull request closed, reopened and merged later is judged on its newest close only,
 after `drop` or `ask` already acted. `--after <issue>` knows Linear's default state names, Done and
@@ -669,7 +724,8 @@ project or filter asks again; leaving a second view does not. A task that alread
 its agent hears `linear.issue.left` as an event of its own key (see
 [tools.md](tools.md#subscriptions)). A batch entry gets the same ask.
 
-A [later check](../reference/tools.md#check_latertitle-text-when) is a task held until a time. When
+A [later check](../reference/tools.md#check_latertitle-text-when) is a task held until a time, or
+until a deploy and a delay. When
 its parent task is dropped, by a person or by its workflow, a check still held is dropped too, on
 the tick after the drop, on whichever runner holds it. A revive of the parent brings none back.
 

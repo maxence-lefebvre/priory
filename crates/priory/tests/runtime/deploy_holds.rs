@@ -1,0 +1,289 @@
+use super::*;
+
+const C: &str = "18e5f79";
+const MERGE: &str = "9c1d0e7a52b4f3e8d6a1c0b9f2e4d7a8b3c6e1f0";
+const STATUS: &str = "github.deployment.status";
+
+/// A time `hours` from now, to the second, as GitHub writes it.
+fn hours_from_now(hours: i64) -> String {
+    let at = herdr_bus::Timestamp::now().as_second() + hours * 3600;
+    herdr_bus::Timestamp::from_second(at).unwrap().to_string()
+}
+
+/// A deployment of production in owner/repo that reached `state` at `at`, holding `contains`.
+fn status(id: i64, state: &str, at: &str, contains: &[&str]) -> Message {
+    let succeeded = matches!(state, "success" | "inactive").then_some(at);
+    Message::new(
+        STATUS,
+        json!({ "repo": "owner/repo", "environment": "production", "deployment": id,
+            "ref": "main", "sha": MERGE, "state": state, "time": at, "succeeded": succeeded,
+            "contains": contains }),
+    )
+}
+
+fn live(commit: &str, id: i64, at: &str) -> Message {
+    Message::new(
+        "github.deployment.live",
+        json!({ "repo": "owner/repo", "environment": "production", "commit": commit,
+            "deployment": id, "ref": "main", "sha": MERGE, "time": at }),
+    )
+}
+
+/// Holds task 1 until `reference` is live in production, then `then`.
+fn deploy_hold(setup: &Setup, reference: &str, then: &str) -> String {
+    person(
+        setup,
+        "hold",
+        &[
+            "1",
+            "--reason",
+            "check the error rate",
+            "--deployed",
+            reference,
+            "--environment",
+            "production",
+            "--then",
+            then,
+        ],
+    )
+}
+
+/// Waits until task 1's state and reason are `state` and `reason`.
+fn until_held_as(setup: &Setup, state: &str, reason: &str) {
+    setup.until("tasks", |rows| rows[0][4] == state && rows[0][7] == reason);
+}
+
+fn waits(then: &str) -> String {
+    format!("held: check the error rate, waits for owner/repo {C} in production{then}")
+}
+
+/// `then 24 h` after a deploy at `at`, as the reason reads it.
+fn deployed_at(at: &str) -> String {
+    let until: herdr_bus::Timestamp = at.parse().unwrap();
+    let until = herdr_bus::Timestamp::from_second(until.as_second() + 24 * 3600).unwrap();
+    format!("held: check the error rate, waits until {until}, deployed at {at}")
+}
+
+#[test]
+fn deploy_hold_names_the_commit_then_its_deploy_and_releases_once_the_delay_passed() {
+    let setup = queued_without_room("deploy-hold-phases");
+    let reply = deploy_hold(&setup, &format!("owner/repo@{C}"), "24h");
+    assert_eq!(reply, format!("task 1 {}\n", waits(", then 24 h")));
+
+    let recent = hours_from_now(-1);
+    setup.publish(&status(5, "success", &recent, &[C]));
+    until_held_as(&setup, "held", &deployed_at(&recent));
+}
+
+#[test]
+fn deploy_hold_on_a_commit_already_live_at_the_call_counts_from_its_deploy() {
+    let setup = queued_without_room("deploy-hold-live");
+    setup.publish(&status(5, "success", "2026-01-01T00:00:00Z", &[]));
+    setup.publish(&live(C, 5, "2026-01-01T00:00:00Z"));
+    std::thread::sleep(Duration::from_secs(2));
+
+    deploy_hold(&setup, &format!("owner/repo@{C}"), "1h");
+
+    setup.until("tasks", |rows| rows[0][4] == "queued");
+}
+
+#[test]
+fn deploy_hold_on_a_pull_request_deployed_before_its_merge_event_takes_the_merge_commit() {
+    let mut setup = queued_without_room("deploy-hold-merge");
+    let reply = deploy_hold(&setup, "owner/repo#7", "24h");
+    assert_eq!(
+        reply,
+        "task 1 held: check the error rate, waits for owner/repo#7 to merge, then for its merge commit in production, then 24 h\n"
+    );
+    let recent = hours_from_now(-2);
+    setup.publish(&status(5, "success", &recent, &[]));
+
+    setup.crash();
+    setup.start();
+    setup.publish(&on_pull(
+        "github.pull_request.closed",
+        json!({ "merged": true, "merge_commit": MERGE, "github_id": 400, "head_branch": "feature" }),
+    ));
+    until_held_as(
+        &setup,
+        "held",
+        "held: check the error rate, waits for owner/repo 9c1d0e7 in production, then 24 h",
+    );
+
+    setup.crash();
+    setup.start();
+    setup.publish(&live(MERGE, 5, &recent));
+    until_held_as(&setup, "held", &deployed_at(&recent));
+
+    setup.crash();
+    setup.start();
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(held_as(&setup, "1")[1], deployed_at(&recent));
+}
+
+#[test]
+fn deploy_hold_counts_the_first_good_deploy_that_holds_the_commit() {
+    let setup = queued_without_room("deploy-hold-two");
+    deploy_hold(&setup, &format!("owner/repo@{C}"), "24h");
+    let (first, second, third) = (hours_from_now(-5), hours_from_now(-3), hours_from_now(-1));
+
+    setup.publish(&status(5, "success", &first, &[]));
+    setup.publish(&status(6, "failure", &second, &[]));
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(held_as(&setup, "1")[1], waits(", then 24 h"));
+    setup.publish(&status(7, "success", &third, &[C]));
+
+    until_held_as(&setup, "held", &deployed_at(&third));
+}
+
+#[test]
+fn deploy_hold_rolled_back_in_its_delay_waits_for_the_commit_again() {
+    let setup = queued_without_room("deploy-hold-rollback");
+    deploy_hold(&setup, &format!("owner/repo@{C}"), "24h");
+    let (good, back, again) = (hours_from_now(-5), hours_from_now(-3), hours_from_now(-1));
+    setup.publish(&status(5, "success", &good, &[C]));
+    until_held_as(&setup, "held", &deployed_at(&good));
+
+    setup.publish(&status(5, "inactive", &back, &[C]));
+    setup.publish(&status(6, "success", &back, &[]));
+    until_held_as(
+        &setup,
+        "held",
+        &format!("{} (rolled back at {back})", waits(", then 24 h")),
+    );
+
+    setup.publish(&status(7, "success", &again, &[C]));
+    until_held_as(&setup, "held", &deployed_at(&again));
+}
+
+#[test]
+fn deploy_hold_for_a_full_utc_day_ends_at_the_second_midnight_after_the_deploy() {
+    let setup = queued_without_room("deploy-hold-day");
+    deploy_hold(&setup, &format!("owner/repo@{C}"), "full_utc_day");
+
+    setup.publish(&status(5, "success", "2099-12-31T23:59:59Z", &[C]));
+
+    until_held_as(
+        &setup,
+        "held",
+        "held: check the error rate, waits until 2100-01-02T00:00:00Z, deployed at 2099-12-31T23:59:59Z",
+    );
+}
+
+#[test]
+fn deploy_hold_that_waits_past_its_give_up_day_asks_once_and_still_waits() {
+    let setup = queued_without_room("deploy-hold-give-up");
+    person(
+        &setup,
+        "hold",
+        &[
+            "1",
+            "--reason",
+            "check",
+            "--deployed",
+            &format!("owner/repo@{C}"),
+            "--environment",
+            "production",
+            "--give-up-days",
+            "30",
+        ],
+    );
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute(
+        "UPDATE deploy_holds SET give_up = '2000-01-01T00:00:00.000Z'",
+        [],
+    )
+    .unwrap();
+
+    let asks = setup.until("asks", |rows| !rows.is_empty());
+    std::thread::sleep(Duration::from_secs(2));
+
+    assert_eq!(setup.rows("asks").len(), 1, "{asks:?}");
+    let question = asks[0].join(" ");
+    assert!(
+        question.contains(&format!(
+            "Commit owner/repo {C} is still not live in production after 30 days"
+        )),
+        "{question}"
+    );
+    assert_eq!(held_as(&setup, "1")[0], "held");
+    setup.publish(&status(5, "success", "2000-01-01T00:00:00Z", &[C]));
+    setup.until("tasks", |rows| rows[0][4] == "queued");
+}
+
+#[test]
+fn deploy_hold_shows_an_unreadable_environment_and_a_new_call_is_refused() {
+    let setup = queued_without_room("deploy-hold-unreadable");
+    deploy_hold(&setup, &format!("owner/repo@{C}"), "24h");
+
+    setup.publish(&Message::new(
+        "github.deployment.unreadable",
+        json!({ "repo": "owner/repo", "environment": "production",
+            "error": "owner/repo has no environment production", "time": hours_from_now(0) }),
+    ));
+
+    until_held_as(
+        &setup,
+        "held",
+        &format!(
+            "{} (cannot read deployments of production in owner/repo: owner/repo has no environment production)",
+            waits(", then 24 h")
+        ),
+    );
+    setup.priory(&["release", "1"]);
+    setup.until("tasks", |rows| rows[0][4] == "queued");
+    let refused = setup.priory(&[
+        "hold",
+        "1",
+        "--reason",
+        "again",
+        "--deployed",
+        &format!("owner/repo@{C}"),
+        "--environment",
+        "production",
+    ]);
+    let said = String::from_utf8_lossy(&refused.stdout).to_string()
+        + &String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        said.contains("cannot read deployments of production in owner/repo"),
+        "{said}"
+    );
+}
+
+#[test]
+fn deploy_hold_is_polled_by_the_intake_and_released_by_a_tag_deploy() {
+    let setup = queued_without_room("deploy-hold-intake");
+    deploy_hold(&setup, &format!("owner/repo@{C}"), "1h");
+    let at = "2026-01-01T10:00:00Z";
+    let list = json!([{ "id": 9, "sha": MERGE, "ref": "v1.2.0", "environment": "production",
+        "updated_at": at }]);
+    let statuses = json!([{ "state": "success", "created_at": at }]);
+    let gh = setup.dir.join("bin/gh");
+    fs::create_dir_all(gh.parent().unwrap()).unwrap();
+    for (name, answer) in [("list", &list), ("statuses", &statuses)] {
+        fs::write(
+            setup.dir.join(format!("gh-{name}.json")),
+            answer.to_string(),
+        )
+        .unwrap();
+    }
+    fs::write(
+        &gh,
+        format!(
+            "#!/bin/sh\necho \"$*\" >> '{dir}/gh-args'\ncase \"$*\" in\n  \"api repos/owner/repo/deployments/9/statuses\"*) cat '{dir}/gh-statuses.json' ;;\n  \"api repos/owner/repo/deployments\"*) cat '{dir}/gh-list.json' ;;\n  \"api repos/owner/repo/compare/{C}...{MERGE}\"*) echo '{{\"status\":\"ahead\"}}' ;;\n  *) echo '[]' ;;\nesac\n",
+            dir = setup.dir.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+
+    setup.intake();
+
+    setup.until("tasks", |rows| rows[0][4] == "queued");
+    let args = fs::read_to_string(setup.dir.join("gh-args")).unwrap();
+    let lists = args
+        .lines()
+        .filter(|line| line.starts_with("api repos/owner/repo/deployments -X"))
+        .count();
+    assert_eq!(lists, 1, "{args}");
+}

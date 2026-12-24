@@ -331,10 +331,10 @@ pub const COMMANDS: &[Command] = &[
         verb: "hold",
         summary: "Holds a task back until its conditions are met",
         usage: &[
-            "priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--now] [--expected REVISION]",
+            "priory hold TASK --reason TEXT [--until TIME] [--after TASK-OR-ISSUE]... [--merge PR]... [--if-closed release|drop|ask] [--blockers] [--deployed REF --environment ENV [--then DELAY] [--give-up-days N]] [--now] [--expected REVISION]",
             "priory hold --lane LANE --reason TEXT [--until TIME] [--expected REVISION]",
         ],
-        about: "Holds a task back until a time, another task's end, a merge or its last open blocker. A running task is held at the end of its turn.",
+        about: "Holds a task back until a time, another task's end, a merge, its last open blocker or a deploy. A running task is held at the end of its turn.",
         flags: &[
             (
                 "--lane LANE",
@@ -352,6 +352,19 @@ pub const COMMANDS: &[Command] = &[
                 "what to do when a pull request closes unmerged",
             ),
             ("--blockers", "until the task's last open blocker closes"),
+            (
+                "--deployed REF",
+                "until owner/name@<sha> or owner/name#<number> is live in --environment",
+            ),
+            ("--environment ENV", "the GitHub environment of --deployed"),
+            (
+                "--then DELAY",
+                "waits that long after the deploy: 30m, 24h, 2d or full_utc_day",
+            ),
+            (
+                "--give-up-days N",
+                "asks a person after N days without the deploy: 14 by default, at most 90",
+            ),
             (
                 "--now",
                 "holds a running task at once, not at the end of its turn",

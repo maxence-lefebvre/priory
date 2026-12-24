@@ -131,6 +131,41 @@ the page too when a smaller one happens to answer.
 Each `gh api` call runs in its own process group. Past `command_timeout` in `factory.toml`, 5
 minutes by default, the call is killed and the poll fails with `timed out after <n>s`.
 
+## Deployments
+
+An open [deploy hold](../daemon/runs.md#waiting-for-a-deploy) adds a watch
+`github:<owner/name>@deploy:<environment>:<sha>` to its runner's list once its commit is known (see
+[watches.md](watches.md)). A deploy watch polls only that environment's deployments, never the
+repository's four streams. Each environment is read once a poll, however many holds and runners
+wait on it:
+
+1. The newest 10 deployments of the environment, with the `ETag` of the last answer as
+   `If-None-Match`. GitHub answers 304 while nothing changed, and a 304 costs nothing of the rate
+   limit. A new status changes a deployment's `updated_at`, so it changes the list.
+2. The statuses of each deployment whose `updated_at` moved, newest first. A deployment that is
+   still queued, pending or in progress publishes nothing yet.
+3. A compare of each watched commit with each deployed commit of a successful or inactive
+   deployment, once while the intake runs, since a commit's history never changes.
+
+It publishes [`github.deployment.status`](../reference/events.md#githubdeploymentstatus) once per
+deployment and state, oldest first, and
+[`github.deployment.live`](../reference/events.md#githubdeploymentlive) when a commit is live at the
+first read of its watch. A list that is empty asks once whether the environment exists. A 401, 403
+or 404, or no such environment, publishes
+[`github.deployment.unreadable`](../reference/events.md#githubdeploymentunreadable) at most once a
+UTC day and fails nothing else. Any other failure fails the poll's GitHub health, and the next poll
+tries again.
+
+| Read | Requests |
+| ---- | -------- |
+| A watched environment where nothing changed | 1 list request a poll, answered 304: 60 an hour at one poll a minute, none of them counted |
+| The first read, as after a start | 1 list request, up to 10 status requests and up to 10 compares per watched commit |
+| A new deployment or status | 1 status request for each deployment it changed, and 1 compare per watched commit when it succeeded |
+| An empty list | 1 environment request, once while the intake runs |
+
+The `ETag`, the states and the compares live in memory, so a restart, or each `--once` run, reads
+the first time again. herdr-bus drops the events it already holds.
+
 ## Tokens
 
 A fine-grained GitHub token or a GitHub App installation token covers one resource owner.
