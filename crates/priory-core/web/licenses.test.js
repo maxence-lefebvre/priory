@@ -1,0 +1,62 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { licensesOf } from "./licenses.mjs";
+
+/** A working folder with a pnpm-like node_modules: each package's files, by its path. */
+function folder(packages) {
+  const root = mkdtempSync(join(tmpdir(), "priory-licenses-"));
+  for (const [path, files] of Object.entries(packages)) {
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(join(root, path, name, ".."), { recursive: true });
+      writeFileSync(join(root, path, name), text);
+    }
+  }
+  return root;
+}
+
+const manifest = (name, version, license) => JSON.stringify({ name, version, license });
+
+test("lists each bundled package once, sorted, with its license and notice texts", () => {
+  const root = folder({
+    "node_modules/.pnpm/zed@1.0.0/node_modules/zed": { "package.json": manifest("zed", "1.0.0", "ISC"), "license": "ISC zed\n", "dist/package.json": '{"type":"module"}' },
+    "node_modules/.pnpm/@a+core@2.0.0/node_modules/@a/core": { "package.json": manifest("@a/core", "2.0.0", "MIT"), "LICENSE": "MIT a\n", "THIRD_PARTY_NOTICES": "ported from b\n" },
+  });
+  try {
+    const metafile = (...inputs) => ({ inputs: Object.fromEntries(inputs.map((input) => [input, {}])) });
+    const text = licensesOf(
+      [
+        metafile("main.jsx", "node_modules/.pnpm/zed@1.0.0/node_modules/zed/dist/index.js", "node_modules/.pnpm/@a+core@2.0.0/node_modules/@a/core/index.js"),
+        metafile("node_modules/.pnpm/zed@1.0.0/node_modules/zed/dist/other.js"),
+      ],
+      root,
+    );
+    const rule = "=".repeat(80);
+    assert.equal(
+      text,
+      [
+        "The packages bundled in this folder, each with its license text. build.mjs writes this file.",
+        "",
+        rule, "@a/core 2.0.0 (MIT)", rule, "", "MIT a\n\nported from b", "",
+        rule, "zed 1.0.0 (ISC)", rule, "", "ISC zed", "",
+      ].join("\n"),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("fails naming each bundled package that has no license file", () => {
+  const root = folder({
+    "node_modules/bare": { "package.json": manifest("bare", "0.1.0", "MIT"), "README.md": "no license here" },
+    "node_modules/kept": { "package.json": manifest("kept", "1.0.0", "MIT"), "LICENSE.md": "MIT kept" },
+  });
+  try {
+    const inputs = { "node_modules/bare/index.js": {}, "node_modules/kept/index.js": {} };
+    assert.throws(() => licensesOf([{ inputs }], root), { message: "no license file found for bare@0.1.0." });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

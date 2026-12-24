@@ -196,6 +196,26 @@ pub enum Lookup {
     Cut,
 }
 
+/// Why `claude mcp get <server>` gave no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LookupFailure {
+    /// It did not end within this limit, and was killed.
+    TimedOut(Duration),
+    /// It could not start, or ended without a line it can be read from.
+    Failed(String),
+}
+
+impl std::fmt::Display for LookupFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LookupFailure::TimedOut(limit) => {
+                write!(f, "did not answer within {}s", limit.as_secs())
+            }
+            LookupFailure::Failed(error) => f.write_str(error),
+        }
+    }
+}
+
 /// Whether the person's `claude`, run in `dir`, finds the MCP server `server`, as
 /// `claude mcp get <server>` does. Its output is never kept, since for a server of the person's
 /// config it prints headers and env values. It starts with `env`. Past `timeout`, it is killed
@@ -205,7 +225,7 @@ pub fn claude_finds(
     server: &str,
     env: &crate::script::Env,
     timeout: Duration,
-) -> Result<Lookup, String> {
+) -> Result<Lookup, LookupFailure> {
     let mut command = env.command("claude");
     for name in NESTED {
         command.env_remove(name);
@@ -218,7 +238,7 @@ pub fn claude_finds(
         .stderr(Stdio::piped())
         .process_group(0)
         .spawn()
-        .map_err(|error| format!("cannot start: {error}"))?;
+        .map_err(|error| LookupFailure::Failed(format!("cannot start: {error}")))?;
     let pid = child.id();
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || sender.send(child.wait_with_output()));
@@ -227,11 +247,11 @@ pub fn claude_finds(
         Ok(Ok(output)) => [&output.stderr, &output.stdout]
             .into_iter()
             .find_map(|text| missing(&String::from_utf8_lossy(text)))
-            .ok_or_else(|| format!("ended with {}", output.status)),
-        Ok(Err(error)) => Err(error.to_string()),
+            .ok_or_else(|| LookupFailure::Failed(format!("ended with {}", output.status))),
+        Ok(Err(error)) => Err(LookupFailure::Failed(error.to_string())),
         Err(_) => {
             crate::script::kill(pid);
-            Err(format!("did not answer within {}s", timeout.as_secs()))
+            Err(LookupFailure::TimedOut(timeout))
         }
     }
 }

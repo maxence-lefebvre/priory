@@ -6,7 +6,7 @@ use crate::route;
 use crate::tools::{earlier_commits, red_at, red_names, seen_on, signature};
 use crate::trace::Trace;
 use herdr_bus::Message;
-use priory_factory::factory::Factory;
+use priory_factory::factory::{Effect, Factory};
 use priory_intake::intake::{CHECK_RUNS, CHECKED, CONFLICT_ENDED, CONFLICTED, PR_CLOSED};
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::Value;
@@ -60,7 +60,10 @@ pub(crate) fn settled(
     factory: &Factory,
 ) -> rusqlite::Result<()> {
     let made = tx
-        .prepare("SELECT resource FROM pull_requests WHERE task = ?1 AND state = 'open'")?
+        .prepare(
+            "SELECT resource FROM pull_requests WHERE task = ?1 AND state = 'open'
+             UNION SELECT key FROM tasks WHERE id = ?1",
+        )?
         .query_map([task], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for resource in made {
@@ -113,20 +116,22 @@ fn judge(
         return Ok(None);
     }
     let resource = route::pull_request(repo, number);
-    let Some((task, state)) = owner(tx, &resource)? else {
+    let Some((task, state, pushed)) = owner(tx, &resource, head, factory)? else {
         return Ok(None);
     };
-    // A head pushed from a fork is someone else's work, unless the task opened it from there.
-    if data["head_repo"].as_str().is_some_and(|fork| fork != repo) && !opened(tx, task, &resource)?
+    // A head pushed from a fork is someone else's work, unless the task opened it from there or
+    // pushed it.
+    if data["head_repo"].as_str().is_some_and(|fork| fork != repo)
+        && !pushed
+        && !opened(tx, task, &resource)?
     {
         return Ok(None);
     }
-    // An open checks wait or gate decides, a wait or gate that this event fired or a daemon's ask
-    // on a person took it, and an active agent that subscribed hears every check already. A
-    // review or pull request wait hears no check, so the owner still hears its red CI.
+    // A wait or gate that this event fired or a daemon's ask on a person took it, and an active
+    // agent that subscribed hears every check already. A review or pull request wait hears no
+    // check, so the owner still hears its red CI.
     let heard: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND (resource = ?2 AND kind = 'checks'
-           AND fired IS NULL AND withdrawn IS NULL OR inbox = ?3))
+        "SELECT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND inbox = ?3)
          OR EXISTS (SELECT 1 FROM subscriptions JOIN tasks ON tasks.id = subscriptions.task
            WHERE task = ?1 AND resource = ?2 AND chosen AND tasks.state != 'done')
          OR EXISTS (SELECT 1 FROM asks WHERE task = ?1 AND run IS NULL AND answer IS NULL
@@ -138,6 +143,23 @@ fn judge(
         return Ok(None);
     }
     let seen = seen_on(tx, &resource)?;
+    // An open gate on the pull request decides, and so does a checks wait that can still fire on
+    // this head: one pinned to no head, to this one, or to a push the intake has not seen yet.
+    let pins = tx
+        .prepare(
+            "SELECT iif(daemon, NULL, head_sha) FROM waits WHERE task = ?1 AND resource = ?2
+               AND kind = 'checks' AND fired IS NULL AND withdrawn IS NULL",
+        )?
+        .query_map(params![task, resource], |row| {
+            row.get::<_, Option<String>>(0)
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if pins.iter().any(|pin| {
+        pin.as_deref()
+            .is_none_or(|pin| pin == head || !seen.iter().any(|event| event.head == pin))
+    }) {
+        return Ok(None);
+    }
     if seen
         .iter()
         .any(|event| event.kind == PR_CLOSED && event.data["merged"] == true)
@@ -191,7 +213,8 @@ fn judge(
     let wakes = match state.as_str() {
         "done" => reopenable(tx, task)?,
         "failed" | "dropped" | "running" => false,
-        "asleep" => crate::state::wakes(tx, task, factory)?,
+        // A gate on another pull request of the task gives way to this one's red CI.
+        "asleep" => crate::state::wakes_past_gates(tx, task, factory)?,
         _ => true,
     };
     if !wakes {
@@ -225,6 +248,11 @@ fn judge(
             Some(task)
         }
         _ => {
+            tx.execute(
+                "UPDATE waits SET withdrawn = 1, withdrawn_reason = 'sibling-fired' WHERE task = ?1
+                 AND daemon AND kind = 'checks' AND fired IS NULL AND withdrawn IS NULL",
+                [task],
+            )?;
             crate::tools::wake_on(tx, task, &format!("Red CI: {said}"), Some(seq))?;
             None
         }
@@ -322,10 +350,18 @@ fn stop(
     crate::breaker::stop(tx, factory, &ask, stopped)
 }
 
-/// The task a red check on `resource` reaches, with its state: the newest that made or took over
-/// the pull request, by its row in `pull_requests`, active first, while that row reads it open.
-/// A task that handed its work over is replaced by the task that took it up, active first.
-fn owner(tx: &Transaction, resource: &str) -> rusqlite::Result<Option<(i64, String)>> {
+/// The task a red check at `head` of `resource` reaches, with its state and whether it pushed
+/// `head`: the newest that made or took over the pull request, by its row in `pull_requests`,
+/// active first, while that row reads it open. A task that handed its work over is replaced by
+/// the task that took it up, active first. With no such row, it is the newest task, active first,
+/// that holds the pull request by its key or a checks or review wait and named `head` in a result
+/// of a step that may push: one whose effect is irreversible in the task's workflow.
+fn owner(
+    tx: &Transaction,
+    resource: &str,
+    head: &str,
+    factory: &Factory,
+) -> rusqlite::Result<Option<(i64, String, bool)>> {
     let owner: Option<(i64, String)> = tx
         .query_row(
             "SELECT tasks.id, tasks.state FROM pull_requests JOIN tasks ON tasks.id = pull_requests.task
@@ -336,10 +372,35 @@ fn owner(tx: &Transaction, resource: &str) -> rusqlite::Result<Option<(i64, Stri
         )
         .optional()?;
     let Some((task, state)) = owner else {
-        return Ok(None);
+        let named = tx
+            .prepare(
+                "SELECT tasks.id, tasks.state, tasks.workflow, results.step FROM tasks
+                 JOIN results ON results.task = tasks.id
+                 WHERE results.commit_sha = ?2 AND (tasks.key = ?1 OR EXISTS (SELECT 1 FROM waits
+                   WHERE waits.task = tasks.id AND waits.resource = ?1 AND waits.kind IN ('checks', 'review')))
+                 ORDER BY tasks.state NOT IN ('done', 'failed', 'dropped') DESC, tasks.id DESC",
+            )?
+            .query_map(params![resource, head], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        // A step that reads or reviews may name the commit it read: only one that may push did.
+        return Ok(named.into_iter().find_map(|(task, state, workflow, step)| {
+            factory
+                .workflows
+                .get(&workflow)
+                .and_then(|workflow| workflow.value.step(&step))
+                .is_some_and(|step| step.effect == Effect::Irreversible)
+                .then_some((task, state, true))
+        }));
     };
     if state != "dropped" {
-        return Ok(Some((task, state)));
+        return Ok(Some((task, state, false)));
     }
     let taker = tx
         .query_row(
@@ -351,7 +412,9 @@ fn owner(tx: &Transaction, resource: &str) -> rusqlite::Result<Option<(i64, Stri
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    Ok(taker.or(Some((task, state))))
+    Ok(taker
+        .or(Some((task, state)))
+        .map(|(task, state)| (task, state, false)))
 }
 
 /// Whether `task` opened `resource` itself, with `open-pr`.

@@ -112,6 +112,12 @@ fn later_check_the_parent_ends_done_while_its_check_waits_held_and_both_pages_na
         "{request}"
     );
     assert!(request.contains("> Compare the error counts"), "{request}");
+    let source = source_of(&setup, &check[1]);
+    assert_eq!(
+        [&source["by"], &source["task"], &source["person"]],
+        [&json!("daemon"), &json!(1), &serde_json::Value::Null],
+        "{source}"
+    );
 }
 
 #[test]

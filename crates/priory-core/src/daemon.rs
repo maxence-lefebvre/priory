@@ -45,6 +45,8 @@ mod launches;
 mod locked_tests;
 mod locks;
 mod pacing;
+#[cfg(test)]
+mod pass_costs;
 mod pull_requests;
 mod reads;
 mod reconcile;
