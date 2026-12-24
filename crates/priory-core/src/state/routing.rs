@@ -325,9 +325,14 @@ pub(crate) fn route_in(
         true => with_closed(tx, owners, &resources)?,
         false => owners,
     };
-    let owner = keyed.as_ref().or(owners.first());
-    // A failed or dropped task keeps its pull request: `priory revive` brings it back.
-    let ended = feedback && owner.is_none() && key_ended(tx, resources.first())?;
+    let mut working = None;
+    for owner in &owners {
+        if !only_waits(tx, owner.id, &resources)? {
+            working = Some(owner);
+            break;
+        }
+    }
+    let owner = keyed.as_ref().or(working);
     // A comment whose trigger runs a `pre` script reopens nothing itself: its request does, with
     // the comment's inbox entry, once the script decided.
     let reopening = match owner {
@@ -337,6 +342,10 @@ pub(crate) fn route_in(
         None if crate::screened::screened(message, factory) => None,
         None => crate::tools::reopenable(tx, message)?.map(|task| (task, None)),
     };
+    // A task that only waits keeps the event when no task that works on the resource reopens.
+    let owner = owner.or(owners.first().filter(|_| reopening.is_none()));
+    // A failed or dropped task keeps its pull request: `priory revive` brings it back.
+    let ended = feedback && owner.is_none() && key_ended(tx, resources.first())?;
     let asked = route::asked(message);
     let (task, outcome) = match route::route(message, owner, factory) {
         _ if reopening.is_some() => (reopening.map(|(task, _)| task), "reopened"),
@@ -734,18 +743,20 @@ fn claim_pull_request(tx: &Transaction, message: &Message) -> rusqlite::Result<(
     let base = data["base_branch"].as_str().unwrap_or_default();
     let claimer = tx
         .query_row(
-            "SELECT owns.task, tasks.worktree FROM owns JOIN tasks ON tasks.id = owns.task
-             WHERE owns.resource GLOB 'github:*@*' AND tasks.state NOT IN ('failed', 'dropped')
-             AND (owns.resource = ?2 OR (?2 GLOB owns.resource || '-?*'
-               AND (?4 NOT GLOB 'priory/*' OR ('github:' || ?3 || '@' || ?4) = owns.resource
-                 OR ('github:' || ?3 || '@' || ?4) GLOB owns.resource || '-?*')))
-             AND NOT EXISTS (SELECT 1 FROM owned JOIN tasks AS other ON other.id = owned.task
-               WHERE owned.resource = ?1 AND owned.task != owns.task
-               AND other.state NOT IN ('done', 'failed', 'dropped'))
-             AND NOT EXISTS (SELECT 1 FROM inbox WHERE 'github:' || json_extract(data, '$.repo') || '#'
-                 || coalesce(json_extract(data, '$.pull_request'), json_extract(data, '$.issue')) = ?1
-               AND json_extract(data, '$.pull_request') IS NOT NULL AND outcome != 'outsider')
-             ORDER BY owns.task DESC LIMIT 1",
+            &format!(
+                "SELECT owns.task, tasks.worktree FROM owns JOIN tasks ON tasks.id = owns.task
+                 WHERE owns.resource GLOB 'github:*@*' AND tasks.state NOT IN ('failed', 'dropped')
+                 AND (owns.resource = ?2 OR (?2 GLOB owns.resource || '-?*'
+                   AND (?4 NOT GLOB 'priory/*' OR ('github:' || ?3 || '@' || ?4) = owns.resource
+                     OR ('github:' || ?3 || '@' || ?4) GLOB owns.resource || '-?*')))
+                 AND NOT EXISTS (SELECT 1 FROM owned AS held JOIN tasks AS other ON other.id = held.task
+                   WHERE held.resource = ?1 AND held.task != owns.task
+                   AND other.state NOT IN ('done', 'failed', 'dropped') AND NOT {WAITS_ONLY})
+                 AND NOT EXISTS (SELECT 1 FROM inbox WHERE 'github:' || json_extract(data, '$.repo') || '#'
+                     || coalesce(json_extract(data, '$.pull_request'), json_extract(data, '$.issue')) = ?1
+                   AND json_extract(data, '$.pull_request') IS NOT NULL AND outcome != 'outsider')
+                 ORDER BY owns.task DESC LIMIT 1"
+            ),
             params![resource, route::branch(repo, head), repo, base],
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?)),
         )

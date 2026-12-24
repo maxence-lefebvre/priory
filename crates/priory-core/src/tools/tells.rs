@@ -161,6 +161,7 @@ pub(super) fn revive(
 }
 
 /// The active task that holds the `key` or a resource of the ended `task`, as why it cannot restart.
+/// A task that only waits on the resource holds it for no work, so it does not count.
 pub(crate) fn rival(tx: &Connection, task: i64, key: &str) -> rusqlite::Result<Option<String>> {
     let active = tx
         .query_row(
@@ -175,10 +176,14 @@ pub(crate) fn rival(tx: &Connection, task: i64, key: &str) -> rusqlite::Result<O
         )));
     }
     tx.query_row(
-        "SELECT owned.resource, tasks.id FROM owned JOIN owned AS mine ON mine.resource = owned.resource
-         JOIN tasks ON tasks.id = owned.task
-         WHERE mine.task = ?1 AND owned.task != ?1 AND tasks.state NOT IN ('done', 'failed', 'dropped')
-         ORDER BY tasks.id LIMIT 1",
+        &format!(
+            "SELECT held.resource, tasks.id FROM owned AS held JOIN owned AS mine ON mine.resource = held.resource
+             JOIN tasks ON tasks.id = held.task
+             WHERE mine.task = ?1 AND held.task != ?1 AND tasks.state NOT IN ('done', 'failed', 'dropped')
+             AND NOT {}
+             ORDER BY tasks.id LIMIT 1",
+            crate::state::WAITS_ONLY
+        ),
         [task],
         |row| {
             Ok(format!(

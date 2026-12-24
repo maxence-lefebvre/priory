@@ -206,9 +206,9 @@ fn a_revive_on_a_key_that_another_task_holds_is_refused() {
     assert_eq!([&tasks[0][4], &tasks[0][9]], ["dropped", "1"]);
 }
 
-#[test]
-fn a_revive_while_another_task_owns_one_of_its_resources_is_refused() {
-    let mut setup = Setup::new("revive-resource");
+/// Task 1 waited on pull request 7 and was dropped; task 2 now sleeps on a wait on it.
+fn dropped_beside_a_waiter(name: &str) -> Setup {
+    let mut setup = Setup::new(name);
     let on = on_pull_7("review");
     setup.calls(&[wait(on.clone()), result("failed"), wait(on)]);
     setup.publish(&requested(42));
@@ -221,6 +221,23 @@ fn a_revive_while_another_task_owns_one_of_its_resources_is_refused() {
     setup.publish(&requested(43));
     // Task 1's own wait may still show as the one row, so wait for task 2 to sleep on the pull.
     setup.until("tasks", |rows| rows.len() == 2 && rows[1][4] == "asleep");
+    setup
+}
+
+#[test]
+fn a_revive_while_another_task_only_waits_on_one_of_its_resources_revives_it() {
+    let setup = dropped_beside_a_waiter("revive-waiter");
+
+    let revived = setup.priory(&["revive", "1"]);
+
+    assert!(revived.status.success(), "{revived:?}");
+    assert_eq!(setup.rows("tasks")[1][4], "asleep");
+}
+
+#[test]
+fn a_revive_while_another_task_subscribes_to_one_of_its_resources_is_refused() {
+    let setup = dropped_beside_a_waiter("revive-resource");
+    setup.edit("INSERT INTO subscriptions (task, resource) VALUES (2, 'github:owner/repo#7')");
 
     let revived = setup.priory(&["revive", "1"]);
 

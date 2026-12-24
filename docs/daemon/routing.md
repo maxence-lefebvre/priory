@@ -43,14 +43,15 @@ owns resources at these moments:
 - When the claim gives it a pull request, as below.
 
 The claim: the first GitHub event of an open pull request whose head is a branch the task made
-gives the task that pull request, subscribed, unless another active task owns it. So an agent that
+gives the task that pull request, subscribed, unless another active task owns it for more
+than a wait (see [A wait claims no work](waits.md#a-wait-claims-no-work)). So an agent that
 runs `gh pr create` instead of `open-pr` still gets its reviews, comments and checks gate. Only the
 first event claims, so an `unsubscribe` holds. A head named after the task's branch, such as
 `priory/3-api` for task 3, is claimed too when the pull request's base is the trunk (any branch
 outside `priory/`) or another branch of the task. So a stack the agent opens itself is the task's.
 
 A task owns a pull request it waits on, so the pull request's events wake it, but that pull request
-is not the task's own. The task's own pull request is the newest one of its stack. It is the
+is not the task's own, and the task does not count as active on it. The task's own pull request is the newest one of its stack. It is the
 `pull_request` that `priory task N --json` shows and the one whose head the done gate checks
 against the result's `commit`. A task with no stack falls back to the pull request its `open-pr`
 opened, then to the one its latest wait named. So a task that opens a pull request stacked on another one, and waits on that base,
@@ -382,8 +383,8 @@ checks gate, is `coalesced`, and nothing is typed. So firings never stack up.
 
 Feedback is a pull request review (unless `approved` or `dismissed`), comment or review thread
 comment, a GitHub issue comment, a Linear comment, or a Slack thread reply. An item a decision
-model sorted `nothing-to-do` is not feedback. When no active task owns a resource it names, it
-reopens the newest done task that:
+model sorted `nothing-to-do` is not feedback. When no active task owns a resource it names, other
+than one that only waits on it, it reopens the newest done task that:
 
 - owns the pull request it is on, as its key, through `open-pr`, a claim, a wait or a
   subscription, or subscribes to the issue, Linear issue or Slack thread, as every task does to its

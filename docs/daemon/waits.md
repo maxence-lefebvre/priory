@@ -260,6 +260,25 @@ is not counted, a pull request with no check runs never fires a checks wait, and
 with over 100 check runs and statuses on a commit. A checks wait without `head_sha` takes a check
 event on any head, so a late event for an older head can fire it.
 
+### A wait claims no work
+
+A task that only waits on a pull request, Linear issue or Slack thread does no work there. It holds
+the resource through its wait alone: the resource is not its key, it did not open, claim or stack
+that pull request, and it does not subscribe to it. Such a task does not count as active on the
+resource:
+
+- `priory say` and `priory revive` of a done or ended task that owns the resource are not refused
+  for it.
+- Feedback on the resource reopens the done task that works on it (see
+  [Feedback reopens a done task](routing.md#feedback-reopens-a-done-task)). The waiting task keeps
+  the event only when no task reopens.
+- The claim of a pull request by its branch is not held back by it.
+
+Its wait still fires on what its condition names. So a task can wait for the merge of another
+task's pull request, and a review on that pull request still reopens the task that made it. The
+same review also fires a `pull_request` wait, which wakes the waiting task too. A task that also
+opened, claimed or subscribes to the resource counts as active, as before.
+
 ### Feedback on a pull request
 
 Feedback is a review, a comment or a review thread comment on the pull request:

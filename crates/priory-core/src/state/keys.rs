@@ -485,6 +485,36 @@ pub(crate) fn owner(tx: &Connection, resources: &[String]) -> rusqlite::Result<O
     Ok(owners(tx, resources)?.into_iter().next())
 }
 
+/// An SQL condition on `held`, a row of `owned`: its task holds the resource only through a wait,
+/// with no key, pull request or subscription of it, so it does no work there.
+pub(crate) const WAITS_ONLY: &str = "(EXISTS (SELECT 1 FROM waits
+    WHERE waits.task = held.task AND waits.resource = held.resource)
+  AND NOT EXISTS (SELECT 1 FROM tasks AS waiter WHERE waiter.id = held.task
+    AND waiter.key = held.resource)
+  AND NOT EXISTS (SELECT 1 FROM pull_requests WHERE pull_requests.task = held.task
+    AND pull_requests.resource = held.resource)
+  AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE subscriptions.task = held.task
+    AND subscriptions.resource = held.resource))";
+
+/// Whether `task` holds those of `resources` it owns only through waits.
+pub(crate) fn only_waits(
+    tx: &Connection,
+    task: i64,
+    resources: &[String],
+) -> rusqlite::Result<bool> {
+    let resources = serde_json::to_string(resources).expect("resources serialize");
+    tx.query_row(
+        &format!(
+            "SELECT EXISTS (SELECT 1 FROM owned AS held WHERE held.task = ?1
+               AND held.resource IN (SELECT value FROM json_each(?2)))
+             AND NOT EXISTS (SELECT 1 FROM owned AS held WHERE held.task = ?1
+               AND held.resource IN (SELECT value FROM json_each(?2)) AND NOT {WAITS_ONLY})"
+        ),
+        params![task, resources],
+        |row| row.get(0),
+    )
+}
+
 /// Why `task` cannot take `resource`: another task owns it and `task` does not own it yet.
 pub(crate) fn taken(
     tx: &Transaction,
