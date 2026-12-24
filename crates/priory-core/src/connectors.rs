@@ -3,8 +3,9 @@
 //! one, so a missing or doubled connector blocks the task with a reason instead of leaving the
 //! agent without its tools.
 
+use priory_runtime::runtime::{self, Lookup};
 use priory_runtime::script::Env;
-use priory_runtime::{runtime, servers};
+use priory_runtime::servers;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -15,6 +16,10 @@ const FOUND_FOR: Duration = Duration::from_secs(10 * 60);
 
 /// How long one `claude mcp get` may take, with its fetch of the account's connector list.
 const TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How often a lookup is tried, and the pause after each failed try.
+const TRIES: u32 = 3;
+const PAUSE: Duration = Duration::from_secs(3);
 
 /// The reason a task carries while its connectors are checked.
 pub(crate) const CHECKING: &str = "checks its connectors with claude mcp get";
@@ -122,21 +127,37 @@ fn check(names: &[String], dir: &Path, env: &Env) -> Verdict {
     for name in names {
         let server = servers::connector_server(name);
         let twin = format!("{server} (2)");
-        let failed = |error: String| {
-            format!("cannot check its connector {name}: claude mcp get \"{server}\" {error}")
-        };
-        if !runtime::claude_finds(dir, &server, env, TIMEOUT).map_err(failed)? {
+        if !finds(name, &server, dir, env)? {
             return Err(format!(
                 "names connector {name}, which the claude.ai account that claude signs in with on this runner does not have: connect it in claude.ai under Settings, Connectors, then resume the task"
             ));
         }
-        if runtime::claude_finds(dir, &twin, env, TIMEOUT).map_err(|error| {
-            format!("cannot check its connector {name}: claude mcp get \"{twin}\" {error}")
-        })? {
+        if finds(name, &twin, dir, env)? {
             return Err(format!(
                 "names connector {name}, which the claude.ai account holds twice, as {server} and {twin}: rename one in claude.ai, then resume the task"
             ));
         }
     }
     Ok(())
+}
+
+/// Whether `claude mcp get <server>` finds it, asked up to `TRIES` times while it fails or lists
+/// no claude.ai connector. A failed list is never taken as an absent server.
+fn finds(name: &str, server: &str, dir: &Path, env: &Env) -> Result<bool, String> {
+    let mut tries = 1;
+    loop {
+        let failed = match runtime::claude_finds(dir, server, env, TIMEOUT) {
+            Ok(Lookup::NoConnectors) => "lists no claude.ai connector, so claude on this runner could not load the account's connector list or the account has none: check claude's sign-in and network, then resume the task".to_owned(),
+            Ok(Lookup::Found) => return Ok(true),
+            Ok(Lookup::Absent) => return Ok(false),
+            Err(error) => error,
+        };
+        if tries == TRIES {
+            return Err(format!(
+                "cannot check its connector {name}: claude mcp get \"{server}\" {failed}"
+            ));
+        }
+        tries += 1;
+        std::thread::sleep(PAUSE);
+    }
 }

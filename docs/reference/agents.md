@@ -147,12 +147,15 @@ for each connector, in the worktree, in the background. The task waits with the 
 `checks its connectors with claude mcp get` meanwhile. A connector found counts as found for 10
 minutes, so most runs start with no check. The daemon also asks for `claude.ai <name> (2)`, the name
 Claude Code gives a second connector of the same name. It never keeps what `claude mcp get` prints.
+A lookup that fails, or whose list of servers names no `claude.ai ` server, is tried 3 times, 3
+seconds apart, before the task is blocked.
 
 | Message | Cause |
 | ------- | ----- |
-| `agent <agent> names connector <name>, which the claude.ai account that claude signs in with on this runner does not have: connect it in claude.ai under Settings, Connectors, then resume the task` | `claude mcp get` finds no such server |
+| `agent <agent> names connector <name>, which the claude.ai account that claude signs in with on this runner does not have: connect it in claude.ai under Settings, Connectors, then resume the task` | `claude mcp get` finds no such server, and lists other `claude.ai ` servers |
 | `agent <agent> names connector <name>, which the claude.ai account holds twice, as claude.ai <name> and claude.ai <name> (2): rename one in claude.ai, then resume the task` | The account has two connectors of that name |
-| `agent <agent> cannot check its connector <name>: claude mcp get "claude.ai <name>" <error>` | `claude mcp get` ended with another status, did not answer within 60 seconds, or could not start |
+| `agent <agent> cannot check its connector <name>: claude mcp get "<server>" lists no claude.ai connector, so claude on this runner could not load the account's connector list or the account has none: check claude's sign-in and network, then resume the task` | `claude mcp get` finds no such server, and lists no `claude.ai ` server. `<server>` is `claude.ai <name>` or `claude.ai <name> (2)` |
+| `agent <agent> cannot check its connector <name>: claude mcp get "<server>" <error>` | `claude mcp get` ended with another status, did not answer within 60 seconds, or could not start |
 
 Each of them blocks the task, and `priory resume` checks again. A connector that needs a sign-in
 offers an `authenticate` tool, which the guard denies unless the agent sets `connectorSignIn` (see
