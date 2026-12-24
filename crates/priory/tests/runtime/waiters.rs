@@ -68,7 +68,8 @@ fn a_review_reopens_the_task_that_made_the_pull_request_and_fires_the_waiters_wa
         setup
             .typed()
             .iter()
-            .any(|text| text.starts_with("Feedback reopened this done task as generation 2")),
+            .any(|text| unmarked(text)
+                .starts_with("Feedback reopened this done task as generation 2")),
         "{:?}",
         setup.typed()
     );
@@ -99,10 +100,7 @@ fn the_merge_fires_the_wait_of_the_task_that_waits_on_it() {
     assert_eq!(setup.rows("runs")[2][1], "2");
     let typed = setup.typed();
     assert!(
-        typed
-            .last()
-            .unwrap()
-            .starts_with("github.pull_request.closed owner/repo#7"),
+        unmarked(typed.last().unwrap()).starts_with("github.pull_request.closed owner/repo#7"),
         "{typed:?}"
     );
     assert_eq!(setup.rows("tasks")[0][4], "done");

@@ -25,7 +25,8 @@ fn a_linear_wait_makes_an_intake_without_linear_triggers_poll_linear_for_its_iss
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let typed = setup.typed();
     assert!(
-        typed[1].starts_with("linear.comment.created ENG-7 {") && typed[1].contains("Covered."),
+        unmarked(&typed[1]).starts_with("linear.comment.created ENG-7 {")
+            && typed[1].contains("Covered."),
         "{typed:?}"
     );
     assert!(!typed[1].contains("elsewhere"), "{typed:?}");
@@ -85,7 +86,7 @@ fn an_edit_of_a_linear_tasks_issue_wakes_it_with_the_changed_fields() {
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let typed = setup.typed();
-    let edit = typed[1].lines().next().unwrap();
+    let edit = unmarked(&typed[1]).lines().next().unwrap();
     assert!(
         edit.starts_with("linear.issue.updated ENG-7 {")
             && edit.contains(r#""changed":["title","description","priority"]"#)
@@ -149,7 +150,7 @@ fn a_linear_tasks_issue_moved_to_another_team_wakes_it_under_its_new_identifier(
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let typed = setup.typed();
     assert!(
-        typed[1].starts_with("linear.issue.updated OPS-3 {")
+        unmarked(&typed[1]).starts_with("linear.issue.updated OPS-3 {")
             && typed[1].contains(r#""changed":["identifier"]"#)
             && typed[1].contains(r#""previous_issue":"ENG-7""#),
         "{typed:?}"
@@ -302,10 +303,8 @@ fn a_pull_request_wait_reaches_an_intake_without_a_state_file_and_its_review_wak
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     assert!(
-        setup
-            .typed()
-            .iter()
-            .any(|typed| typed.starts_with("wait 1 fired: reviewer reviewed github:owner/repo#7")),
+        setup.typed().iter().any(|typed| unmarked(typed)
+            .starts_with("wait 1 fired: reviewer reviewed github:owner/repo#7")),
         "{:?}",
         setup.typed()
     );

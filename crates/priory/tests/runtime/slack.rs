@@ -21,7 +21,7 @@ fn a_slack_reply_wait_fires_on_a_new_reply_in_its_thread_only() {
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let typed = setup.typed();
     assert!(
-        typed[1].starts_with(&format!("slack.thread.replied C0123:{THREAD} {{"))
+        unmarked(&typed[1]).starts_with(&format!("slack.thread.replied C0123:{THREAD} {{"))
             && typed[1].contains("reply 1763500001.000003"),
         "{typed:?}"
     );
@@ -62,7 +62,7 @@ fn a_reply_posted_before_the_wait_wakes_the_task_and_the_bots_own_reply_never_do
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let typed = setup.typed();
     assert!(
-        typed[1].starts_with(&format!("slack.thread.replied C0123:{THREAD} {{"))
+        unmarked(&typed[1]).starts_with(&format!("slack.thread.replied C0123:{THREAD} {{"))
             && typed[1].contains(&format!("said {}", ts(person))),
         "{typed:?}"
     );
@@ -176,7 +176,7 @@ fn a_reply_in_the_thread_of_a_slack_tasks_key_wakes_the_task_with_no_wait_on_it(
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     assert!(
-        setup.typed()[1].starts_with(&format!("slack.thread.replied C0123:{THREAD} {{")),
+        unmarked(&setup.typed()[1]).starts_with(&format!("slack.thread.replied C0123:{THREAD} {{")),
         "{:?}",
         setup.typed()
     );
@@ -416,7 +416,9 @@ fn a_failing_slack_channel_still_lets_a_watched_thread_publish_its_reply() {
 
     assert_eq!(output.status.code(), Some(1));
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
-    assert!(setup.typed()[1].starts_with(&format!("slack.thread.replied C0123:{THREAD} {{")));
+    assert!(
+        unmarked(&setup.typed()[1]).starts_with(&format!("slack.thread.replied C0123:{THREAD} {{"))
+    );
 }
 
 #[test]

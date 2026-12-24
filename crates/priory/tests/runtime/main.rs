@@ -102,6 +102,7 @@ mod memory_index;
 mod messages;
 mod news;
 mod outside_asks;
+mod outside_events;
 mod outside_peer;
 mod outside_tools;
 mod overlap;

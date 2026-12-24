@@ -1841,7 +1841,11 @@ fn a_rollback_is_recorded_when_the_new_daemon_left_its_install_unrecorded() {
     assert_eq!(setup.installed(), kept, "{}", setup.logs());
     let record = setup.recorded();
     assert_eq!(record["type"], "factory.upgrade.rolled_back", "{record}");
-    assert!(!setup.path("home/upgrade/outcomes/op.json").exists());
+    // The daemon drops the outcome only after it commits the record.
+    let outcome = setup.path("home/upgrade/outcomes/op.json");
+    setup.wait("the daemon drops the outcome it recorded", || {
+        !outcome.exists()
+    });
 }
 
 #[test]

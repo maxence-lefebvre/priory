@@ -810,7 +810,7 @@ fn an_issue_that_leaves_the_view_wakes_its_asleep_task() {
     assert_eq!(inbox[1][4], "woke");
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     assert!(
-        setup.typed()[1].starts_with("linear.issue.left ENG-7 {"),
+        unmarked(&setup.typed()[1]).starts_with("linear.issue.left ENG-7 {"),
         "{:?}",
         setup.typed()
     );

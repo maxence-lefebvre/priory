@@ -629,7 +629,7 @@ fn the_predecessors_pull_request_merging_wakes_the_waiting_entry_to_rebase_onto_
         .find(|row| row[1] == "3" && row[4].contains("merged; rebase"))
         .unwrap();
     assert!(
-        woke[4].starts_with("#7 merged; rebase #8 onto main"),
+        unmarked(&woke[4]).starts_with("#7 merged; rebase #8 onto main"),
         "{woke:?}"
     );
     assert!(setup.rows("asks").is_empty());
@@ -717,7 +717,7 @@ fn a_waiting_entry_done_at_green_checks_reopens_to_rebase_when_its_predecessor_m
         .find(|row| row[1] == "3" && row[4].contains("merged; rebase"))
         .unwrap();
     assert!(
-        woke[4]
+        unmarked(&woke[4])
             .starts_with("This done task reopened as generation 2: #7 merged; rebase #8 onto main"),
         "{woke:?}"
     );

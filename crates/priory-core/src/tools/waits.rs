@@ -469,6 +469,8 @@ pub(crate) fn event(
         if !kept {
             // Another task kept the event and its prompt: this one gets the line in a prompt of its own.
             mark_fired(tx, wait, Some(seq))?;
+            let from = crate::state::outside(&kind_of_event, &data.to_string());
+            let line = crate::state::marked(&line, from);
             wake_noting(tx, task, &line, None, open_asks(tx, wait)?.as_deref())?;
             return Ok((true, None));
         }

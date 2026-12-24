@@ -6,7 +6,7 @@ lines. This note plans one renderer for all agent text, with GFM and a few named
 charts and coloured `diff` fences as its plugins, and comments that still anchor to plan lines.
 It builds nothing.
 
-Status: partly built. Slices 1 to 5 are built. Slices 6 and 7 are not built.
+Status: partly built. Slices 1 to 6 are built. Slice 7 is not built.
 
 ## What exists
 
@@ -301,8 +301,12 @@ on Node against the committed file.
 - **Reading.** Its `alt` is its `accTitle` when it has one, else its kind
   and its number of lines, and a bar under the chart shows it. "Source" in that bar is a closed
   `details` that holds the fence as code. In strict text the bar also counts its lines and words,
-  as a closed named block does, so a plan hides nothing it does not count. "Open large" opens a
-  modal `dialog` with zoom, scroll to pan, Close and `Esc`.
+  as a closed named block does, so a plan hides nothing it does not count. "Open large" on that
+  bar opens a modal `dialog` with the same image, which mounts only while it is open. It opens at
+  the zoom that fits its box, never over the chart's own size. Zoom runs from 25 to 400 % and keeps
+  the box's centre in place. The box scrolls to pan, by wheel, keys or one finger, and two fingers
+  pinch it, since the box takes only pans from the browser. Close and `Esc` close it and put the
+  focus back on "Open large". The dialog sits under `body`, so no scroll reaches the page behind.
 - **Theme changes.** A chart draws again when the person changes the theme or the mode, or the
   system turns dark, since its colours are fixed in the image.
 - **Offline.** The service worker's fifth shell caches `/chart.js` with the page's other files,
@@ -368,7 +372,8 @@ Each slice ships alone, and each makes something a person sees better.
    `asset!` line, the image under `"stricter"`, the limits, timer, theme and note, the Source
    row, the smallest size, the plan rules, and the fifth service worker shell. `app.js` grew by
    3,238 bytes for the loader, the chart and its rules.
-6. **Open large.** Not built. The dialog, zoom, focus and `Esc`. About 200 lines.
+6. **Open large.** Built. The dialog under `body`, its zoom from the fitting size, the pan box
+   with its pinch, Close, `Esc` and the focus back on the button. `app.js` grew by 2,413 bytes.
 7. **What agents are told.** Not built. The prompt lines in the starters' plan steps, the line in
    the writing guide, and an eval case in `examples/writing.eval.toml`. About 80 lines.
 

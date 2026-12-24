@@ -107,7 +107,7 @@ fn a_wait_that_holds_at_once_keeps_the_ask_its_run_took_over() {
         setup
             .typed()
             .last()
-            .is_some_and(|typed| typed.starts_with("wait 1 fired")
+            .is_some_and(|typed| unmarked(typed).starts_with("wait 1 fired")
                 && typed.contains("\nask 1 is still open: ")),
         "{:?}",
         setup.typed()
@@ -226,7 +226,10 @@ fn a_woken_run_that_waits_on_another_condition_is_caught_up_on_the_events_of_its
     setup.until("runs", |_| setup.replies().len() == 2);
     let (text, error) = reply(&setup.replies()[1]);
     assert!(!error, "{text}");
-    assert!(text.starts_with("wait 2 already holds"), "{text}");
+    assert!(
+        unmarked(&text).starts_with("wait 2 already holds"),
+        "{text}"
+    );
     assert_eq!(withdrawn_reasons(&setup, "waits")[0], "moved-on");
 }
 
