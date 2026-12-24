@@ -1,5 +1,5 @@
-// Writes the license text of every package that esbuild bundled, from the builds' metafiles, so each
-// committed bundle ships the copyright and license notices its packages ask copies to keep.
+// Writes the license text of every package that esbuild bundled, from the builds' metafiles, and of
+// every font shipped beside the bundles, so each copy keeps the notices its packages and fonts ask for.
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 
@@ -46,5 +46,34 @@ export function licensesOf(metafiles, workingDir) {
   const sections = [...packages.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([, { manifest, texts }]) => [RULE, `${manifest.name} ${manifest.version} (${licenseOf(manifest)})`, RULE, "", texts.join("\n\n"), ""].join("\n"));
-  return ["The packages bundled in this folder, each with its license text. build.mjs writes this file.", "", ...sections].join("\n");
+  return ["The packages bundled in this folder, then the fonts shipped with them, each with its license text. build.mjs writes this file.", "", ...sections].join("\n");
+}
+
+/**
+ * One section per font family in `folder`, sorted, with its woff2 files and its license text. A
+ * family is a file's name without its trailing weights, so `alegreya-sans-700.woff2` is
+ * `alegreya-sans`, and its license is the one `<ID>-alegreyasans.txt` beside it. Throws naming each
+ * woff2 with no license file.
+ */
+export function fontsOf(folder) {
+  const files = readdirSync(folder).sort();
+  const families = new Map();
+  for (const font of files.filter((file) => file.endsWith(".woff2"))) {
+    const family = font.replace(/(-\d+)*\.woff2$/, "");
+    families.set(family, [...(families.get(family) ?? []), font]);
+  }
+  const missing = [];
+  const sections = [];
+  for (const [family, fonts] of [...families.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    const license = files.find((file) => file.endsWith(`-${family.replaceAll("-", "")}.txt`));
+    if (!license) {
+      missing.push(...fonts);
+      continue;
+    }
+    const text = readFileSync(join(folder, license), "utf8").replaceAll("\r\n", "\n").trim();
+    const id = license.slice(0, license.indexOf("-"));
+    sections.push([RULE, `${family} (${id}): ${fonts.join(", ")}`, RULE, "", text, ""].join("\n"));
+  }
+  if (missing.length > 0) throw new Error(`no license file found for ${missing.join(", ")}.`);
+  return sections.join("\n");
 }

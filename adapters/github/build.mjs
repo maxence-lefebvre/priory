@@ -1,11 +1,12 @@
 // Bundles frame.jsx, with React and the web view's components it imports, into dist/frame.js, the
 // file frame.html and command.html load. It is committed, so the folder loads unpacked with no build.
-// It also writes its packages' license texts into dist/LICENSES.txt. With --check, builds into memory
-// and fails when either file differs, the bundle is too big or a package has no license file.
+// It also writes the license texts of its packages and of the fonts in vendor/ into dist/LICENSES.txt.
+// With --check, builds into memory and fails when either file differs, the bundle is too big or a
+// package or a font has no license file.
 import { build } from "esbuild";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { licensesOf } from "../../crates/priory-core/web/licenses.mjs";
+import { fontsOf, licensesOf } from "../../crates/priory-core/web/licenses.mjs";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // The bundle once the port ended, 273,809 bytes, plus 10%.
@@ -34,7 +35,7 @@ if (bundle.length > BUDGET) {
 
 let licenses;
 try {
-  licenses = new TextEncoder().encode(licensesOf([result.metafile], process.cwd()));
+  licenses = new TextEncoder().encode([licensesOf([result.metafile], process.cwd()), fontsOf(here("./vendor"))].join("\n"));
 } catch (error) {
   console.error(`adapters/github/dist/LICENSES.txt: ${error.message}`);
   process.exit(1);
