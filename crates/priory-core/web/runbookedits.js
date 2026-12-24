@@ -247,18 +247,15 @@ export async function moveStep(runbook, steps, id, where) {
   await write(runbook, { kind: "move", step: id, body }, `/api/runbooks/${encodeURIComponent(runbook)}/steps/${encodeURIComponent(id)}/move`);
 }
 
-// A second press this soon after the arming one is the end of a double click, not a choice.
-const DOUBLE_MS = 500;
-
-/** Remove arms on its first press and sends on a second within ARM_MS. */
-export async function removeStep(runbook, id) {
+/** Remove arms on its first press and sends on a second within ARM_MS. The second click of a double click, `click` 2, is part of the first press. */
+export async function removeStep(runbook, id, click = 1) {
   const { armed, busy } = edits.get();
   if (busy) return;
   if (!(armed?.runbook === runbook && armed.step === id)) {
     disarm();
     return change({ armed: { runbook, step: id, at: Date.now(), timer: setTimeout(() => change({ armed: null }), ARM_MS) } });
   }
-  if (Date.now() - armed.at < DOUBLE_MS) return;
+  if (click > 1) return;
   disarm();
   change({ open: null });
   await write(runbook, { kind: "remove", step: id }, `/api/runbooks/${encodeURIComponent(runbook)}/steps/${encodeURIComponent(id)}/remove`);

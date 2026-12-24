@@ -77,7 +77,6 @@ test("Move up posts the one move to the step's endpoint", async () => {
 
 test("Remove arms on its first press and sends on the second", async () => {
   await removeStep("4", "b");
-  edits.set({ ...edits.get(), armed: { ...edits.get().armed, at: Date.now() - 600 } });
   assert.deepEqual(sent, []);
   assert.equal(edits.get().armed.step, "b");
   await removeStep("4", "b");
@@ -152,23 +151,30 @@ test("a write the list never shows says after 10 s that the list has not caught 
 
 test("Remove draws its row gone as soon as it is sent, and a failed one brings it back with why", async () => {
   await removeStep("five", "b");
-  edits.set({ ...edits.get(), armed: { ...edits.get().armed, at: Date.now() - 600 } });
   const removing = removeStep("five", "b");
   assert.equal(ids(drawnSteps("five", FIVE)), "acde");
   await removing;
   assert.equal(ids(drawnSteps("five", FIVE)), "acde");
   answers.push({ status: 422, body: { error: "step c is a stack step" } });
   await removeStep("five", "c");
-  edits.set({ ...edits.get(), armed: { ...edits.get().armed, at: Date.now() - 600 } });
   await removeStep("five", "c");
   assert.equal(ids(drawnSteps("five", FIVE)), "acde");
   assert.equal(noteOf("five"), "Not sent: step c is a stack step.");
   assert.equal(noteOf("other"), null, "a note belongs to its runbook");
 });
 
-test("an armed Remove ignores a second press that comes as part of a double click", async () => {
+test("an armed Remove ignores the second click of a double click, and takes a key press at once", async () => {
   await removeStep("five", "b");
-  await removeStep("five", "b");
+  await removeStep("five", "b", 2);
+  assert.deepEqual(sent, []);
+  assert.equal(edits.get().armed.step, "b");
+  await removeStep("five", "b", 0);
+  assert.equal(sent.length, 1);
+});
+
+test("a double click on Remove only arms it", async () => {
+  await removeStep("five", "b", 1);
+  await removeStep("five", "b", 2);
   assert.deepEqual(sent, []);
   assert.equal(edits.get().armed.step, "b");
 });

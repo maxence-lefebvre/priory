@@ -1805,7 +1805,13 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
   list reads at least one step and refuses none. The form ends with the CLI line.
 - **Row menu**: the `more` button at the end of each row opens Move up, Move down, Move to… (a
   list of places) and Remove inline under the row. Remove arms first, as Cancel task does, and a
-  stack step has none. A write's refusal shows under the header.
+  stack step has none. From the keyboard, an arrow or a letter on the closed list only picks a
+  place, "Enter moves it there" shows, and Enter sends it. A write's refusal shows under the
+  header of its runbook.
+- **Pending writes**: a move or a removal draws at once, and the next press works from that
+  order. It stays drawn until a read shows it. A removal moves the focus to the next row's menu
+  button. A runbook just started shows "Opening Invoice API review…" at its address until a read
+  holds it.
 - **Agent text**: titles come from issues and pull requests, so each is a text child, never HTML.
 
 | State | What it shows |
@@ -1813,6 +1819,7 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
 | Empty | The New runbook form. It ends "Or from a terminal: `priory runbook new --title "TITLE" < list.txt`. A batch gets its own runbook once it goes." |
 | A list that reads nothing | "No step in this list. Paste a pull request link, owner/name#12 or #12, one per line." Start runbook stays off. |
 | Unconfirmed write | "Priory may have saved this but did not confirm it. The page read the runbooks again: check them before you send it again." |
+| List behind a write | After 10 s: "The list has not caught up with this move after 10 s. Priory took it: check the order before you move a step again." The page never sends it again. |
 | No step | "No steps yet." on a runbook that has none |
 | No match | "No step of Daily quotas holds “quota”." |
 | Loading | "Loading the runbooks…". A page that has runbooks keeps them while it reads again. |

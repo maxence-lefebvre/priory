@@ -209,8 +209,8 @@ const StepMenu = memo(function StepMenu({ at, step, order, armed, busy }) {
   };
   const index = order.findIndex((other) => other.id === step.id);
   const next = order[index + 1] ?? order[index - 1];
-  const remove = () => {
-    removeStep(at, step.id);
+  const remove = (event) => {
+    removeStep(at, step.id, event.detail);
     refocus(rowId(at, step.id, "remove"), next && rowId(at, next.id, "menu"));
   };
   return (
@@ -227,7 +227,7 @@ const StepMenu = memo(function StepMenu({ at, step, order, armed, busy }) {
       </label>
       {step.kind === "stack" ? null : armed
         ? <button type="button" className="btn secondary act armed" id={rowId(at, step.id, "remove")} onKeyDown={once} onClick={remove}><span><small>Tap again to remove</small>Remove</span><Drain at={armed.at} /></button>
-        : <button type="button" className="btn secondary" id={rowId(at, step.id, "remove")} aria-disabled={busy ? "true" : "false"} onKeyDown={once} onClick={() => { if (!busy) removeStep(at, step.id); }}><Icon name="minus" size="s15" />Remove</button>}
+        : <button type="button" className="btn secondary" id={rowId(at, step.id, "remove")} aria-disabled={busy ? "true" : "false"} onKeyDown={once} onClick={(event) => { if (!busy) removeStep(at, step.id, event.detail); }}><Icon name="minus" size="s15" />Remove</button>}
     </span>
   );
 });
