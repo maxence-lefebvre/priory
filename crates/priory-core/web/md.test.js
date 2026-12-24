@@ -61,9 +61,7 @@ const SHAPES = {
   "nested quotes": (size) => ">".repeat(size - 2) + " x",
 };
 
-// Plain prose of the same size, whose parse load slows as it slows the shapes'. Each parse is the
-// page thread's CPU time, which load stretches far less than wall time.
-const PROSE = to(LIMITS.now, "", "A paragraph with `code`, **bold** and [a link](https://e.f).\n\n- item\n").slice(0, LIMITS.now);
+// The page thread's CPU time for one parse of `text`, which load stretches far less than wall time.
 const spent = (text) => {
   const start = process.threadCpuUsage();
   treeOf(text);
@@ -71,17 +69,15 @@ const spent = (text) => {
   return (user + system) / 1000;
 };
 
-// The shapes take 4 to 9 times plain prose, idle or beside a busy build; one that went quadratic again takes many more.
-test("a text of up to 1 KiB parses on the page's thread within 12 times plain prose, whatever its shape", () => {
-  for (let round = 0; round < 10; round += 1) spent(PROSE);
+// The worst shape takes 57 ms beside 16 busy processes, and each takes 250 ms or more at 4 KiB.
+const PARSE_MS = 150;
+
+test("a text of up to 1 KiB parses on the page's thread in under 150 ms of CPU, whatever its shape", () => {
   for (const [name, make] of Object.entries(SHAPES)) {
     const text = make(LIMITS.now).slice(0, LIMITS.now);
-    let [best, plain] = [Infinity, Infinity];
-    for (let round = 0; round < 5; round += 1) {
-      best = Math.min(best, spent(text));
-      plain = Math.min(plain, spent(PROSE));
-    }
-    assert.ok(best < 12 * plain, `${name}: ${best.toFixed(1)} ms, ${(best / plain).toFixed(1)} times plain prose`);
+    let best = Infinity;
+    for (let round = 0; round < 5; round += 1) best = Math.min(best, spent(text));
+    assert.ok(best < PARSE_MS, `${name}: ${best.toFixed(1)} ms`);
   }
 });
 
