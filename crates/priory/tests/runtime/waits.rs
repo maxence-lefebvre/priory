@@ -823,3 +823,19 @@ fn a_pull_request_wait_whose_read_fails_then_hangs_starts_no_third_read() {
     std::thread::sleep(Duration::from_secs(40));
     assert_eq!(views(), 2);
 }
+
+#[test]
+fn a_say_wakes_a_task_asleep_on_a_time_wait_an_hour_away() {
+    let setup = asleep_on("say-time", json!({ "type": "time", "until": "1 hour" }));
+
+    let said = setup.priory(&["say", "1", "Look at the README first."]);
+    assert!(said.status.success(), "{said:?}");
+
+    setup.until("runs", |rows| rows.len() == 2);
+    setup.until("outbox", |_| {
+        setup
+            .typed()
+            .iter()
+            .any(|typed| typed.contains("A person says: Look at the README first."))
+    });
+}
