@@ -92,7 +92,7 @@ The Warp column comes from Warp's public page and is blank where that page says 
 | Queue      | The tasks waiting for a run, in band order, then a person's order, then age |              | queue            |
 | Lane       | A `<team>/<theme>` label that groups tasks in views and reports           |              | lane             |
 | Relation   | How one task relates to another: builds on, fixes, takes up or relates to |              |                  |
-| Later check | A held task an agent leaves to check its task's work at a date            |              |                  |
+| Later check | A held task an agent leaves to check its task's work at a date or a deploy |              |                  |
 | Batch      | A set of issues one planning task orders into tasks under one ask         |              |                  |
 | Pattern    | Tasks that stopped at one step for the same reason, kept as one desk item |              |                  |
 | Label      | A `key=value` pair a trigger or a request sets on a task                  |              |                  |
