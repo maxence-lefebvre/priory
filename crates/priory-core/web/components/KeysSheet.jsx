@@ -35,6 +35,7 @@ export const KeysMap = () => <>
   <div className="keymap">
     <section><h3>Go to</h3><dl>{Object.entries(GO).map(([letter, [, name]]) => <Row key={letter} name={name} keys={["g", letter]} />)}<Row name="Next ask" keys={["g", "n"]} /></dl></section>
     <section><h3>This list</h3><dl><Row name="Next, previous" keys={["j", "k"]} /><Row name="Open" keys={["Enter"]} /><Row name="Close" keys={["Esc"]} /><Row name="Search" keys={["/"]} /><Row name="Add a task" keys={["n"]} /><Row name="This sheet" keys={["?"]} /></dl></section>
+    <section className="span"><h3>A runbook</h3><dl><Row name="Next, previous step" keys={["j", "k"]} /><Row name="Next, previous runbook" keys={["]", "["]} /><Row name="Open the step" keys={["Enter"]} /><Row name="Add a step after it" keys={["a"]} /><Row name="Edit it" keys={["e"]} /><Row name="Move it down, up" keys={["Shift", "J", "K"]} /><Row name="Its menu" keys={["m"]} /><Row name="Done, then again to send" keys={["x"]} /><Row name="Close, then again to send" keys={["Shift", "D"]} /><Row name="Filter the steps" keys={["/"]} /></dl></section>
     <section className="span"><h3>An open ask</h3><dl><dt>Arm an option, then press it again to send</dt><dd><span><kbd>1</kbd>to<kbd>9</kbd></span></dd><Row name="Snooze 1 h" keys={["s"]} /><Row name="Open its task" keys={["t"]} /></dl></section>
   </div>
   <KeysBox className="keyset" />

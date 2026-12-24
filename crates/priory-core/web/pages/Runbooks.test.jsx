@@ -386,3 +386,64 @@ test("the notes list each note with who wrote it and a Remove, and the note fiel
   assert.match(html, /<div class="rbnotes"><h3>Notes<\/h3><ul><li><p>Run the backfill after 11:00<small>ana<\/small><\/p><button type="button" class="ghost" id="[^"]+" aria-disabled="false">Remove<\/button><\/li><\/ul>/);
   assert.match(html, /<textarea id="rbnote-invoice" rows="2" placeholder="Add a note" autoComplete="off">Half a note<\/textarea><button type="submit" class="btn secondary" aria-disabled="false">Add note<\/button>/);
 });
+
+test("no runbook key acts in a field or under an open sheet, and the device setting turns each off but Enter", async (t) => {
+  const { pressed } = await import("../hooks/useShortcuts.js");
+  const { entries, register } = await import("../registry.js");
+  const { runbooks: entry } = await import("../entries/runbooks.js");
+  const { cursor, showRunbook } = await import("../runbookkeys.js");
+  const { setKeys } = await import("../components/KeysSheet.jsx");
+  const op = (position, title) => ({ position, id: `s1-${position}`, kind: "operational", operation: "command", title, status: "to do", gates: [], entries: [], pull_requests: [] });
+  const steps = [op(1, "Turn the flag on"), op(2, "Check the totals")];
+  const was = [...entries];
+  const { querySelector } = document;
+  globalThis.requestAnimationFrame = () => {};
+  register([entry]);
+  showRunbook({ tabs: ["flags"], at: "flags", title: "Flags", batch: false, order: steps, steps, compact: false });
+  t.after(() => {
+    register(was);
+    setKeys(true);
+    showRunbook(null);
+    cursor.set({});
+    edits.set({ ...edits.get(), side: null, armed: null });
+    document.querySelector = querySelector;
+  });
+  const body = { closest: () => null };
+  const press = (key, target = body) => pressed(null, "/", null)({ key, target, preventDefault() {} });
+  const nothing = () => assert.deepEqual([cursor.get(), edits.get().armed, edits.get().open, forms.get().drafts.flags], [{}, null, null, undefined]);
+
+  for (const key of ["j", "a", "x", "D", "J", "m", "e", "]"]) press(key, { closest: (selector) => (selector.includes("input") ? {} : null) });
+  nothing();
+  document.querySelector = (selector) => (selector === "dialog[open]" ? {} : null);
+  for (const key of ["j", "a", "x", "D", "m"]) press(key);
+  nothing();
+  document.querySelector = querySelector;
+  for (const held of ["ctrlKey", "altKey", "metaKey"]) for (const key of ["j", "a", "x", "D", "J", "m", "Enter"]) pressed(null, "/", null)({ key, target: body, [held]: true, preventDefault() {} });
+  nothing();
+  setKeys(false);
+  for (const key of ["j", "a", "x", "D", "J", "m", "e", "["]) press(key);
+  nothing();
+
+  cursor.set({ flags: "s1-1" });
+  press("Enter");
+  assert.deepEqual(edits.get().side, { runbook: "flags", step: "s1-1" }, "Enter is no character key, so the setting leaves it on");
+  setKeys(true);
+  press("j");
+  assert.deepEqual(cursor.get(), { flags: "s1-2" });
+});
+
+test("the step under the cursor has a ring, and a wide screen ends with the runbook's key hint bar", async (t) => {
+  const { cursor } = await import("../runbookkeys.js");
+  const op = (position, title) => ({ position, id: `s1-${position}`, kind: "operational", operation: "command", title, status: "to do", command: null, environment: null, gates: [], entries: [], pull_requests: [] });
+  const opened = { runbook: { key: "runbook:flags", title: "Flags", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 2, updated: null, notes: [], steps: [op(1, "Turn the flag on"), op(2, "Check the totals")] };
+  cursor.set({ flags: "s1-2" });
+  t.after(() => cursor.set({}));
+  const html = draw(t, [opened], "/runbooks/flags");
+  assert.equal(html.match(/class="rbstep cursor"/g).length, 1);
+  assert.match(html, /<li class="rbstep cursor"><span class="n num">2<\/span>/);
+  assert.match(html, /<input type="search" data-search="true"/);
+  const bar = html.match(/<div class="keys">(.*?)<\/div>/)[1];
+  const hints = [...bar.matchAll(/<(?:span|button[^>]*)>(.*?)<\/(?:span|button)>/g)].map(([, hint]) => hint.replace(/<kbd>([^<]+)<\/kbd>/g, "$1 "));
+  assert.deepEqual(hints, ["J K move", "A add", "E edit", "X done", "Shift J K reorder", "M menu", "/ filter", "? all keys"]);
+  assert.doesNotMatch(draw(t, [opened], "/runbooks/flags", { size: "compact" }), /class="keys"/);
+});

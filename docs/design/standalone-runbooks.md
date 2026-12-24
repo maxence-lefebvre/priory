@@ -7,9 +7,9 @@ ties every runbook to a batch, so that list has no home. This note designs a sta
 request steps that no task owns, and editing in the web view. It reuses the `priory.runbook.*`
 messages, the Runbooks page and the cockpit note's slices wherever they fit.
 
-Status: partly built. Slices 1 to 5 and 7 are built: the `runbook:` key, the `opened` and `closed`
+Status: built. Slices 1 to 7 are built: the `runbook:` key, the `opened` and `closed`
 messages, `priory runbook new` with a pasted list, `close`, `pull_request` steps, the holder's
-watch list, the write endpoints, the page's editor, and the agents' `runbook` tool with Talk ([tools.md](../reference/tools.md#runbooktitle-key-issue-repo-lines-close-reason),
+watch list, the write endpoints, the page's editor, its keys, and the agents' `runbook` tool with Talk ([tools.md](../reference/tools.md#runbooktitle-key-issue-repo-lines-close-reason),[tools.md](../reference/tools.md#runbooktitle-key-issue-repo-lines-close-reason),
 [watches.md](../intake/watches.md#what-it-watches), [events.md](../reference/events.md#runbooks),
 [serve.md](../reference/serve.md#runbooks), [cli.md](../reference/cli.md#asking-for-work)). The
 mockups are on the author's machine: the page empty, with one runbook of 19 pull requests, with a
@@ -225,7 +225,7 @@ would fight the page's scroll. A wide screen may add a drag handle in a later sl
 | Remove | Remove in the menu, which arms first | the same | in `m`, the menu |
 | Done | Done in the step page's sticky bar, which arms first | Done at the step panel's foot | `x` arms, a second `x` sends |
 | Note | Add a note under the steps | the same | none: Tab reaches it |
-| Close | Close runbook in the header, which arms first | the same | `D` arms, as Delete does in the cockpit note |
+| Close | Close runbook in the header, which arms first | the same | `Shift+D` arms, as Delete does in the cockpit note |
 
 `Enter` opens the picked step's page on a phone and focuses its main action on a wide screen. `/`
 focuses the filter, and `j`, `k`, `[` and `]` move as the cockpit note says. The key hint bar reads
@@ -387,7 +387,11 @@ standalone runbook comes first, then editing.
    are kept as long and as many as the writes the page waits for. A step shows when it was written, and an edit that sends `environment` or `command`
    empty clears it. The panel has no Run… and no "why it is ready" line: Run… is cockpit slice 6,
    and an operational step's status is only "to do" or "done" until cockpit slice 4.
-6. Not built. The keys and the key hint bar, as cockpit slice 8 says, with `Shift+J` and `Shift+K`.
+6. Built. The keys and the key hint bar, as cockpit slice 8 says, with `Shift+J` and `Shift+K`
+   ([DESIGN.md](../../DESIGN.md#runbooks-page)). `x` opens the step's panel on a wide screen as it
+   arms Done, since Done and its armed state are drawn there. Close takes `Shift+D`, the `D` of
+   the table above. `r`, `t`, `R`, `v` and `Ctrl+P` wait on Run…, Talk's key, Refresh, a picked
+   step apart from the cursor, and the palette.
 7. Built. The agent's `runbook` tool, with the body and limits of `POST /api/runbooks` through
    one `New` type, or `key` and `close`. It is offered where `notify` is: a task run and a jam
    agent's run. A run closes, retitles or reopens only a runbook whose `task` is its own. Talk sits

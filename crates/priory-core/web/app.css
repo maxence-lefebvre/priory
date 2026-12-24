@@ -1296,6 +1296,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 }
 .rbhead .rbacts { flex-wrap: wrap; }
 .rbstep.picked { background: var(--action-soft); }
+.rbstep.cursor { outline: 2px solid var(--action-text); outline-offset: -2px; }
 .rbtitle button.tt { align-self: start; padding: 0; font: inherit; color: var(--text); text-align: left; }
 .rbtitle button.tt:hover { text-decoration: underline; text-decoration-color: var(--text-3); }
 @media (pointer: coarse) { .rbtitle button.tt { min-height: 24px; } }
@@ -1311,7 +1312,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .rbnotes form { display: flex; gap: 8px; align-items: flex-start; }
 .rbnotes textarea { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--control-line); border-radius: var(--radius-md); background: var(--surface); color: var(--text); font: 400 16px/22px var(--font-ui); resize: vertical; }
 /* The wide layout: the list, then the 340 px step panel from the title down. */
-.wide .rbopen { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto minmax(0, 1fr); }
+.wide .rbopen { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto minmax(0, 1fr) auto; }
 .wide .rbopen > :not(.rbside) { grid-column: 1; }
 .rbside { grid-column: 2; grid-row: 1 / -1; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--surface); }
 .rbside > form { display: flex; flex-direction: column; flex: 1; min-height: 0; }

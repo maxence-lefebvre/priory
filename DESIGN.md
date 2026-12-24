@@ -284,8 +284,9 @@ and the rubric red `--count`.
 - **Key hint bar** at the bottom of the Desk, Asks and Unrouted events lists, 40 px: `J` `K` move, `Enter`
   open, `Esc` close, `N` add, `?` all keys. It sits at `--gutter`, as the list's rows do. "? all
   keys" is a button that opens the shortcuts sheet, so the sheet's setting stays reachable while
-  single-key shortcuts are off. The Appearance screen holds the same setting for every other
-  page.
+  single-key shortcuts are off. The Runbooks page has its own bar under a runbook: `J` `K` move,
+  `A` add, `E` edit, `X` done, `Shift` `J` `K` reorder, `M` menu, `/` filter, `?` all keys. The
+  Appearance screen holds the same setting for every other page.
 
 ## Iconography
 
@@ -1847,8 +1848,7 @@ builds it on each read from the batches' entries and their pull requests and the
 and stores nothing. It lives under More on a phone and above Journals on the rail, with the
 `book-open` icon. Its pages are at most 960 px wide, like the task page. The
 [cockpit patterns note](docs/design/cockpit-patterns.md#the-runbooks-page) holds the later
-slices: operational steps, gates, notes, the step detail, Run and Done, the ready step on the
-Desk, and the keys.
+slices: Run, the ready step on the Desk, and Every runbook.
 
 - **Title line**: "Runbooks", then "2 runbooks, 7 steps left, 2 ready" in `--text-3`. A step left is neither done, merged, dropped nor closed.
 - **Tabs** (`/runbooks/ID`): one per going batch and per open standalone runbook, in the order they
@@ -1957,6 +1957,14 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
   keeps its form and says why. An added
   step stays on the device until its gate is sent, and one dropped after an hour says its gate
   was not sent. Each runbook's open form and unsent note stay on the device.
+- **Keys**: `j` and `k` move a cursor over the steps the filter keeps, drawn as a 2 px
+  `--action-text` ring inside the row. The cursor starts at the step open in the panel, or the
+  first. `[` and `]` open the runbook before or after. `Enter` opens the step, and on a wide screen
+  focuses its Done. `a` adds a step after it, or at the end with no cursor, `e` edits it and `m`
+  opens its menu with the focus on Edit. `Shift+J` and `Shift+K` move it one place. `x` opens its
+  panel and arms Done, and a second `x` sends it. `Shift+D` arms Close runbook, and a second sends
+  it. `/` focuses the filter. No key acts in a field or an open sheet, and the setting "Single-key
+  shortcuts on this device" turns every one off but `Enter`.
 - **Agent text**: titles come from issues and pull requests, so each is a text child, never HTML.
 
 | State | What it shows |
@@ -1975,6 +1983,10 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
 | Error | "Could not load the runbooks: WHY. Check that the daemon runs on its runner, then retry." with a Retry button. |
 
 ![Runbooks on a phone in light mode.](docs/images/web-view-runbooks-390-light.png)
+
+![A runbook at 1280 px in light mode, with the cursor on step 2 and the key hint bar at the foot.](docs/images/web-view-runbook-keys-1280-light.png)
+
+![The same runbook in dark mode, after x opened step 2's panel and armed its Done.](docs/images/web-view-runbook-keys-1280-dark.png)
 
 ### Buttons and inputs
 
@@ -2066,12 +2078,12 @@ every duration is zero, so each change below happens in place.
   `9` pick an option of the open ask (twice for a command), `n` adds a task, `Esc` closes. `s`
   snoozes the open ask for 1 h when it is open, not snoozed, belongs to a task on this runner, and
   the page is online with no answer sending. `t` opens the open ask's task. `/` searches the list. `g` then a letter opens a
-  panel: `d` Desk, `a` Asks, `t` Tasks, `q` Queue. `g` then `n` opens the
+  panel: `d` Desk, `a` Asks, `t` Tasks, `q` Queue, `b` Runbooks. `g` then `n` opens the
   next ask: the open ask that ranks first, the one the Answer capsule opens. With no open ask it
   opens Asks, which says so. The chord waits 1.5 s for its letter. Any other key ends the chord and acts as itself, so `g` then `Esc` still closes. Single-key shortcuts never fire inside an input or an open sheet.
 - **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:
-  the title "Keyboard shortcuts", a Close button, then three groups of name and `kbd` rows: Go to,
-  This list, An open ask. Go to ends with Next ask, `g n`. The groups sit in two columns at 600 px and wider, one below. Its last
+  the title "Keyboard shortcuts", a Close button, then four groups of name and `kbd` rows: Go to,
+  This list, A runbook, An open ask. Go to ends with Next ask, `g n`. The groups sit in two columns at 600 px and wider, one below. Its last
   row is the checkbox "Single-key shortcuts on this device", on by default and kept in this
   browser. Off, no letter, digit or symbol key acts (WCAG 2.2, 2.1.4); `Enter` and `Esc` still
   do.

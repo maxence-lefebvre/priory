@@ -9,11 +9,8 @@ import { Time } from "../components/Text.jsx";
 import { useStore } from "../hooks/useData.js";
 import { armedFor, doneFolding, doneStep, edits, pickStep } from "../runbookedits.js";
 import { boxOf, closeForm, formError, forms, openForm, OTHER, saveForm, touched, typeForm } from "../runbookform.js";
-import { prName, prWords, shownStatus, statusLook } from "../runbooks.js";
+import { prName, prWords, rowId, shownStatus, statusLook } from "../runbooks.js";
 import { clock, date, today } from "../times.js";
-
-// An id no other control's parts can spell, so the focus finds the same button after a redraw.
-export const rowId = (...parts) => encodeURIComponent(JSON.stringify(["runbook", ...parts]));
 
 // Once a write redraws the rows, the focus goes back to `id`, or to `then` when `id` left with its row.
 export function refocus(id, then) {

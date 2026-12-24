@@ -2,6 +2,9 @@
 import { plural } from "./desk.js";
 import { stateWords } from "./stack.js";
 
+// An id no other control's parts can spell, so the focus finds the same button after a redraw.
+export const rowId = (...parts) => encodeURIComponent(JSON.stringify(["runbook", ...parts]));
+
 /** The statuses that wait on the person: the stack's pull requests wait on a review or a merge. */
 const READY = ["ready to review", "ready to merge"];
 export const isReady = (status) => READY.includes(status);
