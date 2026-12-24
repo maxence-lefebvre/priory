@@ -330,12 +330,15 @@ fn a_task_opens_one_runbook_per_key_and_at_most_five() {
 
     let said: Vec<(String, bool)> = replies.iter().map(reply).collect();
     assert!(!said[0].1, "{said:?}");
-    assert_eq!(
-        said[1],
-        (
-            "runbook:dup is being opened by a message on the log that is not read yet: pick another key, or retitle it once it shows".to_owned(),
-            true
-        )
+    // The first opening may be read already, and then the second is a reopen with lines.
+    assert!(
+        [
+            "runbook:dup is being opened by a message on the log that is not read yet: pick another key, or retitle it once it shows",
+            "runbook:dup exists, and a reopen keeps its steps: `priory runbook add` adds one",
+        ]
+        .contains(&said[1].0.as_str())
+            && said[1].1,
+        "{said:?}"
     );
     assert!(said[2..6].iter().all(|(_, error)| !error), "{said:?}");
     assert_eq!(
