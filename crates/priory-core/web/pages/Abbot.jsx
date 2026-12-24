@@ -7,7 +7,8 @@ import { Face } from "../components/Face.jsx";
 import { Icon, Tile } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { Segmented } from "../components/Segmented.jsx";
-import { Time } from "../components/Text.jsx";
+import { Markdown } from "../components/Md.jsx";
+import { Linked, Time } from "../components/Text.jsx";
 import { useAsks, useDesk, useKeptTasks, usePageReads, useStore } from "../hooks/useData.js";
 import { useJournalEntries } from "../hooks/useJournals.js";
 import { useMinute } from "../hooks/useScreen.js";
@@ -232,7 +233,7 @@ const Said = memo(function Said({ panel, message, ask }) {
       <Face name={panel.name} path={panel.avatar} />
       <div className="bubble">
         <span className="t-dim">{panel.name} · <Time iso={message.at} /><TaskLink task={message.task} /></span>
-        <p>{text}</p>
+        {ask ? <p>{text}</p> : <Markdown text={text} />}
         {ask && cardOptions(ask) ? <CardOptions ask={ask} label={`Options for ${text}`} />
           : message.open ? <a className="btn secondary" href={ask ? `/asks/${encodeURIComponent(ask.id)}` : `/tasks/${message.task}`}>Answer…</a> : null}
       </div>
@@ -243,6 +244,7 @@ const Said = memo(function Said({ panel, message, ask }) {
 const MARKS = { sending: "Sending", sent: "Sent, waiting for the factory to read it" };
 
 // The person's own message: confirmed once its journal holds it, else marked, with a retry on a failure.
+// It shows as typed, since GFM would read `__init__.py` or `a *b* c` as emphasis.
 const Mine = memo(function Mine({ abbot, message }) {
   const failed = message.state === "failed";
   return (
@@ -251,7 +253,7 @@ const Mine = memo(function Mine({ abbot, message }) {
         {failed ? <span className="t-danger" role="alert">{`Not sent: ${message.error}. Your text is kept.`}</span>
           : message.state ? <span className="t-dim pending"><Icon name="clock" size="s15" />{MARKS[message.state]}</span>
             : <span className="t-dim">You · <Time iso={message.at} /><TaskLink task={message.task} /></span>}
-        <p>{message.text}</p>
+        <p><Linked text={message.text} /></p>
         {failed ? <button type="button" className="btn secondary" onClick={() => retry(abbot, message.key)}>Retry</button> : null}
       </div>
     </li>

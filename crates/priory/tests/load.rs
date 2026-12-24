@@ -87,7 +87,7 @@ const TOKEN: &str = "s3cret-token";
 const NOW: &str = "2026-11-17T11:00:00Z";
 
 /// The longest each measurement may take, in milliseconds, on a release build.
-const BUDGETS: [(&str, u128); 9] = [
+const BUDGETS: [(&str, u128); 11] = [
     ("daemon tick", 1_000),
     ("route 100 issues", 3_000),
     ("desk --json", 500),
@@ -95,6 +95,8 @@ const BUDGETS: [(&str, u128); 9] = [
     ("report costs", 500),
     ("GET /api/asks", 500),
     ("GET /api/tasks", 500),
+    ("GET /api/runbooks, 19 PRs", 500),
+    ("GET /api/runbooks, 500 steps", 500),
     ("GET /api/events wake", 250),
     ("revision bump, one write", 50),
 ];
@@ -257,6 +259,68 @@ impl Load {
         tx.commit().unwrap();
     }
 
+    /// A standalone runbook `key` of `steps` pull request steps, on pull requests from `first` on,
+    /// each with the intake's events: opened, 4 check runs and a review.
+    fn seed_runbook(&self, key: &str, first: i64, steps: i64) {
+        let mut db = self.db();
+        let tx = db.transaction().unwrap();
+        tx.execute(
+            "INSERT INTO runbooks (key, title, by, opened) VALUES (?1, ?1, 'ana', ?2)",
+            [key, NOW],
+        )
+        .unwrap();
+        let mut ids = Vec::new();
+        for number in first..first + steps {
+            let id = format!("s{number:06x}-1");
+            let subject = format!("owner/repo#{number}");
+            tx.execute(
+                "INSERT INTO runbook_steps (batch, id, kind, title, by, written)
+                 VALUES (?1, ?2, 'pull_request', '', 'ana', ?3)",
+                [key, &id, NOW],
+            )
+            .unwrap();
+            tx.execute(
+                "INSERT INTO runbook_pull_requests (batch, id, pull_request) VALUES (?1, ?2, ?3)",
+                [key, &id, &format!("github:{subject}")],
+            )
+            .unwrap();
+            let pull = json!({ "repo": "owner/repo", "pull_request": number, "head_sha": format!("h{number}") });
+            let mut events = vec![(
+                "github.pull_request.opened",
+                json!({ "title": format!("Pull request {number}"), "head_branch": "b", "base_branch": "main" }),
+            )];
+            for check in ["test", "lint", "build", "docs"] {
+                events.push((
+                    "github.check_run.completed",
+                    json!({ "name": check, "conclusion": "success" }),
+                ));
+            }
+            events.push((
+                "github.pull_request_review.submitted",
+                json!({ "state": "approved" }),
+            ));
+            for (kind, extra) in events {
+                let mut data = pull.clone();
+                data.as_object_mut()
+                    .unwrap()
+                    .extend(extra.as_object().unwrap().clone());
+                tx.execute(
+                    "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+                     VALUES (lower(hex(randomblob(16))), ?1, ?2, ?3, ?4, '[]', 'ignored')",
+                    [kind, &subject, NOW, &data.to_string()],
+                )
+                .unwrap();
+            }
+            ids.push(id);
+        }
+        tx.execute(
+            "INSERT INTO runbook_orders (batch, steps) VALUES (?1, ?2)",
+            [key, &json!(ids).to_string()],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+    }
+
     fn publish_new_issues(&self) {
         let bus = self.bus();
         for issue in 10_000..10_000 + NEW_ISSUES {
@@ -383,6 +447,30 @@ fn the_daemon_reads_and_routes_within_budget_on_a_loaded_state() {
         "GET /api/tasks",
         slowest(5, || timed_get(&address, "/api/tasks")),
     ));
+    load.seed_runbook("runbook:nineteen", 100_000, 19);
+    measured.push((
+        "GET /api/runbooks, 19 PRs",
+        slowest(5, || timed_get(&address, "/api/runbooks")),
+    ));
+    load.seed_runbook("runbook:five-hundred", 200_000, 500);
+    measured.push((
+        "GET /api/runbooks, 500 steps",
+        slowest(5, || timed_get(&address, "/api/runbooks")),
+    ));
+    let runbooks: serde_json::Value =
+        serde_json::from_str(&get(&address, "/api/runbooks")).unwrap();
+    let statuses: Vec<&str> = runbooks["runbooks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|runbook| runbook["steps"].as_array().unwrap())
+        .map(|step| step["status"].as_str().unwrap())
+        .collect();
+    assert_eq!(statuses.len(), 519);
+    assert!(
+        statuses.iter().all(|status| *status == "ready to merge"),
+        "{statuses:?}"
+    );
 
     let seeded: serde_json::Value = serde_json::from_str(&get(&address, "/api/tasks")).unwrap();
     assert_eq!(

@@ -3,6 +3,8 @@ import { memo, useEffect, useState } from "react";
 import { ARM_MS } from "../asks.js";
 import { Icon, Tile } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
+import { Markdown } from "../components/Md.jsx";
+import { visible } from "../md.js";
 import { Time } from "../components/Text.jsx";
 import { refresh } from "../data.js";
 import { memoryNote, memoryTag, plural } from "../desk.js";
@@ -78,13 +80,14 @@ const Candidate = memo(function Candidate({ candidate }) {
   const { open } = useStore(memoryActs);
   const tag = memoryTag(candidate);
   return (
+    // A person accepts the name and description with the text, so neither hides a character.
     <section className="sect mem" aria-label={candidate.name}>
-      <div className="sh"><Tile state="memories" size="sm" /><span className="mono">{candidate.name}</span><span className={`tag ${tag.warn ? "t-warn" : ""}`}>{tag.label}</span><span className="meta"><Time iso={candidate.written} /></span></div>
+      <div className="sh"><Tile state="memories" size="sm" /><span className="mono">{visible(candidate.name ?? "")}</span><span className={`tag ${tag.warn ? "t-warn" : ""}`}>{tag.label}</span><span className="meta"><Time iso={candidate.written} /></span></div>
       {candidate.forget
-        ? <p className="text">{`Forgets ${candidate.name}: runs stop getting it.`}</p>
-        : <><p className="desc">{candidate.description}</p><p className="text">{candidate.text}</p></>}
+        ? <p className="text">{`Forgets ${visible(candidate.name ?? "")}: runs stop getting it.`}</p>
+        : <><p className="desc">{visible(candidate.description ?? "")}</p><div className="text"><Markdown text={candidate.text} strict /></div></>}
       {candidate.current_text == null ? null
-        : <details className="current" open={open.has(candidate.id)}><summary onClick={(event) => toggleCurrent(event, candidate.id)}>Current text</summary><p className="text">{candidate.current_text}</p></details>}
+        : <details className="current" open={open.has(candidate.id)}><summary onClick={(event) => toggleCurrent(event, candidate.id)}>Current text</summary><div className="text"><Markdown text={candidate.current_text} strict /></div></details>}
       <p className="by">Written by <span className="mono">{candidate.task}</span>{candidate.runner ? ` on ${candidate.runner}` : ""}, candidate <span className="mono">{candidate.id}</span></p>
       <Acts id={candidate.id} />
     </section>

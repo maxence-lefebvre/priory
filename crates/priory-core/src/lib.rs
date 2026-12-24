@@ -81,6 +81,7 @@ mod push;
 pub mod quiet;
 pub mod recap;
 mod recipe;
+mod red;
 mod red_base;
 pub mod relate;
 pub mod reload;

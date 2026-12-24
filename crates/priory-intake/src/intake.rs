@@ -139,6 +139,10 @@ pub const RUNBOOK_DONE: &str = "priory.runbook.done";
 pub const RUNBOOK_NOTE: &str = "priory.runbook.note";
 /// A person reorders the steps of a batch's runbook.
 pub const RUNBOOK_ORDER: &str = "priory.runbook.order";
+/// A person opens a runbook that belongs to no batch, or reopens one.
+pub const RUNBOOK_OPENED: &str = "priory.runbook.opened";
+/// A person closes a runbook that belongs to no batch.
+pub const RUNBOOK_CLOSED: &str = "priory.runbook.closed";
 const LABELED: &str = "github.issues.labeled";
 const OPENED: &str = "github.issues.opened";
 pub const ISSUE_CLOSED: &str = "github.issues.closed";
@@ -396,6 +400,8 @@ pub fn output() -> Output {
             RUNBOOK_DONE,
             RUNBOOK_NOTE,
             RUNBOOK_ORDER,
+            RUNBOOK_OPENED,
+            RUNBOOK_CLOSED,
         ])
 }
 

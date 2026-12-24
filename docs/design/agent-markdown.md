@@ -6,7 +6,7 @@ lines. This note plans one renderer for all agent text, with GFM and a few named
 charts and coloured `diff` fences as its plugins, and comments that still anchor to plan lines.
 It builds nothing.
 
-Status: partly built. Slice 1, one renderer, is built. Slices 2 to 7 are not built.
+Status: partly built. Slices 1 to 3 are built. Slices 4 to 7 are not built.
 
 ## What exists
 
@@ -20,7 +20,7 @@ Status: partly built. Slice 1, one renderer, is built. Slices 2 to 7 are not bui
 - The page's policy, `WEB_HEADERS` in `crates/priory-core/src/serve.rs`, has
   `script-src 'self'; style-src 'self'; img-src 'self' blob:` and no `'unsafe-eval'`.
 - Before slice 1, `dist/app.js` was 808,081 bytes, and `build.mjs` capped it at 790 KiB (808,960
-  bytes), so 879 bytes were left. After slice 1 it is 911,202 bytes, under a cap of 900 KiB.
+  bytes), so 879 bytes were left. After slice 1 it is 911,202 bytes, under a cap of 940 KiB.
 
 ## Where agent text shows
 
@@ -32,13 +32,13 @@ Status: partly built. Slice 1, one renderer, is built. Slices 2 to 7 are not bui
 | An issue's description (`TaskSections.jsx`) | `markdown.js` subset | full renderer; GitHub and Linear write GFM |
 | A note's body, from `notify` (`Desk.jsx`) | paragraphs as plain text | full renderer |
 | An abbot's message (`Abbot.jsx`) | plain text | full renderer |
-| A person's own message to an abbot (`Abbot.jsx`) | plain text | full renderer, so it reads as the abbot will read it |
-| A report thread's comments (`Reports.jsx`) | plain text | full renderer |
-| A plan comment and its reply (`PlanComments.jsx`) | plain text | full renderer |
-| A memory candidate's text (`Memories.jsx`) | plain text | full renderer; a memory file is markdown |
+| A person's own message to an abbot (`Abbot.jsx`) | plain text | stays as typed, with autolinks: GFM reads `__init__.py` and `a *b* c` as emphasis |
+| A report thread's comments (`Reports.jsx`) | plain text | full renderer for an agent's comment; a person's stays as typed |
+| A plan comment (`PlanComments.jsx`) | plain text | stays as typed, with autolinks: a person writes it |
+| A memory candidate's text and current text (`Memories.jsx`) | plain text | full renderer, strict: a person accepts it |
 | A journal entry whose body is a string (`Journals.jsx`) | `pre` | full renderer, with "Source" to see the stored text |
-| A report row (`Reports.jsx`) | `markdown.js` subset | inline marks only: bold, italics, code, links |
-| A pick's note, an acceptance criterion | plain text with autolinks | inline marks only |
+| A report row (`Reports.jsx`) | `markdown.js` subset | inline marks of a text of one paragraph |
+| A pick's note, an acceptance criterion | plain text with autolinks | inline marks of a text of one paragraph |
 
 These stay plain text, with the factory's autolinks where they have them today:
 
@@ -52,6 +52,24 @@ These stay plain text, with the factory's autolinks where they have them today:
 
 `Markdown` in `components/Md.jsx` is the one component that renders agent markdown, with an
 `inline` mode for rows, so every place above changes by swapping a text child for `Markdown`.
+`inline` draws the marks of a text that is one paragraph and nothing else. Any other text shows
+as written, with its line breaks, so "Keep the API." never hides a second paragraph.
+
+Three rules say how a place draws its text:
+
+- **A person approves or accepts it: strict.** Nothing of its source is hidden: a link shows its
+  full address, a link with a title, an empty label and every image show as their source, a
+  fence wraps, and a character that shows nothing shows as its code point. A plan ask's plan is
+  strict, since the person approves it. A memory candidate's text and current text are strict,
+  since the accepted text reaches every later run.
+- **A person picks an option: not strict.** An ask's text, a report row and a pick's note sit
+  beside options. The answer is the option, a label the person reads as plain text, and the agent
+  text around it is not adopted. "Pick all recommended" sends each row's recommended option, which
+  each row shows by name.
+- **A person typed it: as typed.** It shows with autolinks and line breaks, never as markdown, since
+  GFM would change `Fix __init__.py`, `src/**/*.ts` and `C:\_tmp\*.log`. This covers a person's
+  message to an abbot, a person's comment in a report thread, and every plan comment. A report
+  thread's comment is markdown only when its author is `agent`.
 
 ## The parser
 
@@ -143,7 +161,8 @@ gzip. The old `markdown.js` leaves the bundle with it.
 
 - **The parser and `Md.jsx` go in `app.js`.** Agent text is on the first screen of the Desk, an
   ask and a task. Loading it later would draw raw text and then jump. Slice 1 raises `BUDGET`
-  from 790 KiB to 900 KiB, with a comment, as earlier budget raises did.
+  from 790 KiB to 940 KiB, with a comment, as earlier budget raises did: 110 KiB for the parser
+  and 40 KiB for slices 2 to 6.
 - **Mermaid loads only on a page with a chart**, as `dist/chart.js`: 765.6 KiB, 279.2 KiB gzip.
   The page imports it the first time it shows a `mermaid` fence, and shows the fence as code
   until then.
@@ -186,6 +205,20 @@ so the daemon, `lineAnchor` and the quote check stay as they are.
   between blocks, such as a blank one, belongs to the row above it.
 - **Source lines.** A toggle beside the note shows the numbered raw lines, as today, for a comment
   on one line of a long block, such as one node of a chart.
+  A selection made while the plan still parses keeps the source lines, so the comment box stays.
+  A new revision that parses in the worker keeps the old blocks until its tree is ready. A comment
+  not yet sent is still lost when a new revision lands, since the ask's revision and the task's
+  plan arrive in two reads.
+  A comment quotes at most 4 KB, so a longer block takes one only through its source lines.
+- **Nothing hidden.** A person approves a plan by what it shows, so every character of its source
+  shows. A link with a title or an empty label, and every image, show as their source. Any other
+  link shows its full address. A fence wraps its long lines. A character that shows nothing or
+  reorders text, raw or from an entity such as `&ZeroWidthSpace;`, shows as its code point, such
+  as `<U+200B>`: every format, control and default-ignorable character, and the blank Braille
+  cell U+2800. An emoji's U+FE0F and the joiners inside an emoji sequence stay, so emoji draw. A test draws every node type and fails when a word of the source is missing, so the
+  blocks of later slices (callouts, charts, outlines) keep this rule in a plan.
+- **Line ends.** The daemon numbers lines at `\n` only, so the parser reads `\r\n` as `\n` and a
+  lone `\r` as a space.
 
 The mockups show a comment on a table row selecting line 38 only.
 
@@ -259,11 +292,15 @@ Each slice ships alone, and each makes something a person sees better.
    `dangerouslySetInnerHTML` removed, and its tests ported, the directive rules included. Every
    place that rendered markdown gains tables, nested lists, emphasis, quotes and strikethrough.
    Until slices 4 and 5, a container directive, a `diff` fence and a `mermaid` fence show as code.
-2. **A rendered plan ask.** Not built. `CommentedPart` on blocks, the table row numbers, the
-   "Source lines" toggle, and their tests. About 350 lines.
-3. **Every other place.** Not built. Notes, abbot messages, report threads, plan comments, memory
-   candidates and string journal bodies on `Markdown`; report rows, criteria and pick notes on
-   its `inline` mode. About 250 lines.
+2. **A rendered plan ask.** Built. `CommentedPart` on blocks, the table row numbers, the
+   "Source lines" toggle, and their tests. A part shows its source lines while the worker parses
+   it, and when it does not parse.
+3. **Every other place.** Built. Notes, abbot messages, an agent's report thread comments, memory
+   candidates (strict) and string journal bodies on `Markdown`, a journal's with a Source toggle;
+   report rows, criteria and pick notes on its `inline` mode. A person's own message to an abbot,
+   a person's thread comment and every plan comment stay as typed: `snake_case_name`, `*.rs` and
+   `src/*.rs or tests/*.rs` would keep their characters as markdown, but `__init__.py` would turn
+   bold.
 4. **Named blocks and the outline.** Not built. Callout, details, before and after, the `diff`
    colours, the contrast pairs and the DESIGN.md Markdown rules. About 250 lines.
 5. **Charts.** Not built. The Mermaid packages, `dist/chart.js` with its budget and `asset!` line,

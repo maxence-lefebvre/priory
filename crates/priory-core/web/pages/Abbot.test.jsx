@@ -117,6 +117,18 @@ test("the person's messages sit in the exchange: confirmed, sending, or failed w
   assert.match(html, /<li class="mine failed">.*Not sent: the server answered 500\. Your text is kept\.<\/span><p>Skip &lt;b&gt;Friday&lt;\/b&gt;\.<\/p><button type="button" class="btn secondary">Retry<\/button>/);
 });
 
+test("an abbot's message renders as markdown, and the person's own shows exactly what they typed", (t) => {
+  kept.clear();
+  keepView("conversation");
+  const said = [{ id: "j7", kind: "said", body: "Moved **two** runs.\nNext: [click](javascript:alert(1)) <img src=x onerror=alert(1)>", task: "", task_id: null, runner: null, count: 1, written: "2026-12-18T06:05:00Z" }];
+  const typed = ["Rename snake_case_name in src/*.rs and tests/*.rs", "Fix __init__.py, then a *b* c", "line one\nline two"];
+  const heard = typed.map((body, at) => ({ id: `h${at + 5}`, kind: "heard", body, task: "", task_id: null, runner: null, count: 1, written: `2026-12-18T06:1${at}:00Z` }));
+  const html = draw(t, FULL, said, { heard });
+  assert.match(html, /<div class="md"><p>Moved <strong>two<\/strong> runs\.<br\/>Next: \[click\]\(javascript:alert\(1\)\) &lt;img src=x onerror=alert\(1\)&gt;<\/p><\/div>/);
+  assert.doesNotMatch(html, /<img|href="javascript/);
+  for (const body of typed) assert.ok(html.includes(`<p>${body}</p>`), body);
+});
+
 test("a sent message leaves the waiting list once its heard entry arrives, and waits after the known ones", () => {
   const sent = [{ key: "sent-1", text: "Keep tomorrow's standup to three lines.", at: "2026-12-18T06:09:00Z", state: "sent", heard: "h2" }, { key: "sent-2", text: "And Friday?", at: "2026-12-17T00:00:00Z", state: "sending" }];
   assert.deepEqual(conversation(FULL, SAID, [], sent).map((message) => message.id), ["j8", "j9", "n4-ask", "sent-1", "sent-2"]);

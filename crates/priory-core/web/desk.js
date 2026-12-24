@@ -73,7 +73,7 @@ export function rowAction(item, revision) {
 }
 
 /**
- * A note's one-line title, the paragraphs its modal shows, split on blank lines, and where it
+ * A note's one-line title, the text its modal shows as markdown, and where it
  * came from (DESIGN.md, Desk). A report from an older daemon has no `note`: its line is both.
  * @param {any} item
  */
@@ -82,7 +82,7 @@ export function noteView(item) {
   const text = String((item.note ? note.text : item.what) ?? "");
   return {
     title: note.title ?? text,
-    paragraphs: text.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean),
+    text,
     key: item.key ?? note.key ?? null,
     runner: note.runner ?? null,
     from: note.source && note.source !== "notify" ? `from ${note.source}` : null,

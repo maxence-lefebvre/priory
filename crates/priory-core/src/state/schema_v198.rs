@@ -386,3 +386,61 @@ pub(super) const SCHEMA_220: &str = "CREATE TABLE IF NOT EXISTS pull_request_lin
 );
 PRAGMA user_version = 220;
 ";
+
+// Each red check a task's agent was told of at a head of a pull request, so the same failure
+// wakes it once: `failure` is the check's `name (conclusion)`, with `: error` when known, and `seq`
+// the inbox entry whose prompt told it. `counted` marks a telling with no gate that the next
+// gate's fix-loop breaker compares with, until a breaker's ask ends the streak.
+pub(super) const SCHEMA_221: &str = "CREATE TABLE IF NOT EXISTS red_heads (
+  task     INTEGER NOT NULL,
+  resource TEXT NOT NULL,
+  head_sha TEXT NOT NULL,
+  failure  TEXT NOT NULL,
+  seq      INTEGER NOT NULL,
+  counted  INTEGER NOT NULL,
+  PRIMARY KEY (task, resource, head_sha, failure)
+);
+PRAGMA user_version = 221;
+";
+
+// Each runbook that belongs to no batch, keyed `runbook:<slug>`. Its steps, gates, notes and order
+// sit in the `runbook_*` tables under that key. A release before it refused writes to such a key:
+// each start rebuilds a runbook with a message above the inbox seq `until`, which this release
+// moves past every runbook message it folds. `fold` is the fold version of the release that last
+// started.
+pub(super) const SCHEMA_222: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS runbooks (
+  key       TEXT PRIMARY KEY,
+  title     TEXT NOT NULL,
+  issue     TEXT,
+  task      TEXT,
+  by        TEXT NOT NULL,
+  opened    TEXT NOT NULL,
+  closed    TEXT,
+  closed_by TEXT,
+  reason    TEXT
+);
+CREATE TABLE IF NOT EXISTS runbook_backfill (
+  id    INTEGER PRIMARY KEY CHECK (id = 1),
+  until INTEGER NOT NULL,
+  fold  INTEGER NOT NULL
+);
+INSERT INTO runbook_backfill (id, until, fold) SELECT 1, 0, 0
+WHERE NOT EXISTS (SELECT 1 FROM runbook_backfill);
+",
+    bumps!("runbooks"),
+    "PRAGMA user_version = 222;
+"
+);
+
+// The pull request each `pull_request` runbook step names, such as `github:acme/shop#301`, a side
+// table so the upgrade tests can run it again. Its status is read from the inbox on each request.
+// A release before it refuses such a step, and the first start after it rebuilds the runbook.
+pub(super) const SCHEMA_223: &str = "CREATE TABLE IF NOT EXISTS runbook_pull_requests (
+  batch        TEXT NOT NULL,
+  id           TEXT NOT NULL,
+  pull_request TEXT NOT NULL,
+  PRIMARY KEY (batch, id)
+);
+PRAGMA user_version = 223;
+";

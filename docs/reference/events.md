@@ -2559,19 +2559,36 @@ of `trigger` names `task` with the label of the journal's abbot, and the entry i
 
 ## Runbooks
 
-`priory runbook` publishes these when a person writes a batch's runbook: its operational steps, the
-gates between steps, notes, and the order of its steps. Every runner and view-only machine applies
-them in log order, whether or not it holds the batch. A runner records one as `refused` when it is
-malformed, names a runner with no file in `runners/`, names a step, gate or note that does not exist,
-or adds a gate that closes a loop. `GET /api/runbooks` and `priory runbook show` read the result (see
-[serve.md](serve.md#runbooks) and [cli.md](cli.md#asking-for-work)). Subject: the batch's key.
+`priory runbook` publishes these when a person writes a runbook: a batch's, or one that belongs to
+no batch. They carry its operational steps, the gates between steps, notes, and the order of its
+steps, and open and close a runbook that belongs to no batch. Every runner and view-only machine
+applies them in log order, whether or not it holds the batch. A runner records one as `refused` when
+it is malformed, names a runner with no file in `runners/`, names a step, gate or note that does not
+exist, or adds a gate that closes a loop. A write to a runbook that belongs to no batch is `refused`
+too unless that runbook is open. `GET /api/runbooks` and `priory runbook show` read the result (see
+[serve.md](serve.md#runbooks) and [cli.md](cli.md#asking-for-work)). Subject: the runbook's key.
+
+A release before state schema 222 records `opened` and `closed` as `ignored`, and refuses every other
+write to a runbook that belongs to no batch. A release with that schema keeps a mark: the inbox seq
+of the last runbook message it applied, and the fold version of the release that last started. On
+each start, a runbook with a message above the mark is rebuilt, whatever that message's outcome:
+its rows are deleted, then every message of it is applied again in log order, in one transaction
+with the mark. An older release may have applied a message and left out a part it does not know,
+such as a step's pull request. A message that was once `noted` applies though its runner's file is
+gone since. After an upgrade to a higher fold version, every message counts, since the older
+release moved the mark past the ones it folded. So the writes a rolled-back release refused or
+applied in part apply in full on the next upgrade, in their place in the log. A release before
+schema 223 refuses a `pull_request` step, as a step write or among an `opened`'s steps. A release
+with that schema has a higher fold version, so its first start rebuilds each runbook with a
+message in the inbox.
 
 A stack step is never stored. Its id is its bottom entry's id, such as `e1`, so a gate or an order
-can name it. Every message carries these fields:
+can name it. Every message carries these fields, with exactly one of `batch` and `runbook`:
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `batch` | string | The batch's key, such as `batch:2026-11-21-1` |
+| `batch` | string, or absent with `runbook` | The batch's key, such as `batch:2026-11-21-1` |
+| `runbook` | string, or absent with `batch` | The key of a runbook that belongs to no batch: `runbook:` and a slug of lowercase letters, digits and hyphens that starts with a letter, at most 64 bytes, such as `runbook:invoice-review` |
 | `by` | string | The person who wrote it |
 | `runner` | string or null | The runner that published it; null from a view-only machine or in a factory of one runner |
 
@@ -2589,9 +2606,10 @@ following in log order:
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
-| `step` | string, absent from an add | The step's id, such as `s3f9a1c`: up to 64 visible characters |
-| `kind` | string, absent from a removal | `command`, `apply`, `migration`, `flag`, `deploy` or `watch` |
-| `title` | string, absent from a removal | The title, at most 200 bytes |
+| `step` | string, absent from an add | The step's id, such as `s3f9a1c`, or `s3f9a1c-2` for a step an [`opened`](#prioryrunbookopened) brought: up to 64 visible characters |
+| `kind` | string, absent from a removal | `command`, `apply`, `migration`, `flag`, `deploy`, `watch` or `pull_request` |
+| `title` | string, absent from a removal | The title, at most 200 bytes. Optional on a `pull_request` step, which then shows its pull request's title |
+| `pull_request` | string, `pull_request` steps only | The pull request it names: `github:`, `owner/name`, `#` and its number, such as `github:acme/shop#301`. Its status comes from the inbox's events (see [serve.md](serve.md#runbook-steps)) |
 | `environment` | string or null, optional | Where it runs, such as `prod`, `infra` or `logs`, at most 32 bytes |
 | `command` | string or null, optional | The command a person or agent runs, at most 4,000 bytes. Untrusted text |
 | `after` | string or null, add only | The step it goes after, or null for first. Absent puts it last. A step id no runbook holds puts it last |
@@ -2619,7 +2637,7 @@ only shows it.
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `step` | string | The step that waits |
-| `after` | string | The step it waits on. Each operational step it names must exist, or the gate is `refused` |
+| `after` | string | The step it waits on. Each operational step it names must exist, or the gate is `refused`. On a runbook that belongs to no batch, both steps must exist |
 | `moment` | string, absent from a removal | `start` or `merge` |
 | `remove` | boolean, optional | True removes the gate |
 
@@ -2666,4 +2684,51 @@ its place among the stack steps it names, and an operational step it leaves out 
 
 ```json
 { "batch": "batch:2026-11-21-1", "steps": ["e1", "s3f9a1c", "e2"], "by": "ana", "runner": "desktop" }
+```
+
+### `priory.runbook.opened`
+
+A person opens a runbook that belongs to no batch, with its first steps. It carries `runbook`, never
+`batch`: an `opened` with `batch` is `refused`. A first step's id is `s`, the last 6 hex digits of the
+message's id, `-` and its 1-based place, such as `s3f9a1c-2`. Without `known`, it opens a new
+runbook, and on a key that exists it is `refused`. With `known` true, on a key that is open it
+changes the title only, and on a key that is closed it reopens the runbook with the steps it had and
+changes the title. Both ignore `steps`, and on a key that does not exist it is `refused`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `title` | string | The title, at most 200 bytes |
+| `known` | boolean, optional | True retitles or reopens a runbook that exists. Absent or false opens a new one |
+| `issue` | string or null, optional | The issue it works on, such as `linear:ENG-412` or `github:acme/shop#90`, at most 200 bytes |
+| `task` | string or null, optional | The key of the agent's task that opened it, at most 200 bytes |
+| `steps` | array, optional | At most 500 first steps in order, each with the `kind`, `title`, `environment`, `command` and `pull_request` of a [step](#prioryrunbookstep) add |
+| `runbook` | string | The runbook's key |
+| `by` | string | The person who opened it |
+| `runner` | string or null | The runner that published it; null from a view-only machine or in a factory of one runner |
+
+```json
+{
+  "runbook": "runbook:invoice-review",
+  "title": "Review the invoice API",
+  "issue": "linear:ENG-412",
+  "steps": [{ "kind": "command", "title": "Run the backfill", "command": "make backfill" }],
+  "by": "ana",
+  "runner": null
+}
+```
+
+### `priory.runbook.closed`
+
+A person closes a runbook that belongs to no batch. A closed runbook leaves `GET /api/runbooks`, and
+any write to it but an `opened` is `refused`. A `closed` of a runbook that is not open is `refused`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `reason` | string or null, optional | Why it closed, at most 4,000 bytes |
+| `runbook` | string | The runbook's key |
+| `by` | string | The person who closed it |
+| `runner` | string or null | The runner that published it; null from a view-only machine or in a factory of one runner |
+
+```json
+{ "runbook": "runbook:invoice-review", "reason": "all reviewed", "by": "ana", "runner": null }
 ```

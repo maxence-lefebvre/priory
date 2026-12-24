@@ -23,7 +23,7 @@
     },
     "RunbookStep": {
       "additionalProperties": false,
-      "description": "A person adds, edits or removes an operational step of a batch's runbook, with `priory runbook`.\nAn add names no `step`: its id is `s` and the last 6 hex digits of the message's id. An edit names\n`step` and no `after`. A removal names `step` with `remove` true, and removes its gates too.",
+      "description": "A person adds, edits or removes an operational step of a runbook, with `priory runbook`.\nAn add names no `step`: its id is `s` and the last 6 hex digits of the message's id. An edit names\n`step` and no `after`. A removal names `step` with `remove` true, and removes its gates too.",
       "properties": {
         "after": {
           "description": "An add's place: the step it goes after, or null for first. Absent puts it last.",
@@ -33,8 +33,11 @@
           ]
         },
         "batch": {
-          "description": "The batch's key, such as `batch:2026-11-21-1`.",
-          "type": "string"
+          "description": "The batch's key, such as `batch:2026-11-21-1`. Absent with `runbook`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "by": {
           "description": "Who wrote it.",
@@ -55,7 +58,14 @@
           ]
         },
         "kind": {
-          "description": "What it is: `command`, `apply`, `migration`, `flag`, `deploy` or `watch`. Absent from a removal.",
+          "description": "What it is: `command`, `apply`, `migration`, `flag`, `deploy`, `watch` or `pull_request`.\nAbsent from a removal.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pull_request": {
+          "description": "The pull request a `pull_request` step names, such as `github:acme/shop#301`. Absent from\nevery other step.",
           "type": [
             "string",
             "null"
@@ -65,6 +75,13 @@
           "description": "True removes the step.",
           "type": [
             "boolean",
+            "null"
+          ]
+        },
+        "runbook": {
+          "description": "The key of a runbook that belongs to no batch, such as `runbook:invoice-review`. Absent with\n`batch`.",
+          "type": [
+            "string",
             "null"
           ]
         },
@@ -83,7 +100,7 @@
           ]
         },
         "title": {
-          "description": "Its title, at most 200 bytes. Absent from a removal.",
+          "description": "Its title, at most 200 bytes. Absent from a removal, and optional on a `pull_request` step,\nwhich then shows its pull request's title.",
           "type": [
             "string",
             "null"
@@ -91,14 +108,13 @@
         }
       },
       "required": [
-        "batch",
         "by",
         "runner"
       ],
       "type": "object"
     }
   },
-  "description": "A person adds, edits or removes an operational step of a batch's runbook, with `priory runbook`.\nAn add names no `step`: its id is `s` and the last 6 hex digits of the message's id. An edit names\n`step` and no `after`. A removal names `step` with `remove` true, and removes its gates too.",
+  "description": "A person adds, edits or removes an operational step of a runbook, with `priory runbook`.\nAn add names no `step`: its id is `s` and the last 6 hex digits of the message's id. An edit names\n`step` and no `after`. A removal names `step` with `remove` true, and removes its gates too.",
   "properties": {
     "data": {
       "$ref": "#/definitions/RunbookStep"

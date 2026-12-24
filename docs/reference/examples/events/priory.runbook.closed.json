@@ -1,0 +1,13 @@
+{
+  "id": "5b1e8c2a-7d40-4f9e-a3b6-1c2d3e4f5a65",
+  "type": "priory.runbook.closed",
+  "subject": "runbook:invoice-review",
+  "time": "2026-11-21T18:00:00Z",
+  "data": {
+    "runbook": "runbook:invoice-review",
+    "reason": "all reviewed",
+    "by": "ana",
+    "runner": null
+  },
+  "links": []
+}

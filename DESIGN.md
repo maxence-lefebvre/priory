@@ -457,8 +457,8 @@ The desk is the "Needs me" view. It lists, top to bottom:
    table row, or `Enter` on its focused title, opens the **note sheet**; Read and the task key act
    on their own. The row has the pointer cursor and `.row:active`, as an ask's row. The sheet is a
    modal `dialog` over `--scrim` like [Add](#add)'s: the title in the
-   display role and Close, the key and age in `--type-caption`, then the whole text in
-   `--type-read`, one paragraph per block between blank lines, and Open task (`.btn secondary`)
+   display role and Close, the key and age in `--type-caption`, then the whole text as
+   [Markdown](#markdown) in `--type-read`, and Open task (`.btn secondary`)
    and Read (`--action`) at the bottom right. It slides up on a phone and sits centered, 560 px
    wide, from 600 px. `Esc`, Close and a tap on the scrim close it, and focus returns to the row.
    Read reads "Reading…" while its request runs, and closes the sheet once the request succeeds,
@@ -537,7 +537,7 @@ the page shows everything a person needs before they tap:
 - Per candidate, in a section: a small memories tile, the name in mono, a tag, and the age. The tag
   is `new`, `forget`, or in `--warn-text` `replaces a memory runs get`, `forgets a memory runs
   get` or `may replace a memory runs get`, when this machine cannot tell, such as one with no kit
-  checkout. It never says `new` unless the server confirmed it. Then the description in `--text-2`, the full text on `--raised` with `--radius-md`, never
+  checkout. It never says `new` unless the server confirmed it. Then the description in `--text-2`, the full text as strict [Markdown](#markdown) on `--raised` with `--radius-md`, never
   cut, and for a candidate that replaces a memory, the current text behind a "Current text"
   disclosure, closed by default, which stays as the person left it across redraws. Then "Written by KEY on RUNNER, candidate ID" in `--text-3`.
 - Accept in `.btn primary` and Drop in `.btn secondary`. Accept arms on its first tap, as Cancel
@@ -766,13 +766,28 @@ fails. The answer bar shows the same note. When a file is cut, a `.note.warn` un
 answer bar and in the answer sheet says "The plan is cut at 64 KB. Read the rest at ... before you
 answer.".
 
-While such an ask is open and its plan is read, the Plan section draws each part as **numbered
-lines** that take comments. Each line number is a button, `--type-mono` in `--text-3`, at least
-`--control` tall on a coarse pointer. A first tap selects its line, a tap on another line extends the
-selection, and a tap on a selected line clears it. Selected numbers turn `--emph` and their lines
-`--raised`. Under the last selected line, a composer on `--surface` with a `--control-line` edge and
+While such an ask is open and its plan is read, the Plan section draws each part as **rendered
+blocks** that take comments, through [Markdown](#markdown). Each heading, paragraph, fence and
+top-level list item is a row whose first source line is its number. A table is one row, with a number
+in a first column of each of its rows. Each number is a button named by its lines, such as "Lines
+3-4", `--type-mono` in `--text-3`, at least `--control` tall on a coarse pointer. A first tap selects
+its lines, a tap outside the selection extends it to cover both, and a tap inside it clears it.
+Selected numbers turn `--emph` and their blocks `--raised`. "Source lines", a ghost toggle with
+`file-text` at the end of the note, shows the part as **numbered lines** instead, the same way, one
+number per line; a part that does not parse, or that is still parsing, shows only those. A
+selection made while the part parses keeps the numbered lines. Nothing of the source is hidden in a
+plan: a link with a title or an empty label, and every image, show as their source; any other link
+shows its full address; a fence wraps its lines; and a character that shows nothing or reorders
+text, such as a zero-width space, a variation selector, a Hangul filler, a blank Braille cell or a
+bidirectional control, shows as its code point, such as `<U+200B>`, in the blocks and in the
+numbered lines. An emoji keeps its presentation selector and the joiners between its parts. A new
+revision that parses off the page's thread keeps the old blocks until its own are ready. A new
+revision still drops a comment not yet sent: the ask's revision and the task's plan arrive in two
+reads, and the plan section closes between them. A comment
+and the composer sit under the row that holds their last line, so a blank line belongs to the row
+above it and a table row's comment sits under the table. There, a composer on `--surface` with a `--control-line` edge and
 `--radius-card` holds "Comment on lines 14-15", a 16 px text field, a ghost Cancel and a primary
-Comment. A comment sits under its line between two hairlines: its age and a ghost Delete, then its
+Comment. A comment sits between two hairlines: its age and a ghost Delete, then its
 text. A comment of an earlier revision reads "From revision 2, line 21." in `--text-2`, and one whose
 lines are gone shows under "Resolved", with its quote struck through. One whose text now repeats
 adds ", whose text now repeats", and one on a dropped file names it and shows after the last part. While comments wait, a
@@ -859,7 +874,15 @@ A **command ask** (R6.8) binds one option to a command. Its answer runs the comm
 
 ### Markdown
 
-Ask text, briefs and plans render as sanitized Markdown, never as HTML (principle 9).
+Agent text renders as sanitized Markdown, never as HTML (principle 9): ask text, briefs and plans,
+notes, an abbot's messages, an agent's report thread comments, memory candidates and string
+journal bodies. Report rows, acceptance criteria and pick notes take its `inline` mode: a text of
+one paragraph shows its bold, italics, code and links on one line, and any other text shows as
+written, in a `.mdl` span that takes the Markdown link and code styles. Text a person approves or
+accepts is `strict`, as a plan is: every plan, and a memory candidate's text and current text, with
+its name and description showing hidden characters as code points. Text a person typed shows as typed, with autolinks and line breaks, since GFM would
+read `__init__.py` or `a *b* c` as emphasis: their message to an abbot, their report thread
+comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.md)).
 
 - `Markdown` in `components/Md.jsx` renders GitHub markdown as React elements: paragraphs,
   headings, quotes, bullet, numbered and check lists, nested lists, tables, rules, bold, italics,
@@ -1434,7 +1457,7 @@ The web view's `/reports`: the report written last. On a phone it sits under Mor
   under the chip bar, or the last section once the list is scrolled to its end. On a phone the
   chip strip scrolls sideways to keep the lit chip in view.
 - **Row**: its tile, its key in mono, its text, then a caption line with its meta, owner and time.
-  The text draws as [Markdown](#markdown), so a link shows its label with its host after it, and
+  The text draws as inline [Markdown](#markdown), so a link shows its label with its host after it, and
   the key takes the factory's autolinks. The meta stops at 2 lines within `--measure`, with its
   full text in its `title`. With 720 px of panel width, a pick's control sits right of the text
   and meta, its Picking line under it; narrower, it follows the meta.
@@ -1455,7 +1478,7 @@ The web view's `/reports`: the report written last. On a phone it sits under Mor
   in Sentry` with a secondary "Undo all 9"; each row in it says "With the batch" under its control.
 - **Threads** sit under their row, indented to the row's text, oldest first. An open thread is a
   `--surface` card: each comment's author in `--text-2` weight 600 and its time in `--text-3`, on
-  one caption line, then its text in `--type-small`; replies follow in the same card. Reply and
+  one caption line, then its text in `--type-small`, as [Markdown](#markdown) for an agent and as typed for a person; replies follow in the same card. Reply and
   Resolve are ghost buttons in the card. A resolved thread folds to one `--text-3` caption line, a
   `check` in `--ok-text`, "Resolved: " and its text, with Reopen. A
   row's threads fold behind a disclosure, `message-text` and "2 comments", which opens them with
@@ -1591,13 +1614,15 @@ like the task page.
   Under them, an Entries and Documents segmented control, each with its count.
 - **Entries**: kind chips, with All kinds first, when the journal has two kinds or more. Each entry
   shows its kind as a mono tag, who wrote it (its task, as a link when this runner has it, or
-  "imported by a person"), its time, and a one-line summary. Under them, the body sits as plain
-  text in a `pre` block on `--raised`, clipped to 64 px when it runs past four lines.
+  "imported by a person"), its time, and a one-line summary. Under them, a string body draws as
+  [Markdown](#markdown) on `--raised`, with a ghost Source toggle that shows the stored text in a
+  `pre` block. An object body stays its JSON in a `pre` block. Either clips to 64 px when it runs
+  past four lines.
   "Show the whole entry" opens it. "Show older entries" reads the next 50.
 - **Documents** (`/journals/NAME/documents`): one row per document, its name, who put it, when
-  and its size. A row opens to its body in a `pre` block, with Copy and "Open its run".
+  and its size. A row opens to its body, drawn as an entry's is, with Copy and "Open its run".
 - **Summary**: the body's `summary` string when it has one, else its first line.
-- **Agent text**: bodies and summaries are text children, never HTML or [Markdown](#markdown).
+- **Agent text**: a summary is a text child, never HTML. A string body is [Markdown](#markdown).
 - **Usage bar**: `--tile-live` on `--raised`. Over 80 % of 8 MB, the bar is `--tile-warn` and its
   size `--warn-text`. Nothing else changes color.
 - **New entries**: an entry that arrives while the page is open fades in from `--action-soft`, as
@@ -1695,8 +1720,8 @@ the task page.
   `--surface` with a `--line` edge, "NAME · time · task N" in `--text-3`, and the text. An open
   ask's bubble has a `--count` edge and its heading, with its options as the Desk's option
   buttons when they fit, else Answer…. A note whose body is an object shows its `text` or
-  `summary` field. Its text is a text child, never HTML or Markdown. The person's messages sit on
-  the right, a bubble on `--raised` with no face and "You · time". A message this page sent shows
+  `summary` field. Its text draws as [Markdown](#markdown). The person's messages sit on
+  the right, a bubble on `--raised` with no face and "You · time", their text as typed with autolinks. A message this page sent shows
   at once, marked "Sending", then "Sent, waiting for the factory to read it" until its `heard`
   entry arrives. A failed one has a `--danger-text` edge, "Not sent: WHY. Your text is kept.",
   and Retry. The newest message stays in view, unless the person scrolled up.
@@ -1719,20 +1744,25 @@ serve them.
 ### Runbooks page
 
 The Runbooks page walks a person through shipping each going [batch](#batch-page-and-lane-graph):
-which pull request stack to review or merge next, and what each one waits on. It only reads.
-`GET /api/runbooks` builds it on each read from the batch's entries and their pull requests, and
-stores nothing. It lives under More on a phone and above Journals on the rail, with the
+which pull request stack to review or merge next, and what each one waits on. It also shows each
+open runbook that belongs to no batch, which a person starts with `priory runbook new` (see
+[standalone-runbooks.md](docs/design/standalone-runbooks.md)). It only reads. `GET /api/runbooks`
+builds it on each read from the batches' entries and their pull requests and the steps on the log,
+and stores nothing. It lives under More on a phone and above Journals on the rail, with the
 `book-open` icon. Its pages are at most 960 px wide, like the task page. The
 [cockpit patterns note](docs/design/cockpit-patterns.md#the-runbooks-page) holds the later
 slices: operational steps, gates, notes, the step detail, Run and Done, the ready step on the
 Desk, and the keys.
 
-- **Title line**: "Runbooks", then "2 runbooks, 7 steps left, 2 ready" in `--text-3`. A step left is neither merged nor dropped.
-- **Tabs** (`/runbooks/ID`): one per going batch, oldest first, each its title and "5 to do" in
+- **Title line**: "Runbooks", then "2 runbooks, 7 steps left, 2 ready" in `--text-3`. A step left is neither done, merged, dropped nor closed.
+- **Tabs** (`/runbooks/ID`): one per going batch and per open standalone runbook, in the order they
+  started, each its title and "5 to do" in
   `--text-3`, `--chip` tall, on `--surface` with a `--line` edge. The picked tab is `--emph` with
   `--on-emph` text. The row scrolls sideways on a phone. `/runbooks` picks the first.
 - **Header**: the batch's title, 17 px semibold, with "batch 4" in mono `--text-3`. Under it, "2 of
-  7 done, updated 16:35." and the batch's key as a mono link to its batch page.
+  7 done, updated 16:35." and the batch's key as a mono link to its batch page. A standalone
+  runbook's header has its key, such as `runbook:invoice-review`, in place of "batch 4", and "Opened
+  by ana." and its issue in mono in place of the batch's key. Its tab is at `/runbooks/SLUG`.
 - **Progress bar**: 6 px, `--text-2` on `--raised`, a `progressbar` named "2 of 7 done".
 - **Filter**: a 16 px search box, `--control` tall, "Filter by title, task or pull request". It
   keeps the steps whose title, a task's title or key, or a pull request's name or title holds the
@@ -1740,7 +1770,8 @@ Desk, and the keys.
 - **Steps**: numbered rows, `--line` between them. Each row is its number in `--text-3`, a status
   pill, the title, then its pull requests bottom first, "shop#212 approved, 3/3", the name a mono
   link to GitHub, and its tasks' keys in mono `--text-3`, each a link to its task page. A
-  trailing "2 PRs" or "no PR yet" sits in `--text-2`. On a phone the title leads, with the pill
+  trailing "2 PRs", or "no PR yet" on a stack step, sits in `--text-2`. A pull request step
+  shows its one pull request the same way, with no count. On a phone the title leads, with the pill
   and the count under it.
 - **Status pill**: a 15 px icon and the status, 13 px, with a `--line` edge. The status comes from
   the lowest open pull request, as the [pull request summary](#pull-request-summary) reads it.
@@ -1751,8 +1782,9 @@ Desk, and the keys.
 | ready to review, ready to merge | `--count` | `clock` |
 | CI running, in progress | `--action-text` | `circle-dot` |
 | changes requested | `--warn-text` | `circle-alert` |
+| waits on step 4 | `--warn-text` | `lock` |
 | lint failing, failed | `--danger-text` | `circle-x` |
-| to do | `--text-3` | `circle-dashed` |
+| to do, done, not seen yet, closed | `--text-3` | `circle-dashed` |
 | dropped | `--text-3` | `x` |
 
 A ready step waits on the person, so its row has a 2 px `--count` edge at its start and its pill a
@@ -1762,7 +1794,8 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
 
 | State | What it shows |
 | ----- | ------------- |
-| Empty | "No runbooks yet. A batch gets one once it goes: start one with `priory batch add`, then answer its go ask." |
+| Empty | "No runbooks yet. Start one with `priory runbook new --title TEXT`. A batch gets its own runbook once it goes." |
+| No step | "No steps yet." on a runbook that has none |
 | No match | "No step of Daily quotas holds “quota”." |
 | Loading | "Loading the runbooks…". A page that has runbooks keeps them while it reads again. |
 | Offline | The strip under the header: "Reconnecting. Last update 2 min ago." Every row stays. |

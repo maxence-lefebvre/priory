@@ -13,12 +13,13 @@ export function statusLook(status) {
   if (isReady(status)) return ["wait", "clock"];
   if (status === "CI running" || status === "in progress") return ["live", "circle-dot"];
   if (status === "changes requested") return ["warn", "circle-alert"];
+  if (status.startsWith("waits on ")) return ["warn", "lock"];
   if (status === "failed" || status.endsWith(" failing")) return ["danger", "circle-x"];
   return ["dim", "circle-dashed"];
 }
 
-/** The steps neither merged nor dropped. */
-export const left = (runbook) => runbook.steps.filter((step) => !["merged", "dropped"].includes(step.status)).length;
+/** The steps neither done, merged, dropped nor closed. */
+export const left = (runbook) => runbook.steps.filter((step) => !["done", "merged", "dropped", "closed"].includes(step.status)).length;
 
 /** The line under the page's title: "2 runbooks, 7 steps left, 2 ready". */
 export function totals(runbooks) {
@@ -32,6 +33,7 @@ export const prName = (pull) => `${String(pull.pull_request).replace(/^github:/,
 
 /** What a pull request's row says after its name: "merged", "approved, 3/3", "2/3, running", "lint failing". */
 export function prWords(pull) {
+  if (!pull.state) return null;
   if (pull.state !== "open") return pull.state;
   const checks = pull.checks ?? [];
   const failing = checks.filter((check) => check.conclusion && !["success", "skipped", "neutral"].includes(check.conclusion));
@@ -55,8 +57,15 @@ export function filtered(steps, query) {
   return steps.filter((step) => texts(step).some((text) => text && String(text).toLowerCase().includes(want)));
 }
 
-/** The runbook an address such as `/runbooks/4` names, else the first. */
+/** What names a runbook: its address part, title and key, a batch's by its id and a standalone one by its slug. */
+export function named(runbook) {
+  if (runbook.batch) return { id: String(runbook.batch.id), title: runbook.batch.title ?? runbook.batch.key, tag: `batch ${runbook.batch.id}` };
+  const key = runbook.runbook.key;
+  return { id: key.replace(/^runbook:/, ""), title: runbook.runbook.title, tag: key };
+}
+
+/** The runbook an address such as `/runbooks/4` or `/runbooks/invoice-review` names, else the first. */
 export function picked(runbooks, href) {
   const id = String(href ?? "").split(/[?#]/)[0].split("/").filter(Boolean)[1];
-  return runbooks.find((runbook) => String(runbook.batch.id) === id) ?? runbooks[0] ?? null;
+  return runbooks.find((runbook) => named(runbook).id === id) ?? runbooks[0] ?? null;
 }
