@@ -146,6 +146,7 @@ mod staged_secrets;
 mod staged_writes;
 mod stall_handler;
 mod stalls;
+mod start_panes;
 mod starts;
 mod steps;
 mod subscriptions;

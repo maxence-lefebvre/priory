@@ -270,9 +270,12 @@ pub(super) fn compact_idle(
         if !live.ready {
             continue;
         }
-        let typed = runtime::pane(&live.tmux, &live.session)
-            .ok_or_else(|| "its pane is gone".to_owned())
-            .and_then(|pane| runtime::type_text(&pane, "/compact"));
+        let typed = match runtime::pane(&live.tmux, &live.session) {
+            runtime::Found::Live(pane) => runtime::type_text(&pane, "/compact"),
+            runtime::Found::Gone => Err("its pane is gone".to_owned()),
+            // Its deadline ends it if tmux never answers.
+            runtime::Found::Unknown(_) => continue,
+        };
         if let Err(error) = typed {
             eprintln!("priory daemon: compacting {}: {error}", live.tmux);
             runtime::kill(&live.tmux);

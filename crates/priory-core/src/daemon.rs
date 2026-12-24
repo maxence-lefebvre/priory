@@ -47,6 +47,7 @@ mod locks;
 mod pacing;
 mod pull_requests;
 mod reads;
+mod reconcile;
 mod serving;
 mod starts;
 mod tending;
@@ -115,6 +116,11 @@ struct Stalls {
     pressed: HashMap<i64, Vec<String>>,
     /// The screen each unread stall report was posted on, by run.
     reported: HashMap<i64, Vec<String>>,
+    /// Whether a screen read of an earlier tick got no answer from tmux, which says nothing of
+    /// stillness.
+    hung: bool,
+    /// When tmux answered again after such a read: no run counts as still since before it.
+    answered: Option<Instant>,
 }
 
 /// What keeps a second daemon away: the lock alone, or with the socket a held daemon listens on.
