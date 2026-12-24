@@ -6,7 +6,7 @@ lines. This note plans one renderer for all agent text, with GFM and a few named
 charts and coloured `diff` fences as its plugins, and comments that still anchor to plan lines.
 It builds nothing.
 
-Status: partly built. Slices 1 to 3 are built. Slices 4 to 7 are not built.
+Status: partly built. Slices 1 to 4 are built. Slices 5 to 7 are not built.
 
 ## What exists
 
@@ -26,7 +26,7 @@ Status: partly built. Slices 1 to 3 are built. Slices 4 to 7 are not built.
 
 | Place | Today | Change |
 | ----- | ----- | ------ |
-| An open plan ask's plan (`CommentedPart`) | numbered raw lines | rendered blocks, each with its first line's number; "Source lines" shows the raw lines |
+| An open plan ask's plan (`CommentedPart`) | numbered raw lines | rendered blocks that a tap selects, with no line numbers; "Source lines" shows the numbered raw lines |
 | An ask's text and body (`Asks.jsx`) | `markdown.js` subset | full renderer |
 | The task page: brief, groom result, plan, story parts (`TaskSections.jsx`) | `markdown.js` subset | full renderer |
 | An issue's description (`TaskSections.jsx`) | `markdown.js` subset | full renderer; GitHub and Linear write GFM |
@@ -187,8 +187,21 @@ of named blocks gives the parts a plan needs, in plain markdown that GitHub show
 | A chart | a `mermaid` fence | the chart, below |
 | An outline | a `diff` fence | coloured lines, below |
 
-A name the view does not know shows its source as code. A new block is a case in `Md.jsx` and a
-line in DESIGN.md, reviewed like any component.
+A name the view does not know shows its source as code. So does a block whose last line is not a
+fence of at least its opening's colons, since the parser closes an open block at the end of its
+parent, and a named block inside another. So does a block that holds an opening of at least its
+own colons: the parser ends an unclosed `:::details` at a later `:::callout`'s fence, so the
+fences cannot say which block they close. An opening of fewer colons nests and leaves the outer
+block drawn. The opening line must be exactly the form in the table,
+such as `:::callout{kind=risk}`: the parser keeps the last value of a repeated key and drops some
+text, so `{kind="risk: deletes prod" kind=note}` would otherwise draw a plain Note. A text with
+more than 100 blocks shows them all as source, and a `diff` fence of more than 1,000 lines draws
+as plain code: each costs the page's thread. A new block is a case in `Md.jsx` and a line
+in DESIGN.md, reviewed like any component.
+
+A closed details part in a plan says how much it holds, as "3 more lines, 41 words" at the end of
+its row, and its text stays in the page. An empty label shows the block as source. Like a chart, it never feeds `planUnread`: the options wait for the
+plan of the ask's revision to be read, not for each part to be opened.
 
 ## A rendered plan, with comments on its lines
 
@@ -196,11 +209,15 @@ The open ask renders the plan with the same component, and comments still anchor
 so the daemon, `lineAnchor` and the quote check stay as they are.
 
 - **Blocks.** Each top-level block is a row: a heading, a paragraph, a fence, a callout. A list
-  shows one row per item, nested items inside it. A table is one row, with a number at the start
-  of each of its rows. Each row shows its first source line as a number to tap.
-- **Selecting.** A tap on a number selects its block's lines, from its first to its last. A tap on
-  another number extends the selection to cover both, and a tap inside the selection clears it.
-  A table row's number selects only that row's line, so a person comments on one row.
+  shows one row per item, nested items inside it. A table is one row. No line number shows beside
+  the rendered plan: a person asked for the markdown alone, and "Source lines" keeps the numbers.
+- **Selecting.** A tap on a block selects its lines, from its first to its last. A tap on another
+  block extends the selection to cover both, and a tap inside the selection clears it. A tap on a
+  table row selects only that row's line, so a person comments on one row. A visually hidden
+  button on each row, named by its lines, is the keyboard's way in. A tap on the comment box or a
+  comment selects nothing, and while the field holds words a tap keeps its lines. Until those words
+  are sent or cancelled, no shortcut acts on the ask, and a held key brings the comment on screen
+  with the reason. A comment on a part that a new revision drops shows its words with Discard.
 - **Where a comment shows.** Under the row that holds the comment's last line, as today. A line
   between blocks, such as a blank one, belongs to the row above it.
 - **Source lines.** A toggle beside the note shows the numbered raw lines, as today, for a comment
@@ -262,12 +279,17 @@ flowchart in 451 ms and a sequence in 91 ms.
 
 ## The outline
 
-A `diff` fence colours each line by its first character: `+` added in `--ok-text` on `--tile-ok`
-at 16 %, `-` removed in `--danger-text` on `--tile-danger` at 14 %, and `!` changed in
-`--warn-text` on `--tile-warn` at 16 %. The mark stays as text, and a visually hidden "Added: ",
-"Removed: " or "Changed: " starts each marked line, so the meaning never rests on colour. One
-fence covers a data shape, a file tree and a call tree. `web:check`'s contrast check gains the
-three pairs.
+In a box 600 px or wider, such as an ask on a desktop, a `diff` fence is split: old lines on the
+left and new lines on the right, each side numbered, with removed and added lines paired row by
+row. A hunk header sets the numbers. A narrower box keeps the unified view, and so does a diff inside a before and after pair that sits side by side. A person reviewing the slice asked for this
+on a desktop. A `diff` fence colours each line by its first character: `+` added on `--tile-ok` at
+16 %, `-` removed on `--tile-danger` at 14 %, and `!` changed on `--tile-warn` at 16 %. The text stays
+`--text`. The mockups coloured it `--ok-text`, `--danger-text` and `--warn-text`, but in light mode
+those reach 3.55:1 to 4.47:1 on these tints over `--raised`, and `--ok-text` reaches only 4.59:1 on
+`--raised` alone. `--text` reaches 4.5:1 on every tint up to 29 %. The mark stays as text, and a
+visually hidden "Added: ", "Removed: " or "Changed: " starts each marked line, so the meaning
+never rests on colour. One fence covers a data shape, a file tree and a call tree. `web:check`'s
+contrast check gains the three pairs, `--text` on each tint.
 
 ## What agents are told
 
@@ -295,9 +317,10 @@ Each slice ships alone, and each makes something a person sees better.
    `Markdown` and its `inline` mode, the budget raise, `markdown.js` and its
    `dangerouslySetInnerHTML` removed, and its tests ported, the directive rules included. Every
    place that rendered markdown gains tables, nested lists, emphasis, quotes and strikethrough.
-   Until slices 4 and 5, a container directive, a `diff` fence and a `mermaid` fence show as code.
-2. **A rendered plan ask.** Built. `CommentedPart` on blocks, the table row numbers, the
-   "Source lines" toggle, and their tests. A part shows its source lines while the worker parses
+   Until slice 5, a `mermaid` fence shows as code.
+2. **A rendered plan ask.** Built. `CommentedPart` on blocks, a table row's own pick, the
+   "Source lines" toggle, and their tests. Slice 4 took the line numbers away from the rendered
+   blocks, which a tap now selects. A part shows its source lines while the worker parses
    it, and when it does not parse.
 3. **Every other place.** Built. Notes, abbot messages, an agent's report thread comments, memory
    candidates (strict) and string journal bodies on `Markdown`, a journal's with a Source toggle;
@@ -305,8 +328,9 @@ Each slice ships alone, and each makes something a person sees better.
    a person's thread comment and every plan comment stay as typed: `snake_case_name`, `*.rs` and
    `src/*.rs or tests/*.rs` would keep their characters as markdown, but `__init__.py` would turn
    bold.
-4. **Named blocks and the outline.** Not built. Callout, details, before and after, the `diff`
-   colours, the contrast pairs and the DESIGN.md Markdown rules. About 250 lines.
+4. **Named blocks and the outline.** Built. Callout, details, before and after, the `diff`
+   colours, the contrast pairs and the DESIGN.md Markdown rules, with the blocks in the demo's
+   seed.
 5. **Charts.** Not built. The Mermaid packages, `dist/chart.js` with its budget and `asset!` line,
    the image, limits, timer, theme and note. It needs those packages approved. About 450 lines.
 6. **Open large.** Not built. The dialog, zoom, focus and `Esc`. About 200 lines.

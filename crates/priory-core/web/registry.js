@@ -5,7 +5,8 @@
  * A page's entry. `name` is the first segment of its address. `List` draws beside a drawer or other
  * panels, `Page` alone, `Detail` one ask, task or batch, and `Drawer` an ask beside a list. Each takes
  * no prop but `Detail` and `Drawer`, which take the `id` an address names, and `Drawer` the `panels`
- * beside it. `key(event)` acts on a shortcut of the page; true: it acted.
+ * beside it. `key(event)` acts on a shortcut of the page; true: it acted. `held(event)` true: the key
+ * belongs to a control the page took away, and no shortcut acts on it.
  */
 export const entries = [];
 export const register = (list) => void entries.splice(0, entries.length, ...list);
