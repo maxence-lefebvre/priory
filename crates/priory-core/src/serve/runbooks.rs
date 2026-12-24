@@ -177,7 +177,7 @@ const ASKED: usize = 64;
 /// under `folded`. A fold records its message in the inbox even when it changes nothing, so the
 /// revision moves and the page reads again.
 pub(super) fn listed(db: &Connection, asked: &[uuid::Uuid]) -> rusqlite::Result<Value> {
-    let runbooks = crate::runbook::list(db)?;
+    let mut runbooks = crate::runbook::list(db)?;
     if asked.is_empty() {
         return Ok(runbooks);
     }
@@ -193,7 +193,8 @@ pub(super) fn listed(db: &Connection, asked: &[uuid::Uuid]) -> rusqlite::Result<
             folded.insert(id, outcome.into());
         }
     }
-    Ok(json!({ "runbooks": runbooks, "folded": folded }))
+    runbooks["folded"] = folded.into();
+    Ok(runbooks)
 }
 
 fn preview(db: &Connection, new: &New) -> Reply {

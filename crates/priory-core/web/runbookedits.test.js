@@ -14,8 +14,15 @@ globalThis.document = {
 globalThis.window = { addEventListener() {} };
 // A draft another visit kept: the module reads it, and its preview, as it loads.
 stored.set("priory.runbook.draft", JSON.stringify({ draft: { title: "Kept", lines: "$ one", repo: "" }, warning: null }));
+// And a start it sent that this machine had not folded, answered more than 10 s ago.
+const keptStart = { id: 4, runbook: "kept-start", kind: "start", title: "Kept start", message: "00000000-0000-4000-8000-0000000000c1", answered: 0, late: false };
+stored.set("priory.runbook.pending", JSON.stringify([keptStart, { message: "not-an-id", kind: "move" }]));
 const loaded = [];
 globalThis.fetch = async (path, options) => {
+  if (!options.body) {
+    loaded.push([path]);
+    return new Response(JSON.stringify({ revision: 1, runbooks: [], folded: {} }), { status: 200 });
+  }
   loaded.push([path, JSON.parse(options.body)]);
   return new Response(JSON.stringify({ steps: [{ kind: "command", title: "one", command: "one" }] }), { status: 200 });
 };
@@ -403,8 +410,14 @@ test("a start that answered 504 with its message takes the warning and the draft
 test("a draft kept over a reload reads its preview as the page loads, so Start can send it, and does not open the form by itself", () => {
   assert.equal(afterLoad.draft.title, "Kept");
   assert.equal(afterLoad.newing, false);
-  assert.deepEqual(loaded, [["/api/runbooks", { title: "Kept", lines: ["$ one"], preview: true }]]);
+  assert.deepEqual(loaded.filter((call) => call[1]), [["/api/runbooks", { title: "Kept", lines: ["$ one"], preview: true }]]);
   assert.equal(startable(previewedAtLoad), true);
+});
+
+test("a start kept over a reload still waits for its fold: its 10 s were out, so the page read once and says the list has not caught up", () => {
+  assert.equal(afterLoad.pending[0].title, "Kept start");
+  assert.deepEqual(loaded.filter((call) => !call[1]), [[`/api/runbooks?folded=${keptStart.message}`]]);
+  assert.equal(previewedAtLoad.pending[0].late, true);
 });
 
 test("typing and the preview go on when the device's storage is full", async () => {

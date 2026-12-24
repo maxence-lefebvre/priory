@@ -25,8 +25,29 @@ const kept = (text) => {
 // the first press, each { runbook, step }. `busy`: a write is in flight. `note`: what the last write
 // said, { runbook, text }. `pending`: each write sent that no read has shown yet, oldest first.
 const EMPTY = () => ({ draft: BLANK, warning: null, preview: null, previewed: null, newing: false, open: null, armed: null, busy: false, note: null, pending: [] });
-export const edits = store({ ...EMPTY(), ...kept(localStorage.getItem(DRAFT_KEY)) });
-const change = (part) => edits.set({ ...edits.get(), ...part });
+// The writes this machine has not folded stay on the device too, so a reload still says a runbook
+// is opening, and still waits for each fold.
+const PENDING_KEY = "priory.runbook.pending";
+const KEPT = ["id", "runbook", "kind", "step", "body", "title", "draft", "message", "answered", "unconfirmed", "warning", "late"];
+const keptPending = () => {
+  try {
+    const pending = JSON.parse(localStorage.getItem(PENDING_KEY) || "[]");
+    // The server refuses a read that asks after an id that is not one, so only message ids stay.
+    return Array.isArray(pending) ? pending.filter((write) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(write?.message ?? "")) : [];
+  } catch {
+    return [];
+  }
+};
+export const edits = store({ ...EMPTY(), ...kept(localStorage.getItem(DRAFT_KEY)), pending: keptPending() });
+function change(part) {
+  edits.set({ ...edits.get(), ...part });
+  if (!("pending" in part)) return;
+  const pending = part.pending.filter((write) => write.message).map((write) => Object.fromEntries(KEPT.filter((field) => field in write).map((field) => [field, write[field]])));
+  try {
+    if (pending.length) localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+    else localStorage.removeItem(PENDING_KEY);
+  } catch {}
+}
 
 // A full storage keeps the draft on this page only: typing and the preview go on.
 function keep() {
@@ -55,6 +76,7 @@ onSignOut(() => {
   for (const write of edits.get().pending) clearTimeout(write.timer);
   try {
     localStorage.removeItem(DRAFT_KEY);
+    localStorage.removeItem(PENDING_KEY);
   } catch {}
   edits.set(EMPTY());
 });
@@ -216,7 +238,7 @@ export function drawnSteps(runbook, steps) {
 // A write waits this long from the server's answer for this machine's fold, then reads once more
 // before it says the list has not caught up.
 export const PENDING_MS = 10000;
-let writes = 0;
+let writes = Math.max(0, ...edits.get().pending.map((write) => write.id));
 const LATE = {
   move: () => "The list has not caught up with this move after 10 s. Priory took it: check the order before you move a step again.",
   remove: () => "The list has not caught up with this removal after 10 s. Priory took it: check the steps before you remove one again.",
@@ -230,6 +252,8 @@ const REFUSED = {
 
 // The ids of the messages the page waits for, which each read of the runbooks asks after.
 askFolded(() => edits.get().pending.filter((write) => write.message).map((write) => write.message));
+// A write kept over a reload waits out what is left of its 10 s.
+for (const write of edits.get().pending) if (!write.late) sentAs(write.id, write.message, write.answered ?? Date.now());
 
 /** Adds `write`, and once its message is known, starts its wait. Returns its id. */
 function pend(write) {
@@ -241,9 +265,9 @@ function pend(write) {
 }
 
 /** Write `id` published message `message`: its wait starts now. */
-function sentAs(id, message) {
-  const timer = setTimeout(() => lateCheck(id), PENDING_MS);
-  change({ pending: edits.get().pending.map((write) => (write.id === id ? { ...write, message, timer } : write)) });
+function sentAs(id, message, answered = Date.now()) {
+  const timer = setTimeout(() => lateCheck(id), Math.max(0, answered + PENDING_MS - Date.now()));
+  change({ pending: edits.get().pending.map((write) => (write.id === id ? { ...write, message, answered, timer } : write)) });
 }
 
 // It reads once more, whether or not the page is open, before it says anything.

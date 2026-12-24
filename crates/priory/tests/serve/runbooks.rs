@@ -813,6 +813,10 @@ fn a_write_names_its_message_and_the_list_says_once_this_machine_folded_it_noted
 
     let read = api(&served.address, &asked);
     assert_eq!(read["folded"], json!({ gone: "noted", moved: "refused" }));
+    assert_eq!(
+        read["runbooks"][0]["runbook"]["key"], "runbook:review",
+        "{read}"
+    );
     assert_ne!(read["revision"], before);
     assert_eq!(api(&served.address, "/api/runbooks").get("folded"), None);
     for query in [
