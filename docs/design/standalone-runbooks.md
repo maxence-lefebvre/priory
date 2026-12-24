@@ -357,7 +357,8 @@ standalone runbook comes first, then editing.
    the list it read. A move is drawn at once and the next press works from that order, rather than
    holding the menu, so quick presses each send their own place and the fold applies them in
    order. 10 s after the answer the page reads once more, then says the list has not caught up,
-   until the fold lands. A write that answers 504 makes the page read the runbooks again and say
+   until the fold lands, and draws the list read again. A 504 that has not folded by then leaves
+   the wait, and its warning stays as a note. A write kept on the device an hour leaves too. A write that answers 504 makes the page read the runbooks again and say
    so, and it never sends the write again by itself. Not built yet: Add step, Edit, Add after and Add a gate in the
    menu, the step panel and the phone's sheet, Done, notes and Close.
 6. Not built. The keys and the key hint bar, as cockpit slice 8 says, with `Shift+J` and `Shift+K`.

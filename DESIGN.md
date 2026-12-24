@@ -1815,7 +1815,8 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
   place, "Enter moves it there" shows, and Enter sends it. A write's refusal shows under the
   header of its runbook.
 - **Pending writes**: a move or a removal draws at once over the list read, and the next press
-  works from that order. It stays drawn until the server says this machine folded its message. A
+  works from that order. It stays drawn until the server says this machine folded its message,
+  or 10 s on, when the list read holds again. Of the notes under a runbook, the newest shows. A
   removal moves the focus to the next row's menu button. A runbook just started shows "Opening
   Invoice API review…" at its address until its fold. An address that names no runbook here says
   "There is no runbook invoice-review here." and shows no other runbook.

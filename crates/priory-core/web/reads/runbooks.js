@@ -13,4 +13,15 @@ const ASKED = 64;
 /** The path of a runbooks read that asks after `ids`. */
 export const runbooksPath = (ids = waiting()) => (ids.length ? `/api/runbooks?folded=${ids.slice(0, ASKED).join(",")}` : "/api/runbooks");
 
-export const runbooks = () => ({ queryKey: ["runbooks"], meta: { read: (api, signal) => api(runbooksPath(), signal) } });
+/** Reads the runbooks with `api`; a read refused for the ids it asks after is made once more without them. */
+export async function readRunbooks(api, signal) {
+  const path = runbooksPath();
+  try {
+    return await api(path, signal);
+  } catch (error) {
+    if (error?.status !== 400 || path === "/api/runbooks") throw error;
+    return api("/api/runbooks", signal);
+  }
+}
+
+export const runbooks = () => ({ queryKey: ["runbooks"], meta: { read: readRunbooks } });

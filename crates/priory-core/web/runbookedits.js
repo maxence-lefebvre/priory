@@ -3,7 +3,7 @@
 import { ARM_MS } from "./asks.js";
 import { refresh } from "./data.js";
 import { plural } from "./desk.js";
-import { askFolded, runbooksPath } from "./reads/runbooks.js";
+import { askFolded, readRunbooks } from "./reads/runbooks.js";
 import { api, onSignOut, post, refuse } from "./session.js";
 import { store } from "./store.js";
 
@@ -28,12 +28,16 @@ const EMPTY = () => ({ draft: BLANK, warning: null, preview: null, previewed: nu
 // The writes this machine has not folded stay on the device too, so a reload still says a runbook
 // is opening, and still waits for each fold.
 const PENDING_KEY = "priory.runbook.pending";
-const KEPT = ["id", "runbook", "kind", "step", "body", "title", "draft", "message", "answered", "unconfirmed", "warning", "late"];
+export const KEPT_MS = 60 * 60 * 1000;
+export const KEPT_MOST = 64;
+const KEPT = ["id", "runbook", "kind", "step", "body", "title", "draft", "message", "answered", "unconfirmed", "warning", "late", "lateAt"];
 const keptPending = () => {
   try {
     const pending = JSON.parse(localStorage.getItem(PENDING_KEY) || "[]");
-    // The server refuses a read that asks after an id that is not one, so only message ids stay.
-    return Array.isArray(pending) ? pending.filter((write) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(write?.message ?? "")) : [];
+    // The server refuses a read that asks after an id that is not one, so only message ids stay. A
+    // write an hour old will not fold now, and the read asks after at most KEPT_MOST.
+    const ids = Array.isArray(pending) ? pending.filter((write) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(write?.message ?? "")) : [];
+    return ids.filter((write) => Date.now() - (write.answered ?? 0) < KEPT_MS).slice(-KEPT_MOST);
   } catch {
     return [];
   }
@@ -169,7 +173,7 @@ export async function startRunbook(go) {
     return refresh();
   }
   const slug = String(body.ok).replace(/^runbook:/, "");
-  pend({ runbook: slug, kind: "start", title: state.draft.title.trim(), message: body.message });
+  pend({ runbook: slug, kind: "start", title: state.draft.title.trim(), draft: state.draft, message: body.message });
   const unchanged = sameDraft(state.draft);
   change({ busy: false, ...(unchanged ? { draft: BLANK, preview: null, previewed: null, newing: false } : {}) });
   keep();
@@ -227,10 +231,11 @@ function made(steps, write) {
 /**
  * Runbook `runbook`'s `steps` as the person sees them: the list read, with each of their writes
  * this machine has not folded yet made over it, and numbered in that order. A write that answered
- * 504 is not drawn: its warning says it may be saved.
+ * 504 is not drawn: its warning says it may be saved. Nor is one 10 s late: the list read is the
+ * order that holds until it folds.
  */
 export function drawnSteps(runbook, steps) {
-  const writes = edits.get().pending.filter((write) => write.runbook === runbook && write.kind !== "start" && !write.unconfirmed);
+  const writes = edits.get().pending.filter((write) => write.runbook === runbook && write.kind !== "start" && !write.unconfirmed && !write.late);
   if (!writes.length) return steps;
   return writes.reduce(made, steps).map((step, at) => ({ ...step, position: at + 1 }));
 }
@@ -275,17 +280,23 @@ async function lateCheck(id) {
   const waiting = () => edits.get().pending.find((write) => write.id === id);
   if (!waiting()) return;
   try {
-    seen(await api(runbooksPath()));
+    seen(await readRunbooks(api));
   } catch {}
-  if (!waiting()) return;
-  change({ pending: edits.get().pending.map((write) => (write.id === id ? { ...write, late: true } : write)) });
+  const write = waiting();
+  if (!write) return;
+  // A write the log may not hold leaves the wait: its warning stays as an ordinary note.
+  if (write.unconfirmed) {
+    clearTimeout(write.timer);
+    return change({ pending: edits.get().pending.filter((each) => each.id !== id), ...(write.warning ? { note: { runbook: write.runbook, text: write.warning, at: Date.now() } } : {}) });
+  }
+  change({ pending: edits.get().pending.map((each) => (each.id === id ? { ...each, late: true, lateAt: Date.now() } : each)) });
 }
 
 function settle(gone, notes = []) {
   if (!gone.length) return;
   for (const write of gone) clearTimeout(write.timer);
   const pending = edits.get().pending.filter((write) => !gone.includes(write));
-  change({ pending, ...(notes.length ? { note: notes.at(-1) } : {}) });
+  change({ pending, ...(notes.length ? { note: { ...notes.at(-1), at: Date.now() } } : {}) });
 }
 
 /**
@@ -301,10 +312,19 @@ export function seen(read) {
     if (!outcome) continue;
     gone.push(write);
     if (write.kind === "start" && write.unconfirmed) {
-      // A start that answered 504 took the draft it sent once it opened.
-      if (edits.get().warning) change({ warning: null, ...(outcome === "noted" && sameDraft(write.draft) ? { draft: BLANK, preview: null, previewed: null } : {}) });
+      // A start that answered 504 takes the draft it sent once it opened, and says it did not.
+      if (sameDraft(write.draft)) change(outcome === "noted" ? { warning: null, draft: BLANK, preview: null, previewed: null } : { warning: REFUSED.start(write) });
       keep();
-    } else if (outcome === "refused") notes.push({ runbook: write.runbook, text: REFUSED[write.kind](write) });
+    } else if (outcome === "refused") {
+      notes.push({ runbook: write.runbook, text: REFUSED[write.kind](write) });
+      // A start emptied the form at its 200: the refused one gives its draft back, unless the
+      // person typed another.
+      if (write.kind === "start" && write.draft && sameDraft(BLANK)) {
+        change({ draft: write.draft });
+        keep();
+        readSoon(write.draft);
+      }
+    }
   }
   settle(gone, notes);
 }
@@ -345,8 +365,11 @@ async function write(runbook, change_, path) {
   if (status === 200 && body.message) sentAs(id, body.message);
   else if (status === 504 && body.message) {
     sentAs(id, body.message);
-    change({ pending: edits.get().pending.map((each) => (each.id === id ? { ...each, unconfirmed: true, warning: writeNote(status, body) } : each)) });
-  } else if (status !== 200) settle(mine(), [{ runbook, text: writeNote(status, body) }]);
+    change({ pending: edits.get().pending.map((each) => (each.id === id ? { ...each, unconfirmed: true, warning: writeNote(status, body), answered: Date.now() } : each)) });
+  } else if (status !== 200) {
+    settle(mine());
+    change({ note: { runbook, text: writeNote(status, body), at: Date.now() } });
+  }
   else settle(mine());
   change({ busy: false });
   holdKeys();
@@ -354,17 +377,19 @@ async function write(runbook, change_, path) {
 }
 
 /**
- * What the page says under runbook `runbook`'s header, or at its address: a write that answered
- * 504, one this machine has not folded 10 s on, or what the last write said.
+ * What the page says under runbook `runbook`'s header, or at its address: the newest of a write
+ * that answered 504, one this machine has not folded 10 s on, and what the last write said.
  */
 export function noteOf(runbook) {
   const { note, pending } = edits.get();
-  const waiting = pending.filter((write) => write.runbook === runbook);
-  const unconfirmed = waiting.findLast((write) => write.unconfirmed && write.warning);
-  if (unconfirmed) return unconfirmed.warning;
-  const late = waiting.findLast((write) => write.late);
-  if (late) return LATE[late.kind](late);
-  return note && note.runbook === runbook ? note.text : null;
+  const said = [];
+  for (const write of pending.filter((each) => each.runbook === runbook)) {
+    if (write.unconfirmed && write.warning) said.push({ at: write.answered ?? 0, text: write.warning });
+    else if (write.late) said.push({ at: write.lateAt ?? 0, text: LATE[write.kind](write) });
+  }
+  if (note && note.runbook === runbook) said.push({ at: note.at ?? 0, text: note.text });
+  // The newest first: a later refusal is never hidden behind an older warning.
+  return said.reduce((newest, each) => (!newest || each.at >= newest.at ? each : newest), null)?.text ?? null;
 }
 
 /** Whether a key on a closed list of places changes its value without opening it, as an arrow or a letter does in Chrome on Linux. */

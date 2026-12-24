@@ -15,8 +15,11 @@ globalThis.window = { addEventListener() {} };
 // A draft another visit kept: the module reads it, and its preview, as it loads.
 stored.set("priory.runbook.draft", JSON.stringify({ draft: { title: "Kept", lines: "$ one", repo: "" }, warning: null }));
 // And a start it sent that this machine had not folded, answered more than 10 s ago.
-const keptStart = { id: 4, runbook: "kept-start", kind: "start", title: "Kept start", message: "00000000-0000-4000-8000-0000000000c1", answered: 0, late: false };
-stored.set("priory.runbook.pending", JSON.stringify([keptStart, { message: "not-an-id", kind: "move" }]));
+const keptStart = { id: 4, runbook: "kept-start", kind: "start", title: "Kept start", message: "00000000-0000-4000-8000-0000000000c1", answered: Date.now() - 11000, late: false };
+// One kept write an hour old, and 65 more, of which the oldest goes: the read asks after at most 64.
+const aged = { id: 1, runbook: "five", kind: "move", step: "a", body: { top: true }, message: "00000000-0000-4000-8000-0000000000c0", answered: Date.now() - 3600001 };
+const many = Array.from({ length: 64 }, (_, at) => ({ id: 10 + at, runbook: "many", kind: "move", step: "a", body: { top: true }, message: `00000000-0000-4000-8000-${String(1000 + at).padStart(12, "0")}`, answered: Date.now() - 1000 }));
+stored.set("priory.runbook.pending", JSON.stringify([aged, { message: "not-an-id", kind: "move" }, keptStart, ...many]));
 const loaded = [];
 globalThis.fetch = async (path, options) => {
   if (!options.body) {
@@ -414,10 +417,10 @@ test("a draft kept over a reload reads its preview as the page loads, so Start c
   assert.equal(startable(previewedAtLoad), true);
 });
 
-test("a start kept over a reload still waits for its fold: its 10 s were out, so the page read once and says the list has not caught up", () => {
-  assert.equal(afterLoad.pending[0].title, "Kept start");
-  assert.deepEqual(loaded.filter((call) => !call[1]), [[`/api/runbooks?folded=${keptStart.message}`]]);
-  assert.equal(previewedAtLoad.pending[0].late, true);
+test("a reload drops a kept write an hour old, and the oldest over 64", () => {
+  assert.equal(afterLoad.pending.length, 64, "the write an hour old and the oldest over 64 are dropped");
+  assert.equal(afterLoad.pending.some((write) => write.message === aged.message || write.message === keptStart.message), false);
+  assert.equal(afterLoad.pending[0].message, many[0].message);
 });
 
 test("typing and the preview go on when the device's storage is full", async () => {
@@ -441,6 +444,70 @@ test("a draft another tab started cannot be started again here", () => {
   keptElsewhere(null);
   assert.equal(edits.get().draft.title, "");
   assert.equal(startable(edits.get()), false);
+});
+
+test("a 504 whose message never folds leaves the wait at 10 s as an ordinary note, and a later 422 shows over it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  const sim = server("abcde");
+  sim.state.answer = () => [504, { error: "the log may hold it", message: "00000000-0000-4000-8000-0000000000dd" }];
+  await moveStep("five", sim.shown(), "b", "down");
+  t.mock.timers.tick(PENDING_MS);
+  await flush();
+  assert.deepEqual(edits.get().pending, []);
+  assert.match(noteOf("five"), /may have saved this/);
+  t.mock.timers.tick(1);
+  sim.state.answer = () => [422, { error: "runbook:five is closed" }];
+  await moveStep("five", sim.shown(), "c", "down");
+  assert.equal(noteOf("five"), "Not sent: runbook:five is closed.");
+});
+
+test("a 504 still waiting does not hide a newer refusal", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  const sim = server("abcde");
+  sim.state.answer = () => [504, { error: "the log may hold it", message: "00000000-0000-4000-8000-0000000000de" }];
+  await moveStep("five", sim.shown(), "b", "down");
+  t.mock.timers.tick(10);
+  sim.state.answer = () => [422, { error: "runbook:five is closed" }];
+  await moveStep("five", sim.shown(), "c", "down");
+  assert.equal(noteOf("five"), "Not sent: runbook:five is closed.");
+});
+
+test("a start the fold refuses after its 200 gives its draft back, unless the person typed another", async () => {
+  const draft = { title: "Review", lines: "#1", repo: "" };
+  for (const typed of [null, { title: "Other", lines: "", repo: "" }]) {
+    edits.set({ ...edits.get(), pending: [], draft, preview: { steps: [{ kind: "pull_request" }] }, previewed: "#1\n" });
+    const message = `00000000-0000-4000-8000-0000000000${typed ? "e2" : "e1"}`;
+    answers.push({ status: 200, body: { ok: "runbook:review", message } });
+    await startRunbook(() => {});
+    assert.equal(edits.get().draft.title, "");
+    if (typed) edits.set({ ...edits.get(), draft: typed });
+    seen({ runbooks: [], folded: { [message]: "refused" } });
+    assert.deepEqual(edits.get().draft, typed ?? draft);
+    assert.match(noteOf("review"), /^Priory did not open Review/);
+  }
+});
+
+test("a start that answered 504 and is then refused says so with its draft", async () => {
+  const message = "00000000-0000-4000-8000-0000000000e3";
+  edits.set({ ...edits.get(), draft: { title: "Review", lines: "#1", repo: "" }, preview: { steps: [{ kind: "pull_request" }] }, previewed: "#1\n" });
+  answers.push({ status: 504, body: { error: "the log may hold it", message } });
+  await startRunbook(() => {});
+  seen({ runbooks: [], folded: { [message]: "refused" } });
+  assert.equal(edits.get().draft.title, "Review");
+  assert.equal(edits.get().warning, "Priory did not open Review: another opening of its key came first. Start it again under another title.");
+});
+
+test("a read that answers 400 to the ids it asks after is made once more without them", async () => {
+  const { readRunbooks } = await import("./reads/runbooks.js");
+  edits.set({ ...edits.get(), pending: [{ id: 1, runbook: "five", kind: "move", step: "a", body: { top: true }, message: "00000000-0000-4000-8000-0000000000f1" }] });
+  const asked = [];
+  const api = async (path) => {
+    asked.push(path);
+    if (path.includes("folded")) throw Object.assign(new Error("400"), { status: 400 });
+    return { revision: 1, runbooks: [] };
+  };
+  assert.deepEqual(await readRunbooks(api), { revision: 1, runbooks: [] });
+  assert.deepEqual(asked, ["/api/runbooks?folded=00000000-0000-4000-8000-0000000000f1", "/api/runbooks"]);
 });
 
 test("Start is off over a preview of another repository", () => {
@@ -506,4 +573,21 @@ test("a closed list's arrow, letter or page key picks a place without sending it
 test("the CLI line quotes the title for the shell", () => {
   assert.equal(shellQuote('a"; rm -rf ~; "'), `'a"; rm -rf ~; "'`);
   assert.equal(shellQuote("it's"), `'it'\\''s'`);
+});
+
+// Last: the copy it loads asks after its own writes from then on.
+test("a 200 that never folds is drawn until its late note, then the page draws the server's order, also after a reload", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const sim = server("abcde");
+  await moveStep("five", sim.shown(), "b", "down");
+  sim.state.log = [];
+  assert.equal(ids(sim.shown()), "acbde");
+  t.mock.timers.tick(PENDING_MS);
+  await flush();
+  assert.match(noteOf("five"), /has not caught up/);
+  assert.equal(ids(sim.shown()), "abcde");
+  const fresh = await import(`./runbookedits.js?reload=${Math.random()}`);
+  assert.equal(fresh.edits.get().pending.length, 1);
+  assert.equal(ids(fresh.drawnSteps("five", FIVE)), "abcde");
+  assert.match(fresh.noteOf("five"), /has not caught up/);
 });
