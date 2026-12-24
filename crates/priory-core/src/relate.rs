@@ -217,6 +217,7 @@ pub fn graph(
             |row| row.get::<_, String>(0),
         )
         .optional()
+        .map(|label| label.map(|label| crate::listing::visible(&label).into_owned()))
     };
     let roots = match root {
         Some(root) if label(root)?.is_none() => return Ok(Err(format!("no task {root}"))),

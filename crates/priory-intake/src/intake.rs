@@ -625,7 +625,7 @@ pub fn run(
     let mut asked = HashSet::new();
     let mut known = pulls::Known::default();
     let mut merging = mergeable::Merging::read(bus)?;
-    let mut deployments = deployments::Deployments::default();
+    let mut deployments = deployments::Deployments::read_back(bus)?;
     // Each schedule's last slot published or skipped, so each slot is decided once.
     let mut handled = HashMap::new();
     let mut first = true;

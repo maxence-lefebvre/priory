@@ -239,7 +239,7 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | `POST /api/memories/{id}/accept`, `POST /api/memories/{id}/drop` | `{}`. The server publishes the verdict on the factory's log itself, as the CLI does, so it needs no daemon; every runner's daemon applies it as it reads the log, and the candidate stays on the desk until then. `drop` of an accepted candidate retires it. A candidate this runner never read gets `404`, one not on the log yet or already decided `409`, and a log that cannot be reached `503`. A publish that failed gets `504`: the log may hold the verdict, so read the candidates before you retry. See [memories.md](memories.md#candidates) |
 | `POST /api/runbooks` | `title`, then optionally `key`, a slug, `issue`, `repo`, the repository that `#12` means, and `lines`, an array of strings, as [`priory runbook new`](cli.md#asking-for-work). It answers `{"ok": "<key>"}`. With `"preview": true` it publishes nothing and answers `{"steps": [...]}`, the steps `lines` reads, each untitled pull request with its title from the inbox, or `422` with the line it refuses. See [Runbook writes](#runbook-writes) |
 | `POST /api/runbooks/{key}/steps` | optionally `kind`, `title`, `pull_request`, `environment` and `command`, and one of `"top": true` or `after`, a step's id, as `priory runbook add`. It answers the new step's `id` beside `ok` |
-| `POST /api/runbooks/{key}/steps/{step}/edit` | the fields of `add` to change, without a place, as `priory runbook edit` |
+| `POST /api/runbooks/{key}/steps/{step}/edit` | the fields of `add` to change, without a place, as `priory runbook edit`. A field it leaves out keeps its value, and an `environment` or `command` sent empty clears it |
 | `POST /api/runbooks/{key}/steps/{step}/remove` | `{}`, as `priory runbook remove` |
 | `POST /api/runbooks/{key}/steps/{step}/move` | one of `"top": true`, `before` or `after`, a step's id, as `priory runbook move`. The message names the one move, so two people who move different steps at once both keep theirs |
 | `POST /api/runbooks/{key}/steps/{step}/done` | optionally `version`, or `"undo": true` alone, which unmarks a step marked done, as `priory runbook done` |
@@ -980,7 +980,7 @@ and it has these fields too:
 | `pull_request` | The pull request a `pull_request` step names, such as `github:acme/shop#301`, else null |
 | `environment` | Where it runs, such as `prod`, or null |
 | `command` | The command a person or agent runs, or null. Untrusted text |
-| `by` | Who last wrote it |
+| `by`, `written` | Who last wrote it, and when |
 | `done_by`, `done_at`, `version` | Who marked it done, when, and the version a deploy shipped; null until it is done |
 
 A `pull_request` step's `pull_requests` holds its one pull request, as a stack step's does but
