@@ -16,6 +16,7 @@ const { client, keyOf } = await import("../queries.js");
 const { AskDrawer, AskPage, AsksList, AsksPage, answered, answers, asksKey, listedOpen } = await import("./Asks.jsx");
 const { Place } = await import("./place.js");
 const { holdKeys, keepDraft, planDrafts, releaseKeys } = await import("../plandrafts.js");
+const { asks: asksEntry } = await import("../entries/asks.js");
 
 const LINKS = [{ pattern: String.raw`\b([A-Z]{2,5}-\d+)\b`, url: "https://linear.app/acme/issue/$1" }];
 const ask = (id, more = {}) => ({
@@ -154,8 +155,8 @@ test("an open plan ask draws its plan as rendered blocks with their comments, an
   const comment = { id: 1, revision: 2, file: path, first: 2, last: 2, quote: "- a table", body: "Why a <b>table</b>?", at: "2026-11-25T10:00:00Z" };
   const plan_file = { ask: 3, revision: 2, step: "plan", run: 8, files: [{ path, text: "# Plan\n- a table", truncated: false }], comments: [comment] };
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
-  assert.match(html, /<ol class="pblocks" aria-label="Blocks of .priory\/plan.md"><li class=""><button type="button" class="ln" aria-pressed="false" aria-label="Line 1">1<\/button><div class="md"><h3>Plan<\/h3><\/div><\/li>/);
-  assert.match(html, /aria-label="Line 2">2<\/button><div class="md"><ul><li>a table<\/li><\/ul><\/div><div class="remark">.*<span class="typed">Why a &lt;b&gt;table&lt;\/b&gt;\?<\/span><\/div><\/li><\/ol>/, "a comment sits under its block, escaped");
+  assert.match(html, /<ol class="pblocks" aria-label="Blocks of .priory\/plan.md"><li class=""><button type="button" class="bpick" data-pick="1" aria-pressed="false" aria-label="Line 1"><\/button><div class="md"><h3>Plan<\/h3><\/div><\/li>/);
+  assert.match(html, /aria-label="Line 2"><\/button><div class="md"><ul><li>a table<\/li><\/ul><\/div><div class="remark">.*<span class="typed">Why a &lt;b&gt;table&lt;\/b&gt;\?<\/span><\/div><\/li><\/ol>/, "a comment sits under its block, escaped");
   assert.match(html, /<button type="button" class="ghost" aria-pressed="false"><svg[^>]*>.*?<\/svg>Source lines<\/button>/);
   assert.match(html, /<span>1 comment goes with your answer, whichever option you pick.<\/span>/);
 });
@@ -181,9 +182,10 @@ test("each block, item and table row of a plan has a number named by its lines, 
   const comments = [on(1, 2, 4, 4), on(2, 2, 9, 10), { ...on(3, 1, 5, 5), first: 4, last: 4 }];
   const plan_file = { ask: 3, revision: 2, step: "plan", run: 8, files: [{ path, text, truncated: false }], comments };
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
-  assert.deepEqual([...html.matchAll(/class="ln"[^>]*aria-label="([^"]+)">(\d+)</g)].map(([, label, number]) => `${number} ${label}`), ["1 Line 1", "3 Lines 3-4", "5 Line 5", "7 Line 7", "9 Line 9", "11 Line 11"]);
-  assert.match(html, /<td class="rn"><button type="button" class="ln" aria-pressed="false" aria-label="Line 9">9<\/button><\/td><td>a.rs<\/td>/);
-  const blocks = html.slice(html.indexOf('<ol class="pblocks"')).split(/<li class="">(?=<(?:button|span) )/).slice(1);
+  assert.deepEqual([...html.matchAll(/class="bpick"[^>]*aria-label="([^"]+)"/g)].map(([, label]) => label), ["Line 1", "Lines 3-4", "Line 5", "Line 7", "Line 9", "Line 11"]);
+  assert.match(html, /<tr data-line="9"><td><button type="button" class="bpick" data-pick="9" aria-pressed="false" aria-label="Line 9"><\/button>a.rs<\/td>/);
+  assert.doesNotMatch(html.slice(html.indexOf('<ol class="pblocks"')), /class="ln"|class="rn"/, "no line number beside the rendered plan");
+  const blocks = html.slice(html.indexOf('<ol class="pblocks"')).split(/<li class="">(?=<(?:button|div) )/).slice(1);
   const held = blocks.map((block) => [...block.matchAll(/<span class="typed">(c\d)<\/span>/g)].map(([, body]) => body));
   assert.deepEqual(held, [[], ["c1"], ["c3"], ["c2"], []], "an item's line, a carried comment that moved to its quote, a table row's comment under the table");
   assert.match(html, /From revision 1, line 4\. /, "a carried comment names the lines it was written on");
@@ -211,7 +213,7 @@ test("a plan comment being typed waits out a new revision read in either order, 
     assert.doesNotMatch(first, /class="pblocks"|class="cform"/, `${name}: the plan waits for its revision`);
     const html = at(3, after);
     assert.deepEqual(html.match(composer)?.slice(1), ["4", TYPED], `${name}: the text stays, on the line that now holds its quote`);
-    assert.match(html, /aria-pressed="true" aria-label="Line 4">4<\/button><div class="md"><ul><li>a bump<\/li>/);
+    assert.match(html, /aria-pressed="true" aria-label="Line 4"><\/button><div class="md"><ul><li>a bump<\/li>/);
   }
 });
 
@@ -230,7 +232,11 @@ test("keys typed while a plan comment's field is away press no option, in either
     const option = /data-answer="(\d)"/.exec(selector);
     return option ? { click: () => pressed.push(Number(option[1])) } : null;
   };
-  const type = (keys) => [...keys].forEach((one) => shortcut({ key: one, target: { closest: () => null }, preventDefault() {} }, { at: { ask: "3" }, rows: [], onBody: true, go() {}, add() {}, find: () => false, help() {}, keys: asksKey }));
+  // As useShortcuts does: the entry's held hook first, then the shortcut.
+  const type = (keys) => [...keys].forEach((one) => {
+    const event = { key: one, target: { closest: () => null }, preventDefault() {} };
+    if (!asksEntry.held(event)) shortcut(event, { at: { ask: "3" }, rows: [], onBody: true, go() {}, add() {}, find: () => false, help() {}, keys: asksKey });
+  });
   const here = (revision) => [{ ...ASKS[0], approves_plan: true, revision }, ...ASKS.slice(1)];
   const at = (revision, plan) => draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, asks: here(revision), task: { ...TASK, plan_file: plan } });
   go("/asks/3");
@@ -249,7 +255,104 @@ test("keys typed while a plan comment's field is away press no option, in either
   releaseKeys(key);
   document.activeElement = undefined;
   type("1");
-  assert.deepEqual(pressed, [0], "once the person leaves the comment, 1 presses the first option");
+  assert.deepEqual(pressed, [], "nor once the person leaves a comment that holds unsent words");
+  planDrafts.set(new Map());
+  type("1");
+  assert.deepEqual(pressed, [0], "once the comment is sent or cancelled, 1 presses the first option");
+});
+
+test("no key acts on the page while a comment on the ask's plan holds unsent words, wherever the focus is; Tab and a cancelled draft hold none", async (t) => {
+  const { go } = await import("../router.js");
+  const { shortcut } = await import("../shortcuts.js");
+  const path = "/w/3/.priory/plan.md";
+  const { querySelector, activeElement } = document;
+  t.after(() => Object.assign(document, { querySelector, activeElement }));
+  const pressed = [];
+  const acted = [];
+  document.querySelector = (selector) => {
+    const option = /data-answer="(\d)"/.exec(selector);
+    return option ? { click: () => pressed.push(Number(option[1])) } : null;
+  };
+  const rows = [{ current: true, href: "/asks/3" }, { href: "/asks/5" }];
+  const context = { at: { ask: "3", listUrl: "/asks" }, rows, onBody: true, go: (to) => acted.push(`go ${to}`), add: () => acted.push("add"), find: () => acted.push("find") > 0, help: () => acted.push("help"), keys: asksKey, next: "5" };
+  // As useShortcuts does: the entries' held hook first, then the shortcut.
+  const type = (keys) => keys.forEach((one) => {
+    const event = { key: one, target: { closest: () => null }, preventDefault() {} };
+    if (!asksEntry.held(event)) shortcut(event, context, Date.now());
+  });
+  go("/asks/3");
+  for (const raw of [false, true]) {
+    typedOn(t, 3, path);
+    keepDraft(`3\n${path}`, { raw, revision: 3 });
+    draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, asks: [{ ...ASKS[0], approves_plan: true, revision: 3 }, ...ASKS.slice(1)], task: { ...TASK, plan_file: planOf(3, 3, path, "# Plan\n- a table\n- a bump") } });
+    // The person clicked the comment box's padding: the focus went to the body. Or it sits on a block.
+    for (const focus of [undefined, { closest: () => null }]) {
+      document.activeElement = focus;
+      type(["1", "1", "s", "j", "k", "Escape", "Enter", "n", "o", "?", "/", "g", "n", "1", "g", "d"]);
+    }
+    assert.deepEqual([pressed, acted], [[], []], `${raw ? "source lines" : "rendered"}: no key answers, snoozes, adds, finds, helps or leaves`);
+    assert.equal(asksEntry.held({ key: "Tab" }), false, "Tab still moves the focus");
+    planDrafts.set(new Map());
+  }
+  keepDraft(`3\n${path}`, { text: TYPED, selected: null, cancelled: { from: 3, to: 3 }, revision: 3 });
+  type(["1"]);
+  assert.deepEqual(pressed, [0], "a cancelled draft holds no keys: 1 presses the first option");
+  planDrafts.set(new Map());
+});
+
+test("through the shortcut listener, typing a comment or another field says nothing of held keys and scrolls nothing; a key on the body still waits", async (t) => {
+  const { pressed } = await import("../hooks/useShortcuts.js");
+  const { entries, register } = await import("../registry.js");
+  const { plansHeldNote } = await import("../plandrafts.js");
+  const { go } = await import("../router.js");
+  const path = "/w/3/.priory/plan.md";
+  const kept = [...entries];
+  const { querySelector, activeElement } = document;
+  const { requestAnimationFrame: frame } = globalThis;
+  t.after(() => {
+    register(kept);
+    Object.assign(document, { querySelector, activeElement });
+    globalThis.requestAnimationFrame = frame;
+    plansHeldNote.set(false);
+  });
+  register([asksEntry]);
+  plansHeldNote.set(false);
+  const moved = [];
+  // The comment box sits off screen, so a held key would bring it on and say why.
+  const box = { checkVisibility: () => true, getBoundingClientRect: () => ({ top: 2000, bottom: 2100, height: 100 }), scrollIntoView: () => moved.push("scroll") };
+  document.querySelector = (selector) => (selector.includes(".cform") ? box : selector.includes(".jump") ? { click: () => moved.push("tab") } : null);
+  globalThis.requestAnimationFrame = (run) => run();
+  globalThis.innerHeight = 800;
+  go("/asks/3");
+  const press = pressed(undefined, "/asks", null);
+  const typeIn = (target, text) => [...text].forEach((key) => press({ key, target, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} }));
+  const field = (tag) => ({ closest: (selector) => (selector.split(", ").includes(tag) ? {} : null) });
+  typedOn(t, 3, path);
+  keepDraft(`3\n${path}`, { revision: 3 });
+  typeIn(field("textarea"), "Why a bump?");
+  assert.deepEqual([plansHeldNote.get(), moved], [false, []], "typing the comment itself");
+  typeIn(field("input"), "staging");
+  typeIn(field("[contenteditable]"), "x");
+  assert.deepEqual([plansHeldNote.get(), moved], [false, []], "typing in the answer's field, with the comment unsent");
+  const { setKeys } = await import("../components/KeysSheet.jsx");
+  setKeys(false);
+  typeIn({ closest: () => null }, "1");
+  setKeys(true);
+  assert.deepEqual([plansHeldNote.get(), moved], [false, []], "with single-key shortcuts off, a character says nothing");
+  typeIn({ closest: () => null }, "1");
+  assert.deepEqual([plansHeldNote.get(), moved], [true, ["scroll"]], "a key on the body waits for the comment and says why");
+});
+
+test("a comment on a part the new revision dropped shows its words with Discard, and Discard frees the keys", async (t) => {
+  const { discard, unsent } = await import("../plandrafts.js");
+  const path = "/w/3/.priory/plan.md";
+  const gone = "/w/3/.priory/plan-api.md";
+  typedOn(t, 3, gone);
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, asks: [{ ...ASKS[0], approves_plan: true, revision: 3 }, ...ASKS.slice(1)], task: { ...TASK, plan_file: planOf(3, 3, path, "# Plan\n- a table") } });
+  assert.match(html, /<div class="gonedraft" role="status"><p class="warnline">Revision 3 no longer has [^<]*plan-api.md, so your comment on it was not sent:<\/p><span class="typed">Why a bump\?<\/span><button type="button" class="ghost">Discard<\/button><\/div>/);
+  assert.equal(unsent("3"), true, "its words hold the keys");
+  discard(`3\n${gone}`);
+  assert.equal(unsent("3"), false, "Discard frees them");
 });
 
 test("a plan comment being typed on another runner's ask waits for its plan, or moves with one read", (t) => {
@@ -299,7 +402,7 @@ test("a plan part that does not parse shows its numbered source lines, with no t
   const text = `# Plan\n${"x".repeat(70 * 1024)}`;
   const plan_file = { ask: 3, revision: 2, step: "plan", run: 8, files: [{ path: "/w/3/.priory/plan.md", text, truncated: true }], comments: [] };
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan_file } });
-  assert.match(html, /<ol class="plines" aria-label="Lines of .priory\/plan.md"><li class=""><button type="button" class="ln" aria-pressed="false" aria-label="Line 1">1<\/button><span class="lt h"># Plan<\/span><\/li>/);
+  assert.match(html, /<ol class="plines" aria-label="Lines of .priory\/plan.md"><li class=""><button type="button" class="ln" data-pick="1" aria-pressed="false" aria-label="Line 1">1<\/button><span class="lt h"># Plan<\/span><\/li>/);
   assert.doesNotMatch(html, /Source lines/);
 });
 

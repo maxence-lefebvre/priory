@@ -12,7 +12,7 @@ import { searchOf, where } from "../frame.js";
 import { emptyDetail } from "../inbox.js";
 import { keyOf } from "../queries.js";
 import { go, history, hrefOf, selecting } from "../router.js";
-import { keepOpen, keysHeld } from "../plandrafts.js";
+import { keepOpen, keysHeld, plansHeldNote, unsent } from "../plandrafts.js";
 import { onSignOut, post, refuse, session } from "../session.js";
 import { store } from "../store.js";
 import { filtered, taskLabel } from "../tasks.js";
@@ -420,12 +420,36 @@ function keepDraft(field) {
 
 const typeDraft = (ask, text) => set({ drafts: new Map(answers.get().drafts).set(ask.id, text) });
 
+// Whether `node` draws, and some of it is on the screen.
+const inView = (node) => {
+  if (!node || node.checkVisibility?.() === false) return false;
+  const box = node.getBoundingClientRect();
+  return box.height > 0 && box.bottom > 0 && box.top < innerHeight;
+};
+
+// A held key says why: the comment box, or the line that holds the words, comes on screen with a note.
+function sayHeld() {
+  plansHeldNote.set(true);
+  const holder = () => document.querySelector(".cform, [data-plan-keys], .gonedraft");
+  if (inView(holder())) return;
+  if (holder()?.checkVisibility?.() === false || !holder()) document.querySelector('.jump a[href="#plan"]')?.click();
+  globalThis.requestAnimationFrame?.(() => holder()?.scrollIntoView({ block: "center" }));
+}
+
 /**
- * S snoozes the ask on screen for 1 h, T opens its task, 1 to 9 press its options. Never inside an
- * input, nor while a plan comment's field is away: its keys press nothing.
+ * Whether no shortcut acts on `event`: a plan comment's field is away and the key is a character, or
+ * a comment on the ask's plan holds unsent words, wherever the focus is. Tab still moves the focus.
  */
+export function asksHeld(event) {
+  const id = shownId() ?? null;
+  if (event.key.length === 1 && keysHeld(id)) return true;
+  if (event.key === "Tab" || !unsent(id)) return false;
+  if (event.key.length === 1 || event.key === "Enter" || event.key === "Escape") sayHeld();
+  return true;
+}
+
+/** S snoozes the ask on screen for 1 h, T opens its task, 1 to 9 press its options. Never inside an input. */
 export function asksKey(event) {
-  if (event.key.length === 1 && keysHeld(shownId() ?? null)) return true;
   const ask = onScreen.id !== null && onScreen.id === shownId() ? onScreen.ask : null;
   if (event.key === "s" || event.key === "S") {
     const body = ask && !offline() && !answers.get().pending && snoozeShortcut(ask, Date.now());
