@@ -1,5 +1,5 @@
 // Bundles main.jsx, with the React pages, the view models and the packages, into dist/app.js, and
-// md-worker.js into dist/md-worker.js, the files serve.rs embeds. With --check, builds into memory
+// md-worker.js into dist/md-worker.js and chart.js into dist/chart.js, the files serve.rs embeds. With --check, builds into memory
 // and fails when a file differs or a bundle is too big.
 import { build } from "esbuild";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
@@ -18,6 +18,9 @@ const BUDGET = 940 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;
+
+// Mermaid, which the page imports only when it shows a chart (docs/design/agent-markdown.md, slice 5).
+const CHART_BUDGET = 800 * 1024;
 
 const bundleOf = async (entry, format, conditions = []) => (await build({
   entryPoints: [here(entry)],
@@ -38,6 +41,7 @@ const outputs = [
   { name: "app.js", bytes: await bundleOf("./main.jsx", "esm"), budget: BUDGET },
   // A worker has no document, so its packages give their worker build.
   { name: "md-worker.js", bytes: await bundleOf("./md-worker.js", "iife", ["worker"]), budget: WORKER_BUDGET },
+  { name: "chart.js", bytes: await bundleOf("./chart.js", "esm"), budget: CHART_BUDGET },
 ];
 
 for (const { name, bytes, budget } of outputs) {

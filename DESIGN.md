@@ -956,6 +956,18 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   plan ask's 640 px drawer on a 1280 px window splits. Below 600 px, each side would hold fewer than
   about 30 characters, so a narrower panel keeps the unified view, and so does a diff inside a
   before and after pair that sits side by side.
+- A **`mermaid` fence** draws as a chart: a flowchart or a sequence diagram, as an SVG image in a
+  `--line` box with `--radius-md` on `--surface`, 12 px of padding, never wider than its box. The
+  image's colours are the theme's tokens and its font is the platform's sans, since an image loads
+  no font. It draws again when the theme or the mode changes. A bar under it, at least
+  `--control-fine` tall (`--control` on a coarse pointer), shows the chart's `alt` in
+  `--type-caption` `--text-2`, then "Source" with a `file-text` icon in `--action-text`: a closed
+  `details` that holds the fence as code. In strict text the bar also counts the fence's lines and
+  words in `--text-3`. Until `chart.js` draws it, the fence shows as code. A chart that does not
+  parse, is over 20,000 characters or 500 edges, takes over 3 s or whose file does not load stays
+  as code under one note in `--type-small` `--warn-text` with a `triangle-alert` icon: "This chart
+  did not draw: line 19 does not parse." A chart never holds an answer back
+  ([agent-markdown.md](docs/design/agent-markdown.md#charts)).
 - A text over 1 KiB shows as plain text, with its line breaks and autolinks, while it parses off
   the page's thread. So does a text that does not parse in time, that throws or that is over 64 KiB
   ([agent-markdown.md](docs/design/agent-markdown.md#limits)).

@@ -6,7 +6,7 @@ lines. This note plans one renderer for all agent text, with GFM and a few named
 charts and coloured `diff` fences as its plugins, and comments that still anchor to plan lines.
 It builds nothing.
 
-Status: partly built. Slices 1 to 4 are built. Slices 5 to 7 are not built.
+Status: partly built. Slices 1 to 5 are built. Slices 6 and 7 are not built.
 
 ## What exists
 
@@ -259,21 +259,37 @@ The first round of this note measured the renderers. Its numbers still hold:
 With the CPU slowed four times at 390 px, the recommended file loads in 422 ms and draws a
 flowchart in 451 ms and a sequence in 91 ms.
 
-- **Drawn as an image.** `chart.js` renders the SVG string with `securityLevel: "strict"` and
-  `htmlLabels: false`, and shows it as `<img src="blob:...">`. An SVG image runs no script and
-  loads nothing, and the page's `style-src` does not reach its own styles. Inserting the SVG into
-  the page breaks `style-src-attr` once per chart.
-- **Limits.** `maxTextSize: 20000` and `maxEdges: 500` refused oversized charts in under 10 ms. A
-  3 s timer races the load and the render. A timer cannot stop a layout once it starts, so the
-  limits bound it first.
+The built `dist/chart.js` is 785,342 bytes. Mermaid 13 draws without a document, so its tests run
+on Node against the committed file.
+
+- **Drawn as an image.** `chart.js` renders the SVG string with `securityLevel: "stricter"`, and
+  shows it as `<img src="blob:...">`. An SVG image runs no script and loads nothing, and the
+  page's `style-src` does not reach its own styles. Inserting the SVG into the page breaks
+  `style-src-attr` once per chart. Mermaid 13 draws HTML in a label as its text without an
+  extension, so `htmlLabels` is gone. Under `"strict"`, a `click` link and an `img:` shape kept
+  their `https:` address in the SVG. `"stricter"` keeps only relative ones, which an image never
+  loads either.
+- **What the chart's text cannot set.** Mermaid ignores `securityLevel`, `maxTextSize` and
+  `maxEdges` in an `%%{init}%%` directive or front matter. `chart.js` adds the theme, its
+  variables and CSS, and the font to that list, so a chart keeps the page's colours.
+- **Limits.** `maxTextSize: 20000` and `maxEdges: 500` refuse oversized charts: a 1 MB chart in
+  under 1 ms. `Md.jsx` checks the same limit of characters first, so a longer chart never loads
+  `chart.js`. A 3 s timer races the load and the render. A timer cannot stop a layout once it
+  starts, so the limits bound it first.
 - **Theme.** Colours are the theme's tokens, resolved to `rgb()` through a probe element. The
   chart uses the platform's sans, because an image cannot load the page's fonts.
 - **Failure.** A chart that does not parse, is over a limit or times out stays as code, under one
   note in `--warn-text` that names the plan line, such as "This chart did not draw: line 19 does
   not parse." A chart never feeds `planUnread`, so approving is never blocked by one.
 - **Reading.** The chart fits its box. Its `alt` is its `accTitle` when it has one, else its kind
-  and size. "Source" shows its text, and "Open large" opens a modal `dialog` with zoom, scroll to
-  pan, Close and `Esc`.
+  and its number of lines, and a bar under the chart shows it. "Source" in that bar is a closed
+  `details` that holds the fence as code. In strict text the bar also counts its lines and words,
+  as a closed named block does, so a plan hides nothing it does not count. "Open large" opens a
+  modal `dialog` with zoom, scroll to pan, Close and `Esc`.
+- **Theme changes.** A chart draws again when the person changes the theme or the mode, or the
+  system turns dark, since its colours are fixed in the image.
+- **Offline.** The service worker's fifth shell caches `/chart.js` with the page's other files,
+  and a new release's install drops the older shells.
 - **On a phone.** A `flowchart TD` keeps its text readable at 390 px. A Before group above an
   After group, joined by `before ~~~ after`, stacks them. The mockups show this plan at 390 px.
 
@@ -331,8 +347,9 @@ Each slice ships alone, and each makes something a person sees better.
 4. **Named blocks and the outline.** Built. Callout, details, before and after, the `diff`
    colours, the contrast pairs and the DESIGN.md Markdown rules, with the blocks in the demo's
    seed.
-5. **Charts.** Not built. The Mermaid packages, `dist/chart.js` with its budget and `asset!` line,
-   the image, limits, timer, theme and note. It needs those packages approved. About 450 lines.
+5. **Charts.** Built. The Mermaid packages, `dist/chart.js` with its budget of 800 KiB and its
+   `asset!` line, the image under `"stricter"`, the limits, timer, theme and note, the Source
+   row, and the fifth service worker shell. `app.js` grew by 1,992 bytes for the loader.
 6. **Open large.** Not built. The dialog, zoom, focus and `Esc`. About 200 lines.
 7. **What agents are told.** Not built. The prompt lines in the starters' plan steps, the line in
    the writing guide, and an eval case in `examples/writing.eval.toml`. About 80 lines.
