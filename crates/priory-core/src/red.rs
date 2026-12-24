@@ -6,7 +6,7 @@ use crate::route;
 use crate::tools::{earlier_commits, red_at, red_names, seen_on, signature};
 use crate::trace::Trace;
 use herdr_bus::Message;
-use priory_factory::factory::Factory;
+use priory_factory::factory::{Effect, Factory};
 use priory_intake::intake::{CHECK_RUNS, CHECKED, CONFLICT_ENDED, CONFLICTED, PR_CLOSED};
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::Value;
@@ -116,7 +116,7 @@ fn judge(
         return Ok(None);
     }
     let resource = route::pull_request(repo, number);
-    let Some((task, state, pushed)) = owner(tx, &resource, head)? else {
+    let Some((task, state, pushed)) = owner(tx, &resource, head, factory)? else {
         return Ok(None);
     };
     // A head pushed from a fork is someone else's work, unless the task opened it from there or
@@ -354,11 +354,13 @@ fn stop(
 /// `head`: the newest that made or took over the pull request, by its row in `pull_requests`,
 /// active first, while that row reads it open. A task that handed its work over is replaced by
 /// the task that took it up, active first. With no such row, it is the newest task, active first,
-/// that holds the pull request by its key or a checks or review wait and named `head` in a result.
+/// that holds the pull request by its key or a checks or review wait and named `head` in a result
+/// of a step that may push: one whose effect is irreversible in the task's workflow.
 fn owner(
     tx: &Transaction,
     resource: &str,
     head: &str,
+    factory: &Factory,
 ) -> rusqlite::Result<Option<(i64, String, bool)>> {
     let owner: Option<(i64, String)> = tx
         .query_row(
@@ -370,17 +372,32 @@ fn owner(
         )
         .optional()?;
     let Some((task, state)) = owner else {
-        return tx
-            .query_row(
-                "SELECT tasks.id, tasks.state FROM tasks JOIN results ON results.task = tasks.id
+        let named = tx
+            .prepare(
+                "SELECT tasks.id, tasks.state, tasks.workflow, results.step FROM tasks
+                 JOIN results ON results.task = tasks.id
                  WHERE results.commit_sha = ?2 AND (tasks.key = ?1 OR EXISTS (SELECT 1 FROM waits
                    WHERE waits.task = tasks.id AND waits.resource = ?1 AND waits.kind IN ('checks', 'review')))
-                 ORDER BY tasks.state NOT IN ('done', 'failed', 'dropped') DESC, tasks.id DESC LIMIT 1",
-                params![resource, head],
-                |row| Ok(Some((row.get(0)?, row.get(1)?, true))),
-            )
-            .optional()
-            .map(Option::flatten);
+                 ORDER BY tasks.state NOT IN ('done', 'failed', 'dropped') DESC, tasks.id DESC",
+            )?
+            .query_map(params![resource, head], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        // A step that reads or reviews may name the commit it read: only one that may push did.
+        return Ok(named.into_iter().find_map(|(task, state, workflow, step)| {
+            factory
+                .workflows
+                .get(&workflow)
+                .and_then(|workflow| workflow.value.step(&step))
+                .is_some_and(|step| step.effect == Effect::Irreversible)
+                .then_some((task, state, true))
+        }));
     };
     if state != "dropped" {
         return Ok(Some((task, state, false)));

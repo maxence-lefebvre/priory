@@ -541,7 +541,11 @@ fn a_checks_wait_pinned_to_an_older_head_does_not_hide_a_red_head() {
 
 #[test]
 fn a_red_check_at_a_commit_the_task_pushed_to_a_persons_pull_request_reopens_it() {
-    let mut setup = Setup::new("red-ci-pushed");
+    let pushes = WORKFLOW.replace(
+        "effect = \"reversible\"",
+        "effect = \"irreversible\"\nautonomous = \"it pushes to a person's pull request\"",
+    );
+    let mut setup = Setup::with_workflow("red-ci-pushed", &pushes);
     setup.calls(&[passed_at(ABC), an_hour()]);
     setup.publish(&requested(7));
     setup.start();
@@ -569,6 +573,60 @@ fn a_red_check_at_a_commit_the_task_pushed_to_a_persons_pull_request_reopens_it(
         ],
     );
     assert_eq!(reds(&setup).len(), 1);
+    assert_eq!(setup.rows("runs").len(), 2);
+    assert_eq!(setup.rows("tasks")[0][4], "asleep");
+}
+
+#[test]
+fn a_done_task_whose_reversible_step_named_the_head_hears_nothing_of_its_red_ci() {
+    let mut setup = Setup::new("red-ci-reviewed");
+    setup.calls(&[passed_at(ABC)]);
+    setup.publish(&requested(7));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+
+    // The person's own push at the commit the task reviewed goes red.
+    publish_routed(&setup, &[red_on(7, "person/fix", 1, ABC)]);
+
+    assert!(reds(&setup).is_empty(), "{:?}", reds(&setup));
+    assert_eq!(setup.rows("runs").len(), 1);
+    assert_eq!(setup.rows("tasks")[0][4], "done");
+}
+
+/// A review at a `read` step, then a model step that waits on the pull request's reviews.
+const REVIEWS: &str = r#"
+start = "review"
+
+[[steps]]
+id = "review"
+decides = "model"
+agent = "implementer"
+prompt = "Review the pull request."
+effect = "read"
+next = { passed = "follow", failed = "stop" }
+
+[[steps]]
+id = "follow"
+decides = "model"
+agent = "implementer"
+prompt = "Follow the review."
+effect = "none"
+next = { passed = "done", failed = "stop" }
+"#;
+
+#[test]
+fn a_reviewer_asleep_on_a_review_wait_hears_nothing_of_red_ci_at_the_head_it_reviewed() {
+    let mut setup = Setup::with_workflow("red-ci-reviewer", REVIEWS);
+    setup.calls(&[passed_at(ABC), wait(on_pull_7("review")), an_hour()]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+
+    publish_routed(&setup, &[red_on(7, "person/fix", 1, ABC)]);
+
+    assert!(reds(&setup).is_empty(), "{:?}", reds(&setup));
     assert_eq!(setup.rows("runs").len(), 2);
     assert_eq!(setup.rows("tasks")[0][4], "asleep");
 }

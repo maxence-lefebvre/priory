@@ -647,8 +647,11 @@ task's branch opening the pull request. A task that handed its work over with `h
 replaced by the task that took it up: the active one, else the newest done one, which reopens. A
 key, a subscription or a `checks` or `review` wait makes no owner by itself: a task that reviews a
 person's pull request, or waits on another task's, has no work in its red CI. When no task made
-the pull request, a task that holds it by its key or such a wait owns a head that one of its
-results named, since the task pushed that commit. A red head the person pushed stays theirs.
+the pull request, a task that holds it by its key or such a wait owns a head that a result of
+one of its pushing steps named: a step whose `effect` is `irreversible` in the task's workflow. A
+result of a `read`, `reversible` or `none` step may name the commit it reviewed, so it owns
+nothing, and neither does a result of a step the workflow no longer has. A red head the person
+pushed stays theirs.
 
 A head pushed from a fork reaches nobody, unless the task opened the pull request from that fork or
 pushed the head. An open gate of the owner on the pull request decides instead. So does an open
