@@ -181,16 +181,31 @@ pub fn probe_claude(
     crate::script::spawn(&run, env, dir, &dir.join("probe.log"), timeout)
 }
 
+/// What `claude mcp get <server>` answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lookup {
+    /// It found the server.
+    Found,
+    /// It has no server of that name, and its list of servers names a claude.ai connector.
+    Absent,
+    /// It has no server of that name, and its full list names no claude.ai connector: it could
+    /// not load the account's connector list, or the account has none.
+    NoConnectors,
+    /// It has no server of that name, and its list is cut before it names a claude.ai connector,
+    /// so the line cannot tell whether the account's connector list loaded.
+    Cut,
+}
+
 /// Whether the person's `claude`, run in `dir`, finds the MCP server `server`, as
-/// `claude mcp get <server>` does: `Ok(false)` when it says it has no server of that name. Its
-/// output is never kept, since for a server of the person's config it prints headers and env
-/// values. It starts with `env`. Past `timeout`, it is killed with its children.
+/// `claude mcp get <server>` does. Its output is never kept, since for a server of the person's
+/// config it prints headers and env values. It starts with `env`. Past `timeout`, it is killed
+/// with its children.
 pub fn claude_finds(
     dir: &Path,
     server: &str,
     env: &crate::script::Env,
     timeout: Duration,
-) -> Result<bool, String> {
+) -> Result<Lookup, String> {
     let mut command = env.command("claude");
     for name in NESTED {
         command.env_remove(name);
@@ -208,21 +223,45 @@ pub fn claude_finds(
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || sender.send(child.wait_with_output()));
     match receiver.recv_timeout(timeout) {
-        Ok(Ok(output)) if output.status.success() => Ok(true),
-        Ok(Ok(output)) => {
-            let said = |text: &[u8]| String::from_utf8_lossy(text).contains("No MCP server named");
-            if said(&output.stderr) || said(&output.stdout) {
-                Ok(false)
-            } else {
-                Err(format!("ended with {}", output.status))
-            }
-        }
+        Ok(Ok(output)) if output.status.success() => Ok(Lookup::Found),
+        Ok(Ok(output)) => [&output.stderr, &output.stdout]
+            .into_iter()
+            .find_map(|text| missing(&String::from_utf8_lossy(text)))
+            .ok_or_else(|| format!("ended with {}", output.status)),
         Ok(Err(error)) => Err(error.to_string()),
         Err(_) => {
             crate::script::kill(pid);
             Err(format!("did not answer within {}s", timeout.as_secs()))
         }
     }
+}
+
+/// What `claude mcp get` printed, when it says it has no such server. Claude Code 2.1.358 ends
+/// that line with `Configured servers: a, b`, sorted, of which it shows 8 and then
+/// `(and N more`, or with no list when it has none.
+fn missing(printed: &str) -> Option<Lookup> {
+    let line = printed
+        .lines()
+        .find(|line| line.starts_with("No MCP server named "))?;
+    let Some((_, list)) = line.split_once("Configured servers: ") else {
+        return Some(Lookup::NoConnectors);
+    };
+    if list
+        .split(", ")
+        .any(|name| name.starts_with(crate::servers::CONNECTOR))
+    {
+        return Some(Lookup::Absent);
+    }
+    let cut = list.split_once(" (and ").is_some_and(|(_, rest)| {
+        rest.split_once(" more").is_some_and(|(count, _)| {
+            !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit())
+        })
+    });
+    Some(if cut {
+        Lookup::Cut
+    } else {
+        Lookup::NoConnectors
+    })
 }
 
 /// The JSON answer of handler call `id` in `dir`, if it wrote one.
@@ -234,5 +273,66 @@ pub fn answer(dir: &Path, id: i64) -> Option<String> {
 pub fn forget(dir: &Path, id: i64) {
     for extension in ["prompt", "json", "log"] {
         let _ = fs::remove_file(dir.join(format!("{id}.{extension}")));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    #[test]
+    fn a_list_that_names_a_connector_means_the_server_is_absent() {
+        assert_eq!(
+            missing(
+                "No MCP server named \"claude.ai Honeycomb\". Configured servers: aws, claude.ai Figma\n"
+            ),
+            Some(Lookup::Absent)
+        );
+        assert_eq!(
+            missing(
+                "No MCP server named \"claude.ai Nope (2)\". Configured servers: aws-mcp, chrome-devtools, claude.ai Amplitude, claude.ai Claude Docs, claude.ai Figma, claude.ai Framer, claude.ai Gmail, claude.ai Google Calendar (and 15 more \u{2014} run `claude mcp list` to see all)"
+            ),
+            Some(Lookup::Absent)
+        );
+    }
+
+    #[test]
+    fn a_full_list_of_local_servers_alone_or_no_list_means_no_connectors() {
+        assert_eq!(
+            missing(
+                "No MCP server named \"claude.ai Honeycomb\". Configured servers: aws-mcp, plugin:playwright:playwright"
+            ),
+            Some(Lookup::NoConnectors)
+        );
+        assert_eq!(
+            missing(
+                "No MCP server named \"claude.ai Honeycomb\". Run `claude mcp add` to add one."
+            ),
+            Some(Lookup::NoConnectors)
+        );
+    }
+
+    #[test]
+    fn a_list_cut_before_any_connector_tells_nothing() {
+        assert_eq!(
+            missing(
+                "No MCP server named \"claude.ai Nope\". Configured servers: aa-1, aa-2, bb-1, cc-1, dd-1, ee-1, mm-1, mm-2 (and 2 more \u{2014} run `claude mcp list` to see all)"
+            ),
+            Some(Lookup::Cut)
+        );
+    }
+
+    #[test]
+    fn other_output_is_not_a_missing_server() {
+        assert_eq!(missing("Error: not signed in"), None);
+    }
+
+    proptest! {
+        #[test]
+        fn any_output_returns_without_panicking(printed in ".*", name in ".*") {
+            let _ = missing(&printed);
+            let _ = missing(&format!("No MCP server named \"{name}\". Configured servers: {printed}"));
+        }
     }
 }
