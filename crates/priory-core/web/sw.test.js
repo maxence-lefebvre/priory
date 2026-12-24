@@ -85,20 +85,21 @@ function worker({ token = null, refuseKinds = false, subscribeStatus = 200, offl
 test("an install caches the shell under its new name, and an upgrade drops the older shells", async () => {
   const { fire, stores } = worker();
   await fire("install", {});
-  assert.deepEqual([...stores.get("priory-shell-4").keys()].filter((path) => path.endsWith(".js")), ["/boot.js", "/app.js", "/md-worker.js"]);
+  assert.deepEqual([...stores.get("priory-shell-5").keys()].filter((path) => path.endsWith(".js")), ["/boot.js", "/app.js", "/md-worker.js", "/chart.js"]);
 
   stores.set("priory-shell", new Map([["/asks.js", "old"]]));
   stores.set("priory-shell-2", new Map([["/app.js", "old"]]));
+  stores.set("priory-shell-4", new Map([["/chart.js", "old"]]));
   stores.set("priory-push", new Map([["/api/worker/token", "t"]]));
   await fire("activate", {});
-  assert.deepEqual([...stores.keys()].sort(), ["priory-push", "priory-shell-4"]);
+  assert.deepEqual([...stores.keys()].sort(), ["priory-push", "priory-shell-5"]);
 });
 
 test("an offline start before the older shell is dropped reads every file from the new shell, never from the old one", async () => {
   const { fire, stores } = worker({ offline: true });
   stores.set("priory-shell-2", new Map([["/", "old index"], ["/app.js", "old bundle"], ["/app.css", "old style"]]));
   await fire("install", {});
-  const shell = stores.get("priory-shell-4");
+  const shell = stores.get("priory-shell-5");
   shell.set("/", "new index");
   shell.set("/app.js", "new bundle");
   shell.delete("/app.css");
