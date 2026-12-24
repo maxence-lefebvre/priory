@@ -8,7 +8,12 @@ use super::*;
 /// Task 1 made pull request 7 and is done on green checks; task 2, for issue 8, sleeps on a wait
 /// for its merge. `later` are the turns after task 2's wait.
 fn waited_on(name: &str, later: &[serde_json::Value]) -> Setup {
-    let mut calls = vec![wait(on_pull_7("pull_request"))];
+    waited_on_by(name, "pull_request", later)
+}
+
+/// As `waited_on`, with task 2 waiting on a condition of `kind` on pull request 7.
+fn waited_on_by(name: &str, kind: &str, later: &[serde_json::Value]) -> Setup {
+    let mut calls = vec![wait(on_pull_7(kind))];
     calls.extend_from_slice(later);
     let setup = done_green(name, &calls);
     setup.publish(&requested(8));
@@ -126,4 +131,98 @@ fn a_say_is_refused_while_a_waiter_also_took_over_or_subscribes_to_the_pull_requ
     refused("subscribes");
 
     assert_eq!(setup.rows("runs").len(), 2);
+}
+
+/// Asserts `priory <args>` fails with `why` in its error.
+fn refused(setup: &Setup, args: &[&str], why: &str) {
+    let out = setup.priory(args);
+    assert!(!out.status.success(), "{out:?}");
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(error.contains(why), "{error}");
+}
+
+#[test]
+fn a_say_is_refused_while_another_task_waits_on_the_checks_of_the_pull_request() {
+    let setup = waited_on_by("waiter-checks", "checks", &[]);
+
+    refused(
+        &setup,
+        &["say", "1", "Fix the empty case."],
+        "task 2 is already active on github:owner/repo#7",
+    );
+}
+
+#[test]
+fn a_revive_is_refused_while_the_task_that_took_its_work_over_waits_for_the_merge() {
+    let setup = waited_on("waiter-taker", &[]);
+    setup.edit("UPDATE tasks SET state = 'dropped' WHERE id = 1");
+    setup.edit("INSERT INTO relations (task, kind, other, by) VALUES (2, 'takes-up', 1, 'agent')");
+
+    refused(
+        &setup,
+        &["revive", "1"],
+        "task 2 is already active on github:owner/repo#7",
+    );
+}
+
+#[test]
+fn a_comment_reopens_the_maker_and_not_a_done_task_that_once_waited_on_the_pull_request() {
+    let setup = waited_on(
+        "waiter-past",
+        &[wait(on_pull_7("pull_request")), an_hour(), an_hour()],
+    );
+    setup.edit(
+        "UPDATE waits SET withdrawn = 1, withdrawn_reason = 'moved-on' WHERE task = 2 AND fired IS NULL",
+    );
+    setup.edit(
+        "UPDATE tasks SET state = 'done', changed = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 minute')
+         WHERE id = 2",
+    );
+    setup.publish(&requested(9));
+    setup.until("runs", |rows| rows.len() == 3 && rows[2][7] == "asleep");
+    std::thread::sleep(Duration::from_millis(1100));
+
+    setup.publish(&commented());
+
+    setup.until("inbox", |rows| {
+        rows.last()
+            .is_some_and(|row| row[1] == "github.pull_request.comment")
+    });
+    let inbox = setup.rows("inbox");
+    assert_eq!(inbox.last().unwrap()[3..5], ["1", "reopened"], "{inbox:?}");
+}
+
+#[test]
+fn a_waiter_that_ended_revives_while_the_task_that_made_the_pull_request_works_again() {
+    let setup = waited_on("waiter-revived", &[an_hour(), an_hour()]);
+    assert!(setup.priory(&["say", "1", "Fix it."]).status.success());
+    setup.until("runs", |rows| rows.len() == 3 && rows[2][7] == "asleep");
+    assert!(setup.priory(&["cancel", "2"]).status.success());
+    setup.until("tasks", |rows| rows[1][4] == "dropped");
+
+    let revived = setup.priory(&["revive", "2"]);
+
+    assert!(revived.status.success(), "{revived:?}");
+}
+
+#[test]
+fn a_late_comment_on_a_closed_pull_request_stays_with_a_waiter_that_subscribed_to_it() {
+    let setup = waited_on("waiter-closed", &[an_hour(), an_hour()]);
+    setup.edit(
+        "INSERT INTO subscriptions (task, resource, chosen) VALUES (2, 'github:owner/repo#7', 1)",
+    );
+    let mut close = closed().time(herdr_bus::Timestamp::now());
+    close.data["merged"] = json!(false);
+    close.data["open"] = json!(false);
+    setup.publish(&close);
+    setup.until("runs", |rows| rows.len() == 3 && rows[2][7] == "asleep");
+    let mut late = commented();
+    late.data["open"] = json!(false);
+    late.data["pull_state"] = json!("closed");
+
+    publish_routed(&setup, &[late]);
+
+    let inbox = setup.rows("inbox");
+    assert_ne!(inbox.last().unwrap()[4], "reopened", "{inbox:?}");
+    assert_eq!(setup.rows("tasks")[0][4], "done");
 }

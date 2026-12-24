@@ -293,4 +293,40 @@ mod tests {
         assert!(parts[0].len() < 300, "{}", parts[0]);
         assert_eq!(parts[5], "While this waited: and 3 more.");
     }
+
+    #[test]
+    fn a_rival_is_found_in_well_under_a_second_beside_5000_waits_of_other_tasks() {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 502)
+             INSERT INTO tasks (id, key, workflow, step, state, band, lane, lane_derived, trigger,
+               source, entered)
+             SELECT v, 'cli:' || v, 'build', 'implement', iif(v = 2, 'asleep', 'done'), 'now',
+               'cli', 0, 'cli', 's' || v, '2026-12-01T00:00:00Z' FROM n;
+             INSERT INTO runs (id, task, step, agent, tmux, session, transcript, started)
+             VALUES (1, 2, 'implement', 'implementer', 'priory-2', 's', '/t', '2026-12-01T00:00:00Z');
+             INSERT INTO pull_requests (task, resource, branch, base)
+             VALUES (1, 'github:owner/repo#7', 'priory/1', 'main');
+             INSERT INTO owns (task, resource) VALUES (1, 'github:owner/repo#7'),
+               (2, 'github:owner/repo#7');
+             INSERT INTO waits (task, run, kind, resource)
+             VALUES (2, 1, 'pull_request', 'github:owner/repo#7');
+             WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 5000)
+             INSERT INTO waits (task, run, kind, resource, fired)
+             SELECT v % 500 + 3, 1, 'checks', 'github:other/repo#' || v, 1 FROM n;
+             INSERT OR IGNORE INTO owns (task, resource)
+             SELECT task, resource FROM waits WHERE task > 2;",
+        )
+        .unwrap();
+
+        let started = std::time::Instant::now();
+        let found = rival(&db, 1, "cli:1").unwrap();
+
+        assert_eq!(found, None);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
+    }
 }
