@@ -395,3 +395,14 @@ INSERT INTO ask_comments (ask,revision,file,first,last,quote,body) VALUES
 -- a runbook that task 4's agent opened with the runbook tool, so its header offers Talk
 INSERT INTO runbooks (key,title,issue,task,by,opened) VALUES
 ('runbook:review-the-order-history','Review the order history pages','linear:ENG-231','ENG-231','ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-50 minutes'));
+-- its steps: two pull requests, a backfill that step 4 waits on, and a deploy ana marked done, with a note
+INSERT INTO runbook_steps (batch,id,kind,title,environment,command,by,written,done_by,done_at) VALUES
+('runbook:review-the-order-history','s5e0a1c-1','pull_request','Page the order history',NULL,NULL,'ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-50 minutes'),NULL,NULL),
+('runbook:review-the-order-history','s5e0a1c-2','command','Backfill the order totals','prod','bin/rails orders:backfill_totals','ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-50 minutes'),NULL,NULL),
+('runbook:review-the-order-history','s5e0a1c-3','pull_request','Show totals on the history page',NULL,NULL,'ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-50 minutes'),NULL,NULL),
+('runbook:review-the-order-history','s5e0a1c-4','deploy','Deploy the history pages','prod',NULL,'ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-45 minutes'),'ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-10 minutes'));
+INSERT INTO runbook_pull_requests (batch,id,pull_request) VALUES
+('runbook:review-the-order-history','s5e0a1c-1','github:acme/shop#251'),('runbook:review-the-order-history','s5e0a1c-3','github:acme/shop#252');
+INSERT INTO runbook_orders (batch,steps) VALUES ('runbook:review-the-order-history','["s5e0a1c-1","s5e0a1c-2","s5e0a1c-3","s5e0a1c-4"]');
+INSERT INTO runbook_gates (batch,step,after,moment,by) VALUES ('runbook:review-the-order-history','s5e0a1c-3','s5e0a1c-2','start','ana');
+INSERT INTO runbook_notes (batch,id,text,by,written) VALUES ('runbook:review-the-order-history','n5e0a1c','Run the backfill outside the 09:00 to 11:00 order run.','ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-40 minutes'));
