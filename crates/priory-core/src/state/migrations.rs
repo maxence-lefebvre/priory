@@ -14,6 +14,8 @@ fn not_additive(db: &Connection, sql: &str) -> Option<String> {
     };
     let old = names("table");
     let mut batch = rusqlite::Batch::new(db, sql);
+    // What one statement leaves is what the next one starts from.
+    let mut before = writes(db, &old);
     while let Some(mut statement) = batch.next().unwrap() {
         let text = statement.expanded_sql().unwrap();
         let words: Vec<_> = text.split_whitespace().map(str::to_uppercase).collect();
@@ -32,7 +34,6 @@ fn not_additive(db: &Connection, sql: &str) -> Option<String> {
         if !allowed || text.to_uppercase().contains(" AS SELECT ") {
             return Some(format!("it runs {text}"));
         }
-        let before = writes(db, &old);
         statement.raw_execute().unwrap();
         let after = writes(db, &old);
         let quiet = |fact: &str| {
@@ -48,6 +49,7 @@ fn not_additive(db: &Connection, sql: &str) -> Option<String> {
                 "it runs {text}, which adds {change}: it changes writes to an old table"
             ));
         }
+        before = after;
     }
     for table in names("table").iter().filter(|table| !old.contains(table)) {
         let refers: Vec<String> = db
@@ -113,23 +115,21 @@ fn writes_only_new(db: &Connection, name: &str, old: &[String]) -> bool {
 /// What SQLite checks or runs on a write to one of the tables `old`: its unique indexes,
 /// its triggers and the tables it refers to.
 fn writes(db: &Connection, old: &[String]) -> Vec<String> {
-    let mut facts = Vec::new();
-    for table in old {
-        let mut statement = db
-            .prepare(
-                "SELECT 'unique index ' || name FROM pragma_index_list(?1) WHERE \"unique\"
-                     UNION ALL SELECT 'trigger ' || name FROM sqlite_schema
-                       WHERE type = 'trigger' AND tbl_name = ?1
-                     UNION ALL SELECT 'a reference from ' || \"from\" || ' to ' || \"table\"
-                       FROM pragma_foreign_key_list(?1)",
-            )
-            .unwrap();
-        let rows = statement
-            .query_map([table], |row| row.get::<_, String>(0))
-            .unwrap();
-        facts.extend(rows.map(|fact| format!("{} on {table}", fact.unwrap())));
-    }
-    facts
+    let old = serde_json::to_string(old).unwrap();
+    db.prepare(
+        "SELECT 'unique index ' || i.name || ' on ' || t.value
+           FROM json_each(?1) AS t, pragma_index_list(t.value) AS i WHERE i.\"unique\"
+         UNION ALL SELECT 'trigger ' || s.name || ' on ' || t.value
+           FROM json_each(?1) AS t JOIN sqlite_schema AS s
+             ON s.type = 'trigger' AND s.tbl_name = t.value
+         UNION ALL SELECT 'a reference from ' || f.\"from\" || ' to ' || f.\"table\" || ' on ' || t.value
+           FROM json_each(?1) AS t, pragma_foreign_key_list(t.value) AS f",
+    )
+    .unwrap()
+    .query_map([old], |row| row.get(0))
+    .unwrap()
+    .collect::<Result<_, _>>()
+    .unwrap()
 }
 
 fn at(version: usize) -> Connection {
@@ -140,13 +140,26 @@ fn at(version: usize) -> Connection {
 
 #[test]
 fn each_declared_additive_migration_only_adds() {
+    // One file moves through every schema, as `at(version)` would rebuild each from scratch.
+    let db = at(UNDECLARED);
     for (index, kind) in KINDS.iter().enumerate() {
         let version = UNDECLARED + index;
         if *kind == Kind::Additive {
-            let refused = not_additive(&at(version), MIGRATIONS[version]);
+            let refused = not_additive(&db, MIGRATIONS[version]);
             assert_eq!(refused, None, "schema {}", version + 1);
+        } else {
+            db.execute_batch(MIGRATIONS[version]).unwrap();
         }
     }
+    let objects = |db: &Connection| -> Vec<(String, Option<String>)> {
+        db.prepare("SELECT name, sql FROM sqlite_schema ORDER BY name")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(objects(&db), objects(&at(VERSION as usize)));
 }
 
 #[test]
