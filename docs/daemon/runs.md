@@ -669,6 +669,10 @@ project or filter asks again; leaving a second view does not. A task that alread
 its agent hears `linear.issue.left` as an event of its own key (see
 [tools.md](tools.md#subscriptions)). A batch entry gets the same ask.
 
+A [later check](../reference/tools.md#check_latertitle-text-when) is a task held until a time. When
+its parent task is dropped, a check still held is dropped too, on the tick after the drop, on
+whichever runner holds it. A revived parent keeps its checks.
+
 Events for a held task are kept for its first run, as for a queued one, and a schedule's tick for it
 is coalesced. `priory cancel` drops a held task and ends its hold.
 

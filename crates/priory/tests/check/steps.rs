@@ -156,6 +156,21 @@ fn reopen_must_name_a_model_step() {
 }
 
 #[test]
+fn check_later_must_name_a_workflow() {
+    let outcome = workflow_with(
+        "check-later",
+        "start = \"implement\"",
+        "start = \"implement\"\ncheck_later = \"verify\"",
+    );
+
+    assert_eq!(outcome.code, 1);
+    assert_eq!(
+        outcome.stderr,
+        "workflows/implement.toml:3: check_later `verify` is not a workflow\n"
+    );
+}
+
+#[test]
 fn every_step_must_be_reachable_from_start() {
     let outcome = workflow_with(
         "unreachable",

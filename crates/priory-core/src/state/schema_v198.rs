@@ -455,3 +455,16 @@ pub(super) const SCHEMA_224: &str = "CREATE TABLE IF NOT EXISTS runbook_holders 
 );
 PRAGMA user_version = 224;
 ";
+
+// Each later check a task's agent left with `check_later`, by the check's key. The check's task
+// lives on whichever runner claims the key; this row stays with its parent.
+pub(super) const SCHEMA_225: &str = "CREATE TABLE IF NOT EXISTS later_checks (
+  key     TEXT PRIMARY KEY,
+  task    INTEGER NOT NULL REFERENCES tasks (id),
+  title   TEXT NOT NULL,
+  until   TEXT NOT NULL,
+  created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS later_checks_by_task ON later_checks (task);
+PRAGMA user_version = 225;
+";

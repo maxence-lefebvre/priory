@@ -132,6 +132,7 @@ const MCP_READS: &[&str] = &["get_", "list_", "search_", "read_"];
 const PRIORY_WRITES: &[&str] = &[
     "add",
     "finding",
+    "check_later",
     "answer",
     "dismiss",
     "message",

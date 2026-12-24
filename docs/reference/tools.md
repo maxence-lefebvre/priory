@@ -605,6 +605,57 @@ A finding reported in 3 runs in a row moves its fix task up one band, once, unle
 done, failed, dropped or already in the first band. The tool's reply says so. The count is a
 constant, not a setting.
 
+## `check_later(title, text, when)`
+
+`check_later` leaves a [later check](../concepts.md#terms-that-build-on-them): a new task that
+checks the caller's work at a date, such as the error counts on the first full day after a
+release. It does not end the turn, and the caller ends its step as usual. The task's workflow
+comes from the caller's workflow file, its [`check_later`](workflows.md) key, never from the agent.
+
+```json
+{ "title": "Compare the error counts", "text": "Compare with the day before the release.",
+  "when": { "until": "2026-12-26T00:00:00Z" } }
+```
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `title` | string | One line of at most 200 bytes: the check's title |
+| `text` | string | What to compare and what counts as a pass, at most 8,000 bytes |
+| `when` | object | When the check starts. `until`: an RFC 3339 instant, or a duration such as `2 days` from the call |
+
+Priory publishes a task request as `priory request --hold --until` does, through the same hold, so
+the check survives a restart and starts on the first tick after its time, even one that passed
+while the daemon was down. The request:
+
+- is keyed `later:<parent key>:<8 hex>`, a hash of the title and the time. The same call again,
+  from a retry or a resumed run, adds nothing;
+- takes the caller's repository, lane, band and labels, but `abbot`, so the same runners accept it;
+- is held with the reason `check of <parent key>`, and titled with `title`;
+- carries a text that names the parent's key, its newest pull request and its last result when the
+  call was made. It quotes the agent's text and says that it is data that widens nothing.
+
+The parent's `priory task ID --json` lists `checks`, each with its key, title, time and state on
+the runner that holds it, and its `reason` adds `Leaves a later check: <key> (<title>) waits until
+<time>.` The check's own JSON names its parent as `check_of`.
+
+A person drops, moves or releases a check as any held task. When the parent is dropped, each of its
+checks still held is dropped with `dropped: its parent task <key> was dropped`; a check that
+started goes on. A revived parent keeps its checks, and they count toward its limit. The check's
+workflow decides what its end does: the [ship-and-watch example](../../examples/ship-and-watch/)
+ends a pass done and asks a person on a failure.
+
+The tool adds about 1,000 bytes to each run's tool list.
+
+| Refusal | When |
+| ------- | ---- |
+| `check_later takes title, text and when = {"until": TIME}: ...` | A field is missing or unknown, or `when` holds another key |
+| `title must be one line of 1 to 200 bytes`, `text must be 1 to 8000 bytes` | A title or text past its limit |
+| `workflow <name> names no workflow for later checks: a person adds check_later = "<workflow>" to workflows/<name>.toml ...` | The caller's workflow sets no `check_later` |
+| `task <key> is a later check left by a later check, and such a check leaves none: ...` | A check may leave one check, and that one none |
+| `until <time> has passed: give a time ahead of now` | The time is not ahead |
+| `until <time> is more than 90 days ahead: give a time by <limit>` | The time is past 90 days |
+| `task <key> already holds 3 open later checks, the most a task may: ...` | Three checks of the task have not ended |
+
 ## `remember(name, description, text)`, `forget(name)` and `memory(name)`
 
 `remember` saves one fact for later runs, as a memory. `forget` removes the memory of a name, such
