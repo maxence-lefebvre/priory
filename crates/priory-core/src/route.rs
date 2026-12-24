@@ -134,6 +134,13 @@ pub(crate) fn resources(message: &Message) -> Vec<String> {
     else {
         return Vec::new();
     };
+    if message.kind.starts_with("github.deployment.") {
+        return data["environment"]
+            .as_str()
+            .map(|environment| crate::deployed::resource(repo, environment))
+            .into_iter()
+            .collect();
+    }
     let number = data.get("issue").unwrap_or(&data["pull_request"]).as_u64();
     // A fork's branch is not the task's, whatever its name.
     let head = data["head_branch"]

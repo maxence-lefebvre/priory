@@ -123,7 +123,7 @@ recommendation when the agent states enough confidence. It never answers an appr
 step does. See [tools.md](daemon/tools.md#staged-tasks).
 
 **Later check.** A held task that an agent leaves with `check_later`, so its own task can end done
-and a check still runs at a date. Its workflow file names the check's workflow. See
+and a check still runs at a date, or a delay after a deploy. Its workflow file names the check's workflow. See
 [tools.md](reference/tools.md#check_latertitle-text-when).
 
 **Debate step.** A step in which two agents answer one question in turns and end with a shared

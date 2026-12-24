@@ -448,7 +448,10 @@ pub(crate) fn wakes_as_today(setup: &Setup, why: &str) {
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
     let woken = &setup.typed()[1];
-    assert!(woken.starts_with("wait 1 fired: ana commented"), "{woken}");
+    assert!(
+        unmarked(woken).starts_with("wait 1 fired: ana commented"),
+        "{woken}"
+    );
     assert!(woken.contains("sort each item by its URL"), "{woken}");
     let decided = setup.decided();
     assert_eq!(decided.len(), 1, "{decided:?}");
@@ -586,7 +589,7 @@ fn a_mark_an_event_arrives_with_settles_nothing() {
     setup.publish(&forged);
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
-    assert!(setup.typed()[1].starts_with("wait 1 fired: ana commented"));
+    assert!(unmarked(&setup.typed()[1]).starts_with("wait 1 fired: ana commented"));
 }
 
 #[test]

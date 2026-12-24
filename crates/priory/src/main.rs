@@ -2855,10 +2855,10 @@ fn pools(mut args: Vec<String>) -> ExitCode {
             println!(
                 "{}\t{}\t{}\t{}\t{}",
                 pool["name"].as_str().unwrap_or_default(),
-                item["key"].as_str().unwrap_or_default(),
+                listing::visible(item["key"].as_str().unwrap_or_default()),
                 item["zone"].as_str().unwrap_or_default(),
                 item["skipped"].as_str().unwrap_or("-"),
-                item["title"].as_str().unwrap_or_default(),
+                listing::visible(item["title"].as_str().unwrap_or_default()),
             );
         }
     }
@@ -2866,7 +2866,7 @@ fn pools(mut args: Vec<String>) -> ExitCode {
         println!("green: picked as green whoever set its label");
     }
     match listed["next"]["key"].as_str() {
-        Some(key) => println!("next: {key}"),
+        Some(key) => println!("next: {}", listing::visible(key)),
         None => println!("next: none"),
     }
     ExitCode::SUCCESS
@@ -3302,10 +3302,15 @@ fn print_asleep(asleep: &Value) {
             .flatten()
             .map(|wait| {
                 let text = |field: &str| wait[field].as_str().unwrap_or("-").to_owned();
-                format!("{} {} since {}", text("kind"), text("on"), text("since"))
+                format!(
+                    "{} {} since {}",
+                    text("kind"),
+                    listing::visible(&text("on")),
+                    text("since")
+                )
             })
             .collect();
-        let cell = |field: &str| task[field].as_str().map_or("-".to_owned(), str::to_owned);
+        let cell = |field: &str| listing::visible(task[field].as_str().unwrap_or("-")).into_owned();
         state::emit(&format!(
             "{}\t{}\t{}\t{}",
             task["id"],
@@ -4691,7 +4696,7 @@ fn evidence(args: Vec<String>) -> ExitCode {
             state::emit("id\trun\tkind\tcaption\tcommit\tbytes\tsha256\tcreated\tapproved");
             for item in items.as_array().into_iter().flatten() {
                 let cell = |name: &str| match &item[name] {
-                    Value::String(text) => text.clone(),
+                    Value::String(text) => listing::visible(text).into_owned(),
                     Value::Bool(true) => "yes".to_owned(),
                     Value::Bool(false) | Value::Null => "-".to_owned(),
                     other => other.to_string(),
@@ -4966,7 +4971,7 @@ fn memories(args: Vec<String>) -> ExitCode {
         println!(
             "{}\t{}\t{kind}\t{}\t{}\t{}\t{}",
             field("id"),
-            field("name"),
+            listing::visible(&field("name")),
             field("state"),
             field("task"),
             field("runner"),
@@ -5136,12 +5141,7 @@ fn journal(args: Vec<String>) -> ExitCode {
             Value::String(body) => body.clone(),
             body => body.to_string(),
         };
-        for line in body.split_inclusive('\n') {
-            match line.strip_suffix('\n') {
-                Some(line) => println!("{}", listing::visible(line)),
-                None => print!("{}", listing::visible(line)),
-            }
-        }
+        print!("{}", listing::lines(&body));
     }
     ExitCode::SUCCESS
 }
@@ -5755,7 +5755,7 @@ fn consult(args: Vec<String>) -> ExitCode {
     });
     match asked {
         Ok((outcome, told)) => {
-            println!("{told}");
+            println!("{}", listing::lines(&told));
             if outcome == "reported" {
                 ExitCode::SUCCESS
             } else {
@@ -6277,6 +6277,7 @@ fn hold(args: Vec<String>) -> ExitCode {
     let mut hold = factory::Hold::default();
     let (mut reason, mut task) = (None, vec![task]);
     let mut now = false;
+    let (mut deployed, mut environment, mut then, mut give_up) = (None, None, None, None);
     while let Some(flag) = args.next() {
         if flag == "--now" {
             now = true;
@@ -6308,6 +6309,10 @@ fn hold(args: Vec<String>) -> ExitCode {
             },
             "--merge" => hold.merge.push(value),
             "--if-closed" => hold.if_closed = Some(value),
+            "--deployed" if deployed.is_none() => deployed = Some(value),
+            "--environment" if environment.is_none() => environment = Some(value),
+            "--then" if then.is_none() => then = Some(value),
+            "--give-up-days" if give_up.is_none() => give_up = Some(value),
             "--expected" if task.len() == 1 => task.extend([flag, value]),
             _ => return usage(),
         }
@@ -6315,6 +6320,24 @@ fn hold(args: Vec<String>) -> ExitCode {
     let Some(reason) = reason else {
         return usage();
     };
+    match (deployed, environment) {
+        (Some(reference), Some(environment)) => {
+            match factory::Deployed::from_flags(
+                &reference,
+                environment,
+                then.as_deref(),
+                give_up.as_deref(),
+            ) {
+                Ok(deployed) => hold.deployed = Some(deployed),
+                Err(error) => {
+                    eprintln!("priory hold: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        (None, None) if then.is_none() && give_up.is_none() => {}
+        _ => return usage(),
+    }
     hold.reason = reason;
     act("hold", task, Some(hold), now)
 }
@@ -7372,9 +7395,6 @@ fn outside_mcp() -> ExitCode {
 /// How long a call that news cannot hold waits for the daemon to show it.
 const NEWS_WAIT: Duration = Duration::from_secs(1);
 
-/// How long a call that news holds waits for it.
-const NEWS_HOLD: Duration = Duration::from_secs(5);
-
 /// What the hook keeps of its deadline to print its answer.
 const NEWS_MARGIN: Duration = Duration::from_millis(500);
 
@@ -7433,9 +7453,9 @@ fn holds_for_news(input: &Value) -> bool {
 const GAUGE_WAIT: Duration = Duration::from_secs(1);
 
 /// The context gauge's line for this call: the daemon's warning once the session's context, read
-/// from its transcript's tail, reaches the agent's `contextGauge` (`PRIORY_CONTEXT_GAUGE`). A
-/// subagent's call hears none.
-fn gauge_context(input: &Value) -> Option<String> {
+/// from its transcript's tail, reaches the agent's `contextGauge` (`PRIORY_CONTEXT_GAUGE`), with the
+/// line that tells the daemon the call showed it. A subagent's call hears none.
+fn gauge_context(input: &Value) -> Option<(String, Value)> {
     let threshold: u64 = std::env::var("PRIORY_CONTEXT_GAUGE").ok()?.parse().ok()?;
     if input["agent_id"].as_str().is_some_and(|id| !id.is_empty()) {
         return None;
@@ -7449,17 +7469,25 @@ fn gauge_context(input: &Value) -> Option<String> {
     if priory_core::gauge::percent(context, window) < threshold {
         return None;
     }
-    let line = json!({ "gauge": {
+    let mut line = json!({ "gauge": {
         "session": hook_session(input)?, "context": context, "model": usage.model,
     } });
-    runtime::call(&runtime::home(), &line.to_string(), GAUGE_WAIT)
+    let text = daemon_text(&line, GAUGE_WAIT)?;
+    line["gauge"]["heard"] = true.into();
+    Some((text, line))
+}
+
+/// The daemon's non-empty text for the hook's `line`, if it answers within `wait`.
+fn daemon_text(line: &Value, wait: Duration) -> Option<String> {
+    runtime::call(&runtime::home(), &line.to_string(), wait)
         .ok()
         .and_then(|reply| serde_json::from_str::<Result<String, String>>(&reply).ok())
         .and_then(Result::ok)
-        .filter(|line| !line.is_empty())
+        .filter(|text| !text.is_empty())
 }
 
-/// The budget notice the daemon left for this run's main agent, taken so it shows once. None
+/// The budget notice the daemon left for this run's main agent, which the hook then tells the daemon
+/// it showed, so it shows once. None
 /// without the file the daemon writes, so a call costs no round trip without one.
 fn budget_context(input: &Value) -> Option<String> {
     if input["agent_id"].as_str().is_some_and(|id| !id.is_empty()) {
@@ -7469,12 +7497,10 @@ fn budget_context(input: &Value) -> Option<String> {
     if !priory_core::notice::marker(&runtime::home(), &session).exists() {
         return None;
     }
-    let line = json!({ "budget": { "session": session } });
-    runtime::call(&runtime::home(), &line.to_string(), GAUGE_WAIT)
-        .ok()
-        .and_then(|reply| serde_json::from_str::<Result<String, String>>(&reply).ok())
-        .and_then(Result::ok)
-        .filter(|text| !text.is_empty())
+    let text = daemon_text(&json!({ "budget": { "session": session } }), GAUGE_WAIT)?;
+    let heard = json!({ "budget": { "session": session, "heard": true } });
+    let _ = daemon_text(&heard, GAUGE_WAIT);
+    Some(text)
 }
 
 /// How long the hook waits for the daemon to say which matching files a run has not got yet.
@@ -7663,7 +7689,8 @@ fn hook(event: &str) -> ExitCode {
                     (None, guarded, pinned) => {
                         let hold = guarded || holds_for_news(&input);
                         let session = hook_session(&input).unwrap_or_default();
-                        let wait = if hold { NEWS_HOLD } else { NEWS_WAIT };
+                        // A call that news holds waits for it as long as the hook may.
+                        let wait = if hold { Duration::MAX } else { NEWS_WAIT };
                         // A subagent's call must not use up the main agent's news.
                         let subagent = input["agent_id"].as_str().is_some_and(|id| !id.is_empty());
                         // The acknowledgement keeps its own second of what is left.
@@ -7717,7 +7744,10 @@ fn hook(event: &str) -> ExitCode {
             // Best effort too: a slow daemon adds nothing.
             let (sender, receiver) = std::sync::mpsc::channel();
             std::thread::spawn(move || sender.send(gauge_context(&input)));
-            receiver.recv_timeout(GAUGE_WAIT * 2).ok().flatten()
+            let (text, heard) = receiver.recv_timeout(GAUGE_WAIT * 2).ok().flatten()?;
+            // Only a warning this call shows is heard, so a late one comes with the next call.
+            let _ = daemon_text(&heard, GAUGE_WAIT);
+            Some(text)
         });
         let scoped = input.and_then(|input| {
             // Best effort: a lookup that fails or hangs adds nothing and never holds the call.

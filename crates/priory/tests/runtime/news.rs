@@ -60,10 +60,12 @@ fn a_move_to_in_review_during_the_turn_holds_nothing_and_adds_nothing() {
 #[test]
 fn a_cancel_during_the_turn_shows_on_the_next_call_once_and_still_holds_the_push() {
     let push = bash("git push origin priory/1");
+    let mut first = bash("ls");
+    first["until"] = "Ana moved ENG-7 to Canceled".into();
     let replies = moved_during_turn(
         "news-canceled",
         &moved_to("Canceled", "canceled"),
-        &[bash("ls"), bash("ls"), push.clone(), push],
+        &[first, bash("ls"), push.clone(), push],
     );
 
     let context = |reply: &serde_json::Value| {
@@ -157,7 +159,7 @@ fn a_subagents_calls_leave_the_news_to_the_main_agent() {
     assert_eq!(setup.hook_call(&session, "ls", Some("a1")), "");
     let held = setup.hook_call(&session, push, Some("a1"));
     let again = setup.hook_call(&session, push, Some("a1"));
-    let shown = setup.news_call(&session, "ls", "Ana moved ENG-7 to Canceled");
+    let shown = setup.hook_until(&session, "ls", "Ana moved ENG-7 to Canceled");
     let main = setup.hook_call(&session, push, None);
 
     assert!(held.contains("waits for the main agent"), "{held}");
@@ -221,7 +223,7 @@ fn a_cancel_wakes_a_task_asleep_at_its_checks_gate() {
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let typed = setup.typed();
     assert!(
-        typed[2].starts_with(
+        unmarked(&typed[2]).starts_with(
             "wait 2 fired: Ana moved ENG-7 to Duplicate (canceled), as a duplicate of ENG-9."
         ),
         "{typed:?}"

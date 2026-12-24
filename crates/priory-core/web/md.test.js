@@ -61,16 +61,23 @@ const SHAPES = {
   "nested quotes": (size) => ">".repeat(size - 2) + " x",
 };
 
-test("a text of up to 1 KiB parses on the page's thread in under 50 ms, whatever its shape", () => {
+// The page thread's CPU time for one parse of `text`, which load stretches far less than wall time.
+const spent = (text) => {
+  const start = process.threadCpuUsage();
+  treeOf(text);
+  const { user, system } = process.threadCpuUsage(start);
+  return (user + system) / 1000;
+};
+
+// The worst shape takes 57 ms beside 16 busy processes, and each takes 250 ms or more at 4 KiB.
+const PARSE_MS = 150;
+
+test("a text of up to 1 KiB parses on the page's thread in under 150 ms of CPU, whatever its shape", () => {
   for (const [name, make] of Object.entries(SHAPES)) {
     const text = make(LIMITS.now).slice(0, LIMITS.now);
     let best = Infinity;
-    for (let round = 0; round < 3; round += 1) {
-      const start = performance.now();
-      treeOf(text);
-      best = Math.min(best, performance.now() - start);
-    }
-    assert.ok(best < 50, `${name}: ${best.toFixed(1)} ms`);
+    for (let round = 0; round < 5; round += 1) best = Math.min(best, spent(text));
+    assert.ok(best < PARSE_MS, `${name}: ${best.toFixed(1)} ms`);
   }
 });
 

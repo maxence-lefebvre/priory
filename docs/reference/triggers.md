@@ -467,9 +467,30 @@ request. See Holds in
 | `merge` | string, or a list of them | no | | Pull requests, `owner/name#42` or `42` in the task's repository: until each merges | `"owner/name#42"` |
 | `if_closed` | `release`, `drop` or `ask` | no | `ask` | What a pull request closed without a merge does. With `merge` or `after_merge` only | `"drop"` |
 | `blockers` | boolean | no | `false` | Until the task's Linear issue has no open blocker, as [`[intake] linear_blocker_closes`](factory.md#intake) counts it | `true` |
+| `deployed` | table | no | | Until a commit is live in a GitHub environment, then a delay. Its keys are below | `{ commit = "18e5f79", environment = "production" }` |
 | `parked` | boolean | no | `false` | Until a comment or review trigger's request for the pull request that keys the task. Takes no other condition. The pull request's merge marks the task done, and its close drops it. `priory adopt` sets it | `true` |
 
 The task is released once every condition is met. With none, a person releases it.
+
+`deployed` takes these keys. [Waiting for a deploy](../daemon/runs.md#waiting-for-a-deploy) says
+how the daemon judges it.
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `repo` | string | no | the task's repository | `owner/name` | `"acme/shop"` |
+| `commit` | string | one of `commit` and `pull_request` | | The commit, 7 to 40 hexadecimal digits | `"18e5f79"` |
+| `pull_request` | integer | one of `commit` and `pull_request` | | A pull request in `repo`, which stands for its merge commit once it merges | `42` |
+| `environment` | string | yes | | The GitHub environment | `"production"` |
+| `then` | table or string | no | no delay | The delay after the deploy: `{ days, hours, minutes }`, added together, or `"full_utc_day"`, the next UTC day from 00:00 to 24:00. At most 90 days | `{ hours = 24 }` |
+| `give_up_days` | integer | no | `14` | The days to wait for the deploy before one ask to a person, 1 to 90 | `30` |
+
+`deployed.then`, as a table, takes these keys, added together:
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `days` | integer | no | `0` | Days after the deploy | `1` |
+| `hours` | integer | no | `0` | Hours after the deploy | `24` |
+| `minutes` | integer | no | `0` | Minutes after the deploy | `30` |
 
 ## `intervention` and `lead`
 

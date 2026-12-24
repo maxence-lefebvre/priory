@@ -1,0 +1,13 @@
+{
+  "id": "0c7e4b19-3d2a-5f81-9e6b-2a4d8c1f7e30",
+  "type": "github.deployment.read",
+  "subject": "acme/shop@production",
+  "time": "2026-12-24T11:01:00Z",
+  "data": {
+    "repo": "acme/shop",
+    "environment": "production",
+    "unknown": ["4b2ee8e"],
+    "time": "2026-12-24T11:01:00Z"
+  },
+  "links": [{ "label": "deployments", "url": "https://github.com/acme/shop/deployments" }]
+}

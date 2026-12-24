@@ -27,8 +27,8 @@ export async function check({ hooked, evaluate, until, sleep, change }) {
     const found = await evaluate('({ same: document.querySelector("#rbnew-name") === field, focused: document.activeElement === field, text: field.value })');
     return found.same && found.focused && found.text === "Invoice review" ? true : found;
   });
-  await hooked("runbooks that cannot be read say why", "/runbooks", 'document.querySelector("#app .jstate")', { cold: true, fails: ["/api/runbooks"] }, async () => {
-    await until('document.querySelector("#app .jstate").innerText.includes("Could not load the runbooks")', "the runbooks' error");
+  await hooked("runbooks that cannot be read say why", "/runbooks", 'document.querySelector("#app .pagestate")', { cold: true, fails: ["/api/runbooks"] }, async () => {
+    await until('document.querySelector("#app .pagestate").innerText.includes("Could not load the runbooks")', "the runbooks' error");
     return true;
   });
 }

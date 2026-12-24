@@ -16,7 +16,9 @@ priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane
                [--auto-answer high|medium] [--relates <kind>:<task>]... [--label <key>=<value>]...
                [--issue <ID>] [--again]
                [--hold <reason> [--until <time>] [--after <task-or-issue>]... [--after-merge <task>]...
-                               [--merge <pr>]... [--if-closed release|drop|ask] [--blockers]]
+                               [--merge <pr>]... [--if-closed release|drop|ask] [--blockers]
+                               [--deployed <ref> --environment <env> [--then <delay>]
+                                [--give-up-days <n>]]]
                [--] <text>
 ```
 

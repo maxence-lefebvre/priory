@@ -802,7 +802,7 @@ and these arrays, oldest first unless the table says otherwise:
 | `context` | `run`, `kind` (`warned` or `compacted`), `percent`, `before`, `after`, `timed_out` and `time` of each context warning and compaction of the task's runs |
 | `consults` | `id`, `investigator`, `question`, `asked`, `outcome`, `report`, `reported`, `cost_usd`, `investigation`, `generation` and `step` of each of the task's consults |
 | `debates` | `id`, `step`, `commit_sha` (the branch head the first opening read), `started`, `ended` (null while the debate runs), `ended_as` (`agreed`, `asked` or `picked`, else null), `reason` (why it went to a person, else null) and `positions`: each position stored so far, oldest first, with `run`, `round` (0 for an opening), `agent`, `harness`, `model`, `verdict`, `argument`, `concedes`, `created` and `withheld`. A position is listed as soon as its turn calls `position`, before the debate's result exists. While a debate runs with one opening stored, that opening is `withheld: true`, with `agent`, `harness`, `model`, `verdict`, `argument` and `concedes` null, so the second opener cannot read it. Both openings show once both are stored, and every other position has `withheld: false`. See [debates.md](../daemon/debates.md) |
-| `checks` | `key`, `title`, `until` and `state` of each [later check](tools.md#check_latertitle-text-when) the task's agents left, oldest first. `state` is the check's on the runner that holds it, or null before a runner claims it. While one has not ended, `reason` ends with `Leaves a later check: <key> (<title>) waits until <time>.`, or `is <state>` for one that started |
+| `checks` | `key`, `title`, `until`, `waits` and `state` of each [later check](tools.md#check_latertitle-text-when) the task's agents left, oldest first. `until` is its time, or null for one that waits for a deploy, whose words `waits` holds, such as `acme/shop 18e5f79 is live in production, then 24 h`; `waits` is null for a dated one. `state` is the check's on the runner that holds it, or null before a runner claims it. While one has not ended, `reason` ends with `Leaves a later check: <key> (<title>) waits until <time or waits>.`, or `is <state>` for one that started |
 
 And these objects:
 
@@ -1277,7 +1277,7 @@ With `web = true`, the server sends these without the token:
 | `/app.css`, `/tokens/structure.css`, `/tokens/themes.css` | `text/css; charset=utf-8` |
 | `/fonts/<file>.woff2` | `font/woff2` |
 | `/sw.js`, the service worker | `text/javascript; charset=utf-8` |
-| `/licenses.txt`, the license text of each package that `/app.js`, `/md-worker.js` and `/chart.js` bundle | `text/plain; charset=utf-8` |
+| `/licenses.txt`, the license text of each package that `/app.js`, `/md-worker.js` and `/chart.js` bundle, of the Lucide icons they inline and of each font the server serves | `text/plain; charset=utf-8` |
 | `/manifest.webmanifest` | `application/manifest+json` |
 | `/favicon.ico`, `/favicon.svg`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`, `/icon-maskable-192.png`, `/icon-maskable-512.png` | the image's type |
 | any other path outside `/hooks`, such as `/`, `/asks/42` or `/batches/4` | the page, `text/html; charset=utf-8` |

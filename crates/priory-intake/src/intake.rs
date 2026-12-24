@@ -7,6 +7,7 @@ mod check_errors;
 mod cloudwatch;
 mod curl;
 pub mod debounce;
+mod deployments;
 mod description;
 mod figma;
 mod gh;
@@ -624,6 +625,7 @@ pub fn run(
     let mut asked = HashSet::new();
     let mut known = pulls::Known::default();
     let mut merging = mergeable::Merging::read(bus)?;
+    let mut deployments = deployments::Deployments::default();
     // Each schedule's last slot published or skipped, so each slot is decided once.
     let mut handled = HashMap::new();
     let mut first = true;
@@ -714,9 +716,11 @@ pub fn run(
                 merging.record(id, kind, &data);
             }
         }
+        let deployed = deployments.poll(bus, &mut deployments::Gh, &watching, now()?)?;
         let github = failed.entry("github").or_default();
         github.extend(errors);
         github.extend(unread);
+        github.extend(deployed);
         // A commit still read may turn another check red, which posts no second report.
         let settled = |red: &Red| {
             merges_read
@@ -857,9 +861,13 @@ fn runbook_only(watching: &[Watch], repo: &str) -> bool {
         .all(|watch| watch.runbook)
 }
 
-/// The repository of a pull request wait, `owner/name` from `github:owner/name#42`.
+/// The repository of a pull request wait, `owner/name` from `github:owner/name#42`. A deploy
+/// hold's watch polls its environment's deployments alone.
 fn pull_request_repo(watch: &Watch) -> Option<&str> {
     let pull = watch.resource.strip_prefix("github:")?;
+    if pull.contains("@deploy:") {
+        return None;
+    }
     pull.split(['#', '@']).next()
 }
 

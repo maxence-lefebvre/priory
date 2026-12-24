@@ -1,6 +1,8 @@
 //! What Claude Code's input row shows, read from its pane.
 
-use super::{captured, typable};
+use super::{
+    captured, captured_soon, left_unread, read_answered, read_hung, timed_out, typable, unanswered,
+};
 
 /// Whether Claude Code's input row on `pane` still holds the paste of `text`: its
 /// `[Pasted text #N +K lines]` placeholder or the start of its first line. None when the pane shows
@@ -26,13 +28,37 @@ fn empty(screen: &[String]) -> Option<bool> {
 /// `enter to confirm`. A live read of that offer in Claude Code 2.1.357 showed that footer, in lower
 /// case; 2.1.358 holds no such string whole, as it builds the footer from parts. A narrow pane
 /// wraps the footer, so the match reads on across the next lines. A paste and its Enter there
-/// answer the dialog. An error when tmux could not capture the pane.
+/// answer the dialog. An error when tmux could not capture the pane within the loop timeout, or
+/// when a capture of it got no answer a short while ago.
 pub fn shows_dialog(pane: &str) -> Result<bool, String> {
-    Ok(dialog(&captured(pane, false)?))
+    if unanswered() {
+        return Err("an earlier tmux call gave no answer".to_owned());
+    }
+    if let Some(error) = left_unread(pane) {
+        return Err(error);
+    }
+    match captured_soon(pane) {
+        Ok(screen) => {
+            read_answered(pane);
+            Ok(dialog(&screen))
+        }
+        Err(error) => {
+            if timed_out(&error) {
+                read_hung(pane, &error);
+            }
+            Err(error)
+        }
+    }
 }
 
 fn dialog(screen: &[String]) -> bool {
-    let below = input_row(screen).map_or(0, |at| at + 1);
+    // A person's draft fills the lines down to the input row's closing rule, so the read starts below it.
+    let below = input_row(screen).map_or(0, |at| {
+        screen[at + 1..]
+            .iter()
+            .position(|line| rule(line))
+            .map_or(at + 1, |closing| at + 2 + closing)
+    });
     let tail = screen.len().saturating_sub(3).max(below);
     (tail..screen.len()).any(|from| {
         let read: String = screen[from..]
@@ -47,10 +73,14 @@ fn dialog(screen: &[String]) -> bool {
 
 /// Where Claude Code draws its input row: `❯ ` right below a rule of `─`, the last such pair.
 fn input_row(screen: &[String]) -> Option<usize> {
-    (1..screen.len()).rev().find(|&at| {
-        let rule = screen[at - 1].trim();
-        !rule.is_empty() && rule.chars().all(|c| c == '─') && screen[at].starts_with('❯')
-    })
+    (1..screen.len())
+        .rev()
+        .find(|&at| rule(&screen[at - 1]) && screen[at].starts_with('❯'))
+}
+
+fn rule(line: &str) -> bool {
+    let line = line.trim();
+    !line.is_empty() && line.chars().all(|c| c == '─')
 }
 
 fn input_holds(screen: &[String], text: &str) -> Option<bool> {
@@ -167,6 +197,27 @@ mod tests {
         assert!(!dialog(&["$ fake turn 1 ended".to_owned()]));
         let quoted = lines("The page says: press Enter to confirm.\n› Ask Codex");
         assert!(!dialog(&quoted));
+    }
+
+    #[test]
+    fn a_persons_draft_above_the_closing_rule_is_no_dialog() {
+        let mut draft = screen("❯ first line of a draft");
+        draft.insert(4, "  Enter to confirm the plan, I wrote".to_owned());
+        assert!(!dialog(&draft), "{draft:?}");
+        let mut unclosed = screen("❯ first line of a draft");
+        unclosed.truncate(4);
+        unclosed.push("enter to confirm · esc to cancel".to_owned());
+        assert!(
+            dialog(&unclosed),
+            "with no closing rule the read starts below the row"
+        );
+        let mut below = screen("❯");
+        below.push("Install this LSP plugin?".to_owned());
+        below.push("enter to confirm · esc to cancel".to_owned());
+        assert!(
+            dialog(&below),
+            "a dialog below an old input row still shows"
+        );
     }
 
     proptest! {
