@@ -205,7 +205,12 @@ pub(super) fn drop_nudge(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (id, text) in queued {
-        let Some(rest) = text.strip_prefix(NUDGE.trim_end()) else {
+        // A copy of a nudge typed once already opens with the note that says so.
+        let (note, nudge) = match text.strip_prefix(crate::state::RESENT_PREFACE) {
+            Some(nudge) => (crate::state::RESENT_PREFACE, nudge),
+            None => ("", text.as_str()),
+        };
+        let Some(rest) = nudge.strip_prefix(NUDGE.trim_end()) else {
             continue;
         };
         let rest = rest.trim_start_matches('\n');
@@ -214,7 +219,7 @@ pub(super) fn drop_nudge(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
         } else {
             tx.execute(
                 "UPDATE outbox SET text = ?2, nudge = 0 WHERE id = ?1",
-                params![id, rest],
+                params![id, format!("{note}{rest}")],
             )?;
         }
     }
@@ -341,4 +346,49 @@ pub(crate) fn launched(db: &mut Connection, task: i64, at: &Step) -> rusqlite::R
     set(&tx, task, "running", None, None)?;
     tx.commit()?;
     Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::RESENT_PREFACE;
+
+    #[test]
+    fn a_queued_copy_of_a_nudge_is_dropped_and_a_copy_with_more_keeps_the_rest() {
+        let mut db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered, branch)
+             VALUES ('cli:a', 'build', 'implement', 'running', 'now', 'cli', 0, 'cli', 'a',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'priory/1');",
+        )
+        .unwrap();
+        let nudge = NUDGE.trim_end();
+        for text in [
+            format!("{RESENT_PREFACE}{nudge}"),
+            format!("{RESENT_PREFACE}{nudge}\n\nA person says: push."),
+        ] {
+            db.execute(
+                "INSERT INTO outbox (task, text, nudge) VALUES (1, ?1, 1)",
+                [text],
+            )
+            .unwrap();
+        }
+
+        let tx = db.transaction().unwrap();
+        drop_nudge(&tx, 1).unwrap();
+        tx.commit().unwrap();
+
+        let left: Vec<(i64, String, bool)> = db
+            .prepare("SELECT id, text, nudge FROM outbox ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            left,
+            [(2, format!("{RESENT_PREFACE}A person says: push."), false)]
+        );
+    }
 }

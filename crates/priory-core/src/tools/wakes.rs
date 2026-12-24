@@ -198,16 +198,33 @@ pub(super) fn wake_noting(
     note: Option<&str>,
 ) -> rusqlite::Result<()> {
     let mut carried = Vec::new();
-    let mut text = text.to_owned();
+    let mut outside = crate::state::unmarked(text) != text;
+    let mut text = crate::state::unmarked(text).to_owned();
     if let Some(seq) = seq {
-        let (prompt, own, line): (Option<i64>, bool, String) = tx.query_row(
-            "SELECT inbox.outbox, coalesce(outbox.state = 'queued' AND substr(outbox.text, 1, length(line)) = line, 0), line
-             FROM (SELECT seq, outbox, type || ' ' || coalesce(subject, '-') || ' ' || data AS line
-                   FROM inbox WHERE seq = ?1) AS inbox
-             LEFT JOIN outbox ON outbox.id = inbox.outbox",
+        let (prompt, queued, kind, subject, data): (
+            Option<i64>,
+            Option<String>,
+            String,
+            Option<String>,
+            String,
+        ) = tx.query_row(
+            "SELECT inbox.outbox, iif(outbox.state = 'queued', outbox.text, NULL),
+             inbox.type, inbox.subject, inbox.data
+             FROM inbox LEFT JOIN outbox ON outbox.id = inbox.outbox WHERE inbox.seq = ?1",
             [seq],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
         )?;
+        let line = crate::state::line(&kind, subject.as_deref(), &data);
+        let own = queued.is_some_and(|queued| crate::state::unmarked(&queued).starts_with(&line));
+        outside |= crate::state::outside(&kind, &data);
         match (prompt, own) {
             // A running task's event has a queued prompt of its own: take it out so it comes first.
             (Some(prompt), true) => {
@@ -217,7 +234,10 @@ pub(super) fn wake_noting(
             }
             // Another prompt carries the event already: only a wake reason of the daemon adds to it.
             (Some(_), false) if text == line && note.is_none() => return set_ready(tx, task),
-            (Some(_), false) if text == line => text.clear(),
+            (Some(_), false) if text == line => {
+                text.clear();
+                outside = false;
+            }
             (Some(_), false) => {}
             (None, _) => carried.push(seq),
         }
@@ -243,6 +263,7 @@ pub(super) fn wake_noting(
     if let Some(pending) = crate::decision::pending(tx, task)? {
         text = format!("{text}\n{pending}");
     }
+    let text = crate::state::marked(&text, outside && !text.is_empty());
     let id = wake(tx, task, &text)?;
     if let Some(seq) = seq.filter(|seq| carried.contains(seq)) {
         tx.execute("UPDATE inbox SET outbox = ?1 WHERE seq = ?2", [id, seq])?;

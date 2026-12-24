@@ -246,8 +246,9 @@ fn show(batch: &str, json: bool) -> ExitCode {
             eprintln!(
                 "priory runbook show: {} was closed at {at} by {by}{why}. `priory runbook new \
                  --key {}` reopens it",
-                closed["key"].as_str().unwrap_or_default(),
-                closed["key"].as_str().unwrap_or_default().trim_start_matches("runbook:")
+                listing::visible(closed["key"].as_str().unwrap_or_default()),
+                listing::visible(closed["key"].as_str().unwrap_or_default())
+                    .trim_start_matches("runbook:")
             );
         }
         let rows: Vec<Value> = shown["steps"]

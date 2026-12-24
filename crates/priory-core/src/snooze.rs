@@ -1,7 +1,7 @@
 use crate::trace::{self, Trace};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
-/// A desk item: an ask, a blocked or failed task, or an uncertain prompt, by the id the desk shows.
+/// A desk item: an ask, a blocked or failed task, or a prompt, by the id the desk shows.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Item {
     pub kind: String,
@@ -62,10 +62,13 @@ fn listed(kind: &str) -> Option<&'static str> {
         }
         "blocked" => "SELECT id FROM tasks WHERE id = ?1 AND state = 'blocked'",
         "failed" => "SELECT id FROM tasks WHERE id = ?1 AND state = 'failed'",
+        // An uncertain prompt, or a queued one that a dialog or an unread pane holds back.
         "prompt" => {
             "SELECT outbox.task FROM outbox JOIN tasks ON tasks.id = outbox.task
-             WHERE outbox.id = ?1 AND outbox.state = 'uncertain'
-             AND tasks.state NOT IN ('done', 'failed', 'dropped')"
+             WHERE outbox.id = ?1 AND tasks.state NOT IN ('done', 'failed', 'dropped')
+             AND (outbox.state = 'uncertain' OR (outbox.state = 'queued' AND EXISTS (
+               SELECT 1 FROM run_dialogs JOIN runs ON runs.id = run_dialogs.run
+               WHERE runs.task = outbox.task AND runs.ended IS NULL)))"
         }
         _ => return None,
     })
@@ -188,4 +191,51 @@ fn end(tx: &rusqlite::Transaction, trace: &Trace) -> rusqlite::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use priory_factory::factory::Factory;
+
+    fn prompt(db: &mut Connection, id: i64) -> Result<String, String> {
+        let factory = Factory::default();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let snooze = Snooze {
+            snooze: Item {
+                kind: "prompt".to_owned(),
+                id,
+            },
+            until: Some("2999-01-01T00:00:00Z".to_owned()),
+        };
+        super::snooze(db, &snooze, &trace).unwrap()
+    }
+
+    #[test]
+    fn a_queued_prompt_a_dialog_holds_back_snoozes_and_one_with_no_wait_is_refused() {
+        let mut db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered, branch)
+             VALUES ('cli:a', 'build', 'implement', 'running', 'now', 'cli', 0, 'cli', 'a',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'priory/1');
+             INSERT INTO runs (task, step, agent, tmux, session, idle, ready)
+               VALUES (1, 'implement', 'i', 't', 's', 1, 1);
+             INSERT INTO outbox (task, text) VALUES (1, 'A person says: push.');",
+        )
+        .unwrap();
+        assert_eq!(
+            prompt(&mut db, 1),
+            Err("prompt 1 is not on the desk".to_owned())
+        );
+
+        crate::state::held_back(&db, 1, false).unwrap();
+        assert!(prompt(&mut db, 1).unwrap().contains("is snoozed until"));
+    }
 }

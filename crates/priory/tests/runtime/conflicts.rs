@@ -19,12 +19,12 @@ const WOKEN: &str = "wait 2 fired: github:owner/repo#7 at abc0000 conflicts with
     merge, and without one merge main in, with no force push. Resolve the conflicts, run the \
     checks they touch, push, and send your result again with the new commit.";
 
-/// The outbox texts that start with `line`.
+/// The outbox texts that start with `line`, past any outside line.
 fn woke_with(setup: &Setup, line: &str) -> Vec<String> {
     setup
         .rows("outbox")
         .into_iter()
-        .map(|row| row[4].clone())
+        .map(|row| unmarked(&row[4]).to_owned())
         .filter(|text| text.starts_with(line))
         .collect()
 }
@@ -58,7 +58,8 @@ fn a_conflict_wakes_the_worker_at_once_with_no_ask() {
 
     setup.until("runs", |rows| rows.len() == 3);
     setup.until("outbox", |rows| {
-        rows.iter().any(|row| row[4].starts_with("wait 2 fired"))
+        rows.iter()
+            .any(|row| unmarked(&row[4]).starts_with("wait 2 fired"))
     });
     assert_eq!(woke_with(&setup, "wait 2 fired").len(), 1);
     assert!(
@@ -78,7 +79,8 @@ fn a_conflict_after_a_cloud_run_asks_only_for_a_merge() {
     setup.publish(&conflicted());
 
     setup.until("outbox", |rows| {
-        rows.iter().any(|row| row[4].starts_with("wait 2 fired"))
+        rows.iter()
+            .any(|row| unmarked(&row[4]).starts_with("wait 2 fired"))
     });
     let woke = woke_with(&setup, "wait 2 fired");
     assert!(
