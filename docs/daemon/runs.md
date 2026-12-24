@@ -696,8 +696,10 @@ daemon asks a person once: `Commit acme/shop 18e5f79 is still not live in produc
 days, and task 12 waits on it: <reason>. It keeps waiting until you answer. Release the task, or
 drop it?` The task stays held, so a deploy before the answer still releases it. A pull request
 closed without a merge asks the same way. So does a hold whose delay ended while its environment is
-unreadable, once: it names the deploy and why the intake cannot read the environment, and the task
-stays held until the intake reads it again or the person answers.
+unreadable, once the environment has been unreadable for an hour: it names the deploy and why the
+intake cannot read the environment, and the task stays held until the intake reads it again or the
+person answers. When the intake reads it again and the commit is no longer live, as after a
+rollback, the daemon withdraws that ask, and the give-up ask can still come later.
 
 An environment the intake cannot read shows on the reason: a missing repository or environment,
 or a token that may not read deployments. A rate limit is not one: it fails the intake's GitHub

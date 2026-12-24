@@ -5,7 +5,7 @@
   "definitions": {
     "DeploymentRead": {
       "additionalProperties": false,
-      "description": "The intake read an environment that a deploy hold watches: on its first good read while the\nintake runs, the first after it was unreadable, and whenever the watched commits GitHub does not\nknow change. It ends what an unreadable environment said.",
+      "description": "The intake read an environment that a deploy hold watches: on its first good read, the first\nafter it was unreadable, and whenever the watched commits GitHub does not\nknow change. It ends what an unreadable environment said.",
       "properties": {
         "environment": {
           "description": "The GitHub environment.",
@@ -55,7 +55,7 @@
       "type": "object"
     }
   },
-  "description": "The intake read an environment that a deploy hold watches: on its first good read while the\nintake runs, the first after it was unreadable, and whenever the watched commits GitHub does not\nknow change. It ends what an unreadable environment said.",
+  "description": "The intake read an environment that a deploy hold watches: on its first good read, the first\nafter it was unreadable, and whenever the watched commits GitHub does not\nknow change. It ends what an unreadable environment said.",
   "properties": {
     "data": {
       "$ref": "#/definitions/DeploymentRead"
