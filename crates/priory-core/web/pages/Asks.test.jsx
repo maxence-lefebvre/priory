@@ -15,7 +15,7 @@ Object.assign(globalThis, {
 const { client, keyOf } = await import("../queries.js");
 const { AskDrawer, AskPage, AsksList, AsksPage, answered, answers, asksKey, listedOpen } = await import("./Asks.jsx");
 const { Place } = await import("./place.js");
-const { keepDraft, planDrafts } = await import("../plandrafts.js");
+const { holdKeys, keepDraft, planDrafts, releaseKeys } = await import("../plandrafts.js");
 
 const LINKS = [{ pattern: String.raw`\b([A-Z]{2,5}-\d+)\b`, url: "https://linear.app/acme/issue/$1" }];
 const ask = (id, more = {}) => ({
@@ -215,6 +215,43 @@ test("a plan comment being typed waits out a new revision read in either order, 
   }
 });
 
+test("keys typed while a plan comment's field is away press no option, in either read order and on the changed-lines note", async (t) => {
+  const { go } = await import("../router.js");
+  const { shortcut } = await import("../shortcuts.js");
+  const path = "/w/3/.priory/plan.md";
+  const key = `3\n${path}`;
+  typedOn(t, 3, path);
+  holdKeys(key, [11, 11, "none"]);
+  t.after(() => releaseKeys(key));
+  const { querySelector, activeElement } = document;
+  t.after(() => Object.assign(document, { querySelector, activeElement }));
+  const pressed = [];
+  document.querySelector = (selector) => {
+    const option = /data-answer="(\d)"/.exec(selector);
+    return option ? { click: () => pressed.push(Number(option[1])) } : null;
+  };
+  const type = (keys) => [...keys].forEach((one) => shortcut({ key: one, target: { closest: () => null }, preventDefault() {} }, { at: { ask: "3" }, rows: [], onBody: true, go() {}, add() {}, find: () => false, help() {}, keys: asksKey }));
+  const here = (revision) => [{ ...ASKS[0], approves_plan: true, revision }, ...ASKS.slice(1)];
+  const at = (revision, plan) => draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, asks: here(revision), task: { ...TASK, plan_file: plan } });
+  go("/asks/3");
+  // The section closes, so the focus falls to the body.
+  document.activeElement = undefined;
+  at(3, planOf(3, 2, path, "# Plan\n- a table\n- a bump"));
+  type("11");
+  at(2, planOf(3, 3, path, MOVED));
+  type("11s");
+  assert.deepEqual(pressed, [], "no option is pressed while the comment's field is away");
+  const gone = at(3, planOf(3, 3, path, "# Plan\n- a table\n- a ramp"));
+  assert.match(gone, /<p class="warnline" role="status" tabindex="-1" data-plan-keys="">The lines you chose changed/);
+  document.activeElement = { closest: (selector) => (selector === "[data-plan-keys]" ? {} : null) };
+  type("11");
+  assert.deepEqual(pressed, [], "nor while the changed-lines note has the focus");
+  releaseKeys(key);
+  document.activeElement = undefined;
+  type("1");
+  assert.deepEqual(pressed, [0], "once the person leaves the comment, 1 presses the first option");
+});
+
 test("a plan comment being typed on another runner's ask waits for its plan, or moves with one read", (t) => {
   const path = "/w/5/.priory/plan.md";
   typedOn(t, "laptop:4", path);
@@ -233,7 +270,7 @@ test("a plan comment whose quote is gone or now repeats keeps its text, opens no
   for (const text of ["# Plan\n- a table\n- a ramp", "# Plan\n- a bump\n- a table\n- a bump"]) {
     const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, asks, task: { ...TASK, plan_file: planOf(3, 3, path, text) } });
     assert.doesNotMatch(html, /class="cform"|aria-pressed="true" aria-label="Line/, text);
-    assert.match(html, /<p class="warnline" role="status">The lines you chose changed in revision 3\. Pick them again to send your comment\.<\/p>/, text);
+    assert.match(html, /<p class="warnline" role="status" tabindex="-1" data-plan-keys="">The lines you chose changed in revision 3\. Pick them again to send your comment\.<\/p>/, text);
     assert.equal(planDrafts.get().get(`3\n${path}`).text, TYPED);
   }
 });

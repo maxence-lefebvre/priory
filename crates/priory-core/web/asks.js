@@ -329,22 +329,20 @@ export function pickSpan(selected, first, last) {
   return { from: Math.min(low, first), to: Math.max(high, last) };
 }
 
-// The first lines where `quote`, of `span` lines, sits in `lines`: `first` while it still does, else
-// each other place. A slice past the end is null, since a cut one would join to "", a blank line's quote.
-function placesOf(lines, first, span, quote) {
-  const quoteAt = (/** @type {number} */ start) => (start >= 1 && start - 1 + span <= lines.length ? lines.slice(start - 1, start - 1 + span).join("\n") : null);
-  return quoteAt(first) === quote ? [first] : lines.map((_, at) => at + 1).filter((start) => quoteAt(start) === quote);
-}
+// A slice past the end is null, since a cut one would join to "", a blank line's quote.
+const quoteAt = (/** @type {string[]} */ lines, /** @type {number} */ start, /** @type {number} */ span) => (start >= 1 && start - 1 + span <= lines.length ? lines.slice(start - 1, start - 1 + span).join("\n") : null);
+// Every first line where `quote`, of `span` lines, sits in `lines`.
+const startsOf = (/** @type {string[]} */ lines, /** @type {number} */ span, /** @type {string} */ quote) => lines.map((_, at) => at + 1).filter((start) => quoteAt(lines, start, span) === quote);
 
 /**
- * A selection of `quote` held over a new text of its part: its lines while they still hold the
- * quote, else the one place it now sits, else null, since no comment goes on lines nobody picked.
+ * A selection of `quote` held over a new text of its part: the one place the quote now sits, else
+ * null, since no comment goes on lines nobody picked. Its old lines holding the quote are not
+ * enough while the quote also sits elsewhere.
  * @param {{ text: string }} part @param {{ from: number, to: number, quote: string }} held
  */
 export function moveSelection(part, held) {
-  const first = Math.min(held.from, held.to);
   const span = Math.abs(held.to - held.from) + 1;
-  const places = placesOf(planLines(part), first, span, held.quote);
+  const places = startsOf(planLines(part), span, held.quote);
   return places.length === 1 ? { from: places[0], to: places[0] + span - 1 } : null;
 }
 
@@ -363,7 +361,7 @@ export function partComments(plan, part, revision) {
   for (const comment of plan.comments || []) {
     if ((comment.file ?? null) !== (part.path ?? null) || comment.revision > revision) continue;
     const span = comment.last - comment.first + 1;
-    const matches = comment.revision === revision ? [comment.first] : placesOf(lines, comment.first, span, comment.quote);
+    const matches = comment.revision === revision || quoteAt(lines, comment.first, span) === comment.quote ? [comment.first] : startsOf(lines, span, comment.quote);
     if (matches.length !== 1) {
       resolved.push({ ...comment, why: matches.length ? "repeated" : "gone" });
       continue;

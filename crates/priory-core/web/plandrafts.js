@@ -13,10 +13,10 @@ import { store } from "./store.js";
 export const NO_DRAFT = { text: "", selected: null, quote: null, revision: null, raw: false };
 
 export const planDrafts = store(/** @type {Map<string, PlanDraft>} */ (new Map()));
-onSignOut(() => planDrafts.set(new Map()));
 
 /** The draft's key: the ask's id, `laptop:4` for another runner's, and the part's file. @param {any} ask @param {{ path?: string | null }} part */
 export const draftKey = (ask, part) => `${ask.id}\n${part.path ?? ""}`;
+const askOf = (/** @type {string} */ key) => key.slice(0, key.indexOf("\n"));
 
 /** Keeps the draft of `key` changed by `change`. @param {string} key @param {Partial<PlanDraft>} change */
 export function keepDraft(key, change) {
@@ -24,3 +24,57 @@ export function keepDraft(key, change) {
   drafts.set(key, { ...(drafts.get(key) ?? NO_DRAFT), ...change });
   planDrafts.set(drafts);
 }
+
+/** After the comment `text` of `key` is stored: its draft goes, unless the person typed more meanwhile. @param {string} key @param {string} text */
+export function sent(key, text) {
+  const draft = planDrafts.get().get(key);
+  if (!draft || draft.text !== text) return;
+  const drafts = new Map(planDrafts.get());
+  if (draft.raw) drafts.set(key, { ...NO_DRAFT, raw: true });
+  else drafts.delete(key);
+  planDrafts.set(drafts);
+}
+
+/** Drops the draft of each ask that `asks`, the asks list, no longer holds open. @param {any[] | undefined} asks */
+export function keepOpen(asks) {
+  if (!asks) return;
+  const open = new Set(asks.filter((ask) => ask.state === "open").map((ask) => String(ask.id)));
+  const closed = [...planDrafts.get().keys()].filter((key) => !open.has(askOf(key)));
+  if (!closed.length) return;
+  const drafts = new Map(planDrafts.get());
+  for (const key of closed) {
+    drafts.delete(key);
+    releaseKeys(key);
+  }
+  planDrafts.set(drafts);
+}
+
+// The draft whose field has the focus, and its caret. Its section closes while a new revision is read,
+// and the focus falls to the body; until the field is back, the keys typed belong to it.
+/** @type {{ key: string, caret: [number, number, string] | null } | null} */
+let typing = null;
+
+/** The field of `key` has the focus, with `caret`. @param {string} key @param {[number, number, string] | null} caret */
+export const holdKeys = (key, caret) => {
+  typing = { key, caret };
+};
+
+/** The person left the field or the note of `key`. @param {string} key */
+export const releaseKeys = (key) => {
+  if (typing?.key === key) typing = null;
+};
+
+/** The caret of `key`'s field, while the keys are its, else null. @param {string} key */
+export const heldCaret = (key) => (typing?.key === key ? typing.caret ?? [0, 0, "none"] : null);
+
+/** Whether a key typed now belongs to a plan comment of ask `id` whose field is away: the focus is on the body or its note. @param {string | null} id */
+export function keysHeld(id) {
+  if (!typing || id === null || askOf(typing.key) !== String(id)) return false;
+  const at = document.activeElement;
+  return !at || at === document.body || Boolean(at.closest?.("[data-plan-keys]"));
+}
+
+onSignOut(() => {
+  typing = null;
+  planDrafts.set(new Map());
+});

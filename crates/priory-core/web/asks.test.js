@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parse } from "./md.js";
-import { ASK_VIEWS, answerComments, lostComments, moveSelection, answeredBy, askGroups, commentsNote, lineAnchor, ownAskId, partComments, pickLine, pickSource, pickSpan, planBlocks, rowOf, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeLock, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX } from "./asks.js";
+import { ASK_VIEWS, answerComments, lostComments, moveSelection, planLines, answeredBy, askGroups, commentsNote, lineAnchor, ownAskId, partComments, pickLine, pickSource, pickSpan, planBlocks, rowOf, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeLock, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX } from "./asks.js";
 
 const now = Date.parse("2026-11-20T12:00:00Z");
 const ask = (id, fields) => ({ id, state: "open", snoozed_until: null, ...fields });
@@ -447,6 +447,11 @@ test("a selection held over a new revision follows its quote, and is dropped whe
   assert.equal(moveSelection({ ...PLAN, text: PLAN.text.replace("A cursor", "An offset") }, held), null, "the quote is gone");
   assert.equal(moveSelection({ ...PLAN, text: `- [ ] D1. A cursor\n  - nested\n${PLAN.text.slice(7)}` }, held), null, "the quote now repeats");
   assert.deepEqual(moveSelection({ ...PLAN, text: PLAN.text.replace("# Plan", "# Plan, revised") }, { from: 1, to: 1, quote: "# Plan" }), null);
+  const payments = "# Plan\n\n## Payments\n\n- [ ] add a cache\n- [ ] add a log\n- [ ] add a test";
+  const added = payments.replace("## Payments", "## Orders\n\n- [ ] add a cache\n- [ ] add a log\n- [ ] add a test\n\n## Payments");
+  assert.equal(planLines({ text: payments })[6], "- [ ] add a test");
+  assert.equal(planLines({ text: added })[6], "- [ ] add a test", "line 7 now holds the same text under Orders");
+  assert.equal(moveSelection({ text: added }, { from: 7, to: 7, quote: "- [ ] add a test" }), null, "its old line holding the text is not enough while the text repeats");
 });
 
 test("posting a comment sends the anchor on the ask's revision, and a 409 names the new revision", async () => {
