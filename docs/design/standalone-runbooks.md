@@ -371,8 +371,10 @@ standalone runbook comes first, then editing.
    Priory does not confirm, says what it did not send, and gives its words back to the form. One
    that Priory confirms only by its fold still says what it did not send, and an add with no id
    from the server sends no gate. An edit sent again with this machine's unfolded edits leaves
-   out the fields its kind does not have. Add a gate… is a native list of steps, like Move to…, and names a step the row already
-   waits on as "Stop waiting on step N". Done and Close arm first, as Remove does. A step marked
+   out the fields its kind does not have. A save goes on to its gate only once its move answered
+   200. Notes said within a second of each other join, and only a press clears one. Add a gate…
+   is a native list of steps, like Move to…, and names a step the row already waits on as "Stop
+   waiting on step N". Done and Close arm first, as Remove does. A step marked
    done offers Undo done, which needs no arming. Notes sit under the steps, with a field and a
    Remove that arms. A gate is a row of its own before the step it holds, and an operational step
    to do that a gate holds shows "waits on step N", as a pull request step does. Each new write

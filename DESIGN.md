@@ -1941,7 +1941,10 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
   header of its runbook.
 - **Pending writes**: each write draws at once over the list read, and the next press
   works from that order. It stays drawn until the server says this machine folded its message,
-  or 10 s on, when the list read holds again. Of the notes under a runbook, the newest shows. A
+  or 10 s on, when the list read holds again. Of the notes under a runbook, the newest shows, and
+  notes said within a second of each other show together, so two writes that end at once both
+  say so. A press clears the note: a save's later writes and a gate sent after its add's fold
+  do not. A
   removal moves the focus to the next row's menu button. A runbook just started shows "Opening
   Invoice API review…" at its address until its fold. An address that names no runbook here says
   "There is no runbook invoice-review here." and shows no other runbook. A refused add or edit
@@ -1951,7 +1954,7 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
   first, the note says "Priory saved this edit after all. Its move was not sent." Save step holds
   the page's writes from its first write to its last. A write pressed meanwhile says "Not sent:
   another change on this page was still being sent. Try it again.", and Save step pressed then
-  keeps its form and says why. The notes of writes that one read settles show together. An added
+  keeps its form and says why. An added
   step stays on the device until its gate is sent, and one dropped after an hour says its gate
   was not sent. Each runbook's open form and unsent note stay on the device.
 - **Agent text**: titles come from issues and pull requests, so each is a text child, never HTML.

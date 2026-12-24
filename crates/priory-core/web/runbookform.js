@@ -162,7 +162,9 @@ async function sendForm(runbook, steps, form, save) {
   const id = form.step;
   const move = form.place !== form.was.place;
   if (Object.keys(fields).length && (await editStep(runbook, id, fields, form, unsentWords(move, gate), save)).status !== 200) return;
-  if (move && (await moveStep(runbook, steps, id, form.place, unsentWords(false, gate), save))?.status > 200) return;
+  // Only a move that answered 200 lets the gate go: a dropped connection answers 0.
+  const moved = move ? await moveStep(runbook, steps, id, form.place, unsentWords(false, gate), save) : null;
+  if (moved && moved.status !== 200) return;
   if (gate) await gateStep(runbook, gate.step, id, gate.remove, save);
 }
 

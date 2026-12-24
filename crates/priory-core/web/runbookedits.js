@@ -44,7 +44,7 @@ const keptPending = () => {
     const kept = ids.filter((write) => Date.now() - (write.answered ?? 0) < KEPT_MS).slice(-KEPT_MOST);
     // An add dropped with the gates it carries says so once, under its runbook.
     const lost = ids.filter((write) => !kept.includes(write) && write.then?.length).at(-1);
-    return { pending: kept, note: lost ? { runbook: lost.runbook, text: LOST_GATE, at: Date.now() } : null };
+    return { pending: kept, note: lost ? { runbook: lost.runbook, text: LOST_GATE, at: Date.now(), said: [{ text: LOST_GATE, kinds: ["add", "gate"] }] } : null };
   } catch {
     return { pending: [], note: null };
   }
@@ -80,6 +80,9 @@ if (typeof window !== "undefined" && window.addEventListener) {
     if (event.key === DRAFT_KEY) keptElsewhere(event.newValue);
   });
 }
+
+// The kept list is written once at load, so a write dropped from it stays dropped, and says so once.
+change({ pending: edits.get().pending });
 
 onSignOut(() => {
   disarm();
@@ -179,6 +182,7 @@ export async function startRunbook(go) {
     if (status === 504 && body.message) pend({ runbook: null, kind: "start", title: state.draft.title.trim(), draft: state.draft, message: body.message, unconfirmed: true });
     change({ busy: false, warning: writeNote(status, body) });
     keep();
+    sendFollowing();
     return refresh();
   }
   const slug = String(body.ok).replace(/^runbook:/, "");
@@ -191,6 +195,8 @@ export async function startRunbook(go) {
     holdKeys();
   }
   refresh();
+  // A gate that waited on its add's fold while Start was in flight goes now.
+  sendFollowing();
 }
 
 const sameDraft = (draft) => JSON.stringify(edits.get().draft) === JSON.stringify(draft);
@@ -400,7 +406,8 @@ async function lateCheck(id) {
   if (write.unconfirmed) {
     clearTimeout(write.timer);
     // Its words go back to their field: the page cannot tell whether Priory holds them.
-    change({ pending: edits.get().pending.filter((each) => each.id !== id), ...(write.warning ? { note: { runbook: write.runbook, text: write.warning, at: Date.now() } } : {}) });
+    change({ pending: edits.get().pending.filter((each) => each.id !== id) });
+    if (write.warning) say(write.runbook, write.warning, write.kind);
     return giveBack(write);
   }
   change({ pending: edits.get().pending.map((each) => (each.id === id ? { ...each, late: true, lateAt: Date.now() } : each)) });
@@ -409,10 +416,19 @@ async function lateCheck(id) {
 function settle(gone, notes = []) {
   if (!gone.length) return;
   for (const write of gone) clearTimeout(write.timer);
-  const pending = edits.get().pending.filter((write) => !gone.includes(write));
-  // The writes one read settles say what they say in one note, so none is lost behind another.
-  const said = notes.filter((note) => note.runbook === notes.at(-1)?.runbook).map((note) => note.text);
-  change({ pending, ...(notes.length ? { note: { ...notes.at(-1), text: said.join(" "), at: Date.now() } } : {}) });
+  change({ pending: edits.get().pending.filter((write) => !gone.includes(write)) });
+  for (const note of notes) say(note.runbook, note.text, note.kind);
+}
+
+// What the page says under a runbook's header. Words said within JOIN_MS of the last note of the same
+// runbook join it, as the writes of one read or one moment do, so none is lost behind another.
+// `said` keeps each part, with the kinds of write it is about.
+const JOIN_MS = 1000;
+function say(runbook, text, kind = null) {
+  const { note } = edits.get();
+  const at = Date.now();
+  const said = [...(note?.runbook === runbook && at - (note.at ?? 0) < JOIN_MS ? note.said ?? [{ text: note.text, kinds: [] }] : []), { text, kinds: kind ? [kind] : [] }];
+  change({ note: { runbook, text: said.map((part) => part.text).join(" "), at, said } });
 }
 
 /**
@@ -440,9 +456,9 @@ export function seen(read) {
     } else if (outcome === "noted") {
       // One Priory did not confirm sent nothing after it, and an add with no id has no gate to send:
       // what was held back stays said.
-      if (write.unsent && (write.unconfirmed || write.then?.length)) notes.push({ runbook: write.runbook, text: `Priory saved this ${WHAT[write.kind] ?? "change"} after all. ${write.unsent}` });
+      if (write.unsent && (write.unconfirmed || write.then?.length)) notes.push({ runbook: write.runbook, text: `Priory saved this ${WHAT[write.kind] ?? "change"} after all. ${write.unsent}`, kind: null });
     } else if (outcome === "refused") {
-      notes.push({ runbook: write.runbook, text: saying(REFUSED[write.kind](write), write) });
+      notes.push({ runbook: write.runbook, text: saying(REFUSED[write.kind](write), write), kind: write.kind });
       giveBack(write);
       // A start emptied the form at its 200: the refused one gives its draft back, unless the
       // person typed another.
@@ -538,11 +554,16 @@ export async function closeRunbook(runbook, title, go) {
 export const BUSY = "Not sent: another change on this page was still being sent. Try it again.";
 async function write(runbook, change_, path, save = null) {
   if (edits.get().busy || (saving && save !== saving)) {
-    change({ note: { runbook, text: saying(BUSY, change_), at: Date.now() } });
+    say(runbook, saying(BUSY, change_), change_.kind);
     return { status: 409, body: {} };
   }
   const id = pend({ runbook, ...change_ });
-  change({ busy: true, note: null });
+  // A press clears what the last write said. A gate that waited on its add's fold is no press, and
+  // nor is a save's second or third write: the note they would clear may be one the person has not
+  // read, such as a refusal a read brought while the save was in flight.
+  const press = !change_.held && !save?.sent;
+  if (save) save.sent = true;
+  change({ busy: true, ...(press ? { note: null } : {}) });
   holdKeys();
   const { status, body } = await send(path, change_.body ?? {});
   if (status === 401) {
@@ -559,7 +580,7 @@ async function write(runbook, change_, path, save = null) {
   } else if (status !== 200) {
     const [refused] = mine();
     settle(mine());
-    change({ note: { runbook, text: saying(writeNote(status, body), change_), at: Date.now() } });
+    say(runbook, saying(writeNote(status, body), change_), change_.kind);
     if (refused) giveBack(refused);
   }
   else settle(mine());
@@ -595,7 +616,7 @@ function follow(write) {
 async function sendFollowing() {
   if (edits.get().busy || saving || !following.length) return;
   const { runbook, step, after, remove, add } = following.shift();
-  await gateStep(runbook, step, after, remove);
+  await write(runbook, { kind: "gate", step, held: true, body: remove ? { step, after, remove: true } : { step, after, moment: "start" } }, endpoint(runbook, "gates"));
   if (add) settle(edits.get().pending.filter((write) => write.id === add));
 }
 
