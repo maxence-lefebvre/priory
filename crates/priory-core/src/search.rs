@@ -261,12 +261,13 @@ pub fn search(
                         Some(tldr) => tldr,
                         None => fallback(&row.get::<_, String>(4)?, &row.get::<_, String>(5)?),
                     };
+                    let key: String = row.get(0)?;
                     Ok([
                         task.to_string(),
-                        row.get(0)?,
+                        crate::listing::visible(&key).into_owned(),
                         row.get(1)?,
                         row.get(2)?,
-                        shown.replace(['\n', '\t'], " "),
+                        crate::listing::visible(&shown.replace(['\n', '\t'], " ")).into_owned(),
                     ])
                 },
             )

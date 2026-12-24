@@ -480,7 +480,7 @@ fn requested(
         [task],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     )?;
-    let mut said = match (
+    let event = match (
         &title,
         &text,
         serde_json::from_str::<serde_json::Value>(data),
@@ -499,6 +499,10 @@ fn requested(
             }
             line(kind, subject, &value.to_string())
         }
+    };
+    let mut said = match outside(kind, data) {
+        true => format!("{OUTSIDE}\n{event}"),
+        false => event,
     };
     if let Some(context) = context {
         let by = by.unwrap_or_default();

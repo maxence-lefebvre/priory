@@ -7,8 +7,16 @@
       "additionalProperties": false,
       "description": "A task asked for by hand with `priory request`.",
       "properties": {
+        "by": {
+          "description": "`daemon` when the daemon published it for a run of `task`: a `priory add` or `priory\nrequest` inside the run, a later check or a finding's fix task.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "person": {
-          "description": "`$USER`, or the Slack user who sent the shortcut's form as `<username> (<user id>)`; null when\n`$USER` is unset.",
+          "default": null,
+          "description": "`$USER`, or the Slack user who sent the shortcut's form as `<username> (<user id>)`; null when\n`$USER` is unset. Absent when `by` is set.",
           "type": [
             "string",
             "null"
@@ -29,7 +37,7 @@
           ]
         },
         "task": {
-          "description": "The task whose run asked for it, by its number on `runner`, when the daemon published it\nfor that run.",
+          "description": "The task whose run asked for it, by its number on `runner`, when `by` is `daemon`.",
           "format": "int64",
           "type": [
             "integer",
