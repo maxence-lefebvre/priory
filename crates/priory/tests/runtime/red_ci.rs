@@ -402,3 +402,78 @@ fn a_red_check_of_the_merge_commit_reopens_nothing() {
     assert_eq!(setup.rows("tasks")[0][4], "done");
     assert_eq!(setup.rows("runs").len(), 1);
 }
+
+#[test]
+fn an_owner_asleep_on_a_review_wait_hears_its_red_ci() {
+    let setup = made("red-ci-review", &[wait(on_pull_7("review")), an_hour()]);
+    setup.until("runs", |rows| rows[0][7] == "asleep");
+
+    setup.publish(&red(1, "test", ABC, 1));
+
+    setup.until("runs", |rows| rows.len() == 2);
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[4].starts_with("Red CI: checks at abc0000"))
+    });
+}
+
+#[test]
+fn a_red_check_during_a_turn_that_ends_on_a_review_wait_reaches_the_owner_once() {
+    let mut setup = Setup::new("red-ci-review-turn");
+    setup.calls(&[wait(on_pull_7("review")), an_hour()]);
+    setup.hold("hold-submit");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.written("fake/pending");
+    publish_routed(&setup, &[opened(), red(1, "test", ABC, 1)]);
+    setup.release("hold-submit");
+
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+    std::thread::sleep(Duration::from_millis(1500));
+    let red = prompts(&setup, "1")
+        .into_iter()
+        .filter(|text| text.starts_with("Red CI"))
+        .count();
+    assert_eq!(red, 1);
+    assert_eq!(setup.rows("runs").len(), 2);
+}
+
+#[test]
+fn failures_that_alternate_between_heads_ask_a_person_on_the_third() {
+    const FED: &str = "fed0000000000000000000000000000000000000";
+    let setup = made("red-ci-alternate", &[an_hour(), an_hour(), an_hour()]);
+    setup.until("runs", |rows| rows[0][7] == "asleep");
+    setup.publish(&red(1, "a", ABC, 1));
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+    setup.publish(&red(2, "b", DEF, 1));
+    setup.until("runs", |rows| rows.len() == 3 && rows[2][7] == "asleep");
+
+    setup.publish(&red(3, "a", FED, 1));
+
+    setup.until("asks", |rows| rows.len() == 1);
+    let asks = open_asks(&setup);
+    assert_eq!(asks[0]["id"], "ci-fix-exhausted-1-fed0000", "{asks:?}");
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(setup.rows("runs").len(), 3, "the ask starts no run");
+}
+
+#[test]
+fn a_red_check_on_a_handed_over_pull_request_reopens_the_done_task_that_took_it_up() {
+    let setup = made("red-ci-handed-done", &[an_hour(), passed(), an_hour()]);
+    setup.publish(&requested(8));
+    setup.until("tasks", |rows| rows.len() == 2 && rows[1][4] == "done");
+    state_sql(
+        &setup,
+        "UPDATE tasks SET state = 'dropped' WHERE id = 1;
+         INSERT INTO relations (task, kind, other, by) VALUES (2, 'takes-up', 1, 'agent');",
+    );
+
+    setup.publish(&red(1, "test", ABC, 1));
+
+    setup.until("runs", |rows| rows.len() == 3);
+    assert_eq!(setup.rows("runs")[2][1], "2");
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[1] == "2" && row[4].starts_with("Red CI reopened"))
+    });
+}

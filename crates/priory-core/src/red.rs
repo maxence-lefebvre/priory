@@ -121,10 +121,11 @@ fn judge(
     {
         return Ok(None);
     }
-    // An open wait or gate decides, a wait or gate that this event fired or a daemon's ask on a
-    // person took it, and an active agent that subscribed hears every check already.
+    // An open checks wait or gate decides, a wait or gate that this event fired or a daemon's ask
+    // on a person took it, and an active agent that subscribed hears every check already. A
+    // review or pull request wait hears no check, so the owner still hears its red CI.
     let heard: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND (resource = ?2
+        "SELECT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND (resource = ?2 AND kind = 'checks'
            AND fired IS NULL AND withdrawn IS NULL OR inbox = ?3))
          OR EXISTS (SELECT 1 FROM subscriptions JOIN tasks ON tasks.id = subscriptions.task
            WHERE task = ?1 AND resource = ?2 AND chosen AND tasks.state != 'done')
@@ -254,8 +255,8 @@ fn told(
     Ok(told as usize == failures.len())
 }
 
-/// The head before `head` that `task` was told of with no gate, in the streak a breaker's ask has
-/// not ended, when it failed exactly as `failures` do.
+/// A head other than `head` that `task` was told of with no gate, in the streak a breaker's ask
+/// has not ended, that failed exactly as `failures` do: the newest one.
 fn repeated(
     tx: &Transaction,
     task: i64,
@@ -263,27 +264,26 @@ fn repeated(
     head: &str,
     failures: &[String],
 ) -> rusqlite::Result<Option<String>> {
-    let before: Option<String> = tx
-        .query_row(
-            "SELECT head_sha FROM red_heads WHERE task = ?1 AND resource = ?2 AND counted
-               AND head_sha != ?3 ORDER BY seq DESC LIMIT 1",
-            params![task, resource, head],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let Some(before) = before else {
-        return Ok(None);
-    };
-    let then = tx
+    let told = tx
         .prepare(
-            "SELECT failure FROM red_heads WHERE task = ?1 AND resource = ?2 AND head_sha = ?3
-             ORDER BY failure",
+            "SELECT head_sha, failure FROM red_heads WHERE task = ?1 AND resource = ?2 AND counted
+               AND head_sha != ?3 ORDER BY seq DESC, failure",
         )?
-        .query_map(params![task, resource, before], |row| {
-            row.get::<_, String>(0)
+        .query_map(params![task, resource, head], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok((then == failures).then_some(before))
+    let mut heads: Vec<(String, Vec<String>)> = Vec::new();
+    for (sha, failure) in told {
+        match heads.iter_mut().find(|(seen, _)| *seen == sha) {
+            Some((_, failed)) => failed.push(failure),
+            None => heads.push((sha, vec![failure])),
+        }
+    }
+    Ok(heads.into_iter().find_map(|(sha, mut failed)| {
+        failed.sort();
+        (failed == failures).then_some(sha)
+    }))
 }
 
 /// Asks a person instead of telling `task` again of `failures`, which failed at `at.1` as at the
@@ -324,7 +324,7 @@ fn stop(
 
 /// The task a red check on `resource` reaches, with its state: the newest that made or took over
 /// the pull request, by its row in `pull_requests`, active first, while that row reads it open.
-/// A task that handed its work over is replaced by the active task that took it up.
+/// A task that handed its work over is replaced by the task that took it up, active first.
 fn owner(tx: &Transaction, resource: &str) -> rusqlite::Result<Option<(i64, String)>> {
     let owner: Option<(i64, String)> = tx
         .query_row(
@@ -345,7 +345,8 @@ fn owner(tx: &Transaction, resource: &str) -> rusqlite::Result<Option<(i64, Stri
         .query_row(
             "SELECT tasks.id, tasks.state FROM relations JOIN tasks ON tasks.id = relations.task
              WHERE relations.kind = 'takes-up' AND relations.other = ?1
-             AND tasks.state NOT IN ('done', 'failed', 'dropped') ORDER BY tasks.id DESC LIMIT 1",
+             AND tasks.state NOT IN ('failed', 'dropped')
+             ORDER BY tasks.state != 'done' DESC, tasks.id DESC LIMIT 1",
             [task],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
