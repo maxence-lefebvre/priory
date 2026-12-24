@@ -1180,6 +1180,8 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .rbto { flex: 0 1 340px; min-width: 0; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font: 500 var(--type-small) var(--font-ui); color: var(--text-2); }
 .rbto select { flex: 1; min-width: 0; height: var(--control); padding: 0 8px; border: 1px solid var(--control-line); border-radius: var(--radius-md); background: var(--surface); color: var(--text); font: 400 14px/1 var(--font-ui); }
 @media (pointer: fine) { .rbto select { height: var(--control-fine); } }
+.rbto small { font: 400 12px/16px var(--font-ui); color: var(--text-3); }
+.rbopening { padding: 16px var(--gutter); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 /* The New runbook form, its preview of the list read, and the line to start one from a terminal. */
 .rbnew { display: flex; flex-direction: column; gap: 8px; max-width: 920px; padding: 16px var(--gutter) 24px; }
 .rbnew h2 { font: 600 17px/22px var(--font-ui); }

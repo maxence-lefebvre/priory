@@ -1,7 +1,7 @@
 // Runbooks (DESIGN.md, Runbooks page): what is left to ship each going batch, and each runbook that
 // belongs to no batch, with the New runbook form and each row's menu. Titles come from issues and
 // pull requests, so each is a text child, never HTML or Markdown.
-import { memo, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Drain } from "../components/TaskActs.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
@@ -10,9 +10,9 @@ import { clock, date, today } from "../times.js";
 import { useStore } from "../hooks/useData.js";
 import { useKeptFocus } from "../hooks/useKeptFocus.js";
 import { useRunbooks } from "../hooks/useRunbooks.js";
-import { edits, moveBody, moveStep, openNew, previewWords, removeStep, startable, startRunbook, toggleMenu, typeDraft } from "../runbookedits.js";
+import { drawnSteps, edits, moveBody, moveStep, noteOf, openNew, opening, pickKey, previewWords, removeStep, seen, shellQuote, startable, startRunbook, toggleMenu, typeDraft } from "../runbookedits.js";
 import { go } from "../router.js";
-import { filtered, isReady, left, named, picked, prName, prWords, statusLook, totals } from "../runbooks.js";
+import { addressed, filtered, isReady, left, named, picked, prName, prWords, statusLook, totals } from "../runbooks.js";
 import { session } from "../session.js";
 import { listClass, usePlace } from "./place.js";
 
@@ -20,8 +20,17 @@ export const Runbooks = memo(function Runbooks() {
   const { size, href } = usePlace();
   const read = useRunbooks();
   const runbooks = read.data?.runbooks ?? [];
-  const shown = picked(runbooks, href);
   const { newing } = useStore(edits);
+  useEffect(() => {
+    if (read.data) seen(read.data.runbooks);
+  }, [read.data]);
+  const id = addressed(href);
+  const listed = runbooks.some((runbook) => named(runbook).id === id);
+  const starting = listed ? null : opening(id);
+  const late = listed || starting ? null : noteOf(id);
+  const shown = starting || late ? null : picked(runbooks, href);
+  // One place in the tree for the form, so it keeps its element and focus as the first runbook lands.
+  const form = read.data && (newing || (!runbooks.length && !starting && !late));
   const page = useRef(null);
   useKeptFocus(page);
   return (
@@ -30,24 +39,25 @@ export const Runbooks = memo(function Runbooks() {
       <div className="jhead"><h1>Runbooks</h1>{runbooks.length ? <span className="meta">{totals(runbooks)}</span> : null}</div>
       <div className="scroll">
         <Status read={read} />
-        {read.data && !runbooks.length ? <NewRunbook /> : null}
         {runbooks.length ? (
           <div className="rbtabs">
             <div role="tablist" aria-label="Runbooks">
               {runbooks.map((runbook) => {
-                const { id, title } = named(runbook);
+                const { id: tab, title } = named(runbook);
                 return (
-                  <a key={id} role="tab" href={`/runbooks/${id}`} aria-selected={!newing && runbook === shown} onClick={() => openNew(false)}>
+                  <a key={tab} role="tab" href={`/runbooks/${tab}`} aria-selected={!form && runbook === shown} onClick={() => openNew(false)}>
                     {title}<span className="num">{`${left(runbook)} to do`}</span>
                   </a>
                 );
               })}
             </div>
-            <button type="button" id="rb-new" className="btn secondary" aria-expanded={newing ? "true" : "false"} onClick={() => openNew(!newing)}><Icon name="plus" size="s15" />New runbook</button>
+            <button type="button" id="rb-new" className="btn secondary" aria-expanded={form ? "true" : "false"} onClick={() => openNew(!form)}><Icon name="plus" size="s15" />New runbook</button>
           </div>
         ) : null}
-        {runbooks.length && newing ? <NewRunbook cancel={() => openNew(false)} /> : null}
-        {shown && !newing ? <Runbook key={named(shown).id} runbook={shown} /> : null}
+        {!form && starting ? <p className="rbopening" role="status">{`Opening ${starting.title}…`}</p> : null}
+        {!form && late ? <p className="note" role="status">{late}</p> : null}
+        {form ? <NewRunbook cancel={runbooks.length ? () => openNew(false) : null} /> : null}
+        {shown && !form ? <Runbook key={named(shown).id} runbook={shown} /> : null}
       </div>
     </div>
   );
@@ -67,9 +77,9 @@ const NOT_READ = "No step in this list. Paste a pull request link, owner/name#12
 /** The New runbook form: the empty page's, or the one New runbook opens over a runbook. */
 const NewRunbook = memo(function NewRunbook({ cancel }) {
   const state = useStore(edits);
-  const { draft, preview, busy, note } = state;
+  const { draft, preview, busy, warning } = state;
   const off = !startable(state);
-  const title = draft.title.trim() || "TITLE";
+  const title = draft.title.trim() ? shellQuote(draft.title.trim()) : '"TITLE"';
   return (
     <form className="rbnew" aria-labelledby="rbnew-title" onSubmit={(event) => { event.preventDefault(); startRunbook(go); }}>
       <h2 id="rbnew-title">Start a runbook</h2>
@@ -87,8 +97,8 @@ const NewRunbook = memo(function NewRunbook({ cancel }) {
         <button type="submit" id="rbnew-start" className="btn primary" aria-disabled={off ? "true" : "false"} aria-busy={busy ? "true" : undefined}>Start runbook</button>
         {cancel ? <button type="button" className="btn secondary" onClick={cancel}>Cancel</button> : null}
       </div>
-      {note ? <p className="note" role="status">{note}</p> : null}
-      <p className="meta">Or from a terminal: <code>{`priory runbook new --title "${title}" < list.txt`}</code>. A batch gets its own runbook once it goes.</p>
+      {warning ? <p className="note" role="status">{warning}</p> : null}
+      <p className="meta">Or from a terminal: <code>{`priory runbook new --title ${title} < list.txt`}</code>. A batch gets its own runbook once it goes.</p>
     </form>
   );
 });
@@ -101,10 +111,12 @@ const Read = memo(function Read({ at, step }) {
 
 const Runbook = memo(function Runbook({ runbook }) {
   const [query, setQuery] = useState("");
-  const { note } = useStore(edits);
+  useStore(edits);
   const { batch, done, total } = runbook;
-  const steps = filtered(runbook.steps, query);
-  const { title, tag } = named(runbook);
+  const { id, title, tag } = named(runbook);
+  const order = drawnSteps(id, runbook.steps);
+  const steps = filtered(order, query);
+  const note = noteOf(id);
   const opened = runbook.runbook;
   const progress = `${done} of ${total} done`;
   return (
@@ -119,7 +131,7 @@ const Runbook = memo(function Runbook({ runbook }) {
         <Icon name="search" size="s15" /><span className="sr">Filter steps</span>
         <input type="search" value={query} placeholder="Filter by title, task or pull request" autoComplete="off" spellCheck="false" onChange={(event) => setQuery(event.target.value)} />
       </label>
-      {steps.length ? <ol className="rbsteps">{steps.map((step) => <Step key={step.id ?? step.position} step={step} at={named(runbook).id} order={runbook.steps} />)}</ol>
+      {steps.length ? <ol className="rbsteps">{steps.map((step) => <Step key={step.id ?? step.position} step={step} at={id} order={order} />)}</ol>
         : <p className="empty">{runbook.steps.length ? `No step of ${title} holds “${query.trim()}”.` : "No steps yet."}</p>}
     </section>
   );
@@ -151,27 +163,71 @@ const Step = memo(function Step({ step, at, order }) {
 // An id no other control's parts can spell, so the focus finds the same button after a redraw.
 const rowId = (...parts) => encodeURIComponent(JSON.stringify(["runbook", ...parts]));
 
+// Once a write redraws the rows, the focus goes back to `id`, or to `then` when `id` left with its row.
+function refocus(id, then) {
+  requestAnimationFrame(() => {
+    const at = document.activeElement;
+    if (at && at !== document.body) return;
+    (document.getElementById(id) ?? (then && document.getElementById(then)))?.focus({ preventScroll: true });
+  });
+}
+
+// A held Enter repeats its press: only the first one acts.
+const once = (event) => {
+  if (event.repeat && event.key === "Enter") event.preventDefault();
+};
+
 /** A row's menu: Move up, Move down, Move to… and, on a step that is not a stack's, Remove, which arms first. */
 const StepMenu = memo(function StepMenu({ at, step, order, armed, busy }) {
-  const move = (where) => moveStep(at, order, step.id, where);
+  const [choice, setChoice] = useState("");
+  const keyed = useRef(false);
+  const move = (where, control) => {
+    if (busy) return;
+    moveStep(at, order, step.id, where);
+    refocus(rowId(at, step.id, control));
+  };
   const item = (where, glyph, label) => {
     const off = busy || !moveBody(order, step.id, where);
-    return <button type="button" className="btn secondary" id={rowId(at, step.id, where)} aria-disabled={off ? "true" : "false"} onClick={() => { if (!off) move(where); }}><Icon name={glyph} size="s15" />{label}</button>;
+    return <button type="button" className="btn secondary" id={rowId(at, step.id, where)} aria-disabled={off ? "true" : "false"} onKeyDown={once} onClick={() => { if (!off) move(where, where); }}><Icon name={glyph} size="s15" />{label}</button>;
+  };
+  // A closed list changes its value on an arrow or a letter: that only picks a place, and Enter sends it.
+  const onKeyDown = (event) => {
+    once(event);
+    if (event.key === "Enter" && choice) {
+      event.preventDefault();
+      if (!event.repeat) move(choice, "to");
+      setChoice("");
+      return;
+    }
+    keyed.current = pickKey(event);
+  };
+  const onChange = (event) => {
+    const where = event.target.value;
+    if (keyed.current) return setChoice(where);
+    setChoice("");
+    move(where, "to");
+  };
+  const index = order.findIndex((other) => other.id === step.id);
+  const next = order[index + 1] ?? order[index - 1];
+  const remove = () => {
+    removeStep(at, step.id);
+    refocus(rowId(at, step.id, "remove"), next && rowId(at, next.id, "menu"));
   };
   return (
     <span className="emenu">
       {item("up", "arrow-up", "Move up")}
       {item("down", "arrow-down", "Move down")}
       <label className="rbto"><span>Move to…</span>
-        <select id={rowId(at, step.id, "to")} value="" disabled={busy} onChange={(event) => move(event.target.value)}>
+        <select id={rowId(at, step.id, "to")} value={choice} aria-disabled={busy ? "true" : "false"} onKeyDown={onKeyDown} onChange={onChange} onBlur={() => setChoice("")}>
           <option value="" disabled>Pick a place</option>
           <option value="top" disabled={!moveBody(order, step.id, "top")}>To the top</option>
           {order.filter((other) => other.id && other.id !== step.id).map((other) => <option key={other.id} value={other.id} disabled={!moveBody(order, step.id, other.id)}>{`After step ${other.position}, ${other.title}`}</option>)}
         </select>
+        {choice ? <small>Enter moves it there</small> : null}
       </label>
       {step.kind === "stack" ? null : armed
-        ? <button type="button" className="btn secondary act armed" id={rowId(at, step.id, "remove")} onClick={() => removeStep(at, step.id)}><span><small>Tap again to remove</small>Remove</span><Drain at={armed.at} /></button>
-        : <button type="button" className="btn secondary" id={rowId(at, step.id, "remove")} aria-disabled={busy ? "true" : "false"} onClick={() => { if (!busy) removeStep(at, step.id); }}><Icon name="minus" size="s15" />Remove</button>}
+        ? <button type="button" className="btn secondary act armed" id={rowId(at, step.id, "remove")} onKeyDown={once} onClick={remove}><span><small>Tap again to remove</small>Remove</span><Drain at={armed.at} /></button>
+        : <button type="button" className="btn secondary" id={rowId(at, step.id, "remove")} aria-disabled={busy ? "true" : "false"} onKeyDown={once} onClick={() => { if (!busy) removeStep(at, step.id); }}><Icon name="minus" size="s15" />Remove</button>}
     </span>
   );
 });

@@ -15,7 +15,7 @@ const { cache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { runbooks } = await import("../reads/runbooks.js");
 const { filtered, left, statusLook } = await import("../runbooks.js");
-const { edits } = await import("../runbookedits.js");
+const { edits, typeDraft } = await import("../runbookedits.js");
 
 const pull = (number, state, review, checks) => ({ entry: "e1", pull_request: `github:acme/api#${number}`, number, url: `https://github.com/acme/api/pull/${number}`, title: "t", state, review, checks });
 const STEPS = [
@@ -45,7 +45,7 @@ test("the preview lists every step it counts, and a refused line shows in place 
   const pull = (n, title) => ({ kind: "pull_request", pull_request: `github:acme/shop#${n}`, title });
   const steps = [pull(301, "Split the invoice model"), pull(302, null), pull(303, "Store tax lines"), { kind: "command", title: "bin/rails backfill", command: "bin/rails backfill" }, pull(304, "Read invoices"), pull(305, "Write invoices")];
   const lines = "#301\n#302\n#303\n$ bin/rails backfill\n#304\n#305";
-  edits.set({ ...edits.get(), draft: { title: "Invoice API review", lines, repo: "acme/shop" }, preview: { steps }, previewed: lines });
+  edits.set({ ...edits.get(), draft: { title: "Invoice API review", lines, repo: "acme/shop" }, preview: { steps }, previewed: `${lines}\nacme/shop` });
   t.after(() => edits.set({ ...edits.get(), draft: { title: "", lines: "", repo: "" }, preview: null, previewed: null }));
   const html = draw(t, []);
   assert.match(html, /<p class="rbcount">6 steps: 5 pull requests and 1 command\.<\/p>/);
@@ -170,4 +170,38 @@ test("a pull request step shows its title, its name as a link, its review and ch
   assert.match(html, /<span class="rbpill t-warn" title="waits on step 1"><svg[^]*?<\/svg><span class="st">waits on step 1<\/span><\/span>/);
   assert.match(html, /<span class="rbpill t-dim" title="not seen yet"><svg[^]*?<\/svg><span class="st">not seen yet<\/span><\/span><span class="rbtitle"><span class="tt">acme\/shop#303<\/span><span class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/shop\/pull\/303"[^>]*>shop#303<\/a> <\/span>/);
   assert.doesNotMatch(html, /class="lk"/);
+});
+
+const reset = () => edits.set({ ...edits.get(), draft: { title: "", lines: "", repo: "" }, warning: null, preview: null, previewed: null, newing: false, open: null, armed: null, busy: false, note: null, pending: [] });
+
+test("a form a person types in on the empty page stays in its place when someone else opens a runbook", (t) => {
+  t.after(reset);
+  typeDraft({ title: "Invo" });
+  const empty = draw(t, []);
+  const listed = draw(t, [RUNBOOK]);
+  for (const html of [empty, listed]) assert.match(html, /<div class="scroll">(<div class="rbtabs">[^]*?<\/button><\/div>)?<form class="rbnew"/);
+  assert.match(listed, /aria-selected="false">Daily quotas/);
+  assert.doesNotMatch(listed, /class="rbook"/);
+});
+
+test("the address of a runbook just started says it is opening, and a start the list never shows says so", (t) => {
+  t.after(reset);
+  edits.set({ ...edits.get(), pending: [{ id: 1, runbook: "review", kind: "start", title: "Review", timer: null }] });
+  const html = draw(t, [RUNBOOK], "/runbooks/review");
+  assert.match(html, /<p class="rbopening" role="status">Opening Review…<\/p>/);
+  assert.doesNotMatch(html, /aria-selected="true"|class="rbook"|class="rbnew"/);
+  assert.match(draw(t, [], "/runbooks/review"), /Opening Review…/);
+  edits.set({ ...edits.get(), pending: [], note: { runbook: "review", text: "Review has not reached the list after 10 s." } });
+  assert.match(draw(t, [], "/runbooks/review"), /<p class="note" role="status">Review has not reached the list after 10 s\.<\/p>/);
+});
+
+test("the list of places keeps its focus while a write runs, and the CLI line quotes the title for the shell", (t) => {
+  t.after(reset);
+  const op = { position: 1, id: "s1-1", kind: "operational", operation: "command", title: "Run", status: "to do", gates: [], entries: [], pull_requests: [] };
+  const opened = { runbook: { key: "runbook:flags", title: "Flags", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 1, updated: null, steps: [op] };
+  edits.set({ ...edits.get(), open: { runbook: "flags", step: "s1-1" }, busy: true });
+  const html = draw(t, [opened], "/runbooks/flags");
+  assert.match(html, /<select id="[^"]+" aria-disabled="true">/);
+  edits.set({ ...edits.get(), open: null, busy: false, newing: true, draft: { title: 'a"; rm -rf ~; "', lines: "", repo: "" } });
+  assert.match(draw(t, [opened], "/runbooks/flags"), /<code>priory runbook new --title &#x27;a&quot;; rm -rf ~; &quot;&#x27; &lt; list\.txt<\/code>/);
 });
