@@ -24,7 +24,7 @@
           cargoLock = {
             lockFile = ./Cargo.lock;
             outputHashes = {
-              "herdr-bus-0.1.0" = "sha256-JFnFDSCohqWQAaMcgLOXFpc7nScFvun0idcxMbxZ+5g=";
+              "herdr-bus-0.1.0" = "sha256-2Nz7q9E3NUwbC1TNjw4EzXofYDRiY0CwKfmPEO6953c=";
             };
           };
           buildInputs = [ sqlite ];

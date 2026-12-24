@@ -11,7 +11,8 @@ repository = "https://github.com/maxence-lefebvre/priory"
 [workspace.dependencies]
 aes-gcm = "0.11.1"
 base64ct = { version = "1.8.3", features = ["alloc"] }
-herdr-bus = { git = "https://github.com/flupke/herdr-bus", version = "0.1.0" }
+# The fix of flupke/herdr-bus#9 on the last pin, until it merges.
+herdr-bus = { git = "https://github.com/maxence-lefebvre/herdr-bus", rev = "cac2ed8346c607ba85ffe9a213c19cf07ceadcc7", version = "0.1.0" }
 hkdf = "0.13.0"
 hmac = "0.13.0"
 httparse = "1.10.1"
