@@ -3,6 +3,9 @@ use super::*;
 /// Why a task that starts a tmux process waits in a tick that got no answer from tmux.
 const UNANSWERED: &str = "waits for tmux to answer before it starts a process";
 
+/// Why a kept task waits when tmux answered its pane check with an error it cannot tell apart.
+const KEPT_UNANSWERED: &str = "waits for tmux to answer whether its kept process lives";
+
 /// Ends runs that exited, timed out or wait on a prompt, fires due waits, starts every run that
 /// fits in the room, and types prompts.
 #[allow(clippy::too_many_arguments)]
@@ -227,6 +230,9 @@ pub(super) fn tend(
             .and_then(|name| factory.agents.get(name))
             .is_some_and(|agent| crate::cloud::is_cloud(&agent.value))
     };
+    // Kept tasks whose pane check got no answer: held for the rest of the tick, whatever tmux said,
+    // so the pass never admits one again.
+    let unknown = std::cell::RefCell::new(std::collections::HashSet::new());
     let (promised, waiting) = loop {
         // Each pass reads the queue again, so an answer between two starts is one it sees.
         if !people(lines, db, trace)? {
@@ -238,6 +244,9 @@ pub(super) fn tend(
         let checking = |admission: &state::Admission| {
             if runtime::unanswered() && !cloud(admission) {
                 return Some(UNANSWERED.to_owned());
+            }
+            if unknown.borrow().contains(&admission.task) {
+                return Some(KEPT_UNANSWERED.to_owned());
             }
             // A check of its agent's claude.ai connectors runs in the background.
             if probes.checking(admission.task) {
@@ -288,8 +297,11 @@ pub(super) fn tend(
                     crate::kept::wake(db, admission.task, &admission.step)?;
                     continue;
                 }
-                // The next pass holds every start that needs tmux, this one among them.
-                Some(runtime::Found::Unknown(_)) => continue,
+                // The tasks behind it still start when tmux answered with an error and set no latch.
+                Some(runtime::Found::Unknown(_)) => {
+                    unknown.borrow_mut().insert(admission.task);
+                    continue;
+                }
                 Some(runtime::Found::Gone) | None => {}
             }
             // Its pane died while it slept: the task resumes its session in a new process.

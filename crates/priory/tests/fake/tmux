@@ -24,7 +24,7 @@ fi
 if [ "$1" = new-session ] && [ -e "$FAKE_DIR/tmux-late-session" ]; then
   rm "$FAKE_DIR/tmux-late-session"
   touch "$FAKE_DIR/tmux-late-pending"
-  setsid bash -c 'sleep 4; "$0" "${@:2}"; echo $? >> "$FAKE_DIR/late-made.log"; rm -f "$FAKE_DIR/tmux-late-pending"' \
+  setsid bash -c 'sleep 4; "$0" "$@" 2>> "$FAKE_DIR/late-made.err"; echo $? >> "$FAKE_DIR/late-made.log"; rm -f "$FAKE_DIR/tmux-late-pending"' \
     "$real" "$@" </dev/null >/dev/null 2>&1 &
   sleep 60
 fi

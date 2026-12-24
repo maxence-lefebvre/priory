@@ -349,7 +349,8 @@ fn a_start_whose_session_tmux_makes_late_leaves_no_agent_behind_its_failed_run()
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    assert_eq!(fs::read_to_string(&made).unwrap().trim(), "0");
+    let error = fs::read_to_string(setup.dir.join("fake/late-made.err")).unwrap_or_default();
+    assert_eq!(fs::read_to_string(&made).unwrap().trim(), "0", "{error}");
 
     setup.gone("priory-1");
 }

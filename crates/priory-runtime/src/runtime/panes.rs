@@ -28,10 +28,23 @@ impl<T> Found<T> {
 }
 
 thread_local! {
-    /// Within an `Asking`: why tmux gave no answer, once a call got none, and whether a session
-    /// tmux may still make came from a `new-session` that got none.
-    static ASKING: std::cell::RefCell<Option<(Option<String>, bool)>> =
+    /// Within an `Asking`: why tmux gave no answer, once a call got none.
+    static ASKING: std::cell::RefCell<Option<Option<String>>> =
         const { std::cell::RefCell::new(None) };
+}
+
+/// Whether a `new-session` got no answer since the last `swept`, so tmux may still make its
+/// session. It outlives every scope, so no early return of a tick can lose it.
+static LATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a `new-session` got no answer since the last call to `swept`.
+pub fn late() -> bool {
+    LATE.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Records that the sessions of ended runs were killed after every late `new-session`.
+pub fn swept() {
+    LATE.store(false, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// While it lives, this thread asks tmux nothing more once one call got no answer: a tick of the
@@ -40,20 +53,8 @@ pub struct Asking(());
 
 /// Starts an `Asking`.
 pub fn asking() -> Asking {
-    ASKING.set(Some((None, false)));
+    ASKING.set(Some(None));
     Asking(())
-}
-
-impl Asking {
-    /// Whether every tmux call so far got an answer.
-    pub fn answered(&self) -> bool {
-        !unanswered()
-    }
-
-    /// Whether a `new-session` got no answer, so tmux may still make its session.
-    pub fn late(&self) -> bool {
-        ASKING.with_borrow(|asking| asking.as_ref().is_some_and(|(_, late)| *late))
-    }
 }
 
 impl Drop for Asking {
@@ -64,17 +65,19 @@ impl Drop for Asking {
 
 /// Whether a tmux call within the `Asking` around got no answer.
 pub fn unanswered() -> bool {
-    ASKING.with_borrow(|asking| asking.as_ref().is_some_and(|(error, _)| error.is_some()))
+    ASKING.with_borrow(|asking| asking.as_ref().is_some_and(Option::is_some))
 }
 
 /// Records that a tmux call got no answer, for the `Asking` around, and that tmux may still run it
 /// when it was a `new-session`.
 pub(super) fn no_answer(error: &str, late: bool) {
+    if late {
+        LATE.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
     ASKING.with_borrow_mut(|asking| {
-        let Some((unanswered, made)) = asking else {
+        let Some(unanswered) = asking else {
             return;
         };
-        *made |= late;
         if unanswered.is_none() {
             eprintln!(
                 "priory daemon: tmux gave no answer, so this tick asks it nothing more: {error}"
@@ -88,9 +91,7 @@ pub(super) fn no_answer(error: &str, late: bool) {
 /// server does not exist, or `Unknown` when tmux gave no answer it can tell apart. Within an
 /// `Asking` that met no answer, it asks tmux nothing.
 fn listing(command: &mut Command) -> Found<String> {
-    if let Some(error) =
-        ASKING.with_borrow(|asking| asking.as_ref().and_then(|(error, _)| error.clone()))
-    {
+    if let Some(error) = ASKING.with_borrow(|asking| asking.clone().flatten()) {
         return Found::Unknown(error);
     }
     let timeout = command_timeout();
