@@ -791,6 +791,49 @@ fn two_people_who_move_different_steps_at_once_both_keep_their_move() {
 }
 
 #[test]
+fn a_write_names_its_message_and_the_list_says_once_this_machine_folded_it_noted_or_refused() {
+    let served = Served::new("runbook-folded");
+    served.wrote(
+        "/api/runbooks",
+        json!({ "title": "Review", "lines": ["A", "B"] }),
+    );
+    let [a, b] = <[String; 2]>::try_from(served.ids("review")).unwrap();
+    // B goes first in the log, so the fold refuses the move after it.
+    let gone = served.post(&format!("/api/runbooks/review/steps/{b}/remove"), json!({}));
+    let moved = served.post(
+        &format!("/api/runbooks/review/steps/{a}/move"),
+        json!({ "after": b }),
+    );
+    let [gone, moved] = [&gone.1["message"], &moved.1["message"]].map(|id| id.as_str().unwrap());
+    let asked = format!("/api/runbooks?folded={gone},{moved},{}", uuid(7));
+    assert_eq!(api(&served.address, &asked)["folded"], json!({}));
+    let before = api(&served.address, "/api/runbooks")["revision"].clone();
+
+    served.fold();
+
+    let read = api(&served.address, &asked);
+    assert_eq!(read["folded"], json!({ gone: "noted", moved: "refused" }));
+    assert_ne!(read["revision"], before);
+    assert_eq!(api(&served.address, "/api/runbooks").get("folded"), None);
+    for query in [
+        "folded=7",
+        "since=1",
+        &format!("folded={}", vec![uuid(1); 65].join(",")),
+    ] {
+        let (status, _) = get(
+            &served.address,
+            &format!("/api/runbooks?{query}"),
+            Some(TOKEN),
+        );
+        assert_eq!(status, 400, "{query}");
+    }
+}
+
+fn uuid(n: u8) -> String {
+    format!("00000000-0000-4000-8000-{n:012}")
+}
+
+#[test]
 fn a_runbook_write_whose_publish_fails_answers_504_and_asks_to_read_the_runbook_first() {
     let served = Served::new("runbook-unconfirmed");
     served.wrote(
@@ -806,6 +849,7 @@ fn a_runbook_write_whose_publish_fails_answers_504_and_asks_to_read_the_runbook_
     let (status, said) = served.post("/api/runbooks/review/notes", json!({ "text": "n" }));
 
     assert_eq!(status, 504, "{said}");
+    assert_eq!(said["message"].as_str().map(str::len), Some(36), "{said}");
     let said = said.to_string();
     assert!(said.contains("read the runbook before you retry"), "{said}");
     assert!(!said.contains("Nothing was sent"), "{said}");

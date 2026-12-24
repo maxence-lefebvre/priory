@@ -3,11 +3,11 @@
 //! server itself, so it needs no daemon.
 
 use super::{Empty, Remote, decode};
-use crate::runbook::write::{Fields, Move, New, Refused, Runbook};
+use crate::runbook::write::{Fields, Move, New, Refused, Runbook, Sent};
 use priory_runtime::http::Reply;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::de::DeserializeOwned;
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// What a write under `/api/runbooks` does, with the runbook and step its path names.
 pub(super) enum Act<'a> {
@@ -100,9 +100,10 @@ struct CloseBody {
 /// Who writes from the web view.
 const BY: &str = "me";
 
-/// Applies `act` with `body`: `200` with what the CLI prints, and the new id of an add or a note,
-/// `400` for a malformed body, `404` for an unknown runbook, step, gate or note, `422` for a write
-/// the fold would refuse, and `503` when the log cannot be reached. A preview of a new runbook's
+/// Applies `act` with `body`: `200` with what the CLI prints, the id of the message it published as
+/// `message`, and the new id of an add or a note, `400` for a malformed body, `404` for an unknown runbook, step, gate or note, `422` for a write
+/// the fold would refuse, `503` when the log cannot be reached, and `504`, with `message`, when the
+/// log may hold the write. A preview of a new runbook's
 /// list answers `{"steps": [...]}`, or `422` with the line it refuses.
 pub(super) fn write(db: &Connection, remote: &Remote, act: &Act, body: &[u8]) -> Reply {
     // `preview` belongs to the web view alone, so it leaves the body before `New`, which the
@@ -126,16 +127,73 @@ pub(super) fn write(db: &Connection, remote: &Remote, act: &Act, body: &[u8]) ->
         stripped = Some(serde_json::Value::from(new).to_string());
     }
     let body = stripped.as_ref().map_or(body, |body| body.as_bytes());
-    match written(db, remote, act, body) {
-        Ok((said, id)) => {
-            let mut reply = json!({ "ok": said });
+    let sent = Sent::default();
+    match (written(db, remote, act, body, &sent), sent.get()) {
+        (Ok((said, id)), message) => {
+            let mut reply = json!({ "ok": said, "message": message });
             if let Some(id) = id {
                 reply["id"] = json!(id);
             }
             Reply::json(200, reply.to_string())
         }
-        Err(reply) => reply,
+        // The page waits for this machine's fold of a write the log may hold, as of one it took.
+        (Err(reply), Some(message)) if reply.status == 504 => {
+            let mut answer: serde_json::Value =
+                serde_json::from_slice(&reply.body).unwrap_or_default();
+            answer["message"] = json!(message);
+            Reply::json(504, answer.to_string())
+        }
+        (Err(reply), _) => reply,
     }
+}
+
+/// The message ids `GET /api/runbooks?folded=ID,ID` asks after: at most `ASKED`.
+pub(super) fn asked(query: &str) -> Result<Vec<uuid::Uuid>, Reply> {
+    let bad = || {
+        Reply::error(
+            400,
+            "runbooks takes folded=ID,ID with at most 64 message ids",
+        )
+    };
+    let Some(ids) = query.strip_prefix("folded=") else {
+        return if query.is_empty() {
+            Ok(Vec::new())
+        } else {
+            Err(bad())
+        };
+    };
+    let ids: Vec<&str> = ids.split(',').filter(|id| !id.is_empty()).collect();
+    if ids.len() > ASKED {
+        return Err(bad());
+    }
+    ids.into_iter()
+        .map(|id| uuid::Uuid::parse_str(id).map_err(|_| bad()))
+        .collect()
+}
+
+const ASKED: usize = 64;
+
+/// Every runbook, and for each id in `asked` that this machine has folded, `noted` or `refused`
+/// under `folded`. A fold records its message in the inbox even when it changes nothing, so the
+/// revision moves and the page reads again.
+pub(super) fn listed(db: &Connection, asked: &[uuid::Uuid]) -> rusqlite::Result<Value> {
+    let runbooks = crate::runbook::list(db)?;
+    if asked.is_empty() {
+        return Ok(runbooks);
+    }
+    let mut folded = serde_json::Map::new();
+    let mut outcome =
+        db.prepare("SELECT outcome FROM inbox WHERE id = ?1 AND outcome IN ('noted', 'refused')")?;
+    for id in asked {
+        let id = id.to_string();
+        if let Some(outcome) = outcome
+            .query_row([&id], |row| row.get::<_, String>(0))
+            .optional()?
+        {
+            folded.insert(id, outcome.into());
+        }
+    }
+    Ok(json!({ "runbooks": runbooks, "folded": folded }))
 }
 
 fn preview(db: &Connection, new: &New) -> Reply {
@@ -151,12 +209,13 @@ fn preview(db: &Connection, new: &New) -> Reply {
 
 type Written = Result<(String, Option<String>), Reply>;
 
-fn written(db: &Connection, remote: &Remote, act: &Act, body: &[u8]) -> Written {
+/// Applies `act`, and puts the id of the message it published, or tried to, in `sent`.
+fn written(db: &Connection, remote: &Remote, act: &Act, body: &[u8], sent: &Sent) -> Written {
     let bad = |why: &str| Reply::error(400, why);
     let runners = &remote.runners[..];
     if let Act::New = act {
         let body: New = parse(body)?;
-        return said(body.open((&remote.log, runners), db, BY, None));
+        return said(body.open_sent((&remote.log, runners), db, BY, None, sent));
     }
     let (key, step) = match act {
         Act::New => unreachable!("opened above"),
@@ -168,6 +227,13 @@ fn written(db: &Connection, remote: &Remote, act: &Act, body: &[u8]) -> Written 
         return Err(bad("the path is not percent-encoded UTF-8"));
     };
     let runbook = Runbook::of(&remote.log, runners, db, &key, BY).map_err(refused)?;
+    let done = applied(&runbook, act, &step, body);
+    sent.set(runbook.sent());
+    done
+}
+
+fn applied(runbook: &Runbook, act: &Act, step: &str, body: &[u8]) -> Written {
+    let bad = |why: &str| Reply::error(400, why);
     match act {
         Act::New => unreachable!("opened above"),
         Act::Add(_) => {
@@ -186,11 +252,11 @@ fn written(db: &Connection, remote: &Remote, act: &Act, body: &[u8]) -> Written 
             if body.top.is_some() || body.after.is_some() {
                 return Err(bad("an edit keeps the step's place: move moves it"));
             }
-            said(runbook.edit(&step, fields(body)))
+            said(runbook.edit(step, fields(body)))
         }
         Act::Remove(..) => {
             parse::<Empty>(body)?;
-            said(runbook.remove(&step))
+            said(runbook.remove(step))
         }
         Act::Move(..) => {
             let body: MoveBody = parse(body)?;
@@ -200,13 +266,13 @@ fn written(db: &Connection, remote: &Remote, act: &Act, body: &[u8]) -> Written 
                 (None, None, Some(other)) => Move::After(other),
                 _ => return Err(bad("a move takes one of \"top\": true, before or after")),
             };
-            said(runbook.shift(&step, to))
+            said(runbook.shift(step, to))
         }
         Act::Done(..) => {
             let body: DoneBody = parse(body)?;
             match (body.undo, body.version) {
-                (true, None) => said(runbook.undo(&step)),
-                (false, version) => said(runbook.done(&step, version.as_deref())),
+                (true, None) => said(runbook.undo(step)),
+                (false, version) => said(runbook.done(step, version.as_deref())),
                 (true, Some(_)) => Err(bad("an undo takes no version")),
             }
         }
