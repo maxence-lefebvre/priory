@@ -67,13 +67,14 @@ pub(crate) fn due(db: &Connection) -> rusqlite::Result<Vec<(String, String, i64)
 /// Records `found`, the head of `resource` read for its red check `seq` at `head`, and judges that
 /// check again: a newer head is the newest event of the pull request, so it wakes nobody. A failed
 /// read names no head, so the red head is told as before. A read names the checks that still run
-/// at the head too.
+/// at the head too. Then each open gate on the pull request judges again, and the tmux sessions
+/// their firings end come back to kill.
 pub(crate) fn found(
     db: &mut Connection,
     trace: &Trace,
     (resource, head, seq): (&str, &str, i64),
     found: Result<Head, String>,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<Vec<String>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     // A newer red check of the same head asked for a read of its own.
     let asked = tx.execute(
@@ -84,10 +85,12 @@ pub(crate) fn found(
         .rsplit_once('#')
         .and_then(|(repo, number)| Some((repo.to_owned(), number.parse::<u64>().ok()?)))
     else {
-        return tx.commit();
+        tx.commit()?;
+        return Ok(Vec::new());
     };
     if asked == 0 {
-        return tx.commit();
+        tx.commit()?;
+        return Ok(Vec::new());
     }
     let mut data = json!({ "repo": repo, "pull_request": number, "red_head": head, "red": seq });
     match found {
@@ -115,7 +118,20 @@ pub(crate) fn found(
             params![seq, task],
         )?;
     }
-    tx.commit()
+    // A gate on the pull request that waited for this read judges again.
+    let gates = tx
+        .prepare(
+            "SELECT id FROM waits WHERE resource = ?1 AND kind = 'checks' AND daemon
+               AND fired IS NULL AND withdrawn IS NULL ORDER BY id",
+        )?
+        .query_map([resource], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut kill = Vec::new();
+    for gate in gates {
+        kill.extend(crate::tools::judge(&tx, gate, trace.factory)?.1);
+    }
+    tx.commit()?;
+    Ok(kill)
 }
 
 /// The inbox subject of `resource`: `owner/name#7` for `github:owner/name#7`.

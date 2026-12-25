@@ -183,7 +183,9 @@ pub(super) fn read_heads(
         if let Err(error) = &found {
             eprintln!("priory daemon: cannot read the head of {resource}: {error}");
         }
-        crate::head_reads::found(db, trace, (&resource, &head, seq), found)?;
+        for tmux in crate::head_reads::found(db, trace, (&resource, &head, seq), found)? {
+            runtime::kill(&tmux);
+        }
     }
     Ok(())
 }

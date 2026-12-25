@@ -20,6 +20,18 @@ const GENERIC: &str = "Process completed with exit code";
 /// `cancelled`: "The job has exceeded the maximum execution time of 6h0m0s".
 const TIMED_OUT: &str = "exceeded the maximum execution time";
 
+/// The lines GitHub Actions writes on a job it cancelled: for the job, for a newer run of its
+/// concurrency group, for a person's cancel and for a failed job of its matrix.
+static CANCELS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"^(?:The operation was canceled\.",
+        r"|Canceling since a higher priority waiting request for .+ exists",
+        r"|The run was canceled by .+\.",
+        r"|The job was canceled because .+ failed\.)$",
+    ))
+    .expect("the cancel lines compile")
+});
+
 /// What was read for each check run id. A completed run's annotations do not change, so each red
 /// run costs one call per intake process, unless the call fails: the next poll reads it again.
 static READ: Mutex<BTreeMap<u64, Read>> = Mutex::new(BTreeMap::new());
@@ -51,6 +63,8 @@ pub(super) struct Read {
     pub(super) timed_out: bool,
     /// Whether GitHub answered the read of its annotations.
     pub(super) read: bool,
+    /// Whether it has failure annotations, each one GitHub Actions writes when it cancels a job.
+    pub(super) only_cancels: bool,
 }
 
 /// The first error line of the red check run `id` of `repo`: its first failure annotation's,
@@ -78,16 +92,23 @@ fn read_with(id: u64, title: Option<&str>, read: &dyn Fn() -> Result<Vec<Annotat
         };
     };
     // A job past its time limit shows that line, whichever annotation comes first.
-    let timeout = annotations
+    let failures: Vec<&str> = annotations
         .iter()
         .filter(|annotation| annotation.annotation_level.as_deref() == Some("failure"))
         .filter_map(|annotation| annotation.message.as_deref())
+        .collect();
+    let timeout = failures
+        .iter()
         .find(|message| message.to_lowercase().contains(TIMED_OUT))
-        .and_then(first_line);
+        .and_then(|message| first_line(message));
     let found = Read {
         timed_out: timeout.is_some(),
         error: timeout.or_else(|| first_error(&annotations, title)),
         read: true,
+        only_cancels: !failures.is_empty()
+            && failures
+                .iter()
+                .all(|message| CANCELS.is_match(message.trim())),
     };
     let mut kept = READ.lock().unwrap_or_else(PoisonError::into_inner);
     if kept.len() >= KEPT {
@@ -190,8 +211,8 @@ mod tests {
         };
         let read = Read {
             error: Some("error: x".to_owned()),
-            timed_out: false,
             read: true,
+            ..Read::default()
         };
         assert_eq!(read_with(id, None, &reading), read);
         assert_eq!(read_with(id, None, &failing), read);
@@ -215,9 +236,27 @@ mod tests {
             read.error.as_deref(),
             Some("The job has exceeded the maximum execution time of 6h0m0s")
         );
-        let cancelled = || Ok(vec![annotation("failure", "The operation was canceled.")]);
+        let cancelled = || {
+            Ok(vec![
+                annotation(
+                    "failure",
+                    "Canceling since a higher priority waiting request for CI-7 exists",
+                ),
+                annotation("failure", "The operation was canceled."),
+            ])
+        };
         let read = read_with(u64::MAX - 9, None, &cancelled);
-        assert!(!read.timed_out && read.read, "{read:?}");
+        assert!(
+            !read.timed_out && read.read && read.only_cancels,
+            "{read:?}"
+        );
+        let own = || {
+            Ok(vec![
+                annotation("failure", "error: the server never came up"),
+                annotation("failure", "The operation was canceled."),
+            ])
+        };
+        assert!(!read_with(u64::MAX - 11, None, &own).only_cancels);
         let warned = || {
             Ok(vec![annotation(
                 "warning",

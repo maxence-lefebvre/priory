@@ -395,7 +395,7 @@ is that commit and `base_branch` the branch it merged into. The pull request fie
 | `cancelled` | integer, optional | On a pull request's head: the checks whose runs of their app and name were all cancelled, with no other completed run, at the poll. Such a check needs a rerun. Absent on a merge commit |
 | `github_id` | integer | GitHub's check run id |
 | `superseded_by` | string, optional | For a cancelled run on a merge commit: the later commit of the base branch whose run of the same name succeeded, so the cancelled run counts as passing |
-| `error` | string, optional | For a red check: its first error line, from its first failure annotation other than GitHub Actions' `Process completed with exit code N.`, else from its output's title, trimmed and cut to 200 characters. A run that timed out gives its time limit line. Absent when neither has one, or when GitHub did not answer, and for a cancelled run whose annotations GitHub did not give. See [pull-requests.md](../intake/pull-requests.md) |
+| `error` | string, optional | For a red check: its first error line, from its first failure annotation other than GitHub Actions' `Process completed with exit code N.`, else from its output's title, trimmed and cut to 200 characters. A run that timed out gives its time limit line. Absent when neither has one, or when GitHub did not answer, and for a cancelled run unless each of its failure annotations is GitHub Actions' own line for a cancel. See [pull-requests.md](../intake/pull-requests.md) |
 
 ```json
 {

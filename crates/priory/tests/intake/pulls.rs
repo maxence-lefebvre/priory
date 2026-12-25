@@ -401,6 +401,89 @@ fn a_job_cancelled_past_its_time_limit_publishes_as_timed_out_and_failing_with_i
 }
 
 #[test]
+fn a_timed_out_job_whose_annotations_a_first_poll_could_not_read_publishes_again_as_timed_out() {
+    let setup = Setup::baseline("pr-check-timed-out-late");
+    let runs = json!([
+        check_run(801, "test (4)", 10, CI, Some("CANCELLED")),
+        check_run(802, "lint", 20, CI, SUCCESS),
+    ]);
+    let annotations = "repos/owner/repo/check-runs/801/annotations";
+    setup.answer(&[
+        (
+            OPEN_PULLS,
+            open_pulls(&[pull(43, false, json!([]), runs.clone())]),
+        ),
+        (annotations, json!({ "message": "Server Error" })),
+    ]);
+    succeeded(&setup.intake());
+    setup.answer(&[
+        (OPEN_PULLS, open_pulls(&[pull(43, false, json!([]), runs)])),
+        (
+            annotations,
+            json!([{ "annotation_level": "failure",
+                     "message": "The job has exceeded the maximum execution time of 6h0m0s" }]),
+        ),
+    ]);
+    succeeded(&setup.intake());
+
+    let checks: Vec<serde_json::Value> = setup
+        .published()
+        .iter()
+        .filter(|event| event.message.kind == "github.check_run.completed")
+        .filter(|event| event.message.data["github_id"] == 801)
+        .map(|event| {
+            let data = &event.message.data;
+            json!([
+                data["conclusion"],
+                data["pending"],
+                data["failing"],
+                data["cancelled"],
+                data["error"]
+            ])
+        })
+        .collect();
+    assert_eq!(
+        checks,
+        [
+            json!(["cancelled", 1, 0, 1, null]),
+            json!([
+                "timed_out",
+                0,
+                1,
+                0,
+                "The job has exceeded the maximum execution time of 6h0m0s"
+            ]),
+        ]
+    );
+}
+
+#[test]
+fn a_cancel_whose_job_wrote_an_error_of_its_own_names_no_line() {
+    let setup = Setup::baseline("pr-check-own-error");
+    let runs = json!([check_run(901, "test (4)", 10, CI, Some("CANCELLED"))]);
+    setup.answer(&[
+        (OPEN_PULLS, open_pulls(&[pull(43, false, json!([]), runs)])),
+        (
+            "repos/owner/repo/check-runs/901/annotations",
+            json!([
+                { "annotation_level": "failure", "message": "error: the server never came up" },
+                { "annotation_level": "failure", "message": "The operation was canceled." }
+            ]),
+        ),
+    ]);
+
+    succeeded(&setup.intake());
+
+    let errors: Vec<serde_json::Value> = setup
+        .published()
+        .iter()
+        .filter(|event| event.message.kind == "github.check_run.completed")
+        .map(|event| event.message.data["error"].clone())
+        .collect();
+    assert_eq!(errors, [serde_json::Value::Null]);
+}
+
+#[test]
 fn a_rerun_check_of_a_duplicate_workflow_run_counts_once_as_its_newest_run() {
     let runs = json!([
         check_run(1, "gate", 10, CI, FAILURE),

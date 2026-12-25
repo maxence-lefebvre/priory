@@ -340,3 +340,157 @@ fn a_gate_fires_on_cancelled_checks_that_came_after_the_result_and_asks_for_a_re
     );
     assert!(open_asks(&setup).is_empty());
 }
+
+/// The line GitHub Actions writes on a job past its time limit.
+const TIMED_OUT: &str = "The job has exceeded the maximum execution time of 6h0m0s";
+
+/// GitHub's check run 2, `test (4)`, published again once its annotations said it timed out.
+fn timed_out_again() -> Message {
+    let mut check = red(2, "test (4)", ABC, 1);
+    check.data["conclusion"] = json!("timed_out");
+    check.data["error"] = json!(TIMED_OUT);
+    check
+}
+
+/// Waits until the fake `gh` was asked for a pull request's head `count` times.
+fn until_head_views(setup: &Setup, count: usize) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup.head_views() < count {
+        assert!(
+            Instant::now() < deadline,
+            "{} head views",
+            setup.head_views()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Task 1 gated on pull request 7 at abc0000, its turns making `calls` after the gate's result.
+fn gated_then(name: &str, calls: &[serde_json::Value]) -> Setup {
+    let mut setup = Setup::new(name);
+    let mut all = vec![
+        wait(on_pull_7("review")),
+        passed_at("abc0000000000000000000000000000000000000"),
+    ];
+    all.extend_from_slice(calls);
+    setup.calls(&all);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.publish(&reviewed());
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] != "-");
+    setup.gone("priory-1");
+    setup.head_on_github(7, ABC);
+    setup
+}
+
+/// The prompts of task 1 that a gate's firing on cancelled checks started.
+fn cancel_firings(setup: &Setup) -> Vec<String> {
+    prompts(setup, "1")
+        .into_iter()
+        .filter(|text| {
+            unmarked(text)
+                .contains("fired: checks at abc0000 of github:owner/repo#7 were cancelled")
+        })
+        .collect()
+}
+
+#[test]
+fn a_cancel_a_first_poll_could_not_read_and_a_second_found_timed_out_is_told_once_as_red() {
+    let setup = made("timed-out-late", &[an_hour(), an_hour()]);
+    setup.until("runs", |rows| rows[0][7] == "asleep");
+    setup.head_on_github(7, ABC);
+    // The read waits as the 90 s before a cancelled check's read would.
+    setup.hold("pr-head-hold");
+
+    publish_routed(&setup, &[unexplained(2, "test (4)", 1, 1)]);
+    until_head_views(&setup, 1);
+    publish_routed(&setup, &[timed_out_again()]);
+    setup.release("pr-head-hold");
+
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+    std::thread::sleep(Duration::from_millis(1500));
+    let told = reds(&setup);
+    assert_eq!(told.len(), 1, "{told:?}");
+    let told = unmarked(&told[0]);
+    assert!(told.contains("are red."), "{told}");
+    assert!(
+        told.contains(&format!(
+            "concluded timed_out https://github.com/owner/repo/runs/2\n  {TIMED_OUT}"
+        )),
+        "{told}"
+    );
+    assert!(!told.contains("No code failed"), "{told}");
+}
+
+#[test]
+fn a_gate_held_by_a_cancel_whose_second_poll_found_it_timed_out_fires_once_as_red() {
+    let setup = gated_then("gate-timed-out-late", &[]);
+    setup.hold("pr-head-hold");
+
+    publish_routed(&setup, &[unexplained(2, "test (4)", 1, 1)]);
+    until_head_views(&setup, 1);
+    assert_eq!(setup.rows("runs").len(), 2, "the gate waits for the read");
+    publish_routed(&setup, &[timed_out_again()]);
+    setup.release("pr-head-hold");
+
+    setup.until("outbox", |rows| rows.len() >= 3);
+    std::thread::sleep(Duration::from_millis(2000));
+    let fired: Vec<String> = prompts(&setup, "1")
+        .into_iter()
+        .filter(|text| unmarked(text).contains("wait 2 fired"))
+        .collect();
+    assert_eq!(fired.len(), 1, "{fired:?}");
+    assert!(unmarked(&fired[0]).contains("wait 2 fired: check test (4) at abc0000000000000000000000000000000000000 concluded timed_out"), "{fired:?}");
+    assert!(cancel_firings(&setup).is_empty());
+    assert!(reds(&setup).is_empty(), "{:?}", reds(&setup));
+}
+
+#[test]
+fn a_gate_set_again_after_a_rerun_fires_on_no_cancel_from_before_its_result() {
+    let setup = gated_then(
+        "gate-cancel-rerun",
+        &[passed_at("abc0000000000000000000000000000000000000")],
+    );
+
+    publish_routed(
+        &setup,
+        &[cancelled(2, "test", 2, 2), cancelled(3, "check", 2, 2)],
+    );
+    setup.until("runs", |rows| rows.len() == 3 && rows[2][7] != "-");
+    setup.gone("priory-1");
+    assert_eq!(cancel_firings(&setup).len(), 1);
+
+    // The agent reran the checks and gated again: `test` passes, and `check` still shows its cancel.
+    let mut test = check(4, 1);
+    test.data["name"] = json!("test");
+    test.data["cancelled"] = json!(1);
+    let mut lint = check(5, 1);
+    lint.data["name"] = json!("lint");
+    lint.data["cancelled"] = json!(1);
+    publish_routed(&setup, &[test, lint]);
+
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(cancel_firings(&setup).len(), 1);
+    assert_eq!(setup.rows("runs").len(), 3);
+    assert!(reds(&setup).is_empty(), "{:?}", reds(&setup));
+}
+
+#[test]
+fn cancels_a_gate_fired_on_are_not_told_again_as_red_ci() {
+    let setup = gated_then("gate-cancel-once", &[an_hour()]);
+
+    publish_routed(&setup, &[cancelled(2, "test", 1, 1)]);
+    setup.until("runs", |rows| rows.len() == 3 && rows[2][7] == "asleep");
+    assert_eq!(cancel_firings(&setup).len(), 1);
+
+    // With no gate now, a later poll of the same head judges the cancels again.
+    let mut lint = check(5, 1);
+    lint.data["name"] = json!("lint");
+    lint.data["cancelled"] = json!(1);
+    publish_routed(&setup, &[lint]);
+
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(reds(&setup).is_empty(), "{:?}", reds(&setup));
+    assert_eq!(setup.rows("runs").len(), 3);
+}

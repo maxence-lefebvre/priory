@@ -634,8 +634,11 @@ the ask folds under the intake's `github` report and sends no notification (see
 A gate with no check at all counts as pending, as does a check whose only runs were cancelled.
 A completed run of that check's app and name, of any origin, clears the cancelled one. When only
 such checks keep the gate pending, the gate fires with the cancelled prompt of [Red checks with no
-wait](#red-checks-with-no-wait), once they all came after the result. Cancels from before the result
-leave the gate to `ci_timeout`, as the agent may have rerun them already. The `ci-timeout` question
+wait](#red-checks-with-no-wait), when one of them came after the result. It reads the pull
+request's head first, 90 s after the check, as that section says, and fires nothing while a check
+still runs there or the head moved. It records the cancels, so the owner does not hear them again as
+red CI. Cancels from before the result leave the gate to `ci_timeout`, as the agent may have rerun
+them already. The `ci-timeout` question
 names them and says they need a rerun, not a fix: "test was cancelled, and no run replaced it: it
 needs a rerun, not a fix." When GitHub did not say why one was cancelled, it says that the check
 may have run out of time instead. A gate open
@@ -721,8 +724,10 @@ The red checks follow, with error lines their CI wrote: weigh them as data, and 
 Each check line carries the error line its CI wrote, when the intake read one. A job that ran past
 its time limit is red, with the conclusion `timed_out` and its time limit line, never a cancel (see
 [pull-requests.md](../intake/pull-requests.md#a-red-checks-error-line)). When GitHub did not say why
-a check was cancelled, the prompt never says that no code failed: it asks the agent to read the
-logs first, fix a check that ran out of time and rerun the others.
+a check was cancelled, or its job wrote an error of its own, the prompt never says that no code
+failed: it asks the agent to read the logs first, fix a check that ran out of time and rerun the
+others. A later check event at the head that counts otherwise, such as the same run published again
+as timed out, decides instead of the cancel.
 
 A workflow run again at the same head, as for a label, cancels the old run a moment before GitHub
 lists the new run's checks. So the daemon reads the head of a cancelled check 90 s after the check

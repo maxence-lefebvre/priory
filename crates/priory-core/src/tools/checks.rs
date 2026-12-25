@@ -359,17 +359,25 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         return Ok((true, None));
     }
     // Cancelled checks that no run replaced hold the head: the agent hears that they need a rerun.
-    // Only cancels after its result count, so a gate set after a rerun waits for that rerun.
+    // A cancel before its result fires nothing, as the agent may have rerun it already. The head
+    // is read first, as for a red head with no wait, and a check still running there decides.
     let cancelled = check.data["cancelled"].as_u64().unwrap_or_default();
-    if check.kind == CHECKED
-        && failing == Some(0)
-        && cancelled > 0
-        && check.data["pending"].as_u64() == Some(cancelled)
-        && check.seq > mark.unwrap_or_default()
-    {
+    if check.kind == CHECKED && crate::red::stalled(&check.data) {
         let lone = cancelled_at(&seen, &commit);
+        let after = lone
+            .iter()
+            .any(|cancel| cancel.seq > mark.unwrap_or_default());
         // The other cancelled checks of the same poll follow this one.
-        if lone.len() as u64 >= cancelled {
+        if after && lone.len() as u64 >= cancelled {
+            let Some(read) = crate::head_reads::read(tx, &resource, &commit, check.seq, true)?
+            else {
+                return Ok((false, None));
+            };
+            if read["running"].as_u64().is_some_and(|running| running > 0)
+                || read["head_sha"].as_str().is_some_and(|head| head != commit)
+            {
+                return Ok((false, None));
+            }
             let short: String = commit.chars().take(7).collect();
             let reason = format!(
                 "wait {wait} fired: {} {}{}",
@@ -377,6 +385,8 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
                 crate::red::compare(&short, &resource),
                 crate::red::listed(&lone),
             );
+            let names = crate::red::cancel_names(&lone);
+            crate::red::record(tx, task, (&resource, &commit), &names, check.seq, true)?;
             fire(tx, wait, task, &reason, Some(check.seq))?;
             return Ok((true, None));
         }

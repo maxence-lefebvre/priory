@@ -121,8 +121,7 @@ fn judge(
     let failing = data["failing"].as_u64().unwrap_or_default() as usize;
     let cancelled = data["cancelled"].as_u64().unwrap_or_default();
     let pending = data["pending"].as_u64();
-    // Only cancelled runs that no run replaced keep the head pending: they need a rerun, not a fix.
-    let stalled = failing == 0 && cancelled > 0 && pending == Some(cancelled);
+    let stalled = stalled(data);
     if !(stalled || pending == Some(0) && failing > 0) || data["open"] == false {
         return Ok(None);
     }
@@ -204,15 +203,23 @@ fn judge(
     if moved(newest) || moved(logged) {
         return Ok(None);
     }
+    // A later check event at the head that counts otherwise, such as a run that timed out once
+    // its annotations were read, decides instead.
+    if stalled
+        && seen.iter().any(|event| {
+            event.kind == CHECKED
+                && event.head == head
+                && event.seq > seq
+                && !self::stalled(&event.data)
+        })
+    {
+        return Ok(None);
+    }
     let (red, failures) = match stalled {
         true => {
             let lone = cancelled_at(&seen, head);
-            // One name per check: two workflow events can each run it.
-            let names: BTreeSet<String> = lone
-                .iter()
-                .map(|check| format!("{} (cancelled)", field(&check.data, "name", "-")))
-                .collect();
-            (lone, names.into_iter().collect())
+            let names = cancel_names(&lone);
+            (lone, names)
         }
         false => (
             red_at(&seen, head, i64::MAX),
@@ -305,6 +312,25 @@ fn judge(
 enum Told {
     Red,
     Cancelled,
+}
+
+/// Whether only cancelled runs that no run replaced keep the head of the check event `data`
+/// pending, with nothing failed: they need a rerun, not a fix.
+pub(crate) fn stalled(data: &Value) -> bool {
+    let cancelled = data["cancelled"].as_u64().unwrap_or_default();
+    data["failing"].as_u64().unwrap_or_default() == 0
+        && cancelled > 0
+        && data["pending"].as_u64() == Some(cancelled)
+}
+
+/// The failures `red_heads` records for cancelled `checks`: one name per check, since two workflow
+/// events can each run it.
+pub(crate) fn cancel_names(checks: &[&crate::tools::Seen]) -> Vec<String> {
+    let names: BTreeSet<String> = checks
+        .iter()
+        .map(|check| format!("{} (cancelled)", field(&check.data, "name", "-")))
+        .collect();
+    names.into_iter().collect()
 }
 
 /// What the owner hears of `checks` at `short` of `at`, cancelled with no run after them. A cancel
