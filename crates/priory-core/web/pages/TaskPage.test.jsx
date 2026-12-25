@@ -90,7 +90,7 @@ test("the Say box shows the task's draft, and an ended task has none", (t) => {
 test("an armed Cancel asks for a second tap, and shows its countdown", (t) => {
   t.after(disarmTask);
   pressTask(7, "cancel", { revision: 281 });
-  assert.match(draw(t, {}), /<button type="button" id="act-7-cancel" class="btn secondary act armed" aria-disabled="false"><span><small>Tap again to cancel<\/small>Cancel<\/span><span class="drain" aria-hidden="true" style="animation-delay:-\d+ms"><\/span><\/button>/);
+  assert.match(draw(t, {}), /<button type="button" id="act-7-cancel" class="btn secondary act armed" aria-disabled="false"><span><small>Tap again to cancel<\/small>Cancel<\/span><svg class="drain" viewBox="0 0 24 24" aria-hidden="true"><circle class="track" cx="12" cy="12" r="9"><\/circle><circle cx="12" cy="12" r="9" pathLength="100" style="animation-delay:-\d+ms"><\/circle><\/svg><\/button>/);
 });
 
 test("an action in flight disables them all", (t) => {

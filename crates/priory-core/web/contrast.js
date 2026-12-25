@@ -27,6 +27,17 @@ const PAIRS = [
   // A risk callout: its text and its icon on the warn tint.
   ["text", "tile-warn", 4.5, 0.12],
   ["warn-text", "tile-warn", 3, 0.12],
+  // The turn: the count on the person's gold, the mark's outline, an agent's words, and each chip on its soft fill.
+  ["on-you", "you", 4.5],
+  ["you-line", "bg", 3],
+  ["you-line", "surface", 3],
+  ["agent", "bg", 4.5],
+  ["agent", "surface", 4.5],
+  ["agent", "agent-soft", 4.5],
+  ["text", "you-soft", 4.5],
+  ["text", "agent-soft", 4.5],
+  ["ok-text", "ok-soft", 4.5],
+  ["danger-text", "danger-soft", 4.5],
 ];
 // Where the count is also a word, it is small text on every ground it sits on.
 const WORD_COUNT = [["count", "bg", 4.5], ["count", "bar", 4.5], ["count", "raised", 4.5]];

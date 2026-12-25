@@ -17,15 +17,19 @@ const Seeded = ({ seed, children }) => {
 
 export default {
   globalTypes: {
+    theme: {
+      description: "Theme",
+      toolbar: { title: "Theme", items: ["graphite", "indigo", "ink", "parchment", "abbey", "slate"], dynamicTitle: true },
+    },
     mode: {
       description: "Light or dark",
       toolbar: { title: "Mode", items: ["system", "light", "dark"], dynamicTitle: true },
     },
   },
-  initialGlobals: { mode: "system" },
+  initialGlobals: { theme: "graphite", mode: "system" },
   decorators: [
     (Story, { globals, parameters }) => {
-      document.documentElement.dataset.theme = "graphite";
+      document.documentElement.dataset.theme = globals.theme;
       document.documentElement.dataset.mode = globals.mode;
       const story = <Seeded seed={parameters.seed}><Story /></Seeded>;
       return parameters.place ? <Place.Provider value={parameters.place}>{story}</Place.Provider> : story;

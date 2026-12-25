@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TASK_FACETS, TASK_VIEWS, elsewhere, filtered, hits, olderPart, remoteActs, remoteId, remoteSent, rowKey, runKey, runningNow, searched, staleSeen, taskFacets, taskHref, taskLabel, taskViews, triageWords, workStep } from "./tasks.js";
+import { TASK_FACETS, TASK_VIEWS, elsewhere, filtered, hits, olderPart, remoteActs, remoteId, remoteSent, keyParts, rowKey, runKey, runningNow, searched, staleSeen, taskFacets, taskHref, taskLabel, taskViews, triageWords, workStep } from "./tasks.js";
 
 // `/api/tasks` as the server sends it: in start order, ended tasks in it too.
 const tasks = [
@@ -110,6 +110,16 @@ test("a task is named by its key without its source", () => {
   assert.equal(taskLabel("cli:PRI-55"), "PRI-55");
   assert.equal(taskLabel("batch:2026-11-21-1"), "batch:2026-11-21-1");
   assert.equal(taskLabel(null), "");
+});
+
+test("a key draws its name in full ink, and its scheme, team and date quieter", () => {
+  const quiet = (key) => keyParts(key).map(({ text, quiet }) => (quiet ? `(${text})` : text)).join("|");
+  assert.equal(quiet("linear:ENG-224"), "(ENG-)|224", "the source goes, the team is quiet");
+  assert.equal(quiet("schedule:mutation-cleanup@2026-12-25T01:00:00Z"), "(schedule:)|mutation-cleanup|(@2026-12-25T01:00:00Z)");
+  assert.equal(quiet("batch:2026-11-21-1"), "(batch:)|2026-11-21-1");
+  assert.equal(quiet("cli:OSS-screens-1-look"), "OSS-screens-1-look", "a name with words is all name");
+  assert.equal(quiet("github:acme/shop#190"), "(acme/shop#)|190");
+  assert.equal(quiet(""), "");
 });
 
 test("a row names the step alone when it is the workflow's own name", () => {
