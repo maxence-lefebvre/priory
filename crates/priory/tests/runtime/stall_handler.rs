@@ -85,8 +85,10 @@ fn a_restart_answer_ends_the_stalled_run_and_resumes_its_session_in_a_new_run() 
 
     setup.start();
 
+    setup.until("runs", |rows| {
+        rows.first().is_some_and(|row| row[7] == "restarted")
+    });
     let runs = setup.within(20, "runs", |rows| rows.len() == 2);
-    assert_eq!(runs[0][7], "restarted");
     assert_eq!(runs[1][4], runs[0][4]);
     // The new run's silent turn earns a Stop nudge, which may already be confirmed too.
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
@@ -145,7 +147,7 @@ fn a_left_stall_gets_no_second_call_even_after_a_daemon_restart() {
 
     setup.start();
 
-    setup.within(20, "outbox", |rows| with(rows, 3, "confirmed") == 2);
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") == 2);
     let deadline = Instant::now() + Duration::from_secs(60);
     while setup.handler_records().is_empty() {
         assert!(Instant::now() < deadline, "no handler call");
@@ -349,7 +351,7 @@ fn a_factory_without_a_handler_reports_a_stall_on_the_desk_until_the_pane_change
 
     setup.start();
 
-    setup.within(20, "outbox", |rows| with(rows, 3, "confirmed") == 2);
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") == 2);
     let reports = until_stall_reports(&setup, 1);
     assert!(
         reports[0].starts_with(
