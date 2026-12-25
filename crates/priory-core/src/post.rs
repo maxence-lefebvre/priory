@@ -322,6 +322,28 @@ pub fn pre_ran(db: &mut Connection, trigger: &str, failure: Option<&str>) -> Res
 pub(crate) const LIVE_SINCE: &str =
     "(SELECT strftime('%Y-%m-%dT%H:%M:%SZ', max(polled), '-5 minutes') FROM intake_sources)";
 
+/// Why the intake cannot read `repo`, as its last live poll failed it and no live poll read it
+/// cleanly, or None while that is not known.
+pub fn unreadable(db: &Connection, repo: &str) -> rusqlite::Result<Option<String>> {
+    let why: Option<String> = db
+        .query_row(
+            &format!(
+                "SELECT 'the intake on ' || host || ' cannot read ' || repo || ' since '
+                   || failing_since || ': ' || error
+                 FROM intake_repos AS failing
+                 WHERE lower(repo) = lower(?1) AND error IS NOT NULL AND polled >= {LIVE_SINCE}
+                   AND NOT EXISTS (SELECT 1 FROM intake_repos AS clean
+                     WHERE lower(clean.repo) = lower(?1) AND clean.error IS NULL
+                     AND clean.polled >= {LIVE_SINCE})
+                 ORDER BY failing_since LIMIT 1"
+            ),
+            [repo],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(why.map(|why| why.split_whitespace().collect::<Vec<_>>().join(" ")))
+}
+
 /// The intake's banner: when no source polled in the last 5 minutes, or else which fail, on which
 /// host and why. A source that has not reported yet reads `retries`. A tick records every source it
 /// polls, so a row 5 minutes behind the newest is one no intake polls any more, and is left out.

@@ -173,14 +173,20 @@ counts. `<account>.json` keeps each window's source, time, reset, and the number
 waiting, until the window resets.
 
 On the day of a reset, from 64% to 0% with a snapshot that shows 0, 60, 42 and 0 in 4 minutes, the
-daemon probes twice: once for the 0, then once for the 60 and the 42, 10 minutes later. A number
-that an idle session keeps redrawing asks again each hour, up to 24 probes a day.
+daemon probes twice: once for the 0, then once for the 60 and the 42, 10 minutes later, or 30
+minutes later when no cap holds. A number that an idle session keeps redrawing asks again each
+hour, up to 24 probes a day, whether or not a cap holds.
 
 ### The probe
 
 The factory needs a Claude agent. The daemon then probes in either case:
 
 - A usage cap holds, and a reading waits for a probe.
+- No usage cap holds, and a reading waits for a probe. Nothing is held, but until a probe answers,
+  the cap shows the wrong number and refuses each true reading of a run. The daemon probes at most
+  once every 30 minutes for it, and only while a number waits. One probe that answers settles
+  every number that waits when it runs, so a run's low number after a free reset costs one
+  probe. A number that first shows after that probe waits for the next one.
 - A usage cap holds for want of a fresh reading, or every holding cap is at or past its ceiling,
   and a task is queued or ready, or a keep-busy pool holds an item it could start while the
   factory is not paused. The pool requests no work while a cap holds, so it waits for the probe
@@ -224,7 +230,9 @@ fails open instead: a missing, unreadable or malformed reading holds nothing. A 
 holds at the ceiling or above until its window's `resets_at` passes or the ceiling rises above it,
 since usage only grows until the reset. One with no `resets_at` holds until a fresh reading below
 the ceiling. While a stale reading holds, the probe may run for it. A `null` window is no reading,
-never 0%.
+never 0%. While a stale reading lets runs start, `priory budget` says why, such as `seven_day: no
+fresh reading (...) of today's ceiling of 80%; new runs start, since stale = "start" counts the
+last reading, 64%, which is below the ceiling`.
 Outside its `when`, a cap holds nothing. A running task always carries on, and a Codex run never
 waits for a usage cap: it uses another plan. A snapshot of an account billed by use,
 `{"at": ..., "api": "API"}`, has no plan windows, so the cap holds nothing, and a browser subscribed

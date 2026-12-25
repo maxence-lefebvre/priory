@@ -470,7 +470,7 @@ fn usage_cap_never_starts_on_a_stale_low_snapshot_and_probes_it_once() {
     std::thread::sleep(Duration::from_secs(5));
     assert_eq!(probes(&setup), 1);
     assert_eq!(waits(&setup), held);
-    assert!(!budget(&setup).contains("waits for a probe"));
+    assert!(!budget(&setup).contains(" for a probe"));
 }
 
 /// A stale snapshot of 60%, read before the probe that reads 0%: the probe's reading counts.
@@ -612,4 +612,109 @@ fn usage_cap_with_a_failing_probe_keeps_waiting_on_a_reset_and_budget_says_why()
     assert_eq!(probes(&setup), 1);
     let rows = String::from_utf8(setup.priory(&["tasks"]).stdout).unwrap();
     assert!(!rows.contains("done"), "{rows}");
+}
+
+/// The kept file 1.3.119 writes, with no notes, holds an old 64% under today's ceiling of 80%,
+/// and the cap starts runs on a stale reading. No cap holds, yet the run's 3% waits for a probe:
+/// one probe reads it and settles it.
+#[test]
+fn usage_cap_that_holds_nothing_probes_a_number_that_waits() {
+    let resets = now() + 86400;
+    let limits = format!(
+        r#"{{"five_hour": null, "seven_day": {{"used_percentage": 3, "resets_at": {resets}}}}}"#
+    );
+    let setup = capped_kept(
+        "usage-open-waits",
+        "ceiling = 80\nstale = \"start\"\n",
+        "",
+        Some(&window(64.0, 5 * 3600, resets, "")),
+        &[("rate-limits", limits), probe_reads(0.03, resets)],
+    );
+    done(&setup);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let shown = loop {
+        let shown = budget(&setup);
+        if shown.contains("by the probe") || Instant::now() > deadline {
+            break shown;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    assert!(
+        shown.starts_with(
+            "seven_day: 3% used of today's ceiling of 80%; new runs start; read by the probe at "
+        ),
+        "{shown}"
+    );
+    assert!(shown.contains(", from 64% to 3%"), "{shown}");
+    assert!(!shown.contains(" for a probe"), "{shown}");
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(probes(&setup), 1);
+}
+
+/// A person's machine with several open sessions: nine numbers of the snapshot wait for a probe
+/// under a cap that holds nothing. `priory budget` shows their count and range, `--json` keeps
+/// each, and one probe settles them all.
+#[test]
+fn usage_cap_settles_nine_waiting_numbers_with_one_probe() {
+    let (n, resets) = (now(), now() + 86400);
+    let waiting = [3, 5, 42, 43, 52, 53, 50, 35, 48]
+        .map(|used| format!(r#"{{"used": {used}.0, "from": "snapshot"}}"#))
+        .join(", ");
+    let kept = format!(
+        r#"{{"at": {}, "seven_day": {{"used_percentage": 64, "resets_at": {resets}, "source": "run", "taken": {}, "pending": [{waiting}]}}}}"#,
+        n - 5 * 3600,
+        n - 5 * 3600
+    );
+    let mut setup = Setup::new("usage-nine-waiting");
+    let home = setup.dir.join("home");
+    fs::create_dir_all(home.join("usage")).unwrap();
+    fs::write(home.join("usage/default.json"), kept).unwrap();
+    let (file, info) = probe_reads(0.03, resets);
+    fs::write(setup.dir.join("fake").join(file), info).unwrap();
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[caps.usage.seven_day]\nceiling = 80\nstale = \"start\"\n",
+    )
+    .unwrap();
+    let shown = budget(&setup);
+    assert!(
+        shown.ends_with("; 9 numbers from 3% to 53% wait for a probe\n"),
+        "{shown}"
+    );
+    let json = setup
+        .command(env!("CARGO_BIN_EXE_priory"))
+        .env("HOME", &home)
+        .arg("budget")
+        .arg(setup.dir.join("factory"))
+        .arg("--json")
+        .output()
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(
+        json[0]["pending"].as_array().map(Vec::len),
+        Some(9),
+        "{json}"
+    );
+    setup.calls(&[result("passed")]);
+    setup.publish(&requested(42));
+    setup.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("HOME", home.to_str().unwrap())],
+    );
+    done(&setup);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let shown = loop {
+        let shown = budget(&setup);
+        if shown.contains("by the probe") || Instant::now() > deadline {
+            break shown;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    assert!(
+        shown.starts_with("seven_day: 3% used of today's ceiling of 80%"),
+        "{shown}"
+    );
+    assert!(!shown.contains(" for a probe"), "{shown}");
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(probes(&setup), 1);
 }
