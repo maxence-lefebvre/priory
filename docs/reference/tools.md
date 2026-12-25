@@ -278,12 +278,17 @@ same way as a review ask, without being marked as a review. No automatic answer 
 autopilot leaves it with `its recommended option says a person did something`. `priory handover`
 and the session's `answer` and `dismiss` refuse it with the same reason. A lead's `answered` result
 that names such an option is refused with `ask <ask> waits for a person: the answer "<option>" says
-a person did something. End with skipped`. Only the person knows whether they did it.
+a person did something. End with skipped`. The session's `answer` refuses such an answer on any ask,
+as an option or as free text, and also a text that names such an option, such as `i closed #8`. It
+replies `ask <ask> waits for a person: the answer "<answer>" says a person did something. A person
+answers it in the desk.` Only the person knows whether they did it, so the person's own answer with
+the same text, from the desk, the web view or `priory answer`, is taken.
 
 The rule reads only how the recommendation starts. It misses an act written in the third person,
 such as `the person closed #8`, an option with no subject, such as `Closed #8`, and an act stated
 only in the question. It also leaves to the person a first-person option that reports no act, such
-as `I prefer sqlite`.
+as `I prefer sqlite`. A lead's or a session's answer `I would take sqlite` is refused in the same
+way, and the ask waits for the person.
 
 ### Commands an answer runs
 
@@ -424,7 +429,8 @@ and only an ask a lead could answer (see
 The `<reason>` is one of `it runs a command`, `step <step> approves irreversible step <step>`,
 `answering it can let irreversible step <step> run before a person decides again`, `Priory asked it,
 not an agent`, `it approves a graded plan` (for an option; other text [redirects](../daemon/tools.md#plan) the plan), `it picks a debate's answer`, `it carries a command`
-and `this session asked it` (an outside ask), and `its workflow <workflow> is no longer in the factory`. Any other refusal is the
+and `this session asked it` (an outside ask), `the answer "<answer>" says a person did something`
+(see [Options that report a person's act](#options-that-report-a-persons-act)), and `its workflow <workflow> is no longer in the factory`. Any other refusal is the
 one `priory answer` or `priory dismiss` gives, such as `ask 14 is already answered: ship`.
 
 ## `wait(on?, any?)`
