@@ -1046,21 +1046,29 @@ deleted share in `--tile-ok` and `--tile-danger`. Then the checks, in a box on `
 `--line` edge and `--radius-card` (class `pr-checks`, apart from Markdown's task list `checks`),
 and the review state. A check that passed takes the `check`; one
 with no conclusion yet takes the live dot and "running"; a `skipped` or `neutral` one takes the
-muted `minus`; every other conclusion takes the `x`. Check and review states read in plain words:
+muted `minus`; a `cancelled` one takes the warn `rotate-ccw` and "cancelled", since it needs a rerun,
+not a fix; every other conclusion takes the `x`. Check and review states read in plain words:
 "passed", "changes requested", "timed out".
 
 The box opens with one sum line, `--control` tall: the worst state's tile, its count in semibold in
 that state's text color ("1 check failing", "1 check running", "2 checks passed"), then the other
-counts in `--text-2` ("2 passed, 1 skipped"). Failing comes before running, running before passed,
-passed before skipped. Under the line, one row per failing or running check, each with its tile,
-name and the sum line's word for its state: "failed", "running", "passed" or "skipped". The passed and skipped checks fold behind a ghost "Show 2 passed and 1 skipped"
+counts in `--text-2` ("2 passed, 1 skipped"). Failing comes before cancelled, cancelled before
+running, running before passed, passed before skipped. Under the line, one row per failing,
+cancelled or running check, each with its tile, name and the sum line's word for its state:
+"failed", "cancelled", "running", "passed" or "skipped", and "timed out" for a check that ran out
+of time, which takes the `x` with the failing ones. A cancel that another workflow event's run of
+the same check replaced draws no row. When a check was cancelled, none failed and every check
+ended, a `.note.warn` under the rows says "Cancelled, and no run replaced them: rerun them on this
+head. No code failed.", in the singular for one. When GitHub did not say why a check was cancelled,
+it says "Cancelled, and GitHub did not say why: read their logs first, as a job that runs out of
+time is cancelled too." instead. The passed and skipped checks fold behind a ghost "Show 2 passed and 1 skipped"
 under those rows, with `aria-expanded`; it reads "Hide 2 passed and 1 skipped" while they show.
 When no check fails or runs, the sum line alone draws, with a ghost "Show" at its trailing edge,
 whose `aria-label` names what it opens: "Show 2 passed and 1 skipped".
 
 A task with a stack of two or more pull requests adds "Stack, bottom first: 3 PRs" in
 `--text-2`, then one `.hist` row per pull request, bottom first: a small tile, the number as a link
-in mono, "branch into base", the checks when known ("1 of 2 checks failing", for the latest one
+in mono, "branch into base", the checks when known ("1 of 2 checks failing", else "1 of 2 checks cancelled", for the latest one
 only), and the state at the trailing edge. Tiles: merged `done`, closed `dropped`, the next to merge
 `ready`, other open ones `queued`. The lowest open one reads "open, next to merge" in
 `--action-text`. One pull request keeps the summary above with no stack rows. A stack whose latest

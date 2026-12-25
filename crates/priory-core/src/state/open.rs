@@ -417,7 +417,8 @@ pub(crate) fn query_plan(db: &Connection, sql: &str) -> String {
 
 #[cfg(test)]
 thread_local! {
-    static FULL_SCAN_STEPS: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+    static COUNTED: std::cell::Cell<(rusqlite::StatementStatus, i64)> =
+        const { std::cell::Cell::new((rusqlite::StatementStatus::FullscanStep, 0)) };
 }
 
 /// What `run` returns, and the rows SQLite stepped through in full scans while it ran on `db`,
@@ -427,18 +428,34 @@ pub(crate) fn full_scans<T>(
     db: &mut Connection,
     run: impl FnOnce(&mut Connection) -> T,
 ) -> (T, i64) {
+    counted(db, rusqlite::StatementStatus::FullscanStep, run)
+}
+
+/// What `run` returns, and the virtual machine steps SQLite took while it ran on `db`, for unit
+/// tests: a read of more rows takes more steps, whichever index it reads them through.
+#[cfg(test)]
+pub(crate) fn vm_steps<T>(db: &mut Connection, run: impl FnOnce(&mut Connection) -> T) -> (T, i64) {
+    counted(db, rusqlite::StatementStatus::VmStep, run)
+}
+
+#[cfg(test)]
+fn counted<T>(
+    db: &mut Connection,
+    status: rusqlite::StatementStatus,
+    run: impl FnOnce(&mut Connection) -> T,
+) -> (T, i64) {
     use rusqlite::trace::{TraceEvent, TraceEventCodes};
     fn count(event: TraceEvent<'_>) {
         if let TraceEvent::Profile(statement, _) = event {
-            let steps = statement.get_status(rusqlite::StatementStatus::FullscanStep);
-            FULL_SCAN_STEPS.set(FULL_SCAN_STEPS.get() + i64::from(steps));
+            let (status, counted) = COUNTED.get();
+            COUNTED.set((status, counted + i64::from(statement.get_status(status))));
         }
     }
-    FULL_SCAN_STEPS.set(0);
+    COUNTED.set((status, 0));
     db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE, Some(count));
     let found = run(db);
     db.trace_v2(TraceEventCodes::empty(), None);
-    (found, FULL_SCAN_STEPS.get())
+    (found, COUNTED.get().1)
 }
 
 /// Applies the migrations the file lacks in one transaction, which a broken reference rolls back.

@@ -25,7 +25,7 @@ fn passed() -> serde_json::Value {
 }
 
 /// The pull request 7 opened from task 1's branch `priory/1`, which makes it task 1's.
-fn opened() -> Message {
+pub(super) fn opened() -> Message {
     on_pull("github.pull_request.opened", json!({ "github_id": 600 }))
 }
 
@@ -57,7 +57,7 @@ pub(super) fn done_green(name: &str, calls: &[serde_json::Value]) -> Setup {
 }
 
 /// The texts of task `task`'s prompts, oldest first.
-fn prompts(setup: &Setup, task: &str) -> Vec<String> {
+pub(super) fn prompts(setup: &Setup, task: &str) -> Vec<String> {
     setup
         .rows("outbox")
         .into_iter()
@@ -84,8 +84,13 @@ fn state_sql(setup: &Setup, sql: &str) {
         .unwrap();
 }
 
+/// The line that tells an agent to compare the red head `abc0000` with the pull request's head.
+pub(super) const COMPARE: &str = "First compare abc0000 with the pull request's head (`gh pr view 7 \
+    -R owner/repo --json headRefOid`): when it moved, that head's checks decide, so rerun nothing at \
+    abc0000.";
+
 const REOPENED: &str = "Red CI reopened this done task as generation 2: checks at abc0000 of \
-    github:owner/repo#7 are red.\n- test concluded failure https://github.com/owner/repo/runs/2";
+    github:owner/repo#7 are red.";
 
 #[test]
 fn a_red_rerun_after_a_green_gate_reopens_the_done_task() {
@@ -96,7 +101,10 @@ fn a_red_rerun_after_a_green_gate_reopens_the_done_task() {
     setup.until("runs", |rows| rows.len() == 2 && rows[1][7] != "-");
     let typed = setup.typed();
     let woke = typed.last().unwrap();
-    assert!(unmarked(woke).starts_with(REOPENED), "{typed:?}");
+    let told = format!(
+        "{REOPENED} {COMPARE}\n- test concluded failure https://github.com/owner/repo/runs/2"
+    );
+    assert!(unmarked(woke).starts_with(&told), "{typed:?}");
     assert_eq!(woke.matches(OUTSIDE).count(), 1, "{woke}");
 }
 
@@ -177,7 +185,7 @@ fn ten_red_checks_at_one_head_wake_the_owner_once_with_each_name_on_one_line() {
     let woke = setup.typed().last().unwrap().clone();
     assert!(
         woke.starts_with(&format!(
-            "{OUTSIDE}\nRed CI: checks at abc0000 of github:owner/repo#7 are red.\n- job "
+            "{OUTSIDE}\nRed CI: checks at abc0000 of github:owner/repo#7 are red. {COMPARE}\n- job "
         )),
         "{woke}"
     );
@@ -480,7 +488,7 @@ fn a_red_check_on_a_handed_over_pull_request_reopens_the_done_task_that_took_it_
 }
 
 /// `red` on pull request `number`, from the branch `branch`.
-fn red_on(number: u64, branch: &str, id: u64, commit: &str) -> Message {
+pub(super) fn red_on(number: u64, branch: &str, id: u64, commit: &str) -> Message {
     let mut red = red(id, "test", commit, 1);
     red.data["pull_request"] = json!(number);
     red.data["head_branch"] = json!(branch);
@@ -488,7 +496,7 @@ fn red_on(number: u64, branch: &str, id: u64, commit: &str) -> Message {
 }
 
 /// The prompts of task 1 that tell it of red CI.
-fn reds(setup: &Setup) -> Vec<String> {
+pub(super) fn reds(setup: &Setup) -> Vec<String> {
     prompts(setup, "1")
         .into_iter()
         .filter(|text| unmarked(text).starts_with("Red CI"))

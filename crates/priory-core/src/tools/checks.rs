@@ -232,7 +232,11 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         [CHECKED, CHECK_RUNS, CONFLICTED, CONFLICT_ENDED].contains(&event.kind.as_str())
             && earlier.contains(&event.head)
     };
-    let Some(newest) = seen.iter().find(|event| !late(event)) else {
+    // A head read answers for an earlier red check, so it is no news of the head.
+    let Some(newest) = seen
+        .iter()
+        .find(|event| event.kind != crate::head_reads::HEAD_READ && !late(event))
+    else {
         return Ok((false, None));
     };
     let stack = crate::stack::of(tx, task)?;
@@ -346,15 +350,55 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
             "" => String::new(),
             url => format!(" {url}"),
         };
+        let short: String = commit.chars().take(7).collect();
         let reason = format!(
-            "wait {wait} fired: check {} at {commit} concluded {}{url}",
+            "wait {wait} fired: check {} at {commit} concluded {}{url}\n{}",
             crate::red::field(&red.data, "name", "-"),
             crate::red::field(&red.data, "conclusion", "none"),
+            crate::red::compare(&short, &resource),
         );
         let failures = signature(&seen, &commit, i64::MAX);
         crate::red::record(tx, task, (&resource, &commit), &failures, red.seq, true)?;
         fire(tx, wait, task, &reason, Some(red.seq))?;
         return Ok((true, None));
+    }
+    // Cancelled checks that no run replaced hold the head: the agent hears that they need a rerun.
+    // A cancel before its result fires nothing, as the agent may have rerun it already. The head
+    // is read first, as for a red head with no wait, and a check still running there decides.
+    let cancelled = check.data["cancelled"].as_u64().unwrap_or_default();
+    if check.kind == CHECKED && crate::red::stalled(&check.data) {
+        let lone = cancelled_at(&seen, &commit);
+        let after = lone
+            .iter()
+            .any(|cancel| cancel.seq > mark.unwrap_or_default());
+        // The other cancelled checks of the same poll follow this one.
+        if after && lone.len() as u64 >= cancelled {
+            // A head held by cancels is not green, while it waits for its read too.
+            let held = || {
+                tx.execute("UPDATE waits SET green = 0 WHERE id = ?1", [wait])
+                    .map(|_| (false, None))
+            };
+            let Some(read) = crate::head_reads::read(tx, &resource, &commit, check.seq, true)?
+            else {
+                return held();
+            };
+            if read["running"].as_u64().is_some_and(|running| running > 0)
+                || read["head_sha"].as_str().is_some_and(|head| head != commit)
+            {
+                return held();
+            }
+            let short: String = commit.chars().take(7).collect();
+            let reason = format!(
+                "wait {wait} fired: {} {}{}",
+                crate::red::cancelled_line(&short, &resource, &lone),
+                crate::red::compare(&short, &resource),
+                crate::red::listed(&lone),
+            );
+            let names = crate::red::cancel_names(&lone);
+            crate::red::record(tx, task, (&resource, &commit), &names, check.seq, true)?;
+            fire(tx, wait, task, &reason, Some(check.seq))?;
+            return Ok((true, None));
+        }
     }
     let green = match check.kind.as_str() {
         CHECK_RUNS => check.data["runs"].as_u64() == Some(0),
@@ -548,6 +592,33 @@ pub(crate) fn red_at<'a>(seen: &'a [Seen], commit: &str, upto: i64) -> Vec<&'a S
         .copied()
         .filter(|event| event.red_among(known.iter().copied()))
         .collect()
+}
+
+/// The newest run of each check at `commit` in `seen`, by app, origin and name as the intake counts
+/// them, that was cancelled and that no completed run of its app and name, of any origin, replaced:
+/// the checks that need a rerun, by name. A run that timed out is red, not cancelled.
+pub(crate) fn cancelled_at<'a>(seen: &'a [Seen], commit: &str) -> Vec<&'a Seen> {
+    let checks: Vec<&Seen> = seen
+        .iter()
+        .filter(|event| event.kind == CHECKED && event.head == commit)
+        .collect();
+    let check = |event: &Seen| (event.data["app"].clone(), event.data["name"].clone());
+    let run = |event: &Seen| (check(event), event.data["origin"].clone());
+    let mut lone: Vec<&Seen> = Vec::new();
+    // Newest first, so the first run of each check stands for it.
+    for event in &checks {
+        let replaced = checks
+            .iter()
+            .any(|other| check(other) == check(event) && other.data["conclusion"] != "cancelled");
+        if event.data["conclusion"] == "cancelled"
+            && !replaced
+            && !lone.iter().any(|kept| run(kept) == run(event))
+        {
+            lone.push(event);
+        }
+    }
+    lone.sort_by(|a, b| a.data["name"].as_str().cmp(&b.data["name"].as_str()));
+    lone
 }
 
 /// What stands above the red checks in a `ci-fix-exhausted` ask: a pull request's CI, a fork's

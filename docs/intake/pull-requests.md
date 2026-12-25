@@ -111,6 +111,21 @@ annotations do not change, so the intake keeps what it read for each run id unti
 read that fails, a rate limit among them, keeps the output title's line for that event and is not
 kept, so the next poll reads the annotations again.
 
+GitHub Actions concludes `cancelled` for a job that ran past its time limit, and writes a `failure`
+annotation such as `The job has exceeded the maximum execution time of 6h0m0s`. So on a pull
+request's head the intake reads a cancelled run's annotations before it counts the checks. A run
+with such an annotation publishes with the conclusion `timed_out`, GitHub's own conclusion for a
+check that ran out of time, and that line as its `error`. It counts as failing, never as cancelled,
+and it stands for its check over a later run that was cancelled. A run a poll published as
+cancelled, before its annotations could be read, publishes again under its own name once a later
+poll reads that it timed out, and the daemon takes the second event over the first.
+
+A cancelled run publishes an `error` only when each of its `failure` annotations is one GitHub
+Actions writes for a cancel: `The operation was canceled.`, `Canceling since a higher priority
+waiting request for ... exists`, `The run was canceled by ...` or `The job was canceled because
+... failed.` A run whose annotations GitHub did not give, or whose job wrote an error of its own,
+publishes none, so the daemon never tells it as a cancel with no code failed.
+
 ### Superseded runs
 
 One commit can hold several runs of a check: a re-run, or a second workflow run that GitHub started
@@ -122,7 +137,11 @@ for the same commit. The intake counts each check once.
 - A completed `skipped` or `neutral` run stands for a check only when nothing else ran. So it hides no
   failure, and a success does. `gh pr checks` differs: it keeps the run that started last, whatever its
   conclusion, so a skipped run hides a failure there.
-- A cancelled newest run stays red.
+- A cancelled newest run stays red. On a pull request's head, the events count each check whose
+  runs were all cancelled, with no other completed run, as `cancelled`, and a run that timed out as
+  failing (see [A red check's error line](#a-red-checks-error-line)). Such a check needs a
+  rerun, and the daemon asks the owner for one (see
+  [waits.md](../daemon/waits.md#red-checks-with-no-wait)).
 - Two workflows with a job of the same name stay apart, and so do a `push` and a `pull_request` run of
   one workflow.
 - Two pull requests can share one head with different bases, and GitHub does not say which of them a run

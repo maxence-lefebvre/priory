@@ -14,7 +14,17 @@ pub(super) struct Reads {
     /// When the last sweep for stale pull request waits ran.
     swept: Option<Instant>,
     done: Vec<std::thread::JoinHandle<(Reader, i64, Option<Read>)>>,
+    /// The reads of pull request heads before a red head is told, by pull request, head and check.
+    heads: Vec<std::thread::JoinHandle<(HeadRead, Result<crate::head_reads::Head, String>)>>,
+    /// The head reads that have not finished.
+    heads_running: std::collections::HashSet<HeadRead>,
 }
+
+/// A pull request, its red head and the inbox entry of the red check, whose head a read checks.
+type HeadRead = (String, String, i64);
+
+/// How long a read of a pull request's head may take before the red head is told as before.
+const HEAD_READ_WITHIN: Duration = Duration::from_secs(30);
 
 /// How often the daemon reads the state of a hold's unmet Linear issue again, as the intake polls.
 const HOLD_READ_EVERY: Duration = Duration::from_secs(60);
@@ -143,6 +153,52 @@ pub(super) fn read_states(
         }
     }
     Ok(())
+}
+
+/// Starts a read of the head of each pull request whose red head waits to be told, and records
+/// each finished one, which tells the red head only when it is still the head.
+pub(super) fn read_heads(
+    db: &mut Connection,
+    reads: &mut Reads,
+    trace: &Trace,
+) -> Result<(), Error> {
+    for read in crate::head_reads::due(db)? {
+        if !reads.heads_running.insert(read.clone()) {
+            continue;
+        }
+        reads.heads.push(std::thread::spawn(move || {
+            let head = pull_request_head(&read.0);
+            (read, head)
+        }));
+    }
+    let (finished, running) = std::mem::take(&mut reads.heads)
+        .into_iter()
+        .partition::<Vec<_>, _>(|read| read.is_finished());
+    reads.heads = running;
+    for read in finished {
+        let ((resource, head, seq), found) = read.join().expect("a head read does not panic");
+        reads
+            .heads_running
+            .remove(&(resource.clone(), head.clone(), seq));
+        if let Err(error) = &found {
+            eprintln!("priory daemon: cannot read the head of {resource}: {error}");
+        }
+        for tmux in crate::head_reads::found(db, trace, (&resource, &head, seq), found)? {
+            runtime::kill(&tmux);
+        }
+    }
+    Ok(())
+}
+
+/// The head commit of the pull request `resource` on GitHub, and its checks still running.
+fn pull_request_head(resource: &str) -> Result<crate::head_reads::Head, String> {
+    let (repo, number) = resource
+        .strip_prefix("github:")
+        .and_then(|resource| resource.rsplit_once('#'))
+        .and_then(|(repo, number)| Some((repo, number.parse().ok()?)))
+        .ok_or_else(|| format!("{resource} is no GitHub pull request"))?;
+    let (sha, running) = runtime::pull_request_head(repo, number, HEAD_READ_WITHIN)?;
+    Ok(crate::head_reads::Head { sha, running })
 }
 
 /// The current state of a wait's resource outside Priory: a Linear issue's state, when the daemon

@@ -25,6 +25,15 @@
           "description": "True when the event came from the first poll of its stream.",
           "type": "boolean"
         },
+        "cancelled": {
+          "description": "On a pull request's head: the checks whose runs of their app and name were all cancelled,\nwith no other completed run, at the poll. Such a check needs a rerun. Absent on a merge\ncommit and from an older intake's event.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "conclusion": {
           "description": "`success`, `failure`, `neutral`, `cancelled`, `skipped`, `timed_out`, `action_required`,\n`stale` or `startup_failure`.",
           "type": [

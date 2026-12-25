@@ -3,7 +3,7 @@
 
 use crate::red_base::Base;
 use crate::route;
-use crate::tools::{earlier_commits, red_at, red_names, seen_on, signature};
+use crate::tools::{cancelled_at, earlier_commits, red_at, red_names, seen_on, signature};
 use crate::trace::Trace;
 use herdr_bus::Message;
 use priory_factory::factory::{Effect, Factory};
@@ -80,6 +80,17 @@ pub(crate) fn settled(
     Ok(())
 }
 
+/// Judges the check run of the inbox entry `seq`, with `data`, again once its pull request's head
+/// was read, and tells its owner as `heard` says. Returns the task it reopened.
+pub(crate) fn again(
+    tx: &Transaction,
+    trace: &Trace,
+    seq: i64,
+    data: &Value,
+) -> rusqlite::Result<Option<i64>> {
+    judge(tx, trace, seq, data, trace.factory)
+}
+
 /// The newest check run of a pull request, by the expression of the index `inbox_by_pull`.
 const NEWEST_CHECK: &str = "SELECT seq, data FROM inbox
    WHERE 'github:' || json_extract(data, '$.repo') || '#'
@@ -108,7 +119,10 @@ fn judge(
         return Ok(None);
     };
     let failing = data["failing"].as_u64().unwrap_or_default() as usize;
-    if data["pending"].as_u64() != Some(0) || failing == 0 || data["open"] == false {
+    let cancelled = data["cancelled"].as_u64().unwrap_or_default();
+    let pending = data["pending"].as_u64();
+    let stalled = stalled(data);
+    if !(stalled || pending == Some(0) && failing > 0) || data["open"] == false {
         return Ok(None);
     }
     let resource = route::pull_request(repo, number);
@@ -177,22 +191,53 @@ fn judge(
     let late = |kind: &str, head: &str| {
         [CHECKED, CHECK_RUNS, CONFLICTED, CONFLICT_ENDED].contains(&kind) && earlier.contains(head)
     };
+    // A read of the head can answer after the log learned a newer one, so the newest event other
+    // than a read decides too.
+    let moved = |event: Option<&crate::tools::Seen>| {
+        event.is_none_or(|event| event.kind == PR_CLOSED || event.head != head)
+    };
     let newest = seen.iter().find(|event| !late(&event.kind, &event.head));
-    if newest.is_none_or(|event| event.kind == PR_CLOSED || event.head != head) {
+    let logged = seen.iter().find(|event| {
+        event.kind != crate::head_reads::HEAD_READ && !late(&event.kind, &event.head)
+    });
+    if moved(newest) || moved(logged) {
         return Ok(None);
     }
-    let red = red_at(&seen, head, i64::MAX);
-    // The other red checks of the same poll follow this one.
-    if red.is_empty() || red.len() < failing {
+    // A later check event at the head that counts otherwise, such as a run that timed out once
+    // its annotations were read, decides instead.
+    if stalled
+        && seen.iter().any(|event| {
+            event.kind == CHECKED
+                && event.head == head
+                && event.seq > seq
+                && !self::stalled(&event.data)
+        })
+    {
         return Ok(None);
     }
-    let failures = signature(&seen, head, i64::MAX);
+    let (red, failures) = match stalled {
+        true => {
+            let lone = cancelled_at(&seen, head);
+            let names = cancel_names(&lone);
+            (lone, names)
+        }
+        false => (
+            red_at(&seen, head, i64::MAX),
+            signature(&seen, head, i64::MAX),
+        ),
+    };
+    // The other red or cancelled checks of the same poll follow this one.
+    let counted = if stalled { cancelled as usize } else { failing };
+    if red.is_empty() || red.len() < counted {
+        return Ok(None);
+    }
     if told(tx, task, &resource, head, &failures)? {
         return Ok(None);
     }
     let base = data["base_branch"].as_str().unwrap_or_default();
-    if let Base::Red(_) =
-        crate::red_base::judge(tx, 0, repo, base, &red_names(&seen, head, i64::MAX))?
+    if !stalled
+        && let Base::Red(_) =
+            crate::red_base::judge(tx, 0, repo, base, &red_names(&seen, head, i64::MAX))?
     {
         return Ok(None);
     }
@@ -216,6 +261,30 @@ fn judge(
     if !wakes {
         return Ok(None);
     }
+    // The pull request's head, read just now, decides whether this head is still the one to fix.
+    let Some(read) = crate::head_reads::read(tx, &resource, head, seq, stalled)? else {
+        return Ok(None);
+    };
+    // A check that still runs at the head is a new run, such as one a label started: the cancelled
+    // checks are its old run's, and a rerun of them would cancel it.
+    if stalled && read["running"].as_u64().is_some_and(|running| running > 0) {
+        return Ok(None);
+    }
+    // A cancel is no fix that failed, so it never counts toward the breaker's streak.
+    if stalled {
+        let said = tell(
+            tx,
+            trace,
+            task,
+            (&resource, head),
+            seq,
+            &red,
+            &state,
+            Told::Cancelled,
+        )?;
+        record(tx, task, (&resource, head), &failures, seq, true)?;
+        return Ok(said);
+    }
     if let Some(before) = repeated(tx, task, &resource, head, &failures)? {
         if state == "done" {
             crate::tools::reopen_red(tx, trace, task, seq, &resource, None)?;
@@ -224,23 +293,167 @@ fn judge(
         record(tx, task, (&resource, head), &failures, seq, true)?;
         return Ok((state == "done").then_some(task));
     }
-    let place = crate::stack::place(tx, task, &resource)?
-        .map(|place| format!(" ({place})"))
-        .unwrap_or_default();
-    let short: String = head.chars().take(7).collect();
-    let mut said = format!("checks at {short} of {resource}{place} are red.");
-    for check in &red {
-        said = format!(
-            "{said}\n- {} concluded {} {}",
+    let reopened = tell(
+        tx,
+        trace,
+        task,
+        (&resource, head),
+        seq,
+        &red,
+        &state,
+        Told::Red,
+    )?;
+    record(tx, task, (&resource, head), &failures, seq, false)?;
+    Ok(reopened)
+}
+
+/// What the owner hears of a head: red checks, or cancelled ones that need a rerun.
+#[derive(Clone, Copy, PartialEq)]
+enum Told {
+    Red,
+    Cancelled,
+}
+
+/// `message`, a check run published as cancelled that an earlier event already published as timed
+/// out, as when a restarted intake could not read its annotations: the run as timed out, failing
+/// with that event's line, and its head's counts with it. Else none.
+pub(crate) fn kept_timed_out(
+    tx: &Transaction,
+    message: &Message,
+) -> rusqlite::Result<Option<Message>> {
+    let data = &message.data;
+    if message.kind != CHECKED || data["conclusion"] != "cancelled" {
+        return Ok(None);
+    }
+    let Some(error) = tx
+        .query_row(
+            "SELECT json_extract(data, '$.error') FROM inbox
+             WHERE type = ?1 AND json_extract(data, '$.github_id') = ?2
+               AND json_extract(data, '$.head_sha') = ?3
+               AND json_extract(data, '$.conclusion') = 'timed_out'
+             ORDER BY seq DESC LIMIT 1",
+            params![
+                CHECKED,
+                data["github_id"].as_i64(),
+                data["head_sha"].as_str()
+            ],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let count = |field: &str| data[field].as_u64().unwrap_or_default();
+    let (pending, failing, cancelled) = (count("pending"), count("failing"), count("cancelled"));
+    let mut kept = message.clone();
+    kept.data["conclusion"] = serde_json::json!("timed_out");
+    kept.data["error"] = serde_json::json!(error);
+    kept.data["failing"] = serde_json::json!(failing + 1);
+    kept.data["cancelled"] = serde_json::json!(cancelled.saturating_sub(1));
+    // Lone cancels keep a head pending only while no check fails.
+    let lone = if failing == 0 { cancelled } else { 0 };
+    kept.data["pending"] = serde_json::json!(pending.saturating_sub(lone));
+    Ok(Some(kept))
+}
+
+/// Whether only cancelled runs that no run replaced keep the head of the check event `data`
+/// pending, with nothing failed: they need a rerun, not a fix.
+pub(crate) fn stalled(data: &Value) -> bool {
+    let cancelled = data["cancelled"].as_u64().unwrap_or_default();
+    data["failing"].as_u64().unwrap_or_default() == 0
+        && cancelled > 0
+        && data["pending"].as_u64() == Some(cancelled)
+}
+
+/// The failures `red_heads` records for cancelled `checks`: one name per check, since two workflow
+/// events can each run it.
+pub(crate) fn cancel_names(checks: &[&crate::tools::Seen]) -> Vec<String> {
+    let names: BTreeSet<String> = checks
+        .iter()
+        .map(|check| format!("{} (cancelled)", field(&check.data, "name", "-")))
+        .collect();
+    names.into_iter().collect()
+}
+
+/// What the owner hears of `checks` at `short` of `at`, cancelled with no run after them. A cancel
+/// GitHub gave its reason for needs a rerun. One with no reason read may have run out of time, so
+/// it is never told as no code failed.
+pub(crate) fn cancelled_line(short: &str, at: &str, checks: &[&crate::tools::Seen]) -> String {
+    let start = format!("checks at {short} of {at} were cancelled, and no run replaced them.");
+    match checks.iter().all(|check| check.data["error"].is_string()) {
+        true => format!(
+            "{start} No code failed: unless a check still runs at {short}, as when a new run \
+             started, rerun them at {short}, and change no code for them."
+        ),
+        false => format!(
+            "{start} GitHub did not say why, and a job that runs out of time is cancelled too: \
+             read their logs at {short} first, fix one that ran out of time, and rerun the others \
+             unless a check still runs at {short}."
+        ),
+    }
+}
+
+/// The lines of `checks` that follow what the owner hears: each one's conclusion and link, and
+/// the error line its CI wrote.
+pub(crate) fn listed(checks: &[&crate::tools::Seen]) -> String {
+    let mut lines = String::new();
+    if checks.iter().any(|check| check.data["error"].is_string()) {
+        lines = format!("\n{}", crate::tools::CHECK_LINES);
+    }
+    for check in checks {
+        let line = format!(
+            "- {} concluded {} {}",
             field(&check.data, "name", "-"),
             field(&check.data, "conclusion", "none"),
             field(&check.data, "url", ""),
         );
-        said = said.trim_end().to_owned();
+        lines = format!("{lines}\n{}", line.trim_end());
+        if check.data["error"].is_string() {
+            lines = format!("{lines}\n  {}", field(&check.data, "error", ""));
+        }
     }
-    let reopened = match state.as_str() {
+    lines
+}
+
+/// The line that tells an agent to check that `short`, the head it hears of, is still the head.
+pub(crate) fn compare(short: &str, resource: &str) -> String {
+    let (repo, number) = resource
+        .trim_start_matches("github:")
+        .rsplit_once('#')
+        .unwrap_or_default();
+    format!(
+        "First compare {short} with the pull request's head (`gh pr view {number} -R {repo} \
+         --json headRefOid`): when it moved, that head's checks decide, so rerun nothing at {short}."
+    )
+}
+
+/// Wakes or reopens `task`, in `state`, with the checks `checks` at `at`, the inbox entry `seq`.
+/// Returns the task it reopened.
+#[allow(clippy::too_many_arguments)]
+fn tell(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    at: (&str, &str),
+    seq: i64,
+    checks: &[&crate::tools::Seen],
+    state: &str,
+    told: Told,
+) -> rusqlite::Result<Option<i64>> {
+    let (resource, head) = at;
+    let place = crate::stack::place(tx, task, resource)?
+        .map(|place| format!(" ({place})"))
+        .unwrap_or_default();
+    let short: String = head.chars().take(7).collect();
+    let at = format!("{resource}{place}");
+    let said = match told {
+        Told::Red => format!("checks at {short} of {at} are red."),
+        Told::Cancelled => cancelled_line(&short, &at, checks),
+    };
+    let said = format!("{said} {}{}", compare(&short, resource), listed(checks));
+    let reopened = match state {
         "done" => {
-            crate::tools::reopen_red(tx, trace, task, seq, &resource, Some(&said))?;
+            crate::tools::reopen_red(tx, trace, task, seq, resource, Some(&said))?;
             Some(task)
         }
         _ => {
@@ -253,7 +466,6 @@ fn judge(
             None
         }
     };
-    record(tx, task, (&resource, head), &failures, seq, false)?;
     Ok(reopened)
 }
 
@@ -489,7 +701,7 @@ mod tests {
                (2, 1, 'implement', 'passed', 'fix', 'bbb');
              INSERT INTO pull_requests (task, resource, branch, base)
                VALUES (1, 'github:o/n#7', 'priory/1', 'main');
-             INSERT INTO inbox (id, type, subject, time, data, links, outcome) VALUES {}, {};",
+             INSERT INTO inbox (id, type, subject, time, data, links, outcome) VALUES {}, {}, {};",
             pull(
                 CHECKED,
                 "bbb",
@@ -497,6 +709,8 @@ mod tests {
                  \"pending\":0,\"failing\":1"
             ),
             pull(CONFLICTED, "aaa", ",\"base_sha\":\"ccc\""),
+            // GitHub read `bbb` as the pull request's head after the red check.
+            pull(crate::head_reads::HEAD_READ, "bbb", ",\"red_head\":\"bbb\""),
         ))
         .unwrap();
         let tx = db.transaction().unwrap();

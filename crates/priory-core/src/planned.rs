@@ -200,8 +200,9 @@ fn open_conditions(db: &Connection) -> rusqlite::Result<Vec<Condition>> {
              WHERE claims.key = holds.resource AND claims.hold = 'ended'),
            holds.kind = 'merge' AND EXISTS (SELECT 1 FROM inbox
              WHERE inbox.type = 'github.pull_request.closed'
+             -- Without the `+`, the plan scans all of `inbox_by_pull_nocase` once per hold.
              AND 'github:' || json_extract(inbox.data, '$.repo') || '#'
-               || json_extract(inbox.data, '$.pull_request') = holds.resource
+               || json_extract(inbox.data, '$.pull_request') = +holds.resource
              AND json_extract(inbox.data, '$.merged') IS NOT 1),
            CASE WHEN holds.kind = 'merge' THEN (SELECT 'the intake on ' || failing.host
                || ' cannot read ' || failing.repo || ' since ' || failing.failing_since || ': '

@@ -14,6 +14,8 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+#[cfg(test)]
+mod desk_costs;
 mod last_firing;
 #[cfg(test)]
 mod snapshot_tests;
@@ -646,9 +648,9 @@ fn unheard_events(
     let (from, to) = window.unzip();
     let mut statement = db.prepare(
         "WITH kept (seq, task) AS (
-           SELECT seq, task FROM inbox WHERE outcome = 'kept' AND outbox IS NULL
+           SELECT seq, task FROM inbox WHERE outcome = 'kept' AND outbox IS NULL AND seq > ?1
            UNION ALL SELECT seq, task FROM subscription_deliveries
-             WHERE outcome = 'kept' AND outbox IS NULL)
+             WHERE outcome = 'kept' AND outbox IS NULL AND seq > ?1)
          SELECT inbox.seq, inbox.type, inbox.subject, inbox.time, inbox.data,
            tasks.id, tasks.key, tasks.state, tasks.workflow,
            EXISTS (SELECT 1 FROM asks WHERE asks.task = tasks.id AND kind = 'step'
@@ -723,6 +725,19 @@ fn outsider_events(
         params![since, from, to],
     )
 }
+
+/// The sequence number before the first inbox row dated from an hour before `from`, found through
+/// `inbox_by_day`, so a count of the rows since `from` reads only the end of the inbox. Rows are not
+/// in time order. The hour covers a time whose text sorts apart from its instant, as the dropped
+/// count compares text.
+fn before_day(db: &Connection, from: &str) -> rusqlite::Result<i64> {
+    db.query_row(BEFORE_DAY, [from], |row| row.get(0))
+}
+
+/// [`before_day`]'s query. Without the hint, `min(seq)` walks the rows in seq order from the oldest.
+pub(crate) const BEFORE_DAY: &str =
+    "SELECT coalesce(min(seq), (SELECT coalesce(max(seq), 0) FROM inbox) + 1) - 1
+     FROM inbox INDEXED BY inbox_by_day WHERE julianday(time) >= julianday(?1) - 1.0 / 24";
 
 /// The newest task that owned or subscribed to `resource`, in any state.
 fn owner(db: &Connection, resource: &str) -> rusqlite::Result<Option<Value>> {
@@ -822,6 +837,26 @@ fn unrouted_events(
     Ok(events)
 }
 
+/// The first resource of each event [`unrouted_events`] lists, without the rest of the event.
+fn unrouted_resources(
+    db: &Connection,
+    since: i64,
+    window: (&str, &str),
+) -> rusqlite::Result<Vec<String>> {
+    let mut statement = db.prepare(UNROUTED)?;
+    let mut rows = statement.query(params![since, window.0, window.1])?;
+    let mut resources = Vec::new();
+    while let Some(row) = rows.next()? {
+        let message = message(
+            &row.get::<_, String>(1)?,
+            row.get(2)?,
+            &row.get::<_, String>(4)?,
+        );
+        resources.extend(crate::route::resources(&message).into_iter().next());
+    }
+    Ok(resources)
+}
+
 /// Each request a trigger's `pre` script dropped after `since`, newest first, with its source event,
 /// unless a task has its key since. A view entry is judged once, so nothing else lists it.
 fn dropped_requests(db: &Connection, since: i64) -> rusqlite::Result<Vec<Value>> {
@@ -862,11 +897,7 @@ fn event_json(
     time: String,
     data: &str,
 ) -> (Option<String>, Value) {
-    let mut message = herdr_bus::Message::new(
-        kind.as_str(),
-        serde_json::from_str(data).unwrap_or(Value::Null),
-    );
-    message.subject = subject.clone();
+    let message = message(&kind, subject.clone(), data);
     let resource = crate::route::resources(&message).into_iter().next();
     let said = ["body", "text", "title"]
         .iter()
@@ -879,6 +910,14 @@ fn event_json(
         "time": time, "line": said, "url": message.data["url"].as_str(),
     });
     (resource, event)
+}
+
+/// An inbox entry as routing reads it.
+fn message(kind: &str, subject: Option<String>, data: &str) -> herdr_bus::Message {
+    let mut message =
+        herdr_bus::Message::new(kind, serde_json::from_str(data).unwrap_or(Value::Null));
+    message.subject = subject;
+    message
 }
 
 /// A check run's name and conclusion, `test (ubuntu) failure`, as the line of its event.
@@ -2175,12 +2214,22 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
     )? + crate::runners::remote_tasks_in(db, &["asleep"], None)?.len() as i64;
     let day_ago = (now - jiff::SignedDuration::from_hours(24)).to_string();
     let day = (day_ago.as_str(), now.to_string());
+    let since = before_day(db, day.0)?;
+    let mut owners = BTreeMap::new();
     let mut unrouted = 0;
-    for (resource, _) in unrouted_events(db, 0, Some((day.0, &day.1)))? {
-        unrouted += usize::from(owner(db, &resource)?.is_some());
+    for resource in unrouted_resources(db, since, (day.0, &day.1))? {
+        let owned = match owners.get(&resource) {
+            Some(owned) => *owned,
+            None => {
+                let owned = owner(db, &resource)?.is_some();
+                owners.insert(resource, owned);
+                owned
+            }
+        };
+        unrouted += usize::from(owned);
     }
-    let unheard = unheard_events(db, 0, Some((day.0, &day.1)), now)?.len();
-    let dropped = dropped_requests(db, 0)?
+    let unheard = unheard_events(db, since, Some((day.0, &day.1)), now)?.len();
+    let dropped = dropped_requests(db, since)?
         .iter()
         .filter(|drop| drop["time"].as_str() >= Some(day.0))
         .count();
@@ -2197,7 +2246,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
     .into_iter()
     .flatten()
     .reduce(|first, next| format!("{first}; {next}"));
-    let outsider = outsider_events(db, 0, Some((day.0, &day.1)))?
+    let outsider = outsider_events(db, since, Some((day.0, &day.1)))?
         .as_array()
         .map_or(0, Vec::len);
     let (paused, paused_until) = state::pause_banner(db)?.unzip();
@@ -2665,15 +2714,45 @@ pub(crate) fn pull_request_at(db: &Connection, subject: &str) -> rusqlite::Resul
     };
     if let Some(checks) = pull["checks"].as_str() {
         let checks: Vec<(i64, Value, Value)> = serde_json::from_str(checks).unwrap_or_default();
-        let newest = checks.iter().filter(|(seq, _, data)| {
-            let later = |(other, _, later): &(i64, Value, Value)| {
-                crate::route::supersedes((*other, later), (*seq, data))
-            };
-            !checks.iter().any(later)
-        });
-        pull["checks"] = newest
-            .map(|(_, at, data)| json!({ "name": data["name"], "conclusion": data["conclusion"], "at": at }))
+        let newest: Vec<&(i64, Value, Value)> = checks
+            .iter()
+            .filter(|(seq, _, data)| {
+                let later = |(other, _, later): &(i64, Value, Value)| {
+                    crate::route::supersedes((*other, later), (*seq, data))
+                };
+                !checks.iter().any(later)
+            })
             .collect();
+        // As the intake counts them: a run of the same app and name, of another origin, that
+        // completed otherwise replaces a cancelled one.
+        let check = |data: &Value| (data["app"].clone(), data["name"].clone());
+        let replaced = |data: &Value| {
+            data["conclusion"] == "cancelled"
+                && newest.iter().any(|(_, _, other)| {
+                    check(other) == check(data) && other["conclusion"] != "cancelled"
+                })
+        };
+        // Whether the newest check event counts none still running, past the cancelled ones.
+        let ended = checks
+            .iter()
+            .max_by_key(|(seq, _, _)| *seq)
+            .map(|(_, _, data)| {
+                data["pending"].as_u64() == Some(data["cancelled"].as_u64().unwrap_or_default())
+            });
+        pull["checks"] = newest
+            .iter()
+            .filter(|(_, _, data)| !replaced(data))
+            .map(|(_, at, data)| {
+                json!({
+                    "name": data["name"],
+                    "conclusion": data["conclusion"],
+                    "at": at,
+                    // Whether GitHub said why it ended, as for a cancel a newer run made.
+                    "explained": data["error"].is_string(),
+                })
+            })
+            .collect();
+        pull["checks_ended"] = json!(ended);
     }
     Ok(Some(pull))
 }
@@ -2788,6 +2867,64 @@ mod tests {
                 "{written:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_pull_requests_checks_drop_a_cancel_another_origin_replaced_and_say_when_all_ended() {
+        let db = state::memory();
+        let check = |seq: i64, name: &str, origin: &str, conclusion: &str, extra: Value| {
+            let mut data = json!({ "repo": "owner/repo", "pull_request": 7, "head_sha": "abc",
+                "name": name, "origin": origin, "app": "github-actions", "conclusion": conclusion,
+                "github_id": seq, "pending": 1, "failing": 0, "cancelled": 1 });
+            data.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            db.execute(
+                "INSERT INTO inbox (seq, id, type, subject, time, data, links, outcome)
+                 VALUES (?1, ?2, 'github.check_run.completed', 'owner/repo#7',
+                   '2026-12-25T00:00:00Z', ?3, '[]', 'ignored')",
+                params![seq, format!("m{seq}"), data.to_string()],
+            )
+            .unwrap();
+        };
+        check(
+            1,
+            "test",
+            "workflow:3:push",
+            "cancelled",
+            json!({ "error": "canceled" }),
+        );
+        check(2, "test", "workflow:3:pull_request", "success", json!({}));
+        check(3, "lint", "workflow:3:pull_request", "cancelled", json!({}));
+
+        let pull = pull_request_at(&db, "owner/repo#7").unwrap().unwrap();
+
+        let checks: Vec<(&str, &str, bool)> = pull["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|check| {
+                (
+                    check["name"].as_str().unwrap(),
+                    check["conclusion"].as_str().unwrap(),
+                    check["explained"] == true,
+                )
+            })
+            .collect();
+        assert_eq!(
+            checks,
+            [("lint", "cancelled", false), ("test", "success", false)]
+        );
+        assert_eq!(pull["checks_ended"], true);
+        check(
+            4,
+            "build",
+            "workflow:3:pull_request",
+            "success",
+            json!({ "pending": 2 }),
+        );
+        let pull = pull_request_at(&db, "owner/repo#7").unwrap().unwrap();
+        assert_eq!(pull["checks_ended"], false);
     }
 
     #[test]
