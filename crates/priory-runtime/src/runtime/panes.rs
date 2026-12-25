@@ -33,11 +33,12 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Whether a `new-session` got no answer since the last `swept`, so tmux may still make its
-/// session. It outlives every scope, so no early return of a tick can lose it.
+/// Whether a `new-session` got no answer, or a kill was not made, since the last `swept`, so a
+/// session of an ended run may still live. It outlives every scope, so no early return of a tick
+/// can lose it.
 static LATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Whether a `new-session` got no answer since the last call to `swept`.
+/// Whether a `new-session` got no answer, or a kill was not made, since the last call to `swept`.
 pub fn late() -> bool {
     LATE.load(std::sync::atomic::Ordering::SeqCst)
 }
@@ -59,8 +60,35 @@ pub fn asking() -> Asking {
 
 impl Drop for Asking {
     fn drop(&mut self) {
+        let unanswered = unanswered();
+        SILENT.with(|silent| match unanswered {
+            true => silent.set(Some(silent.get().unwrap_or_else(Instant::now))),
+            false => silent.set(None),
+        });
         ASKING.set(None);
     }
+}
+
+thread_local! {
+    /// When the run of ticks that each got no answer from tmux began, if the last tick got none.
+    static SILENT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// How long the daemon may wait out tmux's silence before it decides as if tmux had answered: the
+/// command timeout, and at least a minute.
+pub fn silence_limit() -> Duration {
+    command_timeout().max(Duration::from_secs(60))
+}
+
+/// Whether this tick got no answer from tmux, within a run of such ticks shorter than
+/// `silence_limit`: a decision that needs tmux waits for a later tick.
+pub fn silent_briefly() -> bool {
+    unanswered()
+        && SILENT.with(|silent| {
+            silent
+                .get()
+                .is_none_or(|since| since.elapsed() < silence_limit())
+        })
 }
 
 /// Whether a tmux call within the `Asking` around got no answer.
@@ -87,14 +115,29 @@ pub(super) fn no_answer(error: &str, late: bool) {
     });
 }
 
+/// Why tmux is not asked now: a call within the `Asking` around got no answer.
+fn not_asked() -> Option<String> {
+    ASKING.with_borrow(|asking| asking.clone().flatten())
+}
+
+/// How long one tmux call may wait: within an `Asking`, what is left of the loop timeout, so a
+/// tmux that hangs for good holds a tick once and briefly; else the command timeout.
+pub(super) fn tmux_timeout() -> Duration {
+    if ASKING.with_borrow(Option::is_some) {
+        loop_left()
+    } else {
+        command_timeout()
+    }
+}
+
 /// The stdout of the tmux listing `command`, `Gone` when tmux answered that its session or its
 /// server does not exist, or `Unknown` when tmux gave no answer it can tell apart. Within an
 /// `Asking` that met no answer, it asks tmux nothing.
 fn listing(command: &mut Command) -> Found<String> {
-    if let Some(error) = ASKING.with_borrow(|asking| asking.clone().flatten()) {
+    if let Some(error) = not_asked() {
         return Found::Unknown(error);
     }
-    let timeout = command_timeout();
+    let timeout = tmux_timeout();
     let output = match fed_within(command, None, timeout) {
         Ok(Some(output)) => output,
         Ok(None) => {
@@ -177,6 +220,11 @@ pub struct Tagged {
     pub live: bool,
 }
 
+/// Whether the tmux session `name` exists: `Gone` when tmux answered that it or its server does not.
+pub fn has_session(name: &str) -> Found<()> {
+    listing(tmux().args(["has-session", "-t", &format!("={name}")])).find(|_| Some(()))
+}
+
 /// The name of every tmux session: `Gone` when no server runs, as after a kill or a crash of it.
 pub fn sessions() -> Found<Vec<String>> {
     listing(tmux().args(["list-sessions", "-F", "#{session_name}"]))
@@ -254,27 +302,33 @@ thread_local! {
 struct Hung(std::collections::HashMap<String, Instant>);
 
 impl Hung {
-    fn skips(&self, pane: &str, now: Instant) -> bool {
+    fn skips(&self, pane: &str, now: Instant, retry: Duration) -> bool {
         self.0
             .get(pane)
-            .is_some_and(|at| now.saturating_duration_since(*at) < HUNG_RETRY)
+            .is_some_and(|at| now.saturating_duration_since(*at) < retry)
     }
 
-    fn hung(&mut self, pane: &str, now: Instant) {
+    fn hung(&mut self, pane: &str, now: Instant, retry: Duration) {
         self.0
-            .retain(|_, at| now.saturating_duration_since(*at) < HUNG_RETRY);
+            .retain(|_, at| now.saturating_duration_since(*at) < retry);
         self.0.insert(pane.to_owned(), now);
     }
 
     fn answered(&mut self, pane: &str) {
         self.0.remove(pane);
     }
+
+    /// How long `pane` is still left alone, if it is.
+    fn left(&self, pane: &str, now: Instant, retry: Duration) -> Option<Duration> {
+        let since = now.saturating_duration_since(*self.0.get(pane)?);
+        retry.checked_sub(since).filter(|left| !left.is_zero())
+    }
 }
 
 /// Why the loop does not capture `pane` now: a capture of it got no answer less than
 /// `HUNG_RETRY` ago.
 pub(super) fn left_unread(pane: &str) -> Option<String> {
-    HUNG.with_borrow(|hung| hung.skips(pane, Instant::now()))
+    HUNG.with_borrow(|hung| hung.skips(pane, Instant::now(), HUNG_RETRY))
         .then(|| {
             format!(
                 "a capture of {pane} got no answer less than {}s ago",
@@ -286,7 +340,7 @@ pub(super) fn left_unread(pane: &str) -> Option<String> {
 /// Records that a capture of `pane` got no answer, so the tick asks tmux nothing more and later
 /// ticks leave the pane unread for `HUNG_RETRY`.
 pub(super) fn read_hung(pane: &str, error: &str) {
-    HUNG.with_borrow_mut(|hung| hung.hung(pane, Instant::now()));
+    HUNG.with_borrow_mut(|hung| hung.hung(pane, Instant::now(), HUNG_RETRY));
     no_answer(error, false);
 }
 
@@ -299,9 +353,27 @@ pub(super) fn shown(target: &str, joined: bool) -> Vec<String> {
     captured(target, joined).unwrap_or_default()
 }
 
-/// As `shown`, or why tmux could not capture the pane.
+/// As `shown`, or why tmux could not capture the pane. Within an `Asking`, it asks nothing after
+/// a call got no answer, and waits what is left of the loop timeout.
 pub(super) fn captured(target: &str, joined: bool) -> Result<Vec<String>, String> {
-    captured_by(target, joined, run)
+    captured_by(target, joined, asked)
+}
+
+/// As `run` for the tmux `command`, under the rule of the `Asking` around: nothing runs after a
+/// call got no answer, and a call that times out is one.
+pub(super) fn asked(command: &mut Command) -> Result<String, String> {
+    if let Some(error) = not_asked() {
+        return Err(format!(
+            "{command:?}: not run, as an earlier tmux call gave no answer: {error}"
+        ));
+    }
+    let answered = within(command, tmux_timeout());
+    if let Err(error) = &answered
+        && timed_out(error)
+    {
+        no_answer(error, false);
+    }
+    answered
 }
 
 /// As `captured`, giving up after the loop timeout.
@@ -461,11 +533,74 @@ pub fn kill(name: &str) {
     killed(name);
 }
 
-/// As `kill`, returning false when tmux gave no answer.
+/// As `kill`, returning false when tmux gave no answer or was not asked. Then the next tick that
+/// gets an answer kills the session of every ended run. A session whose kill got no answer is not
+/// killed again for `kill_retry`, so the ticks between go on with other work. Until then, each kill
+/// of it asks only whether it still exists: one that is gone counts as killed.
 pub fn killed(name: &str) -> bool {
     let mut kill = tmux();
     kill.args(["kill-session", "-t", &format!("={name}")]);
-    matches!(fed_within(&mut kill, None, command_timeout()), Ok(Some(output)) if output.status.code().is_some())
+    let answered = not_asked().is_none()
+        && match kill_left(name).map(|_| has_session(name)) {
+            Some(Found::Gone) => {
+                HUNG_KILLS.with_borrow_mut(|hung| hung.answered(name));
+                true
+            }
+            Some(Found::Live(()) | Found::Unknown(_)) => false,
+            None => killed_now(&mut kill, name),
+        };
+    if !answered {
+        LATE.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    answered
+}
+
+/// Runs `kill`, the kill of the session `name`, and says whether tmux answered it.
+fn killed_now(kill: &mut Command, name: &str) -> bool {
+    match fed_within(kill, None, tmux_timeout()) {
+        Ok(Some(output)) if output.status.code().is_some() => {
+            HUNG_KILLS.with_borrow_mut(|hung| hung.answered(name));
+            true
+        }
+        Ok(Some(output)) => {
+            kill_hung(name, &format!("{kill:?}: {}", output.status));
+            false
+        }
+        Ok(None) => {
+            kill_hung(name, &format!("{kill:?}: timed out"));
+            false
+        }
+        Err(_) => false,
+    }
+}
+
+thread_local! {
+    static HUNG_KILLS: std::cell::RefCell<Hung> = std::cell::RefCell::new(Hung::default());
+}
+
+/// How long the daemon leaves a session alone after a kill of it got no answer: `HUNG_RETRY`, or
+/// `silence_limit` when that is shorter.
+fn kill_retry() -> Duration {
+    HUNG_RETRY.min(silence_limit())
+}
+
+/// How long the daemon still leaves the tmux session `name` alive, as a kill of it got no answer
+/// less than `kill_retry` ago.
+pub fn kill_left(name: &str) -> Option<Duration> {
+    HUNG_KILLS.with_borrow(|hung| hung.left(name, Instant::now(), kill_retry()))
+}
+
+/// Forgets a kill of `name` that got no answer, as tmux just made a new session of that name: the
+/// old one is gone, and a kill of the new one is made at once.
+pub(super) fn made(name: &str) {
+    HUNG_KILLS.with_borrow_mut(|hung| hung.answered(name));
+}
+
+/// Records that a kill of `name` got no answer, so the tick asks tmux nothing more and later ticks
+/// leave that session alone for `kill_retry`.
+fn kill_hung(name: &str, error: &str) {
+    HUNG_KILLS.with_borrow_mut(|hung| hung.hung(name, Instant::now(), kill_retry()));
+    no_answer(error, false);
 }
 
 /// The clone a worktree belongs to: the folder holding its common `.git`.
@@ -479,7 +614,7 @@ pub fn clone_of(worktree: &Path) -> Option<PathBuf> {
 /// Pastes `text` into `pane` as one bracketed paste, then presses Enter. tmux reads the text from
 /// stdin, so none of it is taken for key names.
 pub fn type_text(pane: &str, text: &str) -> Result<(), String> {
-    paste(pane, text)?;
+    paste(pane, text).map_err(|error| error.to_string())?;
     press(pane, "Enter").map_err(|error| error.to_string())
 }
 
@@ -490,22 +625,27 @@ pub fn typable(text: &str) -> String {
 }
 
 /// Pastes the `typable` part of `text` into `pane` as one bracketed paste, read from stdin so no
-/// part of it is an argument tmux could take for a key name or a command.
-pub fn paste(pane: &str, text: &str) -> Result<(), String> {
+/// part of it is an argument tmux could take for a key name or a command. `Refused` says that
+/// nothing reached the pane.
+pub fn paste(pane: &str, text: &str) -> Result<(), Unpressed> {
     let buffer = format!("priory{pane}");
-    fed(
+    // Only the paste types, so a load that failed in any way typed nothing.
+    pressed(
         tmux().args(["load-buffer", "-b", &buffer, "-"]),
         Some(typable(text).into_bytes()),
-    )?;
-    run(tmux().args(["paste-buffer", "-p", "-d", "-b", &buffer, "-t", pane]))?;
-    Ok(())
+    )
+    .map_err(|error| Unpressed::Refused(error.to_string()))?;
+    pressed(
+        tmux().args(["paste-buffer", "-p", "-d", "-b", &buffer, "-t", pane]),
+        None,
+    )
 }
 
-/// Why a key press failed.
+/// Why a key press or a paste failed.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Unpressed {
-    /// tmux never started, or it exited with an error. It checks the pane, the key and the client
-    /// before it sends one key, so it sent nothing.
+    /// tmux never started, was not asked, or exited with an error. It checks the pane, the key and
+    /// the client before it sends one key or pastes, so it sent nothing.
     Refused(String),
     /// tmux ran past the command timeout, died of a signal, or its end could not be read, so the
     /// key may have gone.
@@ -541,9 +681,14 @@ pub fn press(pane: &str, key: &str) -> Result<(), Unpressed> {
     }
 }
 
-/// Runs the tmux `command` of a press, telling a refusal from an end it cannot see.
+/// Runs the tmux `command` of a press or a paste, telling a refusal from an end it cannot see.
 fn pressed(command: &mut Command, input: Option<Vec<u8>>) -> Result<(), Unpressed> {
-    let timeout = command_timeout();
+    if let Some(error) = not_asked() {
+        return Err(Unpressed::Refused(format!(
+            "{command:?}: not run, as an earlier tmux call gave no answer: {error}"
+        )));
+    }
+    let timeout = tmux_timeout();
     let ended = match spawned_within(command, input, timeout) {
         Ok(ended) => ended,
         Err(error) => return Err(Unpressed::Refused(format!("{command:?}: {error}"))),
@@ -556,16 +701,22 @@ fn pressed(command: &mut Command, input: Option<Vec<u8>>) -> Result<(), Unpresse
                 String::from_utf8_lossy(&output.stderr).trim()
             );
             // A tmux killed by a signal may have sent the key before it died.
-            match output.status.code() {
-                Some(_) => Err(Unpressed::Refused(error)),
-                None => Err(Unpressed::Unsure(format!("{error} ({})", output.status))),
+            if output.status.code().is_some() {
+                return Err(Unpressed::Refused(error));
             }
+            let error = format!("{error} ({})", output.status);
+            no_answer(&error, false);
+            Err(Unpressed::Unsure(error))
         }
         // Rounded up, as `fed_raw_within` words it, since the keyboard reads this wording.
-        Ok(None) => Err(Unpressed::Unsure(format!(
-            "{command:?}: timed out after {}s",
-            timeout.as_secs_f64().ceil()
-        ))),
+        Ok(None) => {
+            let error = format!(
+                "{command:?}: timed out after {}s",
+                timeout.as_secs_f64().ceil()
+            );
+            no_answer(&error, false);
+            Err(Unpressed::Unsure(error))
+        }
         Err(error) => Err(Unpressed::Unsure(format!("{command:?}: {error}"))),
     }
 }
@@ -596,17 +747,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_session_whose_kill_hung_is_left_alone_for_the_rest_of_the_retry() {
+        let at = Instant::now();
+        let retry = Duration::from_secs(60);
+        let mut hung = Hung::default();
+        assert_eq!(hung.left("priory-1", at, retry), None);
+        hung.hung("priory-1", at, retry);
+        let later = at + Duration::from_secs(20);
+        assert_eq!(
+            hung.left("priory-1", later, retry),
+            Some(Duration::from_secs(40))
+        );
+        assert_eq!(hung.left("priory-1", at + retry, retry), None);
+        hung.answered("priory-1");
+        assert_eq!(hung.left("priory-1", later, retry), None);
+    }
+
+    #[test]
     fn a_pane_whose_capture_hung_is_left_unread_until_the_retry() {
         let at = Instant::now();
         let mut hung = Hung::default();
-        assert!(!hung.skips("%1", at));
-        hung.hung("%1", at);
-        assert!(hung.skips("%1", at + Duration::from_secs(1)));
-        assert!(!hung.skips("%2", at + Duration::from_secs(1)));
-        assert!(!hung.skips("%1", at + HUNG_RETRY));
-        hung.hung("%1", at + HUNG_RETRY);
+        assert!(!hung.skips("%1", at, HUNG_RETRY));
+        hung.hung("%1", at, HUNG_RETRY);
+        assert!(hung.skips("%1", at + Duration::from_secs(1), HUNG_RETRY));
+        assert!(!hung.skips("%2", at + Duration::from_secs(1), HUNG_RETRY));
+        assert!(!hung.skips("%1", at + HUNG_RETRY, HUNG_RETRY));
+        hung.hung("%1", at + HUNG_RETRY, HUNG_RETRY);
         hung.answered("%1");
-        assert!(!hung.skips("%1", at + HUNG_RETRY + Duration::from_secs(1)));
+        assert!(!hung.skips("%1", at + HUNG_RETRY + Duration::from_secs(1), HUNG_RETRY));
     }
 
     #[test]

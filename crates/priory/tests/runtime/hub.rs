@@ -133,6 +133,8 @@ fn a_remote_write_whose_publish_fails_says_the_log_may_hold_it_not_that_nothing_
     until_task(&address, ASKED_KEY, "a", |task| {
         task.is_some_and(|task| task["generation"] == 1)
     });
+    // b's own first publishes must land first: one the trigger refuses ends its daemon.
+    logged(&b, "priory.runner.wanted", json!({ "runner": "b" }));
     let bus = rusqlite::Connection::open(&b.bus).unwrap();
     bus.execute_batch(
         "CREATE TRIGGER lost BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'disk gone'); END",

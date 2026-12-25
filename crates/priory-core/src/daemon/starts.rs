@@ -390,6 +390,21 @@ pub(super) fn start(
         .filter(|_| resume.is_some())
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let tmux = format!("priory-{}", admission.task);
+    // The new run will be the task's only live one, so a session of this name is an ended run's
+    // agent. The task waits while tmux gives no answer to its kill, and blocks when the session
+    // whose kill got no answer still exists.
+    runtime::kill(&tmux);
+    if runtime::unanswered() {
+        set_reason(db, admission.task, super::tending::UNANSWERED)?;
+        return Ok(Ok(()));
+    }
+    if let Some(left) = runtime::kill_left(&tmux) {
+        return Ok(Err(format!(
+            "an ended run's agent may still run in tmux session {tmux}, whose kill got no answer: \
+             resume the task after {}s, when Priory kills that session again",
+            left.as_secs().max(1)
+        )));
+    }
     let review = match (detached, head.as_deref()) {
         (false, _) => None,
         (true, None) => {
@@ -454,8 +469,6 @@ pub(super) fn start(
         },
     )?;
     let dir = checkout.as_deref().unwrap_or(&worktree);
-    // The new run is the task's only live one, so a session of this name is an ended run's agent.
-    runtime::kill(&tmux);
     let first = match agent.value.harness {
         Harness::Codex => state::claim(db, run)?.map(|text| runtime::typable(&text)),
         Harness::ClaudeCode | Harness::ClaudeCloud => None,
