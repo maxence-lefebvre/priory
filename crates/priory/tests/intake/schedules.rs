@@ -68,6 +68,7 @@ fn a_due_schedule_requests_one_task() {
             "trigger": "standup",
             "source": source.id.to_string(),
             "scheduled": "2026-11-19T08:00:00Z",
+            "due": "2026-11-19T09:00:00",
             "prompt": null
         })
     );

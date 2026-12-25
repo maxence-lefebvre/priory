@@ -20,8 +20,9 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // then 110 KB for the markdown parser (docs/design/agent-markdown.md, slice 1), then 40 KB for its
 // slices 2 to 6, then 12 KB for the runbook's step panel, step form, notes and Close
 // (docs/design/standalone-runbooks.md, slice 5), then 2 KB for its returned forms that wait and the
-// note kept over a reload, then 4 KB for its keys and key hint bar (slice 6).
-const BUDGET = 958 * 1024;
+// note kept over a reload, then 4 KB for its keys and key hint bar (slice 6), then 1 KB for the
+// Tasks table's whole keys and steps.
+const BUDGET = 959 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;

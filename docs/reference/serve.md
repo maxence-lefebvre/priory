@@ -612,7 +612,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `recommendation`, `tradeoff` | string or null | What the agent recommends, and the trade-off |
 | `links` | array, absent | The ask's [links](tools.md#links), each `title`, `url` and `kind`, or empty. Absent on another runner's ask when its runner is older |
 | `title`, `text` | string or null | The ask's title and its Markdown body. A human step's ask has the task's [merge risk](tools.md#merge-risk) as its body, when it has one |
-| `task_title` | string or null | Its task's request title, as the task's `brief.title`, such as the title of the issue it came from. Null when it has none or no task. Absent from another runner's ask |
+| `task_title` | string or null | Its task's request title, as the task's `brief.title`, such as the title of the issue it came from, else for a schedule's task its [schedule title](#schedule-titles). Null when it has none or no task. Absent from another runner's ask |
 | `what_waits`, `next_action` | string or null | What waits on the answer, and what the agent does next |
 | `command` | object, string or null | An agent's command: `argv`, `target`, `dir`, the absolute folder it runs in, and `runs`, the options that run it. See [tools.md](tools.md#commands-an-answer-runs). An outside ask's command is the string it sent, which never runs |
 | `ran` | object or null | The command its answer ran: `status` (`running`, `done`, `failed` or `uncertain`), `revision`, `error`, `stdout` and `stderr`. Null when no answer ran it |
@@ -658,7 +658,8 @@ has `id`, `key`, `workflow`, `step`, `state`, `band`, `lane`, `reason`, `positio
 the queue from 1, or null), `generation`, `retired`, `tldr`, `since`
 (when the task last changed state), `grade` (`red`, `yellow`, `green` or null), `grade_reason`,
 `progress`, `conditions`, a held task's [conditions](#conditions) or null, `title` (its TL;DR, else
-the first line of its request, cut to 120 characters), `batch` (the id of the batch it is an entry
+the first line of its request, else for a schedule's task its [schedule title](#schedule-titles),
+cut to 120 characters), `batch` (the id of the batch it is an entry
 or the planning task of, or null), `labels` (its labels as an object, which
 [runner filters](runners.md#filters) match), `added_by` (the outside session that added it through
 [`priory mcp --outside`](../daemon/tools.md#the-outside-server), or null), `stack`, `relations`
@@ -901,6 +902,24 @@ the schedule trigger of a `scheduled` entry, and is null otherwise.
 - A firing for a live task that is not asleep coalesces into it, so up next leaves it out.
 - Up next leaves out a schedule with a `hold`, and held tasks that wait for more than time. They
   wait for their release, so they have no start time.
+
+### Schedule titles
+
+A task that a `schedule` trigger started has no title from a text unless the trigger has a
+`prompt`. Its title then names the schedule in words and says when the firing was due. The task
+lists, the asks, the desk's alarms and the notifications all read this same title. The trigger
+name's `-` and `_` become spaces, and its first letter is a capital.
+
+| The task's request | Its title |
+| ------------------ | --------- |
+| `due`, from an intake that stores it | `Mutation cleanup, 25 Dec 02:00`, in the trigger's zone |
+| `scheduled` only, from an older intake | `Mutation cleanup, 25 Dec 01:00 UTC` |
+| neither | `Mutation cleanup` |
+
+A key with a time, `schedule:mutation-cleanup@2026-12-25T01:00:00Z`, and a fixed key,
+`schedule:dev-break`, get the same title. The title reads the task's stored request, never the
+factory. A task keeps its title after its schedule is renamed or deleted, under the name it fired
+with. A TL;DR or a `prompt` gives the title instead.
 
 ### Conditions
 

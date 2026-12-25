@@ -1218,6 +1218,7 @@ keep-busy picker takes from a pool. Only this message creates a task. Subject: t
 | `auto_answer` | `high` or `medium`, optional | `priory request` or `priory add --auto-answer`; the task takes its trigger's when absent. See [triggers.md](triggers.md#auto_answer) |
 | `batch` | object, optional | `priory batch add`: `issues`, the batch's issues as task keys, and `entries`, the workflow of each entry's task. The task it creates plans that batch. See [batches.md](../daemon/batches.md) |
 | `scheduled` | RFC 3339, optional | When the firing was due. Schedule sources only |
+| `due` | string, optional | When the firing was due as the civil time of the trigger's zone, such as `2026-11-19T10:00:00`. Schedule sources only |
 | `prompt` | string or null, optional | The trigger's `prompt`. Schedule sources only |
 | `title` | string, optional | The task's title in place of the source event's, at most 200 characters. From the trigger's `pre` script |
 | `text` | string, optional | The task's request text in place of the source event's, at most 16 KiB. From the trigger's `pre` script |

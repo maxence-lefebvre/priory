@@ -953,7 +953,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .tbl .t3 { color: var(--text-3); }
 .tbl td.q span.why { font-size: 13px; margin-top: 2px; }
 /* Widths by column name: the Runner column comes and goes with a factory's runners. */
-.tbl.tasks th:nth-child(3) { width: auto; }
+.tbl.tasks th:nth-child(3) { width: auto; } .tbl.tasks th:nth-child(2) { width: 152px; }
 .tbl.tasks th.wf { width: 190px; }
 .tbl.tasks th.runner { width: 120px; } .tbl.tasks th.lane { width: 100px; } .tbl.tasks th.band { width: 70px; }
 .tbl.tasks th.age { width: 120px; } .tbl.tasks th.go { width: 32px; }
@@ -962,6 +962,9 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .tbl.tasks td.q > span.line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .tbl.tasks td.q > .line > span { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tbl.tasks td.q > .line > .tag { flex: none; }
+/* A key and a step never truncate: a part that does not fit moves whole to the next line, as on a phone. */
+.tbl.tasks td:is(.mono, .wf) { white-space: normal; text-overflow: clip; padding-top: 9px; padding-bottom: 9px; }
+.part { display: inline-block; max-width: 100%; overflow-wrap: break-word; vertical-align: top; }
 .tbl.tasks td.go { padding: 0 4px; text-align: center; color: var(--text-3); overflow: visible; }
 .tbl.tasks tr.remote .chev { vertical-align: middle; }
 /* Running now: Step, Agent and model, then Runner or Age, Age, and the chevron. */
