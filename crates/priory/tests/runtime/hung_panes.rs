@@ -5,6 +5,7 @@ use super::*;
 fn say_while_tmux_hangs(name: &str, timeout: &str, hang: &str) -> Setup {
     let mut setup = Setup::new(name);
     let settings = format!("name = \"demo\"\ncommand_timeout = \"{timeout}\"\n");
+    setup.cloned();
     fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
     setup.publish(&requested(42));
     setup.start();

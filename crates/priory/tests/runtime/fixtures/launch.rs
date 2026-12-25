@@ -42,6 +42,7 @@ impl Setup {
             "name = \"demo\"\ncommand_timeout = \"5s\"\n",
         )
         .unwrap();
+        self.cloned();
     }
 
     /// Sets the implementer's `compactAt`, and the context size the fake reports on each turn.
