@@ -746,11 +746,28 @@ fn words(command: &str) -> impl Iterator<Item = &str> {
         .filter(|word| !word.is_empty())
 }
 
+/// The server's source, `serve.rs` and each file of `serve/`, each without its tests.
+fn server_source() -> String {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../priory-core/src");
+    let mut files = vec![src.join("serve.rs")];
+    let mut topics: Vec<_> = fs::read_dir(src.join("serve"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    topics.sort();
+    files.extend(topics);
+    files
+        .iter()
+        .map(|file| {
+            let source = fs::read_to_string(file).unwrap();
+            source.split("#[cfg(test)]").next().unwrap().to_owned()
+        })
+        .collect()
+}
+
 /// Each path literal under `/api` or `/hooks` in the server's source, outside its tests.
 fn served_paths() -> BTreeSet<String> {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../priory-core/src/serve.rs");
-    let source = fs::read_to_string(source).unwrap();
-    let source = source.split("#[cfg(test)]").next().unwrap();
+    let source = server_source();
     ["\"/api", "\"/hooks"]
         .iter()
         .flat_map(|start| source.match_indices(start))
@@ -804,9 +821,7 @@ fn the_serve_page_lists_every_endpoint_and_nothing_else() {
 
 /// The path of each `asset!` in the server's web view table, outside its tests.
 fn served_web_files() -> BTreeSet<String> {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../priory-core/src/serve.rs");
-    let source = fs::read_to_string(source).unwrap();
-    let source = source.split("#[cfg(test)]").next().unwrap();
+    let source = server_source();
     let mut files: BTreeSet<String> = source
         .split("asset!(")
         .skip(1)
