@@ -505,7 +505,7 @@ check cannot key on it. Slice 4 changes the check to
 on the page `serve.sh` serves, presses 1, and expects the page behind to keep its state. The same
 check opens and closes each sheet with the daemon's policy in force.
 
-**The content security policy.** The daemon sends `style-src 'self'` (`serve.rs`, line 156), so
+**The content security policy.** The daemon sends `style-src 'self'` (`WEB_HEADERS` in `serve.rs`), so
 the browser refuses any `<style>` element a script adds. Two of the new packages add one:
 
 - vaul inserts its drawer rules with `__insertCSS` when its module loads. They hold the slide
