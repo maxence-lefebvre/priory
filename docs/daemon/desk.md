@@ -35,6 +35,7 @@ first: since, [priority](#the-next-thing), kind, id, task, lane, what and the ta
 | `review` | the record's id | `<lane or batch> stayed at its review limit since <time>: its pull requests wait for a person and its new tasks wait to start`, without the new tasks for a batch whose every entry ended, once the count stayed at the limit for `[queue] review_limit_notice` (see [runs.md](runs.md#a-limit-held-too-long)) | the count reached the limit |
 | `pattern` | the failure pattern's id | `` <workflow>/<step>: <n> tasks stopped for one reason: <text>; see it with `priory patterns show <id>` ``, for an open pattern of at least `[patterns] least` tasks, 2 by default (see [patterns.md](patterns.md)) | its latest task stopped |
 | `base` | the repository and branch, such as `owner/repo@main` | `main of owner/repo is red: lint, test (test a::b panicked); 2 tasks wait on it: 12, 14`, each red check of the base's newest snapshot followed by its error line in parentheses when the intake read one, one row per base branch that the checks gates of active tasks wait on (see [waits.md](waits.md#a-red-base-branch)) | the first gate began to wait |
+| `comment` | the inbox sequence number of the newest comment | `<owner/repo#N>: a comment, the newest by <login>, reached no agent: <reason>; <url>`, or `<n> comments`. One row per pull request whose comments, reviews or thread comments from a person reached no agent 15 minutes after they were written (see [Comments no agent read](#comments-no-agent-read)) | the newest comment was written |
 | `queue` | the task's place in the queue | its band, then its reason when it has one | the task last changed state |
 | `sweep` | the script's run | its command, then `running`, or its status and output: for the open stall, or for a scheduled run, with no task, while it runs or after it failed | it started |
 | `report` | the report's inbox sequence number | `<source>: <line>`, for an unread report | it was posted |
@@ -141,6 +142,26 @@ is an alarm, and nothing ranks for them. `priory inbox --unrouted` shows them al
 3 events reached no task in the last 24 hours. See them with `priory inbox --unrouted`.
 ```
 
+## Comments no agent read
+
+A `comment` row shows a person's comment on a pull request that no agent read within 15 minutes.
+It covers comments, reviews and review thread comments from the last 7 days. A comment counts when:
+
+- someone with write access wrote it, so its outcome is not `outsider`;
+- it is not a bot's and carries no agent marker. The factory's own login counts, since a person
+  posts with it;
+- Priory watches its pull request: a task owned it or subscribed to it, or a trigger requested a
+  task for the comment;
+- no task took it: no prompt that carries it was confirmed, and with no such prompt, no run of its
+  task started after it.
+
+A request another runner served (`elsewhere`) has no row here, since this runner cannot see whether
+that task read it. The reason names the task that has the comment and why it did not read it:
+`task <id> ended <state>`, `is held: <reason>`, `is in a turn since <time>`, `sleeps, and the
+comment did not wake it`, `is blocked` or `waits in the queue`. With no task, it names the
+trigger's request outcome. The row leaves the desk once a task reads the comment, or when a person
+[acknowledges](#acknowledge) it.
+
 ## The next thing
 
 The desk ranks what waits on a person, so a client can show one next thing. `priory desk --json`
@@ -156,7 +177,7 @@ group lists its items oldest first.
 | Priority | Items, in order | Can be `next` | `why` |
 | -------- | --------------- | ------------- | ----- |
 | `alarm` | `blocked`, `failed`, an `uncertain` `prompt` or `command`, a `delivery`: an answer that did not reach its session, a `base` row: a red base branch that tasks wait on, an unread `intake` report: a source that fails to poll, an unread `landed wrong` report: a task's merge that is red on its base branch or was reverted, an unread `stall` report: a run that stalled or sat behind a Claude Code panel (see [health.md](health.md#stalls-and-the-handler)), an unacknowledged `stall` row that lasted 5 minutes: a queue that waits for room it lacks, and an unacknowledged `jam` row: a queue whose head waited for room past `[queue] jam_after` | yes | `work stopped and waits on a person` |
-| `warning` | 1. Asks that open a door: an ask whose answer lets an irreversible step run (its risk is `irreversible`), and an ask of a task that reviews a pull request, whose key ends in `:review:<login>`. 2. Plans: another ask at a human step, such as `approve-plan`. 3. Every other ask, such as an agent's or an outside one. 4. A `pattern`, a `review` row, a `memory` row for a grant held past an hour while others wait, and a `stall` row in its first 5 minutes or acknowledged | yes | ``it runs `<argv[0]>` in <target>`` for an ask that runs a command (see [tools.md](../reference/tools.md#commands-an-answer-runs)), ``it lets step `<step>` run`` for another ask that approves an irreversible step, `it reviews a pull request`, `it approves a plan`, or `it waits on a person` |
+| `warning` | 1. Asks that open a door: an ask whose answer lets an irreversible step run (its risk is `irreversible`), and an ask of a task that reviews a pull request, whose key ends in `:review:<login>`. 2. Plans: another ask at a human step, such as `approve-plan`. 3. Every other ask, such as an agent's or an outside one. 4. A `pattern`, a `comment`, a `review` row, a `memory` row for a grant held past an hour while others wait, and a `stall` row in its first 5 minutes or acknowledged | yes | ``it runs `<argv[0]>` in <target>`` for an ask that runs a command (see [tools.md](../reference/tools.md#commands-an-answer-runs)), ``it lets step `<step>` run`` for another ask that approves an irreversible step, `it reviews a pull request`, `it approves a plan`, or `it waits on a person` |
 | `caution` | `held`, except a planned hold, `retired`, and a `memory` row for a grant that waits for room | no | `it waits on a person` |
 | `info` | `todo`, `memories`, every other `report`, and `sweep` | only a `todo` | `a to-do of yours` for a to-do, else `it waits on a person` |
 
