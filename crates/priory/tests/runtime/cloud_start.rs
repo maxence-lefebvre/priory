@@ -14,7 +14,7 @@ fn a_cloud_step_starts_one_cloud_session_and_its_pushed_branch_reaches_open_pr()
 
     setup.start();
 
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.until_taken(|rows| rows.len() == 1);
     let prompts = setup.cloud_prompts();
     assert_eq!(prompts.len(), 1, "{prompts:?}");
     let prompt = &prompts[0];
@@ -425,7 +425,7 @@ fn a_cloud_session_starts_from_the_pushed_task_branch_and_sees_no_other() {
         &[("CCR_FORCE_BUNDLE", "1")],
     );
 
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.until_taken(|rows| rows.len() == 1);
     let seen = setup.cloud_seen();
     assert_eq!(seen.len(), 1, "{seen:?}");
     assert!(
@@ -655,7 +655,7 @@ fn a_push_that_cannot_be_taken_yet_waits_and_loses_nothing() {
 
     setup.start();
 
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.until_taken(|rows| rows.len() == 1);
     assert!(worktree.join("cloud.txt").exists());
     assert_eq!(task_json(&setup, "1")["results"][0]["outcome"], "pushed");
     assert_eq!(setup.cloud_prompts().len(), 1);
@@ -674,7 +674,7 @@ fn feedback_during_a_cloud_run_reaches_the_next_steps_ask_and_keeps_the_push() {
 
     setup.start();
 
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.until_taken(|rows| rows.len() == 1);
     let task = task_json(&setup, "1");
     assert_eq!(task["results"][0]["outcome"], "pushed", "{task}");
     assert!(
@@ -738,7 +738,7 @@ fn a_live_cloud_run_stays_one_when_its_agent_turns_local() {
 
     setup.start();
 
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.until_taken(|rows| rows.len() == 1);
     let runs = setup.rows("runs");
     assert_eq!(runs.len(), 1, "{runs:?}");
     assert_eq!(task_json(&setup, "1")["results"][0]["outcome"], "pushed");
@@ -820,7 +820,7 @@ fn a_daemon_restart_keeps_a_live_cloud_run_and_claims_its_later_push() {
 
     setup.start();
 
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.until_taken(|rows| rows.len() == 1);
     let runs = setup.rows("runs");
     assert_eq!(runs.len(), 1, "{runs:?}");
     assert_eq!(setup.cloud_prompts().len(), 1);
