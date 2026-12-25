@@ -1,7 +1,7 @@
 use super::*;
 
 /// Why a task that starts a tmux process waits in a tick that got no answer from tmux.
-const UNANSWERED: &str = "waits for tmux to answer before it starts a process";
+pub(super) const UNANSWERED: &str = "waits for tmux to answer before it starts a process";
 
 /// Why a kept task waits when tmux answered its pane check with an error it cannot tell apart.
 const KEPT_UNANSWERED: &str = "waits for tmux to answer whether its kept process lives";

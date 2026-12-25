@@ -67,20 +67,27 @@ with an error and the next with no server at all. A tick whose call got no answe
 answers that every pane is gone, and one left running with no session answers `no current target`.
 
 Within a tick, each tmux call waits at most the loop timeout, 30 seconds or the `command_timeout`
-when that is shorter. Once a tmux call of a tick gets no answer, the tick asks tmux nothing more:
-no listing, kill, paste or key press. So a tmux that hangs for good holds a tick for one loop
-timeout. It starts no run that
+when that is shorter. A start's `new-session` is the exception: it waits the `command_timeout`, as
+a start that gets no answer blocks its task. Once a tmux call of a tick gets no answer, the tick
+asks tmux nothing more: no listing, capture, kill, paste or key press. So a tmux that hangs for
+good holds a tick for one loop timeout, or for one `command_timeout` when the call that meets the
+hang is a start's `new-session`. A pasted prompt waiting for its Enter or its submit stays as it is
+in such a tick, and its minute of failures starts over. It starts no run that
 needs a tmux process: each such task waits with the reason `waits for tmux to answer before it
 starts a process`, and starts on a later tick. A cloud run waits too, since its session starts in
 tmux, and the tick starts no idle compaction. A start whose `new-session` gets no answer, or whose
 client a signal killed, fails, and tmux may still make its session later: the next tick that gets
 an answer kills that session, so no agent runs behind a failed run or compaction. A kill that gets
 no answer, or that the tick does not make, is made the same way: the next tick that gets an answer
-kills the session of every ended run.
+kills the session of every ended run. That sweep finds a session by the tag on its pane, which the
+session of a cloud start's `claude --cloud` lacks: a kill of that session that gets no answer is not
+made again.
 
-At the start, a live run whose tagged pane is listed dead had an agent that quit while its server
-ran, as each window keeps `remain-on-exit`. The start leaves it to the first tick, which ends it
-`exited` ([health.md](health.md)). A live run whose pane is gone
+At the start, a live run whose tagged pane is listed dead, and whose `SessionStart` arrived, had an
+agent that quit while its server ran, as each window keeps `remain-on-exit`. Its result, ask or
+wait settles it as the turn's `Stop` would have. Otherwise the start leaves it to the first tick,
+which ends it `exited` ([health.md](health.md)). A dead pane of a run with no `SessionStart` counts
+as gone. A live run whose pane is gone
 was lost with its tmux server, by a reboot or a killed server, so the agent is not at fault. While
 the daemon runs, a tick ends a run the same way when its pane is gone and no tmux server runs
 ([health.md](health.md#a-tmux-server-that-dies)). Unless

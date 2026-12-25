@@ -129,3 +129,55 @@ fn a_paste_that_timed_out_after_tmux_took_it_is_uncertain_and_never_typed_again(
     assert_eq!(pastes(&setup), before + 1, "the say was pasted again");
     assert_eq!(say(&setup)[3], "uncertain");
 }
+
+/// Stops the test's tmux server, as a loaded machine stalls it, until dropped.
+struct Stalled(String);
+
+impl Stalled {
+    fn new(setup: &Setup) -> Self {
+        let pid = setup.tmux_out(&["display-message", "-p", "#{pid}"]);
+        let stalled = Stalled(pid.trim().to_owned());
+        assert!(stalled.signal("-STOP"));
+        stalled
+    }
+
+    fn signal(&self, signal: &str) -> bool {
+        let sent = harness::command("kill").args([signal, &self.0]).status();
+        sent.unwrap().success()
+    }
+}
+
+impl Drop for Stalled {
+    fn drop(&mut self) {
+        self.signal("-CONT");
+    }
+}
+
+#[test]
+fn a_tmux_that_stalls_past_the_failing_minute_leaves_a_pasted_prompt_waiting_for_its_submit() {
+    let mut setup = Setup::new("stalled-enter");
+    setup.bound_commands();
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    setup.hold("hold-submit");
+    let said = setup.priory(&["say", "1", "Also fix the typo in the README."]);
+    assert!(said.status.success(), "{said:?}");
+    // The fake holds the submit once Enter came, so the say is pasted and pressed.
+    let pending = || fs::read_to_string(setup.dir.join("fake/pending")).unwrap_or_default();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !pending().contains("README") {
+        assert!(Instant::now() < deadline, "the say was never pasted");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let stalled = Stalled::new(&setup);
+    std::thread::sleep(Duration::from_secs(90));
+    assert_eq!(say(&setup)[3], "attempted", "the stall gave the say up");
+    drop(stalled);
+
+    setup.release("hold-submit");
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
+    assert!(!log.contains("is uncertain"), "{log}");
+}

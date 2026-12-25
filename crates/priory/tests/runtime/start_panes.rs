@@ -592,10 +592,8 @@ fn a_kill_that_got_no_answer_is_made_on_a_later_tick() {
     assert!(!setup.dir.join("fake/tmux-hang-kill").exists());
 }
 
-#[test]
-fn an_agent_that_quit_while_the_daemon_was_down_ends_exited_at_the_start() {
-    let mut setup = live("quit-while-down");
-    setup.crash();
+/// Kills the agent of priory-1, and waits until tmux lists its pane dead, as `remain-on-exit` keeps it.
+fn quit_to_a_dead_pane(setup: &Setup) {
     setup.quit("priory-1");
     let dead = || setup.tmux_out(&["display-message", "-p", "-t", "=priory-1:", "#{pane_dead}"]);
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -603,9 +601,81 @@ fn an_agent_that_quit_while_the_daemon_was_down_ends_exited_at_the_start() {
         assert!(Instant::now() < deadline, "the agent's pane never died");
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+#[test]
+fn an_agent_that_quit_while_the_daemon_was_down_ends_exited_at_the_start() {
+    let mut setup = live("quit-while-down");
+    setup.crash();
+    quit_to_a_dead_pane(&setup);
 
     setup.start();
 
     let runs = setup.until("runs", |rows| rows[0][7] != "-");
     assert_eq!(runs[0][7], "exited", "{runs:?}");
+}
+
+#[test]
+fn an_agent_that_died_before_its_session_start_while_the_daemon_was_down_is_lost() {
+    let mut setup = Setup::new("silent-while-down");
+    setup.hold("silent");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !setup
+        .tmux(&["has-session", "-t", "=priory-1"])
+        .status
+        .success()
+    {
+        assert!(Instant::now() < deadline, "the run's session never started");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    setup.crash();
+    quit_to_a_dead_pane(&setup);
+
+    setup.start();
+
+    let runs = setup.until("runs", |rows| rows[0][7] != "-");
+    assert_eq!(runs[0][7], "lost", "{runs:?}");
+}
+
+/// Task 1's run, whose agent made the tool call `call` and quit while the daemon was down.
+fn called_then_quit(name: &str, call: serde_json::Value) -> Setup {
+    let mut setup = Setup::new(name);
+    setup.hold("hold-stop");
+    setup.calls(&[call]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.written("fake/tools.log");
+    setup.crash();
+    quit_to_a_dead_pane(&setup);
+    setup
+}
+
+#[test]
+fn a_wait_whose_event_came_while_its_agent_and_the_daemon_were_down_settles_and_wakes() {
+    let mut setup = called_then_quit("wait-while-down", wait(on_pull_7("review")));
+    setup.publish(&on_pull(
+        "github.pull_request_review.submitted",
+        json!({ "state": "approved", "actor": "ana", "github_id": 300 }),
+    ));
+
+    setup.start();
+
+    let runs = setup.until("runs", |rows| rows.len() == 2);
+    assert_eq!(runs[0][7], "asleep", "{runs:?}");
+}
+
+#[test]
+fn an_ask_its_agent_stored_before_it_quit_while_the_daemon_was_down_settles_and_its_answer_wakes() {
+    let mut setup = called_then_quit("ask-while-down", ask());
+
+    setup.start();
+
+    let runs = setup.until("runs", |rows| rows[0][7] != "-");
+    assert_eq!(runs[0][7], "asleep", "{runs:?}");
+    let answered = setup.priory(&["answer", "1", "sqlite", "--revision", "1"]);
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("runs", |rows| rows.len() == 2);
 }

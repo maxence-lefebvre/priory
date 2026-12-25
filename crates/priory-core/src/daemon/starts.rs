@@ -390,6 +390,13 @@ pub(super) fn start(
         .filter(|_| resume.is_some())
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let tmux = format!("priory-{}", admission.task);
+    // The new run will be the task's only live one, so a session of this name is an ended run's
+    // agent. The task waits while tmux gives no answer to its kill.
+    runtime::kill(&tmux);
+    if runtime::unanswered() {
+        set_reason(db, admission.task, super::tending::UNANSWERED)?;
+        return Ok(Ok(()));
+    }
     let review = match (detached, head.as_deref()) {
         (false, _) => None,
         (true, None) => {
@@ -454,8 +461,6 @@ pub(super) fn start(
         },
     )?;
     let dir = checkout.as_deref().unwrap_or(&worktree);
-    // The new run is the task's only live one, so a session of this name is an ended run's agent.
-    runtime::kill(&tmux);
     let first = match agent.value.harness {
         Harness::Codex => state::claim(db, run)?.map(|text| runtime::typable(&text)),
         Harness::ClaudeCode | Harness::ClaudeCloud => None,

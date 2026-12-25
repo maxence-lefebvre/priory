@@ -320,9 +320,27 @@ pub(super) fn shown(target: &str, joined: bool) -> Vec<String> {
     captured(target, joined).unwrap_or_default()
 }
 
-/// As `shown`, or why tmux could not capture the pane.
+/// As `shown`, or why tmux could not capture the pane. Within an `Asking`, it asks nothing after
+/// a call got no answer, and waits what is left of the loop timeout.
 pub(super) fn captured(target: &str, joined: bool) -> Result<Vec<String>, String> {
-    captured_by(target, joined, run)
+    captured_by(target, joined, asked)
+}
+
+/// As `run` for the tmux `command`, under the rule of the `Asking` around: nothing runs after a
+/// call got no answer, and a call that times out is one.
+pub(super) fn asked(command: &mut Command) -> Result<String, String> {
+    if let Some(error) = not_asked() {
+        return Err(format!(
+            "{command:?}: not run, as an earlier tmux call gave no answer: {error}"
+        ));
+    }
+    let answered = within(command, tmux_timeout());
+    if let Err(error) = &answered
+        && timed_out(error)
+    {
+        no_answer(error, false);
+    }
+    answered
 }
 
 /// As `captured`, giving up after the loop timeout.
