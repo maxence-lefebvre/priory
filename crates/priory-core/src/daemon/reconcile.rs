@@ -38,41 +38,51 @@ pub(super) fn sweep(db: &Connection) -> Result<bool, Error> {
 
 /// Kills the tmux session of each run or idle compaction that ended, since a crash between ending
 /// it and killing its session leaves its agent running. Returns false when a stop or a kill that
-/// got no answer left the rest to a later call.
+/// got no answer left some to a later call.
 fn kill_ended(db: &Connection, panes: &[Tagged]) -> Result<bool, Error> {
     let ended = state::ended_sessions(db)?;
+    let mut all = true;
     for pane in panes {
         // Each kill is a tmux call, so a stop leaves the rest to the next start.
         if runtime::stopping() {
             return Ok(false);
         }
-        if ended.contains(&(pane.tmux.clone(), pane.session.clone()))
-            && !runtime::killed(&pane.tmux)
-        {
-            return Ok(false);
+        if ended.contains(&(pane.tmux.clone(), pane.session.clone())) {
+            all &= runtime::killed(&pane.tmux);
         }
     }
-    Ok(true)
+    Ok(all)
 }
 
 /// Ends each live run whose pane is gone, as after a reboot or a killed tmux server, and stops each
-/// kept process whose pane is gone or that started with another kit.
+/// kept process whose pane is gone or that started with another kit. A ready run whose pane is
+/// listed dead had an agent that quit while its server ran on: unless its result, ask or wait
+/// settles it, the tick ends it as an exit.
 fn end_gone(
     db: &mut Connection,
     trace: &Trace,
     kit: crate::kit::Current<'_>,
     panes: &[Tagged],
 ) -> Result<(), Error> {
-    let live = |tmux: &str, session: &str| {
+    let listed = |tmux: &str, session: &str, live: bool| {
         panes
             .iter()
-            .any(|pane| pane.live && pane.tmux == tmux && pane.session == session)
+            .any(|pane| (pane.live || !live) && pane.tmux == tmux && pane.session == session)
     };
+    let live = |tmux: &str, session: &str| listed(tmux, session, true);
     for run in state::live(db)? {
         if runtime::stopping() {
             return Ok(());
         }
         if run.harness.as_deref() == Some(crate::cloud::HARNESS) || live(&run.tmux, &run.session) {
+            continue;
+        }
+        // An agent that quit after its SessionStart, while its server ran on, settles here or exits
+        // on the tick; one that never started is lost, as its start never ran.
+        if run.ready && listed(&run.tmux, &run.session, false) {
+            if tools::gone(db, &run.session, trace)? {
+                runtime::kill(&run.tmux);
+            }
             continue;
         }
         runtime::kill(&run.tmux);

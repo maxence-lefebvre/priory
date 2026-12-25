@@ -443,7 +443,8 @@ fn a_late_session_whose_first_kill_got_no_answer_is_killed_on_a_later_tick() {
     setup.until("tasks", |rows| rows.len() == 1 && rows[0][4] == "blocked");
     late_made(&setup);
 
-    setup.gone("priory-1");
+    // A command timeout of 5 s leaves the session alone for a minute after its kill hung.
+    setup.gone_within("priory-1", 120);
     assert!(!setup.dir.join("fake/tmux-hang-kill").exists());
 }
 
@@ -579,4 +580,173 @@ fn a_kept_task_tmux_answers_with_an_error_waits_and_holds_back_no_other_task() {
         "{runs:?}"
     );
     assert_eq!(kept_stops(&setup, "1"), json!([]));
+}
+
+#[test]
+fn a_kill_that_got_no_answer_is_made_on_a_later_tick() {
+    let setup = live("hung-kill");
+    setup.hold("tmux-hang-kill");
+
+    person(&setup, "cancel", &["1"]);
+
+    // A command timeout of 5 s leaves the session alone for a minute after its kill hung.
+    setup.gone_within("priory-1", 120);
+    assert!(!setup.dir.join("fake/tmux-hang-kill").exists());
+}
+
+/// Kills the agent of priory-1, and waits until tmux lists its pane dead, as `remain-on-exit` keeps it.
+fn quit_to_a_dead_pane(setup: &Setup) {
+    setup.quit("priory-1");
+    let dead = || setup.tmux_out(&["display-message", "-p", "-t", "=priory-1:", "#{pane_dead}"]);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while dead().trim() != "1" {
+        assert!(Instant::now() < deadline, "the agent's pane never died");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn an_agent_that_quit_while_the_daemon_was_down_ends_exited_at_the_start() {
+    let mut setup = live("quit-while-down");
+    setup.crash();
+    quit_to_a_dead_pane(&setup);
+
+    setup.start();
+
+    let runs = setup.until("runs", |rows| rows[0][7] != "-");
+    assert_eq!(runs[0][7], "exited", "{runs:?}");
+}
+
+#[test]
+fn an_agent_that_died_before_its_session_start_while_the_daemon_was_down_is_lost() {
+    let mut setup = Setup::new("silent-while-down");
+    setup.hold("silent");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !setup
+        .tmux(&["has-session", "-t", "=priory-1"])
+        .status
+        .success()
+    {
+        assert!(Instant::now() < deadline, "the run's session never started");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    setup.crash();
+    quit_to_a_dead_pane(&setup);
+
+    setup.start();
+
+    let runs = setup.until("runs", |rows| rows[0][7] != "-");
+    assert_eq!(runs[0][7], "lost", "{runs:?}");
+}
+
+/// Task 1's run, whose agent made the tool call `call` and quit while the daemon was down.
+fn called_then_quit(name: &str, call: serde_json::Value) -> Setup {
+    let mut setup = Setup::new(name);
+    setup.hold("hold-stop");
+    setup.calls(&[call]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.written("fake/tools.log");
+    setup.crash();
+    quit_to_a_dead_pane(&setup);
+    setup
+}
+
+#[test]
+fn a_wait_whose_event_came_while_its_agent_and_the_daemon_were_down_settles_and_wakes() {
+    let mut setup = called_then_quit("wait-while-down", wait(on_pull_7("review")));
+    setup.publish(&on_pull(
+        "github.pull_request_review.submitted",
+        json!({ "state": "approved", "actor": "ana", "github_id": 300 }),
+    ));
+
+    setup.start();
+
+    let runs = setup.until("runs", |rows| rows.len() == 2);
+    assert_eq!(runs[0][7], "asleep", "{runs:?}");
+}
+
+#[test]
+fn an_ask_its_agent_stored_before_it_quit_while_the_daemon_was_down_settles_and_its_answer_wakes() {
+    let mut setup = called_then_quit("ask-while-down", ask());
+
+    setup.start();
+
+    let runs = setup.until("runs", |rows| rows[0][7] != "-");
+    assert_eq!(runs[0][7], "asleep", "{runs:?}");
+    let answered = setup.priory(&["answer", "1", "sqlite", "--revision", "1"]);
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("runs", |rows| rows.len() == 2);
+}
+
+#[test]
+fn a_kill_that_never_answers_holds_back_no_other_task_or_say() {
+    let setup = live("kill-never-answers");
+    fs::write(setup.dir.join("fake/tmux-hang-kill-of"), "priory-1").unwrap();
+    person(&setup, "cancel", &["1"]);
+
+    setup.publish(&requested(43));
+
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[2] == "2" && row[3] == "confirmed")
+    });
+    // Run 2 ends its turn, so the say goes to an idle agent.
+    setup.release("hold-stop");
+    let said = setup.priory(&["say", "2", "Also fix the typo in the README."]);
+    assert!(said.status.success(), "{said:?}");
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[4].contains("README") && row[3] == "confirmed")
+    });
+}
+
+/// Waits until task `task`'s first prompt is confirmed, and checks that the task never blocked on
+/// the kill that tmux stalled.
+fn started_after_the_stall(setup: &Setup, task: &str) {
+    let outbox = setup.within(150, "outbox", |rows| {
+        rows.iter()
+            .any(|row| row[1] == task && row[3] == "confirmed")
+    });
+    let tasks = setup.rows("tasks");
+    assert!(
+        tasks.iter().all(|row| row[4] != "blocked"),
+        "{tasks:?}\n{outbox:?}"
+    );
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
+    assert!(!log.contains("may still run in tmux session"), "{log}");
+}
+
+#[test]
+fn a_new_task_whose_first_kill_met_a_stalled_tmux_starts_once_tmux_answers() {
+    let mut setup = Setup::new("stall-at-new-kill");
+    setup.hold("hold-stop");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+
+    fs::write(setup.dir.join("fake/tmux-stop-at-kill"), "").unwrap();
+    setup.publish(&requested(43));
+
+    started_after_the_stall(&setup, "2");
+}
+
+#[test]
+fn a_crashed_run_whose_kill_met_a_stalled_tmux_starts_again_once_tmux_answers() {
+    let setup = live("stall-at-crashed-kill");
+    // A session of another task keeps the server up once the agent's session is gone.
+    setup.tmux_out(&["new-session", "-d", "-s", "other"]);
+    setup.quit("priory-1");
+    let runs = setup.until("runs", |rows| rows[0][7] != "-");
+    assert_eq!(runs[0][7], "exited", "{runs:?}");
+    setup.gone("priory-1");
+    // The repair starts the task again, and that start's kill meets the stall.
+    fs::write(setup.dir.join("fake/tmux-stop-at-kill"), "").unwrap();
+
+    setup.within(150, "runs", |rows| rows.len() >= 2);
+    assert!(!setup.dir.join("fake/tmux-stop-at-kill").exists());
+    started_after_the_stall(&setup, "1");
 }
