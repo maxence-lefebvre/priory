@@ -218,7 +218,10 @@ fn an_event_an_asleep_task_keeps_and_no_agent_read_is_listed_and_counted_as_unhe
     let output = setup.priory(&["unsubscribe", "1", "github:owner/repo#42"]);
     assert!(output.status.success(), "{output:?}");
     let written = herdr_bus::Timestamp::now() - jiff::SignedDuration::from_mins(10);
-    setup.publish(&issue_commented(902).time(written));
+    // The person's own login wrote it, with no agent marker: still a person's comment.
+    let mut comment = issue_commented(902).time(written);
+    comment.data["own"] = json!(true);
+    setup.publish(&comment);
     let inbox = setup.until("inbox", |rows| rows.len() == 2);
     assert_eq!(inbox[1][4], "kept");
 

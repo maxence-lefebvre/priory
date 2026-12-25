@@ -1,0 +1,409 @@
+//! What the server reads from the factory, and the route of each request to its handler.
+
+use super::{
+    NOT_TYPING, Typing, Write, abbot, abbots_order, attention, batches, costs, decode, evidence,
+    grades, journal, journals, pull_request, remote_task, runbooks, since, terminal, web_file,
+    week_ago,
+};
+use crate::{listing, push, screen, sections, state};
+use priory_factory::factory::{Factory, Price, Terminal, Trigger};
+use priory_intake::intake::{self};
+use priory_runtime::http::{Lane, Reply, Request};
+use rusqlite::Connection;
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+
+/// Where a write to another runner's ask goes: the factory's log, and the runners it knows.
+pub(super) struct Remote {
+    pub(super) log: priory_factory::factory::EventLog,
+    pub(super) runners: Vec<String>,
+}
+
+/// What every server thread reads from the factory, when the server starts and on each reload.
+pub(super) struct Served {
+    views: String,
+    links: String,
+    flows: serde_json::Value,
+    /// The gates of each irreversible step, for the flows' `risk_estimate`.
+    gates: crate::risk::Gates,
+    schedules: Vec<(String, Trigger)>,
+    /// The requestable workflows: the Add controls' choices.
+    workflows: Vec<String>,
+    /// The workflows `POST /api/request` refuses.
+    pub(super) opted_out: Vec<String>,
+    default_workflow: Option<String>,
+    lanes: BTreeMap<String, priory_factory::lanes::Lane>,
+    /// `GET /api/request`: what the Add control prefills and offers.
+    request: String,
+    pub(super) prices: BTreeMap<String, Price>,
+    /// The spend caps and what prices them, for `GET /api/costs`.
+    pub(super) book: crate::spend::Book,
+    /// The factory's runners, whose costs `GET /api/costs` counts.
+    pub(super) runners: Vec<String>,
+    /// The usage caps, for `GET /api/usage`.
+    usage: BTreeMap<priory_factory::usage::PlanWindow, priory_factory::usage::UsageCap>,
+    pub(super) terminal: Terminal,
+    /// The secret values the terminal hides, read when the server starts.
+    pub(super) secrets: Vec<String>,
+    /// Screens being read now, kept across reloads.
+    pub(super) snapshots: Arc<AtomicUsize>,
+    /// The factory's `[kit]`, for the memories a candidate on the desk replaces.
+    kit: Option<priory_factory::factory::Kit>,
+    /// The factory's `[memories]`, for the same.
+    memories_repo: Option<priory_factory::factory::MemoriesRepo>,
+    /// The factory's own memories, each name's text.
+    memories: BTreeMap<String, String>,
+    /// Each trigger's journal `keep` and `reads`, for `GET /api/journals`.
+    pub(super) journals: BTreeMap<String, serde_json::Value>,
+    /// The factory's abbots, for `GET /api/abbots/{id}`.
+    pub(super) abbots: crate::abbots::Abbots,
+    /// Each abbot's message trigger, if it has one, for `POST /api/abbots/{id}/say`.
+    pub(super) messages: BTreeMap<String, Option<Trigger>>,
+}
+
+impl Served {
+    pub(super) fn of(factory: &Factory, terminal: Terminal, snapshots: Arc<AtomicUsize>) -> Served {
+        Served {
+            views: listing::views(factory).to_string(),
+            links: listing::links(factory).to_string(),
+            flows: listing::flows(factory, None),
+            gates: crate::risk::Gates::of(factory),
+            schedules: listing::schedule_triggers(factory),
+            workflows: factory.requestable(),
+            opted_out: factory.not_requestable(),
+            default_workflow: factory.request().map(|defaults| defaults.workflow.clone()),
+            lanes: factory.lanes().lane.clone(),
+            request: serde_json::json!({
+                "workflow": factory.request().map(|defaults| &defaults.workflow),
+                "band": factory.request().and_then(|defaults| defaults.band.as_ref()),
+                "workflows": factory.requestable(),
+                "opted_out": factory.not_requestable(),
+                "bands": factory.bands(),
+            })
+            .to_string(),
+            prices: factory.prices.clone(),
+            book: crate::spend::Book::new(factory),
+            runners: factory.runners.keys().cloned().collect(),
+            usage: crate::plan_usage::caps(factory),
+            terminal,
+            secrets: screen::secrets(&factory.secret_envs()),
+            snapshots,
+            kit: factory.settings.as_ref().and_then(|s| s.value.kit.clone()),
+            memories_repo: factory
+                .settings
+                .as_ref()
+                .and_then(|s| s.value.memories.clone()),
+            memories: crate::memories::Held::of(factory).factory,
+            journals: factory
+                .triggers
+                .iter()
+                .map(|(name, trigger)| {
+                    let journal = serde_json::json!({
+                        "keep": trigger.value.keep().to_value(),
+                        "reads": trigger.value.reads(),
+                    });
+                    (name.clone(), journal)
+                })
+                .collect(),
+            abbots: crate::abbots::Abbots::of(factory),
+            messages: factory
+                .abbots
+                .keys()
+                .map(|id| {
+                    let trigger = factory.triggers.get(&priory_factory::abbots::messages(id));
+                    (id.clone(), trigger.map(|trigger| trigger.value.clone()))
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The listings `http` computes in their own lane.
+const LISTED: [&str; 13] = [
+    "/api/desk",
+    "/api/asks",
+    "/api/inbox",
+    "/api/queue",
+    "/api/tasks",
+    "/api/runs",
+    "/api/reports",
+    "/api/reports/latest",
+    "/api/costs",
+    "/api/grades",
+    "/api/attention",
+    "/api/flows",
+    "/api/runbooks",
+];
+
+/// The lane a request waits in. Webhooks stay beside the reads: each publishes on the log.
+pub(super) fn lane(request: &Request) -> Lane {
+    let (path, query) = request.path.split_once('?').unwrap_or((request.path, ""));
+    match path {
+        _ if request.method == "POST" && path.starts_with("/api/") => Lane::Write,
+        "/api/events" => Lane::Wait,
+        "/api/tasks" if query.starts_with("pr=") => Lane::Read,
+        _ if LISTED.contains(&path) => Lane::Listing,
+        _ => Lane::Read,
+    }
+}
+
+/// Whether requests for the same path share one computed body: the listings, and one task's detail.
+pub(super) fn shares(request: &Request) -> bool {
+    let path = request.path.split('?').next().unwrap_or_default();
+    let detail = |rest: &str| rest.parse::<i64>().is_ok();
+    request.method == "GET"
+        && (LISTED.contains(&path) || path.strip_prefix("/api/tasks/").is_some_and(detail))
+}
+
+pub(super) fn route(
+    db: &Result<Connection, String>,
+    home: &Path,
+    served: &Served,
+    web: bool,
+    method: &str,
+    path: &str,
+) -> Reply {
+    let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    if Typing::of(path).is_some() && served.terminal != Terminal::Type {
+        return Reply::error(404, NOT_TYPING);
+    }
+    if method != "GET" {
+        return Reply::error(405, "only GET is served");
+    }
+    if path == "/api/request" {
+        return Reply::json(200, served.request.clone());
+    }
+    if path == "/api/push/key" {
+        return match push::public_key(home) {
+            Some(key) => Reply::json(200, serde_json::json!({ "key": key }).to_string()),
+            None => Reply::error(503, "no key yet: start `priory daemon` once to make it"),
+        };
+    }
+    // The abbots' order and the runbooks are read and written on one path.
+    let written = Write::of(path).is_some_and(|write| {
+        !matches!(
+            write,
+            Write::AbbotOrder | Write::Runbook(runbooks::Act::New)
+        )
+    });
+    if written || Typing::of(path).is_some() {
+        return Reply {
+            headers: Cow::Borrowed("Allow: POST\r\n"),
+            ..Reply::error(405, "only POST is served")
+        };
+    }
+    if web && !path.starts_with("/api") && !path.starts_with("/hooks") {
+        return web_file(path);
+    }
+    match path {
+        "/api/views" => return Reply::json(200, served.views.clone()),
+        "/api/usage" => {
+            return match intake::now() {
+                Ok(now) => {
+                    let usage = crate::plan_usage::meters::read(home, &served.usage, now);
+                    Reply::json(200, usage.to_string())
+                }
+                Err(error) => Reply::error(500, &error),
+            };
+        }
+        "/api/links" => return Reply::json(200, served.links.clone()),
+        "/api/flows" => {
+            let risk = db.as_ref().ok().and_then(|db| {
+                let now = intake::now().ok()?;
+                crate::risk::recent(db, &served.gates, now).ok()
+            });
+            let mut flows = served.flows.clone();
+            listing::with_risk_estimates(&mut flows, risk.as_ref());
+            return Reply::json(200, flows.to_string());
+        }
+        _ => {}
+    }
+    let db = match db {
+        Ok(db) => db,
+        Err(error) => return Reply::error(500, error),
+    };
+    if let Some(run) = path
+        .strip_prefix("/api/runs/")
+        .and_then(|rest| rest.strip_suffix("/screen"))
+    {
+        return terminal(db, served, run, query);
+    }
+    if let Some(id) = path.strip_prefix("/api/evidence/") {
+        return evidence(db, home, id);
+    }
+    if matches!(Write::of(path), Some(Write::AbbotOrder)) {
+        return abbots_order(db, served);
+    }
+    if let Some(id) = path.strip_prefix("/api/abbots/") {
+        return abbot(db, home, served, id);
+    }
+    let read = match path {
+        "/api/batches" => return batches(db, None),
+        "/api/desk" => {
+            if !query.is_empty() {
+                return Reply::error(400, "desk takes no parameter");
+            }
+            let now = match intake::now() {
+                Ok(now) => now,
+                Err(error) => return Reply::error(500, &error),
+            };
+            listing::revised(db, "desk", |db| {
+                let mut desk = listing::desk(db, home, false, now)?;
+                let held = crate::memories::Held {
+                    kit: served.kit.as_ref(),
+                    memories: served.memories_repo.as_ref(),
+                    factory: served.memories.clone(),
+                };
+                let item = desk["items"].as_array_mut().into_iter().flatten();
+                for item in item.filter(|item| item["kind"] == "memories") {
+                    if let Some(candidates) = item["candidates"].as_array_mut() {
+                        held.mark(db, home, candidates)?;
+                    }
+                }
+                Ok(Some(desk))
+            })
+        }
+        "/api/inbox" => match query {
+            "" => listing::revised(db, "inbox", |db| listing::inbox(db, 0).map(Some)),
+            "unrouted=1" => {
+                let now = match intake::now() {
+                    Ok(now) => now,
+                    Err(error) => return Reply::error(500, &error),
+                };
+                listing::revised(db, "unrouted", |db| listing::unrouted(db, 0, now).map(Some))
+            }
+            _ => return Reply::error(400, "inbox takes one parameter: unrouted=1"),
+        },
+        "/api/asks" => {
+            let (mut bands, mut risks, mut all) = (Vec::new(), Vec::new(), false);
+            for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+                let (list, name, value) = match pair.split_once('=') {
+                    Some(("all", "1")) => {
+                        all = true;
+                        continue;
+                    }
+                    Some(("band", value)) => (&mut bands, "band", value),
+                    Some(("risk", value)) => (&mut risks, "risk", value),
+                    _ => {
+                        return Reply::error(
+                            400,
+                            "asks takes band=BAND[,BAND...], risk=RISK[,RISK...] and all=1",
+                        );
+                    }
+                };
+                let Some(value) = decode(value) else {
+                    return Reply::error(400, &format!("{name} is not percent-encoded UTF-8"));
+                };
+                list.extend(value.split(',').map(str::to_owned));
+            }
+            for band in &bands {
+                if let Err(refusal) = state::check_band(db, band) {
+                    return Reply::error(400, &refusal);
+                }
+            }
+            for risk in &risks {
+                if let Err(refusal) = listing::check_risk(risk) {
+                    return Reply::error(400, &refusal);
+                }
+            }
+            let since = match week_ago() {
+                _ if all => None,
+                Ok(since) => since,
+                Err(reply) => return reply,
+            };
+            let bands: Vec<&str> = bands.iter().map(String::as_str).collect();
+            let risks: Vec<&str> = risks.iter().map(String::as_str).collect();
+            listing::revised(db, "asks", |db| {
+                listing::recent_asks(db, &bands, &risks, since.as_deref()).map(Some)
+            })
+        }
+        "/api/tasks" if query.starts_with("pr=") => {
+            let Some((repo, number)) = decode(&query[3..]).as_deref().and_then(pull_request) else {
+                return Reply::error(400, "pr is a pull request such as github:owner/repo#7");
+            };
+            listing::revised(db, "tasks", |db| {
+                listing::holding(db, &repo, number).map(Some)
+            })
+        }
+        "/api/tasks" => match since(query) {
+            Ok(since) => listing::revised(db, "tasks", |db| {
+                listing::recent_tasks(db, since.as_deref()).map(Some)
+            }),
+            Err(reply) => return reply,
+        },
+        "/api/runs" if query == "live=1" => listing::revised(db, "runs", |db| {
+            listing::live_runs(db, Some(&served.runners)).map(Some)
+        }),
+        "/api/runs" => match since(query) {
+            Ok(since) => listing::revised(db, "runs", |db| {
+                listing::recent_runs(db, since.as_deref(), Some(&served.runners)).map(Some)
+            }),
+            Err(reply) => return reply,
+        },
+        "/api/queue" => match intake::now() {
+            Ok(now) => listing::revised(db, "queue", |db| {
+                let offered = Some((&served.workflows[..], &served.opted_out[..]));
+                let default_workflow = served.default_workflow.as_deref();
+                listing::queue(
+                    db,
+                    &served.schedules,
+                    offered,
+                    default_workflow,
+                    &served.lanes,
+                    Some(&served.runners),
+                    now,
+                )
+                .map(|mut queue| {
+                    queue["usage_caps"] = crate::plan_usage::shown(&served.usage, home, now);
+                    Some(queue)
+                })
+            }),
+            Err(error) => return Reply::error(500, &error),
+        },
+        "/api/reports" => listing::revised(db, "reports", |db| sections::list(db).map(Some)),
+        "/api/reports/latest" => listing::revised(db, "report", |db| {
+            Ok(Some(
+                sections::show(db, None)?.unwrap_or(serde_json::Value::Null),
+            ))
+        }),
+        "/api/runbooks" => match runbooks::asked(query) {
+            Ok(asked) => {
+                listing::revised(db, "runbooks", |db| runbooks::listed(db, &asked).map(Some))
+            }
+            Err(reply) => return reply,
+        },
+        "/api/costs" => return costs(db, served, query),
+        "/api/grades" => return grades(db, query),
+        "/api/attention" => return attention(db, query),
+        "/api/journals" => return journals(db, served),
+        _ if path.starts_with("/api/journals/") => {
+            return journal(db, &path["/api/journals/".len()..], query);
+        }
+        _ if path.starts_with("/api/batches/") => {
+            return batches(db, path.strip_prefix("/api/batches/"));
+        }
+        _ if path
+            .strip_prefix("/api/tasks/")
+            .is_some_and(|rest| rest.contains(':') && !rest.contains('/')) =>
+        {
+            return remote_task(db, &path["/api/tasks/".len()..]);
+        }
+        _ => match (
+            path.strip_prefix("/api/tasks/").map(str::parse),
+            path.strip_prefix("/api/reports/").and_then(decode),
+        ) {
+            (Some(Ok(id)), _) => listing::revised(db, "task", |db| listing::task(db, id)),
+            (_, Some(task)) => listing::revised(db, "report", |db| sections::show(db, Some(&task))),
+            _ => return Reply::error(404, "no such path"),
+        },
+    };
+    match read {
+        Ok(Some(body)) => crate::shared::tagged(body),
+        Ok(None) if path.starts_with("/api/reports/") => Reply::error(404, "no such report"),
+        Ok(None) => Reply::error(404, "no such task"),
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}

@@ -17,6 +17,8 @@ use std::path::Path;
 mod last_firing;
 #[cfg(test)]
 mod snapshot_tests;
+#[cfg(test)]
+mod title_tests;
 
 /// An ask's id in every listing, on the desk, in `/api/asks` and on its web view page: its name
 /// when it has one, as an outside ask or a daemon's ask does, else its row.
@@ -46,10 +48,29 @@ const CONDITIONS: &str = "(SELECT json_group_array(json_object('kind', kind, 'un
    FROM (SELECT * FROM holds WHERE holds.task = tasks.id AND holds.released IS NULL ORDER BY id)
    HAVING count(*) > 0) AS conditions";
 
+/// The first line of the text column `$text`, without a leading Markdown heading mark, `# ` to
+/// `###### `, so that a title never shows one.
+macro_rules! first_line {
+    ($text:literal) => {
+        concat!(
+            "(SELECT CASE WHEN line GLOB '#*' AND ltrim(line, '#') GLOB ' *' AND instr(line, ' ') <= 7
+                THEN ltrim(ltrim(line, '#'), ' ') ELSE line END
+              FROM (SELECT substr(",
+            $text,
+            ", 1, instr(",
+            $text,
+            " || char(10), char(10)) - 1) AS line))"
+        )
+    };
+}
+pub(crate) use first_line;
+
 /// A task's title: its TL;DR when set, else the first line of its request, cut to 120 characters.
-pub(crate) const TITLE: &str = "(SELECT substr(coalesce(nullif(task_text.tldr, ''),
-     substr(task_text.request, 1, instr(task_text.request || char(10), char(10)) - 1)), 1, 120)
-   FROM task_text WHERE task_text.task = tasks.id) AS title";
+pub(crate) const TITLE: &str = concat!(
+    "(SELECT substr(coalesce(nullif(task_text.tldr, ''), ",
+    first_line!("task_text.request"),
+    "), 1, 120) FROM task_text WHERE task_text.task = tasks.id) AS title"
+);
 
 fn places() -> String {
     format!(
@@ -114,7 +135,7 @@ const PRIORITY: &str = "CASE
          OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
            OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
          THEN 'alarm'
-       WHEN desk.kind IN ('ask', 'pattern', 'stall', 'jam', 'review')
+       WHEN desk.kind IN ('ask', 'pattern', 'stall', 'jam', 'review', 'comment')
          OR desk.kind = 'memory' AND desk.what LIKE 'holds %'
          THEN 'warning'
        WHEN desk.kind IN ('held', 'retired', 'memory') THEN 'caution'
@@ -147,6 +168,8 @@ const DESK_TITLE: &str = concat!(
          WHEN desk.kind = 'report' AND desk.what LIKE 'notify: %'
            THEN (SELECT coalesce(data ->> '$.title', data ->> '$.line') FROM inbox
              WHERE inbox.seq = desk.id)
+         WHEN desk.kind = 'comment' THEN (SELECT 'a comment on ' || subject
+           || ' reached no agent' FROM inbox WHERE inbox.seq = desk.id)
          WHEN desk.task IS NOT NULL THEN 'task '
            || (SELECT key FROM tasks WHERE tasks.id = desk.task) || ' ' || desk.kind
          WHEN desk.kind = 'report' AND desk.what LIKE 'intake: %' THEN 'the intake fails to poll '
@@ -407,6 +430,10 @@ const DESK: &str = concat!(
                  AND tasks.state NOT IN ('done', 'failed', 'dropped')
                GROUP BY parked_gates.repo, parked_gates.branch
                UNION ALL
+               ",
+    crate::unanswered::unanswered!(),
+    "
+               UNION ALL
                SELECT 1, tasks.changed, 'queue', queue.place, tasks.id, tasks.lane,
                  coalesce(tasks.band, '-') || coalesce(': ' || tasks.reason, '')
                FROM tasks JOIN queue USING (id)"
@@ -632,7 +659,7 @@ fn unheard_events(
            AND (?2 IS NULL OR julianday(inbox.time) BETWEEN julianday(?2) AND julianday(?3))
            AND inbox.type IN (SELECT value FROM json_each(?4))
            AND julianday(inbox.time) <= julianday(?5)
-           AND coalesce(json_extract(inbox.data, '$.own'), 0) != 1
+           AND coalesce(json_extract(inbox.data, '$.agent'), 0) != 1
            AND coalesce(json_extract(inbox.data, '$.decided.class'), '') != 'nothing-to-do'
            AND inbox.seq NOT IN (SELECT inbox FROM waits WHERE task = kept.task
              AND inbox IS NOT NULL)

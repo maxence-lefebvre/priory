@@ -2,6 +2,7 @@
 // progress, workers, next wake and its plan's next issues.
 import { memo, useRef, useState } from "react";
 import { projectView } from "../abbots.js";
+import { Line1 } from "../components/Lists.jsx";
 
 export const Projects = memo(function Projects({ projects }) {
   const [picked, setPicked] = useState(0);
@@ -46,7 +47,7 @@ const Project = memo(function Project({ project }) {
       <h2 className="ah">Next in the plan<a href={`/journals/${encodeURIComponent(project.journal)}`}>Open the journal</a></h2>
       {project.next.length ? <div className="rows">{project.next.map((issue, index) => (
         <div key={issue.id ?? index} className="row pnext">
-          <span className="l1"><span className="mono">{issue.id ?? ""}</span><span>{issue.title ?? ""}</span></span>
+          <Line1><span className="mono">{issue.id ?? ""}</span><span>{issue.title ?? ""}</span></Line1>
           {issue.waits ? <span className="l2">{issue.waits}</span> : null}
         </div>
       ))}</div> : null}
