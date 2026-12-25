@@ -7,10 +7,12 @@ export const CHECK_WORDS = { failed: "failed", rerun: "cancelled", running: "run
  * A pull request's checks summed up (DESIGN.md, Pull request summary): the worst state, its count
  * as the head ("1 check failing"), the other counts as the rest ("2 passed, 1 skipped"), the failing,
  * cancelled and running checks to keep open, the passed and skipped ones to fold behind Show, and
- * the note that cancelled checks need a rerun when none failed.
- * @param {{ name: string, conclusion: string | null }[] | null | undefined} checks
+ * the note on cancelled checks once all ended with none failed: a rerun when GitHub said why each
+ * was cancelled, else a look at their logs, as a job that ran out of time is cancelled too.
+ * @param {{ name: string, conclusion: string | null, explained?: boolean }[] | null | undefined} checks
+ * @param {boolean | null} [ended] whether no check still runs at the head
  */
-export function checkSum(checks) {
+export function checkSum(checks, ended = true) {
   if (!checks?.length) return null;
   const of = (/** @type {string} */ state) => checks.filter((check) => checkState(check.conclusion) === state);
   const by = { failed: of("failed"), rerun: of("rerun"), running: of("running"), passed: of("passed"), skipped: of("skipped") };
@@ -20,6 +22,7 @@ export function checkSum(checks) {
   const others = order.filter((name) => name !== state && by[name].length).map((name) => `${by[name].length} ${words[name]}`);
   const folded = /** @type {(keyof typeof by)[]} */ (["passed", "skipped"]).filter((name) => by[name].length);
   const one = by.rerun.length === 1;
+  const it = one ? "it" : "them";
   return {
     state,
     head: `${plural(by[state].length, "check")} ${words[state]}`,
@@ -27,9 +30,10 @@ export function checkSum(checks) {
     open: [...by.failed, ...by.rerun, ...by.running],
     folded: [...by.passed, ...by.skipped],
     show: folded.map((name) => `${by[name].length} ${words[name]}`).join(" and "),
-    note: by.rerun.length && !by.failed.length
-      ? `Cancelled, and no run replaced ${one ? "it" : "them"}: rerun ${one ? "it" : "them"} on this head. No code failed.`
-      : null,
+    note: !by.rerun.length || by.failed.length || ended !== true ? null
+      : by.rerun.every((check) => check.explained)
+        ? `Cancelled, and no run replaced ${it}: rerun ${it} on this head. No code failed.`
+        : `Cancelled, and GitHub did not say why: read ${one ? "its log" : "their logs"} first, as a job that runs out of time is cancelled too.`,
   };
 }
 
@@ -44,6 +48,9 @@ export function checkState(conclusion) {
   if (conclusion === "cancelled") return "rerun";
   return ["skipped", "neutral"].includes(conclusion) ? "skipped" : "failed";
 }
+
+/** The word a check's row reads: its state's, and "timed out" for one that ran out of time. @param {{ conclusion: string | null }} check */
+export const checkWord = (check) => (check.conclusion === "timed_out" ? "timed out" : CHECK_WORDS[checkState(check.conclusion)]);
 
 /** A review or check state in plain words: `changes_requested` reads "changes requested", `success` "passed". @param {string | null} state */
 export const stateWords = (state) => (state === "success" ? "passed" : String(state ?? "").replaceAll("_", " "));

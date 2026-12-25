@@ -4,51 +4,75 @@
 
 use crate::trace::Trace;
 use herdr_bus::Message;
-use rusqlite::{Connection, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
+
+/// A pull request's head as GitHub read it, and how many of its checks still run.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Head {
+    pub(crate) sha: String,
+    pub(crate) running: u64,
+}
 
 /// The inbox type of a read of a pull request's head, which names the head it read.
 pub(crate) const HEAD_READ: &str = "priory.pull_request.head_read";
 
-/// Whether the head of `resource` was read since its check `seq` at `head`. When not, records a
-/// read for the daemon to start.
+/// How long after a cancelled check completed its head is read: a workflow run again at the same
+/// head, as for a label, cancels the old run before GitHub lists the new one's checks, and one
+/// poll later they show as running.
+const RERUN_WAIT_SECONDS: i64 = 90;
+
+/// The read of the head of `resource` since its check `seq` at `head`. When there is none, records
+/// a read for the daemon to start, after `RERUN_WAIT_SECONDS` when the check was `cancelled`.
 pub(crate) fn read(
     tx: &Transaction,
     resource: &str,
     head: &str,
     seq: i64,
-) -> rusqlite::Result<bool> {
-    let read: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM inbox WHERE subject = ?1 AND type = ?2
-           AND json_extract(data, '$.red_head') = ?3 AND seq > ?4)",
-        params![subject(resource), HEAD_READ, head, seq],
-        |row| row.get(0),
-    )?;
-    if !read {
-        tx.execute(
-            "INSERT INTO head_reads (resource, head_sha, seq) VALUES (?1, ?2, ?3)
-             ON CONFLICT (resource, head_sha) DO UPDATE SET seq = max(seq, excluded.seq)",
-            params![resource, head, seq],
-        )?;
+    cancelled: bool,
+) -> rusqlite::Result<Option<Value>> {
+    let read: Option<String> = tx
+        .query_row(
+            "SELECT data FROM inbox WHERE subject = ?1 AND type = ?2
+               AND json_extract(data, '$.red_head') = ?3 AND seq > ?4 ORDER BY seq DESC LIMIT 1",
+            params![subject(resource), HEAD_READ, head, seq],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(read) = read {
+        return Ok(Some(
+            serde_json::from_str(&read).expect("inbox data is JSON"),
+        ));
     }
-    Ok(read)
+    tx.execute(
+        "INSERT INTO head_reads (resource, head_sha, seq, after) VALUES (?1, ?2, ?3,
+           CASE WHEN ?4 THEN coalesce(unixepoch((SELECT json_extract(data, '$.time') FROM inbox
+             WHERE seq = ?3)), 0) + ?5 ELSE 0 END)
+         ON CONFLICT (resource, head_sha) DO UPDATE SET seq = max(seq, excluded.seq),
+           after = max(after, excluded.after)",
+        params![resource, head, seq, cancelled, RERUN_WAIT_SECONDS],
+    )?;
+    Ok(None)
 }
 
-/// The reads to start: each pull request, the red head and its check's inbox entry.
+/// The reads to start now: each pull request, the red head and its check's inbox entry.
 pub(crate) fn due(db: &Connection) -> rusqlite::Result<Vec<(String, String, i64)>> {
-    db.prepare("SELECT resource, head_sha, seq FROM head_reads ORDER BY seq")?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-        .collect()
+    db.prepare(
+        "SELECT resource, head_sha, seq FROM head_reads WHERE after <= unixepoch() ORDER BY seq",
+    )?
+    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+    .collect()
 }
 
 /// Records `found`, the head of `resource` read for its red check `seq` at `head`, and judges that
 /// check again: a newer head is the newest event of the pull request, so it wakes nobody. A failed
-/// read names no head, so the red head is told as before.
+/// read names no head, so the red head is told as before. A read names the checks that still run
+/// at the head too.
 pub(crate) fn found(
     db: &mut Connection,
     trace: &Trace,
     (resource, head, seq): (&str, &str, i64),
-    found: Result<String, String>,
+    found: Result<Head, String>,
 ) -> rusqlite::Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     // A newer red check of the same head asked for a read of its own.
@@ -67,7 +91,10 @@ pub(crate) fn found(
     }
     let mut data = json!({ "repo": repo, "pull_request": number, "red_head": head, "red": seq });
     match found {
-        Ok(sha) => data["head_sha"] = json!(sha),
+        Ok(Head { sha, running }) => {
+            data["head_sha"] = json!(sha);
+            data["running"] = json!(running);
+        }
         Err(error) => data["error"] = json!(crate::judge::cut(&error, 500)),
     }
     let id = uuid::Uuid::new_v5(
@@ -94,4 +121,42 @@ pub(crate) fn found(
 /// The inbox subject of `resource`: `owner/name#7` for `github:owner/name#7`.
 fn subject(resource: &str) -> &str {
     resource.strip_prefix("github:").unwrap_or(resource)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cancelled_checks_read_waits_a_poll_after_the_check_and_a_red_ones_starts_at_once() {
+        let mut db = crate::state::memory();
+        let checked = |seq: i64, time: &str| {
+            format!(
+                "INSERT INTO inbox (seq, id, type, subject, time, data, links, outcome)
+                 VALUES ({seq}, 'm{seq}', 'github.check_run.completed', 'o/r#7', '{time}',
+                   json_object('time', '{time}'), '[]', 'ignored');"
+            )
+        };
+        let now = jiff::Timestamp::now();
+        let just = now.to_string();
+        let earlier = (now - jiff::SignedDuration::from_secs(120)).to_string();
+        db.execute_batch(&[checked(1, &just), checked(2, &earlier), checked(3, &just)].concat())
+            .unwrap();
+        let tx = db.transaction().unwrap();
+        for (resource, seq, cancelled) in [
+            ("github:o/r#7", 1, true),
+            ("github:o/r#8", 2, true),
+            ("github:o/r#9", 3, false),
+        ] {
+            assert_eq!(read(&tx, resource, "abc", seq, cancelled).unwrap(), None);
+        }
+        tx.commit().unwrap();
+
+        let due: Vec<i64> = due(&db)
+            .unwrap()
+            .into_iter()
+            .map(|(_, _, seq)| seq)
+            .collect();
+        assert_eq!(due, [2, 3]);
+    }
 }

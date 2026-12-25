@@ -16,9 +16,13 @@ const KEPT: usize = 10_000;
 /// GitHub Actions' last annotation on any failed job, which tells nothing the conclusion does not.
 const GENERIC: &str = "Process completed with exit code";
 
-/// The line read for each check run id. A completed run's annotations do not change, so each red
+/// What GitHub Actions writes on a job that ran past its time limit, which it concludes
+/// `cancelled`: "The job has exceeded the maximum execution time of 6h0m0s".
+const TIMED_OUT: &str = "exceeded the maximum execution time";
+
+/// What was read for each check run id. A completed run's annotations do not change, so each red
 /// run costs one call per intake process, unless the call fails: the next poll reads it again.
-static READ: Mutex<BTreeMap<u64, Option<String>>> = Mutex::new(BTreeMap::new());
+static READ: Mutex<BTreeMap<u64, Read>> = Mutex::new(BTreeMap::new());
 
 /// A terminal escape sequence (ECMA-48, 7-bit or 8-bit), or a control or format character such as
 /// BEL or a zero-width space. A fork's CI writes the annotation, so none of it reaches a person.
@@ -38,26 +42,53 @@ struct Annotation {
     message: Option<String>,
 }
 
+/// What a red check run's annotations say.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Read {
+    /// Its first error line: its first failure annotation's, else its output title's.
+    pub(super) error: Option<String>,
+    /// Whether a failure annotation says the job ran past its time limit.
+    pub(super) timed_out: bool,
+    /// Whether GitHub answered the read of its annotations.
+    pub(super) read: bool,
+}
+
 /// The first error line of the red check run `id` of `repo`: its first failure annotation's,
 /// else its output `title`'s. None when neither has one, or when GitHub does not answer.
 pub(super) fn error(repo: &str, id: u64, title: Option<&str>) -> Option<String> {
-    let path = format!("repos/{repo}/check-runs/{id}/annotations?per_page=50");
-    error_with(id, title, &|| gh_within(&path, &[], &[]).map_err(|_| ()))
+    read(repo, id, title).error
 }
 
-/// `error`, with `read` the call for the annotations. A read that fails is not kept.
-fn error_with(
-    id: u64,
-    title: Option<&str>,
-    read: &dyn Fn() -> Result<Vec<Annotation>, ()>,
-) -> Option<String> {
+/// What the annotations of the red check run `id` of `repo` say. A read GitHub does not answer
+/// gives the `title`'s line, and says that it was not read.
+pub(super) fn read(repo: &str, id: u64, title: Option<&str>) -> Read {
+    let path = format!("repos/{repo}/check-runs/{id}/annotations?per_page=50");
+    read_with(id, title, &|| gh_within(&path, &[], &[]).map_err(|_| ()))
+}
+
+/// `read`, with `read` the call for the annotations. A read that fails is not kept.
+fn read_with(id: u64, title: Option<&str>, read: &dyn Fn() -> Result<Vec<Annotation>, ()>) -> Read {
     if let Some(known) = READ.lock().unwrap_or_else(PoisonError::into_inner).get(&id) {
         return known.clone();
     }
     let Ok(annotations) = read() else {
-        return first_line(title?);
+        return Read {
+            error: title.and_then(first_line),
+            ..Read::default()
+        };
     };
-    let found = first_error(&annotations, title);
+    // A job past its time limit shows that line, whichever annotation comes first.
+    let timeout = annotations
+        .iter()
+        .filter(|annotation| annotation.annotation_level.as_deref() == Some("failure"))
+        .filter_map(|annotation| annotation.message.as_deref())
+        .find(|message| message.to_lowercase().contains(TIMED_OUT))
+        .and_then(first_line);
+    let found = Read {
+        timed_out: timeout.is_some(),
+        error: timeout.or_else(|| first_error(&annotations, title)),
+        read: true,
+    };
     let mut kept = READ.lock().unwrap_or_else(PoisonError::into_inner);
     if kept.len() >= KEPT {
         kept.clear();
@@ -147,16 +178,53 @@ mod tests {
             Err(())
         };
         assert_eq!(
-            error_with(id, Some("Tests failed"), &failing),
-            Some("Tests failed".to_owned())
+            read_with(id, Some("Tests failed"), &failing),
+            Read {
+                error: Some("Tests failed".to_owned()),
+                ..Read::default()
+            }
         );
         let reading = || {
             calls.set(calls.get() + 1);
             Ok(vec![annotation("failure", "error: x")])
         };
-        assert_eq!(error_with(id, None, &reading), Some("error: x".to_owned()));
-        assert_eq!(error_with(id, None, &failing), Some("error: x".to_owned()));
+        let read = Read {
+            error: Some("error: x".to_owned()),
+            timed_out: false,
+            read: true,
+        };
+        assert_eq!(read_with(id, None, &reading), read);
+        assert_eq!(read_with(id, None, &failing), read);
         assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn a_job_past_its_time_limit_reads_as_timed_out_and_a_cancel_does_not() {
+        let timed_out = || {
+            Ok(vec![
+                annotation("failure", "The operation was canceled."),
+                annotation(
+                    "failure",
+                    "The job has exceeded the maximum execution time of 6h0m0s",
+                ),
+            ])
+        };
+        let read = read_with(u64::MAX - 8, None, &timed_out);
+        assert!(read.timed_out && read.read, "{read:?}");
+        assert_eq!(
+            read.error.as_deref(),
+            Some("The job has exceeded the maximum execution time of 6h0m0s")
+        );
+        let cancelled = || Ok(vec![annotation("failure", "The operation was canceled.")]);
+        let read = read_with(u64::MAX - 9, None, &cancelled);
+        assert!(!read.timed_out && read.read, "{read:?}");
+        let warned = || {
+            Ok(vec![annotation(
+                "warning",
+                "The job has exceeded the maximum execution time of 6h0m0s",
+            )])
+        };
+        assert!(!read_with(u64::MAX - 10, None, &warned).timed_out);
     }
 
     proptest! {

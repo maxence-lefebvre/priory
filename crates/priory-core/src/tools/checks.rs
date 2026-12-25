@@ -358,6 +358,29 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         fire(tx, wait, task, &reason, Some(red.seq))?;
         return Ok((true, None));
     }
+    // Cancelled checks that no run replaced hold the head: the agent hears that they need a rerun.
+    // Only cancels after its result count, so a gate set after a rerun waits for that rerun.
+    let cancelled = check.data["cancelled"].as_u64().unwrap_or_default();
+    if check.kind == CHECKED
+        && failing == Some(0)
+        && cancelled > 0
+        && check.data["pending"].as_u64() == Some(cancelled)
+        && check.seq > mark.unwrap_or_default()
+    {
+        let lone = cancelled_at(&seen, &commit);
+        // The other cancelled checks of the same poll follow this one.
+        if lone.len() as u64 >= cancelled {
+            let short: String = commit.chars().take(7).collect();
+            let reason = format!(
+                "wait {wait} fired: {} {}{}",
+                crate::red::cancelled_line(&short, &resource, &lone),
+                crate::red::compare(&short, &resource),
+                crate::red::listed(&lone),
+            );
+            fire(tx, wait, task, &reason, Some(check.seq))?;
+            return Ok((true, None));
+        }
+    }
     let green = match check.kind.as_str() {
         CHECK_RUNS => check.data["runs"].as_u64() == Some(0),
         _ => check.data["pending"].as_u64() == Some(0) && failing == Some(0),
@@ -552,23 +575,25 @@ pub(crate) fn red_at<'a>(seen: &'a [Seen], commit: &str, upto: i64) -> Vec<&'a S
         .collect()
 }
 
-/// The newest run of each check at `commit` in `seen` that was cancelled and that no completed run
-/// of its app and name, of any origin, replaced: the checks that need a rerun, by name.
+/// The newest run of each check at `commit` in `seen`, by app, origin and name as the intake counts
+/// them, that was cancelled and that no completed run of its app and name, of any origin, replaced:
+/// the checks that need a rerun, by name. A run that timed out is red, not cancelled.
 pub(crate) fn cancelled_at<'a>(seen: &'a [Seen], commit: &str) -> Vec<&'a Seen> {
     let checks: Vec<&Seen> = seen
         .iter()
         .filter(|event| event.kind == CHECKED && event.head == commit)
         .collect();
-    let key = |event: &Seen| (event.data["app"].clone(), event.data["name"].clone());
+    let check = |event: &Seen| (event.data["app"].clone(), event.data["name"].clone());
+    let run = |event: &Seen| (check(event), event.data["origin"].clone());
     let mut lone: Vec<&Seen> = Vec::new();
     // Newest first, so the first run of each check stands for it.
     for event in &checks {
         let replaced = checks
             .iter()
-            .any(|other| key(other) == key(event) && other.data["conclusion"] != "cancelled");
+            .any(|other| check(other) == check(event) && other.data["conclusion"] != "cancelled");
         if event.data["conclusion"] == "cancelled"
             && !replaced
-            && !lone.iter().any(|kept| key(kept) == key(event))
+            && !lone.iter().any(|kept| run(kept) == run(event))
         {
             lone.push(event);
         }

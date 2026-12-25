@@ -482,13 +482,21 @@ fn pull_status(review: Option<&str>, checks: &[Value]) -> String {
     let failing: Vec<&Value> = checks
         .iter()
         .filter(|check| {
-            conclusion(check).is_some_and(|it| !["success", "skipped", "neutral"].contains(&&*it))
+            conclusion(check)
+                .is_some_and(|it| !["success", "skipped", "neutral", "cancelled"].contains(&&*it))
         })
         .collect();
+    // A cancelled check needs a rerun, not a fix.
+    let cancelled = checks
+        .iter()
+        .filter(|check| conclusion(check).as_deref() == Some("cancelled"))
+        .count();
     let running = checks.iter().any(|check| conclusion(check).is_none());
     match (failing.as_slice(), review) {
         ([one], _) => format!("{} failing", one["name"].as_str().unwrap_or("a check")),
         ([_, _, ..], _) => format!("{} checks failing", failing.len()),
+        _ if cancelled == 1 => "1 check cancelled".to_owned(),
+        _ if cancelled > 1 => format!("{cancelled} checks cancelled"),
         (_, Some("changes_requested")) => "changes requested".to_owned(),
         _ if running => "CI running".to_owned(),
         (_, Some("approved")) => "ready to merge".to_owned(),
@@ -519,6 +527,11 @@ mod tests {
             pull_status(Some("approved"), &green),
             pull_status(Some("commented"), &green),
             pull_status(None, &[]),
+            pull_status(Some("approved"), &[check("test", Some("cancelled"))]),
+            pull_status(
+                None,
+                &[check("a", Some("cancelled")), check("b", Some("failure"))],
+            ),
         ];
         assert_eq!(
             statuses,
@@ -530,6 +543,8 @@ mod tests {
                 "ready to merge",
                 "ready to review",
                 "ready to review",
+                "1 check cancelled",
+                "b failing",
             ]
         );
     }

@@ -54,27 +54,62 @@ fn ci_timeout_a_gate_pending_past_the_timeout_asks_a_person() {
     );
 }
 
-#[test]
-fn ci_timeout_a_gate_held_only_by_cancelled_checks_asks_for_a_rerun() {
-    let setup = gated("ci-timeout-cancelled");
+/// A task gated on pull request 7 at abc0000, whose check `test` was cancelled during the turn
+/// that set the gate, with `error` the line GitHub wrote on it. Returns once the gate is past
+/// `ci_timeout` and its ask is open.
+fn cancelled_in_the_gated_turn(name: &str, error: Option<&str>) -> Setup {
+    let mut setup = Setup::new(name);
+    setup.calls(&[
+        wait(on_pull_7("review")),
+        passed_at("abc0000000000000000000000000000000000000"),
+    ]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.hold("hold-call");
+    setup.publish(&reviewed());
+    setup.until("runs", |rows| rows.len() == 2);
+    // A cancel before the result fires no gate: the agent may have rerun it already.
     let mut lint = check(1, 1);
     lint.data["cancelled"] = json!(1);
     let mut test = check(2, 1);
     test.data["name"] = json!("test");
     test.data["conclusion"] = json!("cancelled");
     test.data["cancelled"] = json!(1);
+    if let Some(error) = error {
+        test.data["error"] = json!(error);
+    }
     setup.publish(&test);
     setup.publish(&lint);
+    setup.until("inbox", |rows| rows.len() == 4);
+    setup.release("hold-call");
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] != "-");
+    setup.gone("priory-1");
     stays_asleep_after(&setup, 2);
-
     setup.age_gate(2, "-2 hours");
-
     setup.until("asks", |rows| rows.len() == 1);
-    let asks = open_asks(&setup);
+    setup
+}
+
+#[test]
+fn ci_timeout_a_gate_held_only_by_cancelled_checks_asks_for_a_rerun() {
+    let setup =
+        cancelled_in_the_gated_turn("ci-timeout-cancelled", Some("The operation was canceled."));
     assert_eq!(
-        asks[0]["question"],
+        open_asks(&setup)[0]["question"],
         "The checks of github:owner/repo#7 at abc0000 are still pending after 1h. test was \
          cancelled, and no run replaced it: it needs a rerun, not a fix. What should the worker do?"
+    );
+}
+
+#[test]
+fn ci_timeout_a_cancel_github_gave_no_reason_for_may_have_run_out_of_time() {
+    let setup = cancelled_in_the_gated_turn("ci-timeout-unexplained", None);
+    assert_eq!(
+        open_asks(&setup)[0]["question"],
+        "The checks of github:owner/repo#7 at abc0000 are still pending after 1h. test was \
+         cancelled, and no run replaced it: GitHub did not say why, so it may have run out of \
+         time. What should the worker do?"
     );
 }
 

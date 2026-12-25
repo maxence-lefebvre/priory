@@ -15,7 +15,7 @@ pub(super) struct Reads {
     swept: Option<Instant>,
     done: Vec<std::thread::JoinHandle<(Reader, i64, Option<Read>)>>,
     /// The reads of pull request heads before a red head is told, by pull request, head and check.
-    heads: Vec<std::thread::JoinHandle<(HeadRead, Read)>>,
+    heads: Vec<std::thread::JoinHandle<(HeadRead, Result<crate::head_reads::Head, String>)>>,
     /// The head reads that have not finished.
     heads_running: std::collections::HashSet<HeadRead>,
 }
@@ -188,14 +188,15 @@ pub(super) fn read_heads(
     Ok(())
 }
 
-/// The head commit of the pull request `resource` on GitHub.
-fn pull_request_head(resource: &str) -> Read {
+/// The head commit of the pull request `resource` on GitHub, and its checks still running.
+fn pull_request_head(resource: &str) -> Result<crate::head_reads::Head, String> {
     let (repo, number) = resource
         .strip_prefix("github:")
         .and_then(|resource| resource.rsplit_once('#'))
         .and_then(|(repo, number)| Some((repo, number.parse().ok()?)))
         .ok_or_else(|| format!("{resource} is no GitHub pull request"))?;
-    runtime::pull_request_head(repo, number, HEAD_READ_WITHIN)
+    let (sha, running) = runtime::pull_request_head(repo, number, HEAD_READ_WITHIN)?;
+    Ok(crate::head_reads::Head { sha, running })
 }
 
 /// The current state of a wait's resource outside Priory: a Linear issue's state, when the daemon

@@ -564,11 +564,12 @@ PRAGMA user_version = 230;
 ";
 
 // Each red head the daemon reads the pull request's head for before it tells the owner: the red
-// check's inbox entry `seq` at `head_sha` of `resource`.
+// check's inbox entry `seq` at `head_sha` of `resource`, read from `after`, in Unix seconds.
 pub(super) const SCHEMA_231: &str = "CREATE TABLE IF NOT EXISTS head_reads (
   resource TEXT NOT NULL,
   head_sha TEXT NOT NULL,
   seq      INTEGER NOT NULL,
+  after    INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (resource, head_sha)
 );
 PRAGMA user_version = 231;

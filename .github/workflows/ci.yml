@@ -219,9 +219,10 @@ jobs:
     if: always()
     needs: [changes, lint, build, test, docs, postgres, live-upgrade]
     runs-on: ubuntu-latest
-    # To cancel its own run, below.
+    # To read the cancelled jobs' annotations and cancel its own run, below.
     permissions:
       actions: write
+      checks: read
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}
@@ -234,10 +235,27 @@ jobs:
           fi
           passed='.value.result == "success"
             or (.value.result == "skipped" and (.key as $job | $gated | index($job) != null))'
-          # A need that was cancelled, with none failed, cancels this job too: it needs a rerun,
+          # GitHub concludes a job that ran past its time limit `cancelled` too: it failed. Each
+          # cancelled job of this run is read, and one that timed out or cannot be read fails.
+          newer_run_cancelled() {
+            local jobs id
+            jobs=$(gh api --paginate \
+              "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+              --jq '.jobs[] | select(.conclusion == "cancelled") | .id') || return 1
+            for id in $jobs; do
+              gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[].message' \
+                > annotations || return 1
+              if grep -qi 'exceeded the maximum execution time' annotations; then
+                echo "::error::job $id ran out of time"
+                return 1
+              fi
+            done
+          }
+          # A need a newer run cancelled, with none failed, cancels this job too: it needs a rerun,
           # not a fix. A cancelled required check still blocks the merge.
           if jq -e --argjson gated "$gated" "to_entries | any(.value.result == \"cancelled\")
-            and all(($passed) or .value.result == \"cancelled\")" <<<"$NEEDS" >/dev/null; then
+            and all(($passed) or .value.result == \"cancelled\")" <<<"$NEEDS" >/dev/null \
+            && newer_run_cancelled; then
             gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/force-cancel"
             # The cancel ends this job; past the wait it fails, so nothing merges.
             sleep 300

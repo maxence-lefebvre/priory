@@ -332,6 +332,75 @@ fn a_red_check_carries_its_first_error_line_and_a_green_or_unread_one_carries_no
 }
 
 #[test]
+fn a_job_cancelled_past_its_time_limit_publishes_as_timed_out_and_failing_with_its_line() {
+    let setup = Setup::baseline("pr-check-timed-out");
+    let cancelled = Some("CANCELLED");
+    let runs = json!([
+        check_run(801, "test (4)", 10, CI, cancelled),
+        check_run(802, "test (5)", 20, CI, cancelled),
+        check_run(803, "test (6)", 30, CI, cancelled),
+    ]);
+    setup.answer(&[
+        (OPEN_PULLS, open_pulls(&[pull(43, false, json!([]), runs)])),
+        (
+            "repos/owner/repo/check-runs/801/annotations",
+            json!([
+                { "annotation_level": "failure",
+                  "message": "The job has exceeded the maximum execution time of 6h0m0s" },
+                { "annotation_level": "failure", "message": "The operation was canceled." }
+            ]),
+        ),
+        (
+            "repos/owner/repo/check-runs/802/annotations",
+            json!([{ "annotation_level": "failure",
+                     "message": "Canceling since a higher priority waiting request for CI-43 exists" }]),
+        ),
+        (
+            "repos/owner/repo/check-runs/803/annotations",
+            json!({ "message": "Not Found" }),
+        ),
+    ]);
+
+    succeeded(&setup.intake());
+
+    let checks: Vec<serde_json::Value> = setup
+        .published()
+        .iter()
+        .filter(|event| event.message.kind == "github.check_run.completed")
+        .map(|event| {
+            let data = &event.message.data;
+            json!([
+                data["github_id"],
+                data["conclusion"],
+                data["pending"],
+                data["failing"],
+                data["cancelled"],
+                data["error"]
+            ])
+        })
+        .collect();
+    let counts = |id: u64, conclusion: &str, error: serde_json::Value| {
+        json!([id, conclusion, 0, 1, 2, error])
+    };
+    assert_eq!(
+        checks,
+        [
+            counts(
+                801,
+                "timed_out",
+                json!("The job has exceeded the maximum execution time of 6h0m0s")
+            ),
+            counts(
+                802,
+                "cancelled",
+                json!("Canceling since a higher priority waiting request for CI-43 exists")
+            ),
+            counts(803, "cancelled", serde_json::Value::Null),
+        ]
+    );
+}
+
+#[test]
 fn a_rerun_check_of_a_duplicate_workflow_run_counts_once_as_its_newest_run() {
     let runs = json!([
         check_run(1, "gate", 10, CI, FAILURE),

@@ -58,17 +58,27 @@ pub(crate) fn timed_out(
         };
         let cancelled = match cancelled.as_slice() {
             [] => String::new(),
-            names => format!(
-                " {} {} cancelled, and no run replaced {}: {} a rerun, not a fix.",
-                names.join(", "),
-                if names.len() == 1 { "was" } else { "were" },
-                if names.len() == 1 { "it" } else { "them" },
-                if names.len() == 1 {
-                    "it needs"
-                } else {
-                    "they need"
-                },
-            ),
+            checks => {
+                let one = checks.len() == 1;
+                let names: Vec<&str> = checks.iter().map(|(name, _)| name.as_str()).collect();
+                let start = format!(
+                    " {} {} cancelled, and no run replaced {}:",
+                    names.join(", "),
+                    if one { "was" } else { "were" },
+                    if one { "it" } else { "them" },
+                );
+                // A cancel GitHub gave no reason for may have run out of time.
+                match checks.iter().all(|(_, known)| *known) {
+                    true => format!(
+                        "{start} {} a rerun, not a fix.",
+                        if one { "it needs" } else { "they need" }
+                    ),
+                    false => format!(
+                        "{start} GitHub did not say why, so {} may have run out of time.",
+                        if one { "it" } else { "they" }
+                    ),
+                }
+            }
         };
         let pending = format!(
             "The checks of {resource}{at} are still pending after {after}.{cancelled} \
@@ -106,8 +116,13 @@ pub(crate) fn timed_out(
 }
 
 /// The names of the checks at `commit` of `resource` that keep it pending only because they were
-/// cancelled and no run replaced them, as the newest check event there counts them.
-fn lone_cancels(tx: &Transaction, resource: &str, commit: &str) -> rusqlite::Result<Vec<String>> {
+/// cancelled and no run replaced them, as the newest check event there counts them, each with
+/// whether GitHub said why it was cancelled.
+fn lone_cancels(
+    tx: &Transaction,
+    resource: &str,
+    commit: &str,
+) -> rusqlite::Result<Vec<(String, bool)>> {
     let seen = seen_on(tx, resource)?;
     let Some(newest) = seen
         .iter()
@@ -124,7 +139,10 @@ fn lone_cancels(tx: &Transaction, resource: &str, commit: &str) -> rusqlite::Res
     }
     Ok(cancelled_at(&seen, commit)
         .iter()
-        .map(|check| crate::red::field(&check.data, "name", "-"))
+        .map(|check| {
+            let name = crate::red::field(&check.data, "name", "-");
+            (name, check.data["error"].is_string())
+        })
         .collect())
 }
 

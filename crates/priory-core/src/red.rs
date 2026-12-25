@@ -192,18 +192,27 @@ fn judge(
     let late = |kind: &str, head: &str| {
         [CHECKED, CHECK_RUNS, CONFLICTED, CONFLICT_ENDED].contains(&kind) && earlier.contains(head)
     };
+    // A read of the head can answer after the log learned a newer one, so the newest event other
+    // than a read decides too.
+    let moved = |event: Option<&crate::tools::Seen>| {
+        event.is_none_or(|event| event.kind == PR_CLOSED || event.head != head)
+    };
     let newest = seen.iter().find(|event| !late(&event.kind, &event.head));
-    if newest.is_none_or(|event| event.kind == PR_CLOSED || event.head != head) {
+    let logged = seen.iter().find(|event| {
+        event.kind != crate::head_reads::HEAD_READ && !late(&event.kind, &event.head)
+    });
+    if moved(newest) || moved(logged) {
         return Ok(None);
     }
     let (red, failures) = match stalled {
         true => {
             let lone = cancelled_at(&seen, head);
-            let names = lone
+            // One name per check: two workflow events can each run it.
+            let names: BTreeSet<String> = lone
                 .iter()
                 .map(|check| format!("{} (cancelled)", field(&check.data, "name", "-")))
                 .collect();
-            (lone, names)
+            (lone, names.into_iter().collect())
         }
         false => (
             red_at(&seen, head, i64::MAX),
@@ -246,7 +255,12 @@ fn judge(
         return Ok(None);
     }
     // The pull request's head, read just now, decides whether this head is still the one to fix.
-    if !crate::head_reads::read(tx, &resource, head, seq)? {
+    let Some(read) = crate::head_reads::read(tx, &resource, head, seq, stalled)? else {
+        return Ok(None);
+    };
+    // A check that still runs at the head is a new run, such as one a label started: the cancelled
+    // checks are its old run's, and a rerun of them would cancel it.
+    if stalled && read["running"].as_u64().is_some_and(|running| running > 0) {
         return Ok(None);
     }
     // A cancel is no fix that failed, so it never counts toward the breaker's streak.
@@ -293,6 +307,46 @@ enum Told {
     Cancelled,
 }
 
+/// What the owner hears of `checks` at `short` of `at`, cancelled with no run after them. A cancel
+/// GitHub gave its reason for needs a rerun. One with no reason read may have run out of time, so
+/// it is never told as no code failed.
+pub(crate) fn cancelled_line(short: &str, at: &str, checks: &[&crate::tools::Seen]) -> String {
+    let start = format!("checks at {short} of {at} were cancelled, and no run replaced them.");
+    match checks.iter().all(|check| check.data["error"].is_string()) {
+        true => format!(
+            "{start} No code failed: unless a check still runs at {short}, as when a new run \
+             started, rerun them at {short}, and change no code for them."
+        ),
+        false => format!(
+            "{start} GitHub did not say why, and a job that runs out of time is cancelled too: \
+             read their logs at {short} first, fix one that ran out of time, and rerun the others \
+             unless a check still runs at {short}."
+        ),
+    }
+}
+
+/// The lines of `checks` that follow what the owner hears: each one's conclusion and link, and
+/// the error line its CI wrote.
+pub(crate) fn listed(checks: &[&crate::tools::Seen]) -> String {
+    let mut lines = String::new();
+    if checks.iter().any(|check| check.data["error"].is_string()) {
+        lines = format!("\n{}", crate::tools::CHECK_LINES);
+    }
+    for check in checks {
+        let line = format!(
+            "- {} concluded {} {}",
+            field(&check.data, "name", "-"),
+            field(&check.data, "conclusion", "none"),
+            field(&check.data, "url", ""),
+        );
+        lines = format!("{lines}\n{}", line.trim_end());
+        if check.data["error"].is_string() {
+            lines = format!("{lines}\n  {}", field(&check.data, "error", ""));
+        }
+    }
+    lines
+}
+
 /// The line that tells an agent to check that `short`, the head it hears of, is still the head.
 pub(crate) fn compare(short: &str, resource: &str) -> String {
     let (repo, number) = resource
@@ -323,23 +377,12 @@ fn tell(
         .map(|place| format!(" ({place})"))
         .unwrap_or_default();
     let short: String = head.chars().take(7).collect();
-    let mut said = match told {
-        Told::Red => format!("checks at {short} of {resource}{place} are red."),
-        Told::Cancelled => format!(
-            "checks at {short} of {resource}{place} were cancelled, and no run replaced them. \
-             No code failed: rerun them at {short}, and change no code for them."
-        ),
+    let at = format!("{resource}{place}");
+    let said = match told {
+        Told::Red => format!("checks at {short} of {at} are red."),
+        Told::Cancelled => cancelled_line(&short, &at, checks),
     };
-    said = format!("{said} {}", compare(&short, resource));
-    for check in checks {
-        said = format!(
-            "{said}\n- {} concluded {} {}",
-            field(&check.data, "name", "-"),
-            field(&check.data, "conclusion", "none"),
-            field(&check.data, "url", ""),
-        );
-        said = said.trim_end().to_owned();
-    }
+    let said = format!("{said} {}{}", compare(&short, resource), listed(checks));
     let reopened = match state {
         "done" => {
             crate::tools::reopen_red(tx, trace, task, seq, resource, Some(&said))?;

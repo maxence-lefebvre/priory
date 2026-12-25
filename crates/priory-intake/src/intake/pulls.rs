@@ -172,6 +172,13 @@ struct App {
 }
 
 impl Context {
+    fn conclusion_lowercase(&self) -> String {
+        self.conclusion
+            .as_deref()
+            .unwrap_or_default()
+            .to_lowercase()
+    }
+
     fn suite_id(&self) -> Option<u64> {
         self.check_suite.as_ref()?.database_id
     }
@@ -240,8 +247,9 @@ pub(super) fn newest<'a, T>(
 /// were cancelled with no other completed run. A cancelled run fails nothing: it counts as passed
 /// when another run of its app and name, of any origin, completed otherwise. Until one does, it
 /// counts as pending while no check failed, and as nothing once one did, so a fail-fast matrix
-/// still reports its failure with `pending` 0.
-fn tally(contexts: &[&Context]) -> (usize, usize, usize) {
+/// still reports its failure with `pending` 0. A run in `timed_out` ran past its time limit, which
+/// GitHub Actions concludes `cancelled`: it failed.
+fn tally(contexts: &[&Context], timed_out: &HashSet<u64>) -> (usize, usize, usize) {
     let conclusion = |check: &Context| {
         check
             .conclusion
@@ -250,7 +258,11 @@ fn tally(contexts: &[&Context]) -> (usize, usize, usize) {
             .to_lowercase()
     };
     let completed = |check: &Context| check.status.as_deref() == Some("COMPLETED");
-    let cancelled = |check: &Context| completed(check) && conclusion(check) == "cancelled";
+    let cancelled = |check: &Context| {
+        completed(check)
+            && conclusion(check) == "cancelled"
+            && !check.database_id.is_some_and(|id| timed_out.contains(&id))
+    };
     let rerun = |check: &Context| {
         contexts.iter().any(|other| {
             other.name == check.name
@@ -382,7 +394,25 @@ pub(super) fn reviews_and_checks<'a>(
             Context::rank,
         );
         let completed = |check: &&&Context| check.status.as_deref() == Some("COMPLETED");
-        let (pending, failing, cancelled) = tally(&contexts);
+        // A red run's annotations, read before the count: a job past its time limit failed.
+        let reads: HashMap<u64, super::check_errors::Read> = contexts
+            .iter()
+            .filter(completed)
+            .filter(|check| !super::PASSING.contains(&check.conclusion_lowercase().as_str()))
+            .filter_map(|check| {
+                let id = check.database_id?;
+                Some((
+                    id,
+                    super::check_errors::read(repo, id, check.title.as_deref()),
+                ))
+            })
+            .collect();
+        let timed_out = reads
+            .iter()
+            .filter(|(_, read)| read.timed_out)
+            .map(|(id, _)| *id)
+            .collect();
+        let (pending, failing, cancelled) = tally(&contexts, &timed_out);
         let pending = unread + pending;
         let runs = unread + contexts.len();
         let now = Timestamp::now();
@@ -431,21 +461,29 @@ pub(super) fn reviews_and_checks<'a>(
             let name = format!("github:{repo}:check-runs:{id}:pulls/{}", pull.number);
             let url = check.url.as_deref().unwrap_or_default();
             let mut observed = on_pull(CHECKED, name, id, time, url);
+            let read = reads.get(&id);
             observed.data["name"] = json!(check.name);
-            observed.data["conclusion"] = json!(
-                check
-                    .conclusion
-                    .as_ref()
-                    .map(|conclusion| conclusion.to_lowercase())
-            );
+            observed.data["conclusion"] = match read.is_some_and(|read| read.timed_out) {
+                // GitHub's own conclusion for a check that ran out of time.
+                true => json!("timed_out"),
+                false => json!(
+                    check
+                        .conclusion
+                        .as_ref()
+                        .map(|conclusion| conclusion.to_lowercase())
+                ),
+            };
             observed.data["app"] = json!(check.app());
             observed.data["origin"] = json!(check.origin(shared));
             observed.data["pending"] = json!(pending);
             observed.data["failing"] = json!(failing);
             observed.data["cancelled"] = json!(cancelled);
-            let conclusion = check.conclusion.as_deref().unwrap_or_default();
-            if !super::PASSING.contains(&conclusion.to_lowercase().as_str())
-                && let Some(error) = super::check_errors::error(repo, id, check.title.as_deref())
+            // A cancel whose annotations GitHub did not give names no line, so nobody hears that
+            // no code failed: it may have run out of time.
+            let unread_cancel =
+                check.conclusion_lowercase() == "cancelled" && read.is_none_or(|read| !read.read);
+            if let Some(error) = read.and_then(|read| read.error.as_ref())
+                && !unread_cancel
             {
                 observed.data["error"] = json!(error);
             }
@@ -1247,7 +1285,7 @@ mod tests {
         };
         let top = newest(runs.iter(), key, Context::rank);
         let ids = top.iter().filter_map(|run| run.database_id).collect();
-        (ids, tally(&top))
+        (ids, tally(&top, &HashSet::new()))
     }
 
     #[test]
@@ -1303,6 +1341,17 @@ mod tests {
             run(3, "test (3)", "CANCELLED"),
         ];
         assert_eq!(judged(&runs), (vec![1, 2, 3], (0, 1, 2)));
+    }
+
+    #[test]
+    fn a_cancelled_run_past_its_time_limit_fails_and_counts_no_cancel() {
+        let runs = [
+            run(1, "test (4)", "CANCELLED"),
+            run(2, "test (5)", "CANCELLED"),
+        ];
+        let top: Vec<&Context> = runs.iter().collect();
+        assert_eq!(tally(&top, &HashSet::from([1])), (0, 1, 1));
+        assert_eq!(tally(&top, &HashSet::new()), (2, 0, 2));
     }
 
     #[test]

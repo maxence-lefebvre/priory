@@ -1055,9 +1055,13 @@ that state's text color ("1 check failing", "1 check running", "2 checks passed"
 counts in `--text-2` ("2 passed, 1 skipped"). Failing comes before cancelled, cancelled before
 running, running before passed, passed before skipped. Under the line, one row per failing,
 cancelled or running check, each with its tile, name and the sum line's word for its state:
-"failed", "cancelled", "running", "passed" or "skipped". When a check was cancelled and none failed,
-a `.note.warn` under the rows says "Cancelled, and no run replaced them: rerun them on this head. No
-code failed.", in the singular for one. The passed and skipped checks fold behind a ghost "Show 2 passed and 1 skipped"
+"failed", "cancelled", "running", "passed" or "skipped", and "timed out" for a check that ran out
+of time, which takes the `x` with the failing ones. A cancel that another workflow event's run of
+the same check replaced draws no row. When a check was cancelled, none failed and every check
+ended, a `.note.warn` under the rows says "Cancelled, and no run replaced them: rerun them on this
+head. No code failed.", in the singular for one. When GitHub did not say why a check was cancelled,
+it says "Cancelled, and GitHub did not say why: read their logs first, as a job that runs out of
+time is cancelled too." instead. The passed and skipped checks fold behind a ghost "Show 2 passed and 1 skipped"
 under those rows, with `aria-expanded`; it reads "Hide 2 passed and 1 skipped" while they show.
 When no check fails or runs, the sum line alone draws, with a ghost "Show" at its trailing edge,
 whose `aria-label` names what it opens: "Show 2 passed and 1 skipped".

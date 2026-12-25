@@ -552,8 +552,13 @@ pub fn pull_request_state(repo: &str, number: u64) -> Result<String, String> {
     .map(|state| state.trim().to_owned())
 }
 
-/// The head commit of pull request `number` on `repo`, in one request, giving up after `timeout`.
-pub fn pull_request_head(repo: &str, number: u64, timeout: Duration) -> Result<String, String> {
+/// The head of pull request `number` on `repo`, and how many of its check runs have not
+/// completed, giving up after `timeout`. One `gh` call.
+pub fn pull_request_head(
+    repo: &str,
+    number: u64,
+    timeout: Duration,
+) -> Result<(String, u64), String> {
     let number = number.to_string();
     let mut command = Command::new("gh");
     command.args([
@@ -563,18 +568,26 @@ pub fn pull_request_head(repo: &str, number: u64, timeout: Duration) -> Result<S
         "-R",
         repo,
         "--json",
-        "headRefOid",
+        "headRefOid,statusCheckRollup",
         "--jq",
-        ".headRefOid",
+        r#".headRefOid + " " + ([.statusCheckRollup[]? | select((.status // "COMPLETED") != "COMPLETED")] | length | tostring)"#,
     ]);
     let out = fed_raw_within(&mut command, None, timeout)?;
-    let head = String::from_utf8_lossy(&out).trim().to_owned();
+    let out = String::from_utf8_lossy(&out);
+    let mut words = out.split_whitespace();
+    let head = words.next().unwrap_or_default().to_owned();
     if head.len() != 40 || !head.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(format!(
             "gh pr view {number} -R {repo} printed no head: {head:?}"
         ));
     }
-    Ok(head)
+    let running = match words.next() {
+        None => 0,
+        Some(count) => count.parse().map_err(|_| {
+            format!("gh pr view {number} -R {repo} printed no count of running checks: {count:?}")
+        })?,
+    };
+    Ok((head, running))
 }
 
 /// The base branch of pull request `number` on `repo`, giving up after `timeout`.

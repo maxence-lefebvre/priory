@@ -52,9 +52,12 @@ export function prWords(pull) {
   if (!pull.state) return null;
   if (pull.state !== "open") return pull.state;
   const checks = pull.checks ?? [];
-  const failing = checks.filter((check) => check.conclusion && !["success", "skipped", "neutral"].includes(check.conclusion));
+  const failing = checks.filter((check) => check.conclusion && !["success", "skipped", "neutral", "cancelled"].includes(check.conclusion));
   if (failing.length === 1) return `${failing[0].name} failing`;
   if (failing.length) return `${failing.length} checks failing`;
+  // A cancelled check needs a rerun, not a fix (DESIGN.md, Pull request summary).
+  const cancelled = checks.filter((check) => check.conclusion === "cancelled");
+  if (cancelled.length) return `${cancelled[1] ? `${cancelled.length} checks` : cancelled[0].name} cancelled`;
   const passed = checks.filter((check) => check.conclusion).length;
   const running = checks.length > passed;
   const words = [pull.review ? stateWords(pull.review) : null, checks.length ? `${passed}/${checks.length}` : null, running ? "running" : null];
