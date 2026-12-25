@@ -501,7 +501,7 @@ impl Setup {
                 file,
             ],
         ] {
-            assert!(git(&worktree).args(args).status().unwrap().success());
+            run_git(&worktree, args);
         }
         let head = git(&worktree).args(["rev-parse", "HEAD"]).output().unwrap();
         String::from_utf8(head.stdout).unwrap().trim().to_owned()
