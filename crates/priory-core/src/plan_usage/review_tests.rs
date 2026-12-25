@@ -285,20 +285,25 @@ proptest::proptest! {
     #![proptest_config(config())]
 
     /// Over random true use, idle sessions, live runs with old numbers, free resets, a new week,
-    /// long probe outages, no kept file at first and three `max_age`, with a task always
-    /// waiting: once a probe or a run has landed a number at or past the ceiling in a window, no
-    /// run starts until a probe reads lower or the window ends; and while probes answer, the cap
-    /// never disagrees with true use for longer than the slow probe's 30 minutes and the tick
-    /// that runs it.
+    /// long probe outages, no kept file at first, three `max_age`, two ceilings and both `stale`,
+    /// with a task always waiting: once a probe or a run has landed a number at or past the
+    /// ceiling in a window, no run starts until a probe reads lower or the window ends; and while
+    /// probes answer, neither the cap nor, once a run or a session showed true use, the number it
+    /// shows disagrees with true use for longer than the slow probe's 30 minutes and the tick that
+    /// runs it, whether or not a cap holds.
     #[test]
     fn rev_property_readings_never_start_past_a_known_ceiling_nor_lose_a_true_reading(
         steps in steps(),
         kept in proptest::bool::ANY,
         age in proptest::sample::select(vec!["5m", "10m", "20m"]),
+        ceiling in proptest::sample::select(vec![40u32, 100]),
+        stale in proptest::sample::select(vec!["wait", "start"]),
     ) {
-        let ceiling = 40.0;
-        let mut sim = Sim::new(40);
-        sim.cap = serde_json::from_str(&format!(r#"{{"ceiling": 40, "max_age": "{age}"}}"#)).unwrap();
+        let mut sim = Sim::new(ceiling);
+        sim.cap = serde_json::from_str(&format!(
+            r#"{{"ceiling": {ceiling}, "max_age": "{age}", "stale": "{stale}"}}"#
+        )).unwrap();
+        let ceiling = f64::from(ceiling);
         let start = R - 60 * 200;
         let mut truth = 30.0;
         let mut sessions = [(truth, R); 3];
@@ -307,6 +312,9 @@ proptest::proptest! {
         let mut out_until = 0;
         let mut wrong_since: Option<i64> = None;
         let mut longest = 0;
+        let mut reported = false;
+        let mut off_since: Option<i64> = None;
+        let mut furthest = 0;
         if kept {
             sim.run(start, read(start, truth)).unwrap();
         }
@@ -316,6 +324,7 @@ proptest::proptest! {
                 sim.resets = R + 604_800;
                 truth = 0.0;
                 known_high = false;
+                reported = false;
             }
             let shown = |used: f64, resets: i64| parse(&format!(
                 r#"{{"at": {s}, "seven_day": {{"used_percentage": {used}, "resets_at": {resets}}}}}"#
@@ -335,7 +344,10 @@ proptest::proptest! {
                         }
                     }
                 }
-                Step::Reset => truth = 0.0,
+                Step::Reset => {
+                    truth = 0.0;
+                    reported = false;
+                }
                 Step::Idle(n) => sim.file = Some(shown(sessions[n].0, sessions[n].1)),
                 Step::OldRun(n) if sessions[n].1 == sim.resets => ran = Some(sessions[n].0),
                 Step::OldRun(_) => {}
@@ -362,6 +374,9 @@ proptest::proptest! {
                     known = true;
                     known_high |= used >= ceiling;
                 }
+                if !old_run {
+                    reported = landed.as_ref().err().is_none_or(|why| !why.contains("refuted"));
+                }
             }
             let fails = s < out_until;
             let probes = sim.probes;
@@ -374,6 +389,9 @@ proptest::proptest! {
             let excused = before.as_ref().zip(kept_now).is_some_and(|((_, notes), kept)| {
                 notes.get(&W).is_some_and(|note| note.refutes(kept.used, truth, at(s)))
             });
+            if by_session {
+                reported = !excused;
+            }
             if by_session && truth >= ceiling && !excused {
                 proptest::prop_assert!(held, "a run may start at minute {minute} on a fresh {truth}%");
             }
@@ -389,8 +407,19 @@ proptest::proptest! {
             if let Some(since) = wrong_since {
                 longest = longest.max(s - since);
             }
+            let shown = sim.status(s).shown.map(|shown| shown.used);
+            let off = reported && !fails && shown.is_some_and(|used| (used - truth).abs() >= 10.0);
+            off_since = match (off, off_since) {
+                (false, _) => None,
+                (true, None) => Some(s),
+                (true, since) => since,
+            };
+            if let Some(since) = off_since {
+                furthest = furthest.max(s - since);
+            }
         }
         proptest::prop_assert!(longest <= 1860, "the cap disagreed with true use for {longest} s");
+        proptest::prop_assert!(furthest <= 1860, "the shown number was off true use for {furthest} s");
     }
 }
 
@@ -606,4 +635,98 @@ fn three_k3_old_low_in_an_outage() {
             assert_eq!(open, 0);
         }
     }
+}
+
+/// A cap that holds nothing: ceiling 80, and `stale = "start"` counts an old reading.
+fn open_sim() -> Sim {
+    let mut sim = Sim::new(80);
+    sim.cap = serde_json::from_str(r#"{"ceiling": 80, "stale": "start"}"#).unwrap();
+    sim
+}
+
+/// The number the cap shows at `s`.
+fn shown(sim: &Sim, s: i64) -> f64 {
+    sim.status(s).shown.expect("a reading is kept").used
+}
+
+/// A kept 64% gone stale, then a run's true 3%: no cap holds, and one probe settles it.
+#[test]
+fn open_cap_probes_a_run_s_number_once() {
+    let mut sim = open_sim();
+    sim.run(T0, read(T0, 64.0)).unwrap();
+    let late = T0 + 5 * 3600;
+    assert!(sim.run(late, read(late, 3.0)).is_err());
+    for m in 0..(24 * 60) {
+        let s = late + 60 * m;
+        assert!(!sim.tick(s, 3.0), "held at minute {m}");
+    }
+    assert_eq!(sim.probes, 1);
+    assert_eq!(shown(&sim, late + 86400), 3.0);
+}
+
+/// After a probe read 3, an idle session redraws the old 64 every minute: no cap holds, and the
+/// probe refutes it once an hour.
+#[test]
+fn open_cap_probes_an_idle_redraw_once_an_hour() {
+    let mut sim = open_sim();
+    sim.run(T0, read(T0, 64.0)).unwrap();
+    keep(
+        &sim.home,
+        "a",
+        &sim.truth(T0 + 60, 3.0),
+        Origin::Probe,
+        at(T0 + 60),
+    )
+    .unwrap();
+    for m in 2..(24 * 60 + 2) {
+        let s = T0 + 60 * m;
+        sim.file = Some(read(s, 64.0));
+        assert!(!sim.tick(s, 3.0), "held at minute {m}");
+    }
+    assert_eq!(sim.probes, 24);
+}
+
+/// The reset day from 64% to 0% with a snapshot showing 0, 60, 42 and 0, under a ceiling that
+/// holds none of them: two probes, 30 minutes apart.
+#[test]
+fn open_cap_probes_the_day_of_a_reset_twice() {
+    let mut sim = open_sim();
+    sim.run(T0, read(T0, 64.0)).unwrap();
+    for m in 1..(24 * 60) {
+        let s = T0 + 60 * m;
+        let used = match m {
+            2 => 60.0,
+            3 => 42.0,
+            _ => 0.0,
+        };
+        sim.file = Some(read(s, used));
+        assert!(!sim.tick(s, 0.0), "held at minute {m}");
+    }
+    assert_eq!(sim.probes, 2);
+    assert_eq!(shown(&sim, T0 + 86400), 0.0);
+}
+
+/// Several open sessions redraw nine numbers in turn over a true 3, under a cap that holds
+/// nothing, while the last probe, which read 64, is too recent to run again: all nine wait, the
+/// next probe settles them all, and none waits again for the hour its refutations last.
+#[test]
+fn open_cap_settles_nine_idle_numbers_with_one_probe() {
+    let mut sim = open_sim();
+    keep(&sim.home, "a", &sim.truth(T0, 64.0), Origin::Probe, at(T0)).unwrap();
+    sim.last = T0;
+    let numbers = [3.0, 5.0, 42.0, 43.0, 52.0, 53.0, 50.0, 35.0, 48.0];
+    let mut most = 0;
+    for m in 1..90 {
+        let s = T0 + 60 * m;
+        sim.file = Some(read(s, numbers[m as usize % numbers.len()]));
+        let waiting = sim.status(s).shown.map_or(0, |shown| shown.pending.len());
+        most = most.max(waiting);
+        assert!(!sim.tick(s, 3.0), "held at minute {m}");
+        if m >= 30 {
+            let waiting = sim.status(s).shown.map_or(0, |shown| shown.pending.len());
+            assert_eq!((sim.probes, waiting), (1, 0), "at minute {m}");
+        }
+    }
+    assert_eq!(most, 9);
+    assert_eq!(shown(&sim, T0 + 89 * 60), 3.0);
 }
