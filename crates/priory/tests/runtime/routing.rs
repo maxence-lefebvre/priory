@@ -569,6 +569,40 @@ fn a_leads_answer_outside_the_asks_options_is_refused() {
 }
 
 #[test]
+fn a_leads_answer_that_says_a_person_did_something_is_refused() {
+    let mut setup = hands_off("hands-off-act", WORKFLOW);
+    let act = json!({ "name": "ask", "arguments": {
+        "question": "Which database?",
+        "options": ["I moved the data to sqlite", "postgres"],
+        "recommendation": "postgres: it scales",
+        "tradeoff": "postgres scales, sqlite needs no server",
+    } });
+    setup.calls(&[
+        act,
+        json!([answered("I moved the data to sqlite"), answered("postgres")]),
+        result("passed"),
+    ]);
+    setup.publish(&requested(42));
+
+    setup.start();
+
+    setup.until("tasks", |rows| {
+        rows.len() == 2 && rows.iter().all(|row| row[4] == "done")
+    });
+    let refused = setup
+        .replies()
+        .into_iter()
+        .map(|line| reply(&line))
+        .find(|(_, error)| *error)
+        .expect("one refused call");
+    assert_eq!(
+        refused.0,
+        "ask 1 waits for a person: the answer \"I moved the data to sqlite\" says a person did something. End with skipped"
+    );
+    assert_eq!(asks_json(&setup)["asks"][0]["answer"], json!("postgres"));
+}
+
+#[test]
 fn a_request_that_links_a_pull_request_a_waiting_task_saw_merged_fixes_that_task() {
     let mut setup = Setup::new("relate-fixes-wait");
     setup.calls(&[wait(on_pull_7("pull_request"))]);
