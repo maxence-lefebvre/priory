@@ -130,6 +130,16 @@ pub fn queue(
             at(b).cmp(&at(a))
         });
     }
+    for (list, field, state) in [
+        (&mut waiting, "id", None),
+        (&mut asleep, "id", None),
+        (&mut running, "task", Some("running")),
+        (&mut ended, "id", None),
+    ] {
+        if let Some(list) = list.as_array_mut() {
+            crate::turn::attach(db, list, field, state)?;
+        }
+    }
     Ok(json!({
         "bands": state::band_names(db)?,
         "workflows": offered.map(|(requestable, _)| requestable),

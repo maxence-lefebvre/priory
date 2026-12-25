@@ -9,7 +9,7 @@ where the drawings show what Priory does not have, break a rule, or lose what a 
 It covers structure, data and order. Colour, type and spacing are still under review and are not
 part of this note. It builds nothing.
 
-Status: designed. No slice is built.
+Status: designed. Slice 1, the turn on every task and desk item, is built.
 
 ## What exists
 
@@ -220,6 +220,26 @@ the same `turn`, so the Desk, Work and the thread read one shape. A function in
 asks, holds and waits of the listed tasks. Those three tables are small, and the query does not
 touch `inbox`. No migration.
 
+### Where slice 1 differs
+
+Slice 1 follows the code where it and the tables above disagree:
+
+- A `person` hold says `held: <reason>`. A hold stores no name of who held it.
+- `on.kind` is also `item`, for a desk item with no task, such as a to-do or a report.
+- The desk has 22 kinds, `review` among them. `prompt`, `command` and `review` are `you`. A
+  `blocked`, `failed`, `held`, `batch` or `queue` item takes its task's turn. Folded items carry none.
+- The queue has more reasons than the table. `waits for workflow <name>, which the factory lacks`
+  and an abbot's breaker that waits for a person's answer are `you`. A red base branch and
+  `waits to fetch` are `world`. Waiting for tmux, a connectors check and a worktree that waits to
+  be added back are `room`. A queued task with no reason says `first in the queue`, `queue position <n>`
+  or `waits in the queue`, never `a band above it`.
+- An ask is autopilot's turn while a window covers its lane and autopilot has not judged its
+  revision. The full eligibility needs the factory, which the listings do not read.
+- A running task's holds give no turn: it works now, and they apply after its turn.
+- A met condition counts only when every open condition of the hold is met.
+- A state, hold, wait or reason with no rule gives `you`, with `why` starting
+  `no rule gives its turn:`. A test fails on each one the code can write.
+
 ## The data
 
 The cost column assumes a state of 330,000 inbox rows. Each line says whether the query reads
@@ -386,7 +406,7 @@ time.
 | # | Slice | Owns | Runs with |
 | - | ----- | ---- | --------- |
 | 1 | The turn on every task and desk item, server only | New `crates/priory-core/src/turn.rs`; `listing/tasks.rs`, `listing/queue.rs`, `listing/desk.rs`, `listing/task.rs`, `runners/remote.rs`; `docs/reference/serve.md` Tasks, Queue, Desk | 2, 3, 4 |
-| 2 | Usual step durations, `signaled` and the tail on live runs | `listing/tasks.rs` `live_runs` only, `serve/views.rs`; `serve.md` Runs | 1 if `live_runs` moves to its own file first, 3, 4 |
+| 2 | Usual step durations, `signaled` and the tail on live runs | `listing/runs.rs`, `serve/views.rs`; `serve.md` Runs | 1, 3, 4 |
 | 3 | The history feed, `GET /api/history` | New `crates/priory-core/src/history.rs`, `serve/routes.rs`, `merge_lines.rs` (a time bound on `MERGED`); `serve.md` | 1, 2, 4 |
 | 4 | Give over HTTP | `serve/remote.rs`, `runners/acts.rs`; `serve.md` Writes | 1, 2, 3 |
 | 5 | Pending answers on the server, for undo | A migration in `state/`, `serve/writes.rs`, `tools/answers.rs`, `autopilot.rs`; `serve.md` Writes, `docs/daemon/waits.md`; `DESIGN.md` Principle 8 and Ask detail | 1, 2, 3, 4 |

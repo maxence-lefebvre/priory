@@ -481,7 +481,7 @@ Each item:
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `priority` | string | `alarm`, `warning`, `caution` or `info`, from the item's kind, and for a `stall`, from its age at the time of the request. See [desk.md](../daemon/desk.md#the-next-thing) |
-| `kind` | string | `ask`, `delivery`, `blocked`, `failed`, `prompt`, `command`, `held`, `batch`, `sweep`, `memory`, `memories`, `pattern`, `stall`, `jam`, `report`, `retired`, `todo`, `base`, `comment`, `queue` or `worktree`. See [desk.md](../daemon/desk.md) |
+| `kind` | string | `ask`, `delivery`, `blocked`, `failed`, `prompt`, `command`, `held`, `batch`, `sweep`, `memory`, `memories`, `pattern`, `stall`, `jam`, `report`, `retired`, `todo`, `base`, `comment`, `queue`, `worktree` or `review`. See [desk.md](../daemon/desk.md) |
 | `id` | integer or string | The ask, task, prompt, answer's action, hold, batch, sweep, grant, report's inbox sequence number, to-do or queue place; `memories`; a failure pattern's id; a worktree's path; the key of a `queue` item that no runner accepts |
 | `task` | integer or null | The task; for a `batch`, its planning task |
 | `key` | string or null | The task's key |
@@ -498,6 +498,7 @@ Each item:
 | `planned` | string | A `held` item whose hold is [planned](../daemon/desk.md#planned-holds): the `root` of its chain in the desk's `planned`. Such an item never ranks. Other items have none |
 | `snoozed_until`, `snoozed_at`, `back_early` | | The item's [snooze](#snooze) |
 | `acknowledged_by`, `acknowledged_at` | string or null | Who [acknowledged](../daemon/desk.md#acknowledge) the item and when, as RFC 3339 UTC, or null while no one did since it last came back |
+| `turn` | object | [Whose turn it is](#turn): an `ask` item's from its ask; a `blocked`, `failed`, `held`, `batch` or `queue` item's from its task; any other item's from its kind. Folded items carry none |
 | `runner`, `last_seen` | | An `ask` item's runner, in a factory of several, and for another runner's ask when that runner was last alive. Another runner's ask has `<runner>:<ask>` as `id`, a null `task` and no snooze, and ranks with the local asks |
 
 ## Inbox
@@ -664,8 +665,8 @@ or the planning task of, or null), `labels` (its labels as an object, which
 [runner filters](runners.md#filters) match), `added_by` (the outside session that added it through
 [`priory mcp --outside`](../daemon/tools.md#the-outside-server), or null), `stack`, `relations`
 and `changed`, when the task last [changed since `me` looked](../daemon/desk.md#changed-marks),
-or null. The listing also carries `last_visit`, the time of that visit, or null. See Grades in
-[tools.md](tools.md#grades).
+or null, and `turn`, [whose turn it is](#turn). The listing also carries `last_visit`, the time
+of that visit, or null. See Grades in [tools.md](tools.md#grades).
 
 In a factory of several runners, each task also has `runner`, this runner's name, `hold`, the
 hold this runner last published for it (`waiting`, `kept`, `ended`, or null before its first claim),
@@ -690,6 +691,7 @@ The list then adds, after this runner's tasks, each task another runner holds wh
 | `reason` | string or null | Set only while `state` is `held`: why it is held, rebuilt from the hold its runner last published, as `held: <reason>, <conditions>` |
 | `conditions` | array or null | Set only while `state` is `held`: each condition of that hold, as [Conditions](#conditions) lists them, with `task`, `met` and `met_as` null |
 | `submissions` | array | Every resume, revive, cancel, release and say sent to it from any machine, oldest first: `submission`, `act`, `generation`, `text`, `step`, `sent`, then `outcome` (`applied` or `refused`), `why` and `applied`, null until its runner applied it |
+| `turn` | object | [Whose turn it is](#turn), from its published state, and `you` once that runner's lease lapsed |
 
 Last comes the first request of each key that [no runner's filters
 accept](../daemon/runners.md#placing-tasks-with-filters). Its `runner`, `hold` and `id` are null, and
@@ -778,7 +780,7 @@ request.
 
 ## Task in detail
 
-The fields of [Tasks](#tasks) but `title` and `changed`, plus `repo`, `branch`, `base_sha` (the commit the task's worktree was
+The fields of [Tasks](#tasks) but `title` and `changed`, `turn` included, plus `repo`, `branch`, `base_sha` (the commit the task's worktree was
 first created from, or null for a task with no worktree yet or one created before Priory kept it), `intervention` (`plan`, `hands-off` or null),
 `auto_answer` (`high`, `medium` or null; see [triggers.md](triggers.md#auto_answer)), `lead` (the agent that answers a `hands-off` task's asks, or null), `merge_risk` (as in
 [Asks](#asks)), `plan_goal`, `plan_testing`, `plan_brief` and `verification` (what the latest result that gave
@@ -874,6 +876,8 @@ image or a video `Content-Disposition: inline`. See [evidence.md](../daemon/evid
 | `running` | A live run, this runner's oldest first, then each other runner's run its posts say is live, while that runner is in the factory and its lease holds: `run`, `task` (null for another runner's run), `key`, `title`, `band` (its task's, null when unknown), `step`, `agent`, `runner` (the runner's name, null when this runner has none) and `started` |
 | `busy` | The tasks in state `running`, as `running`, and in state `blocked`, as `blocked`: this runner's, plus each other runner's its held messages name. A task runs with no live run at a script or gate step |
 | `ended` | A task done, failed or dropped in the last day, latest first: `id`, `key`, `title`, `workflow`, `step`, `state`, `reason`, `ended` |
+
+Each row of `waiting`, `asleep`, `running` and `ended` also has `turn`, [whose turn it is](#turn).
 | `usage_caps` | Not a list of rows: one object per [usage cap](factory.md#capsusagewindow) of the factory, as `priory budget --json` prints it: `window`; `ceiling`, today's; `set_until`, the end of a `priory budget set`, else null; `next_day`, when the next budget day starts; `used` and `at`, the fresh reading and its time, both null without one; `fresh`; `source`, `run`, `probe` or `snapshot`, and `taken`, when that source took the reading, both null without a reading; `reset`, the `at`, `from` and `to` of a reset the probe saw, else null; `pending`, each `used` and `from` source that waits for a probe; `holds`, whether new runs wait; and `line`, the desk line while it holds, why there is no fresh reading, or null. `[]` from `priory queue --json` without `DIR`. See [spend.md](../daemon/spend.md#usage-caps) |
 | `view_only` | `true` on a view-only machine |
 | `unheard` | The factory's other runners whose lease lapsed, by name: this machine does not know their runs or queue. `[]` without runners |
@@ -935,6 +939,26 @@ A held task lists each condition of its hold, in the order it was given, under `
 | `met` | When the condition was met, or null |
 | `met_as` | How it was met, such as `task 9 is done` or `ENG-7 is Done`, or null |
 
+
+## Turn
+
+Every task row of [Tasks](#tasks), [Queue](#queue) and [Task in detail](#task-in-detail), and
+every [Desk](#desk) item, has `turn`: who acts next on it. `priory tasks --json`, `priory queue
+--json` and `priory desk --json` carry the same. See
+[whose-turn.md](../design/whose-turn.md#the-turn) for the rule behind each value.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `party` | string | `you` (a person), `agent` (an agent run, a lead or autopilot), `room` (this factory's capacity), `world` (something outside Priory, such as CI, a review or a time) or `nobody` (the task ended) |
+| `since` | string or null | When that party's turn began: the ask's, hold's, wait's or run's own time, else the task's last change, an ended task's end, or another runner's last sign of life |
+| `why` | string | One line of at most 200 characters, such as `waits on CI of owner/name#212` or `build, run 103, 3 min`. It never holds a run's output |
+| `on.kind` | string | What gives the turn: `ask`, `hold`, `wait`, `run`, `queue`, `claim`, `lease`, `end`, or `item` for a desk item with no task |
+| `on.id` | integer or null | That ask's, hold's, wait's or run's id, or a desk item's when it is a number |
+| `on.task` | integer or null | The other task a `task`, `merged` or `waiting` hold, or a `task` wait, names. The turn copies that task's party, one step deep |
+
+When several reasons hold a task at once, `you` wins over `agent`, which wins over `world`, which
+wins over `room`; within one party the oldest `since` wins. A state, hold, wait or queue reason
+that no rule covers gives `you`, with `why` starting `no rule gives its turn:`.
 
 ## Runbooks
 
