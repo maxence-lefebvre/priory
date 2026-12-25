@@ -80,6 +80,9 @@ pub(crate) fn handle_in(
     if seen.is_some() {
         return Ok(Vec::new());
     }
+    if let Some(kept) = crate::red::kept_timed_out(tx, message)? {
+        return route_in(tx, &kept, trace, counter);
+    }
     route_in(tx, message, trace, counter)
 }
 

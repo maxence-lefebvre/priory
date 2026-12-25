@@ -118,11 +118,14 @@ pub(crate) fn found(
             params![seq, task],
         )?;
     }
-    // A gate on the pull request that waited for this read judges again.
+    // A gate of a live task on the pull request, which waited for this read, judges again.
     let gates = tx
         .prepare(
-            "SELECT id FROM waits WHERE resource = ?1 AND kind = 'checks' AND daemon
-               AND fired IS NULL AND withdrawn IS NULL ORDER BY id",
+            "SELECT waits.id FROM waits JOIN tasks ON tasks.id = waits.task
+             WHERE waits.resource = ?1 AND waits.kind = 'checks' AND waits.daemon
+               AND waits.fired IS NULL AND waits.withdrawn IS NULL
+               AND tasks.state NOT IN ('done', 'failed', 'dropped')
+             ORDER BY waits.id",
         )?
         .query_map([resource], |row| row.get::<_, i64>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;

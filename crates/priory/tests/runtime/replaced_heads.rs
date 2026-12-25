@@ -494,3 +494,144 @@ fn cancels_a_gate_fired_on_are_not_told_again_as_red_ci() {
     assert!(reds(&setup).is_empty(), "{:?}", reds(&setup));
     assert_eq!(setup.rows("runs").len(), 3);
 }
+
+/// Opens the state database of `setup`, waiting on its writes.
+fn state(setup: &Setup) -> rusqlite::Connection {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    db
+}
+
+/// Task 1 gated on cancelled checks that wait for their head read, then cancelled by a person,
+/// then `then` published and the read answered.
+fn dropped_while_its_gate_waits(name: &str, then: Message) -> Setup {
+    let setup = gated_then(name, &[]);
+    setup.hold("pr-head-hold");
+    publish_routed(&setup, &[cancelled(2, "test", 1, 1)]);
+    until_head_views(&setup, 1);
+    assert!(setup.priory(&["cancel", "1"]).status.success());
+    assert_eq!(setup.rows("tasks")[0][4], "dropped");
+    publish_routed(&setup, &[then]);
+    setup.release("pr-head-hold");
+    setup.until_head_reads(1);
+    setup
+}
+
+#[test]
+fn a_head_read_that_ends_after_a_person_cancelled_the_task_leaves_it_dropped() {
+    let mut test = check(3, 0);
+    test.data["name"] = json!("test");
+    let setup = dropped_while_its_gate_waits("read-dropped-green", test);
+    assert_eq!(setup.rows("tasks")[0][4], "dropped");
+    assert_eq!(setup.rows("runs").len(), 2);
+}
+
+#[test]
+fn a_head_read_that_ends_after_a_person_cancelled_the_task_queues_no_prompt_on_a_merge() {
+    let setup = dropped_while_its_gate_waits("read-dropped-merged", merged(7));
+    assert_eq!(setup.rows("tasks")[0][4], "dropped");
+    assert_eq!(setup.rows("runs").len(), 2);
+    let queued: i64 = state(&setup)
+        .query_row(
+            "SELECT count(*) FROM outbox WHERE task = 1 AND state NOT IN ('confirmed', 'cancelled')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(queued, 0);
+}
+
+#[test]
+fn a_late_read_of_an_old_head_does_not_fire_a_gate_at_a_newer_head() {
+    let mut setup = Setup::new("late-read-gate");
+    setup.calls(&[
+        wait(on_pull_7("review")),
+        passed_at("def0000000000000000000000000000000000000"),
+    ]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.head_on_github(7, ABC);
+    setup.hold("pr-head-hold");
+
+    // A red check at abc0000 waits for its read, while the agent pushes def0000 and gates on it.
+    publish_routed(&setup, &[red(2, "test", ABC, 1)]);
+    until_head_views(&setup, 1);
+    let newer = on_pull(
+        "github.pull_request.check_runs",
+        json!({ "head_sha": DEF, "runs": 2 }),
+    );
+    publish_routed(&setup, &[newer]);
+    setup.publish(&reviewed());
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] != "-");
+    setup.gone("priory-1");
+    setup.release("pr-head-hold");
+
+    setup.until_head_reads(1);
+    let moved: Vec<String> = prompts(&setup, "1")
+        .into_iter()
+        .filter(|text| unmarked(text).contains("wait 2 fired"))
+        .collect();
+    assert!(moved.is_empty(), "{moved:?}");
+    assert_eq!(setup.rows("runs").len(), 2);
+}
+
+#[test]
+fn a_run_an_intake_published_as_timed_out_stays_timed_out_when_published_again_as_cancelled() {
+    let setup = made("timed-out-restart", &[an_hour(), an_hour()]);
+    setup.until("runs", |rows| rows[0][7] == "asleep");
+    setup.head_on_github(7, ABC);
+    publish_routed(&setup, &[timed_out_again()]);
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+
+    // A restarted intake could not read the annotations, and published the run under its plain name.
+    publish_routed(&setup, &[unexplained(2, "test (4)", 1, 1)]);
+
+    std::thread::sleep(Duration::from_millis(1500));
+    let stored: Vec<(String, i64, Option<i64>)> = state(&setup)
+        .prepare(
+            "SELECT json_extract(data, '$.conclusion'), json_extract(data, '$.failing'),
+               json_extract(data, '$.cancelled')
+             FROM inbox WHERE type = 'github.check_run.completed' ORDER BY seq",
+        )
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(
+        stored,
+        [
+            ("timed_out".to_owned(), 1, None),
+            ("timed_out".to_owned(), 1, Some(0))
+        ]
+    );
+    let told = reds(&setup);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(!told.iter().any(|text| text.contains("No code failed")));
+}
+
+#[test]
+fn a_green_gate_waiting_for_the_merge_is_not_green_while_a_cancel_waits_for_its_read() {
+    let mut setup = Setup::with_workflow("green-cancel-read", AFTER_MERGE);
+    setup.calls(&[wait(on_pull_7("review")), passed_at(ABC)]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.publish(&reviewed());
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] != "-");
+    setup.head_on_github(7, ABC);
+    publish_routed(&setup, &[check(1, 0)]);
+    let db = state(&setup);
+    let green = || -> Option<bool> {
+        db.query_row("SELECT green FROM waits WHERE id = 2", [], |row| row.get(0))
+            .unwrap()
+    };
+    assert_eq!(green(), Some(true));
+    setup.hold("pr-head-hold");
+
+    publish_routed(&setup, &[cancelled(2, "test", 1, 1)]);
+    until_head_views(&setup, 1);
+
+    assert_eq!(green(), Some(false));
+}

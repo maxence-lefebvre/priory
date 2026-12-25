@@ -636,7 +636,9 @@ A completed run of that check's app and name, of any origin, clears the cancelle
 such checks keep the gate pending, the gate fires with the cancelled prompt of [Red checks with no
 wait](#red-checks-with-no-wait), when one of them came after the result. It reads the pull
 request's head first, 90 s after the check, as that section says, and fires nothing while a check
-still runs there or the head moved. It records the cancels, so the owner does not hear them again as
+still runs there or the head moved. Once the read ends, only the gates of a task that is not done,
+failed or dropped judge again, and the read is no news of the head for them. While the read waits,
+the gate is not green. It records the cancels, so the owner does not hear them again as
 red CI. Cancels from before the result leave the gate to `ci_timeout`, as the agent may have rerun
 them already. The `ci-timeout` question
 names them and says they need a rerun, not a fix: "test was cancelled, and no run replaced it: it
@@ -727,7 +729,9 @@ its time limit is red, with the conclusion `timed_out` and its time limit line, 
 a check was cancelled, or its job wrote an error of its own, the prompt never says that no code
 failed: it asks the agent to read the logs first, fix a check that ran out of time and rerun the
 others. A later check event at the head that counts otherwise, such as the same run published again
-as timed out, decides instead of the cancel.
+as timed out, decides instead of the cancel. A run the inbox holds as timed out stays timed out when
+an intake publishes it again as cancelled, as after a restart that could not read its annotations:
+the daemon stores it as failing, with its time limit line.
 
 A workflow run again at the same head, as for a label, cancels the old run a moment before GitHub
 lists the new run's checks. So the daemon reads the head of a cancelled check 90 s after the check

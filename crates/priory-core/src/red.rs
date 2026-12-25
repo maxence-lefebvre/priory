@@ -314,6 +314,48 @@ enum Told {
     Cancelled,
 }
 
+/// `message`, a check run published as cancelled that an earlier event already published as timed
+/// out, as when a restarted intake could not read its annotations: the run as timed out, failing
+/// with that event's line, and its head's counts with it. Else none.
+pub(crate) fn kept_timed_out(
+    tx: &Transaction,
+    message: &Message,
+) -> rusqlite::Result<Option<Message>> {
+    let data = &message.data;
+    if message.kind != CHECKED || data["conclusion"] != "cancelled" {
+        return Ok(None);
+    }
+    let Some(error) = tx
+        .query_row(
+            "SELECT json_extract(data, '$.error') FROM inbox
+             WHERE type = ?1 AND json_extract(data, '$.github_id') = ?2
+               AND json_extract(data, '$.head_sha') = ?3
+               AND json_extract(data, '$.conclusion') = 'timed_out'
+             ORDER BY seq DESC LIMIT 1",
+            params![
+                CHECKED,
+                data["github_id"].as_i64(),
+                data["head_sha"].as_str()
+            ],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let count = |field: &str| data[field].as_u64().unwrap_or_default();
+    let (pending, failing, cancelled) = (count("pending"), count("failing"), count("cancelled"));
+    let mut kept = message.clone();
+    kept.data["conclusion"] = serde_json::json!("timed_out");
+    kept.data["error"] = serde_json::json!(error);
+    kept.data["failing"] = serde_json::json!(failing + 1);
+    kept.data["cancelled"] = serde_json::json!(cancelled.saturating_sub(1));
+    // Lone cancels keep a head pending only while no check fails.
+    let lone = if failing == 0 { cancelled } else { 0 };
+    kept.data["pending"] = serde_json::json!(pending.saturating_sub(lone));
+    Ok(Some(kept))
+}
+
 /// Whether only cancelled runs that no run replaced keep the head of the check event `data`
 /// pending, with nothing failed: they need a rerun, not a fix.
 pub(crate) fn stalled(data: &Value) -> bool {

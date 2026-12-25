@@ -232,7 +232,11 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         [CHECKED, CHECK_RUNS, CONFLICTED, CONFLICT_ENDED].contains(&event.kind.as_str())
             && earlier.contains(&event.head)
     };
-    let Some(newest) = seen.iter().find(|event| !late(event)) else {
+    // A head read answers for an earlier red check, so it is no news of the head.
+    let Some(newest) = seen
+        .iter()
+        .find(|event| event.kind != crate::head_reads::HEAD_READ && !late(event))
+    else {
         return Ok((false, None));
     };
     let stack = crate::stack::of(tx, task)?;
@@ -369,14 +373,19 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
             .any(|cancel| cancel.seq > mark.unwrap_or_default());
         // The other cancelled checks of the same poll follow this one.
         if after && lone.len() as u64 >= cancelled {
+            // A head held by cancels is not green, while it waits for its read too.
+            let held = || {
+                tx.execute("UPDATE waits SET green = 0 WHERE id = ?1", [wait])
+                    .map(|_| (false, None))
+            };
             let Some(read) = crate::head_reads::read(tx, &resource, &commit, check.seq, true)?
             else {
-                return Ok((false, None));
+                return held();
             };
             if read["running"].as_u64().is_some_and(|running| running > 0)
                 || read["head_sha"].as_str().is_some_and(|head| head != commit)
             {
-                return Ok((false, None));
+                return held();
             }
             let short: String = commit.chars().take(7).collect();
             let reason = format!(
