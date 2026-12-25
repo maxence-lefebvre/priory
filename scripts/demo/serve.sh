@@ -1,5 +1,6 @@
 #!/bin/sh
-# Seeds a scratch state with synthetic data and serves it on 127.0.0.1:7391 for 15 minutes.
+# Seeds a scratch state with synthetic data and serves it on 127.0.0.1:7391 for 15 minutes, with a
+# daemon pass that folds each write the page makes.
 # Usage: scripts/demo/serve.sh DIR [PRIORY_BIN]
 # DIR is a new or scratch folder. PRIORY_BIN defaults to target/debug/priory.
 set -eu
@@ -40,9 +41,33 @@ printf 'name = "Scribe"\ndescription = "Writes the weekly retro."\nagent = "look
 # its avatar: a 64 by 64 viewBox with no width or height, as an abbot's SVG usually is
 printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#2f6f73"/><circle cx="32" cy="27" r="11" fill="#f2efe6"/><path d="M14 56c3-11 10-16 18-16s15 5 18 16z" fill="#f2efe6"/></svg>\n' > "$dir/factory/abbots/lookout.svg"
 printf '\n[serve]\nlisten = "127.0.0.1:7391"\ntoken_env = "PRIORY_TOKEN"\n' >> "$dir/factory/factory.toml"
-export PRIORY_DB="$dir/state.db" PRIORY_HOME="$dir/home" PRIORY_TOKEN=demo-token
+unset PRIORY_FACTORY
+# The page's writes go to a log of the folder's own, and no GitHub login reaches the folds.
+mkdir -p "$dir/gh"
+export PRIORY_DB="$dir/state.db" PRIORY_HOME="$dir/home" PRIORY_TOKEN=demo-token HERDR_BUS_DB="$dir/bus.db" GH_CONFIG_DIR="$dir/gh"
 [ ! -e "$PRIORY_DB" ] || { echo "serve.sh: $PRIORY_DB exists; give a new folder" >&2; exit 1; }
 "$bin" tasks --json > /dev/null # any verb creates and migrates the state
 sqlite3 "$PRIORY_DB" < "$here/seed.sql"
 sqlite3 "$PRIORY_DB" "UPDATE tasks SET labels = '{\"abbot\":\"lookout\"}' WHERE id IN (1, 5, 6)"
+# The server publishes the page's writes, and only a daemon folds them. A `daemon --once` folds them
+# and starts no run, but it also moves the revision on each pass, so it runs only after a new write.
+# Its own pass publishes one priory.watch.posted, which is no write.
+# The daemon takes this machine's runner from its hostname, so it reads `workstation` from a copy of /proc.
+mkdir -p "$dir/proc/sys/kernel"
+for entry in /proc/*; do
+  case ${entry##*/} in sys | [0-9]*) continue ;; esac
+  ln -s "$entry" "$dir/proc/${entry##*/}"
+done
+echo workstation > "$dir/proc/sys/kernel/hostname"
+fold() {
+  seen=0
+  # $$ is the server once exec runs, so the folds end with it.
+  while kill -0 $$ 2> /dev/null && sleep 1; do
+    now=$(sqlite3 "$HERDR_BUS_DB" "SELECT coalesce(max(seq), 0) FROM messages WHERE type <> 'priory.watch.posted'" 2> /dev/null) || now=0
+    [ "$now" != "$seen" ] || continue
+    seen=$now
+    PRIORY_PROC="$dir/proc" "$bin" daemon --once "$dir/factory" > /dev/null 2>&1 || true
+  done
+}
+fold &
 exec timeout 900 "$bin" serve "$dir/factory"

@@ -39,7 +39,10 @@ export async function readAddDefaults() {
 const focusText = () => document.getElementById("add-text")?.focus();
 
 export async function openAdd() {
-  if (!newest(cache, "desk") || sheet().open) return;
+  if (sheet().open) return;
+  // A cold page draws its Add before the Desk's first read lands: the press waits for that read, and
+  // opens nothing only once it fails, as on a page that read nothing yet.
+  if (!newest(cache, "desk") && !(await cache.ensureQueryData({ queryKey: keyOf("desk") }).then(Boolean, () => false))) return;
   if (adding.get().phase === "added") changeAdd({ phase: "empty", task: null });
   const before = adding.get().defaults;
   // The Lane chip offers the lanes these two list, which the page may not show.

@@ -296,6 +296,21 @@ test("a picked step opens the panel: Step N of M, its command with Copy and Edit
   assert.match(draw(t, [backfill(gated)], "/runbooks/invoice"), /class="btn primary act armed" id="[^"]+"><span><small>Tap again to mark it done<\/small>Done<\/span><span class="drain"/);
 });
 
+test("Copy says Copied for the step and command it copied, and Copy at the first draw of another step or command", (t) => {
+  const steps = [...gated, op(5, "Check invoice numbers", { command: "bin/rails invoices:check_numbers" })];
+  const copy = (html) => html.match(/<pre class="rbcmd">[^<]*<\/pre><div class="rbrow"><button type="button" class="btn secondary"><svg[^]*?<\/svg>(Copy|Copied)<\/button>/)?.[1];
+  const panel = (step, listed = steps) => {
+    edits.set({ ...edits.get(), side: { runbook: "invoice", step } });
+    cache.clear();
+    return copy(draw(t, [backfill(listed)], "/runbooks/invoice"));
+  };
+  edits.set({ ...edits.get(), copied: { runbook: "invoice", step: "s1-2", command: "bin/rails invoices:backfill_numbers" } });
+  t.after(() => edits.set({ ...edits.get(), side: null, copied: null }));
+  assert.equal(panel("s1-2"), "Copied");
+  assert.equal(panel("s1-5"), "Copy");
+  assert.equal(panel("s1-2", steps.map((step) => (step.id === "s1-2" ? { ...step, command: "bin/rails invoices:backfill_all" } : step))), "Copy");
+});
+
 test("a step done by hand offers Undo done, and on a phone the panel is a sheet over the page", (t) => {
   edits.set({ ...edits.get(), side: { runbook: "invoice", step: "s1-1" } });
   t.after(() => edits.set({ ...edits.get(), side: null }));

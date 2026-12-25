@@ -24,10 +24,11 @@ const kept = (text) => {
 // server read of the list, { steps } or { error }, for `previewed`, the lines and repository it
 // read. `newing`: the form is open. `open`: the row whose menu is open, and `side` the step whose
 // panel is open, each { runbook, step }. `armed`: a Remove, Done or Close after its first press,
-// { act, runbook, step }. `busy`: a write is in flight. `note`: what the last write said,
+// { act, runbook, step }. `copied`: the command the panel's Copy copied last, { runbook, step, command }.
+// `busy`: a write is in flight. `note`: what the last write said,
 // { runbook, text, at, said }, kept on the device until a press clears it. `pending`: each write
 // sent that no read has shown yet, oldest first.
-const EMPTY = () => ({ draft: BLANK, warning: null, preview: null, previewed: null, newing: false, open: null, side: null, armed: null, busy: false, note: null, pending: [] });
+const EMPTY = () => ({ draft: BLANK, warning: null, preview: null, previewed: null, newing: false, open: null, side: null, armed: null, copied: null, busy: false, note: null, pending: [] });
 // The writes this machine has not folded stay on the device too, so a reload still says a runbook
 // is opening, and still waits for each fold.
 const PENDING_KEY = "priory.runbook.pending";
@@ -248,6 +249,16 @@ export function toggleMenu(runbook, step) {
 export function pickStep(runbook, step) {
   disarm();
   change({ side: step ? { runbook, step } : null, open: null });
+}
+
+/** Copies `command` of `step` of the runbook at `runbook`, and says so on its Copy until another copy. */
+export const copyStep = (runbook, step, command) =>
+  navigator.clipboard?.writeText(command).then(() => change({ copied: { runbook, step, command } }), () => change({ copied: null }));
+
+/** Whether Copy copied `command` of `step` of `runbook` last: another step, or another command, reads Copy at its first draw. */
+export function copiedFor(runbook, step, command) {
+  const { copied } = edits.get();
+  return copied?.runbook === runbook && copied.step === step && copied.command === command;
 }
 
 /** The press of `act` on `step` of `runbook` that is armed, or null. */
