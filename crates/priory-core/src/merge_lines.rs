@@ -253,6 +253,41 @@ pub(crate) const MERGED: &str = "WITH merged AS (
     UNION ALL SELECT pull_request, strftime('%Y-%m-%dT%H:%M:%fZ', time) FROM remote_merges)
   GROUP BY subject)";
 
+/// Whether the merged close `close`, an alias of `inbox`, is of a pull request this machine's task
+/// or, as its runner said, another runner's task owns or owned the head branch of.
+pub(crate) fn owned_close(close: &str) -> String {
+    format!(
+        "{close}.type = 'github.pull_request.closed' AND json_extract({close}.data, '$.merged') = 1
+         AND EXISTS (SELECT 1 FROM owns WHERE owns.resource IN ('github:' || {close}.subject,
+           'github:' || json_extract({close}.data, '$.repo') || '@'
+             || json_extract({close}.data, '$.head_branch')))"
+    )
+}
+
+/// Whether the owned merged close `close` is its pull request's first: no owned close of the same
+/// subject is earlier, or as early with a lower `seq`, and no other runner posted an earlier merge.
+pub(crate) fn first_close(close: &str) -> String {
+    format!(
+        "NOT EXISTS (SELECT 1 FROM inbox AS earlier WHERE earlier.subject = {close}.subject
+           AND (julianday(earlier.time) < julianday({close}.time)
+             OR (julianday(earlier.time) = julianday({close}.time) AND earlier.seq < {close}.seq))
+           AND {owned})
+         AND NOT EXISTS (SELECT 1 FROM remote_merges WHERE pull_request = {close}.subject
+           AND julianday(remote_merges.time) < julianday({close}.time))",
+        owned = owned_close("earlier"),
+    )
+}
+
+/// Whether the merge another runner posted, `remote`, an alias of `remote_merges`, is its pull
+/// request's first: no owned close of this machine is as early.
+pub(crate) fn first_remote_merge(remote: &str) -> String {
+    format!(
+        "NOT EXISTS (SELECT 1 FROM inbox AS earlier WHERE earlier.subject = {remote}.pull_request
+           AND julianday(earlier.time) <= julianday({remote}.time) AND {owned})",
+        owned = owned_close("earlier"),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
