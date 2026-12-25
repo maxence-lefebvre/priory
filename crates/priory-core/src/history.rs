@@ -229,15 +229,17 @@ pub fn page(
     let mut rows = Vec::new();
     for statement in statements() {
         let mut statement = db.prepare_cached(&statement)?;
-        let found =
-            statement.query_map(params![since, at, kind, order, asked.limit + 1], |row| {
+        let found = statement.query_map(
+            params![since, at, kind, order, asked.limit as i64 + 1],
+            |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
                     row.get::<_, String>(3)?,
                 ))
-            })?;
+            },
+        )?;
         rows.extend(found.collect::<rusqlite::Result<Vec<_>>>()?);
     }
     rows.sort_by(|a, b| (&b.0, &b.1, &b.2).cmp(&(&a.0, &a.1, &a.2)));
