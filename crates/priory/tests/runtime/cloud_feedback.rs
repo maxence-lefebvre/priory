@@ -22,7 +22,7 @@ fn news_during_a_cloud_run_reaches_its_ask_and_keeps_the_push() {
 
     setup.start();
 
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.until_taken(|rows| rows.len() == 1);
     let task = task_json(&setup, "1");
     assert_eq!(task["results"][0]["outcome"], "pushed", "{task}");
     let text = task["asks"][0]["text"].as_str().unwrap();
@@ -52,7 +52,7 @@ fn a_duplicate_during_a_cloud_run_shows_its_ask_the_task_to_agree_with() {
 
     setup.start();
 
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.until_taken(|rows| rows.len() == 1);
     let task = task_json(&setup, "1");
     assert_eq!(task["results"][0]["outcome"], "pushed", "{task}");
     let text = task["asks"][0]["text"].as_str().unwrap_or_default();
@@ -153,7 +153,7 @@ fn a_cloud_start_pushes_its_branch_and_no_tag() {
     setup.crash();
     setup.cloud_push(0);
     setup.start();
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.until_taken(|rows| rows.len() == 1);
     let bare = setup.dir.join("origin/owner/repo.git");
     for args in [
         &["config", "push.followTags", "true"][..],
@@ -311,7 +311,7 @@ fn cloud_pull_request_with(name: &str, settings: &str) -> Setup {
     setup.cloud_pushes("Add the widget\n");
     setup.publish(&requested(42));
     setup.start();
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.until_taken(|rows| rows.len() == 1);
     let answered = setup.priory(&["answer", "1", "open", "--revision", "1"]);
     assert!(answered.status.success(), "{answered:?}");
     setup.until("actions", |rows| rows.len() == 1);
@@ -372,7 +372,7 @@ fn a_feedback_round_on_a_reused_cloud_session_carries_the_brief_once() {
     setup.cloud_pushes("Add the widget\n");
     setup.publish(&requested(42));
     setup.start();
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.until_taken(|rows| rows.len() == 1);
     let answered = setup.priory(&["answer", "1", "open", "--revision", "1"]);
     assert!(answered.status.success(), "{answered:?}");
     setup.until("actions", |rows| rows.len() == 1);
@@ -400,7 +400,7 @@ fn cloud_feedback_pushed(setup: &Setup, message: &str) -> (String, String) {
     let opened = setup.pushed("priory/1");
     fs::write(setup.dir.join("fake/cloud-push-later"), message).unwrap();
     setup.publish(&changes_requested());
-    let asks = setup.until("asks", |rows| rows.iter().any(|row| row[0] != "1"));
+    let asks = setup.until_taken(|rows| rows.iter().any(|row| row[0] != "1"));
     let ask = asks.iter().find(|row| row[0] != "1").unwrap()[0].clone();
     (opened, ask)
 }
@@ -567,7 +567,7 @@ fn a_sweep_deletes_the_cloud_branches_the_pull_request_holds_and_names_the_rest(
     setup.cloud_pushes("Add the widget\n");
     setup.publish(&requested(42));
     setup.start();
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.until_taken(|rows| rows.len() == 1);
     let first = pushed_branch(&setup.cloud_prompts()[0]);
     let copy = legacy_branch(&setup.cloud_prompts()[0]);
     let bare = setup.dir.join("origin/owner/repo.git");
@@ -642,7 +642,7 @@ fn a_sweep_that_cannot_reach_origin_runs_again_and_deletes_the_branch() {
     setup.cloud_pushes("Add the widget\n");
     setup.publish(&requested(42));
     setup.start();
-    setup.until("asks", |rows| rows.len() == 1);
+    setup.until_taken(|rows| rows.len() == 1);
     let first = pushed_branch(&setup.cloud_prompts()[0]);
     let worktree = setup.dir.join("home/worktrees/owner/repo/1");
     // Reads from origin fail and pushes still work, so `open-pr` opens and the sweep fails.
