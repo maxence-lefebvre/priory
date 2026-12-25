@@ -1,3 +1,5 @@
+import { CELLS } from "../cells.mjs";
+
 // What the page reads once the revision moves, sorted. The demo's held task names its pull requests from the tasks.
 export const reads = [
   ["/queue", "/api/abbots/order /api/desk /api/queue /api/tasks"],
@@ -53,4 +55,11 @@ export async function check({ hooked, evaluate, until, sleep, change, screen, pa
     await until('!document.querySelector(".conn")', "the session to heal");
     return found.same && found.stale.startsWith("Reconnecting") ? true : found;
   });
+  // The seed's two schedule tasks wait in the queue.
+  await screen(1280, 800);
+  await hooked("at 1280 px, no key or step of the Queue's tables is cut, passes its cell or overlaps another part", "/queue", `${LIST}?.querySelector("tr[data-href]")`, {}, async () => {
+    await sleep(1000);
+    return evaluate(CELLS("#app .list .tbl"));
+  });
+  await screen(1440, 900);
 }
