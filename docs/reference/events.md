@@ -1458,7 +1458,8 @@ order that wins a key makes its runner the owner. Subject: the key.
 | `runner` | string | The runner that claims it |
 | `request` | UUID string | The `id` of the task request the owner creates the task from |
 | `from` | string, optional | The runner it takes the key from, for a takeover or a gift |
-| `given` | boolean, optional | True when a person gave the task with `priory give` |
+| `given` | boolean, optional | True when a person gave the task with `priory give` or the web view |
+| `by` | string, optional | For a gift: `cli` for `priory give`, `serve` for `POST /api/tasks/{runner}:{key}/give` |
 | `ended` | boolean, optional | True when the runner's task of the key ended before the factory had runners, so the claim only marks its request as handled |
 | `subjects` | array of strings, optional | The request's `subjects`. A fresh claim loses when an earlier claim of another key, whose task has not ended, holds one of them |
 

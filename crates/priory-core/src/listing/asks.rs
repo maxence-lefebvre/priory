@@ -52,6 +52,9 @@ fn asks_query() -> String {
      (SELECT json_group_array(json_object('revision', revision, 'answer', answer, 'by', by,
         'why', why, 'at', created))
       FROM (SELECT * FROM ask_refusals WHERE ask = asks.id ORDER BY id)) AS refused,
+     (SELECT json_object('call', call, 'answer', answer, 'by', by, 'due', due)
+      FROM pending_answers WHERE pending_answers.ask = asks.id
+        AND pending_answers.revision = asks.revision AND outcome IS NULL) AS pending,
      {IRREVERSIBLE} AS irreversible, {LETS} AS lets, tasks.merge_risk, tasks.grade,
      asks.kind != 'step' AND NOT EXISTS (SELECT 1 FROM holds
        WHERE holds.ask = asks.id AND holds.released IS NULL) AS dismissable,
@@ -218,7 +221,14 @@ pub(super) fn asks_of(
         if let Some(options) = ask["options"].as_str() {
             ask["options"] = serde_json::from_str(options).unwrap_or(Value::Null);
         }
-        for field in ["delivery", "ran", "revisions", "refused", "merge_risk"] {
+        for field in [
+            "delivery",
+            "ran",
+            "revisions",
+            "refused",
+            "pending",
+            "merge_risk",
+        ] {
             if let Some(text) = ask[field].as_str() {
                 ask[field] = serde_json::from_str(text).unwrap_or(Value::Null);
             }

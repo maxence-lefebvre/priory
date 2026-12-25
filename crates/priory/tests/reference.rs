@@ -789,7 +789,10 @@ fn documented_paths(page: &str) -> BTreeSet<String> {
                 .skip(1)
                 .step_by(2)
         })
-        .map(|span| span.trim_start_matches("POST "))
+        .map(|span| {
+            span.trim_start_matches("POST ")
+                .trim_start_matches("DELETE ")
+        })
         .map(|path| path.split(['?', '{']).next().unwrap().to_owned())
         .collect()
 }

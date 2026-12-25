@@ -102,6 +102,8 @@ pub enum SocketLine {
     Request,
     Outside,
     Answer,
+    HeldAnswer,
+    WithdrawAnswer,
     Dismiss,
     Act,
     Overturn,
@@ -132,7 +134,7 @@ pub enum SocketLine {
 }
 
 impl SocketLine {
-    pub const ALL: [SocketLine; 46] = [
+    pub const ALL: [SocketLine; 48] = [
         SocketLine::Version,
         SocketLine::Guard,
         SocketLine::Private,
@@ -152,6 +154,8 @@ impl SocketLine {
         SocketLine::Request,
         SocketLine::Outside,
         SocketLine::Answer,
+        SocketLine::HeldAnswer,
+        SocketLine::WithdrawAnswer,
         SocketLine::Dismiss,
         SocketLine::Act,
         SocketLine::Overturn,
@@ -203,6 +207,8 @@ impl SocketLine {
             SocketLine::Request => "request",
             SocketLine::Outside => "outside",
             SocketLine::Answer => "answer",
+            SocketLine::HeldAnswer => "held_answer",
+            SocketLine::WithdrawAnswer => "withdraw_answer",
             SocketLine::Dismiss => "dismiss",
             SocketLine::Act => "act",
             SocketLine::Overturn => "overturn",
@@ -259,6 +265,8 @@ impl SocketLine {
             | SocketLine::Add
             | SocketLine::Outside => Sender::Either,
             SocketLine::Answer
+            | SocketLine::HeldAnswer
+            | SocketLine::WithdrawAnswer
             | SocketLine::Dismiss
             | SocketLine::Act
             | SocketLine::Overturn

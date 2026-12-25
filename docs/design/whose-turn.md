@@ -9,7 +9,8 @@ where the drawings show what Priory does not have, break a rule, or lose what a 
 It covers structure, data and order. Colour, type and spacing are still under review and are not
 part of this note. It builds nothing.
 
-Status: designed. Slice 3, the history feed, is built.
+Status: designed. Slices 1, 3, 4 and 5 are built: the turn on every task and desk item, the
+history feed, give over HTTP, and pending answers on the server for undo.
 
 ## What exists
 
@@ -220,6 +221,31 @@ the same `turn`, so the Desk, Work and the thread read one shape. A function in
 asks, holds and waits of the listed tasks. Those three tables are small, and the query does not
 touch `inbox`. No migration.
 
+### Where slice 1 differs
+
+Slice 1 follows the code where it and the tables above disagree:
+
+- A `person` hold says `held: <reason>`. A hold stores no name of who held it.
+- `on.kind` is also `item`, for a desk item with no task, such as a to-do or a report.
+- The desk has 22 kinds, `review` among them. `prompt`, `command` and `review` are `you`. A
+  `blocked`, `failed`, `held`, `batch` or `queue` item takes its task's turn. Folded items carry none.
+- The queue has more reasons than the table. `waits for workflow <name>, which the factory lacks`
+  and an abbot's breaker that waits for a person's answer are `you`. A red base branch and
+  `waits to fetch` are `world`. Waiting for tmux, a connectors check and a worktree that waits to
+  be added back are `room`. A queued task with no reason says `first in the queue`, `queue position <n>`
+  or `waits in the queue`, never `a band above it`.
+- An ask is autopilot's turn while a window covers its lane and autopilot has not judged its
+  revision. The full eligibility needs the factory, which the listings do not read.
+- A running task's holds give no turn: it works now, and they apply after its turn.
+- A met condition counts only when every open condition of the hold is met.
+- A queue reason with no rule gives `room`: the queue still moves the task. A state, hold or wait
+  with no rule gives `you`, with `why` starting `no rule gives its turn:`, since no agent and no
+  queue moves it. A test fails on each one the code can write.
+- Only the newest unread report of each source is `you`, and its `why` names its line and the picks
+  of its report that wait. Each older unread report is `nobody`.
+- A `retired` or `worktree` item takes its task's turn. A worktree with no task is `you`.
+- Unrouted events are not one desk item yet: they stay counts.
+
 ## The data
 
 The cost column assumes a state of 330,000 inbox rows. Each line says whether the query reads
@@ -235,7 +261,7 @@ measured state.
 | Screenshots with viewport, mode and a before | `evidence` with `kind`, `media`, `caption`, `commit_sha` (`schema_v99.rs:4`); `GET /api/evidence/{id}`; before and after is reviewer-evidence slice 4 ([reviewer-evidence.md](reviewer-evidence.md)) | On each attachment of `/api/tasks/{id}`: `"viewport": {"width": 390, "height": 844}, "scheme": "light", "before": 77`. The page fetches the file with its token and shows a `blob:` URL, which the policy already admits | No `inbox` read | Yes: `evidence` rows are immutable by trigger, so the three columns need an `ALTER` and the `record` manifest must declare them | A post keeps only `kind` and `caption`, so a remote task shows captions only |
 | The branch's diff by file | `runtime::changed_files` gives names only (`crates/priory-runtime/src/runtime/forge.rs:139`); `merge_lines` keeps totals of merged commits (`schema_v198.rs:324`) | On `/api/tasks/{id}`: `"diff": {"base": "<sha>", "head": "<sha>", "added": 86, "deleted": 12, "files": [{"path": "src/mailer.rs", "added": 80, "deleted": 10}]}`, from `git diff --numstat`, with null counts for a binary file | A git process per detail read; no state read. Cache it by head commit in memory | No | The worktree is on its runner, so nothing shows, unless a later post carries a capped file list |
 | The last terminal line of each live run | `/api/runs/{id}/screen` reads one pane, at most 2 at once (`crates/priory-core/src/serve/views.rs:39`); the client polls one run each second while its pane shows (`crates/priory-core/web/terminal.js`) | On each run of `/api/runs?live=1`: `"tail": {"line": "running 14 tests", "at": "..."}`, redacted like the screen | One tmux capture per live run per read; no state read | No | A screen never crosses the log (`docs/daemon/runners.md:358`): a remote run has no tail |
-| Moving a lost task in one act | `priory give <key> <runner> [--force]` (`docs/daemon/runners.md:583`, `crates/priory-core/src/runners/acts.rs:55`); no HTTP write | `POST /api/tasks/{runner}:{key}/give` with `{"to": "<runner>", "force": false, "call": "<uuid>"}`, answering `{"ok": "..."}`, or `409` with the CLI's sentence while the lease is live | Reads `claims` and leases; no `inbox` | No | It applies only to another runner's task |
+| Moving a lost task in one act | `priory give <key> <runner> [--force]` (`docs/daemon/runners.md:583`, `crates/priory-core/src/runners/acts.rs:55`) | Built: `POST /api/tasks/{runner}:{key}/give` with `{"to": "<runner>", "call": "<uuid>"}`, answering `{"ok": "..."}`, `409` with the CLI's sentence while the lease is live, and `422` for a retired runner or one whose filters refuse the task. It takes no `force`: see open question 4 | Reads `claims`, `leases` and the claim's request in `inbox`, for its labels and a resend's first reply | No | It applies only to another runner's task |
 
 Two needs change from the reader page:
 
@@ -294,9 +320,27 @@ Option names are free text, so the view must read `risk` and `command.runs`. A w
 "merge" in an option tells it nothing.
 
 The hold changes DESIGN.md Principle 8, "Never answer by accident", and the Ask detail rule that
-every option arms first and sends "with no undo bar" (`DESIGN.md:864`). It also reverses the
-decision "An answer from the Desk still arms first" (`docs/design/cockpit-patterns.md:290`). The
-slice that builds it changes those first.
+every option arms first and sends "with no undo bar". It also reverses the decision "An answer from
+the Desk still arms first" in [cockpit-patterns.md](cockpit-patterns.md). Open question 1 asks
+whether a person accepts that. Slice 5 built the server side only and changed none of the three. No
+client sends `hold_ms`, so every option still arms first. If a person says yes, slice 8 changes the
+principle and the decision with the client.
+
+**What slice 5 built differs from this design in six ways.** The details are in
+[waits.md](../daemon/waits.md#held-answers) and [serve.md](../reference/serve.md#writes).
+
+- `hold_ms` runs from 1 to 10,000 ms, and needs `call`, which the withdraw names.
+- The HTTP gate checked the origin and read a body only for `POST`. `DELETE` now passes the same
+  origin and token checks, in `crates/priory-runtime/src/http.rs`.
+- The server finds out what an answer would do by applying it and rolling it back, so a hold
+  refuses at once what the answer would refuse. `irreversible` already covers every ask with a
+  command, so an option in `command.runs` needs no check of its own.
+- A few answers the daemon writes itself, such as a hold's `drop` on a closed pull request, skip the
+  check that refuses other answers. The held answer is then refused at its deadline, and the ask's
+  `refused` says why.
+- Another runner's ask refuses `hold_ms` with `422`, because its own runner applies its answers.
+- More answers take no hold than this note lists: an ask already answered, a hold's release before
+  an irreversible step, a gate's "let it through", and an answer with plan comments.
 
 ## Old addresses
 
@@ -385,11 +429,11 @@ time.
 
 | # | Slice | Owns | Runs with |
 | - | ----- | ---- | --------- |
-| 1 | The turn on every task and desk item, server only | New `crates/priory-core/src/turn.rs`; `listing/tasks.rs`, `listing/queue.rs`, `listing/desk.rs`, `listing/task.rs`, `runners/remote.rs`; `docs/reference/serve.md` Tasks, Queue, Desk | 2, 3, 4 |
-| 2 | Usual step durations, `signaled` and the tail on live runs | `listing/tasks.rs` `live_runs` only, `serve/views.rs`; `serve.md` Runs | 1 if `live_runs` moves to its own file first, 3, 4 |
+| 1 | Built: the turn on every task and desk item, server only | New `crates/priory-core/src/turn.rs`; `listing/tasks.rs`, `listing/queue.rs`, `listing/desk.rs`, `listing/task.rs`, `runners/remote.rs`; `docs/reference/serve.md` Tasks, Queue, Desk | 2, 3, 4 |
+| 2 | Usual step durations, `signaled` and the tail on live runs | `listing/runs.rs`, `serve/views.rs`; `serve.md` Runs | 1, 3, 4 |
 | 3 | Built: the history feed, `GET /api/history` | New `crates/priory-core/src/history.rs`, `serve/routes.rs`, `merge_lines.rs` (the checks for an owned and a first merged close; `MERGED` stays unbounded); `serve.md` | 1, 2, 4 |
-| 4 | Give over HTTP | `serve/remote.rs`, `runners/acts.rs`; `serve.md` Writes | 1, 2, 3 |
-| 5 | Pending answers on the server, for undo | A migration in `state/`, `serve/writes.rs`, `tools/answers.rs`, `autopilot.rs`; `serve.md` Writes, `docs/daemon/waits.md`; `DESIGN.md` Principle 8 and Ask detail | 1, 2, 3, 4 |
+| 4 | Built: give over HTTP | `serve/remote.rs`, `runners/acts.rs`; `serve.md` Writes | 1, 2, 3 |
+| 5 | Built: pending answers on the server, for undo | A migration in `state/`, `serve/writes.rs`, `tools/answers.rs`, `autopilot.rs`; `serve.md` Writes, `docs/daemon/waits.md`; `DESIGN.md` Principle 8 and Ask detail | 1, 2, 3, 4 |
 | 6 | The thread: a task as one page, oldest first, the ask as its last entry; `/asks/{id}` with a task redirects | `pages/TaskPage.jsx`, `components/TaskSections.jsx`, `components/Activity.jsx`, `activity.js`, `entries/asks.js`, `router.js`, `listing.rs` `ask_page`, `sw.js`; `DESIGN.md` Task detail | 7 |
 | 7 | The row: the turn mark and the "waits on" sentence in today's Desk, Tasks and Queue lists | `components/TaskRows.jsx`, `queue.js` `waitReason` and `parked`, `pages/Queue.jsx` rows; `DESIGN.md` Task row | 6 |
 | 8 | The Desk as a deck: first decision first, the turn strip, the unrouted item, one tap with server undo | `pages/Desk.jsx`, `desk.js`, `frame.js`, `pages/Asks.jsx` list parts, `entries/desk.js`; `DESIGN.md` Desk | 10 |
@@ -429,8 +473,8 @@ Ranked by how much they cost to fix later.
    answer by accident", and every option arms first with "no undo bar" (`DESIGN.md:864`). The
    cockpit patterns decided "An answer from the Desk still arms first"
    (`docs/design/cockpit-patterns.md:290`). Recommendation: build the server hold of
-   [Undo](#undo), and change the principle in the same slice. Reuse the 4 s of `ARM_MS` and
-   `UNDO_MS` rather than a third length.
+   [Undo](#undo), which slice 5 did on the server only. Change the principle and the decision in
+   slice 8, with the client, if a person says yes to open question 1.
 2. **The offline state queues an answer.** The offline drawing says it "Sends when the connection is
    back". DESIGN.md says offline options are "visible but disabled, with 'Reconnect to answer'"
    (`DESIGN.md:884`). The view never resends a draft by itself. A queued answer can also land on a
@@ -497,8 +541,9 @@ Ranked by how much they cost to fix later.
 
 ## Open questions
 
-1. May an answer to a reversible ask go out on one tap, with the undo held on the server for 4 s?
-   That reverses Principle 8 and a recorded decision.
+1. May an answer to a reversible ask go out on one tap, with 5 s to undo held on the server?
+   That reverses Principle 8 and a recorded decision. Slice 5 built the server side only, and no
+   client uses it. Slice 8 changes the principle and the decision if a person says yes.
 2. Do the four places become the default view over panels that stay nameable, or do they replace
    R8.2 and R8.3?
 3. Should the diff and the screenshots stay at the file and caption level, or reopen line review and

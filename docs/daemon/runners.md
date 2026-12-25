@@ -605,7 +605,13 @@ on the old runner, so on the new runner a hold left with no other condition wait
 
 `priory give` reads this machine's state file to find the owner. It refuses a key no runner holds or
 whose task ended, a runner without a runner file, and a lead or consult task, which stays on the
-runner of the ask or consult it answers.
+runner of the ask or consult it answers. A runner this machine saw alive whose runner file is gone
+gets `runner <runner> left the factory: its runner file is gone`.
+
+The web view gives a task through
+[`POST /api/tasks/{runner}:{key}/give`](../reference/serve.md#giving-another-runners-task). It
+never forces a give, and it also refuses a runner whose filters refuse the task now. The claim
+records `by`: `cli` or `serve`.
 
 ## Room on the log
 

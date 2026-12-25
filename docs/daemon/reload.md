@@ -42,7 +42,8 @@ restart: `name` (the `source` of every trace record and the ids of a task's span
 `command_timeout`, [`[sweep]`](../reference/factory.md#sweep) `every`, and `runners/`. When an edit
 changes one, the daemon prints `priory daemon: <key> changed: restart priory daemon to apply it`,
 and the rest of the edit is live. A runner file's [`[memory]`](../reference/runners.md) is live from
-the next poll of a waiting command, though the daemon prints `runners/ changed` for it too.
+the next poll of a waiting command, though the daemon prints `runners/ changed` for it too. The
+server's writes to another runner, such as a give, read the new runner files at once.
 
 ## Running tasks
 

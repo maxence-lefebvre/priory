@@ -509,6 +509,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         // A lock ends the pass, for the next to try again, only at a step that keeps no work in
         // memory and does nothing outside the state file before its write; any other step ends
         // the daemon, and its start recovers.
+        pass!(locked, tools::undo::tick(&mut db, &trace, &head));
         pass!(locked, crate::autopilot::tick(&mut db, &trace, &head));
         pass!(locked, start_answers(&mut db, &trace, &home, &mut commands));
         run_commands(&mut db, &trace, &home, &mut commands)?;

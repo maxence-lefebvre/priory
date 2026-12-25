@@ -237,6 +237,7 @@ pub fn remote_task(db: &Connection, runner: &str, key: &str) -> rusqlite::Result
         .collect::<Vec<_>>();
     runs.reverse();
     task["runs"] = json!(runs);
+    crate::turn::attach(db, std::slice::from_mut(&mut task), "id", None)?;
     if let Some(asks) = task["asks"].as_array_mut() {
         for ask in asks {
             ask["id"] = json!(format!("{runner}:{}", ask["id"]));
