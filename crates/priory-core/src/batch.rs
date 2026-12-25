@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod held;
+
 /// The plan a planning task's result sends in `batch`, as the daemon stores it.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -16,6 +18,8 @@ struct Plan {
     entries: Vec<Entry>,
     #[serde(default)]
     close: Vec<Close>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    held: Vec<Held>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     splits: Vec<Value>,
 }
@@ -54,6 +58,14 @@ struct Close {
     why: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     evidence: Option<String>,
+}
+
+/// An issue the plan leaves out because the active task `task` holds it.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Held {
+    issue: String,
+    task: i64,
 }
 
 /// The oldest active task other than the planning task `?3` keyed on issue `?1` or the key `?2` an
@@ -177,11 +189,19 @@ pub(crate) fn planned(
         Ok(plan) => plan,
         Err(error) => return Ok(Err(format!("batch: {error}"))),
     };
+    if let Some(refused) = held::left_out(tx, &plan, &issues, task)? {
+        return Ok(Err(refused));
+    }
     if let Err(refused) = checked(&plan, &issues) {
         return Ok(Err(refused));
     }
     if let Some((key, other, state)) = taken(tx, &plan, task)? {
-        return Ok(Err(format!("{key} already has task {other} ({state})")));
+        return Ok(Err(format!(
+            "{key} already has task {other} ({state}); list it in held with task {other}"
+        )));
+    }
+    if let Some(refused) = held::refused(tx, &plan, task)? {
+        return Ok(Err(refused));
     }
     let title = plan.title.clone().unwrap_or_else(|| summary.to_owned());
     tx.execute(
@@ -250,12 +270,26 @@ fn checked(plan: &Plan, issues: &[String]) -> Result<(), String> {
         }
         closed.insert(key);
     }
-    if let Some(left) = issues
-        .iter()
-        .find(|issue| !worked.contains_key(*issue) && !closed.contains(*issue))
-    {
+    let mut left = BTreeSet::new();
+    for held in &plan.held {
+        let key = issue_key(&held.issue);
+        if !issues.contains(&key) {
+            return Err(format!("{key} is not one of the batch's issues"));
+        }
+        if worked.contains_key(&key) || closed.contains(&key) {
+            return Err(format!(
+                "issue {key} is both held and in an entry or a close"
+            ));
+        }
+        if !left.insert(key) {
+            return Err(format!("issue {} is in held twice", issue_key(&held.issue)));
+        }
+    }
+    if let Some(left) = issues.iter().find(|issue| {
+        !worked.contains_key(*issue) && !closed.contains(*issue) && !left.contains(*issue)
+    }) {
         return Err(format!(
-            "issue {left} of the batch is in no entry and no close"
+            "issue {left} of the batch is in no entry, no close and not in held"
         ));
     }
     let after: BTreeMap<&str, Vec<&str>> = plan
@@ -349,8 +383,13 @@ pub(crate) fn go_ask(tx: &Transaction, task: i64) -> rusqlite::Result<Option<(St
         0 => String::new(),
         n => format!(", and close {n}"),
     };
+    let held = match plan.held.len() {
+        0 => String::new(),
+        1 => ", with 1 held by another task".to_owned(),
+        n => format!(", with {n} held by other tasks"),
+    };
     let question = format!(
-        "Start batch {id}: {} from {}{closes}?",
+        "Start batch {id}: {} from {}{closes}{held}?",
         count(plan.entries.len(), "task"),
         count(issues.len(), "issue")
     );
@@ -396,6 +435,7 @@ pub(crate) fn go_ask(tx: &Transaction, task: i64) -> rusqlite::Result<Option<(St
             ));
         }
     }
+    text.push_str(&held::listed(tx, &plan)?);
     Ok(Some((question, text)))
 }
 
@@ -442,11 +482,12 @@ pub(crate) fn answering(
 /// Starts the batch of `task` as its approved plan says: one task per entry, held on its edges,
 /// related to the entries it builds on and numbered in plan order in its band. A batch that went
 /// already starts nothing again. An issue an active task took since the plan fails the whole start.
+/// A held issue whose task ended since the plan starts no task, and the returned note names it.
 pub(crate) fn start(
     tx: &Transaction,
     task: i64,
     factory: &Factory,
-) -> rusqlite::Result<Result<(), String>> {
+) -> rusqlite::Result<Result<Option<String>, String>> {
     let found = tx
         .query_row(
             "SELECT id, plan, went IS NOT NULL, entries_workflow,
@@ -469,7 +510,7 @@ pub(crate) fn start(
         return Ok(Err(format!("task {task} plans no batch")));
     };
     if went {
-        return Ok(Ok(()));
+        return Ok(Ok(None));
     }
     // A local transaction cannot stop another runner from claiming a request on an entry's issue.
     if factory.runners.len() > 1 {
@@ -552,7 +593,7 @@ pub(crate) fn start(
          WHERE id = ?1",
         [id],
     )?;
-    Ok(Ok(()))
+    Ok(Ok(held::ended(tx, &plan, task)?))
 }
 
 /// Holds the new task `task` on one condition per edge in `after`, at the edge's moment, and
@@ -785,6 +826,7 @@ pub fn edit(
             let named = |named: &String| issue_key(named) == *issue;
             plan.entries.iter().any(|entry| named(&entry.issue))
                 || plan.close.iter().any(|close| named(&close.issue))
+                || plan.held.iter().any(|held| named(&held.issue))
         })
         .collect();
     checked(&plan, &issues)?;
@@ -1004,6 +1046,7 @@ pub(crate) fn one(db: &Connection, id: i64, full: bool) -> rusqlite::Result<Valu
         None => Vec::new(),
     };
     batch["closes"] = json!(closes);
+    batch["held"] = json!(plan.as_ref().map_or(&[][..], |plan| &plan.held));
     batch["splits"] = json!(plan.map(|plan| plan.splits).unwrap_or_default());
     Ok(batch)
 }
@@ -1202,7 +1245,7 @@ mod tests {
             prop_oneof![
                 proptest::collection::vec(inner.clone(), 0..6).prop_map(Value::from),
                 proptest::collection::btree_map(
-                    "(id|issue|part|title|brief|files|after|entry|moment|why|entries|close|evidence|title)",
+                    "(id|issue|part|title|brief|files|after|entry|moment|why|entries|close|evidence|held|task|splits)",
                     inner,
                     0..6
                 )

@@ -6,8 +6,8 @@ agent or step names. To set one up, follow [How to give an agent its own token](
 ## The factory's own secrets
 
 The daemon reads a few secrets of its own from its environment: the server's token, each webhook's
-secret, the Slack app token and the log's URL. Their variables are the defaults or the names
-`factory.toml` gives, such as `[serve] token_env`.
+secret, the Slack app token, the log's URL and the headers of `[telemetry] headers_env`. Their
+variables are the defaults or the names `factory.toml` gives, such as `[serve] token_env`.
 
 No run needs them. Every run starts without each of these variables, and without the `env` of every
 declared secret. So does every other command the daemon starts for a task: a `run` action, a step's
@@ -27,8 +27,13 @@ keeps the daemon's variables that a secret's `as` names, as a run of an agent wi
 does. A recipe keeps them for the same reason. `priory search`, which the person runs, keeps their
 whole environment.
 
-`[serve] redact_env`, `[telemetry] headers_env` and `[decisions.triage] key_env` only hide values on
-the screen. A run keeps those variables, since a harness may need one, such as a model's API key.
+The telemetry headers' variable goes even when it is the standard `OTEL_EXPORTER_OTLP_HEADERS`.
+The daemon sends its spans and metrics itself, so no run needs it. An agent whose harness exports
+its own telemetry gets it back through a [declared secret](#a-declared-secret) whose `env` and
+`as` both name it.
+
+`[serve] redact_env` and `[decisions.triage] key_env` only hide values on the screen. A run keeps
+those variables, since a harness may need one, such as a model's API key.
 
 ## A declared secret
 

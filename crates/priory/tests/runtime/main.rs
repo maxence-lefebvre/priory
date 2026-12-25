@@ -43,6 +43,7 @@ mod answers;
 mod approvals;
 mod attach;
 mod batch_entries;
+mod batch_held;
 mod batches;
 mod bench;
 mod benchmark_starter;

@@ -19,7 +19,7 @@ fn a_plan_that_leaves_an_issue_out_is_refused() {
             json!({ "title": "t", "entries": entries })
         ),
         (
-            "issue linear:ENG-43 of the batch is in no entry and no close".to_owned(),
+            "issue linear:ENG-43 of the batch is in no entry, no close and not in held".to_owned(),
             true
         )
     );
@@ -105,24 +105,6 @@ fn a_plan_with_one_part_of_an_issue_twice_is_refused() {
     assert_eq!(
         plan_refused("batch-part", json!({ "title": "t", "entries": entries })),
         ("issue linear:ENG-41 has part 1 twice".to_owned(), true)
-    );
-}
-
-#[test]
-fn a_plan_naming_an_issue_an_active_task_holds_is_refused() {
-    let mut setup = batched("batch-taken");
-    let mut other = requested(42);
-    other.data["key"] = json!("linear:ENG-41");
-    other.data["hold"] = json!({ "reason": "later" });
-    setup.publish(&other.subject("linear:ENG-41"));
-    setup.calls(&[planned(json!({ "title": "t", "entries": three_entries() }))]);
-    batch_add(&setup, &["ENG-40", "ENG-41", "ENG-43"]);
-    setup.start();
-    setup.written("fake/tools.log");
-
-    assert_eq!(
-        reply(&setup.replies()[0]),
-        ("linear:ENG-41 already has task 1 (held)".to_owned(), true)
     );
 }
 
@@ -509,6 +491,7 @@ fn batch_show_prints_each_batch_and_one_with_its_entries_and_closes() {
                   "after": [{ "entry": "e1", "task": 2, "moment": "merged", "met": null }] }
             ],
             "closes": [{ "issue": "ENG-43", "why": "Fixed by #198", "evidence": "#198", "closed": null }],
+            "held": [],
             "splits": []
         })
     );

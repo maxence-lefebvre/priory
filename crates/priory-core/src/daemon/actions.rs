@@ -208,12 +208,12 @@ fn start_batch(
 ) -> Result<(), Error> {
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let done = match crate::batch::start(&tx, due.task, trace.factory)? {
-        Ok(()) => Done {
+        Ok(note) => Done {
             status: "started",
             pull_request: None,
             commit: None,
             error: None,
-            stdout: None,
+            stdout: note,
             stack: Vec::new(),
         },
         Err(error) => failed(error),
