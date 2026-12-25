@@ -1,0 +1,6 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# A run's true number below the last true one, after a free reset, refused as refuted.
+cc adfaec11a907bfd384d12a9fbcdd67fc415e0799a1242cab4a86656fcb53c730

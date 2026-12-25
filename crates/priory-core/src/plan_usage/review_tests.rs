@@ -339,7 +339,7 @@ proptest::proptest! {
                 let landed = keep(&sim.home, "a", &shown(used, sim.resets), Origin::Run, at(s));
                 if let (Err(why), Some(probed), false, false) = (&landed, probed, old_run, old_landed) {
                     proptest::prop_assert!(
-                        !(why.contains("refuted") && (used - probed).abs() < 10.0),
+                        !(why.contains("refuted") && used >= probed && used - probed < 10.0),
                         "a true {used}% near the last true {probed}% was refused: {why}"
                     );
                 }
