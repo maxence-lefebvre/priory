@@ -70,8 +70,11 @@ session claimed. A session that claimed none releases nothing.
 `answer` and `dismiss` let the session decide an ask within the limit a [lead](#hands-off) and
 [auto](waits.md#answered-by-auto) have. The daemon refuses an ask that the same rule refuses, and
 also Priory's own asks, a graded plan's approval, a debate's pick, a review ask, an ask whose
-recommendation reports a person's act, an outside ask that carries a command, and an outside ask the
-same session asked. A graded plan's approval still takes the
+recommendation reports a person's act, an answer that reports a person's act, an outside ask that
+carries a command, and an outside ask the same session asked. An answer reports an act when it, or
+the option it names, starts with `I `, as [Options that report a person's
+act](../reference/tools.md#options-that-report-a-persons-act) describes. The rule reads only the
+first word, so a session's `I would take sqlite` is refused too, and the ask waits for the person. A graded plan's approval still takes the
 session's written [redirect](#plan), since a person approves the revised plan. The reply names the reason and says a person
 answers it ([reasons](../reference/tools.md#answerask-revision-answer-and-dismissask-revision)):
 
