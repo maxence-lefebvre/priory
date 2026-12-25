@@ -481,7 +481,7 @@ pub(crate) fn tools() -> Value {
     });
     let batch = json!({
         "type": "object",
-        "description": "For a batch's plan step: the plan. Every issue of the batch is in one entry or one close. entries run in this order; each entry starts after the entries in its after merge. Leave out an issue another task already holds.",
+        "description": "For a batch's plan step: the plan. Every issue of the batch is in one entry, one close or held. entries run in this order; each entry starts after the entries in its after reach their moment. An issue another active task holds goes in held, with that task.",
         "properties": {
             "title": text("The batch's title."),
             "entries": {
@@ -491,6 +491,7 @@ pub(crate) fn tools() -> Value {
                     "properties": {
                         "id": text("A short id, unique in the plan, such as e1."),
                         "issue": text("The issue, such as ENG-40 or owner/name#42."),
+                        "part": { "type": "integer", "description": "For an issue split across entries: this entry's part number, different in each. Its task is keyed <issue>.<part>." },
                         "title": text("The task's title."),
                         "brief": text("The task's request text, in Markdown."),
                         "files": { "type": "array", "items": { "type": "string" }, "description": "The files or folders you expect it to change." },
@@ -500,7 +501,7 @@ pub(crate) fn tools() -> Value {
                                 "type": "object",
                                 "properties": {
                                     "entry": text("The id of the entry it starts after."),
-                                    "moment": { "enum": ["merged"], "description": "merged: once every pull request of that entry merged." },
+                                    "moment": { "enum": ["merged", "waiting"], "description": "merged: once every pull request of that entry merged. waiting: once that entry waits on its pull request, which this entry stacks on; at most one per entry." },
                                     "why": text("Why it waits, in one line."),
                                 },
                                 "required": ["entry", "moment"],
@@ -521,6 +522,29 @@ pub(crate) fn tools() -> Value {
                         "evidence": text("A link that proves it, such as the merged pull request."),
                     },
                     "required": ["issue", "why"],
+                },
+            },
+            "held": {
+                "type": "array",
+                "description": "Issues of the batch that another active task already holds, which the plan leaves to it.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "issue": text("The issue."),
+                        "task": { "type": "integer", "description": "The id of the active task that holds it." },
+                    },
+                    "required": ["issue", "task"],
+                },
+            },
+            "splits": {
+                "type": "array",
+                "description": "Why an issue is split into parts, one item per split issue.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "issue": text("The split issue."),
+                        "why": text("Why it is split, in one line."),
+                    },
                 },
             },
         },
@@ -986,6 +1010,44 @@ pub(crate) fn tools() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_batch_schema_lists_every_field_and_moment_the_plan_check_takes() {
+        let tools = tools();
+        let result = tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "result")
+            .unwrap();
+        let batch = &result["inputSchema"]["properties"]["batch"];
+        let keys = |schema: &Value| -> Vec<String> {
+            schema["properties"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect()
+        };
+        let entry = &batch["properties"]["entries"]["items"];
+        let edge = &entry["properties"]["after"]["items"];
+        assert_eq!(
+            [keys(batch), keys(entry), keys(edge)],
+            [
+                ["close", "entries", "held", "splits", "title"]
+                    .map(String::from)
+                    .to_vec(),
+                ["after", "brief", "files", "id", "issue", "part", "title"]
+                    .map(String::from)
+                    .to_vec(),
+                ["entry", "moment", "why"].map(String::from).to_vec(),
+            ]
+        );
+        assert_eq!(
+            edge["properties"]["moment"]["enum"],
+            json!(["merged", "waiting"])
+        );
+    }
 
     #[test]
     fn a_task_run_serves_notify_and_an_investigator_the_outside_and_the_gateway_do_not() {

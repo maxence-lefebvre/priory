@@ -825,3 +825,19 @@ fn a_daemon_restart_keeps_a_live_cloud_run_and_claims_its_later_push() {
     assert_eq!(setup.cloud_prompts().len(), 1);
     assert_eq!(task_json(&setup, "1")["results"][0]["outcome"], "pushed");
 }
+
+#[test]
+fn a_session_check_that_got_no_answer_waits_for_the_deadline_and_kills_the_session() {
+    let mut setup = cloud("cloud-check-hangs", CLOUD);
+    setup.settings(&format!("command_timeout = \"8s\"\n{CLOUD_ON}"));
+    setup.hold("cloud-hang");
+    setup.hold("tmux-hang-has-session");
+    setup.request_with_issue();
+
+    setup.start();
+
+    let reason = setup.blocked();
+    assert!(reason.contains("did not exit within 8s"), "{reason}");
+    assert!(!setup.dir.join("fake/tmux-hang-has-session").exists());
+    setup.gone("priory-cloud-1");
+}
