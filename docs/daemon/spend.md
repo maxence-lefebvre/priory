@@ -185,7 +185,8 @@ The factory needs a Claude agent. The daemon then probes in either case:
 - No usage cap holds, and a reading waits for a probe. Nothing is held, but until a probe answers,
   the cap shows the wrong number and refuses each true reading of a run. The daemon probes at most
   once every 30 minutes for it, and only while a number waits. One probe that answers settles
-  every number that waits, so a run's low number after a free reset costs one probe.
+  every number that waits when it runs, so a run's low number after a free reset costs one
+  probe. A number that first shows after that probe waits for the next one.
 - A usage cap holds for want of a fresh reading, or every holding cap is at or past its ceiling,
   and a task is queued or ready, or a keep-busy pool holds an item it could start while the
   factory is not paused. The pool requests no work while a cap holds, so it waits for the probe

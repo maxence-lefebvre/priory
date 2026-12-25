@@ -137,12 +137,24 @@ fn line(status: &Status, applies: bool, shown: &dyn Fn(Timestamp) -> String) -> 
     {
         line += &format!("; the probe fails since {}: {}", shown(since), failed.why);
     }
-    for pending in &seen.pending {
-        line += &format!(
-            "; {}% from {} waits for a probe",
-            pending.used,
-            pending.from.shown()
-        );
+    match seen.pending.as_slice() {
+        [] => {}
+        [pending] => {
+            line += &format!(
+                "; {}% from {} waits for a probe",
+                pending.used,
+                pending.from.shown()
+            );
+        }
+        many => {
+            let used = many.iter().map(|pending| pending.used);
+            let low = used.clone().fold(f64::INFINITY, f64::min);
+            let high = used.fold(f64::NEG_INFINITY, f64::max);
+            line += &format!(
+                "; {} numbers from {low}% to {high}% wait for a probe",
+                many.len()
+            );
+        }
     }
     line
 }

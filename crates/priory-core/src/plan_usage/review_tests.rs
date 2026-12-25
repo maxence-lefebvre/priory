@@ -705,3 +705,28 @@ fn open_cap_probes_the_day_of_a_reset_twice() {
     assert_eq!(sim.probes, 2);
     assert_eq!(shown(&sim, T0 + 86400), 0.0);
 }
+
+/// Several open sessions redraw nine numbers in turn over a true 3, under a cap that holds
+/// nothing, while the last probe, which read 64, is too recent to run again: all nine wait, the
+/// next probe settles them all, and none waits again for the hour its refutations last.
+#[test]
+fn open_cap_settles_nine_idle_numbers_with_one_probe() {
+    let mut sim = open_sim();
+    keep(&sim.home, "a", &sim.truth(T0, 64.0), Origin::Probe, at(T0)).unwrap();
+    sim.last = T0;
+    let numbers = [3.0, 5.0, 42.0, 43.0, 52.0, 53.0, 50.0, 35.0, 48.0];
+    let mut most = 0;
+    for m in 1..90 {
+        let s = T0 + 60 * m;
+        sim.file = Some(read(s, numbers[m as usize % numbers.len()]));
+        let waiting = sim.status(s).shown.map_or(0, |shown| shown.pending.len());
+        most = most.max(waiting);
+        assert!(!sim.tick(s, 3.0), "held at minute {m}");
+        if m >= 30 {
+            let waiting = sim.status(s).shown.map_or(0, |shown| shown.pending.len());
+            assert_eq!((sim.probes, waiting), (1, 0), "at minute {m}");
+        }
+    }
+    assert_eq!(most, 9);
+    assert_eq!(shown(&sim, T0 + 89 * 60), 3.0);
+}
