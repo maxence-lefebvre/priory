@@ -143,6 +143,22 @@ fn a_server_killed_under_two_runs_loses_both() {
 }
 
 #[test]
+fn a_server_death_loses_every_run_on_it_though_a_restart_makes_a_new_server() {
+    let setup = live("killed-server-split");
+    setup.publish(&requested(43));
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    // Run 1's pane check fails, so only run 2 meets the dead server, and its restart starts another.
+    fs::write(setup.dir.join("fake/tmux-deny-pane"), "priory-1").unwrap();
+
+    setup.tmux(&["kill-server"]);
+    setup.until("runs", |rows| rows.len() == 3);
+    setup.release("tmux-deny-pane");
+
+    let runs = setup.until("runs", |rows| rows[0][7] != "-");
+    assert_eq!([&runs[0][7], &runs[1][7]], ["lost", "lost"]);
+}
+
+#[test]
 fn a_hung_tmux_starts_no_task_until_it_answers() {
     let mut setup = Setup::with_workflow("hung-admission", &kept_workflow());
     let settings = "name = \"demo\"\ncommand_timeout = \"5s\"\n";

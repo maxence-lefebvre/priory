@@ -6,6 +6,28 @@ const UNANSWERED: &str = "waits for tmux to answer before it starts a process";
 /// Why a kept task waits when tmux answered its pane check with an error it cannot tell apart.
 const KEPT_UNANSWERED: &str = "waits for tmux to answer whether its kept process lives";
 
+/// What the daemon remembers between ticks of runs whose pane is gone.
+#[derive(Default)]
+pub(super) struct Vanishing {
+    /// Runs whose session was missing from a server that answered: the next tick asks again.
+    asked: std::collections::HashSet<i64>,
+    /// Runs live when tmux answered that no server runs: each ends lost once its pane is gone,
+    /// though a run restarted since may have started a new server.
+    orphaned: std::collections::HashSet<i64>,
+}
+
+impl Vanishing {
+    fn keep(&mut self, live: &[i64]) {
+        self.asked.retain(|id| live.contains(id));
+        self.orphaned.retain(|id| live.contains(id));
+    }
+
+    fn answered(&mut self, run: i64) {
+        self.asked.remove(&run);
+        self.orphaned.remove(&run);
+    }
+}
+
 /// Ends runs that exited, timed out or wait on a prompt, fires due waits, starts every run that
 /// fits in the room, and types prompts.
 #[allow(clippy::too_many_arguments)]
@@ -23,7 +45,7 @@ pub(super) fn tend(
     entering: &mut Entering,
     attaching: &mut Vec<crate::attach::Attaching>,
     starting: &mut HashMap<i64, Option<slice::Cpu>>,
-    vanished: &mut std::collections::HashSet<i64>,
+    vanishing: &mut Vanishing,
     sweeping: &mut sweep::Sweeping,
     wanting: &mut runners::wants::Wanting,
     lines: &mut Lines,
@@ -44,7 +66,12 @@ pub(super) fn tend(
         live.iter().any(|run| run.session == session)
     });
     starting.retain(|id, _| live.iter().any(|run| run.id == *id && !run.ready));
-    vanished.retain(|id| live.iter().any(|run| run.id == *id));
+    let local: Vec<i64> = live
+        .iter()
+        .filter(|run| run.harness.as_deref() != Some(crate::cloud::HARNESS))
+        .map(|run| run.id)
+        .collect();
+    vanishing.keep(&local);
     for mut run in live {
         // Each run can cost a tmux call, so a stop does not wait for them all.
         if runtime::stopping() {
@@ -66,7 +93,10 @@ pub(super) fn tend(
             run.direnv = 2;
         }
         let gone = match runtime::pane(&run.tmux, &run.session) {
-            runtime::Found::Live(_) => false,
+            runtime::Found::Live(_) => {
+                vanishing.answered(run.id);
+                false
+            }
             // The start's checks end it as lost once tmux answers them.
             runtime::Found::Gone if !checked => continue,
             runtime::Found::Gone => true,
@@ -76,17 +106,24 @@ pub(super) fn tend(
         if gone {
             // Asked before the kill, which ends the server along with its last session. A run
             // that waits for its repair's sweep already exited, and its kill may have ended it.
-            let sessions = match sweeping.repairing(run.id) {
-                true => runtime::Found::Live(vec![run.tmux.clone()]),
-                false => runtime::sessions(),
+            let sessions = match (
+                vanishing.orphaned.contains(&run.id),
+                sweeping.repairing(run.id),
+            ) {
+                (true, _) => runtime::Found::Gone,
+                (false, true) => runtime::Found::Live(vec![run.tmux.clone()]),
+                (false, false) => runtime::sessions(),
             };
             let died = match sessions {
                 runtime::Found::Unknown(_) => continue,
-                runtime::Found::Gone => true,
+                runtime::Found::Gone => {
+                    vanishing.orphaned.extend(&local);
+                    true
+                }
                 // remain-on-exit keeps the session of an agent that quit.
                 runtime::Found::Live(names) if names.contains(&run.tmux) => false,
                 // A server that is exiting can still answer: the next tick asks again.
-                runtime::Found::Live(_) if vanished.insert(run.id) => continue,
+                runtime::Found::Live(_) if vanishing.asked.insert(run.id) => continue,
                 runtime::Found::Live(_) => false,
             };
             // A dead pane that remain-on-exit keeps holds the session open.
@@ -100,7 +137,7 @@ pub(super) fn tend(
             }
             // A sweep can free the disk the run exited on. It takes several ticks.
             if run.ready
-                && !tools::spent(db, run.id)?
+                && tools::interrupted_before(db, run.id)?.is_none()
                 && sweeping.repairs(run.id, || disk_short(db, factory, share, home, &run))?
             {
                 continue;
@@ -116,7 +153,7 @@ pub(super) fn tend(
             if !run.ready {
                 continue;
             }
-            let repair = if tools::spent(db, run.id)? {
+            let repair = if tools::interrupted_before(db, run.id)?.is_some() {
                 None
             } else {
                 Some(diagnose(
@@ -199,7 +236,7 @@ pub(super) fn tend(
             };
             // The next start writes the grant again or starts a new session; a second failure fails the task.
             if let Some((cause, action)) = repair {
-                let repair = (!tools::spent(db, run.id)?).then_some(Repair {
+                let repair = (tools::interrupted_before(db, run.id)?.is_none()).then_some(Repair {
                     cause,
                     action,
                     gone: true,

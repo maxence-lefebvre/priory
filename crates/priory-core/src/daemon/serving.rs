@@ -146,7 +146,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     crate::unit::check(&home);
     let mut limits = (!scope.is_empty()).then(|| sweep::Limits::new(&slice, &home, claimed.err()));
     let mut starting = HashMap::new();
-    let mut vanished = std::collections::HashSet::new();
+    let mut vanishing = Vanishing::default();
     // Checked once, as the slice is: a jailed task never starts unjailed where this fails.
     let probe = || {
         priory_runtime::jail::probe().inspect_err(|error| {
@@ -557,7 +557,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             &mut entering,
             &mut attaching,
             &mut starting,
-            &mut vanished,
+            &mut vanishing,
             &mut sweeping,
             &mut wanting,
             &mut lines,

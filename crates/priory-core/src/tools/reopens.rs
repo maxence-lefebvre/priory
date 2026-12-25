@@ -206,8 +206,9 @@ pub(super) fn reentry(
 }
 
 /// Ends the live run of `session`, whose tmux session was lost with its server, as `lost`.
-/// Its task becomes `ready` with a prompt that says so, unless the task's previous run was lost too
-/// and this one stored no ask or wait: then the task blocks. A result would have settled it instead.
+/// Its task becomes `ready` with a prompt that says so, unless the task's previous run was lost or
+/// repaired and this one stored no ask or wait: then the task blocks. A result would have settled
+/// it instead.
 pub(crate) fn lost(
     db: &mut Connection,
     trace: &Trace,
@@ -221,23 +222,13 @@ pub(crate) fn lost(
     trace::account(&tx, trace, run.id, None)?;
     end(&tx, run.id, "lost")?;
     crate::state::requeue_unready(&tx, run.id)?;
-    let again = tx
-        .query_row(
-            "SELECT ended_as = 'lost' FROM runs WHERE task = ?1 AND id < ?2 ORDER BY id DESC LIMIT 1",
-            params![run.task, run.id],
-            |row| row.get::<_, bool>(0),
-        )
-        .optional()?
-        .unwrap_or(false)
-        && tx.query_row(
-            "SELECT NOT EXISTS (SELECT 1 FROM asks WHERE run = ?1)
-             AND NOT EXISTS (SELECT 1 FROM waits WHERE run = ?1)",
-            [run.id],
-            |row| row.get::<_, bool>(0),
-        )?;
-    if again {
+    if let Some(before) = interrupted_before(&tx, run.id)? {
+        let again = match before {
+            Interrupted::Lost => "again",
+            Interrupted::Repaired => "right after its repair,",
+        };
         let reason = format!(
-            "run {} was lost again before it made progress: tmux session {tmux} is gone",
+            "run {} was lost {again} before it made progress: tmux session {tmux} is gone",
             run.id
         );
         set(&tx, run.task, "blocked", None, Some(&reason))?;
@@ -296,19 +287,42 @@ pub(crate) struct Repair {
     pub gone: bool,
 }
 
-/// Whether `run` followed a repair of this generation and stored no result, ask or wait.
-pub(crate) fn spent(db: &Connection, run: i64) -> rusqlite::Result<bool> {
-    db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM trace WHERE type = 'factory.task.repaired'
-           AND json_extract(event, '$.data.outcome') = 'ready'
-           AND json_extract(event, '$.data.generation') = (SELECT generation FROM tasks
-             WHERE id = (SELECT task FROM runs WHERE id = ?1))
-           AND json_extract(event, '$.data.run') = (SELECT CAST(max(id) AS TEXT) FROM runs
-             WHERE task = (SELECT task FROM runs WHERE id = ?1) AND id < ?1))
-         AND NOT EXISTS (SELECT 1 FROM results WHERE run = ?1)
-         AND NOT EXISTS (SELECT 1 FROM asks WHERE run = ?1)
-         AND NOT EXISTS (SELECT 1 FROM waits WHERE run = ?1)",
-        [run],
-        |row| row.get(0),
-    )
+/// How the run before `run` was interrupted, when `run` stored no result, ask or wait: a repair
+/// of this generation restarted it after an exit, or it was lost. A second interruption in a row
+/// restarts nothing, whichever came first.
+pub(crate) fn interrupted_before(
+    db: &Connection,
+    run: i64,
+) -> rusqlite::Result<Option<Interrupted>> {
+    let before: Option<Option<String>> = db
+        .query_row(
+            "SELECT CASE
+               WHEN EXISTS (SELECT 1 FROM results WHERE run = ?1)
+                 OR EXISTS (SELECT 1 FROM asks WHERE run = ?1)
+                 OR EXISTS (SELECT 1 FROM waits WHERE run = ?1) THEN NULL
+               WHEN before.ended_as = 'lost' THEN 'lost'
+               WHEN EXISTS (SELECT 1 FROM trace WHERE type = 'factory.task.repaired'
+                 AND json_extract(event, '$.data.outcome') = 'ready'
+                 AND json_extract(event, '$.data.generation') = tasks.generation
+                 AND json_extract(event, '$.data.run') = CAST(before.id AS TEXT)) THEN 'repaired'
+             END
+             FROM runs AS this JOIN tasks ON tasks.id = this.task
+             JOIN runs AS before ON before.task = this.task AND before.id < this.id
+             WHERE this.id = ?1 ORDER BY before.id DESC LIMIT 1",
+            [run],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(match before.flatten().as_deref() {
+        Some("lost") => Some(Interrupted::Lost),
+        Some(_) => Some(Interrupted::Repaired),
+        None => None,
+    })
+}
+
+/// How a run was interrupted before the next run of its task started.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Interrupted {
+    Repaired,
+    Lost,
 }
