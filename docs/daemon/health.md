@@ -54,22 +54,25 @@ new server that answers. A run whose pane still lives is left alone.
 
 ### Interrupted twice
 
-An exit and a loss each interrupt a run. A run interrupted right after another interruption of its
-task, with no result, ask or wait of its own between them, restarts nothing, whichever came first:
+An exit and a loss each interrupt a run. When a run is interrupted before it stored a result, ask
+or wait of its own, the daemon looks at how the run just before it ended:
 
 | The run before | This run | Task |
 | -------------- | -------- | ---- |
 | repaired after an exit | exits | `failed`: `it failed again after its repair, so Priory did not restart the agent` |
-| lost | exits | `failed`: `it failed right after a lost run, so Priory did not restart the agent` |
+| lost | exits | repaired, as after a first exit |
 | lost | is lost | `blocked`: `run <id> was lost again before it made progress` |
 | repaired after an exit | is lost | `blocked`: `run <id> was lost right after its repair, before it made progress` |
 
-So a server that dies again and again, or a kernel that kills the agent once and tmux the next
-time, restarts each task at most once in a row. A person reads the end on the desk.
+An exit stops only right after a repair, and a loss stops right after either. A reboot loses each
+run once and resumes it, so a run that exits after the reboot, or whose resume shows no
+`SessionStart`, still gets its repair. At most three runs in a row then end with no progress, as
+in lost, exited, lost. A server that dies again and again, or a kernel that kills the agent once and
+tmux the next time, then blocks the task, and a person reads the end on the desk.
 
 A server that a person kills on purpose is the same case for the daemon. Each of its tasks resumes
-once, and a second kill before the runs make progress blocks them, as above. To stop a run on purpose, hold
-or cancel its task instead. A person who kills only a run's tmux session, while the server answers,
+once, and a second kill before the runs make progress blocks them, as above. To stop a run on
+purpose, hold or cancel its task instead. A person who kills only a run's tmux session, while the server answers,
 ends that run `exited` one tick later: a server that is exiting can still answer for a moment, so
 the daemon asks again before it decides. A kill of the server's last session ends the server too,
 so it reads as a killed server.
@@ -145,9 +148,11 @@ continue.` ahead of its other prompts. The next run resumes the step's agent ses
 short after the sweep leaves the task `failed`: `The cause persists, so Priory did not restart the
 agent.`
 
-A task gets one repair per run. When the run a repair or a loss restarted exits too, before it
-stored a result, ask or wait, the task stays `failed` ([Interrupted twice](#interrupted-twice)). A later run's exit, or the first after a revive, gets a repair again. `priory
-revive` restarts a failed task; `priory resume` refuses one. Each repair appends a
+A task gets one repair per run. When the run a repair restarted exits too, before it stored a
+result, ask or wait, the task stays `failed`: `it failed again after its repair, so Priory did not
+restart the agent`. A run that a loss restarted gets its repair ([Interrupted
+twice](#interrupted-twice)). A later run's exit, or the first after a revive, gets a repair again.
+`priory revive` restarts a failed task; `priory resume` refuses one. Each repair appends a
 [`factory.task.repaired`](../trace-schema.md#factorytaskrepaired) record.
 
 Known limits:

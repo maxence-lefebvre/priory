@@ -210,21 +210,50 @@ fn an_exit_then_a_loss_with_no_progress_between_blocks_the_task() {
 }
 
 #[test]
-fn a_loss_then_an_exit_with_no_progress_between_fails_the_task() {
-    let setup = running("lost-then-exit");
+fn a_loss_then_an_exit_is_repaired_and_a_loss_after_the_repair_blocks_the_task() {
+    let setup = running("lost-exit-lost");
     setup.tmux(&["kill-server"]);
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
 
     setup.quit("priory-1");
 
-    let tasks = setup.until("tasks", |rows| rows[0][4] == "failed");
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[3] == "confirmed" && row[4].starts_with("Priory repaired this task"))
+    });
+    let runs = setup.rows("runs");
+    assert_eq!(
+        runs.iter().map(|row| &row[7]).collect::<Vec<_>>(),
+        ["lost", "exited", "-"]
+    );
+
+    setup.tmux(&["kill-server"]);
+
+    let tasks = setup.until("tasks", |rows| rows[0][4] == "blocked");
     assert_eq!(
         tasks[0][7],
-        "run 2 exited: claude no longer runs in tmux session priory-1; it failed right after a lost run, so Priory did not restart the agent"
+        "run 3 was lost right after its repair, before it made progress: tmux session priory-1 is gone"
     );
     let runs = setup.rows("runs");
     assert_eq!(
         runs.iter().map(|row| &row[7]).collect::<Vec<_>>(),
-        ["lost", "exited"]
+        ["lost", "exited", "lost"]
     );
+}
+
+#[test]
+fn a_loss_then_a_resume_with_no_session_start_goes_on_in_a_new_session() {
+    let setup = running("lost-unresumed");
+    let session = setup.rows("runs")[0][4].clone();
+    fs::write(setup.dir.join("fake/silent-resume"), READY_PROMPT).unwrap();
+
+    setup.tmux(&["kill-server"]);
+
+    let runs = setup.within(150, "runs", |rows| {
+        rows.len() == 3 && rows[1][7] == "unresumed"
+    });
+    assert_eq!(runs[0][7], "lost");
+    assert_eq!(runs[1][4], session);
+    assert_ne!(runs[2][4], session);
+    setup.until("tasks", |rows| rows[0][4] == "running");
 }

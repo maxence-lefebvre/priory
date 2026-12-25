@@ -19,11 +19,9 @@ pub(crate) fn fail(
         return Ok(());
     }
     let Some(repair) = repair else {
-        let after = match interrupted_before(&tx, run)? {
-            Some(Interrupted::Lost) => "right after a lost run",
-            _ => "again after its repair",
-        };
-        let reason = format!("{reason}; it failed {after}, so Priory did not restart the agent");
+        let reason = format!(
+            "{reason}; it failed again after its repair, so Priory did not restart the agent"
+        );
         set(&tx, task, "failed", None, Some(&reason))?;
         return tx.commit();
     };

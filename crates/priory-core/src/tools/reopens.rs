@@ -288,8 +288,8 @@ pub(crate) struct Repair {
 }
 
 /// How the run before `run` was interrupted, when `run` stored no result, ask or wait: a repair
-/// of this generation restarted it after an exit, or it was lost. A second interruption in a row
-/// restarts nothing, whichever came first.
+/// of this generation restarted it after an exit, or it was lost. An exit restarts nothing right
+/// after a repair, and a loss nothing right after either.
 pub(crate) fn interrupted_before(
     db: &Connection,
     run: i64,

@@ -107,11 +107,11 @@ pub(super) fn tend(
             // Asked before the kill, which ends the server along with its last session. A run
             // that waits for its repair's sweep already exited, and its kill may have ended it.
             let sessions = match (
-                vanishing.orphaned.contains(&run.id),
                 sweeping.repairing(run.id),
+                vanishing.orphaned.contains(&run.id),
             ) {
-                (true, _) => runtime::Found::Gone,
-                (false, true) => runtime::Found::Live(vec![run.tmux.clone()]),
+                (true, _) => runtime::Found::Live(vec![run.tmux.clone()]),
+                (false, true) => runtime::Found::Gone,
                 (false, false) => runtime::sessions(),
             };
             let died = match sessions {
@@ -137,7 +137,7 @@ pub(super) fn tend(
             }
             // A sweep can free the disk the run exited on. It takes several ticks.
             if run.ready
-                && tools::interrupted_before(db, run.id)?.is_none()
+                && tools::interrupted_before(db, run.id)? != Some(tools::Interrupted::Repaired)
                 && sweeping.repairs(run.id, || disk_short(db, factory, share, home, &run))?
             {
                 continue;
@@ -153,18 +153,20 @@ pub(super) fn tend(
             if !run.ready {
                 continue;
             }
-            let repair = if tools::interrupted_before(db, run.id)?.is_some() {
-                None
-            } else {
-                Some(diagnose(
-                    db,
-                    factory,
-                    share,
-                    home,
-                    &run.agent,
-                    sweeping.repaired(run.id),
-                )?)
-            };
+            // An exit stops right after a repair; an earlier loss leaves the repair to it.
+            let repair =
+                if tools::interrupted_before(db, run.id)? == Some(tools::Interrupted::Repaired) {
+                    None
+                } else {
+                    Some(diagnose(
+                        db,
+                        factory,
+                        share,
+                        home,
+                        &run.agent,
+                        sweeping.repaired(run.id),
+                    )?)
+                };
             tools::fail(db, trace, run.task, run.id, &reason, repair.as_ref())?;
         } else if let Some((ended_as, reason, missed)) = verdict(
             &run,
@@ -236,7 +238,9 @@ pub(super) fn tend(
             };
             // The next start writes the grant again or starts a new session; a second failure fails the task.
             if let Some((cause, action)) = repair {
-                let repair = (tools::interrupted_before(db, run.id)?.is_none()).then_some(Repair {
+                let repair = (tools::interrupted_before(db, run.id)?
+                    != Some(tools::Interrupted::Repaired))
+                .then_some(Repair {
                     cause,
                     action,
                     gone: true,
