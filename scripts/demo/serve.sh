@@ -60,6 +60,9 @@ for entry in /proc/*; do
 done
 echo workstation > "$dir/proc/sys/kernel/hostname"
 fold() {
+  # Away from the script's output, so a caller that reads it to its end does not wait on the folds.
+  # dash keeps copies of the output it redirects for a function call, so this redirects inside.
+  exec < /dev/null > /dev/null 2>&1
   seen=0
   # $$ is the server once exec runs, so the folds end with it.
   while kill -0 $$ 2> /dev/null && sleep 1; do
@@ -69,6 +72,5 @@ fold() {
     PRIORY_PROC="$dir/proc" "$bin" daemon --once "$dir/factory" > /dev/null 2>&1 || true
   done
 }
-# Away from the script's output, so a caller that reads it to its end does not wait on the folds.
-fold < /dev/null > /dev/null 2>&1 &
+fold &
 exec timeout 900 "$bin" serve "$dir/factory"
