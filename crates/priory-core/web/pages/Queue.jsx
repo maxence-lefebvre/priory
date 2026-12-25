@@ -12,7 +12,7 @@ import { store } from "../store.js";
 import { elsewhere, rowKey, runKey, taskHref, taskLabel } from "../tasks.js";
 import { ago, clock, today } from "../times.js";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
-import { RowsList, RowsPage } from "../components/Lists.jsx";
+import { Line1, RowsList, RowsPage } from "../components/Lists.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { TaskListRow } from "../components/TaskRows.jsx";
 import { Time } from "../components/Text.jsx";
@@ -87,7 +87,7 @@ const Move = ({ task, bands, queue }) => (task.id == null ? null : <MoveMenu tas
 const QueueListRow = memo(function QueueListRow({ task, bands, queue }) {
   return (
     <div className="row qrow" data-href={taskHref(task.id, task.key, task.runner)}><Tile state={task.state} />
-      <span className="l1"><span className="num">{place(task)}</span><KeyLink task={task} /><span>{task.state}</span><span className="age"><Time iso={task.since} /></span></span>
+      <Line1 age={<span className="age"><Time iso={task.since} /></span>}><span className="num">{place(task)}</span><KeyLink task={task} /><span>{task.state}</span></Line1>
       <span className="l2 r">{task.title || ""}</span><span className="l3 wrap">{why(task, bands)}</span><Move task={task} bands={bands} queue={queue} /><MoveNote task={task} /></div>
   );
 });
@@ -147,7 +147,7 @@ const RunningRows = memo(function RunningRows({ running, wide }) {
   }
   return running.map((run) => (
     <div key={runKey(run)} className="row" data-href={runHref(run)}><Tile state="running" />
-      <span className="l1"><RunKey run={run} /><span>{run.step}</span>{run.band ? <span>{`band ${run.band}`}</span> : null}<span className="age"><Time iso={run.started} /></span></span>
+      <Line1 age={<span className="age"><Time iso={run.started} /></span>}><RunKey run={run} /><span>{run.step}</span>{run.band ? <span>{`band ${run.band}`}</span> : null}</Line1>
       <span className="l2 r">{run.title || ""}</span>{run.runner ? <span className="l3">{`on ${run.runner}`}</span> : null}</div>
   ));
 });

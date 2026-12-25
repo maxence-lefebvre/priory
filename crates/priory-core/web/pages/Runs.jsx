@@ -6,7 +6,7 @@ import { filtered, olderPart, runKey, taskLabel } from "../tasks.js";
 import { askFor, asked } from "../data.js";
 import { replace } from "../router.js";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
-import { Facets, OlderRow, RowsList, RowsPage, facetPicks, facetQuery, listView } from "../components/Lists.jsx";
+import { Facets, Line1, OlderRow, RowsList, RowsPage, facetPicks, facetQuery, listView } from "../components/Lists.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
 import { Time } from "../components/Text.jsx";
@@ -21,7 +21,7 @@ const RunListRow = memo(function RunListRow({ run, now }) {
   const tokens = tokenText(run.tokens);
   return (
     <div className="row" data-href={runHref(run)}><Tile state={runState(run)} />
-      <span className="l1"><KeyLink run={run} /><span>{run.step}</span><span>{runState(run)}</span><span className="age"><Time iso={run.started} /></span></span>
+      <Line1 age={<span className="age"><Time iso={run.started} /></span>}><KeyLink run={run} /><span>{run.step}</span><span>{runState(run)}</span></Line1>
       <span className="l2 r">{[run.agent, run.model].filter(Boolean).join(", ") || "no agent"}</span>
       <span className="l3"><span>{run.runner && run.task == null ? `run ${run.run} on ${run.runner}` : `run ${run.run}`}</span>{run.outcome ? <span>{run.outcome}</span> : null}<span>{duration(run, now)}</span>{tokens ? <span>{`${tokens} tokens`}</span> : null}</span>
       <span className="chev"><Icon name="chevron-right" size="s15" /></span></div>

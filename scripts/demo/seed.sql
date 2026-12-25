@@ -406,3 +406,10 @@ INSERT INTO runbook_pull_requests (batch,id,pull_request) VALUES
 INSERT INTO runbook_orders (batch,steps) VALUES ('runbook:review-the-order-history','["s5e0a1c-1","s5e0a1c-2","s5e0a1c-3","s5e0a1c-4"]');
 INSERT INTO runbook_gates (batch,step,after,moment,by) VALUES ('runbook:review-the-order-history','s5e0a1c-3','s5e0a1c-2','start','ana');
 INSERT INTO runbook_notes (batch,id,text,by,written) VALUES ('runbook:review-the-order-history','n5e0a1c','Run the backfill outside the 09:00 to 11:00 order run.','ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-40 minutes'));
+-- two scheduled tasks whose long keys must wrap line 1 by whole words, and a request that opens with a Markdown heading
+INSERT INTO tasks (id,key,workflow,step,state,band,lane,trigger,source,repo,tldr,created,changed,entered,model,branch) VALUES
+(60,'schedule:mutation-cleanup@2026-12-25T01:00:00Z','mutation-cleanup','mutation-cleanup','queued','later','ops/reports','schedule','seed-60','acme/shop',NULL,strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 minutes'),NULL,NULL),
+(61,'schedule:bonjour@2026-12-25T06:00:00Z','bonjour','bonjour','queued','later','ops/reports','schedule','seed-61','acme/shop',NULL,strftime('%Y-%m-%dT%H:%M:%SZ','now','-4 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-4 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-4 minutes'),NULL,NULL),
+(62,'cli:check-replaced-head','implement','implement','queued','later','payments','cli','seed-62','acme/shop',NULL,strftime('%Y-%m-%dT%H:%M:%SZ','now','-5 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-5 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-5 minutes'),NULL,NULL);
+INSERT INTO inbox (id,type,subject,time,data,links,outcome,task) VALUES
+('seed-62','cli.task.requested','cli:check-replaced-head',strftime('%Y-%m-%dT%H:%M:%SZ','now','-5 minutes'),json_object('repo','acme/shop','text','# A red check on a replaced head stops the task'||char(10)||char(10)||'Keep it running when the head moved.'),'[]','task',62);

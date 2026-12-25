@@ -509,6 +509,7 @@ fn a_start_that_may_have_made_a_session_blocks_the_task_and_a_resume_sends_the_w
     ] {
         let mut setup = cloud(name, CLOUD);
         setup.settings(&format!("command_timeout = \"8s\"\n{CLOUD_ON}"));
+        setup.cloned();
         fs::write(setup.dir.join("fake").join(file), text).unwrap();
         setup.request_with_issue();
 
