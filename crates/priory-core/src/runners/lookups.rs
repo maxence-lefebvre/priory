@@ -259,6 +259,13 @@ fn the_desk_reads_the_last_day_of_the_inbox_and_not_the_rest() {
     let now: Timestamp = "2026-12-23T00:00:00Z".parse().unwrap();
     let desk = |db: &mut Connection| crate::listing::desk(db, &home, true, now).unwrap();
     let mut small = busy();
+    // The day's rows take the seqs they take after the noise of `large`, as listed rows show them.
+    small
+        .execute(
+            "UPDATE sqlite_sequence SET seq = seq + ?1 WHERE name = 'inbox'",
+            [NOISE],
+        )
+        .unwrap();
     day(&small);
     let mut large = busy();
     large
