@@ -9,6 +9,7 @@ mod autopilot;
 mod decision;
 mod overturn;
 mod plan;
+mod recommendation;
 
 const RATIONALE: &str = "one file, no server to run";
 
@@ -193,7 +194,10 @@ fn an_ask_without_a_confidence_goes_to_the_desk_on_a_task_with_a_level() {
     setup.start();
 
     let ask = waits_for_a_person(&setup);
-    assert_eq!(ask["confidence"], json!(null));
+    assert_eq!(
+        [&ask["confidence"], &ask["recommendation"]],
+        [&json!(null), &json!("sqlite: one file")]
+    );
 }
 
 #[test]
@@ -304,15 +308,25 @@ fn an_ask_with_a_bad_confidence_is_refused_with_its_reason() {
         .remove("rationale");
     let mut two_lines = confident_ask("high");
     two_lines["arguments"]["rationale"] = json!("one file\nno server");
+    let mut off_case = confident_ask("high");
+    off_case["arguments"]["recommendation"] = json!("Sqlite: one file");
     let mut off_option = confident_ask("high");
-    off_option["arguments"]["recommendation"] = json!("sqlite: one file");
+    off_option["arguments"]["recommendation"] = json!("mysql: one server");
+    let mut longer_option = confident_ask("high");
+    longer_option["arguments"]["options"] = json!(["sqlite", "sqlite: in memory", "postgres"]);
+    longer_option["arguments"]["recommendation"] = json!("sqlite: in memory, for tests");
+    let mut no_options = confident_ask("high");
+    no_options["arguments"]["options"] = json!([]);
     let unknown = confident_ask("certain");
     let mut long = confident_ask("high");
     long["arguments"]["rationale"] = json!("x".repeat(201));
     setup.calls(&[json!([
         no_rationale,
         two_lines,
+        off_case,
         off_option,
+        longer_option,
+        no_options,
         unknown,
         long,
         result("passed")
@@ -324,16 +338,20 @@ fn an_ask_with_a_bad_confidence_is_refused_with_its_reason() {
     setup.until("tasks", |rows| {
         rows.first().is_some_and(|row| row[4] == "done")
     });
-    let refused: Vec<(String, bool)> = setup.replies().iter().take(5).map(reply).collect();
+    let refused: Vec<(String, bool)> = setup.replies().iter().take(8).map(reply).collect();
     let error = |text: &str| (text.to_owned(), true);
+    let off = "a confidence needs a recommendation that is one of the options, word for word";
     assert_eq!(
         refused,
         [
             error("a confidence needs a rationale: one line on why"),
             error("rationale must be one line"),
-            error(
-                "a confidence needs a recommendation that is one of the options: sqlite, postgres"
-            ),
+            error(&format!(
+                "{off}: sqlite, postgres. Send \"sqlite\" and put the why in rationale"
+            )),
+            error(&format!("{off}: sqlite, postgres")),
+            error(&format!("{off}: sqlite, sqlite: in memory, postgres")),
+            error("a confidence needs options: leave confidence out of an ask with no options"),
             error("confidence must be high, medium or low"),
             error("rationale must be at most 200 characters"),
         ]
