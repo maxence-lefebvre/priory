@@ -86,7 +86,7 @@ export const STATES = {
   memories: ["wait", "brain"],
   // A scorer's verdict on a run: an error means the scorer broke, not the run.
   // A pull request check: one not finished draws as running.
-  passed: ["ok", "check"], skipped: ["muted", "minus"],
+  passed: ["ok", "check"], skipped: ["muted", "minus"], rerun: ["warn", "rotate-ccw"],
   pass: ["ok", "check"], fail: ["danger", "circle-x"], error: ["warn", "circle-alert"], "not applicable": ["muted", "minus"],
 };
 

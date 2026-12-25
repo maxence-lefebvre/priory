@@ -1,34 +1,47 @@
 import { plural } from "./desk.js";
 
+/** The word each check state reads as, on a row and after its count ("2 checks cancelled"). */
+export const CHECK_WORDS = { failed: "failed", rerun: "cancelled", running: "running", passed: "passed", skipped: "skipped" };
+
 /**
  * A pull request's checks summed up (DESIGN.md, Pull request summary): the worst state, its count
- * as the head ("1 check failing"), the other counts as the rest ("2 passed, 1 skipped"), the failing
- * and running checks to keep open, and the passed and skipped ones to fold behind Show.
+ * as the head ("1 check failing"), the other counts as the rest ("2 passed, 1 skipped"), the failing,
+ * cancelled and running checks to keep open, the passed and skipped ones to fold behind Show, and
+ * the note that cancelled checks need a rerun when none failed.
  * @param {{ name: string, conclusion: string | null }[] | null | undefined} checks
  */
 export function checkSum(checks) {
   if (!checks?.length) return null;
   const of = (/** @type {string} */ state) => checks.filter((check) => checkState(check.conclusion) === state);
-  const by = { failed: of("failed"), running: of("running"), passed: of("passed"), skipped: of("skipped") };
-  const words = { failed: "failing", running: "running", passed: "passed", skipped: "skipped" };
-  const order = /** @type {(keyof typeof by)[]} */ (["failed", "running", "passed", "skipped"]);
+  const by = { failed: of("failed"), rerun: of("rerun"), running: of("running"), passed: of("passed"), skipped: of("skipped") };
+  const words = { ...CHECK_WORDS, failed: "failing" };
+  const order = /** @type {(keyof typeof by)[]} */ (["failed", "rerun", "running", "passed", "skipped"]);
   const state = order.find((name) => by[name].length) ?? "skipped";
   const others = order.filter((name) => name !== state && by[name].length).map((name) => `${by[name].length} ${words[name]}`);
   const folded = /** @type {(keyof typeof by)[]} */ (["passed", "skipped"]).filter((name) => by[name].length);
+  const one = by.rerun.length === 1;
   return {
     state,
     head: `${plural(by[state].length, "check")} ${words[state]}`,
     rest: others.join(", "),
-    open: [...by.failed, ...by.running],
+    open: [...by.failed, ...by.rerun, ...by.running],
     folded: [...by.passed, ...by.skipped],
     show: folded.map((name) => `${by[name].length} ${words[name]}`).join(" and "),
+    note: by.rerun.length && !by.failed.length
+      ? `Cancelled, and no run replaced ${one ? "it" : "them"}: rerun ${one ? "it" : "them"} on this head. No code failed.`
+      : null,
   };
 }
 
-/** The tile a check draws by its conclusion: one with none has not finished (DESIGN.md, Pull request summary). @param {string | null} conclusion */
+/**
+ * The tile a check draws by its conclusion: one with none has not finished, and a cancelled one
+ * needs a rerun, not a fix (DESIGN.md, Pull request summary).
+ * @param {string | null} conclusion
+ */
 export function checkState(conclusion) {
   if (!conclusion) return "running";
   if (conclusion === "success") return "passed";
+  if (conclusion === "cancelled") return "rerun";
   return ["skipped", "neutral"].includes(conclusion) ? "skipped" : "failed";
 }
 
@@ -49,10 +62,11 @@ export function prStack(stack, latest = null) {
   if (!stack || stack.length < 2) return { label: null, entries: [] };
   const next = stack.findIndex((pull) => pull.state === "open");
   const checks = latest?.checks ?? [];
-  const failing = checks.filter((/** @type {any} */ check) => check.conclusion && !["success", "skipped", "neutral"].includes(check.conclusion)).length;
-  const running = checks.filter((/** @type {any} */ check) => !check.conclusion).length;
+  const count = (/** @type {string} */ state) => checks.filter((/** @type {any} */ check) => checkState(check.conclusion) === state).length;
+  const [failing, cancelled, running] = [count("failed"), count("rerun"), count("running")];
   const known = !checks.length ? null
     : failing ? `${failing} of ${plural(checks.length, "check")} failing`
+    : cancelled ? `${cancelled} of ${plural(checks.length, "check")} cancelled`
     : running ? `${running} of ${plural(checks.length, "check")} running`
     : plural(checks.length, "check passes", "checks pass");
   return {

@@ -69,6 +69,7 @@ test("checkSum heads with the failing count, keeps the failing and running check
     open: [run("typecheck", "timed_out"), run("build", null)],
     folded: [run("lint", "success"), run("test", "success"), run("e2e", "skipped")],
     show: "2 passed and 1 skipped",
+    note: null,
   });
 });
 
@@ -95,4 +96,31 @@ test("checkSum reads one check in the singular and no checks as nothing to draw"
   assert.deepEqual(checkSum([run("test", "failure")]).folded, []);
   assert.equal(checkSum([]), null);
   assert.equal(checkSum(undefined), null);
+});
+
+test("checkState reads a cancelled check as one to rerun, apart from failing ones", () => {
+  assert.equal(checkState("cancelled"), "rerun");
+  assert.equal(checkState("failure"), "failed");
+});
+
+test("checkSum heads with the cancelled count and notes a rerun when no check failed", () => {
+  const checks = [run("lint", "success"), run("test (4)", "cancelled"), run("check", "cancelled")];
+  const sum = checkSum(checks);
+
+  assert.deepEqual([sum.state, sum.head, sum.rest, sum.open], ["rerun", "2 checks cancelled", "1 passed", [run("test (4)", "cancelled"), run("check", "cancelled")]]);
+  assert.equal(sum.note, "Cancelled, and no run replaced them: rerun them on this head. No code failed.");
+  assert.equal(checkSum([run("check", "cancelled")]).note, "Cancelled, and no run replaced it: rerun it on this head. No code failed.");
+});
+
+test("checkSum keeps a real failure first beside cancelled checks, with no rerun note", () => {
+  const sum = checkSum([run("test (2)", "failure"), run("test (5)", "cancelled"), run("lint", "success")]);
+
+  assert.deepEqual([sum.state, sum.head, sum.rest, sum.note], ["failed", "1 check failing", "1 cancelled, 1 passed", null]);
+});
+
+test("prStack reads cancelled checks when none failed", () => {
+  const stack = [pull(58, "a", "main", "open"), pull(59, "b", "a", "open")];
+  const checks = [run("lint", "success"), run("test", "cancelled")];
+
+  assert.equal(prStack(stack, { number: 59, checks }).entries[1].checks, "1 of 2 checks cancelled");
 });

@@ -219,14 +219,28 @@ jobs:
     if: always()
     needs: [changes, lint, build, test, docs, postgres, live-upgrade]
     runs-on: ubuntu-latest
+    # To cancel its own run, below.
+    permissions:
+      actions: write
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$(jq -r .changes.outputs.rust <<<"$NEEDS")" = false ]; then
             gated='["test","postgres","live-upgrade"]'
           else
             gated='["docs"]'
           fi
-          jq -e --argjson gated "$gated" 'to_entries | all(.value.result == "success"
-            or (.value.result == "skipped" and (.key as $job | $gated | index($job) != null)))' <<<"$NEEDS"
+          passed='.value.result == "success"
+            or (.value.result == "skipped" and (.key as $job | $gated | index($job) != null))'
+          # A need that was cancelled, with none failed, cancels this job too: it needs a rerun,
+          # not a fix. A cancelled required check still blocks the merge.
+          if jq -e --argjson gated "$gated" "to_entries | any(.value.result == \"cancelled\")
+            and all(($passed) or .value.result == \"cancelled\")" <<<"$NEEDS" >/dev/null; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/force-cancel"
+            # The cancel ends this job; past the wait it fails, so nothing merges.
+            sleep 300
+            exit 1
+          fi
+          jq -e --argjson gated "$gated" "to_entries | all($passed)" <<<"$NEEDS"
