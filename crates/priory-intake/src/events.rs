@@ -545,6 +545,11 @@ pub struct CheckRunCompleted {
     /// skipped, leaving out superseded ones and a cancelled run that `superseded_by` passed. On a
     /// pull request's head, a cancelled run never counts.
     pub failing: u64,
+    /// On a pull request's head: the checks whose runs of their app and name were all cancelled,
+    /// with no other completed run, at the poll. Such a check needs a rerun. Absent on a merge
+    /// commit and from an older intake's event.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cancelled: Option<u64>,
     /// GitHub's check run id.
     pub github_id: u64,
     /// For a cancelled run on a merge commit: the later commit of the base branch whose run of the
@@ -569,6 +574,10 @@ pub struct CheckRuns {
     pub pull: PullRequest,
     /// How many check runs the head had at the poll.
     pub runs: u64,
+    /// The checks whose runs were all cancelled, with no other completed run, at the poll. Absent
+    /// from an older intake's event.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cancelled: Option<u64>,
     /// When GitHub last updated the pull request, before the poll.
     #[schemars(extend("format" = "date-time"))]
     pub updated_at: String,

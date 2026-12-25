@@ -122,7 +122,10 @@ for the same commit. The intake counts each check once.
 - A completed `skipped` or `neutral` run stands for a check only when nothing else ran. So it hides no
   failure, and a success does. `gh pr checks` differs: it keeps the run that started last, whatever its
   conclusion, so a skipped run hides a failure there.
-- A cancelled newest run stays red.
+- A cancelled newest run stays red. On a pull request's head, the events count each check whose
+  runs were all cancelled, with no other completed run, as `cancelled`. Such a check needs a
+  rerun, and the daemon asks the owner for one (see
+  [waits.md](../daemon/waits.md#red-checks-with-no-wait)).
 - Two workflows with a job of the same name stay apart, and so do a `push` and a `pull_request` run of
   one workflow.
 - Two pull requests can share one head with different bases, and GitHub does not say which of them a run

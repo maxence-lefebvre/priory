@@ -392,6 +392,7 @@ is that commit and `base_branch` the branch it merged into. The pull request fie
 | `origin` | string, optional | What started the run: `workflow:<id>:<event>` for a GitHub Actions workflow, on a merge commit only for a `push` run, with `:<branch>`, or else `suite:<id>`, its check suite, or else `run:<id>`. A run with a higher id of the same app, name and origin on the same commit supersedes it, unless it says less about the commit: a cancelled run says least, then a skipped or neutral one, then any other |
 | `pending` | integer | Check runs on the same commit not completed at the poll, counting those past the first 100 and leaving out superseded ones. On a pull request's head, a check whose runs of its app and name were all cancelled counts too, unless `failing` is above 0 |
 | `failing` | integer | Check runs on the same commit completed with a conclusion other than success, neutral or skipped, leaving out superseded ones and a cancelled run that `superseded_by` passed. On a pull request's head, a cancelled run never counts |
+| `cancelled` | integer, optional | On a pull request's head: the checks whose runs of their app and name were all cancelled, with no other completed run, at the poll. Such a check needs a rerun. Absent on a merge commit |
 | `github_id` | integer | GitHub's check run id |
 | `superseded_by` | string, optional | For a cancelled run on a merge commit: the later commit of the base branch whose run of the same name succeeded, so the cancelled run counts as passing |
 | `error` | string, optional | For a red check: its first error line, from its first failure annotation other than GitHub Actions' `Process completed with exit code N.`, else from its output's title, trimmed and cut to 200 characters. Absent when neither has one, or when GitHub did not answer. See [pull-requests.md](../intake/pull-requests.md) |
@@ -424,6 +425,7 @@ and:
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `runs` | integer | How many check runs the head had at the poll |
+| `cancelled` | integer, optional | The checks whose runs were all cancelled, with no other completed run, at the poll |
 | `updated_at` | RFC 3339 | When GitHub last updated the pull request, before the poll |
 
 ```json
