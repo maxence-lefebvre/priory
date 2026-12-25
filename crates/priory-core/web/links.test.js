@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { autolink } from "./links.js";
+import { cpu } from "./fixtures/cpu.js";
 
 const escaped = (value) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const linked = (text, links, repo) => autolink(text, links, repo)
@@ -88,17 +89,17 @@ test("a bare URL ends at a backtick or ]", () => {
   ]);
 });
 
-test("a long run of prose after a URL is left out in linear time", () => {
+test("a long run of prose after a URL is left out in linear time", async () => {
   for (const tail of [")", ".)", "."]) {
-    const started = performance.now();
-    const [span, rest] = autolink(`https://a.dev/x${tail.repeat(65_536 / tail.length)}`, [], null);
+    let spans = [];
+    const took = await cpu(() => (spans = autolink(`https://a.dev/x${tail.repeat(65_536 / tail.length)}`, [], null)));
+    const [span, rest] = spans;
     assert.equal(span.url, "https://a.dev/x");
     assert.equal(rest.text.length, 65_536);
-    assert.ok(performance.now() - started < 1000, tail);
+    assert.ok(took < 1000, `${tail}: ${took.toFixed(0)} ms of CPU`);
   }
   const dotted = `https://a.dev/${".".repeat(65_536)}x`;
-  const started = performance.now();
-  assert.equal(autolink(dotted, [], null).at(-1)?.text, dotted);
-  assert.ok(performance.now() - started < 1000, "dots");
+  const took = await cpu(() => assert.equal(autolink(dotted, [], null).at(-1)?.text, dotted));
+  assert.ok(took < 1000, `dots: ${took.toFixed(0)} ms of CPU`);
   assert.deepEqual(autolink("(https://a.dev/b_(c)).", [], null).map((span) => span.text), ["(", "https://a.dev/b_(c)", ")."]);
 });

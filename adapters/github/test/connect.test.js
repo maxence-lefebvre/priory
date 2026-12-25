@@ -13,10 +13,11 @@ class Channel extends BroadcastChannel {
   }
 }
 
+// Counts turns of the event loop, not ms, as the channel and the store answer within a few turns.
 const until = async (check, what) => {
-  for (let i = 0; i < 200; i += 1) {
+  for (let i = 0; i < 1000; i += 1) {
     if (check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setImmediate(resolve));
   }
   assert.fail(`timed out waiting for ${what}`);
 };

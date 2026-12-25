@@ -16,6 +16,7 @@ const { Block, Markdown } = await import("./Md.jsx");
 const { treeOf } = await import("../md.js");
 const { Icon } = await import("./Icon.jsx");
 const { CommentedPart } = await import("./PlanComments.jsx");
+const { cpu } = await import("../fixtures/cpu.js");
 
 const KEYS = [{ pattern: String.raw`\b[A-Z]{2,5}-\d+\b`, url: "https://linear.app/i/$0" }];
 const draw = (text, { links = [], inline = false, strict = false } = {}) => {
@@ -373,7 +374,7 @@ test("strict hides nothing of a text a person accepts: a link's address and titl
   assert.ok(!draw(text).replace(/<[^>]*>/g, "").includes("very/long/path"), "outside strict, a link shows its host");
 });
 
-test("a text over 1 KiB shows as plain text at once while it parses", () => {
+test("a text over 1 KiB shows as plain text at once while it parses", async () => {
   const words = (html) => html.replace(/<br\/>/g, "\n").replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   const hostile = [
     "a ".repeat(500_000),
@@ -384,51 +385,50 @@ test("a text over 1 KiB shows as plain text at once while it parses", () => {
     "- a\n" + "b\n".repeat(8_000),
   ];
   for (const text of hostile) {
-    const started = performance.now();
-    const html = draw(text);
+    let html = "";
+    const took = await cpu(() => (html = draw(text)), 2);
     assert.ok(html.startsWith(`<div class="md plain">`), text.slice(0, 40));
     assert.equal(words(html), text);
-    assert.ok(performance.now() - started < 1000, text.slice(0, 40));
+    // The same lines of plain letters set the bound, as load stretches both alike.
+    const letters = await cpu(() => draw(text.replace(/[^\n ]/g, "a")), 2);
+    assert.ok(took < letters * 3 + 50, `${text.slice(0, 40)}: ${took.toFixed(0)} ms of CPU, ${letters.toFixed(0)} ms as letters`);
   }
 });
 
 // Autolinking one whole text took time that grew with the square of its length, since a rule that
 // does not match reads to the end for each link: 9.8 s for 256 KB of "#1" lines in a browser.
-// Line by line, four times the text takes about four times as long.
-test("a long plain text draws line by line, and a long line in pieces, in time that grows with its length", () => {
+// Line by line, eight times the text takes four to eight times the CPU time, and the whole text at
+// once about forty times.
+test("a long plain text draws line by line, and a long line in pieces, in time that grows with its length", async () => {
   const keys = [{ pattern: String.raw`#(\d+)`, url: "https://github.com/o/r/issues/$1" }, { pattern: "NEVER-\\d+", url: "https://linear.app/i/$0" }];
   const words = "#1 " + "word ".repeat(40);
   const shapes = { "lines": (n) => `${words}\n`.repeat(n), "one line": (n) => `${words} `.repeat(n) };
-  const time = (text) => {
-    const started = performance.now();
+  const time = (text) => cpu(() => {
     const html = draw(text, { links: keys });
     assert.ok(html.startsWith(`<div class="md plain">`) && html.includes(`href="https://github.com/o/r/issues/1"`));
-    return performance.now() - started;
-  };
+  }, 3);
   for (const [name, make] of Object.entries(shapes)) {
-    const small = Math.min(time(make(1_000)), time(make(1_000)));
-    const large = time(make(4_000));
-    assert.ok(large < small * 8 + 100, `${name}: ${small.toFixed(0)} ms, then ${large.toFixed(0)} ms for four times the text`);
+    const small = await time(make(1_000));
+    const large = await time(make(8_000));
+    assert.ok(large < small * 16, `${name}: ${small.toFixed(0)} ms, then ${large.toFixed(0)} ms of CPU for eight times the text`);
   }
 });
 
 // Autolinking the whole text at once took 9.8 s for these 256 KB in a browser, and 16 s in a test:
 // each rule that does not match read to the end of the text once for each link before it.
-test("256 KB of issue references draws as plain text line by line, unslowed by rules that do not match", () => {
+test("256 KB of issue references draws as plain text line by line, unslowed by rules that do not match", async () => {
   const issues = { pattern: String.raw`#(\d+)`, url: "https://github.com/o/r/issues/$1" };
   const others = ["ENG", "OPS", "WEB", "API"].map((key) => ({ pattern: `${key}-\\d+`, url: "https://linear.app/i/$0" }));
   const text = "#1\n".repeat(256 * 1024 / 3);
-  const time = (links) => {
-    const started = performance.now();
+  const time = (links, runs) => cpu(() => {
     const html = draw(text, { links });
-    const took = performance.now() - started;
     assert.ok(html.startsWith(`<div class="md plain">`));
     assert.equal(html.split(`href="https://github.com/o/r/issues/1"`).length - 1, 256 * 1024 / 3 | 0);
-    return took;
-  };
-  const one = time([issues]);
-  const five = time([issues, ...others]);
-  assert.ok(five < one * 2 + 250 && five < 8000, `${one.toFixed(0)} ms with one rule, ${five.toFixed(0)} ms with five`);
+  }, runs);
+  // A pause in the one run only makes the limit looser, so only the five rules take the best of two.
+  const one = await time([issues], 1);
+  const five = await time([issues, ...others], 2);
+  assert.ok(five < one * 2 + 250, `${one.toFixed(0)} ms of CPU with one rule, ${five.toFixed(0)} ms with five`);
 });
 
 test("levels past 32 show as their source", () => {

@@ -1,6 +1,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { Worker as Thread } from "node:worker_threads";
+import { cpu } from "./fixtures/cpu.js";
 
 // A browser Worker on a Node thread that runs the committed dist/md-worker.js, which has no document.
 // Its postMessage copies first, so a tree too deep to copy throws there as it does in a browser.
@@ -9,6 +10,10 @@ const PRELUDE = `const { parentPort } = require("node:worker_threads");
 globalThis.self = { postMessage: (data) => parentPort.postMessage(structuredClone(data)), set onmessage(handle) { parentPort.on("message", (data) => handle({ data })); } };
 require("node:vm").runInThisContext(require("node:fs").readFileSync(${JSON.stringify(SCRIPT.pathname)}, "utf8"));`;
 let started = 0;
+// The texts posted to a worker, so a test moves the mocked clock only once a text's deadline runs.
+const sent = new Set();
+const awaited = new Map();
+const posted = (text) => new Promise((resolve) => (sent.has(text) ? resolve() : awaited.set(text, resolve)));
 // How many of the next workers fail to load, as when the daemon restarts.
 let unloadable = 0;
 const threads = new Set();
@@ -19,7 +24,7 @@ globalThis.Worker = class {
     if (unloadable > 0) {
       unloadable -= 1;
       this.thread = { postMessage() {}, terminate() {} };
-      setTimeout(() => this.onerror?.(new Error("404")), 0);
+      setImmediate(() => this.onerror?.(new Error("404")));
       return;
     }
     this.thread = new Thread(PRELUDE, { eval: true });
@@ -30,6 +35,8 @@ globalThis.Worker = class {
   }
   postMessage(data) {
     this.thread.postMessage(data);
+    sent.add(data);
+    awaited.get(data)?.();
   }
   terminate() {
     this.thread.terminate();
@@ -46,6 +53,9 @@ const settled = (text) => new Promise((resolve) => {
   });
 });
 
+// The mocked clock never stops a worker that does not answer, so this ends such a test.
+const HUNG = { timeout: 60_000 };
+
 // The shapes whose parse time grows with the square of their size.
 const nasty = (n) => "*a ".repeat(n) + "b" + " a*".repeat(n);
 const to = (size, head, unit) => head + unit.repeat(Math.ceil((size - head.length) / unit.length));
@@ -61,48 +71,46 @@ const SHAPES = {
   "nested quotes": (size) => ">".repeat(size - 2) + " x",
 };
 
-// The page thread's CPU time for one parse of `text`, which load stretches far less than wall time.
-const spent = (text) => {
-  const start = process.threadCpuUsage();
-  treeOf(text);
-  const { user, system } = process.threadCpuUsage(start);
-  return (user + system) / 1000;
-};
-
 // The worst shape takes 57 ms beside 16 busy processes, and each takes 250 ms or more at 4 KiB.
 const PARSE_MS = 150;
 
-test("a text of up to 1 KiB parses on the page's thread in under 150 ms of CPU, whatever its shape", () => {
+test("a text of up to 1 KiB parses on the page's thread in under 150 ms of CPU, whatever its shape", async () => {
   for (const [name, make] of Object.entries(SHAPES)) {
     const text = make(LIMITS.now).slice(0, LIMITS.now);
-    let best = Infinity;
-    for (let round = 0; round < 5; round += 1) best = Math.min(best, spent(text));
+    const best = await cpu(() => treeOf(text), 5);
     assert.ok(best < PARSE_MS, `${name}: ${best.toFixed(1)} ms`);
   }
 });
 
-test("a longer text leaves the page's thread at once, and the worker is stopped at its deadline", async () => {
+test("a longer text leaves the page's thread at once, and the worker is stopped at its deadline", HUNG, async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   for (const [name, make] of Object.entries(SHAPES)) {
     const text = make(65_000);
-    const start = performance.now();
-    assert.equal(parse(text), undefined, name);
-    assert.ok(performance.now() - start < 20, `${name} took the page's thread`);
-    const parsed = await settled(text);
-    const took = performance.now() - start;
-    assert.equal(parsed, null, name);
-    // The deadline, plus the restarted worker loading its parser.
-    assert.ok(took < LIMITS.ms + 1500, `${name}: ${took.toFixed(0)} ms`);
+    let parsed = null;
+    const took = await cpu(() => (parsed = parse(text)));
+    assert.equal(parsed, undefined, name);
+    assert.ok(took < 20, `${name} took ${took.toFixed(1)} ms of the page's thread`);
+    await posted(text);
+    t.mock.timers.tick(LIMITS.ms - 1);
+    assert.equal(parse(text), undefined, `${name} before its deadline`);
+    t.mock.timers.tick(1);
+    assert.equal(parse(text), null, `${name} at its deadline`);
   }
 });
 
 // A 64 KB plan dense with tables and links parses in about 1.25 s on a server, past the deadline.
-test("long plans parse in the worker, and texts after a stopped one still parse", async () => {
+test("long plans parse in the worker, and texts after a stopped one still parse", HUNG, async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const unit = "## Step\n\n- a **b** `c` [d](https://e.f)\n  - [ ] g\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n> why\n\n";
   const dense = unit.repeat(Math.floor(16_000 / unit.length));
   const prose = "## Step\n\nA paragraph of plain words about the change, with `code` and **bold** in it.\n\n- one item\n- two items\n\n".repeat(580);
   const stopped = SHAPES["setext headings"](65_000) + "\nb";
   const before = started;
-  const [first, ...plans] = await Promise.all([settled(stopped), settled(dense), settled(prose)]);
+  const all = Promise.all([settled(stopped), settled(dense), settled(prose)]);
+  await posted(stopped);
+  t.mock.timers.tick(LIMITS.ms);
+  // The clock stays still from here, so only their parse settles the plans.
+  const [first, ...plans] = await all;
   assert.equal(first, null);
   assert.ok(started > before, "a new worker took the plans");
   for (const [plan, parsed] of [[dense, plans[0]], [prose, plans[1]]]) {
@@ -145,20 +153,27 @@ test("visible writes every character that shows nothing as its code point, and k
   assert.equal(visible("a\tb\nc"), "a\tb\nc");
 });
 
-test("a tree too deep to copy from the worker shows as plain, and later texts still parse", async () => {
+test("a tree too deep to copy from the worker shows as plain, and later texts still parse", HUNG, async (t) => {
+  // The clock stays still, so the null comes from the worker and not from its deadline.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const deep = ">".repeat(2000) + " x\n\n" + "A paragraph of words.\n\n".repeat(20);
-  const start = performance.now();
   assert.equal(await settled(deep), null);
-  assert.ok(performance.now() - start < LIMITS.ms, "the worker sent null before its deadline");
   const later = "- item\n".repeat(300);
   assert.equal((await settled(later)).tree.children[0].type, "list");
 });
 
 // Last: it leaves the module with no worker.
-test("a worker that fails to load is tried again for a later text, three times at most", async () => {
+test("a worker that fails to load is tried again for a later text, three times at most", HUNG, async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   // A text stopped at its deadline leaves no worker, so the next text starts one.
   let stops = 0;
-  const stop = async () => assert.equal(await settled(SHAPES["setext headings"](65_000) + `\n${(stops += 1)}`), null);
+  const stop = async () => {
+    const text = SHAPES["setext headings"](65_000) + `\n${(stops += 1)}`;
+    const parsed = settled(text);
+    await posted(text);
+    t.mock.timers.tick(LIMITS.ms);
+    assert.equal(await parsed, null);
+  };
   await stop();
   unloadable = 1;
   assert.equal(await settled("- one\n".repeat(300)), null);

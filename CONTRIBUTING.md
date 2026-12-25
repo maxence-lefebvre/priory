@@ -31,6 +31,9 @@ the one CI uses.
 - Add an adapter trait in the change that brings its second adapter.
 - Test behaviour through the CLI and public interfaces. Substitute only the clock, filesystem,
   network and terminal host.
+- Never assert on wall time in a web or adapter test, since a paused or loaded runner stretches it.
+  Measure work with `cpu` from `crates/priory-core/web/fixtures/cpu.js`, the best of a few runs of
+  this thread's CPU time. Check a deadline with `t.mock.timers`, or wait for the event itself.
 - Give each test that starts tmux a `TmuxDir` from `crates/priory/tests/tmux_dir` as its
   `TMUX_TMPDIR`. It keeps the socket under `/tmp`, short wherever the worktree lives, and dropping
   it kills every process that inherited it, even when the test panics. A suite killed before its

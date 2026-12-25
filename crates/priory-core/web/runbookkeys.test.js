@@ -33,6 +33,8 @@ function show(part = {}) {
   showRunbook({ tabs: ["4", "flags", "invoices"], at: "flags", title: "Flags", batch: false, order: ORDER, steps: ORDER, compact: false, ...part });
 }
 const press = (key) => runbooksKey({ key });
+// A turn of the event loop that the mocked clock does not hold.
+const turn = () => new Promise((resolve) => setImmediate(resolve));
 const under = () => cursor.get().flags;
 const writes = () => posted.map(([path, body]) => `${path.replace("/api/runbooks/flags/", "")} ${JSON.stringify(body)}`);
 
@@ -91,29 +93,31 @@ test("a adds after the step under the cursor, or at the end with none, and e edi
   assert.equal(forms.get().drafts.flags.step, "s1-2");
 });
 
-test("x opens the step's panel and arms Done, and a second x sends it; a step done already arms nothing", async () => {
+test("x opens the step's panel and arms Done, and a second x sends it; a step done already arms nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   show();
   press("j");
   press("x");
   assert.deepEqual(edits.get().side, { runbook: "flags", step: "s1-1" });
   assert.equal(edits.get().armed?.act, "done");
   assert.deepEqual(posted, []);
-  await sleep(ARMING_MS + 20);
+  t.mock.timers.tick(ARMING_MS);
   press("x");
-  await sleep(0);
+  await turn();
   assert.deepEqual(writes(), ["steps/s1-1/done {}"]);
   cursor.set({ flags: "s1-3" });
   press("x");
   assert.equal(edits.get().armed, null);
 });
 
-test("Shift+D arms Close, a second sends it, and a batch's runbook has no Close", async () => {
+test("Shift+D arms Close, a second sends it, and a batch's runbook has no Close", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   show();
   press("D");
   assert.equal(edits.get().armed?.act, "close");
-  await sleep(ARMING_MS + 20);
+  t.mock.timers.tick(ARMING_MS);
   press("D");
-  await sleep(0);
+  await turn();
   assert.deepEqual(writes(), ["close {}"]);
   show({ at: "4", batch: true });
   press("D");
@@ -147,19 +151,20 @@ test("away from the Runbooks page no key acts", () => {
   for (const key of ["j", "[", "a", "x", "D"]) assert.equal(press(key), false, key);
 });
 
-test("a held x or Shift+D arms once and never sends by itself, and its repeats press no other shortcut", async () => {
+test("a held x or Shift+D arms once and never sends by itself, and its repeats press no other shortcut", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   show();
   press("j");
   for (const key of ["x", "D"]) {
     assert.equal(press(key), true);
-    await sleep(ARMING_MS + 20);
+    t.mock.timers.tick(ARMING_MS);
     for (let at = 0; at < 3; at++) assert.equal(runbooksKey({ key, repeat: true }), true, `${key} held is swallowed`);
-    await sleep(0);
+    await turn();
     assert.deepEqual(posted, [], `${key} held sends nothing`);
     assert.equal(edits.get().armed?.act, key === "x" ? "done" : "close");
   }
   for (const key of ["J", "K", "a", "e", "m", "Enter"]) assert.equal(runbooksKey({ key, repeat: true }), true, key);
-  await sleep(0);
+  await turn();
   assert.deepEqual([posted, edits.get().open, forms.get().drafts.flags], [[], null, undefined]);
   runbooksKey({ key: "j", repeat: true });
   assert.equal(under(), "s1-2", "j and k repeat");
