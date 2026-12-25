@@ -13,8 +13,13 @@ const SESSION: [(&str, &str); 2] = [
 /// A setup whose task 1 sleeps on its agent's ask at step `implement` of `workflow`, and then
 /// passes once the ask is settled.
 fn asleep_on_an_agent_ask(name: &str, workflow: &str) -> Setup {
+    asleep_on(name, workflow, ask())
+}
+
+/// As `asleep_on_an_agent_ask`, with the agent's `ask` call.
+fn asleep_on(name: &str, workflow: &str, ask: serde_json::Value) -> Setup {
     let mut setup = Setup::with_workflow(name, workflow);
-    setup.calls(&[ask(), result("passed")]);
+    setup.calls(&[ask, result("passed")]);
     setup.publish(&requested(42));
     setup.start();
     setup.until("tasks", |rows| {
@@ -305,6 +310,55 @@ fn an_ask_that_runs_a_command_is_refused_and_stays_the_persons() {
     );
     still_open(&setup);
     assert!(!setup.dir.join("factory/ops/runs.log").exists());
+}
+
+#[test]
+fn a_review_ask_and_an_ask_whose_recommendation_says_a_person_did_something_stay_the_persons() {
+    let review = json!({ "name": "ask", "arguments": {
+        "question": "Does the design read well?",
+        "options": ["yes", "no"],
+        "recommendation": "yes",
+        "tradeoff": "a no means another pass",
+        "review": true,
+    } });
+    let act = json!({ "name": "ask", "arguments": {
+        "question": "Go on?",
+        "options": ["I closed #8", "wait"],
+        "recommendation": "I closed #8",
+        "tradeoff": "wait keeps #8 open",
+    } });
+    for (name, ask, answer, why) in [
+        (
+            "outside-review",
+            review,
+            "yes",
+            "it asks a person to review something",
+        ),
+        (
+            "outside-act",
+            act,
+            "I closed #8",
+            "its recommended option says a person did something",
+        ),
+    ] {
+        let setup = asleep_on(name, WORKFLOW, ask);
+
+        let (text, failed) = setup.outside_call(
+            &SESSION,
+            "answer",
+            json!({"ask": 1, "revision": 1, "answer": answer}),
+        );
+
+        assert_eq!(
+            (text.as_str(), failed),
+            (
+                format!("ask 1 waits for a person: {why}. A person answers it in the desk.")
+                    .as_str(),
+                true
+            )
+        );
+        still_open(&setup);
+    }
 }
 
 #[test]

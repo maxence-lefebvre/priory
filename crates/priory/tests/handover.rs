@@ -84,6 +84,8 @@ INSERT INTO asks (id, task, run, step, kind, question, options, confidence, answ
   (7, 6, NULL, 'review', 'step', 'Ship it?', '[\"ship\",\"rework\"]', NULL, 'ship', '2026-11-17T10:07:00Z');
 INSERT INTO asks (id, kind, question, options, name, session, created) VALUES
   (8, 'outside', 'Go on?', '[\"yes\"]', 'outside-8', 'sess', '2026-11-17T10:08:00Z');
+INSERT INTO asks (id, task, run, step, kind, question, options, recommendation, confidence, created) VALUES
+  (10, 5, 1, 'implement', 'agent', 'Go on?', '[\"I closed #8\",\"wait\"]', 'I closed #8', 'high', '2026-11-17T10:10:00Z');
 INSERT INTO ask_reviews (ask) VALUES (9);
 ";
 
@@ -329,7 +331,11 @@ fn an_ask_the_hands_off_rules_keep_for_a_person_is_refused() {
         ),
         (
             "9",
-            "ask 9 cannot go to a lead: its agent asks a person to review something, so a person answers",
+            "ask 9 cannot go to a lead: it asks a person to review something",
+        ),
+        (
+            "10",
+            "ask 10 cannot go to a lead: its recommended option says a person did something",
         ),
     ] {
         assert_eq!(

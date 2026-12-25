@@ -195,7 +195,7 @@ pub(super) fn ask(
     let (confidence, rationale) = stated;
     let level = level.as_deref().and_then(Confidence::parse);
     // An ask for a person's review, or one recommending what only a person knows, goes to them.
-    let personal = review || crate::autopilot::reports_an_act(&recommendation);
+    let personal = crate::autopilot::kept_for_a_person(review, Some(&recommendation)).is_some();
     let eligible = !personal
         && factory.workflows.get(&run.workflow).is_some_and(|flow| {
             explain::auto_answerable(&flow.value, &run.step, command.is_some(), level, confidence)
