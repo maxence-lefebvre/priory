@@ -8,21 +8,29 @@ export const CHART_WAIT = 3000;
 // Under this share of its own size, a chart's labels would be too small to read.
 export const CHART_SMALLEST = 0.75;
 
-const CHART = "/chart.js";
 let loading = null;
 
-/** The chart module. A load that fails is tried again by the next call. */
-export const loadCharts = () => (loading ??= import(CHART).catch((error) => {
+/**
+ * The chart module, at the path of this build's chart.js: build.mjs sets CHART_HASH. A load that fails
+ * is tried again by the next call.
+ */
+export const loadCharts = () => (loading ??= import(`/chart.${CHART_HASH}.js`).catch((error) => {
   loading = null;
   throw error;
 }));
 
+// Why the module did not load, in a person's words: the worker keeps it once a page fetched it.
+export const unloadedWhy = (online) => (online
+  ? "the code that draws charts did not load, so reload the page"
+  : "you are offline, and this device has not saved the code that draws charts yet");
+
 /**
- * One chart's drawer. `draw` shows `{ url, alt, width, height }` or `{ error }`, or `{ unloaded }` when
- * the module did not load, and drops a result that a later `draw` or `stop` overtook. The timer
- * starts once the module loaded, so a slow download never fails a chart.
+ * One chart's drawer. `draw` shows `{ url, alt, width, height }` or `{ error }`, or `{ unloaded, error }`
+ * when the module did not load, and drops a result that a later `draw` or `stop` overtook. `online`
+ * says whether the browser has a network. The timer starts once the module loaded, so a slow
+ * download never fails a chart.
  */
-export function chartOf({ load, show }) {
+export function chartOf({ load, show, online }) {
   let held = null;
   let turn = 0;
   return {
@@ -44,7 +52,7 @@ export function chartOf({ load, show }) {
           timer = setTimeout(() => finish({ error: `it took longer than ${CHART_WAIT / 1000} s` }), CHART_WAIT);
           charts.render(source, line).then(finish, () => finish({ error: "its source does not parse" }));
         },
-        () => mine === turn && show({ unloaded: true }),
+        () => mine === turn && show({ unloaded: true, error: unloadedWhy(online()) }),
       );
     },
     stop() {

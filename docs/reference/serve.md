@@ -1273,11 +1273,11 @@ With `web = true`, the server sends these without the token:
 
 | Path | Type |
 | ---- | ---- |
-| `/boot.js`, `/app.js`, `/md-worker.js`, the worker that parses long markdown, `/chart.js`, which draws charts | `text/javascript; charset=utf-8` |
+| `/boot.js`, `/app.js`, `/md-worker.js`, the worker that parses long markdown, `/chart.<hash>.js`, which draws charts, under the first 12 hex digits of the SHA-256 of its bytes, so `/chart.js` and any other hash are a 404 | `text/javascript; charset=utf-8` |
 | `/app.css`, `/tokens/structure.css`, `/tokens/themes.css` | `text/css; charset=utf-8` |
 | `/fonts/<file>.woff2` | `font/woff2` |
 | `/sw.js`, the service worker | `text/javascript; charset=utf-8` |
-| `/licenses.txt`, the license text of each package that `/app.js`, `/md-worker.js` and `/chart.js` bundle, of the Lucide icons they inline and of each font the server serves | `text/plain; charset=utf-8` |
+| `/licenses.txt`, the license text of each package that `/app.js`, `/md-worker.js` and `/chart.<hash>.js` bundle, of the Lucide icons they inline and of each font the server serves | `text/plain; charset=utf-8` |
 | `/manifest.webmanifest` | `application/manifest+json` |
 | `/favicon.ico`, `/favicon.svg`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`, `/icon-maskable-192.png`, `/icon-maskable-512.png` | the image's type |
 | any other path outside `/hooks`, such as `/`, `/asks/42` or `/batches/4` | the page, `text/html; charset=utf-8` |

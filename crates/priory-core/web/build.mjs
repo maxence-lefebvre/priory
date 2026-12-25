@@ -1,9 +1,11 @@
 // Bundles main.jsx, with the React pages, the view models and the packages, into dist/app.js, and
-// md-worker.js into dist/md-worker.js and chart.js into dist/chart.js, and the license texts of their
+// md-worker.js into dist/md-worker.js and chart.js into dist/chart.js, with the hash of its bytes in
+// dist/chart.hash, and the license texts of their
 // packages and of the fonts in design/fonts into dist/LICENSES.txt, the files serve.rs embeds. With
 // --check, builds into memory and fails when a file differs, a bundle is too big or a package or a
 // font has no license file.
 import { build } from "esbuild";
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { fontsOf, licensesOf } from "./licenses.mjs";
@@ -27,11 +29,11 @@ const WORKER_BUDGET = 136 * 1024;
 // Mermaid, which the page imports only when it shows a chart (docs/design/agent-markdown.md, slice 5).
 const CHART_BUDGET = 800 * 1024;
 
-const bundleOf = async (entry, format, conditions = []) => await build({
+const bundleOf = async (entry, format, conditions = [], define = {}) => await build({
   entryPoints: [here(entry)],
   conditions,
   jsx: "automatic",
-  define: { "process.env.NODE_ENV": '"production"' },
+  define: { "process.env.NODE_ENV": '"production"', ...define },
   bundle: true,
   format,
   minify: true,
@@ -43,11 +45,14 @@ const bundleOf = async (entry, format, conditions = []) => await build({
   metafile: true,
 });
 
+const chart = await bundleOf("./chart.js", "esm");
+// The page imports /chart.<hash>.js, so a page of one release never draws with another's chart.js.
+const chartHash = createHash("sha256").update(chart.outputFiles[0].contents).digest("hex").slice(0, 12);
 const builds = [
-  { name: "app.js", result: await bundleOf("./main.jsx", "esm"), budget: BUDGET },
+  { name: "app.js", result: await bundleOf("./main.jsx", "esm", [], { CHART_HASH: JSON.stringify(chartHash) }), budget: BUDGET },
   // A worker has no document, so its packages give their worker build.
   { name: "md-worker.js", result: await bundleOf("./md-worker.js", "iife", ["worker"]), budget: WORKER_BUDGET },
-  { name: "chart.js", result: await bundleOf("./chart.js", "esm"), budget: CHART_BUDGET },
+  { name: "chart.js", result: chart, budget: CHART_BUDGET },
 ];
 let licenses;
 try {
@@ -58,6 +63,7 @@ try {
 }
 const outputs = [
   ...builds.map(({ name, result, budget }) => ({ name, bytes: result.outputFiles[0].contents, budget })),
+  { name: "chart.hash", bytes: new TextEncoder().encode(chartHash), budget: Infinity },
   { name: "LICENSES.txt", bytes: new TextEncoder().encode(licenses), budget: Infinity },
 ];
 
