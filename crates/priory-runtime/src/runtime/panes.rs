@@ -33,11 +33,12 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Whether a `new-session` got no answer since the last `swept`, so tmux may still make its
-/// session. It outlives every scope, so no early return of a tick can lose it.
+/// Whether a `new-session` got no answer, or a kill was not made, since the last `swept`, so a
+/// session of an ended run may still live. It outlives every scope, so no early return of a tick
+/// can lose it.
 static LATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Whether a `new-session` got no answer since the last call to `swept`.
+/// Whether a `new-session` got no answer, or a kill was not made, since the last call to `swept`.
 pub fn late() -> bool {
     LATE.load(std::sync::atomic::Ordering::SeqCst)
 }
@@ -87,14 +88,29 @@ pub(super) fn no_answer(error: &str, late: bool) {
     });
 }
 
+/// Why tmux is not asked now: a call within the `Asking` around got no answer.
+fn not_asked() -> Option<String> {
+    ASKING.with_borrow(|asking| asking.clone().flatten())
+}
+
+/// How long one tmux call may wait: within an `Asking`, what is left of the loop timeout, so a
+/// tmux that hangs for good holds a tick once and briefly; else the command timeout.
+pub(super) fn tmux_timeout() -> Duration {
+    if ASKING.with_borrow(Option::is_some) {
+        loop_left()
+    } else {
+        command_timeout()
+    }
+}
+
 /// The stdout of the tmux listing `command`, `Gone` when tmux answered that its session or its
 /// server does not exist, or `Unknown` when tmux gave no answer it can tell apart. Within an
 /// `Asking` that met no answer, it asks tmux nothing.
 fn listing(command: &mut Command) -> Found<String> {
-    if let Some(error) = ASKING.with_borrow(|asking| asking.clone().flatten()) {
+    if let Some(error) = not_asked() {
         return Found::Unknown(error);
     }
-    let timeout = command_timeout();
+    let timeout = tmux_timeout();
     let output = match fed_within(command, None, timeout) {
         Ok(Some(output)) => output,
         Ok(None) => {
@@ -175,6 +191,11 @@ pub struct Tagged {
     pub tmux: String,
     pub session: String,
     pub live: bool,
+}
+
+/// Whether the tmux session `name` exists: `Gone` when tmux answered that it or its server does not.
+pub fn has_session(name: &str) -> Found<()> {
+    listing(tmux().args(["has-session", "-t", &format!("={name}")])).find(|_| Some(()))
 }
 
 /// The name of every tmux session: `Gone` when no server runs, as after a kill or a crash of it.
@@ -461,11 +482,28 @@ pub fn kill(name: &str) {
     killed(name);
 }
 
-/// As `kill`, returning false when tmux gave no answer.
+/// As `kill`, returning false when tmux gave no answer or was not asked. Then the next tick that
+/// gets an answer kills the session of every ended run.
 pub fn killed(name: &str) -> bool {
     let mut kill = tmux();
     kill.args(["kill-session", "-t", &format!("={name}")]);
-    matches!(fed_within(&mut kill, None, command_timeout()), Ok(Some(output)) if output.status.code().is_some())
+    let answered = not_asked().is_none()
+        && match fed_within(&mut kill, None, tmux_timeout()) {
+            Ok(Some(output)) if output.status.code().is_some() => true,
+            Ok(Some(output)) => {
+                no_answer(&format!("{kill:?}: {}", output.status), false);
+                false
+            }
+            Ok(None) => {
+                no_answer(&format!("{kill:?}: timed out"), false);
+                false
+            }
+            Err(_) => false,
+        };
+    if !answered {
+        LATE.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    answered
 }
 
 /// The clone a worktree belongs to: the folder holding its common `.git`.
@@ -479,7 +517,7 @@ pub fn clone_of(worktree: &Path) -> Option<PathBuf> {
 /// Pastes `text` into `pane` as one bracketed paste, then presses Enter. tmux reads the text from
 /// stdin, so none of it is taken for key names.
 pub fn type_text(pane: &str, text: &str) -> Result<(), String> {
-    paste(pane, text)?;
+    paste(pane, text).map_err(|error| error.to_string())?;
     press(pane, "Enter").map_err(|error| error.to_string())
 }
 
@@ -490,22 +528,27 @@ pub fn typable(text: &str) -> String {
 }
 
 /// Pastes the `typable` part of `text` into `pane` as one bracketed paste, read from stdin so no
-/// part of it is an argument tmux could take for a key name or a command.
-pub fn paste(pane: &str, text: &str) -> Result<(), String> {
+/// part of it is an argument tmux could take for a key name or a command. `Refused` says that
+/// nothing reached the pane.
+pub fn paste(pane: &str, text: &str) -> Result<(), Unpressed> {
     let buffer = format!("priory{pane}");
-    fed(
+    // Only the paste types, so a load that failed in any way typed nothing.
+    pressed(
         tmux().args(["load-buffer", "-b", &buffer, "-"]),
         Some(typable(text).into_bytes()),
-    )?;
-    run(tmux().args(["paste-buffer", "-p", "-d", "-b", &buffer, "-t", pane]))?;
-    Ok(())
+    )
+    .map_err(|error| Unpressed::Refused(error.to_string()))?;
+    pressed(
+        tmux().args(["paste-buffer", "-p", "-d", "-b", &buffer, "-t", pane]),
+        None,
+    )
 }
 
-/// Why a key press failed.
+/// Why a key press or a paste failed.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Unpressed {
-    /// tmux never started, or it exited with an error. It checks the pane, the key and the client
-    /// before it sends one key, so it sent nothing.
+    /// tmux never started, was not asked, or exited with an error. It checks the pane, the key and
+    /// the client before it sends one key or pastes, so it sent nothing.
     Refused(String),
     /// tmux ran past the command timeout, died of a signal, or its end could not be read, so the
     /// key may have gone.
@@ -541,9 +584,14 @@ pub fn press(pane: &str, key: &str) -> Result<(), Unpressed> {
     }
 }
 
-/// Runs the tmux `command` of a press, telling a refusal from an end it cannot see.
+/// Runs the tmux `command` of a press or a paste, telling a refusal from an end it cannot see.
 fn pressed(command: &mut Command, input: Option<Vec<u8>>) -> Result<(), Unpressed> {
-    let timeout = command_timeout();
+    if let Some(error) = not_asked() {
+        return Err(Unpressed::Refused(format!(
+            "{command:?}: not run, as an earlier tmux call gave no answer: {error}"
+        )));
+    }
+    let timeout = tmux_timeout();
     let ended = match spawned_within(command, input, timeout) {
         Ok(ended) => ended,
         Err(error) => return Err(Unpressed::Refused(format!("{command:?}: {error}"))),
@@ -556,16 +604,22 @@ fn pressed(command: &mut Command, input: Option<Vec<u8>>) -> Result<(), Unpresse
                 String::from_utf8_lossy(&output.stderr).trim()
             );
             // A tmux killed by a signal may have sent the key before it died.
-            match output.status.code() {
-                Some(_) => Err(Unpressed::Refused(error)),
-                None => Err(Unpressed::Unsure(format!("{error} ({})", output.status))),
+            if output.status.code().is_some() {
+                return Err(Unpressed::Refused(error));
             }
+            let error = format!("{error} ({})", output.status);
+            no_answer(&error, false);
+            Err(Unpressed::Unsure(error))
         }
         // Rounded up, as `fed_raw_within` words it, since the keyboard reads this wording.
-        Ok(None) => Err(Unpressed::Unsure(format!(
-            "{command:?}: timed out after {}s",
-            timeout.as_secs_f64().ceil()
-        ))),
+        Ok(None) => {
+            let error = format!(
+                "{command:?}: timed out after {}s",
+                timeout.as_secs_f64().ceil()
+            );
+            no_answer(&error, false);
+            Err(Unpressed::Unsure(error))
+        }
         Err(error) => Err(Unpressed::Unsure(format!("{command:?}: {error}"))),
     }
 }

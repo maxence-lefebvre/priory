@@ -66,15 +66,21 @@ these checks run. Until then, a tick ends no run whose pane it finds gone: the c
 with an error and the next with no server at all. A tick whose call got no answer asks tmux nothing more, as below. A tmux server that is not running
 answers that every pane is gone, and one left running with no session answers `no current target`.
 
-Once a tmux call of a tick gets no answer, the tick asks tmux nothing more. It starts no run that
+Within a tick, each tmux call waits at most the loop timeout, 30 seconds or the `command_timeout`
+when that is shorter. Once a tmux call of a tick gets no answer, the tick asks tmux nothing more:
+no listing, kill, paste or key press. So a tmux that hangs for good holds a tick for one loop
+timeout. It starts no run that
 needs a tmux process: each such task waits with the reason `waits for tmux to answer before it
 starts a process`, and starts on a later tick. A cloud run waits too, since its session starts in
 tmux, and the tick starts no idle compaction. A start whose `new-session` gets no answer, or whose
 client a signal killed, fails, and tmux may still make its session later: the next tick that gets
-an answer kills that session, so no agent runs behind a failed run or compaction. A tick whose kill
-gets no answer leaves the rest to the next one.
+an answer kills that session, so no agent runs behind a failed run or compaction. A kill that gets
+no answer, or that the tick does not make, is made the same way: the next tick that gets an answer
+kills the session of every ended run.
 
-At the start, a live run whose pane is gone
+At the start, a live run whose tagged pane is listed dead had an agent that quit while its server
+ran, as each window keeps `remain-on-exit`. The start leaves it to the first tick, which ends it
+`exited` ([health.md](health.md)). A live run whose pane is gone
 was lost with its tmux server, by a reboot or a killed server, so the agent is not at fault. While
 the daemon runs, a tick ends a run the same way when its pane is gone and no tmux server runs
 ([health.md](health.md#a-tmux-server-that-dies)). Unless

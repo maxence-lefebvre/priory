@@ -333,7 +333,8 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
     if let Some(file) = &secrets {
         crate::secrets::write(file, launch.secrets).map_err(&failed)?;
     }
-    let output = fed_within(&mut command, None, command_timeout());
+    let timeout = tmux_timeout();
+    let output = fed_within(&mut command, None, timeout);
     // The wrapper removes the file once the session runs; a session that never ran leaves it.
     if let Some(file) = secrets
         .as_ref()
@@ -346,7 +347,7 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
         .ok_or_else(|| {
             let error = format!(
                 "tmux new-session timed out after {}s",
-                command_timeout().as_secs()
+                timeout.as_secs_f64().ceil()
             );
             no_answer(&error, true);
             failed(error)

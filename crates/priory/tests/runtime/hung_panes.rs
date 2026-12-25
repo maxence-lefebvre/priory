@@ -69,3 +69,63 @@ fn a_listing_that_hangs_holds_the_say_back_and_the_desk_names_the_wait() {
     let say = outbox.iter().find(|row| row[4].contains("README")).unwrap();
     assert_eq!(say[3], "queued", "{outbox:?}");
 }
+
+#[test]
+fn a_listing_that_hangs_holds_the_tick_for_the_loop_timeout_not_the_command_timeout() {
+    let setup = say_while_tmux_hangs("hung-listing-long", "20m", "tmux-hang-panes");
+
+    // The loop timeout is 30 s; the command timeout of 20 minutes would outlast the wait.
+    unread_on_the_desk(&setup);
+}
+
+/// How many `paste-buffer` calls the fake tmux logged.
+fn pastes(setup: &Setup) -> usize {
+    fs::read_to_string(setup.dir.join("fake/tmux-calls.log"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.contains(" paste-buffer "))
+        .count()
+}
+
+/// The say's row of `priory outbox`.
+fn say(setup: &Setup) -> Vec<String> {
+    let outbox = setup.rows("outbox");
+    outbox
+        .into_iter()
+        .find(|row| row[4].contains("README"))
+        .expect("the say is in the outbox")
+}
+
+#[test]
+fn a_paste_tmux_refused_goes_back_to_the_queue_and_is_typed_once() {
+    let setup = say_while_tmux_hangs("refused-paste", "5s", "tmux-fail-paste");
+
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
+
+    setup.logged("goes back to the queue, as typing into priory-1 failed");
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
+    assert_eq!(log.matches("goes back to the queue").count(), 1, "{log}");
+    let typed = setup.typed();
+    assert_eq!(typed.len(), 3, "{typed:?}");
+    assert!(typed[2].starts_with("A person says: Also fix the typo in the README.\n"));
+}
+
+#[test]
+fn a_paste_that_timed_out_after_tmux_took_it_is_uncertain_and_never_typed_again() {
+    let mut setup = Setup::new("hung-paste");
+    setup.bound_commands();
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    let before = pastes(&setup);
+    setup.hold("tmux-hang-paste");
+
+    let said = setup.priory(&["say", "1", "Also fix the typo in the README."]);
+
+    assert!(said.status.success(), "{said:?}");
+    setup.logged("is uncertain, as typing into priory-1 failed");
+    assert_eq!(say(&setup)[3], "uncertain");
+    std::thread::sleep(Duration::from_secs(5));
+    assert_eq!(pastes(&setup), before + 1, "the say was pasted again");
+    assert_eq!(say(&setup)[3], "uncertain");
+}

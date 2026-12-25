@@ -580,3 +580,32 @@ fn a_kept_task_tmux_answers_with_an_error_waits_and_holds_back_no_other_task() {
     );
     assert_eq!(kept_stops(&setup, "1"), json!([]));
 }
+
+#[test]
+fn a_kill_that_got_no_answer_is_made_on_a_later_tick() {
+    let setup = live("hung-kill");
+    setup.hold("tmux-hang-kill");
+
+    person(&setup, "cancel", &["1"]);
+
+    setup.gone("priory-1");
+    assert!(!setup.dir.join("fake/tmux-hang-kill").exists());
+}
+
+#[test]
+fn an_agent_that_quit_while_the_daemon_was_down_ends_exited_at_the_start() {
+    let mut setup = live("quit-while-down");
+    setup.crash();
+    setup.quit("priory-1");
+    let dead = || setup.tmux_out(&["display-message", "-p", "-t", "=priory-1:", "#{pane_dead}"]);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while dead().trim() != "1" {
+        assert!(Instant::now() < deadline, "the agent's pane never died");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    setup.start();
+
+    let runs = setup.until("runs", |rows| rows[0][7] != "-");
+    assert_eq!(runs[0][7], "exited", "{runs:?}");
+}

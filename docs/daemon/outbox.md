@@ -11,7 +11,7 @@ types one twice. `priory outbox` lists every prompt with its state.
 | `queued`    | Waits for the task's run to be idle                                              |
 | `attempted` | Recorded, with the run marked busy, in the transaction before typing             |
 | `confirmed` | Its `UserPromptSubmit` arrived                                                   |
-| `uncertain` | Typed but never confirmed: the daemon stopped, two Enters brought no submit, its run ended first, a timed-out Enter left nothing to tell whether it took, `hold --now` ended its run, or a send to a cloud session failed |
+| `uncertain` | Typed but never confirmed: the daemon stopped, two Enters brought no submit, its run ended first, a timed-out Enter or paste left nothing to tell whether it took, `hold --now` ended its run, or a send to a cloud session failed |
 | `held`      | Kept for the task's next run that no debate runs, such as a person's `say` during a debate or a paired task's `message` |
 | `withdrawn` | Never typed: a person revived the task, the agent read it already as [news](routing.md#news-during-a-turn), or the pair it was about ended |
 
@@ -76,6 +76,15 @@ prompt:
 5. If none arrives within 10 seconds of the second Enter, the prompt becomes `uncertain`. The
    daemon logs whether the paste still sat in the input. When Claude's input row then reads
    empty, the paste is gone, so the daemon queues a copy of the prompt (see below).
+
+A paste that fails at step 1 or 2 ends in one of two ways. The daemon records the reason, and logs
+it when it differs from the last reason recorded for that prompt:
+
+- Nothing reached the pane: the run's pane is gone, the load into the buffer failed in any way, or
+  tmux refused the paste with an error. The prompt goes back to `queued`, and its run back to idle.
+  A later tick types it.
+- The paste may have reached the pane: it timed out, or a signal killed tmux. The prompt becomes
+  `uncertain` and is never pasted again, since a prompt typed twice is worse than one that waits.
 
 A press of Enter can fail in two ways:
 

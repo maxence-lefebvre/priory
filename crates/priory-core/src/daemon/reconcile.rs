@@ -56,23 +56,27 @@ fn kill_ended(db: &Connection, panes: &[Tagged]) -> Result<bool, Error> {
 }
 
 /// Ends each live run whose pane is gone, as after a reboot or a killed tmux server, and stops each
-/// kept process whose pane is gone or that started with another kit.
+/// kept process whose pane is gone or that started with another kit. A run whose pane is listed
+/// dead had an agent that quit while its server ran on, so the tick ends it as an exit.
 fn end_gone(
     db: &mut Connection,
     trace: &Trace,
     kit: crate::kit::Current<'_>,
     panes: &[Tagged],
 ) -> Result<(), Error> {
-    let live = |tmux: &str, session: &str| {
+    let listed = |tmux: &str, session: &str, live: bool| {
         panes
             .iter()
-            .any(|pane| pane.live && pane.tmux == tmux && pane.session == session)
+            .any(|pane| (pane.live || !live) && pane.tmux == tmux && pane.session == session)
     };
+    let live = |tmux: &str, session: &str| listed(tmux, session, true);
     for run in state::live(db)? {
         if runtime::stopping() {
             return Ok(());
         }
-        if run.harness.as_deref() == Some(crate::cloud::HARNESS) || live(&run.tmux, &run.session) {
+        if run.harness.as_deref() == Some(crate::cloud::HARNESS)
+            || listed(&run.tmux, &run.session, false)
+        {
             continue;
         }
         runtime::kill(&run.tmux);

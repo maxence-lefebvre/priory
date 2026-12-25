@@ -305,6 +305,8 @@ pub(crate) struct Attempt {
     pub compact: bool,
     /// Whether its run is Claude Code's, whose dialogs Priory can read.
     pub claude: bool,
+    /// Its run's turn before the attempt, which `unattempted` puts back.
+    pub turn: Option<String>,
 }
 
 /// How long after its `SessionStart` a run first gets a prompt. Claude fires the hook before its
@@ -341,7 +343,7 @@ pub(crate) fn next_attempt(db: &Connection, waiting: &[i64]) -> rusqlite::Result
 fn candidates() -> String {
     format!(
         "SELECT outbox.id, runs.id, runs.tmux, runs.session, outbox.text, outbox.compact,
-       runs.harness IS 'claude-code' FROM runs
+       runs.harness IS 'claude-code', runs.turn FROM runs
      JOIN outbox ON outbox.task = runs.task AND outbox.state = 'queued'
      WHERE runs.ended IS NULL AND runs.idle = 1 AND runs.harness IS NOT 'claude-cloud'
      AND (runs.session_started IS NULL
@@ -367,6 +369,7 @@ fn candidate(row: &rusqlite::Row) -> rusqlite::Result<Attempt> {
         text: row.get(4)?,
         compact: row.get(5)?,
         claude: row.get(6)?,
+        turn: row.get(7)?,
     })
 }
 

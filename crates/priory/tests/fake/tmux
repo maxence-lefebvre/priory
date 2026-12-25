@@ -17,6 +17,9 @@
 # the same, but a signal kills the `new-session` client at once.
 # FAKE_DIR/tmux-hang-kill makes the next `kill-session` of a session that exists hang without killing it.
 # FAKE_DIR/tmux-dying makes the next `list-panes -a` answer as a client that met its server mid-exit.
+# FAKE_DIR/tmux-hang-has-session makes the next `has-session` hang. FAKE_DIR/tmux-fail-paste makes
+# the next `paste-buffer` exit 1 without pasting, and FAKE_DIR/tmux-hang-paste makes the next one
+# paste and then hang, as one that runs past the command timeout after tmux took it.
 real=$(PATH=${PATH#*:} command -v tmux)
 [ -z "${FAKE_DIR-}" ] || echo "$(date +%s.%N) $*" >> "$FAKE_DIR/tmux-calls.log"
 if [ "$1" = load-buffer ] && [ -e "$FAKE_DIR/tmux-hang" ]; then (trap '' TERM; sleep 60) & sleep 60; fi
@@ -25,6 +28,21 @@ if [ "$1" = list-panes ] && [ "${2-}" = -a ] && [ -e "$FAKE_DIR/tmux-dying" ]; t
   rm "$FAKE_DIR/tmux-dying"
   echo "server exited unexpectedly" >&2
   exit 1
+fi
+if [ "$1" = has-session ] && [ -e "$FAKE_DIR/tmux-hang-has-session" ]; then
+  rm "$FAKE_DIR/tmux-hang-has-session"
+  sleep 60
+fi
+if [ "$1" = paste-buffer ] && [ -e "$FAKE_DIR/tmux-fail-paste" ]; then
+  rm "$FAKE_DIR/tmux-fail-paste"
+  echo "tmux: refused" >&2
+  exit 1
+fi
+if [ "$1" = paste-buffer ] && [ -e "$FAKE_DIR/tmux-hang-paste" ]; then
+  rm "$FAKE_DIR/tmux-hang-paste"
+  "$real" "$@" || exit
+  sleep 60
+  exit 0
 fi
 if [ "$1" = capture-pane ] && [ -e "$FAKE_DIR/tmux-hang-capture" ]; then (trap '' TERM; sleep 600) & sleep 600; fi
 if [ "$1" = list-panes ] && [ -e "$FAKE_DIR/tmux-deny-pane" ] && [[ " $* " == *" =$(cat "$FAKE_DIR/tmux-deny-pane"): "* ]]; then
