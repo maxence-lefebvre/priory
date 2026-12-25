@@ -30,7 +30,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/tasks/{id}` | `priory task ID --json` | one [task in detail](#task-in-detail) |
 | `/api/tasks/{runner}:{key}` | | another runner's task, as [its page reads it](#another-runners-task-in-detail). `404` when no post or claim names it |
 | `/api/runs?all=1` | `priory runs --json` | `runs`: an array of [runs](#runs), newest first, and `older` |
-| `/api/runs?live=1` | | `runs`: the live [runs](#runs) only, newest first, with no `older`. It reads no trace, so each run's `outcome`, `model`, `tokens` and `usage` are null |
+| `/api/runs?live=1` | | `runs`: the live [runs](#runs) only, newest first, with no `older`. It reads no trace, so each run's `outcome`, `model`, `tokens` and `usage` are null. Each run also has `signaled`, `usual_ms` and `tail`, see [Live runs](#live-runs) |
 | `/api/queue` | `priory queue --json` | an object: [Queue](#queue) |
 | `/api/batches` | `priory batch show --json` | `batches`: every batch, newest first, without its entries and closes. See [batches.md](../daemon/batches.md#priory-batch-show) |
 | `/api/batches/{id}` | `priory batch show ID --json` | one batch with its entries, closes and splits. `ID` is the batch's id or its key |
@@ -771,6 +771,29 @@ an integer, is the number of ended runs left out. `priory runs --json` prints ev
 | `model` | string or null | The model its `factory.step.ended` event recorded |
 | `tokens` | object or null | That event's `input`, `output`, `cache_read` and `cache_write` token counts |
 | `usage` | object | The run's `cpu_usec`, `user_usec`, `system_usec`, `memory_peak`, `io_read`, `io_write` and `disk`, each null when unmeasured |
+
+### Live runs
+
+Each run of `/api/runs?live=1` has three more fields:
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `signaled` | RFC 3339 or null | The last hook event of the run. Null before its first one, and for another runner's run |
+| `usual_ms` | integer, or absent | The median duration in ms of the counted runs of the same workflow and step that ended in the last 30 days. Absent under 5 counted runs, and for another runner's run |
+| `tail` | object or null | `line`, the last row with text on the run's visible screen, and `at`, when the server first read that line. Null before the first read, when every row is blank, for another runner's run, and with `[serve] terminal = "off"` |
+
+A counted run ended as `done`, `moved`, `asleep` or `debated`, and no ask names it. A killed
+run (`cancelled`, `held`, `preempted`, `capped`, `budget`, `timeout`, `restarted`, `compacted`)
+or a lost one (`lost`, `dropped`, `exited`, `unresumed`) stopped for a reason outside its step.
+A `blocked` run failed. A run that asked holds a person's wait. None of them counts.
+
+The `line` is redacted as the [run screen](#run-screen) is, with its escape sequences and control
+codes removed, and cut to 200 characters. A screen that redaction cannot clear gives a null
+`tail`. The server reads each pane in the background, at most once every 10 s however many
+clients ask, so a request never waits for tmux. Up to 2 readers run, and each read takes one of
+the run screen's 2 places, so screens and tails together never read more than 2 panes at once. A
+pane that tmux does not show within 2 s is read again only after 60 s. The first listing after
+the server starts has no tail: it starts the reads that a later listing shows.
 
 ## Tasks that hold a pull request
 

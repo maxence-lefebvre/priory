@@ -312,10 +312,12 @@ pub fn start(factory: &Factory, listen: SocketAddr) -> Result<Server, String> {
         .map_err(|error| format!("listen on {listen}: {error}"))?;
     let web = config.web;
     let snapshots = Arc::new(AtomicUsize::new(0));
+    let tails = Tails::new(snapshots.clone());
     let live = Arc::new(RwLock::new(Arc::new(Served::of(
         factory,
         config.terminal,
         snapshots.clone(),
+        tails.clone(),
     ))));
     let served = live.clone();
     let hooks: &'static [&'static str] = [
@@ -456,6 +458,7 @@ pub fn start(factory: &Factory, listen: SocketAddr) -> Result<Server, String> {
         live,
         terminal: config.terminal,
         snapshots,
+        tails,
     })
 }
 
@@ -465,12 +468,18 @@ pub struct Server {
     live: Arc<RwLock<Arc<Served>>>,
     terminal: Terminal,
     snapshots: Arc<AtomicUsize>,
+    tails: Arc<Tails>,
 }
 
 impl Server {
     /// Serves what `factory` holds from the next request on. `[serve]` itself waits for a restart.
     pub fn update(&self, factory: &Factory) {
-        let served = Served::of(factory, self.terminal, self.snapshots.clone());
+        let served = Served::of(
+            factory,
+            self.terminal,
+            self.snapshots.clone(),
+            self.tails.clone(),
+        );
         *self.live.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(served);
     }
 }

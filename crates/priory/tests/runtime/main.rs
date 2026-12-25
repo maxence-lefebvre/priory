@@ -158,6 +158,7 @@ mod starts;
 mod steps;
 mod subscriptions;
 mod sweep;
+mod tails;
 mod takeover;
 mod task_pages;
 mod telemetry;

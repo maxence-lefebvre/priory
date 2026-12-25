@@ -2,8 +2,8 @@
 
 use super::{
     NOT_TYPING, Typing, Write, abbot, abbots_order, attention, batches, costs, decode, evidence,
-    grades, journal, journals, pull_request, remote_task, runbooks, since, terminal, web_file,
-    week_ago,
+    grades, journal, journals, live_runs, pull_request, remote_task, runbooks, since, terminal,
+    web_file, week_ago,
 };
 use crate::{listing, push, screen, sections, state};
 use priory_factory::factory::{Factory, Price, Terminal, Trigger};
@@ -50,6 +50,8 @@ pub(super) struct Served {
     pub(super) secrets: Vec<String>,
     /// Screens being read now, kept across reloads.
     pub(super) snapshots: Arc<AtomicUsize>,
+    /// The live runs' last terminal lines, kept across reloads.
+    pub(super) tails: Arc<super::Tails>,
     /// The factory's `[kit]`, for the memories a candidate on the desk replaces.
     kit: Option<priory_factory::factory::Kit>,
     /// The factory's `[memories]`, for the same.
@@ -65,7 +67,12 @@ pub(super) struct Served {
 }
 
 impl Served {
-    pub(super) fn of(factory: &Factory, terminal: Terminal, snapshots: Arc<AtomicUsize>) -> Served {
+    pub(super) fn of(
+        factory: &Factory,
+        terminal: Terminal,
+        snapshots: Arc<AtomicUsize>,
+        tails: Arc<super::Tails>,
+    ) -> Served {
         Served {
             views: listing::views(factory).to_string(),
             links: listing::links(factory).to_string(),
@@ -91,6 +98,7 @@ impl Served {
             terminal,
             secrets: screen::secrets(&factory.secret_envs()),
             snapshots,
+            tails,
             kit: factory.settings.as_ref().and_then(|s| s.value.kit.clone()),
             memories_repo: factory
                 .settings
@@ -343,9 +351,9 @@ pub(super) fn route(
             }),
             Err(reply) => return reply,
         },
-        "/api/runs" if query == "live=1" => listing::revised(db, "runs", |db| {
-            listing::live_runs(db, Some(&served.runners)).map(Some)
-        }),
+        "/api/runs" if query == "live=1" => {
+            listing::revised(db, "runs", |db| live_runs(db, served).map(Some))
+        }
         "/api/runs" => match since(query) {
             Ok(since) => listing::revised(db, "runs", |db| {
                 listing::recent_runs(db, since.as_deref(), Some(&served.runners)).map(Some)
