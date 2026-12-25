@@ -2,10 +2,13 @@
 // It never stores /api replies; the page keeps its last listings itself.
 // A new name whenever the served files change shape, so an offline start never mixes generations:
 // the first shell's app.js imported modules, the second's drew half its pages without React, and
-// the fourth's parses long markdown in md-worker.js, and the fifth's draws charts with chart.js.
-const SHELL = "priory-shell-5";
+// the fourth's parses long markdown in md-worker.js, the fifth's draws charts with chart.js, and the
+// sixth's keeps chart.js only once a page asked for it.
+const SHELL = "priory-shell-6";
 // The page loaded these before the worker controlled it, so it fetches them again for offline starts.
-const FILES = ["/", "/boot.js", "/app.js", "/md-worker.js", "/chart.js", "/app.css", "/tokens/structure.css", "/tokens/themes.css", "/favicon.svg", "/icon-192.png"];
+const FILES = ["/", "/boot.js", "/app.js", "/md-worker.js", "/app.css", "/tokens/structure.css", "/tokens/themes.css", "/favicon.svg", "/icon-192.png"];
+// chart.js under the hash of its bytes, which only the app.js of the same build imports.
+const CHART = /^\/chart\.[0-9a-f]+\.js$/;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(SHELL).then((cache) => cache.addAll(FILES)));
@@ -23,6 +26,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   const page = url.origin === location.origin && !url.pathname.startsWith("/api") && !url.pathname.startsWith("/hooks");
   if (event.request.method !== "GET" || !page) return;
+  if (CHART.test(url.pathname)) return event.respondWith(chart(event.request, url.pathname));
   // Every page path serves the same index, so one copy covers /asks/42 too.
   const key = event.request.mode === "navigate" ? "/" : event.request;
   event.respondWith(
@@ -38,6 +42,26 @@ self.addEventListener("fetch", (event) => {
       .catch(() => caches.open(SHELL).then((cache) => cache.match(key)).then((hit) => hit || Response.error())),
   );
 });
+
+// Cache first, since a hashed path's bytes never change. The copy it keeps replaces the other
+// builds' copies, which no page of this shell imports.
+async function chart(request, path) {
+  const cache = await caches.open(SHELL);
+  const hit = await cache.match(path);
+  if (hit) return hit;
+  let response;
+  try {
+    response = await fetch(request);
+  } catch {
+    return Response.error();
+  }
+  if (response.ok) {
+    const others = (await cache.keys()).filter((key) => CHART.test(new URL(key.url).pathname) && new URL(key.url).pathname !== path);
+    await Promise.all(others.map((key) => cache.delete(key)));
+    await cache.put(path, response.clone());
+  }
+  return response;
+}
 
 // A path on this origin only, so a payload can never send the person elsewhere.
 function own(path) {

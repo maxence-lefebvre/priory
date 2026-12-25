@@ -7,8 +7,9 @@ const SOURCE = readFileSync(new URL("./sw.js", import.meta.url), "utf8");
 
 // Loads sw.js as a browser would, with stand-ins for the worker's globals: one Cache Storage, a
 // registration that records notifications and subscriptions, and a fetch that records requests.
-// A cache matches a request by its path. `offline` fails every fetch of the page's own files.
-function worker({ token = null, refuseKinds = false, subscribeStatus = 200, offline = false } = {}) {
+// A cache matches a request by its path. `offline` fails every fetch of the page's own files, and
+// `served` holds what the server answers for them.
+function worker({ token = null, refuseKinds = false, subscribeStatus = 200, offline = false, served = {} } = {}) {
   const stores = new Map();
   const id = (key) => (typeof key === "string" ? key : new URL(key.url).pathname);
   const caches = {
@@ -23,7 +24,10 @@ function worker({ token = null, refuseKinds = false, subscribeStatus = 200, offl
           store.set(id(key), await response.text());
         },
         async delete(key) {
-          return store.delete(key);
+          return store.delete(id(key));
+        },
+        async keys() {
+          return [...store.keys()].map((path) => ({ url: `https://priory.test${path}` }));
         },
         async addAll(paths) {
           for (const path of paths) store.set(path, "");
@@ -65,7 +69,11 @@ function worker({ token = null, refuseKinds = false, subscribeStatus = 200, offl
     clients: { claim: async () => {} },
   };
   const fetch = async (path, init = {}) => {
-    if (offline && typeof path !== "string") throw new TypeError("Failed to fetch");
+    if (typeof path !== "string") {
+      if (offline) throw new TypeError("Failed to fetch");
+      const own = new URL(path.url).pathname;
+      if (own in served) return served[own] === null ? new Response("no such file", { status: 404 }) : new Response(served[own]);
+    }
     requests.push({ path, method: init.method || "GET", auth: init.headers?.Authorization, body: init.body ? JSON.parse(init.body) : null });
     if (path === "/api/push/key") return new Response(JSON.stringify({ key: "AQID" }));
     if (refuseKinds && requests.at(-1).body?.kinds) return new Response("{}", { status: 400 });
@@ -79,27 +87,62 @@ function worker({ token = null, refuseKinds = false, subscribeStatus = 200, offl
     await Promise.all(waits);
   };
   const ready = token ? caches.open("priory-push").then((cache) => cache.put("/api/worker/token", new Response(token))) : Promise.resolve();
-  return { fire, shown, requests, subscribed, ready, stores };
+  const get = async (path) => {
+    let reply;
+    await fire("fetch", { request: { url: `https://priory.test${path}`, method: "GET", mode: "no-cors" }, respondWith: (promise) => (reply = promise) });
+    const response = await reply;
+    return response.type === "error" ? "nothing" : response.ok ? await response.text() : response.status;
+  };
+  return { fire, get, shown, requests, subscribed, ready, stores };
 }
 
-test("an install caches the shell under its new name, and an upgrade drops the older shells", async () => {
+test("an install caches the shell under its new name without chart.js, and an upgrade drops the older shells", async () => {
   const { fire, stores } = worker();
   await fire("install", {});
-  assert.deepEqual([...stores.get("priory-shell-5").keys()].filter((path) => path.endsWith(".js")), ["/boot.js", "/app.js", "/md-worker.js", "/chart.js"]);
+  assert.deepEqual([...stores.get("priory-shell-6").keys()].filter((path) => path.endsWith(".js")), ["/boot.js", "/app.js", "/md-worker.js"]);
 
   stores.set("priory-shell", new Map([["/asks.js", "old"]]));
   stores.set("priory-shell-2", new Map([["/app.js", "old"]]));
-  stores.set("priory-shell-4", new Map([["/chart.js", "old"]]));
+  stores.set("priory-shell-5", new Map([["/chart.js", "old"]]));
   stores.set("priory-push", new Map([["/api/worker/token", "t"]]));
   await fire("activate", {});
-  assert.deepEqual([...stores.keys()].sort(), ["priory-push", "priory-shell-5"]);
+  assert.deepEqual([...stores.keys()].sort(), ["priory-push", "priory-shell-6"]);
+});
+
+test("a chart.js is kept the first time a page asks for it, and serves offline after that", async () => {
+  const online = worker({ served: { "/chart.aaaaaaaaaaaa.js": "chart A" } });
+  await online.fire("install", {});
+  assert.equal(await online.get("/chart.aaaaaaaaaaaa.js"), "chart A");
+  assert.equal(online.stores.get("priory-shell-6").get("/chart.aaaaaaaaaaaa.js"), "chart A");
+
+  const offline = worker({ offline: true });
+  await offline.fire("install", {});
+  assert.equal(await offline.get("/chart.aaaaaaaaaaaa.js"), "nothing", "offline with no copy, the import fails");
+  offline.stores.get("priory-shell-6").set("/chart.aaaaaaaaaaaa.js", "chart A");
+  assert.equal(await offline.get("/chart.aaaaaaaaaaaa.js"), "chart A");
+});
+
+test("a page of one build never gets another build's chart.js, and the newest copy replaces the older", async () => {
+  // A page of the older build asks for its hash after the server moved to a newer one.
+  const { fire, get, stores } = worker({ served: { "/chart.aaaaaaaaaaaa.js": null, "/chart.bbbbbbbbbbbb.js": "chart B" } });
+  await fire("install", {});
+  const shell = stores.get("priory-shell-6");
+  assert.equal(await get("/chart.aaaaaaaaaaaa.js"), 404);
+  assert.equal(await get("/chart.bbbbbbbbbbbb.js"), "chart B");
+  assert.equal(await get("/chart.aaaaaaaaaaaa.js"), 404, "the newer copy never answers the older hash");
+
+  shell.set("/chart.aaaaaaaaaaaa.js", "chart A");
+  shell.delete("/chart.bbbbbbbbbbbb.js");
+  assert.equal(await get("/chart.aaaaaaaaaaaa.js"), "chart A", "a kept copy answers its own hash, even when the server has moved on");
+  assert.equal(await get("/chart.bbbbbbbbbbbb.js"), "chart B");
+  assert.deepEqual([...shell.keys()].filter((path) => path.startsWith("/chart")), ["/chart.bbbbbbbbbbbb.js"]);
 });
 
 test("an offline start before the older shell is dropped reads every file from the new shell, never from the old one", async () => {
   const { fire, stores } = worker({ offline: true });
   stores.set("priory-shell-2", new Map([["/", "old index"], ["/app.js", "old bundle"], ["/app.css", "old style"]]));
   await fire("install", {});
-  const shell = stores.get("priory-shell-5");
+  const shell = stores.get("priory-shell-6");
   shell.set("/", "new index");
   shell.set("/app.js", "new bundle");
   shell.delete("/app.css");

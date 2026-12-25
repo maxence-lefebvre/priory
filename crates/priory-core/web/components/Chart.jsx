@@ -125,7 +125,7 @@ export const Chart = memo(function Chart({ node, code, strict }) {
   // A drawing would show these characters as they act, so a person approving the text reads it as code.
   const hidden = strict && chartRisk(node).hidden;
   const [drawn, setDrawn] = useState(null);
-  const [drawer] = useState(() => chartOf({ load: loadCharts, show: setDrawn }));
+  const [drawer] = useState(() => chartOf({ load: loadCharts, show: setDrawn, online: () => navigator.onLine }));
   // A module that did not load is tried again when the page reads again.
   const fetching = useIsFetching();
   const retry = Boolean(drawn?.unloaded) && fetching > 0;

@@ -276,12 +276,16 @@ on Node against the committed file.
   under 1 ms. `Md.jsx` checks the same limit of characters first, so a longer chart never loads
   `chart.js`. A 3 s timer races the render once the module has loaded, so a slow download never
   fails a chart: the fence shows as code until the module comes. A module that does not load is
-  tried again on the next chart and when the page reads again. A timer cannot stop a layout once
+  tried again on the next chart and when the page reads again. Until then its note says why:
+  "you are offline, and this device has not saved the code that draws charts yet" when the
+  browser has no network, and "the code that draws charts did not load, so reload the page"
+  otherwise. A timer cannot stop a layout once
   it starts, so the limits bound it first. The note says which limit and the size found, such as
   "it has 23,013 characters, over the limit of 20,000".
 - **Theme.** Colours are the theme's tokens, resolved to `rgb()` through a probe element. The
   chart uses the platform's sans, because an image cannot load the page's fonts.
-- **Failure.** A chart that does not parse, is over a limit or times out stays as code, under one
+- **Failure.** A chart that does not parse, is over a limit, times out or whose module does not
+  load stays as code, under one
   note in `--warn-text` that names the plan line, such as "This chart did not draw: line 19 does
   not parse." A chart never feeds `planUnread`, so approving is never blocked by one.
 - **Size.** The chart fits its box, but never under 75 % of its own size, so a label of 14 px
@@ -309,8 +313,14 @@ on Node against the committed file.
   focus back on "Open large". The dialog sits under `body`, so no scroll reaches the page behind.
 - **Theme changes.** A chart draws again when the person changes the theme or the mode, or the
   system turns dark, since its colours are fixed in the image.
-- **Offline.** The service worker's fifth shell caches `/chart.js` with the page's other files,
-  and a new release's install drops the older shells.
+- **Offline.** The service worker's install skips `chart.js`, 785,658 of the 2,053,230 bytes it
+  would fetch, since many people never see a chart. The server serves the file at
+  `/chart.<hash>.js` alone, where `<hash>` is the first 12 hex digits of the SHA-256 of its bytes
+  and `dist/chart.hash` holds it. `app.js` imports that path. The worker serves the path cache
+  first and keeps the first copy a page fetches in its shell, in place of other builds' copies.
+  A page of one release therefore never draws with another's file: the server refuses an older
+  hash, and the kept copy answers only its own. A new shell drops the copy with the older shells,
+  and the next chart fetches it again.
 - **On a phone.** A `flowchart TD` keeps its text readable at 390 px. A Before group above an
   After group, joined by `before ~~~ after`, stacks them. The mockups show this plan at 390 px.
 
