@@ -432,7 +432,7 @@ fn budget(setup: &Setup) -> String {
 fn usage_cap_probes_a_snapshot_far_below_the_kept_reading_and_takes_the_probe_s_reset() {
     let resets = now() + 3600;
     let setup = capped_kept(
-        "usage-reset",
+        "usage-reset-probe",
         "ceiling = 40\n",
         &window(0.0, 0, resets, ""),
         Some(&window(64.0, 60, resets, r#", "source": "run""#)),

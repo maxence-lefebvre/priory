@@ -344,7 +344,7 @@ fn a_fix_that_fails_the_same_check_after_a_late_check_of_the_earlier_head_asks_a
 
 #[test]
 fn a_result_reaching_done_without_a_commit_is_refused_when_the_task_owns_a_pull_request() {
-    let mut setup = Setup::new("gate-no-commit");
+    let mut setup = Setup::new("checks-no-commit");
     setup.calls(&[wait(on_pull_7("review")), result("passed")]);
     setup.publish(&requested(42));
     setup.start();

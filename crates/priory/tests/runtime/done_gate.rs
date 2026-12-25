@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn green_checks_leave_a_task_before_a_step_after_the_merge_asleep_and_the_merge_enters_it() {
-    let mut setup = Setup::with_workflow("after-merge", AFTER_MERGE);
+    let mut setup = Setup::with_workflow("done-gate-after-merge", AFTER_MERGE);
     setup.calls(&[
         wait(on_pull_7("review")),
         passed_at("abc0000000000000000000000000000000000000"),
@@ -246,7 +246,7 @@ fn a_result_after_the_agents_own_wait_fired_on_the_close_marks_the_task_done() {
 
 #[test]
 fn a_result_after_a_close_blocks_a_task_whose_next_step_waits_for_the_merge() {
-    let mut setup = Setup::with_workflow("after-merge-closed", AFTER_MERGE);
+    let mut setup = Setup::with_workflow("done-gate-after-merge-closed", AFTER_MERGE);
     let passed = passed_at("abc0000000000000000000000000000000000000");
     setup.calls(&[wait(on_pull_7("review")), passed.clone(), passed]);
     setup.publish(&requested(42));
@@ -539,7 +539,7 @@ fn a_say_with_a_generation_checks_it_against_this_runners_task() {
 
 #[test]
 fn a_say_on_a_done_task_whose_pull_request_merged_is_refused() {
-    let setup = gated("say-merged");
+    let setup = gated("done-gate-say-merged");
     setup.publish(&closed());
     setup.until("tasks", |rows| rows[0][4] == "done");
 

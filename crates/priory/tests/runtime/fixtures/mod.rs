@@ -127,6 +127,8 @@ pub(crate) struct Setup {
     pub(crate) log_url: Option<String>,
     /// Whether that URL names a restricted role, which creates no tables.
     pub(crate) log_restricted: bool,
+    /// The lock on `dir`'s name that this test holds while it runs.
+    _claim: fs::File,
 }
 
 impl Setup {
@@ -135,7 +137,14 @@ impl Setup {
     }
 
     pub(crate) fn with_workflow(name: &str, workflow: &str) -> Self {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("rt").join(name);
+        let rt = Path::new(env!("CARGO_TARGET_TMPDIR")).join("rt");
+        fs::create_dir_all(&rt).unwrap();
+        let claim = fs::File::create(rt.join(format!("{name}.lock"))).unwrap();
+        // Two tests of one name would share one folder and break each other by chance.
+        if let Err(error) = claim.try_lock() {
+            panic!("another running test uses the setup name {name:?}: {error}");
+        }
+        let dir = rt.join(name);
         let tmux = TmuxDir::new(&dir);
         let setup = Setup {
             bus: dir.join("bus.db"),
@@ -144,6 +153,7 @@ impl Setup {
             tmux,
             log_url: None,
             log_restricted: false,
+            _claim: claim,
         };
         priory_runtime::runtime::remove_sealed(&setup.dir);
         let files = [
@@ -188,7 +198,7 @@ impl Setup {
                 "init",
             ],
         ] {
-            assert!(git(&work).args(args).status().unwrap().success());
+            run_git(&work, args);
         }
         let bare = self.dir.join("origin/owner/repo.git");
         assert!(
@@ -677,6 +687,19 @@ pub(crate) fn git(dir: &Path) -> Command {
         .current_dir(dir)
         .args(["-c", "maintenance.auto=false"]);
     command
+}
+
+/// Runs git with `args` in `dir`, and gives its output. A failure panics with git's error.
+pub(crate) fn run_git(dir: &Path, args: &[&str]) -> String {
+    let output = git(dir).args(args).output().unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?} in {}: {}\n{}",
+        dir.display(),
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
 }
 
 /// The data of the source event of the task with key `key`.
