@@ -155,15 +155,22 @@ The view sets two attributes on `<html>`:
 | Ink       | Monochrome. What needs you is printed in solid ink. | Mona Sans / Mona Sans / JetBrains Mono      | ink    | ink               | ink        |
 | Parchment | Parchment and iron-gall ink, rubric red and lapis.  | EB Garamond / IBM Plex Sans / IBM Plex Mono | lapis  | rubric red        | ink        |
 | Abbey     | Vellum, lapis and gold, rubric red.                 | Alegreya / Alegreya Sans / IBM Plex Mono    | lapis  | rubric red        | deep lapis |
-| Slate     | shadcn's stock Slate. Cool blue-grey grounds, slate ink actions and one orange for what waits on you. | the platform's sans / the platform's sans / the platform's mono | slate ink | orange | slate ink |
+| Slate     | Cool blue-grey grounds, slate ink actions, one gold for your turn and crimson for what stopped. | Instrument Sans / Instrument Sans / JetBrains Mono | slate ink | gold | slate ink |
 
 - **Amber marks only what waits on a person.** In Graphite, `--wait` and `--count` are one amber,
   `#A84D06` light and `#F0A04B` dark: the ask icon, the ask count, the Desk count and the `ask`
   state word. Warnings take a darker ochre, `--warn-text`. The grounds are a neutral grey ramp
   with no hue, and no value comes from a platform's system palette.
-- **Orange marks only what waits on a person.** In Slate, `--wait` is orange-600 light and
-  amber-500 dark. `--count` and the Desk badge take the darker orange-700 in light mode, so the
-  count reads at 4.5:1 as a word and the badge's white count reads at 4.5:1.
+- **Gold marks only the person's turn.** In Slate, `--wait`, `--badge` and `--you` are one gold,
+  `#F5B400` light and `#FBBF24` dark, with slate ink on it. The gold is too light to be a word on
+  a light ground, so `--count` takes a dark gold, `#8A5A00`, in light mode. Nothing else is gold:
+  warnings take orange, `--warn-text` and `--tile-warn`.
+- **Crimson marks only what stopped.** In Slate, `--danger-text` and `--tile-danger` are crimson,
+  `#BE123C` light and `#FB7185` as text in dark mode: the stopped mark, a failure and the danger
+  button. A state that only waits is never crimson.
+- **Every theme has the turn tokens.** `--you` is the theme's colour for what waits on a person,
+  `--agent` its action or link hue, apart from `--you`. In Ink both are ink, and the marks' shapes
+  tell them apart.
 - **Rubric red marks only what waits on a person.** In Parchment and Abbey, red appears on ask
   tiles, the ask count and the Desk badge, and nowhere else. Actions, including the recommended
   option and the Answer capsule, take the lapis action color. Failure takes dark oxblood, and
@@ -174,7 +181,7 @@ The view sets two attributes on `<html>`:
   with the daemon and serve them from the view. Never load fonts from a CDN: the view must work on
   a factory with no internet. Load a theme's families only when that theme is active or shown
   in an Appearance preview. The `woff2` files and their licenses are in
-  [`design/fonts/`](design/fonts/README.md). Slate uses the platform's own faces and loads no font.
+  [`design/fonts/`](design/fonts/README.md). Slate uses Graphite's two families.
 
 ### Theme tokens
 
@@ -200,6 +207,9 @@ The view sets two attributes on `<html>`:
 | `--term-bg`, `--term-fg`, `--term-dim`      | the terminal, dark in every theme and mode                             |
 | `--term-black`, `--term-red`, `--term-green`, `--term-yellow`, `--term-blue`, `--term-magenta`, `--term-cyan`, `--term-white` | the terminal's eight SGR colours, dark in every theme and mode |
 | `--recommended`, `--on-recommended`         | derived: equal to `--action` and `--on-action`                         |
+| `--you`, `--you-line`, `--on-you`, `--you-soft` | the person's turn: the mark's fill and outline, a count on the fill, a chip or entry on the soft fill |
+| `--agent`, `--agent-soft`                   | an agent's turn: the turning mark, its words, its chip                 |
+| `--ok-soft`, `--danger-soft`                | the soft fill behind `--ok-text` and `--danger-text` in a chip         |
 
 Contrast, checked for every theme in both modes: text tokens, state text tokens and
 `--action-text` reach 4.5:1 on `--bg` and `--surface`, and `--action-text` also on
@@ -210,7 +220,11 @@ reach 3:1; the count reaches 3:1 on `--bg`, and 4.5:1 on `--bg`, `--bar` and `--
 Graphite and Slate, where it is also a word. In Slate, `--text-3` also reaches 4.5:1 on
 `--raised`. `--text` reaches 4.5:1 on each line tint of a `diff` fence over `--raised`: `--tile-ok`
 at 16 %, `--tile-danger` at 14 % and `--tile-warn` at 16 %. On a risk callout's `--tile-warn` at
-12 %, `--text` reaches 4.5:1 and its `--warn-text` icon 3:1. `corepack pnpm web:check` runs
+12 %, `--text` reaches 4.5:1 and its `--warn-text` icon 3:1. For the turn, `--on-you` reaches
+4.5:1 on `--you`; `--you-line` reaches 3:1 on `--bg` and `--surface`; `--agent` reaches 4.5:1 on
+`--bg`, `--surface` and `--agent-soft`; `--text` reaches 4.5:1 on `--you-soft` and
+`--agent-soft`; and `--ok-text` and `--danger-text` reach 4.5:1 on their soft fills.
+`corepack pnpm web:check` runs
 `crates/priory-core/web/contrast.js`, which checks
 every pair in every theme and mode and fails when one drops below its minimum.
 
@@ -306,6 +320,33 @@ and the rubric red `--count`.
 
 Every component below lists its states. Build no state that is not listed without adding it here
 first. Icons come from [Lucide](https://lucide.dev) (ISC license), inlined as SVG.
+
+### Turn marks
+
+A turn mark says whose turn it is: a 16 px shape with a name for screen readers, drawn by `Mark`
+in `components/Mark.jsx`. The shape says it before the colour does, so each reads in Ink and in
+forced colours.
+
+| Mark | Shape | Colour | Name |
+| ---- | ----- | ------ | ---- |
+| `you` | a solid disc with an outline | `--you`, `--you-line` | Yours |
+| `agent` | an arc that turns once in 1.6 s, still under reduced motion | `--agent` | An agent works |
+| `room` | a thin ring | `--text-3` | Waits for room |
+| `world` | an hourglass | `--text-3` | Waits on the world |
+| `done` | a bare check | `--ok-text` | Done |
+| `stopped` | a crimson square with a `--bg` bar | `--danger-text` | Stopped |
+| `auto` | a double chevron: what autopilot or a lead did | `--text-3` | Answered for you, or the caller's label |
+
+The parts every list of turns shares, in `components/Turn.jsx`:
+
+- **Turn sentence**: the party's words in `--text` and 600, then the reason in the daemon's own
+  words in `--text-2`, in `--type-caption`: "Waits on you: which cluster?". The words are "Waits on
+  you", "An agent works", "Waits for room", "Waits on the world" and "Done".
+- **Group header**: the group's title in 600 `--type-caption`, then its count or a short note in
+  `--text-3`, such as "4, drag to reorder". A count of 0 shows; a group with no count shows none.
+- **Key**: the key in 500 mono `--type-mono`, its source left out. Its scheme (`schedule:`), its
+  team or repository (`ENG-`, `acme/shop#`) and a trailing date are `--text-3` in 400, and never
+  break inside. The line breaks only between parts, or inside the name when it is wider than the line.
 
 ### State tile
 
@@ -737,7 +778,7 @@ for a decision. Every ask has its own URL, such as `/asks/42`.
 5. **Options**: one full-width button per option, in the agent's order. Never reorder them. Each
    is at least `--option-min` (58 px) tall with `--radius-card` and a left-aligned label in
    `--type-option`. Ordinary options sit on `--surface` with a 1 px `--control-line` edge. The
-   recommended option keeps the `--surface` fill with a 1.5 px `--recommended` edge, and shows
+   recommended option keeps the `--surface` fill with a 2 px `--recommended` edge, and shows
    "Recommended" under its label in `--text-3`, plus "Runs a command" when its answer runs one. In the drawer the options sit in one row, each with
    its key `1` to `9`.
 6. **Write an answer**: a ghost button that expands into a 16 px text field with a "Send"
@@ -866,7 +907,8 @@ otherwise.
   tap on an armed option or "Send".
 - **Every option arms first.** The first tap arms an option: it turns solid `--emph` with a 3 px
   `--action` ring, reads "Tap again to send" over "Confirm: Merge" and "Cancels in 4 s", and a
-  ring counts the 4 s down. The other options dim. A second tap on it within the 4 s sends at
+  24 px ring, the `Countdown` of `components/Countdown.jsx`, empties over the 4 s. Under reduced
+  motion it stays full. The other options dim. A second tap on it within the 4 s sends at
   once, with no undo bar. A second tap within 250 ms of the first does nothing, so an accidental
   double tap cannot send. A held key does not repeat into a send. A tap on another option moves the arm there. After the 4 s the option
   disarms, and the next tap arms it again. A new revision of the ask disarms it, so a second tap
@@ -2049,7 +2091,7 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
 ### Motion
 
 Motion shows what the person's own act changed, in 200 ms or less. Nothing moves on its own
-except the dot of a live run and the ring of a request that runs. Under `prefers-reduced-motion`
+except the dot of a live run, an agent's turn mark and the ring of a request that runs. Under `prefers-reduced-motion`
 every duration is zero, so each change below happens in place.
 
 | Change | Motion |

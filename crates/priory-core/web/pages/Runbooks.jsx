@@ -4,7 +4,7 @@
 // child, never HTML or Markdown.
 import { memo, useEffect, useRef, useState } from "react";
 import { adding, changeAdd, openAdd } from "../components/AddSheet.jsx";
-import { Drain } from "../components/TaskActs.jsx";
+import { Countdown } from "../components/Countdown.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { openKeys } from "../components/KeysSheet.jsx";
 import { PageState } from "../components/PageState.jsx";
@@ -195,7 +195,7 @@ const Close = memo(function Close({ at, title, primary, busy }) {
   useStore(edits);
   const armed = armedFor("close", at);
   const press = () => closeRunbook(at, title, go);
-  if (armed) return <button type="button" className="btn secondary act armed" id="rb-close" onKeyDown={once} onClick={press}><span><small>Tap again to close</small>Close runbook</span><Drain at={armed.at} /></button>;
+  if (armed) return <button type="button" className="btn secondary act armed" id="rb-close" onKeyDown={once} onClick={press}><span><small>Tap again to close</small>Close runbook</span><Countdown at={armed.at} /></button>;
   return <button type="button" className={`btn ${primary ? "primary" : "secondary"}`} id="rb-close" aria-disabled={busy ? "true" : "false"} onKeyDown={once} onClick={() => { if (!busy) press(); }}>Close runbook</button>;
 });
 
@@ -219,7 +219,7 @@ const Notes = memo(function Notes({ at, notes, busy }) {
           <li key={note.id}>
             <p>{note.text}<small>{note.by}{note.written ? <>, <Time iso={note.written} text={today(note.written) ? clock(note.written) : date(note.written)} /></> : null}</small></p>
             {armed
-              ? <button type="button" className="btn secondary act armed" id={id} onKeyDown={once} onClick={() => removeNote(at, note.id)}><span><small>Tap again to remove</small>Remove</span><Drain at={armed.at} /></button>
+              ? <button type="button" className="btn secondary act armed" id={id} onKeyDown={once} onClick={() => removeNote(at, note.id)}><span><small>Tap again to remove</small>Remove</span><Countdown at={armed.at} /></button>
               : <button type="button" className="ghost" id={id} aria-disabled={busy ? "true" : "false"} onKeyDown={once} onClick={() => { if (!busy) removeNote(at, note.id); }}>Remove</button>}
           </li>
         );
@@ -371,7 +371,7 @@ const StepMenu = memo(function StepMenu({ at, step, order, armed, busy }) {
         ...others.map((other) => ({ value: other.id, text: gated.has(other.id) ? `Stop waiting on step ${other.position}` : `Wait on step ${other.position}, ${other.title}` })),
       ]} />
       {!operational ? null : armed
-        ? <button type="button" className="btn secondary act armed" id={rowId(at, step.id, "remove")} onKeyDown={once} onClick={remove}><span><small>Tap again to remove</small>Remove</span><Drain at={armed.at} /></button>
+        ? <button type="button" className="btn secondary act armed" id={rowId(at, step.id, "remove")} onKeyDown={once} onClick={remove}><span><small>Tap again to remove</small>Remove</span><Countdown at={armed.at} /></button>
         : <button type="button" className="btn secondary" id={rowId(at, step.id, "remove")} aria-disabled={busy ? "true" : "false"} onKeyDown={once} onClick={() => { if (!busy) removeStep(at, step.id); }}><Icon name="minus" size="s15" />Remove</button>}
     </span>
   );
