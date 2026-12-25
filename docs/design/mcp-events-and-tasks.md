@@ -102,10 +102,29 @@ answer, in any terminal. For events it holds only as far as discovery and the ap
 The outside `ask` answers `resultType: "task"` when the request declares the tasks extension. The
 task id names the ask and its revision, with a random part so nobody can guess it. While the ask is
 open, `tasks/get` says `working`, with "waits for a person on the desk" as its `statusMessage`. An
-answer makes it `completed`, with the answer as the tool result: the same text `deliver` types
-today, after the [data line](../daemon/tools.md#the-outside-server). A dismissal makes it
-`completed` too, with "dismissed without an answer", since `failed` means the call broke. A new
+answer makes it `completed`, and a dismissal does too, since `failed` means the call broke. A new
 revision of the same ask keeps the task `working`.
+
+The tool result says who answered, then gives the answer as `adapters/herdr/deliver` types it
+today, with no [data line](../daemon/tools.md#the-outside-server). The answer is the decision the
+session waited for, and that line would tell it to ignore the person. The line stays on the text
+of others, which `desk`, `asks` and `task` return. The result names the ask's `answered_by`:
+
+```text
+A person answered ask 14 (revision 1): ship it
+Session t9 8f3c2a10 answered ask 14 (revision 1): ship it
+A person dismissed ask 14 without an answer. Continue your task.
+```
+
+Today only a person or another session can answer an outside ask: [autopilot](../daemon/waits.md#autopilot)
+never does, and a [lead](../daemon/tools.md#hand-an-ask-to-the-lead) cannot take one. Should
+either rule change, the result says `Lead task 7 answered` or `Autopilot answered` the same way.
+`deliver` is never told `answered_by`, so it says "A person" for another session's answer too:
+slice 2 passes it `answered_by` and uses the same words.
+
+A session may act on an answer that no person gave only within what the person already allowed
+it, never as the person's approval of a person verb such as a merge, and it tells the person who
+decided.
 
 Each `tasks/get` asks the daemon over the run socket, as a tool call does. With a poll every 3
 seconds, an open ask costs the daemon one indexed read every 3 seconds per session, so
@@ -203,8 +222,10 @@ comment, and a person's session acts with the person's permissions.
 
 - An event payload carries ids, revisions and fixed words only: never a title, an answer or a
   task's text. The model reads text with `asks` or `task`, whose result starts with the data line.
-- A task's result is the session's own ask's answer, which `deliver` types into the session today.
-  It starts with the data line too.
+- A task's result is the session's own ask's answer, worded as `deliver` types it today, after the
+  name of who answered. It has no data line, since it is the decision the session waited for. An
+  answer that no person gave is the answering session's decision, and the session treats it as
+  [Tasks out](#ask) says.
 - Every event type is scoped by the session the server names, as `ask` already is. `desk.ask`
   names asks the `desk` tool already lists. So a session sees nothing the outside tools do not show
   today.
@@ -261,3 +282,7 @@ needs a person's yes either way.
    `ask.answered`. Build `task.changed` once tasks have shipped and a person asks to follow a task.
 5. **Should Priory take `rmcp`?** Recommendation: no, while it lacks events and Priory serves only
    these methods.
+6. **Is the hc delivery still needed once tasks work in every terminal?** Recommendation: keep
+   it, for what tasks miss: a session that ended, which `deliver` resumes with `claude --resume`,
+   and a client without tasks, such as Codex. Count after slice 2 how often a delivery still runs
+   instead of being collected, and narrow `deliver` to resuming once that count is low.
