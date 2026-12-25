@@ -2,7 +2,7 @@
 //! full scan of the inbox.
 
 use super::*;
-use crate::state::{full_scans, query_plan};
+use crate::state::{full_scans, query_plan, vm_steps};
 use jiff::Timestamp;
 use rusqlite::params;
 use serde_json::Value;
@@ -226,4 +226,64 @@ fn the_desk_reads_the_unread_reports_through_their_index() {
         unindexed - scanned >= NOISE,
         "{scanned} full scan steps, {unindexed} without the index"
     );
+}
+
+#[test]
+fn the_desk_reads_the_last_day_of_the_inbox_and_not_the_rest() {
+    let day = |db: &Connection| {
+        db.execute_batch(
+            "UPDATE tasks SET state = 'held' WHERE id = 3;
+             INSERT INTO holds (task, reason, kind, resource, resume, created)
+               VALUES (3, 'waits for #7', 'merge', 'github:o/r#7', 'queued',
+                 '2026-12-22T00:00:00Z');
+             INSERT INTO owns (task, resource) VALUES (1, 'github:o/r#1');
+             INSERT INTO inbox (id, type, subject, time, data, links, outcome, task) VALUES
+               ('d1', 'github.pull_request.comment', NULL, '2026-12-22T12:00:00Z',
+                 '{\"repo\": \"o/r\", \"pull_request\": 1, \"body\": \"unrouted\"}', '[]',
+                 'ignored', NULL),
+               ('d2', 'github.pull_request.comment', NULL, '2026-12-22T12:00:00Z',
+                 '{\"repo\": \"o/r\", \"pull_request\": 1, \"actor\": \"a\"}', '[]',
+                 'outsider', NULL),
+               ('d3', 'github.pull_request.comment', NULL, '2026-12-22T12:00:00Z',
+                 '{\"repo\": \"o/r\", \"pull_request\": 2, \"body\": \"unheard\"}', '[]',
+                 'kept', 2),
+               ('d4', 'factory.intake.dropped', NULL, '2026-12-22T12:00:00.5Z',
+                 '{\"key\": \"cli:new\", \"script\": \"pre.sh\"}', '[]', 'dropped', NULL),
+               ('d5', 'github.pull_request.closed', NULL, '2026-12-01T00:00:00Z',
+                 '{\"repo\": \"o/r\", \"pull_request\": 7, \"merged\": false}', '[]',
+                 'noted', NULL);",
+        )
+        .unwrap();
+    };
+    let home = std::env::temp_dir().join(format!("priory-desk-day-{}", std::process::id()));
+    let now: Timestamp = "2026-12-23T00:00:00Z".parse().unwrap();
+    let desk = |db: &mut Connection| crate::listing::desk(db, &home, true, now).unwrap();
+    let mut small = busy();
+    day(&small);
+    let mut large = busy();
+    large
+        .execute_batch(&format!(
+            "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {NOISE})
+             INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+               SELECT 'old' || i, 'github.pull_request.closed', NULL, '2026-12-01T00:00:00Z',
+                 json_object('repo', 'o/r', 'pull_request', 1000 + i, 'merged', false), '[]',
+                 'ignored' FROM n"
+        ))
+        .unwrap();
+    day(&large);
+
+    let (listed, steps) = vm_steps(&mut small, desk);
+    let (listed_large, steps_large) = vm_steps(&mut large, desk);
+
+    assert_eq!(
+        listed["counts"],
+        serde_json::json!({"asleep": 19, "snoozed": 0, "unrouted": 1, "unheard": 1,
+            "dropped": 1, "outsider": 1})
+    );
+    assert_eq!(listed, listed_large);
+    assert!(
+        steps_large - steps < 1_000,
+        "{steps} steps, {steps_large} with {NOISE} more rows before the day"
+    );
+    assert!(query_plan(&small, crate::listing::BEFORE_DAY).contains("INDEX inbox_by_day"));
 }
