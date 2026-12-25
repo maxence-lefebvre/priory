@@ -15,6 +15,10 @@ Each second, the daemon gives every live run one of these verdicts, in this orde
 The daemon commits the verdict, then kills the tmux session. A crash in between leaves an ended
 run, which the next start cleans up.
 
+A run with no `SessionStart` is judged by its screen. When tmux gives that tick no answer, the
+its verdicts wait for a later tick, for at most the silence limit
+([runs.md](runs.md)): a resumed run that showed its input box ends `unresumed`, not `exited`.
+
 ## Failed or blocked
 
 Two ends make a task `failed`, since the daemon can tell why and act on it: an unexpected exit

@@ -210,13 +210,18 @@ impl Entering {
     /// for `FAILING`. A press that may have gone into a pane without an input row gets no second
     /// Enter. A `/compact` leaves once its Enter is pressed: its end is a `SessionStart`, which can
     /// take minutes. While a person holds the run's keyboard, or the agent is in a turn of its own,
-    /// each wait starts over. While the tick gets no answer from tmux, each prompt stays as it is.
+    /// each wait starts over. While the tick gets no answer from tmux, each prompt stays as it is,
+    /// until that silence lasts `runtime::silence_limit`: then the prompt is `uncertain`.
     pub(crate) fn tick(&mut self, db: &Connection, factory: &Factory) -> rusqlite::Result<()> {
         let mut kept = Vec::with_capacity(self.pasted.len());
         for mut pasted in std::mem::take(&mut self.pasted) {
-            if runtime::unanswered() {
+            if runtime::silent_briefly() {
                 pasted.paused();
                 kept.push(pasted);
+                continue;
+            }
+            if runtime::unanswered() {
+                uncertain(db, &pasted, &silent())?;
                 continue;
             }
             if pasted.at.elapsed() < pasted.wait() {
@@ -301,20 +306,24 @@ impl Entering {
                     }
                 }
                 (Delivery::Idle, Stage::Again) => {
-                    match runtime::holds_paste(&pasted.pane, &pasted.text) {
-                        Ok(Some(true)) => uncertain(
-                            db,
-                            &pasted,
-                            "two Enters left it pasted in the agent's input",
-                        )?,
+                    let settled = match runtime::holds_paste(&pasted.pane, &pasted.text) {
+                        // A capture the silent tick did not get is read again on a later one.
+                        Err(_) if runtime::silent_briefly() => false,
+                        Ok(Some(true)) => {
+                            let why = "two Enters left it pasted in the agent's input";
+                            uncertain(db, &pasted, why)?;
+                            true
+                        }
                         Ok(Some(false)) => lost(db, factory, &pasted)?,
-                        _ => uncertain(
-                            db,
-                            &pasted,
-                            "no UserPromptSubmit confirmed it after two Enters",
-                        )?,
+                        _ => {
+                            let why = "no UserPromptSubmit confirmed it after two Enters";
+                            uncertain(db, &pasted, why)?;
+                            true
+                        }
+                    };
+                    if settled {
+                        continue;
                     }
-                    continue;
                 }
                 (Delivery::Idle, Stage::Unseen) => {
                     uncertain(db, &pasted, UNSEEN)?;
@@ -334,20 +343,19 @@ const UNSEEN: &str =
 
 /// Marks the prompt `uncertain`, as no submit came, and queues its copy when its input row reads
 /// empty. A prompt of an irreversible step goes to the desk instead, as a person must judge it.
-fn lost(db: &Connection, factory: &Factory, pasted: &Pasted) -> rusqlite::Result<()> {
-    if runtime::input_empty(&pasted.pane) != Ok(Some(true)) {
-        return uncertain(
-            db,
-            pasted,
-            "its input row holds other text and no UserPromptSubmit came",
-        );
+/// Returns false, and decides nothing, when a silent tick could not read the input row.
+fn lost(db: &Connection, factory: &Factory, pasted: &Pasted) -> rusqlite::Result<bool> {
+    let empty = runtime::input_empty(&pasted.pane);
+    if empty.is_err() && runtime::silent_briefly() {
+        return Ok(false);
+    }
+    if empty != Ok(Some(true)) {
+        let why = "its input row holds other text and no UserPromptSubmit came";
+        return uncertain(db, pasted, why).map(|()| true);
     }
     if irreversible(db, factory, pasted.outbox)? {
-        return uncertain(
-            db,
-            pasted,
-            "its input row reads empty, and its step is irreversible",
-        );
+        let why = "its input row reads empty, and its step is irreversible";
+        return uncertain(db, pasted, why).map(|()| true);
     }
     let why = "its input row reads empty and no UserPromptSubmit confirmed it";
     match state::resend(db, pasted.outbox)? {
@@ -360,7 +368,15 @@ fn lost(db: &Connection, factory: &Factory, pasted: &Pasted) -> rusqlite::Result
             pasted.outbox
         ),
     }
-    Ok(())
+    Ok(true)
+}
+
+/// Why a prompt is `uncertain` once tmux's silence outlasted `runtime::silence_limit`.
+fn silent() -> String {
+    format!(
+        "tmux gave no answer for {}s while it waited to be submitted",
+        runtime::silence_limit().as_secs()
+    )
 }
 
 /// Whether the prompt `outbox` was typed at a step with an irreversible effect. A next step that

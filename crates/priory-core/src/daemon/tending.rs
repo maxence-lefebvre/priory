@@ -685,6 +685,10 @@ fn verdict(
         harness.trust(&exe, &clone, &worktrees)
     };
     let rows = (!run.ready).then(|| runtime::screen(&run.tmux).join("\n"));
+    // A screen the silent tick did not get reads as empty: the verdict waits for a later tick.
+    if rows.is_some() && runtime::silent_briefly() {
+        return None;
+    }
     if let Some(rows) = &rows
         && harness.asks_trust(rows)
     {

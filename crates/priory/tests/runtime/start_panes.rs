@@ -443,7 +443,8 @@ fn a_late_session_whose_first_kill_got_no_answer_is_killed_on_a_later_tick() {
     setup.until("tasks", |rows| rows.len() == 1 && rows[0][4] == "blocked");
     late_made(&setup);
 
-    setup.gone("priory-1");
+    // A command timeout of 5 s leaves the session alone for a minute after its kill hung.
+    setup.gone_within("priory-1", 120);
     assert!(!setup.dir.join("fake/tmux-hang-kill").exists());
 }
 
@@ -588,7 +589,8 @@ fn a_kill_that_got_no_answer_is_made_on_a_later_tick() {
 
     person(&setup, "cancel", &["1"]);
 
-    setup.gone("priory-1");
+    // A command timeout of 5 s leaves the session alone for a minute after its kill hung.
+    setup.gone_within("priory-1", 120);
     assert!(!setup.dir.join("fake/tmux-hang-kill").exists());
 }
 
@@ -678,4 +680,26 @@ fn an_ask_its_agent_stored_before_it_quit_while_the_daemon_was_down_settles_and_
     let answered = setup.priory(&["answer", "1", "sqlite", "--revision", "1"]);
     assert!(answered.status.success(), "{answered:?}");
     setup.until("runs", |rows| rows.len() == 2);
+}
+
+#[test]
+fn a_kill_that_never_answers_holds_back_no_other_task_or_say() {
+    let setup = live("kill-never-answers");
+    fs::write(setup.dir.join("fake/tmux-hang-kill-of"), "priory-1").unwrap();
+    person(&setup, "cancel", &["1"]);
+
+    setup.publish(&requested(43));
+
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[2] == "2" && row[3] == "confirmed")
+    });
+    // Run 2 ends its turn, so the say goes to an idle agent.
+    setup.release("hold-stop");
+    let said = setup.priory(&["say", "2", "Also fix the typo in the README."]);
+    assert!(said.status.success(), "{said:?}");
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[4].contains("README") && row[3] == "confirmed")
+    });
 }

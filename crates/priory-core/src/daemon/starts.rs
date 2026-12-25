@@ -391,7 +391,12 @@ pub(super) fn start(
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let tmux = format!("priory-{}", admission.task);
     // The new run will be the task's only live one, so a session of this name is an ended run's
-    // agent. The task waits while tmux gives no answer to its kill.
+    // agent. The task waits once while tmux gives no answer to its kill, then blocks.
+    if let Some(left) = runtime::kill_left(&tmux) {
+        return Ok(Err(format!(
+            "an ended run's agent may still run in tmux session {tmux}: {left}"
+        )));
+    }
     runtime::kill(&tmux);
     if runtime::unanswered() {
         set_reason(db, admission.task, super::tending::UNANSWERED)?;

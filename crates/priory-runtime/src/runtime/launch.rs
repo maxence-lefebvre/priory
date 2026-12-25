@@ -334,7 +334,7 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
         crate::secrets::write(file, launch.secrets).map_err(&failed)?;
     }
     // A start that gets no answer blocks its task, so it keeps the command timeout, as a slow
-    // tmux still starts the run: the tick asks tmux nothing before it when one call got no answer.
+    // tmux still starts the run. It runs even after this start's set-environment got no answer.
     let timeout = command_timeout();
     let output = fed_within(&mut command, None, timeout);
     // The wrapper removes the file once the session runs; a session that never ran leaves it.

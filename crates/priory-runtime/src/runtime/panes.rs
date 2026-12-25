@@ -60,8 +60,35 @@ pub fn asking() -> Asking {
 
 impl Drop for Asking {
     fn drop(&mut self) {
+        let unanswered = unanswered();
+        SILENT.with(|silent| match unanswered {
+            true => silent.set(Some(silent.get().unwrap_or_else(Instant::now))),
+            false => silent.set(None),
+        });
         ASKING.set(None);
     }
+}
+
+thread_local! {
+    /// When the run of ticks that each got no answer from tmux began, if the last tick got none.
+    static SILENT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// How long the daemon may wait out tmux's silence before it decides as if tmux had answered: the
+/// command timeout, and at least a minute.
+pub fn silence_limit() -> Duration {
+    command_timeout().max(Duration::from_secs(60))
+}
+
+/// Whether this tick got no answer from tmux, within a run of such ticks shorter than
+/// `silence_limit`: a decision that needs tmux waits for a later tick.
+pub fn silent_briefly() -> bool {
+    unanswered()
+        && SILENT.with(|silent| {
+            silent
+                .get()
+                .is_none_or(|since| since.elapsed() < silence_limit())
+        })
 }
 
 /// Whether a tmux call within the `Asking` around got no answer.
@@ -275,15 +302,15 @@ thread_local! {
 struct Hung(std::collections::HashMap<String, Instant>);
 
 impl Hung {
-    fn skips(&self, pane: &str, now: Instant) -> bool {
+    fn skips(&self, pane: &str, now: Instant, retry: Duration) -> bool {
         self.0
             .get(pane)
-            .is_some_and(|at| now.saturating_duration_since(*at) < HUNG_RETRY)
+            .is_some_and(|at| now.saturating_duration_since(*at) < retry)
     }
 
-    fn hung(&mut self, pane: &str, now: Instant) {
+    fn hung(&mut self, pane: &str, now: Instant, retry: Duration) {
         self.0
-            .retain(|_, at| now.saturating_duration_since(*at) < HUNG_RETRY);
+            .retain(|_, at| now.saturating_duration_since(*at) < retry);
         self.0.insert(pane.to_owned(), now);
     }
 
@@ -295,7 +322,7 @@ impl Hung {
 /// Why the loop does not capture `pane` now: a capture of it got no answer less than
 /// `HUNG_RETRY` ago.
 pub(super) fn left_unread(pane: &str) -> Option<String> {
-    HUNG.with_borrow(|hung| hung.skips(pane, Instant::now()))
+    HUNG.with_borrow(|hung| hung.skips(pane, Instant::now(), HUNG_RETRY))
         .then(|| {
             format!(
                 "a capture of {pane} got no answer less than {}s ago",
@@ -307,7 +334,7 @@ pub(super) fn left_unread(pane: &str) -> Option<String> {
 /// Records that a capture of `pane` got no answer, so the tick asks tmux nothing more and later
 /// ticks leave the pane unread for `HUNG_RETRY`.
 pub(super) fn read_hung(pane: &str, error: &str) {
-    HUNG.with_borrow_mut(|hung| hung.hung(pane, Instant::now()));
+    HUNG.with_borrow_mut(|hung| hung.hung(pane, Instant::now(), HUNG_RETRY));
     no_answer(error, false);
 }
 
@@ -501,19 +528,24 @@ pub fn kill(name: &str) {
 }
 
 /// As `kill`, returning false when tmux gave no answer or was not asked. Then the next tick that
-/// gets an answer kills the session of every ended run.
+/// gets an answer kills the session of every ended run. A session whose kill got no answer is left
+/// alone for `kill_retry`, so the ticks between go on with other work.
 pub fn killed(name: &str) -> bool {
     let mut kill = tmux();
     kill.args(["kill-session", "-t", &format!("={name}")]);
     let answered = not_asked().is_none()
+        && kill_left(name).is_none()
         && match fed_within(&mut kill, None, tmux_timeout()) {
-            Ok(Some(output)) if output.status.code().is_some() => true,
+            Ok(Some(output)) if output.status.code().is_some() => {
+                HUNG_KILLS.with_borrow_mut(|hung| hung.answered(name));
+                true
+            }
             Ok(Some(output)) => {
-                no_answer(&format!("{kill:?}: {}", output.status), false);
+                kill_hung(name, &format!("{kill:?}: {}", output.status));
                 false
             }
             Ok(None) => {
-                no_answer(&format!("{kill:?}: timed out"), false);
+                kill_hung(name, &format!("{kill:?}: timed out"));
                 false
             }
             Err(_) => false,
@@ -522,6 +554,36 @@ pub fn killed(name: &str) -> bool {
         LATE.store(true, std::sync::atomic::Ordering::SeqCst);
     }
     answered
+}
+
+thread_local! {
+    static HUNG_KILLS: std::cell::RefCell<Hung> = std::cell::RefCell::new(Hung::default());
+}
+
+/// How long the daemon leaves a session alone after a kill of it got no answer: `HUNG_RETRY`, or
+/// `silence_limit` when that is shorter.
+fn kill_retry() -> Duration {
+    HUNG_RETRY.min(silence_limit())
+}
+
+/// Why the daemon does not kill the tmux session `name` now: a kill of it got no answer less than
+/// `kill_retry` ago.
+pub fn kill_left(name: &str) -> Option<String> {
+    HUNG_KILLS
+        .with_borrow(|hung| hung.skips(name, Instant::now(), kill_retry()))
+        .then(|| {
+            format!(
+                "a kill of tmux session {name} got no answer less than {}s ago",
+                kill_retry().as_secs()
+            )
+        })
+}
+
+/// Records that a kill of `name` got no answer, so the tick asks tmux nothing more and later ticks
+/// leave that session alone for `kill_retry`.
+fn kill_hung(name: &str, error: &str) {
+    HUNG_KILLS.with_borrow_mut(|hung| hung.hung(name, Instant::now(), kill_retry()));
+    no_answer(error, false);
 }
 
 /// The clone a worktree belongs to: the folder holding its common `.git`.
@@ -671,14 +733,14 @@ mod tests {
     fn a_pane_whose_capture_hung_is_left_unread_until_the_retry() {
         let at = Instant::now();
         let mut hung = Hung::default();
-        assert!(!hung.skips("%1", at));
-        hung.hung("%1", at);
-        assert!(hung.skips("%1", at + Duration::from_secs(1)));
-        assert!(!hung.skips("%2", at + Duration::from_secs(1)));
-        assert!(!hung.skips("%1", at + HUNG_RETRY));
-        hung.hung("%1", at + HUNG_RETRY);
+        assert!(!hung.skips("%1", at, HUNG_RETRY));
+        hung.hung("%1", at, HUNG_RETRY);
+        assert!(hung.skips("%1", at + Duration::from_secs(1), HUNG_RETRY));
+        assert!(!hung.skips("%2", at + Duration::from_secs(1), HUNG_RETRY));
+        assert!(!hung.skips("%1", at + HUNG_RETRY, HUNG_RETRY));
+        hung.hung("%1", at + HUNG_RETRY, HUNG_RETRY);
         hung.answered("%1");
-        assert!(!hung.skips("%1", at + HUNG_RETRY + Duration::from_secs(1)));
+        assert!(!hung.skips("%1", at + HUNG_RETRY + Duration::from_secs(1), HUNG_RETRY));
     }
 
     #[test]

@@ -38,21 +38,20 @@ pub(super) fn sweep(db: &Connection) -> Result<bool, Error> {
 
 /// Kills the tmux session of each run or idle compaction that ended, since a crash between ending
 /// it and killing its session leaves its agent running. Returns false when a stop or a kill that
-/// got no answer left the rest to a later call.
+/// got no answer left some to a later call.
 fn kill_ended(db: &Connection, panes: &[Tagged]) -> Result<bool, Error> {
     let ended = state::ended_sessions(db)?;
+    let mut all = true;
     for pane in panes {
         // Each kill is a tmux call, so a stop leaves the rest to the next start.
         if runtime::stopping() {
             return Ok(false);
         }
-        if ended.contains(&(pane.tmux.clone(), pane.session.clone()))
-            && !runtime::killed(&pane.tmux)
-        {
-            return Ok(false);
+        if ended.contains(&(pane.tmux.clone(), pane.session.clone())) {
+            all &= runtime::killed(&pane.tmux);
         }
     }
-    Ok(true)
+    Ok(all)
 }
 
 /// Ends each live run whose pane is gone, as after a reboot or a killed tmux server, and stops each

@@ -153,10 +153,13 @@ impl Drop for Stalled {
     }
 }
 
-#[test]
-fn a_tmux_that_stalls_past_the_failing_minute_leaves_a_pasted_prompt_waiting_for_its_submit() {
-    let mut setup = Setup::new("stalled-enter");
-    setup.bound_commands();
+/// A say to task 1's run, pasted and pressed with its submit held, and then a stalled tmux server.
+/// `bounded` sets a command timeout of 5 s, else the default.
+fn pasted_then_stalled(name: &str, bounded: bool) -> (Setup, Stalled) {
+    let mut setup = Setup::new(name);
+    if bounded {
+        setup.bound_commands();
+    }
     setup.publish(&requested(42));
     setup.start();
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
@@ -170,9 +173,15 @@ fn a_tmux_that_stalls_past_the_failing_minute_leaves_a_pasted_prompt_waiting_for
         assert!(Instant::now() < deadline, "the say was never pasted");
         std::thread::sleep(Duration::from_millis(50));
     }
-
     let stalled = Stalled::new(&setup);
-    std::thread::sleep(Duration::from_secs(90));
+    (setup, stalled)
+}
+
+#[test]
+fn a_tmux_that_stalls_past_the_failing_minute_leaves_a_pasted_prompt_waiting_for_its_submit() {
+    let (setup, stalled) = pasted_then_stalled("stalled-enter", false);
+
+    std::thread::sleep(Duration::from_secs(150));
     assert_eq!(say(&setup)[3], "attempted", "the stall gave the say up");
     drop(stalled);
 
@@ -180,4 +189,22 @@ fn a_tmux_that_stalls_past_the_failing_minute_leaves_a_pasted_prompt_waiting_for
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
     assert!(!log.contains("is uncertain"), "{log}");
+}
+
+#[test]
+fn a_tmux_that_stays_silent_past_the_command_timeout_and_a_minute_makes_the_prompt_uncertain() {
+    let (setup, _stalled) = pasted_then_stalled("silent-enter", true);
+
+    setup.within(150, "outbox", |rows| {
+        rows.iter()
+            .any(|row| row[4].contains("README") && row[3] == "uncertain")
+    });
+
+    setup.logged("tmux gave no answer for 60s while it waited to be submitted");
+    let desk = desk(&setup, &[]);
+    assert!(
+        desk.iter()
+            .any(|row| row[1] == "prompt" && row.iter().any(|cell| cell.contains("README"))),
+        "{desk:?}"
+    );
 }

@@ -16,6 +16,7 @@
 # child writes the real tmux's exit status to FAKE_DIR/late-made.log. FAKE_DIR/tmux-late-killed does
 # the same, but a signal kills the `new-session` client at once.
 # FAKE_DIR/tmux-hang-kill makes the next `kill-session` of a session that exists hang without killing it.
+# FAKE_DIR/tmux-hang-kill-of holds a session name: every `kill-session` of it hangs without killing it.
 # FAKE_DIR/tmux-dying makes the next `list-panes -a` answer as a client that met its server mid-exit.
 # FAKE_DIR/tmux-hang-has-session makes the next `has-session` hang. FAKE_DIR/tmux-fail-paste makes
 # the next `paste-buffer` exit 1 without pasting, and FAKE_DIR/tmux-hang-paste makes the next one
@@ -59,6 +60,10 @@ if [ "$1" = new-session ] && { [ -e "$FAKE_DIR/tmux-late-session" ] || [ -e "$FA
     kill -KILL $$
   fi
   sleep 60
+fi
+if [ "$1" = kill-session ] && [ -e "$FAKE_DIR/tmux-hang-kill-of" ] && [ "${3-}" = "=$(cat "$FAKE_DIR/tmux-hang-kill-of")" ]; then
+  sleep 60
+  exit 0
 fi
 if [ "$1" = kill-session ] && [ -e "$FAKE_DIR/tmux-hang-kill" ] && "$real" has-session -t "$3" 2>/dev/null; then
   rm "$FAKE_DIR/tmux-hang-kill"
