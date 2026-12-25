@@ -317,6 +317,33 @@ pub fn read(
     Ok(screen)
 }
 
+/// The most characters a run's tail keeps.
+pub const TAIL: usize = 200;
+
+/// The last row with text on the visible screen of the pane of tmux session `name` running harness
+/// session `session`, redacted as [`read`] redacts a screen. None when redaction cannot clear the
+/// screen or every row is blank; none at all when tmux answers no screen within [`DEADLINE`].
+pub fn tail(name: &str, session: &str, exact: &[String]) -> Option<Option<String>> {
+    let snapshot = runtime::snapshot(name, session, 0, DEADLINE)?;
+    let rows = snapshot.lines.join("\n");
+    let rows = LINK.replace_all(&rows, "");
+    let Some((shown, _)) = redact(&rows, exact, Some(usize::from(snapshot.width))) else {
+        return Some(None);
+    };
+    Some(last_line(&shown).filter(|line| !holds_any_secret(line, exact)))
+}
+
+/// The last row of `shown` with text once its escape sequences and control codes are gone, trimmed
+/// and cut to [`TAIL`] characters.
+fn last_line(shown: &str) -> Option<String> {
+    shown.split('\n').rev().find_map(|row| {
+        let unescaped = ESCAPE.replace_all(row, "");
+        let text = CONTROL.replace_all(&unescaped, "").replace('\t', " ");
+        let text = text.trim();
+        (!text.is_empty()).then(|| text.chars().take(TAIL).collect())
+    })
+}
+
 /// A row without its colour codes.
 pub fn plain(row: &str) -> std::borrow::Cow<'_, str> {
     SGR.replace_all(row, "")
@@ -334,7 +361,23 @@ pub fn reply(screen: Value, have: Option<&str>) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{HIDDEN, holds_any_secret, redact};
+    use super::{HIDDEN, TAIL, holds_any_secret, last_line, redact};
+
+    #[test]
+    fn a_tail_is_the_last_row_with_text_without_escapes_or_control_codes_and_cut() {
+        let shown =
+            "first\n\x1b[1mrunning\x1b[0m \x1b[2K14\x07\ttests\x1b]0;title\x07\r\n  \x1b[0m \n\n";
+        assert_eq!(last_line(shown).as_deref(), Some("running 14 tests"));
+        assert_eq!(last_line(" \n\x1b[0m\n"), None);
+        let long = "y".repeat(TAIL + 50);
+        assert_eq!(
+            last_line(&long).map(|line| line.chars().count()),
+            Some(TAIL)
+        );
+        let (redacted, _) =
+            redact("ok\nT=ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaa\x1b[0m", &[], None).unwrap();
+        assert_eq!(last_line(&redacted).as_deref(), Some("T=[redacted]"));
+    }
     use proptest::prelude::*;
 
     #[test]

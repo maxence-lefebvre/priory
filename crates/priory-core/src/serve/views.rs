@@ -6,9 +6,13 @@ use priory_factory::factory::Terminal;
 use priory_intake::intake::{self};
 use priory_runtime::http::Reply;
 use rusqlite::Connection;
+use serde_json::{Value, json};
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// What every evidence file is served with: never sniffed, and sandboxed when opened alone.
 const EVIDENCE: &str = "X-Content-Type-Options: nosniff\r\nContent-Security-Policy: sandbox\r\n";
@@ -71,6 +75,175 @@ pub(super) fn terminal(db: &Connection, served: &Served, run: &str, query: &str)
         // The run is live, so a later read may show it, or the daemon ends the run.
         Err(screen::Unread::Unreadable(error)) => Reply::error(503, &error),
     }
+}
+
+/// How often a live run's tail is read at most, however many pages ask.
+const TAIL_EVERY: Duration = Duration::from_secs(10);
+/// How long a pane whose read failed waits before the next one, so a hung pane rarely holds a reader.
+const TAIL_BACKOFF: Duration = Duration::from_secs(60);
+/// Threads reading tails at once; each read also takes a screen slot.
+const TAIL_READERS: usize = 2;
+
+/// The last terminal line of each live local run, read in the background so no request waits on
+/// tmux, at most once per [`TAIL_EVERY`] a pane, and within the screens' [`SNAPSHOTS`] slots.
+pub(crate) struct Tails {
+    snapshots: Arc<AtomicUsize>,
+    held: Mutex<Held>,
+}
+
+#[derive(Default)]
+struct Held {
+    panes: HashMap<i64, Pane>,
+    readers: usize,
+}
+
+/// A live run's pane: where it is, what its tail showed, and when to read it next.
+struct Pane {
+    tmux: String,
+    session: String,
+    tail: Option<(String, String)>,
+    next: Instant,
+    reading: bool,
+}
+
+impl Tails {
+    pub(crate) fn new(snapshots: Arc<AtomicUsize>) -> Arc<Tails> {
+        Arc::new(Tails {
+            snapshots,
+            held: Mutex::default(),
+        })
+    }
+
+    fn held(&self) -> std::sync::MutexGuard<'_, Held> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Each of the `live` runs' tail as `{line, at}` when one was read, forgetting every other run,
+    /// and readers started for the runs whose read is due.
+    fn of(
+        self: &Arc<Self>,
+        live: Vec<(i64, String, String)>,
+        secrets: &[String],
+    ) -> HashMap<i64, Value> {
+        let now = Instant::now();
+        let mut held = self.held();
+        held.panes
+            .retain(|run, _| live.iter().any(|(id, _, _)| id == run));
+        for (run, tmux, session) in live {
+            held.panes.entry(run).or_insert(Pane {
+                tmux,
+                session,
+                tail: None,
+                next: now,
+                reading: false,
+            });
+        }
+        let due = held
+            .panes
+            .values()
+            .filter(|pane| !pane.reading && pane.next <= now)
+            .count();
+        let start = due.min(TAIL_READERS.saturating_sub(held.readers));
+        held.readers += start;
+        let tails = held
+            .panes
+            .iter()
+            .filter_map(|(run, pane)| {
+                let (line, at) = pane.tail.as_ref()?;
+                Some((*run, json!({ "line": line, "at": at })))
+            })
+            .collect();
+        drop(held);
+        for _ in 0..start {
+            let (tails, secrets) = (Arc::clone(self), secrets.to_vec());
+            let started = std::thread::Builder::new()
+                .name("tails".to_owned())
+                .spawn(move || tails.read(&secrets));
+            if started.is_err() {
+                self.held().readers -= 1;
+            }
+        }
+        tails
+    }
+
+    /// Reads the stalest due pane, again until none is due or no screen slot is free.
+    fn read(&self, secrets: &[String]) {
+        loop {
+            let mut held = self.held();
+            let now = Instant::now();
+            let next = held
+                .panes
+                .iter_mut()
+                .filter(|(_, pane)| !pane.reading && pane.next <= now)
+                .min_by_key(|(_, pane)| pane.next);
+            let Some((&run, pane)) = next else {
+                held.readers -= 1;
+                return;
+            };
+            if self.snapshots.fetch_add(1, Ordering::SeqCst) >= SNAPSHOTS {
+                self.snapshots.fetch_sub(1, Ordering::SeqCst);
+                held.readers -= 1;
+                return;
+            }
+            pane.reading = true;
+            let (tmux, session) = (pane.tmux.clone(), pane.session.clone());
+            drop(held);
+            let read = {
+                let _slot = Slot(&self.snapshots);
+                screen::tail(&tmux, &session, secrets)
+            };
+            let mut held = self.held();
+            let Some(pane) = held.panes.get_mut(&run) else {
+                continue;
+            };
+            pane.reading = false;
+            pane.next = Instant::now()
+                + match read {
+                    Some(_) => TAIL_EVERY,
+                    None => TAIL_BACKOFF,
+                };
+            if let Some(line) = read {
+                let same = pane.tail.as_ref().map(|(shown, _)| shown) == line.as_ref();
+                if !same {
+                    pane.tail = line.map(|line| (line, stamp()));
+                }
+            }
+        }
+    }
+}
+
+/// Now, as the listings write a time.
+fn stamp() -> String {
+    intake::now()
+        .unwrap_or_else(|_| jiff::Timestamp::now())
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
+        .to_string()
+}
+
+/// `GET /api/runs?live=1`: the live runs, each local one with its `tail`, null before its first read
+/// and for another runner's run or with `[serve] terminal = "off"`.
+pub(super) fn live_runs(db: &Connection, served: &Served) -> rusqlite::Result<Value> {
+    let mut listed = crate::listing::live_runs(db, Some(&served.runners))?;
+    let tails = match served.terminal {
+        Terminal::Off => HashMap::new(),
+        _ => {
+            let mut statement =
+                db.prepare("SELECT id, tmux, session FROM runs WHERE ended IS NULL")?;
+            let live = statement
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            served.tails.of(live, &served.secrets)
+        }
+    };
+    for run in listed["runs"].as_array_mut().into_iter().flatten() {
+        let local = run.get("runner").is_none();
+        let tail = run["run"]
+            .as_i64()
+            .filter(|_| local)
+            .and_then(|id| tails.get(&id).cloned());
+        run["tail"] = tail.unwrap_or(Value::Null);
+    }
+    Ok(listed)
 }
 
 /// A place among those counted, such as a screen being read, given back when its request ends, even by a panic.
