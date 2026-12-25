@@ -563,14 +563,21 @@ pub(super) const SCHEMA_230: &str = "CREATE TABLE IF NOT EXISTS outbox_failures 
 PRAGMA user_version = 230;
 ";
 
+// The desk's `comment` rows read a week of pull request comments by time, not the whole inbox.
+pub(super) const SCHEMA_231: &str = "CREATE INDEX IF NOT EXISTS inbox_pull_comments ON inbox (time)
+  WHERE type IN ('github.pull_request.comment', 'github.pull_request_review_comment',
+    'github.pull_request_review.submitted');
+PRAGMA user_version = 231;
+";
+
 // Each red head the daemon reads the pull request's head for before it tells the owner: the red
 // check's inbox entry `seq` at `head_sha` of `resource`, read from `after`, in Unix seconds.
-pub(super) const SCHEMA_231: &str = "CREATE TABLE IF NOT EXISTS head_reads (
+pub(super) const SCHEMA_232: &str = "CREATE TABLE IF NOT EXISTS head_reads (
   resource TEXT NOT NULL,
   head_sha TEXT NOT NULL,
   seq      INTEGER NOT NULL,
   after    INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (resource, head_sha)
 );
-PRAGMA user_version = 231;
+PRAGMA user_version = 232;
 ";

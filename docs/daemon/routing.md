@@ -266,9 +266,11 @@ actions, and the Desk counts each kind over the last 24 hours (see
 A task that is not running reads a `kept` event only at its next run, which may be hours away, or
 never if the task ends first. So the unrouted listing has a fourth group, `unheard`: per task, the
 events it kept that no prompt carries and no wait took, once they are 5 minutes old. Only what
-people say, edit and close counts, not a comment, review or thread comment that the login `gh` runs
-as wrote (`own`), nor checks, pushes or an item triage settled (see
-[decisions.md](decisions.md#triage)).
+people say, edit and close counts, not a comment, review or thread comment an agent marked
+(`agent`, see [An agent's own comments](#an-agents-own-comments)), nor checks, pushes or an item
+triage settled (see [decisions.md](decisions.md#triage)). A comment the person wrote with the login
+`gh` runs as (`own`) counts. A person's comment that no agent read after 15 minutes is also a
+[`comment` row on the desk](desk.md#comments-no-agent-read).
 
 Each group names a command: `priory say ID` for an asleep or blocked task, or the owned group's
 command for an ended one. A task that waits on a step's ask gets none, since the ask shows the

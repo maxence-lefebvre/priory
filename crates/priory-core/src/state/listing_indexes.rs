@@ -86,3 +86,24 @@ fn the_upgrade_to_226_adds_the_prune_indexes_and_keeps_the_floor() {
         ]
     );
 }
+
+#[test]
+fn the_upgrade_to_231_adds_the_pull_comment_index_and_keeps_the_floor() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(&MIGRATIONS[..230].concat()).unwrap();
+    let floor = floor_after(0, 0);
+    db.pragma_update(None, "application_id", floor).unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    let found = schema(&db).unwrap();
+    assert_eq!((found.version, found.floor), (super::VERSION, floor));
+    let index: i64 = db
+        .query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE name = 'inbox_pull_comments'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(index, 1);
+}
