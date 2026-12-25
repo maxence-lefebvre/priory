@@ -41,7 +41,17 @@ pub(crate) fn cloud(name: &str, workflow: &str) -> Setup {
     setup
 }
 
+/// How long the ask after a cloud push may take: the daemon polls the branch every 60 s and takes a
+/// push 15 s after it first saw it, so one missed poll costs 75 s on top of a loaded start.
+const TAKEN: u64 = 150;
+
 impl Setup {
+    /// Waits until `done` holds for the rows of `priory asks`, which a taken cloud push adds to.
+    #[track_caller]
+    pub(crate) fn until_taken(&self, done: impl Fn(&[Vec<String>]) -> bool) -> Vec<Vec<String>> {
+        self.within(TAKEN, "asks", done)
+    }
+
     /// The prompts the fake `claude --cloud` got, in order.
     pub(crate) fn cloud_prompts(&self) -> Vec<String> {
         self.faked("cloud.log")
