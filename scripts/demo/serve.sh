@@ -69,5 +69,6 @@ fold() {
     PRIORY_PROC="$dir/proc" "$bin" daemon --once "$dir/factory" > /dev/null 2>&1 || true
   done
 }
-fold &
+# Away from the script's output, so a caller that reads it to its end does not wait on the folds.
+fold < /dev/null > /dev/null 2>&1 &
 exec timeout 900 "$bin" serve "$dir/factory"
