@@ -619,6 +619,20 @@ pub(crate) fn reports_an_act(option: &str) -> bool {
         .any(|start| option.starts_with(start))
 }
 
+/// Why only a person answers an ask that asks for a `review`, or whose `recommendation` says the
+/// person did something. No automatic answer, lead or other session answers either.
+pub(crate) fn kept_for_a_person(
+    review: bool,
+    recommendation: Option<&str>,
+) -> Option<&'static str> {
+    if review {
+        return Some("it asks a person to review something");
+    }
+    recommendation
+        .is_some_and(reports_an_act)
+        .then_some("its recommended option says a person did something")
+}
+
 /// The option autopilot answers `ask` with and why it may, or why it leaves the ask.
 fn verdict(
     tx: &Transaction,
@@ -644,13 +658,8 @@ fn verdict(
     if held(tx, task)? {
         return Ok(Err("its task is held".to_owned()));
     }
-    if ask.review {
-        return Ok(Err("it asks a person to review something".to_owned()));
-    }
-    if ask.recommendation.as_deref().is_some_and(reports_an_act) {
-        return Ok(Err(
-            "its recommended option says a person did something".to_owned()
-        ));
+    if let Some(why) = kept_for_a_person(ask.review, ask.recommendation.as_deref()) {
+        return Ok(Err(why.to_owned()));
     }
     if crate::audit::of(tx, ask.id)? {
         return Ok(Err("it is an audit sample of auto_answer".to_owned()));
