@@ -823,7 +823,7 @@ fn remote(
     assumed: Option<&str>,
     leases: &mut Leases,
 ) -> rusqlite::Result<Result<Turn, Unruled>> {
-    let since = row["since"].as_str();
+    let since = row["since"].as_str().or(row["started"].as_str());
     let state = row["state"].as_str().or(assumed);
     let Some(runner) = row["runner"].as_str() else {
         if state == Some("claimed") {

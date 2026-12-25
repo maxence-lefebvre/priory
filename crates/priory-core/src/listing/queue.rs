@@ -305,10 +305,12 @@ mod tests {
 
     #[test]
     fn a_view_only_machine_runs_list_another_runners_live_run_with_its_band() {
-        let queue = queue_of(&viewing_a_desk_run(10));
+        let mut queue = queue_of(&viewing_a_desk_run(10));
 
         assert_eq!(queue["view_only"], true);
         assert_eq!(queue["unheard"], json!([]));
+        let turn = queue["running"][0].as_object_mut().unwrap().remove("turn");
+        assert_eq!(turn.unwrap()["why"], "running on desk");
         assert_eq!(
             queue["running"],
             json!([{ "run": 4, "runner": "desk", "task": null, "key": "k", "title": "Fix the queue",
