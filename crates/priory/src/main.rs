@@ -293,9 +293,21 @@ fn main() -> ExitCode {
             let Some(factory) = load(&factory::folder(dir)) else {
                 return ExitCode::FAILURE;
             };
+            let gift = runners::Gift {
+                key,
+                to: runner,
+                from: None,
+                force,
+                filters: None,
+                call: None,
+                by: "cli",
+            };
+            let names: Vec<String> = factory.runners.keys().cloned().collect();
             reply(
                 "give",
-                state::read_only().and_then(|db| runners::give(&factory, &db, key, runner, force)),
+                state::read_only().and_then(|db| {
+                    runners::give(factory.log(), &names, &db, &gift).map_err(String::from)
+                }),
             )
         }
         Some("dismiss") => dismiss(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),

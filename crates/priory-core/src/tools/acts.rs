@@ -34,6 +34,9 @@ pub(crate) fn dismiss_in_tx(
     factory: &priory_factory::factory::Factory,
     by: Option<&str>,
 ) -> rusqlite::Result<Result<String, String>> {
+    if let Some(waiting) = super::undo::waiting(tx, dismiss.dismiss)? {
+        return Ok(Err(waiting));
+    }
     let ask = match open_ask(tx, dismiss.dismiss, dismiss.revision)? {
         Ok(ask) => ask,
         Err(error) => return Ok(Err(error)),

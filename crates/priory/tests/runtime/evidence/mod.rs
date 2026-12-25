@@ -527,7 +527,7 @@ fn an_agent_adds_a_cast_from_its_pane_and_nothing_else() {
 
 #[test]
 fn a_cast_or_caption_that_holds_a_secret_is_refused_without_the_value() {
-    let mut setup = Setup::recording("evidence-secret", WORKFLOW, "#!/bin/sh\n");
+    let mut setup = Setup::recording("evidence-secret-cast", WORKFLOW, "#!/bin/sh\n");
     setup.calls(&[result("passed")]);
     setup.hold("hold-call");
     setup.publish(&requested(42));

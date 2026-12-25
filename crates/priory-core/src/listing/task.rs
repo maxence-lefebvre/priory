@@ -147,6 +147,7 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
     }
     task["usage"] = usage_total(&task["runs"]);
     task["plan_file"] = plan_file(db, id)?;
+    crate::turn::attach(db, std::slice::from_mut(&mut task), "id", None)?;
     Ok(Some(task))
 }
 

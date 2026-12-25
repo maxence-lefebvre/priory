@@ -1,6 +1,7 @@
 // Memory candidates (DESIGN.md, Memory candidates): each candidate's full text, then Accept and Drop.
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect } from "react";
 import { ARM_MS } from "../asks.js";
+import { Countdown } from "../components/Countdown.jsx";
 import { Icon, Tile } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { Markdown } from "../components/Md.jsx";
@@ -94,11 +95,6 @@ const Candidate = memo(function Candidate({ candidate }) {
   );
 });
 
-// The countdown starts where the arming tap left it, and a redraw never restarts it.
-const Drain = memo(function Drain({ at }) {
-  const [delay] = useState(() => `-${Date.now() - at}ms`);
-  return <span className="drain" aria-hidden="true" style={{ animationDelay: delay }} />;
-});
 
 const Acts = memo(function Acts({ id }) {
   const { armed, busy, sent, notices } = useStore(memoryActs);
@@ -112,7 +108,7 @@ const Acts = memo(function Acts({ id }) {
   return (
     <>
       <span className="task-acts">
-        {button("accept", "primary", on ? <><span><small>Tap again to accept</small>Accept</span><Drain at={armed.at} /></> : "Accept")}
+        {button("accept", "primary", on ? <><span><small>Tap again to accept</small>Accept</span><Countdown at={armed.at} /></> : "Accept")}
         {button("drop", "secondary", "Drop")}
       </span>
       {notice ? <p className="note acts-note" role="status"><Icon name="corner-down-right" size="s15" /><span>{notice}</span></p> : null}

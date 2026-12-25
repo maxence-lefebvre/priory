@@ -37,6 +37,17 @@ export function runningNow(tasks, runs) {
 export const taskLabel = (key) => String(key ?? "").replace(/^(linear|github|slack|cli):/, "");
 
 /**
+ * A key's parts as the views draw it: the scheme, a tracker's team or a repository, and a trailing
+ * date are quiet, so the name stands out. `schedule:cleanup@2026-12-25T01:00:00Z` gives three parts.
+ * @param {string | null | undefined} key @returns {{ text: string, quiet: boolean }[]}
+ */
+export function keyParts(key) {
+  const [, scheme = "", name = "", date = ""] = taskLabel(key).match(/^([a-z][\w-]*:)?(.*?)(@\d{4}-\d\d-\d\dT[\d:.]+Z?)?$/s) ?? [];
+  const [, team = "", rest = name] = name.match(/^([A-Z][A-Z0-9]*-|[^\s#]+#)(\d+)$/) ?? [];
+  return [[scheme, true], [team, true], [rest, false], [date, true]].filter(([text]) => text).map(([text, quiet]) => ({ text, quiet }));
+}
+
+/**
  * Where another runner's task runs, from its claim: "On runner a, last seen 12 min ago", or null for
  * a task of this runner, which has an id. `ago` turns a time into "12 min ago".
  * @param {any} task @param {(iso: string) => string} ago

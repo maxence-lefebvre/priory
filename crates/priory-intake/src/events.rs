@@ -1372,9 +1372,12 @@ pub struct TaskClaimed {
     /// The runner it takes the key from, for a takeover or a gift.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
-    /// True when a person gave the task with `priory give`.
+    /// True when a person gave the task with `priory give` or the web view.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub given: Option<bool>,
+    /// For a gift: `cli` for `priory give`, `serve` for the web view.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
     /// True when the runner's task of the key ended before the factory had runners, so the claim
     /// only marks its request as handled.
     #[serde(skip_serializing_if = "Option::is_none")]

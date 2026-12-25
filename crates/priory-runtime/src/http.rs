@@ -110,7 +110,7 @@ impl<'a> Request<'a> {
 /// `hooks` with its body of at most `hook_body` bytes and no token: the handler authenticates those
 /// itself. A `POST` with the token reads a body of at most `write_body` of its path, once the
 /// token and origin passed. A request to a
-/// `public` path needs no token either. A `POST` from a page of another origin gets 403, unless
+/// `public` path needs no token either. A `POST` or `DELETE` from a page of another origin gets 403, unless
 /// that origin is one of `origins`, exactly.
 #[allow(clippy::too_many_arguments)]
 pub fn serve<M, H, W>(
@@ -511,8 +511,8 @@ fn respond(
         arrived: Instant::now(),
     };
     let bare = path.split_once('?').map_or(path, |(path, _)| path);
-    if method == "POST" && !same_origin(&request, &gate.origins) {
-        return Reply::error(403, "a page of another origin cannot post here");
+    if matches!(method, "POST" | "DELETE") && !same_origin(&request, &gate.origins) {
+        return Reply::error(403, "a page of another origin cannot write here");
     }
     // Intercom checks that a webhook URL answers `HEAD` before it saves it.
     if method == "HEAD" && gate.hooks.contains(&bare) {

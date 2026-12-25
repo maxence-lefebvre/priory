@@ -16,10 +16,13 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 
-/// Where a write to another runner's ask goes: the factory's log, and the runners it knows.
+/// Where a write to another runner's ask goes: the factory's log, and the runners it knows, as the
+/// last reload read them.
 pub(super) struct Remote {
     pub(super) log: priory_factory::factory::EventLog,
     pub(super) runners: Vec<String>,
+    /// Each runner's filters, which a give honours.
+    pub(super) filters: BTreeMap<String, Vec<priory_factory::filters::Filter>>,
 }
 
 /// What every server thread reads from the factory, when the server starts and on each reload.
@@ -62,6 +65,8 @@ pub(super) struct Served {
     pub(super) abbots: crate::abbots::Abbots,
     /// Each abbot's message trigger, if it has one, for `POST /api/abbots/{id}/say`.
     pub(super) messages: BTreeMap<String, Option<Trigger>>,
+    /// The log and runner files the writes to another runner check.
+    pub(super) remote: Remote,
 }
 
 impl Served {
@@ -87,6 +92,15 @@ impl Served {
             prices: factory.prices.clone(),
             book: crate::spend::Book::new(factory),
             runners: factory.runners.keys().cloned().collect(),
+            remote: Remote {
+                log: factory.log().clone(),
+                runners: factory.runners.keys().cloned().collect(),
+                filters: factory
+                    .runners
+                    .iter()
+                    .map(|(name, file)| (name.clone(), file.value.filters.clone()))
+                    .collect(),
+            },
             usage: crate::plan_usage::caps(factory),
             terminal,
             secrets: screen::secrets(&factory.secret_envs()),
@@ -143,7 +157,9 @@ const LISTED: [&str; 14] = [
 pub(super) fn lane(request: &Request) -> Lane {
     let (path, query) = request.path.split_once('?').unwrap_or((request.path, ""));
     match path {
-        _ if request.method == "POST" && path.starts_with("/api/") => Lane::Write,
+        _ if matches!(request.method, "POST" | "DELETE") && path.starts_with("/api/") => {
+            Lane::Write
+        }
         "/api/events" => Lane::Wait,
         "/api/tasks" if query.starts_with("pr=") => Lane::Read,
         _ if LISTED.contains(&path) => Lane::Listing,
@@ -190,6 +206,12 @@ pub(super) fn route(
             Write::AbbotOrder | Write::Runbook(runbooks::Act::New)
         )
     });
+    if matches!(Write::of(path), Some(Write::WithdrawAnswer(..))) {
+        return Reply {
+            headers: Cow::Borrowed("Allow: DELETE\r\n"),
+            ..Reply::error(405, "only DELETE is served")
+        };
+    }
     if written || Typing::of(path).is_some() {
         return Reply {
             headers: Cow::Borrowed("Allow: POST\r\n"),

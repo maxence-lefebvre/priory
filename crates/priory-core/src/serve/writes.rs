@@ -1,8 +1,8 @@
 //! The writes: each path's body, and the line it becomes on the daemon's socket.
 
 use super::{
-    NOT_TYPING, Remote, Sent, Served, Typing, abbot_order, abbot_say, decide_memory, decode,
-    refusal, relay, remote_write, reports, runbooks, type_in, write_line,
+    NOT_TYPING, Sent, Served, Typing, abbot_order, abbot_say, decide_memory, decode, refusal,
+    relay, remote_write, reports, runbooks, type_in, write_line,
 };
 use crate::{listing, sections};
 use priory_factory::factory::Terminal;
@@ -12,11 +12,13 @@ use rusqlite::Connection;
 use std::path::Path;
 
 /// A path that writes, each the twin of a CLI verb. An ask is named by its number or, for an
-/// outside ask, its name. `Act` is a desk action on a task: `resume`, `revive`, `cancel`, `release`
-/// or `say`. `Read` marks a report read.
+/// outside ask, its name. `Act` is a desk action on a task: `resume`, `revive`, `cancel`, `release`,
+/// `say` or, for another runner's task, `give`. `Read` marks a report read.
 pub(super) enum Write<'a> {
     // The ask's id, percent-decoded: a web view encodes the `:` of `<runner>:<ask>`.
     Answer(String),
+    /// `DELETE` of a held answer: the ask, and the call id the answer was sent with.
+    WithdrawAnswer(String, &'a str),
     Dismiss(String),
     Handover(String),
     /// A comment on the plan an ask shows, and the removal of one, by its id.
@@ -124,7 +126,9 @@ impl<'a> Write<'a> {
         if let Some((task, act)) = path
             .strip_prefix("/api/tasks/")
             .and_then(|rest| rest.rsplit_once('/'))
-            .filter(|(_, act)| ["resume", "revive", "cancel", "release", "say"].contains(act))
+            .filter(|(_, act)| {
+                ["resume", "revive", "cancel", "release", "say", "give"].contains(act)
+            })
         {
             return Some(Write::Act(task, act));
         }
@@ -134,6 +138,9 @@ impl<'a> Write<'a> {
             (ask, "handover") => Some(Write::Handover(decode(ask)?)),
             (ask, "comments") => Some(Write::PlanComment(decode(ask)?)),
             (ask, rest) => {
+                if let Some(call) = rest.strip_prefix("answer/") {
+                    return Some(Write::WithdrawAnswer(decode(ask)?, call));
+                }
                 let comment = rest.strip_prefix("comments/")?.strip_suffix("/delete")?;
                 Some(Write::PlanUncomment(decode(ask)?, comment))
             }
@@ -151,6 +158,8 @@ pub(super) struct AnswerBody {
     pub(super) run: bool,
     /// The same for each send of one press, so a resend applies once.
     pub(super) call: Option<uuid::Uuid>,
+    /// How long the daemon holds the answer, which `DELETE` withdraws until then.
+    pub(super) hold_ms: Option<u64>,
 }
 
 /// A comment on lines of the plan an ask shows, on the revision the page drew.
@@ -354,9 +363,9 @@ pub(super) fn write(
     db: &Result<Connection, String>,
     home: &Path,
     served: &Served,
-    remote: &Remote,
     request: &Request,
 ) -> Reply {
+    let remote = &served.remote;
     let path = request.path.split('?').next().unwrap_or_default();
     let typing = Typing::of(path);
     if typing.is_some() && served.terminal != Terminal::Type {
@@ -366,11 +375,20 @@ pub(super) fn write(
     if write.is_none() && typing.is_none() {
         return Reply::error(405, "only GET is served");
     }
-    let json = request
-        .header("content-type")
-        .and_then(|value| std::str::from_utf8(value).ok())
-        .and_then(|value| value.split(';').next())
-        .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"));
+    let deletes = matches!(write, Some(Write::WithdrawAnswer(..)));
+    if deletes != (request.method == "DELETE") {
+        let allowed = if deletes { "DELETE" } else { "POST" };
+        return Reply {
+            headers: std::borrow::Cow::Owned(format!("Allow: {allowed}\r\n")),
+            ..Reply::error(405, &format!("only {allowed} is served"))
+        };
+    }
+    let json = deletes
+        || request
+            .header("content-type")
+            .and_then(|value| std::str::from_utf8(value).ok())
+            .and_then(|value| value.split(';').next())
+            .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"));
     if !json {
         return Reply::error(415, "send the body as Content-Type: application/json");
     }
@@ -384,6 +402,9 @@ pub(super) fn write(
     let Some(write) = write else {
         return Reply::error(405, "only GET is served");
     };
+    if let Some(reply) = remote_hold(db, &write, request.body) {
+        return reply;
+    }
     if let Some(reply) = remote_write(db, remote, &write, request.body)
         .or_else(|| relay::remote_comment(db, remote, &write, request.body))
         .or_else(|| reports::remote(db, remote, &write, request.body))
@@ -423,7 +444,7 @@ pub(super) fn write(
         Ok(Ok(done)) => {
             let mut body = serde_json::json!({ "ok": done });
             // The stored ask, so the client shows it without reading a listing again.
-            if let Sent::Ask(id, _) = sent
+            if let Sent::Ask(id, _) | Sent::Withdraw(id, _) = sent
                 && let Ok(Some(ask)) = listing::listed_ask(db, id)
             {
                 body["ask"] = ask;
@@ -433,6 +454,26 @@ pub(super) fn write(
         Ok(Err(refused)) => refusal(db, sent, &refused),
         Err(error) => Reply::error(500, &format!("unreadable reply {reply:?}: {error}")),
     }
+}
+
+/// The refusal of a hold on another runner's ask: that runner applies its answers, and no tick
+/// here would apply one at its deadline.
+fn remote_hold(db: &Connection, write: &Write, body: &[u8]) -> Option<Reply> {
+    let (Write::Answer(ask) | Write::WithdrawAnswer(ask, _)) = write else {
+        return None;
+    };
+    if !ask.contains(':') || crate::tools::ask_named(db, ask).is_ok() {
+        return None;
+    }
+    let held = matches!(write, Write::WithdrawAnswer(..))
+        || serde_json::from_slice::<serde_json::Value>(body)
+            .is_ok_and(|body| !body["hold_ms"].is_null());
+    held.then(|| {
+        Reply::error(
+            422,
+            &format!("ask {ask} is another runner's, which applies its answers itself: answer it without hold_ms"),
+        )
+    })
 }
 
 /// Sends `line` to the daemon on its socket and returns its reply: `503` when no daemon listens,
