@@ -47,6 +47,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/costs?since=WINDOW&by=SPLIT` | `priory costs --json --since WINDOW --by SPLIT` | an object: [Costs](#costs) |
 | `/api/grades?since=WINDOW` | `priory grades --json --since WINDOW` | an object: [Grades](#grades) |
 | `/api/attention?since=WINDOW&by=SPLIT` | `priory report attention --json --since WINDOW --by SPLIT` | an object: [Attention](#attention) |
+| `/api/history?since=TIME&before=CURSOR&limit=N` | | a page of what was done for `me`, newest first. See [History](#history) |
 | `/api/journals` | | `journals`: each trigger whose journal holds an entry or a document. See [Journals](#journals) |
 | `/api/journals/{trigger}?before=SEQ&kind=KIND` | `priory journal read --trigger NAME --json` | a page of the trigger's entries, newest first. See [Journals](#journals) |
 | `/api/journals/{trigger}/documents` | `priory journal get --trigger NAME --json` | the trigger's documents, without their bodies. See [Journals](#journals) |
@@ -612,7 +613,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `recommendation`, `tradeoff` | string or null | What the agent recommends, and the trade-off |
 | `links` | array, absent | The ask's [links](tools.md#links), each `title`, `url` and `kind`, or empty. Absent on another runner's ask when its runner is older |
 | `title`, `text` | string or null | The ask's title and its Markdown body. A human step's ask has the task's [merge risk](tools.md#merge-risk) as its body, when it has one |
-| `task_title` | string or null | Its task's request title, as the task's `brief.title`, such as the title of the issue it came from. Null when it has none or no task. Absent from another runner's ask |
+| `task_title` | string or null | Its task's request title, as the task's `brief.title`, such as the title of the issue it came from, else for a schedule's task its [schedule title](#schedule-titles). Null when it has none or no task. Absent from another runner's ask |
 | `what_waits`, `next_action` | string or null | What waits on the answer, and what the agent does next |
 | `command` | object, string or null | An agent's command: `argv`, `target`, `dir`, the absolute folder it runs in, and `runs`, the options that run it. See [tools.md](tools.md#commands-an-answer-runs). An outside ask's command is the string it sent, which never runs |
 | `ran` | object or null | The command its answer ran: `status` (`running`, `done`, `failed` or `uncertain`), `revision`, `error`, `stdout` and `stderr`. Null when no answer ran it |
@@ -658,7 +659,8 @@ has `id`, `key`, `workflow`, `step`, `state`, `band`, `lane`, `reason`, `positio
 the queue from 1, or null), `generation`, `retired`, `tldr`, `since`
 (when the task last changed state), `grade` (`red`, `yellow`, `green` or null), `grade_reason`,
 `progress`, `conditions`, a held task's [conditions](#conditions) or null, `title` (its TL;DR, else
-the first line of its request, cut to 120 characters), `batch` (the id of the batch it is an entry
+the first line of its request, else for a schedule's task its [schedule title](#schedule-titles),
+cut to 120 characters), `batch` (the id of the batch it is an entry
 or the planning task of, or null), `labels` (its labels as an object, which
 [runner filters](runners.md#filters) match), `added_by` (the outside session that added it through
 [`priory mcp --outside`](../daemon/tools.md#the-outside-server), or null), `stack`, `relations`
@@ -902,6 +904,24 @@ the schedule trigger of a `scheduled` entry, and is null otherwise.
 - Up next leaves out a schedule with a `hold`, and held tasks that wait for more than time. They
   wait for their release, so they have no start time.
 
+### Schedule titles
+
+A task that a `schedule` trigger started has no title from a text unless the trigger has a
+`prompt`. Its title then names the schedule in words and says when the firing was due. The task
+lists, the asks, the desk's alarms and the notifications all read this same title. The trigger
+name's `-` and `_` become spaces, and its first letter is a capital.
+
+| The task's request | Its title |
+| ------------------ | --------- |
+| `due`, from an intake that stores it | `Mutation cleanup, 25 Dec 02:00`, in the trigger's zone |
+| `scheduled` only, from an older intake | `Mutation cleanup, 25 Dec 01:00 UTC` |
+| neither | `Mutation cleanup` |
+
+A key with a time, `schedule:mutation-cleanup@2026-12-25T01:00:00Z`, and a fixed key,
+`schedule:dev-break`, get the same title. The title reads the task's stored request, never the
+factory. A task keeps its title after its schedule is renamed or deleted, under the name it fired
+with. A TL;DR or a `prompt` gives the title instead.
+
 ### Conditions
 
 A held task lists each condition of its hold, in the order it was given, under `conditions`.
@@ -1096,6 +1116,45 @@ a wait and away time. Minutes are numbers, not rounded.
 | `open` | The ask revisions still waiting |
 | `median_minutes`, `p90_minutes` | The acted waits' median and nearest-rank 90th percentile; null with none |
 | `median_present_minutes`, `p90_present_minutes` | The same, without the time the person was away |
+
+## History
+
+`/api/history` lists what was done for `me` from a time on, newest first, one page at a time.
+Every parameter is optional:
+
+| Parameter | Value |
+| --------- | ----- |
+| `since` | An RFC 3339 time. By default, the `me` visit that `POST /api/seen` and `priory seen` record, or a day ago with no visit |
+| `before` | The `next` of the previous page, percent-encoded. Without it, the first page |
+| `limit` | The most items in the page, from 1 to 200; 50 by default |
+
+Another parameter or a bad value gets `400`. Reading the history never moves the visit: only
+`POST /api/seen` and `priory seen` move it. Each page costs about the same however far back
+`since` is: each source is read newest first from the cursor, and stops when the page is full.
+
+| Field | Value |
+| ----- | ----- |
+| `since` | The time the history starts at, in milliseconds |
+| `visit` | The `me` visit, or null |
+| `items` | The page's items, newest first. Items at the same time list by `kind` in reverse alphabetical order |
+| `more` | Whether another page follows |
+| `next` | The `before` of the next page, or null on the last one |
+| `spend` | `usd`, what the factory spent from `since` to now, and `caps`, each spend cap with what it spent, as [Costs](#costs) lists them |
+| `revision` | The state's revision |
+
+Each item has `kind`, `at`, `task` (this machine's task number, or null), `key` and `line`, a
+sentence to show. `kind` is one of these:
+
+| `kind` | One item per | Other fields |
+| ------ | ------------ | ------------ |
+| `autopilot`, `auto`, `lead` | Ask answered by [autopilot](../daemon/waits.md#autopilot), by the task's [`auto_answer`](triggers.md#auto_answer) level, or by a lead | `ask`, `answer`, `by` (the ask's `answered_by`) and `why`, the autopilot's reason or null. `line` is the ask's title or question |
+| `merge` | Pull request, at its first merged close, whether this machine's inbox or another runner's post said so | `pull_request` and `runner`, null on this machine. A pull request whose first merged close is older than `since` is left out |
+| `failed` | Task, at its newest failure since `since` | `times`, how many times it failed since then, so a revived task that failed again is one item. `line` is its reason |
+| `report` | Report an agent posted, such as a `notify` | `report`, its inbox position, and `read` |
+| `journal` | Journal entry | `trigger` and `entry`, its id. `line` is its kind and its summary, as [Journals](#journals) gives it |
+
+The answers, failures and reports are this machine's own. Another runner's tasks show only their
+merges and journal entries.
 
 ## Journals
 

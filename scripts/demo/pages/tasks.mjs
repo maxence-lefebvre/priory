@@ -1,3 +1,5 @@
+import { CELLS } from "../cells.mjs";
+
 // What the page reads once the revision moves, sorted.
 export const reads = [
   ["/tasks", "/api/abbots/order /api/desk /api/runs?live=1 /api/tasks"],
@@ -43,6 +45,11 @@ const LINE1 = `(() => {
 })()`;
 
 export async function check({ hooked, evaluate, until, sleep, change, screen }) {
+  await screen(1280, 800);
+  await hooked("at 1280 px, no key or step of the Tasks table is cut, passes its cell or overlaps another part", "/tasks", `${LIST}?.querySelector("tr[data-href]")`, {}, async () => {
+    await sleep(500);
+    return evaluate(CELLS("#app .tbl.tasks"));
+  });
   for (const [width, height] of [[320, 800], [390, 844]]) {
     await screen(width, height);
     await hooked(`at ${width} px, no part of a task row's line 1 overlaps another or passes its edge, and no step word breaks`, "/tasks", 'document.querySelector("#app .row[data-href]")', {}, async () => {

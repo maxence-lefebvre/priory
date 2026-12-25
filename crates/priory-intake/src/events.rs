@@ -1190,6 +1190,10 @@ pub struct TaskRequested {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(extend("format" = "date-time"))]
     pub scheduled: Option<String>,
+    /// When the firing was due as the civil time of the trigger's zone, such as
+    /// `2026-11-19T10:00:00`. Schedule sources only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due: Option<String>,
     /// The trigger's `prompt`, or null without one. Schedule sources only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt: Option<Option<String>>,

@@ -11,11 +11,12 @@ import { PageState } from "../components/PageState.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
 import { Time } from "../components/Text.jsx";
 import { useRuns, useStore } from "../hooks/useData.js";
+import { Hit } from "../components/TaskRows.jsx";
 import { useMinute } from "../hooks/useScreen.js";
 import { usePlace } from "./place.js";
 
 // A table's cell is the mono one, a list's link.
-const KeyLink = ({ run, cell }) => <a className={cell ? undefined : "mono"} href={runHref(run)} title={run.task == null ? `task on ${run.runner}` : `task ${run.task}`}>{taskLabel(run.key)}</a>;
+const KeyLink = ({ run, cell }) => <a className={cell ? undefined : "mono"} href={runHref(run)} title={run.task == null ? `task on ${run.runner}` : `task ${run.task}`}>{cell ? <Hit text={taskLabel(run.key)} breaks /> : taskLabel(run.key)}</a>;
 
 const RunListRow = memo(function RunListRow({ run, now }) {
   const tokens = tokenText(run.tokens);
@@ -30,7 +31,7 @@ const RunListRow = memo(function RunListRow({ run, now }) {
 
 const RunTableRow = memo(function RunTableRow({ run, now }) {
   return (
-    <tr data-href={runHref(run)}><td><StateWord state={runState(run)} /></td><td className="r">{run.run}</td><td className="mono"><KeyLink run={run} cell /></td><td>{run.step}</td>
+    <tr data-href={runHref(run)}><td><StateWord state={runState(run)} /></td><td className="r">{run.run}</td><td className="mono"><KeyLink run={run} cell /></td><td className="wf">{run.step}</td>
       <td>{`${run.agent || ""} `}<span className="t3">{run.model || ""}</span></td><td>{run.outcome || ""}</td><td className="r">{duration(run, now)}</td><td className="r">{tokenText(run.tokens)}</td><td className="r"><Time iso={run.started} /></td></tr>
   );
 });
