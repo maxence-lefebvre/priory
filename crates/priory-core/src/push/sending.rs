@@ -1,0 +1,644 @@
+//! Sending the queued notifications with `curl`, with retries and backoff.
+
+use super::keys::{encrypt, folder, private_key, public_text, token};
+use super::notices::notice;
+use super::subscriptions::{host, targets};
+use base64ct::{Base64UrlUnpadded, Encoding};
+use p256::elliptic_curve::Generate;
+use p256::elliptic_curve::array::Array;
+use p256::elliptic_curve::consts::U16;
+use p256::{PublicKey, SecretKey};
+use priory_runtime::runtime;
+use rusqlite::{Connection, params};
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Child;
+use std::time::{Duration, Instant};
+
+/// The requests in flight, one `curl` each, and the retries that wait for their time.
+#[derive(Default)]
+pub(crate) struct Sending {
+    pub(super) requests: Vec<Request>,
+    retries: Vec<Retry>,
+    /// Names each request's files, so two tries of one row never share them.
+    files: u64,
+}
+
+pub(super) struct Request {
+    row: i64,
+    endpoint: String,
+    tries: u32,
+    child: Child,
+    files: [PathBuf; 2],
+}
+
+struct Retry {
+    row: i64,
+    endpoint: String,
+    tries: u32,
+    due: Instant,
+}
+
+/// The tries a notification gets at one subscription: the first send and four retries.
+const TRIES: u32 = 5;
+
+/// The wait after the `tries`th failed try: 15 s, then four times longer each time, so the last
+/// retry goes out about 21 minutes after the first send.
+fn backoff(tries: u32) -> Duration {
+    Duration::from_secs(15 * 4u64.pow(tries.saturating_sub(1)))
+}
+
+/// What one try at one subscription came to.
+enum Outcome {
+    Sent,
+    /// The push service dropped the subscription (404 or 410).
+    Gone,
+    /// It may pass later: the service answered 429 or 5xx, or `curl` could not reach it, so it did
+    /// not take the notification.
+    Again(String),
+    /// It may pass later, but `curl` failed, so the service may have taken it.
+    Lost(String),
+    /// It never will, such as a 400 or a 413.
+    Refused(String),
+}
+
+/// How long a push service keeps a notification for a phone that is off: a day.
+const TTL: u32 = 86_400;
+
+/// Starts one `curl` that posts a request's files to a push service.
+type Post<'a> = dyn Fn(&str, &Path, &Path) -> std::io::Result<Child> + 'a;
+
+/// Sends the queued notifications, one row at a time, as the OTLP exporter sends spans. A try that
+/// may pass later is retried with backoff, up to `TRIES` tries, while later rows go out. A
+/// subscription the push service calls gone (404 or 410) is removed. Each try is recorded in
+/// `push_sent` before its `curl` starts, so a daemon stopped mid-send never sends that row to that
+/// subscription again; a row leaves the queue once every subscription got it or gave up.
+pub(crate) fn tick(db: &Connection, home: &Path, sending: &mut Sending) -> rusqlite::Result<()> {
+    send(db, home, sending, Instant::now(), &runtime::post_push)
+}
+
+pub(super) fn send(
+    db: &Connection,
+    home: &Path,
+    sending: &mut Sending,
+    now: Instant,
+    post: &Post<'_>,
+) -> rusqlite::Result<()> {
+    let mut ended = Vec::new();
+    let mut still = Vec::new();
+    for mut request in sending.requests.drain(..) {
+        let outcome = match request.child.try_wait() {
+            Ok(None) => {
+                still.push(request);
+                continue;
+            }
+            Ok(Some(status)) => {
+                let read = |pipe: Option<&mut dyn Read>| {
+                    let mut text = String::new();
+                    pipe.map(|pipe| pipe.read_to_string(&mut text));
+                    text.trim().to_owned()
+                };
+                let code = read(request.child.stdout.as_mut().map(|pipe| pipe as _));
+                let stderr = read(request.child.stderr.as_mut().map(|pipe| pipe as _));
+                outcome(status, &code, &stderr)
+            }
+            Err(error) => Outcome::Lost(error.to_string()),
+        };
+        for file in &request.files {
+            let _ = fs::remove_file(file);
+        }
+        let origin = host(&request.endpoint).unwrap_or_default();
+        if let Outcome::Again(_) = outcome {
+            // The service did not take it, so a restarted daemon may send it there again.
+            db.execute(
+                "DELETE FROM push_sent WHERE row = ?1 AND endpoint = ?2",
+                params![request.row, request.endpoint],
+            )?;
+        }
+        match outcome {
+            Outcome::Sent => {}
+            Outcome::Gone => {
+                db.execute(
+                    "DELETE FROM push_subscriptions WHERE endpoint = ?1",
+                    [&request.endpoint],
+                )?;
+                eprintln!("priory daemon: {origin} says a subscription is gone, so it is removed");
+            }
+            Outcome::Refused(why) => {
+                eprintln!("priory daemon: {origin} refused a notification: {why}");
+            }
+            Outcome::Again(why) | Outcome::Lost(why) if request.tries < TRIES => {
+                let wait = backoff(request.tries);
+                eprintln!(
+                    "priory daemon: sending a notification to {origin} failed ({why}); \
+                     retrying in {}s",
+                    wait.as_secs()
+                );
+                sending.retries.push(Retry {
+                    row: request.row,
+                    endpoint: request.endpoint,
+                    tries: request.tries,
+                    due: now + wait,
+                });
+            }
+            Outcome::Again(why) | Outcome::Lost(why) => {
+                eprintln!(
+                    "priory daemon: sending a notification to {origin} failed ({why}) \
+                     {TRIES} times, so it is dropped"
+                );
+            }
+        }
+        ended.push(request.row);
+    }
+    sending.requests = still;
+
+    let (due, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut sending.retries)
+        .into_iter()
+        .partition(|retry| retry.due <= now);
+    sending.retries = waiting;
+    let quiet = crate::quiet::until(db, crate::stall::clock())?.is_some();
+    for retry in due {
+        ended.push(retry.row);
+        if quiet {
+            continue;
+        }
+        // The item may have closed, or the subscription gone or narrowed, while the retry waited.
+        let Some(to) = targets(db, retry.row)?
+            .into_iter()
+            .find(|to| to.0 == retry.endpoint)
+        else {
+            continue;
+        };
+        if let Some(notice) = notice(db, retry.row)? {
+            begin(
+                db,
+                home,
+                sending,
+                retry.row,
+                retry.tries + 1,
+                &notice,
+                to,
+                post,
+            )?;
+        }
+    }
+
+    finish(db, sending, ended)?;
+
+    if quiet {
+        // Quiet drops what is queued unsent: an alarm repeats when it ends, an ask after `repeat`.
+        let mut statement = db.prepare("SELECT id FROM push_queue")?;
+        let rows = statement
+            .query_map([], |row| row.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        return finish(db, sending, rows);
+    }
+    if sending.requests.is_empty()
+        && let Some(row) = next(db, sending)?
+    {
+        // A subscription with a send recorded got it before the daemon stopped, or may have.
+        let mut sent = db.prepare("SELECT 1 FROM push_sent WHERE row = ?1 AND endpoint = ?2")?;
+        let mut left = Vec::new();
+        for to in targets(db, row)? {
+            if !sent.exists(params![row, to.0])? {
+                left.push(to);
+            }
+        }
+        // A notice can build the whole desk, so a row nobody wants never does.
+        if !left.is_empty()
+            && let Some(notice) = notice(db, row)?
+        {
+            for to in left {
+                begin(db, home, sending, row, 1, &notice, to, post)?;
+            }
+        }
+        finish(db, sending, vec![row])?;
+    }
+    Ok(())
+}
+
+/// Removes from the queue each of `rows` that no request or retry still sends.
+fn finish(db: &Connection, sending: &Sending, mut rows: Vec<i64>) -> rusqlite::Result<()> {
+    rows.sort_unstable();
+    rows.dedup();
+    for row in rows {
+        let busy = sending.requests.iter().any(|request| request.row == row)
+            || sending.retries.iter().any(|retry| retry.row == row);
+        if !busy {
+            db.execute("DELETE FROM push_queue WHERE id = ?1", [row])?;
+        }
+    }
+    Ok(())
+}
+
+/// What a finished `curl` came to, from its exit status and the HTTP code it wrote.
+fn outcome(status: std::process::ExitStatus, code: &str, stderr: &str) -> Outcome {
+    if !status.success() {
+        // curl exits 6 when it could not resolve the host and 7 when it could not connect, so
+        // nothing reached the service.
+        if let Some(6 | 7) = status.code() {
+            return Outcome::Again(format!("{status}: {stderr}"));
+        }
+        return Outcome::Lost(format!("{status}: {stderr}"));
+    }
+    match code {
+        _ if code.starts_with('2') => Outcome::Sent,
+        "404" | "410" => Outcome::Gone,
+        _ if code == "429" || code.starts_with('5') => Outcome::Again(format!("HTTP {code}")),
+        _ => Outcome::Refused(format!("HTTP {code}")),
+    }
+}
+
+/// Records then starts one try of row `row` at the subscription `to`; a failure to start is
+/// logged, not retried.
+#[allow(clippy::too_many_arguments)]
+fn begin(
+    db: &Connection,
+    home: &Path,
+    sending: &mut Sending,
+    row: i64,
+    tries: u32,
+    notice: &str,
+    (endpoint, p256dh, auth): (String, String, String),
+    post: &Post<'_>,
+) -> rusqlite::Result<()> {
+    let origin = host(&endpoint).unwrap_or_default();
+    let key = match private_key(home) {
+        Ok(key) => key,
+        Err(error) => {
+            eprintln!("priory daemon: cannot send notifications: {error}");
+            return Ok(());
+        }
+    };
+    db.execute(
+        "INSERT OR IGNORE INTO push_sent (row, endpoint) VALUES (?1, ?2)",
+        params![row, endpoint],
+    )?;
+    sending.files += 1;
+    let files = [
+        folder(home).join(format!("{row}-{}.headers", sending.files)),
+        folder(home).join(format!("{row}-{}.body", sending.files)),
+    ];
+    match start(&key, &endpoint, &p256dh, &auth, notice, &files, post) {
+        Ok(child) => sending.requests.push(Request {
+            row,
+            endpoint,
+            tries,
+            child,
+            files,
+        }),
+        Err(error) => {
+            eprintln!("priory daemon: cannot send a notification to {origin}: {error}");
+            for file in &files {
+                let _ = fs::remove_file(file);
+            }
+            db.execute(
+                "DELETE FROM push_sent WHERE row = ?1 AND endpoint = ?2",
+                params![row, endpoint],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// The oldest queued row with no retry waiting on it.
+fn next(db: &Connection, sending: &Sending) -> rusqlite::Result<Option<i64>> {
+    let mut statement = db.prepare("SELECT id FROM push_queue ORDER BY id")?;
+    let rows = statement.query_map([], |row| row.get::<_, i64>(0))?;
+    for row in rows {
+        let row = row?;
+        if !sending.retries.iter().any(|retry| retry.row == row) {
+            return Ok(Some(row));
+        }
+    }
+    Ok(None)
+}
+
+/// Writes the request's header and body files, readable by their owner only, and starts `curl`.
+fn start(
+    key: &SecretKey,
+    endpoint: &str,
+    p256dh: &str,
+    auth: &str,
+    notice: &str,
+    files: &[PathBuf; 2],
+    post: &Post<'_>,
+) -> Result<Child, String> {
+    let origin = host(endpoint)?;
+    let to = Base64UrlUnpadded::decode_vec(p256dh)
+        .ok()
+        .and_then(|point| PublicKey::from_sec1_bytes(&point).ok())
+        .ok_or("its p256dh is not a P-256 key")?;
+    let auth = Base64UrlUnpadded::decode_vec(auth).map_err(|error| error.to_string())?;
+    let salt: [u8; 16] = Array::<u8, U16>::generate().into();
+    let body = encrypt(&to, &auth, &SecretKey::generate(), &salt, notice.as_bytes())?;
+    let headers = format!(
+        "Authorization: vapid t={}, k={}\nContent-Encoding: aes128gcm\n\
+         Content-Type: application/octet-stream\nTTL: {TTL}\nUrgency: high\n",
+        token(key, &origin)?,
+        public_text(&key.public_key()),
+    );
+    for (file, bytes) in files.iter().zip([headers.as_bytes(), &body]) {
+        OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(file)
+            .and_then(|mut out| out.write_all(bytes))
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+    }
+    post(endpoint, &files[0], &files[1]).map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::push::testing::{Service, queued, settle, setup};
+    use std::process::{Command, Stdio};
+
+    #[test]
+    fn a_failed_send_is_retried_after_its_backoff_while_later_rows_go_out() {
+        let (home, db) = setup("retry", 2);
+        let service = Service::new(&["503", "201", "201"]);
+        let mut sending = Sending::default();
+        let start = Instant::now();
+
+        // Row 1 fails, and row 2 goes out while row 1 waits for its retry.
+        settle(&db, &home, &mut sending, start, &service);
+        assert_eq!((*service.posts.borrow(), queued(&db)), (2, vec![1]));
+        settle(
+            &db,
+            &home,
+            &mut sending,
+            start + Duration::from_secs(14),
+            &service,
+        );
+        assert_eq!(*service.posts.borrow(), 2);
+
+        settle(
+            &db,
+            &home,
+            &mut sending,
+            start + Duration::from_secs(15),
+            &service,
+        );
+        assert_eq!(*service.posts.borrow(), 3);
+        settle(
+            &db,
+            &home,
+            &mut sending,
+            start + Duration::from_secs(16),
+            &service,
+        );
+        assert!(queued(&db).is_empty());
+        priory_runtime::runtime::remove_sealed(&home);
+    }
+
+    #[test]
+    fn retries_stop_after_the_last_try_and_a_refusal_is_not_retried() {
+        let (home, db) = setup("give-up", 1);
+        let service = Service::new(&["500", "429", "500", "503", "502", "500"]);
+        let mut sending = Sending::default();
+        let mut now = Instant::now();
+        for _ in 0..10 {
+            settle(&db, &home, &mut sending, now, &service);
+            now += Duration::from_secs(3600);
+        }
+        assert_eq!(*service.posts.borrow(), TRIES as usize);
+        assert!(queued(&db).is_empty());
+
+        db.execute(
+            "INSERT INTO push_queue (kind, item, state) VALUES ('alarm', 1, 'blocked')",
+            [],
+        )
+        .unwrap();
+        let service = Service::new(&["400"]);
+        for _ in 0..3 {
+            settle(&db, &home, &mut sending, now, &service);
+            now += Duration::from_secs(3600);
+        }
+        assert_eq!(*service.posts.borrow(), 1);
+        assert!(queued(&db).is_empty());
+        priory_runtime::runtime::remove_sealed(&home);
+    }
+
+    #[test]
+    fn a_retry_sends_nothing_once_its_subscription_chose_other_kinds() {
+        let (home, db) = setup("narrowed", 1);
+        let service = Service::new(&["503"]);
+        let mut sending = Sending::default();
+        let start = Instant::now();
+        settle(&db, &home, &mut sending, start, &service);
+        assert_eq!((*service.posts.borrow(), queued(&db)), (1, vec![1]));
+
+        db.execute(
+            "UPDATE push_subscriptions SET kinds = '{\"stopped\":false}'",
+            [],
+        )
+        .unwrap();
+        settle(
+            &db,
+            &home,
+            &mut sending,
+            start + Duration::from_secs(15),
+            &service,
+        );
+
+        assert_eq!(*service.posts.borrow(), 1);
+        assert!(queued(&db).is_empty());
+        priory_runtime::runtime::remove_sealed(&home);
+    }
+
+    #[test]
+    fn a_retry_sends_nothing_once_the_item_needs_no_one() {
+        let (home, db) = setup("closed", 1);
+        let service = Service::new(&["503"]);
+        let mut sending = Sending::default();
+        let start = Instant::now();
+        settle(&db, &home, &mut sending, start, &service);
+        db.execute("UPDATE tasks SET state = 'running' WHERE id = 1", [])
+            .unwrap();
+
+        settle(
+            &db,
+            &home,
+            &mut sending,
+            start + Duration::from_secs(60),
+            &service,
+        );
+        assert_eq!(*service.posts.borrow(), 1);
+        assert!(queued(&db).is_empty());
+        priory_runtime::runtime::remove_sealed(&home);
+    }
+
+    /// A push service on 127.0.0.1 that answers each post with the next code, or holds the
+    /// connection open without an answer for `hang`, and counts the posts it read.
+    struct Endpoint {
+        url: String,
+        posts: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl Endpoint {
+        fn new(codes: &[&'static str]) -> Self {
+            use std::io::BufRead;
+            use std::sync::atomic::Ordering;
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/push", listener.local_addr().unwrap());
+            let posts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let counted = posts.clone();
+            let mut codes: Vec<&'static str> = codes.iter().rev().copied().collect();
+            std::thread::spawn(move || {
+                let mut held = Vec::new();
+                for stream in listener.incoming() {
+                    let Ok(mut stream) = stream else { continue };
+                    let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+                    let mut length = 0;
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                            break;
+                        }
+                        if let Some((name, value)) = line.split_once(':')
+                            && name.eq_ignore_ascii_case("content-length")
+                        {
+                            length = value.trim().parse().unwrap_or(0);
+                        }
+                    }
+                    let mut body = vec![0; length];
+                    let _ = reader.read_exact(&mut body);
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    match codes.pop().unwrap_or("201") {
+                        "hang" => held.push(stream),
+                        code => {
+                            let _ = write!(
+                                stream,
+                                "HTTP/1.1 {code} Push\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            );
+                        }
+                    }
+                }
+            });
+            Self { url, posts }
+        }
+
+        fn posts(&self) -> usize {
+            self.posts.load(std::sync::atomic::Ordering::SeqCst)
+        }
+
+        /// Posts as `runtime::post_push` does, but over plain HTTP to this endpoint.
+        fn post(&self, _url: &str, headers: &Path, body: &Path) -> std::io::Result<Child> {
+            Command::new("curl")
+                .args(["--disable", "--silent", "--show-error", "--noproxy", "*"])
+                .args(["--output", "/dev/null", "--write-out", "%{http_code}"])
+                .args(["--max-time", "30", "--header"])
+                .arg(format!("@{}", headers.display()))
+                .arg("--data-binary")
+                .arg(format!("@{}", body.display()))
+                .arg(&self.url)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+        }
+
+        /// Ticks at `now` until no request is in flight.
+        fn settle(&self, db: &Connection, home: &Path, sending: &mut Sending, now: Instant) {
+            let post = |url: &str, headers: &Path, body: &Path| self.post(url, headers, body);
+            send(db, home, sending, now, &post).unwrap();
+            while !sending.requests.is_empty() {
+                std::thread::sleep(Duration::from_millis(5));
+                send(db, home, sending, now, &post).unwrap();
+            }
+        }
+    }
+
+    /// Stops the daemon: its `curl` children die with it, and its retries are forgotten.
+    fn stop(sending: Sending) {
+        for mut request in sending.requests {
+            let _ = request.child.kill();
+            let _ = request.child.wait();
+        }
+    }
+
+    #[test]
+    fn a_daemon_stopped_mid_send_does_not_send_that_notification_again() {
+        let (home, db) = setup("restart", 1);
+        let endpoint = Endpoint::new(&["hang"]);
+        let mut sending = Sending::default();
+        let post = |url: &str, headers: &Path, body: &Path| endpoint.post(url, headers, body);
+        send(&db, &home, &mut sending, Instant::now(), &post).unwrap();
+        let waited = Instant::now();
+        while endpoint.posts() == 0 {
+            assert!(
+                waited.elapsed() < Duration::from_secs(20),
+                "no post arrived"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        stop(sending);
+
+        let mut sending = Sending::default();
+        endpoint.settle(&db, &home, &mut sending, Instant::now());
+        assert_eq!(endpoint.posts(), 1);
+        assert!(queued(&db).is_empty());
+        priory_runtime::runtime::remove_sealed(&home);
+    }
+
+    #[test]
+    fn a_retry_that_waited_when_the_daemon_stopped_goes_out_on_its_next_start() {
+        let (home, db) = setup("restart-retry", 1);
+        let endpoint = Endpoint::new(&["503", "201"]);
+        let mut sending = Sending::default();
+        endpoint.settle(&db, &home, &mut sending, Instant::now());
+        assert_eq!((endpoint.posts(), queued(&db)), (1, vec![1]));
+        stop(sending);
+
+        let mut sending = Sending::default();
+        endpoint.settle(&db, &home, &mut sending, Instant::now());
+        assert_eq!(endpoint.posts(), 2);
+        assert!(queued(&db).is_empty());
+        priory_runtime::runtime::remove_sealed(&home);
+    }
+
+    #[test]
+    fn a_send_curl_could_not_connect_for_goes_out_after_a_restart() {
+        let (home, db) = setup("restart-connect", 1);
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut refused = Endpoint::new(&[]);
+        refused.url = format!("http://{}/push", closed.local_addr().unwrap());
+        drop(closed);
+        let mut sending = Sending::default();
+        refused.settle(&db, &home, &mut sending, Instant::now());
+        assert_eq!(queued(&db), vec![1]);
+        stop(sending);
+
+        let endpoint = Endpoint::new(&["201"]);
+        let mut sending = Sending::default();
+        endpoint.settle(&db, &home, &mut sending, Instant::now());
+        assert_eq!(endpoint.posts(), 1);
+        assert!(queued(&db).is_empty());
+        priory_runtime::runtime::remove_sealed(&home);
+    }
+
+    #[test]
+    fn quiet_drops_what_is_queued_unsent() {
+        let (home, db) = setup("quiet", 2);
+        crate::quiet::set(&db, "2999-01-01T00:00:00Z").unwrap();
+        let service = Service::new(&[]);
+
+        settle(
+            &db,
+            &home,
+            &mut Sending::default(),
+            Instant::now(),
+            &service,
+        );
+
+        assert_eq!(*service.posts.borrow(), 0);
+        assert!(queued(&db).is_empty());
+        priory_runtime::runtime::remove_sealed(&home);
+    }
+}
