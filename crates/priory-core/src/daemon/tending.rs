@@ -539,7 +539,7 @@ fn unpasted(
     }
     match failure {
         runtime::Unpressed::Refused(_) => state::unattempted(db, attempt),
-        runtime::Unpressed::Unsure(_) => state::unconfirmed(db, attempt.outbox),
+        runtime::Unpressed::Unsure(_) => state::unconfirmed(db, attempt.outbox).map(drop),
     }
 }
 

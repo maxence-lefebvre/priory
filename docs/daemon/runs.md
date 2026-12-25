@@ -87,11 +87,13 @@ tmux, and the tick starts no idle compaction. A start whose `new-session` gets n
 client a signal killed, fails, and tmux may still make its session later: the next tick that gets
 an answer kills that session, so no agent runs behind a failed run or compaction. A kill that gets
 no answer, or that the tick does not make, is made the same way: the next tick that gets an answer
-kills the session of every ended run. After a kill of a session got no answer, the daemon leaves
-that session alone for 5 minutes, or the silence limit when that is shorter, so the ticks between go
-on with their other work. A start that needs that session gone waits once while its kill gets no
-answer. If the session is still left alone at its next try, the task blocks, with the reason that
-an ended run's agent may still run in that session. That sweep finds a session by the tag on its pane, which the
+kills the session of every ended run. After a kill of a session got no answer, the daemon does not
+kill that session again for 5 minutes, or the silence limit when that is shorter, so the ticks
+between go on with their other work. Until then, each kill of it asks only whether the session still
+exists. One that is gone counts as killed, as does one whose name tmux gave to a new session. A
+start that needs that session gone waits while tmux gives no answer. It blocks only when the
+session still exists, with the reason that an ended run's agent may still run in it, and the
+seconds after which a resume can kill it. That sweep finds a session by the tag on its pane, which the
 session of a cloud start's `claude --cloud` lacks: a kill of that session that gets no answer is not
 made again.
 

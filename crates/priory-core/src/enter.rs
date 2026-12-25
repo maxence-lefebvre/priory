@@ -400,13 +400,15 @@ fn irreversible(db: &Connection, factory: &Factory, outbox: i64) -> rusqlite::Re
     }))
 }
 
-/// Marks the prompt `uncertain` and logs `why`.
+/// Marks the prompt `uncertain` and logs `why`, when it was still `attempted`.
 fn uncertain(db: &Connection, pasted: &Pasted, why: &str) -> rusqlite::Result<()> {
-    eprintln!(
-        "priory daemon: prompt {} is uncertain: {why}",
-        pasted.outbox
-    );
-    state::unconfirmed(db, pasted.outbox)
+    if state::unconfirmed(db, pasted.outbox)? {
+        eprintln!(
+            "priory daemon: prompt {} is uncertain: {why}",
+            pasted.outbox
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

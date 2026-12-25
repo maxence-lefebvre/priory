@@ -355,6 +355,7 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
             failed(error)
         })?;
     if output.status.success() {
+        made(launch.tmux);
         return Ok(());
     }
     let stderr = one_line(&String::from_utf8_lossy(&output.stderr));

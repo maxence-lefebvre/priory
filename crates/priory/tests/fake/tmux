@@ -17,6 +17,7 @@
 # the same, but a signal kills the `new-session` client at once.
 # FAKE_DIR/tmux-hang-kill makes the next `kill-session` of a session that exists hang without killing it.
 # FAKE_DIR/tmux-hang-kill-of holds a session name: every `kill-session` of it hangs without killing it.
+# FAKE_DIR/tmux-stop-at-kill stops the tmux server for 40 s at the next `kill-session`, which then runs.
 # FAKE_DIR/tmux-dying makes the next `list-panes -a` answer as a client that met its server mid-exit.
 # FAKE_DIR/tmux-hang-has-session makes the next `has-session` hang. FAKE_DIR/tmux-fail-paste makes
 # the next `paste-buffer` exit 1 without pasting, and FAKE_DIR/tmux-hang-paste makes the next one
@@ -60,6 +61,13 @@ if [ "$1" = new-session ] && { [ -e "$FAKE_DIR/tmux-late-session" ] || [ -e "$FA
     kill -KILL $$
   fi
   sleep 60
+fi
+if [ "$1" = kill-session ] && [ -e "$FAKE_DIR/tmux-stop-at-kill" ]; then
+  rm "$FAKE_DIR/tmux-stop-at-kill"
+  server=$("$real" display-message -p '#{pid}')
+  kill -STOP "$server"
+  # Its own session, so the daemon's kill of this client at its timeout leaves the resume to come.
+  setsid sh -c "sleep 40; kill -CONT $server" </dev/null >/dev/null 2>&1 &
 fi
 if [ "$1" = kill-session ] && [ -e "$FAKE_DIR/tmux-hang-kill-of" ] && [ "${3-}" = "=$(cat "$FAKE_DIR/tmux-hang-kill-of")" ]; then
   sleep 60

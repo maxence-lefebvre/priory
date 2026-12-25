@@ -317,6 +317,12 @@ impl Hung {
     fn answered(&mut self, pane: &str) {
         self.0.remove(pane);
     }
+
+    /// How long `pane` is still left alone, if it is.
+    fn left(&self, pane: &str, now: Instant, retry: Duration) -> Option<Duration> {
+        let since = now.saturating_duration_since(*self.0.get(pane)?);
+        retry.checked_sub(since).filter(|left| !left.is_zero())
+    }
 }
 
 /// Why the loop does not capture `pane` now: a capture of it got no answer less than
@@ -528,32 +534,44 @@ pub fn kill(name: &str) {
 }
 
 /// As `kill`, returning false when tmux gave no answer or was not asked. Then the next tick that
-/// gets an answer kills the session of every ended run. A session whose kill got no answer is left
-/// alone for `kill_retry`, so the ticks between go on with other work.
+/// gets an answer kills the session of every ended run. A session whose kill got no answer is not
+/// killed again for `kill_retry`, so the ticks between go on with other work. Until then, each kill
+/// of it asks only whether it still exists: one that is gone counts as killed.
 pub fn killed(name: &str) -> bool {
     let mut kill = tmux();
     kill.args(["kill-session", "-t", &format!("={name}")]);
     let answered = not_asked().is_none()
-        && kill_left(name).is_none()
-        && match fed_within(&mut kill, None, tmux_timeout()) {
-            Ok(Some(output)) if output.status.code().is_some() => {
+        && match kill_left(name).map(|_| has_session(name)) {
+            Some(Found::Gone) => {
                 HUNG_KILLS.with_borrow_mut(|hung| hung.answered(name));
                 true
             }
-            Ok(Some(output)) => {
-                kill_hung(name, &format!("{kill:?}: {}", output.status));
-                false
-            }
-            Ok(None) => {
-                kill_hung(name, &format!("{kill:?}: timed out"));
-                false
-            }
-            Err(_) => false,
+            Some(Found::Live(()) | Found::Unknown(_)) => false,
+            None => killed_now(&mut kill, name),
         };
     if !answered {
         LATE.store(true, std::sync::atomic::Ordering::SeqCst);
     }
     answered
+}
+
+/// Runs `kill`, the kill of the session `name`, and says whether tmux answered it.
+fn killed_now(kill: &mut Command, name: &str) -> bool {
+    match fed_within(kill, None, tmux_timeout()) {
+        Ok(Some(output)) if output.status.code().is_some() => {
+            HUNG_KILLS.with_borrow_mut(|hung| hung.answered(name));
+            true
+        }
+        Ok(Some(output)) => {
+            kill_hung(name, &format!("{kill:?}: {}", output.status));
+            false
+        }
+        Ok(None) => {
+            kill_hung(name, &format!("{kill:?}: timed out"));
+            false
+        }
+        Err(_) => false,
+    }
 }
 
 thread_local! {
@@ -566,17 +584,16 @@ fn kill_retry() -> Duration {
     HUNG_RETRY.min(silence_limit())
 }
 
-/// Why the daemon does not kill the tmux session `name` now: a kill of it got no answer less than
-/// `kill_retry` ago.
-pub fn kill_left(name: &str) -> Option<String> {
-    HUNG_KILLS
-        .with_borrow(|hung| hung.skips(name, Instant::now(), kill_retry()))
-        .then(|| {
-            format!(
-                "a kill of tmux session {name} got no answer less than {}s ago",
-                kill_retry().as_secs()
-            )
-        })
+/// How long the daemon still leaves the tmux session `name` alive, as a kill of it got no answer
+/// less than `kill_retry` ago.
+pub fn kill_left(name: &str) -> Option<Duration> {
+    HUNG_KILLS.with_borrow(|hung| hung.left(name, Instant::now(), kill_retry()))
+}
+
+/// Forgets a kill of `name` that got no answer, as tmux just made a new session of that name: the
+/// old one is gone, and a kill of the new one is made at once.
+pub(super) fn made(name: &str) {
+    HUNG_KILLS.with_borrow_mut(|hung| hung.answered(name));
 }
 
 /// Records that a kill of `name` got no answer, so the tick asks tmux nothing more and later ticks
@@ -728,6 +745,23 @@ pub fn key_bytes(key: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_whose_kill_hung_is_left_alone_for_the_rest_of_the_retry() {
+        let at = Instant::now();
+        let retry = Duration::from_secs(60);
+        let mut hung = Hung::default();
+        assert_eq!(hung.left("priory-1", at, retry), None);
+        hung.hung("priory-1", at, retry);
+        let later = at + Duration::from_secs(20);
+        assert_eq!(
+            hung.left("priory-1", later, retry),
+            Some(Duration::from_secs(40))
+        );
+        assert_eq!(hung.left("priory-1", at + retry, retry), None);
+        hung.answered("priory-1");
+        assert_eq!(hung.left("priory-1", later, retry), None);
+    }
 
     #[test]
     fn a_pane_whose_capture_hung_is_left_unread_until_the_retry() {

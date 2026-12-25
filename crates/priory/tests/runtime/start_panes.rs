@@ -703,3 +703,50 @@ fn a_kill_that_never_answers_holds_back_no_other_task_or_say() {
             .any(|row| row[4].contains("README") && row[3] == "confirmed")
     });
 }
+
+/// Waits until task `task`'s first prompt is confirmed, and checks that the task never blocked on
+/// the kill that tmux stalled.
+fn started_after_the_stall(setup: &Setup, task: &str) {
+    let outbox = setup.within(150, "outbox", |rows| {
+        rows.iter()
+            .any(|row| row[1] == task && row[3] == "confirmed")
+    });
+    let tasks = setup.rows("tasks");
+    assert!(
+        tasks.iter().all(|row| row[4] != "blocked"),
+        "{tasks:?}\n{outbox:?}"
+    );
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
+    assert!(!log.contains("may still run in tmux session"), "{log}");
+}
+
+#[test]
+fn a_new_task_whose_first_kill_met_a_stalled_tmux_starts_once_tmux_answers() {
+    let mut setup = Setup::new("stall-at-new-kill");
+    setup.hold("hold-stop");
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+
+    fs::write(setup.dir.join("fake/tmux-stop-at-kill"), "").unwrap();
+    setup.publish(&requested(43));
+
+    started_after_the_stall(&setup, "2");
+}
+
+#[test]
+fn a_crashed_run_whose_kill_met_a_stalled_tmux_starts_again_once_tmux_answers() {
+    let setup = live("stall-at-crashed-kill");
+    // A session of another task keeps the server up once the agent's session is gone.
+    setup.tmux_out(&["new-session", "-d", "-s", "other"]);
+    setup.quit("priory-1");
+    let runs = setup.until("runs", |rows| rows[0][7] != "-");
+    assert_eq!(runs[0][7], "exited", "{runs:?}");
+    setup.gone("priory-1");
+    // The repair starts the task again, and that start's kill meets the stall.
+    fs::write(setup.dir.join("fake/tmux-stop-at-kill"), "").unwrap();
+
+    setup.within(150, "runs", |rows| rows.len() >= 2);
+    assert!(!setup.dir.join("fake/tmux-stop-at-kill").exists());
+    started_after_the_stall(&setup, "1");
+}

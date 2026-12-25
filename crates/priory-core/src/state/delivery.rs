@@ -465,13 +465,14 @@ pub(crate) fn keyboard_held(db: &Connection, outbox: i64) -> rusqlite::Result<bo
 }
 
 /// Marks the attempted prompt `outbox` `uncertain`: Enter was pressed twice and no
-/// `UserPromptSubmit` came, so its text may still sit in the agent's input.
-pub(crate) fn unconfirmed(db: &Connection, outbox: i64) -> rusqlite::Result<()> {
-    db.execute(
+/// `UserPromptSubmit` came, so its text may still sit in the agent's input. Returns whether it was
+/// still `attempted`.
+pub(crate) fn unconfirmed(db: &Connection, outbox: i64) -> rusqlite::Result<bool> {
+    let changed = db.execute(
         "UPDATE outbox SET state = 'uncertain' WHERE id = ?1 AND state = 'attempted'",
         [outbox],
     )?;
-    Ok(())
+    Ok(changed > 0)
 }
 
 /// The prompts whose copy was queued again: none still sits in its run's input.

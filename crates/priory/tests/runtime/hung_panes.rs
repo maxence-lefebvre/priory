@@ -201,6 +201,18 @@ fn a_tmux_that_stays_silent_past_the_command_timeout_and_a_minute_makes_the_prom
     });
 
     setup.logged("tmux gave no answer for 60s while it waited to be submitted");
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
+    let uncertain: Vec<_> = log
+        .lines()
+        .filter(|line| line.contains("is uncertain"))
+        .collect();
+    let say = &say(&setup)[0];
+    assert!(
+        uncertain
+            .iter()
+            .all(|line| line.contains(&format!("prompt {say} "))),
+        "a confirmed prompt was logged as uncertain: {uncertain:?}"
+    );
     let desk = desk(&setup, &[]);
     assert!(
         desk.iter()
