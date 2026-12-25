@@ -2,7 +2,7 @@
 // step form, in the 340 px panel at the right of a wide screen and in a sheet on a phone. Titles and
 // commands come from people and pull requests, so each is a text child.
 import { memo, useEffect, useRef, useState } from "react";
-import { Drain } from "../components/TaskActs.jsx";
+import { Countdown } from "../components/Countdown.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { Segmented } from "../components/Segmented.jsx";
 import { Time } from "../components/Text.jsx";
@@ -177,7 +177,7 @@ const StepDetail = memo(function StepDetail({ at, step, order, busy, close }) {
       {step.status === "done"
         ? <button type="button" className="btn secondary" id={rowId(at, step.id, "done")} aria-disabled={busy || settling ? "true" : "false"} onKeyDown={once} onClick={() => { if (!busy && !settling) undo(); }}><Icon name="rotate-ccw" size="s15" />Undo done</button>
         : armed
-          ? <button type="button" className="btn primary act armed" id={rowId(at, step.id, "done")} onKeyDown={once} onClick={done}><span><small>Tap again to mark it done</small>Done</span><Drain at={armed.at} /></button>
+          ? <button type="button" className="btn primary act armed" id={rowId(at, step.id, "done")} onKeyDown={once} onClick={done}><span><small>Tap again to mark it done</small>Done</span><Countdown at={armed.at} /></button>
           : <button type="button" className="btn primary" id={rowId(at, step.id, "done")} aria-disabled={off} onKeyDown={once} onClick={() => { if (!busy) done(); }}><Icon name="check" size="s15" />Done</button>}
     </div> : null}
   </>;

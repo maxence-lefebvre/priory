@@ -318,21 +318,10 @@ fn a_sweep_keeps_a_copy_that_existed_before_the_first_commit_was_taken() {
 
     assert!(answered.status.success(), "{answered:?}");
     setup.until("actions", |rows| rows.len() == 1);
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while swept(&setup) == 0 {
-        assert!(Instant::now() < deadline, "the sweep never ran");
-        std::thread::sleep(Duration::from_millis(300));
-    }
+    setup.until_cloud_swept();
     assert!(setup.on_bare("claude/a-person"), "a person's copy stays");
     let task = task_json(&setup, "1");
     assert!(task["runs"][0]["cloud_branch"].is_null(), "{task}");
-}
-
-/// How many tasks the cloud sweep has run for.
-fn swept(setup: &Setup) -> i64 {
-    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
-    db.query_row("SELECT count(*) FROM cloud_sweeps", [], |row| row.get(0))
-        .unwrap()
 }
 
 /// Waits until the task's one run has ended, and gives the task.

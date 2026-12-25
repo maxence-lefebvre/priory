@@ -9,8 +9,9 @@ where the drawings show what Priory does not have, break a rule, or lose what a 
 It covers structure, data and order. Colour, type and spacing are still under review and are not
 part of this note. It builds nothing.
 
-Status: designed. Slices 1, 3, 4 and 5 are built: the turn on every task and desk item, the
-history feed, give over HTTP, and pending answers on the server for undo.
+Status: designed. Slices 0, 1, 3, 4 and 5 are built: the look and its shared parts, the turn on
+every task and desk item, the history feed, give over HTTP, and pending answers on the server for
+undo.
 
 ## What exists
 
@@ -429,6 +430,7 @@ time.
 
 | # | Slice | Owns | Runs with |
 | - | ----- | ---- | --------- |
+| 0 | Built: the look: Slate's approved values and fonts, the turn tokens in every theme, the `Mark` with its seven shapes, and the parts every client slice shares: the turn sentence, the group header, the key, the option's states and the countdown ring. No page changes its layout | `design/tokens/themes.css`, `contrast.js`, new `components/Mark.jsx`, `components/Turn.jsx` and `components/Countdown.jsx`, `app.css`; `DESIGN.md` Themes, Theme tokens and Turn marks | 1, 2, 3, 4, 5 |
 | 1 | Built: the turn on every task and desk item, server only | New `crates/priory-core/src/turn.rs`; `listing/tasks.rs`, `listing/queue.rs`, `listing/desk.rs`, `listing/task.rs`, `runners/remote.rs`; `docs/reference/serve.md` Tasks, Queue, Desk | 2, 3, 4 |
 | 2 | Usual step durations, `signaled` and the tail on live runs | `listing/runs.rs`, `serve/views.rs`; `serve.md` Runs | 1, 3, 4 |
 | 3 | Built: the history feed, `GET /api/history` | New `crates/priory-core/src/history.rs`, `serve/routes.rs`, `merge_lines.rs` (the checks for an owned and a first merged close; `MERGED` stays unbounded); `serve.md` | 1, 2, 4 |
