@@ -53,6 +53,11 @@ macro_rules! asset {
 }
 
 const JS: &str = "text/javascript; charset=utf-8";
+
+/// Mermaid, which the page imports only when it shows a chart, at `/chart.<CHART_HASH>.js` alone, so
+/// a page of one build never draws with another's. `corepack pnpm web:build` writes both files.
+const CHART: &[u8] = include_bytes!("../web/dist/chart.js");
+const CHART_HASH: &str = include_str!("../web/dist/chart.hash");
 const CSS: &str = "text/css; charset=utf-8";
 const WOFF2: &str = "font/woff2";
 
@@ -67,9 +72,7 @@ const WEB: &[(&str, &str, &[u8])] = &[
         JS,
         "crates/priory-core/web/dist/md-worker.js"
     ),
-    // Mermaid, which the page imports only when it shows a chart.
-    asset!("/chart.js", JS, "crates/priory-core/web/dist/chart.js"),
-    // The license texts of the packages these three bundles hold; web:build writes it too.
+    // The license texts of the packages app.js, md-worker.js and chart.js hold; web:build writes it too.
     asset!(
         "/licenses.txt",
         "text/plain; charset=utf-8",
@@ -2534,9 +2537,17 @@ pub(crate) fn decode(value: &str) -> Option<String> {
 
 /// A web view file, or the page itself for any other path, such as `/asks/42`.
 fn web_file(path: &str) -> Reply {
-    let found = WEB.iter().find(|(served, _, _)| *served == path);
+    let chart = path
+        .strip_prefix("/chart.")
+        .and_then(|rest| rest.strip_suffix(".js"))
+        == Some(CHART_HASH);
+    let found = WEB
+        .iter()
+        .find(|(served, _, _)| *served == path)
+        .map(|(_, kind, body)| (*kind, *body))
+        .or(chart.then_some((JS, CHART)));
     let (kind, body) = match found {
-        Some((_, kind, body)) => (*kind, *body),
+        Some(found) => found,
         None if path.starts_with("/fonts/")
             || path.starts_with("/tokens/")
             || (path
