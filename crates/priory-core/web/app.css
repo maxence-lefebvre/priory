@@ -126,9 +126,11 @@ a.facet[aria-current="true"] { background: var(--action-soft); color: var(--acti
 .row .l1 .tag.routed { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A step never truncates: a part that does not fit moves whole to the next line, and a word breaks only when wider than the line. */
 /* The age floats at the first line's right end, so the lines below it take the row's whole width. */
-.l1 > .age { float: right; margin-left: 8px; white-space: nowrap; }
+.l1 > .aside { float: right; margin-left: 8px; white-space: nowrap; }
 .l1 > .parts > * { display: inline-block; max-width: 100%; margin-right: 8px; overflow-wrap: break-word; vertical-align: baseline; }
 .l1 > .parts > :last-child { margin-right: 0; }
+/* Its own width, so a part alone on a line uses the whole line and its margin may hang past the end. */
+.l1 > .parts > :not(.tile) { width: max-content; }
 /* A key flows as text, so one wider than the line breaks at its end and never past the row's edge. */
 .l1 > .parts > .mono { display: inline; }
 .row .l2 { grid-column: 2; font: 500 var(--type-body) var(--font-ui); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
@@ -177,7 +179,7 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .next { margin: 4px var(--gutter) 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); display: grid; gap: 6px; }
 .next .l1 { display: flow-root; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); min-width: 0; }
 .next .l1 .mono { color: var(--text); }
-.next .l1 .tile { display: inline-grid; vertical-align: middle; }
+.next .l1 .tile { display: inline-grid; vertical-align: top; }
 .next .q { font: 600 var(--type-body) var(--font-ui); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .next .why { font: 400 var(--type-caption) var(--font-ui); }
 .next .rec { display: flex; gap: 6px; align-items: baseline; color: var(--text-2); font: 400 var(--type-small) var(--font-ui); }
@@ -1399,7 +1401,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .ppanel .ah { padding-top: var(--space-5); }
 .row.pnext { grid-template-columns: minmax(0, 1fr); min-height: 0; }
 .row.pnext .l2 { grid-column: 1; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
-.row.pnext .l1 .parts > span:last-child { font: 400 var(--type-body) var(--font-ui); color: var(--text); }
+.row.pnext .l1 .parts > span:last-child { display: inline; font: 400 var(--type-body) var(--font-ui); color: var(--text); }
 .pplan { margin: 0; padding: var(--space-3) var(--gutter); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); white-space: pre-wrap; }
 .thread li.mine { justify-content: flex-end; }
 .thread li.mine .bubble { background: var(--raised); border-color: transparent; }

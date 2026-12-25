@@ -9,7 +9,8 @@ import { PageTop, Panel } from "./PhonePage.jsx";
 
 /** A row's line 1: `age` keeps the first line's right end, and each part that does not fit moves whole to the next line. */
 export const Line1 = memo(function Line1({ age = null, as: Tag = "span", children }) {
-  return <Tag className="l1">{age}<span className="parts">{children}</span></Tag>;
+  // The float has to come first; a screen reader hears the copy after the parts instead.
+  return <Tag className="l1">{age ? <span className="aside" aria-hidden="true">{age}</span> : null}<span className="parts">{children}</span>{age ? <span className="sr">{age}</span> : null}</Tag>;
 });
 
 /** The saved view `href` names, else the list's first. */

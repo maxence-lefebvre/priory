@@ -64,8 +64,8 @@ test("Running lists each live run with its band, step, runner and age, opening i
   assert.match(wide, /<tr data-href="\/tasks\/3#run-31"><td><span class="tile [^"]*" role="img" aria-label="running">.*?<\/span><\/td><td class="mono"><a href="\/tasks\/3#run-31" title="run 31">ENG-3<\/a><\/td><td>Fix the flaky checkout test<\/td><td>today<\/td><td>build<\/td><td class="mono">desk<\/td><td class="r"><time dateTime="2026-11-25T10:00:00Z"/);
   assert.match(wide, /<td>later<\/td><td>plan<\/td><td class="mono"><\/td>/);
   const phone = draw(t, QueuePage, { href: "/queue", size: "compact", data: { [K("queue")]: queue } });
-  assert.match(phone, /<div class="row" data-href="\/tasks\/3#run-31"><span class="tile [^"]*" role="img" aria-label="running">.*?<span class="l1"><span class="age"><time [^>]*>[^<]+<\/time><\/span><span class="parts"><a class="mono" href="\/tasks\/3#run-31" title="run 31">ENG-3<\/a><span>build<\/span><span>band today<\/span><\/span><\/span><span class="l2 r">Fix the flaky checkout test<\/span><span class="l3">on desk<\/span><\/div>/);
-  assert.match(phone, /title="run 32">ENG-4<\/a><span>plan<\/span><span>band later<\/span><\/span><\/span><span class="l2 r"><\/span><\/div>/);
+  assert.match(phone, /<div class="row" data-href="\/tasks\/3#run-31"><span class="tile [^"]*" role="img" aria-label="running">.*?<span class="l1"><span class="aside" aria-hidden="true"><span class="age"><time [^>]*>[^<]+<\/time><\/span><\/span><span class="parts"><a class="mono" href="\/tasks\/3#run-31" title="run 31">ENG-3<\/a><span>build<\/span><span>band today<\/span><\/span><span class="sr"><span class="age"><time [^>]*>[^<]+<\/time><\/span><\/span><\/span><span class="l2 r">Fix the flaky checkout test<\/span><span class="l3">on desk<\/span><\/div>/);
+  assert.match(phone, /title="run 32">ENG-4<\/a><span>plan<\/span><span>band later<\/span><\/span><span class="sr"><span class="age"><time [^>]*>[^<]+<\/time><\/span><\/span><\/span><span class="l2 r"><\/span><\/div>/);
 });
 
 test("another runner's live run opens its task's page there, and a run id two runners share draws twice", (t) => {
@@ -112,7 +112,7 @@ test("an open Move menu stays open, and its refusal shows under its row", (t) =>
   t.after(() => moving.set({ busy: null, notices: new Map(), open: null }));
   moving.set({ busy: 5, notices: new Map([[5, "Not moved: the queue changed."]]), open: 5 });
   const html = draw(t, QueuePage, { href: "/queue", size: "compact", data: { [K("queue")]: QUEUE } });
-  assert.match(html, /<div class="row qrow" data-href="\/tasks\/5">.*<span class="l1"><span class="age"><time [^>]*>[^<]+<\/time><\/span><span class="parts"><span class="num">#1<\/span><a class="mono" href="\/tasks\/5" title="task 5">ENG-5<\/a><span>queued<\/span><\/span>/);
+  assert.match(html, /<div class="row qrow" data-href="\/tasks\/5">.*<span class="l1"><span class="aside" aria-hidden="true"><span class="age"><time [^>]*>[^<]+<\/time><\/span><\/span><span class="parts"><span class="num">#1<\/span><a class="mono" href="\/tasks\/5" title="task 5">ENG-5<\/a><span>queued<\/span><\/span>/);
   assert.match(html, /<span class="l3 wrap">Waits for its turn: first in band now.<\/span><details class="move" data-move="5" open="">/);
   assert.match(html, /id="move-5-0" data-action="move" data-task="5" data-option="0" aria-disabled="true">Down one/);
   assert.match(html, /<\/details><p class="note warn" role="status"><svg[^>]*>.*?<\/svg><span>Not moved: the queue changed.<\/span><\/p><\/div>/);

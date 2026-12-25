@@ -16,7 +16,7 @@ const LINE1 = `(() => {
   for (const row of rows) {
     const line = row.querySelector(".l1");
     const key = line.querySelector(".mono")?.textContent;
-    const parts = [...line.children].flatMap((part) => part.classList.contains("parts") ? [...part.children] : [part]);
+    const parts = [...line.children].filter((part) => !part.classList.contains("sr")).flatMap((part) => part.classList.contains("parts") ? [...part.children] : [part]);
     // A part wrapped over lines has one box a line, and only those boxes may not overlap.
     const boxes = parts.map((part) => [...part.getClientRects()]);
     const edge = line.getBoundingClientRect().right + 0.5;
@@ -27,7 +27,7 @@ const LINE1 = `(() => {
         if (part.some((box) => other.some((next) => meets(box, next)))) bad.push(key + ": " + parts[at].textContent + " overlaps");
       }
     });
-    const step = parts.find((part) => !part.classList.contains("age") && !part.classList.contains("mono"));
+    const step = parts.find((part) => !["age", "aside", "mono"].some((name) => part.classList.contains(name)));
     const texts = document.createTreeWalker(step, NodeFilter.SHOW_TEXT);
     for (let text = texts.nextNode(); text; text = texts.nextNode()) {
       for (const word of text.data.matchAll(/\\S+/g)) {
