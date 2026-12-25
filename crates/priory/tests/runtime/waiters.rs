@@ -64,14 +64,11 @@ fn a_review_reopens_the_task_that_made_the_pull_request_and_fires_the_waiters_wa
     let mut woken: Vec<&str> = runs[2..].iter().map(|row| row[1].as_str()).collect();
     woken.sort();
     assert_eq!(woken, ["1", "2"], "{runs:?}");
+    // The two runs start at once, so task 1's may get its prompt after task 2's run ended.
+    let reopened = setup.typed_with("Feedback reopened this done task as generation 2");
     assert!(
-        setup
-            .typed()
-            .iter()
-            .any(|text| unmarked(text)
-                .starts_with("Feedback reopened this done task as generation 2")),
-        "{:?}",
-        setup.typed()
+        unmarked(&reopened).starts_with("Feedback reopened this done task as generation 2"),
+        "{reopened:?}"
     );
 }
 
