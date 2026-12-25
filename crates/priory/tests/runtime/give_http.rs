@@ -3,12 +3,12 @@ use super::*;
 const KEY: &str = "github:owner/repo#1";
 
 /// Runners `a` and `b` on one log, `a` asleep on an approve ask since `T0` and `b` serving at
-/// `now`, with runner files for `c`, which `filters` limit, and `d`. Returns both and `b`'s address
-/// once `b` reads `a`'s claim.
+/// `now`, with runner files for `c`, which `filters` limit, `d` and `old`. Returns both and `b`'s
+/// address once `b` reads `a`'s claim.
 fn given_on_a(test: &str, filters: &str, crashed: bool, now: &str) -> (Setup, Setup, String) {
     let mut a = runner(test, "a", None);
     let mut b = runner(test, "b", Some(&a));
-    for (name, extra) in [("c", filters), ("d", "")] {
+    for (name, extra) in [("c", filters), ("d", ""), ("old", "")] {
         let file = b.dir.join(format!("factory/runners/{name}.toml"));
         fs::write(file, format!("platform = {{ os = \"linux\" }}\n{extra}")).unwrap();
     }
@@ -46,13 +46,21 @@ fn give(address: &str, owner: &str, body: serde_json::Value) -> (u16, serde_json
 #[test]
 fn give_http_refuses_a_live_lease_force_an_unknown_retired_or_filtered_runner_and_a_wrong_owner() {
     let filtered = "[[filters]]\nmatch = \"project=oss\"\n";
-    let (_a, b, address) = given_on_a("give-http-refused", filtered, false, T0);
+    let (_a, mut b, _) = given_on_a("give-http-refused", filtered, false, T0);
+    // A runner is retired once its file goes after this machine saw it alive.
     b.publish(&Message::new("priory.runner.alive", json!({ "runner": "old" })).subject("old"));
-    b.until("inbox", |rows| {
-        rows.iter().any(|row| {
-            row.contains(&"priory.runner.alive".to_owned()) && row.contains(&"old".to_owned())
-        })
-    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !leased(&b, "old") {
+        assert!(
+            Instant::now() < deadline,
+            "b never read old's alive message"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    b.crash();
+    fs::remove_file(b.dir.join("factory/runners/old.toml")).unwrap();
+    let address = start_serving(&mut b, T0);
+    until_task(&address, KEY, "a", |task| task.is_some());
 
     let (status, live) = give(&address, "a", json!({ "to": "b" }));
     assert_eq!(status, 409, "{live}");
@@ -168,4 +176,13 @@ fn give_http_gives_a_lapsed_task_once_per_call_and_one_of_two_gives_at_once_wins
         ["claimed", "refused"],
         "the first claim on the log wins"
     );
+}
+
+fn leased(setup: &Setup, runner: &str) -> bool {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    db.query_row("SELECT 1 FROM leases WHERE runner = ?1", [runner], |_| {
+        Ok(())
+    })
+    .is_ok()
 }
