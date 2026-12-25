@@ -499,7 +499,7 @@ Each item:
 | `planned` | string | A `held` item whose hold is [planned](../daemon/desk.md#planned-holds): the `root` of its chain in the desk's `planned`. Such an item never ranks. Other items have none |
 | `snoozed_until`, `snoozed_at`, `back_early` | | The item's [snooze](#snooze) |
 | `acknowledged_by`, `acknowledged_at` | string or null | Who [acknowledged](../daemon/desk.md#acknowledge) the item and when, as RFC 3339 UTC, or null while no one did since it last came back |
-| `turn` | object | [Whose turn it is](#turn): an `ask` item's from its ask; a `blocked`, `failed`, `held`, `batch` or `queue` item's from its task; any other item's from its kind. Folded items carry none |
+| `turn` | object | [Whose turn it is](#turn): an `ask` item's from its ask; a `blocked`, `failed`, `held`, `batch`, `queue`, `retired` or `worktree` item's from its task; a `report` item's `you` for the newest unread report of its source and `nobody` for an older one; any other item's from its kind. Folded items carry none |
 | `runner`, `last_seen` | | An `ask` item's runner, in a factory of several, and for another runner's ask when that runner was last alive. Another runner's ask has `<runner>:<ask>` as `id`, a null `task` and no snooze, and ranks with the local asks |
 
 ## Inbox
@@ -877,11 +877,11 @@ image or a video `Content-Disposition: inline`. See [evidence.md](../daemon/evid
 | `running` | A live run, this runner's oldest first, then each other runner's run its posts say is live, while that runner is in the factory and its lease holds: `run`, `task` (null for another runner's run), `key`, `title`, `band` (its task's, null when unknown), `step`, `agent`, `runner` (the runner's name, null when this runner has none) and `started` |
 | `busy` | The tasks in state `running`, as `running`, and in state `blocked`, as `blocked`: this runner's, plus each other runner's its held messages name. A task runs with no live run at a script or gate step |
 | `ended` | A task done, failed or dropped in the last day, latest first: `id`, `key`, `title`, `workflow`, `step`, `state`, `reason`, `ended` |
-
-Each row of `waiting`, `asleep`, `running` and `ended` also has `turn`, [whose turn it is](#turn).
 | `usage_caps` | Not a list of rows: one object per [usage cap](factory.md#capsusagewindow) of the factory, as `priory budget --json` prints it: `window`; `ceiling`, today's; `set_until`, the end of a `priory budget set`, else null; `next_day`, when the next budget day starts; `used` and `at`, the fresh reading and its time, both null without one; `fresh`; `source`, `run`, `probe` or `snapshot`, and `taken`, when that source took the reading, both null without a reading; `reset`, the `at`, `from` and `to` of a reset the probe saw, else null; `pending`, each `used` and `from` source that waits for a probe; `holds`, whether new runs wait; and `line`, the desk line while it holds, why there is no fresh reading, or null. `[]` from `priory queue --json` without `DIR`. See [spend.md](../daemon/spend.md#usage-caps) |
 | `view_only` | `true` on a view-only machine |
 | `unheard` | The factory's other runners whose lease lapsed, by name: this machine does not know their runs or queue. `[]` without runners |
+
+Each row of `waiting`, `asleep`, `running` and `ended` also has `turn`, [whose turn it is](#turn).
 
 A row's `title` is its task's TL;DR when one is set, else the first line of its request text, cut
 to 120 characters. It is null for a schedule firing that starts a new task.
@@ -952,14 +952,15 @@ every [Desk](#desk) item, has `turn`: who acts next on it. `priory tasks --json`
 | ----- | ---- | ------- |
 | `party` | string | `you` (a person), `agent` (an agent run, a lead or autopilot), `room` (this factory's capacity), `world` (something outside Priory, such as CI, a review or a time) or `nobody` (the task ended) |
 | `since` | string or null | When that party's turn began: the ask's, hold's, wait's or run's own time, else the task's last change, an ended task's end, or another runner's last sign of life |
-| `why` | string | One line of at most 200 characters, such as `waits on CI of owner/name#212` or `build, run 103, 3 min`. It never holds a run's output |
+| `why` | string | One line of at most 200 characters, such as `waits on CI of owner/name#212` or `build, run 103, 3 min`. It never holds a run's output: a failed recipe's reason is cut before ` Its output ended with:` |
 | `on.kind` | string | What gives the turn: `ask`, `hold`, `wait`, `run`, `queue`, `claim`, `lease`, `end`, or `item` for a desk item with no task |
 | `on.id` | integer or null | That ask's, hold's, wait's or run's id, or a desk item's when it is a number |
 | `on.task` | integer or null | The other task a `task`, `merged` or `waiting` hold, or a `task` wait, names. The turn copies that task's party, one step deep |
 
 When several reasons hold a task at once, `you` wins over `agent`, which wins over `world`, which
-wins over `room`; within one party the oldest `since` wins. A state, hold, wait or queue reason
-that no rule covers gives `you`, with `why` starting `no rule gives its turn:`.
+wins over `room`; within one party the oldest `since` wins. A queue reason that no rule covers
+gives `room`. A state, hold or wait that no rule covers gives `you`, with `why` starting
+`no rule gives its turn:`.
 
 ## Runbooks
 

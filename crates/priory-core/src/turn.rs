@@ -2,7 +2,7 @@
 //! outside Priory, or nobody. See `docs/design/whose-turn.md`.
 
 use jiff::Timestamp;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,6 +50,9 @@ pub struct Turn {
     pub on: On,
 }
 
+/// How a failed recipe's reason starts the lines of output it ends with, which a `why` leaves out.
+const OUTPUT: &str = " Its output ended with:";
+
 /// The most characters a `why` holds.
 pub const WHY_CHARS: usize = 200;
 
@@ -86,6 +89,7 @@ impl Turn {
 
 /// `text`'s first line, cut to [`WHY_CHARS`] characters with an ellipsis.
 pub fn clip(text: &str) -> String {
+    let text = text.split(OUTPUT).next().unwrap_or_default();
     let line = text
         .lines()
         .find(|line| !line.trim().is_empty())
@@ -105,7 +109,7 @@ pub struct Unruled(pub String);
 /// The party a queued task's reason gives, in the order the start checks run, or none when no
 /// rule covers it.
 pub fn queue_party(reason: &str) -> Option<Party> {
-    const RULES: [(&str, Option<&str>, Party); 31] = [
+    const RULES: [(&str, Option<&str>, Party); 33] = [
         ("waits: priory is paused", None, Party::You),
         ("a person holds ", None, Party::You),
         ("waits: spend cap", None, Party::You),
@@ -141,6 +145,8 @@ pub fn queue_party(reason: &str) -> Option<Party> {
         ("first in the queue", None, Party::Room),
         ("queue position ", None, Party::Room),
         ("waits in the queue", None, Party::Room),
+        ("runs its ", None, Party::Agent),
+        ("runner ", Some("'s filter "), Party::Room),
     ];
     RULES
         .iter()
@@ -183,6 +189,7 @@ struct Ask {
     only_a_person: bool,
     autopilot_left: bool,
     autopilot_seen: bool,
+    weighed: bool,
 }
 
 struct Hold {
@@ -225,6 +232,8 @@ pub struct Facts {
     ends: BTreeMap<i64, String>,
     merged: BTreeMap<i64, String>,
     autopilot: Option<Vec<String>>,
+    pause: Option<String>,
+    stuck: BTreeMap<i64, Vec<(String, String)>>,
 }
 
 impl Facts {
@@ -242,11 +251,17 @@ impl Facts {
             ends: BTreeMap::new(),
             merged: BTreeMap::new(),
             autopilot: None,
+            pause: None,
+            stuck: BTreeMap::new(),
         };
         facts.read_asks(db)?;
         facts.read_holds(db)?;
         facts.read_waits(db)?;
         facts.read_runs(db)?;
+        facts.read_stuck(db)?;
+        facts.pause = db
+            .query_row("SELECT since FROM pause", [], |row| row.get(0))
+            .optional()?;
         let mut wanted: BTreeSet<i64> = ids.iter().copied().collect();
         let targets = facts
             .holds
@@ -289,7 +304,8 @@ impl Facts {
                EXISTS (SELECT 1 FROM autopilot_asks AS noted WHERE noted.ask = asks.id
                  AND noted.revision = asks.revision AND noted.verdict = 'left'),
                EXISTS (SELECT 1 FROM autopilot_asks AS noted WHERE noted.ask = asks.id
-                 AND noted.revision = asks.revision)
+                 AND noted.revision = asks.revision),
+               EXISTS (SELECT 1 FROM ask_weighs WHERE ask_weighs.ask = asks.id)
              FROM asks LEFT JOIN tasks ON tasks.id = asks.task
              WHERE asks.answer IS NULL AND asks.withdrawn IS NULL ORDER BY asks.id",
             irreversible = crate::listing::IRREVERSIBLE
@@ -306,6 +322,7 @@ impl Facts {
                     only_a_person: row.get(6)?,
                     autopilot_left: row.get(7)?,
                     autopilot_seen: row.get(8)?,
+                    weighed: row.get(9)?,
                 },
             ))
         })?;
@@ -398,6 +415,45 @@ impl Facts {
         for row in rows {
             let (task, run) = row?;
             self.runs.insert(task, run);
+        }
+        Ok(())
+    }
+
+    /// What holds a run for a person: a dialog on its pane, a prompt typed but never confirmed,
+    /// or an answer's command that Priory stopped in, as the desk lists them.
+    fn read_stuck(&mut self, db: &Connection) -> rusqlite::Result<()> {
+        let mut statement = db.prepare_cached(
+            "SELECT runs.task, run_dialogs.since, CASE WHEN run_dialogs.unread
+                 THEN 'tmux cannot read the agent''s pane, so no prompt is typed'
+                 ELSE 'a dialog on the agent''s pane holds its prompt back' END
+             FROM run_dialogs JOIN runs ON runs.id = run_dialogs.run AND runs.ended IS NULL
+             WHERE julianday(run_dialogs.since) <= julianday('now', '-30 seconds')
+             UNION ALL
+             SELECT outbox.task, outbox.attempted, 'a prompt was typed but never confirmed'
+             FROM outbox JOIN tasks ON tasks.id = outbox.task
+             LEFT JOIN runs ON runs.id = outbox.run
+             WHERE outbox.state = 'uncertain' AND tasks.state NOT IN ('done', 'failed', 'dropped')
+               AND outbox.id NOT IN (SELECT outbox FROM outbox_resent)
+               AND NOT (runs.ended IS NOT NULL AND (tasks.step IS NOT runs.step
+                 OR EXISTS (SELECT 1 FROM outbox AS later WHERE later.task = outbox.task
+                   AND later.id > outbox.id AND later.state = 'confirmed')))
+             UNION ALL
+             SELECT actions.task, actions.ended,
+               'Priory stopped while an answer''s command ran: check its target'
+             FROM actions JOIN tasks ON tasks.id = actions.task
+             WHERE actions.action = 'answer' AND actions.status = 'uncertain'
+               AND tasks.state NOT IN ('done', 'failed', 'dropped')",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (task, since, why) = row?;
+            self.stuck.entry(task).or_default().push((since, why));
         }
         Ok(())
     }
@@ -498,6 +554,9 @@ impl Facts {
             "asleep" | "held" => vec![],
             state => return Err(Unruled(format!("task {id} is in state {state}"))),
         };
+        for (at, why) in self.stuck.get(&id).into_iter().flatten() {
+            found.push(Turn::new(Party::You, Some(at), why, Source::Run, None));
+        }
         for ask in self.asks.get(&id).into_iter().flatten() {
             found.push(self.ask(ask, task.lane.as_deref()));
         }
@@ -519,7 +578,7 @@ impl Facts {
     }
 
     fn queued(&self, task: &Task, position: Option<i64>) -> Result<Turn, Unruled> {
-        let since = task.changed.as_deref();
+        let mut since = task.changed.as_deref();
         let reason = match (task.reason.as_deref(), task.state.as_str(), position) {
             (Some(reason), _, _) if !reason.is_empty() => reason.to_owned(),
             (_, "ready", _) => "woken, waits to run".to_owned(),
@@ -530,8 +589,11 @@ impl Facts {
         if task.state == "ready" && reason == "woken, waits to run" {
             return Ok(Turn::new(Party::Room, since, &reason, Source::Queue, None));
         }
-        let party = queue_party(&reason)
-            .ok_or_else(|| Unruled(format!("no rule for the queue reason {reason:?}")))?;
+        if reason.starts_with("waits: priory is paused") {
+            since = self.pause.as_deref().or(since);
+        }
+        // A reason no rule covers still waits for the queue to move it.
+        let party = queue_party(&reason).unwrap_or(Party::Room);
         Ok(Turn::new(party, since, &reason, Source::Queue, None))
     }
 
@@ -541,6 +603,7 @@ impl Facts {
             lanes.is_empty() || lane.is_some_and(|lane| lanes.iter().any(|on| on == lane))
         });
         let (party, why) = match &ask.routed {
+            _ if ask.weighed => (Party::Agent, format!("a model weighs it: {question}")),
             _ if ask.only_a_person => (Party::You, question.to_owned()),
             Some(lead) => (Party::Agent, format!("with lead {lead}: {question}")),
             None if ask.autopilot_left => (Party::You, question.to_owned()),
@@ -565,6 +628,14 @@ impl Facts {
         };
         let since = Some(hold.created.as_str());
         let made = |party, why: &str| Ok(Turn::new(party, since, why, Source::Hold, Some(hold.id)));
+        let ask = hold
+            .ask
+            .and_then(|id| self.asks.values().flatten().find(|ask| ask.id == id));
+        if let Some(ask) = ask {
+            let since = later(Some(&hold.created), Some(&ask.since));
+            let why = first_line(&ask.question);
+            return Ok(Turn::new(Party::You, since, why, Source::Ask, Some(ask.id)));
+        }
         if hold.ask.is_some() {
             return made(Party::You, &format!("held: {}", hold.reason));
         }
@@ -647,6 +718,7 @@ impl Facts {
         };
         if other.on.task.is_none() && other.party != Party::Nobody {
             turn.party = other.party;
+            turn.since = later(turn.since.as_deref(), other.since.as_deref()).map(str::to_owned);
         }
     }
 
@@ -667,6 +739,14 @@ impl Facts {
             .iter()
             .find(|ask| id.as_i64() == Some(ask.id))
             .map(|ask| self.ask(ask, lane))
+    }
+}
+
+/// The later of two times, either of which may be missing.
+fn later<'t>(a: Option<&'t str>, b: Option<&'t str>) -> Option<&'t str> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(if b > a { b } else { a }),
+        (a, b) => a.or(b),
     }
 }
 
@@ -712,165 +792,15 @@ fn unruled(Unruled(why): Unruled) -> Value {
     .json()
 }
 
-/// Gives each task row of `rows` its `turn`. A row of this runner's names its task in `field`;
-/// another runner's row has a null one and its `runner`, `state` and `last_seen`, with `state`
-/// taken as `state` when the row has none.
-pub fn attach(
-    db: &Connection,
-    rows: &mut [Value],
-    field: &str,
-    state: Option<&str>,
-) -> rusqlite::Result<()> {
-    let ids: Vec<i64> = rows.iter().filter_map(|row| row[field].as_i64()).collect();
-    let facts = Facts::read(db, &ids, now())?;
-    let mut leases = Leases::new(db, facts.now);
-    for row in rows.iter_mut() {
-        row["turn"] = match row[field].as_i64() {
-            Some(id) => facts
-                .task(id, row["position"].as_i64())
-                .map_or_else(unruled, |turn| turn.json()),
-            None => remote(row, state, &mut leases)?.map_or_else(unruled, |turn| turn.json()),
-        };
-    }
-    Ok(())
-}
+mod desk;
+mod remote;
 
-/// Gives each desk item of `items` that has none its `turn`.
-pub fn attach_desk(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
-    let ids: Vec<i64> = items
-        .iter()
-        .filter_map(|item| item["task"].as_i64())
-        .collect();
-    let facts = Facts::read(db, &ids, now())?;
-    for item in items.iter_mut().filter(|item| item.get("turn").is_none()) {
-        item["turn"] = desk_turn(&facts, item).map_or_else(unruled, |turn| turn.json());
-    }
-    Ok(())
-}
-
-fn desk_turn(facts: &Facts, item: &Value) -> Result<Turn, Unruled> {
-    let kind = item["kind"].as_str().unwrap_or_default();
-    let task = item["task"].as_i64();
-    let since = item["since"].as_str();
-    match (kind, task) {
-        ("ask", Some(task)) => {
-            return facts
-                .task_ask(task, &item["id"])
-                .ok_or_else(|| Unruled(format!("ask {} is not open", item["id"])));
-        }
-        ("ask", None) => {
-            if let Some(turn) = facts.outside(&item["id"]) {
-                return Ok(turn);
-            }
-            let runner = item["runner"].as_str().unwrap_or("another runner");
-            let question = item["what"].as_str().unwrap_or_default();
-            let why = format!("on {runner}: {}", first_line(question));
-            return Ok(Turn::new(Party::You, since, &why, Source::Ask, None));
-        }
-        ("blocked" | "failed" | "held" | "queue" | "batch", Some(task)) => {
-            return facts.task(task, item["id"].as_i64().filter(|_| kind == "queue"));
-        }
-        _ => {}
-    }
-    let party = desk_party(kind).ok_or_else(|| Unruled(format!("no rule for desk kind {kind}")))?;
-    let why = match kind {
-        "todo" | "queue" | "stall" | "jam" | "review" | "retired" => item["what"].as_str(),
-        _ => item["title"].as_str().or(item["what"].as_str()),
-    };
-    let source = if kind == "queue" {
-        Source::Claim
-    } else {
-        Source::Item
-    };
-    Ok(Turn::new(
-        party,
-        since,
-        why.unwrap_or(kind),
-        source,
-        item["id"].as_i64(),
-    ))
-}
-
-/// Which runners' leases lapsed, read once per runner.
-struct Leases<'d> {
-    db: &'d Connection,
-    now: Timestamp,
-    lost: BTreeMap<String, bool>,
-}
-
-impl<'d> Leases<'d> {
-    fn new(db: &'d Connection, now: Timestamp) -> Self {
-        Leases {
-            db,
-            now,
-            lost: BTreeMap::new(),
-        }
-    }
-
-    fn lost(&mut self, runner: &str) -> rusqlite::Result<bool> {
-        if let Some(lost) = self.lost.get(runner) {
-            return Ok(*lost);
-        }
-        let lost = crate::runners::lost(self.db, runner, self.now)?;
-        self.lost.insert(runner.to_owned(), lost);
-        Ok(lost)
-    }
-}
-
-/// The turn of another runner's task, of a request no runner accepts yet, or of a person's claim.
-fn remote(
-    row: &Value,
-    assumed: Option<&str>,
-    leases: &mut Leases,
-) -> rusqlite::Result<Result<Turn, Unruled>> {
-    let since = row["since"].as_str().or(row["started"].as_str());
-    let state = row["state"].as_str().or(assumed);
-    let Some(runner) = row["runner"].as_str() else {
-        if state == Some("claimed") {
-            let why = row["reason"].as_str().unwrap_or("a person claimed it");
-            return Ok(Ok(Turn::new(Party::You, since, why, Source::Claim, None)));
-        }
-        let why = row["reason"]
-            .as_str()
-            .unwrap_or("waits for a runner to claim it");
-        let party = queue_party(why).unwrap_or(Party::Room);
-        return Ok(Ok(Turn::new(party, since, why, Source::Claim, None)));
-    };
-    let ended = matches!(state, Some("done" | "dropped"));
-    if !ended && leases.lost(runner)? {
-        let seen = row["last_seen"].as_str();
-        let ago = seen.map_or_else(|| "long".to_owned(), |seen| span(seen, leases.now));
-        let why = format!("{runner} was last seen {ago} ago; it may still run this task");
-        return Ok(Ok(Turn::new(Party::You, seen, &why, Source::Lease, None)));
-    }
-    let party = match state {
-        None | Some("queued" | "ready") => Party::Room,
-        Some("running") => Party::Agent,
-        Some("asleep") => Party::World,
-        Some("held") => {
-            let conditions = row["conditions"]
-                .as_array()
-                .map(Vec::as_slice)
-                .unwrap_or_default();
-            let person =
-                conditions.is_empty() || conditions.iter().any(|it| it["kind"] == "person");
-            if person { Party::You } else { Party::World }
-        }
-        Some("blocked" | "failed") => Party::You,
-        Some("done" | "dropped") => Party::Nobody,
-        Some(state) => {
-            return Ok(Err(Unruled(format!(
-                "task on {runner} is in state {state}"
-            ))));
-        }
-    };
-    let why = match (state, row["reason"].as_str()) {
-        (Some("held"), Some(reason)) => format!("{reason} on {runner}"),
-        (Some(state), _) => format!("{state} on {runner}"),
-        (None, _) => format!("claimed by {runner}"),
-    };
-    Ok(Ok(Turn::new(party, since, &why, Source::Claim, None)))
-}
+pub use desk::attach_desk;
+#[cfg(test)]
+use desk::{Reports, desk_turn};
+pub use remote::attach;
+#[cfg(test)]
+use remote::{Leases, remote};
 
 #[cfg(test)]
 mod tests;

@@ -481,6 +481,12 @@ fn each_queue_reason_gives_its_party() {
         ),
         ("first in the queue", Party::Room),
         ("queue position 4", Party::Room),
+        ("runs its setup", Party::Agent),
+        ("runs its resume", Party::Agent),
+        (
+            "runner desktop's filter !project=oss holds it until 18:00",
+            Party::Room,
+        ),
     ];
     for (reason, party) in cases {
         assert_eq!(queue_party(reason), Some(party), "{reason}");
@@ -489,12 +495,13 @@ fn each_queue_reason_gives_its_party() {
 }
 
 #[test]
-fn a_reason_or_state_with_no_rule_gives_no_turn() {
+fn a_reason_with_no_rule_waits_for_room_and_a_state_with_none_gives_no_turn() {
     let db = task("queued");
     db.execute_batch("UPDATE tasks SET reason = 'waits for a sign'")
         .unwrap();
+    assert_eq!(queue_party("waits for a sign"), None);
     let facts = Facts::read(&db, &[1], now()).unwrap();
-    assert!(facts.task(1, None).is_err());
+    assert_eq!(facts.task(1, None).unwrap().party, Party::Room);
     db.execute_batch("UPDATE tasks SET state = 'pondering'")
         .unwrap();
     let facts = Facts::read(&db, &[1], now()).unwrap();
@@ -513,9 +520,142 @@ fn literals(path: &str, starts: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// The top-level arguments of the call or macro whose opening bracket ends at `start`.
+fn arguments(text: &str, start: usize) -> Vec<String> {
+    let (mut depth, mut quoted, mut escaped) = (0, false, false);
+    let (mut current, mut found) = (String::new(), vec![]);
+    for c in text[start..].chars() {
+        match (quoted, c) {
+            (true, _) if escaped => escaped = false,
+            (true, '\\') => escaped = true,
+            (true, '"') => quoted = false,
+            (false, '"') => quoted = true,
+            (false, '(' | '[' | '{') => depth += 1,
+            (false, ')' | ']' | '}') if depth == 0 => {
+                found.push(current.trim().to_owned());
+                return found;
+            }
+            (false, ')' | ']' | '}') => depth -= 1,
+            (false, ',') if depth == 0 => {
+                found.push(std::mem::take(&mut current).trim().to_owned());
+                continue;
+            }
+            _ => {}
+        }
+        current.push(c);
+    }
+    found
+}
+
+/// Every place that writes a task's `reason`, as its file and the expression it writes, skipping
+/// a statement that sets a state no queue reason belongs to.
+fn reason_writes(root: &str) -> Vec<(String, String)> {
+    let update = regex::Regex::new(
+        r#"UPDATE tasks SET((?:[^"\\]|\\.)*?)\breason = \?(\d)((?:[^"\\]|\\.)*)""#,
+    )
+    .unwrap();
+    let other =
+        regex::Regex::new(r"state = '(held|done|dropped|blocked|asleep|failed|running)'").unwrap();
+    let mut writes = vec![];
+    for path in walk(&format!("{root}/src")) {
+        if path.ends_with("tests.rs") || path.contains("/schema_v") {
+            continue;
+        }
+        let file = path.split("/src/").last().unwrap().to_owned();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let text = text.split("#[cfg(test)]").next().unwrap();
+        for found in update.captures_iter(text) {
+            if other.is_match(&found[0]) {
+                continue;
+            }
+            let at = found.get(0).unwrap().end();
+            let Some(params) = text[at..].find("params![").filter(|params| *params < 400) else {
+                continue;
+            };
+            let arguments = arguments(text, at + params + "params![".len());
+            let index: usize = found[2].parse().unwrap();
+            writes.push((file.clone(), arguments[index - 1].clone()));
+        }
+        for (at, _) in text.match_indices("set_reason(") {
+            if text[..at].ends_with("fn ") {
+                continue;
+            }
+            let arguments = arguments(text, at + "set_reason(".len());
+            writes.push((file.clone(), arguments[2].clone()));
+        }
+    }
+    writes
+}
+
+/// The text of the `&str` constant `path` names, searched in this crate and the runtime's.
+fn constant(root: &str, path: &str) -> Option<String> {
+    let name = path.rsplit("::").next()?;
+    let pattern =
+        regex::Regex::new(&format!(r#"const {name}: &str = "((?:[^"\\]|\\.)*)""#)).ok()?;
+    let mut files = walk(&format!("{root}/src"));
+    files.extend(walk(&format!("{root}/../priory-runtime/src")));
+    files.iter().find_map(|file| {
+        let text = std::fs::read_to_string(file).ok()?;
+        Some(pattern.captures(&text)?[1].to_owned())
+    })
+}
+
+#[test]
+fn every_write_of_a_queue_reason_has_a_rule() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    // The writes whose text a variable carries, which this test cannot read, and where it comes
+    // from. Those that can be a queue reason come from the files the next test scans.
+    let carried = BTreeSet::from([
+        ("daemon/actions.rs", "&reason"), // filters, a person's claim, room, fetch: scanned
+        ("daemon/actions.rs", "reason"),  // the same, through `wait_reason`
+        ("daemon/starts.rs", "&reason"),  // a worktree's fetch or orphan wait: scanned
+        ("state/admission.rs", "&reason"), // the start checks: scanned
+        ("red_base.rs", "&reason"),       // a red base branch: scanned
+        ("tools/wakes.rs", "&reason"),    // a missing workflow: scanned
+        ("recipe.rs", "reason"),          // a recipe that runs: scanned
+        ("state/open.rs", "reason"),      // set_reason itself
+        ("state/routing.rs", "reason"),   // a pre script's stop, with its own state
+        ("tools/steps.rs", "reason"),     // a result's reason, with the state it moves to
+        ("tools/answers.rs", "line"),     // a stop answer's line: the task ends
+        ("hold.rs", "format!(\"{prefix}{why}\")"), // a running task's hold for after its turn
+        ("hold.rs", "format!(\"held: {why}\")"), // a held task
+        ("hold.rs", "renoted"),           // a held task's release note
+        ("state/delivery.rs", "format!(\"{WITHOUT_ENVRC}{why}\")"), // a running task
+    ]);
+    let literal = regex::Regex::new(r#"^&?(?:format!\()?"((?:[^"\\]|\\.)*)""#).unwrap();
+    let placeholder = regex::Regex::new(r"\{[^}]*\}").unwrap();
+    let mut seen = BTreeSet::new();
+    let writes = reason_writes(root);
+    for (file, expression) in &writes {
+        if carried.contains(&(file.as_str(), expression.as_str())) {
+            seen.insert((file.as_str(), expression.as_str()));
+            continue;
+        }
+        let text = match literal.captures(expression) {
+            Some(found) => found[1].to_owned(),
+            None => constant(root, expression)
+                .unwrap_or_else(|| panic!("{file}: cannot read the reason {expression}")),
+        };
+        let sample = placeholder.replace_all(&text, "x");
+        assert!(
+            queue_party(&sample).is_some(),
+            "{file}: no rule for {text:?}"
+        );
+    }
+    let stale: Vec<_> = carried.difference(&seen).collect();
+    assert!(stale.is_empty(), "no longer written: {stale:?}");
+    assert!(
+        writes.len() > 20,
+        "the scan found the writes: {}",
+        writes.len()
+    );
+}
+
 #[test]
 fn every_queue_reason_the_start_checks_write_has_a_rule() {
     let root = env!("CARGO_MANIFEST_DIR");
+    // The files whose text the carried writes above take. This scan reads their literals by
+    // their first words, so it cannot see a queue reason that starts with any other word.
     let files = [
         "src/state/admission.rs",
         "src/starts.rs",
@@ -530,10 +670,12 @@ fn every_queue_reason_the_start_checks_write_has_a_rule() {
         "src/runners/outbox.rs",
         "src/runners/requests.rs",
         "src/daemon/tending.rs",
+        "src/daemon/actions.rs",
         "src/red_base.rs",
         "src/tools/wakes.rs",
         "src/connectors.rs",
         "src/suppress.rs",
+        "src/recipe.rs",
         "../priory-runtime/src/runtime/checkouts.rs",
     ];
     // Prefixes the code tests for, or `waits: ` before a cap's own line, which the cases above give.
@@ -547,16 +689,18 @@ fn every_queue_reason_the_start_checks_write_has_a_rule() {
         "waits behind",
         "waits for room",
     ];
+    let starts = [
+        "waits",
+        "no runner",
+        "a person holds",
+        "stopped for",
+        "checks its",
+        "runs its",
+        "runner {runner}'s filter",
+    ];
     let placeholder = regex::Regex::new(r"\{[^}]*\}").unwrap();
     let mut seen = 0;
     for file in files {
-        let starts = [
-            "waits",
-            "no runner",
-            "a person holds",
-            "stopped for",
-            "checks its",
-        ];
         for text in literals(&format!("{root}/{file}"), &starts) {
             seen += 1;
             if parts.contains(&text.as_str()) {
@@ -565,7 +709,8 @@ fn every_queue_reason_the_start_checks_write_has_a_rule() {
             let sample = placeholder.replace_all(&text, "x");
             let sample = sample
                 .replace("waits for its x: ", "waits for its lane: ")
-                .replace("waits: x: ", "waits: review limit: ");
+                .replace("waits: x: ", "waits: review limit: ")
+                .replace("x's filter", "desktop's filter");
             assert!(
                 queue_party(&sample).is_some(),
                 "{file}: no rule for {text:?}"
@@ -660,7 +805,7 @@ fn every_task_state_hold_kind_wait_kind_and_desk_kind_has_a_rule() {
         assert!(DESK_KINDS.contains(&kind), "no rule for desk kind {kind}");
         let item = json!({ "kind": kind, "task": null, "id": 1, "since": NOW, "what": "w" });
         assert!(
-            desk_turn(&facts, &item).is_ok() || kind == "ask",
+            desk_turn(&facts, &Reports::default(), &item).is_ok() || kind == "ask",
             "desk kind {kind}"
         );
     }
@@ -869,5 +1014,178 @@ fn the_task_listing_carries_each_tasks_turn() {
         listed["tasks"][0]["turn"],
         json!({ "party": "you", "since": "2026-12-25T11:00:00Z", "why": "held: one deploy a day",
                 "on": { "kind": "hold", "id": 1, "task": null } })
+    );
+}
+
+#[test]
+fn a_run_held_on_its_pane_waits_on_a_person_and_says_why() {
+    let db = task("running");
+    db.execute_batch(
+        "INSERT INTO runs (task, step, tmux, session) VALUES (1, 'build', 't', 's2');
+         INSERT INTO run_dialogs (run, since) VALUES (2, '2026-12-25T11:00:00Z');",
+    )
+    .unwrap();
+    assert_eq!(
+        said(&turn_of(&db, 1)),
+        (
+            Party::You,
+            Some("2026-12-25T11:00:00Z"),
+            "a dialog on the agent's pane holds its prompt back",
+            Source::Run
+        )
+    );
+    let db = task("running");
+    db.execute_batch(
+        "INSERT INTO runs (task, step, tmux, session) VALUES (1, 'build', 't', 's2');
+         INSERT INTO outbox (task, run, text, state, attempted)
+           VALUES (1, 2, 'Go on.', 'uncertain', '2026-12-25T11:10:00Z');",
+    )
+    .unwrap();
+    assert_eq!(
+        turn_of(&db, 1).why,
+        "a prompt was typed but never confirmed"
+    );
+}
+
+#[test]
+fn an_ask_a_model_still_weighs_is_an_agents_turn() {
+    let db = task("asleep");
+    ask(&db, 1, "", "");
+    db.execute_batch("INSERT INTO ask_weighs (ask, revision) VALUES (1, 1)")
+        .unwrap();
+    assert_eq!(
+        (turn_of(&db, 1).party, turn_of(&db, 1).why),
+        (Party::Agent, "a model weighs it: Which cluster?".to_owned())
+    );
+}
+
+#[test]
+fn a_copied_party_waits_since_the_later_time_and_a_pause_since_the_pause() {
+    let db = task("held");
+    db.execute_batch(
+        "INSERT INTO tasks (key, workflow, step, state, trigger, source)
+           VALUES ('cli:2', 'w', 'build', 'blocked', 't', 'e');
+         UPDATE tasks SET changed = '2026-12-25T11:40:00Z' WHERE id = 2;",
+    )
+    .unwrap();
+    hold(&db, 1, "task", ", target", ", 2");
+    let turn = turn_of(&db, 1);
+    assert_eq!(
+        (turn.party, turn.since.as_deref()),
+        (Party::You, Some("2026-12-25T11:40:00Z"))
+    );
+
+    let db = task("held");
+    ask(&db, 1, "", "");
+    hold(&db, 1, "merge", ", resource, ask", ", 'github:o/r#3', 1");
+    let turn = turn_of(&db, 1);
+    assert_eq!(
+        said(&turn),
+        (
+            Party::You,
+            Some("2026-12-25T11:30:00Z"),
+            "Which cluster?",
+            Source::Ask
+        )
+    );
+
+    let db = task("queued");
+    db.execute_batch(
+        "UPDATE tasks SET reason = 'waits: priory is paused';
+         INSERT INTO pause (id, reason, since) VALUES (1, 'release', '2026-12-25T08:00:00Z');",
+    )
+    .unwrap();
+    assert_eq!(said(&turn_of(&db, 1)).1, Some("2026-12-25T08:00:00Z"));
+}
+
+#[test]
+fn a_why_leaves_out_a_recipes_output() {
+    let db = task("failed");
+    db.execute_batch(
+        "UPDATE tasks SET reason = 'setup exited 1. Its output ended with: token=abc'",
+    )
+    .unwrap();
+    assert_eq!(turn_of(&db, 1).why, "failed at build: setup exited 1.");
+}
+
+#[test]
+fn another_runners_task_on_an_open_ask_waits_on_a_person_or_its_lead() {
+    let db = state::memory();
+    let alive = Timestamp::now().as_second() - 60;
+    db.execute_batch(&format!(
+        "INSERT INTO leases (runner, alive) VALUES ('desktop', {alive});
+         INSERT INTO remote_asks (runner, ask, version, data) VALUES ('desktop', 4, 1,
+           '{{\"key\": \"cli:9\", \"state\": \"open\", \"question\": \"Ship it?\",
+             \"since\": \"2026-12-25T11:20:00Z\"}}');"
+    ))
+    .unwrap();
+    let mut rows = vec![
+        json!({ "id": null, "runner": "desktop", "key": "cli:9", "state": "asleep",
+        "since": "2026-12-25T11:00:00Z", "last_seen": NOW }),
+    ];
+    attach(&db, &mut rows, "id", None).unwrap();
+    assert_eq!(
+        rows[0]["turn"],
+        json!({ "party": "you", "since": "2026-12-25T11:20:00Z", "why": "on desktop: Ship it?",
+                "on": { "kind": "ask", "id": null, "task": null } })
+    );
+    db.execute_batch("UPDATE remote_asks SET data = json_set(data, '$.routed_to', 'lead-a')")
+        .unwrap();
+    attach(&db, &mut rows, "id", None).unwrap();
+    assert_eq!(rows[0]["turn"]["party"], "agent");
+}
+
+fn desk_of(db: &Connection, items: &mut [Value]) {
+    attach_desk(db, items).unwrap();
+}
+
+#[test]
+fn only_the_newest_unread_report_of_a_source_waits_on_a_person() {
+    let db = task("running");
+    db.execute_batch(
+        "INSERT INTO inbox (id, type, subject, time, data, links, outcome) VALUES
+           ('a', 'priory.report', 'bonjour', '2026-12-24T08:00:00Z',
+             '{\"line\": \"Good morning, Monday\", \"task\": 1}', '[]', 'routed'),
+           ('b', 'priory.report', 'bonjour', '2026-12-25T08:00:00Z',
+             '{\"line\": \"Good morning, Tuesday\", \"task\": 1}', '[]', 'routed');
+         INSERT INTO reports (task, revision, report, put) VALUES (1, 1,
+           '{\"sections\": [{\"id\": \"s\", \"title\": \"S\", \"rows\": [
+              {\"pick\": {\"id\": \"p1\", \"options\": [\"a\"], \"chosen\": null}},
+              {\"pick\": {\"id\": \"p2\", \"options\": [\"a\"], \"chosen\": \"a\"}},
+              {\"pick\": {\"id\": \"p3\", \"options\": [\"a\"]}}]}]}', 'now');",
+    )
+    .unwrap();
+    let mut items = vec![
+        json!({ "kind": "report", "id": 1, "task": 1, "since": "2026-12-24T08:00:00Z" }),
+        json!({ "kind": "report", "id": 2, "task": 1, "since": "2026-12-25T08:00:00Z" }),
+    ];
+    desk_of(&db, &mut items);
+    assert_eq!(items[0]["turn"]["party"], "nobody");
+    assert_eq!(items[1]["turn"]["party"], "you");
+    assert_eq!(
+        items[1]["turn"]["why"],
+        "Good morning, Tuesday: 2 picks wait on you"
+    );
+}
+
+#[test]
+fn a_retired_worktree_and_a_claimed_key_take_the_turn_that_acts_on_them() {
+    let db = task("asleep");
+    wait(&db, 1, "checks", ", resource", ", 'github:o/r#1'");
+    let mut items = vec![
+        json!({ "kind": "retired", "id": 1, "task": 1, "since": NOW, "what": "removed" }),
+        json!({ "kind": "worktree", "id": "/w/a", "task": 1, "since": null, "what": "stays" }),
+        json!({ "kind": "worktree", "id": "/w/b", "task": null, "since": null, "what": "stays" }),
+        json!({ "kind": "queue", "id": "cli:4", "task": null, "since": null,
+                "what": "claimed by sam: a person holds cli:4 until 2026-12-25T18:00:00Z" }),
+    ];
+    desk_of(&db, &mut items);
+    let parties: Vec<_> = items
+        .iter()
+        .map(|item| item["turn"]["party"].clone())
+        .collect();
+    assert_eq!(
+        parties,
+        [json!("world"), json!("world"), json!("you"), json!("you")]
     );
 }

@@ -238,8 +238,13 @@ Slice 1 follows the code where it and the tables above disagree:
   revision. The full eligibility needs the factory, which the listings do not read.
 - A running task's holds give no turn: it works now, and they apply after its turn.
 - A met condition counts only when every open condition of the hold is met.
-- A state, hold, wait or reason with no rule gives `you`, with `why` starting
-  `no rule gives its turn:`. A test fails on each one the code can write.
+- A queue reason with no rule gives `room`: the queue still moves the task. A state, hold or wait
+  with no rule gives `you`, with `why` starting `no rule gives its turn:`, since no agent and no
+  queue moves it. A test fails on each one the code can write.
+- Only the newest unread report of each source is `you`, and its `why` names its line and the picks
+  of its report that wait. Each older unread report is `nobody`.
+- A `retired` or `worktree` item takes its task's turn. A worktree with no task is `you`.
+- Unrouted events are not one desk item yet: they stay counts.
 
 ## The data
 
