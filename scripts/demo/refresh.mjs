@@ -462,7 +462,8 @@ await hooked("a panel of a tree keeps its scroll and focus through a resize", "/
   return seen[0].top > 0 && seen[0].focus && seen.every((each) => JSON.stringify(each) === JSON.stringify(seen[0])) ? true : seen;
 });
 await screen(1440, 900);
-await hooked("the Add button opens Add on a cold task page", "/tasks/1", SAYS, { cold: true }, async () => {
+// The Desk's first read lands late, so the press comes before it, as it can on a slow link.
+await hooked("the Add button opens Add on a cold task page", "/tasks/1", SAYS, { cold: true, slow: { "/api/desk": 3000 } }, async () => {
   await evaluate('document.querySelector("[data-action=add-open]").click()');
   await until('document.getElementById("add").open', "Add by its button");
   return true;
