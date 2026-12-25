@@ -553,3 +553,46 @@ fn a_file_at_217_upgrades_to_218_with_its_repairs() {
     );
     assert!(again.is_err(), "one attempt per head");
 }
+
+#[test]
+fn a_file_at_230_keeps_its_paste_failures_and_gains_the_comment_index_and_the_head_reads_at_232() {
+    let mut db = at(230);
+    db.execute(
+        "INSERT INTO outbox_failures (outbox, why, at) VALUES (7, 'tmux refused the paste', 'now')",
+        [],
+    )
+    .unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    let version: i64 = db
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!((version, VERSION), (232, 232));
+    let index: i64 = db
+        .query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE name = 'inbox_pull_comments'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(index, 1, "231's index");
+    let why: String = db
+        .query_row(
+            "SELECT why FROM outbox_failures WHERE outbox = 7",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(why, "tmux refused the paste");
+    db.execute(
+        "INSERT INTO head_reads (resource, head_sha, seq) VALUES ('github:o/r#7', 'abc', 3)",
+        [],
+    )
+    .unwrap();
+    let again = db.execute(
+        "INSERT INTO head_reads (resource, head_sha, seq) VALUES ('github:o/r#7', 'abc', 4)",
+        [],
+    );
+    assert!(again.is_err(), "one read per red head");
+}

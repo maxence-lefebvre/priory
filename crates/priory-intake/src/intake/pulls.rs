@@ -172,6 +172,13 @@ struct App {
 }
 
 impl Context {
+    fn conclusion_lowercase(&self) -> String {
+        self.conclusion
+            .as_deref()
+            .unwrap_or_default()
+            .to_lowercase()
+    }
+
     fn suite_id(&self) -> Option<u64> {
         self.check_suite.as_ref()?.database_id
     }
@@ -196,9 +203,14 @@ impl Context {
         )
     }
 
-    fn rank(&self) -> Rank {
-        let weight = super::weight(self.conclusion.as_deref());
-        (weight, self.database_id.unwrap_or_default())
+    /// Its `weight` and id, with a run of `timed_out` ranked as the failure it is.
+    fn rank_given(&self, timed_out: &HashSet<u64>) -> Rank {
+        let id = self.database_id.unwrap_or_default();
+        let conclusion = match timed_out.contains(&id) {
+            true => Some("timed_out"),
+            false => self.conclusion.as_deref(),
+        };
+        (super::weight(conclusion), id)
     }
 }
 
@@ -236,11 +248,13 @@ pub(super) fn newest<'a, T>(
         .collect()
 }
 
-/// The checks of `contexts`, the newest run of each, that are still pending and that failed. A
-/// cancelled run fails nothing: it counts as passed when another run of its app and name, of any
-/// origin, completed otherwise. Until one does, it counts as pending while no check failed, and as
-/// nothing once one did, so a fail-fast matrix still reports its failure with `pending` 0.
-fn tally(contexts: &[&Context]) -> (usize, usize) {
+/// The checks of `contexts`, the newest run of each, that are still pending, that failed, and that
+/// were cancelled with no other completed run. A cancelled run fails nothing: it counts as passed
+/// when another run of its app and name, of any origin, completed otherwise. Until one does, it
+/// counts as pending while no check failed, and as nothing once one did, so a fail-fast matrix
+/// still reports its failure with `pending` 0. A run in `timed_out` ran past its time limit, which
+/// GitHub Actions concludes `cancelled`: it failed.
+fn tally(contexts: &[&Context], timed_out: &HashSet<u64>) -> (usize, usize, usize) {
     let conclusion = |check: &Context| {
         check
             .conclusion
@@ -249,7 +263,11 @@ fn tally(contexts: &[&Context]) -> (usize, usize) {
             .to_lowercase()
     };
     let completed = |check: &Context| check.status.as_deref() == Some("COMPLETED");
-    let cancelled = |check: &Context| completed(check) && conclusion(check) == "cancelled";
+    let cancelled = |check: &Context| {
+        completed(check)
+            && conclusion(check) == "cancelled"
+            && !check.database_id.is_some_and(|id| timed_out.contains(&id))
+    };
     let rerun = |check: &Context| {
         contexts.iter().any(|other| {
             other.name == check.name
@@ -263,11 +281,13 @@ fn tally(contexts: &[&Context]) -> (usize, usize) {
         .filter(|check| completed(check) && !cancelled(check))
         .filter(|check| !super::PASSING.contains(&conclusion(check).as_str()))
         .count();
+    let lone = |check: &&&Context| cancelled(check) && !rerun(check);
+    let cancelled = contexts.iter().filter(lone).count();
     let pending = contexts
         .iter()
-        .filter(|check| !completed(check) || failing == 0 && cancelled(check) && !rerun(check))
+        .filter(|check| !completed(check) || failing == 0 && lone(check))
         .count();
-    (pending, failing)
+    (pending, failing, cancelled)
 }
 
 /// The submitted reviews and completed check runs of `pulls`, oldest first, and a snapshot of
@@ -364,11 +384,33 @@ pub(super) fn reviews_and_checks<'a>(
             .iter()
             .map(|page| page.total_count.saturating_sub(page.nodes.len()))
             .sum();
+        let nodes: Vec<&Context> = pages
+            .iter()
+            .flat_map(|page| &page.nodes)
+            .filter(|check| check.database_id.is_some())
+            .collect();
+        let completed = |check: &&&Context| check.status.as_deref() == Some("COMPLETED");
+        // A red run's annotations, read before the count: a job past its time limit failed, and it
+        // ranks as a failure among the runs of its check.
+        let reads: HashMap<u64, super::check_errors::Read> = nodes
+            .iter()
+            .filter(completed)
+            .filter(|check| !super::PASSING.contains(&check.conclusion_lowercase().as_str()))
+            .filter_map(|check| {
+                let id = check.database_id?;
+                Some((
+                    id,
+                    super::check_errors::read(repo, id, check.title.as_deref()),
+                ))
+            })
+            .collect();
+        let timed_out: HashSet<u64> = reads
+            .iter()
+            .filter(|(_, read)| read.timed_out)
+            .map(|(id, _)| *id)
+            .collect();
         let contexts = newest(
-            pages
-                .iter()
-                .flat_map(|page| &page.nodes)
-                .filter(|check| check.database_id.is_some()),
+            nodes.iter().copied(),
             |check| {
                 (
                     check.app(),
@@ -376,10 +418,9 @@ pub(super) fn reviews_and_checks<'a>(
                     check.name.as_deref().unwrap_or_default(),
                 )
             },
-            Context::rank,
+            |check| check.rank_given(&timed_out),
         );
-        let completed = |check: &&&Context| check.status.as_deref() == Some("COMPLETED");
-        let (pending, failing) = tally(&contexts);
+        let (pending, failing, cancelled) = tally(&contexts, &timed_out);
         let pending = unread + pending;
         let runs = unread + contexts.len();
         let now = Timestamp::now();
@@ -416,6 +457,7 @@ pub(super) fn reviews_and_checks<'a>(
             let data = observed.data.as_object_mut().expect("an object");
             data.remove("github_id");
             data.insert("runs".into(), json!(runs));
+            data.insert("cancelled".into(), json!(cancelled));
             data.insert("updated_at".into(), json!(pull.updated_at));
             checks.push(observed);
         }
@@ -423,24 +465,43 @@ pub(super) fn reviews_and_checks<'a>(
             let (Some(id), Some(time)) = (check.database_id, check.completed_at.as_deref()) else {
                 continue;
             };
-            // One check run can sit on the head of two pull requests.
-            let name = format!("github:{repo}:check-runs:{id}:pulls/{}", pull.number);
+            let read = reads.get(&id);
+            let timed_out = read.is_some_and(|read| read.timed_out);
+            // One check run can sit on the head of two pull requests. A run first published as
+            // cancelled, its annotations unread, publishes again once they say it timed out.
+            let name = match timed_out {
+                true => format!(
+                    "github:{repo}:check-runs:{id}:timed_out:pulls/{}",
+                    pull.number
+                ),
+                false => format!("github:{repo}:check-runs:{id}:pulls/{}", pull.number),
+            };
             let url = check.url.as_deref().unwrap_or_default();
             let mut observed = on_pull(CHECKED, name, id, time, url);
             observed.data["name"] = json!(check.name);
-            observed.data["conclusion"] = json!(
-                check
-                    .conclusion
-                    .as_ref()
-                    .map(|conclusion| conclusion.to_lowercase())
-            );
+            observed.data["conclusion"] = match timed_out {
+                // GitHub's own conclusion for a check that ran out of time.
+                true => json!("timed_out"),
+                false => json!(
+                    check
+                        .conclusion
+                        .as_ref()
+                        .map(|conclusion| conclusion.to_lowercase())
+                ),
+            };
             observed.data["app"] = json!(check.app());
             observed.data["origin"] = json!(check.origin(shared));
             observed.data["pending"] = json!(pending);
             observed.data["failing"] = json!(failing);
-            let conclusion = check.conclusion.as_deref().unwrap_or_default();
-            if !super::PASSING.contains(&conclusion.to_lowercase().as_str())
-                && let Some(error) = super::check_errors::error(repo, id, check.title.as_deref())
+            observed.data["cancelled"] = json!(cancelled);
+            // A cancel names a line only when each of its annotations is GitHub's own line for a
+            // cancel, so nobody hears that no code failed of one that may have run out of time or
+            // wrote an error of its own.
+            let unexplained = !timed_out
+                && check.conclusion_lowercase() == "cancelled"
+                && read.is_none_or(|read| !read.read || !read.only_cancels);
+            if let Some(error) = read.and_then(|read| read.error.as_ref())
+                && !unexplained
             {
                 observed.data["error"] = json!(error);
             }
@@ -1231,7 +1292,7 @@ mod tests {
     }
 
     /// The ids of the runs that stand for their checks among `runs`, then the pending and failing.
-    fn judged(runs: &[Context]) -> (Vec<u64>, (usize, usize)) {
+    fn judged(runs: &[Context]) -> (Vec<u64>, (usize, usize, usize)) {
         let key = |run| -> Check<'_> {
             let run: &Context = run;
             (
@@ -1240,29 +1301,29 @@ mod tests {
                 run.name.as_deref().unwrap_or_default(),
             )
         };
-        let top = newest(runs.iter(), key, Context::rank);
+        let top = newest(runs.iter(), key, |run| run.rank_given(&HashSet::new()));
         let ids = top.iter().filter_map(|run| run.database_id).collect();
-        (ids, tally(&top))
+        (ids, tally(&top, &HashSet::new()))
     }
 
     #[test]
     fn a_skipped_run_after_a_cancelled_one_stands_for_its_check_and_fails_nothing() {
         let runs = [run(1, "deploy", "CANCELLED"), run(2, "deploy", "SKIPPED")];
-        assert_eq!(judged(&runs), (vec![2], (0, 0)));
+        assert_eq!(judged(&runs), (vec![2], (0, 0, 0)));
     }
 
     #[test]
     fn a_cancelled_run_after_another_conclusion_does_not_stand_for_its_check() {
         let runs = [run(1, "deploy", "SKIPPED"), run(2, "deploy", "CANCELLED")];
-        assert_eq!(judged(&runs), (vec![1], (0, 0)));
+        assert_eq!(judged(&runs), (vec![1], (0, 0, 0)));
         let runs = [run(1, "test", "FAILURE"), run(2, "test", "CANCELLED")];
-        assert_eq!(judged(&runs), (vec![1], (0, 1)));
+        assert_eq!(judged(&runs), (vec![1], (0, 1, 0)));
     }
 
     #[test]
     fn a_skipped_run_after_a_failure_hides_nothing() {
         let runs = [run(1, "test", "FAILURE"), run(2, "test", "SKIPPED")];
-        assert_eq!(judged(&runs), (vec![1], (0, 1)));
+        assert_eq!(judged(&runs), (vec![1], (0, 1, 0)));
     }
 
     #[test]
@@ -1272,13 +1333,22 @@ mod tests {
             run(2, "test", "SUCCESS"),
             run(3, "test", "FAILURE"),
         ];
-        assert_eq!(judged(&runs), (vec![3], (0, 1)));
+        assert_eq!(judged(&runs), (vec![3], (0, 1, 0)));
     }
 
     #[test]
     fn a_lone_cancelled_run_is_pending() {
         let runs = [run(1, "deploy", "CANCELLED"), run(2, "lint", "SUCCESS")];
-        assert_eq!(judged(&runs), (vec![1, 2], (1, 0)));
+        assert_eq!(judged(&runs), (vec![1, 2], (1, 0, 1)));
+    }
+
+    #[test]
+    fn a_rerun_after_a_cancelled_run_stands_for_its_check_and_counts_no_cancel() {
+        let mut rerun = run(2, "test", "SUCCESS");
+        rerun.status = Some("IN_PROGRESS".into());
+        rerun.conclusion = None;
+        let runs = [run(1, "test", "CANCELLED"), rerun];
+        assert_eq!(judged(&runs), (vec![2], (1, 0, 0)));
     }
 
     #[test]
@@ -1288,7 +1358,38 @@ mod tests {
             run(2, "test (2)", "CANCELLED"),
             run(3, "test (3)", "CANCELLED"),
         ];
-        assert_eq!(judged(&runs), (vec![1, 2, 3], (0, 1)));
+        assert_eq!(judged(&runs), (vec![1, 2, 3], (0, 1, 2)));
+    }
+
+    #[test]
+    fn a_cancelled_run_past_its_time_limit_fails_and_counts_no_cancel() {
+        let runs = [
+            run(1, "test (4)", "CANCELLED"),
+            run(2, "test (5)", "CANCELLED"),
+        ];
+        let top: Vec<&Context> = runs.iter().collect();
+        assert_eq!(tally(&top, &HashSet::from([1])), (0, 1, 1));
+        assert_eq!(tally(&top, &HashSet::new()), (2, 0, 2));
+    }
+
+    #[test]
+    fn a_timed_out_run_stands_for_its_check_over_a_rerun_that_was_cancelled() {
+        let runs = [run(1, "test", "CANCELLED"), run(2, "test", "CANCELLED")];
+        let timed_out = HashSet::from([1]);
+        let key = |run| -> Check<'_> {
+            let run: &Context = run;
+            (
+                run.app(),
+                run.origin(false),
+                run.name.as_deref().unwrap_or_default(),
+            )
+        };
+        let top = newest(runs.iter(), key, |run| run.rank_given(&timed_out));
+        assert_eq!(
+            top.iter().map(|run| run.database_id).collect::<Vec<_>>(),
+            [Some(1)]
+        );
+        assert_eq!(tally(&top, &timed_out), (0, 1, 0));
     }
 
     #[test]
@@ -1301,7 +1402,7 @@ mod tests {
             .expect("a workflow run")
             .event = "push".into();
         let runs = [run(1, "deploy", "CANCELLED"), other];
-        assert_eq!(judged(&runs), (vec![1, 2], (0, 0)));
+        assert_eq!(judged(&runs), (vec![1, 2], (0, 0, 0)));
     }
 
     #[test]

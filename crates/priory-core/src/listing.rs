@@ -2665,15 +2665,45 @@ pub(crate) fn pull_request_at(db: &Connection, subject: &str) -> rusqlite::Resul
     };
     if let Some(checks) = pull["checks"].as_str() {
         let checks: Vec<(i64, Value, Value)> = serde_json::from_str(checks).unwrap_or_default();
-        let newest = checks.iter().filter(|(seq, _, data)| {
-            let later = |(other, _, later): &(i64, Value, Value)| {
-                crate::route::supersedes((*other, later), (*seq, data))
-            };
-            !checks.iter().any(later)
-        });
-        pull["checks"] = newest
-            .map(|(_, at, data)| json!({ "name": data["name"], "conclusion": data["conclusion"], "at": at }))
+        let newest: Vec<&(i64, Value, Value)> = checks
+            .iter()
+            .filter(|(seq, _, data)| {
+                let later = |(other, _, later): &(i64, Value, Value)| {
+                    crate::route::supersedes((*other, later), (*seq, data))
+                };
+                !checks.iter().any(later)
+            })
             .collect();
+        // As the intake counts them: a run of the same app and name, of another origin, that
+        // completed otherwise replaces a cancelled one.
+        let check = |data: &Value| (data["app"].clone(), data["name"].clone());
+        let replaced = |data: &Value| {
+            data["conclusion"] == "cancelled"
+                && newest.iter().any(|(_, _, other)| {
+                    check(other) == check(data) && other["conclusion"] != "cancelled"
+                })
+        };
+        // Whether the newest check event counts none still running, past the cancelled ones.
+        let ended = checks
+            .iter()
+            .max_by_key(|(seq, _, _)| *seq)
+            .map(|(_, _, data)| {
+                data["pending"].as_u64() == Some(data["cancelled"].as_u64().unwrap_or_default())
+            });
+        pull["checks"] = newest
+            .iter()
+            .filter(|(_, _, data)| !replaced(data))
+            .map(|(_, at, data)| {
+                json!({
+                    "name": data["name"],
+                    "conclusion": data["conclusion"],
+                    "at": at,
+                    // Whether GitHub said why it ended, as for a cancel a newer run made.
+                    "explained": data["error"].is_string(),
+                })
+            })
+            .collect();
+        pull["checks_ended"] = json!(ended);
     }
     Ok(Some(pull))
 }
@@ -2788,6 +2818,64 @@ mod tests {
                 "{written:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_pull_requests_checks_drop_a_cancel_another_origin_replaced_and_say_when_all_ended() {
+        let db = state::memory();
+        let check = |seq: i64, name: &str, origin: &str, conclusion: &str, extra: Value| {
+            let mut data = json!({ "repo": "owner/repo", "pull_request": 7, "head_sha": "abc",
+                "name": name, "origin": origin, "app": "github-actions", "conclusion": conclusion,
+                "github_id": seq, "pending": 1, "failing": 0, "cancelled": 1 });
+            data.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            db.execute(
+                "INSERT INTO inbox (seq, id, type, subject, time, data, links, outcome)
+                 VALUES (?1, ?2, 'github.check_run.completed', 'owner/repo#7',
+                   '2026-12-25T00:00:00Z', ?3, '[]', 'ignored')",
+                params![seq, format!("m{seq}"), data.to_string()],
+            )
+            .unwrap();
+        };
+        check(
+            1,
+            "test",
+            "workflow:3:push",
+            "cancelled",
+            json!({ "error": "canceled" }),
+        );
+        check(2, "test", "workflow:3:pull_request", "success", json!({}));
+        check(3, "lint", "workflow:3:pull_request", "cancelled", json!({}));
+
+        let pull = pull_request_at(&db, "owner/repo#7").unwrap().unwrap();
+
+        let checks: Vec<(&str, &str, bool)> = pull["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|check| {
+                (
+                    check["name"].as_str().unwrap(),
+                    check["conclusion"].as_str().unwrap(),
+                    check["explained"] == true,
+                )
+            })
+            .collect();
+        assert_eq!(
+            checks,
+            [("lint", "cancelled", false), ("test", "success", false)]
+        );
+        assert_eq!(pull["checks_ended"], true);
+        check(
+            4,
+            "build",
+            "workflow:3:pull_request",
+            "success",
+            json!({ "pending": 2 }),
+        );
+        let pull = pull_request_at(&db, "owner/repo#7").unwrap().unwrap();
+        assert_eq!(pull["checks_ended"], false);
     }
 
     #[test]

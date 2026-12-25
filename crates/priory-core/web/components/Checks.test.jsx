@@ -27,9 +27,10 @@ test("no checks draw nothing", () => {
   assert.equal(renderToStaticMarkup(<Checks checks={[]} />), "");
 });
 
-test("two failing checks with one name each draw a row, in the sum line's words", () => {
+test("two failing checks with one name each draw a row, and one that ran out of time reads timed out", () => {
   const html = renderToStaticMarkup(<Checks checks={[{ name: "test", conclusion: "timed_out" }, { name: "test", conclusion: "failure" }]} />);
 
-  assert.equal(html.match(/<span>test<\/span><span>failed<\/span>/g)?.length, 2);
+  assert.equal(html.match(/<span>test<\/span><span>failed<\/span>/g)?.length, 1);
+  assert.equal(html.match(/<span>test<\/span><span>timed out<\/span>/g)?.length, 1);
   assert.match(html, /<b class="t-danger">2 checks failing<\/b>/);
 });
