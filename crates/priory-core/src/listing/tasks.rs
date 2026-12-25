@@ -26,6 +26,7 @@ pub fn tasks(
                 .iter()
                 .all(|(key, value)| task["labels"][key].as_str() == Some(value))
         });
+        crate::turn::attach(db, list, "id", None)?;
     }
     Ok(json!({ "tasks": tasks, "last_visit": visit(db, ME)? }))
 }
@@ -38,8 +39,12 @@ pub fn recent_tasks(db: &Connection, since: Option<&str>) -> rusqlite::Result<Va
         [since],
         |row| row.get(0),
     )?;
+    let mut tasks = tasks_since(db, None, None, since, false)?;
+    if let Some(list) = tasks.as_array_mut() {
+        crate::turn::attach(db, list, "id", None)?;
+    }
     Ok(json!({
-        "tasks": tasks_since(db, None, None, since, false)?,
+        "tasks": tasks,
         "older": older,
         "last_visit": visit(db, ME)?,
     }))
@@ -121,30 +126,6 @@ pub fn recent_runs(
         started(b).cmp(&started(a))
     });
     Ok(json!({ "runs": runs, "older": older }))
-}
-
-/// The live runs only, newest first, as `runs`, in the shape of [`recent_runs`]. It skips the trace,
-/// so a live run's model and tokens are null, as they are until its step ends. Another runner's
-/// live run shows only while it is in `runners`, when given, and its lease holds.
-pub fn live_runs(db: &Connection, runners: Option<&[String]>) -> rusqlite::Result<Value> {
-    // No run started after this time, so only the live runs pass the `since` filter.
-    const NONE_SINCE: &str = "9999-12-31T00:00:00Z";
-    let mut runs = rows(
-        db,
-        "SELECT runs.id AS run, runs.task, tasks.key, runs.step, runs.agent, runs.started,
-           runs.ended, runs.ended_as AS end, NULL AS outcome, NULL AS model, NULL AS tokens,
-           NULL AS usage
-         FROM runs JOIN tasks ON tasks.id = runs.task WHERE runs.ended IS NULL
-         ORDER BY runs.id DESC",
-        [],
-    )?;
-    let runs = runs.as_array_mut().expect("rows are an array");
-    runs.extend(crate::runners::remote_runs(db, Some(NONE_SINCE), runners)?);
-    runs.sort_by(|a, b| {
-        let started = |run: &Value| run["started"].as_str().unwrap_or_default().to_owned();
-        started(b).cmp(&started(a))
-    });
-    Ok(json!({ "runs": runs }))
 }
 
 /// Turns a run's `tokens` and `usage` from their JSON text into values.

@@ -260,6 +260,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
     crate::suppress::intake(db, list)?;
     let aggregates = crate::aggregate::aggregates(db, list)?;
     let planned = crate::planned::fold(db, list, now)?;
+    crate::turn::attach_desk(db, list)?;
     let mut ranked = rank(list);
     for item in list.iter_mut().chain(ranked.iter_mut()) {
         for folded in item["folded"].as_array_mut().into_iter().flatten() {
@@ -291,6 +292,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
             "acknowledged_by": null, "acknowledged_at": null,
         }));
     }
+    crate::turn::attach_desk(db, list)?;
     let asleep: i64 = db.query_row(
         "SELECT count(*) FROM tasks WHERE state = 'asleep'",
         [],
