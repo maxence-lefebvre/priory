@@ -8,6 +8,11 @@ const WRITE: &str = "fake-write-value-5678";
 const SERVE: &str = "fake-serve-value-9012";
 const HOOK: &str = "fake-hook-value-3456";
 const DAEMON_GH: &str = "fake-daemon-gh-value";
+const HEADERS: &str = "x-fake-key=fake-otlp-value-7788";
+
+/// Telemetry to a closed port, its headers in a variable of the factory's own name.
+const TELEMETRY: &str =
+    "\n[telemetry]\notlp = \"http://127.0.0.1:9\"\nheaders_env = \"FAKE_OTLP_HEADERS\"\n";
 
 /// Two secrets under one `as`, as a review token and a write token would be.
 const TWO: &str = "name = \"demo\"\n\n[secrets.review]\nenv = \"FAKE_REVIEW_TOKEN\"\nas = \"GH_TOKEN\"\n\n\
@@ -131,9 +136,11 @@ fn a_run_gets_its_named_secret_under_as_and_none_of_the_factorys_secret_variable
 
 #[test]
 fn a_run_of_an_agent_without_secrets_loses_the_factorys_secret_variables_and_keeps_the_rest() {
-    let mut setup = named("secrets-none", TWO, None);
+    let mut setup = named("secrets-none", &format!("{TWO}{TELEMETRY}"), None);
+    let mut env = DAEMON.to_vec();
+    env.push(("FAKE_OTLP_HEADERS", HEADERS));
 
-    let (token, names) = setup.harness_saw(&DAEMON);
+    let (token, names) = setup.harness_saw(&env);
 
     assert_eq!(token, format!("{DAEMON_GH}\n"));
     for gone in [
@@ -141,6 +148,7 @@ fn a_run_of_an_agent_without_secrets_loses_the_factorys_secret_variables_and_kee
         "FAKE_WRITE_TOKEN",
         "PRIORY_TOKEN",
         "PRIORY_GITHUB_WEBHOOK_SECRET",
+        "FAKE_OTLP_HEADERS",
     ] {
         assert!(!names.iter().any(|name| name == gone), "{gone}: {names:?}");
     }
@@ -148,6 +156,39 @@ fn a_run_of_an_agent_without_secrets_loses_the_factorys_secret_variables_and_kee
         names.iter().any(|name| name == "OTHER_VARIABLE"),
         "{names:?}"
     );
+    let tmux = setup.tmux_out(&["show-environment", "-g"])
+        + &setup.tmux_out(&["show-environment", "-t", "=priory-1"]);
+    assert!(!tmux.contains(HEADERS), "{tmux}");
+}
+
+#[test]
+fn a_run_gets_the_standard_otlp_headers_only_through_a_secret_it_names() {
+    let telemetry = "\n[telemetry]\notlp = \"http://127.0.0.1:9\"\nheaders_env = \"OTEL_EXPORTER_OTLP_HEADERS\"\n";
+    let declared = "\n[secrets.otlp]\nenv = \"OTEL_EXPORTER_OTLP_HEADERS\"\nas = \"OTEL_EXPORTER_OTLP_HEADERS\"\n";
+    let probe = "printf '%s\\n' \"${OTEL_EXPORTER_OTLP_HEADERS-unset}\"\n";
+    let mut env = DAEMON.to_vec();
+    env.push(("OTEL_EXPORTER_OTLP_HEADERS", HEADERS));
+    for (name, factory, named, saw) in [
+        (
+            "secrets-otlp-default",
+            format!("{TWO}{telemetry}"),
+            None,
+            "unset\n".to_owned(),
+        ),
+        (
+            "secrets-otlp-named",
+            format!("{TWO}{declared}{telemetry}"),
+            Some("\"otlp\""),
+            format!("{HEADERS}\n"),
+        ),
+    ] {
+        let mut setup = self::named(name, &factory, named);
+        fs::write(setup.dir.join("fake/probe"), probe).unwrap();
+
+        let (headers, _) = setup.harness_saw(&env);
+
+        assert_eq!(headers, saw, "{name}");
+    }
 }
 
 #[test]
@@ -375,9 +416,12 @@ fn a_tmux_server_started_elsewhere_gives_the_first_runs_envrc_none_of_the_daemon
     let work = setup.dir.join("work");
     fs::write(
         work.join(".envrc"),
-        "printf '%s\\n' \"${PRIORY_TOKEN-unset}\" > \"$FAKE_DIR/envrc.log\"\n",
+        "printf '%s %s\\n' \"${PRIORY_TOKEN-unset}\" \"${FAKE_OTLP_HEADERS-unset}\" > \"$FAKE_DIR/envrc.log\"\n",
     )
     .unwrap();
+    let factory = setup.dir.join("factory/factory.toml");
+    let text = fs::read_to_string(&factory).unwrap();
+    fs::write(&factory, format!("{text}{TELEMETRY}")).unwrap();
     let bare = setup.dir.join("origin/owner/repo.git");
     for args in [
         &["add", ".envrc"][..],
@@ -397,20 +441,28 @@ fn a_tmux_server_started_elsewhere_gives_the_first_runs_envrc_none_of_the_daemon
     let elsewhere = setup
         .command("tmux")
         .env("PRIORY_TOKEN", SERVE)
+        .env("FAKE_OTLP_HEADERS", HEADERS)
         .args(["new-session", "-d", "-s", "elsewhere", "sleep 600"])
         .output()
         .unwrap();
     assert!(elsewhere.status.success(), "{elsewhere:?}");
-    assert!(setup.tmux_out(&["show-environment", "-g"]).contains(SERVE));
+    let global = setup.tmux_out(&["show-environment", "-g"]);
+    assert!(global.contains(SERVE) && global.contains(HEADERS));
     setup.hold("hold-stop");
     setup.publish(&requested(42));
 
-    start_direnv(&mut setup, true, "", &[("PRIORY_TOKEN", SERVE)]);
+    start_direnv(
+        &mut setup,
+        true,
+        "",
+        &[("PRIORY_TOKEN", SERVE), ("FAKE_OTLP_HEADERS", HEADERS)],
+    );
 
     setup.written("fake/envrc.log");
     assert_eq!(
         fs::read_to_string(setup.dir.join("fake/envrc.log")).unwrap(),
-        "unset\n"
+        "unset unset\n"
     );
-    assert!(!setup.tmux_out(&["show-environment", "-g"]).contains(SERVE));
+    let global = setup.tmux_out(&["show-environment", "-g"]);
+    assert!(!global.contains(SERVE) && !global.contains(HEADERS));
 }
