@@ -534,7 +534,7 @@ fn an_outside_session_redirects_a_plan_approval_but_cannot_approve_it() {
     setup.until("asks", |rows| rows.iter().any(|row| row[0] == "2"));
     assert!(
         setup.typed()[1].starts_with(
-            "A person answered your plan with an instruction instead of approving it: film a way to reproduce first."
+            "Session t9 8f3c2a10 answered your plan with an instruction instead of approving it: film a way to reproduce first."
         ),
         "{:?}",
         setup.typed()
