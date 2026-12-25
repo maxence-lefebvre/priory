@@ -1,3 +1,5 @@
+import { CELLS, LONG_KEY, LONG_STEP, READ } from "../cells.mjs";
+
 // What the page reads once the revision moves, sorted. A wide Desk opens its first ask, of task 3.
 export const reads = [
   ["/", "/api/abbots/order /api/asks /api/desk /api/queue /api/tasks /api/tasks/3"],
@@ -5,7 +7,7 @@ export const reads = [
 
 const TABLE = 'document.querySelector("#app .list .tbl")';
 
-export async function check({ hooked, evaluate, until, sleep, change, screen }) {
+export async function check({ open, hooked, evaluate, until, sleep, change, screen }) {
   const refresh = async () => {
     await evaluate("reads.length = 0");
     change();
@@ -32,5 +34,15 @@ export async function check({ hooked, evaluate, until, sleep, change, screen }) 
     await until('!document.querySelector(".conn")', "the session to reconnect");
     return /^Read \d+ asks, offline$/.test(found.capsule) && found.off && found.done ? true : found;
   });
-  await screen(1440, 900);
+  // An open ask on a schedule task, at a step longer than its column.
+  await open("/", 'document.querySelector("#app nav")');
+  const asks = await evaluate(READ("/api/asks"));
+  Object.assign(asks.asks.find((ask) => ask.state === "open"), { key: LONG_KEY, step: LONG_STEP });
+  for (const [width, height] of [[1280, 800], [1440, 900]]) {
+    await screen(width, height);
+    await hooked(`at ${width} px, no key or step of the Desk's table is cut, passes its cell or overlaps another part`, "/", TABLE, { answers: { "/api/asks": asks } }, async () => {
+      await sleep(1000);
+      return evaluate(CELLS("#app .list .tbl"));
+    });
+  }
 }

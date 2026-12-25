@@ -46,6 +46,12 @@ test("the asks list draws its views, a table of groups and the selected row", (t
   assert.match(html, /<div class="keys">/);
 });
 
+test("the Asks table breaks a long key into parts that wrap whole, with its step again under it", (t) => {
+  const html = draw(t, AsksList, { asks: ASKS.map((ask) => (ask.id === 3 ? { ...ask, key: "schedule:mutation-cleanup@2026-12-25T01:00:00Z", step: "approve-implementation" } : ask)) });
+  assert.match(html, /<table class="tbl asks">/);
+  assert.match(html, /<td class="mono"><span class="part">schedule:<\/span><span class="part">mutation-cleanup@<\/span><span class="part">2026-12-25T<\/span><span class="part">01:00:00Z<\/span><span class="third part">approve-implementation<\/span><\/td><td class="wf">approve-implementation<\/td>/);
+});
+
 test("a wide ask row links its question, so Tab reaches every ask", (t) => {
   assert.match(draw(t, AsksList), /<tr data-href="\/asks\/3" aria-current="false">.*<td class="q"><span><a href="\/asks\/3">Which cluster for ENG-3\?<\/a><\/span>/);
 });
