@@ -44,7 +44,7 @@ The operator decided these points. The note designs around them.
   once through `reload::report`, and writes a `factory.config.refused` trace record through
   `reload::record`. A pull that moves files is such an edit, so the daemon reloads a pulled factory
   with no new code.
-- **The intake starts again on a validated edit.** `intake_run` in `crates/priory/src/main.rs`
+- **The intake starts again on a validated edit.** `intake_run` in `crates/priory/src/run/daemon.rs`
   passes `intake::run` a callback that polls its own `reload::Watch` once a second
   (`RELOAD_EVERY` in `crates/priory-intake/src/intake.rs`). On `Polled::Loaded` the loop returns,
   and `intake_run` execs the same binary with the same arguments. The new intake reads its triggers
