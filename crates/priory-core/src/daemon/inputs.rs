@@ -57,6 +57,8 @@ pub(super) fn apply(
 /// Each of the writes after `LaneAct` changes only the state file.
 pub(super) enum Person {
     Answer(Called<Answer>),
+    HeldAnswer(Called<tools::undo::HeldAnswer>),
+    WithdrawAnswer(tools::undo::WithdrawLine),
     Dismiss(Called<Dismiss>),
     Act(Act),
     Overturn(crate::overturn::Line),
@@ -85,6 +87,8 @@ impl Person {
     fn of(line: &str) -> Option<Person> {
         match serde_json::from_str(line).ok()? {
             Input::Answer(answer) => Some(Person::Answer(answer)),
+            Input::HeldAnswer(held) => Some(Person::HeldAnswer(held)),
+            Input::WithdrawAnswer(line) => Some(Person::WithdrawAnswer(line)),
             Input::Dismiss(dismiss) => Some(Person::Dismiss(dismiss)),
             Input::Act(act) => Some(Person::Act(act)),
             Input::Overturn(line) => Some(Person::Overturn(line)),
@@ -122,6 +126,8 @@ impl Person {
             |worktree: &Path, branch: &str| runtime::kept_head(&runtime::home(), worktree, branch);
         Ok(match self {
             Person::Answer(answer) => (tools::answer(db, &answer, trace, &head)?, None),
+            Person::HeldAnswer(held) => (tools::undo::hold(db, &held, trace, &head)?, None),
+            Person::WithdrawAnswer(line) => (tools::undo::withdraw(db, &line)?, None),
             Person::Dismiss(dismiss) => (tools::dismiss(db, &dismiss, trace.factory)?, None),
             Person::Act(act) => tools::act(db, &act, trace)?,
             Person::Overturn(line) => crate::overturn::apply(db, &line, trace)?,
@@ -306,6 +312,8 @@ impl Input {
             Input::Signal(_) => SocketLine::Signal,
             Input::Call(_) => SocketLine::Call,
             Input::Answer(_) => SocketLine::Answer,
+            Input::HeldAnswer(_) => SocketLine::HeldAnswer,
+            Input::WithdrawAnswer(_) => SocketLine::WithdrawAnswer,
             Input::Dismiss(_) => SocketLine::Dismiss,
             Input::Act(_) => SocketLine::Act,
             Input::Snooze(_) => SocketLine::Snooze,
@@ -363,6 +371,8 @@ pub(super) enum Input {
     Outside(crate::outside::Line),
     Signal(Signal),
     Call(Call),
+    HeldAnswer(Called<tools::undo::HeldAnswer>),
+    WithdrawAnswer(tools::undo::WithdrawLine),
     Answer(Called<Answer>),
     Dismiss(Called<Dismiss>),
     Act(Act),

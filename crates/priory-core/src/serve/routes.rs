@@ -143,7 +143,9 @@ const LISTED: [&str; 14] = [
 pub(super) fn lane(request: &Request) -> Lane {
     let (path, query) = request.path.split_once('?').unwrap_or((request.path, ""));
     match path {
-        _ if request.method == "POST" && path.starts_with("/api/") => Lane::Write,
+        _ if matches!(request.method, "POST" | "DELETE") && path.starts_with("/api/") => {
+            Lane::Write
+        }
         "/api/events" => Lane::Wait,
         "/api/tasks" if query.starts_with("pr=") => Lane::Read,
         _ if LISTED.contains(&path) => Lane::Listing,
@@ -190,6 +192,12 @@ pub(super) fn route(
             Write::AbbotOrder | Write::Runbook(runbooks::Act::New)
         )
     });
+    if matches!(Write::of(path), Some(Write::WithdrawAnswer(..))) {
+        return Reply {
+            headers: Cow::Borrowed("Allow: DELETE\r\n"),
+            ..Reply::error(405, "only DELETE is served")
+        };
+    }
     if written || Typing::of(path).is_some() {
         return Reply {
             headers: Cow::Borrowed("Allow: POST\r\n"),
