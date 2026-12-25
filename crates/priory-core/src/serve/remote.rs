@@ -15,6 +15,9 @@ pub(super) fn remote_write(
     write: &Write,
     body: &[u8],
 ) -> Option<Reply> {
+    if let Write::Act(task, "give") = write {
+        return Some(remote_give(db, remote, task, body));
+    }
     if let Write::Act(task, act) = write {
         return remote_act(db, remote, task, act, body);
     }
@@ -186,6 +189,58 @@ fn remote_act(
         Ok(Reply::json(202, sent.to_string()))
     })();
     Some(reply.unwrap_or_else(|reply| reply))
+}
+
+/// What a give takes: the runner to give the task to, and the client's call id. It takes no
+/// `force`, so the web view never runs a task on two machines.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GiveBody {
+    to: String,
+    call: Option<uuid::Uuid>,
+}
+
+/// A give of `<runner>:<key>`, with the key percent-encoded, as `priory give KEY TO` does without
+/// `--force`: it publishes the claim that gives the task to `to` and answers `200` with the CLI's
+/// sentence and the claim's id.
+fn remote_give(db: &Connection, remote: &Remote, task: &str, body: &[u8]) -> Reply {
+    let Some(named) = decode(task) else {
+        return Reply::error(400, "the task is not percent-encoded UTF-8");
+    };
+    let Some((runner, key)) = named.split_once(':') else {
+        return Reply::error(
+            404,
+            &format!("give names another runner's task as <runner>:<key>, not {named}"),
+        );
+    };
+    let forced = serde_json::from_slice::<serde_json::Value>(body)
+        .is_ok_and(|body| body.get("force").is_some());
+    if forced {
+        return Reply::error(
+            400,
+            "a give over HTTP takes no force: run priory give --force on a runner",
+        );
+    }
+    let body: GiveBody = match serde_json::from_slice(body) {
+        Ok(body) => body,
+        Err(error) => return Reply::error(400, &error.to_string()),
+    };
+    let gift = runners::Gift {
+        key,
+        to: &body.to,
+        from: Some(runner),
+        force: false,
+        filters: Some(remote.filters.get(&body.to).map_or(&[], Vec::as_slice)),
+        call: body.call,
+        by: "serve",
+    };
+    match runners::give(&remote.log, &remote.runners, db, &gift) {
+        Ok(done) => Reply::json(200, serde_json::json!({ "ok": done }).to_string()),
+        Err(runners::Ungiven::Unknown(why)) => Reply::error(404, &why),
+        Err(runners::Ungiven::Stale(why)) => Reply::error(409, &why),
+        Err(runners::Ungiven::Refused(why)) => Reply::error(422, &why),
+        Err(runners::Ungiven::Unsent(why)) => unsent(why, "task"),
+    }
 }
 
 /// The answer to a write for another runner that may not be on the log: `503` when nothing was

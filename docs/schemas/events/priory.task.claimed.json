@@ -25,6 +25,13 @@
       "additionalProperties": false,
       "description": "A runner claims a task's key: for a request no runner holds, to take over a waiting task of a\nrunner whose lease ended, or because a person gave it the task with `priory give`. The first\nclaim in log order that wins a key makes its runner the owner. Published by daemons of a factory\nwith several runners, and by `priory give`.",
       "properties": {
+        "by": {
+          "description": "For a gift: `cli` for `priory give`, `serve` for the web view.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "ended": {
           "description": "True when the runner's task of the key ended before the factory had runners, so the claim\nonly marks its request as handled.",
           "type": [
@@ -40,7 +47,7 @@
           ]
         },
         "given": {
-          "description": "True when a person gave the task with `priory give`.",
+          "description": "True when a person gave the task with `priory give` or the web view.",
           "type": [
             "boolean",
             "null"

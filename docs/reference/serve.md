@@ -78,6 +78,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `POST /api/memories/{id}/drop` | `priory memories drop [DIR] ID` | as above |
 | `POST /api/tasks/{id}/say` | `priory say ID TEXT` | as above |
 | `POST /api/tasks/{runner}:{key}/{act}` | `priory ACT [DIR] RUNNER:KEY [--generation N]` | `202` `{"sent", "submission"}`: resume, revive, cancel, release or say on another runner's task. See [Writes](#writes) |
+| `POST /api/tasks/{runner}:{key}/give` | `to`, a string: the runner to give the task to, and optionally `call`. It takes no `force`. See [Giving another runner's task](#giving-another-runners-task) |
 | `POST /api/tasks/{id}/move` | `priory move ID --expected N [--band BAND] [--top \| --before TASK \| --after TASK]` | as above |
 | `POST /api/tasks/{id}/label` | `priory label TASK wrong (--evidence URL [--happened DATE] \| --clear)` | as above |
 | `POST /api/subscribe` | `priory subscribe TASK RESOURCE [--expected N]` | `{"ok": "<what the CLI prints>"}`. See [Writes](#writes) |
@@ -306,6 +307,31 @@ curl -X POST http://127.0.0.1:7340/api/asks/42/answer -H "Authorization: Bearer 
 | `404`, `422` `{"error"}` | The ask, task or pick is gone, or the daemon refused for another reason, such as a resume of a task that is not blocked, a say to a task with no run yet, or a comment on a stale report revision. `error` is the CLI's sentence |
 | `503` `{"error"}` | No daemon listens on the socket, or the log cannot be reached for another runner's ask or task, so nothing was sent. Reads keep working |
 | `504` `{"error"}` | The daemon took the line but did not reply within 10 seconds, or the publish of a write for another runner's ask or task failed. It may have applied it: read the state before you retry. The error of the second ends `The log may hold it: read the ask before you retry`, or `the task` |
+
+### Giving another runner's task
+
+`POST /api/tasks/{runner}:{key}/give` does what `priory give KEY TO` does without `--force`, where
+`{runner}` is the runner the client showed holding the key. The server publishes the claim on the
+log itself, so it needs no daemon, and answers `{"ok": "<what the CLI prints>"}`. The claim's `by`
+is `serve`. A give is refused with:
+
+- `400` for a body with `force`. Run `priory give --force` on a runner to give a task whose owner
+  may still run it.
+- `404` for a runner with no runner file, or a key no runner holds or whose task ended.
+- `409` when another runner than `{runner}` holds the key now, or while the owner's lease is live,
+  with the CLI's sentence: `runner a's lease lasts until <time>, and a may still run <key>: give it
+  then, or pass --force`.
+- `422` for a lead or consult task, a runner that holds the key already, a retired runner (one this
+  machine saw alive whose runner file is gone), or a runner whose filters refuse the task now, with
+  the filter's sentence, such as `runner desktop's filter !project=oss holds it until 18:00`.
+- `503` when nothing was sent, and `504` when the log may hold the claim: read the task before you
+  retry.
+
+With `call`, a resend of the same give gets the first reply and publishes no second claim, since
+the claim's id comes from `call`, the key and `to`. Two people who give one task at once both get
+`200`: the first claim on the log wins and every runner refuses the other, so the task's `runner`
+shows which one took it. The server judges `to` and its filters by the runner files as the daemon's last reload read them, as it does for every write to another runner. See
+[runners.md](../daemon/runners.md#giving-a-task-to-another-runner).
 
 ### Held answers
 

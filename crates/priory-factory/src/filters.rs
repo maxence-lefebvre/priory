@@ -55,7 +55,7 @@ pub(crate) fn labels<'de, D: Deserializer<'de>>(input: D) -> Result<Option<Label
 }
 
 /// One filter of a runner file: the tasks it accepts, while its window is open.
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Filter {
     /// `key=value` accepts only tasks with that label; `!key=value` accepts only tasks without it.
