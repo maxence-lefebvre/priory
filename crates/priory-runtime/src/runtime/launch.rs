@@ -320,6 +320,8 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
         "@priory",
         launch.session,
     ]);
+    // An agent that quits leaves a dead pane and a server that answers, which a dead server does not.
+    command.args([";", "set-option", "-w", "-t", &pane, "remain-on-exit", "on"]);
     for name in launch.hidden {
         command.args([";", "set-environment", "-g", "-u", name.as_str()]);
     }

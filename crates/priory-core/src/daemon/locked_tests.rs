@@ -252,6 +252,7 @@ fn a_persons_write_that_meets_the_lock_in_the_runs_phase_waits_for_the_next_pass
         &mut Entering::default(),
         &mut Vec::new(),
         &mut HashMap::new(),
+        &mut Vanishing::default(),
         &mut sweep::Sweeping::default(),
         &mut runners::wants::Wanting::default(),
         &mut lines,

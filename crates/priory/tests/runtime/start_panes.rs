@@ -110,6 +110,55 @@ fn a_session_killed_on_a_server_that_outlives_its_sessions_ends_its_run() {
 }
 
 #[test]
+fn a_server_killed_under_a_started_daemon_loses_its_run_once_then_blocks_it() {
+    let setup = live("killed-server");
+
+    setup.tmux(&["kill-server"]);
+
+    let runs = setup.until("runs", |rows| rows.len() == 2);
+    assert_eq!(runs[0][7], "lost");
+    assert_eq!(runs[1][4], runs[0][4], "the next run resumes the session");
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+
+    setup.tmux(&["kill-server"]);
+
+    let tasks = setup.until("tasks", |rows| rows[0][4] == "blocked");
+    assert_eq!(
+        tasks[0][7],
+        "run 2 was lost again before it made progress: tmux session priory-1 is gone"
+    );
+    assert_eq!(setup.rows("runs")[1][7], "lost");
+}
+
+#[test]
+fn a_server_killed_under_two_runs_loses_both() {
+    let setup = live("killed-server-two");
+    setup.publish(&requested(43));
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+
+    setup.tmux(&["kill-server"]);
+
+    let runs = setup.until("runs", |rows| rows[0][7] != "-" && rows[1][7] != "-");
+    assert_eq!([&runs[0][7], &runs[1][7]], ["lost", "lost"]);
+}
+
+#[test]
+fn a_server_death_loses_every_run_on_it_though_a_restart_makes_a_new_server() {
+    let setup = live("killed-server-split");
+    setup.publish(&requested(43));
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    // Run 1's pane check fails, so only run 2 meets the dead server, and its restart starts another.
+    fs::write(setup.dir.join("fake/tmux-deny-pane"), "priory-1").unwrap();
+
+    setup.tmux(&["kill-server"]);
+    setup.until("runs", |rows| rows.len() == 3);
+    setup.release("tmux-deny-pane");
+
+    let runs = setup.until("runs", |rows| rows[0][7] != "-");
+    assert_eq!([&runs[0][7], &runs[1][7]], ["lost", "lost"]);
+}
+
+#[test]
 fn a_hung_tmux_starts_no_task_until_it_answers() {
     let mut setup = Setup::with_workflow("hung-admission", &kept_workflow());
     let settings = "name = \"demo\"\ncommand_timeout = \"5s\"\n";

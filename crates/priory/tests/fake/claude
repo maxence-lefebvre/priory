@@ -9,7 +9,7 @@
 # silent (show its content and never report a hook, as when Claude waits on its trust dialog),
 # silent-resume (the same, only when launched with --resume, as Claude 2.1.330 on some resumes), and
 # die (show its content and exit before any hook, as a harness that fails to start), and
-# crash (exit before the turn's Stop, leaving a dead pane as a tmux with remain-on-exit does).
+# crash (exit before the turn's Stop).
 # input-row draws Claude's empty input row once a prompt is submitted. empty-enter.log gets one
 # line per Enter on an empty input. stops.log gets a turn's number once the daemon answered its Stop.
 # A prompt after `--` is the first turn. FAKE_LAZY_START fires SessionStart with the first turn, as
@@ -505,7 +505,6 @@ while :; do
   fi
   [ -e "$FAKE_DIR/late-tokens" ] && tokens
   if [ -e "$FAKE_DIR/crash" ]; then
-    tmux set-option -p remain-on-exit on
     exit 1
   fi
   status_line

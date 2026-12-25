@@ -177,6 +177,12 @@ pub struct Tagged {
     pub live: bool,
 }
 
+/// The name of every tmux session: `Gone` when no server runs, as after a kill or a crash of it.
+pub fn sessions() -> Found<Vec<String>> {
+    listing(tmux().args(["list-sessions", "-F", "#{session_name}"]))
+        .find(|names| Some(names.lines().map(str::to_owned).collect()))
+}
+
 /// Every pane Priory tagged, in one tmux call: none when no tmux server runs, as after a reboot,
 /// or why tmux gave no answer.
 pub fn tagged() -> Result<Vec<Tagged>, String> {
