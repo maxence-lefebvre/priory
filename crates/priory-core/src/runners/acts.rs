@@ -114,6 +114,34 @@ pub fn give(
             return Ok(given(key, runner, &from));
         }
     }
+    let claimed = claim(log, runners, db, gift, id);
+    // This machine may not have read the first send yet, while a claim it did read moved the key.
+    match (claimed, id, gift.from) {
+        (Err(Ungiven::Stale(_) | Ungiven::Refused(_)), Some(id), Some(from))
+            if newest_hold(log, id) =>
+        {
+            Ok(given(key, runner, from))
+        }
+        (claimed, _, _) => claimed,
+    }
+}
+
+/// Whether the newest page of the log holds message `id`.
+fn newest_hold(log: &EventLog, id: uuid::Uuid) -> bool {
+    priory_intake::log::open(log)
+        .and_then(|log| log.messages(OUTPUT, None, 512))
+        .is_ok_and(|page| page.iter().any(|stored| stored.message.id == id))
+}
+
+fn claim(
+    log: &EventLog,
+    runners: &[String],
+    db: &Connection,
+    gift: &Gift,
+    id: Option<uuid::Uuid>,
+) -> Result<String, Ungiven> {
+    let (key, runner) = (gift.key, gift.to);
+    let failed = |error: rusqlite::Error| Ungiven::Unsent(Unsent::Nothing(error.to_string()));
     if !runners.iter().any(|known| known == runner) {
         let seen = db
             .query_row("SELECT 1 FROM leases WHERE runner = ?1", [runner], |_| {
