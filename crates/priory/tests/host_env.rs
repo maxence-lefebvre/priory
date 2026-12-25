@@ -95,3 +95,56 @@ fn no_test_starts_a_process_but_through_the_harness() {
         "start processes with harness::command or harness::priory, not Command::new: {found:?}"
     );
 }
+
+#[test]
+fn a_process_a_test_starts_is_no_runs_when_the_suite_runs_inside_one() {
+    let output = harness::command(std::env::current_exe().unwrap())
+        .env("PRIORY_SESSION", "host-session")
+        .env("PRIORY_TEST_HOST_RUN", "1")
+        .args([
+            "--exact",
+            "under_a_parent_that_sets_priory_session",
+            "--include-ignored",
+        ])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+#[ignore = "a_process_a_test_starts_is_no_runs_when_the_suite_runs_inside_one runs it under a run"]
+fn under_a_parent_that_sets_priory_session() {
+    if std::env::var_os("PRIORY_TEST_HOST_RUN").is_none() {
+        return;
+    }
+    let factory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("host-run-factory");
+    let add = harness::priory()
+        .args(["add", "--repo", "owner/repo", "Fix the docs"])
+        .env("PRIORY_FACTORY", &factory)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&add.stderr);
+    assert!(
+        !said.contains("daemon"),
+        "priory add took a run's path: {said}"
+    );
+    let help = harness::priory()
+        .args(["consult", "--help"])
+        .output()
+        .unwrap();
+    assert!(help.status.success(), "{help:?}");
+
+    // A shell the test starts with `PRIORY_SESSION` still marks what runs under it.
+    let hidden = harness::command("sh")
+        .env("PRIORY_SESSION", "s")
+        .args(["-c", "env -u PRIORY_SESSION \"$0\" consult --help; exit $?"])
+        .arg(env!("CARGO_BIN_EXE_priory"))
+        .output()
+        .unwrap();
+    assert_eq!(hidden.status.code(), Some(2), "{hidden:?}");
+}
