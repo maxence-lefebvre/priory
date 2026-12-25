@@ -288,24 +288,6 @@ pub(crate) fn first_remote_merge(remote: &str) -> String {
     )
 }
 
-/// `MERGED` with only the merges whose first merged close falls between the SQL expressions
-/// `from` and `until`, both included, so it reads the inbox through `inbox_by_day` in that range
-/// and looks up each candidate's earlier closes by subject.
-pub(crate) fn merged_between(from: &str, until: &str) -> String {
-    format!(
-        "WITH merged AS (
-  SELECT subject, strftime('%Y-%m-%dT%H:%M:%fZ', time) AS time FROM inbox
-  WHERE julianday(time) >= julianday({from}) AND julianday(time) <= julianday({until})
-    AND {owned} AND {first}
-  UNION ALL SELECT pull_request, strftime('%Y-%m-%dT%H:%M:%fZ', time) FROM remote_merges
-  WHERE julianday(time) >= julianday({from}) AND julianday(time) <= julianday({until})
-    AND {remote})",
-        owned = owned_close("inbox"),
-        first = first_close("inbox"),
-        remote = first_remote_merge("remote_merges"),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,58 +436,6 @@ mod tests {
         // The unknown ones wait a day before the next try.
         assert!(count(&home, &state, BUDGET).is_empty());
         let _ = std::fs::remove_dir_all(&home);
-    }
-
-    #[test]
-    fn a_bounded_merged_counts_what_merged_counts_in_each_window() {
-        let db = crate::state::memory();
-        db.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
-        closed(&db, "o/r", 1, 5, "a", "main");
-        // Merged again later, merged twice in one second, posted by another runner too or only.
-        closed(&db, "o/r", 2, 1, "b", "main");
-        db.execute(
-            "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
-             SELECT id || 'again', type, subject, ?1, data, links, outcome FROM inbox
-             WHERE subject IN ('o/r#2', 'o/r#1')",
-            ["2026-11-16T09:40:00Z"],
-        )
-        .unwrap();
-        db.execute_batch(
-            "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
-               SELECT 'twin', type, subject, time, data, links, outcome FROM inbox WHERE id = 'c1';
-             INSERT INTO remote_merges VALUES ('o/r#1', 'laptop', NULL, '2026-11-16T09:05:00Z'),
-               ('o/r#7', 'laptop', NULL, '2026-11-16T09:20:00Z'),
-               ('o/r#2', 'laptop', NULL, '2026-11-16T08:00:00Z');",
-        )
-        .unwrap();
-        let count = |sql: &str, from: &str, until: &str| -> i64 {
-            db.query_row(
-                &format!(
-                    "{sql} SELECT count(*) FROM merged
-                     WHERE julianday(time) >= julianday(?1) AND julianday(time) < julianday(?2)"
-                ),
-                [from, until],
-                |row| row.get(0),
-            )
-            .unwrap()
-        };
-        let bounded = merged_between("?1", "?2");
-        for (from, until) in [
-            ("2026-11-16T00:00:00Z", "2026-11-17T00:00:00Z"),
-            ("2026-11-16T08:30:00Z", "2026-11-17T00:00:00Z"),
-            ("2026-11-16T09:05:00Z", "2026-11-16T09:20:00Z"),
-            ("2026-11-16T09:30:00Z", "2026-11-16T10:00:00Z"),
-        ] {
-            assert_eq!(
-                count(&bounded, from, until),
-                count(MERGED, from, until),
-                "{from} to {until}"
-            );
-        }
-        assert_eq!(
-            count(&bounded, "2026-11-16T00:00:00Z", "2026-11-17T00:00:00Z"),
-            3
-        );
     }
 
     proptest! {

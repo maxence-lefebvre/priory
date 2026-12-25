@@ -256,3 +256,48 @@ fn no_statement_reads_the_inbox_outside_its_range() {
         }
     }
 }
+
+#[test]
+fn the_feed_lists_the_merges_merged_counts_from_each_time() {
+    let db = state();
+    close(&db, 1, "2026-12-21T10:00:00Z");
+    close(&db, 1, "2026-12-23T10:00:00Z");
+    close(&db, 2, "2026-12-22T10:00:00Z");
+    close(&db, 3, "2026-12-19T10:00:00Z");
+    // A close stored twice in one second, a merge posted before this machine saw it, and one
+    // only another runner saw.
+    db.execute_batch(
+        "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+           SELECT 'twin', type, subject, time, data, links, outcome FROM inbox
+           WHERE subject = 'o/r#1' AND time = '2026-12-21T10:00:00Z';
+         INSERT INTO remote_merges VALUES ('o/r#2', 'laptop', NULL, '2026-12-20T08:00:00Z'),
+           ('o/r#7', 'laptop', NULL, '2026-12-22T12:00:00Z');",
+    )
+    .unwrap();
+    for since in [
+        "2026-12-18T00:00:00Z",
+        "2026-12-20T09:00:00Z",
+        "2026-12-21T12:00:00Z",
+        "2026-12-23T00:00:00Z",
+    ] {
+        let merged: Vec<String> = db
+            .prepare(&format!(
+                "{} SELECT subject FROM merged WHERE julianday(time) >= julianday(?1)
+                 ORDER BY time DESC",
+                crate::merge_lines::MERGED
+            ))
+            .unwrap()
+            .query_map([since], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let page = read(&db, &format!("since={since}"));
+        let listed: Vec<&str> = page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["pull_request"].as_str().unwrap())
+            .collect();
+        assert_eq!(listed, merged, "since {since}");
+    }
+}
