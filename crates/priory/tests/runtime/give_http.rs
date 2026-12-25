@@ -186,3 +186,25 @@ fn leased(setup: &Setup, runner: &str) -> bool {
     })
     .is_ok()
 }
+
+#[test]
+fn give_http_reads_the_runner_files_a_reload_changed_while_the_server_runs() {
+    let (_a, b, address) = given_on_a("give-http-reload", "", true, AN_HOUR_LATER);
+    let (status, unknown) = give(&address, "a", json!({ "to": "e" }));
+    assert_eq!(status, 404, "{unknown}");
+
+    let runners = b.dir.join("factory/runners");
+    let filtered = "platform = { os = \"linux\" }\n[[filters]]\nmatch = \"project=oss\"\n";
+    write_atomic(&runners.join("d.toml"), filtered);
+    write_atomic(&runners.join("e.toml"), "platform = { os = \"linux\" }\n");
+    until_record(&b, "factory.config.reloaded");
+
+    let (status, refused) = give(&address, "a", json!({ "to": "d" }));
+    assert_eq!(
+        (status, refused["error"].as_str()),
+        (422, Some("runner d's filter project=oss holds it")),
+        "{refused}"
+    );
+    let (status, given) = give(&address, "a", json!({ "to": "e" }));
+    assert_eq!(status, 200, "{given}");
+}

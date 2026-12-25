@@ -1,8 +1,8 @@
 //! The writes: each path's body, and the line it becomes on the daemon's socket.
 
 use super::{
-    NOT_TYPING, Remote, Sent, Served, Typing, abbot_order, abbot_say, decide_memory, decode,
-    refusal, relay, remote_write, reports, runbooks, type_in, write_line,
+    NOT_TYPING, Sent, Served, Typing, abbot_order, abbot_say, decide_memory, decode, refusal,
+    relay, remote_write, reports, runbooks, type_in, write_line,
 };
 use crate::{listing, sections};
 use priory_factory::factory::Terminal;
@@ -356,9 +356,9 @@ pub(super) fn write(
     db: &Result<Connection, String>,
     home: &Path,
     served: &Served,
-    remote: &Remote,
     request: &Request,
 ) -> Reply {
+    let remote = &served.remote;
     let path = request.path.split('?').next().unwrap_or_default();
     let typing = Typing::of(path);
     if typing.is_some() && served.terminal != Terminal::Type {

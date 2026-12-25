@@ -16,7 +16,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 
-/// Where a write to another runner's ask goes: the factory's log, and the runners it knows.
+/// Where a write to another runner's ask goes: the factory's log, and the runners it knows, as the
+/// last reload read them.
 pub(super) struct Remote {
     pub(super) log: priory_factory::factory::EventLog,
     pub(super) runners: Vec<String>,
@@ -64,6 +65,8 @@ pub(super) struct Served {
     pub(super) abbots: crate::abbots::Abbots,
     /// Each abbot's message trigger, if it has one, for `POST /api/abbots/{id}/say`.
     pub(super) messages: BTreeMap<String, Option<Trigger>>,
+    /// The log and runner files the writes to another runner check.
+    pub(super) remote: Remote,
 }
 
 impl Served {
@@ -89,6 +92,15 @@ impl Served {
             prices: factory.prices.clone(),
             book: crate::spend::Book::new(factory),
             runners: factory.runners.keys().cloned().collect(),
+            remote: Remote {
+                log: factory.log().clone(),
+                runners: factory.runners.keys().cloned().collect(),
+                filters: factory
+                    .runners
+                    .iter()
+                    .map(|(name, file)| (name.clone(), file.value.filters.clone()))
+                    .collect(),
+            },
             usage: crate::plan_usage::caps(factory),
             terminal,
             secrets: screen::secrets(&factory.secret_envs()),

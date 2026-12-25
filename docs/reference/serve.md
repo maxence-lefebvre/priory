@@ -327,7 +327,7 @@ is `serve`. A give is refused with:
 With `call`, a resend of the same give gets the first reply and publishes no second claim, since
 the claim's id comes from `call`, the key and `to`. Two people who give one task at once both get
 `200`: the first claim on the log wins and every runner refuses the other, so the task's `runner`
-shows which one took it. The server reads the runner files when it starts. See
+shows which one took it. The server judges `to` and its filters by the runner files as the daemon's last reload read them, as it does for every write to another runner. See
 [runners.md](../daemon/runners.md#giving-a-task-to-another-runner).
 
 ### Runbook writes
