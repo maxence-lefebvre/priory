@@ -202,6 +202,20 @@ impl Setup {
         );
     }
 
+    /// Makes the daemon's clone of `owner/repo`, so a short `command_timeout` does not bound it too.
+    pub(crate) fn cloned(&self) {
+        let clone = self.dir.join("home/repos/owner/repo");
+        fs::create_dir_all(clone.parent().unwrap()).unwrap();
+        let cloned = self
+            .command("git")
+            .args(["clone", "--quiet", "--no-checkout"])
+            .arg("https://github.com/owner/repo.git")
+            .arg(&clone)
+            .status()
+            .unwrap();
+        assert!(cloned.success());
+    }
+
     pub(crate) fn bus(&self) -> Bus {
         Bus::open(&self.bus).unwrap()
     }
@@ -466,7 +480,8 @@ impl Setup {
             }
             assert!(
                 Instant::now() < deadline,
-                "timed out after {seconds} s on `priory {verb}`, whose last rows were: {rows:?}\ndaemon: {}\noutbox: {:?}\nfake: {:?}",
+                "timed out after {seconds} s on `priory {verb}`, whose last rows were: {rows:?}\ntasks: {:?}\ndaemon: {}\noutbox: {:?}\nfake: {:?}",
+                self.rows("tasks"),
                 fs::read_to_string(self.dir.join("daemon.log")).unwrap_or_default(),
                 self.priory(&["outbox"]).stdout.escape_ascii().to_string(),
                 fs::read_dir(self.dir.join("fake"))
