@@ -29,6 +29,7 @@ import { useOlder } from "../hooks/useOlder.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { AskRow, AskTableRow, CardOptions, Fold, KeyHints, OlderRow, RunnerTag, SentLine, useListSearch } from "./Asks.jsx";
 import { usePlace } from "./place.js";
+import { Line1 } from "../components/Lists.jsx";
 
 // What the page holds beyond the reads: the row or to-do whose action is in flight, each one's last
 // refusal, and the rows leaving, as `report-9` or `todo-5`. A row folds away as the person presses,
@@ -298,7 +299,7 @@ const NoteRow = memo(function NoteRow({ item, revision }) {
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Enter on the title opens it
     <div className="row note-row" inert={useLeft(`report-${item.id}`)} onClick={noteClick(item)}>
       <Tile state="queued" />
-      <span className="l1"><NoteFrom item={item} note={note} /><span>note</span><span className="age"><Time iso={item.since} /></span></span>
+      <Line1 age={<span className="age"><Time iso={item.since} /></span>}><NoteFrom item={item} note={note} /><span>note</span></Line1>
       <span className="l2"><NoteTitle note={note} /></span>{itemActs(item, revision, "")}</div>
   );
 });
@@ -350,7 +351,7 @@ export const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
   return (
     <div className="row" inert={left}>
       <Tile state={kind} />
-      <span className="l1">{key}<span>{item.step || ""}</span><span>{item.kind}</span>{item.task && item.kind !== "batch" ? <PrsTag task={{}} id={item.task} tasks={tasks} /> : null}<span className="age"><Time iso={item.since} /></span></span>
+      <Line1 age={<span className="age"><Time iso={item.since} /></span>}>{key}<span>{item.step || ""}</span><span>{item.kind}</span>{item.task && item.kind !== "batch" ? <PrsTag task={{}} id={item.task} tasks={tasks} /> : null}</Line1>
       <span className={`l2 r t-${role(kind)}`}><Linked text={line} repo={repo} /></span>{next ? <span className="l3"><Linked text={next} repo={repo} /></span> : null}
       {itemActs(item, revision, "")}</div>
   );
@@ -362,7 +363,7 @@ const MemoriesRow = memo(function MemoriesRow({ item }) {
   return (
     <a className="row" href="/memories">
       <Tile state="memories" />
-      <span className="l1"><span>memories</span><span>{plural(count, "candidate")}</span><span className="age"><Time iso={item.since} /></span></span>
+      <Line1 age={<span className="age"><Time iso={item.since} /></span>}><span>memories</span><span>{plural(count, "candidate")}</span></Line1>
       <span className="l2 r">{(item.candidates || []).map((candidate) => candidate.name).join(", ")}</span>
       <span className="l3"><span>Accept or drop each before other tasks get it</span></span>
       <span className="chev"><Icon name="chevron-right" size="s15" /></span></a>
@@ -373,7 +374,7 @@ const TodoRow = memo(function TodoRow({ item }) {
   return (
     <div className="row" inert={useLeft(`todo-${item.id}`)}>
       <Tile state="todo" />
-      <span className="l1"><span>to-do</span><span className="age"><Time iso={item.since} /></span></span>
+      <Line1 age={<span className="age"><Time iso={item.since} /></span>}><span>to-do</span></Line1>
       <span className="l2 r"><TodoText item={item} /></span><TodoDone id={item.id} /></div>
   );
 });
@@ -384,7 +385,7 @@ const AsleepRow = memo(function AsleepRow({ task, tasks }) {
   return (
     <a className="row" href={taskHref(task.id, task.key, task.runner)}>
       <Tile state="asleep" />
-      <span className="l1"><span className="mono">{taskLabel(task.key)}</span><span>{workStep(task)}</span><span>asleep</span><PrsTag task={task} tasks={tasks} /><span className="age"><Time iso={task.since} /></span></span>
+      <Line1 age={<span className="age"><Time iso={task.since} /></span>}><span className="mono">{taskLabel(task.key)}</span><span>{workStep(task)}</span><span>asleep</span><PrsTag task={task} tasks={tasks} /></Line1>
       <span className="l2 r">{task.title || task.lane || ""}</span>
       <span className="l3"><span>{waits ? `Waits on ${waits}` : "Waits on an ask"}</span></span>
       <span className="chev"><Icon name="chevron-right" size="s15" /></span></a>
@@ -395,7 +396,7 @@ const TaskRow = memo(function TaskRow({ task, tasks }) {
   return (
     <div className="row">
       <Tile state={task.state} />
-      <span className="l1"><span className="mono">{taskLabel(task.key)}</span><span>{workStep(task)}</span><span>{task.state}</span><PrsTag task={task} tasks={tasks} /><span className="age"><Time iso={task.since} /></span></span>
+      <Line1 age={<span className="age"><Time iso={task.since} /></span>}><span className="mono">{taskLabel(task.key)}</span><span>{workStep(task)}</span><span>{task.state}</span><PrsTag task={task} tasks={tasks} /></Line1>
       <span className={`l2 r ${task.reason ? `t-${role(task.state)}` : ""}`}><Linked text={task.reason || task.tldr || task.title || task.lane || ""} repo={task.repo} /></span></div>
   );
 });
@@ -404,7 +405,7 @@ const RunRow = memo(function RunRow({ run }) {
   return (
     <div className="row">
       <Tile state="running" />
-      <span className="l1"><span className="mono">{taskLabel(run.key)}</span><span>{run.step}</span><span>running</span><span className="age"><Time iso={run.started} /></span></span>
+      <Line1 age={<span className="age"><Time iso={run.started} /></span>}><span className="mono">{taskLabel(run.key)}</span><span>{run.step}</span><span>running</span></Line1>
       <span className="l2 r">{`${run.agent}, run ${run.run}${run.runner && run.task == null ? ` on ${run.runner}` : ""}`}</span></div>
   );
 });
@@ -588,7 +589,7 @@ const NextCard = memo(function NextCard({ model, data }) {
   const verb = ask ? "Answer…" : href?.startsWith("#") ? "See the banner" : "Open task";
   const repo = ask?.repo || task?.repo;
   return (
-    <section className="next" aria-label="The next thing"><p className="l1"><Tile state={kind} size="sm" /><span className="mono">{taskLabel(item.key)}</span><span>{item.step || ""}</span><span className="age"><Time iso={item.since} /></span></p>
+    <section className="next" aria-label="The next thing"><Line1 as="p" age={<span className="age"><Time iso={item.since} /></span>}><Tile state={kind} size="sm" /><span className="mono">{taskLabel(item.key)}</span><span>{item.step || ""}</span></Line1>
       <p className="q">{item.kind === "todo" ? <TodoText item={item} /> : <Linked text={text} repo={repo} />}</p>{ask && routedMark(ask) ? <p className="why t-live">{routedMark(ask)}</p> : null}{runnerOf(ask) ? <p className="why"><RunnerTag ask={ask} />{" "}<SentLine ask={ask} /></p> : null}<p className={`why t-${role(kind)}`}><Linked text={item.why} repo={repo} /></p>
       {ask?.recommendation ? <p className="rec"><Icon name="corner-down-right" size="s15" /><span>{ask.recommendation}</span></p> : null}
       {item.kind === "todo" ? <TodoDone id={item.id} place="next" /> : ask && cardOptions(ask) ? <CardOptions ask={ask} /> : href ? <a className={`btn ${ask ? "primary" : "secondary"}`} href={href}>{verb}</a> : null}</section>

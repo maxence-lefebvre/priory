@@ -10,6 +10,7 @@ import { elsewhere, hits, remoteSent, staleSeen, taskHref, taskLabel } from "../
 import { ago } from "../times.js";
 import { Icon, StateWord, Tile } from "./Icon.jsx";
 import { Time } from "./Text.jsx";
+import { Line1 } from "./Lists.jsx";
 
 export const reasonShown = (task) => Boolean(task.reason) && ["blocked", "held", "failed", "dropped"].includes(task.state);
 
@@ -68,7 +69,7 @@ const RemoteListRow = memo(function RemoteListRow({ task, query }) {
   const sent = remoteSent(task);
   return (
     <div className="row remote" data-href={href}><Tile state="elsewhere" />
-      <span className="l1"><a className="mono" href={href} title={`task on ${task.runner}`}><Hit text={taskLabel(task.key)} query={query} /></a><span><Hit text={task.workflow || ""} query={query} /></span><span>{task.state ?? task.hold}</span><span className="age"><Time iso={task.since} /></span></span>
+      <Line1 age={<span className="age"><Time iso={task.since} /></span>}><a className="mono" href={href} title={`task on ${task.runner}`}><Hit text={taskLabel(task.key)} query={query} /></a><span><Hit text={task.workflow || ""} query={query} /></span><span>{task.state ?? task.hold}</span></Line1>
       <Title task={task} query={query} className="l2 r" />{sent ? <span className="l3"><Sent task={task} /></span> : null}<span className="l3"><span><Runner task={task} /></span><span><Hit text={task.lane || ""} query={query} /></span></span>
       <span className="chev"><Icon name="chevron-right" size="s15" /></span></div>
   );
@@ -90,7 +91,7 @@ export const TaskListRow = memo(function TaskListRow({ task, stack = task.stack,
   const line3 = reasonShown(task) ? <><span className={`t-${role(task.state)}`}>{task.reason}</span><BatchTag task={task} /></> : <><span><Hit text={task.lane || ""} query={query} /></span><span>{task.band || ""}</span><BatchTag task={task} /></>;
   return (
     <div className={task.changed ? "row changed" : "row"} data-href={`/tasks/${task.id}`}><Changed task={task} /><Tile state={task.state} />
-      <span className="l1"><KeyLink id={task.id} label={taskLabel(task.key)} query={query} /><span><WorkStep task={task} query={query} /></span><span>{task.state}</span><PrsTag stack={stack} /><span className="age"><Time iso={task.since} /></span></span>
+      <Line1 age={<span className="age"><Time iso={task.since} /></span>}><KeyLink id={task.id} label={taskLabel(task.key)} query={query} /><span><WorkStep task={task} query={query} /></span><span>{task.state}</span><PrsTag stack={stack} /></Line1>
       <Title task={task} query={query} className="l2 r" /><span className="l3">{line3}</span><span className="chev"><Icon name="chevron-right" size="s15" /></span></div>
   );
 });
@@ -112,7 +113,7 @@ const agentModel = (run) => [run.agent, run.model].filter(Boolean).join(", ") ||
 export const RunningListRow = memo(function RunningListRow({ run, task, query, runners }) {
   return (
     <div className="row" data-href={runHref(run)}><Tile state="running" />
-      <span className="l1"><a className="mono" href={runHref(run)} title={task.id == null ? `task on ${task.runner}, run ${run.run}` : `task ${task.id}, run ${run.run}`}><Hit text={taskLabel(task.key)} query={query} /></a><span><Hit text={run.step} query={query} /></span><span>running</span><span className="age"><Time iso={run.started} /></span></span>
+      <Line1 age={<span className="age"><Time iso={run.started} /></span>}><a className="mono" href={runHref(run)} title={task.id == null ? `task on ${task.runner}, run ${run.run}` : `task ${task.id}, run ${run.run}`}><Hit text={taskLabel(task.key)} query={query} /></a><span><Hit text={run.step} query={query} /></span><span>running</span></Line1>
       <Title task={task} query={query} className="l2 r" /><span className="l3"><span>{agentModel(run)}</span>{runners && task.runner ? <span>{task.runner}</span> : null}<span>{`run ${run.run}`}</span></span><span className="chev"><Icon name="chevron-right" size="s15" /></span></div>
   );
 });

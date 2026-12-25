@@ -7,6 +7,11 @@ import { loadOlder } from "../data.js";
 import { Icon } from "./Icon.jsx";
 import { PageTop, Panel } from "./PhonePage.jsx";
 
+/** A row's line 1: its parts wrap whole onto more lines, and `age` keeps the first line's right end. */
+export const Line1 = memo(function Line1({ age = null, as: Tag = "span", children }) {
+  return <Tag className="l1"><span className="parts">{children}</span>{age}</Tag>;
+});
+
 /** The saved view `href` names, else the list's first. */
 export const listView = (href, views) => {
   const name = new URLSearchParams(searchOf(href)).get("view");
