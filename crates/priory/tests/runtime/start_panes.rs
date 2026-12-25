@@ -749,12 +749,12 @@ fn a_crashed_run_whose_kill_met_a_stalled_tmux_starts_again_once_tmux_answers() 
     let setup = live("stall-at-crashed-kill");
     // A session of another task keeps the server up once the agent's session is gone.
     setup.tmux_out(&["new-session", "-d", "-s", "other"]);
+    // The repair starts the task again, and that start's kill, the first once the session is gone, meets the stall.
+    fs::write(setup.dir.join("fake/tmux-stop-at-kill"), "priory-1").unwrap();
     setup.quit("priory-1");
     let runs = setup.until("runs", |rows| rows[0][7] != "-");
     assert_eq!(runs[0][7], "exited", "{runs:?}");
     setup.gone("priory-1");
-    // The repair starts the task again, and that start's kill meets the stall.
-    fs::write(setup.dir.join("fake/tmux-stop-at-kill"), "").unwrap();
 
     setup.within(150, "runs", |rows| rows.len() >= 2);
     assert!(!setup.dir.join("fake/tmux-stop-at-kill").exists());
