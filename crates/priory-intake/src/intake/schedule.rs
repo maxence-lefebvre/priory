@@ -75,8 +75,18 @@ pub(super) fn request(name: &str, trigger: &Trigger, source: &Message) -> Messag
     };
     let mut task = task_requested(name, trigger, source, key);
     task.data["scheduled"] = source.data["scheduled"].clone();
+    if let Some(due) = due(trigger, &source.data["scheduled"]) {
+        task.data["due"] = json!(due);
+    }
     task.data["prompt"] = json!(trigger.prompt);
     task
+}
+
+/// When the firing was due, as the civil time of the trigger's zone, such as `2026-12-25T02:00:00`.
+fn due(trigger: &Trigger, scheduled: &serde_json::Value) -> Option<String> {
+    let scheduled: Timestamp = scheduled.as_str()?.parse().ok()?;
+    let zone = trigger.timezone.clone().unwrap_or_else(TimeZone::system);
+    Some(scheduled.to_zoned(zone).datetime().to_string())
 }
 
 /// The latest time at or before `now` that the trigger fires.
@@ -189,5 +199,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(requests, 3);
         assert_eq!(handled.len(), 1);
+    }
+
+    #[test]
+    fn a_firings_request_is_due_at_its_zones_own_time_in_summer_and_in_winter() {
+        let trigger: Trigger = serde_json::from_value(json!({
+            "source": "schedule", "repo": "o/n", "at": "02:00",
+            "timezone": "Europe/Paris", "workflow": "w"
+        }))
+        .unwrap();
+        let due = |scheduled: &str| {
+            let source = Message::new(FIRED, json!({ "scheduled": scheduled }))
+                .subject(format!("schedule:cleanup@{scheduled}"));
+            request("cleanup", &trigger, &source).data["due"].clone()
+        };
+
+        assert_eq!(due("2026-07-14T00:00:00Z"), json!("2026-07-14T02:00:00"));
+        assert_eq!(due("2026-12-25T01:00:00Z"), json!("2026-12-25T02:00:00"));
     }
 }

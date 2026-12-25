@@ -1,7 +1,7 @@
 //! Web Push: the VAPID key pair, the subscriptions, and the notifications the daemon sends for a new
 //! ask or an alarm, encrypted as RFC 8291 asks.
 
-use crate::listing::{ASK_ID, ask_page, task_page};
+use crate::listing::{ASK_ID, TASK_NAME, ask_page, task_page};
 use aes_gcm::Aes128Gcm;
 use aes_gcm::aead::{Aead, KeyInit};
 use base64ct::{Base64UrlUnpadded, Encoding};
@@ -693,7 +693,7 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
         db.query_row(
             &format!(
                 // A question can hold a result's summary, so an untitled ask names its task and step.
-                "SELECT coalesce(asks.title, 'task ' || tasks.key || ' asks at ' || asks.step,
+                "SELECT coalesce(asks.title, {TASK_NAME} || ' asks at ' || asks.step,
                    'ask ' || asks.name), CAST({ASK_ID} AS TEXT), tasks.key FROM asks
                  LEFT JOIN tasks ON tasks.id = asks.task
                  WHERE asks.id = ?1 AND asks.revision IS ?2
@@ -788,7 +788,7 @@ fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<String>> {
     } else {
         db.query_row(
             &format!(
-                "SELECT 'task ' || key || ' ' || state FROM tasks
+                "SELECT {TASK_NAME} || ' ' || state FROM tasks
                  WHERE id = ?1 AND state IS ?2 AND {}",
                 snoozed("task", "tasks.id")
             ),
@@ -1767,6 +1767,44 @@ mod tests {
         let tasks = crate::listing::tasks(&db, None, None, &[], false).unwrap();
         let id = &tasks["tasks"][0]["id"];
         assert_eq!(read(&db, 1)["url"], format!("/tasks/{id}"));
+        priory_runtime::runtime::remove_sealed(&home);
+    }
+
+    #[test]
+    fn a_schedule_tasks_pushes_name_it_by_the_title_the_tasks_list_shows() {
+        let (home, db) = setup("schedule-title", 1);
+        db.execute_batch(
+            "INSERT INTO inbox (id, type, time, data, links, outcome)
+               VALUES ('fired', 'priory.task.requested', '2026-12-25T01:00:00Z',
+                 '{\"scheduled\":\"2026-12-25T01:00:00Z\",\"due\":\"2026-12-25T02:00:00\"}', '[]', 'ok');
+             UPDATE tasks SET key = 'schedule:mutation-cleanup@2026-12-25T01:00:00Z',
+               trigger = 'mutation-cleanup', source = 'fired';
+             INSERT INTO asks (task, step, kind, question, options)
+               VALUES (1, 'code', 'agent', 'which way?', '[]');",
+        )
+        .unwrap();
+        let ask: i64 = db
+            .query_row("SELECT id FROM push_queue WHERE kind = 'ask'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        let tasks = crate::listing::tasks(&db, None, None, &[], false).unwrap();
+
+        assert_eq!(tasks["tasks"][0]["title"], "Mutation cleanup, 25 Dec 02:00");
+        assert_eq!(
+            read(&db, 1)["title"],
+            "Mutation cleanup, 25 Dec 02:00 blocked"
+        );
+        let now = jiff::Timestamp::now();
+        let alarm = crate::listing::alarm(&db, "blocked", &serde_json::json!(1), now).unwrap();
+        assert_eq!(
+            alarm,
+            Some(("Mutation cleanup, 25 Dec 02:00 blocked".to_owned(), Some(1)))
+        );
+        assert_eq!(
+            read(&db, ask)["title"],
+            "Mutation cleanup, 25 Dec 02:00 asks at code"
+        );
         priory_runtime::runtime::remove_sealed(&home);
     }
 

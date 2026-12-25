@@ -67,9 +67,43 @@ macro_rules! first_line {
 }
 pub(crate) use first_line;
 
-/// A task's title: its TL;DR when set, else the first line of its request, cut to 120 characters.
+/// A schedule task's title over `tasks`: its schedule's name in words and when it was due, such as
+/// `Mutation cleanup, 25 Dec 02:00`, in the schedule's zone, or in UTC marked `UTC` for a request
+/// from before `due`. The name alone when its request holds no time; null for another source.
+macro_rules! schedule_title {
+    () => {
+        "(CASE WHEN tasks.key GLOB 'schedule:*' AND tasks.trigger != ''
+           THEN upper(substr(tasks.trigger, 1, 1))
+             || replace(replace(substr(tasks.trigger, 2), '-', ' '), '_', ' ')
+             || coalesce((SELECT ', ' || CAST(substr(at, 9, 2) AS INTEGER) || ' '
+                   || substr('JanFebMarAprMayJunJulAugSepOctNovDec', substr(at, 6, 2) * 3 - 2, 3)
+                   || ' ' || substr(at, 12, 5) || CASE WHEN utc THEN ' UTC' ELSE '' END
+                 FROM (SELECT coalesce(data ->> '$.due', data ->> '$.scheduled') AS at,
+                     data ->> '$.due' IS NULL AS utc
+                   FROM inbox WHERE inbox.id = tasks.source)
+                 WHERE at GLOB '[0-9][0-9][0-9][0-9]-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]*'), '')
+           END)"
+    };
+}
+
+/// How a title names a task over `tasks`: its schedule's title, else `task <key>`.
+macro_rules! task_name {
+    () => {
+        concat!("coalesce(", schedule_title!(), ", 'task ' || tasks.key)")
+    };
+}
+
+/// [`task_name!`] as a constant, for `format!`.
+pub(crate) const TASK_NAME: &str = task_name!();
+
+/// A task's title: its TL;DR when set, else the first line of its request, else its schedule's
+/// title, cut to 120 characters.
 pub(crate) const TITLE: &str = concat!(
-    "(SELECT substr(coalesce(nullif(task_text.tldr, ''), ",
+    "(SELECT substr(coalesce(nullif(task_text.tldr, ''), nullif(",
+    first_line!("task_text.request"),
+    ", ''), ",
+    schedule_title!(),
+    ", ",
     first_line!("task_text.request"),
     "), 1, 120) FROM task_text WHERE task_text.task = tasks.id) AS title"
 );
@@ -147,8 +181,9 @@ const PRIORITY: &str = "CASE
 /// has none, since a question can hold a result's summary; a task's key and kind; a report's
 /// source, never its line, which can quote an error.
 const DESK_TITLE: &str = concat!(
-    "CASE WHEN desk.kind = 'ask' THEN (SELECT coalesce(asks.title,
-             'task ' || tasks.key || ' asks at ' || asks.step, 'ask ' || asks.name)
+    "CASE WHEN desk.kind = 'ask' THEN (SELECT coalesce(asks.title, ",
+    task_name!(),
+    " || ' asks at ' || asks.step, 'ask ' || asks.name)
            FROM asks LEFT JOIN tasks ON tasks.id = asks.task
            WHERE ",
     ask_id!(),
@@ -172,8 +207,9 @@ const DESK_TITLE: &str = concat!(
              WHERE inbox.seq = desk.id)
          WHEN desk.kind = 'comment' THEN (SELECT 'a comment on ' || subject
            || ' reached no agent' FROM inbox WHERE inbox.seq = desk.id)
-         WHEN desk.task IS NOT NULL THEN 'task '
-           || (SELECT key FROM tasks WHERE tasks.id = desk.task) || ' ' || desk.kind
+         WHEN desk.task IS NOT NULL THEN (SELECT ",
+    task_name!(),
+    " FROM tasks WHERE tasks.id = desk.task) || ' ' || desk.kind
          WHEN desk.kind = 'report' AND desk.what LIKE 'intake: %' THEN 'the intake fails to poll '
            || substr(desk.what, 9, instr(substr(desk.what, 9), ':') - 1)
          WHEN desk.kind = 'report' AND desk.what LIKE 'priory: landed wrong: %'
@@ -448,6 +484,7 @@ fn asks_query() -> String {
     let audit = crate::audit::ANSWERED_SAMPLE;
     // Only an open ask takes an answer, so a closed one skips the subqueries and lists false.
     let takes_text = crate::tools::takes_text();
+    let schedule = schedule_title!();
     format!(
         "SELECT {ASK_ID} AS id, asks.task,
      coalesce(tasks.key, asks.key) AS key, asks.step, tasks.lane, tasks.band, tasks.repo, asks.run,
@@ -464,7 +501,8 @@ fn asks_query() -> String {
        ELSE asks.withdrawn_reason END AS withdrawn_why,
      asks.revision, asks.question, asks.options, asks.recommendation, asks.tradeoff, asks.answer,
      asks.answered AS answered_at, asks.answered_by, asks.routed AS routed_to, asks.created AS since, asks.title, asks.text,
-     (SELECT nullif(task_text.title, '') FROM task_text WHERE task_text.task = asks.task) AS task_title,
+     coalesce((SELECT nullif(task_text.title, '') FROM task_text WHERE task_text.task = asks.task),
+       {schedule}) AS task_title,
      {confidence} AS confidence, {rationale} AS rationale, {} AS autopilot_left,
      {audit} AS audit,
      (SELECT noted.why FROM autopilot_asks AS noted WHERE noted.ask = asks.id

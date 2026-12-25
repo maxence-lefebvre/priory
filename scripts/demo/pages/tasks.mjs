@@ -42,7 +42,31 @@ const LINE1 = `(() => {
   return bad.length ? bad.slice(0, 5) : true;
 })()`;
 
+// Every key and step cell of the Tasks table: the ones that cut their text or pass their edge, and
+// whether the seed's 46-character key shows.
+const CELLS = `(() => {
+  const bad = [];
+  const cells = [...document.querySelectorAll("#app .tbl.tasks tr[data-href] td:is(.mono, .wf)")];
+  if (!cells.some((cell) => cell.classList.contains("mono") && cell.textContent.length === 46)) return "no cell shows a 46-character key";
+  for (const cell of cells) {
+    const edge = cell.getBoundingClientRect().right + 0.5;
+    if (cell.scrollWidth > cell.clientWidth) bad.push(cell.textContent + " is cut");
+    const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      if ([...range.getClientRects()].some((box) => box.right > edge)) bad.push(cell.textContent + " passes its edge");
+    }
+  }
+  return bad.length ? bad.slice(0, 5) : true;
+})()`;
+
 export async function check({ hooked, evaluate, until, sleep, change, screen }) {
+  await screen(1280, 800);
+  await hooked("at 1280 px, no key or step of the Tasks table is cut or passes its cell", "/tasks", `${LIST}?.querySelector("tr[data-href]")`, {}, async () => {
+    await sleep(500);
+    return evaluate(CELLS);
+  });
   for (const [width, height] of [[320, 800], [390, 844]]) {
     await screen(width, height);
     await hooked(`at ${width} px, no part of a task row's line 1 overlaps another or passes its edge, and no step word breaks`, "/tasks", 'document.querySelector("#app .row[data-href]")', {}, async () => {

@@ -1182,10 +1182,14 @@ open Priory window when there is one.
   aligned in `tabular-nums`.
 - **One line**: on the Tasks table a row takes one line, its title cut with an ellipsis and its
   batch tag kept whole after it. A reason,
-  a Sent line keeps its own line. A narrow last column holds the `chevron-right`, so Age holds the
+  a Sent line keeps its own line. A key or a step never truncates: a key breaks into parts after
+  each `@`, a `:` that follows a letter, and its date, and a part that does not fit moves whole to
+  the next line, as on a phone. A step that does not fit moves whole under its workflow. A step
+  equal to its workflow's name is written once. A narrow last column holds the `chevron-right`, so Age holds the
   time alone and shows a full date at 1440 px.
 - **No title**: a task with no TL;DR and no request text reads "No title yet" in `--text-3`, never
-  its key a second time.
+  its key a second time. A schedule's task is titled by its schedule instead, such as "Mutation
+  cleanup, 25 Dec 02:00" (see [Schedule titles](docs/reference/serve.md#schedule-titles)).
 - A task that is a batch's entry or planning task carries a `.tag` with the `layers` icon, "batch
   4", that opens the batch's page, `/batches/4`. The row's key is a link too, so a keyboard reaches
   the task; a tap anywhere else on the row opens it.

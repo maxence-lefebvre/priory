@@ -97,7 +97,7 @@ The fields and examples are in [events.md](../reference/events.md#schedulefired)
 | Message | Data |
 | ------- | ---- |
 | `schedule.fired` | `trigger` and `scheduled`, when the firing was due, in UTC |
-| `factory.task.requested` | the usual fields, plus `scheduled` and `prompt`, the trigger's `prompt` or null |
+| `factory.task.requested` | the usual fields, plus `scheduled`, `due`, the same time in the trigger's zone, and `prompt`, the trigger's `prompt` or null |
 
 ```json
 {
@@ -112,6 +112,7 @@ The fields and examples are in [events.md](../reference/events.md#schedulefired)
     "trigger": "support-day",
     "source": "0f4a6d1e-3c1b-5d55-8a8e-6d2b0c9e7f21",
     "scheduled": "2026-11-19T09:00:00Z",
+    "due": "2026-11-19T10:00:00",
     "prompt": "Sweep the support queue."
   }
 }
