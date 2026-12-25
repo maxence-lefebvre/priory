@@ -22,6 +22,7 @@ mod linear_zone;
 mod mergeable;
 mod permission;
 mod pulls;
+mod repeats;
 mod reviews;
 pub mod schedule;
 mod sentry;
@@ -629,13 +630,16 @@ pub fn run(
     // Each schedule's last slot published or skipped, so each slot is decided once.
     let mut handled = HashMap::new();
     let mut first = true;
+    let mut repeats = repeats::Repeats::default();
     loop {
         let tick = std::time::Instant::now();
+        // This poll's errors, which `repeats` logs once and then once an hour.
+        let mut logged = Vec::new();
         let watching = match watch_list(bus, &mut postings, &runners, watched) {
             Ok(watching) => watching,
             Err(error) if once => return Err(error),
             Err(error) => {
-                eprintln!("{error}");
+                logged.push(error);
                 Vec::new()
             }
         };
@@ -668,7 +672,7 @@ pub fn run(
             Ok(merges) => (merges, true),
             Err(error) if once => return Err(error),
             Err(error) => {
-                eprintln!("{error}");
+                logged.push(error);
                 (Vec::new(), false)
             }
         };
@@ -743,7 +747,7 @@ pub fn run(
             if once {
                 return Err(error);
             }
-            eprintln!("{error}");
+            logged.push(error);
         }
         if let Some(reviews) = &mut reviews {
             let errors = reviews.poll(bus, now()?)?;
@@ -804,10 +808,13 @@ pub fn run(
             if once {
                 return Err(error);
             }
-            eprintln!("{error}");
+            logged.push(error);
         }
         if once {
             return crate::pre::settle();
+        }
+        for line in repeats.poll(&logged, std::time::Instant::now()) {
+            repeats::log(&line);
         }
         priory_runtime::ticks::record(tick.elapsed());
         let next = std::time::Instant::now() + EVERY;

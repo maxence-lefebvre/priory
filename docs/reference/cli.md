@@ -208,7 +208,14 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   priory request: linear:ENG-7 is held by task 4 (cli:groom-7) of workflow groom, at step groom, on runner server, so nothing was requested; pass --alongside to start the implement task too
   ```
 
-  `--alongside` starts the task anyway. A second request with the
+  `--alongside` starts the task anyway. A hold whose `--merge` names a repository that the
+  state file says the intake cannot read is still requested, with a warning:
+
+  ```text
+  priory request: warning: the intake on server cannot read owner/repo since 2026-12-24T10:00:00Z: <error>; its merge cannot release the hold
+  ```
+
+  A second request with the
   key and text of an earlier one starts nothing, and `--again` sends it anew. Runs the `pre` script of
   `triggers/cli.toml` first, if it has one. See [cli.md](../intake/cli.md).
   Inside a run, on a Postgres log whose `url_env` the run lacks, the daemon checks and publishes
