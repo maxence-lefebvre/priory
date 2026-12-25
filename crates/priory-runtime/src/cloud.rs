@@ -2,8 +2,9 @@
 //! runs in, and the commit its session pushes. Nothing here moves a commit it did not check.
 
 use crate::runtime::{
-    ClaudeCode, Harness, NESTED, as_one, changes, command_timeout, descends, fed_soon, fed_within,
-    git, kill, new_session, one_line, run, soon, tmux, tmux_socket, tmux_socket_fits, typable,
+    ClaudeCode, Found, Harness, NESTED, as_one, changes, command_timeout, descends, fed_soon,
+    fed_within, git, has_session, kill, new_session, one_line, run, soon, tmux, tmux_socket,
+    tmux_socket_fits, typable,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -322,7 +323,8 @@ fn create(
                 dir.display()
             )));
         }
-        if run(tmux().args(["has-session", "-t", &format!("={name}")])).is_err() {
+        // A check that got no answer says nothing, so the deadline below still kills the session.
+        if has_session(name) == Found::Gone {
             return Err(NotStarted::Uncertain(
                 "claude --cloud was killed before it exited".into(),
             ));
