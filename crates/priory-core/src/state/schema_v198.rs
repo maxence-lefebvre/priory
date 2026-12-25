@@ -583,7 +583,8 @@ PRAGMA user_version = 232;
 ";
 
 // Each answer a person sent with a hold: the daemon applies it at `due`, unless it is withdrawn
-// first. `outcome` stays null while it waits, so one ask holds at most one waiting answer.
+// first. `outcome` stays null while it waits, so each revision of an ask holds at most one waiting
+// answer. A withdraw that came before its answer is a `withdrawn` row with an empty `answer`.
 pub(super) const SCHEMA_233: &str = concat!(
     "CREATE TABLE IF NOT EXISTS pending_answers (
   call     TEXT PRIMARY KEY,
@@ -598,7 +599,7 @@ pub(super) const SCHEMA_233: &str = concat!(
   outcome  TEXT CHECK (outcome IN ('applied', 'withdrawn', 'refused')),
   why      TEXT
 );
-CREATE UNIQUE INDEX IF NOT EXISTS pending_answers_waiting ON pending_answers (ask)
+CREATE UNIQUE INDEX IF NOT EXISTS pending_answers_waiting ON pending_answers (ask, revision)
   WHERE outcome IS NULL;
 CREATE INDEX IF NOT EXISTS pending_answers_due ON pending_answers (due) WHERE outcome IS NULL;
 ",

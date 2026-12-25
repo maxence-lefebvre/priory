@@ -314,13 +314,15 @@ does. [waits.md](../daemon/waits.md#held-answers) explains what holds it and wha
 | Request | Reply |
 | ------- | ----- |
 | The answer, with `hold_ms` and `call` | `200` with `ok`, the answer and `due`, and `ask`, whose `pending` holds it. A resend with the same `call` gets the same reply. An answer the daemon would refuse now gets the refusal it would get with no hold |
-| An answer whose ask lets an irreversible step or a command run, a review ask's answer, or an answer that drops its task, with `hold_ms` | `422`, and nothing is held: send it with no hold |
+| An answer that cannot be held, with `hold_ms`: the list is in [waits.md](../daemon/waits.md#held-answers) | `422`, and nothing is held: send it with no hold. An answer to an ask that is already answered gets `409` |
+| An answer with a `call` that already held one, or that a withdraw named first | `409` when the ask closed since, else `422`. Nothing is held |
 | `hold_ms` without `call`, or outside 1 to 10000 | `400` |
 | `hold_ms` on another runner's ask, `<runner>:<ask>` | `422`: that runner applies its own answers |
-| Any other answer while one is held | `409` with the ask. `priory answer` gets the same refusal |
+| Any other answer or a dismiss while one is held on the ask's current revision | `409` with the ask. `priory answer` and `priory dismiss` get the same refusal |
 | `DELETE` before the answer applies | `200` with `ok` and `ask`. A resend gets the same reply |
 | `DELETE` after the answer applied or was refused | `409` with the ask |
-| `DELETE` with a `call` that held no answer on the ask | `404`. A `call` that is not a UUID gets `400` |
+| `DELETE` before its answer arrived | `200`: the answer is refused when it arrives |
+| `DELETE` with a `call` that held an answer to another ask | `404`. A `call` that is not a UUID gets `400` |
 
 ### Runbook writes
 

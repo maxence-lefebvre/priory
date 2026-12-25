@@ -869,7 +869,8 @@ pub(crate) fn tick(db: &mut Connection, trace: &Trace, head: Head) -> rusqlite::
              WHERE asks.answer IS NULL AND asks.withdrawn IS NULL
                AND coalesce(tasks.state, '') NOT IN ('done', 'failed', 'dropped')
                AND NOT EXISTS (SELECT 1 FROM pending_answers AS held
-                 WHERE held.ask = asks.id AND held.outcome IS NULL)
+                 WHERE held.ask = asks.id AND held.revision = asks.revision
+                   AND held.outcome IS NULL)
              ORDER BY asks.id",
         )?
         .query_map([], |row| row.get::<_, i64>(0))?

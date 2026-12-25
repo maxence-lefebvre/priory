@@ -298,7 +298,7 @@ every option arms first and sends "with no undo bar". It also reverses the decis
 the Desk still arms first" in [cockpit-patterns.md](cockpit-patterns.md). A person approved one tap
 with 5 s to undo, and slice 5 changed those three.
 
-**What slice 5 built differs from this design in five ways.** The details are in
+**What slice 5 built differs from this design in six ways.** The details are in
 [waits.md](../daemon/waits.md#held-answers) and [serve.md](../reference/serve.md#writes).
 
 - `hold_ms` runs from 1 to 10,000 ms, and needs `call`, which the withdraw names.
@@ -311,6 +311,8 @@ with 5 s to undo, and slice 5 changed those three.
   check that refuses other answers. The held answer is then refused at its deadline, and the ask's
   `refused` says why.
 - Another runner's ask refuses `hold_ms` with `422`, because its own runner applies its answers.
+- More answers take no hold than this note lists: an ask already answered, a hold's release before
+  an irreversible step, a gate's "let it through", and an answer with plan comments.
 
 ## Old addresses
 

@@ -3,6 +3,11 @@ use super::*;
 /// The longest a person's answer may be held before it applies.
 pub const HOLD_MS: std::ops::RangeInclusive<u64> = 1..=10_000;
 
+/// How long an ended held answer keeps its call id, as `calls` keeps a call's reply.
+const KEPT: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')";
+
+const NOW_MS: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+
 /// A person's answer that applies once `hold_ms` passed, unless it is withdrawn first, as
 /// `POST /api/asks/{id}/answer` with `hold_ms` sends it on the socket.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -25,10 +30,12 @@ pub struct Withdraw {
     pub call: uuid::Uuid,
 }
 
-/// Why ask `ask` takes no other answer now: a person's held answer waits on it.
+/// Why ask `ask` takes no other answer now: a person's held answer waits on its current revision.
 pub(crate) fn waiting(tx: &Transaction, ask: i64) -> rusqlite::Result<Option<String>> {
     tx.query_row(
-        "SELECT answer, by, due FROM pending_answers WHERE ask = ?1 AND outcome IS NULL",
+        "SELECT held.answer, held.by, held.due FROM pending_answers AS held
+         JOIN asks ON asks.id = held.ask AND asks.revision = held.revision
+         WHERE held.ask = ?1 AND held.outcome IS NULL",
         [ask],
         |row| {
             Ok(format!(
@@ -66,11 +73,24 @@ pub(crate) fn hold(
             HOLD_MS.end()
         )));
     }
+    if !answer.comments.is_empty() {
+        return Ok(Err(format!(
+            "ask {}: an answer that carries plan comments takes no hold: send it without hold_ms",
+            answer.ask
+        )));
+    }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     if let Some(before) = held.before(&tx)? {
         return Ok(before);
     }
-    if let Some(refused) = undoable(&tx, answer.ask)? {
+    tx.execute(
+        &format!("DELETE FROM pending_answers WHERE outcome IS NOT NULL AND ended < {KEPT}"),
+        [],
+    )?;
+    if let Some(refused) = known(&tx, call)? {
+        return Ok(Err(refused));
+    }
+    if let Some(refused) = undoable(&tx, trace.factory, answer)? {
         return Ok(Err(refused));
     }
     // The answer applies in a savepoint and is rolled back, so a hold refuses what an answer
@@ -120,30 +140,89 @@ pub(crate) fn hold(
     Ok(Ok(reply))
 }
 
-/// Why ask `ask`'s answer must not wait for an undo: it lets an irreversible step or a command
-/// run, or only a person answers it after reading.
-fn undoable(tx: &Transaction, ask: i64) -> rusqlite::Result<Option<String>> {
+/// Why call `call` holds no new answer: a withdraw came before it, or it held one already.
+fn known(tx: &Transaction, call: uuid::Uuid) -> rusqlite::Result<Option<String>> {
+    let found = tx
+        .query_row(
+            "SELECT ask, answer = '' AND outcome = 'withdrawn' FROM pending_answers WHERE call = ?1",
+            [call.to_string()],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
+        )
+        .optional()?;
+    Ok(found.map(|(ask, early)| match early {
+        true => format!(
+            "call {call} was withdrawn before its answer to ask {ask} arrived: nothing was sent"
+        ),
+        false => format!("call {call} already held an answer to ask {ask}"),
+    }))
+}
+
+/// Why `answer` must not wait for an undo: its ask is answered already, its answer lets an
+/// irreversible step or a command run, or only a person answers it after reading.
+fn undoable(
+    tx: &Transaction,
+    factory: &Factory,
+    answer: &Answer,
+) -> rusqlite::Result<Option<String>> {
+    let ask = answer.ask;
     let irreversible = crate::listing::IRREVERSIBLE;
     let found = tx
         .query_row(
             &format!(
-                "SELECT {irreversible},
-                   EXISTS (SELECT 1 FROM ask_reviews WHERE ask_reviews.ask = asks.id)
+                "SELECT asks.answer IS NOT NULL, coalesce(asks.answered_by, ''), {irreversible},
+                   EXISTS (SELECT 1 FROM ask_reviews WHERE ask_reviews.ask = asks.id),
+                   EXISTS (SELECT 1 FROM gates WHERE gates.ask = asks.id),
+                   EXISTS (SELECT 1 FROM holds WHERE holds.ask = asks.id AND holds.released IS NULL),
+                   coalesce(tasks.workflow, ''), coalesce(tasks.step, '')
                  FROM asks LEFT JOIN tasks ON tasks.id = asks.task WHERE asks.id = ?1"
             ),
             [ask],
-            |row| Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?)),
+            |row| {
+                Ok((
+                    [
+                        row.get::<_, bool>(0)?,
+                        row.get::<_, bool>(2)?,
+                        row.get::<_, bool>(3)?,
+                        row.get::<_, bool>(4)?,
+                        row.get::<_, bool>(5)?,
+                    ],
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, String>(7)?,
+                ))
+            },
         )
         .optional()?;
-    Ok(match found {
-        Some((true, _)) => Some(format!(
-            "ask {ask} lets an irreversible step or a command run: answer it without hold_ms"
-        )),
-        Some((_, true)) => Some(format!(
-            "ask {ask} is a review ask, which a person answers once: answer it without hold_ms"
-        )),
-        _ => None,
-    })
+    let Some(([answered, irreversible, review, gate, held], by, workflow, at)) = found else {
+        return Ok(None);
+    };
+    let ahead = held
+        && factory.workflows.get(&workflow).is_some_and(|workflow| {
+            workflow
+                .value
+                .step(&at)
+                .is_some_and(|step| step.effect == Effect::Irreversible)
+                || explain::irreversible_step_after(&workflow.value, &at).is_some()
+        });
+    let through = gate
+        && !answer
+            .text
+            .trim()
+            .eq_ignore_ascii_case(crate::gates::GRADE_AGAIN);
+    let why = match () {
+        _ if answered => {
+            format!("is already answered by {by}: send the new answer without hold_ms")
+        }
+        _ if irreversible => "lets an irreversible step or a command run".to_owned(),
+        _ if ahead => "releases a task held before an irreversible step".to_owned(),
+        _ if through => "lets a gate's results through".to_owned(),
+        _ if review => "is a review ask, which a person answers once".to_owned(),
+        _ => return Ok(None),
+    };
+    Ok(Some(match answered {
+        true => format!("ask {ask} {why}"),
+        false => format!("ask {ask} {why}: answer it without hold_ms"),
+    }))
 }
 
 /// Whether the answer just applied in `tx` dropped the task of ask `ask`.
@@ -156,7 +235,8 @@ fn drops(tx: &Transaction, ask: i64) -> rusqlite::Result<bool> {
     )
 }
 
-/// Withdraws a held answer before it applies. A withdraw sent again gets the same reply.
+/// Withdraws a held answer before it applies. A withdraw sent again gets the same reply, and one
+/// that comes before its answer leaves a mark, so the answer is refused when it arrives.
 pub(crate) fn withdraw(
     db: &mut Connection,
     line: &WithdrawLine,
@@ -165,29 +245,43 @@ pub(crate) fn withdraw(
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let held = tx
         .query_row(
-            "SELECT answer, outcome, ended, why FROM pending_answers WHERE call = ?1 AND ask = ?2",
-            params![call.to_string(), ask],
+            "SELECT ask, answer, outcome, ended, why FROM pending_answers WHERE call = ?1",
+            [call.to_string()],
             |row| {
                 Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
                     row.get::<_, Option<String>>(2)?,
                     row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             },
         )
         .optional()?;
-    let Some((answer, outcome, ended, why)) = held else {
-        return Ok(Err(format!(
-            "ask {ask} holds no answer sent with call {call}"
-        )));
+    let Some((held_ask, answer, outcome, ended, why)) = held else {
+        tx.execute(
+            &format!(
+                "INSERT INTO pending_answers (call, ask, revision, answer, by, due, ended, outcome, why)
+                 VALUES (?1, ?2, coalesce((SELECT revision FROM asks WHERE id = ?2), 0), '', '',
+                   {NOW_MS}, {NOW_MS}, 'withdrawn', 'withdrawn before its answer arrived')"
+            ),
+            params![call.to_string(), ask],
+        )?;
+        tx.commit()?;
+        return Ok(Ok(withdrawn(ask, "")));
     };
+    if held_ask != ask {
+        return Ok(Err(format!(
+            "call {call} held an answer to ask {held_ask}, not ask {ask}"
+        )));
+    }
     let ended = ended.unwrap_or_default();
     let reply = match outcome.as_deref() {
         None => {
             tx.execute(
-                "UPDATE pending_answers SET outcome = 'withdrawn',
-                   ended = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE call = ?1",
+                &format!(
+                    "UPDATE pending_answers SET outcome = 'withdrawn', ended = {NOW_MS} WHERE call = ?1"
+                ),
                 [call.to_string()],
             )?;
             Ok(withdrawn(ask, &answer))
@@ -206,21 +300,26 @@ pub(crate) fn withdraw(
 }
 
 fn withdrawn(ask: i64, answer: &str) -> String {
-    format!("ask {ask}: the answer {answer:?} is withdrawn, and nothing was sent")
+    match answer {
+        "" => format!(
+            "ask {ask}: the answer is withdrawn before it arrived, and nothing will be sent"
+        ),
+        answer => format!("ask {ask}: the answer {answer:?} is withdrawn, and nothing was sent"),
+    }
 }
 
 /// Applies each held answer whose deadline passed, through the path of an answer with no hold,
-/// one transaction each. A refusal is kept on the ask and on the held answer.
+/// one transaction each. A refusal is kept on the ask and the held answer, with a report line for
+/// the person, who may have left the page.
 pub(crate) fn tick(
     db: &mut Connection,
     trace: &Trace,
     head: &dyn Fn(&Path, &str) -> Option<String>,
 ) -> rusqlite::Result<()> {
     let due = db
-        .prepare(
-            "SELECT call FROM pending_answers WHERE outcome IS NULL
-               AND due <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ORDER BY due",
-        )?
+        .prepare(&format!(
+            "SELECT call FROM pending_answers WHERE outcome IS NULL AND due <= {NOW_MS} ORDER BY due"
+        ))?
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for call in due {
@@ -228,10 +327,11 @@ pub(crate) fn tick(
         // Read again in the transaction: a withdraw may have come first.
         let answer = tx
             .query_row(
-                "UPDATE pending_answers SET outcome = 'applied',
-                   ended = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-                 WHERE call = ?1 AND outcome IS NULL
-                 RETURNING ask, revision, answer, by, run",
+                &format!(
+                    "UPDATE pending_answers SET outcome = 'applied', ended = {NOW_MS}
+                     WHERE call = ?1 AND outcome IS NULL
+                     RETURNING ask, revision, answer, by, run"
+                ),
                 [&call],
                 |row| {
                     Ok(Answer {
@@ -248,7 +348,15 @@ pub(crate) fn tick(
         if let Some(answer) = answer {
             let (outcome, why) = match answer_in_tx(&tx, &answer, trace, head)? {
                 Ok(reply) => ("applied", reply),
-                Err(why) => ("refused", why),
+                Err(why) => {
+                    let line = format!(
+                        "the held answer {:?} to ask {} was refused at its deadline: {why}",
+                        answer.text, answer.ask
+                    );
+                    crate::post::report(&tx, "priory", &line)
+                        .map_err(|why| rusqlite::Error::ToSqlConversionFailure(why.into()))?;
+                    ("refused", why)
+                }
             };
             tx.execute(
                 "UPDATE pending_answers SET outcome = ?2, why = ?3 WHERE call = ?1",

@@ -1,4 +1,5 @@
 use super::*;
+use rusqlite::OptionalExtension;
 
 const CALL: &str = "0a1b2c3d-0000-4000-8000-0000000000a1";
 
@@ -45,6 +46,19 @@ fn outcome(setup: &Setup, call: &str) -> Option<String> {
             [call],
             |row| row.get(0),
         )
+        .optional()
+        .unwrap()
+        .flatten()
+}
+
+fn waiting(setup: &Setup) -> i64 {
+    setup
+        .db()
+        .query_row(
+            "SELECT count(*) FROM pending_answers WHERE outcome IS NULL",
+            [],
+            |row| row.get(0),
+        )
         .unwrap()
 }
 
@@ -86,6 +100,20 @@ fn a_held_answer_shows_on_every_client_and_applies_once_with_no_page_left_to_sen
     assert!(ask["pending"].is_null(), "{ask}");
     assert_eq!(prompts(&setup, "Answer to ask 1 (revision 2): left"), 1);
     assert_eq!(outcome(&setup, CALL).as_deref(), Some("applied"));
+    // Once `calls` forgot the call, a resend is refused and the daemon keeps serving.
+    setup
+        .db()
+        .execute("DELETE FROM calls WHERE id = ?1", [CALL])
+        .unwrap();
+    let late = post(
+        &address,
+        "/api/asks/1/answer",
+        "",
+        &held("left", 2, 1500, CALL),
+    );
+    assert_eq!(late.0, 409, "{}", late.1);
+    assert!(late.1.contains("already held an answer"), "{}", late.1);
+    assert_eq!(listed(&address, 1)["answer"], "left");
 }
 
 #[test]
@@ -102,11 +130,11 @@ fn a_held_answer_outlives_a_killed_daemon_and_applies_once_after_its_restart() {
     );
     // `stop` sends SIGKILL, as a crash would.
     setup.stop();
-    let after_crash = outcome(&setup, CALL);
+    let after_crash = waiting(&setup);
     let address = setup.start(&["daemon", &setup.factory()]);
 
     assert_eq!(sent.0, 200, "{}", sent.1);
-    assert_eq!(after_crash, None, "it still waits");
+    assert_eq!(after_crash, 1, "it still waits");
     eventually("the held answer to apply", || {
         outcome(&setup, CALL).as_deref() == Some("applied")
     });
@@ -136,17 +164,23 @@ fn a_withdraw_sends_nothing_and_one_that_meets_the_deadline_never_applies_with_i
     );
     let undone = delete(&address, &format!("/api/asks/1/answer/{CALL}"), "");
     let again = delete(&address, &format!("/api/asks/1/answer/{CALL}"), "");
-    let unknown = delete(
+    let early = "0a1b2c3d-0000-4000-8000-0000000000ff";
+    let before_its_answer = delete(&address, &format!("/api/asks/1/answer/{early}"), "");
+    let delayed = post(
         &address,
-        "/api/asks/1/answer/0a1b2c3d-0000-4000-8000-0000000000ff",
+        "/api/asks/1/answer",
         "",
+        &held("too late", 2, 500, early),
     );
 
     assert_eq!(sent.0, 200, "{}", sent.1);
     assert_eq!(undone.0, 200, "{}", undone.1);
     let said = |reply: &str| serde_json::from_str::<Value>(reply).unwrap()["ok"].clone();
     assert_eq!((again.0, said(&again.1)), (200, said(&undone.1)));
-    assert_eq!(unknown.0, 404, "{}", unknown.1);
+    assert_eq!(before_its_answer.0, 200, "{}", before_its_answer.1);
+    assert_eq!(delayed.0, 422, "{}", delayed.1);
+    assert!(delayed.1.contains("withdrawn before"), "{}", delayed.1);
+    assert_eq!(prompts(&setup, "too late"), 0);
     assert!(listed(&address, 1)["pending"].is_null());
     assert_eq!(prompts(&setup, "first try"), 0);
     for (round, wait) in [0, 400, 800, 1200, 1600].into_iter().enumerate() {
@@ -234,11 +268,14 @@ fn a_held_answer_to_an_ask_that_closed_or_moved_meanwhile_is_refused_and_says_wh
 #[test]
 fn an_answer_that_cannot_be_undone_takes_no_hold_and_the_server_says_so() {
     let mut setup = Setup::new("undo-refused", SERVE);
+    fs::write(setup.dir.join("factory/workflows/implement.toml"), GATED).unwrap();
     setup.asleep_on_ask();
     setup
         .db()
         .execute_batch(
-            "INSERT INTO asks (task, step, kind, revision, question, options, command)
+            // The gate names no real run.
+            "PRAGMA foreign_keys = OFF;
+             INSERT INTO asks (task, step, kind, revision, question, options, command)
              VALUES (1, 'implement', 'agent', 1, 'Deploy?', '[\"deploy\",\"wait\"]',
                json_object('argv', json_array('deploy'), 'target', 'prod', 'dir', '/tmp',
                  'runs', json_array('deploy')));
@@ -246,7 +283,20 @@ fn an_answer_that_cannot_be_undone_takes_no_hold_and_the_server_says_so() {
              VALUES (1, 'implement', 'agent', 1, 'Read this?', '[\"ok\",\"no\"]');
              INSERT INTO ask_reviews (ask) VALUES (3);
              INSERT INTO asks (task, step, kind, revision, question, options)
-             VALUES (2, 'implement', 'step', 1, 'Approve?', '[\"approved\",\"rejected\"]');",
+             VALUES (2, 'implement', 'step', 1, 'Approve?', '[\"approved\",\"rejected\"]');
+             INSERT INTO asks (task, step, kind, revision, question, options)
+             VALUES (2, 'approve-pr', 'agent', 1, 'Release?', '[\"release\",\"drop\"]');
+             INSERT INTO holds (task, reason, kind, resume, ask) VALUES (2, 'b', 'person', 'queued', 5);
+             UPDATE tasks SET step = 'approve-pr' WHERE id = 2;
+             INSERT INTO asks (task, step, kind, revision, question, options)
+             VALUES (1, 'implement', 'agent', 1, 'Gates hold results.',
+               '[\"grade again\",\"let it through\"]');
+             INSERT INTO gates (run, task, step, outcome, arguments, result, scorers, ask)
+             VALUES (1, 1, 'implement', 'passed', '{}', '{}', '[]', 6);
+             INSERT INTO asks (task, step, kind, revision, question, options, answer, answered,
+               answered_by)
+             VALUES (1, 'implement', 'agent', 1, 'Again?', '[\"a\",\"b\"]', 'a',
+               '2026-12-25T10:00:00Z', 'autopilot');",
         )
         .unwrap();
     let address = setup.start(&["daemon", &setup.factory()]);
@@ -255,13 +305,17 @@ fn an_answer_that_cannot_be_undone_takes_no_hold_and_the_server_says_so() {
         (2, "wait", "irreversible step or a command"),
         (3, "ok", "review ask"),
         (4, "rejected", "drops its task"),
+        (5, "release", "held before an irreversible step"),
+        (6, "let it through", "lets a gate's results through"),
+        (7, "b", "already answered by autopilot"),
     ] {
         let path = format!("/api/asks/{ask}/answer");
         let call = format!("0a1b2c3d-0000-4000-8000-0000000003{ask:02}");
         let refused = post(&address, &path, "", &held(text, 1, 5000, &call));
-        assert_eq!(refused.0, 422, "ask {ask}: {}", refused.1);
+        // An answered ask is closed, so its refusal carries the ask.
+        let status = if ask == 7 { 409 } else { 422 };
+        assert_eq!(refused.0, status, "ask {ask}: {}", refused.1);
         assert!(refused.1.contains(why), "ask {ask}: {}", refused.1);
-        assert_eq!(listed(&address, ask)["state"], "open");
         assert_eq!(outcome(&setup, &call), None);
     }
     let rows: i64 = setup
@@ -274,6 +328,54 @@ fn an_answer_that_cannot_be_undone_takes_no_hold_and_the_server_says_so() {
         .query_row("SELECT state FROM tasks WHERE id = 2", [], |row| row.get(0))
         .unwrap();
     assert_ne!(state, "dropped");
+    assert_eq!(listed(&address, 5)["state"], "open");
+}
+
+#[test]
+fn a_held_answer_blocks_a_dismiss_but_not_a_new_revision_and_its_refusal_reaches_the_report() {
+    let mut setup = Setup::new("undo-revision", SERVE);
+    setup.asleep_on_ask();
+    let address = setup.start(&["daemon", &setup.factory()]);
+    let sent = post(
+        &address,
+        "/api/asks/1/answer",
+        "",
+        &held("left", 2, 2000, CALL),
+    );
+
+    let dismissed = post(&address, "/api/asks/1/dismiss", "", r#"{"revision": 2}"#);
+    setup
+        .db()
+        .execute("UPDATE asks SET revision = 3 WHERE id = 1", [])
+        .unwrap();
+    let answered = post(
+        &address,
+        "/api/asks/1/answer",
+        "",
+        &json!({ "option": "right", "revision": 3 }).to_string(),
+    );
+
+    assert_eq!(sent.0, 200, "{}", sent.1);
+    assert_eq!(dismissed.0, 409, "{}", dismissed.1);
+    assert!(dismissed.1.contains("holds the answer"), "{}", dismissed.1);
+    assert_eq!(answered.0, 200, "{}", answered.1);
+    eventually("the held answer to end", || outcome(&setup, CALL).is_some());
+    assert_eq!(outcome(&setup, CALL).as_deref(), Some("refused"));
+    let ask = listed(&address, 1);
+    assert_eq!(
+        (&ask["state"], &ask["answer"]),
+        (&json!("answered"), &json!("right"))
+    );
+    let reported: i64 = setup
+        .db()
+        .query_row(
+            "SELECT count(*) FROM inbox WHERE outcome = 'report'
+               AND json_extract(data, '$.line') LIKE '%held answer \"left\" to ask 1 was refused%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(reported, 1);
 }
 
 #[test]

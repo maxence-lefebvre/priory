@@ -53,7 +53,8 @@ fn asks_query() -> String {
         'why', why, 'at', created))
       FROM (SELECT * FROM ask_refusals WHERE ask = asks.id ORDER BY id)) AS refused,
      (SELECT json_object('call', call, 'answer', answer, 'by', by, 'due', due)
-      FROM pending_answers WHERE pending_answers.ask = asks.id AND outcome IS NULL) AS pending,
+      FROM pending_answers WHERE pending_answers.ask = asks.id
+        AND pending_answers.revision = asks.revision AND outcome IS NULL) AS pending,
      {IRREVERSIBLE} AS irreversible, {LETS} AS lets, tasks.merge_risk, tasks.grade,
      asks.kind != 'step' AND NOT EXISTS (SELECT 1 FROM holds
        WHERE holds.ask = asks.id AND holds.released IS NULL) AS dismissable,

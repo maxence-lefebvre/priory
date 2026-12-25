@@ -604,7 +604,7 @@ fn a_file_at_230_keeps_its_paste_failures_and_gains_the_comment_index_the_head_r
         )
     };
     pending("a").unwrap();
-    assert!(pending("b").is_err(), "one waiting answer per ask");
+    assert!(pending("b").is_err(), "one waiting answer per revision");
     db.execute(
         "UPDATE pending_answers SET outcome = 'withdrawn' WHERE call = 'a'",
         [],

@@ -89,21 +89,30 @@ can close, its phone can sleep and its network can drop. A daemon that stops or 
 hold applies the answer on its first tick after it starts. If the deadline passed meanwhile, the
 answer applies late, and it still applies only once. A withdraw and the deadline take the same
 write lock, so only one of them happens. A withdraw that comes first sends nothing. One that comes
-after gets `409`.
+after gets `409`. A withdraw that arrives before its answer leaves a mark, so the answer is refused
+when it arrives. A call id holds one answer: sent again, even after 7 days, it holds nothing new.
 
-While a held answer waits, the ask takes no other answer. A second person, `priory answer`, a lead
-and another runner's answer from the log are refused with
+While a held answer waits on the ask's current revision, the ask takes no other answer and no
+dismiss. A second person, `priory answer`, a lead, another runner's answer or dismiss from the log,
+and an outside session are refused with
 `ask <id> holds the answer <text> that <by> sent, which applies at <due>: undo it or wait`.
-Autopilot does not judge the ask until the held answer is applied or withdrawn. A few answers the
-daemon writes itself skip this check, such as a hold's `drop` when its pull request closed. The held
-answer then meets an answered ask at its deadline and is refused, as it is when the ask was
-withdrawn or asked again meanwhile. Each refusal is listed in the ask's `refused`.
+Autopilot does not judge the ask until the held answer is applied or withdrawn. A new revision of
+the ask frees it: the held answer was for the old question. A few answers the daemon writes itself
+skip this check, such as a hold's `drop` when its pull request closed. The held answer then meets
+an answered ask at its deadline and is refused, as it is when the ask was withdrawn or asked again
+meanwhile. Each refusal is listed in the ask's `refused`, and posts a report line, since the person
+who sent it may have closed the page.
 
 Some answers cannot be held, and the daemon refuses the hold:
 
+- an answer to an ask that is already answered, such as one autopilot answered;
 - an answer to an ask whose `risk` holds `irreversible`, which includes every ask with a command;
+- an answer to the ask of a hold on a task whose step, or the step its answer leads to, is
+  irreversible;
+- an answer other than `grade again` to a gate's ask, which lets its results through;
 - an answer to a [review ask](../reference/tools.md#review-asks);
-- an answer that drops its task.
+- an answer that drops its task;
+- an answer that carries comments on a plan's lines.
 
 Send these with no hold. An ask of another runner also takes no hold: that runner applies its own
 answers, and no tick on this machine would apply one at its deadline.
