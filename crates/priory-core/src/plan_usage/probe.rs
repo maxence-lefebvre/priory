@@ -1,6 +1,6 @@
-//! The probe: while a usage cap holds and a reading waits for a probe, or while it holds for want
-//! of a fresh reading and a task waits to start, a one-word `claude -p` call reads the plan's rate
-//! limits from its stream. See
+//! The probe: while a reading waits for a probe, or while a usage cap holds for want of a fresh
+//! reading and a task waits to start, a one-word `claude -p` call reads the plan's rate limits
+//! from its stream. See
 //! `docs/daemon/spend.md#the-probe`.
 
 use super::kept::Origin;
@@ -142,7 +142,8 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
 
 /// How long after the last probe a new one may run, if the caps want one: a cap holds while a
 /// number waits for a probe, or while `waiting` says work waits to start, a cap holds for want of
-/// a fresh reading or every cap that holds is at or past its ceiling. At the ceiling, fresh or
+/// a fresh reading or every cap that holds is at or past its ceiling. With no cap holding, a
+/// number that waits wants one probe after `SLOW`, since it holds nothing. At the ceiling, fresh or
 /// not, the probe runs only to see a free reset, so it waits `SLOW`: a live run that redraws an
 /// old number keeps the reading fresh, and would otherwise hide a reset for as long as it does.
 pub(crate) fn due(
@@ -153,14 +154,17 @@ pub(crate) fn due(
         .iter()
         .filter(|status| matches!(status.verdict, Verdict::Holds { .. }))
         .collect();
-    let doubted = holding.iter().any(|status| {
+    let doubts = |status: &Status| {
         status
             .shown
             .as_ref()
             .is_some_and(|shown| !shown.pending.is_empty())
-    });
-    if doubted {
+    };
+    if holding.iter().any(|status| doubts(status)) {
         return Ok(Some(EVERY));
+    }
+    if holding.is_empty() && statuses.iter().any(doubts) {
+        return Ok(Some(SLOW));
     }
     let stale = holding
         .iter()

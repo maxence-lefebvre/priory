@@ -613,3 +613,40 @@ fn usage_cap_with_a_failing_probe_keeps_waiting_on_a_reset_and_budget_says_why()
     let rows = String::from_utf8(setup.priory(&["tasks"]).stdout).unwrap();
     assert!(!rows.contains("done"), "{rows}");
 }
+
+/// The kept file 1.3.119 writes, with no notes, holds an old 64% under today's ceiling of 80%,
+/// and the cap starts runs on a stale reading. No cap holds, yet the run's 3% waits for a probe:
+/// one probe reads it and settles it.
+#[test]
+fn usage_cap_that_holds_nothing_probes_a_number_that_waits() {
+    let resets = now() + 86400;
+    let limits = format!(
+        r#"{{"five_hour": null, "seven_day": {{"used_percentage": 3, "resets_at": {resets}}}}}"#
+    );
+    let setup = capped_kept(
+        "usage-open-waits",
+        "ceiling = 80\nstale = \"start\"\n",
+        "",
+        Some(&window(64.0, 5 * 3600, resets, "")),
+        &[("rate-limits", limits), probe_reads(0.03, resets)],
+    );
+    done(&setup);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let shown = loop {
+        let shown = budget(&setup);
+        if shown.contains("by the probe") || Instant::now() > deadline {
+            break shown;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    assert!(
+        shown.starts_with(
+            "seven_day: 3% used of today's ceiling of 80%; new runs start; read by the probe at "
+        ),
+        "{shown}"
+    );
+    assert!(shown.contains(", from 64% to 3%"), "{shown}");
+    assert!(!shown.contains("waits for a probe"), "{shown}");
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(probes(&setup), 1);
+}

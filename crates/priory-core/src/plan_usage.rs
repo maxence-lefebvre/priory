@@ -212,6 +212,8 @@ pub struct Status {
     /// The fresh reading and its time, or why there is none.
     pub reading: Result<(Timestamp, Reading), String>,
     pub verdict: Verdict,
+    /// Why new runs start with no fresh reading, when they do: the cap's `stale = "start"`.
+    pub starts: Option<String>,
     /// Where the reading came from, a reset the probe saw, and the numbers that wait for a probe.
     pub shown: Option<readings::Shown>,
 }
@@ -223,7 +225,10 @@ impl Status {
         let line = match (&self.verdict, &self.reading) {
             (Verdict::Holds { desk, .. }, _) => Some(desk.clone()),
             (Verdict::Unbilled { notice }, _) => Some(notice.clone()),
-            (Verdict::Open, Err(why)) => Some(format!("{why}; new runs start")),
+            (Verdict::Open, Err(why)) => Some(format!(
+                "{why}; {}",
+                self.starts.as_deref().unwrap_or("new runs start")
+            )),
             (Verdict::Open, Ok(_)) => None,
         };
         let shown = self.shown.as_ref();
@@ -257,11 +262,25 @@ pub fn status(
 ) -> Status {
     let reading = fresh(window, cap, snapshot, now, zone);
     let verdict = verdict(window, cap, &today, snapshot, &reading, now, zone);
+    let starts = match (&verdict, &reading, cap.stale) {
+        (Verdict::Open, Err(_), Stale::Start) if cap.applies(now) => {
+            Some(match last(window, snapshot, now) {
+                Some(last) => format!(
+                    "new runs start, since stale = \"start\" counts the last reading, {}%, which is below the ceiling",
+                    last.used
+                ),
+                None => "new runs start, since stale = \"start\" holds nothing with no reading"
+                    .to_owned(),
+            })
+        }
+        _ => None,
+    };
     Status {
         window,
         today,
         reading,
         verdict,
+        starts,
         shown: None,
     }
 }
@@ -697,6 +716,35 @@ mod tests {
         assert_eq!(of(&cap, &snapshot(39.0, 3600, 3600)), Verdict::Open);
         assert_eq!(of(&cap, &snapshot(41.0, 3600, -60)), Verdict::Open);
         assert_eq!(of(&cap, &Err("it is missing".into())), Verdict::Open);
+        let starts = |snapshot: &Result<Snapshot, String>| {
+            let today = today(
+                PlanWindow::SevenDay,
+                &cap,
+                &Overrides::new(),
+                now(),
+                &TimeZone::UTC,
+            );
+            status(
+                PlanWindow::SevenDay,
+                &cap,
+                today,
+                snapshot,
+                now(),
+                &TimeZone::UTC,
+            )
+            .starts
+        };
+        assert_eq!(
+            starts(&snapshot(39.0, 3600, 3600)).as_deref(),
+            Some(
+                "new runs start, since stale = \"start\" counts the last reading, 39%, which is below the ceiling"
+            )
+        );
+        assert_eq!(
+            starts(&Err("it is missing".into())).as_deref(),
+            Some("new runs start, since stale = \"start\" holds nothing with no reading")
+        );
+        assert_eq!(starts(&snapshot(39.0, 60, 3600)), None);
         assert!(matches!(
             of(&cap, &snapshot(90.0, 60, 3600)),
             Verdict::Holds { stale: false, .. }

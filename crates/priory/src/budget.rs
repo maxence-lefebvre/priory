@@ -108,7 +108,7 @@ fn line(status: &Status, applies: bool, shown: &dyn Fn(Timestamp) -> String) -> 
         Verdict::Holds { .. } => "new runs wait",
         Verdict::Unbilled { .. } => "holds nothing: the account is billed by use",
         Verdict::Open if !applies => "holds nothing outside its when",
-        Verdict::Open => "new runs start",
+        Verdict::Open => status.starts.as_deref().unwrap_or("new runs start"),
     };
     let mut line = format!(
         "{window}: {used} of today's ceiling of {}%{set}; {state}",
