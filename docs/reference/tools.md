@@ -20,8 +20,10 @@ task's asks carried refuses the result. See
 
 `links` lists up to 10 links to what the agent made for a person to read. See Links.
 
-`batch` is a batch's plan, sent by its planning task. The daemon checks it and stores it with the
-batch, or refuses the result with what to fix; [batches.md](../daemon/batches.md) lists the checks.
+`batch` is a batch's plan, sent by its planning task. Each issue of the batch is in one entry, one
+close or `held`, which lists an issue another active task holds with that task's id. Each edge's
+`moment` is `merged` or `waiting`. The daemon checks the plan and stores it with the batch, or
+refuses the result with what to fix; [batches.md](../daemon/batches.md) lists the checks.
 
 The outcome must be a key of the step's `next`, or the error lists the valid outcomes. For a step
 with `next = { passed = "approve-pr", failed = "stop" }`, a call looks like this:
