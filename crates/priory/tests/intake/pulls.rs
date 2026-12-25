@@ -217,6 +217,7 @@ fn a_submitted_review_and_a_completed_check_publish_once() {
             "origin": "run:601",
             "pending": 1,
             "failing": 1,
+            "cancelled": 0,
             "time": "2026-11-17T12:05:00Z",
             "github_id": 601,
             "baseline": false,
