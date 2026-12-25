@@ -7,12 +7,14 @@ use super::{
 };
 use crate::{autopilot, listing, push, snooze, state, todo, tools};
 use priory_runtime::http::Reply;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 
 /// The revision a write was made on, which tells a stale write from a refused one.
 pub(super) enum Sent {
     /// The ask and the ask's revision the body sent.
     Ask(i64, i64),
+    /// The ask and the call id of the held answer to withdraw.
+    Withdraw(i64, String),
     /// The task of a desk action, and the state's revision it was made on, if any.
     Task(i64, Option<i64>),
     /// The pick, the option and the report's revision the body sent.
@@ -47,11 +49,45 @@ pub(super) fn write_line(
                 by: "serve".to_owned(),
                 comments: Vec::new(),
             };
-            let answer = tools::Called {
-                write: answer,
+            let Some(hold_ms) = body.hold_ms else {
+                let answer = tools::Called {
+                    write: answer,
+                    call: body.call,
+                };
+                return Ok((line(&answer), Sent::Ask(ask, revision)));
+            };
+            if body.call.is_none() {
+                return Err(Reply::error(
+                    400,
+                    "send call with hold_ms: a withdraw names it",
+                ));
+            }
+            let bounds = tools::undo::HOLD_MS;
+            if !bounds.contains(&hold_ms) {
+                let wrong = format!(
+                    "hold_ms is {hold_ms}: send {} to {}",
+                    bounds.start(),
+                    bounds.end()
+                );
+                return Err(Reply::error(400, &wrong));
+            }
+            let held = tools::Called {
+                write: tools::undo::HeldAnswer {
+                    held_answer: answer,
+                    hold_ms,
+                },
                 call: body.call,
             };
-            Ok((line(&answer), Sent::Ask(ask, revision)))
+            Ok((line(&held), Sent::Ask(ask, revision)))
+        }
+        Write::WithdrawAnswer(ask, call) => {
+            let call = uuid::Uuid::parse_str(call)
+                .map_err(|_| Reply::error(400, &format!("{call:?} is not a call id")))?;
+            let ask = ask_id(db, ask)?;
+            let withdraw = tools::undo::WithdrawLine {
+                withdraw_answer: tools::undo::Withdraw { ask, call },
+            };
+            Ok((line(&withdraw), Sent::Withdraw(ask, call.to_string())))
         }
         Write::Dismiss(ask) => {
             let body: DismissBody = serde_json::from_slice(body).map_err(bad)?;
@@ -364,6 +400,7 @@ fn ask_id(db: &Connection, ask: &str) -> Result<i64, Reply> {
 pub(super) fn refusal(db: &Connection, sent: Sent, refused: &str) -> Reply {
     let (id, sent) = match sent {
         Sent::Ask(id, sent) => (id, sent),
+        Sent::Withdraw(id, call) => return withdraw_refusal(db, id, &call, refused),
         Sent::Task(task, expected) => {
             let found = db
                 .query_row("SELECT 1 FROM tasks WHERE id = ?1", [task], |_| Ok(()))
@@ -398,12 +435,36 @@ pub(super) fn refusal(db: &Connection, sent: Sent, refused: &str) -> Reply {
     };
     match listing::listed_ask(db, id) {
         Ok(None) => Reply::error(404, refused),
-        Ok(Some(ask)) if ask["state"] != "open" || ask["revision"] != sent => Reply::json(
+        Ok(Some(ask))
+            if ask["state"] != "open" || ask["revision"] != sent || !ask["pending"].is_null() =>
+        {
+            Reply::json(
+                409,
+                serde_json::json!({ "error": refused, "ask": ask }).to_string(),
+            )
+        }
+        Ok(Some(_)) => Reply::error(422, refused),
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
+/// The reply to a withdraw the daemon refused: `404` when no held answer has its call, else `409`
+/// with the ask, since the answer already applied or was refused.
+fn withdraw_refusal(db: &Connection, id: i64, call: &str, refused: &str) -> Reply {
+    let held = db
+        .query_row(
+            "SELECT 1 FROM pending_answers WHERE call = ?1 AND ask = ?2",
+            params![call, id],
+            |_| Ok(()),
+        )
+        .optional();
+    match (held, listing::listed_ask(db, id)) {
+        (Ok(Some(())), Ok(Some(ask))) => Reply::json(
             409,
             serde_json::json!({ "error": refused, "ask": ask }).to_string(),
         ),
-        Ok(Some(_)) => Reply::error(422, refused),
-        Err(error) => Reply::error(500, &error.to_string()),
+        (Ok(_), Ok(_)) => Reply::error(404, refused),
+        (Err(error), _) | (_, Err(error)) => Reply::error(500, &error.to_string()),
     }
 }
 

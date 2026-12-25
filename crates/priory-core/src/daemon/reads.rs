@@ -535,6 +535,8 @@ fn take_line(
             None,
         )),
         Ok(Input::Answer(answer)) => person(db, Person::Answer(answer)),
+        Ok(Input::HeldAnswer(held)) => person(db, Person::HeldAnswer(held)),
+        Ok(Input::WithdrawAnswer(line)) => person(db, Person::WithdrawAnswer(line)),
         Ok(Input::Dismiss(dismiss)) => person(db, Person::Dismiss(dismiss)),
         Ok(Input::Act(act)) => person(db, Person::Act(act)),
         Ok(Input::Overturn(line)) => person(db, Person::Overturn(line)),

@@ -419,7 +419,9 @@ pub fn start(factory: &Factory, listen: SocketAddr) -> Result<Server, String> {
                 (true, Some(INTERCOM), _, _, _, _, _, _, Some((intercom, bus))) => {
                     intercom.receive(bus, request)
                 }
-                _ if request.method == "POST" => write(&db, &home, &served, request),
+                _ if matches!(request.method, "POST" | "DELETE") => {
+                    write(&db, &home, &served, request)
+                }
                 _ => {
                     let read = || route(&db, &home, &served, web, request.method, request.path);
                     match (&db, shares(request)) {

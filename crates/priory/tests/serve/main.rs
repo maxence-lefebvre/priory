@@ -944,6 +944,7 @@ mod sentry;
 mod stall;
 mod startup;
 mod tasks;
+mod undo;
 mod unrouted;
 mod usage;
 mod views;

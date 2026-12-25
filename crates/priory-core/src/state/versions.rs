@@ -30,7 +30,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_202, SCHEMA_203, SCHEMA_204, SCHEMA_205, SCHEMA_206, SCHEMA_207, SCHEMA_208, SCHEMA_209,
     SCHEMA_210, SCHEMA_211, SCHEMA_212, SCHEMA_213, SCHEMA_214, SCHEMA_215, SCHEMA_216, SCHEMA_217,
     SCHEMA_218, SCHEMA_219, SCHEMA_220, SCHEMA_221, SCHEMA_222, SCHEMA_223, SCHEMA_224, SCHEMA_225,
-    SCHEMA_226, SCHEMA_227, SCHEMA_228, SCHEMA_229, SCHEMA_230, SCHEMA_231, SCHEMA_232,
+    SCHEMA_226, SCHEMA_227, SCHEMA_228, SCHEMA_229, SCHEMA_230, SCHEMA_231, SCHEMA_232, SCHEMA_233,
 ];
 
 /// What a migration does to the releases before it.
@@ -299,6 +299,9 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 232 only adds `head_reads`: a release before it tells a red head with no read, as before,
     // and leaves the rows, which the next read of a release after it clears.
+    Kind::Additive,
+    // 233 only adds `pending_answers`: a release before it applies no held answer and refuses
+    // none for one. The rows stay, and a release after it applies each waiting one late.
     Kind::Additive,
 ];
 
