@@ -54,8 +54,8 @@ The operator decided these points. The note designs around them.
   `crates/priory-runtime/src/runtime.rs` returns the last commit that changed files under the
   factory folder (`git log -1 -- .`). The daemon puts it in every trace record as
   `factory_revision`. It ignores uncommitted changes, and `priory.runner.alive`, which
-  `runners::tick` in `crates/priory-core/src/runners.rs` publishes once a minute, carries only the
-  runner's name.
+  `runners::tick` in `crates/priory-core/src/runners/outbox.rs` publishes once a minute, carries
+  only the runner's name.
 - **A refused reload reaches the desk only for `keep-busy` files.** `keep_busy::reloaded` in
   `crates/priory-core/src/keep_busy.rs` posts an inbox report when a problem names a `keep-busy`
   file. Every other refused reload is a stderr line and a trace record.
