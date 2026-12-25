@@ -617,6 +617,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             reoffer_skipped(&mut db, &trace, counting.get(&home))
         );
         read_states(&mut db, &mut reads, &trace)?;
+        read_heads(&mut db, &mut reads, &trace)?;
         // The rest of the log may hold an outcome already, as it does on a replay.
         if !behind {
             crate::decision::intake::tick(&mut db, &trace, &mut deciding)?;

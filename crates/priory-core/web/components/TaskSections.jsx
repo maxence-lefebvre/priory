@@ -180,7 +180,7 @@ const PullRequest = memo(function PullRequest({ task, stack }) {
     return (
       <Section id="pr" icon="workflow" title={<PullTitle pr={pr} />} meta={stateWords(pr.review)}>
         <p className="meta">{`${pr.branch} into ${pr.base}, head `}<span className="mono">{String(pr.head_sha).slice(0, 7)}</span>{`, ${pr.state}`}</p>
-        <Checks key={pr.number} checks={pr.checks} />
+        <Checks key={pr.number} checks={pr.checks} ended={pr.checks_ended} />
         <Stack stack={task.stack} latest={pr} /><Triage triage={task.triage} />
       </Section>
     );

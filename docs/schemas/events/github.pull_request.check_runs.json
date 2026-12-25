@@ -18,6 +18,15 @@
           "description": "True when the event came from the first poll of its stream.",
           "type": "boolean"
         },
+        "cancelled": {
+          "description": "The checks whose runs were all cancelled, with no other completed run, at the poll. Absent\nfrom an older intake's event.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "head_branch": {
           "description": "The head branch; null when GitHub no longer returns the pull request.",
           "type": [

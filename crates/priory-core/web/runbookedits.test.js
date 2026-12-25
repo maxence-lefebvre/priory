@@ -857,3 +857,11 @@ test("what the last write said stays on the device until a press clears it, for 
   toggleMenu("five", "a");
   assert.equal((await import(`./runbookedits.js?pressed=${Math.random()}`)).noteOf("five"), null, "a press cleared it");
 });
+
+test("prWords reads a cancelled check as cancelled, and a failure first", async () => {
+  const { prWords } = await import("./runbooks.js");
+  const pull = (checks) => ({ state: "open", checks });
+
+  assert.equal(prWords(pull([{ name: "test", conclusion: "cancelled" }, { name: "lint", conclusion: "success" }])), "test cancelled");
+  assert.equal(prWords(pull([{ name: "test", conclusion: "cancelled" }, { name: "lint", conclusion: "timed_out" }])), "lint failing");
+});

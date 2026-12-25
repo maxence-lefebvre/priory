@@ -24,6 +24,7 @@ import { Projects } from "./AbbotProjects.jsx";
 import { AskRow, CardOptions } from "./Asks.jsx";
 import { ItemRow } from "./Desk.jsx";
 import { listClass, usePlace } from "./place.js";
+import { Line1 } from "../components/Lists.jsx";
 
 export const Abbot = memo(function Abbot() {
   const { size, href } = usePlace();
@@ -132,7 +133,7 @@ const Control = memo(function Control({ panel }) {
       {panel.closed.length ? <div className="rows">{panel.closed.map((task) => (
         <a key={task.id} className="row" href={`/tasks/${task.id}`}>
           <Tile state={task.state} />
-          <span className="l1"><span className="mono">{taskLabel(task.key)}</span><span>{task.state}</span><span className="age"><Time iso={task.since} /></span></span>
+          <Line1 age={<span className="age"><Time iso={task.since} /></span>}><span className="mono">{taskLabel(task.key)}</span><span>{task.state}</span></Line1>
           <span className="l2 r">{task.tldr || task.title || ""}</span>
           <span className="chev"><Icon name="chevron-right" size="s15" /></span></a>
       ))}</div> : <p className="empty">Nothing closed in the last 7 days.</p>}
@@ -159,7 +160,7 @@ const Workers = memo(function Workers({ workers, from }) {
       {workers.length ? <div className="rows">{workers.map((worker) => (
         <a key={worker.id} className="row" href={rowHref(worker, from)}>
           <Tile state={worker.state} />
-          <span className="l1"><span className="mono">{taskLabel(worker.key)}</span><span>{`${worker.workflow}, ${worker.state}`}</span><span className="age num">{money(worker.cost)}</span></span>
+          <Line1 age={<span className="age num">{money(worker.cost)}</span>}><span className="mono">{taskLabel(worker.key)}</span><span>{`${worker.workflow}, ${worker.state}`}</span></Line1>
           <span className="l2 r">{worker.title || ""}</span>
           <span className="chev"><Icon name="chevron-right" size="s15" /></span></a>
       ))}</div> : <p className="empty">No worker in the last 24 hours. A wake starts one with priory add.</p>}
@@ -174,7 +175,7 @@ const Wakes = memo(function Wakes({ wakes, journal, from }) {
       {wakes.length ? <div className="rows">{wakes.map((wake) => (
         <a key={wake.id} className="row" href={rowHref(wake, from)}>
           <Icon name={sourceIcon(wake.source)} size="s15" label={wake.source} />
-          <span className="l1"><span>{wakeLine(wake)}</span>{wake.verdict ? <span className="tag">{wake.verdict}</span> : null}<span className="age num">{money(wake.cost)}</span></span>
+          <Line1 age={<span className="age num">{money(wake.cost)}</span>}><span>{wakeLine(wake)}</span>{wake.verdict ? <span className="tag">{wake.verdict}</span> : null}</Line1>
           <span className="l2 r">{wake.what || taskLabel(wake.key)}</span>
           <span className="chev"><Icon name="chevron-right" size="s15" /></span></a>
       ))}</div> : <p className="empty">It has not woken yet. A trigger or a message wakes it.</p>}
@@ -188,7 +189,7 @@ const Watch = memo(function Watch({ automation }) {
   return (
     <div className="row">
       <Icon name={automation.source === "schedule" ? "clock" : "inbox"} size="s15" label={automation.source} />
-      <span className="l1">{name}<span>{automation.source}</span>{next ? <span className="age num">{next}</span> : null}</span>
+      <Line1 age={next ? <span className="age num">{next}</span> : null}>{name}<span>{automation.source}</span></Line1>
       <span className="l2">{automationLine(automation)}</span>
     </div>
   );

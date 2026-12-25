@@ -80,7 +80,7 @@ fn the_runbooks_endpoint_lists_each_going_batch_with_its_stack_and_pull_request_
                     "title": "Add the quota model",
                     "state": "open",
                     "review": "approved",
-                    "checks": [{ "name": "test", "conclusion": "success", "at": "2026-11-17T10:20:00Z" }],
+                    "checks": [{ "name": "test", "conclusion": "success", "at": "2026-11-17T10:20:00Z", "explained": false }],
                 }],
             }],
         }])

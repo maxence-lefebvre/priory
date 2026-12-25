@@ -164,16 +164,18 @@ pub fn act_outcome(
 }
 
 /// The title of the task request in the inbox row `request`, as a local task's: its TL;DR, else
-/// its source event's title, else that event's first line of text, cut to 120 characters, else null.
+/// its source event's title, else that event's first line of text with no heading mark, cut to
+/// 120 characters, else null.
 pub(super) fn request_title(request: &str) -> String {
     format!(
         "coalesce(nullif(json_extract({request}.data, '$.tldr'), ''),
            (SELECT nullif(substr(coalesce(nullif(json_extract(source.data, '$.title'), ''),
-               substr(source.text, 1, instr(source.text || char(10), char(10)) - 1)), 1, 120), '')
+               {line}), 1, 120), '')
             FROM (SELECT data, coalesce(json_extract(data, '$.text'), json_extract(data, '$.body'),
                     json_extract(data, '$.description'), json_extract(data, '$.prompt'), '') AS text
                   FROM inbox AS event WHERE event.id = json_extract({request}.data, '$.source'))
-              AS source))"
+              AS source))",
+        line = crate::listing::first_line!("source.text")
     )
 }
 
@@ -520,7 +522,7 @@ mod tests {
         event(
             "s-brief",
             "k",
-            json!({ "text": "Make search work\nThen ship it" }),
+            json!({ "text": "## Make search work\nThen ship it" }),
         );
         event(
             "s-blank",

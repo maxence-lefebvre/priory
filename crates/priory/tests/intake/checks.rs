@@ -45,6 +45,7 @@ fn a_head_with_no_check_runs_past_the_grace_period_publishes_a_snapshot_once() {
             "head_sha": "abc123",
             "base_branch": "main",
             "runs": 0,
+            "cancelled": 0,
             "updated_at": "2026-11-17T12:00:00Z",
             "baseline": false,
             "triggers": []

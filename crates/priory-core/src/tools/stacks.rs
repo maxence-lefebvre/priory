@@ -52,8 +52,36 @@ pub(crate) fn timed_out(
             .as_deref()
             .map(|sha| format!(" at {}", sha.chars().take(7).collect::<String>()))
             .unwrap_or_default();
+        let cancelled = match &commit {
+            Some(commit) => lone_cancels(tx, &resource, commit)?,
+            None => Vec::new(),
+        };
+        let cancelled = match cancelled.as_slice() {
+            [] => String::new(),
+            checks => {
+                let one = checks.len() == 1;
+                let names: Vec<&str> = checks.iter().map(|(name, _)| name.as_str()).collect();
+                let start = format!(
+                    " {} {} cancelled, and no run replaced {}:",
+                    names.join(", "),
+                    if one { "was" } else { "were" },
+                    if one { "it" } else { "them" },
+                );
+                // A cancel GitHub gave no reason for may have run out of time.
+                match checks.iter().all(|(_, known)| *known) {
+                    true => format!(
+                        "{start} {} a rerun, not a fix.",
+                        if one { "it needs" } else { "they need" }
+                    ),
+                    false => format!(
+                        "{start} GitHub did not say why, so {} may have run out of time.",
+                        if one { "it" } else { "they" }
+                    ),
+                }
+            }
+        };
         let pending = format!(
-            "The checks of {resource}{at} are still pending after {after}. \
+            "The checks of {resource}{at} are still pending after {after}.{cancelled} \
              What should the worker do?"
         );
         let gate = (wait, task);
@@ -85,6 +113,37 @@ pub(crate) fn timed_out(
         crate::breaker::stop(tx, factory, &ask, waited)?;
     }
     Ok(())
+}
+
+/// The names of the checks at `commit` of `resource` that keep it pending only because they were
+/// cancelled and no run replaced them, as the newest check event there counts them, each with
+/// whether GitHub said why it was cancelled.
+fn lone_cancels(
+    tx: &Transaction,
+    resource: &str,
+    commit: &str,
+) -> rusqlite::Result<Vec<(String, bool)>> {
+    let seen = seen_on(tx, resource)?;
+    let Some(newest) = seen
+        .iter()
+        .find(|event| event.kind == CHECKED && event.head == commit)
+    else {
+        return Ok(Vec::new());
+    };
+    let cancelled = newest.data["cancelled"].as_u64().unwrap_or_default();
+    let stalled = cancelled > 0
+        && newest.data["failing"].as_u64() == Some(0)
+        && newest.data["pending"].as_u64() == Some(cancelled);
+    if !stalled {
+        return Ok(Vec::new());
+    }
+    Ok(cancelled_at(&seen, commit)
+        .iter()
+        .map(|check| {
+            let name = crate::red::field(&check.data, "name", "-");
+            (name, check.data["error"].is_string())
+        })
+        .collect())
 }
 
 /// Records whether gate `wait` of `task`'s stack is green. When that makes every open gate green,

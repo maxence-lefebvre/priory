@@ -125,6 +125,7 @@ mod remote_holds;
 mod remote_notes;
 mod remote_reports;
 mod remote_tasks;
+mod replaced_heads;
 mod reports;
 mod rereads;
 mod resume;

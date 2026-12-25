@@ -498,10 +498,10 @@ fn a_task_endpoint_shows_its_brief_plan_pull_request_and_each_runs_model_and_tok
     assert_eq!(
         pull["checks"],
         json!([
-            { "name": "docs", "conclusion": "failure", "at": "2026-11-17T11:07:00Z" },
-            { "name": "docs", "conclusion": "success", "at": "2026-11-17T11:08:00Z" },
-            { "name": "lint", "conclusion": "success", "at": "2026-11-17T11:04:00Z" },
-            { "name": "test", "conclusion": "success", "at": "2026-11-17T11:03:00Z" }
+            { "name": "docs", "conclusion": "failure", "at": "2026-11-17T11:07:00Z", "explained": false },
+            { "name": "docs", "conclusion": "success", "at": "2026-11-17T11:08:00Z", "explained": false },
+            { "name": "lint", "conclusion": "success", "at": "2026-11-17T11:04:00Z", "explained": false },
+            { "name": "test", "conclusion": "success", "at": "2026-11-17T11:03:00Z", "explained": false }
         ])
     );
     let run = &task["runs"][2];
