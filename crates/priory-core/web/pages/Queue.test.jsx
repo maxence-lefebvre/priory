@@ -61,11 +61,19 @@ test("Running lists each live run with its band, step, runner and age, opening i
   const queue = { ...QUEUE, running: RUNNING };
   const wide = draw(t, QueueList, { href: "/queue", data: { [K("queue")]: queue } });
   assert.match(wide, new RegExp(`${head("running", "Running", 2)}</h2><div id="queue-running-body"><table class="tbl qrun"><thead><tr><th><span class="sr">State</span></th><th>Task</th><th>Title</th><th>Band</th><th>Step</th><th>Runner</th><th class="r">Running for</th></tr></thead>`));
-  assert.match(wide, /<tr data-href="\/tasks\/3#run-31"><td><span class="tile [^"]*" role="img" aria-label="running">.*?<\/span><\/td><td class="mono"><a href="\/tasks\/3#run-31" title="run 31">ENG-3<\/a><\/td><td>Fix the flaky checkout test<\/td><td>today<\/td><td>build<\/td><td class="mono">desk<\/td><td class="r"><time dateTime="2026-11-25T10:00:00Z"/);
-  assert.match(wide, /<td>later<\/td><td>plan<\/td><td class="mono"><\/td>/);
+  assert.match(wide, /<tr data-href="\/tasks\/3#run-31"><td><span class="tile [^"]*" role="img" aria-label="running">.*?<\/span><\/td><td class="mono"><a href="\/tasks\/3#run-31" title="run 31">ENG-3<\/a><\/td><td>Fix the flaky checkout test<\/td><td>today<\/td><td class="wf">build<\/td><td class="mono">desk<\/td><td class="r"><time dateTime="2026-11-25T10:00:00Z"/);
+  assert.match(wide, /<td>later<\/td><td class="wf">plan<\/td><td class="mono"><\/td>/);
   const phone = draw(t, QueuePage, { href: "/queue", size: "compact", data: { [K("queue")]: queue } });
   assert.match(phone, /<div class="row" data-href="\/tasks\/3#run-31"><span class="tile [^"]*" role="img" aria-label="running">.*?<span class="l1"><span class="aside" aria-hidden="true"><span class="age"><time [^>]*>[^<]+<\/time><\/span><\/span><span class="parts"><a class="mono" href="\/tasks\/3#run-31" title="run 31">ENG-3<\/a><span>build<\/span><span>band today<\/span><\/span><span class="sr"><span class="age"><time [^>]*>[^<]+<\/time><\/span><\/span><\/span><span class="l2 r">Fix the flaky checkout test<\/span><span class="l3">on desk<\/span><\/div>/);
   assert.match(phone, /title="run 32">ENG-4<\/a><span>plan<\/span><span>band later<\/span><\/span><span class="sr"><span class="age"><time [^>]*>[^<]+<\/time><\/span><\/span><\/span><span class="l2 r"><\/span><\/div>/);
+});
+
+test("the Queue's tables break a long key into parts that wrap whole", (t) => {
+  const long = { key: "schedule:mutation-cleanup@2026-12-25T01:00:00Z", step: "mutation-cleanup" };
+  const queue = { ...QUEUE, running: [{ ...RUNNING[0], ...long }], waiting: QUEUE.waiting.map((task, at) => (at ? task : { ...task, ...long })) };
+  const wide = draw(t, QueueList, { href: "/queue", data: { [K("queue")]: queue } });
+  assert.match(wide, /title="run 31"><span class="part">schedule:<\/span><span class="part">mutation-cleanup@<\/span><span class="part">2026-12-25T<\/span><span class="part">01:00:00Z<\/span><\/a><\/td><td>Fix the flaky checkout test<\/td><td>today<\/td><td class="wf">mutation-cleanup<\/td>/);
+  assert.match(wide, /<td class="mono"><a href="\/tasks\/\d+" title="task \d+"><span class="part">schedule:<\/span><span class="part">mutation-cleanup@<\/span><span class="part">2026-12-25T<\/span><span class="part">01:00:00Z<\/span><\/a><\/td><td class="q full">/);
 });
 
 test("another runner's live run opens its task's page there, and a run id two runners share draws twice", (t) => {
@@ -73,8 +81,8 @@ test("another runner's live run opens its task's page there, and a run id two ru
   const queue = { ...QUEUE, view_only: true, unheard: [], running: [theirs("laptop"), theirs("server")] };
   const wide = draw(t, QueueList, { href: "/queue", data: { [K("queue")]: queue } });
   assert.match(wide, new RegExp(`${head("running", "Running", 2)}</h2>`));
-  assert.match(wide, /<tr data-href="\/tasks\/laptop:linear%3AENG-9"><td>.*?<\/td><td class="mono"><a href="\/tasks\/laptop:linear%3AENG-9" title="run 31 on laptop">ENG-9<\/a><\/td><td>Ship the docs<\/td><td><\/td><td>build<\/td><td class="mono">laptop<\/td>/);
-  assert.match(wide, /title="run 31 on server">ENG-9<\/a><\/td><td>Ship the docs<\/td><td><\/td><td>build<\/td><td class="mono">server<\/td>/);
+  assert.match(wide, /<tr data-href="\/tasks\/laptop:linear%3AENG-9"><td>.*?<\/td><td class="mono"><a href="\/tasks\/laptop:linear%3AENG-9" title="run 31 on laptop">ENG-9<\/a><\/td><td>Ship the docs<\/td><td><\/td><td class="wf">build<\/td><td class="mono">laptop<\/td>/);
+  assert.match(wide, /title="run 31 on server">ENG-9<\/a><\/td><td>Ship the docs<\/td><td><\/td><td class="wf">build<\/td><td class="mono">server<\/td>/);
 });
 
 test("an empty Running speaks for the runners it hears from, and an empty Waiting counts the held and asleep tasks", (t) => {
