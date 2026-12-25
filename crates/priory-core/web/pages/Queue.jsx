@@ -14,7 +14,7 @@ import { ago, clock, today } from "../times.js";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { Line1, RowsList, RowsPage } from "../components/Lists.jsx";
 import { PageState } from "../components/PageState.jsx";
-import { TaskListRow } from "../components/TaskRows.jsx";
+import { Hit, TaskListRow } from "../components/TaskRows.jsx";
 import { Time } from "../components/Text.jsx";
 import { useQueue, useStore, useTasks } from "../hooks/useData.js";
 import { usePlace } from "./place.js";
@@ -77,7 +77,7 @@ const MoveNote = memo(function MoveNote({ task }) {
 });
 
 // A table's cell is the mono one, a list's link.
-const KeyLink = ({ task, cell }) => <a className={cell ? undefined : "mono"} href={taskHref(task.id, task.key, task.runner)} title={task.id == null ? `task on ${task.runner}` : `task ${task.id}`}>{taskLabel(task.key)}</a>;
+const KeyLink = ({ task, cell }) => <a className={cell ? undefined : "mono"} href={taskHref(task.id, task.key, task.runner)} title={task.id == null ? `task on ${task.runner}` : `task ${task.id}`}>{cell ? <Hit text={taskLabel(task.key)} breaks /> : taskLabel(task.key)}</a>;
 
 // Another runner's waiting task has no place or Move here: its row says where it runs.
 const place = (task) => (task.band_position == null ? "" : `#${task.band_position}`);
@@ -137,12 +137,12 @@ const TasksOr = ({ tasks, empty }) => (tasks.length ? <TaskRows tasks={tasks} />
 
 // A live run opens its task at the newest run, which is this one: a run has no page of its own.
 // Another runner's run has no task id here, so it opens a search for its key.
-const RunKey = ({ run, cell }) => <a className={cell ? undefined : "mono"} href={runHref(run)} title={run.task == null ? `run ${run.run} on ${run.runner}` : `run ${run.run}`}>{taskLabel(run.key)}</a>;
+const RunKey = ({ run, cell }) => <a className={cell ? undefined : "mono"} href={runHref(run)} title={run.task == null ? `run ${run.run} on ${run.runner}` : `run ${run.run}`}>{cell ? <Hit text={taskLabel(run.key)} breaks /> : taskLabel(run.key)}</a>;
 
 const RunningRows = memo(function RunningRows({ running, wide }) {
   if (wide) {
     return <table className="tbl qrun"><thead><tr><th><span className="sr">State</span></th><th>Task</th><th>Title</th><th>Band</th><th>Step</th><th>Runner</th><th className="r">Running for</th></tr></thead><tbody>{running.map((run) => (
-      <tr key={runKey(run)} data-href={runHref(run)}><td><Tile state="running" /></td><td className="mono"><RunKey run={run} cell /></td><td>{run.title || ""}</td><td>{run.band ?? ""}</td><td>{run.step}</td><td className="mono">{run.runner ?? ""}</td><td className="r"><Time iso={run.started} /></td></tr>
+      <tr key={runKey(run)} data-href={runHref(run)}><td><Tile state="running" /></td><td className="mono"><RunKey run={run} cell /></td><td>{run.title || ""}</td><td>{run.band ?? ""}</td><td className="wf">{run.step}</td><td className="mono">{run.runner ?? ""}</td><td className="r"><Time iso={run.started} /></td></tr>
     ))}</tbody></table>;
   }
   return running.map((run) => (
