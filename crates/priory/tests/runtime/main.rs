@@ -80,6 +80,7 @@ mod gate_scorers;
 mod gates;
 mod gateway;
 mod give_held;
+mod give_http;
 mod guard;
 mod holds;
 mod hub;

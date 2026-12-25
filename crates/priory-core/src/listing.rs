@@ -109,7 +109,7 @@ fn places() -> String {
 }
 
 /// Whether an open ask's answer lets an irreversible step run, over `asks` joined to its `tasks`.
-const IRREVERSIBLE: &str = "CASE asks.kind
+pub(crate) const IRREVERSIBLE: &str = "CASE asks.kind
        WHEN 'step' THEN EXISTS (SELECT 1 FROM irreversible_asks AS gate
          WHERE gate.workflow = tasks.workflow AND gate.step = asks.step)
          OR coalesce(json_array_length(asks.command, '$.runs') > 0, 0)
@@ -497,6 +497,7 @@ mod flows;
 mod inbox;
 mod print;
 mod queue;
+mod runs;
 mod task;
 mod tasks;
 
@@ -506,5 +507,6 @@ pub use flows::*;
 pub use inbox::*;
 pub use print::*;
 pub use queue::*;
+pub use runs::*;
 pub use task::*;
 pub use tasks::*;

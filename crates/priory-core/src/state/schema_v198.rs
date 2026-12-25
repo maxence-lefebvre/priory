@@ -581,3 +581,29 @@ pub(super) const SCHEMA_232: &str = "CREATE TABLE IF NOT EXISTS head_reads (
 );
 PRAGMA user_version = 232;
 ";
+
+// Each answer a person sent with a hold: the daemon applies it at `due`, unless it is withdrawn
+// first. `outcome` stays null while it waits, so each revision of an ask holds at most one waiting
+// answer. A withdraw that came before its answer is a `withdrawn` row with an empty `answer`.
+pub(super) const SCHEMA_233: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS pending_answers (
+  call     TEXT PRIMARY KEY,
+  ask      INTEGER NOT NULL,
+  revision INTEGER NOT NULL,
+  answer   TEXT NOT NULL,
+  by       TEXT NOT NULL,
+  run      INTEGER NOT NULL DEFAULT 0,
+  due      TEXT NOT NULL,
+  created  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  ended    TEXT,
+  outcome  TEXT CHECK (outcome IN ('applied', 'withdrawn', 'refused')),
+  why      TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS pending_answers_waiting ON pending_answers (ask, revision)
+  WHERE outcome IS NULL;
+CREATE INDEX IF NOT EXISTS pending_answers_due ON pending_answers (due) WHERE outcome IS NULL;
+",
+    bumps!("pending_answers"),
+    "PRAGMA user_version = 233;
+"
+);
