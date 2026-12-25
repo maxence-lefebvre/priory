@@ -29,6 +29,8 @@
     // The one Markdown component writes markdown()'s output, which escapes every character itself.
     { "files": ["components/Text.jsx"], "rules": { "react/no-danger": "off" } },
     { "files": ["*.mjs", "*.test.js", "*.test.jsx"], "env": { "node": true } },
-    { "files": ["sw.js", "sw.test.js"], "env": { "serviceworker": true } }
+    { "files": ["sw.js", "sw.test.js"], "env": { "serviceworker": true } },
+    // build.mjs sets it to the hash of dist/chart.js.
+    { "files": ["charts.js"], "globals": { "CHART_HASH": "readonly" } }
   ]
 }

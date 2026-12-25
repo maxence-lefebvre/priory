@@ -189,3 +189,115 @@ fn a_hold_with_no_condition_or_a_persons_condition_keeps_its_row() {
                  "since": "2026-11-17T10:04:00Z", "tasks": [4] }])
     );
 }
+
+#[test]
+fn a_merge_hold_the_intake_cannot_read_leaves_its_chain_and_says_why_until_a_clean_poll() {
+    let mut seed = format!(
+        "{TASKS} (1, 'cli:foreign', 'w', 'build', 'held', 't', 'e', 'held: why, until O/R#9 merges'),
+           (2, 'cli:young', 'w', 'build', 'held', 't', 'e', 'held: why, until x/y#3 merges');
+         INSERT INTO intake_sources (host, source, polled, error, failing_since, report) VALUES
+           ('server', 'github', '2026-11-17T11:59:00Z', 'gh api failed', '2026-11-17T11:00:00Z', 1);
+         INSERT INTO intake_repos (host, repo, polled, error, failing_since) VALUES
+           ('server', 'o/r', '2026-11-17T11:59:00Z',
+            'gh api repos/o/r/issues/events failed: please run:\n  gh auth login',
+            '2026-11-17T11:00:00Z'),
+           ('server', 'x/y', '2026-11-17T11:59:00Z', NULL, NULL);"
+    );
+    seed += &hold(1, "merge", "NULL", "'github:O/R#9'", "NULL");
+    seed += &hold(2, "merge", "NULL", "'github:x/y#3'", "NULL");
+    let setup = Setup::new("unreadable", &seed);
+
+    let desk = setup.desk();
+
+    assert_eq!(held(&desk, "ranked"), [1]);
+    let row = desk["ranked"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["kind"] == "held")
+        .unwrap();
+    assert_eq!(
+        row["what"],
+        "held: why, until O/R#9 merges; the intake on server cannot read o/r since \
+         2026-11-17T11:00:00Z: gh api repos/o/r/issues/events failed: please run: gh auth login"
+    );
+    assert_eq!(desk["planned"][0]["tasks"], json!([2]));
+
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute_batch(
+        "UPDATE intake_repos SET error = NULL, failing_since = NULL, polled = '2026-11-17T12:00:00Z';
+         UPDATE intake_sources SET polled = '2026-11-17T12:00:00Z'",
+    )
+    .unwrap();
+    let desk = setup.desk();
+    assert_eq!(held(&desk, "ranked"), [] as [i64; 0]);
+    assert_eq!(desk["planned"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_request_whose_merge_the_intake_cannot_read_warns_and_still_holds() {
+    let setup = Setup::new(
+        "request",
+        "INSERT INTO intake_sources (host, source, polled, error, failing_since, report) VALUES
+           ('server', 'github', '2026-11-17T11:59:00Z', 'gh api failed', '2026-11-17T11:00:00Z', 1);
+         INSERT INTO intake_repos (host, repo, polled, error, failing_since) VALUES
+           ('server', 'o/r', '2026-11-17T11:59:00Z', 'gh auth login', '2026-11-17T11:00:00Z');",
+    );
+    let factory = setup.dir.join("factory");
+    let files = [
+        ("factory.toml", "name = \"demo\""),
+        (
+            "agents/implementer/agent.md",
+            "+++\ndescription = \"Implements.\"\nharness = \"claude-code\"\n+++\n",
+        ),
+        (
+            "workflows/implement.toml",
+            "start = \"build\"\n\n[[steps]]\nid = \"build\"\ndecides = \"model\"\n\
+             agent = \"implementer\"\nprompt = \"Build.\"\neffect = \"reversible\"\n\
+             next = { passed = \"done\", failed = \"stop\" }\n",
+        ),
+    ];
+    for (path, content) in files {
+        let file = factory.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, content).unwrap();
+    }
+    let request = |key: &str, merge: &str| {
+        let args = [
+            "request",
+            factory.to_str().unwrap(),
+            "--repo",
+            "a/b",
+            "--workflow",
+        ];
+        let hold = [
+            "implement",
+            "--key",
+            key,
+            "--hold",
+            "why",
+            "--merge",
+            merge,
+            "Go",
+        ];
+        setup
+            .command()
+            .args(args)
+            .args(hold)
+            .env("HERDR_BUS_DB", setup.dir.join("bus.db"))
+            .output()
+            .unwrap()
+    };
+
+    let foreign = request("foreign", "O/R#9");
+    let known = request("known", "a/b#3");
+
+    assert!(foreign.status.success(), "{foreign:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&foreign.stderr),
+        "priory request: warning: the intake on server cannot read o/r since 2026-11-17T11:00:00Z: \
+         gh auth login; its merge cannot release the hold\n"
+    );
+    assert!(known.status.success(), "{known:?}");
+    assert_eq!(String::from_utf8_lossy(&known.stderr), "");
+}

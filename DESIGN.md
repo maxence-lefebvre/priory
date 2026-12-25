@@ -975,10 +975,12 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   that fits the box, never over its own. Close and `Esc` return the focus to "Open large". In
   strict text the bar also counts the fence's lines and
   words, the opening line's other words included, in `--text-3`. Until `chart.js` draws it, the
-  fence shows as code, and so it stays while the file does not load. A chart that does not parse,
-  is over a limit or takes over 3 s once the file loaded stays as code under one note in
+  fence shows as code. A chart that does not parse, is over a limit, takes over 3 s once the file
+  loaded, or whose file does not load stays as code under one note in
   `--type-small` `--warn-text` with a `triangle-alert` icon: "This chart did not draw: line 19 does
-  not parse." A limit's note names the size found. In strict text, a chart with a character that
+  not parse." A limit's note names the size found. Offline, before the device kept the file, the
+  note says "This chart did not draw: you are offline, and this device has not saved the code that
+  draws charts yet." In strict text, a chart with a character that
   shows nothing or reorders text stays as code under such a note. One whose fence has other words
   on its opening line, or whose source styles, configures or comments, draws with its Source row
   open under the note "This chart sets styles or holds text that the drawing may not show." A

@@ -19,6 +19,13 @@ static TOKENS: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLo
 /// repository, by lowercase `owner/name`: the first trigger by name, when several list it.
 static REVIEW_OWNERS: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLock::new();
 
+/// The lowercase owner whose token reads a repository whose owner has none on github.com: GitHub
+/// lets any installation token read a public one.
+static LENDER: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+/// Whether the intake's own `gh` has a token, asked once, at the first call that would borrow.
+static OWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
 /// Sets the variable that holds each owner's GitHub token, the review owner of each listed
 /// repository, and the login the runners post as, once per process. A set login is the viewer,
 /// so `gh` is never asked: a GitHub App's would differ.
@@ -49,8 +56,58 @@ pub(super) fn configure(factory: &Factory) {
         }
     }
     let _ = REVIEW_OWNERS.set(owners);
+    let tokens = TOKENS.get().cloned().unwrap_or_default();
+    let host = std::env::var("GH_HOST").ok();
+    let _ = LENDER.set(lender(&tokens, host.as_deref()));
     if let Some(login) = factory.github_login() {
         let _ = VIEWER.set(login.to_owned());
+    }
+}
+
+/// The first owner of `tokens` by name, unless `host` is not github.com.
+fn lender(tokens: &BTreeMap<String, String>, host: Option<&str>) -> Option<String> {
+    let host = host.unwrap_or_default().trim().to_ascii_lowercase();
+    if !(host.is_empty() || host == "github.com") {
+        return None;
+    }
+    tokens.keys().next().cloned()
+}
+
+/// Whether the intake's own `gh` has a token: one in its environment, or a stored login.
+fn own_credential() -> bool {
+    let set = |variable| std::env::var(variable).is_ok_and(|value| !value.trim().is_empty());
+    if set("GH_TOKEN") || set("GITHUB_TOKEN") {
+        return true;
+    }
+    Command::new("gh")
+        .args(["auth", "token"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Whether a `gh api` call only reads: a GraphQL query with no mutation, or a request whose method
+/// is GET, given or implied by sending no field.
+fn read_only(path: &str, fields: &[&str]) -> bool {
+    let (mut method, mut sent) = (None, false);
+    let mut args = fields.iter();
+    while let Some(arg) = args.next() {
+        match *arg {
+            "-X" | "--method" => method = args.next().copied(),
+            "-f" | "-F" | "--raw-field" | "--field" | "--input" => {
+                if args.next().is_some_and(|value| value.contains("mutation")) {
+                    return false;
+                }
+                sent = true;
+            }
+            _ => {}
+        }
+    }
+    match method {
+        Some(method) => method.eq_ignore_ascii_case("GET"),
+        None => path == "graphql" || !sent,
     }
 }
 
@@ -85,7 +142,8 @@ fn repo_of(path: &str, fields: &[&str]) -> Option<String> {
 
 /// The token of the owner a call reads, when `[intake] github_tokens` names a variable for it,
 /// else `fallback`'s, such as the owner whose search found the pull request, else that of the
-/// review request trigger whose `repos` lists the repository. It is the variable's value, or the
+/// review request trigger whose `repos` lists the repository, else, for a read of a repository, the
+/// lender's. It is the variable's value, or the
 /// file it names as `@<path>`, read at each call, so a rotated token takes effect without a
 /// restart. An error names the variable or the path, never a value.
 fn token(path: &str, fields: &[&str], fallback: Option<&str>) -> Result<Option<String>, String> {
@@ -93,15 +151,22 @@ fn token(path: &str, fields: &[&str], fallback: Option<&str>) -> Result<Option<S
     let review_owner = repo_of(path, fields)
         .and_then(|repo| REVIEW_OWNERS.get()?.get(&repo))
         .map(String::as_str);
-    let Some((owner, variable)) = [owner_of(path, fields), fallback, review_owner]
+    let listed = |owner: &str| {
+        let owner = owner.to_ascii_lowercase();
+        let variable = tokens?.get(&owner)?;
+        Some((owner, variable))
+    };
+    let lent = || {
+        let lender = LENDER.get()?.as_deref()?;
+        let borrows = repo_of(path, fields).is_some() && read_only(path, fields);
+        (borrows && !*OWN.get_or_init(own_credential)).then_some(lender)
+    };
+    let found = [owner_of(path, fields), fallback, review_owner]
         .into_iter()
         .flatten()
-        .map(str::to_ascii_lowercase)
-        .find_map(|owner| {
-            let variable = tokens?.get(&owner)?;
-            Some((owner, variable))
-        })
-    else {
+        .find_map(listed)
+        .or_else(|| lent().and_then(listed));
+    let Some((owner, variable)) = found else {
         return Ok(None);
     };
     let value = std::env::var(variable).unwrap_or_default();
@@ -387,8 +452,59 @@ fn transient(stderr: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{headed, owner_of, repo_of, transient};
+    use super::{headed, lender, owner_of, read_only, repo_of, transient};
     use proptest::prelude::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn the_first_owner_by_name_lends_its_token_on_github_com_only() {
+        let tokens: BTreeMap<String, String> =
+            [("zeta", "GH_TOKEN_ZETA"), ("acme", "GH_TOKEN_ACME")]
+                .into_iter()
+                .map(|(owner, variable)| (owner.to_owned(), variable.to_owned()))
+                .collect();
+        assert_eq!(lender(&tokens, None).as_deref(), Some("acme"));
+        assert_eq!(
+            lender(&tokens, Some(" GitHub.com ")).as_deref(),
+            Some("acme")
+        );
+        assert_eq!(lender(&tokens, Some("github.example.com")), None);
+        assert_eq!(lender(&tokens, Some("acme.ghe.com")), None);
+        assert_eq!(lender(&BTreeMap::new(), None), None);
+    }
+
+    #[test]
+    fn only_a_get_or_a_graphql_query_reads() {
+        assert!(read_only(
+            "repos/acme/app/issues/events?per_page=100&page=1",
+            &[]
+        ));
+        assert!(read_only(
+            "repos/acme/app/issues/1",
+            &["-i", "-H", "If-None-Match: x"]
+        ));
+        assert!(read_only(
+            "repos/acme/app/deployments",
+            &["-X", "GET", "-f", "environment=prod"]
+        ));
+        assert!(read_only(
+            "graphql",
+            &["-f", "owner=acme", "-f", "query=query { viewer { login } }"]
+        ));
+        assert!(!read_only(
+            "repos/acme/app/issues/1/comments",
+            &["-f", "body=hi"]
+        ));
+        assert!(!read_only("repos/acme/app/issues/1", &["-X", "PATCH"]));
+        assert!(!read_only(
+            "repos/acme/app/issues/1/labels",
+            &["--method", "DELETE"]
+        ));
+        assert!(!read_only(
+            "graphql",
+            &["-f", "query=mutation { addComment }"]
+        ));
+    }
 
     #[test]
     fn a_headed_answer_gives_its_etag_and_body_and_a_bare_one_is_all_body() {
