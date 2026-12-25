@@ -260,6 +260,30 @@ fn a_blocker_task_stops_a_later_run_at_its_turn_end_and_starts_in_its_room() {
 }
 
 #[test]
+fn a_head_whose_stops_make_its_room_lets_no_smaller_task_start_first() {
+    let mut setup = Setup::urgent("preempt-no-pass");
+    with_review(&setup, "6GB");
+    // Task 1's 6 GB leaves 11 free: room for a 4 GB reviewer, not for task 2's 6 GB.
+    setup.memory(17);
+    setup.hold("hold-stop");
+    setup.publish(&later(42));
+    setup.go();
+    setup.written("fake/submitted");
+    setup.publish(&blocker(43));
+    setup.publish(&on("review", later(44)));
+
+    setup.until_reason("3", |reason| {
+        reason == "waits behind task 2, which waits for room"
+    });
+    let head = setup.until_reason("2", |reason| reason.starts_with("waits for room"));
+    assert!(
+        head.ends_with("; task 1 (later) stops at its next turn end"),
+        "{head}"
+    );
+    assert_eq!(setup.rows("runs").len(), 1);
+}
+
+#[test]
 fn a_stopped_task_resumes_its_session_in_its_worktree_with_the_stop_prompt_first() {
     let mut setup = Setup::urgent("preempt-resume");
     setup.calls(&[serde_json::Value::Null, result("passed")]);

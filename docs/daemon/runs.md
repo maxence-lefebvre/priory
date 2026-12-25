@@ -61,7 +61,9 @@ lists every tagged pane in one tmux call. It keeps every live run whose session 
 kills each tmux session whose tagged pane carries the session of an ended run that no live run
 continues there. When that call times out or fails without saying the session or the server is
 gone, the start ends no run and kills no session. Each tick then makes the same call first, until
-these checks run. A tick whose call got no answer asks tmux nothing more, as below. A tmux server that is not running
+these checks run. Until then, a tick ends no run whose pane it finds gone: the checks end it
+`lost` once tmux answers them, as a tmux server killed while they waited can answer the first call
+with an error and the next with no server at all. A tick whose call got no answer asks tmux nothing more, as below. A tmux server that is not running
 answers that every pane is gone, and one left running with no session answers `no current target`.
 
 Once a tmux call of a tick gets no answer, the tick asks tmux nothing more. It starts no run that
@@ -72,13 +74,15 @@ client a signal killed, fails, and tmux may still make its session later: the ne
 an answer kills that session, so no agent runs behind a failed run or compaction. A tick whose kill
 gets no answer leaves the rest to the next one.
 
-A live run whose pane is gone
-was lost with its tmux server, by a reboot or a killed server, so the agent is not at fault. Unless
+At the start, a live run whose pane is gone
+was lost with its tmux server, by a reboot or a killed server, so the agent is not at fault. While
+the daemon runs, a tick ends a run the same way when its pane is gone and no tmux server runs
+([health.md](health.md#a-tmux-server-that-dies)). Unless
 its result, ask or wait ended the turn, the run ends `lost` and its task becomes `ready` with the
-prompt `Priory restarted and found tmux session <name> gone, as after a reboot, so this run was
-interrupted. Check the worktree, then continue.` When the task's previous run was lost too and this
-one stored no ask or wait, the task blocks with `run <id> was lost again before it made progress:
-tmux session <name> is gone`. A prompt the lost run attempted stays `uncertain`, unless the run never
+prompt `Priory found tmux session <name> gone, as after a reboot or a killed tmux server, so this
+run was interrupted. Check the worktree, then continue.` When the task's previous run was lost too, or
+repaired after an exit, and this one stored no ask or wait, the task blocks
+([health.md](health.md#interrupted-twice)). A prompt the lost run attempted stays `uncertain`, unless the run never
 reached `SessionStart`: then it is queued again after the one that says the run was lost.
 
 A code step's [`run` action](tools.md#the-run-action) is not a run: it starts a command without

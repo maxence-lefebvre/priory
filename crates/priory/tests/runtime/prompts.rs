@@ -425,18 +425,13 @@ fn a_signal_sent_while_the_daemon_is_down_is_applied_when_it_comes_back() {
 }
 
 #[test]
-fn a_run_whose_tmux_session_dies_ends_exited_and_its_repair_restarts_the_agent() {
+fn a_run_whose_agent_dies_ends_exited_and_its_repair_restarts_the_agent() {
     let mut setup = Setup::new("exited");
     setup.publish(&requested(42));
     setup.start();
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
 
-    assert!(
-        setup
-            .tmux(&["kill-session", "-t", "priory-1"])
-            .status
-            .success()
-    );
+    setup.quit("priory-1");
 
     let runs = setup.until("runs", |rows| rows.len() == 2);
     assert_eq!([&runs[0][7], &runs[1][7]], ["exited", "-"]);
@@ -791,12 +786,7 @@ fn a_say_whose_run_ends_before_its_enter_takes_is_uncertain() {
     let own_turn = setup.dir.join("fake/self-turn");
     setup.until("outbox", |_| !own_turn.exists());
 
-    assert!(
-        setup
-            .tmux(&["kill-session", "-t", "priory-1"])
-            .status
-            .success()
-    );
+    setup.quit("priory-1");
 
     let outbox = setup.until("outbox", |rows| {
         rows.iter()

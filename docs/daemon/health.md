@@ -4,7 +4,8 @@ Each second, the daemon gives every live run one of these verdicts, in this orde
 
 | Verdict | Detected by | Run ends | Task | Reason |
 | ------- | ----------- | -------- | ---- | ------ |
-| Unexpected exit | tmux answers that the tagged pane is gone, or dead under `remain-on-exit`, and no result, ask or wait ended the turn. A tmux call that times out is no answer: the next tick asks again, and checks no other pane in this one | `exited` | `failed`, then repaired: see [Repair](#repair) | `run <id> exited: claude no longer runs in tmux session <name>` |
+| Unexpected exit | tmux answers that the tagged pane is gone or dead while its server still answers, and no result, ask or wait ended the turn. A tmux call that times out is no answer: the next tick asks again, and checks no other pane in this one. While the start's pane checks wait for tmux, a gone pane waits for them, and they end the run `lost` | `exited` | `failed`, then repaired: see [Repair](#repair) | `run <id> exited: claude no longer runs in tmux session <name>` |
+| Lost server | tmux answers that the tagged pane is gone and that no tmux server runs, and no result, ask or wait ended the turn: see [A tmux server that dies](#a-tmux-server-that-dies) | `lost` | `ready`, or `blocked` right after another interruption: see [Interrupted twice](#interrupted-twice) | `run <id> was lost again before it made progress: tmux session <name> is gone` |
 | Trust dialog | the screen of a run with no `SessionStart` shows the harness's trust dialog | `exited` | `blocked` | `claude asked whether to trust <worktree>; Priory never answers it. ...` |
 | Unresumed | a run that resumed a session shows its input box but sent no `SessionStart` in time, in a slice that was not throttled ([sessions.md](sessions.md#when-a-resume-never-starts)) | `unresumed` | `ready`, repaired with a new session | `claude showed no SessionStart within 60s when Priory resumed session <id>` |
 | No `SessionStart` | no `SessionStart` within 60 seconds, 180 with recorded trust or 600 while direnv loads ([sessions.md](sessions.md#trusting-the-worktrees-and-the-clone)) | `exited` | `blocked` | `claude showed no SessionStart within 60s; ...`, then the cause it can see, then `Resume the task to try again` |
@@ -21,9 +22,9 @@ after the run's `SessionStart`, whose [repair](#repair) decides whether it stays
 over its step's `budget` or whose cost Priory cannot price.
 
 Everything else that stops a task needs a person and makes it `blocked`: no `SessionStart`, an exit
-before `SessionStart`, a permission prompt, a timeout, a run lost twice, a code step's action that
-is not built, a step with no known agent, a task with no repo, and a git or tmux error at the start
-of a run. A person reads the reason on the desk, then resumes or cancels the task. An exit before
+before `SessionStart`, a permission prompt, a timeout, a run lost right after another interruption,
+a code step's action that is not built, a step with no known agent, a task with no repo, and a git
+or tmux error at the start of a run. A person reads the reason on the desk, then resumes or cancels the task. An exit before
 `SessionStart` blocks, because a harness that never came up dies the same way when restarted; its
 prompt, never taken, is queued again for the next run. `open-pr`'s own failure is not an end: it is
 the `failed` outcome, which the workflow routes like any other.
@@ -36,6 +37,45 @@ but before its `Stop`, is an unexpected exit.
 Priory never approves a permission prompt. Each run's `PermissionRequest` hook denies every
 request and tells the agent to go on without it, or to call `ask` or `result`. A prompt that shows
 anyway, when that hook failed, sends a `PermissionPrompt` signal and ends the run on the next tick.
+
+## A tmux server that dies
+
+Each run's window keeps `remain-on-exit` on, so an agent that quits leaves a dead pane, and its
+tmux server keeps answering until the daemon kills the session. A pane is gone with no server
+running only when the server itself died: a kernel that killed it for memory, a crash, or a person
+who ran `tmux kill-server`. The agent is not at fault, so every run on that server ends `lost`, as
+after a reboot ([runs.md](runs.md)). Each task becomes `ready` and its next run resumes the same
+session, after the [room check](room.md) admits it. A server that died for want of memory restarts
+nothing until the room has memory for the run again.
+
+Once tmux answers that no server runs, every local run that was live in that tick counts as on the
+dead server. Each ends `lost` once its pane is gone, even when a run restarted since has started a
+new server that answers. A run whose pane still lives is left alone.
+
+### Interrupted twice
+
+An exit and a loss each interrupt a run. When a run is interrupted before it stored a result, ask
+or wait of its own, the daemon looks at how the run just before it ended:
+
+| The run before | This run | Task |
+| -------------- | -------- | ---- |
+| repaired after an exit | exits | `failed`: `it failed again after its repair, so Priory did not restart the agent` |
+| lost | exits | repaired, as after a first exit |
+| lost | is lost | `blocked`: `run <id> was lost again before it made progress` |
+| repaired after an exit | is lost | `blocked`: `run <id> was lost right after its repair, before it made progress` |
+
+An exit stops only right after a repair, and a loss stops right after either. A reboot loses each
+run once and resumes it, so a run that exits after the reboot, or whose resume shows no
+`SessionStart`, still gets its repair. At most three runs in a row then end with no progress, as
+in lost, exited, lost. A server that dies again and again, or a kernel that kills the agent once and
+tmux the next time, then blocks the task, and a person reads the end on the desk.
+
+A server that a person kills on purpose is the same case for the daemon. Each of its tasks resumes
+once, and a second kill before the runs make progress blocks them, as above. To stop a run on
+purpose, hold or cancel its task instead. A person who kills only a run's tmux session, while the server answers,
+ends that run `exited` one tick later: a server that is exiting can still answer for a moment, so
+the daemon asks again before it decides. A kill of the server's last session ends the server too,
+so it reads as a killed server.
 
 ## Budget
 
@@ -110,8 +150,9 @@ agent.`
 
 A task gets one repair per run. When the run a repair restarted exits too, before it stored a
 result, ask or wait, the task stays `failed`: `it failed again after its repair, so Priory did not
-restart the agent`. A later run's exit, or the first after a revive, gets a repair again. `priory
-revive` restarts a failed task; `priory resume` refuses one. Each repair appends a
+restart the agent`. A run that a loss restarted gets its repair ([Interrupted
+twice](#interrupted-twice)). A later run's exit, or the first after a revive, gets a repair again.
+`priory revive` restarts a failed task; `priory resume` refuses one. Each repair appends a
 [`factory.task.repaired`](../trace-schema.md#factorytaskrepaired) record.
 
 Known limits:

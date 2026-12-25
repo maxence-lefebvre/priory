@@ -15,8 +15,8 @@ A task stays on the runner that claimed it. A `waiting` task moves only when its
 ends, 30 minutes after the owner's last `priory.runner.alive`, and a `kept` task moves only when a
 person runs `priory give` ([runners.md](../daemon/runners.md#holds-and-leases)). A runner that is
 up but overloaded sends an alive message every minute, so its lease never ends. Its queue shows
-`waits for room: load 108.00 on 22 CPUs, keeps it under 19.80`, and every task behind the head
-waits behind it ([room.md](../daemon/room.md)), while another runner of the factory sits idle. The
+`waits for room: load 108.00 on 22 CPUs, keeps it under 19.80` on every task, since the load
+holds them all ([room.md](../daemon/room.md)), while another runner of the factory sits idle. The
 wait has no bound but the load itself.
 
 Keep busy has the same blind spot. Each daemon's picker requests a task only when its own machine

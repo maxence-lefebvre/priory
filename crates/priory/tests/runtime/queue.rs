@@ -32,12 +32,7 @@ fn a_derived_lane_is_derived_again_when_the_first_run_gives_the_task_a_branch() 
             rows.iter()
                 .any(|row| row[3] == "confirmed" && row[4].starts_with(typed))
         });
-        assert!(
-            setup
-                .tmux(&["kill-session", "-t", "priory-1"])
-                .status
-                .success()
-        );
+        setup.quit("priory-1");
     }
     setup.until("tasks", |rows| rows[0][4] == "failed");
     let desk = setup.priory(&["desk"]);
@@ -74,12 +69,7 @@ fn a_derived_lane_stays_when_the_task_runs_again_after_lanes_toml_changed() {
     setup.crash();
     setup.start();
 
-    assert!(
-        setup
-            .tmux(&["kill-session", "-t", "priory-1"])
-            .status
-            .success()
-    );
+    setup.quit("priory-1");
 
     setup.until("runs", |rows| rows.len() == 2);
     assert_eq!(setup.rows("tasks")[0][6], "FND/desktop");
@@ -198,10 +188,7 @@ fn a_person_order_inside_a_band_beats_age() {
         .map(|row| row.map(str::to_owned))
     );
     let waits = "later: waits for room: 8.0 GB of memory free, needs 4.0 GB and keeps 6.4 GB free";
-    let expected = [
-        format!("queue 1 2 {waits}"),
-        "queue 2 1 later: waits behind task 2, which waits for room".to_owned(),
-    ];
+    let expected = [format!("queue 1 2 {waits}"), format!("queue 2 1 {waits}")];
     let queued = |rows: &[Vec<String>]| -> Vec<String> {
         rows.iter()
             .filter(|row| row[1] == "queue")
@@ -522,30 +509,6 @@ fn a_move_on_a_stale_revision_is_refused_and_moves_nothing() {
     assert_eq!(queue(&setup), before);
     moved(&setup, &["2", "--top", "--expected", &current.to_string()]);
     assert_eq!(queue(&setup)[0][0], "2");
-}
-
-#[test]
-fn a_smaller_task_waits_behind_the_head_of_the_queue_that_has_no_room() {
-    let mut setup = Setup::new("head-of-line");
-    with_review(&setup, "6GB");
-    // 11 GB free keeps 6.4: room for the reviewer's 4 GB, not the implementer's 6.
-    setup.memory(11);
-    setup.publish(&requested_in(42, Some("now")));
-    setup.publish(&review_requested(43));
-
-    setup.start();
-
-    let waits = "waits for room: 11.0 GB of memory free, needs 6.0 GB and keeps 6.4 GB free";
-    let behind = "waits behind task 1, which waits for room";
-    setup.until("tasks", |rows| {
-        rows.len() == 2 && rows[0][7] == waits && rows[1][7] == behind
-    });
-    std::thread::sleep(Duration::from_millis(1500));
-    assert!(setup.rows("runs").is_empty());
-    setup.memory(13);
-    setup.until("tasks", |rows| rows[0][4] == "running");
-    setup.memory(20);
-    setup.until("tasks", |rows| rows[1][4] == "running");
 }
 
 #[test]

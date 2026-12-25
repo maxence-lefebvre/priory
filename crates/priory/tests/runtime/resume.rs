@@ -269,7 +269,7 @@ fn resume_three_failed_launches(mut setup: Setup) -> String {
     setup.typed().remove(0)
 }
 
-const INTERRUPTED: &str = "Priory restarted and found tmux session priory-2 gone, as after a reboot, so this run was interrupted. Check the worktree, then continue.\nEnd this step by calling the result tool of the priory MCP server with one of these outcomes: hopeless, ready, unsure.\n";
+const INTERRUPTED: &str = "Priory found tmux session priory-2 gone, as after a reboot or a killed tmux server, so this run was interrupted. Check the worktree, then continue.\nEnd this step by calling the result tool of the priory MCP server with one of these outcomes: hopeless, ready, unsure.\n";
 
 #[test]
 fn a_daemon_started_after_its_tmux_server_died_resumes_each_lost_run_once() {
@@ -510,7 +510,10 @@ fn a_codex_run_lost_before_its_session_start_hands_its_first_prompt_to_the_next_
 
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
     let prompt = fs::read_to_string(setup.dir.join("fake/codex-prompt")).unwrap();
-    assert!(prompt.starts_with("Priory restarted"), "{prompt}");
+    assert!(
+        prompt.starts_with("Priory found tmux session priory-1 gone"),
+        "{prompt}"
+    );
     assert!(prompt.contains("\nImplement the issue.\n"), "{prompt}");
 }
 

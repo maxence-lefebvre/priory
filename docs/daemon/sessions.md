@@ -415,6 +415,9 @@ The daemon stops a kept process and forgets the kept run when:
   that needs tmux waits too ([runs.md](runs.md)); when it answered with another error, the tasks
   behind the wake still start.
 
+A kept process that quits while its task sleeps leaves its tmux session, with a dead pane, until the
+task wakes or its keep time ends.
+
 The task stays asleep with its waits, and its next wake resumes the session in a new process.
 
 The daemon checks these once a tick, and only a kept run counts. A wake's run takes the kept run with
