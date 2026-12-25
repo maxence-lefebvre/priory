@@ -39,6 +39,11 @@ pub(crate) fn request(args: Vec<String>) -> ExitCode {
             if let Some(held) = published.held {
                 eprintln!("priory request: {held}");
             }
+            for unreadable in unreadable(&request) {
+                eprintln!(
+                    "priory request: warning: {unreadable}; its merge cannot release the hold"
+                );
+            }
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -46,6 +51,19 @@ pub(crate) fn request(args: Vec<String>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Why the intake cannot read each repository whose merge the request's hold waits for, as far as
+/// this machine's state knows.
+fn unreadable(request: &request::Request) -> Vec<String> {
+    let Some(db) = state::current() else {
+        return Vec::new();
+    };
+    request
+        .merge_repos()
+        .into_iter()
+        .filter_map(|repo| priory_core::post::unreadable(&db, repo).ok().flatten())
+        .collect()
 }
 
 /// `priory request` inside a run whose log needs the connection string the run lacks: the daemon
