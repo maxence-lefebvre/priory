@@ -10,9 +10,11 @@
 //! of each caller, and each caller's statements that took 2 ms or more.
 
 use super::*;
+use jiff::Timestamp;
 use rusqlite::OpenFlags;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 thread_local! {
