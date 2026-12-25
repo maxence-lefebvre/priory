@@ -32,7 +32,7 @@ The operator decided these points. The note designs around them.
 ## What exists today
 
 - **A command finds the factory through `DIR` or `PRIORY_FACTORY`.** `factory::folder` and
-  `factory::named_folder` in `crates/priory-factory/src/factory.rs` take the given folder, then
+  `factory::named_folder` in `crates/priory-factory/src/factory/mod.rs` take the given folder, then
   `PRIORY_FACTORY`, then the current folder. [Running as services](../running-as-services.md) sets
   `PRIORY_FACTORY` in each machine's `~/.config/priory/env`, so the folder is already outside the
   binary and the units.
