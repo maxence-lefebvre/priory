@@ -486,8 +486,11 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory budget [DIR] [--json]`: prints one line per [usage cap](factory.md#capsusagewindow): its
   reading, today's ceiling, whether new runs wait, and which source took the reading and when,
   such as `seven_day: 41% used of today's ceiling of 40%; new runs wait; read by a run at Thu
-  21:50`. It adds a reset the probe saw, such as `a reset was seen at Thu 21:48, from 64% to 0%`,
-  each reading that waits for a probe, and a failing probe, such as `the probe fails since Thu
+  21:50`. With no fresh reading, a cap with `stale = "start"` says why new runs start, such as
+  `new runs start, since stale = "start" counts the last reading, 64%, which is below the
+  ceiling`. It adds a reset the probe saw, such as `a reset was seen at Thu 21:48, from 64% to 0%`,
+  each reading that waits for a probe, or their count and range when several wait, such as `9
+  numbers from 3% to 53% wait for a probe`, and a failing probe, such as `the probe fails since Thu
   21:52: it gave no rate_limit_event (exit status: 1)`. `--json` prints each cap as an object, with the fields of
   `/api/queue`'s [`usage_caps`](serve.md#queue). It fails for a factory with no usage cap.
 - `priory budget set [DIR] PERCENT [--window five_hour|seven_day]`: sets today's ceiling of the
