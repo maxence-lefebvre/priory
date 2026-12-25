@@ -497,6 +497,7 @@ mod flows;
 mod inbox;
 mod print;
 mod queue;
+mod runs;
 mod task;
 mod tasks;
 
@@ -506,5 +507,6 @@ pub use flows::*;
 pub use inbox::*;
 pub use print::*;
 pub use queue::*;
+pub use runs::*;
 pub use task::*;
 pub use tasks::*;

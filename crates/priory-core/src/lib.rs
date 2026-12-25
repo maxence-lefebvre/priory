@@ -127,6 +127,7 @@ pub mod todo;
 pub mod tools;
 pub mod trace;
 mod triage;
+pub mod turn;
 mod unanswered;
 mod unit;
 pub mod upgrade;
