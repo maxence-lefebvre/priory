@@ -18,6 +18,8 @@ struct Condition {
     asking: bool,
     key_ended: bool,
     closed_unmerged: bool,
+    /// For a merge, why the intake cannot read its repository, once that is the intake's alarm.
+    unreadable: Option<String>,
 }
 
 impl Condition {
@@ -36,7 +38,7 @@ impl Condition {
             "task" if self.target.is_some() => going(&self.target_state),
             "task" => !self.key_ended,
             "merged" | "waiting" => going(&self.target_state),
-            "merge" => !self.closed_unmerged,
+            "merge" => !self.closed_unmerged && self.unreadable.is_none(),
             "issue" | "blockers" => true,
             "time" => self
                 .until
@@ -87,6 +89,11 @@ pub(crate) fn fold(
         let Some(task) = item["task"].as_i64() else {
             continue;
         };
+        let unreadable = by_task.get(&task).into_iter().flatten();
+        for why in unreadable.filter_map(|condition| condition.unreadable.as_deref()) {
+            let what = item["what"].as_str().unwrap_or_default();
+            item["what"] = json!(format!("{what}; {why}"));
+        }
         let Some(root) = root(&planned, task) else {
             continue;
         };
@@ -183,7 +190,8 @@ fn line(root: &Root, count: usize, until: Option<&str>) -> String {
 
 /// Every open condition of a held task, oldest first.
 fn open_conditions(db: &Connection) -> rusqlite::Result<Vec<Condition>> {
-    db.prepare(
+    let live = crate::post::LIVE_SINCE;
+    db.prepare(&format!(
         "SELECT holds.task, holds.kind, holds.until, holds.target, target.key, target.state,
            holds.resource,
            EXISTS (SELECT 1 FROM asks WHERE asks.id = holds.ask AND asks.answer IS NULL
@@ -194,12 +202,25 @@ fn open_conditions(db: &Connection) -> rusqlite::Result<Vec<Condition>> {
              WHERE inbox.type = 'github.pull_request.closed'
              AND 'github:' || json_extract(inbox.data, '$.repo') || '#'
                || json_extract(inbox.data, '$.pull_request') = holds.resource
-             AND json_extract(inbox.data, '$.merged') IS NOT 1)
+             AND json_extract(inbox.data, '$.merged') IS NOT 1),
+           CASE WHEN holds.kind = 'merge' THEN (SELECT 'the intake on ' || failing.host
+               || ' cannot read ' || failing.repo || ' since ' || failing.failing_since || ': '
+               || failing.error
+             FROM intake_repos AS failing JOIN intake_sources AS sources
+               ON sources.host = failing.host AND sources.source = 'github'
+               AND sources.report IS NOT NULL
+             WHERE failing.error IS NOT NULL AND failing.polled >= {live}
+               AND lower(substr(holds.resource, 1, length(failing.repo) + 8))
+                 = lower('github:' || failing.repo || '#')
+               AND NOT EXISTS (SELECT 1 FROM intake_repos AS clean
+                 WHERE lower(clean.repo) = lower(failing.repo) AND clean.error IS NULL
+                 AND clean.polled >= {live})
+             ORDER BY failing.failing_since LIMIT 1) END
          FROM holds JOIN tasks ON tasks.id = holds.task
          LEFT JOIN tasks AS target ON target.id = holds.target
          WHERE tasks.state = 'held' AND holds.released IS NULL AND holds.met IS NULL
          ORDER BY holds.id",
-    )?
+    ))?
     .query_map([], |row| {
         Ok(Condition {
             task: row.get(0)?,
@@ -212,6 +233,9 @@ fn open_conditions(db: &Connection) -> rusqlite::Result<Vec<Condition>> {
             asking: row.get(7)?,
             key_ended: row.get(8)?,
             closed_unmerged: row.get(9)?,
+            unreadable: row
+                .get::<_, Option<String>>(10)?
+                .map(|why| why.split_whitespace().collect::<Vec<_>>().join(" ")),
         })
     })?
     .collect()
