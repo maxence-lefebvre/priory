@@ -41,8 +41,10 @@ puts the decision first and everything to read after it.
 6. **State is a stroke icon and a word, then color.** Every state has an icon and its daemon
    name. Color only reinforces it, and no state draws a filled square.
 7. **One structure, many themes.** A theme changes colors and the three font roles, nothing else.
-8. **Never answer by accident.** No gesture answers an ask. Answers to command asks need a second,
-   deliberate tap.
+8. **Never answer by accident.** No gesture answers an ask. One tap answers an ask that can be
+   undone, and the server holds that answer for 5 s with an Undo on every tab and device. An answer
+   the server will not hold needs a second, deliberate tap: an irreversible or command ask, a
+   review ask, and an answer that drops its task.
 9. **Agent text is untrusted.** Render questions, options, summaries and terminal output as text
    or sanitized Markdown. Never as HTML.
 10. **Offline is normal.** Show the last known state with its age when the connection drops.
@@ -861,7 +863,12 @@ otherwise.
 - After an answer, the next ask slides in and the position updates.
 - Previous, next and a horizontal swipe move without answering. Nothing answers except a second
   tap on an armed option or "Send".
-- **Every option arms first.** The first tap arms an option: it turns solid `--emph` with a 3 px
+- **One tap, 5 s to undo, for an answer the server holds.** The view sends the option with
+  `hold_ms` 5000 and shows the server's `pending` answer with a 5 s Undo, which withdraws it.
+  The server refuses a hold for an irreversible or command ask, a review ask and an answer that
+  drops its task ([waits.md](docs/daemon/waits.md#held-answers)). Those options arm first, as
+  below. Until the view sends held answers, every option arms first.
+- **An option the server will not hold arms first.** The first tap arms an option: it turns solid `--emph` with a 3 px
   `--action` ring, reads "Tap again to send" over "Confirm: Merge" and "Cancels in 4 s", and a
   ring counts the 4 s down. The other options dim. A second tap on it within the 4 s sends at
   once, with no undo bar. A second tap within 250 ms of the first does nothing, so an accidental

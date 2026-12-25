@@ -287,8 +287,9 @@ whole: "Claude, 7-day window, 51%, cap 60%, ahead of pace, resets Monday 09:00."
   environment, a command ask.
 - **Runbooks live on the log.** Every runner and the diocese read the same steps, and a runner that
   starts later reads the history.
-- **An answer from the Desk still arms first.** A command ask keeps Answer… only, since its command
-  needs reading.
+- **An answer from the Desk goes out on one tap, with 5 s to undo.** A person approved it later,
+  with the server holding the answer ([whose-turn.md](whose-turn.md#undo)). An answer the server
+  will not hold still arms first. A command ask keeps Answer… only, since its command needs reading.
 - **The recap reuses the agent's own words.** What a task did is its latest Progress change, and
   what it waits for is its open ask or wait. No summary is generated for the Desk.
 - **Phones keep the tab bar.** The palette, the Needs you column, the usage bars and the next-ask

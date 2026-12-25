@@ -59,6 +59,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/events?since=REV` | `priory wait --since REV` | `{"revision": N}` once it differs from `REV`. See [below](#apievents) |
 | `/api/push/key` | | `{"key": "<base64url>"}`, the daemon's VAPID public key. See [Notifications](#notifications) |
 | `POST /api/asks/{id}/answer` | `priory answer ID TEXT --revision N` | `{"ok": "<what the CLI prints>"}`. See [Writes](#writes) |
+| `DELETE /api/asks/{id}/answer/{call}` | | as above, for a [held answer](#held-answers) |
 | `POST /api/asks/{id}/dismiss` | `priory dismiss --expected N ID` | as above |
 | `POST /api/asks/{id}/handover` | `priory handover --revision N ID [--person NAME]` | as above |
 | `POST /api/asks/{id}/comments` | | as above. See [Comments on a plan](../daemon/asks.md#comments-on-a-plan) |
@@ -115,11 +116,11 @@ or a reason, is untrusted: render it as text.
 | `202` | A signed webhook delivery was taken: published, or dropped on purpose |
 | `400` | The request does not parse, or its target does not start with `/`; `/api/events` lacks `since` or has a parameter out of range; `/api/desk` has a parameter other than `person`, or a broken escape; `/api/asks` has a parameter other than `band`, `risk` and `all=1`, a band the factory does not have, or a risk other than the eight [below](#asks); `/api/tasks` has a parameter other than `all=1`, or a `pr` that is not a pull request such as `github:owner/repo#7`; `/api/runs` has a parameter other than `all=1`; `/api/runbooks` has a parameter other than `folded`, or more than 64 ids or one that is not a message id; a run screen's `history` is not a whole number; `/api/costs` has a parameter other than `since` and `by`, a broken escape, a `since` that cannot form a window (see [trace.md](../daemon/trace.md#costs)), or a `by` other than the six [below](#costs); `/api/grades` has a parameter other than `since`, a broken escape, or a `since` that does not parse; `/api/attention` has the same faults, with a `by` other than the three [below](#attention); `/api/journals/{trigger}` has a parameter other than `before` and `kind`, a `before` that is not a whole number, or a broken escape; a journal's documents path has any parameter; a write's body is not the shape [below](#writes); a keys body whose text or key the [Keyboard](#keyboard) section refuses; for a webhook, it sends two `Content-Length`, or its payload lacks a field its event needs |
 | `401` | The token is missing or wrong on a path under `/api`; for a webhook, the signature is |
-| `403` | A `POST` carries an `Origin` whose host and port differ from its `Host`, such as a page on another site, and that is not one of [`[serve] extension_origins`](factory.md#serve). Or a keys or keyboard return request whose secret matches no open grant of the run |
+| `403` | A `POST` or `DELETE` carries an `Origin` whose host and port differ from its `Host`, such as a page on another site, and that is not one of [`[serve] extension_origins`](factory.md#serve). Or a keys or keyboard return request whose secret matches no open grant of the run |
 | `404` | No such path, task, report, ask, batch, memory candidate, evidence item, abbot, avatar or web view file; a run screen whose run ended or does not exist; any run screen with `[serve] terminal = "off"`; any [keyboard](#keyboard) path, for any method, unless `[serve] terminal = "type"` |
-| `405` | `POST` on a path that reads, or `GET` on a write. The `Allow` header names the method |
+| `405` | `POST` on a path that reads, `GET` on a write, or the wrong one of `POST` and `DELETE` on a write. The `Allow` header names the method |
 | `408` | The request sent no byte within 1 second, or took over 5 seconds in all |
-| `409` | A write names an ask whose revision moved or that closed. The body adds the ask as `/api/asks` lists it. Or `/api/request` repeats a text already sent for the same linked issue. Or a cancel's, release's, move's or subscribe's `revision` is no longer the state's. Or a pick's report moved past its `revision`, or the pick already holds that choice or an applied one. Or a batch edit's `revision` is no longer the plan's revision. Or a memory candidate is not on the log yet, or a person already decided it |
+| `409` | A write names an ask whose revision moved or that closed, or that holds another person's [held answer](#held-answers). The body adds the ask as `/api/asks` lists it. Or a withdraw comes after its held answer applied or was refused. Or `/api/request` repeats a text already sent for the same linked issue. Or a cancel's, release's, move's or subscribe's `revision` is no longer the state's. Or a pick's report moved past its `revision`, or the pick already holds that choice or an applied one. Or a batch edit's `revision` is no longer the plan's revision. Or a memory candidate is not on the log yet, or a person already decided it |
 | `411` | A `POST` has no `Content-Length`, or uses `Transfer-Encoding` |
 | `413` | A `GET` has a body; a write's body is over 16 KiB, or 256 KiB for `POST /api/runbooks`; a webhook's is over 1 MiB |
 | `415` | A write's `Content-Type` is not `application/json` |
@@ -215,7 +216,8 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 
 | Endpoint | Body |
 | -------- | ---- |
-| `POST /api/asks/{id}/answer` | `revision`, an integer, and one of `option` or `text`, a string. Both become the answer: a human step's ask and a `plan` task's approval take one of their options, `OPTION: NOTE` or a written answer, and a score gate's ask takes one of its options or a written answer (see [waits.md](../daemon/waits.md#asks-and-answers)). `run`, a boolean, default `false`: `true` confirms an answer that runs the ask's command, as `priory answer --run` does. Without it, that answer gets `422`. `call`, optional, as below |
+| `POST /api/asks/{id}/answer` | `revision`, an integer, and one of `option` or `text`, a string. Both become the answer: a human step's ask and a `plan` task's approval take one of their options, `OPTION: NOTE` or a written answer, and a score gate's ask takes one of its options or a written answer (see [waits.md](../daemon/waits.md#asks-and-answers)). `run`, a boolean, default `false`: `true` confirms an answer that runs the ask's command, as `priory answer --run` does. Without it, that answer gets `422`. `call`, optional, as below. `hold_ms`, optional, an integer from 1 to 10000, with `call`: the daemon holds the answer that long before it applies it, as [Held answers](#held-answers) says |
+| `DELETE /api/asks/{id}/answer/{call}` | No body. Withdraws the held answer sent with `call`, before it applies. See [Held answers](#held-answers) |
 | `POST /api/asks/{id}/dismiss` | `revision`, an integer, and optionally `call` |
 | `POST /api/asks/{id}/handover` | `revision`, an integer, and optionally `person`, a string, `me` by default. A refusal gets `422`, and an ask whose revision moved or that closed `409`. See [tools.md](../daemon/tools.md#hand-an-ask-to-the-lead) |
 | `POST /api/asks/{id}/comments` | `revision`, an integer; `file`, the path of a part of `plan_file`, or null for the result's summary; `first` and `last`, its 1-based line range; `quote`, the text of those lines joined by newlines, of at most 4 KB; and `body`, a string that is not blank, of at most 4 KB. `call`, optional, as below |
@@ -303,6 +305,22 @@ curl -X POST http://127.0.0.1:7340/api/asks/42/answer -H "Authorization: Bearer 
 | `404`, `422` `{"error"}` | The ask, task or pick is gone, or the daemon refused for another reason, such as a resume of a task that is not blocked, a say to a task with no run yet, or a comment on a stale report revision. `error` is the CLI's sentence |
 | `503` `{"error"}` | No daemon listens on the socket, or the log cannot be reached for another runner's ask or task, so nothing was sent. Reads keep working |
 | `504` `{"error"}` | The daemon took the line but did not reply within 10 seconds, or the publish of a write for another runner's ask or task failed. It may have applied it: read the state before you retry. The error of the second ends `The log may hold it: read the ask before you retry`, or `the task` |
+
+### Held answers
+
+An answer with `hold_ms` waits in the daemon until `due`, then applies as an answer with no hold
+does. [waits.md](../daemon/waits.md#held-answers) explains what holds it and what refuses it.
+
+| Request | Reply |
+| ------- | ----- |
+| The answer, with `hold_ms` and `call` | `200` with `ok`, the answer and `due`, and `ask`, whose `pending` holds it. A resend with the same `call` gets the same reply. An answer the daemon would refuse now gets the refusal it would get with no hold |
+| An answer whose ask lets an irreversible step or a command run, a review ask's answer, or an answer that drops its task, with `hold_ms` | `422`, and nothing is held: send it with no hold |
+| `hold_ms` without `call`, or outside 1 to 10000 | `400` |
+| `hold_ms` on another runner's ask, `<runner>:<ask>` | `422`: that runner applies its own answers |
+| Any other answer while one is held | `409` with the ask. `priory answer` gets the same refusal |
+| `DELETE` before the answer applies | `200` with `ok` and `ask`. A resend gets the same reply |
+| `DELETE` after the answer applied or was refused | `409` with the ask |
+| `DELETE` with a `call` that held no answer on the ask | `404`. A `call` that is not a UUID gets `400` |
 
 ### Runbook writes
 
@@ -625,6 +643,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `delivery` | object or null | The latest delivery of an outside ask's answer or dismissal to its session: `state` (`queued`, `running`, `delivered` or `failed`), `revision`, `tries`, `error`, `since` and `cleared`, when a person cleared a failed one from the desk with `priory deliver --clear`. Null when nothing was delivered. See [asks.md](../daemon/asks.md) |
 | `since` | string | When the agent asked |
 | `revisions` | array | Every revision of the question, oldest first: `revision`, `question`, `options`, `recommendation`, `text`, `at`, when it was asked, and `answer` and `answered_at`, the answer that revision took, or null. An ask stored before Priory kept revisions lists only its current one, dated when the ask was first asked |
+| `pending` | object or null | The [held answer](#held-answers) that waits on the ask: `call`, `answer`, `by` and `due`, when it applies, in UTC with milliseconds. Null when none waits |
 | `refused` | array | Every answer the daemon refused, oldest first: `revision`, the one the answer was sent for, `answer`, `by` (`cli` or `serve`), `why`, the CLI's error, and `at` |
 | `snoozed_until`, `snoozed_at`, `back_early` | | The ask's [snooze](#snooze) |
 | `runner` | string, absent with one runner | In a factory of several runners, the runner that owns the ask |

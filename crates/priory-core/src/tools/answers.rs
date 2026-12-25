@@ -29,11 +29,15 @@ pub(crate) fn answer_in_tx(
     trace: &Trace,
     head: &dyn Fn(&Path, &str) -> Option<String>,
 ) -> rusqlite::Result<Result<String, String>> {
-    if let Some(replaced) = replace_autopilot(tx, answer, trace)? {
+    let waiting = super::undo::waiting(tx, answer.ask)?;
+    if waiting.is_none()
+        && let Some(replaced) = replace_autopilot(tx, answer, trace)?
+    {
         return Ok(Ok(replaced));
     }
-    let mut applied = match unfit(&answer.ask.to_string(), &answer.text) {
-        Some(refused) if autopilot_answered(tx, answer)?.is_some() => Err(refused),
+    let mut applied = match (waiting, unfit(&answer.ask.to_string(), &answer.text)) {
+        (Some(waiting), _) => Err(waiting),
+        (None, Some(refused)) if autopilot_answered(tx, answer)?.is_some() => Err(refused),
         _ => answer_with_comments(tx, answer, trace, head)?,
     };
     if let Err(why) = &mut applied
@@ -188,6 +192,9 @@ pub(crate) fn answer_in(
     trace: &Trace,
     head: &dyn Fn(&Path, &str) -> Option<String>,
 ) -> rusqlite::Result<Result<String, String>> {
+    if let Some(waiting) = super::undo::waiting(tx, answer.ask)? {
+        return Ok(Err(waiting));
+    }
     let workflows = &trace.factory.workflows;
     let OpenAsk {
         label,

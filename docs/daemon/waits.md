@@ -75,6 +75,39 @@ Each check also reads the text before its first colon, so `aproved: ship it` get
 `did you mean approved?` too. Other text of more than one word that is not an option gets no
 `did you mean`: it is a written answer. A debate's pick takes only its options.
 
+### Held answers
+
+The web view can send an answer with a hold of up to 10 seconds, so a person can undo a tap
+([serve.md](../reference/serve.md#writes)). The daemon checks the answer as if it applied now. A
+refusal comes back at once, and the refused answer is recorded as any other refusal. An answer that
+passes is stored with its deadline in `pending_answers`, and every view shows it on the ask as
+`pending`. The answer, its revision and its author are fixed when it is stored.
+
+On the first tick after the deadline, the daemon applies the answer in the same way as an answer
+sent with no hold, in one transaction. The answer lives in the state file, so the page that sent it
+can close, its phone can sleep and its network can drop. A daemon that stops or crashes during the
+hold applies the answer on its first tick after it starts. If the deadline passed meanwhile, the
+answer applies late, and it still applies only once. A withdraw and the deadline take the same
+write lock, so only one of them happens. A withdraw that comes first sends nothing. One that comes
+after gets `409`.
+
+While a held answer waits, the ask takes no other answer. A second person, `priory answer`, a lead
+and another runner's answer from the log are refused with
+`ask <id> holds the answer <text> that <by> sent, which applies at <due>: undo it or wait`.
+Autopilot does not judge the ask until the held answer is applied or withdrawn. A few answers the
+daemon writes itself skip this check, such as a hold's `drop` when its pull request closed. The held
+answer then meets an answered ask at its deadline and is refused, as it is when the ask was
+withdrawn or asked again meanwhile. Each refusal is listed in the ask's `refused`.
+
+Some answers cannot be held, and the daemon refuses the hold:
+
+- an answer to an ask whose `risk` holds `irreversible`, which includes every ask with a command;
+- an answer to a [review ask](../reference/tools.md#review-asks);
+- an answer that drops its task.
+
+Send these with no hold. An ask of another runner also takes no hold: that runner applies its own
+answers, and no tick on this machine would apply one at its deadline.
+
 ### Answered by auto
 
 A task can have an `auto_answer` level, `high` or `medium`, from its trigger or its request (see

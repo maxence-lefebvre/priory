@@ -555,7 +555,8 @@ fn a_file_at_217_upgrades_to_218_with_its_repairs() {
 }
 
 #[test]
-fn a_file_at_230_keeps_its_paste_failures_and_gains_the_comment_index_and_the_head_reads_at_232() {
+fn a_file_at_230_keeps_its_paste_failures_and_gains_the_comment_index_the_head_reads_and_the_pending_answers_at_233()
+ {
     let mut db = at(230);
     db.execute(
         "INSERT INTO outbox_failures (outbox, why, at) VALUES (7, 'tmux refused the paste', 'now')",
@@ -568,7 +569,7 @@ fn a_file_at_230_keeps_its_paste_failures_and_gains_the_comment_index_and_the_he
     let version: i64 = db
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!((version, VERSION), (232, 232));
+    assert_eq!((version, VERSION), (233, 233));
     let index: i64 = db
         .query_row(
             "SELECT count(*) FROM sqlite_schema WHERE name = 'inbox_pull_comments'",
@@ -595,4 +596,19 @@ fn a_file_at_230_keeps_its_paste_failures_and_gains_the_comment_index_and_the_he
         [],
     );
     assert!(again.is_err(), "one read per red head");
+    let pending = |call: &str| {
+        db.execute(
+            "INSERT INTO pending_answers (call, ask, revision, answer, by, due)
+             VALUES (?1, 1, 1, 'yes', 'serve', '2026-12-25T10:00:05Z')",
+            [call],
+        )
+    };
+    pending("a").unwrap();
+    assert!(pending("b").is_err(), "one waiting answer per ask");
+    db.execute(
+        "UPDATE pending_answers SET outcome = 'withdrawn' WHERE call = 'a'",
+        [],
+    )
+    .unwrap();
+    pending("b").unwrap();
 }

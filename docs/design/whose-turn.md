@@ -9,7 +9,7 @@ where the drawings show what Priory does not have, break a rule, or lose what a 
 It covers structure, data and order. Colour, type and spacing are still under review and are not
 part of this note. It builds nothing.
 
-Status: designed. No slice is built.
+Status: designed. Slice 5 is built: answers held on the server.
 
 ## What exists
 
@@ -294,9 +294,23 @@ Option names are free text, so the view must read `risk` and `command.runs`. A w
 "merge" in an option tells it nothing.
 
 The hold changes DESIGN.md Principle 8, "Never answer by accident", and the Ask detail rule that
-every option arms first and sends "with no undo bar" (`DESIGN.md:864`). It also reverses the
-decision "An answer from the Desk still arms first" (`docs/design/cockpit-patterns.md:290`). The
-slice that builds it changes those first.
+every option arms first and sends "with no undo bar". It also reverses the decision "An answer from
+the Desk still arms first" in [cockpit-patterns.md](cockpit-patterns.md). A person approved one tap
+with 5 s to undo, and slice 5 changed those three.
+
+**What slice 5 built differs from this design in five ways.** The details are in
+[waits.md](../daemon/waits.md#held-answers) and [serve.md](../reference/serve.md#writes).
+
+- `hold_ms` runs from 1 to 10,000 ms, and needs `call`, which the withdraw names.
+- The HTTP gate checked the origin and read a body only for `POST`. `DELETE` now passes the same
+  origin and token checks, in `crates/priory-runtime/src/http.rs`.
+- The server finds out what an answer would do by applying it and rolling it back, so a hold
+  refuses at once what the answer would refuse. `irreversible` already covers every ask with a
+  command, so an option in `command.runs` needs no check of its own.
+- A few answers the daemon writes itself, such as a hold's `drop` on a closed pull request, skip the
+  check that refuses other answers. The held answer is then refused at its deadline, and the ask's
+  `refused` says why.
+- Another runner's ask refuses `hold_ms` with `422`, because its own runner applies its answers.
 
 ## Old addresses
 
@@ -389,7 +403,7 @@ time.
 | 2 | Usual step durations, `signaled` and the tail on live runs | `listing/tasks.rs` `live_runs` only, `serve/views.rs`; `serve.md` Runs | 1 if `live_runs` moves to its own file first, 3, 4 |
 | 3 | The history feed, `GET /api/history` | New `crates/priory-core/src/history.rs`, `serve/routes.rs`, `merge_lines.rs` (a time bound on `MERGED`); `serve.md` | 1, 2, 4 |
 | 4 | Give over HTTP | `serve/remote.rs`, `runners/acts.rs`; `serve.md` Writes | 1, 2, 3 |
-| 5 | Pending answers on the server, for undo | A migration in `state/`, `serve/writes.rs`, `tools/answers.rs`, `autopilot.rs`; `serve.md` Writes, `docs/daemon/waits.md`; `DESIGN.md` Principle 8 and Ask detail | 1, 2, 3, 4 |
+| 5 | Pending answers on the server, for undo. Built | A migration in `state/`, `serve/writes.rs`, `tools/answers.rs`, `autopilot.rs`; `serve.md` Writes, `docs/daemon/waits.md`; `DESIGN.md` Principle 8 and Ask detail | 1, 2, 3, 4 |
 | 6 | The thread: a task as one page, oldest first, the ask as its last entry; `/asks/{id}` with a task redirects | `pages/TaskPage.jsx`, `components/TaskSections.jsx`, `components/Activity.jsx`, `activity.js`, `entries/asks.js`, `router.js`, `listing.rs` `ask_page`, `sw.js`; `DESIGN.md` Task detail | 7 |
 | 7 | The row: the turn mark and the "waits on" sentence in today's Desk, Tasks and Queue lists | `components/TaskRows.jsx`, `queue.js` `waitReason` and `parked`, `pages/Queue.jsx` rows; `DESIGN.md` Task row | 6 |
 | 8 | The Desk as a deck: first decision first, the turn strip, the unrouted item, one tap with server undo | `pages/Desk.jsx`, `desk.js`, `frame.js`, `pages/Asks.jsx` list parts, `entries/desk.js`; `DESIGN.md` Desk | 10 |
@@ -429,8 +443,8 @@ Ranked by how much they cost to fix later.
    answer by accident", and every option arms first with "no undo bar" (`DESIGN.md:864`). The
    cockpit patterns decided "An answer from the Desk still arms first"
    (`docs/design/cockpit-patterns.md:290`). Recommendation: build the server hold of
-   [Undo](#undo), and change the principle in the same slice. Reuse the 4 s of `ARM_MS` and
-   `UNDO_MS` rather than a third length.
+   [Undo](#undo), and change the principle in the same slice. A person settled the length at 5 s
+   (open question 1).
 2. **The offline state queues an answer.** The offline drawing says it "Sends when the connection is
    back". DESIGN.md says offline options are "visible but disabled, with 'Reconnect to answer'"
    (`DESIGN.md:884`). The view never resends a draft by itself. A queued answer can also land on a
@@ -497,8 +511,8 @@ Ranked by how much they cost to fix later.
 
 ## Open questions
 
-1. May an answer to a reversible ask go out on one tap, with the undo held on the server for 4 s?
-   That reverses Principle 8 and a recorded decision.
+1. Settled: a person approved one tap with 5 s to undo, held on the server. Slice 5 built the
+   hold and changed Principle 8 and the recorded decision.
 2. Do the four places become the default view over panels that stay nameable, or do they replace
    R8.2 and R8.3?
 3. Should the diff and the screenshots stay at the file and caption level, or reopen line review and
