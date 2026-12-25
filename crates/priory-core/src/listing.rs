@@ -116,7 +116,7 @@ const PRIORITY: &str = "CASE
          OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
            OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
          THEN 'alarm'
-       WHEN desk.kind IN ('ask', 'pattern', 'stall', 'jam', 'review')
+       WHEN desk.kind IN ('ask', 'pattern', 'stall', 'jam', 'review', 'comment')
          OR desk.kind = 'memory' AND desk.what LIKE 'holds %'
          THEN 'warning'
        WHEN desk.kind IN ('held', 'retired', 'memory') THEN 'caution'
@@ -149,6 +149,8 @@ const DESK_TITLE: &str = concat!(
          WHEN desk.kind = 'report' AND desk.what LIKE 'notify: %'
            THEN (SELECT coalesce(data ->> '$.title', data ->> '$.line') FROM inbox
              WHERE inbox.seq = desk.id)
+         WHEN desk.kind = 'comment' THEN (SELECT 'a comment on ' || subject
+           || ' reached no agent' FROM inbox WHERE inbox.seq = desk.id)
          WHEN desk.task IS NOT NULL THEN 'task '
            || (SELECT key FROM tasks WHERE tasks.id = desk.task) || ' ' || desk.kind
          WHEN desk.kind = 'report' AND desk.what LIKE 'intake: %' THEN 'the intake fails to poll '
@@ -409,6 +411,10 @@ const DESK: &str = concat!(
                  AND tasks.state NOT IN ('done', 'failed', 'dropped')
                GROUP BY parked_gates.repo, parked_gates.branch
                UNION ALL
+               ",
+    crate::unanswered::unanswered!(),
+    "
+               UNION ALL
                SELECT 1, tasks.changed, 'queue', queue.place, tasks.id, tasks.lane,
                  coalesce(tasks.band, '-') || coalesce(': ' || tasks.reason, '')
                FROM tasks JOIN queue USING (id)"
@@ -634,7 +640,7 @@ fn unheard_events(
            AND (?2 IS NULL OR julianday(inbox.time) BETWEEN julianday(?2) AND julianday(?3))
            AND inbox.type IN (SELECT value FROM json_each(?4))
            AND julianday(inbox.time) <= julianday(?5)
-           AND coalesce(json_extract(inbox.data, '$.own'), 0) != 1
+           AND coalesce(json_extract(inbox.data, '$.agent'), 0) != 1
            AND coalesce(json_extract(inbox.data, '$.decided.class'), '') != 'nothing-to-do'
            AND inbox.seq NOT IN (SELECT inbox FROM waits WHERE task = kept.task
              AND inbox IS NOT NULL)
