@@ -196,7 +196,7 @@ search found the pull request. Other calls that read no repository, and the othe
 listed, use the intake's own `GH_TOKEN`.
 
 An intake can have no token of its own: no `GH_TOKEN`, no `GITHUB_TOKEN` and no stored `gh` login.
-It checks this once at start, and only when `github_tokens` lists an owner. Such an intake still
+It checks this once, at the first call that would borrow, by asking `gh auth token`. Such an intake still
 reads the public repository of an owner it does not list, such as the one a `--merge` hold names in
 another person's repository. GitHub lets any installation token read a public repository, so the
 call borrows the token of the first listed owner by name. No setting names it. The borrowed token:
@@ -207,7 +207,7 @@ call borrows the token of the first listed owner by name. No setting names it. T
   minute, against the 5,000 of that owner.
 
 A private repository of an owner not listed still fails, and the held task says so (see
-[desk.md](../daemon/desk.md#planned-holds)). A login stored after the start takes effect only after
+[desk.md](../daemon/desk.md#planned-holds)). A login stored after that check takes effect only after
 a restart.
 
 No `gh` call gets another owner's variable: the intake removes every variable that

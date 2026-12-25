@@ -19,9 +19,12 @@ static TOKENS: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLo
 /// repository, by lowercase `owner/name`: the first trigger by name, when several list it.
 static REVIEW_OWNERS: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLock::new();
 
-/// The lowercase owner whose token reads a repository whose owner has none, when the intake has
-/// no credential of its own on github.com: GitHub lets any installation token read a public one.
+/// The lowercase owner whose token reads a repository whose owner has none on github.com: GitHub
+/// lets any installation token read a public one.
 static LENDER: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+/// Whether the intake's own `gh` has a token, asked once, at the first call that would borrow.
+static OWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 /// Sets the variable that holds each owner's GitHub token, the review owner of each listed
 /// repository, and the login the runners post as, once per process. A set login is the viewer,
@@ -55,25 +58,19 @@ pub(super) fn configure(factory: &Factory) {
     let _ = REVIEW_OWNERS.set(owners);
     let tokens = TOKENS.get().cloned().unwrap_or_default();
     let host = std::env::var("GH_HOST").ok();
-    let _ = LENDER.set(lender(&tokens, host.as_deref(), own_credential));
+    let _ = LENDER.set(lender(&tokens, host.as_deref()));
     if let Some(login) = factory.github_login() {
         let _ = VIEWER.set(login.to_owned());
     }
 }
 
-/// The first owner of `tokens` by name, unless `host` is not github.com or the intake has a
-/// credential of its own, which `own` asks only when there is a token to lend.
-fn lender(
-    tokens: &BTreeMap<String, String>,
-    host: Option<&str>,
-    own: impl FnOnce() -> bool,
-) -> Option<String> {
+/// The first owner of `tokens` by name, unless `host` is not github.com.
+fn lender(tokens: &BTreeMap<String, String>, host: Option<&str>) -> Option<String> {
     let host = host.unwrap_or_default().trim().to_ascii_lowercase();
     if !(host.is_empty() || host == "github.com") {
         return None;
     }
-    let owner = tokens.keys().next()?;
-    (!own()).then(|| owner.clone())
+    tokens.keys().next().cloned()
 }
 
 /// Whether the intake's own `gh` has a token: one in its environment, or a stored login.
@@ -154,19 +151,22 @@ fn token(path: &str, fields: &[&str], fallback: Option<&str>) -> Result<Option<S
     let review_owner = repo_of(path, fields)
         .and_then(|repo| REVIEW_OWNERS.get()?.get(&repo))
         .map(String::as_str);
-    let lent = LENDER
-        .get()
-        .and_then(Option::as_deref)
-        .filter(|_| repo_of(path, fields).is_some() && read_only(path, fields));
-    let Some((owner, variable)) = [owner_of(path, fields), fallback, review_owner, lent]
+    let listed = |owner: &str| {
+        let owner = owner.to_ascii_lowercase();
+        let variable = tokens?.get(&owner)?;
+        Some((owner, variable))
+    };
+    let lent = || {
+        let lender = LENDER.get()?.as_deref()?;
+        let borrows = repo_of(path, fields).is_some() && read_only(path, fields);
+        (borrows && !*OWN.get_or_init(own_credential)).then_some(lender)
+    };
+    let found = [owner_of(path, fields), fallback, review_owner]
         .into_iter()
         .flatten()
-        .map(str::to_ascii_lowercase)
-        .find_map(|owner| {
-            let variable = tokens?.get(&owner)?;
-            Some((owner, variable))
-        })
-    else {
+        .find_map(listed)
+        .or_else(|| lent().and_then(listed));
+    let Some((owner, variable)) = found else {
         return Ok(None);
     };
     let value = std::env::var(variable).unwrap_or_default();
@@ -457,29 +457,20 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
-    fn the_first_owner_by_name_lends_its_token_on_github_com_to_an_intake_without_its_own() {
+    fn the_first_owner_by_name_lends_its_token_on_github_com_only() {
         let tokens: BTreeMap<String, String> =
             [("zeta", "GH_TOKEN_ZETA"), ("acme", "GH_TOKEN_ACME")]
                 .into_iter()
                 .map(|(owner, variable)| (owner.to_owned(), variable.to_owned()))
                 .collect();
-        assert_eq!(lender(&tokens, None, || false).as_deref(), Some("acme"));
+        assert_eq!(lender(&tokens, None).as_deref(), Some("acme"));
         assert_eq!(
-            lender(&tokens, Some(" GitHub.com "), || false).as_deref(),
+            lender(&tokens, Some(" GitHub.com ")).as_deref(),
             Some("acme")
         );
-        assert_eq!(lender(&tokens, None, || true), None);
-        assert_eq!(lender(&tokens, Some("github.example.com"), || false), None);
-        assert_eq!(lender(&tokens, Some("acme.ghe.com"), || false), None);
-        let asked = std::cell::Cell::new(false);
-        assert_eq!(
-            lender(&BTreeMap::new(), None, || {
-                asked.set(true);
-                false
-            }),
-            None
-        );
-        assert!(!asked.get(), "no token to lend asks nothing of gh");
+        assert_eq!(lender(&tokens, Some("github.example.com")), None);
+        assert_eq!(lender(&tokens, Some("acme.ghe.com")), None);
+        assert_eq!(lender(&BTreeMap::new(), None), None);
     }
 
     #[test]
