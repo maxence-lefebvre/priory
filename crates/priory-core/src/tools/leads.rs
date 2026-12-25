@@ -83,25 +83,35 @@ pub(crate) fn outside_refusal(
     let found = tx
         .query_row(
             "SELECT asks.kind, asks.run IS NOT NULL, coalesce(asks.step, ''), asks.command IS NOT NULL,
-               coalesce(tasks.workflow, ''), coalesce(asks.session, '') = coalesce(?2, '')
+               coalesce(tasks.workflow, ''), coalesce(asks.session, '') = coalesce(?2, ''),
+               EXISTS (SELECT 1 FROM ask_reviews WHERE ask_reviews.ask = asks.id),
+               asks.recommendation
              FROM asks LEFT JOIN tasks ON tasks.id = asks.task WHERE asks.id = ?1",
             params![ask, session],
             |row| {
                 Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, bool>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, bool>(3)?,
-                    row.get::<_, String>(4)?,
-                    row.get::<_, bool>(5)?,
+                    (
+                        row.get::<_, String>(0)?,
+                        row.get::<_, bool>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, bool>(3)?,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, bool>(5)?,
+                    ),
+                    row.get::<_, bool>(6)?,
+                    row.get::<_, Option<String>>(7)?,
                 ))
             },
         )
         .optional()?;
     // A missing ask is refused by `open_ask`, with the same words a person gets.
-    let Some((kind, asked_by_agent, at, command, workflow, own)) = found else {
+    let Some(((kind, asked_by_agent, at, command, workflow, own), review, recommendation)) = found
+    else {
         return Ok(None);
     };
+    if let Some(why) = crate::autopilot::kept_for_a_person(review, recommendation.as_deref()) {
+        return Ok(Some(why.to_owned()));
+    }
     if kind == "outside" {
         return Ok(match (command, own) {
             (true, _) => Some("it carries a command".to_owned()),
@@ -234,6 +244,13 @@ pub(super) fn lead_answer(
         return Ok(Err(format!(
             "ask {ask} takes one of: {}",
             options.join(", ")
+        )));
+    }
+    // Only the person knows whether they did what the option says.
+    if crate::autopilot::reports_an_act(text) {
+        return Ok(Err(format!(
+            "ask {ask} waits for a person: the answer {text:?} says a person did something. \
+             End with skipped"
         )));
     }
     let answer = Answer {

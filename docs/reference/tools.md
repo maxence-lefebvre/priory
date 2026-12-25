@@ -264,7 +264,8 @@ the person: the agent said it does not know, and a lead's guess is not a person'
 
 An ask with `review: true` goes to the person, whatever its confidence and its task's level. No
 `auto_answer` level, decision model, autopilot window or `hands-off` lead answers it. Like a `low`
-ask, it skips the lead and waits on the desk for a person, and `priory handover` refuses it.
+ask, it skips the lead and waits on the desk for a person. `priory handover` and the session's
+`answer` and `dismiss` refuse it with `it asks a person to review something`.
 Autopilot leaves it with `it asks a person to review something`. The tool refuses a `review` that is
 not `true` or `false`, with `review must be true or false`. An ask without `review` behaves as one
 did before.
@@ -274,8 +275,10 @@ did before.
 Write an option that says a person already did something in that person's voice, starting with
 `I `, such as `I closed #8`. An ask whose `recommendation` starts with `I ` goes to the person in the
 same way as a review ask, without being marked as a review. No automatic answer picks it, and
-autopilot leaves it with `its recommended option says a person did something`. Only the person knows
-whether they did it.
+autopilot leaves it with `its recommended option says a person did something`. `priory handover`
+and the session's `answer` and `dismiss` refuse it with the same reason. A lead's `answered` result
+that names such an option is refused with `ask <ask> waits for a person: the answer "<option>" says
+a person did something. End with skipped`. Only the person knows whether they did it.
 
 The rule reads only how the recommendation starts. It misses an act written in the third person,
 such as `the person closed #8`, an option with no subject, such as `Closed #8`, and an act stated
