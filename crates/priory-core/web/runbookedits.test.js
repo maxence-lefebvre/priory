@@ -38,6 +38,12 @@ const previewedAtLoad = { ...edits.get() };
 
 let answers;
 let sent;
+const flush = () => new Promise((done) => setImmediate(done));
+// Turns of the event loop until `check` holds, as the stubbed fetch answers within a few.
+const until = async (check) => {
+  for (let turn = 0; turn < 100 && !check(); turn += 1) await flush();
+};
+
 beforeEach(() => {
   sent = [];
   answers = [];
@@ -73,11 +79,15 @@ test("Start runbook stays off without a title, with a refused line, an empty lis
   assert.equal(startable({ ...read, busy: true }), false);
 });
 
-test("the preview reads the list once typing pauses, and a refused line keeps its words", async () => {
+test("the preview reads the list once typing pauses, and a refused line keeps its words", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   answers.push({ status: 422, body: { error: "Line 2 names acme/shop#1 again, after line 1." } });
   typeDraft({ title: "Review", repo: "acme/shop" });
   typeDraft({ lines: "#1\n#1" });
-  await new Promise((done) => setTimeout(done, 400));
+  t.mock.timers.tick(299);
+  assert.deepEqual(sent, [], "typing has not paused yet");
+  t.mock.timers.tick(1);
+  await until(() => edits.get().preview?.error);
   assert.deepEqual(sent, [["/api/runbooks", { title: "Review", lines: ["#1", "#1"], repo: "acme/shop", preview: true }]]);
   assert.deepEqual(edits.get().preview, { error: "Line 2 names acme/shop#1 again, after line 1." });
   assert.equal(startable(edits.get()), false);
@@ -144,7 +154,6 @@ test("keys typed after a write took the focused control away press no shortcut u
 
 const FIVE = ["a", "b", "c", "d", "e"].map((id, at) => ({ id, position: at + 1, title: id.toUpperCase() }));
 const ids = (steps) => steps.map((step) => step.id).join("");
-const flush = () => new Promise((done) => setImmediate(done));
 
 /**
  * This machine's server for runbook `five`: it checks a write against what it folded, publishes it
@@ -456,14 +465,16 @@ test("a reload drops a kept write an hour old, and the oldest over 64", () => {
   assert.equal(afterLoad.pending[0].message, many[0].message);
 });
 
-test("typing and the preview go on when the device's storage is full", async () => {
+test("typing and the preview go on when the device's storage is full", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const setItem = localStorage.setItem;
   localStorage.setItem = () => {
     throw new Error("QuotaExceededError");
   };
   try {
     typeDraft({ title: "Full", lines: "$ one" });
-    await new Promise((done) => setTimeout(done, 350));
+    t.mock.timers.tick(300);
+    await until(() => sent.length);
     assert.equal(edits.get().draft.title, "Full");
     assert.equal(sent.length, 1);
   } finally {

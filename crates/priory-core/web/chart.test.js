@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { resolveObjectURL } from "node:buffer";
+import { cpu } from "./fixtures/cpu.js";
 
 // The committed bundle, with as much of a page as it reads: an element whose colour resolves a token.
 Object.assign(globalThis, {
@@ -58,9 +59,9 @@ test("a chart's own config cannot change the page's theme, font or look", async 
 });
 
 test("a chart over a limit, or that does not parse, fails at once and names the line of the text", async () => {
-  const started = performance.now();
-  assert.deepEqual(await render("flowchart TD\n" + "  A --> B\n".repeat(110_000), 5), { error: "it has 1,100,013 characters, over the limit of 20,000" });
-  assert.ok(performance.now() - started < 200, "a 1 MB chart is refused before its layout");
+  const huge = "flowchart TD\n" + "  A --> B\n".repeat(110_000);
+  const took = await cpu(async () => assert.deepEqual(await render(huge, 5), { error: "it has 1,100,013 characters, over the limit of 20,000" }));
+  assert.ok(took < 200, `a 1 MB chart is refused before its layout, not after ${took.toFixed(0)} ms of CPU`);
   assert.deepEqual(await render("flowchart TD\n" + Array.from({ length: 501 }, (_, at) => `  A --> B${at}`).join("\n"), 5), { error: "it has more than 500 edges" });
   assert.deepEqual(await render("flowchart LR\n  A --> \n  B[[[", 16), { error: "line 19 does not parse" });
   assert.deepEqual(await render("pie\n  \"a\": 1", 1), { error: "only flowcharts and sequence diagrams draw" });

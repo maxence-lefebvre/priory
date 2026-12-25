@@ -58,9 +58,12 @@ test("the status line prints nothing when priory is not on PATH", () => {
 });
 
 test("the status line gives up on a slow priory within its timeout and prints nothing", () => {
-  // `sleep` without exec leaves a grandchild that holds the pipe after the stub is killed.
-  const run = statusline(`sleep 10; ${desk("ask")}`);
+  // `sleep` without exec leaves a grandchild that holds the pipe after the stub is killed. The stub
+  // sleeps past the 10 s that `statusline` waits, so a status line that waited for it is killed.
+  const run = statusline(`sleep 30; ${desk("ask")}`);
+  assert.equal(run.signal, null, "the status line ended by itself");
   assert.equal(run.stdout, "");
   assert.equal(run.status, 0);
-  assert.ok(run.elapsed < 4000, `took ${run.elapsed} ms`);
+  // Load only makes a run slower, so this bound holds on any machine: it waited its 2 s timeout.
+  assert.ok(run.elapsed >= 2000, `took ${run.elapsed} ms`);
 });
