@@ -20,8 +20,10 @@ task's asks carried refuses the result. See
 
 `links` lists up to 10 links to what the agent made for a person to read. See Links.
 
-`batch` is a batch's plan, sent by its planning task. The daemon checks it and stores it with the
-batch, or refuses the result with what to fix; [batches.md](../daemon/batches.md) lists the checks.
+`batch` is a batch's plan, sent by its planning task. Each issue of the batch is in one entry, one
+close or `held`, which lists an issue another active task holds with that task's id. Each edge's
+`moment` is `merged` or `waiting`. The daemon checks the plan and stores it with the batch, or
+refuses the result with what to fix; [batches.md](../daemon/batches.md) lists the checks.
 
 The outcome must be a key of the step's `next`, or the error lists the valid outcomes. For a step
 with `next = { passed = "approve-pr", failed = "stop" }`, a call looks like this:
@@ -240,8 +242,17 @@ turn and sleeps with no process. The person's answer arrives as its next prompt 
 
 The tool refuses a `confidence` with no `rationale`, a rationale with a line break or over 200
 characters, a confidence other than `high`, `medium` or `low`, and a confidence on an ask whose
-`recommendation` is not one of its `options`. Each refusal names its reason, such as `a confidence
-needs a rationale: one line on why`. An ask without a confidence behaves as one did before.
+`recommendation` is not one of its `options`, word for word. Each refusal names its reason, such as
+`a confidence needs a rationale: one line on why`. An ask without a confidence behaves as one did
+before, and an ask with no options takes no confidence.
+
+With a confidence, the tool also takes a recommendation that starts with one option and goes on
+with its why, such as `sqlite: one file`. The option ends at a `:`, `,`, `;`, `.` or ` -` followed
+by a space, at an em dash, or at a space and a bracket. The tool stores the option as the
+recommendation. The why becomes the `rationale` when none was sent and it fits on one line of at
+most 200 characters, and else the last paragraph of `text`. It refuses the shape when another option
+starts with that option, since the why could then be the rest of the other one. When it refuses a
+recommendation that starts with exactly one option, ignoring case, the refusal names that option.
 
 When the task has an [`auto_answer`](triggers.md#auto_answer) level, the daemon may answer the ask
 with its recommendation in the transaction that stores it (see
@@ -253,7 +264,8 @@ the person: the agent said it does not know, and a lead's guess is not a person'
 
 An ask with `review: true` goes to the person, whatever its confidence and its task's level. No
 `auto_answer` level, decision model, autopilot window or `hands-off` lead answers it. Like a `low`
-ask, it skips the lead and waits on the desk for a person, and `priory handover` refuses it.
+ask, it skips the lead and waits on the desk for a person. `priory handover` and the session's
+`answer` and `dismiss` refuse it with `it asks a person to review something`.
 Autopilot leaves it with `it asks a person to review something`. The tool refuses a `review` that is
 not `true` or `false`, with `review must be true or false`. An ask without `review` behaves as one
 did before.
@@ -263,13 +275,20 @@ did before.
 Write an option that says a person already did something in that person's voice, starting with
 `I `, such as `I closed #8`. An ask whose `recommendation` starts with `I ` goes to the person in the
 same way as a review ask, without being marked as a review. No automatic answer picks it, and
-autopilot leaves it with `its recommended option says a person did something`. Only the person knows
-whether they did it.
+autopilot leaves it with `its recommended option says a person did something`. `priory handover`
+and the session's `answer` and `dismiss` refuse it with the same reason. A lead's `answered` result
+that names such an option is refused with `ask <ask> waits for a person: the answer "<option>" says
+a person did something. End with skipped`. The session's `answer` refuses such an answer on any ask,
+as an option or as free text, and also a text that names such an option, such as `i closed #8`. It
+replies `ask <ask> waits for a person: the answer "<answer>" says a person did something. A person
+answers it in the desk.` Only the person knows whether they did it, so the person's own answer with
+the same text, from the desk, the web view or `priory answer`, is taken.
 
 The rule reads only how the recommendation starts. It misses an act written in the third person,
 such as `the person closed #8`, an option with no subject, such as `Closed #8`, and an act stated
 only in the question. It also leaves to the person a first-person option that reports no act, such
-as `I prefer sqlite`.
+as `I prefer sqlite`. A lead's or a session's answer `I would take sqlite` is refused in the same
+way, and the ask waits for the person.
 
 ### Commands an answer runs
 
@@ -410,7 +429,8 @@ and only an ask a lead could answer (see
 The `<reason>` is one of `it runs a command`, `step <step> approves irreversible step <step>`,
 `answering it can let irreversible step <step> run before a person decides again`, `Priory asked it,
 not an agent`, `it approves a graded plan` (for an option; other text [redirects](../daemon/tools.md#plan) the plan), `it picks a debate's answer`, `it carries a command`
-and `this session asked it` (an outside ask), and `its workflow <workflow> is no longer in the factory`. Any other refusal is the
+and `this session asked it` (an outside ask), `the answer "<answer>" says a person did something`
+(see [Options that report a person's act](#options-that-report-a-persons-act)), and `its workflow <workflow> is no longer in the factory`. Any other refusal is the
 one `priory answer` or `priory dismiss` gives, such as `ask 14 is already answered: ship`.
 
 ## `wait(on?, any?)`

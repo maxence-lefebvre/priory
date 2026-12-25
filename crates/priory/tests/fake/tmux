@@ -16,7 +16,12 @@
 # child writes the real tmux's exit status to FAKE_DIR/late-made.log. FAKE_DIR/tmux-late-killed does
 # the same, but a signal kills the `new-session` client at once.
 # FAKE_DIR/tmux-hang-kill makes the next `kill-session` of a session that exists hang without killing it.
+# FAKE_DIR/tmux-hang-kill-of holds a session name: every `kill-session` of it hangs without killing it.
+# FAKE_DIR/tmux-stop-at-kill stops the tmux server for 40 s at the next `kill-session`, which then runs.
 # FAKE_DIR/tmux-dying makes the next `list-panes -a` answer as a client that met its server mid-exit.
+# FAKE_DIR/tmux-hang-has-session makes the next `has-session` hang. FAKE_DIR/tmux-fail-paste makes
+# the next `paste-buffer` exit 1 without pasting, and FAKE_DIR/tmux-hang-paste makes the next one
+# paste and then hang, as one that runs past the command timeout after tmux took it.
 real=$(PATH=${PATH#*:} command -v tmux)
 [ -z "${FAKE_DIR-}" ] || echo "$(date +%s.%N) $*" >> "$FAKE_DIR/tmux-calls.log"
 if [ "$1" = load-buffer ] && [ -e "$FAKE_DIR/tmux-hang" ]; then (trap '' TERM; sleep 60) & sleep 60; fi
@@ -25,6 +30,21 @@ if [ "$1" = list-panes ] && [ "${2-}" = -a ] && [ -e "$FAKE_DIR/tmux-dying" ]; t
   rm "$FAKE_DIR/tmux-dying"
   echo "server exited unexpectedly" >&2
   exit 1
+fi
+if [ "$1" = has-session ] && [ -e "$FAKE_DIR/tmux-hang-has-session" ]; then
+  rm "$FAKE_DIR/tmux-hang-has-session"
+  sleep 60
+fi
+if [ "$1" = paste-buffer ] && [ -e "$FAKE_DIR/tmux-fail-paste" ]; then
+  rm "$FAKE_DIR/tmux-fail-paste"
+  echo "tmux: refused" >&2
+  exit 1
+fi
+if [ "$1" = paste-buffer ] && [ -e "$FAKE_DIR/tmux-hang-paste" ]; then
+  rm "$FAKE_DIR/tmux-hang-paste"
+  "$real" "$@" || exit
+  sleep 60
+  exit 0
 fi
 if [ "$1" = capture-pane ] && [ -e "$FAKE_DIR/tmux-hang-capture" ]; then (trap '' TERM; sleep 600) & sleep 600; fi
 if [ "$1" = list-panes ] && [ -e "$FAKE_DIR/tmux-deny-pane" ] && [[ " $* " == *" =$(cat "$FAKE_DIR/tmux-deny-pane"): "* ]]; then
@@ -41,6 +61,17 @@ if [ "$1" = new-session ] && { [ -e "$FAKE_DIR/tmux-late-session" ] || [ -e "$FA
     kill -KILL $$
   fi
   sleep 60
+fi
+if [ "$1" = kill-session ] && [ -e "$FAKE_DIR/tmux-stop-at-kill" ]; then
+  rm "$FAKE_DIR/tmux-stop-at-kill"
+  server=$("$real" display-message -p '#{pid}')
+  kill -STOP "$server"
+  # Its own session, so the daemon's kill of this client at its timeout leaves the resume to come.
+  setsid sh -c "sleep 40; kill -CONT $server" </dev/null >/dev/null 2>&1 &
+fi
+if [ "$1" = kill-session ] && [ -e "$FAKE_DIR/tmux-hang-kill-of" ] && [ "${3-}" = "=$(cat "$FAKE_DIR/tmux-hang-kill-of")" ]; then
+  sleep 60
+  exit 0
 fi
 if [ "$1" = kill-session ] && [ -e "$FAKE_DIR/tmux-hang-kill" ] && "$real" has-session -t "$3" 2>/dev/null; then
   rm "$FAKE_DIR/tmux-hang-kill"

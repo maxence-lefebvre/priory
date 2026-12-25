@@ -450,7 +450,7 @@ pub(crate) fn tools() -> Value {
             "type": { "type": "string", "enum": ["pull_request", "checks", "review", "time", "task", "linear_comment", "linear_state", "slack_reply", "disk"] },
             "repo": text("owner/name, for a pull request condition."),
             "pull_request": { "type": "integer", "description": "The pull request number." },
-            "head_sha": text("For checks: the commit whose checks you wait for. Without it, any head of the pull request."),
+            "head_sha": text("For checks: the full SHA of the commit whose checks you wait for, as git rev-parse HEAD prints it. Without it, any head of the pull request."),
             "until": text("For time: an RFC 3339 instant, or a duration such as 30 seconds."),
             "task": { "type": "integer", "description": "For task: the id of the task to wait for." },
             "issue": text("For linear_comment and linear_state: the issue identifier, such as ENG-7."),
@@ -481,7 +481,7 @@ pub(crate) fn tools() -> Value {
     });
     let batch = json!({
         "type": "object",
-        "description": "For a batch's plan step: the plan. Every issue of the batch is in one entry or one close. entries run in this order; each entry starts after the entries in its after merge. Leave out an issue another task already holds.",
+        "description": "For a batch's plan step: the plan. Every issue of the batch is in one entry, one close or held. entries run in this order; each entry starts after the entries in its after reach their moment. An issue another active task holds goes in held, with that task.",
         "properties": {
             "title": text("The batch's title."),
             "entries": {
@@ -491,6 +491,7 @@ pub(crate) fn tools() -> Value {
                     "properties": {
                         "id": text("A short id, unique in the plan, such as e1."),
                         "issue": text("The issue, such as ENG-40 or owner/name#42."),
+                        "part": { "type": "integer", "description": "For an issue split across entries: this entry's part number, different in each. Its task is keyed <issue>.<part>." },
                         "title": text("The task's title."),
                         "brief": text("The task's request text, in Markdown."),
                         "files": { "type": "array", "items": { "type": "string" }, "description": "The files or folders you expect it to change." },
@@ -500,7 +501,7 @@ pub(crate) fn tools() -> Value {
                                 "type": "object",
                                 "properties": {
                                     "entry": text("The id of the entry it starts after."),
-                                    "moment": { "enum": ["merged"], "description": "merged: once every pull request of that entry merged." },
+                                    "moment": { "enum": ["merged", "waiting"], "description": "merged: once every pull request of that entry merged. waiting: once that entry waits on its pull request, which this entry stacks on; at most one per entry." },
                                     "why": text("Why it waits, in one line."),
                                 },
                                 "required": ["entry", "moment"],
@@ -523,6 +524,29 @@ pub(crate) fn tools() -> Value {
                     "required": ["issue", "why"],
                 },
             },
+            "held": {
+                "type": "array",
+                "description": "Issues of the batch that another active task already holds, which the plan leaves to it.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "issue": text("The issue."),
+                        "task": { "type": "integer", "description": "The id of the active task that holds it." },
+                    },
+                    "required": ["issue", "task"],
+                },
+            },
+            "splits": {
+                "type": "array",
+                "description": "Why an issue is split into parts, one item per split issue.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "issue": text("The split issue."),
+                        "why": text("Why it is split, in one line."),
+                    },
+                },
+            },
         },
         "required": ["entries"],
     });
@@ -536,7 +560,7 @@ pub(crate) fn tools() -> Value {
                     "outcome": text("One of the outcomes the step's prompt names."),
                     "summary": text("What you did and why. Its first line is a plain title, with no Markdown: a pull request and a stopped task show it. Short Markdown paragraphs of one idea each follow."),
                     "evidence": text("How you checked it: commands, exits, links."),
-                    "commit": text("The full SHA of the commit the result is about, if any, as git rev-parse HEAD prints it."),
+                    "commit": text("The full SHA of the commit the result is about, if any, as git rev-parse HEAD prints it. Needed when the outcome ends the task, or leads to a step that waits for the merge, while the task has an open pull request."),
                     "goal": text("For a plan step: what the change must achieve. Shown to the person approving the plan."),
                     "testing": text("For a plan step: the testing method, the person's or the repository's. Shown to the person approving the plan."),
                     "brief": text("For a plan step: what to change and why. Shown to the person approving the plan."),
@@ -561,7 +585,7 @@ pub(crate) fn tools() -> Value {
                     },
                     "feedback": {
                         "type": "object",
-                        "description": "When the prompt carried review feedback: each item's URL mapped to its class. trivial: one obvious answer inside this change's scope, fix it and reply, ending the reply with the line <!-- agent-comment -->. nothing-to-do: an approval or thanks. persons-call: a behaviour, design or scope change, a disagreement or anything unclear, ask the person.",
+                        "description": "When the prompt carried review feedback: each item's URL mapped to its class. trivial: one obvious answer inside this change's scope, fix it and reply, ending the reply with the line <!-- agent-comment -->. nothing-to-do: an approval or thanks. persons-call: a behaviour, design or scope change, a disagreement or anything unclear: first ask the person with an ask that names the item's URL.",
                         "additionalProperties": { "enum": ["trivial", "nothing-to-do", "persons-call"] },
                     },
                     "replies": {
@@ -588,11 +612,11 @@ pub(crate) fn tools() -> Value {
                 "properties": {
                     "question": text("The question, in one or two plain sentences. Put the context a person needs in text."),
                     "options": { "type": "array", "items": { "type": "string" }, "description": "The answers you expect. Write an option that says a person already did something in that person's voice, starting with I, such as \"I closed #8\"." },
-                    "recommendation": text("The option you recommend, and why. Never recommend an option that says a person did something: only that person knows, so Priory leaves such an ask to them."),
+                    "recommendation": text("The option you recommend, exactly one of options, word for word. Put the why in rationale or text. With no options, leave confidence out and recommend in your own words. Never recommend an option that says a person did something: only that person knows, so Priory leaves such an ask to them."),
                     "tradeoff": text("What each option costs."),
                     "confidence": {
                         "enum": ["high", "medium", "low"],
-                        "description": "How sure you are that the person would pick your recommendation. With it, recommendation is exactly one of options, and rationale says why. Leave it out when you cannot say.",
+                        "description": "How sure you are that the person would pick your recommendation. With it, rationale says why. Leave it out when you cannot say, or when the ask has no options.",
                     },
                     "rationale": text("With confidence: why, in one line of at most 200 characters a person can check later."),
                     "review": {
@@ -621,7 +645,7 @@ pub(crate) fn tools() -> Value {
         },
         {
             "name": "wait",
-            "description": "Sleep until a condition holds, then end your turn. Give one condition in on, or a list in any to wake on the first that holds. Priory stops this process and resumes the session with the event that satisfies the condition as your next prompt. A Linear state or pull request that already holds wakes you too. You may also call ask in the same turn: an answer withdraws the wait, and an event wakes you with the ask still open. Waiting on a pull request makes its events yours. Do not wait on the checks of a pull request this task opened or took over: push, send your result, and Priory wakes you when CI turns red. Use a checks wait for any other pull request.",
+            "description": "Sleep until a condition holds, then end your turn. Give one condition in on, or a list in any to wake on the first that holds. Priory stops this process and resumes the session with the event that satisfies the condition as your next prompt. A Linear state or pull request that already holds wakes you too. You may also call ask in the same turn: an answer withdraws the wait, and an event wakes you with the ask still open. Waiting on a pull request makes its events yours. Do not wait on the checks of a pull request this task opened or took over: push, send your result, and Priory wakes you when CI turns red. Use a checks wait for a pull request no other task works on.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -700,12 +724,12 @@ pub(crate) fn tools() -> Value {
         },
         {
             "name": "check_later",
-            "description": "Leave a check that must run later, at a date or after a deploy, such as comparing error counts on the first full UTC day after the production deploy. Priory requests a new task, held until then, in the workflow your factory names for checks; you can still end your step. The same title and when again add nothing. A task holds at most 3 open checks, each from now to 90 days ahead. It does not end your turn.",
+            "description": "Leave a check that must run later, at a date or after a deploy, such as comparing error counts on the first full UTC day after the production deploy. Priory requests a new task, held until then, in the workflow your factory names for checks; you can still end your step. The same title and when again add nothing while that check waits, and are refused once it ran. A task holds at most 3 open checks, each from now to 90 days ahead. It does not end your turn.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "title": text("What to check, in one line of at most 200 bytes: the check's title."),
-                    "text": text("What the check compares, where to look and what counts as a pass, with links."),
+                    "text": text("What the check compares, where to look and what counts as a pass, with links, in at most 8000 bytes."),
                     "when": {
                         "type": "object",
                         "description": "When the check starts: {until} for an RFC 3339 instant or a duration such as 2 days, or {deployed, then} once a commit is live in a GitHub environment and the delay passed.",
@@ -986,6 +1010,44 @@ pub(crate) fn tools() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_batch_schema_lists_every_field_and_moment_the_plan_check_takes() {
+        let tools = tools();
+        let result = tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "result")
+            .unwrap();
+        let batch = &result["inputSchema"]["properties"]["batch"];
+        let keys = |schema: &Value| -> Vec<String> {
+            schema["properties"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect()
+        };
+        let entry = &batch["properties"]["entries"]["items"];
+        let edge = &entry["properties"]["after"]["items"];
+        assert_eq!(
+            [keys(batch), keys(entry), keys(edge)],
+            [
+                ["close", "entries", "held", "splits", "title"]
+                    .map(String::from)
+                    .to_vec(),
+                ["after", "brief", "files", "id", "issue", "part", "title"]
+                    .map(String::from)
+                    .to_vec(),
+                ["entry", "moment", "why"].map(String::from).to_vec(),
+            ]
+        );
+        assert_eq!(
+            edge["properties"]["moment"]["enum"],
+            json!(["merged", "waiting"])
+        );
+    }
 
     #[test]
     fn a_task_run_serves_notify_and_an_investigator_the_outside_and_the_gateway_do_not() {

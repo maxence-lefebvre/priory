@@ -37,6 +37,15 @@ Some guards are never granted, and `priory check` refuses them where it would:
   person's own session runs it, behind its [outside hook](tools.md#the-outside-hook).
 - `connector-sign-in` and `unreadable`, below.
 
+`priory` itself also tells a run's shell from a person's before `consult`, `add`, `request` and a
+write on another runner's report or ask. It looks at its own `PRIORY_SESSION`, at every process
+above it, and at the [agents slice](room.md#agents-slice). In a debug build only, `PRIORY_TEST_ABOVE`
+names a process whose parents and cgroup it ignores. The test harness names the test process, so
+the suite passes when an agent runs it from its pane. A release build ignores the variable, so a
+run cannot use it with an installed `priory`. A run that builds its own debug `priory` could as
+well build one without the check, so the variable gives it nothing new. The daemon's check of a
+line's sender, in [tools.md](tools.md#who-calls-a-persons-tool), never reads it.
+
 A call that runs several guarded commands, such as `gh pr merge 12 && git push --force`, needs a yes
 for each one. A call that also moves the branch's commit, such as `git commit -am fix && gh pr
 merge 12`, cannot rely on an approval bound to the commit before it: the guard denies it and tells

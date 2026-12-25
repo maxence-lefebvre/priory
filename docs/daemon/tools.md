@@ -69,8 +69,12 @@ session claimed. A session that claimed none releases nothing.
 
 `answer` and `dismiss` let the session decide an ask within the limit a [lead](#hands-off) and
 [auto](waits.md#answered-by-auto) have. The daemon refuses an ask that the same rule refuses, and
-also Priory's own asks, a graded plan's approval, a debate's pick, an outside ask that carries a
-command, and an outside ask the same session asked. A graded plan's approval still takes the
+also Priory's own asks, a graded plan's approval, a debate's pick, a review ask, an ask whose
+recommendation reports a person's act, an answer that reports a person's act, an outside ask that
+carries a command, and an outside ask the same session asked. An answer reports an act when it, or
+the option it names, starts with `I `, as [Options that report a person's
+act](../reference/tools.md#options-that-report-a-persons-act) describes. The rule reads only the
+first word, so a session's `I would take sqlite` is refused too, and the ask waits for the person. A graded plan's approval still takes the
 session's written [redirect](#plan), since a person approves the revised plan. The reply names the reason and says a person
 answers it ([reasons](../reference/tools.md#answerask-revision-answer-and-dismissask-revision)):
 
@@ -514,7 +518,8 @@ The daemon refuses, naming the rule:
 - an outside ask, and an ask whose task's trigger names no lead or a lead no trigger names any more;
 - every ask the list above keeps for a person, and those a person's own session may not decide:
   Priory's own asks, an audit sample, a graded plan's approval and a debate's pick;
-- an ask stated at `low` confidence, and an ask that asks a person to review something.
+- an ask stated at `low` confidence, an ask that asks a person to review something, and an ask
+  whose recommendation says a person did something, such as `I closed #8`.
 
 Only a person runs `handover`: a run's shell is refused. Another runner's ask is refused too, since
 only that runner routes it.

@@ -270,7 +270,7 @@ pub(crate) fn keys(
         .live()
         .ok_or_else(|| state::no_pane(&run))
         .and_then(|pane| match &keys.input {
-            Input::Text(text) => runtime::paste(&pane, text),
+            Input::Text(text) => runtime::paste(&pane, text).map_err(|error| error.to_string()),
             Input::Key(key) => runtime::press(&pane, key).map_err(|error| error.to_string()),
         });
     let (outcome, error) = match &sent {

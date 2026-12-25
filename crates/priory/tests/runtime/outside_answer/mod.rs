@@ -13,8 +13,13 @@ const SESSION: [(&str, &str); 2] = [
 /// A setup whose task 1 sleeps on its agent's ask at step `implement` of `workflow`, and then
 /// passes once the ask is settled.
 fn asleep_on_an_agent_ask(name: &str, workflow: &str) -> Setup {
+    asleep_on(name, workflow, ask())
+}
+
+/// As `asleep_on_an_agent_ask`, with the agent's `ask` call.
+fn asleep_on(name: &str, workflow: &str, ask: serde_json::Value) -> Setup {
     let mut setup = Setup::with_workflow(name, workflow);
-    setup.calls(&[ask(), result("passed")]);
+    setup.calls(&[ask, result("passed")]);
     setup.publish(&requested(42));
     setup.start();
     setup.until("tasks", |rows| {
@@ -305,6 +310,115 @@ fn an_ask_that_runs_a_command_is_refused_and_stays_the_persons() {
     );
     still_open(&setup);
     assert!(!setup.dir.join("factory/ops/runs.log").exists());
+}
+
+#[test]
+fn a_review_ask_and_an_ask_whose_recommendation_says_a_person_did_something_stay_the_persons() {
+    let review = json!({ "name": "ask", "arguments": {
+        "question": "Does the design read well?",
+        "options": ["yes", "no"],
+        "recommendation": "yes",
+        "tradeoff": "a no means another pass",
+        "review": true,
+    } });
+    let act = json!({ "name": "ask", "arguments": {
+        "question": "Go on?",
+        "options": ["I closed #8", "wait"],
+        "recommendation": "I closed #8",
+        "tradeoff": "wait keeps #8 open",
+    } });
+    for (name, ask, answer, why) in [
+        (
+            "outside-review",
+            review,
+            "yes",
+            "it asks a person to review something",
+        ),
+        (
+            "outside-act",
+            act,
+            "I closed #8",
+            "its recommended option says a person did something",
+        ),
+    ] {
+        let setup = asleep_on(name, WORKFLOW, ask);
+
+        let (text, failed) = setup.outside_call(
+            &SESSION,
+            "answer",
+            json!({"ask": 1, "revision": 1, "answer": answer}),
+        );
+
+        assert_eq!(
+            (text.as_str(), failed),
+            (
+                format!("ask 1 waits for a person: {why}. A person answers it in the desk.")
+                    .as_str(),
+                true
+            )
+        );
+        still_open(&setup);
+    }
+}
+
+/// An ask whose options report a person's act, though its recommendation does not.
+fn act_ask() -> serde_json::Value {
+    json!({ "name": "ask", "arguments": {
+        "question": "Go on?",
+        "options": ["I closed #8", "wait"],
+        "recommendation": "wait",
+        "tradeoff": "wait keeps #8 open",
+    } })
+}
+
+#[test]
+fn a_sessions_answer_that_says_a_person_did_something_stays_the_persons() {
+    for (name, ask, answer) in [
+        ("outside-act-option", act_ask(), "I closed #8"),
+        ("outside-act-near", act_ask(), "i closed #8"),
+        ("outside-act-text", ask(), "I would take sqlite"),
+    ] {
+        let setup = asleep_on(name, WORKFLOW, ask);
+
+        let (text, failed) = setup.outside_call(
+            &SESSION,
+            "answer",
+            json!({"ask": 1, "revision": 1, "answer": answer}),
+        );
+
+        assert_eq!(
+            (text.as_str(), failed),
+            (
+                format!(
+                    "ask 1 waits for a person: the answer {answer:?} says a person did something. \
+                     A person answers it in the desk."
+                )
+                .as_str(),
+                true
+            )
+        );
+        still_open(&setup);
+    }
+}
+
+#[test]
+fn a_persons_answer_that_says_they_did_something_is_taken() {
+    let setup = asleep_on("person-act", WORKFLOW, act_ask());
+
+    let answered = setup.priory(&["answer", "1", "I closed #8", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "done")
+    });
+    let ask = only_ask(&setup);
+    assert_eq!(ask["answer"], json!("I closed #8"), "{ask}");
+    assert!(
+        !ask["answered_by"]
+            .as_str()
+            .is_some_and(|by| by.starts_with("session:")),
+        "{ask}"
+    );
 }
 
 #[test]

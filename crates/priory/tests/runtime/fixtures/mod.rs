@@ -577,7 +577,12 @@ impl Setup {
     /// Waits until the tmux session `name` is gone.
     #[track_caller]
     pub(crate) fn gone(&self, name: &str) {
-        let deadline = Instant::now() + Duration::from_secs(60);
+        self.gone_within(name, 60);
+    }
+
+    /// As `gone`, waiting `seconds`.
+    pub(crate) fn gone_within(&self, name: &str, seconds: u64) {
+        let deadline = Instant::now() + Duration::from_secs(seconds);
         while self
             .tmux(&["has-session", "-t", &format!("={name}")])
             .status
@@ -586,8 +591,8 @@ impl Setup {
             if Instant::now() >= deadline {
                 let listed = self.tmux(&["list-sessions", "-F", "#{session_name}"]);
                 panic!(
-                    "waited 60 s for tmux session {name} to end, and it still runs; the sessions \
-                     last listed: {:?}",
+                    "waited {seconds} s for tmux session {name} to end, and it still runs; the \
+                     sessions last listed: {:?}",
                     String::from_utf8_lossy(&listed.stdout)
                         .lines()
                         .collect::<Vec<_>>()

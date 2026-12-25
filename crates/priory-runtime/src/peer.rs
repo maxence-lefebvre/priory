@@ -77,16 +77,35 @@ pub fn run_marker() -> Option<String> {
     let real = PathBuf::from("/proc");
     let stand_in = Some(crate::room::proc()).filter(|proc| *proc != real);
     let slices = slices();
-    std::iter::once(real).chain(stand_in).find_map(|proc| {
-        let above = parent(&proc, "self");
-        if session_from(&proc, above, &HashSet::new()).is_some() {
-            return Some("a parent process sets PRIORY_SESSION".to_owned());
-        }
-        slices
-            .iter()
-            .find(|slice| crate::cgroup::inside_in(&proc, slice))
-            .map(|slice| format!("it runs in {slice}"))
-    })
+    let real = marker_in(&real, "self", test_bound(), &slices);
+    real.or_else(|| stand_in.and_then(|proc| marker_in(&proc, "self", None, &slices)))
+}
+
+/// The process a test names in `PRIORY_TEST_ABOVE`: `run_marker` ignores it, its ancestors and its
+/// cgroup, so a suite run from a run's pane passes as on CI. A release build never reads it.
+fn test_bound() -> Option<u32> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    std::env::var("PRIORY_TEST_ABOVE").ok()?.parse().ok()
+}
+
+/// What `proc` shows of process `own` running inside a run, ignoring `bound`, its ancestors and its
+/// cgroup.
+fn marker_in(proc: &Path, own: &str, bound: Option<u32>, slices: &[String]) -> Option<String> {
+    let stop = bound.map(|pid| ancestors(proc, pid)).unwrap_or_default();
+    if session_from(proc, parent(proc, own), &stop).is_some() {
+        return Some("a parent process sets PRIORY_SESSION".to_owned());
+    }
+    let path = crate::cgroup::path_in(proc, own)?;
+    let shared = bound.and_then(|pid| crate::cgroup::path_in(proc, &pid.to_string()));
+    if shared.as_deref() == Some(path.as_str()) {
+        return None;
+    }
+    slices
+        .iter()
+        .find(|slice| crate::cgroup::in_slice(&path, slice))
+        .map(|slice| format!("it runs in {slice}"))
 }
 
 /// What shows that process `peer` runs inside a run, read from `proc` by the daemon, process `own`.
@@ -379,6 +398,33 @@ mod tests {
             proc.marker(22, 10).as_deref(),
             Some("a parent process sets PRIORY_SESSION")
         );
+    }
+
+    #[test]
+    fn a_test_bound_hides_its_process_its_parents_and_its_cgroup_and_nothing_below() {
+        let proc = Proc::new("bound");
+        let pane = scope("run-a");
+        // An agent's shell 20 runs the test process 30, which starts `priory` 40, `sh` 41 with a
+        // session of its own and the child 42, and a process 50 in another run's scope.
+        proc.process(2, 1, &[], USER)
+            .process(20, 2, &["PRIORY_SESSION=agent"], &pane)
+            .process(30, 20, &["PRIORY_SESSION=agent"], &pane)
+            .process(40, 30, &["PATH=/bin"], &pane)
+            .process(41, 30, &["PRIORY_SESSION=s"], &pane)
+            .process(42, 41, &[], &pane)
+            .process(50, 30, &[], &scope("run-b"))
+            .process(60, 2, &[], &pane);
+        let slices = [DAEMON_SLICE.to_owned()];
+        let marker = |own: u32, bound| marker_in(&proc.0, &own.to_string(), bound, &slices);
+        let parent = Some("a parent process sets PRIORY_SESSION");
+        let slice = Some("it runs in priory-agents.slice");
+
+        assert_eq!(marker(40, None).as_deref(), parent);
+        assert_eq!(marker(60, None).as_deref(), slice);
+        assert_eq!(marker(40, Some(30)), None);
+        assert_eq!(marker(60, Some(30)), None);
+        assert_eq!(marker(42, Some(30)).as_deref(), parent);
+        assert_eq!(marker(50, Some(30)).as_deref(), slice);
     }
 
     /// The daemon 10 and the tmux server 3, both under the user manager 2. The server holds
