@@ -336,10 +336,6 @@ pub fn start(factory: &Factory, listen: SocketAddr) -> Result<Server, String> {
     let shared = Arc::new(crate::shared::Shared::default());
     let public = |path: &str| !path.starts_with("/api") && !path.starts_with("/hooks");
     let event_log = factory.log().clone();
-    let remote = Arc::new(Remote {
-        log: factory.log().clone(),
-        runners: factory.runners.keys().cloned().collect(),
-    });
     let origins = config.extension_origins.clone();
     let wait = move |request: &Request| waiting.events(request);
     let make = move || {
@@ -347,7 +343,6 @@ pub fn start(factory: &Factory, listen: SocketAddr) -> Result<Server, String> {
         let shared = Arc::clone(&shared);
         let home = runtime::home();
         let live = served.clone();
-        let remote = remote.clone();
         let mut github = github.clone().map(|github| {
             (
                 github,
@@ -425,7 +420,7 @@ pub fn start(factory: &Factory, listen: SocketAddr) -> Result<Server, String> {
                     intercom.receive(bus, request)
                 }
                 _ if matches!(request.method, "POST" | "DELETE") => {
-                    write(&db, &home, &served, &remote, request)
+                    write(&db, &home, &served, request)
                 }
                 _ => {
                     let read = || route(&db, &home, &served, web, request.method, request.path);

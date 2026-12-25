@@ -1,8 +1,8 @@
 //! The writes: each path's body, and the line it becomes on the daemon's socket.
 
 use super::{
-    NOT_TYPING, Remote, Sent, Served, Typing, abbot_order, abbot_say, decide_memory, decode,
-    refusal, relay, remote_write, reports, runbooks, type_in, write_line,
+    NOT_TYPING, Sent, Served, Typing, abbot_order, abbot_say, decide_memory, decode, refusal,
+    relay, remote_write, reports, runbooks, type_in, write_line,
 };
 use crate::{listing, sections};
 use priory_factory::factory::Terminal;
@@ -12,8 +12,8 @@ use rusqlite::Connection;
 use std::path::Path;
 
 /// A path that writes, each the twin of a CLI verb. An ask is named by its number or, for an
-/// outside ask, its name. `Act` is a desk action on a task: `resume`, `revive`, `cancel`, `release`
-/// or `say`. `Read` marks a report read.
+/// outside ask, its name. `Act` is a desk action on a task: `resume`, `revive`, `cancel`, `release`,
+/// `say` or, for another runner's task, `give`. `Read` marks a report read.
 pub(super) enum Write<'a> {
     // The ask's id, percent-decoded: a web view encodes the `:` of `<runner>:<ask>`.
     Answer(String),
@@ -126,7 +126,9 @@ impl<'a> Write<'a> {
         if let Some((task, act)) = path
             .strip_prefix("/api/tasks/")
             .and_then(|rest| rest.rsplit_once('/'))
-            .filter(|(_, act)| ["resume", "revive", "cancel", "release", "say"].contains(act))
+            .filter(|(_, act)| {
+                ["resume", "revive", "cancel", "release", "say", "give"].contains(act)
+            })
         {
             return Some(Write::Act(task, act));
         }
@@ -361,9 +363,9 @@ pub(super) fn write(
     db: &Result<Connection, String>,
     home: &Path,
     served: &Served,
-    remote: &Remote,
     request: &Request,
 ) -> Reply {
+    let remote = &served.remote;
     let path = request.path.split('?').next().unwrap_or_default();
     let typing = Typing::of(path);
     if typing.is_some() && served.terminal != Terminal::Type {
