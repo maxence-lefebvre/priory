@@ -483,3 +483,56 @@ fn an_explicit_fallback_wins_over_the_review_owner_that_lists_the_repository() {
     // A repository with its own entry keeps it over the search's token.
     assert_eq!(read("acme", "kim"), BTreeSet::from(["marker-a"]), "{log}");
 }
+
+#[test]
+fn an_intake_without_its_own_token_reads_an_unlisted_owners_repository_with_a_listed_token() {
+    let setup = Setup::new("borrowed-token", &[]);
+    write(
+        &setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[intake]\ngithub_tokens = { zeta = \"TOKEN_Z\", acme = \"TOKEN_A\" }\n",
+    );
+    write(
+        &setup.dir.join("factory/triggers/agent-label.toml"),
+        &TRIGGER.replace("owner/repo", "acme/app"),
+    );
+    let log = setup.dir.join("tokens.log");
+    // No stored login: `gh auth token` fails, as on an intake that only has installation tokens.
+    Setup::fake_gh(
+        &setup.dir,
+        &format!(
+            "#!/bin/sh\n[ \"$1 $2\" = 'auth token' ] && exit 1\necho \"$GH_TOKEN $*\" >> '{}'\necho '[]'\n",
+            log.display()
+        ),
+    );
+    let poll = || {
+        let output = setup
+            .command()
+            .env_remove("PRIORY_DB")
+            .env_remove("GH_TOKEN")
+            .env_remove("GITHUB_TOKEN")
+            .env("TOKEN_A", "marker-a")
+            .env("TOKEN_Z", "marker-z")
+            .output()
+            .unwrap();
+        succeeded(&output);
+    };
+    poll();
+    let watch = Message::new(
+        "priory.watch.posted",
+        json!({
+            "runner": "desktop",
+            "watches": [{ "resource": "github:other/lib#7", "since": "2026-11-17T10:00:00Z", "rank": 0 }]
+        }),
+    );
+    Bus::open(&setup.dir.join("bus.db"))
+        .unwrap()
+        .publish("factory.intake", &watch)
+        .unwrap();
+
+    poll();
+
+    let log = fs::read_to_string(&log).unwrap();
+    let mut tokens = tokens_of(&log, "repos/other/");
+    tokens.extend(tokens_of(&log, "owner=other"));
+    assert_eq!(tokens, BTreeSet::from(["marker-a"]), "{log}");
+}
