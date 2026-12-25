@@ -66,13 +66,18 @@ count as waiting on a person.
 | --------- | ------------- |
 | another task, by id or by another runner's key | that task has not ended |
 | a batch edge (`merged`, `waiting`) | the task it waits on has not failed or been dropped |
-| a pull request's merge | no close without a merge came in |
+| a pull request's merge | no close without a merge came in, and the intake can read its repository |
 | a Linear issue, or its blockers | always: the issue closes as another task's work |
 | a time | the time is still ahead |
 | a person | never |
 
 A hold keeps its own `held` row when any open condition is not planned, and when a condition has
-an open ask, such as the ask a pull request closed without a merge raises. A hold with no condition
+an open ask, such as the ask a pull request closed without a merge raises.
+A merge's repository is unreadable while the intake's last live poll failed it, no live poll read
+it cleanly, and the intake's `github` report is open, which [`[intake]
+alarm_after`](../reference/factory.md#intake) delays. The row then ends with `; the intake on <host>
+cannot read <owner/name> since <time>: <error>`. The next clean poll of the repository folds the
+hold back into its chain. A hold with no condition
 waits on a person. A running task marked to hold keeps its row too: it does not wait yet.
 
 A chain is the tasks that wait on the same root. A task waits on its first open condition. When

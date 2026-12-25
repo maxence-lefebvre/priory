@@ -18,6 +18,11 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
     let mut setup = Setup::new("web-files", SERVE);
     let address = setup.start(&["serve", &setup.factory()]);
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let dist = root.join("crates/priory-core/web/dist");
+    let chart = format!(
+        "/chart.{}.js",
+        fs::read_to_string(dist.join("chart.hash")).unwrap()
+    );
     let mut files: Vec<String> = fs::read_dir(root.join("design/fonts"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -30,7 +35,6 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
             "/boot.js",
             "/app.js",
             "/md-worker.js",
-            "/chart.js",
             "/licenses.txt",
             "/sw.js",
             "/app.css",
@@ -38,6 +42,7 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
         ]
         .map(str::to_owned),
     );
+    files.push(chart.clone());
     files.extend(
         [
             "/tokens/structure.css",
@@ -91,9 +96,22 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
     }
 
     // The bundles are committed; the view models they hold are not served on their own.
-    for name in ["app.js", "md-worker.js", "chart.js"] {
-        let bundle = fs::read(root.join("crates/priory-core/web/dist").join(name)).unwrap();
-        assert_eq!(fetch(&address, &format!("/{name}")).2, bundle, "{name}");
+    for (name, path) in [
+        ("app.js", "/app.js"),
+        ("md-worker.js", "/md-worker.js"),
+        ("chart.js", chart.as_str()),
+    ] {
+        let bundle = fs::read(dist.join(name)).unwrap();
+        assert_eq!(fetch(&address, path).2, bundle, "{name}");
+    }
+    // chart.js is served under this build's hash alone, so a page of another build never draws with it.
+    let app = String::from_utf8(fs::read(dist.join("app.js")).unwrap()).unwrap();
+    assert!(
+        app.contains(&format!("import(\"{chart}\")")),
+        "app.js imports {chart}"
+    );
+    for path in ["/chart.js", "/chart.000000000000.js"] {
+        assert_eq!(fetch(&address, path).0, 404, "{path}");
     }
     let licenses = fs::read(root.join("crates/priory-core/web/dist/LICENSES.txt")).unwrap();
     assert_eq!(fetch(&address, "/licenses.txt").2, licenses);

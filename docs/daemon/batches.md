@@ -51,13 +51,20 @@ order:
 An issue compares by its key, `linear:ENG-7` or `github:owner/name#42`, however the plan writes
 it. The daemon refuses a plan, and the agent reads why, unless:
 
-- every issue of the batch is in exactly one entry or one close, and the plan names no other issue;
+- every issue of the batch is in exactly one entry, one close or `held`, and the plan names no other
+  issue;
 - an issue in two entries gives each a different `part`;
 - entry ids are unique, and each edge names an earlier entry, with no loop;
 - each edge's moment is `merged` or `waiting`, and an entry has at most one `waiting` edge, its
   stacking parent;
-- no active task other than the planning task is keyed on an issue. A task that only subscribes to
-  it or waits on it does not count. The agent leaves such an issue out, and never closes it.
+- no entry or close names an issue that an active task other than the planning task is keyed on. A
+  task that only subscribes to the issue or waits on it does not count;
+- each `held` issue names the oldest active task keyed on it. `held` is
+  `[{ "issue": "ENG-44", "task": 51 }]`, and an issue no active task holds is refused there.
+
+A refusal for an issue another task holds names that task, so the agent can list it in `held`. The
+go ask's question counts the held issues, and its text lists each one under "Held by other tasks"
+with its task and that task's state.
 
 A `batch` from a task that no batch request created is refused, and so is one after the go.
 
@@ -75,7 +82,7 @@ While the go ask is open, `priory batch edit` changes the plan, on the plan revi
 (see [cli.md](../reference/cli.md)). `POST /api/batches/{id}/edit` is its twin (see
 [serve.md](../reference/serve.md#writes)). One edit does one of:
 
-- `--drop` an entry. An issue that no entry or close names any more leaves the batch. A drop of an
+- `--drop` an entry. An issue that no entry, close or `held` names any more leaves the batch. A drop of an
   entry that others start after is refused unless `--with-successors` drops them too.
 - `--move` an entry in the start order. It cannot move before an entry it starts after, nor after an
   entry that starts after it.
@@ -103,6 +110,9 @@ The go is bound to the plan revision its ask showed. A go on a plan whose revisi
 An issue that an active task took since the plan fails the whole start, and nothing is created:
 `linear:ENG-41 has task 51 (running) since the plan; drop the entry or the batch`. The task goes
 back to the go, whose question starts with that error, and the batch is `asked` again.
+
+A `held` issue whose task ended since the plan does not stop the start. No task takes it, and the
+start action's stdout names it: `linear:ENG-44 is in no task: task 51 ended since the plan`.
 
 With [`[queue] review_limit`](runs.md#review-limit), an entry ready to start waits while that many
 of the batch's pull requests wait for a person. With [`[batch] rollout`](runs.md#rollout-window), it
@@ -175,11 +185,12 @@ is a batch id or its key, prints one batch, as `GET /api/batches/{id}` returns i
       "after": [{ "entry": "e1", "task": 2, "moment": "merged", "met": null }] }
   ],
   "closes": [{ "issue": "ENG-43", "why": "Fixed by #198", "evidence": "https://github.com/acme/shop/pull/198", "closed": null }],
+  "held": [],
   "splits": []
 }
 ```
 
-The list has `revision` and `batches`, each without `entries`, `closes` and `splits`. `state` is
+The list has `revision` and `batches`, each without `entries`, `closes`, `held` and `splits`. `state` is
 `planning`, `asked`, `going`, `ended` or `dropped`. An entry's `stage` is the batch's word for its
 task: `planned` (no task yet, or held), `queued`, `blocked`, `started`, `waiting` (its task owns an
 open pull request and waits on it), `merged`, `failed` or `dropped`. `closed` is when the `close`

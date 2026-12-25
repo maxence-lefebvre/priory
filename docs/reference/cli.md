@@ -208,7 +208,14 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   priory request: linear:ENG-7 is held by task 4 (cli:groom-7) of workflow groom, at step groom, on runner server, so nothing was requested; pass --alongside to start the implement task too
   ```
 
-  `--alongside` starts the task anyway. A second request with the
+  `--alongside` starts the task anyway. A hold whose `--merge` names a repository that the
+  state file says the intake cannot read is still requested, with a warning:
+
+  ```text
+  priory request: warning: the intake on server cannot read owner/repo since 2026-12-24T10:00:00Z: <error>; its merge cannot release the hold
+  ```
+
+  A second request with the
   key and text of an earlier one starts nothing, and `--again` sends it anew. Runs the `pre` script of
   `triggers/cli.toml` first, if it has one. See [cli.md](../intake/cli.md).
   Inside a run, on a Postgres log whose `url_env` the run lacks, the daemon checks and publishes
@@ -479,8 +486,11 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory budget [DIR] [--json]`: prints one line per [usage cap](factory.md#capsusagewindow): its
   reading, today's ceiling, whether new runs wait, and which source took the reading and when,
   such as `seven_day: 41% used of today's ceiling of 40%; new runs wait; read by a run at Thu
-  21:50`. It adds a reset the probe saw, such as `a reset was seen at Thu 21:48, from 64% to 0%`,
-  each reading that waits for a probe, and a failing probe, such as `the probe fails since Thu
+  21:50`. With no fresh reading, a cap with `stale = "start"` says why new runs start, such as
+  `new runs start, since stale = "start" counts the last reading, 64%, which is below the
+  ceiling`. It adds a reset the probe saw, such as `a reset was seen at Thu 21:48, from 64% to 0%`,
+  each reading that waits for a probe, or their count and range when several wait, such as `9
+  numbers from 3% to 53% wait for a probe`, and a failing probe, such as `the probe fails since Thu
   21:52: it gave no rate_limit_event (exit status: 1)`. `--json` prints each cap as an object, with the fields of
   `/api/queue`'s [`usage_caps`](serve.md#queue). It fails for a factory with no usage cap.
 - `priory budget set [DIR] PERCENT [--window five_hour|seven_day]`: sets today's ceiling of the

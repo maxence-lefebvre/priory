@@ -1081,6 +1081,15 @@ pub fn pull_requests(text: &str) -> Vec<String> {
 }
 
 impl Request {
+    /// The `owner/name` of each pull request its hold's `merge` names by repository.
+    pub fn merge_repos(&self) -> Vec<&str> {
+        let merges = self.hold.iter().flat_map(|hold| &hold.merge);
+        merges
+            .filter_map(|merge| merge.split_once('#').map(|(repo, _)| repo))
+            .filter(|repo| repo.contains('/'))
+            .collect()
+    }
+
     /// How the new task relates to existing ones.
     pub fn relates(&self) -> &[Relation] {
         &self.relates

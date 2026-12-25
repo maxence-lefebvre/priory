@@ -195,6 +195,21 @@ several list it. A trigger's reviews query keeps its own search's token over tha
 search found the pull request. Other calls that read no repository, and the other repositories of owners not
 listed, use the intake's own `GH_TOKEN`.
 
+An intake can have no token of its own: no `GH_TOKEN`, no `GITHUB_TOKEN` and no stored `gh` login.
+It checks this once, at the first call that would borrow, by asking `gh auth token`. Such an intake still
+reads the public repository of an owner it does not list, such as the one a `--merge` hold names in
+another person's repository. GitHub lets any installation token read a public repository, so the
+call borrows the token of the first listed owner by name. No setting names it. The borrowed token:
+
+- reads only: a GET request, or a GraphQL query with no mutation;
+- goes only to github.com: with `GH_HOST` set to any other host, nothing is borrowed;
+- spends its owner's rate limit: a repository adds its 5 calls a poll, 300 an hour at one poll a
+  minute, against the 5,000 of that owner.
+
+A private repository of an owner not listed still fails, and the held task says so (see
+[desk.md](../daemon/desk.md#planned-holds)). A login stored after that check takes effect only after
+a restart.
+
 No `gh` call gets another owner's variable: the intake removes every variable that
 `github_tokens` names from each call. A call with an owner's token also loses `GITHUB_TOKEN`,
 `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN`, so `GH_TOKEN` is its only token. On a
@@ -263,9 +278,15 @@ once again.
 | `gh` with a 5xx, GitHub's GraphQL timeout or an answer cut short | the pull request query asks for a [smaller page](#page-size) first. Otherwise the call is tried again after 1 second, then after 3 seconds. If the third try fails too, it fails like any other `gh` error |
 | `gh` for one repository | that repository publishes nothing; the others still publish. When only runbook steps name it, such as a mistyped `missing/repo#1`, its error shows on those steps and stays out of the source's health: no banner, no alarm, and `--once` exits 0 |
 | `gh` for a review's thread comments | that review is not published, and the next poll tries again; the rest publishes. A rate limit or a timeout ends the poll's other such calls. The tenth failed try of a review, rate limits aside, publishes it as the person's |
-| `gh`, without `--once` | the error is logged and retried on the next poll. With `PRIORY_DB` set, it shows as a banner on the desk until a poll succeeds, and as an alarm once it has failed for `[intake] alarm_after`: see [desk.md](../daemon/desk.md#intake-banner) |
+| `gh`, without `--once` | the error is logged and retried on the next poll. With `PRIORY_DB` set, it shows as a banner on the desk until a poll succeeds, and as an alarm once it has failed for `[intake] alarm_after`: see [desk.md](../daemon/desk.md#intake-banner). A merge hold on that repository then gets its own row, which names the error (see [desk.md](../daemon/desk.md#planned-holds)) |
 | `gh`, with `--once` | the intake polls the other sources, records the failure, then exits non-zero |
 | a publish | the intake ends, so its restart recovers what it left out |
+
+The intake logs each error on one line, the first poll it fails. While the error repeats, it logs it
+again at most once an hour, with the count of polls that failed since the last line. An error that
+a poll does not repeat is forgotten, so its next failure logs at once. Under journald, which sets
+`JOURNAL_STREAM`, each line starts with `<3>`, so the journal records it at the `err` priority and
+`journalctl -p err` shows it.
 
 ## Limits
 

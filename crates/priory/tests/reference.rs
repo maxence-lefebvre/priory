@@ -807,11 +807,15 @@ fn served_web_files() -> BTreeSet<String> {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../priory-core/src/serve.rs");
     let source = fs::read_to_string(source).unwrap();
     let source = source.split("#[cfg(test)]").next().unwrap();
-    source
+    let mut files: BTreeSet<String> = source
         .split("asset!(")
         .skip(1)
         .map(|call| call.split('"').nth(1).unwrap().to_owned())
-        .collect()
+        .collect();
+    // chart.js is served under the hash of its bytes, outside the asset table.
+    let hash = Path::new(env!("CARGO_MANIFEST_DIR")).join("../priory-core/web/dist/chart.hash");
+    files.insert(format!("/chart.{}.js", fs::read_to_string(hash).unwrap()));
+    files
 }
 
 /// The paths of `serve.md`'s web view files table, from each row but the page's fallback.

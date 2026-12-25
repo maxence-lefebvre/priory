@@ -12,12 +12,12 @@ const settled = () => new Promise((resolve) => setImmediate(resolve));
 const released = [];
 URL.revokeObjectURL = (url) => released.push(url);
 
-function drawer() {
+function drawer({ online = true } = {}) {
   const shown = [];
   const loads = [];
   const renders = [];
   const charts = { render: (source, line) => renders[renders.push({ source, line, ...deferred() }) - 1].promise };
-  const one = chartOf({ load: () => loads[loads.push(deferred()) - 1].promise, show: (drawn) => shown.push(drawn) });
+  const one = chartOf({ load: () => loads[loads.push(deferred()) - 1].promise, show: (drawn) => shown.push(drawn), online: () => online });
   return { one, shown, loads, renders, charts };
 }
 
@@ -73,18 +73,28 @@ test("a new draw releases the image it replaces, and stop releases the last one"
   assert.deepEqual(released, ["blob:stale", "blob:light", "blob:dark"]);
 });
 
-test("a module that does not load shows the code, and the next draw loads it again", async () => {
+const RELOAD = { unloaded: true, error: "the code that draws charts did not load, so reload the page" };
+
+test("a module that does not load says why, and the next draw loads it again", async () => {
   const { one, shown, loads, renders, charts } = drawer();
   one.draw("flowchart TD", 1);
-  loads[0].reject(new Error("offline"));
+  loads[0].reject(new Error("no such file"));
   await settled();
-  assert.deepEqual(shown, [{ unloaded: true }]);
+  assert.deepEqual(shown, [RELOAD]);
   one.draw("flowchart TD", 1);
   loads[1].resolve(charts);
   await settled();
   renders[0].resolve({ url: "blob:b" });
   await settled();
-  assert.deepEqual(shown, [{ unloaded: true }, { url: "blob:b" }]);
+  assert.deepEqual(shown, [RELOAD, { url: "blob:b" }]);
+});
+
+test("offline, a module that was never kept says so", async () => {
+  const { one, shown, loads } = drawer({ online: false });
+  one.draw("flowchart TD", 1);
+  loads[0].reject(new TypeError("Failed to fetch"));
+  await settled();
+  assert.deepEqual(shown, [{ unloaded: true, error: "you are offline, and this device has not saved the code that draws charts yet" }]);
 });
 
 test("a chart that styles, configures, comments or has words on its opening line opens its source", () => {
