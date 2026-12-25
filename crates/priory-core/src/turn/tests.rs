@@ -586,7 +586,7 @@ fn every_task_state_hold_kind_wait_kind_and_desk_kind_has_a_rule() {
         }
         let text = std::fs::read_to_string(&entry).unwrap();
         let text = text.split("#[cfg(test)]").next().unwrap();
-        written.extend(set.captures_iter(&text).map(|found| found[1].to_owned()));
+        written.extend(set.captures_iter(text).map(|found| found[1].to_owned()));
     }
     for state in &written {
         assert!(
