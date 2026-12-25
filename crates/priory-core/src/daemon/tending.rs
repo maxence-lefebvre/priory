@@ -1,7 +1,7 @@
 use super::*;
 
 /// Why a task that starts a tmux process waits in a tick that got no answer from tmux.
-const UNANSWERED: &str = "waits for tmux to answer before it starts a process";
+pub(super) const UNANSWERED: &str = "waits for tmux to answer before it starts a process";
 
 /// Why a kept task waits when tmux answered its pane check with an error it cannot tell apart.
 const KEPT_UNANSWERED: &str = "waits for tmux to answer whether its kept process lives";
@@ -505,16 +505,42 @@ pub(super) fn tend(
         let Some(attempt) = state::attempt(db, &found)? else {
             continue;
         };
-        let pasted = pane
-            .live()
-            .ok_or_else(|| "its pane is gone".to_owned())
-            .and_then(|pane| runtime::paste(&pane, &attempt.text).map(|()| pane));
+        let pasted = match pane.live() {
+            Some(pane) => runtime::paste(&pane, &attempt.text).map(|()| pane),
+            None => Err(runtime::Unpressed::Refused("its pane is gone".to_owned())),
+        };
         match pasted {
             Ok(pane) => entering.pasted(attempt.outbox, pane, attempt.text, attempt.compact),
-            Err(error) => eprintln!("priory daemon: typing into {}: {error}", attempt.tmux),
+            Err(failure) => {
+                unpasted(db, &attempt, failure)?;
+                waiting.push(attempt.run);
+            }
         }
     }
     Ok(())
+}
+
+/// Settles a prompt whose paste failed: back to the queue when nothing reached the pane, else
+/// `uncertain`, since a prompt typed twice is worse than one that waits.
+fn unpasted(
+    db: &mut Connection,
+    attempt: &state::Attempt,
+    failure: runtime::Unpressed,
+) -> rusqlite::Result<()> {
+    let (why, outcome) = match &failure {
+        runtime::Unpressed::Refused(why) => (why, "goes back to the queue"),
+        runtime::Unpressed::Unsure(why) => (why, "is uncertain"),
+    };
+    if state::paste_failed(db, attempt.outbox, why)? {
+        eprintln!(
+            "priory daemon: prompt {} {outcome}, as typing into {} failed: {why}",
+            attempt.outbox, attempt.tmux
+        );
+    }
+    match failure {
+        runtime::Unpressed::Refused(_) => state::unattempted(db, attempt),
+        runtime::Unpressed::Unsure(_) => state::unconfirmed(db, attempt.outbox).map(drop),
+    }
 }
 
 /// Whether a person may be typing in the tmux session `name`: a client that can type is attached,
@@ -659,6 +685,10 @@ fn verdict(
         harness.trust(&exe, &clone, &worktrees)
     };
     let rows = (!run.ready).then(|| runtime::screen(&run.tmux).join("\n"));
+    // A screen the silent tick did not get reads as empty: the verdict waits for a later tick.
+    if rows.is_some() && runtime::silent_briefly() {
+        return None;
+    }
     if let Some(rows) = &rows
         && harness.asks_trust(rows)
     {

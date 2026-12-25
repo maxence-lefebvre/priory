@@ -194,7 +194,7 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
         for name in rest {
             unset.args([";", "set-environment", "-g", "-u", name]);
         }
-        let _ = soon(&mut unset);
+        let _ = asked(&mut unset);
     }
     let mut command = new_session();
     for name in launch.hidden {
@@ -333,7 +333,10 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
     if let Some(file) = &secrets {
         crate::secrets::write(file, launch.secrets).map_err(&failed)?;
     }
-    let output = fed_within(&mut command, None, command_timeout());
+    // A start that gets no answer blocks its task, so it keeps the command timeout, as a slow
+    // tmux still starts the run. It runs even after this start's set-environment got no answer.
+    let timeout = command_timeout();
+    let output = fed_within(&mut command, None, timeout);
     // The wrapper removes the file once the session runs; a session that never ran leaves it.
     if let Some(file) = secrets
         .as_ref()
@@ -346,12 +349,13 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
         .ok_or_else(|| {
             let error = format!(
                 "tmux new-session timed out after {}s",
-                command_timeout().as_secs()
+                timeout.as_secs_f64().ceil()
             );
             no_answer(&error, true);
             failed(error)
         })?;
     if output.status.success() {
+        made(launch.tmux);
         return Ok(());
     }
     let stderr = one_line(&String::from_utf8_lossy(&output.stderr));

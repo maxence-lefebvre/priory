@@ -26,12 +26,15 @@ pub fn removed(name: &OsStr) -> bool {
     HOST.contains(&name.as_ref())
         || name.starts_with("HERDR_")
         || (name.starts_with("PRIORY_") && !name.starts_with("PRIORY_TEST_"))
+        || name == "PRIORY_TEST_ABOVE"
 }
 
 /// `program`, without the host's Priory settings. `PRIORY_HOME` falls back to
 /// `$XDG_STATE_HOME/priory-oss`, so that points into the build's scratch folder, never the
 /// person's own state, and
 /// `XDG_RUNTIME_DIR` points at a folder with no systemd user manager, so no test reaches the person's.
+/// `PRIORY_TEST_ABOVE` names this test process, so a run that runs the suite, and its slice, count
+/// for no process the test starts. `SHELL` is `/bin/sh`, which `script -c` runs whatever the host's is.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(program);
     for (name, _) in std::env::vars_os() {
@@ -46,6 +49,8 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     let run = Path::new(env!("CARGO_TARGET_TMPDIR")).join("host-run");
     std::fs::create_dir_all(&run).unwrap();
     command.env("XDG_RUNTIME_DIR", run);
+    command.env("PRIORY_TEST_ABOVE", std::process::id().to_string());
+    command.env("SHELL", "/bin/sh");
     command
 }
 

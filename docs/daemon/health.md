@@ -4,7 +4,7 @@ Each second, the daemon gives every live run one of these verdicts, in this orde
 
 | Verdict | Detected by | Run ends | Task | Reason |
 | ------- | ----------- | -------- | ---- | ------ |
-| Unexpected exit | tmux answers that the tagged pane is gone or dead while its server still answers, and no result, ask or wait ended the turn. A tmux call that times out is no answer: the next tick asks again, and checks no other pane in this one. While the start's pane checks wait for tmux, a gone pane waits for them, and they end the run `lost` | `exited` | `failed`, then repaired: see [Repair](#repair) | `run <id> exited: claude no longer runs in tmux session <name>` |
+| Unexpected exit | tmux answers that the tagged pane is gone or dead while its server still answers, and no result, ask or wait ended the turn. A tmux call that times out is no answer: the next tick asks again, and checks no other pane in this one. A tmux call waits at most the loop timeout, 30 s. While the start's pane checks wait for tmux, a gone pane waits for them, and they end the run `lost`. A pane they find dead after the run's `SessionStart`, as an agent that quit while the daemon was down leaves it, ends `exited` on the next tick, unless its result, ask or wait ended the turn | `exited` | `failed`, then repaired: see [Repair](#repair) | `run <id> exited: claude no longer runs in tmux session <name>` |
 | Lost server | tmux answers that the tagged pane is gone and that no tmux server runs, and no result, ask or wait ended the turn: see [A tmux server that dies](#a-tmux-server-that-dies) | `lost` | `ready`, or `blocked` right after another interruption: see [Interrupted twice](#interrupted-twice) | `run <id> was lost again before it made progress: tmux session <name> is gone` |
 | Trust dialog | the screen of a run with no `SessionStart` shows the harness's trust dialog | `exited` | `blocked` | `claude asked whether to trust <worktree>; Priory never answers it. ...` |
 | Unresumed | a run that resumed a session shows its input box but sent no `SessionStart` in time, in a slice that was not throttled ([sessions.md](sessions.md#when-a-resume-never-starts)) | `unresumed` | `ready`, repaired with a new session | `claude showed no SessionStart within 60s when Priory resumed session <id>` |
@@ -14,6 +14,10 @@ Each second, the daemon gives every live run one of these verdicts, in this orde
 
 The daemon commits the verdict, then kills the tmux session. A crash in between leaves an ended
 run, which the next start cleans up.
+
+A run with no `SessionStart` is judged by its screen. When tmux gives that tick no answer,
+its verdicts wait for a later tick, for at most the silence limit
+([runs.md](runs.md)): a resumed run that showed its input box ends `unresumed`, not `exited`.
 
 ## Failed or blocked
 

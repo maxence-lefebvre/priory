@@ -6,14 +6,22 @@ const RATIONALE_LIMIT: usize = 200;
 /// A stated confidence and its rationale, refused unless the confidence comes with a one-line
 /// rationale of at most `RATIONALE_LIMIT` characters.
 pub(super) fn stated(arguments: &Value) -> Result<(Option<Confidence>, Option<String>), String> {
-    let confidence = match &arguments["confidence"] {
+    checked(&arguments["confidence"], optional(arguments, "rationale")?)
+}
+
+/// `confidence` and `rationale` as `stated` takes them.
+fn checked(
+    confidence: &Value,
+    rationale: Option<String>,
+) -> Result<(Option<Confidence>, Option<String>), String> {
+    let confidence = match confidence {
         Value::Null => None,
         Value::String(word) => {
             Some(Confidence::parse(word).ok_or("confidence must be high, medium or low")?)
         }
         _ => return Err("confidence must be high, medium or low".to_owned()),
     };
-    let rationale = optional(arguments, "rationale")?
+    let rationale = rationale
         .map(|rationale| rationale.trim().to_owned())
         .filter(|rationale| !rationale.is_empty());
     if let Some(rationale) = &rationale {
@@ -32,21 +40,96 @@ pub(super) fn stated(arguments: &Value) -> Result<(Option<Confidence>, Option<St
     Ok((confidence, rationale))
 }
 
-/// An ask's stated confidence and its rationale, as `stated` takes them, refused unless the
-/// recommendation is one of the options.
+/// What may follow an option, then a space, to start the why an agent wrote after it. An em
+/// dash or a bracket after a space starts one too.
+const SEPARATORS: [&str; 5] = [":", ",", ";", ".", " -"];
+
+/// A recommendation with a stated confidence and its rationale, and a why to add to the text.
+struct Recommended {
+    option: String,
+    stated: (Option<Confidence>, Option<String>),
+    why: Option<String>,
+}
+
+/// An ask's recommendation, its confidence and rationale as `stated` takes them. With a
+/// confidence, the recommendation is one of the options, or one followed by a separator and a
+/// why. The why becomes the rationale when none was sent and it fits, and else goes to the text.
 fn confidence(
     arguments: &Value,
     options: &[&str],
-    recommendation: &str,
-) -> Result<(Option<Confidence>, Option<String>), String> {
-    let (confidence, rationale) = stated(arguments)?;
-    if confidence.is_some() && !options.contains(&recommendation) {
-        return Err(format!(
-            "a confidence needs a recommendation that is one of the options: {}",
-            options.join(", ")
-        ));
+    recommendation: String,
+) -> Result<Recommended, String> {
+    let rationale = optional(arguments, "rationale")?;
+    let (option, why) = match arguments["confidence"].is_null() {
+        true => (recommendation, None),
+        false => chosen(options, &recommendation)?,
+    };
+    let sent = rationale
+        .as_deref()
+        .is_some_and(|text| !text.trim().is_empty());
+    let fits = why
+        .as_deref()
+        .is_some_and(|why| !why.contains(['\n', '\r']) && why.chars().count() <= RATIONALE_LIMIT);
+    let (rationale, why) = match (sent, fits) {
+        (false, true) => (why, None),
+        _ => (rationale, why),
+    };
+    let stated = checked(&arguments["confidence"], rationale)?;
+    Ok(Recommended {
+        option,
+        stated,
+        why,
+    })
+}
+
+/// The option `recommendation` names, and the why after it: the whole recommendation when it is
+/// an option, or an option, a separator and a why. Refused when another option starts with that
+/// option, since then the why could be the rest of it.
+fn chosen(options: &[&str], recommendation: &str) -> Result<(String, Option<String>), String> {
+    if options.contains(&recommendation) {
+        return Ok((recommendation.to_owned(), None));
     }
-    Ok((confidence, rationale))
+    if options.is_empty() {
+        return Err(
+            "a confidence needs options: leave confidence out of an ask with no options".to_owned(),
+        );
+    }
+    let led: Vec<(&str, &str)> = options
+        .iter()
+        .filter_map(|option| {
+            let rest = recommendation.strip_prefix(option)?;
+            let spaced = SEPARATORS
+                .iter()
+                .find_map(|separator| rest.strip_prefix(separator))
+                .filter(|why| why.starts_with(char::is_whitespace));
+            let dashed = rest.trim_start().strip_prefix('\u{2014}');
+            let bracketed = rest.strip_prefix(' ').filter(|why| why.starts_with('('));
+            let why = spaced.or(dashed).or(bracketed)?.trim();
+            (!why.is_empty()).then_some((*option, why))
+        })
+        .collect();
+    if let [(option, why)] = led[..]
+        && !options
+            .iter()
+            .any(|other| *other != option && other.starts_with(option))
+    {
+        return Ok((option.to_owned(), Some(why.to_owned())));
+    }
+    let refused = format!(
+        "a confidence needs a recommendation that is one of the options, word for word: {}",
+        options.join(", ")
+    );
+    let lower = recommendation.to_lowercase();
+    match options
+        .iter()
+        .filter(|option| lower.starts_with(&option.to_lowercase()))
+        .collect::<Vec<_>>()[..]
+    {
+        [meant] => Err(format!(
+            "{refused}. Send {meant:?} and put the why in rationale"
+        )),
+        _ => Err(refused),
+    }
 }
 
 pub(super) fn ask(
@@ -72,8 +155,11 @@ pub(super) fn ask(
                     .collect::<Option<Vec<_>>>()
             })
             .ok_or("options must be an array of strings")?;
-        let recommendation = text(arguments, "recommendation")?;
-        let stated = confidence(arguments, &options, &recommendation)?;
+        let Recommended {
+            option: recommendation,
+            stated,
+            why,
+        } = confidence(arguments, &options, text(arguments, "recommendation")?)?;
         let links = crate::links::check(&arguments["links"], &crate::evidence::secrets(factory))?;
         let review = match &arguments["review"] {
             Value::Null => false,
@@ -93,7 +179,7 @@ pub(super) fn ask(
             serde_json::to_string(&options).expect("options serialize"),
             recommendation,
             text(arguments, "tradeoff")?,
-            described(arguments)?,
+            with_why(described(arguments)?, why),
             command,
             stated,
             links,
@@ -109,7 +195,7 @@ pub(super) fn ask(
     let (confidence, rationale) = stated;
     let level = level.as_deref().and_then(Confidence::parse);
     // An ask for a person's review, or one recommending what only a person knows, goes to them.
-    let personal = review || crate::autopilot::reports_an_act(&recommendation);
+    let personal = crate::autopilot::kept_for_a_person(review, Some(&recommendation)).is_some();
     let eligible = !personal
         && factory.workflows.get(&run.workflow).is_some_and(|flow| {
             explain::auto_answerable(&flow.value, &run.step, command.is_some(), level, confidence)
@@ -196,6 +282,17 @@ pub(super) fn ask(
     Ok(Ok(format!(
         "ask {id} stored: end your turn now; the answer arrives as your next prompt"
     )))
+}
+
+/// `described` with `why` as the last paragraph of its text.
+fn with_why(mut described: [Option<String>; 4], why: Option<String>) -> [Option<String>; 4] {
+    if let Some(why) = why {
+        described[1] = Some(match described[1].take() {
+            Some(text) if !text.trim().is_empty() => format!("{}\n\n{why}", text.trim_end()),
+            _ => why,
+        });
+    }
+    described
 }
 
 /// Stores `links` as ask `id`'s, in place of the ones it had.
@@ -339,4 +436,40 @@ pub fn open_revision(db: &Connection, id: i64) -> rusqlite::Result<Option<i64>> 
         |row| row.get(0),
     )
     .optional()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chosen;
+
+    #[test]
+    fn an_option_and_a_why_after_a_separator_give_the_option_and_the_why() {
+        let options = ["sqlite", "postgres"];
+        for (recommendation, why) in [
+            ("sqlite: one file", "one file"),
+            ("sqlite - one file", "one file"),
+            ("sqlite \u{2014} one file", "one file"),
+            ("sqlite\u{2014}one file", "one file"),
+            ("sqlite (one file)", "(one file)"),
+            ("sqlite. One file.", "One file."),
+        ] {
+            assert_eq!(
+                chosen(&options, recommendation),
+                Ok(("sqlite".to_owned(), Some(why.to_owned()))),
+                "{recommendation}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_word_that_only_starts_with_an_option_is_refused() {
+        let refused = "a confidence needs a recommendation that is one of the options, word for word: v1, v2. Send \"v1\" and put the why in rationale";
+        for recommendation in ["v1.2 now", "v1-beta", "v1,000 rows", "v1:"] {
+            assert_eq!(
+                chosen(&["v1", "v2"], recommendation),
+                Err(refused.to_owned()),
+                "{recommendation}"
+            );
+        }
+    }
 }

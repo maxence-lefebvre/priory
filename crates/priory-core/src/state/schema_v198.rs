@@ -552,3 +552,13 @@ pub(super) const SCHEMA_229: &str = "CREATE TABLE IF NOT EXISTS queue_passes (
 );
 PRAGMA user_version = 229;
 ";
+
+// The last reason a paste of each prompt failed, so the daemon logs a reason once and the prompt
+// keeps why it went back to the queue or became `uncertain`.
+pub(super) const SCHEMA_230: &str = "CREATE TABLE IF NOT EXISTS outbox_failures (
+  outbox INTEGER PRIMARY KEY,
+  why    TEXT NOT NULL,
+  at     TEXT NOT NULL
+);
+PRAGMA user_version = 230;
+";
