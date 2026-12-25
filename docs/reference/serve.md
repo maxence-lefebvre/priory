@@ -1273,7 +1273,7 @@ With `web = true`, the server sends these without the token:
 
 | Path | Type |
 | ---- | ---- |
-| `/boot.js`, `/app.js`, `/md-worker.js`, the worker that parses long markdown, `/chart.<hash>.js`, which draws charts, under the first 12 hex digits of the SHA-256 of its bytes, so `/chart.js` and any other hash are a 404 | `text/javascript; charset=utf-8` |
+| `/boot.js`, `/app.js`, `/md-worker.js`, the worker that parses long markdown, `/chart.<hash>.js`, which draws charts, under the first 12 hex digits of the SHA-256 of its bytes, so chart.js under any other name is a 404 | `text/javascript; charset=utf-8` |
 | `/app.css`, `/tokens/structure.css`, `/tokens/themes.css` | `text/css; charset=utf-8` |
 | `/fonts/<file>.woff2` | `font/woff2` |
 | `/sw.js`, the service worker | `text/javascript; charset=utf-8` |
