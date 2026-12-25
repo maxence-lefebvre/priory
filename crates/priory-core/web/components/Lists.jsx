@@ -7,9 +7,9 @@ import { loadOlder } from "../data.js";
 import { Icon } from "./Icon.jsx";
 import { PageTop, Panel } from "./PhonePage.jsx";
 
-/** A row's line 1: its parts wrap whole onto more lines, and `age` keeps the first line's right end. */
+/** A row's line 1: `age` keeps the first line's right end, and each part that does not fit moves whole to the next line. */
 export const Line1 = memo(function Line1({ age = null, as: Tag = "span", children }) {
-  return <Tag className="l1"><span className="parts">{children}</span>{age}</Tag>;
+  return <Tag className="l1">{age}<span className="parts">{children}</span></Tag>;
 });
 
 /** The saved view `href` names, else the list's first. */

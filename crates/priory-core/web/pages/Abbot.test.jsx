@@ -245,12 +245,12 @@ test("workers list running first with their cost and task link, and wakes their 
   keepView("control");
   const html = draw(t, BUSY);
   assert.match(html, /Workers<span class="t-dim">2 running<\/span>/);
-  const workers = [...html.matchAll(/<a class="row" href="\/tasks\/(\d+)">.{0,400}?<span>(implement|verify), (\w+)<\/span><\/span><span class="age num">(\$[\d.]+)<\/span>/g)].map((row) => [row[1], row[3], row[4]]);
+  const workers = [...html.matchAll(/<a class="row" href="\/tasks\/(\d+)">.{0,400}?<span class="age num">(\$[\d.]+)<\/span><span class="parts"><span class="mono">[^<]*<\/span><span>(implement|verify), (\w+)<\/span>/g)].map((row) => [row[1], row[4], row[2]]);
   assert.deepEqual(workers, [["21", "running", "$0.62"], ["22", "running", "$0.18"], ["19", "done", "$0.31"]]);
   assert.match(html, /Wakes<a href="\/journals\/abbot-bonjour">Open the journal<\/a>/);
-  assert.match(html, /aria-label="slack".*<span>09:12, slack, alerts<\/span><span class="tag">act<\/span><\/span><span class="age num">\$0\.21<\/span><\/span><span class="l2 r">API 5xx rate over 2%<\/span>/);
+  assert.match(html, /aria-label="slack".*<span class="age num">\$0\.21<\/span><span class="parts"><span>09:12, slack, alerts<\/span><span class="tag">act<\/span><\/span><\/span><span class="l2 r">API 5xx rate over 2%<\/span>/);
   assert.match(html, /<span>08:55, your message<\/span>/);
-  assert.match(html, /<span class="tag">ignore<\/span><\/span><span class="age num">\$0\.01<\/span><\/span><span class="l2 r">alerts-977<\/span>/, "a wake with no title shows its key");
+  assert.match(html, /<span class="age num">\$0\.01<\/span><span class="parts">.{0,200}?<span class="tag">ignore<\/span><\/span><\/span><span class="l2 r">alerts-977<\/span>/, "a wake with no title shows its key");
   assert.equal([...html.matchAll(/href="\/tasks\/(15|16|17|18|20)"/g)].length, 5);
   assert.doesNotMatch(html, /<img src=x/);
 });

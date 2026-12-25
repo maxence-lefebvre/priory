@@ -97,7 +97,7 @@ test("Tasks on a phone draws rows, a picked facet and its older rows", (t) => {
   assert.match(html, /^<div class="top"><h1>Tasks<\/h1><span class="sp"><\/span><\/div><div class="panel" role="region" aria-label="Tasks"><div class="scroll"><nav class="views"/);
   assert.match(html, /<a href="\/tasks\?view=ended&amp;state=done" aria-current="true">Ended<span class="num">1<\/span><\/a>/);
   assert.match(html, /<a class="facet" aria-current="true" href="\/tasks\?view=ended" aria-label="State: done. Clear">done<svg/);
-  assert.match(html, /<div class="row" data-href="\/tasks\/3"><span class="tile [a-z]+ " role="img" aria-label="done">.*<span class="l1"><span class="parts"><a class="mono" href="\/tasks\/3" title="task 3">ENG-3<\/a><span>build, implement<\/span><span>done<\/span><\/span><span class="age"><time/);
+  assert.match(html, /<div class="row" data-href="\/tasks\/3"><span class="tile [a-z]+ " role="img" aria-label="done">.*<span class="l1"><span class="age"><time [^>]*>[^<]+<\/time><\/span><span class="parts"><a class="mono" href="\/tasks\/3" title="task 3">ENG-3<\/a><span>build, implement<\/span><span>done<\/span><\/span>/);
   assert.match(html, /<span class="l3"><span>web<\/span><span>now<\/span><\/span><span class="chev"><svg/);
   assert.match(html, /<p class="empty" data-older="tasks">Loading older tasks…<\/p><\/div><\/div>$/);
 });
@@ -116,7 +116,7 @@ test("a changed task has a dot and a bold title in both rows, and the Changed vi
 
 test("Tasks list rows tag a stack, and a blocked task shows why", (t) => {
   const html = draw(t, TasksList, { size: "medium", data: { [K("tasks")]: TASKS } });
-  assert.match(html, /<span>running<\/span><span class="tag">2 PRs<\/span><\/span><span class="age">/);
+  assert.match(html, /<span>running<\/span><span class="tag">2 PRs<\/span><\/span><\/span>/);
   assert.match(html, /<span class="l3"><span class="t-[a-z]+">needs a key<\/span><a class="tag" href="\/batches\/4">/);
   assert.match(html, /<div class="row remote" data-href="\/tasks\/laptop:linear%3AENG-262"><span class="tile [a-z]+ " role="img" aria-label="elsewhere">/);
 });
