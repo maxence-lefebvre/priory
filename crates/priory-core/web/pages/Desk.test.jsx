@@ -33,13 +33,13 @@ const ASKS = [{ id: 3, task: 3, key: "ENG-3", step: "implement", state: "open", 
 const QUEUE = { running: [], waiting: [], asleep: [], up_next: [{ kind: "queued", task: 8, key: "ENG-8", why: "first in the queue", at: "2026-11-25T10:00:00Z" }] };
 const TASKS = [{ id: 7, key: "ENG-7", state: "blocked", repo: "acme/shop" }];
 
-function draw(t, Part, { size = "wide", search = "", desk = DESK, asks = ASKS } = {}) {
+function draw(t, Part, { size = "wide", search = "", desk = DESK, asks = ASKS, queue = QUEUE } = {}) {
   const cache = client({ api: async () => ({}) });
   cache.setQueryData(keyOf("links"), LINKS);
   cache.setQueryData(keyOf("views"), { factory: "shop", views: { default: { layout: { tabs: [] } } } });
   cache.setQueryData(keyOf("desk"), desk);
   cache.setQueryData(keyOf("asks"), { asks, bands: [], older: { answered: 0, withdrawn: 0 } });
-  cache.setQueryData(keyOf("queue"), QUEUE);
+  cache.setQueryData(keyOf("queue"), queue);
   cache.setQueryData(keyOf("tasks"), { tasks: TASKS, older: 0 });
   t.after(() => cache.clear());
   const place = { size, href: `/${search}`, at: { here: "desk", ask: null }, trail: { list: "desk", listUrl: `/${search}` }, entry: {} };
@@ -50,8 +50,9 @@ test("a wide Desk draws a table whose keys link their task or batch, and each ac
   const html = draw(t, DeskList);
   assert.match(html, /^<div class="list" role="region" aria-label="Desk"><div class="lhead"><h1 tabindex="-1">Desk<\/h1><span class="cnt"><span class="n num">1<\/span><span class="w">ask needs you<span>/);
   assert.match(html, /<tr data-href="\/asks\/3" aria-current="false">/);
-  assert.match(html, /<td class="mono"><a href="\/tasks\/7" title="task 7">ENG-7<\/a><\/td>/);
-  assert.match(html, /<td class="mono"><a href="\/batches\/2">batch:2026-11-25-1<\/a><\/td>/);
+  assert.match(html, /<td class="mono">ENG-3<span class="third part">implement<\/span><\/td><td class="wf">implement<\/td>/, "a step again under its key, for when its column folds");
+  assert.match(html, /<td class="mono"><a href="\/tasks\/7" title="task 7">ENG-7<\/a><span class="third part">implement<\/span><\/td><td class="wf">implement<\/td>/);
+  assert.match(html, /<td class="mono"><a href="\/batches\/2"><span class="part">batch:<\/span><span class="part">2026-11-25-1<\/span><\/a><\/td><td class="wf"><\/td>/);
   assert.match(html, /<span>Fix <a class="autolink" href="https:\/\/github.com\/acme\/shop\/issues\/12" rel="noopener noreferrer" target="_blank">#12<\/a> first<\/span>/, "a row's text links in its task's repository");
   assert.match(html, /<div class="fifth"><span class="task-acts"><button type="button" id="fold-act-7-resume"/);
   assert.match(html, /<td class="recw"><span class="task-acts"><button type="button" id="act-7-resume"/);
@@ -293,11 +294,25 @@ test("a closed note gives the focus back to its row, else to the note now in its
   assert.equal(noteFocus(gone, 0, [], heading), heading, "Read of the only note moves to the Desk heading");
 });
 
+test("a wide Desk's table breaks a long key into parts that wrap whole, with its step under it for when its column folds", (t) => {
+  const ask = { ...ASKS[0], key: "schedule:mutation-cleanup@2026-12-25T01:00:00Z", step: "approve-implementation" };
+  const html = draw(t, DeskList, { asks: [ask] });
+  assert.match(html, /<table class="tbl asks">/);
+  assert.match(html, /<td class="mono"><span class="part">schedule:<\/span><span class="part">mutation-cleanup@<\/span><span class="part">2026-12-25T<\/span><span class="part">01:00:00Z<\/span><span class="third part">approve-implementation<\/span><\/td><td class="wf">approve-implementation<\/td>/);
+});
+
+test("the Desk writes a step equal to its workflow once", (t) => {
+  const task = { id: 60, key: "schedule:bonjour@2026-12-25T06:00:00Z", workflow: "bonjour", step: "bonjour", state: "queued", since: "2026-11-25T10:00:00Z" };
+  const html = draw(t, DeskList, { search: "?view=queue", queue: { ...QUEUE, waiting: [task] } });
+  assert.match(html, /<span class="mono">schedule:bonjour@2026-12-25T06:00:00Z<\/span><span>bonjour<\/span><span>queued<\/span>/);
+  assert.equal(html.match(/>bonjour</g).length, 1);
+});
+
 test("a wide Desk lists each report its count names as a row of its table", (t) => {
   const report = { kind: "report", id: 9, key: "schedule:weekly", what: "Weekly report", since: "2026-11-25T07:00:00Z" };
   const html = draw(t, DeskList, { desk: { ...DESK, items: [DESK.items[0], report] } });
   assert.match(html, /Also 1 note\./);
-  assert.match(html, /<tr class="grp"><td colSpan="6">Notes<span>1<\/span><\/td><\/tr><tr class="note-row"><td>.*report.*<\/td><td class="mono"><span class="mono">schedule:weekly<\/span><\/td>/);
+  assert.match(html, /<tr class="grp"><td colSpan="6">Notes<span>1<\/span><\/td><\/tr><tr class="note-row"><td>.*report.*<\/td><td class="mono"><span class="mono"><span class="part">schedule:<\/span><span class="part">weekly<\/span><\/span><\/td>/);
   assert.equal(html.match(/Weekly report/g).length, 1, "the report shows once, in the table");
 });
 

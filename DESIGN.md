@@ -476,10 +476,13 @@ The desk is the "Needs me" view. It lists, top to bottom:
 6. **Stopped**: blocked tasks, uncertain prompts (R5.4) and failed tasks, each with its reason in
    the role's text color. A blocked row carries Resume and Cancel buttons, a failed row Revive, in
    `.btn secondary` under its reason; its key opens the task page. On wide screens the Recommends
-   column holds the same buttons, compact. When the list is narrower than 760 px, as beside the
-   drawer at 1440 px, that column folds: its buttons, the recommendation ("Recommends open") and
+   column holds the same buttons, compact. When the list is narrower than 860 px, as beside the
+   drawer at 1280 px and 1440 px, that column folds: its buttons, the recommendation ("Recommends open") and
    an ask's status, such as "Sent to desktop: approved", move under the question in the same
-   cell, in `--text-2`, as on the phone row. Then **To-dos**: the person's own items, each with
+   cell, in `--text-2`, as on the phone row. The Step column folds with it, and the step moves
+   under the key in `--text-3`, as the Tasks table puts a step under its workflow. The Desk's and
+   the Asks table's key and step never truncate, nor do the Queue's and Runs': each wraps by
+   whole parts, as on the Tasks table. Then **To-dos**: the person's own items, each with
    the `square` tile in the ask role, its text and due time, and a Done button in `.btn
    secondary` that marks it done (`POST /api/todos/{id}/done`). The next thing card offers Done
    for a to-do. Then **Also waiting**: the desk's other items (held tasks, going batches, sweeps,
