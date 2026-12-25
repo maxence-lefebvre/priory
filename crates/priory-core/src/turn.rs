@@ -553,7 +553,7 @@ impl Facts {
     }
 
     fn hold(&self, hold: &Hold, follow: bool) -> Result<Turn, Unruled> {
-        let resource = hold.resource.as_deref().map(resource).unwrap_or_default();
+        let named = hold.resource.as_deref().map(resource).unwrap_or_default();
         let key = |target: Option<i64>| match target.and_then(|id| self.tasks.get(&id)) {
             Some(task) => task.key.clone(),
             None => hold
@@ -580,15 +580,15 @@ impl Facts {
                 Party::World,
                 &format!("held until {}", hold.until.as_deref().unwrap_or_default()),
             ),
-            "merge" => made(Party::World, &format!("waits for {resource} to merge")),
+            "merge" => made(Party::World, &format!("waits for {named} to merge")),
             "blockers" => made(
                 Party::World,
-                &format!("waits for {resource} to have no open blocker"),
+                &format!("waits for {named} to have no open blocker"),
             ),
-            "issue" => made(Party::World, &format!("waits for {resource} to be Done")),
+            "issue" => made(Party::World, &format!("waits for {named} to be Done")),
             "parked" => made(
                 Party::World,
-                &format!("parked on {resource}: a comment or review wakes it"),
+                &format!("parked on {named}: a comment or review wakes it"),
             ),
             "task" | "merged" | "waiting" => {
                 let why = match hold.kind.as_str() {
@@ -688,9 +688,9 @@ fn span(at: &str, now: Timestamp) -> String {
         .parse::<Timestamp>()
         .map_or(0, |at| now.duration_since(at).as_secs().max(0));
     match seconds {
-        ..60 => format!("{seconds} s"),
-        ..3_600 => format!("{} min", seconds / 60),
-        ..86_400 => format!("{} h", seconds / 3_600),
+        0..60 => format!("{seconds} s"),
+        60..3_600 => format!("{} min", seconds / 60),
+        3_600..86_400 => format!("{} h", seconds / 3_600),
         _ => format!("{} d", seconds / 86_400),
     }
 }

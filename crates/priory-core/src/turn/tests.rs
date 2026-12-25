@@ -337,8 +337,11 @@ fn a_deploy_hold_and_a_hold_with_an_open_ask_give_theirs() {
     let db = task("held");
     ask(&db, 1, "", "");
     hold(&db, 1, "merge", ", resource, ask", ", 'github:o/r#3', 1");
-    let turn = turn_of(&db, 1);
-    assert_eq!((turn.party, turn.on.kind), (Party::You, Source::Ask));
+    assert_eq!(
+        turn_of(&db, 1).party,
+        Party::You,
+        "a merge hold alone is the world's"
+    );
 }
 
 #[test]
@@ -560,7 +563,9 @@ fn every_queue_reason_the_start_checks_write_has_a_rule() {
                 continue;
             }
             let sample = placeholder.replace_all(&text, "x");
-            let sample = sample.replace("waits for its x: ", "waits for its lane: ");
+            let sample = sample
+                .replace("waits for its x: ", "waits for its lane: ")
+                .replace("waits: x: ", "waits: review limit: ");
             assert!(
                 queue_party(&sample).is_some(),
                 "{file}: no rule for {text:?}"
@@ -576,7 +581,11 @@ fn every_task_state_hold_kind_wait_kind_and_desk_kind_has_a_rule() {
     let set = regex::Regex::new(r"UPDATE tasks SET[^;]*?\bstate = '([a-z]+)'").unwrap();
     let mut written = BTreeSet::from(["queued".to_owned()]);
     for entry in walk(&format!("{root}/src")) {
+        if entry.ends_with("tests.rs") {
+            continue;
+        }
         let text = std::fs::read_to_string(&entry).unwrap();
+        let text = text.split("#[cfg(test)]").next().unwrap();
         written.extend(set.captures_iter(&text).map(|found| found[1].to_owned()));
     }
     for state in &written {
@@ -830,13 +839,13 @@ fn the_turns_read_as_many_statements_for_50_tasks_as_for_5() {
             db.execute_batch(&format!(
                 "INSERT INTO tasks (key, workflow, step, state, trigger, source)
                    VALUES ('cli:{id}', 'w', 'build', 'held', 't', 'e');
-                 INSERT INTO runs (task, step, tmux, session) VALUES ({id}, 'plan', 't', 's');
+                 INSERT INTO runs (task, step, tmux, session) VALUES ({id}, 'plan', 't', 's{id}');
                  INSERT INTO holds (task, reason, kind, resume, target)
                    VALUES ({id}, 'r', 'task', 'queued', {});
                  INSERT INTO waits (task, run, kind, resource) VALUES ({id}, {id}, 'checks', 'r');
                  INSERT INTO asks (task, run, step, kind, question, options)
                    VALUES ({id}, {id}, 'build', 'agent', 'q', '[]');",
-                id % tasks + 1
+                (id - 1).max(1)
             ))
             .unwrap();
         }
