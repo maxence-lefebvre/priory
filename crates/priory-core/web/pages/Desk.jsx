@@ -27,9 +27,10 @@ import { useKeptFocus } from "../hooks/useKeptFocus.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useOlder } from "../hooks/useOlder.js";
 import { useMinute } from "../hooks/useScreen.js";
-import { AskRow, AskTableRow, CardOptions, Fold, KeyHints, OlderRow, RunnerTag, SentLine, useListSearch } from "./Asks.jsx";
+import { AskRow, AskTableRow, CardOptions, Fold, KeyHints, OlderRow, RunnerTag, SentLine, StepFold, useListSearch } from "./Asks.jsx";
 import { usePlace } from "./place.js";
 import { Line1 } from "../components/Lists.jsx";
+import { Hit } from "../components/TaskRows.jsx";
 
 // What the page holds beyond the reads: the row or to-do whose action is in flight, each one's last
 // refusal, and the rows leaving, as `report-9` or `todo-5`. A row folds away as the person presses,
@@ -287,7 +288,7 @@ export const noteClick = (item) => (event) => {
 export const noteFocus = (from, at, rows, heading) => (from?.isConnected ? from : rows[Math.min(at, rows.length - 1)] ?? heading);
 
 // A note's task key, or its source, and its runner, for its row and its modal.
-const NoteFrom = ({ item, note, Key = item.task ? "a" : "span" }) => <>{note.key ? <Key className="mono" href={item.task && `/tasks/${item.task}`}>{taskLabel(note.key)}</Key> : null}
+const NoteFrom = ({ item, note, Key = item.task ? "a" : "span" }) => <>{note.key ? <Key className="mono" href={item.task && `/tasks/${item.task}`}><Hit text={taskLabel(note.key)} breaks /></Key> : null}
   {note.runner ? <span>{`on ${note.runner}`}</span> : null}{note.from ? <span>{note.from}</span> : null}</>;
 
 // The title a note's row shows on one line; its click, or Enter on it, reaches the row's noteClick.
@@ -458,7 +459,7 @@ const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) 
     const note = item.kind === "report" && noteView(item);
     return (
       <tr key={`${item.kind}-${item.id}`} className={note ? "note-row" : className} inert={leaving.has(`${item.kind}-${item.id}`)} onClick={note ? noteClick(item) : undefined}>
-        <td><StateWord state={item.kind} /></td><td className="mono">{note ? <NoteFrom item={item} note={note} /> : item.kind === "batch" ? <a href={`/batches/${item.id}`}>{taskLabel(item.key)}</a> : stoppedKind(item) ? <a href={`/tasks/${item.task}`} title={`task ${item.task}`}>{taskLabel(item.key)}</a> : taskLabel(item.key)}</td><td>{item.step || ""}</td>
+        <td><StateWord state={item.kind} /></td><td className="mono">{note ? <NoteFrom item={item} note={note} /> : item.kind === "batch" ? <a href={`/batches/${item.id}`}><Hit text={taskLabel(item.key)} breaks /></a> : stoppedKind(item) ? <a href={`/tasks/${item.task}`} title={`task ${item.task}`}><Hit text={taskLabel(item.key)} breaks /></a> : <Hit text={taskLabel(item.key)} breaks />}<StepFold step={item.step} /></td><td className="wf">{item.step || ""}</td>
         <td className={`q full t-${role(item.kind)}`}>{note ? <NoteTitle note={note} /> : <>{item.task ? <PrsTag task={{}} id={item.task} tasks={tasks} /> : null}<span><Linked text={item.what} repo={repo} /></span></>}<Fold>{itemActs(item, revision, "fold-")}</Fold></td><td className="recw">{itemActs(item, revision, "")}</td><td className="r"><Time iso={item.since} /></td></tr>
     );
   };
@@ -468,7 +469,7 @@ const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) 
   );
   const group = (title, count) => <tr key={title} className="grp"><td colSpan="6">{title}<span>{count}</span></td></tr>;
   return (
-    <table className="tbl">
+    <table className="tbl asks">
       <thead><tr><th>State</th><th>Task</th><th>Step</th><th>Waits on you</th><th>Recommends</th><th className="r">Age</th></tr></thead>
       <tbody>{model.open.map((ask) => <AskTableRow key={ask.id} ask={ask} selected={selected} />)}
         {model.reports.length ? [group("Notes", model.reports.length), ...model.reports.map((item) => itemLine(item))] : null}
@@ -498,7 +499,7 @@ const PlannedLines = memo(function PlannedLines({ chain, line }) {
   return (
     <>
       <tr className="planned">
-        <td><StateWord state="planned" /></td><td className="mono">{chain.task ? <a href={`/tasks/${chain.task}`} title={`task ${chain.task}`}>{chain.root}</a> : chain.root}</td><td>{""}</td>
+        <td><StateWord state="planned" /></td><td className="mono">{chain.task ? <a href={`/tasks/${chain.task}`} title={`task ${chain.task}`}><Hit text={chain.root} breaks /></a> : <Hit text={chain.root} breaks />}</td><td>{""}</td>
         <td className="q full t-hold"><span>{`${chain.line}. None needs you yet.`}</span><Fold>{toggle("fold-")}</Fold></td><td className="recw">{toggle("")}</td><td className="r"><Time iso={chain.since} /></td></tr>
       {open ? chain.items.map((item) => line(item, "planned-held")) : null}
     </>

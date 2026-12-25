@@ -1,3 +1,5 @@
+import { CELLS, LONG_KEY, LONG_STEP, READ } from "../cells.mjs";
+
 // What the page reads once the revision moves, sorted.
 export const reads = [
   ["/runs", "/api/abbots/order /api/desk /api/runs"],
@@ -6,7 +8,7 @@ export const reads = [
 // A refresh, a failed read or a lost connection keeps the very row elements.
 const LIST = 'document.querySelector("#app .list .scroll")';
 const HELD = `({ row: ${LIST}?.querySelector("tr[data-href]") })`;
-export async function check({ hooked, evaluate, until, sleep, change, screen }) {
+export async function check({ open, hooked, evaluate, until, sleep, change, screen }) {
   await screen(1440, 900);
   await hooked("Runs keeps its rows, an open facet and its scroll through a refresh", "/runs", `${LIST}?.querySelector("tr[data-href]")`, {}, async () => {
     await sleep(1500);
@@ -41,4 +43,14 @@ export async function check({ hooked, evaluate, until, sleep, change, screen }) 
     await until('!document.querySelector(".conn")', "the session to heal");
     return found.same && found.stale.startsWith("Reconnecting") ? true : found;
   });
+  // A run of a schedule task, at a step longer than its column.
+  await open("/runs", 'document.querySelector("#app nav")');
+  const runs = await evaluate(READ("/api/runs"));
+  Object.assign(runs.runs[0], { key: LONG_KEY, step: LONG_STEP });
+  await screen(1280, 800);
+  await hooked("at 1280 px, no key or step of the Runs table is cut, passes its cell or overlaps another part", "/runs", `${LIST}?.querySelector("tr[data-href]")`, { answers: { "/api/runs": runs } }, async () => {
+    await sleep(1000);
+    return evaluate(CELLS("#app .list .tbl"));
+  });
+  await screen(1440, 900);
 }

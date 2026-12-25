@@ -38,6 +38,7 @@ import { Closes, LaneGraph, LaneKey, PlanNote, Splits, closePlanEdit, splitsOf }
 import { usePlace } from "./place.js";
 import { LinkCards } from "../components/LinkCards.jsx";
 import { Line1 } from "../components/Lists.jsx";
+import { Hit } from "../components/TaskRows.jsx";
 
 // What the page holds beyond the reads: the answer in flight, { id, text }; the option the first tap
 // armed, { id, revision, text, at, timer }; each ask's draft, note and open write form; whether the
@@ -131,6 +132,8 @@ export const AskRow = memo(function AskRow({ ask, current }) {
 
 /** The fifth column's content again under the question: CSS shows it when that column folds. Its ids take the prefix `fold-`. */
 export const Fold = ({ children }) => (children ? <div className="fifth">{children}</div> : null);
+// The third column's step, again under the key: CSS shows it when that column folds.
+export const StepFold = ({ step }) => (step ? <span className="third part">{step}</span> : null);
 
 const openRow = (event) => {
   // A link or control inside a row, such as its key or batch, acts on its own; a selection opens nothing.
@@ -143,7 +146,7 @@ export const AskTableRow = memo(function AskTableRow({ ask, selected }) {
   const folded = status ?? (ask.recommendation ? <>Recommends <b>{ask.recommendation}</b></> : "");
   return (
     <tr className={ask.changed ? "changed" : undefined} data-href={`/asks/${ask.id}`} aria-current={String(ask.id) === selected ? "true" : "false"} onClick={openRow}>
-      <td>{ask.changed ? <span className="sr">Changed. </span> : null}<StateWord state={ask.state === "open" ? "ask" : ask.state} /></td><td className="mono">{taskLabel(ask.key)}</td><td>{ask.step}</td><td className="q"><span><a href={`/asks/${ask.id}`}>{askHeading(ask)}</a></span><RunnerTag ask={ask} /><RoutedTag ask={ask} /><Fold>{folded}</Fold></td>
+      <td>{ask.changed ? <span className="sr">Changed. </span> : null}<StateWord state={ask.state === "open" ? "ask" : ask.state} /></td><td className="mono"><Hit text={taskLabel(ask.key)} breaks /><StepFold step={ask.step} /></td><td className="wf">{ask.step}</td><td className="q"><span><a href={`/asks/${ask.id}`}>{askHeading(ask)}</a></span><RunnerTag ask={ask} /><RoutedTag ask={ask} /><Fold>{folded}</Fold></td>
       <td className="recw">{status ?? ask.recommendation ?? ""}</td><td className="r"><Time iso={answered && ask.answered_at ? ask.answered_at : ask.since} /></td></tr>
   );
 });
@@ -202,7 +205,7 @@ function useAsksBody(list, wide) {
     <OlderRow key="older" listing="asks" count={unloaded} wide={wide} />,
   ];
   const rows = wide
-    ? <table className="tbl"><thead><tr><th>State</th><th>Task</th><th>Step</th><th>Question</th><th>{current === "open" ? "Recommends" : "Answer"}</th><th className="r">Age</th></tr></thead><tbody>{sections}</tbody></table>
+    ? <table className="tbl asks"><thead><tr><th>State</th><th>Task</th><th>Step</th><th>Question</th><th>{current === "open" ? "Recommends" : "Answer"}</th><th className="r">Age</th></tr></thead><tbody>{sections}</tbody></table>
     : sections;
   return { head, rows: total[current] || unloaded ? rows : <p className="empty">{EMPTY_WORDS[current]}</p> };
 }
