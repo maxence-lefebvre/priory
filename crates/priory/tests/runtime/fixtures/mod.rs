@@ -188,7 +188,7 @@ impl Setup {
                 "init",
             ],
         ] {
-            assert!(git(&work).args(args).status().unwrap().success());
+            run_git(&work, args);
         }
         let bare = self.dir.join("origin/owner/repo.git");
         assert!(
@@ -677,6 +677,19 @@ pub(crate) fn git(dir: &Path) -> Command {
         .current_dir(dir)
         .args(["-c", "maintenance.auto=false"]);
     command
+}
+
+/// Runs git with `args` in `dir`, and gives its output. A failure panics with git's error.
+pub(crate) fn run_git(dir: &Path, args: &[&str]) -> String {
+    let output = git(dir).args(args).output().unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?} in {}: {}\n{}",
+        dir.display(),
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
 }
 
 /// The data of the source event of the task with key `key`.

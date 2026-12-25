@@ -730,7 +730,8 @@ fn a_sweep_waits_until_open_pr_publishes_a_feedback_push() {
 fn a_feedback_push_to_a_session_branch_with_untaken_commits_merges_it_first() {
     let setup = cloud_pull_request("cloud-feedback-ahead");
     let own = pushed_branch(&setup.cloud_prompts()[0]);
-    // A commit the session pushed after Priory took its work, which the sweep keeps.
+    // A commit the session pushed after Priory took its work and swept its branch.
+    setup.until_cloud_swept();
     setup.cloud_commit_on(&own, "Tidy up", &[]);
 
     setup.publish(&changes_requested());
