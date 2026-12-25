@@ -562,3 +562,10 @@ pub(super) const SCHEMA_230: &str = "CREATE TABLE IF NOT EXISTS outbox_failures 
 );
 PRAGMA user_version = 230;
 ";
+
+// The desk's `comment` rows read a week of pull request comments by time, not the whole inbox.
+pub(super) const SCHEMA_231: &str = "CREATE INDEX IF NOT EXISTS inbox_pull_comments ON inbox (time)
+  WHERE type IN ('github.pull_request.comment', 'github.pull_request_review_comment',
+    'github.pull_request_review.submitted');
+PRAGMA user_version = 231;
+";

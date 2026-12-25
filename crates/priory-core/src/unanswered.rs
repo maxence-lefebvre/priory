@@ -3,8 +3,9 @@
 /// One `DESK` row per pull request whose comments, reviews or thread comments from a trusted
 /// person reached no agent within 15 minutes of being written, in the last 7 days. Priory watches
 /// the pull request when a task owned it, subscribed to it, or a trigger requested one for the
-/// comment. A task takes a comment when the prompt that carries it is confirmed, or, with no such
-/// prompt, when one of its runs started after it. The row names the newest comment.
+/// comment. An agent read a comment once a confirmed prompt carries it. A close or merge after
+/// the comment, and a person's own comment on a task a person dropped, need no one. The row names
+/// the newest comment.
 macro_rules! unanswered {
     () => {
         "SELECT 0, comments.time, 'comment', comments.seq, comments.task, tasks.lane,
@@ -15,7 +16,7 @@ macro_rules! unanswered {
                WHEN tasks.state IN ('done', 'failed', 'dropped')
                  THEN 'task ' || tasks.id || ' ended ' || tasks.state
                WHEN tasks.state = 'held'
-                 THEN 'task ' || tasks.id || ' is held: ' || coalesce(tasks.reason, '-')
+                 THEN 'task ' || tasks.id || ' is ' || coalesce(tasks.reason, 'held')
                WHEN tasks.state = 'running' THEN 'task ' || tasks.id || ' is in a turn since '
                  || coalesce((SELECT max(started) FROM runs WHERE runs.task = tasks.id
                    AND runs.ended IS NULL), '-')
@@ -41,14 +42,17 @@ macro_rules! unanswered {
                    WHERE subscriptions.resource = event.resource)) AS task
              FROM (SELECT seq, time, subject, id, task AS routed, outbox,
                  json_extract(data, '$.actor') AS actor, json_extract(data, '$.url') AS url,
+                 coalesce(json_extract(data, '$.own'), 0) AS own,
                  'github:' || json_extract(data, '$.repo') || '#'
                    || json_extract(data, '$.pull_request') AS resource
-               FROM inbox
-               WHERE julianday(time) BETWEEN julianday('now', '-7 days')
-                   AND julianday('now', '-15 minutes')
-                 AND type IN ('github.pull_request.comment', 'github.pull_request_review_comment',
+               FROM inbox INDEXED BY inbox_pull_comments
+               WHERE type IN ('github.pull_request.comment', 'github.pull_request_review_comment',
                    'github.pull_request_review.submitted')
+                 AND time BETWEEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-7 days')
+                   AND strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-15 minutes')
                  AND outcome != 'outsider'
+                 AND NOT EXISTS (SELECT 1 FROM outbox WHERE outbox.id = inbox.outbox
+                   AND outbox.state = 'confirmed')
                  AND coalesce(json_extract(data, '$.bot'), 0) != 1
                  AND coalesce(json_extract(data, '$.agent'), 0) != 1
                  AND coalesce(json_extract(data, '$.trial'), 0) != 1
@@ -56,13 +60,16 @@ macro_rules! unanswered {
                AS event) AS heard
            WHERE coalesce(heard.request, '') != 'elsewhere'
              AND (heard.task IS NOT NULL OR heard.request IS NOT NULL)
-             AND NOT EXISTS (SELECT 1 FROM (SELECT heard.task AS task, heard.outbox AS outbox
-                 UNION ALL SELECT delivery.task, delivery.outbox FROM subscription_deliveries
-                   AS delivery WHERE delivery.seq = heard.seq) AS reached
-               LEFT JOIN outbox ON outbox.id = reached.outbox
-               WHERE outbox.state = 'confirmed' OR reached.outbox IS NULL AND EXISTS (SELECT 1
-                 FROM runs WHERE runs.task = reached.task
-                   AND julianday(runs.started) >= julianday(heard.time)))
+             AND NOT (heard.own = 1
+               AND (SELECT state FROM tasks WHERE tasks.id = heard.task) = 'dropped')
+             AND NOT EXISTS (SELECT 1 FROM subscription_deliveries AS delivery
+               JOIN outbox ON outbox.id = delivery.outbox
+               WHERE delivery.seq = heard.seq AND outbox.state = 'confirmed')
+             AND NOT EXISTS (SELECT 1 FROM inbox AS closed
+               WHERE closed.type = 'github.pull_request.closed'
+                 AND 'github:' || json_extract(closed.data, '$.repo') || '#'
+                   || json_extract(closed.data, '$.pull_request') = heard.resource
+                 AND closed.time >= heard.time)
            GROUP BY heard.resource) AS comments
          LEFT JOIN tasks ON tasks.id = comments.task"
     };

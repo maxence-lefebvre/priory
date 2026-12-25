@@ -60,29 +60,38 @@ fn a_comment_that_wakes_its_task_shows_no_desk_item() {
 }
 
 #[test]
-fn a_comment_on_an_ended_tasks_pull_request_shows_a_warning_until_acknowledged() {
+fn a_teammates_comment_on_a_dropped_tasks_pull_request_shows_until_it_closes() {
     let setup = asleep_on(
         "unanswered-ended",
         json!({ "type": "time", "until": "1 hour" }),
     );
     person(&setup, "cancel", &["1"]);
+    let mut teammate = comment_on(42);
+    teammate.data["url"] = json!("https://github.com/owner/repo/pull/42#issuecomment-2");
+    let teammate = teammate.time(herdr_bus::Timestamp::now() - jiff::SignedDuration::from_mins(25));
 
+    // The person dropped the task, so their own comment after it needs no agent.
+    setup.publish(&teammate);
     setup.publish(&own_comment(42));
 
-    setup.until("inbox", |rows| rows.len() == 2);
+    setup.until("inbox", |rows| rows.len() == 3);
     let items = unanswered(&setup);
     assert_eq!(items.len(), 1, "{items:?}");
     assert_eq!(items[0]["priority"], "warning");
     assert_eq!(items[0]["task"], 1);
     assert_eq!(
         items[0]["what"],
-        "owner/repo#42: a comment, the newest by person, reached no agent: task 1 ended dropped; \
-         https://github.com/owner/repo/pull/42#issuecomment-1"
+        "owner/repo#42: a comment, the newest by ana, reached no agent: task 1 ended dropped; \
+         https://github.com/owner/repo/pull/42#issuecomment-2"
     );
-    assert_eq!(
-        items[0]["title"],
-        "a comment on owner/repo#42 reached no agent"
+
+    let merged = on_pull(
+        "github.pull_request.closed",
+        json!({ "pull_request": 42, "merged": true }),
     );
+    setup.publish(&merged.subject("owner/repo#42"));
+    setup.until("inbox", |rows| rows.len() == 4);
+    assert_eq!(unanswered(&setup), Vec::<serde_json::Value>::new());
 }
 
 #[test]
@@ -113,16 +122,14 @@ fn a_comment_whose_trigger_request_no_task_took_shows_an_item_and_an_outsiders_n
 /// comment and runs no agent until a person releases it.
 #[test]
 fn a_comment_on_a_held_tasks_pull_request_shows_until_the_released_task_runs() {
-    let setup = asleep_on(
-        "unanswered-held",
-        json!({ "type": "time", "until": "1 hour" }),
-    );
-    person(
-        &setup,
-        "hold",
-        &["1", "--reason", "overlaps task 9", "--now"],
-    );
-    setup.until("tasks", |rows| rows[0].contains(&"held".to_owned()));
+    let mut setup = Setup::new("unanswered-held");
+    setup.calls(&[wait(json!({ "type": "time", "until": "1 hour" }))]);
+    setup.start();
+    person(&setup, "pause", &[]);
+    setup.publish(&requested(42));
+    setup.until("tasks", |rows| rows.len() == 1);
+    person(&setup, "hold", &["1", "--reason", "overlaps task 9"]);
+    person(&setup, "unpause", &[]);
 
     setup.publish(&own_comment(42));
 
@@ -131,11 +138,11 @@ fn a_comment_on_a_held_tasks_pull_request_shows_until_the_released_task_runs() {
     assert_eq!(items.len(), 1, "{items:?}");
     let what = items[0]["what"].as_str().unwrap();
     assert!(
-        what.contains("reached no agent: task 1 is held: "),
+        what.contains("reached no agent: task 1 is held: overlaps task 9"),
         "{what}"
     );
 
     person(&setup, "release", &["1"]);
-    setup.until("runs", |rows| rows.len() == 2);
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
     assert_eq!(unanswered(&setup), Vec::<serde_json::Value>::new());
 }

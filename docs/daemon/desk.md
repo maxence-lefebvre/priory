@@ -152,15 +152,18 @@ It covers comments, reviews and review thread comments from the last 7 days. A c
   posts with it;
 - Priory watches its pull request: a task owned it or subscribed to it, or a trigger requested a
   task for the comment;
-- no task took it: no prompt that carries it was confirmed, and with no such prompt, no run of its
-  task started after it.
+- no agent read it: no confirmed prompt carries it. A run's first prompt carries the events its
+  task kept, so a run that starts after the comment arrives reads it;
+- its pull request did not close or merge after it;
+- it is not the person's own comment on a task that ended `dropped`. A person who dropped the task
+  stopped it on purpose. A teammate's comment there still shows, since no agent will read it.
 
 A request another runner served (`elsewhere`) has no row here, since this runner cannot see whether
 that task read it. The reason names the task that has the comment and why it did not read it:
 `task <id> ended <state>`, `is held: <reason>`, `is in a turn since <time>`, `sleeps, and the
 comment did not wake it`, `is blocked` or `waits in the queue`. With no task, it names the
-trigger's request outcome. The row leaves the desk once a task reads the comment, or when a person
-[acknowledges](#acknowledge) it.
+trigger's request outcome. The row leaves the desk once an agent reads the comment or the pull
+request closes, or when a person [acknowledges](#acknowledge) it. A new comment brings it back.
 
 ## The next thing
 
