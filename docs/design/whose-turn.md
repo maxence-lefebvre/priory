@@ -9,7 +9,7 @@ where the drawings show what Priory does not have, break a rule, or lose what a 
 It covers structure, data and order. Colour, type and spacing are still under review and are not
 part of this note. It builds nothing.
 
-Status: designed. Slice 5 is built: answers held on the server.
+Status: designed. Slice 5 built the server side of undo only: no client uses it yet.
 
 ## What exists
 
@@ -295,8 +295,10 @@ Option names are free text, so the view must read `risk` and `command.runs`. A w
 
 The hold changes DESIGN.md Principle 8, "Never answer by accident", and the Ask detail rule that
 every option arms first and sends "with no undo bar". It also reverses the decision "An answer from
-the Desk still arms first" in [cockpit-patterns.md](cockpit-patterns.md). A person approved one tap
-with 5 s to undo, and slice 5 changed those three.
+the Desk still arms first" in [cockpit-patterns.md](cockpit-patterns.md). Open question 1 asks
+whether a person accepts that. Slice 5 built the server side only and changed none of the three. No
+client sends `hold_ms`, so every option still arms first. If a person says yes, slice 8 changes the
+principle and the decision with the client.
 
 **What slice 5 built differs from this design in six ways.** The details are in
 [waits.md](../daemon/waits.md#held-answers) and [serve.md](../reference/serve.md#writes).
@@ -445,8 +447,8 @@ Ranked by how much they cost to fix later.
    answer by accident", and every option arms first with "no undo bar" (`DESIGN.md:864`). The
    cockpit patterns decided "An answer from the Desk still arms first"
    (`docs/design/cockpit-patterns.md:290`). Recommendation: build the server hold of
-   [Undo](#undo), and change the principle in the same slice. A person settled the length at 5 s
-   (open question 1).
+   [Undo](#undo), which slice 5 did on the server only. Change the principle and the decision in
+   slice 8, with the client, if a person says yes to open question 1.
 2. **The offline state queues an answer.** The offline drawing says it "Sends when the connection is
    back". DESIGN.md says offline options are "visible but disabled, with 'Reconnect to answer'"
    (`DESIGN.md:884`). The view never resends a draft by itself. A queued answer can also land on a
@@ -513,8 +515,9 @@ Ranked by how much they cost to fix later.
 
 ## Open questions
 
-1. Settled: a person approved one tap with 5 s to undo, held on the server. Slice 5 built the
-   hold and changed Principle 8 and the recorded decision.
+1. May an answer to a reversible ask go out on one tap, with 5 s to undo held on the server?
+   That reverses Principle 8 and a recorded decision. Slice 5 built the server side only, and no
+   client uses it. Slice 8 changes the principle and the decision if a person says yes.
 2. Do the four places become the default view over panels that stay nameable, or do they replace
    R8.2 and R8.3?
 3. Should the diff and the screenshots stay at the file and caption level, or reopen line review and
