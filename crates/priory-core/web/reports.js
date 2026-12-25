@@ -191,14 +191,3 @@ export function refusal(sent, fresh, error) {
   if (fresh.report.revision !== sent.revision) return `The report changed to revision ${fresh.report.revision}. Read it and pick again.`;
   return `Not sent: ${error}.`;
 }
-
-/**
- * The tasks of the reports written just before and just after task `task`'s, from `priory report
- * list --json`'s reports, newest first; null at either end or when the list lacks the task.
- * @param {{ task: number }[]} reports @param {number} task
- */
-export function around(reports, task) {
-  const at = reports.findIndex((report) => report.task === task);
-  if (at < 0) return { older: null, newer: null };
-  return { older: reports[at + 1]?.task ?? null, newer: reports[at - 1]?.task ?? null };
-}

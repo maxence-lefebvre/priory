@@ -529,9 +529,9 @@ function NeedsMe({ model, data, wide, selected }) {
       <NoteSheet reports={model.reports} revision={desk.revision} tasks={tasks} />
       <UpNext upNext={model.upNext} live={desk.revision !== undefined} />
       {model.asleep ? <><div className="sec" /><a className="row one" href="/?view=asleep"><Tile state="asleep" /><span>{`${plural(model.asleep, "task")} asleep on waits`}</span><span className="num">{model.asleep}</span><span className="chev"><Icon name="chevron-right" size="s15" /></span></a></> : null}
-      {unrouted ? <CountRow href="/inbox?view=unrouted" state="queued" text={unrouted} n={counts.unrouted} /> : null}
-      {unheard ? <CountRow href="/inbox?view=unrouted#unheard" state="asleep" text={unheard} n={counts.unheard} /> : null}
-      {dropped ? <CountRow href="/inbox?view=unrouted#dropped" state="dropped" text={dropped} n={counts.dropped} /> : null}
+      {unrouted ? <CountRow href="/history?kind=unrouted" state="queued" text={unrouted} n={counts.unrouted} /> : null}
+      {unheard ? <CountRow href="/history?kind=unrouted#unheard" state="asleep" text={unheard} n={counts.unheard} /> : null}
+      {dropped ? <CountRow href="/history?kind=unrouted#dropped" state="dropped" text={dropped} n={counts.dropped} /> : null}
     </>
   );
 }

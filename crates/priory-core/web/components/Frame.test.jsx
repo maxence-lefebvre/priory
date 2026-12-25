@@ -2,14 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClientProvider, QueryObserver } from "@tanstack/react-query";
-import { SHIPPED_LAYOUT, shellOf, where } from "../frame.js";
+import { SHIPPED_LAYOUT, placed, shellOf, where } from "../frame.js";
 import { client, moved } from "../queries.js";
 import { setFailed } from "../session.js";
 import { Frame } from "./Frame.jsx";
 import { Icon } from "./Icon.jsx";
 import { Linked } from "./Text.jsx";
 
-const layout = { tabs: ["desk", "asks", "tasks", "runs", "queue", "inbox"].map((panel) => ({ panel })) };
+const layout = placed({ tabs: ["desk", "asks", "tasks", "runs", "queue", "inbox"].map((panel) => ({ panel })) });
 const draw = (t, element) => {
   const cache = client({ api: async () => ({}) });
   t.after(() => cache.clear());
@@ -17,14 +17,14 @@ const draw = (t, element) => {
 };
 const frame = (t, href, size, open = 2) => draw(t, <Frame shell={shellOf(where(href), { size, list: "desk", layout })} size={size} factory="shop" layout={layout} open={open} onRetry={() => {}}><p /></Frame>);
 
-test("a wide screen draws the top bar, the rail with every panel but Runs and the Unrouted events, then the page", (t) => {
+test("a wide screen draws the top bar, the rail with every panel but Runs, then the page", (t) => {
   const html = frame(t, "/", "wide");
   assert.match(html, /^<header class="wtop"><span class="fac">shop<\/span><span class="sp"><\/span><button type="button" class="addtop" data-action="add-open" aria-label="Add a task" aria-keyshortcuts="N" aria-haspopup="dialog">/);
   assert.match(html, /<main class="wide"><nav class="rail" aria-label="Panels"><a href="\/" aria-current="page">/);
   assert.match(html, /<span class="badge num" aria-label="2 open asks">2<\/span>/);
-  assert.ok(!html.includes('href="/inbox"'));
+  assert.ok(html.includes('<a href="/history" aria-current="false">'), "a view file's inbox draws History");
   assert.ok(!html.includes('href="/runs"'), "a run opens from its task's page");
-  assert.match(html, /<a href="\/queue" aria-current="false">.*<a class="settings" href="\/settings\/appearance" aria-current="false">.*Settings<\/a><\/nav><p><\/p><\/main>$/);
+  assert.match(html, /<a href="\/history" aria-current="false">.*<a class="settings" href="\/settings\/appearance" aria-current="false">.*Settings<\/a><\/nav><p><\/p><\/main>$/);
 });
 
 test("the page sits in the main landmark at every size, with the top bar and phone tabs outside it", (t) => {
@@ -48,12 +48,12 @@ test("an ask takes the phone's whole screen", (t) => {
 });
 
 test("before the views and the desk are read, the frame draws the shipped panels with no factory and no count", (t) => {
-  const wide = draw(t, <Frame shell={shellOf(where("/costs"), { size: "wide", list: "desk", layout: SHIPPED_LAYOUT })} size="wide" layout={SHIPPED_LAYOUT} onRetry={() => {}}><p /></Frame>);
+  const wide = draw(t, <Frame shell={shellOf(where("/history"), { size: "wide", list: "desk", layout: SHIPPED_LAYOUT })} size="wide" layout={SHIPPED_LAYOUT} onRetry={() => {}}><p /></Frame>);
   assert.match(wide, /^<header class="wtop"><span class="sp"><\/span>/);
-  assert.deepEqual([...wide.matchAll(/<a (?:class="\w+" )?href="([^"]+)" aria-current="(\w+)"/g)].map(([, href, current]) => `${href} ${current}`), ["/ false", "/asks false", "/tasks false", "/queue false", "/reports false", "/workflow false", "/costs page", "/runbooks false", "/journals false", "/settings/appearance false"]);
+  assert.deepEqual([...wide.matchAll(/<a (?:class="\w+" )?href="([^"]+)" aria-current="(\w+)"/g)].map(([, href, current]) => `${href} ${current}`), ["/ false", "/asks false", "/tasks false", "/history page", "/queue false", "/workflow false", "/runbooks false", "/journals false", "/settings/appearance false"]);
   assert.ok(!wide.includes("badge"));
-  const phone = draw(t, <Frame shell={shellOf(where("/costs"), { size: "compact", list: "desk", layout: SHIPPED_LAYOUT })} size="compact" layout={SHIPPED_LAYOUT} onRetry={() => {}}><p /></Frame>);
-  assert.match(phone, /^<main class="flat"><p><\/p><\/main><nav class="tabbar" aria-label="Panels">.*<a href="\/more" aria-current="page">/);
+  const phone = draw(t, <Frame shell={shellOf(where("/workflow"), { size: "compact", list: "desk", layout: SHIPPED_LAYOUT })} size="compact" layout={SHIPPED_LAYOUT} onRetry={() => {}}><p /></Frame>);
+  assert.match(phone, /^<main class="flat"><p><\/p><\/main><nav class="tabbar" aria-label="Panels">.*<a href="\/history" aria-current="false">.*<a href="\/more" aria-current="page">/);
 });
 
 test("a lost connection says reconnecting beside the factory; a live one says nothing", (t) => {
@@ -77,7 +77,7 @@ test("a failed read over data on screen shows the strip, with a Retry", (t) => {
 test("a first load that fails draws the frame with no strip: the page says why", (t) => {
   t.after(() => setFailed(null));
   setFailed("/api/desk answered 503");
-  const html = frame(t, "/costs", "compact");
+  const html = frame(t, "/history", "compact");
   assert.match(html, /^<main class="flat"><p><\/p><\/main><nav class="tabbar" aria-label="Panels">/);
 });
 

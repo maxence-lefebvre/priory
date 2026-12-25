@@ -31,9 +31,19 @@ export function leaves(node) {
   return Object.values(node).flat().flatMap(leaves);
 }
 
-/** The panels the nav offers, once each: a run opens from its task's page and the Tasks page's
- * Running now, and Unrouted events open from the Desk's counts. */
-export const navPanels = (layout) => [...new Set(leaves(layout))].filter((panel) => panel !== "runs" && panel !== "inbox");
+// History took the Reports, Costs and Unrouted events pages: a view file that names them draws it.
+const RETIRED = { inbox: "history", reports: "history", costs: "history" };
+
+/** The view file's tree with each retired panel drawn by the place that took it, once per node. */
+export function placed(node) {
+  if (node.panel) return { panel: RETIRED[node.panel] ?? node.panel };
+  const [kind, children] = Object.entries(node)[0];
+  const kept = new Set();
+  return { [kind]: children.map(placed).filter((child) => !child.panel || (!kept.has(child.panel) && kept.add(child.panel))) };
+}
+
+/** The panels the nav offers, once each: a run opens from its task's page and the Tasks page's Running now. */
+export const navPanels = (layout) => [...new Set(leaves(layout))].filter((panel) => panel !== "runs");
 
 export const shownTab = (children, list) => children.find((child) => leaves(child).includes(list)) || children[0];
 
@@ -49,7 +59,7 @@ export const plain = (layout) => Boolean(layout.tabs?.every((child) => child.pan
 // Lists whose rows open a page of their own, so they take the whole width, with no drawer.
 const OWN_PAGE = ["tasks", "runs", "queue"];
 // Pages with neither a list nor a drawer.
-const UTILITY = ["memories", "reports", "costs", "workflow", "settings", "more", "journals", "runbooks", "abbots"];
+const UTILITY = ["memories", "history", "workflow", "settings", "more", "journals", "runbooks", "abbots"];
 
 /**
  * The shell around the page: the class of its grid, the navigation entry that is current, and the
@@ -65,8 +75,6 @@ export function shellOf(at, { size, list, layout }) {
   if (detail || UTILITY.includes(here) || !PANELS[shown]) return { grid: `${size} no-drawer`, nav, panels: [] };
   if (OWN_PAGE.includes(shown)) return { grid: `${size} no-drawer`, nav, panels: [shown] };
   if (size === "medium") return { grid: "medium", nav, panels: [shown] };
-  // Events open no detail, so a wide Inbox takes the drawer's width too.
-  if (plain(layout) && shown === "inbox") return { grid: "wide no-drawer", nav, panels: ["inbox"] };
   return { grid: "wide", nav, panels: plain(layout) ? [shown] : shownPanels(layout, shown) };
 }
 
@@ -88,7 +96,7 @@ export function partsOf({ here, ask, task, batch }, { grid, panels }, { size, la
 export const partsIn = (main, list) => (main.kind ? [main] : shownPanels(main, list).map((name) => ({ kind: "list", name })));
 
 /** The layout of the view Priory ships, crates/priory-factory/views/default.toml: the frame's until the views are read. */
-export const SHIPPED_LAYOUT = { tabs: ["desk", "asks", "tasks", "runs", "inbox", "queue", "reports", "workflow", "costs"].map((panel) => ({ panel })) };
+export const SHIPPED_LAYOUT = placed({ tabs: ["desk", "asks", "tasks", "runs", "inbox", "queue", "reports", "workflow", "costs"].map((panel) => ({ panel })) });
 
 /** The list a person came from, as it stood before they opened anything. */
 export const START = { list: "desk", listUrl: "/", from: null };

@@ -10,7 +10,7 @@ test("the sheet's Go to group lists every panel chord, then G N to the next ask"
   const html = renderToStaticMarkup(<KeysMap />);
   const go = html.match(/<h3>Go to<\/h3><dl>(.*?)<\/dl>/)[1];
   const rows = [...go.matchAll(/<dt>([^<]+)<\/dt><dd><span><kbd>g<\/kbd><kbd>(\w)<\/kbd><\/span><\/dd>/g)].map(([, name, letter]) => `${letter} ${name}`);
-  assert.deepEqual(rows, ["d Desk", "a Asks", "t Tasks", "q Queue", "b Runbooks", "n Next ask"]);
+  assert.deepEqual(rows, ["d Desk", "a Asks", "t Tasks", "h History", "q Queue", "b Runbooks", "n Next ask"]);
 });
 
 test("the sheet's Runbook group lists each key of the Runbooks page", () => {

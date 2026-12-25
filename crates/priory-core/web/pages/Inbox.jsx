@@ -1,5 +1,5 @@
-// The Unrouted events page (DESIGN.md, Unrouted events), opened from the Desk's counts: the events no
-// task heard or that reached no task, each group with what gets its next event to an agent. It reads
+// The unrouted events (DESIGN.md, Unrouted events), History's Unrouted filter: the events no task heard
+// or that reached no task, each group with what gets its next event to an agent. It reads
 // `/api/inbox?unrouted=1` alone.
 import { memo } from "react";
 import { acts, writeTask } from "../acts.js";
@@ -9,16 +9,12 @@ import { post, refuse, session } from "../session.js";
 import { store } from "../store.js";
 import { taskLabel } from "../tasks.js";
 import { PageState } from "../components/PageState.jsx";
-import { PageTop, Panel } from "../components/PhonePage.jsx";
-import { SavedViews } from "../components/SavedViews.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
 import { Tile } from "../components/Icon.jsx";
 import { Time } from "../components/Text.jsx";
 import { useInbox } from "../hooks/useInbox.js";
 import { useStore } from "../hooks/useData.js";
 import { addOpen, adding, changeAdd, keepDraft, openAdd, readAddDefaults } from "../components/AddSheet.jsx";
-import { KeyHints } from "./Asks.jsx";
-import { usePlace } from "./place.js";
 
 // The resource whose subscribe is in flight, and each resource's last note. A phone's rotation swaps
 // the List for the Page, so the notes live here, not in either.
@@ -166,33 +162,8 @@ const Rows = memo(function Rows({ data, error, retry }) {
   );
 });
 
-// Its one saved view, Unrouted, counts the events of a task's resources.
-const Views = memo(function Views({ data }) {
-  const count = data ? data.unrouted.owned.reduce((sum, group) => sum + group.events.length, 0) : null;
-  return <SavedViews views={[{ key: "unrouted", label: "Unrouted", count, on: true }]} base="/inbox" />;
-});
-
-/** The Inbox beside other panels. */
-export const InboxList = memo(function InboxList() {
+/** The unrouted events and every act on them, which History lists under its Unrouted filter. */
+export const UnroutedRows = memo(function UnroutedRows() {
   const { data, error, refetch } = useInbox();
-  const { size } = usePlace();
-  return (
-    <div className="list inbox" role="region" aria-label="Unrouted events">
-      <div className="lhead"><h1>Unrouted events</h1></div>
-      <Views data={data} />
-      <div className="scroll"><Rows data={data} error={error} retry={() => refetch()} /></div>
-      {size === "wide" ? <KeyHints /> : null}
-    </div>
-  );
-});
-
-/** The Inbox alone on a phone. */
-export const InboxPage = memo(function InboxPage() {
-  const { data, error, refetch } = useInbox();
-  return (
-    <>
-      <PageTop title="Unrouted events" />
-      <Panel label="Unrouted events"><div className="scroll"><Views data={data} /><Rows data={data} error={error} retry={() => refetch()} /></div></Panel>
-    </>
-  );
+  return <Rows data={data} error={error} retry={() => refetch()} />;
 });

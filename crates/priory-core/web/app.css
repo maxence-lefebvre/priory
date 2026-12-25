@@ -954,8 +954,8 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 @container (max-width: 520px) { .days .wd { display: none; } }
 .days .week { stroke: var(--text-3); stroke-dasharray: 2 3; }
 .days text.wk { fill: var(--text-2); }
-[data-costs] > .scroll > .note.warn { padding: 10px var(--gutter) 0; align-items: center; }
-[data-costs] > .scroll > .note.asof { padding: 6px var(--gutter) 0; }
+[data-costs] > .note.warn { padding: 10px var(--gutter) 0; align-items: center; }
+[data-costs] > .note.asof { padding: 6px var(--gutter) 0; }
 /* Tasks and Runs: rows open a page; a key or batch link inside a row goes on its own. */
 .row[data-href], .tbl tr[data-href] { cursor: pointer; }
 .row .l1 a.mono { text-decoration: none; }
@@ -1480,6 +1480,24 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .turn { font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; margin: 0; }
 .turn .party { font-weight: 600; color: var(--text); }
 .gh { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 16px 16px 6px; font: 600 var(--type-caption) var(--font-ui); color: var(--text); }
-.gh .count { font-weight: 400; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.gh .count { display: inline; padding: 0; font-weight: 400; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .key { font: 500 var(--type-mono) var(--font-mono); color: var(--text); overflow-wrap: anywhere; }
 .key .quiet { font-weight: 400; color: var(--text-3); white-space: nowrap; }
+
+/* History (DESIGN.md, History) */
+.hrow > :is(.mk, .ico) { grid-row: 1 / 4; justify-self: center; margin-top: 3px; }
+.hrow .l1 .parts { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font: 600 var(--type-body) var(--font-ui); color: var(--text); overflow-wrap: anywhere; }
+.hrow .l1 .parts > a { display: inline; width: auto; color: inherit; }
+.hrow .l3 { white-space: normal; flex-wrap: wrap; gap: 2px 12px; }
+.hhead { display: grid; gap: 12px; padding: 16px var(--gutter) 8px; }
+.hhead h2 { margin: 0; font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
+.hhead p { margin: 0; font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.tally { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.tally li { display: grid; gap: 2px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.tally b { font: var(--display-weight) var(--type-option) var(--font-display); font-stretch: var(--display-stretch); color: var(--text); }
+.hhead .seg { max-width: 420px; }
+.hmore { margin: 12px var(--gutter); }
+.hfoot { padding: 12px var(--gutter) 24px; color: var(--text-3); }
+@media (min-width: 600px) { .hhead { grid-template-columns: minmax(0, 1fr) auto; align-items: end; } .tally { display: flex; gap: 24px; } .tally li { padding: 0; background: none; box-shadow: none; } .hhead .seg { grid-column: 1 / -1; } }
+.hgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); align-items: start; }
+.haside { border-left: 1px solid var(--line); min-height: 100%; }

@@ -59,7 +59,7 @@ test("a wide Desk draws a table whose keys link their task or batch, and each ac
   assert.match(html, /id="fold-todo-row-5"/);
   assert.match(html, /Call &lt;the&gt; bank/, "a to-do's text stays escaped");
   assert.match(html, /<a href="\/tasks\/8" title="task 8"><span class="mono">ENG-8<\/span> first in the queue<\/a>/);
-  assert.match(html, /<a class="row one calm" href="\/inbox\?view=unrouted">/);
+  assert.match(html, /<a class="row one calm" href="\/history\?kind=unrouted">/);
 });
 
 test("on a diocese, Needs me lists its ask, then its notes with Read, before Up next, and counts both", (t) => {

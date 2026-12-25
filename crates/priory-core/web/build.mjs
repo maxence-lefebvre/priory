@@ -21,8 +21,9 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // slices 2 to 6, then 12 KB for the runbook's step panel, step form, notes and Close
 // (docs/design/standalone-runbooks.md, slice 5), then 2 KB for its returned forms that wait and the
 // note kept over a reload, then 4 KB for its keys and key hint bar (slice 6), then 1 KB for the
-// Tasks table's whole keys and steps.
-const BUDGET = 959 * 1024;
+// Tasks table's whole keys and steps, then 11 KB for History (docs/design/whose-turn.md, slice 10): its
+// page and feed, and the Mark and Turn parts it is the first page to draw.
+const BUDGET = 970 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;
