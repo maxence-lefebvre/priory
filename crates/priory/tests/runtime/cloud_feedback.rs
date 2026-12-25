@@ -732,7 +732,7 @@ fn a_feedback_push_to_a_session_branch_with_untaken_commits_merges_it_first() {
     let own = pushed_branch(&setup.cloud_prompts()[0]);
     // A commit the session pushed after Priory took its work and swept its branch.
     setup.until_cloud_swept();
-    setup.cloud_commit_on(&own, "Tidy up", &[]);
+    let untaken = setup.cloud_commit_on(&own, "Tidy up", &[]);
 
     setup.publish(&changes_requested());
 
@@ -798,9 +798,9 @@ fn a_feedback_push_to_a_session_branch_with_untaken_commits_merges_it_first() {
     assert_eq!(task["results"][1]["outcome"], "pushed", "{task}");
     assert_eq!(task["results"][1]["commit_sha"], last.as_str(), "{task}");
     let worktree = setup.dir.join("home/worktrees/owner/repo/1");
-    assert_eq!(
-        fs::read_to_string(worktree.join("cloud.txt")).unwrap(),
-        "Tidy up\n"
+    run_git(
+        &worktree,
+        &["merge-base", "--is-ancestor", &untaken, "HEAD"],
     );
     assert!(worktree.join("later.txt").exists());
 }
