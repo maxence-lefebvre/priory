@@ -120,9 +120,11 @@ Each time it checks, the daemon takes, for each window, the newest reading of th
 
 The daemon keeps the latest reading of its runs and of the probe in `usage/<account>.json` in
 [Priory home](home.md), in the snapshot file's format. It drops a reading older than the one it
-keeps, and refuses one dated more than 2 minutes past its clock, which would hide every later
-reading until the clock caught up. When it picks the newest source, it skips a snapshot file dated
-more than 2 minutes past its clock in the same way. [When readings
+keeps, refuses one dated more than 2 minutes past its clock, which would hide every later
+reading until the clock caught up, and refuses a window whose `resets_at` has passed. When it picks
+the newest source, it skips a snapshot file dated more than 2 minutes past its clock, and a window
+of either source whose `resets_at` has passed, in the same way. So last week's idle session never
+counts once the week resets, whether or not a reading of the new week is kept. [When readings
 disagree](#when-readings-disagree) says which reading of one window counts. The daemon names the account, never the
 run, so the status line command never reads Claude's config. `<account>` is
 `oauthAccount.accountUuid` of `$CLAUDE_CONFIG_DIR/.claude.json`, else of `~/.claude.json`, or
@@ -138,20 +140,26 @@ was read before the kept reading.
 
 Claude Code's status line input dates nothing in `rate_limits`, and an idle session redraws its
 last turn's numbers with a new `at`. Nothing tells an old number from a new one, so the probe
-decides, and only a run or the probe dates a window:
+decides, and only a run or the probe dates a window while the probe works:
 
 - Only the probe can lower a window: it asks Claude itself, and no run can write its result. A run
   reading lower than the kept one is refused, and a lower snapshot never counts.
-- A run's higher reading always lands, since a live run read it at its last turn.
+- A run's higher reading lands, since a live run read it at its last turn, unless a probe refuted
+  that number in the last hour. A live run that stays idle redraws its old number too.
 - The snapshot can raise a window's number but never makes it fresh. With no run reporting, the
   reading goes stale after `max_age`, and the probe reads it again.
 - A reading 10 points or more from the kept one, above or below, waits for a probe. A higher one
   counts until the probe answers, so a stale number never starts runs past a ceiling.
 - A probe 10 points or more below the kept reading records a reset, with its time, the kept number
   and its own.
-- A probe refutes each waiting number 10 points or more from its own. For an hour, a refuted number
-  from the snapshot neither counts nor asks again, while it stays 10 points or more from the kept
-  one. Once real use comes near it, it counts again.
+- A probe refutes each waiting number 10 points or more from its own, and renews each refutation
+  still 10 points or more from its own. For an hour after the last probe that refuted it, a
+  refuted number from a run or the snapshot neither counts nor asks again, while it stays 10 points
+  or more from the kept one. Once real use comes near it, it counts again. Once the hour passes
+  with no probe, as in a long probe outage, it waits for a probe again, and a higher one counts
+  until then.
+- After a probe fails, the snapshot dates a window as a run does, until a probe or a run lands. A
+  machine fed only by the person's sessions then keeps reading them while the probe is out.
 
 Each window keeps its own time, so a reading that lands for one window never makes the other
 fresh. A reading with a different or missing `resets_at` is of a new window, and the newer reading
@@ -167,8 +175,9 @@ that an idle session keeps redrawing asks again each hour, up to 24 probes a day
 The factory needs a Claude agent. The daemon then probes in either case:
 
 - A usage cap holds, and a reading waits for a probe.
-- A usage cap holds for want of a fresh reading, and a task is queued or ready or the factory has a
-  keep-busy pool. The pool requests no work while a cap holds, so it waits for the probe too.
+- A usage cap holds for want of a fresh reading, and a task is queued or ready, or a keep-busy pool
+  holds an item it could start while the factory is not paused. The pool requests no work while a
+  cap holds, so it waits for the probe too.
 
 It runs `claude -p --output-format stream-json --verbose --model haiku --no-session-persistence
 --strict-mcp-config --setting-sources project hi` in `usage/` of Priory home. It keeps the
@@ -176,14 +185,21 @@ It runs `claude -p --output-format stream-json --verbose --model haiku --no-sess
 of the window, as a reading of the daemon's account.
 
 At most one probe runs at a time, and the daemon probes an account at most once every 10 minutes,
-so a probe that fails never loops. A probe that fails, gives no `rate_limit_event`, or runs past 60
+so a probe that fails never loops. When no reading waits and every holding cap's last number is at
+or past its ceiling, the daemon probes at most once every 30 minutes: such a cap holds anyway, and
+a reset is then seen up to 30 minutes late. A probe that fails, gives no `rate_limit_event`, or runs past 60
 seconds keeps nothing: the daemon logs why, and new runs keep waiting with the stale reason. A
 probe spends a one-word prompt on the cheapest model of the plan. A daemon that restarts may probe
 again at once.
 
 A cap that holds while no run reports goes stale every `max_age`, 10 minutes by default, so the
-daemon probes about every 10 to 11 minutes: 131 to 144 probes a day. A keep-busy pool adds the same
-while its queue is empty. While runs report, a day adds only the probes for doubted numbers.
+daemon probes about every 10 to 11 minutes while work waits: 131 to 144 probes a day. An empty or
+paused keep-busy pool adds none. At or past the ceiling with nothing doubted, the daemon probes
+about 48 times a day. While runs report, a day adds only the probes for doubted numbers.
+
+A `max_age` under 10 minutes goes stale before the probe may run again. Between probes, the
+snapshot then dates the window as after a failed probe, so the person's sessions keep it fresh;
+with no session reporting either, new runs wait until the next probe, up to 10 minutes.
 
 ### When new runs wait
 

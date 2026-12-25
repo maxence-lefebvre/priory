@@ -897,3 +897,58 @@ fn rev_empty_queue_after_a_reset() {
         "{kept}"
     );
 }
+
+/// A keep-busy factory whose usage cap holds for want of any reading, with a probe that reads
+/// 0%, and `items` in its pool.
+fn stale_pool(name: &str, items: &[&str]) -> Setup {
+    let mut setup = Setup::pooled(name);
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[caps.usage.seven_day]\nceiling = 40\n",
+    )
+    .unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    fs::write(
+        setup.dir.join("fake/rate-limit-info"),
+        format!(
+            r#"{{"rateLimitType": "seven_day", "resetsAt": {}, "status": "allowed", "unifiedWindows": {{"seven_day": {{"utilization": 0}}}}}}"#,
+            now + 3600
+        ),
+    )
+    .unwrap();
+    setup.calls(&[result("passed")]);
+    for item in items {
+        setup.enter(item, &["zone:yellow"], json!({}));
+    }
+    let home = setup.dir.join("home");
+    fs::create_dir_all(&home).unwrap();
+    let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
+    setup.start_with(exe, &[("HOME", home.to_str().unwrap())]);
+    setup
+}
+
+fn probes(setup: &Setup) -> usize {
+    fs::read_to_string(setup.dir.join("fake/usage-probe.log"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| *line == "---")
+        .count()
+}
+
+#[test]
+fn a_stale_usage_cap_probes_for_a_pool_item_it_could_start() {
+    let setup = stale_pool("pool-stale-item", &["ENG-5"]);
+    setup.until_items(|items| items.len() == 1);
+    setup.until_keys(|keys| keys == ["linear:ENG-5"]);
+    assert_eq!(probes(&setup), 1);
+}
+
+#[test]
+fn a_stale_usage_cap_never_probes_for_an_empty_pool() {
+    let setup = stale_pool("pool-stale-empty", &[]);
+    std::thread::sleep(Duration::from_secs(8));
+    assert_eq!(probes(&setup), 0);
+}

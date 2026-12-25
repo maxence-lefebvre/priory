@@ -772,6 +772,29 @@ pub(crate) fn pick(
     Ok(pass)
 }
 
+/// Whether the picker could request work once no usage cap holds: nothing is paused, and a pool
+/// that is on and whose tracker is up holds an item.
+pub(crate) fn could_pick(db: &Connection, factory: &Factory) -> rusqlite::Result<bool> {
+    let Some(keep_busy) = &factory.keep_busy else {
+        return Ok(false);
+    };
+    if crate::state::paused(db)?.is_some() {
+        return Ok(false);
+    }
+    let (off, down) = (off(db)?, down(db, factory)?);
+    for pool in &keep_busy.value.pools {
+        let held: bool = db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM pool_items WHERE pool = ?1)",
+            [&pool.name],
+            |row| row.get(0),
+        )?;
+        if held && out(&pool.name, &off, &down).is_none() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// The pools off since a person ran `priory pools off`.
 fn off(db: &Connection) -> rusqlite::Result<Vec<String>> {
     db.prepare("SELECT name FROM pool_off ORDER BY name")?

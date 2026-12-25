@@ -493,3 +493,38 @@ fn rev_probe_newer_than_an_old_snapshot() {
         "{shown}"
     );
 }
+
+/// A machine fed only by the person's sessions, with a kept reading gone stale and a probe that
+/// fails: the snapshot then dates the window, so the task starts.
+#[test]
+fn rev_two_snapshot_only_with_a_failing_probe() {
+    let resets = now() + 3600;
+    let mk = |used: u32, ago: u64| {
+        format!(
+            r#"{{"at": {}, "seven_day": {{"used_percentage": {used}, "resets_at": {resets}}}}}"#,
+            now() - ago
+        )
+    };
+    let mut setup = Setup::new("rev-two-fail");
+    let home = setup.dir.join("home");
+    fs::create_dir_all(home.join("usage")).unwrap();
+    fs::write(home.join("usage/default.json"), mk(5, 700)).unwrap();
+    fs::write(setup.dir.join("fake/usage-probe-fail"), "").unwrap();
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[caps.usage.seven_day]\nceiling = 40\n",
+    )
+    .unwrap();
+    let file = home.join(".cache/over9k/usage/claude.json");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, mk(6, 0)).unwrap();
+    setup.calls(&[result("passed")]);
+    setup.publish(&requested(42));
+    setup.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("HOME", home.to_str().unwrap())],
+    );
+    // The probe fails, so the person's own snapshot dates the stale kept reading.
+    done(&setup);
+    assert_eq!(probes(&setup), 1);
+}

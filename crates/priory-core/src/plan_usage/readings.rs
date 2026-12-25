@@ -184,7 +184,8 @@ fn write(home: &Path, account: &str, snapshot: &Snapshot, notes: &Notes) -> Resu
 
 /// Keeps each window of `snapshot`, read by `origin`, as the latest reading of `account`, unless
 /// a newer one is kept already. It refuses a reading dated past `now`, which would hide every
-/// later one until the clock caught up, and a window that `kept::take` refuses.
+/// later one until the clock caught up, a window whose `resets_at` passed, and a window that
+/// `kept::take` refuses.
 pub(crate) fn keep(
     home: &Path,
     account: &str,
@@ -208,6 +209,10 @@ pub(crate) fn keep(
     };
     let mut refused = Vec::new();
     for (window, reading) in windows {
+        if let Some(reset) = reading.resets_at.filter(|reset| *reset <= now) {
+            refused.push(format!("its {window} window reset at {reset}"));
+            continue;
+        }
         let note = notes.get(window).cloned().unwrap_or_default();
         let old = kept.get(window).map(|old| (old, &note));
         match kept::take(*window, old, reading, origin, *at) {
@@ -254,6 +259,23 @@ pub(crate) fn ask(home: &Path, account: &str, window: PlanWindow, pending: &[Pen
     }
 }
 
+/// Records that the probe of `account` failed at `now`, so the snapshot counts as a run until a
+/// probe or a run lands.
+pub(crate) fn failed(home: &Path, account: &str, now: Timestamp) {
+    let Some((snapshot, mut notes)) = stored(home, account) else {
+        return;
+    };
+    let Snapshot::Plan { windows, .. } = &snapshot else {
+        return;
+    };
+    for window in windows.keys() {
+        notes.entry(*window).or_default().failed = Some(now.as_second());
+    }
+    if let Err(error) = write(home, account, &snapshot, &notes) {
+        eprintln!("priory daemon: usage reading: {error}");
+    }
+}
+
 /// Keeps the reading a run's status line sent, as a reading of this machine's account, the one
 /// the run uses. It refuses a line whose session is no live run that Priory started.
 pub(crate) fn sent(
@@ -285,6 +307,8 @@ pub struct Shown {
     pub reset: Option<Reset>,
     /// The numbers that wait for a probe.
     pub pending: Vec<Pending>,
+    /// The number that counts, however old.
+    pub used: f64,
 }
 
 /// The source a cap on `window` reads, and where its reading came from.
@@ -301,9 +325,10 @@ fn plan(
     now: Timestamp,
 ) -> Option<(Timestamp, Reading)> {
     match source {
-        Ok(Snapshot::Plan { at, windows }) if *at <= now + SKEW => {
-            windows.get(&window).map(|reading| (*at, *reading))
-        }
+        Ok(Snapshot::Plan { at, windows }) if *at <= now + SKEW => windows
+            .get(&window)
+            .filter(|reading| reading.resets_at.is_none_or(|reset| reset > now))
+            .map(|reading| (*at, *reading)),
         _ => None,
     }
 }
@@ -327,12 +352,13 @@ pub(crate) fn newest(
         .and_then(|stored| plan(window, stored, now))
         .map(|(at, reading)| (taken.unwrap_or(at), reading));
     let file = plan(window, snapshot, now);
-    let shown = |origin, taken, reset, pending| {
+    let shown = |origin, taken, reset, pending, used| {
         Some(Shown {
             origin,
             taken,
             reset,
             pending,
+            used,
         })
     };
     let from_kept = |(at, reading): (Timestamp, Reading)| Picked {
@@ -340,17 +366,23 @@ pub(crate) fn newest(
             at,
             windows: BTreeMap::from([(window, reading)]),
         }),
-        shown: shown(note.source, at, note.reset, note.pending.clone()),
+        shown: shown(
+            note.source,
+            at,
+            note.reset,
+            note.pending.clone(),
+            reading.used,
+        ),
     };
-    let from_file = |at: Timestamp| Picked {
+    let from_file = |(at, reading): (Timestamp, Reading)| Picked {
         source: snapshot.clone(),
-        shown: shown(Some(Origin::Snapshot), at, None, Vec::new()),
+        shown: shown(Some(Origin::Snapshot), at, None, Vec::new(), reading.used),
     };
     match (ours, file) {
         (Some((kept_at, kept)), Some((file_at, file))) => {
             let Some(counted) = kept::count((kept_at, &kept), &note, (file_at, &file), now) else {
                 return match file_at >= kept_at {
-                    true => from_file(file_at),
+                    true => from_file((file_at, file)),
                     false => from_kept((kept_at, kept)),
                 };
             };
@@ -373,11 +405,11 @@ pub(crate) fn newest(
                     at,
                     windows: BTreeMap::from([(window, reading)]),
                 }),
-                shown: shown(origin, taken, note.reset, pending),
+                shown: shown(origin, taken, note.reset, pending, reading.used),
             }
         }
         (Some(ours), None) => from_kept(ours),
-        (None, Some((file_at, _))) => from_file(file_at),
+        (None, Some(file)) => from_file(file),
         (None, None) => Picked {
             source: stored.unwrap_or(snapshot).clone(),
             shown: None,

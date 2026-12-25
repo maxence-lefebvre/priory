@@ -18,7 +18,7 @@ pub const LIFE: i64 = 3600;
 const SAME: f64 = 0.5;
 
 /// The most numbers a window keeps waiting for a probe, or refuted by one.
-const MOST: usize = 8;
+const MOST: usize = 32;
 
 /// Where a reading came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +86,10 @@ pub struct Note {
     pub refuted: Vec<Refuted>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pending: Vec<Pending>,
+    /// When the last probe failed, in Unix seconds, until a probe or a run lands: the snapshot then
+    /// counts as a run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed: Option<i64>,
 }
 
 /// Each kept window's note.
@@ -147,9 +151,10 @@ pub enum Taken {
 }
 
 /// What `new`, read by `origin` at `at`, does to the kept window `old`. A probe reading always
-/// lands: it records a reset when it is far below, and refutes each waiting number far from it. A
-/// run cannot lower a window: a number far below waits for a probe instead. A run's higher number
-/// always lands, since a live run read it at its last turn.
+/// lands: it records a reset when it is far below, refutes each waiting number far from it, and
+/// renews each refutation still far from it.
+/// Any other reading cannot lower a window or bring back a refuted number, and a number far from
+/// the kept one waits for a probe.
 pub fn take(
     window: PlanWindow,
     old: Option<(&Reading, &Note)>,
@@ -175,14 +180,26 @@ pub fn take(
             });
             note.refute(old.used, at.as_second());
         }
+        let now = at.as_second();
+        for refuted in &mut note.refuted {
+            if far(new.used, refuted.used) && now - refuted.at < LIFE {
+                refuted.at = now;
+            }
+        }
         for pending in std::mem::take(&mut note.pending) {
             if far(new.used, pending.used) {
-                note.refute(pending.used, at.as_second());
+                note.refute(pending.used, now);
             }
         }
     } else {
-        let lower = new.used < old.used;
-        if (lower && note.doubts(old.used, new.used, at)) || (!lower && far(old.used, new.used)) {
+        if note.refutes(old.used, new.used, at) {
+            let why = format!(
+                "its {window} reading of {}% is one a probe refuted",
+                new.used
+            );
+            return Taken::Refused(note, why);
+        }
+        if far(old.used, new.used) {
             note.ask(new.used, origin);
         }
         if new.used < old.used {
@@ -192,6 +209,9 @@ pub fn take(
             );
             return Taken::Refused(note, why);
         }
+    }
+    if origin != Origin::Snapshot {
+        note.failed = None;
     }
     note.source = Some(origin);
     note.taken = Some(at.as_second());
@@ -330,8 +350,12 @@ mod tests {
     }
 
     #[test]
-    fn plan_usage_takes_a_run_s_higher_number_and_asks_the_probe_when_it_is_far() {
-        let note = kept(run(0.0, &after_reset(), 64.0, NOW + 120));
+    fn plan_usage_refuses_a_run_s_refuted_number_and_asks_the_probe_for_a_far_one() {
+        let Taken::Refused(_, why) = run(0.0, &after_reset(), 64.0, NOW + 120) else {
+            panic!("a run brought back the refuted 64%");
+        };
+        assert!(why.contains("refuted"), "{why}");
+        let note = kept(run(0.0, &after_reset(), 30.0, NOW + 120));
         assert_eq!(
             (note.source, note.taken),
             (Some(Origin::Run), Some(NOW + 120))
