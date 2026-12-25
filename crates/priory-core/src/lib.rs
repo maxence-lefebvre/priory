@@ -35,6 +35,7 @@ mod handler;
 pub mod handover;
 mod head_reads;
 mod held;
+pub mod history;
 mod hold;
 mod idle;
 pub mod intent;
