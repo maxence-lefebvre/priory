@@ -23,7 +23,7 @@ import { openKeys } from "../components/KeysSheet.jsx";
 import { PageState, readError } from "../components/PageState.jsx";
 import { PageTop, Panel } from "../components/PhonePage.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
-import { Drain } from "../components/TaskActs.jsx";
+import { Countdown } from "../components/Countdown.jsx";
 import { IssueTitle, TaskSections, sectionsOf } from "../components/TaskSections.jsx";
 import { Markdown } from "../components/Md.jsx";
 import { Linked, Time } from "../components/Text.jsx";
@@ -491,7 +491,7 @@ const CommandBlock = memo(function CommandBlock({ ask, note }) {
 });
 
 // An armed option: what the second tap does, the option, and the ring that drains over ARM_MS.
-const ArmedLabel = ({ option, runs, at }) => <><span><small>{`Tap again to ${runs ? "run" : "send"}`}</small>{`Confirm: ${option}`}<small>{`Cancels in ${ARM_MS / 1000} s`}</small></span><Drain at={at} /></>;
+const ArmedLabel = ({ option, runs, at }) => <><span><small>{`Tap again to ${runs ? "run" : "send"}`}</small>{`Confirm: ${option}`}<small>{`Cancels in ${ARM_MS / 1000} s`}</small></span><Countdown at={at} /></>;
 
 // The loading state of the pressed option or button, on it, beside its readable label (DESIGN.md, Ask states).
 

@@ -431,7 +431,7 @@ pub(crate) fn envrc(setup: &Setup) {
         ],
         &["push", "-q", bare.to_str().unwrap(), "main"],
     ] {
-        assert!(git(&work).args(args).status().unwrap().success());
+        run_git(&work, args);
     }
 }
 
@@ -499,7 +499,7 @@ pub(crate) fn committed(dir: &Path, file: &str) {
             "envrc",
         ],
     ] {
-        assert!(git(dir).args(args).status().unwrap().success());
+        run_git(dir, args);
     }
 }
 

@@ -144,7 +144,7 @@ impl Setup {
                 message,
             ],
         ] {
-            assert!(git(&work).args(args).status().unwrap().success());
+            run_git(&work, args);
         }
         let head = git(&work).args(["rev-parse", "HEAD"]).output().unwrap();
         String::from_utf8(head.stdout).unwrap().trim().to_owned()

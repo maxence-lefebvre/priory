@@ -83,7 +83,7 @@ test("a first Accept arms with its countdown, an open Current text stays open", 
   pressMemory("c1", "accept");
   memoryActs.set({ ...memoryActs.get(), open: new Set(["c1"]) });
   const html = draw(t, [CANDIDATE]);
-  assert.match(html, /class="btn primary act armed" aria-disabled="false"><span><small>Tap again to accept<\/small>Accept<\/span><span class="drain" aria-hidden="true" style="animation-delay:-\d+ms"><\/span>/);
+  assert.match(html, /class="btn primary act armed" aria-disabled="false"><span><small>Tap again to accept<\/small>Accept<\/span><svg class="drain" viewBox="0 0 24 24" aria-hidden="true"><circle class="track" cx="12" cy="12" r="9"><\/circle><circle cx="12" cy="12" r="9" pathLength="100" style="animation-delay:-\d+ms"><\/circle><\/svg>/);
   assert.match(html, /<details class="current" open="">/);
 });
 

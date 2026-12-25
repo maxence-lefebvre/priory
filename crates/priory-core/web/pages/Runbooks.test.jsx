@@ -87,7 +87,7 @@ test("an armed Remove says to tap again, and a stack step offers no Remove", (t)
   const opened = { runbook: { key: "runbook:flags", title: "Flags", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 1, updated: null, steps: [step] };
   edits.set({ ...edits.get(), open: { runbook: "flags", step: "s1-1" }, armed: { act: "remove", runbook: "flags", step: "s1-1", at: Date.now(), timer: null } });
   t.after(() => edits.set({ ...edits.get(), armed: null }));
-  assert.match(draw(t, [opened], "/runbooks/flags"), /<button type="button" class="btn secondary act armed" id="[^"]+"><span><small>Tap again to remove<\/small>Remove<\/span><span class="drain"/);
+  assert.match(draw(t, [opened], "/runbooks/flags"), /<button type="button" class="btn secondary act armed" id="[^"]+"><span><small>Tap again to remove<\/small>Remove<\/span><svg class="drain"/);
 });
 
 test("while the runbooks load the page draws its head and no empty text", (t) => {
@@ -293,7 +293,7 @@ test("a picked step opens the panel: Step N of M, its command with Copy and Edit
   assert.match(html, /<div class="foot"><button type="button" class="btn primary" id="[^"]+" aria-disabled="false"><svg[^]*?<\/svg>Done<\/button><\/div><\/aside>/);
   edits.set({ ...edits.get(), armed: { act: "done", runbook: "invoice", step: "s1-2", at: Date.now(), timer: null } });
   cache.clear();
-  assert.match(draw(t, [backfill(gated)], "/runbooks/invoice"), /class="btn primary act armed" id="[^"]+"><span><small>Tap again to mark it done<\/small>Done<\/span><span class="drain"/);
+  assert.match(draw(t, [backfill(gated)], "/runbooks/invoice"), /class="btn primary act armed" id="[^"]+"><span><small>Tap again to mark it done<\/small>Done<\/span><svg class="drain"/);
 });
 
 test("a step done by hand offers Undo done, and on a phone the panel is a sheet over the page", (t) => {

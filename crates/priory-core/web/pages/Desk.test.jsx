@@ -347,7 +347,7 @@ test("the next card draws an ask's options, each armed by its first press, and a
   assert.doesNotMatch(card, /Answer…<\/a>/, "the options replace Answer…");
   t.after(() => answers.set({ ...answers.get(), armed: null }));
   answers.set({ ...answers.get(), armed: { id: 3, revision: 2, text: "b", at: 0 } });
-  assert.match(nextOf(draw(t, DeskPage, { size: "compact" })), /<button type="button" class="opt   armed" data-option="1" data-answer="1"><span><small>Tap again to send<\/small>Confirm: b<small>Cancels in 4 s<\/small><\/span><span class="drain"/);
+  assert.match(nextOf(draw(t, DeskPage, { size: "compact" })), /<button type="button" class="opt   armed" data-option="1" data-answer="1"><span><small>Tap again to send<\/small>Confirm: b<small>Cancels in 4 s<\/small><\/span><svg class="drain"/);
 });
 
 test("the next card keeps Answer… for a command ask, a plan ask or more than 4 options, and draws nothing with no next", (t) => {

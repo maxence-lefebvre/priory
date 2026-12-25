@@ -61,6 +61,14 @@
   --term-cyan: light-dark(#76E3EA, #76E3EA);
   --term-white: light-dark(#EDEDED, #EDEDED);
   --scrim: light-dark(rgb(12 12 12 / 0.40), rgb(0 0 0 / 0.64));
+  --you: light-dark(#A84D06, #F0A04B);
+  --you-line: light-dark(#161616, #F0A04B);
+  --on-you: light-dark(#FFFFFF, #141414);
+  --you-soft: light-dark(#FBEBD9, #3A2410);
+  --agent: light-dark(#0B5CB8, #79C0FF);
+  --agent-soft: light-dark(#E6F0FB, #0F2236);
+  --ok-soft: light-dark(#E4F3E8, #11261A);
+  --danger-soft: light-dark(#FBE4E5, #3A1617);
 }
 
 /* Indigo: ink emphasis, indigo action */
@@ -114,6 +122,14 @@
   --term-cyan: light-dark(#78D9EC, #78D9EC);
   --term-white: light-dark(#E4E4EA, #E4E4EA);
   --scrim: light-dark(rgb(11 11 20 / 0.40), rgb(0 0 0 / 0.64));
+  --you: light-dark(#5856D6, #5E5CE6);
+  --you-line: light-dark(#0B0B14, #9D9BFF);
+  --on-you: light-dark(#FFFFFF, #FFFFFF);
+  --you-soft: light-dark(#ECEBFC, #24234A);
+  --agent: light-dark(#00669E, #64B5F6);
+  --agent-soft: light-dark(#E1F0FA, #0E2433);
+  --ok-soft: light-dark(#E3F4E7, #0F2A17);
+  --danger-soft: light-dark(#FCE3E4, #3A1214);
 }
 
 /* Ink: monochrome; what needs you is printed in solid ink */
@@ -167,6 +183,14 @@
   --term-cyan: light-dark(#76E3EA, #76E3EA);
   --term-white: light-dark(#EDEDED, #EDEDED);
   --scrim: light-dark(rgb(10 10 10 / 0.40), rgb(0 0 0 / 0.66));
+  --you: light-dark(#0A0A0A, #EDEDED);
+  --you-line: light-dark(#0A0A0A, #EDEDED);
+  --on-you: light-dark(#FFFFFF, #0A0A0A);
+  --you-soft: light-dark(#EFEFEF, #1F1F1F);
+  --agent: light-dark(#0A0A0A, #EDEDED);
+  --agent-soft: light-dark(#F0F0F0, #1C1C1C);
+  --ok-soft: light-dark(#EAF4ED, #0F2416);
+  --danger-soft: light-dark(#FBE5E6, #3A1416);
 }
 /* Parchment: parchment and iron-gall ink; rubric red marks only what waits on a person; lapis is the action */
 [data-theme="parchment"] {
@@ -219,6 +243,14 @@
   --term-cyan: light-dark(#86C5B5, #86C5B5);
   --term-white: light-dark(#EDE3CC, #EDE3CC);
   --scrim: light-dark(rgb(36 27 18 / 0.42), rgb(0 0 0 / 0.64));
+  --you: light-dark(#A4161A, #B9302A);
+  --you-line: light-dark(#241B12, #FF8A7A);
+  --on-you: light-dark(#FFF8EE, #FFF8EE);
+  --you-soft: light-dark(#F0D8CC, #3A1A16);
+  --agent: light-dark(#1F3F8F, #9DB2FF);
+  --agent-soft: light-dark(#DDE3F2, #1E2742);
+  --ok-soft: light-dark(#E1E6CC, #1F2A18);
+  --danger-soft: light-dark(#EBD3C8, #3A1E17);
 }
 
 /* Abbey: vellum, lapis and gold; rubric red marks only what waits on a person; lapis is the action */
@@ -272,59 +304,75 @@
   --term-cyan: light-dark(#7FCCC9, #7FCCC9);
   --term-white: light-dark(#ECE6D8, #ECE6D8);
   --scrim: light-dark(rgb(28 26 23 / 0.42), rgb(0 0 0 / 0.64));
+  --you: light-dark(#A31F1A, #B42A22);
+  --you-line: light-dark(#1C1A17, #F08A7E);
+  --on-you: light-dark(#FFFCF5, #FFFCF5);
+  --you-soft: light-dark(#F2DAD3, #3A1C1A);
+  --agent: light-dark(#24489C, #9DB2FF);
+  --agent-soft: light-dark(#E3E8F5, #1E2742);
+  --ok-soft: light-dark(#DCE8DC, #13281F);
+  --danger-soft: light-dark(#EBD5CC, #3A1C1A);
 }
 
-/* Slate: shadcn's stock Slate, cool blue-grey grounds, slate ink actions, one orange for what waits on a person */
+/* Slate: cool blue-grey grounds, slate ink actions, one gold for the person's turn and crimson for what stopped */
 [data-theme="slate"] {
-  --font-display: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-  --font-ui: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --font-display: "Instrument Sans", system-ui, sans-serif;
+  --font-ui: "Instrument Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
   --display-stretch: 100%; --count-stretch: 100%; --count-weight: 600; --count-tracking: 0px; --display-weight: 600;
 
-  --bg: light-dark(oklch(1 0 0), oklch(0.129 0.042 264.695));
-  --surface: light-dark(oklch(1 0 0), oklch(0.208 0.042 265.755));
-  --raised: light-dark(oklch(0.984 0.003 247.858), oklch(0.279 0.041 260.031));
-  --line: light-dark(oklch(0.929 0.013 255.508), oklch(1 0 0 / 10%));
-  --control-line: light-dark(oklch(0.554 0.046 257.417), oklch(0.554 0.046 257.417));
-  --bar: light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
-  --text: light-dark(oklch(0.129 0.042 264.695), oklch(0.984 0.003 247.858));
-  --text-2: light-dark(oklch(0.446 0.043 257.281), oklch(0.869 0.022 252.894));
-  --text-3: light-dark(oklch(0.554 0.046 257.417), oklch(0.704 0.04 256.788));
-  --emph: light-dark(oklch(0.208 0.042 265.755), oklch(0.929 0.013 255.508));
-  --on-emph: light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
-  --on-emph-2: light-dark(oklch(0.704 0.04 256.788), oklch(0.446 0.043 257.281));
-  --action: light-dark(oklch(0.208 0.042 265.755), oklch(0.929 0.013 255.508));
-  --on-action: light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
-  --action-soft: light-dark(oklch(0.968 0.007 247.896), oklch(0.279 0.041 260.031));
-  --action-text: light-dark(oklch(0.208 0.042 265.755), oklch(0.984 0.003 247.858));
-  --wait: light-dark(oklch(0.646 0.222 41.116), oklch(0.769 0.188 70.08));
-  --on-wait: light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
-  --count: light-dark(oklch(0.553 0.195 38.402), oklch(0.769 0.188 70.08));
-  --badge: light-dark(oklch(0.553 0.195 38.402), oklch(0.769 0.188 70.08));
-  --on-badge: light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
-  --tile-live: light-dark(oklch(0.208 0.042 265.755), oklch(0.929 0.013 255.508));
-  --tile-warn: light-dark(oklch(0.769 0.188 70.08), oklch(0.769 0.188 70.08));
-  --tile-danger: light-dark(oklch(0.577 0.245 27.325), oklch(0.505 0.213 27.518));
-  --tile-ok: light-dark(oklch(0.6 0.118 184.704), oklch(0.696 0.17 162.48));
-  --tile-hold: light-dark(oklch(0.627 0.265 303.9), oklch(0.627 0.265 303.9));
-  --tile-muted: light-dark(oklch(0.704 0.04 256.788), oklch(0.551 0.027 264.364));
-  --on-tile: light-dark(oklch(0.984 0.003 247.858), oklch(0.984 0.003 247.858));
-  --on-tile-live: light-dark(oklch(0.984 0.003 247.858), oklch(0.208 0.042 265.755));
-  --warn-text: light-dark(oklch(0.555 0.163 48.998), oklch(0.769 0.188 70.08));
-  --danger-text: light-dark(oklch(0.577 0.245 27.325), oklch(0.704 0.191 22.216));
-  --ok-text: light-dark(oklch(0.511 0.096 186.391), oklch(0.696 0.17 162.48));
-  --term-bg: light-dark(oklch(0.129 0.042 264.695), oklch(0.129 0.042 264.695));
-  --term-fg: light-dark(oklch(0.984 0.003 247.858), oklch(0.984 0.003 247.858));
-  --term-dim: light-dark(oklch(0.704 0.04 256.788), oklch(0.704 0.04 256.788));
-  --term-black: light-dark(oklch(0.704 0.04 256.788), oklch(0.704 0.04 256.788));
-  --term-red: light-dark(oklch(0.704 0.191 22.216), oklch(0.704 0.191 22.216));
-  --term-green: light-dark(oklch(0.696 0.17 162.48), oklch(0.696 0.17 162.48));
-  --term-yellow: light-dark(oklch(0.769 0.188 70.08), oklch(0.769 0.188 70.08));
-  --term-blue: light-dark(oklch(0.707 0.165 254.624), oklch(0.707 0.165 254.624));
-  --term-magenta: light-dark(oklch(0.627 0.265 303.9), oklch(0.627 0.265 303.9));
-  --term-cyan: light-dark(oklch(0.6 0.118 184.704), oklch(0.6 0.118 184.704));
-  --term-white: light-dark(oklch(0.929 0.013 255.508), oklch(0.929 0.013 255.508));
-  --scrim: light-dark(rgb(12 12 12 / 0.40), rgb(0 0 0 / 0.64));
+  --bg: light-dark(#F8FAFC, #0B1220);
+  --surface: light-dark(#FFFFFF, #111A2C);
+  --raised: light-dark(#F1F5F9, #0E1728);
+  --line: light-dark(#E2E8F0, #1F2B40);
+  --control-line: light-dark(#7C8AA0, #62728C);
+  --bar: light-dark(#F8FAFC, #0B1220);
+  --text: light-dark(#0F172A, #E8EEF7);
+  --text-2: light-dark(#334155, #BAC6D8);
+  --text-3: light-dark(#566379, #8E9DB5);
+  --emph: light-dark(#0F172A, #E8EEF7);
+  --on-emph: light-dark(#FFFFFF, #0B1220);
+  --on-emph-2: light-dark(#CBD5E1, #334155);
+  --action: light-dark(#0F172A, #E8EEF7);
+  --on-action: light-dark(#FFFFFF, #0B1220);
+  --action-soft: light-dark(#EDF1F6, #182338);
+  --action-text: light-dark(#0F172A, #E8EEF7);
+  --wait: light-dark(#F5B400, #FBBF24);
+  --on-wait: light-dark(#0F172A, #1A1300);
+  --count: light-dark(#8A5A00, #FBBF24);
+  --badge: light-dark(#F5B400, #FBBF24);
+  --on-badge: light-dark(#0F172A, #1A1300);
+  --tile-live: light-dark(#1D4ED8, #8AB4FF);
+  --tile-warn: light-dark(#EA580C, #FB923C);
+  --tile-danger: light-dark(#BE123C, #BE123C);
+  --tile-ok: light-dark(#146C36, #22C55E);
+  --tile-hold: light-dark(#7C3AED, #A78BFA);
+  --tile-muted: light-dark(#94A3B8, #475569);
+  --on-tile: light-dark(#FFFFFF, #FFFFFF);
+  --on-tile-live: light-dark(#FFFFFF, #0B1220);
+  --warn-text: light-dark(#B4440A, #FDBA74);
+  --danger-text: light-dark(#BE123C, #FB7185);
+  --ok-text: light-dark(#146C36, #4ADE80);
+  --term-bg: light-dark(#0B1220, #060B14);
+  --term-fg: light-dark(#DCE4F0, #DCE4F0);
+  --term-dim: light-dark(#8FA0B8, #8FA0B8);
+  --term-black: light-dark(#8FA0B8, #8FA0B8);
+  --term-red: light-dark(#FB7185, #FB7185);
+  --term-green: light-dark(#4ADE80, #4ADE80);
+  --term-yellow: light-dark(#FBBF24, #FBBF24);
+  --term-blue: light-dark(#8AB4FF, #8AB4FF);
+  --term-magenta: light-dark(#C4B5FD, #C4B5FD);
+  --term-cyan: light-dark(#67E8F9, #67E8F9);
+  --term-white: light-dark(#E8EEF7, #E8EEF7);
+  --scrim: light-dark(rgb(15 23 42 / 0.45), rgb(0 0 0 / 0.60));
+  --you: light-dark(#F5B400, #FBBF24);
+  --you-line: light-dark(#0F172A, #FBBF24);
+  --on-you: light-dark(#0F172A, #1A1300);
+  --you-soft: light-dark(#FDEFC0, #3A2D08);
+  --agent: light-dark(#1D4ED8, #8AB4FF);
+  --agent-soft: light-dark(#E6EEFF, #15233F);
+  --ok-soft: light-dark(#E3F5E9, #10291B);
+  --danger-soft: light-dark(#FFE6EB, #3A1420);
 }
 
 /* Derived, the same in every theme; declared on each theme root so it resolves to that theme. */

@@ -163,15 +163,15 @@ impl Setup {
             true => branch.to_owned(),
             false => "priory/1".to_owned(),
         };
-        assert!(
-            git(&self.dir)
-                .args(["clone", "-q", "-b", &from])
-                .arg(&bare)
-                .arg(&work)
-                .status()
-                .unwrap()
-                .success()
-        );
+        let clone = [
+            "clone",
+            "-q",
+            "-b",
+            &from,
+            bare.to_str().unwrap(),
+            work.to_str().unwrap(),
+        ];
+        run_git(&self.dir, &clone);
         let content = match from == branch {
             true => format!("{message}\n"),
             false => "cloud\n".to_owned(),
@@ -194,10 +194,9 @@ impl Setup {
             &commit,
             &["push", "-q", "origin", &format!("HEAD:refs/heads/{branch}")],
         ] {
-            assert!(git(&work).args(args).status().unwrap().success());
+            run_git(&work, args);
         }
-        let head = git(&work).args(["rev-parse", "HEAD"]).output().unwrap();
-        String::from_utf8(head.stdout).unwrap().trim().to_owned()
+        run_git(&work, &["rev-parse", "HEAD"]).trim().to_owned()
     }
 
     /// Waits until run `1`'s cloud session started.
@@ -217,6 +216,20 @@ impl Setup {
             }
             assert!(Instant::now() < deadline, "no {text:?} in: {log}");
             std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Waits until the daemon's sweep of a task's cloud branches ended.
+    pub(crate) fn until_cloud_swept(&self) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let db = rusqlite::Connection::open(self.dir.join("priory.db")).unwrap();
+        let swept = || -> i64 {
+            db.query_row("SELECT count(*) FROM cloud_sweeps", [], |row| row.get(0))
+                .unwrap()
+        };
+        while swept() == 0 {
+            assert!(Instant::now() < deadline, "the sweep never ran");
+            std::thread::sleep(Duration::from_millis(300));
         }
     }
 
