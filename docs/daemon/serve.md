@@ -51,9 +51,10 @@ the first reply for 7 days, so a lost reply never answers twice.
 
 The daemon applies a person's writes between two phases of a tick, between two events of the log
 and between two task starts, in the order they arrived and ahead of the other lines on its socket.
-These are answers, dismisses and desk actions, and the writes that change only the state file:
-autopilot off, desk visits, report reads, snoozes, acks, report picks and comments, plan comments,
-push and task subscriptions, to-dos, labels, batch edits and moves. So a cancel sent before an
+These are answers, held answers and their withdraws, dismisses and desk actions, and the writes
+that change only the state file: autopilot off, desk visits, report reads, snoozes, acks, report
+picks and comments, plan comments, push and task subscriptions, to-dos, labels, batch edits and
+moves. So a cancel sent before an
 answer still applies first, and a write right after the daemon starts does not wait for its first
 tick. A single step, such as a `git fetch`, is not cut. A runner applies none while it reads the
 log, since a task may have moved. A new request and a line that types into a run wait for the end
