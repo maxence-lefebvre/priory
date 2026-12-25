@@ -1,3 +1,5 @@
+import { CELLS, LONG_KEY, LONG_STEP, READ } from "../cells.mjs";
+
 // What the page reads once the revision moves, sorted. An ask opened alone keeps the Desk beside it,
 // and its drawer reads its task too.
 export const reads = [
@@ -11,7 +13,7 @@ const ARMED = '[...document.querySelectorAll(".drawer .opts .opt")].map((option)
 // The button of the drawer whose text is `text`.
 const BUTTON = (text) => `[...document.querySelectorAll(".drawer button")].find((each) => each.textContent === ${JSON.stringify(text)})`;
 
-export async function check({ hooked, evaluate, until, sleep, change, page, screen }) {
+export async function check({ open, hooked, evaluate, until, sleep, change, page, screen }) {
   const refresh = async () => {
     await evaluate("reads.length = 0");
     change();
@@ -148,6 +150,14 @@ export async function check({ hooked, evaluate, until, sleep, change, page, scre
     await sleep(1500);
     const open = await evaluate('Boolean(document.getElementById("answer")?.open)');
     return !open || { open };
+  });
+  await open("/asks", 'document.querySelector("#app nav")');
+  const asks = await evaluate(READ("/api/asks"));
+  Object.assign(asks.asks.find((ask) => ask.state === "open"), { key: LONG_KEY, step: LONG_STEP });
+  await screen(1280, 800);
+  await hooked("at 1280 px, no key or step of the Asks table is cut, passes its cell or overlaps another part", "/asks", 'document.querySelector("#app .list .tbl tbody tr")', { answers: { "/api/asks": asks } }, async () => {
+    await sleep(1000);
+    return evaluate(CELLS("#app .list .tbl"));
   });
   await screen(1440, 900);
 }
