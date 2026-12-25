@@ -13,8 +13,10 @@ Read it before you change behaviour or name a concept, and use its Concepts tabl
 - `crates/priory-core`: the state database, routing, tools and the daemon. It depends on the three crates above.
 - `crates/priory-core/web`: the web view, a package of the pnpm workspace. `dist/app.js` is its
   committed bundle: run `corepack pnpm web:build` after you change its JavaScript.
-- `crates/priory`: `main.rs`, and `help/`, the table every usage and help line prints from, one
-  file per group. It builds the `priory` binary, and its CLI tests live in `tests/`.
+- `crates/priory`: the `priory` binary. `main.rs` holds the argument dispatch and the helpers several
+  groups share. `help/` holds the table every usage and help line prints from, one file per group.
+  Each group's commands live in the module of the same name: `set_up/`, `run/`, `watch/`,
+  `answer/`, `inspect/` and `runs/`, one file per topic. Its CLI tests live in `tests/`.
 - `examples/`: one starter factory per folder. A test runs `priory check` on each folder.
 - `adapters/`: one host per folder, outside the Cargo workspace. `adapters/herdr/` holds the
   `attach` and `deliver` commands that open runs and deliver answers through Herdr's hc, tested by
