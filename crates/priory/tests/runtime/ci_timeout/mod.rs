@@ -55,6 +55,30 @@ fn ci_timeout_a_gate_pending_past_the_timeout_asks_a_person() {
 }
 
 #[test]
+fn ci_timeout_a_gate_held_only_by_cancelled_checks_asks_for_a_rerun() {
+    let setup = gated("ci-timeout-cancelled");
+    let mut lint = check(1, 1);
+    lint.data["cancelled"] = json!(1);
+    let mut test = check(2, 1);
+    test.data["name"] = json!("test");
+    test.data["conclusion"] = json!("cancelled");
+    test.data["cancelled"] = json!(1);
+    setup.publish(&test);
+    setup.publish(&lint);
+    stays_asleep_after(&setup, 2);
+
+    setup.age_gate(2, "-2 hours");
+
+    setup.until("asks", |rows| rows.len() == 1);
+    let asks = open_asks(&setup);
+    assert_eq!(
+        asks[0]["question"],
+        "The checks of github:owner/repo#7 at abc0000 are still pending after 1h. test was \
+         cancelled, and no run replaced it: it needs a rerun, not a fix. What should the worker do?"
+    );
+}
+
+#[test]
 fn ci_timeout_a_gate_younger_than_the_timeout_sleeps_on() {
     let setup = gated("ci-timeout-young");
     setup.publish(&check(1, 1));

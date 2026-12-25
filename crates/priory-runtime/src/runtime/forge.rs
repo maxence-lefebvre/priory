@@ -552,6 +552,31 @@ pub fn pull_request_state(repo: &str, number: u64) -> Result<String, String> {
     .map(|state| state.trim().to_owned())
 }
 
+/// The head commit of pull request `number` on `repo`, in one request, giving up after `timeout`.
+pub fn pull_request_head(repo: &str, number: u64, timeout: Duration) -> Result<String, String> {
+    let number = number.to_string();
+    let mut command = Command::new("gh");
+    command.args([
+        "pr",
+        "view",
+        &number,
+        "-R",
+        repo,
+        "--json",
+        "headRefOid",
+        "--jq",
+        ".headRefOid",
+    ]);
+    let out = fed_raw_within(&mut command, None, timeout)?;
+    let head = String::from_utf8_lossy(&out).trim().to_owned();
+    if head.len() != 40 || !head.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(format!(
+            "gh pr view {number} -R {repo} printed no head: {head:?}"
+        ));
+    }
+    Ok(head)
+}
+
 /// The base branch of pull request `number` on `repo`, giving up after `timeout`.
 pub fn pull_request_base(repo: &str, number: u64, timeout: Duration) -> Result<String, String> {
     let number = number.to_string();

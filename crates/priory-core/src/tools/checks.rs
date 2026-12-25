@@ -346,10 +346,12 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
             "" => String::new(),
             url => format!(" {url}"),
         };
+        let short: String = commit.chars().take(7).collect();
         let reason = format!(
-            "wait {wait} fired: check {} at {commit} concluded {}{url}",
+            "wait {wait} fired: check {} at {commit} concluded {}{url}\n{}",
             crate::red::field(&red.data, "name", "-"),
             crate::red::field(&red.data, "conclusion", "none"),
+            crate::red::compare(&short, &resource),
         );
         let failures = signature(&seen, &commit, i64::MAX);
         crate::red::record(tx, task, (&resource, &commit), &failures, red.seq, true)?;
@@ -548,6 +550,31 @@ pub(crate) fn red_at<'a>(seen: &'a [Seen], commit: &str, upto: i64) -> Vec<&'a S
         .copied()
         .filter(|event| event.red_among(known.iter().copied()))
         .collect()
+}
+
+/// The newest run of each check at `commit` in `seen` that was cancelled and that no completed run
+/// of its app and name, of any origin, replaced: the checks that need a rerun, by name.
+pub(crate) fn cancelled_at<'a>(seen: &'a [Seen], commit: &str) -> Vec<&'a Seen> {
+    let checks: Vec<&Seen> = seen
+        .iter()
+        .filter(|event| event.kind == CHECKED && event.head == commit)
+        .collect();
+    let key = |event: &Seen| (event.data["app"].clone(), event.data["name"].clone());
+    let mut lone: Vec<&Seen> = Vec::new();
+    // Newest first, so the first run of each check stands for it.
+    for event in &checks {
+        let replaced = checks
+            .iter()
+            .any(|other| key(other) == key(event) && other.data["conclusion"] != "cancelled");
+        if event.data["conclusion"] == "cancelled"
+            && !replaced
+            && !lone.iter().any(|kept| key(kept) == key(event))
+        {
+            lone.push(event);
+        }
+    }
+    lone.sort_by(|a, b| a.data["name"].as_str().cmp(&b.data["name"].as_str()));
+    lone
 }
 
 /// What stands above the red checks in a `ci-fix-exhausted` ask: a pull request's CI, a fork's

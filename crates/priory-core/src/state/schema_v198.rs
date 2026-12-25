@@ -552,3 +552,14 @@ pub(super) const SCHEMA_229: &str = "CREATE TABLE IF NOT EXISTS queue_passes (
 );
 PRAGMA user_version = 229;
 ";
+
+// Each red head the daemon reads the pull request's head for before it tells the owner: the red
+// check's inbox entry `seq` at `head_sha` of `resource`.
+pub(super) const SCHEMA_230: &str = "CREATE TABLE IF NOT EXISTS head_reads (
+  resource TEXT NOT NULL,
+  head_sha TEXT NOT NULL,
+  seq      INTEGER NOT NULL,
+  PRIMARY KEY (resource, head_sha)
+);
+PRAGMA user_version = 230;
+";

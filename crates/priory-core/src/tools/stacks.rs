@@ -52,8 +52,26 @@ pub(crate) fn timed_out(
             .as_deref()
             .map(|sha| format!(" at {}", sha.chars().take(7).collect::<String>()))
             .unwrap_or_default();
+        let cancelled = match &commit {
+            Some(commit) => lone_cancels(tx, &resource, commit)?,
+            None => Vec::new(),
+        };
+        let cancelled = match cancelled.as_slice() {
+            [] => String::new(),
+            names => format!(
+                " {} {} cancelled, and no run replaced {}: {} a rerun, not a fix.",
+                names.join(", "),
+                if names.len() == 1 { "was" } else { "were" },
+                if names.len() == 1 { "it" } else { "them" },
+                if names.len() == 1 {
+                    "it needs"
+                } else {
+                    "they need"
+                },
+            ),
+        };
         let pending = format!(
-            "The checks of {resource}{at} are still pending after {after}. \
+            "The checks of {resource}{at} are still pending after {after}.{cancelled} \
              What should the worker do?"
         );
         let gate = (wait, task);
@@ -85,6 +103,29 @@ pub(crate) fn timed_out(
         crate::breaker::stop(tx, factory, &ask, waited)?;
     }
     Ok(())
+}
+
+/// The names of the checks at `commit` of `resource` that keep it pending only because they were
+/// cancelled and no run replaced them, as the newest check event there counts them.
+fn lone_cancels(tx: &Transaction, resource: &str, commit: &str) -> rusqlite::Result<Vec<String>> {
+    let seen = seen_on(tx, resource)?;
+    let Some(newest) = seen
+        .iter()
+        .find(|event| event.kind == CHECKED && event.head == commit)
+    else {
+        return Ok(Vec::new());
+    };
+    let cancelled = newest.data["cancelled"].as_u64().unwrap_or_default();
+    let stalled = cancelled > 0
+        && newest.data["failing"].as_u64() == Some(0)
+        && newest.data["pending"].as_u64() == Some(cancelled);
+    if !stalled {
+        return Ok(Vec::new());
+    }
+    Ok(cancelled_at(&seen, commit)
+        .iter()
+        .map(|check| crate::red::field(&check.data, "name", "-"))
+        .collect())
 }
 
 /// Records whether gate `wait` of `task`'s stack is green. When that makes every open gate green,

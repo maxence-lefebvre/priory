@@ -236,11 +236,12 @@ pub(super) fn newest<'a, T>(
         .collect()
 }
 
-/// The checks of `contexts`, the newest run of each, that are still pending and that failed. A
-/// cancelled run fails nothing: it counts as passed when another run of its app and name, of any
-/// origin, completed otherwise. Until one does, it counts as pending while no check failed, and as
-/// nothing once one did, so a fail-fast matrix still reports its failure with `pending` 0.
-fn tally(contexts: &[&Context]) -> (usize, usize) {
+/// The checks of `contexts`, the newest run of each, that are still pending, that failed, and that
+/// were cancelled with no other completed run. A cancelled run fails nothing: it counts as passed
+/// when another run of its app and name, of any origin, completed otherwise. Until one does, it
+/// counts as pending while no check failed, and as nothing once one did, so a fail-fast matrix
+/// still reports its failure with `pending` 0.
+fn tally(contexts: &[&Context]) -> (usize, usize, usize) {
     let conclusion = |check: &Context| {
         check
             .conclusion
@@ -263,11 +264,13 @@ fn tally(contexts: &[&Context]) -> (usize, usize) {
         .filter(|check| completed(check) && !cancelled(check))
         .filter(|check| !super::PASSING.contains(&conclusion(check).as_str()))
         .count();
+    let lone = |check: &&&Context| cancelled(check) && !rerun(check);
+    let cancelled = contexts.iter().filter(lone).count();
     let pending = contexts
         .iter()
-        .filter(|check| !completed(check) || failing == 0 && cancelled(check) && !rerun(check))
+        .filter(|check| !completed(check) || failing == 0 && lone(check))
         .count();
-    (pending, failing)
+    (pending, failing, cancelled)
 }
 
 /// The submitted reviews and completed check runs of `pulls`, oldest first, and a snapshot of
@@ -379,7 +382,7 @@ pub(super) fn reviews_and_checks<'a>(
             Context::rank,
         );
         let completed = |check: &&&Context| check.status.as_deref() == Some("COMPLETED");
-        let (pending, failing) = tally(&contexts);
+        let (pending, failing, cancelled) = tally(&contexts);
         let pending = unread + pending;
         let runs = unread + contexts.len();
         let now = Timestamp::now();
@@ -416,6 +419,7 @@ pub(super) fn reviews_and_checks<'a>(
             let data = observed.data.as_object_mut().expect("an object");
             data.remove("github_id");
             data.insert("runs".into(), json!(runs));
+            data.insert("cancelled".into(), json!(cancelled));
             data.insert("updated_at".into(), json!(pull.updated_at));
             checks.push(observed);
         }
@@ -438,6 +442,7 @@ pub(super) fn reviews_and_checks<'a>(
             observed.data["origin"] = json!(check.origin(shared));
             observed.data["pending"] = json!(pending);
             observed.data["failing"] = json!(failing);
+            observed.data["cancelled"] = json!(cancelled);
             let conclusion = check.conclusion.as_deref().unwrap_or_default();
             if !super::PASSING.contains(&conclusion.to_lowercase().as_str())
                 && let Some(error) = super::check_errors::error(repo, id, check.title.as_deref())
@@ -1231,7 +1236,7 @@ mod tests {
     }
 
     /// The ids of the runs that stand for their checks among `runs`, then the pending and failing.
-    fn judged(runs: &[Context]) -> (Vec<u64>, (usize, usize)) {
+    fn judged(runs: &[Context]) -> (Vec<u64>, (usize, usize, usize)) {
         let key = |run| -> Check<'_> {
             let run: &Context = run;
             (
@@ -1248,21 +1253,21 @@ mod tests {
     #[test]
     fn a_skipped_run_after_a_cancelled_one_stands_for_its_check_and_fails_nothing() {
         let runs = [run(1, "deploy", "CANCELLED"), run(2, "deploy", "SKIPPED")];
-        assert_eq!(judged(&runs), (vec![2], (0, 0)));
+        assert_eq!(judged(&runs), (vec![2], (0, 0, 0)));
     }
 
     #[test]
     fn a_cancelled_run_after_another_conclusion_does_not_stand_for_its_check() {
         let runs = [run(1, "deploy", "SKIPPED"), run(2, "deploy", "CANCELLED")];
-        assert_eq!(judged(&runs), (vec![1], (0, 0)));
+        assert_eq!(judged(&runs), (vec![1], (0, 0, 0)));
         let runs = [run(1, "test", "FAILURE"), run(2, "test", "CANCELLED")];
-        assert_eq!(judged(&runs), (vec![1], (0, 1)));
+        assert_eq!(judged(&runs), (vec![1], (0, 1, 0)));
     }
 
     #[test]
     fn a_skipped_run_after_a_failure_hides_nothing() {
         let runs = [run(1, "test", "FAILURE"), run(2, "test", "SKIPPED")];
-        assert_eq!(judged(&runs), (vec![1], (0, 1)));
+        assert_eq!(judged(&runs), (vec![1], (0, 1, 0)));
     }
 
     #[test]
@@ -1272,13 +1277,22 @@ mod tests {
             run(2, "test", "SUCCESS"),
             run(3, "test", "FAILURE"),
         ];
-        assert_eq!(judged(&runs), (vec![3], (0, 1)));
+        assert_eq!(judged(&runs), (vec![3], (0, 1, 0)));
     }
 
     #[test]
     fn a_lone_cancelled_run_is_pending() {
         let runs = [run(1, "deploy", "CANCELLED"), run(2, "lint", "SUCCESS")];
-        assert_eq!(judged(&runs), (vec![1, 2], (1, 0)));
+        assert_eq!(judged(&runs), (vec![1, 2], (1, 0, 1)));
+    }
+
+    #[test]
+    fn a_rerun_after_a_cancelled_run_stands_for_its_check_and_counts_no_cancel() {
+        let mut rerun = run(2, "test", "SUCCESS");
+        rerun.status = Some("IN_PROGRESS".into());
+        rerun.conclusion = None;
+        let runs = [run(1, "test", "CANCELLED"), rerun];
+        assert_eq!(judged(&runs), (vec![2], (1, 0, 0)));
     }
 
     #[test]
@@ -1288,7 +1302,7 @@ mod tests {
             run(2, "test (2)", "CANCELLED"),
             run(3, "test (3)", "CANCELLED"),
         ];
-        assert_eq!(judged(&runs), (vec![1, 2, 3], (0, 1)));
+        assert_eq!(judged(&runs), (vec![1, 2, 3], (0, 1, 2)));
     }
 
     #[test]
@@ -1301,7 +1315,7 @@ mod tests {
             .expect("a workflow run")
             .event = "push".into();
         let runs = [run(1, "deploy", "CANCELLED"), other];
-        assert_eq!(judged(&runs), (vec![1, 2], (0, 0)));
+        assert_eq!(judged(&runs), (vec![1, 2], (0, 0, 0)));
     }
 
     #[test]
