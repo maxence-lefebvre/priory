@@ -1,0 +1,258 @@
+use super::*;
+use crate::spend::Book;
+
+const NOW: &str = "2026-12-25T00:00:00Z";
+
+fn state() -> Connection {
+    let db = crate::state::memory();
+    db.execute_batch(
+        "PRAGMA foreign_keys = OFF;
+         INSERT INTO tasks (id, key, workflow, step, state, trigger, source, reason) VALUES
+           (1, 'cli:a', 'w', 's', 'failed', 'cli', 'a', 'tests failed'),
+           (2, 'cli:b', 'w', 's', 'done', 'cli', 'b', NULL);
+         INSERT INTO owns (task, resource) VALUES
+           (2, 'github:o/r#1'), (2, 'github:o/r#2'), (2, 'github:o/r#3');",
+    )
+    .unwrap();
+    db
+}
+
+fn close(db: &Connection, pull: u64, time: &str) {
+    db.execute(
+        "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+         VALUES (?1, 'github.pull_request.closed', ?2, ?3, ?4, '[]', 'stored')",
+        params![
+            format!("c{pull}-{time}"),
+            format!("o/r#{pull}"),
+            time,
+            json!({ "repo": "o/r", "pull_request": pull, "merged": true }).to_string(),
+        ],
+    )
+    .unwrap();
+}
+
+fn report(db: &Connection, line: &str, time: &str) {
+    db.execute(
+        "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+         VALUES (?1, 'priory.report', 'intake', ?2, ?3, '[]', 'noted')",
+        params![
+            format!("r-{line}"),
+            time,
+            json!({ "line": line }).to_string()
+        ],
+    )
+    .unwrap();
+}
+
+fn failed(db: &Connection, task: i64, generation: i64, ended: &str) {
+    db.execute(
+        "INSERT INTO task_ends (task, generation, state, created, ended, run)
+         VALUES (?1, ?2, 'failed', ?3, ?3, 0)",
+        params![task, generation, ended],
+    )
+    .unwrap();
+}
+
+fn answered(db: &Connection, id: i64, by: &str, answered: &str) {
+    db.execute(
+        "INSERT INTO asks (id, task, step, kind, question, options, answer, answered, answered_by)
+         VALUES (?1, 1, 's', 'step', 'Ship it?', '[]', 'yes', ?2, ?3)",
+        params![id, answered, by],
+    )
+    .unwrap();
+}
+
+fn journal(db: &Connection, id: &str, at: &str) {
+    let ms = at.parse::<jiff::Timestamp>().unwrap().as_millisecond();
+    db.execute(
+        "INSERT INTO journal_entries (id, trigger, kind, body, task, written, at)
+         VALUES (?1, 'lookout', 'note', ?2, 'cli:a', ?3, ?4)",
+        params![id, format!("saw {id}\nmore"), at, ms],
+    )
+    .unwrap();
+}
+
+fn read(db: &Connection, query: &str) -> Value {
+    let asked = Asked::of(query).unwrap();
+    page(db, &Book::default(), &asked, NOW.parse().unwrap()).unwrap()
+}
+
+fn lines(page: &Value) -> Vec<String> {
+    let items = page["items"].as_array().unwrap();
+    let line = |item: &Value| format!("{} {}", item["kind"].as_str().unwrap(), item["line"]);
+    items.iter().map(line).collect()
+}
+
+#[test]
+fn each_kind_lists_what_falls_in_the_range_newest_first() {
+    let db = state();
+    for (inside, time) in [
+        (true, "2026-12-22T10:00:00Z"),
+        (false, "2026-12-10T10:00:00Z"),
+    ] {
+        let pull = if inside { 1 } else { 2 };
+        close(&db, pull, time);
+        report(&db, if inside { "in" } else { "out" }, time);
+        answered(&db, pull as i64 * 10 + 1, "autopilot", time);
+        answered(&db, pull as i64 * 10 + 2, "auto", time);
+        answered(&db, pull as i64 * 10 + 3, "agent:lead", time);
+        failed(&db, pull as i64, 1, time);
+        journal(&db, if inside { "in" } else { "out" }, time);
+    }
+    answered(&db, 99, "cli", "2026-12-23T10:00:00Z");
+    db.execute(
+        "INSERT INTO remote_merges VALUES ('o/r#9', 'laptop', 'cli:z', '2026-12-23T00:00:00Z')",
+        [],
+    )
+    .unwrap();
+
+    let page = read(&db, "since=2026-12-20T00:00:00Z");
+
+    assert_eq!(
+        lines(&page),
+        [
+            "merge \"o/r#9 merged\"",
+            "report \"intake: in\"",
+            "merge \"o/r#1 merged\"",
+            "lead \"Ship it?\"",
+            "journal \"note: saw in\"",
+            "failed \"tests failed\"",
+            "autopilot \"Ship it?\"",
+            "auto \"Ship it?\"",
+        ]
+    );
+    assert_eq!(page["items"][0]["runner"], "laptop");
+    assert_eq!(page["items"][2]["key"], "cli:b");
+    assert_eq!(
+        (&page["more"], &page["next"]),
+        (&json!(false), &Value::Null)
+    );
+}
+
+#[test]
+fn a_merge_two_runners_report_and_a_task_that_failed_twice_are_one_item_each() {
+    let db = state();
+    close(&db, 1, "2026-12-22T10:00:00Z");
+    db.execute(
+        "INSERT INTO remote_merges VALUES ('o/r#1', 'laptop', 'cli:b', '2026-12-22T10:00:00Z')",
+        [],
+    )
+    .unwrap();
+    // A pull request whose first merged close is older than the range shows nothing.
+    close(&db, 2, "2026-12-01T10:00:00Z");
+    close(&db, 2, "2026-12-22T11:00:00Z");
+    failed(&db, 1, 1, "2026-12-21T10:00:00Z");
+    failed(&db, 1, 2, "2026-12-23T10:00:00Z");
+
+    let page = read(&db, "since=2026-12-20T00:00:00Z");
+
+    assert_eq!(
+        lines(&page),
+        ["failed \"tests failed\"", "merge \"o/r#1 merged\""]
+    );
+    assert_eq!(page["items"][0]["times"], 2);
+    assert_eq!(page["items"][0]["at"], "2026-12-23T10:00:00.000Z");
+}
+
+#[test]
+fn pages_stop_at_the_limit_split_a_tie_and_join_to_one_read() {
+    let db = state();
+    for (line, time) in [
+        ("a", "2026-12-21T10:00:00Z"),
+        ("b", "2026-12-21T10:00:00Z"),
+        ("c", "2026-12-21T10:00:00Z"),
+        ("d", "2026-12-22T10:00:00Z"),
+    ] {
+        report(&db, line, time);
+    }
+    journal(&db, "j", "2026-12-21T10:00:00Z");
+    let since = "since=2026-12-20T00:00:00Z";
+    let whole = lines(&read(&db, since));
+    assert_eq!(whole.len(), 5);
+    assert_eq!(read(&db, &format!("{since}&limit=5"))["more"], false);
+    assert_eq!(read(&db, &format!("{since}&limit=4"))["more"], true);
+
+    let mut walked = Vec::new();
+    let mut query = format!("{since}&limit=2");
+    loop {
+        let page = read(&db, &query);
+        walked.extend(lines(&page));
+        let Some(next) = page["next"].as_str() else {
+            break;
+        };
+        query = format!("{since}&limit=2&before={}", next.replace('|', "%7C"));
+    }
+    assert_eq!(walked, whole);
+}
+
+#[test]
+fn reading_starts_at_the_visit_and_leaves_it_where_it_was() {
+    let db = state();
+    report(&db, "before", "2026-12-21T10:00:00Z");
+    report(&db, "after", "2026-12-23T10:00:00Z");
+    db.execute(
+        "INSERT INTO visits (person, seen) VALUES ('me', '2026-12-22T00:00:00Z')",
+        [],
+    )
+    .unwrap();
+
+    let page = read(&db, "");
+
+    assert_eq!(lines(&page), ["report \"intake: after\""]);
+    assert_eq!(page["since"], "2026-12-22T00:00:00.000Z");
+    let seen: String = db
+        .query_row("SELECT seen FROM visits WHERE person = 'me'", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(seen, "2026-12-22T00:00:00Z");
+}
+
+#[test]
+fn a_bad_parameter_is_refused() {
+    for (query, refusal) in [
+        (
+            "since=yesterday",
+            "since is a time such as 2026-12-24T18:00:00Z",
+        ),
+        (
+            "before=2026-12-21T10:00:00Z%7Cnope%7C1",
+            "before is the `next` of a page",
+        ),
+        ("before=x", "before is the `next` of a page"),
+        ("limit=0", "limit is a whole number from 1 to 200"),
+        ("limit=201", "limit is a whole number from 1 to 200"),
+        ("since=%zz", "since is not percent-encoded UTF-8"),
+        (
+            "kind=merge",
+            "history takes since=TIME, before=CURSOR and limit=N",
+        ),
+    ] {
+        assert_eq!(Asked::of(query).unwrap_err(), refusal, "{query}");
+    }
+}
+
+#[test]
+fn no_statement_reads_the_inbox_outside_its_range() {
+    let db = state();
+    for statement in statements() {
+        let plan = crate::state::query_plan(&db, &statement);
+        for step in plan
+            .lines()
+            .map(|step| step.trim_start_matches(['|', '`', '-', ' ']))
+        {
+            let inbox = ["inbox ", "earlier "].iter().any(|table| {
+                step.starts_with(&format!("SCAN {table}"))
+                    || step.starts_with(&format!("SEARCH {table}"))
+            });
+            if !inbox {
+                continue;
+            }
+            assert!(
+                step.ends_with("USING INDEX inbox_by_day (<expr>>? AND <expr><?)")
+                    || step.ends_with("USING INDEX inbox_by_subject (subject=?)"),
+                "{step}\nin the plan of {statement}:\n{plan}"
+            );
+        }
+    }
+}

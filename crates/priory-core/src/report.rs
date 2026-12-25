@@ -1,4 +1,4 @@
-use crate::merge_lines::MERGED;
+use crate::merge_lines::merged_between;
 use priory_factory::factory::Price;
 use priory_intake::intake::STEP_COST;
 use rusqlite::Connection;
@@ -646,11 +646,12 @@ pub fn costs(
     }
     let mut statement = db
         .prepare(&format!(
-            "{MERGED} SELECT date(time, 'localtime'), time >= ?2, count(*),
+            "{merged} SELECT date(time, 'localtime'), time >= ?2, count(*),
                coalesce(sum(merge_lines.added), 0), coalesce(sum(merge_lines.deleted), 0),
                count(*) - count(merge_lines.added)
              FROM merged LEFT JOIN merge_lines ON merge_lines.pull_request = merged.subject
-             WHERE time >= ?1 AND time < ?3 GROUP BY 1, 2"
+             WHERE time >= ?1 AND time < ?3 GROUP BY 1, 2",
+            merged = merged_between("?1", "?3"),
         ))
         .map_err(error)?;
     let merges = statement
