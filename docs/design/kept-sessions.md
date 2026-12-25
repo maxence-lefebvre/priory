@@ -53,7 +53,7 @@ The readers that learn the kept process in the second slice, which lets a person
   auto-compaction. It learns to find the kept run of the session, so the person's turn below can
   start a run.
 - `state::live_run` (`state.rs:3705`) refuses an ended run, so the web view's Terminal read
-  (`screen.rs:276`) and the grant's reply (`serve.rs:1282`) fail on a kept run. It accepts a kept
+  (`screen.rs:276`) and the grant's reply (`type_in` in `serve/typing.rs`) fail on a kept run. It accepts a kept
   run.
 - The grant sweep (`keyboard.rs:344`) ends every open grant whose run has `ended` set. It spares a
   kept run's grant.

@@ -1,0 +1,352 @@
+//! The reads `route` answers itself: evidence, a run's screen, batches, reports and journals.
+
+use super::{SNAPSHOTS, Served};
+use crate::{grades, report, screen, state};
+use priory_factory::factory::Terminal;
+use priory_intake::intake::{self};
+use priory_runtime::http::Reply;
+use rusqlite::Connection;
+use std::borrow::Cow;
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// What every evidence file is served with: never sniffed, and sandboxed when opened alone.
+const EVIDENCE: &str = "X-Content-Type-Options: nosniff\r\nContent-Security-Policy: sandbox\r\n";
+
+/// The same, for an image or a video, which a browser shows in place.
+const EVIDENCE_INLINE: &str = "Content-Disposition: inline\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: sandbox\r\n";
+
+/// `GET /api/evidence/{id}`: the item's bytes with the fixed content type of its kind.
+pub(super) fn evidence(db: &Connection, home: &Path, id: &str) -> Reply {
+    let Ok(id) = id.parse() else {
+        return Reply::error(404, "no such path");
+    };
+    match crate::evidence::served(db, home, id) {
+        Ok(Some((sniffed, body))) => Reply {
+            status: 200,
+            kind: sniffed.media,
+            headers: Cow::Borrowed(match sniffed.kind {
+                "cast" => EVIDENCE,
+                _ => EVIDENCE_INLINE,
+            }),
+            body: body.into(),
+        },
+        Ok(None) => Reply::error(404, "no such evidence"),
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
+/// Every batch, or the one `which` names, as `priory batch show --json` prints it.
+/// `GET /api/runs/{id}/screen`: the run's screen, read by at most `SNAPSHOTS` requests at once.
+pub(super) fn terminal(db: &Connection, served: &Served, run: &str, query: &str) -> Reply {
+    let Ok(run) = run.parse() else {
+        return Reply::error(404, "no such path");
+    };
+    if served.terminal == Terminal::Off {
+        return Reply::error(404, "[serve] terminal = \"off\" serves no screen");
+    }
+    let taken = served.snapshots.fetch_add(1, Ordering::SeqCst);
+    let _slot = Slot(&served.snapshots);
+    if taken >= SNAPSHOTS {
+        return Reply::error(503, "too many screens are being read; retry in a second");
+    }
+    let have = query.split('&').find_map(|pair| pair.strip_prefix("have="));
+    let history = query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("history="));
+    let history = match history.map(str::parse::<usize>) {
+        None => 0,
+        Some(Ok(rows)) => rows.min(screen::HISTORY),
+        Some(Err(_)) => return Reply::error(400, "history is a number of rows"),
+    };
+    match screen::read(db, &state::Attach::Run(run), &served.secrets, history) {
+        Ok(mut shown) => {
+            // Outside the hash, as the setting is not the screen's: the page offers keys only then.
+            if served.terminal == Terminal::Type {
+                shown["keyboard"] = serde_json::json!(true);
+            }
+            Reply::json(200, screen::reply(shown, have).to_string())
+        }
+        Err(screen::Unread::Gone(error)) => Reply::error(404, &error),
+        // The run is live, so a later read may show it, or the daemon ends the run.
+        Err(screen::Unread::Unreadable(error)) => Reply::error(503, &error),
+    }
+}
+
+/// A place among those counted, such as a screen being read, given back when its request ends, even by a panic.
+pub(super) struct Slot<'a>(pub(super) &'a AtomicUsize);
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+pub(super) fn batches(db: &Connection, which: Option<&str>) -> Reply {
+    let _snapshot =
+        rusqlite::Transaction::new_unchecked(db, rusqlite::TransactionBehavior::Deferred);
+    match crate::batch::show(db, which) {
+        Ok(shown) => Reply::json(200, shown.to_string()),
+        Err(error) if error.starts_with("there is no batch") => Reply::error(404, &error),
+        Err(error) => Reply::error(500, &error),
+    }
+}
+
+/// A report's `since=WINDOW&by=SPLIT` query: its window, and its split, one of `splits`, the
+/// first by default.
+fn window_by(
+    db: &Connection,
+    report: &str,
+    query: &str,
+    splits: &[&str],
+) -> Result<(report::Window, String), Reply> {
+    let (mut since, mut by) = (None, splits[0].to_owned());
+    for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+        let Some((name @ ("since" | "by"), value)) = pair.split_once('=') else {
+            return Err(Reply::error(
+                400,
+                &format!("{report} takes since=WINDOW and by=SPLIT"),
+            ));
+        };
+        let Some(value) = decode(value) else {
+            return Err(Reply::error(
+                400,
+                &format!("{name} is not percent-encoded UTF-8"),
+            ));
+        };
+        match name {
+            "since" => since = Some(value),
+            _ => by = value,
+        }
+    }
+    if !splits.contains(&by.as_str()) {
+        return Err(Reply::error(
+            400,
+            &format!("by is none of {}", splits.join(", ")),
+        ));
+    }
+    let now = intake::now().map_err(|error| Reply::error(500, &error))?;
+    let window = report::window(db, since.as_deref(), &now.to_string())
+        .map_err(|refusal| Reply::error(400, &refusal))?;
+    Ok((window, by))
+}
+
+/// `GET /api/costs?since=WINDOW&by=SPLIT`: what `priory costs --json` prints.
+pub(super) fn costs(db: &Connection, served: &Served, query: &str) -> Reply {
+    let (window, by) = match window_by(db, "costs", query, &report::BY) {
+        Ok(window_by) => window_by,
+        Err(reply) => return reply,
+    };
+    let now = match intake::now() {
+        Ok(now) => now.to_string(),
+        Err(error) => return Reply::error(500, &error),
+    };
+    let spend = crate::spend::report(db, &served.book, &now)
+        .and_then(|caps| crate::spend::held(db).map(|held| (caps, held)));
+    let (caps, held) = match spend {
+        Ok(spend) => spend,
+        Err(error) => return Reply::error(500, &error.to_string()),
+    };
+    match report::costs(db, &served.prices, &served.runners, &window, &by) {
+        Ok(costs) => Reply::json(200, costs.with_caps(caps, held).json().to_string()),
+        Err(error) => Reply::error(500, &error),
+    }
+}
+
+/// `GET /api/grades?since=WINDOW`: what `priory grades --json` prints.
+pub(super) fn grades(db: &Connection, query: &str) -> Reply {
+    let mut since = None;
+    for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+        let Some(("since", value)) = pair.split_once('=') else {
+            return Reply::error(400, "grades takes since=WINDOW");
+        };
+        let Some(value) = decode(value) else {
+            return Reply::error(400, "since is not percent-encoded UTF-8");
+        };
+        since = Some(value);
+    }
+    let now = match intake::now() {
+        Ok(now) => now.to_string(),
+        Err(error) => return Reply::error(500, &error),
+    };
+    let since = match since
+        .map(|since| report::start(db, &since, &now))
+        .transpose()
+    {
+        Ok(since) => since,
+        Err(refusal) => return Reply::error(400, &refusal),
+    };
+    match grades::grades(db, since, false) {
+        Ok(grades) => Reply::json(200, grades.json().to_string()),
+        Err(error) => Reply::error(500, &error),
+    }
+}
+
+/// `GET /api/attention?since=WINDOW&by=SPLIT`: what `priory report attention --json` prints.
+pub(super) fn attention(db: &Connection, query: &str) -> Reply {
+    let (window, by) = match window_by(db, "attention", query, &report::attention::BY) {
+        Ok(window_by) => window_by,
+        Err(reply) => return reply,
+    };
+    match report::attention::attention(db, &window, &by) {
+        Ok(attention) => Reply::json(200, attention.json().to_string()),
+        Err(error) => Reply::error(500, &error),
+    }
+}
+
+/// `GET /api/journals`: each trigger with a journal, with its trigger's `keep` and `reads`.
+pub(super) fn journals(db: &Connection, served: &Served) -> Reply {
+    match crate::journals::listed(db) {
+        Ok(mut listed) => {
+            for journal in &mut listed {
+                let trigger = journal["trigger"].as_str().unwrap_or_default();
+                let kept = served.journals.get(trigger);
+                journal["keep"] = kept.map_or(serde_json::Value::Null, |kept| kept["keep"].clone());
+                journal["reads"] = kept.map_or(serde_json::json!([]), |kept| kept["reads"].clone());
+            }
+            Reply::json(200, serde_json::json!({ "journals": listed }).to_string())
+        }
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
+/// `GET /api/journals/{trigger}?before=SEQ&kind=KIND`: a page of its entries, newest first;
+/// `GET /api/journals/{trigger}/documents`: its documents without their bodies; and
+/// `GET /api/journals/{trigger}/documents/{name}`: one document with its body.
+pub(super) fn journal(db: &Connection, rest: &str, query: &str) -> Reply {
+    // Each part is percent-encoded, so a `/` inside a trigger or document name never splits it.
+    let parts: Vec<Option<String>> = rest.split('/').map(decode).collect();
+    let (trigger, documents, name) = match &parts[..] {
+        [Some(trigger)] => (trigger, false, None),
+        [Some(trigger), Some(part)] if part == "documents" => (trigger, true, None),
+        [Some(trigger), Some(part), Some(name)] if part == "documents" => {
+            (trigger, true, Some(name))
+        }
+        _ => return Reply::error(404, "no such path"),
+    };
+    if trigger.is_empty() || name.is_some_and(String::is_empty) {
+        return Reply::error(404, "no such path");
+    }
+    let read = if documents {
+        if !query.is_empty() {
+            return Reply::error(400, "documents take no parameter");
+        }
+        match name {
+            None => crate::journals::listed_documents(db, trigger),
+            Some(name) => match crate::journals::opened_document(db, trigger, name) {
+                Ok(Some(document)) => Ok(document),
+                Ok(None) => return Reply::error(404, "no such document"),
+                Err(error) => Err(error),
+            },
+        }
+    } else {
+        let (mut before, mut kind) = (None, None);
+        for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+            match pair.split_once('=') {
+                Some(("before", value)) => match value.parse::<i64>() {
+                    Ok(seq) => before = Some(seq),
+                    Err(_) => return Reply::error(400, "before is a log position"),
+                },
+                Some(("kind", value)) => match decode(value) {
+                    Some(value) => kind = Some(value),
+                    None => return Reply::error(400, "kind is not percent-encoded UTF-8"),
+                },
+                _ => return Reply::error(400, "a journal takes before=SEQ and kind=KIND"),
+            }
+        }
+        crate::journals::page(db, trigger, before, kind.as_deref())
+    };
+    match read {
+        Ok(read) => Reply::json(200, read.to_string()),
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
+/// The time from which `/api/tasks` keeps ended tasks: a week ago, or none for `all=1`.
+pub(super) fn since(query: &str) -> Result<Option<String>, Reply> {
+    match query {
+        "all=1" => Ok(None),
+        "" => week_ago(),
+        _ => Err(Reply::error(400, "this listing takes one parameter: all=1")),
+    }
+}
+
+/// The repository and number of `github:OWNER/REPO#N`.
+pub(super) fn pull_request(resource: &str) -> Option<(String, u64)> {
+    let (repo, number) = resource.strip_prefix("github:")?.split_once('#')?;
+    let (owner, name) = repo.split_once('/')?;
+    let part = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+    };
+    (part(owner) && part(name))
+        .then(|| Some((repo.to_owned(), number.parse().ok()?)))
+        .flatten()
+}
+
+/// The time a week ago, from which a listing keeps closed rows.
+pub(super) fn week_ago() -> Result<Option<String>, Reply> {
+    let now = intake::now().map_err(|error| Reply::error(500, &error))?;
+    let week = now
+        .checked_sub(jiff::SignedDuration::from_hours(7 * 24))
+        .map_err(|error| Reply::error(500, &error.to_string()))?;
+    Ok(Some(week.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()))
+}
+
+/// A query value with its `%XX` escapes and `+` decoded; none when an escape or the UTF-8 is broken.
+pub(crate) fn decode(value: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(value.len());
+    let mut rest = value.as_bytes();
+    while let Some((&byte, tail)) = rest.split_first() {
+        rest = tail;
+        bytes.push(match byte {
+            b'+' => b' ',
+            b'%' => {
+                let hex = std::str::from_utf8(rest.get(..2)?)
+                    .ok()
+                    .filter(|hex| hex.bytes().all(|digit| digit.is_ascii_hexdigit()))?;
+                rest = &rest[2..];
+                u8::from_str_radix(hex, 16).ok()?
+            }
+            byte => byte,
+        });
+    }
+    String::from_utf8(bytes).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pull_request;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn a_pr_parameter_parses_to_the_resource_it_names_or_is_refused(
+            text in "(github:)?[a-z./#0-9+-]{0,30}|.{0,40}"
+        ) {
+            if let Some((repo, number)) = pull_request(&text) {
+                let resource = format!("github:{repo}#{number}");
+                prop_assert_eq!(pull_request(&resource), Some((repo, number)));
+            }
+        }
+    }
+
+    #[test]
+    fn a_pr_parameter_names_a_github_pull_request() {
+        assert_eq!(
+            pull_request("github:o-1/r.s#7"),
+            Some(("o-1/r.s".to_owned(), 7))
+        );
+        for bad in [
+            "github:o/r",
+            "github:o#7",
+            "github:/r#7",
+            "github:o/r/x#7",
+            "linear:E-7",
+        ] {
+            assert_eq!(pull_request(bad), None, "{bad}");
+        }
+    }
+}
