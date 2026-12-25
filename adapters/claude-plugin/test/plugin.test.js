@@ -7,7 +7,7 @@ const read = (path) => readFileSync(new URL(path, root), "utf8");
 const json = (path) => JSON.parse(read(path));
 
 // The verbs only a person runs, read from the guard itself so the two never drift.
-const guard = readFileSync(new URL("../../../crates/priory-factory/src/guard.rs", import.meta.url), "utf8");
+const guard = readFileSync(new URL("../../../crates/priory-factory/src/guard/person.rs", import.meta.url), "utf8");
 const personVerbs = [
   ...guard.match(/pub const PERSON_VERBS: &\[&str\] = &\[([^\]]*)\]/)[1].matchAll(/"([a-z-]+)"/g),
 ].map((match) => match[1]).concat(["report pick", "memories accept", "memories drop", "batch edit"]);
