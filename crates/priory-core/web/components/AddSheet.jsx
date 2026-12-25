@@ -11,6 +11,7 @@ import { api, post, session, signOut } from "../session.js";
 import { store } from "../store.js";
 import { taskLabel, workStep } from "../tasks.js";
 import { Icon, Tile } from "./Icon.jsx";
+import { Line1 } from "./Lists.jsx";
 
 const DRAFT_KEY = "priory.add";
 // The sheet's draft and chips, the server's defaults, and where the last send got to.
@@ -114,7 +115,7 @@ const Added = ({ task: { key, id, reason, body } }) => {
     <div className="added" role="status">
       <p className="line">Added. The task waits in the queue for its turn.</p>
       <div className="row"><Tile state={task.state} />
-        <span className="l1"><span className="mono">{taskLabel(task.key)}</span><span>{workStep(task)}</span><span className="age">{task.state}</span></span>
+        <Line1 age={<span className="age">{task.state}</span>}><span className="mono">{taskLabel(task.key)}</span><span>{workStep(task)}</span></Line1>
         <span className="l2">{task.brief?.request || task.brief?.title || (id === null ? unclaimedLine(reason) : "")}</span>
         <span className="l3">{[task.band, task.lane].filter(Boolean).join(", ")}</span></div>
       <div className="acts"><button type="button" className="btn secondary" data-action="add-another" onClick={another}>Add another</button><button type="button" className="btn primary" data-action="add-done" onClick={() => sheet().close()}>Close</button></div></div>

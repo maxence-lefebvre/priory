@@ -73,6 +73,7 @@ fn a_gh_call_past_the_command_timeout_is_killed_and_its_action_fails() {
         "name = \"demo\"\ncommand_timeout = \"5s\"\n",
     )
     .unwrap();
+    setup.cloned();
     setup.calls(&[passed_with_evidence()]);
     setup.publish(&requested(42));
     setup.start();
@@ -189,6 +190,7 @@ fn a_tmux_load_buffer_past_the_command_timeout_is_killed_and_logged() {
         "name = \"demo\"\ncommand_timeout = \"5s\"\n",
     )
     .unwrap();
+    setup.cloned();
     // Long enough that the commands before load-buffer finish under load instead of timing out.
     setup.hold("tmux-hang");
     setup.publish(&requested(42));

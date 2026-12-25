@@ -6,6 +6,7 @@ use super::*;
 fn kept_and_live(name: &str) -> Setup {
     let mut setup = Setup::with_workflow(name, &kept_workflow());
     let settings = "name = \"demo\"\ncommand_timeout = \"5s\"\n";
+    setup.cloned();
     fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
     setup.calls(&[hour()]);
     setup.publish(&requested(42));
@@ -90,6 +91,7 @@ fn logged_times(setup: &Setup, text: &str, times: usize) {
 fn live(name: &str) -> Setup {
     let mut setup = Setup::new(name);
     let settings = "name = \"demo\"\ncommand_timeout = \"5s\"\n";
+    setup.cloned();
     fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
     setup.hold("hold-stop");
     setup.publish(&requested(42));
@@ -162,6 +164,7 @@ fn a_server_death_loses_every_run_on_it_though_a_restart_makes_a_new_server() {
 fn a_hung_tmux_starts_no_task_until_it_answers() {
     let mut setup = Setup::with_workflow("hung-admission", &kept_workflow());
     let settings = "name = \"demo\"\ncommand_timeout = \"5s\"\n";
+    setup.cloned();
     fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
     setup.calls(&[hour()]);
     setup.publish(&requested(42));
@@ -190,6 +193,7 @@ fn a_hung_tmux_starts_no_task_until_it_answers() {
 fn a_prompt_taken_while_tmux_hangs_reaches_the_agent_once_tmux_answers() {
     let mut setup = Setup::new("say-while-hung");
     let settings = "name = \"demo\"\ncommand_timeout = \"5s\"\n";
+    setup.cloned();
     fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
     setup.publish(&requested(42));
     setup.start();
@@ -231,6 +235,7 @@ fn a_prompt_taken_while_tmux_hangs_reaches_the_agent_once_tmux_answers() {
 fn a_kept_process_with_another_kit_stops_once_tmux_answers_after_a_start_without_answer() {
     let mut setup = Setup::with_workflow("kept-kit-unanswered", &kept_workflow());
     let settings = "name = \"demo\"\ncommand_timeout = \"5s\"\n";
+    setup.cloned();
     fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
     setup.calls(&[hour()]);
     setup.publish(&requested(42));
@@ -314,6 +319,7 @@ fn a_run_that_works_through_a_hung_tmux_is_not_taken_for_stalled() {
     let mut setup = stalls("hung-stall", WORKFLOW);
     let settings =
         "name = \"demo\"\nhandler = \"implementer\"\nstalled = \"2s\"\ncommand_timeout = \"3s\"\n";
+    setup.cloned();
     fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
     setup.answers(&[json!({ "action": "restart", "why": "wedged" })]);
     setup.hold("hold-stop");
@@ -385,6 +391,7 @@ fn a_start_after_a_hung_start_reads_no_pane_until_tmux_answers() {
 fn a_start_whose_session_tmux_makes_late_leaves_no_agent_behind_its_failed_run() {
     let mut setup = Setup::new("late-session");
     let settings = "name = \"demo\"\ncommand_timeout = \"3s\"\n";
+    setup.cloned();
     fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
     // Its start's checks ran, so the next tmux call that meets the late session is the task's.
     started_after(&mut setup);
@@ -416,6 +423,7 @@ fn late_made(setup: &Setup) {
 fn answered(name: &str) -> Setup {
     let mut setup = Setup::new(name);
     let settings = "name = \"demo\"\ncommand_timeout = \"3s\"\n";
+    setup.cloned();
     fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
     started_after(&mut setup);
     setup
@@ -453,6 +461,7 @@ fn a_late_session_whose_first_kill_got_no_answer_is_killed_on_a_later_tick() {
 fn done_and_shared(name: &str) -> Setup {
     let mut setup = idle_compacted(name);
     let settings = "name = \"demo\"\ncommand_timeout = \"3s\"\n";
+    setup.cloned();
     fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
     setup.contexts(&[6000]);
     setup.calls(&[result("passed")]);
@@ -509,6 +518,7 @@ fn a_tick_that_meets_a_hung_tmux_starts_no_idle_compaction() {
 fn a_cloud_task_waits_for_a_hung_tmux_before_it_starts() {
     let mut setup = cloud("hung-cloud", CLOUD);
     setup.settings(&format!("command_timeout = \"3s\"\n{CLOUD_ON}"));
+    setup.cloned();
     setup.hold("tmux-hang-panes");
     setup.start();
 
