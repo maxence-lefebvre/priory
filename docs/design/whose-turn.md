@@ -9,7 +9,7 @@ where the drawings show what Priory does not have, break a rule, or lose what a 
 It covers structure, data and order. Colour, type and spacing are still under review and are not
 part of this note. It builds nothing.
 
-Status: designed. No slice is built.
+Status: designed. Slice 4 is built.
 
 ## What exists
 
@@ -235,7 +235,7 @@ measured state.
 | Screenshots with viewport, mode and a before | `evidence` with `kind`, `media`, `caption`, `commit_sha` (`schema_v99.rs:4`); `GET /api/evidence/{id}`; before and after is reviewer-evidence slice 4 ([reviewer-evidence.md](reviewer-evidence.md)) | On each attachment of `/api/tasks/{id}`: `"viewport": {"width": 390, "height": 844}, "scheme": "light", "before": 77`. The page fetches the file with its token and shows a `blob:` URL, which the policy already admits | No `inbox` read | Yes: `evidence` rows are immutable by trigger, so the three columns need an `ALTER` and the `record` manifest must declare them | A post keeps only `kind` and `caption`, so a remote task shows captions only |
 | The branch's diff by file | `runtime::changed_files` gives names only (`crates/priory-runtime/src/runtime/forge.rs:139`); `merge_lines` keeps totals of merged commits (`schema_v198.rs:324`) | On `/api/tasks/{id}`: `"diff": {"base": "<sha>", "head": "<sha>", "added": 86, "deleted": 12, "files": [{"path": "src/mailer.rs", "added": 80, "deleted": 10}]}`, from `git diff --numstat`, with null counts for a binary file | A git process per detail read; no state read. Cache it by head commit in memory | No | The worktree is on its runner, so nothing shows, unless a later post carries a capped file list |
 | The last terminal line of each live run | `/api/runs/{id}/screen` reads one pane, at most 2 at once (`crates/priory-core/src/serve/views.rs:39`); the client polls one run each second while its pane shows (`crates/priory-core/web/terminal.js`) | On each run of `/api/runs?live=1`: `"tail": {"line": "running 14 tests", "at": "..."}`, redacted like the screen | One tmux capture per live run per read; no state read | No | A screen never crosses the log (`docs/daemon/runners.md:358`): a remote run has no tail |
-| Moving a lost task in one act | `priory give <key> <runner> [--force]` (`docs/daemon/runners.md:583`, `crates/priory-core/src/runners/acts.rs:55`); no HTTP write | `POST /api/tasks/{runner}:{key}/give` with `{"to": "<runner>", "force": false, "call": "<uuid>"}`, answering `{"ok": "..."}`, or `409` with the CLI's sentence while the lease is live | Reads `claims` and leases; no `inbox` | No | It applies only to another runner's task |
+| Moving a lost task in one act | `priory give <key> <runner> [--force]` (`docs/daemon/runners.md:583`, `crates/priory-core/src/runners/acts.rs:55`) | Built: `POST /api/tasks/{runner}:{key}/give` with `{"to": "<runner>", "call": "<uuid>"}`, answering `{"ok": "..."}`, `409` with the CLI's sentence while the lease is live, and `422` for a retired runner or one whose filters refuse the task. It takes no `force`: see open question 4 | Reads `claims`, `leases` and the claim's request in `inbox`, for its labels and a resend's first reply | No | It applies only to another runner's task |
 
 Two needs change from the reader page:
 
@@ -388,7 +388,7 @@ time.
 | 1 | The turn on every task and desk item, server only | New `crates/priory-core/src/turn.rs`; `listing/tasks.rs`, `listing/queue.rs`, `listing/desk.rs`, `listing/task.rs`, `runners/remote.rs`; `docs/reference/serve.md` Tasks, Queue, Desk | 2, 3, 4 |
 | 2 | Usual step durations, `signaled` and the tail on live runs | `listing/tasks.rs` `live_runs` only, `serve/views.rs`; `serve.md` Runs | 1 if `live_runs` moves to its own file first, 3, 4 |
 | 3 | The history feed, `GET /api/history` | New `crates/priory-core/src/history.rs`, `serve/routes.rs`, `merge_lines.rs` (a time bound on `MERGED`); `serve.md` | 1, 2, 4 |
-| 4 | Give over HTTP | `serve/remote.rs`, `runners/acts.rs`; `serve.md` Writes | 1, 2, 3 |
+| 4 | Give over HTTP. Built | `serve/remote.rs`, `runners/acts.rs`; one line each in `serve/writes.rs` (the `give` act), `serve/routes.rs` and `serve.rs` (each runner's filters on `Remote`) and `runners/requests.rs` (`refused_by`); `serve.md` Writes | 1, 2, 3 |
 | 5 | Pending answers on the server, for undo | A migration in `state/`, `serve/writes.rs`, `tools/answers.rs`, `autopilot.rs`; `serve.md` Writes, `docs/daemon/waits.md`; `DESIGN.md` Principle 8 and Ask detail | 1, 2, 3, 4 |
 | 6 | The thread: a task as one page, oldest first, the ask as its last entry; `/asks/{id}` with a task redirects | `pages/TaskPage.jsx`, `components/TaskSections.jsx`, `components/Activity.jsx`, `activity.js`, `entries/asks.js`, `router.js`, `listing.rs` `ask_page`, `sw.js`; `DESIGN.md` Task detail | 7 |
 | 7 | The row: the turn mark and the "waits on" sentence in today's Desk, Tasks and Queue lists | `components/TaskRows.jsx`, `queue.js` `waitReason` and `parked`, `pages/Queue.jsx` rows; `DESIGN.md` Task row | 6 |

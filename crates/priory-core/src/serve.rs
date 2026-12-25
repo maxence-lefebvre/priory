@@ -339,6 +339,11 @@ pub fn start(factory: &Factory, listen: SocketAddr) -> Result<Server, String> {
     let remote = Arc::new(Remote {
         log: factory.log().clone(),
         runners: factory.runners.keys().cloned().collect(),
+        filters: factory
+            .runners
+            .iter()
+            .map(|(name, file)| (name.clone(), file.value.filters.clone()))
+            .collect(),
     });
     let origins = config.extension_origins.clone();
     let wait = move |request: &Request| waiting.events(request);

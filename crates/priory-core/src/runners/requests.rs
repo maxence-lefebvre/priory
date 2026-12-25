@@ -326,14 +326,28 @@ pub(crate) fn refusal(
     labels: &Labels,
     at: Timestamp,
 ) -> Option<String> {
-    let file = &factory.runners.get(runner)?.value;
-    let refused = filters::accepts(&file.filters, labels, at).err()?;
+    refused_by(
+        runner,
+        &factory.runners.get(runner)?.value.filters,
+        labels,
+        at,
+    )
+}
+
+/// Why `filters`, runner `runner`'s, keep a task with `labels` off it at `at`, if they do.
+pub(crate) fn refused_by(
+    runner: &str,
+    filters: &[filters::Filter],
+    labels: &Labels,
+    at: Timestamp,
+) -> Option<String> {
+    let refused = filters::accepts(filters, labels, at).err()?;
     let until = refused
         .until
         .map(|until| {
             format!(
                 " until {}",
-                filters::when(until, at, &filters::zone(&file.filters))
+                filters::when(until, at, &filters::zone(filters))
             )
         })
         .unwrap_or_default();

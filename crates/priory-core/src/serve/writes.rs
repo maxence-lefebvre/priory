@@ -12,8 +12,8 @@ use rusqlite::Connection;
 use std::path::Path;
 
 /// A path that writes, each the twin of a CLI verb. An ask is named by its number or, for an
-/// outside ask, its name. `Act` is a desk action on a task: `resume`, `revive`, `cancel`, `release`
-/// or `say`. `Read` marks a report read.
+/// outside ask, its name. `Act` is a desk action on a task: `resume`, `revive`, `cancel`, `release`,
+/// `say` or, for another runner's task, `give`. `Read` marks a report read.
 pub(super) enum Write<'a> {
     // The ask's id, percent-decoded: a web view encodes the `:` of `<runner>:<ask>`.
     Answer(String),
@@ -124,7 +124,9 @@ impl<'a> Write<'a> {
         if let Some((task, act)) = path
             .strip_prefix("/api/tasks/")
             .and_then(|rest| rest.rsplit_once('/'))
-            .filter(|(_, act)| ["resume", "revive", "cancel", "release", "say"].contains(act))
+            .filter(|(_, act)| {
+                ["resume", "revive", "cancel", "release", "say", "give"].contains(act)
+            })
         {
             return Some(Write::Act(task, act));
         }

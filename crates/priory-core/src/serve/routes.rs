@@ -20,6 +20,8 @@ use std::sync::atomic::AtomicUsize;
 pub(super) struct Remote {
     pub(super) log: priory_factory::factory::EventLog,
     pub(super) runners: Vec<String>,
+    /// Each runner's filters, which a give honours.
+    pub(super) filters: BTreeMap<String, Vec<priory_factory::filters::Filter>>,
 }
 
 /// What every server thread reads from the factory, when the server starts and on each reload.
