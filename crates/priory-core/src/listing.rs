@@ -17,6 +17,8 @@ use std::path::Path;
 mod last_firing;
 #[cfg(test)]
 mod snapshot_tests;
+#[cfg(test)]
+mod title_tests;
 
 /// An ask's id in every listing, on the desk, in `/api/asks` and on its web view page: its name
 /// when it has one, as an outside ask or a daemon's ask does, else its row.
@@ -46,10 +48,29 @@ const CONDITIONS: &str = "(SELECT json_group_array(json_object('kind', kind, 'un
    FROM (SELECT * FROM holds WHERE holds.task = tasks.id AND holds.released IS NULL ORDER BY id)
    HAVING count(*) > 0) AS conditions";
 
+/// The first line of the text column `$text`, without a leading Markdown heading mark, `# ` to
+/// `###### `, so that a title never shows one.
+macro_rules! first_line {
+    ($text:literal) => {
+        concat!(
+            "(SELECT CASE WHEN line GLOB '#*' AND ltrim(line, '#') GLOB ' *' AND instr(line, ' ') <= 7
+                THEN ltrim(ltrim(line, '#'), ' ') ELSE line END
+              FROM (SELECT substr(",
+            $text,
+            ", 1, instr(",
+            $text,
+            " || char(10), char(10)) - 1) AS line))"
+        )
+    };
+}
+pub(crate) use first_line;
+
 /// A task's title: its TL;DR when set, else the first line of its request, cut to 120 characters.
-pub(crate) const TITLE: &str = "(SELECT substr(coalesce(nullif(task_text.tldr, ''),
-     substr(task_text.request, 1, instr(task_text.request || char(10), char(10)) - 1)), 1, 120)
-   FROM task_text WHERE task_text.task = tasks.id) AS title";
+pub(crate) const TITLE: &str = concat!(
+    "(SELECT substr(coalesce(nullif(task_text.tldr, ''), ",
+    first_line!("task_text.request"),
+    "), 1, 120) FROM task_text WHERE task_text.task = tasks.id) AS title"
+);
 
 fn places() -> String {
     format!(

@@ -37,6 +37,7 @@ import { useKeptFocus } from "../hooks/useKeptFocus.js";
 import { Closes, LaneGraph, LaneKey, PlanNote, Splits, closePlanEdit, splitsOf } from "./Batch.jsx";
 import { usePlace } from "./place.js";
 import { LinkCards } from "../components/LinkCards.jsx";
+import { Line1 } from "../components/Lists.jsx";
 
 // What the page holds beyond the reads: the answer in flight, { id, text }; the option the first tap
 // armed, { id, revision, text, at, timer }; each ask's draft, note and open write form; whether the
@@ -121,7 +122,7 @@ export const AskRow = memo(function AskRow({ ask, current }) {
   return (
     <a className={`row ${ask.state !== "open" ? "past" : ""}${ask.changed ? " changed" : ""}`} href={`/asks/${ask.id}`} aria-current={current ? "true" : "false"}>
       {ask.changed ? <span className="sr">Changed. </span> : null}<Tile state={ask.state === "open" ? "ask" : ask.state} />
-      <span className="l1"><span className="mono">{taskLabel(ask.key)}</span><span>{ask.step}</span>{ask.command ? <span className="tag">Command</span> : null}<RunnerTag ask={ask} full={false} /><RoutedTag ask={ask} /><span className="age"><Time iso={ask.state === "answered" && ask.answered_at ? ask.answered_at : ask.since} /></span></span>
+      <Line1 age={<span className="age"><Time iso={ask.state === "answered" && ask.answered_at ? ask.answered_at : ask.since} /></span>}><span className="mono">{taskLabel(ask.key)}</span><span>{ask.step}</span>{ask.command ? <span className="tag">Command</span> : null}<RunnerTag ask={ask} full={false} /><RoutedTag ask={ask} /></Line1>
       <span className="l2">{askHeading(ask)}</span>
       <span className="l3">{away ? <span className="t-warn">{`${runnerOf(ask)} ${away}`}</span> : null}{line3}</span>
       <span className="chev"><Icon name="chevron-right" size="s15" /></span></a>

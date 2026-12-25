@@ -1172,9 +1172,10 @@ open Priory window when there is one.
   shows its reason there instead of lane and band, in the role's text color, and keeps the batch tag. A run row's line 2 is its agent and
   model, line 3 its run id, outcome, duration and tokens.
 - **The step never truncates.** Line 1 names the step once when it equals the workflow's name,
-  "implement" rather than "implement implement", and "implement, approve-pr" otherwise. A long step
-  wraps its own words. A row with tags on line 1, such as a runner or Command, wraps the tags and
-  the age to a second line before it cuts the step.
+  "implement" rather than "implement implement", and "implement, approve-pr" otherwise. When line
+  1's parts do not fit, such as a long key, a step or a tag, each part that does not fit moves whole to the next line, and
+  the age keeps the right end of the first line. A word breaks inside only when it is wider than
+  the row by itself, as a long key can be.
 - **Wide**: a table, `--row-wide` (38 px) at least, with columns for state, key, title, workflow
   and step, runner in a factory of several runners, lane, band and age (tasks), or state, run id, key, step, agent and model, outcome,
   duration, tokens and started (runs). A task's reason sits under its title. Numbers are right
