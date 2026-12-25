@@ -242,8 +242,17 @@ turn and sleeps with no process. The person's answer arrives as its next prompt 
 
 The tool refuses a `confidence` with no `rationale`, a rationale with a line break or over 200
 characters, a confidence other than `high`, `medium` or `low`, and a confidence on an ask whose
-`recommendation` is not one of its `options`. Each refusal names its reason, such as `a confidence
-needs a rationale: one line on why`. An ask without a confidence behaves as one did before.
+`recommendation` is not one of its `options`, word for word. Each refusal names its reason, such as
+`a confidence needs a rationale: one line on why`. An ask without a confidence behaves as one did
+before, and an ask with no options takes no confidence.
+
+With a confidence, the tool also takes a recommendation that starts with one option and goes on
+with its why, such as `sqlite: one file`. The option ends at a `:`, `,`, `;`, `.` or ` -` followed
+by a space, at an em dash, or at a space and a bracket. The tool stores the option as the
+recommendation. The why becomes the `rationale` when none was sent and it fits on one line of at
+most 200 characters, and else the last paragraph of `text`. It refuses the shape when another option
+starts with that option, since the why could then be the rest of the other one. When it refuses a
+recommendation that starts with exactly one option, ignoring case, the refusal names that option.
 
 When the task has an [`auto_answer`](triggers.md#auto_answer) level, the daemon may answer the ask
 with its recommendation in the transaction that stores it (see

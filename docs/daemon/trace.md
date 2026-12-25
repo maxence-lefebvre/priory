@@ -99,7 +99,9 @@ each batch at most 3 times, where it used to send it once per restart.
 
 Each harness process gets `OTEL_RESOURCE_ATTRIBUTES` with `priory.task.id` and `priory.run.id`,
 after the daemon's own value when it has one. A harness that exports its own telemetry, such as
-Claude Code with `CLAUDE_CODE_ENABLE_TELEMETRY`, then tags it with the same ids. A process lives as
+Claude Code with `CLAUDE_CODE_ENABLE_TELEMETRY`, then tags it with the same ids. A run does not get
+the variable `headers_env` names, so such a harness gets its headers through a secret its agent
+names ([secrets.md](secrets.md#the-factorys-own-secrets)). A process lives as
 long as its first run's agent keeps the task, so a run carried into the next step keeps the id of
 the run that started it.
 

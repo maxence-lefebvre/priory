@@ -3930,8 +3930,8 @@ impl Factory {
     }
 
     /// The environment variables that hold a secret the factory reads, defaults included, then the
-    /// declared secrets' `env`, then the ones a harness may read too, then the ones
-    /// `[serve] redact_env` lists.
+    /// telemetry headers' and the declared secrets' `env`, then the ones a harness may read too, then
+    /// the ones `[serve] redact_env` lists.
     pub fn secret_envs(&self) -> Vec<String> {
         let mut names = self.own_secret_envs();
         names.extend(self.shared_secret_envs());
@@ -3944,9 +3944,10 @@ impl Factory {
     }
 
     /// The environment variables that hold a secret the factory reads, defaults included, then the
-    /// declared secrets' `env`: every run starts without them.
+    /// telemetry headers' variable, then the declared secrets' `env`: every run starts without them.
     pub fn own_secret_envs(&self) -> Vec<String> {
         let mut names = self.daemon_secret_envs();
+        names.extend(self.otlp_headers_env().map(str::to_owned));
         names.extend(self.secrets().values().map(|secret| secret.env.clone()));
         names
     }
@@ -3980,13 +3981,10 @@ impl Factory {
     /// as a model's API key: runs keep them, as they keep `[serve] redact_env`'s, and screens hide
     /// their values.
     pub fn shared_secret_envs(&self) -> Vec<String> {
-        let mut names: Vec<String> = self
-            .otlp_headers_env()
-            .map(str::to_owned)
+        self.triage()
+            .map(|decision| decision.key_env.clone())
             .into_iter()
-            .collect();
-        names.extend(self.triage().map(|decision| decision.key_env.clone()));
-        names
+            .collect()
     }
 
     /// The Slack message shortcut's settings; none takes no shortcut.
@@ -5018,7 +5016,7 @@ mod tests {
     }
 
     #[test]
-    fn a_run_keeps_the_model_key_and_the_telemetry_headers_and_screens_hide_them() {
+    fn a_run_keeps_the_model_key_loses_the_telemetry_headers_and_screens_hide_both() {
         let dir = std::env::temp_dir().join(format!("priory-shared-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(
@@ -5033,20 +5031,19 @@ mod tests {
         let unset = factory.scrub(None, None).unset;
         let hidden = factory.secret_envs();
 
+        for name in ["FAKE_HEADERS", "PRIORY_TOKEN"] {
+            assert!(unset.iter().any(|unset| unset == name), "{name}: {unset:?}");
+        }
+        assert!(
+            !unset.iter().any(|unset| unset == "FAKE_MODEL_KEY"),
+            "{unset:?}"
+        );
         for name in ["FAKE_HEADERS", "FAKE_MODEL_KEY"] {
-            assert!(
-                !unset.iter().any(|unset| unset == name),
-                "{name}: {unset:?}"
-            );
             assert!(
                 hidden.iter().any(|hidden| hidden == name),
                 "{name}: {hidden:?}"
             );
         }
-        assert!(
-            unset.iter().any(|unset| unset == "PRIORY_TOKEN"),
-            "{unset:?}"
-        );
     }
 
     /// Loads and checks a factory whose `folder` holds one file, `text`.

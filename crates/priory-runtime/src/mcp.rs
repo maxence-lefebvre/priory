@@ -450,7 +450,7 @@ pub(crate) fn tools() -> Value {
             "type": { "type": "string", "enum": ["pull_request", "checks", "review", "time", "task", "linear_comment", "linear_state", "slack_reply", "disk"] },
             "repo": text("owner/name, for a pull request condition."),
             "pull_request": { "type": "integer", "description": "The pull request number." },
-            "head_sha": text("For checks: the commit whose checks you wait for. Without it, any head of the pull request."),
+            "head_sha": text("For checks: the full SHA of the commit whose checks you wait for, as git rev-parse HEAD prints it. Without it, any head of the pull request."),
             "until": text("For time: an RFC 3339 instant, or a duration such as 30 seconds."),
             "task": { "type": "integer", "description": "For task: the id of the task to wait for." },
             "issue": text("For linear_comment and linear_state: the issue identifier, such as ENG-7."),
@@ -560,7 +560,7 @@ pub(crate) fn tools() -> Value {
                     "outcome": text("One of the outcomes the step's prompt names."),
                     "summary": text("What you did and why. Its first line is a plain title, with no Markdown: a pull request and a stopped task show it. Short Markdown paragraphs of one idea each follow."),
                     "evidence": text("How you checked it: commands, exits, links."),
-                    "commit": text("The full SHA of the commit the result is about, if any, as git rev-parse HEAD prints it."),
+                    "commit": text("The full SHA of the commit the result is about, if any, as git rev-parse HEAD prints it. Needed when the outcome ends the task, or leads to a step that waits for the merge, while the task has an open pull request."),
                     "goal": text("For a plan step: what the change must achieve. Shown to the person approving the plan."),
                     "testing": text("For a plan step: the testing method, the person's or the repository's. Shown to the person approving the plan."),
                     "brief": text("For a plan step: what to change and why. Shown to the person approving the plan."),
@@ -585,7 +585,7 @@ pub(crate) fn tools() -> Value {
                     },
                     "feedback": {
                         "type": "object",
-                        "description": "When the prompt carried review feedback: each item's URL mapped to its class. trivial: one obvious answer inside this change's scope, fix it and reply, ending the reply with the line <!-- agent-comment -->. nothing-to-do: an approval or thanks. persons-call: a behaviour, design or scope change, a disagreement or anything unclear, ask the person.",
+                        "description": "When the prompt carried review feedback: each item's URL mapped to its class. trivial: one obvious answer inside this change's scope, fix it and reply, ending the reply with the line <!-- agent-comment -->. nothing-to-do: an approval or thanks. persons-call: a behaviour, design or scope change, a disagreement or anything unclear: first ask the person with an ask that names the item's URL.",
                         "additionalProperties": { "enum": ["trivial", "nothing-to-do", "persons-call"] },
                     },
                     "replies": {
@@ -612,11 +612,11 @@ pub(crate) fn tools() -> Value {
                 "properties": {
                     "question": text("The question, in one or two plain sentences. Put the context a person needs in text."),
                     "options": { "type": "array", "items": { "type": "string" }, "description": "The answers you expect. Write an option that says a person already did something in that person's voice, starting with I, such as \"I closed #8\"." },
-                    "recommendation": text("The option you recommend, and why. Never recommend an option that says a person did something: only that person knows, so Priory leaves such an ask to them."),
+                    "recommendation": text("The option you recommend, exactly one of options, word for word. Put the why in rationale or text. With no options, leave confidence out and recommend in your own words. Never recommend an option that says a person did something: only that person knows, so Priory leaves such an ask to them."),
                     "tradeoff": text("What each option costs."),
                     "confidence": {
                         "enum": ["high", "medium", "low"],
-                        "description": "How sure you are that the person would pick your recommendation. With it, recommendation is exactly one of options, and rationale says why. Leave it out when you cannot say.",
+                        "description": "How sure you are that the person would pick your recommendation. With it, rationale says why. Leave it out when you cannot say, or when the ask has no options.",
                     },
                     "rationale": text("With confidence: why, in one line of at most 200 characters a person can check later."),
                     "review": {
@@ -645,7 +645,7 @@ pub(crate) fn tools() -> Value {
         },
         {
             "name": "wait",
-            "description": "Sleep until a condition holds, then end your turn. Give one condition in on, or a list in any to wake on the first that holds. Priory stops this process and resumes the session with the event that satisfies the condition as your next prompt. A Linear state or pull request that already holds wakes you too. You may also call ask in the same turn: an answer withdraws the wait, and an event wakes you with the ask still open. Waiting on a pull request makes its events yours. Do not wait on the checks of a pull request this task opened or took over: push, send your result, and Priory wakes you when CI turns red. Use a checks wait for any other pull request.",
+            "description": "Sleep until a condition holds, then end your turn. Give one condition in on, or a list in any to wake on the first that holds. Priory stops this process and resumes the session with the event that satisfies the condition as your next prompt. A Linear state or pull request that already holds wakes you too. You may also call ask in the same turn: an answer withdraws the wait, and an event wakes you with the ask still open. Waiting on a pull request makes its events yours. Do not wait on the checks of a pull request this task opened or took over: push, send your result, and Priory wakes you when CI turns red. Use a checks wait for a pull request no other task works on.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -724,12 +724,12 @@ pub(crate) fn tools() -> Value {
         },
         {
             "name": "check_later",
-            "description": "Leave a check that must run later, at a date or after a deploy, such as comparing error counts on the first full UTC day after the production deploy. Priory requests a new task, held until then, in the workflow your factory names for checks; you can still end your step. The same title and when again add nothing. A task holds at most 3 open checks, each from now to 90 days ahead. It does not end your turn.",
+            "description": "Leave a check that must run later, at a date or after a deploy, such as comparing error counts on the first full UTC day after the production deploy. Priory requests a new task, held until then, in the workflow your factory names for checks; you can still end your step. The same title and when again add nothing while that check waits, and are refused once it ran. A task holds at most 3 open checks, each from now to 90 days ahead. It does not end your turn.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "title": text("What to check, in one line of at most 200 bytes: the check's title."),
-                    "text": text("What the check compares, where to look and what counts as a pass, with links."),
+                    "text": text("What the check compares, where to look and what counts as a pass, with links, in at most 8000 bytes."),
                     "when": {
                         "type": "object",
                         "description": "When the check starts: {until} for an RFC 3339 instant or a duration such as 2 days, or {deployed, then} once a commit is live in a GitHub environment and the delay passed.",
