@@ -132,6 +132,11 @@ fn line(status: &Status, applies: bool, shown: &dyn Fn(Timestamp) -> String) -> 
             reset.to
         );
     }
+    if let Some(failed) = &seen.failed
+        && let Ok(since) = Timestamp::from_second(failed.since)
+    {
+        line += &format!("; the probe fails since {}: {}", shown(since), failed.why);
+    }
     for pending in &seen.pending {
         line += &format!(
             "; {}% from {} waits for a probe",

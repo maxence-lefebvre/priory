@@ -259,9 +259,9 @@ pub(crate) fn ask(home: &Path, account: &str, window: PlanWindow, pending: &[Pen
     }
 }
 
-/// Records that the probe of `account` failed at `now`, so the snapshot counts as a run until a
-/// probe or a run lands.
-pub(crate) fn failed(home: &Path, account: &str, now: Timestamp) {
+/// Records that the probe of `account` failed at `now` for `why`, so the snapshot counts as a run
+/// until a probe or a run lands. It keeps the time of the first failure in a row.
+pub(crate) fn failed(home: &Path, account: &str, why: &str, now: Timestamp) {
     let Some((snapshot, mut notes)) = stored(home, account) else {
         return;
     };
@@ -269,7 +269,15 @@ pub(crate) fn failed(home: &Path, account: &str, now: Timestamp) {
         return;
     };
     for window in windows.keys() {
-        notes.entry(*window).or_default().failed = Some(now.as_second());
+        let note = notes.entry(*window).or_default();
+        let since = note
+            .failed
+            .as_ref()
+            .map_or(now.as_second(), |failed| failed.since);
+        note.failed = Some(kept::Failed {
+            since,
+            why: why.to_owned(),
+        });
     }
     if let Err(error) = write(home, account, &snapshot, &notes) {
         eprintln!("priory daemon: usage reading: {error}");
@@ -309,6 +317,8 @@ pub struct Shown {
     pub pending: Vec<Pending>,
     /// The number that counts, however old.
     pub used: f64,
+    /// Since when the probe fails, and why.
+    pub failed: Option<kept::Failed>,
 }
 
 /// The source a cap on `window` reads, and where its reading came from.
@@ -359,6 +369,7 @@ pub(crate) fn newest(
             reset,
             pending,
             used,
+            failed: note.failed.clone(),
         })
     };
     let from_kept = |(at, reading): (Timestamp, Reading)| Picked {

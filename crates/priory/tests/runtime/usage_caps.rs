@@ -528,3 +528,88 @@ fn rev_two_snapshot_only_with_a_failing_probe() {
     done(&setup);
     assert_eq!(probes(&setup), 1);
 }
+
+/// Starts a daemon whose probe fails, with `kept` as its kept reading and a fresh snapshot of
+/// `used`, and returns it with a writer of the snapshot.
+fn outage(name: &str, kept: &str, used: u32, resets: u64) -> (Setup, impl Fn(u32)) {
+    let mut setup = Setup::new(name);
+    let home = setup.dir.join("home");
+    fs::create_dir_all(home.join("usage")).unwrap();
+    fs::write(home.join("usage/default.json"), kept).unwrap();
+    fs::write(setup.dir.join("fake/usage-probe-fail"), "").unwrap();
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[caps.usage.seven_day]\nceiling = 40\n",
+    )
+    .unwrap();
+    let file = home.join(".cache/over9k/usage/claude.json");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let show = move |used: u32| {
+        let snapshot = format!(
+            r#"{{"at": {}, "seven_day": {{"used_percentage": {used}, "resets_at": {resets}}}}}"#,
+            now()
+        );
+        fs::write(&file, snapshot).unwrap();
+    };
+    show(used);
+    setup.calls(&[result("passed")]);
+    setup.publish(&requested(42));
+    setup.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("HOME", home.to_str().unwrap())],
+    );
+    (setup, show)
+}
+
+/// The probe read a reset from 64% to 1% over an hour ago and fails since. An idle session
+/// redraws the old 64 once, then the person's live session shows 1 again: the doubted 64 counts
+/// only while it shows, so the task starts.
+#[test]
+fn usage_cap_with_a_failing_probe_counts_an_old_high_number_only_while_it_shows() {
+    let (n, resets) = (now(), now() + 86400);
+    let kept = format!(
+        r#"{{"at": {}, "seven_day": {{"used_percentage": 1, "resets_at": {resets}, "source": "snapshot", "taken": {}, "failed": {{"since": {}, "why": "it gave no rate_limit_event"}}, "refuted": [{{"used": 64.0, "at": {}}}], "reset": {{"at": {}, "from": 64.0, "to": 1.0}}}}}}"#,
+        n - 60,
+        n - 60,
+        n - 300,
+        n - 4000,
+        n - 4000
+    );
+    let (setup, show) = outage("outage-old-high", &kept, 64, resets);
+    std::thread::sleep(Duration::from_secs(4));
+    let rows = String::from_utf8(setup.priory(&["tasks"]).stdout).unwrap();
+    assert!(
+        !rows.contains("done"),
+        "the 64 counts while it shows: {rows}"
+    );
+    show(1);
+    done(&setup);
+    let kept = fs::read_to_string(setup.dir.join("home/usage/default.json")).unwrap();
+    let kept: serde_json::Value = serde_json::from_str(&kept).unwrap();
+    assert_eq!(kept["seven_day"]["used_percentage"], 1.0, "{kept}");
+}
+
+/// A free reset from 64% while the probe fails: the snapshot's 1 is never confirmed, so new runs
+/// wait, and `priory budget` says that the probe fails, since when and why.
+#[test]
+fn usage_cap_with_a_failing_probe_keeps_waiting_on_a_reset_and_budget_says_why() {
+    let (n, resets) = (now(), now() + 86400);
+    let kept = format!(
+        r#"{{"at": {}, "seven_day": {{"used_percentage": 64, "resets_at": {resets}}}}}"#,
+        n - 60
+    );
+    let (setup, _show) = outage("outage-reset", &kept, 1, resets);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let line = loop {
+        let line = budget(&setup);
+        if line.contains("; the probe fails since ") || Instant::now() > deadline {
+            break line;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    assert!(line.contains("; new runs wait"), "{line}");
+    assert!(line.contains(": it gave no rate_limit_event"), "{line}");
+    assert_eq!(probes(&setup), 1);
+    let rows = String::from_utf8(setup.priory(&["tasks"]).stdout).unwrap();
+    assert!(!rows.contains("done"), "{rows}");
+}

@@ -159,7 +159,13 @@ decides, and only a run or the probe dates a window while the probe works:
   with no probe, as in a long probe outage, it waits for a probe again, and a higher one counts
   until then.
 - After a probe fails, the snapshot dates a window as a run does, until a probe or a run lands. A
-  machine fed only by the person's sessions then keeps reading them while the probe is out.
+  machine fed only by the person's sessions then keeps reading them while the probe is out. A
+  number the window doubts is never kept this way: it counts while a session shows it, and no
+  longer.
+- While the probe fails, a reset stays unseen: no low number a probe has not read lowers a
+  window, so new runs wait until the probe works again. `priory budget` then says that the probe
+  fails, since when and why, and `priory budget set` raises today's ceiling to let runs start for
+  the day.
 
 Each window keeps its own time, so a reading that lands for one window never makes the other
 fresh. A reading with a different or missing `resets_at` is of a new window, and the newer reading
@@ -175,9 +181,10 @@ that an idle session keeps redrawing asks again each hour, up to 24 probes a day
 The factory needs a Claude agent. The daemon then probes in either case:
 
 - A usage cap holds, and a reading waits for a probe.
-- A usage cap holds for want of a fresh reading, and a task is queued or ready, or a keep-busy pool
-  holds an item it could start while the factory is not paused. The pool requests no work while a
-  cap holds, so it waits for the probe too.
+- A usage cap holds for want of a fresh reading, or every holding cap is at or past its ceiling,
+  and a task is queued or ready, or a keep-busy pool holds an item it could start while the
+  factory is not paused. The pool requests no work while a cap holds, so it waits for the probe
+  too.
 
 It runs `claude -p --output-format stream-json --verbose --model haiku --no-session-persistence
 --strict-mcp-config --setting-sources project hi` in `usage/` of Priory home. It keeps the
@@ -186,9 +193,11 @@ of the window, as a reading of the daemon's account.
 
 At most one probe runs at a time, and the daemon probes an account at most once every 10 minutes,
 so a probe that fails never loops. When no reading waits and every holding cap's last number is at
-or past its ceiling, the daemon probes at most once every 30 minutes: such a cap holds anyway, and
-a reset is then seen up to 30 minutes late. A probe that fails, gives no `rate_limit_event`, or runs past 60
-seconds keeps nothing: the daemon logs why, and new runs keep waiting with the stale reason. A
+or past its ceiling, the daemon probes at most once every 30 minutes, even while runs report: such
+a cap holds anyway, and a live run that redraws its old number would hide a reset. A reset is then
+seen up to 30 minutes late. A probe that fails, gives no `rate_limit_event`, or runs past 60
+seconds keeps nothing: the daemon logs why, `priory budget` shows it, and new runs keep waiting
+with the stale reason. A
 probe spends a one-word prompt on the cheapest model of the plan. A daemon that restarts may probe
 again at once.
 

@@ -56,8 +56,9 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
         let kept = match readings::probe_stream(&stream, now) {
             Some(snapshot) => readings::keep(home, &probe.account, &snapshot, Origin::Probe, now),
             None => {
-                readings::failed(home, &probe.account, now);
-                Err(format!("it gave no rate_limit_event ({status}): {log}"))
+                let why = format!("it gave no rate_limit_event ({status})");
+                readings::failed(home, &probe.account, &why, now);
+                Err(format!("{why}: {log}"))
             }
         };
         if let Err(error) = kept {
@@ -131,17 +132,19 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
             });
         }
         Err(error) => {
-            readings::failed(home, &account, now);
-            eprintln!("priory daemon: usage probe: cannot start claude: {error}");
+            let why = format!("cannot start claude: {error}");
+            readings::failed(home, &account, &why, now);
+            eprintln!("priory daemon: usage probe: {why}");
         }
     }
     Ok(())
 }
 
 /// How long after the last probe a new one may run, if the caps want one: a cap holds while a
-/// number waits for a probe, or holds for want of a fresh reading while `waiting` says work
-/// waits to start. While every cap that holds is at or past its ceiling and no number waits, the
-/// probe runs only to see a free reset, so it waits `SLOW`.
+/// number waits for a probe, or while `waiting` says work waits to start, a cap holds for want of
+/// a fresh reading or every cap that holds is at or past its ceiling. At the ceiling, fresh or
+/// not, the probe runs only to see a free reset, so it waits `SLOW`: a live run that redraws an
+/// old number keeps the reading fresh, and would otherwise hide a reset for as long as it does.
 pub(crate) fn due(
     statuses: &[Status],
     waiting: impl FnOnce() -> rusqlite::Result<bool>,
@@ -156,19 +159,22 @@ pub(crate) fn due(
             .as_ref()
             .is_some_and(|shown| !shown.pending.is_empty())
     });
+    if doubted {
+        return Ok(Some(EVERY));
+    }
     let stale = holding
         .iter()
         .any(|status| matches!(status.verdict, Verdict::Holds { stale: true, .. }));
-    if !doubted && !(stale && waiting()?) {
-        return Ok(None);
-    }
-    let high = !doubted
+    let high = !holding.is_empty()
         && holding.iter().all(|status| {
             status
                 .shown
                 .as_ref()
                 .is_some_and(|shown| shown.used >= status.today.ceiling)
         });
+    if !(stale || high) || !waiting()? {
+        return Ok(None);
+    }
     Ok(Some(if high { SLOW } else { EVERY }))
 }
 
@@ -184,7 +190,7 @@ pub(crate) fn date(
     recent: bool,
     now: Timestamp,
 ) {
-    let Some((_, notes)) = readings::stored(home, account) else {
+    let Some((kept, notes)) = readings::stored(home, account) else {
         return;
     };
     for (window, file, max_age) in files {
@@ -201,6 +207,13 @@ pub(crate) fn date(
         let Some(reading) = windows.get(window) else {
             continue;
         };
+        if let Snapshot::Plan { windows: kept, .. } = &kept
+            && let Some(old) = kept.get(window)
+            && old.resets_at == reading.resets_at
+            && note.doubts(old.used, reading.used, now)
+        {
+            continue;
+        }
         let one = Snapshot::Plan {
             at: *at,
             windows: BTreeMap::from([(*window, *reading)]),

@@ -86,10 +86,16 @@ pub struct Note {
     pub refuted: Vec<Refuted>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pending: Vec<Pending>,
-    /// When the last probe failed, in Unix seconds, until a probe or a run lands: the snapshot then
-    /// counts as a run.
+    /// Since when the probe fails, until a probe or a run lands: the snapshot then counts as a run.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub failed: Option<i64>,
+    pub failed: Option<Failed>,
+}
+
+/// The probe fails `since`, in Unix seconds, and the last one failed for `why`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Failed {
+    pub since: i64,
+    pub why: String,
 }
 
 /// Each kept window's note.
