@@ -121,6 +121,7 @@ fn a_push_of_a_cancelled_cloud_run_moves_nothing() {
 fn a_slow_worktree_check_delays_a_cloud_start_and_blocks_nothing() {
     let mut setup = cloud("cloud-slow", CLOUD);
     setup.settings(&format!("command_timeout = \"8s\"\n{CLOUD_ON}"));
+    setup.cloned();
     setup.hold("git-hang-status");
     setup.publish(&requested(42));
 
@@ -529,7 +530,6 @@ fn a_cloud_session_that_waits_on_its_ask_gets_no_nudge() {
 #[test]
 fn a_gateway_wake_past_the_command_timeout_stays_uncertain() {
     let mut setup = gateway_cloud("gateway-wake-hang");
-    setup.settings(&format!("command_timeout = \"5s\"\n{GATEWAY}{CLOUD_ON}"));
     setup.publish(&requested(42));
     setup.start();
     setup.cloud_started();
@@ -538,10 +538,14 @@ fn a_gateway_wake_past_the_command_timeout_stays_uncertain() {
     gateway.until_granted(&token);
     let (_, asked) = gateway.call(&token, "ask", an_ask());
     assert_eq!(asked["isError"], false, "{asked}");
+    // The clone, push and start ran under the default limit: only the wake runs under 5 s.
+    setup.crash();
+    setup.settings(&format!("command_timeout = \"5s\"\n{GATEWAY}{CLOUD_ON}"));
+    setup.start();
     setup.hold("cloud-wake-hang");
 
     let ask = setup.rows("asks")[0][0].clone();
-    let answered = setup.priory(&["answer", "--revision", "1", &ask, "yes"]);
+    let answered = once_listening(&setup, &["answer", "--revision", "1", &ask, "yes"]);
 
     assert!(answered.status.success(), "{answered:?}");
     let outbox = setup.until("outbox", |rows| {
