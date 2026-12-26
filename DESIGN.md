@@ -1067,7 +1067,7 @@ otherwise.
 - **Every option arms first.** The first tap arms an option: it turns solid `--emph` with a 3 px
   `--action` ring, reads "Tap again to send" over "Confirm: Merge" and "Cancels in 4 s", and a
   24 px ring, the `Countdown` of `components/Countdown.jsx`, empties over the 4 s. Under reduced
-  motion it stays full. The other options dim. A second tap on it within the 4 s sends at
+  motion it stays full. The other options dim their text to `--text-3`. A second tap on it within the 4 s sends at
   once, with no undo bar. A second tap within 250 ms of the first does nothing, so an accidental
   double tap cannot send. A held key does not repeat into a send. A tap on another option moves the arm there. After the 4 s the option
   disarms, and the next tap arms it again. A new revision of the ask disarms it, so a second tap

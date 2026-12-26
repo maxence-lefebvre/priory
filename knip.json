@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreBinaries": ["oxlint", "priory", "sqlite3", "storybook"],
+  "ignoreBinaries": ["oxlint", "priory", "sqlite3", "storybook", "vitest"],
   "ignoreUnresolved": ["/app.js"],
   "workspaces": {
     ".": {
