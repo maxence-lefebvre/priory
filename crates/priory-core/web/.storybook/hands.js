@@ -51,8 +51,12 @@ export async function tapWhileBusy(target, { after, busy }) {
 const realNow = Date.now;
 let ahead = 0;
 
-/** Moves the page's clock `ms` ahead, for the product's own timers, such as the options' guard. */
-export function later(ms) {
+/**
+ * Moves the page's clock `ms` ahead, for the product's own timers, such as the options' guard. It
+ * first waits a frame, so what is on the page has drawn and the options' guard has started.
+ */
+export async function later(ms) {
+  await new Promise(requestAnimationFrame);
   ahead = Date.now() - realNow() + ms;
   Date.now = () => realNow() + ahead;
 }

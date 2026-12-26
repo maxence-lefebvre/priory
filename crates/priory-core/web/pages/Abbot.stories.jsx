@@ -133,7 +133,7 @@ export const HeldEnterLeavesUndoAlone = {
     const page = within(canvasElement);
     await step("Enter goes down on post", async () => {
       const post = await page.findByRole("button", { name: /^post/ });
-      later(600);
+      await later(600);
       post.focus();
       await holdKey("Enter");
       await expect(server.sent.filter((request) => request.method === "POST")).toHaveLength(1);
@@ -180,7 +180,7 @@ export const FoldedOptionsHoldOffTheTapThatOpenedThem = {
       await expect(server.sent.filter((request) => request.method === "POST")).toEqual([]);
     });
     await step("once the options have shown for a moment, a tap answers", async () => {
-      later(600);
+      await later(600);
       await tap(page.getByRole("button", { name: /^post/ }));
       await page.findByRole("button", { name: /Undo/ });
       await expect(server.sent.filter((request) => request.method === "POST")).toHaveLength(1);
@@ -213,8 +213,9 @@ export const AnswerThatFailsKeepsTheOptions = {
   play: async ({ canvasElement, server, step }) => {
     const page = within(canvasElement);
     await step("a tap on post sends it, and the reply is late", async () => {
-      later(600);
-      await tap(await page.findByRole("button", { name: /^post/ }));
+      const post = await page.findByRole("button", { name: /^post/ });
+      await later(600);
+      await tap(post);
       await waitFor(() => expect(page.getByRole("button", { name: /^post/ })).toHaveAttribute("aria-busy", "true"));
     });
     await step("the reply fails, and the options come back with the reason", async () => {

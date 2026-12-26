@@ -114,7 +114,7 @@ const markingTodos = () => {
 // The first tap of a double tap on Done marks the first to-do done, and the deck moves on.
 const firstDone = async (page, step) => {
   const done = await page.findByRole("button", { name: "Done" });
-  later(600);
+  await later(600);
   const point = middle(done);
   await step("the first tap marks the first to-do done, and the deck moves on", async () => {
     await tap(point);
@@ -163,9 +163,10 @@ export const SendTakesTheFirstTapAboveTheKeyboard = {
   parameters: { seed: seeded(desk(TURNS)), server: { "POST /api/asks/4/answer": (request) => ({ ok: "answered", ask: { ...ASKS[1], state: "answered", answer: request.body.text } }) } },
   play: async ({ canvasElement, server, step }) => {
     const page = within(canvasElement);
-    later(600);
+    const write = await page.findByRole("button", { name: "Write an answer" });
+    await later(600);
     await step("Write an answer opens the field, and the words go in", async () => {
-      await tap(await page.findByRole("button", { name: "Write an answer" }));
+      await tap(write);
       const field = await page.findByRole("textbox");
       await waitFor(() => expect(field).toHaveFocus());
       await userEvent.type(field, "use the order id");
