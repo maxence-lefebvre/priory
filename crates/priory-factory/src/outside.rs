@@ -15,10 +15,14 @@ pub enum OutsideTool {
     Dismiss,
     /// The plugin's `SessionEnd` hook sends it; the MCP server never serves it.
     SessionEnded,
+    /// The MCP server sends it for `tasks/get` on an ask asked as a task; it never lists it.
+    TaskGet,
+    /// The MCP server sends it for `tasks/cancel`; it never lists it.
+    TaskCancel,
 }
 
 impl OutsideTool {
-    pub const ALL: [OutsideTool; 9] = [
+    pub const ALL: [OutsideTool; 11] = [
         OutsideTool::Desk,
         OutsideTool::Asks,
         OutsideTool::Task,
@@ -28,6 +32,8 @@ impl OutsideTool {
         OutsideTool::Answer,
         OutsideTool::Dismiss,
         OutsideTool::SessionEnded,
+        OutsideTool::TaskGet,
+        OutsideTool::TaskCancel,
     ];
 
     /// The tool's name on the socket.
@@ -42,6 +48,8 @@ impl OutsideTool {
             OutsideTool::Answer => "answer",
             OutsideTool::Dismiss => "dismiss",
             OutsideTool::SessionEnded => "session_ended",
+            OutsideTool::TaskGet => "task_get",
+            OutsideTool::TaskCancel => "task_cancel",
         }
     }
 
@@ -60,7 +68,9 @@ impl OutsideTool {
             | OutsideTool::Asks
             | OutsideTool::Task
             | OutsideTool::Ask
-            | OutsideTool::Add => None,
+            | OutsideTool::Add
+            | OutsideTool::TaskGet
+            | OutsideTool::TaskCancel => None,
             OutsideTool::Claim => Some(&["claim"]),
             OutsideTool::Answer => Some(&["answer"]),
             OutsideTool::Dismiss => Some(&["dismiss"]),

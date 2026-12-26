@@ -616,3 +616,22 @@ pub(super) const SCHEMA_234: &str = "CREATE TABLE IF NOT EXISTS delivery_answere
 );
 PRAGMA user_version = 234;
 ";
+
+// Each outside ask a session asked as an MCP task: `owner` is the session that may poll it, and a
+// cancelled one is followed no more. A delivery a poll collected gets a `delivery_collections` row.
+pub(super) const SCHEMA_235: &str = "CREATE TABLE IF NOT EXISTS ask_tasks (
+  id        TEXT PRIMARY KEY,
+  ask       INTEGER NOT NULL,
+  owner     TEXT NOT NULL,
+  created   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  cancelled TEXT
+);
+CREATE INDEX IF NOT EXISTS ask_tasks_followed ON ask_tasks (ask) WHERE cancelled IS NULL;
+CREATE INDEX IF NOT EXISTS deliveries_of_ask ON deliveries (ask, revision);
+CREATE TABLE IF NOT EXISTS delivery_collections (
+  delivery  INTEGER PRIMARY KEY,
+  task      TEXT NOT NULL,
+  collected TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+PRAGMA user_version = 235;
+";

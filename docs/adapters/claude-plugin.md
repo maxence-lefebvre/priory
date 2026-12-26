@@ -79,13 +79,19 @@ hook are the controls.
 
 ## How the answer comes back
 
-The person answers on the desk or with `priory answer`, as for any ask. The `ask` tool's reply
-names whether the answer will reach the session:
+The person answers on the desk or with `priory answer`, as for any ask. How the answer reaches the
+session depends on the session:
 
+- In an interactive Claude Code session, in any terminal, the `ask` call becomes an
+  [MCP task](../daemon/tools.md#an-ask-as-an-mcp-task). The model ends its turn, Claude Code polls
+  the task every 10 seconds, and the answer wakes the idle session with no message from the person.
 - In an hc terminal with a Claude session, in a factory with `[asks] deliver`, the Herdr `deliver`
-  script types the answer into the terminal, or resumes the session once the terminal closed.
+  script types the answer into the terminal, or resumes the session once the terminal closed. When
+  the session also follows the ask as a task, the delivery waits 30 seconds for the task to collect
+  the answer, so it arrives once.
 - In an hc terminal with no Claude session id, it types the answer while the terminal stays open.
-- Otherwise the answer is stored only, and the session reads it with the `asks` tool.
+- Otherwise the answer is stored only, and the session reads it with the `asks` tool. That is the
+  case in `claude -p`, whose calls cannot become tasks.
 
 The `ask` tool never blocks. Where delivery is set up it wakes the session; elsewhere the skill
 says to check once when the person comes back, never in a loop.
@@ -110,4 +116,4 @@ to start in a run, where `PRIORY_SESSION` is set: a run has its own server.
 - Not a way for a run to gain tools. `--outside` and `--session` never mix.
 
 The design note [priory-plugin.md](../design/priory-plugin.md) lists the slices after this one:
-`search` and `todo`, a Codex setup, and delivery beyond hc.
+`search` and `todo`, a Codex setup, and delivery to Codex.
