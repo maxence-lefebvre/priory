@@ -363,12 +363,23 @@ impl Shuffle {
         let Some(session) = self.live_session(task) else {
             return skipped();
         };
-        let branches = Self::stack(task, stack);
-        let commit = branches
+        // An agent pushes no branch whose pull request merged.
+        let branches: Vec<String> = Self::stack(task, stack)
+            .into_iter()
+            .filter(|branch| {
+                !self.github.pulls.iter().any(|pull| {
+                    pull.task == task && &pull.branch == branch && pull.state == State::Merged
+                })
+            })
+            .collect();
+        let Some(commit) = branches
             .iter()
             .map(|branch| self.github.push(branch))
             .last()
-            .expect("a stack has a branch");
+        else {
+            return self.stop(session);
+        };
+
         let mut arguments = json!({ "outcome": if failed { "failed" } else { "passed" },
             "summary": "Add the widget\nIt draws a box.", "commit": commit });
         if branches.len() > 1 {
