@@ -746,17 +746,35 @@ Known limits:
 
 ### Checks that stay pending
 
-A done gate whose checks are not green after the factory's `ci_timeout`, measured from when the
-daemon stored the gate, ends. A check that never finishes then costs one wait, not a task asleep
-forever. First the daemon reads again what the intake last saw of the pull request, since it polls
-every minute:
+A done gate ends when its checks have stayed undecided for the factory's `ci_timeout` at the head
+they run on. A check that never finishes then costs one wait, not a task asleep forever. The clock
+works like this:
+
+- It starts when the daemon stores the gate. A gate stored by a release before the clock counts
+  from then too.
+- Green checks stop it. Green time never counts, so a gate open on green checks while its stack or
+  a step with `after = "merged"` waits for the merge keeps its whole timeout.
+- Checks that turn undecided again start it from zero: at a new head, such as the one a person
+  or another program makes by merging the base into the branch, or at the same head when a rerun
+  starts after green.
+- The gate also ends once its checks were undecided for 3 times `ci_timeout` in all, across every
+  head since the result. A worker or bot that pushes every 50 minutes onto checks that never finish
+  then asks after 3 hours, while a few merges of the base into a green stack spend only their own
+  CI minutes.
+- The daemon stores the clock, so a restart keeps it.
+
+A new head of a stack's lower pull request is judged there, as [A stack of pull
+requests](#a-stack-of-pull-requests) says, so its gate follows that head with a fresh clock. A new
+head of a pull request whose gate the result pinned wakes the agent with the moved head, and asks
+no one. When the gate ends, the daemon first reads again what the intake last saw of the pull
+request, since it polls every minute:
 
 | State at the gate's commit | Effect |
 | -------------------------- | ------ |
 | It conflicts with its base | wakes the agent, or asks once it was woken for this head (see [A pull request that conflicts with its base](#a-pull-request-that-conflicts-with-its-base)) |
 | No check ever ran, the intake polled the repository cleanly since the gate was stored and within the last 15 minutes, and the worker had no wake for that on this pull request | wakes the agent once: `wait 2 fired: no check ran on github:owner/repo#7 at abc0000 in 1h. Find out why, and as a first attempt: Update the branch onto main: ...`, with the same update rule as a conflict |
 | No check ever ran, after that wake | asks `No check ran on github:owner/repo#7 at def0000 in 1h, and the worker already had one wake to find out why. What should the worker do?` |
-| Checks ran and some still run, or no clean poll of the repository came since the gate was stored and within the last 15 minutes | asks `The checks of github:owner/repo#7 at abc0000 are still pending after 1h. What should the worker do?` |
+| Checks ran and some still run, or no clean poll of the repository came since the gate was stored and within the last 15 minutes | asks `The checks of github:owner/repo#7 at abc0000 have been pending at this commit for 1h 5m. What should the worker do?`, adding `, and for 3h 5m in all since the worker's result` when earlier heads spent part of it |
 
 Checks that ran and stay pending ask with no wake, since a push would start a slow or stuck run
 again and fix nothing. During an intake outage no check is seen either, so the gate asks as before,
@@ -805,8 +823,7 @@ red CI. Cancels from before the result leave the gate to `ci_timeout`, as the ag
 them already. The `ci-timeout` question
 names them and says they need a rerun, not a fix: "test was cancelled, and no run replaced it: it
 needs a rerun, not a fix." When GitHub did not say why one was cancelled, it says that the check
-may have run out of time instead. A gate open
-on green checks while its task waits for the merge does not time out. Each answer buys one more wait. A stack's gates time out on their
+may have run out of time instead. Each answer buys one more wait. A stack's gates time out on their
 own, and the first ends the task's other gates.
 
 ### Red checks with no wait
