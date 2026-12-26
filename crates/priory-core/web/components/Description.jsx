@@ -2,7 +2,7 @@
 // folds drawn open, Mermaid drawn as other pages draw it, and a file it names opens in the diff. Its
 // text is untrusted, so it draws only through Markdown.
 import { memo, useCallback, useRef } from "react";
-import { namedFile, sectionsOf, summaryOf, unfolded } from "../review.js";
+import { namedFile, sectionsOf, summaryOf, unfolded } from "../reading.js";
 import { Markdown, OpenCode } from "./Md.jsx";
 import { Icon } from "./Icon.jsx";
 import { Time } from "./Text.jsx";

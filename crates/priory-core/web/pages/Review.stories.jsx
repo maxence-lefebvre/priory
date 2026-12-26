@@ -11,7 +11,7 @@ import { ReviewPage } from "./Review.jsx";
 // out of order in the stories that say so.
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 const PR = { repo: "acme/shop", number: 212, url: "https://github.com/acme/shop/pull/212", title: "Retry failed invoice emails with backoff", state: "open", checks: [{ name: "test", conclusion: "success" }, { name: "lint", conclusion: "success" }] };
-const DIFF = { state: "ready", onto: "main", base: "b1b1b1b1", head: "a1f3c9e5", github: { head: "a1f3c9e5", compared: true, differs: [] }, files: 6, added: 64, deleted: 13, binary: 1 };
+const DIFF = { state: "ready", source: "pull_request", fetched: { at: ago(2), age_s: 120, error: null }, onto: "main", base: "b1b1b1b1", head: "a1f3c9e5", github: { head: "a1f3c9e5", compared: true, differs: [] }, files: 6, added: 64, deleted: 13, binary: 1 };
 const TASK = { id: 1, key: "ENG-212", step: "approve-pr", state: "asleep", repo: "acme/shop", workflow: "implement", pull_request: PR, diff: DIFF, asks: [{ id: 9, state: "open", question: "Merge pull request #212?" }] };
 const PUSHED = { ...TASK, diff: { ...DIFF, head: "c0ffee42", github: { ...DIFF.github, head: "c0ffee42" } } };
 const file = (path, more) => ({ path, old_path: null, readable: true, status: "modified", similarity: null, old_mode: "100644", new_mode: "100644", old_blob: `o-${path}`, new_blob: `n-${path}`, added: 0, deleted: 0, binary: false, ...more });
@@ -108,6 +108,9 @@ export default {
 export const Ready = {
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
+    await step("the diff says where it comes from and how old it is", async () => {
+      await canvas.findByText(/From the pull request on GitHub, fetched/);
+    });
     await step("the tree lists folders first, the markup in a name as text", async () => {
       await waitFor(() => expect(rowNames(canvasElement)).toContain("Cargo.lock"));
       await expect(rowNames(canvasElement)[0]).toBe("crates/mailer/src");
@@ -171,6 +174,16 @@ export const FileKinds = {
     await canvas.findByText(/A binary file/);
     await canvas.findByText(/Only its mode changed, from 100644 to 100755/);
     await canvas.findByText(/A generated file, which a tool writes/);
+  },
+};
+
+/** GitHub could not be read: the page says so, and shows the diff the daemon fetched last, with its age. */
+export const GitHubUnread = {
+  parameters: { server: routes({ "GET /api/tasks/1": { ...TASK, diff: { ...DIFF, fetched: { at: ago(14), age_s: 840, error: "GitHub refused the fetch" } } } }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/GitHub could not be read: GitHub refused the fetch\. This is the pull request on GitHub as fetched/);
+    await waitFor(() => expect(rowNames(canvasElement)).toContain("Cargo.lock"));
   },
 };
 

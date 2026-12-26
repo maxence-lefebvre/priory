@@ -91,9 +91,15 @@ const CHART: files::File = asset!(
 );
 const CHART_HASH: &str = include_str!("../web/dist/chart.hash");
 
-/// The review page's diff library, its worker and one grammar a language, under
-/// `/diff.<DIFF_HASH>/` alone, which the page imports only when it shows a diff.
+/// The review page's own code, its diff library, the library's worker and one grammar a language,
+/// under `/diff.<DIFF_HASH>/` alone, which app.js imports only when a review opens.
 const DIFF: &[files::File] = &[
+    asset!(
+        "/page.js",
+        JS,
+        "crates/priory-core/web/dist/diff/page.js",
+        brotli
+    ),
     asset!(
         "/view.js",
         JS,

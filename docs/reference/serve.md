@@ -1618,8 +1618,9 @@ With `web = true`, the server sends these without the token:
 | `/boot.js`, `/app.js`, `/md-worker.js`, the worker that parses long markdown, `/chart.<hash>.js`, which draws charts, under the first 12 hex digits of the SHA-256 of its bytes, so chart.js under any other name is a 404 | `text/javascript; charset=utf-8` |
 | `/app.css`, `/tokens/structure.css`, `/tokens/themes.css` | `text/css; charset=utf-8` |
 | `/fonts/<file>.woff2` | `font/woff2` |
+| `/diff.<hash>/<name>.js`, the review page's own code, its diff library, the library's worker and one grammar a language, such as `/diff.<hash>/rust.js`, under the first 12 hex digits of the SHA-256 of all of them, so these files under any other hash are a 404 | `text/javascript; charset=utf-8` |
 | `/sw.js`, the service worker | `text/javascript; charset=utf-8` |
-| `/licenses.txt`, the license text of each package that `/app.js`, `/md-worker.js` and `/chart.<hash>.js` bundle, of the Lucide icons they inline and of each font the server serves | `text/plain; charset=utf-8` |
+| `/licenses.txt`, the license text of each package that `/app.js`, `/md-worker.js`, `/chart.<hash>.js` and the review page's files bundle, of the Lucide icons they inline and of each font the server serves | `text/plain; charset=utf-8` |
 | `/manifest.webmanifest` | `application/manifest+json` |
 | `/favicon.ico`, `/favicon.svg`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`, `/icon-maskable-192.png`, `/icon-maskable-512.png` | the image's type |
 | any other path outside `/hooks`, such as `/`, `/asks/42` or `/batches/4` | the page, `text/html; charset=utf-8` |
@@ -1638,7 +1639,7 @@ above 0:
 
 | Header | On a web view file |
 | ------ | ------------------ |
-| `Content-Encoding` | `br` for `/app.js`, `/md-worker.js`, `/chart.<hash>.js`, `/sw.js`, `/licenses.txt`, `/app.css` and both `/tokens/` files, to a browser that takes Brotli. Absent otherwise, and on every other file. `build.rs` compresses them at build time |
+| `Content-Encoding` | `br` for `/app.js`, `/md-worker.js`, `/chart.<hash>.js`, the `/diff.<hash>/` files, `/sw.js`, `/licenses.txt`, `/app.css` and both `/tokens/` files, to a browser that takes Brotli. Absent otherwise, and on every other file. `build.rs` compresses them at build time |
 | `Vary` | `Accept-Encoding` on each file that has a Brotli form, whichever form goes out |
 | `ETag` | The first 16 hex digits of the SHA-256 of the file's plain bytes, quoted. The Brotli form's tag adds `-br` inside the quotes |
 | `Cache-Control` | `no-cache`: the browser keeps the file and asks again before each use. Every reply under `/api` carries `no-store` |

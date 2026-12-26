@@ -137,8 +137,10 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
         );
     }
     assert!(
-        app.contains(&format!("/diff.{diff}/view.js")),
-        "app.js imports the diff"
+        app.contains(&format!("/diff.{diff}/"))
+            && app.contains("\"page.js\"")
+            && app.contains("\"view.js\""),
+        "app.js imports the page and the diff from this build's folder"
     );
     for path in ["/diff.000000000000/view.js", "/diff.js"] {
         assert_eq!(fetch(&address, path).0, 404, "{path}");

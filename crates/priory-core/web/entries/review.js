@@ -1,3 +1,4 @@
-import { ReviewPage, reviewHeld } from "../pages/Review.jsx";
+import { ReviewLoad } from "../pages/ReviewLoad.jsx";
+import { reviewHeld } from "../review.js";
 
-export const review = { name: "review", Detail: ReviewPage, held: reviewHeld };
+export const review = { name: "review", Detail: ReviewLoad, held: reviewHeld };

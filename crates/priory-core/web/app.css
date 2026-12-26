@@ -1838,10 +1838,11 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .rvwhere { color: var(--text-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rvfiles, .rvplace { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: auto; }
 .rvfiles { padding: 12px var(--gutter) 40vh; }
-.rvpush, .rvdiffers { flex: none; display: flex; gap: 8px; align-items: center; margin: 8px var(--gutter) 0; padding: 6px 12px; border-radius: var(--radius-card); font: 400 var(--type-small) var(--font-ui); }
+.rvpush, .rvsource { flex: none; display: flex; gap: 8px; align-items: center; margin: 8px var(--gutter) 0; padding: 6px 12px; border-radius: var(--radius-card); font: 400 var(--type-small) var(--font-ui); }
 .rvpush { background: var(--agent-soft); color: var(--text); }
 .rvpush > span { flex: 1; }
-.rvdiffers { color: var(--warn-text); border: 1px solid var(--line); }
+.rvsource { padding-top: 0; padding-bottom: 0; color: var(--text-3); }
+.rvsource.warn { padding: 6px 12px; color: var(--warn-text); border: 1px solid var(--line); }
 .rvhints { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px var(--gutter); border-top: 1px solid var(--line); background: var(--bar); font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .rvhints span { display: inline-flex; gap: 6px; align-items: center; }
 .dfile { position: relative; margin-bottom: 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); overflow: clip; }

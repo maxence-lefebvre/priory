@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { brotliCompressSync, constants } from "node:zlib";
 import { createRequire } from "node:module";
+import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LANGUAGES } from "./diffs.js";
 import { fontsOf, licensesOf } from "./licenses.mjs";
@@ -49,10 +50,10 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // (slice 8): a stopped task's last lines and what its act does, a comment's own acts, the command an
 // answer runs, the deck's keys, one count of the turns, a written answer kept in view, one strip
 // per held answer, the line for an answer that did not go, More as a popover, and Snoozed's work
-// put off with Bring back, then 33 KB for the review page (docs/design/review-page.md): its route, its
-// tree of files, its description and its view models; the diff library loads on its own. 1044 KiB is
+// put off with Bring back, then 4 KB for the review page (docs/design/review-page.md): its route, the
+// load of its own code and its links; the page and the diff library load on their own. 1012 KiB is
 // the merged bundle's size, rounded up.
-const BUDGET = 1044 * 1024;
+const BUDGET = 1012 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;
@@ -65,6 +66,8 @@ const CHART_BUDGET = 800 * 1024;
 const DIFF_BUDGET = 640 * 1024;
 const DIFF_WORKER_BUDGET = 288 * 1024;
 const LANGUAGE_BUDGET = 300 * 1024;
+// The review page's own code, which app.js loads from the same folder when a review opens.
+const PAGE_BUDGET = 64 * 1024;
 
 const bundleOf = async (entry, format, conditions = [], define = {}, more = {}) => await build({
   entryPoints: [entry.startsWith("/") ? entry : here(entry)],
@@ -100,7 +103,52 @@ const diffOptions = (worker) => [[], {
     "@pierre/highlights": none, "@pierre/highlights/themes": none, "@pierre/highlights/themes/loader": none, "@pierre/patches": none,
   },
 }];
+// The review page's own code builds into page.js beside the library, and only a review loads it. An
+// import of a module app.js also holds reads app.js's own copy from globalThis.__prioryShared,
+// which app.js fills below: React, the router, the query client and the place stay one.
+const PAGE_ONLY = new Set(["pages/Review.jsx", "components/FileTree.jsx", "components/DiffFile.jsx", "components/Description.jsx", "filetree.js", "reviewed.js", "diffs.js", "hooks/useReview.js", "reads/review.js", "reading.js"].map((path) => here(`./${path}`)));
+const shared = new Map();
+// The names the page's files import from each module, so app.js keeps only those. A namespace or
+// default import, or the JSX runtime, keeps them all.
+const used = new Map();
+for (const file of PAGE_ONLY) {
+  for (const [, names, specifier] of readFileSync(file, "utf8").matchAll(/^import\s+(.+?)\s+from\s+"([^"]+)";/gms)) {
+    const key = specifier.startsWith(".") ? relative(here("."), resolve(dirname(file), specifier)) : specifier;
+    if (!used.has(key)) used.set(key, new Set());
+    const braces = /^\{([^}]*)\}$/.exec(names.trim());
+    if (braces) for (const part of braces[1].split(",")) used.get(key).add(part.trim().split(/\s+as\s+/)[0]);
+    else used.get(key).add("*");
+  }
+}
+const exportsOf = async (path, specifier) => {
+  if (path.includes("/node_modules/")) return Object.keys(await import(specifier));
+  const read = await build({ entryPoints: [path], bundle: false, write: false, metafile: true, format: "esm", jsx: "automatic", logLevel: "silent" });
+  return Object.values(read.metafile.outputs)[0].exports;
+};
+const sharing = {
+  name: "shared",
+  setup(page) {
+    page.onResolve({ filter: /.*/ }, async (args) => {
+      if (args.pluginData === "inner" || !PAGE_ONLY.has(args.importer)) return undefined;
+      const found = await page.resolve(args.path, { resolveDir: args.resolveDir, kind: args.kind, pluginData: "inner" });
+      if (found.errors.length || PAGE_ONLY.has(found.path)) return undefined;
+      const outside = found.path.includes("/node_modules/");
+      const key = outside ? args.path : relative(here("."), found.path);
+      if (!shared.has(key)) shared.set(key, { from: outside ? args.path : found.path, names: await exportsOf(found.path, args.path), used: used.get(key) ?? new Set(["*"]) });
+      return { path: key, namespace: "shared" };
+    });
+    page.onLoad({ filter: /.*/, namespace: "shared" }, ({ path }) => {
+      const { names: all, used } = shared.get(path);
+      const names = used.has("*") ? all : all.filter((name) => used.has(name));
+      const named = names.filter((name) => name !== "default" && /^[A-Za-z_$][\w$]*$/.test(name));
+      const fallback = names.includes("default") ? "export default held.default;" : "";
+      return { contents: `const held = globalThis.__prioryShared[${JSON.stringify(path)}];\nexport const { ${named.join(", ")} } = held;\n${fallback}`, loader: "js" };
+    });
+  },
+};
+const page = await bundleOf("./pages/Review.jsx", "esm", [], {}, { plugins: [sharing] });
 const diffBuilds = [
+  { name: "page.js", result: page, budget: PAGE_BUDGET },
   { name: "view.js", result: await bundleOf("./diff/view.js", "esm", ...diffOptions(false)), budget: DIFF_BUDGET },
   { name: "worker.js", result: await bundleOf("./diff/worker.js", "iife", ...diffOptions(true)), budget: DIFF_WORKER_BUDGET },
   ...await Promise.all(LANGUAGES.map(async (lang) => ({ name: `${lang}.js`, result: await bundleOf(shiki.resolve(`@shikijs/langs/${lang}`), "esm"), budget: LANGUAGE_BUDGET }))),
@@ -113,8 +161,15 @@ const DIFF_HASH = diffHash.digest("hex").slice(0, 12);
 const chart = await bundleOf("./chart.js", "esm");
 // The page imports /chart.<hash>.js, so a page of one release never draws with another's chart.js.
 const chartHash = createHash("sha256").update(chart.outputFiles[0].contents).digest("hex").slice(0, 12);
+// app.js: main.jsx, and the modules page.js shares, each under its key.
+const kept = [...shared.values()].map(({ names, used }) => (used.has("*") ? null : names.filter((name) => used.has(name))));
+const registry = [
+  ...[...shared.values()].map(({ from }, at) => (kept[at] ? `import { ${kept[at].map((name) => `${name} as shared${at}_${name}`).join(", ")} } from ${JSON.stringify(from)};` : `import * as shared${at} from ${JSON.stringify(from)};`)),
+  'import "./main.jsx";',
+  `globalThis.__prioryShared = { ${[...shared.keys()].map((key, at) => `${JSON.stringify(key)}: ${kept[at] ? `{ ${kept[at].map((name) => `${name}: shared${at}_${name}`).join(", ")} }` : `shared${at}`}`).join(", ")} };`,
+].join("\n");
 const builds = [
-  { name: "app.js", result: await bundleOf("./main.jsx", "esm", [], { CHART_HASH: JSON.stringify(chartHash), DIFF_HASH: JSON.stringify(DIFF_HASH) }), budget: BUDGET },
+  { name: "app.js", result: await bundleOf("./main.jsx", "esm", [], { CHART_HASH: JSON.stringify(chartHash), DIFF_HASH: JSON.stringify(DIFF_HASH) }, { entryPoints: undefined, stdin: { contents: registry, resolveDir: here("."), sourcefile: "app-entry.js", loader: "js" } }), budget: BUDGET },
   // A worker has no document, so its packages give their worker build.
   { name: "md-worker.js", result: await bundleOf("./md-worker.js", "iife", ["worker"]), budget: WORKER_BUDGET },
   { name: "chart.js", result: chart, budget: CHART_BUDGET },

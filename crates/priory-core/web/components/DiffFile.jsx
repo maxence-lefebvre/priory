@@ -4,7 +4,8 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "rea
 import { joined, marked } from "../diffs.js";
 import { useHunks } from "../hooks/useReview.js";
 import { failureWords } from "../session.js";
-import { kindOf, linesOf, loadDiffs } from "../review.js";
+import { kindOf, linesOf } from "../reading.js";
+import { loadDiffs } from "../review.js";
 import { Icon } from "./Icon.jsx";
 
 // About a line's height, for the room a file keeps before its lines arrive: little moves as they do.

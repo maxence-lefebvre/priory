@@ -3,7 +3,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { marked } from "../diffs.js";
 import { countOf, foldersOf, keyed, rowsOf } from "../filetree.js";
-import { kindOf } from "../review.js";
+import { kindOf } from "../reading.js";
 import { Icon } from "./Icon.jsx";
 
 const Lines = memo(function Lines({ added, deleted }) {

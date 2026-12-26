@@ -1286,11 +1286,15 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
 - **Hostile content**: names and lines stay text. A hidden direction or zero-width character
   shows as its code in `«U+202E»`, and the file's head warns in `--warn-text`. A line longer than
   4 KB ends with `«line cut at 4 KB»`, and the head counts such lines.
-- **States**: a file waiting for its lines shows three `--raised` bars. A failed read says what
+- **States**: while the page's own code loads, it shows three `--raised` bars, and a failed load
+  offers a ghost Retry. A file waiting for its lines shows the same bars. A failed read says what
   failed and offers a ghost Retry, and never retries by itself. Offline, the library's failure says
   the page is offline. A push while the person reads shows a bar on `--agent-soft`, "A new push
-  came: head abc1234. The diff on screen stays until you show it.", with "Show the new push". When
-  the clone's head differs from GitHub's, a `--warn-text` line under the bar says so.
+  came: head abc1234. The diff on screen stays until you show it.", with "Show the new push".
+- **Source**: one `--text-3` line above the diff says where it comes from and how old it is: "From
+  the pull request on GitHub, fetched 2 min ago." When GitHub could not be read, the line turns to
+  `--warn-text` with `triangle-alert`, in a `--line` border: "GitHub could not be read: why. This
+  is the pull request on GitHub as fetched 14 min ago."
 - **Keys**: `]` and `[` the next and previous file, `↓` `↑` or `J` `K` a file's lines, `V` mark
   viewed, `D` the description, `T` the tree, `/` the filter, `A` the ask's options, `Esc` the Desk.
   In the tree, `→` unfolds then enters, `←` folds then climbs, `Shift` `←` folds all, `Enter` opens.

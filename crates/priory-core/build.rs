@@ -8,6 +8,7 @@ const FILES: &[&str] = &[
     "crates/priory-core/web/dist/app.js",
     "crates/priory-core/web/dist/md-worker.js",
     "crates/priory-core/web/dist/chart.js",
+    "crates/priory-core/web/dist/diff/page.js",
     "crates/priory-core/web/dist/diff/view.js",
     "crates/priory-core/web/dist/diff/worker.js",
     "crates/priory-core/web/dist/diff/rust.js",

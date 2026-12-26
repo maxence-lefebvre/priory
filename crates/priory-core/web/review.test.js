@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { kindOf, linesOf, namedFile, nextOf, pushed, reviewHref, reviewOf, sectionsOf, summaryOf, unfolded } from "./review.js";
+import { kindOf, linesOf, namedFile, nextOf, pushed, reviewOf, sectionsOf, summaryOf, unfolded } from "./reading.js";
+import { reviewHref } from "./review.js";
 
 test("the address names the file and the line on its side, and reads back the same", () => {
   const href = reviewHref(7, { file: "crates/a b/lib.rs", line: 18, side: "old", place: "files" });
