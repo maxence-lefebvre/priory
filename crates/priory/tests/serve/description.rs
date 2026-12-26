@@ -123,3 +123,72 @@ fn a_failed_github_read_says_so_and_a_long_body_is_cut_on_a_character() {
     assert_eq!(stored["body"].as_str().unwrap().len(), 64 * 1024);
     assert_eq!(calls(&setup), before);
 }
+
+#[test]
+fn a_hung_github_answers_within_its_deadline_and_two_reads_share_one_call() {
+    let mut setup = Setup::new("description-hung", SERVE);
+    let address = opened(&mut setup);
+    pull(&setup, "never read");
+    fs::write(setup.dir.join("fake/pull-hang"), "").unwrap();
+
+    let started = Instant::now();
+    let reads: Vec<_> = (0..2)
+        .map(|_| {
+            let address = address.clone();
+            std::thread::spawn(move || api(&address, "/api/tasks/1/description"))
+        })
+        .collect();
+    for read in reads {
+        let read = read.join().unwrap();
+        assert_eq!(read["state"], "failed", "{read}");
+        assert_eq!(read["reason"], "GitHub did not answer with the description");
+    }
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "GitHub was given about 10 s, not the command timeout: {:?}",
+        started.elapsed()
+    );
+    assert_eq!(calls(&setup), 1, "the second read waited for the first");
+}
+
+#[test]
+fn a_task_of_two_pull_requests_reads_the_one_of_its_own_branch() {
+    let mut setup = Setup::new("description-own", SERVE);
+    let db = setup.db();
+    db.execute_batch(
+        "INSERT INTO tasks (id, key, workflow, step, state, lane, trigger, source, repo, branch) VALUES
+           (1, 'cli:docs-1', 'implement', 'implement', 'asleep', 'none/misc', 'cli', 'cli-1', 'owner/repo', 'priory/1');
+         INSERT INTO pull_requests (task, resource, branch, base) VALUES
+           (1, 'github:owner/repo#43', 'priory/1', 'main'),
+           (1, 'github:owner/repo#44', 'priory/1-docs', 'priory/1');",
+    )
+    .unwrap();
+    for (number, branch) in [(43, "priory/1"), (44, "priory/1-docs")] {
+        let opened = json!({ "repo": "owner/repo", "pull_request": number, "head_sha": format!("h{number}"), "head_branch": branch, "title": format!("Pull {number}") });
+        db.execute(
+            "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+             VALUES (?1, 'github.pull_request.opened', ?2, '2026-11-17T10:00:00Z', ?3, '[]', 'ignored')",
+            [format!("opened-{number}"), format!("owner/repo#{number}"), opened.to_string()],
+        )
+        .unwrap();
+    }
+    drop(db);
+    let address = setup.start(&["serve", &setup.factory()]);
+    pull(&setup, "the body");
+
+    let read = api(&address, "/api/tasks/1/description");
+    assert_eq!(
+        (read["number"].as_u64(), read["title"].as_str()),
+        (Some(43), Some("Pull 43")),
+        "{read}"
+    );
+    let task = api(&address, "/api/tasks/1");
+    assert_eq!(
+        task["pull_request"]["number"], 44,
+        "the detail lists the newest first"
+    );
+    assert_eq!(
+        task["own_pull_request"]["number"], 43,
+        "the review reads its own branch's"
+    );
+}

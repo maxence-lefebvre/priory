@@ -5,10 +5,14 @@
 const NAMES = new Intl.Collator("en", { numeric: true });
 const byName = (a, b) => NAMES.compare(a.name, b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
-/** The tree of `files`, each a file of `GET /api/tasks/{id}/files`. */
+/**
+ * The tree of `files`, each a file of `GET /api/tasks/{id}/files`. Each file row keeps its place in
+ * `files` as its key: two names that are not UTF-8 can read as one path, and a folder can have the
+ * path of a deleted file.
+ */
 export function treeOf(files) {
   const root = { name: "", path: "", folders: [], files: [] };
-  for (const file of files) {
+  for (const [at, file] of files.entries()) {
     const parts = file.path.split("/");
     let folder = root;
     for (const name of parts.slice(0, -1)) {
@@ -17,7 +21,7 @@ export function treeOf(files) {
       if (!next) folder.folders.push((next = { name, path, folders: [], files: [] }));
       folder = next;
     }
-    folder.files.push({ name: parts.at(-1), path: file.path, file });
+    folder.files.push({ name: parts.at(-1), path: file.path, file, key: `file:${at}` });
   }
   return sorted(root, true);
 }
@@ -37,6 +41,20 @@ function sorted(folder, root = false) {
 /** The paths of the files in the tree's order, which next and previous follow. */
 export const orderOf = (tree) => tree.all.map((file) => file.path);
 
+/** The files themselves in the tree's order, each once, even when two read as one path. */
+export const filesOf = (tree) => tree.all;
+
+/** Each file's key in `tree`, by the file: `file:3` for the fourth file the server listed. */
+export const keysOf = (tree) => {
+  const keys = new Map();
+  const walk = (folder) => {
+    for (const child of folder.folders) walk(child);
+    for (const leaf of folder.files) keys.set(leaf.file, leaf.key);
+  };
+  walk(tree);
+  return keys;
+};
+
 /** A folder's files, its added and deleted lines, and how many of them `viewed(file)` counts. */
 export function countOf(folder, viewed) {
   let added = 0;
@@ -53,7 +71,7 @@ export function countOf(folder, viewed) {
 const matches = (path, filter) => path.toLowerCase().includes(filter);
 
 /**
- * The rows on screen, in order: `{ kind, path, name, depth, node }`. A folder in `folded` hides its
+ * The rows on screen, in order: `{ kind, key, path, name, depth, node }`. A folder in `folded` hides its
  * rows; with a `filter`, only the files whose path holds it show, with their folders open.
  */
 export function rowsOf(tree, { folded = new Set(), filter = "" } = {}) {
@@ -62,12 +80,12 @@ export function rowsOf(tree, { folded = new Set(), filter = "" } = {}) {
   const walk = (folder, depth) => {
     for (const child of folder.folders) {
       if (wanted && !child.all.some((file) => matches(file.path, wanted))) continue;
-      rows.push({ kind: "folder", path: child.path, name: child.name, depth, node: child, parent: folder.path });
+      rows.push({ kind: "folder", key: `folder:${child.path}`, path: child.path, name: child.name, depth, node: child, parent: folder.path });
       if (wanted || !folded.has(child.path)) walk(child, depth + 1);
     }
     for (const leaf of folder.files) {
       if (wanted && !matches(leaf.path, wanted)) continue;
-      rows.push({ kind: "file", path: leaf.path, name: leaf.name, depth, node: leaf.file, parent: folder.path });
+      rows.push({ kind: "file", key: leaf.key, path: leaf.path, name: leaf.name, depth, node: leaf.file, parent: folder.path });
     }
   };
   walk(tree, 0);
@@ -79,7 +97,7 @@ export const foldersOf = (tree) => tree.folders.flatMap((folder) => [folder.path
 
 /**
  * What a key does on row `at` of `rows`, as a tree view does: `{ at }` moves, `{ fold }` and
- * `{ unfold }` name a folder, `{ open }` a file, and `{ foldAll }` folds every folder. Null: not its key.
+ * `{ unfold }` name a folder, `{ open }` holds a file, and `{ foldAll }` folds every folder. Null: not its key.
  */
 export function keyed(rows, at, { key, shiftKey = false }, folded) {
   const row = rows[at];
@@ -100,7 +118,7 @@ export function keyed(rows, at, { key, shiftKey = false }, folded) {
       return { at: parent < 0 ? at : parent };
     }
     case "Enter":
-      return row.kind === "file" ? { open: row.path } : open ? { fold: row.path } : { unfold: row.path };
+      return row.kind === "file" ? { open: row.node } : open ? { fold: row.path } : { unfold: row.path };
     default: return null;
   }
 }

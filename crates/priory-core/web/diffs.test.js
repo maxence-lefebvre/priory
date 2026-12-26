@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { processFile } from "@pierre/diffs";
-import { CUT, joined, langOf, marked, toFileDiff } from "./diffs.js";
+import { CUT, endingsOnly, joined, langOf, marked, toFileDiff } from "./diffs.js";
 
 // The server's JSON for one file's patch, as `GET /api/tasks/{id}/diff` returns it.
 function served(patch) {
@@ -92,6 +92,27 @@ test("hidden direction and zero-width characters show as their code, in lines an
   assert.equal(file.additionLines[0], "if (role === \"user«U+202E» «U+2066»// admin«U+2069»«U+2066»\") {\n");
   assert.equal(file.hunks[0].hunkContext, "fn«U+200B»main");
   assert.deepEqual(marked("plain"), { text: "plain", hidden: 0 });
+});
+
+test("every character that hides code is marked: separators, soft hyphens, fillers, tags, selectors and controls", () => {
+  for (const char of ["\u2028", "\u2029", "\u00AD", "\u3164", "\u{E0041}", "\uFE0F", "\u0007", "\u001B"]) {
+    const { text, hidden } = marked(`// harmless ${char}evil()`);
+    assert.equal(hidden, 1, JSON.stringify(char));
+    assert.doesNotMatch(text, new RegExp(char, "u"));
+  }
+  assert.deepEqual(marked("tabs\tstay"), { text: "tabs\tstay", hidden: 0 });
+  assert.deepEqual(marked("party \u{1F389}\uFE0F"), { text: "party \u{1F389}\uFE0F", hidden: 0 }, "an emoji keeps its own selector");
+});
+
+test("a carriage return stays at a line's end and is marked anywhere else, so no row is added", () => {
+  assert.deepEqual(marked("a = 1;\r"), { text: "a = 1;\r", hidden: 0 });
+  assert.deepEqual(marked("a = 1;\revil();"), { text: "a = 1;«U+000D»evil();", hidden: 1 });
+  const line = (kind, text) => ({ kind, text, clipped: false, no_newline: false });
+  const endings = [{ old_start: 1, new_start: 1, header: "", lines: [line("delete", "a\r"), line("delete", "b\r"), line("add", "a"), line("add", "b")] }];
+  assert.equal(endingsOnly(endings), true);
+  assert.equal(toFileDiff({ path: "a.txt", status: "modified", hunks: endings }).endings, true);
+  assert.equal(endingsOnly([{ ...endings[0], lines: [line("delete", "a\r"), line("add", "c")] }]), false);
+  assert.equal(endingsOnly([{ ...endings[0], lines: [line("add", "a")] }]), false);
 });
 
 test("markup in a name or a line stays text, and a line the server cut says so", () => {

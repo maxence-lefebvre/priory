@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { countOf, foldersOf, keyed, orderOf, rowsOf, treeOf } from "./filetree.js";
+import { countOf, filesOf, foldersOf, keyed, orderOf, rowsOf, treeOf } from "./filetree.js";
 
 const file = (path, added = 1, deleted = 0) => ({ path, added, deleted, new_blob: `b-${path}` });
 const FILES = [
@@ -73,7 +73,7 @@ test("the keys move as in a tree: right opens then enters a folder, left folds t
   assert.deepEqual(keyed(rows, at("crates/mailer/src/lib.rs"), { key: "ArrowLeft" }, folded), { at: at("crates/mailer/src") });
   assert.deepEqual(keyed(rows, at("Cargo.lock"), { key: "ArrowLeft" }, folded), { at: at("Cargo.lock") });
   assert.deepEqual(keyed(rows, at("Cargo.lock"), { key: "ArrowLeft", shiftKey: true }, folded), { foldAll: true });
-  assert.deepEqual(keyed(rows, at("Cargo.lock"), { key: "Enter" }, folded), { open: "Cargo.lock" });
+  assert.deepEqual(keyed(rows, at("Cargo.lock"), { key: "Enter" }, folded), { open: rows[at("Cargo.lock")].node });
   assert.deepEqual(keyed(rows, rows.length - 1, { key: "ArrowDown" }, folded), { at: rows.length - 1 });
   assert.deepEqual(keyed(rows, 3, { key: "Home" }, folded), { at: 0 });
   assert.equal(keyed(rows, 0, { key: "x" }, folded), null);
@@ -88,4 +88,20 @@ test("numbers in names sort by value, so step_2 comes before step_10", () => {
   const tree = treeOf(["step_10.rs", "step_2.rs", "step_1.rs", "Step_3.rs"].map((path) => file(path)));
   assert.deepEqual(shown(rowsOf(tree)), ["step_1.rs", "step_2.rs", "Step_3.rs", "step_10.rs"]);
   assert.deepEqual(orderOf(tree), ["step_1.rs", "step_2.rs", "Step_3.rs", "step_10.rs"], "Next file walks the same order");
+});
+
+test("each row has a key of its own, when two names read as one path and a folder has a deleted file's path", () => {
+  const files = [
+    { path: "tool", status: "deleted", added: 0, deleted: 3 },
+    { path: "tool/run.sh", status: "added", added: 3, deleted: 0 },
+    { path: "bad\uFFFD.txt", readable: false, old_blob: "a", new_blob: "b" },
+    { path: "bad\uFFFD.txt", readable: false, old_blob: "c", new_blob: "d" },
+  ];
+  const tree = treeOf(files);
+  for (const options of [{}, { folded: new Set(["tool"]) }, { filter: "t" }]) {
+    const rows = rowsOf(tree, options);
+    assert.equal(new Set(rows.map((row) => row.key)).size, rows.length, JSON.stringify(options));
+  }
+  assert.deepEqual(rowsOf(tree).map((row) => row.key), ["folder:tool", "file:1", "file:2", "file:3", "file:0"]);
+  assert.deepEqual(filesOf(tree).map((file) => files.indexOf(file)), [1, 2, 3, 0], "both files of one path, each once");
 });

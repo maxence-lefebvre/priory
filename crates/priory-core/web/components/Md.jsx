@@ -10,7 +10,7 @@ import { Chart, countOf } from "./Chart.jsx";
 
 // `number(row)`, when set, gives a table row's `{ button, on }`: a plan ask's pick of that row's line. `strict`
 // is a plan ask, where a person approves what they see, so no part of the source may be hidden.
-const Source = createContext({ repo: null, source: "", number: null, strict: false });
+const Source = createContext({ repo: null, source: "", number: null, strict: false, blocks: true });
 
 const InLink = createContext(false);
 /** `open(text)` gives the action of an inline code that names something the page opens, such as a file of a diff, or null. */
@@ -139,9 +139,9 @@ const Node = memo(function Node({ node, depth, block }) {
 
 // A named block inside another shows its source, so a closed part never folds a second one away.
 const Directive = memo(function Directive({ node, depth }) {
-  const { source, strict } = useContext(Source);
+  const { source, strict, blocks = true } = useContext(Source);
   const inBlock = useContext(InBlock);
-  if (!drawn(source, node, inBlock)) return <pre><code>{(strict ? visible : String)(sourceOf(source, node))}</code></pre>;
+  if (!blocks || !drawn(source, node, inBlock)) return <pre><code>{(strict ? visible : String)(sourceOf(source, node))}</code></pre>;
   const label = labelOf(node);
   const body = <InBlock.Provider value><Kids node={label ? { ...node, children: node.children.slice(1) } : node} depth={depth} /></InBlock.Provider>;
   if (node.name === "callout") {
@@ -355,9 +355,10 @@ class Guard extends Component {
  * Agent markdown. `inline` draws a text of one paragraph with its inline marks, for a row; any other
  * text shows as plain text, so nothing of it is hidden. `strict` is for a text a person accepts:
  * nothing of its source is hidden, as in a plan. A text over a limit, that does not parse or that
- * throws shows as plain text, and so does a long text while it parses.
+ * throws shows as plain text, and so does a long text while it parses. With `blocks` false, a named
+ * block such as a callout shows as its source: a text from outside Priory never speaks as Priory.
  */
-export const Markdown = memo(function Markdown({ text, repo = null, inline = false, strict = false }) {
+export const Markdown = memo(function Markdown({ text, repo = null, inline = false, strict = false, blocks = true }) {
   const parsed = useParsed(text);
   const lines = <Plain text={text} repo={repo} strict={strict} />;
   // An inline text sits in a span of its own, so its links and code take the markdown styles.
@@ -367,7 +368,7 @@ export const Markdown = memo(function Markdown({ text, repo = null, inline = fal
   const one = tree.children.length === 1 && tree.children[0].type === "paragraph";
   return (
     <Guard key={source} fallback={fallback}>
-      <Source.Provider value={{ repo, source, number: null, strict }}>
+      <Source.Provider value={{ repo, source, number: null, strict, blocks }}>
         {inline
           ? (one ? <span className="mdl"><Kids node={tree.children[0]} depth={1} /></span> : fallback)
           : <div className={strict ? "md strict" : "md"}><Kids node={tree} depth={0} /></div>}

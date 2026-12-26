@@ -9,8 +9,9 @@ import { Icon } from "./Icon.jsx";
 import { Time } from "./Text.jsx";
 
 const Source = memo(function Source({ found }) {
-  const where = found.source === "stored" ? "as it stood when the pull request closed" : "from GitHub";
-  return <p className="ctx"><span>{`#${found.number} ${where}, read `}<Time iso={found.at} text={ago(found.at)} />{found.head ? <>{", head "}<span className="mono">{String(found.head).slice(0, 7)}</span></> : null}</span></p>;
+  // `at` is when GitHub last changed the pull request, or when it closed: never when Priory read it.
+  const where = found.source === "stored" ? "as it stood when the pull request closed" : "from GitHub, last changed there";
+  return <p className="ctx"><span>{`#${found.number} ${where} `}<Time iso={found.at} text={ago(found.at)} />{found.head ? <>{", head "}<span className="mono">{String(found.head).slice(0, 7)}</span></> : null}</span></p>;
 });
 
 /** `read` is the description's query; `order` the diff's paths, which a name in it opens with `onOpen`. */
@@ -32,7 +33,7 @@ export const Description = memo(function Description({ read, order, onOpen, summ
     return (
       <div className="rvdesc summary">
         <h2 className="sec">The description <span className="c">its summary</span></h2>
-        {body.trim() ? <OpenCode.Provider value={opens}><div className="md"><Markdown text={summaryOf(body)} repo={repo} /></div></OpenCode.Provider> : <p className="note">The pull request has no description.</p>}
+        {body.trim() ? <OpenCode.Provider value={opens}><div className="md"><Markdown text={summaryOf(body)} repo={repo} blocks={false} /></div></OpenCode.Provider> : <p className="note">The pull request has no description.</p>}
         {body.trim() ? <button type="button" className="ghost" aria-keyshortcuts="D" onClick={onAll}>Read all of it <kbd>D</kbd></button> : null}
       </div>
     );
@@ -60,7 +61,7 @@ export const Description = memo(function Description({ read, order, onOpen, summ
           {unfolded(body).map((part, at) => (
             <div key={at}>
               {part.fold ? <p className="rvfold">{`GitHub folds what follows under “${part.fold}”. Here it is open.`}</p> : null}
-              <div className="md"><Markdown text={part.text} repo={repo} /></div>
+              <div className="md"><Markdown text={part.text} repo={repo} blocks={false} /></div>
             </div>
           ))}
         </OpenCode.Provider>

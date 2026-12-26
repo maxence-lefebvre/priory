@@ -1,5 +1,6 @@
 // What a person marked in a pull request's review on this device: its folded folders and its viewed
-// files. A file stays viewed while its blob stays the same, so a push clears only the files it changed.
+// files. A file stays viewed while both its sides and its modes stay the same, so a push clears only
+// the files it changed.
 
 const PREFIX = "priory.review.";
 // The pull requests kept: the oldest goes past this many.
@@ -38,16 +39,21 @@ export function save(storage, pull, marks, now = Date.now()) {
   }
 }
 
-const blobOf = (file) => (file.status === "deleted" ? file.old_blob : file.new_blob);
+/**
+ * What a file is in this diff: its path, both blobs and both modes. A push that changes either side
+ * or the mode makes it another file, which shows as not viewed, and two files whose names read as one
+ * path stay two.
+ */
+export const versionOf = (file) => [file.path, file.old_blob, file.new_blob, file.old_mode, file.new_mode].join("\u0000");
 
-/** Whether `file` is viewed: marked at the blob it has now. */
-export const isViewed = (marks, file) => Boolean(file && marks.viewed[file.path] && marks.viewed[file.path] === blobOf(file));
+/** Whether `file` is viewed: marked as the version it is now. */
+export const isViewed = (marks, file) => Boolean(file && marks.viewed[versionOf(file)]);
 
 /** `marks` with `file` viewed, or not. */
 export function viewed(marks, file, on) {
   const next = { ...marks.viewed };
-  if (on) next[file.path] = blobOf(file);
-  else delete next[file.path];
+  if (on) next[versionOf(file)] = true;
+  else delete next[versionOf(file)];
   return { ...marks, viewed: next };
 }
 

@@ -49,3 +49,14 @@ test("past 50 pull requests the oldest is forgotten, and a refused write keeps t
   const full = { ...memory(), setItem: () => { throw new Error("QuotaExceededError"); } };
   assert.doesNotThrow(() => save(full, "owner/repo#1", EMPTY));
 });
+
+test("a change of mode or of the old side makes a viewed file another one, which shows as not viewed", () => {
+  const file = { path: "run.sh", status: "modified", old_blob: "o1", new_blob: "n1", old_mode: "100644", new_mode: "100644" };
+  const marks = viewed(EMPTY, file, true);
+  assert.equal(isViewed(marks, file), true);
+  assert.equal(isViewed(marks, { ...file, new_mode: "100755" }), false, "chmod +x on the same lines");
+  assert.equal(isViewed(marks, { ...file, old_blob: "o2" }), false, "the base moved under the same new side");
+  const twin = { ...file, path: "bad\uFFFD.sh", readable: false };
+  const other = { ...twin, old_blob: "o3", new_blob: "n3" };
+  assert.deepEqual([isViewed(viewed(EMPTY, twin, true), twin), isViewed(viewed(EMPTY, twin, true), other)], [true, false], "two names that read as one path");
+});

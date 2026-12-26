@@ -253,6 +253,23 @@ pub(crate) fn posted(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>
     task["plan"] = plan;
     let pulls = pull_requests(db, id)?;
     task["pull_request"] = pulls.first().cloned().unwrap_or(Value::Null);
+    // The one the review page reads, as the diff and the description do.
+    let own = own_pull_request(db, id)?;
+    task["own_pull_request"] = pulls
+        .iter()
+        .find(|pull| {
+            own.as_deref()
+                == Some(
+                    format!(
+                        "{}#{}",
+                        pull["repo"].as_str().unwrap_or_default(),
+                        pull["number"]
+                    )
+                    .as_str(),
+                )
+        })
+        .cloned()
+        .unwrap_or(Value::Null);
     task["pull_requests"] = json!(pulls);
     parse_json(&mut task);
     Ok(Some(task))
@@ -370,29 +387,9 @@ fn parsed_plan(mut found: Value) -> Value {
 /// latest of those it owns, each as `pull_request_at` reads it with `conflict.woken` added. A pull
 /// request the task waits on is owned but comes after its stack.
 pub(crate) fn pull_requests(db: &Connection, id: i64) -> rusqlite::Result<Vec<Value>> {
-    let mut found = db.prepare(
-        "SELECT substr(own.resource, 8), own.rank FROM (
-           SELECT resource, 1 AS rank, rowid AS at FROM pull_requests WHERE task = ?1
-           UNION ALL SELECT resource, 0, rowid FROM owns WHERE task = ?1
-         ) AS own
-         WHERE own.resource LIKE 'github:%#%' AND EXISTS (
-           SELECT 1 FROM inbox WHERE inbox.subject = substr(own.resource, 8)
-             AND (inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%'))
-         ORDER BY own.rank DESC, own.at DESC",
-    )?;
-    let subjects = found
-        .query_map([id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let stacked = subjects.iter().any(|(_, rank)| *rank == 1);
-    let own = subjects
-        .iter()
-        .filter(|(_, rank)| *rank == i64::from(stacked))
-        .take(if stacked { usize::MAX } else { 1 });
     let mut pulls = Vec::new();
-    for (subject, _) in own {
-        let Some(mut pull) = pull_request_at(db, subject)? else {
+    for subject in pull_request_subjects(db, id)? {
+        let Some(mut pull) = pull_request_at(db, &subject)? else {
             continue;
         };
         if let Some(head) = pull["conflict"]["head_sha"].as_str() {
@@ -410,6 +407,52 @@ pub(crate) fn pull_requests(db: &Connection, id: i64) -> rusqlite::Result<Vec<Va
         pulls.push(pull);
     }
     Ok(pulls)
+}
+
+/// The pull request the review reads, as `owner/name#7`: the newest whose branch is task `id`'s own,
+/// else the first that `pull_requests` lists. A task of a stack owns several, so the diff, its
+/// description and the review page each read this one, and never mix two.
+pub(crate) fn own_pull_request(db: &Connection, id: i64) -> rusqlite::Result<Option<String>> {
+    let on_branch = db
+        .query_row(
+            "SELECT substr(pr.resource, 8) FROM pull_requests AS pr
+             JOIN tasks ON tasks.id = pr.task AND tasks.branch = pr.branch
+             WHERE pr.task = ?1 AND pr.resource LIKE 'github:%#%'
+             ORDER BY pr.rowid DESC LIMIT 1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match on_branch {
+        Some(subject) => Ok(Some(subject)),
+        None => Ok(pull_request_subjects(db, id)?.into_iter().next()),
+    }
+}
+
+/// The subjects `pull_requests` reads, in its order.
+fn pull_request_subjects(db: &Connection, id: i64) -> rusqlite::Result<Vec<String>> {
+    let mut found = db.prepare(
+        "SELECT substr(own.resource, 8), own.rank FROM (
+           SELECT resource, 1 AS rank, rowid AS at FROM pull_requests WHERE task = ?1
+           UNION ALL SELECT resource, 0, rowid FROM owns WHERE task = ?1
+         ) AS own
+         WHERE own.resource LIKE 'github:%#%' AND EXISTS (
+           SELECT 1 FROM inbox WHERE inbox.subject = substr(own.resource, 8)
+             AND (inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%'))
+         ORDER BY own.rank DESC, own.at DESC",
+    )?;
+    let subjects = found
+        .query_map([id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let stacked = subjects.iter().any(|(_, rank)| *rank == 1);
+    Ok(subjects
+        .into_iter()
+        .filter(|(_, rank)| *rank == i64::from(stacked))
+        .take(if stacked { usize::MAX } else { 1 })
+        .map(|(subject, _)| subject)
+        .collect())
 }
 
 /// The query of `pull_request_at`. Each inbox read goes through `inbox_by_subject`, once: a

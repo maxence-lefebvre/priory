@@ -7,7 +7,7 @@ use priory_intake::intake::pull_body;
 use priory_runtime::http::Reply;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// The most of a body the page receives, in bytes: GitHub allows 65,536 characters.
@@ -20,6 +20,9 @@ const KEPT: usize = 16;
 
 type Read = (String, Instant, Result<Value, String>);
 static READS: Mutex<Vec<Read>> = Mutex::new(Vec::new());
+/// The keys GitHub is being read for: a second read of one waits for the first, so a hung GitHub
+/// holds one reader of the lane, not every one.
+static READING: (Mutex<Vec<String>>, Condvar) = (Mutex::new(Vec::new()), Condvar::new());
 
 /// The reply to the read of task `task`'s description.
 pub(super) fn read(db: &Connection, task: &str, query: &str) -> Reply {
@@ -49,8 +52,11 @@ pub(super) fn read(db: &Connection, task: &str, query: &str) -> Reply {
         Ok(None) => return Reply::error(404, "no such task"),
         Err(error) => return Reply::error(500, &error.to_string()),
     }
-    let pull = match listing::pull_requests(db, id) {
-        Ok(pulls) => pulls.into_iter().next(),
+    // The pull request the diff and the page read, so a task of several shows one throughout.
+    let pull = match listing::own_pull_request(db, id)
+        .and_then(|own| own.map_or(Ok(None), |subject| listing::pull_request_at(db, &subject)))
+    {
+        Ok(pull) => pull,
         Err(error) => return Reply::error(500, &error.to_string()),
     };
     let Some(pull) = pull else {
@@ -108,16 +114,49 @@ fn stored(db: &Connection, subject: &str, pull: &Value) -> rusqlite::Result<Opti
     Ok(found.map(|(at, body)| shown("stored", &body, pull["head_sha"].clone(), &at)))
 }
 
-/// The body GitHub holds now, read again at most once a minute for one head.
+/// The body GitHub holds now, read again at most once a minute for one head, one read at a time.
 fn github(repo: &str, number: u64, head: &str) -> Result<Value, String> {
     let key = format!("{repo}#{number}@{head}");
-    let lock = || READS.lock().unwrap_or_else(PoisonError::into_inner);
-    let now = Instant::now();
-    if let Some((_, _, read)) = lock().iter().find(|(kept, at, read)| {
-        *kept == key && now.duration_since(*at) < if read.is_ok() { FRESH } else { FAILED }
-    }) {
-        return read.clone();
+    let kept = || {
+        let now = Instant::now();
+        READS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|(kept, at, read)| {
+                *kept == key && now.duration_since(*at) < if read.is_ok() { FRESH } else { FAILED }
+            })
+            .map(|(_, _, read)| read.clone())
+    };
+    let (reading, done) = &READING;
+    let mut busy = reading.lock().unwrap_or_else(PoisonError::into_inner);
+    loop {
+        if let Some(read) = kept() {
+            return read;
+        }
+        if !busy.contains(&key) {
+            break;
+        }
+        // The read in flight ends within its own deadline, and answers this one too.
+        busy = done
+            .wait_timeout(busy, pull_body::WITHIN + Duration::from_secs(2))
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
     }
+    busy.push(key.clone());
+    drop(busy);
+    let read = fetch(repo, number, &key);
+    reading
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .retain(|one| *one != key);
+    done.notify_all();
+    read
+}
+
+/// One read of GitHub for `key`, kept for the reads after it.
+fn fetch(repo: &str, number: u64, key: &str) -> Result<Value, String> {
+    let now = Instant::now();
     let read = pull_body::read(repo, number).map(|pull| {
         shown(
             "github",
@@ -130,9 +169,9 @@ fn github(repo: &str, number: u64, head: &str) -> Result<Value, String> {
         eprintln!("priory: read the description of {repo}#{number}: {error}");
         "GitHub did not answer with the description".to_owned()
     });
-    let mut reads = lock();
-    reads.retain(|(kept, _, _)| *kept != key);
-    reads.push((key, now, read.clone()));
+    let mut reads = READS.lock().unwrap_or_else(PoisonError::into_inner);
+    reads.retain(|(kept, _, _)| kept != key);
+    reads.push((key.to_owned(), now, read.clone()));
     if reads.len() > KEPT {
         drop(reads.remove(0));
     }

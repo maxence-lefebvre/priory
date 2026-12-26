@@ -12,8 +12,10 @@ import { ReviewPage } from "./Review.jsx";
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 const PR = { repo: "acme/shop", number: 212, url: "https://github.com/acme/shop/pull/212", title: "Retry failed invoice emails with backoff", state: "open", checks: [{ name: "test", conclusion: "success" }, { name: "lint", conclusion: "success" }] };
 const DIFF = { state: "ready", source: "pull_request", fetched: { at: ago(2), age_s: 120, error: null }, onto: "main", base: "b1b1b1b1", head: "a1f3c9e5", github: { head: "a1f3c9e5", compared: true, differs: [] }, files: 6, added: 64, deleted: 13, binary: 1 };
-const TASK = { id: 1, key: "ENG-212", step: "approve-pr", state: "asleep", repo: "acme/shop", workflow: "implement", pull_request: PR, diff: DIFF, asks: [{ id: 9, state: "open", question: "Merge pull request #212?" }] };
-const PUSHED = { ...TASK, diff: { ...DIFF, head: "c0ffee42", github: { ...DIFF.github, head: "c0ffee42" } } };
+// The task owns a newer pull request of another branch too: the page reads #212, its own branch's.
+const OTHER = { ...PR, number: 215, url: "https://github.com/acme/shop/pull/215", title: "Stack the docs on the retries" };
+const TASK = { id: 1, key: "ENG-212", step: "approve-pr", state: "asleep", repo: "acme/shop", workflow: "implement", pull_request: OTHER, pull_requests: [OTHER, PR], own_pull_request: PR, diff: DIFF, asks: [{ id: 9, state: "open", question: "Merge pull request #212?" }] };
+const PUSHED = { ...TASK, diff: { ...DIFF, head: "c0ffee42", added: 99, deleted: 50, github: { ...DIFF.github, head: "c0ffee42" } } };
 const file = (path, more) => ({ path, old_path: null, readable: true, status: "modified", similarity: null, old_mode: "100644", new_mode: "100644", old_blob: `o-${path}`, new_blob: `n-${path}`, added: 0, deleted: 0, binary: false, ...more });
 const FILES = {
   state: "ready", total: 6, cut: false,
@@ -88,6 +90,9 @@ const Following = ({ href }) => {
   return <Framed href={at}><ReviewPage id={1} /></Framed>;
 };
 
+const sectionOf = (canvas, path) => [...canvas.querySelectorAll(".dfile")].find((one) => one.getAttribute("aria-label") === path);
+const drawnLines = (section) => section?.querySelector("diffs-container")?.shadowRoot?.querySelectorAll("[data-line]").length ?? 0;
+const viewedKeys = () => Object.keys(JSON.parse(localStorage.getItem("priory.review.acme/shop#212") ?? '{"viewed":{}}').viewed);
 const reads = (server, path) => server.sent.filter((request) => request.path.split("?")[0] === path);
 const rowNames = (canvas) => [...canvas.querySelectorAll('[role="treeitem"]')].map((row) => row.dataset.path);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -111,6 +116,9 @@ export const Ready = {
     await step("the diff says where it comes from and how old it is", async () => {
       await canvas.findByText(/From the pull request on GitHub, fetched/);
     });
+    await step("the head names the pull request of the task's own branch", async () => {
+      await expect(canvasElement.querySelector(".prpin").textContent).toContain("acme/shop#212");
+    });
     await step("the tree lists folders first, the markup in a name as text", async () => {
       await waitFor(() => expect(rowNames(canvasElement)).toContain("Cargo.lock"));
       await expect(rowNames(canvasElement)[0]).toBe("crates/mailer/src");
@@ -128,7 +136,8 @@ export const Ready = {
     await step("V marks the file on screen viewed, and the count and the device keep it", async () => {
       await userEvent.keyboard("v");
       await waitFor(() => expect(canvasElement.querySelector(".rvcount").textContent).toBe("1 of 6 files viewed"));
-      await expect(Object.keys(JSON.parse(localStorage.getItem("priory.review.acme/shop#212")).viewed)).toEqual(["crates/mailer/src/lib.rs"]);
+      await expect(viewedKeys()).toHaveLength(1);
+      await expect(viewedKeys()[0].startsWith("crates/mailer/src/lib.rs\u0000")).toBe(true);
     });
     await step("] opens the next file and names it in the address", async () => {
       await userEvent.keyboard("]");
@@ -154,6 +163,8 @@ export const Ready = {
       await userEvent.click(canvas.getByRole("button", { name: /Read all of it/ }));
       await waitFor(() => expect(canvas.getByRole("button", { name: /Back to the diff/ })).toBeVisible());
       await expect(canvas.getByRole("button", { name: "Testing" })).toBeVisible();
+      // The time is when GitHub last changed the pull request, not when Priory read it.
+      await expect([...canvasElement.querySelectorAll(".ctx")].map((line) => line.textContent)).toContain("#212 from GitHub, last changed there 2 min ago, head a1f3c9e");
       await expect(canvas.getByText(/GitHub folds what follows/)).toBeVisible();
       await userEvent.click(canvas.getByRole("button", { name: /Back to the diff/ }));
       await waitFor(() => expect(canvas.getByRole("button", { name: /Read all of it/ })).toBeVisible());
@@ -234,6 +245,9 @@ export const PushInTheMiddle = {
     server.refresh();
     const show = await canvas.findByRole("button", { name: "Show the new push" });
     await expect(reads(server, "/api/tasks/1/files").every((request) => request.path.includes("head=a1f3c9e5"))).toBe(true);
+    // The head and the totals are the diff's on screen, not the push's.
+    await expect(canvasElement.querySelector(".rvchips").textContent).toContain("+64 -13");
+    await expect(canvasElement.querySelector(".rvchips").textContent).toContain("a1f3c9e");
     await userEvent.click(show);
     await waitFor(() => expect(reads(server, "/api/tasks/1/files").some((request) => request.path.includes("head=c0ffee42"))).toBe(true));
     await waitFor(() => expect(canvas.queryByRole("button", { name: "Show the new push" })).toBeNull());
@@ -270,5 +284,107 @@ export const PhoneKeyboard = {
     await userEvent.keyboard("retry");
     await waitFor(() => expect(rowNames(canvasElement)).toEqual(["crates/mailer/src", "crates/mailer/src/retry.rs"]));
     await expect(filter.getBoundingClientRect().bottom).toBeLessThan(510);
+  },
+};
+
+/** The task's detail answers busy while the person reads: the diff on screen stays. */
+export const DetailBusy = {
+  parameters: { server: routes({ "GET /api/tasks/1": [TASK, { ...TASK, diff: { state: "busy", reason: "other diffs are being read" } }] }) },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(rowNames(canvasElement)).toContain("Cargo.lock"));
+    server.refresh();
+    await waitFor(() => expect(reads(server, "/api/tasks/1").length).toBeGreaterThan(1));
+    await wait(300);
+    await expect(canvas.queryByText(/There is no diff to review/)).toBeNull();
+    await expect(rowNames(canvasElement)).toContain("Cargo.lock");
+  },
+};
+
+// A file of 9,000 lines, then two of one changed line each.
+const LONG = {
+  state: "ready", total: 3, cut: false,
+  files: [file("a/long.rs", { added: 9000 }), file("b/named.rs", { added: 1, deleted: 1 }), file("c/after.rs", { added: 1, deleted: 1 })],
+};
+const ONE = [{ old_start: 1, old_lines: 1, new_start: 1, new_lines: 1, header: "", lines: [{ kind: "delete", old: 1, new: null, text: "let a = 1;" }, { kind: "add", old: null, new: 1, text: "let a = 2;" }] }];
+const LONG_HUNKS = { "a/long.rs": [{ old_start: 0, old_lines: 0, new_start: 1, new_lines: 9000, header: "", lines: lines(9000, 1) }], "b/named.rs": ONE, "c/after.rs": ONE };
+const longHunks = (request) => {
+  const path = new URLSearchParams(request.path.split("?")[1]).get("path");
+  const page = { state: "ready", path, cut: false, next: null, binary: false, too_large: false, hunks: LONG_HUNKS[path] ?? [] };
+  // The long file takes the server a while, so its lines land while the address holds its file in view.
+  return path === "a/long.rs" ? wait(1500).then(() => page) : page;
+};
+
+/** The address names a file below a long one: it and the file after it draw their lines. */
+export const BelowALongFile = {
+  args: { href: "/review/1?file=b%2Fnamed.rs" },
+  parameters: { server: routes({ "GET /api/tasks/1/files": LONG, "GET /api/tasks/1/diff": longHunks }) },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(drawnLines(sectionOf(canvasElement, "a/long.rs"))).toBeGreaterThan(0), { timeout: 8000 });
+    // The address keeps its file in view for 3 s while the long one draws above it.
+    await wait(3500);
+    await waitFor(() => expect(drawnLines(sectionOf(canvasElement, "b/named.rs"))).toBeGreaterThan(0));
+    await waitFor(() => expect(drawnLines(sectionOf(canvasElement, "c/after.rs"))).toBeGreaterThan(0));
+  },
+};
+
+/** After a scroll, V, ] and the bar act on the file at the top of the diff, and a held V marks once. */
+export const KeysOnScreen = {
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(rowNames(canvasElement)).toContain("Cargo.lock"));
+    const scroller = canvasElement.querySelector(".rvfiles");
+    const third = sectionOf(canvasElement, "docs/<img src=x onerror=alert(1)>.md");
+    await waitFor(() => {
+      scroller.scrollTop += third.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      expect(canvasElement.querySelector(".rvwhere").textContent).toContain("file 3 of 6");
+    });
+    scroller.focus();
+    await userEvent.keyboard("{v>4}");
+    await waitFor(() => expect(viewedKeys()).toHaveLength(1));
+    await expect(viewedKeys()[0].startsWith("docs/<img src=x onerror=alert(1)>.md\u0000")).toBe(true);
+    await userEvent.keyboard("]");
+    await waitFor(() => expect(address.location.search).toContain("file=scripts%2Frun.sh"));
+  },
+};
+
+// Two names that are not UTF-8 read as one path, and a deleted file has a folder's path.
+const TWINS = {
+  state: "ready", total: 4, cut: false,
+  files: [
+    file("bad\uFFFD.txt", { readable: false, old_blob: "a1", new_blob: "b1" }),
+    file("bad\uFFFD.txt", { readable: false, old_blob: "a2", new_blob: "b2" }),
+    file("tool", { status: "deleted", deleted: 3 }),
+    file("tool/run.sh", { status: "added", added: 3 }),
+  ],
+};
+
+/** Each file draws once, and each row stays one row after a fold and a filter. */
+export const SamePaths = {
+  parameters: { server: routes({ "GET /api/tasks/1/files": TWINS }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(rowNames(canvasElement)).toEqual(["tool", "tool/run.sh", "bad\uFFFD.txt", "bad\uFFFD.txt", "tool"]));
+    await expect([...canvasElement.querySelectorAll(".dfile")].map((one) => one.dataset.file)).toEqual(["file:3", "file:0", "file:1", "file:2"]);
+    await userEvent.click(canvasElement.querySelector('[data-key="folder:tool"]'));
+    await waitFor(() => expect(rowNames(canvasElement)).toEqual(["tool", "bad\uFFFD.txt", "bad\uFFFD.txt", "tool"]));
+    await userEvent.click(canvasElement.querySelector('[data-key="folder:tool"]'));
+    await userEvent.type(canvas.getByRole("searchbox", { name: "Filter files" }), "tool");
+    await waitFor(() => expect(rowNames(canvasElement)).toEqual(["tool", "tool/run.sh", "tool"]));
+  },
+};
+
+// A Markdown file whose lines hold the highlighter for good.
+const SLOW = { state: "ready", total: 1, cut: false, files: [file("docs/slow.md", { added: 300 })] };
+const SLOW_LINE = `a ${"~".repeat(978)}`;
+const slowHunks = () => ({ state: "ready", path: "docs/slow.md", cut: false, next: null, binary: false, too_large: false,
+  hunks: [{ old_start: 0, old_lines: 0, new_start: 1, new_lines: 300, header: "", lines: Array.from({ length: 300 }, (_, i) => ({ kind: "add", old: null, new: i + 1, text: SLOW_LINE })) }] });
+
+/** The highlighter does not finish a file: past its deadline the file draws without colours, and says so. */
+export const SlowColours = {
+  parameters: { server: routes({ "GET /api/tasks/1/files": SLOW, "GET /api/tasks/1/diff": slowHunks }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/Colouring this file took too long, so it shows without colours/, {}, { timeout: 20000 });
+    await waitFor(() => expect(drawnLines(sectionOf(canvasElement, "docs/slow.md"))).toBeGreaterThan(0));
   },
 };

@@ -10,12 +10,13 @@ import { PageState } from "../components/PageState.jsx";
 import { Segmented } from "../components/Segmented.jsx";
 import { Time } from "../components/Text.jsx";
 import { marked } from "../diffs.js";
-import { orderOf, treeOf } from "../filetree.js";
+import { filesOf, keysOf, orderOf, treeOf } from "../filetree.js";
 import { searchOf } from "../frame.js";
 import { useTask } from "../hooks/useData.js";
 import { useDescription, useReviewFiles } from "../hooks/useReview.js";
-import { keepStyle, nextOf, pushed, reviewOf, styleOf } from "../reading.js";
-import { reviewHeld, reviewHref, reviewKeys } from "../review.js";
+import { keepStyle, pushed, reviewOf, styleOf } from "../reading.js";
+import { keysOn } from "../components/KeysSheet.jsx";
+import { ownPull, reviewHeld, reviewHref, reviewKeys } from "../review.js";
 import { EMPTY, folded, isViewed, load, save, viewed } from "../reviewed.js";
 import { go, replace } from "../router.js";
 import { checkSum } from "../stack.js";
@@ -30,8 +31,9 @@ const STYLES = [["split", "Split"], ["unified", "Unified"]];
 
 const openAsk = (task) => (task?.asks ?? []).find((ask) => ask.state === "open") ?? null;
 
-const Head = memo(function Head({ task, viewedCount, total, back }) {
-  const pr = task.pull_request;
+/** The task, its pull request and the totals of the diff on screen, `shown`: its files and its head. */
+const Head = memo(function Head({ task, shown, viewedCount, total, back }) {
+  const pr = ownPull(task);
   const sum = checkSum(pr?.checks);
   const ask = openAsk(task);
   return (
@@ -41,8 +43,8 @@ const Head = memo(function Head({ task, viewedCount, total, back }) {
       {pr ? <a className="prpin" href={pr.url} rel="noopener noreferrer" target="_blank"><Icon name="workflow" size="s15" /><span><span className="mono">{`${pr.repo}#${pr.number}`}</span>{` ${pr.title ?? ""}`}</span><Icon name="external-link" size="s15" /></a> : null}
       <p className="rvchips">
         {sum ? <span className={`tag ${sum.state === "failed" ? "t-danger" : sum.state === "passed" ? "t-ok" : ""}`}>{sum.head}</span> : null}
-        <span className="tag num"><span className="add">{`+${task.diff.added ?? 0}`}</span> <span className="del">{`-${task.diff.deleted ?? 0}`}</span></span>
-        <span className="tag mono">{String(task.diff.head).slice(0, 7)}</span>
+        <span className="tag num"><span className="add">{`+${shown.added}`}</span> <span className="del">{`-${shown.deleted}`}</span></span>
+        {shown.head ? <span className="tag mono">{shown.head.slice(0, 7)}</span> : null}
       </p>
       <p className="rvcount"><b>{`${viewedCount} of ${total}`}</b>{` ${total === 1 ? "file" : "files"} viewed`}</p>
     </div>
@@ -95,8 +97,18 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const listed = filesRead.data?.state === "ready" ? filesRead.data : null;
   const files = listed?.files ?? NO_FILES;
   const tree = useMemo(() => treeOf(files), [files]);
+  // The files in the tree's order, each by itself: two names that are not UTF-8 can read as one path.
+  const entries = useMemo(() => filesOf(tree), [tree]);
+  const keyOf = useMemo(() => keysOf(tree), [tree]);
   const order = useMemo(() => orderOf(tree), [tree]);
-  const pull = task?.pull_request ? `${task.pull_request.repo}#${task.pull_request.number}` : null;
+  const own = ownPull(task);
+  const pull = own ? `${own.repo}#${own.number}` : null;
+  // The totals of the diff on screen, which stay while a push waits to be shown.
+  const shown = useMemo(() => ({
+    head: at?.head ?? null,
+    added: files.reduce((sum, one) => sum + (one.added ?? 0), 0),
+    deleted: files.reduce((sum, one) => sum + (one.deleted ?? 0), 0),
+  }), [at, files]);
   const [marks, setMarks] = useState(EMPTY);
   useEffect(() => {
     setMarks(pull ? load(localStorage, pull) : EMPTY);
@@ -117,25 +129,58 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const filter = useRef(null);
   const tree0 = useRef(null);
   const place = address.place ?? (address.file || wide ? "diff" : "description");
-  const current = address.file && order.includes(address.file) ? address.file : order[0] ?? null;
+  // The file the address names: the one last opened when two read as its path, else the first.
+  const [opened, setOpened] = useState(null);
+  const named = address.file ? (opened?.path === address.file && entries.includes(opened) ? opened : entries.find((one) => one.path === address.file) ?? null) : null;
+  // The file at the top of the diff, which V, ] and "file N of M" act on once the person scrolls.
+  const [onScreen, setOnScreen] = useState(null);
+  const current = (onScreen && entries.includes(onScreen) ? onScreen : null) ?? named ?? entries[0] ?? null;
+  const currentAt = entries.indexOf(current);
   const viewedCount = files.filter(viewedOf).length;
 
-  const open = useCallback((path) => go(reviewHref(id, { file: path })), [id]);
-  const onLine = useCallback((path, line, side) => replace(reviewHref(id, { file: path, line, side, place: address.place })), [id, address.place]);
+  const open = useCallback((file) => {
+    if (!file) return;
+    setOpened(file);
+    setOnScreen(null);
+    go(reviewHref(id, { file: file.path }));
+  }, [id]);
+  const openPath = useCallback((path) => open(entries.find((one) => one.path === path)), [open, entries]);
+  const onLine = useCallback((file, line, side) => {
+    setOpened(file);
+    replace(reviewHref(id, { file: file.path, line, side, place: address.place }));
+  }, [id, address.place]);
   const toPlace = (next) => replace(reviewHref(id, { file: address.file, line: address.line, side: address.side, place: next }));
-  const step = (by) => {
-    const to = nextOf(order, current, by);
-    if (to) open(to);
-  };
+  const step = (by) => open(entries[currentAt < 0 ? 0 : currentAt + by]);
+
+  // The file on screen follows the scroll: the first whose bottom is below the top of the diff.
+  useEffect(() => {
+    if (!root) return undefined;
+    const byKey = new Map([...keyOf].map(([file, key]) => [key, file]));
+    let frame = 0;
+    const seen = () => {
+      frame = 0;
+      const top = root.getBoundingClientRect().top + 1;
+      const first = [...root.querySelectorAll("[data-file]")].find((one) => one.getBoundingClientRect().bottom > top);
+      const file = first ? byKey.get(first.dataset.file) : null;
+      if (file) setOnScreen(file);
+    };
+    const onScroll = () => (frame ||= requestAnimationFrame(seen));
+    root.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      root.removeEventListener("scroll", onScroll);
+    };
+  }, [root, keyOf]);
 
   // A file the address names comes into view, and stays there while the files above it draw and
   // change height, until the person scrolls. A line in it, once it draws, comes in DiffFile.
+  const namedKey = named ? keyOf.get(named) : null;
   useEffect(() => {
-    if (!address.file || !root) return undefined;
+    if (!namedKey || !root) return undefined;
     let frame = 0;
     const until = performance.now() + 3000;
     const align = () => {
-      const file = root.querySelector(`[data-file="${CSS.escape(address.file)}"]`);
+      const file = root.querySelector(`[data-file="${CSS.escape(namedKey)}"]`);
       const off = file ? file.getBoundingClientRect().top - root.getBoundingClientRect().top : 0;
       if (Math.abs(off) > 1) root.scrollTop += off;
       if (performance.now() < until) frame = requestAnimationFrame(align);
@@ -147,7 +192,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       stop();
       for (const kind of ["wheel", "touchstart", "keydown", "pointerdown"]) root.removeEventListener(kind, stop);
     };
-  }, [address.file, root, order]);
+  }, [namedKey, root]);
 
   const keys = (event) => {
     const ask = openAsk(task);
@@ -155,8 +200,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     if (key === "]") step(1);
     else if (key === "[") step(-1);
     else if (key === "v") {
-      const file = files.find((one) => one.path === current);
-      if (file) onViewed(file, !viewedOf(file));
+      // A held V marks once.
+      if (current && !event.repeat) onViewed(current, !viewedOf(current));
     } else if (key === "d") {
       if (wide) setFull(!full);
       else toPlace(place === "description" ? "diff" : "description");
@@ -176,7 +221,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   keysRef.current = keys;
   useEffect(() => {
     const press = (event) => {
-      if (document.querySelector("dialog[open]") || !reviewHeld(event)) return;
+      if (document.querySelector("dialog[open]") || !reviewHeld(event, keysOn())) return;
       if (event.target.closest?.(".ftlist") && event.key !== "/" && event.key !== "Escape") return;
       keysRef.current(event);
     };
@@ -193,7 +238,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   }, []);
 
   if (!task) return <div className="review"><PageState results={[taskRead]} shape="detail" /></div>;
-  if (task.diff?.state !== "ready") {
+  // Once a diff is on screen it stays: a busy or failed read of the task's detail does not take it away.
+  if (!at && task.diff?.state !== "ready") {
     return <div className="review"><p className="note pad">{`There is no diff to review: ${task.diff?.reason ?? "the task has no branch yet"}. `}<a href={`/tasks/${task.id}`}>Back to the task</a></p></div>;
   }
   const ask = openAsk(task);
@@ -201,28 +247,28 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     <p className="note pad fail" role="status">{`Could not read the files: ${filesRead.data?.reason ?? filesRead.error?.message ?? "no answer"}. `}<button type="button" className="ghost" onClick={() => filesRead.refetch()}>Retry</button></p>
   ) : <div className="dfwait pad" aria-busy="true"><i /><i /><i /></div>;
   // A phone goes back with its header's arrow alone.
-  const head = <Head task={task} viewedCount={viewedCount} total={files.length} back={wide} />;
+  const head = <Head task={task} shown={shown} viewedCount={viewedCount} total={files.length} back={wide} />;
   const bars = <Bars push={push} onShow={() => setAt(push)} diff={task.diff} />;
   const list = filesState ?? (
     <>
       {listed.cut ? <p className="note pad">{`The diff has ${listed.total} files: these are its first ${files.length}.`}</p> : null}
-      {order.map((path) => {
-        const file = files.find((one) => one.path === path);
-        return <DiffFile key={`${at.head}:${path}`} task={id} file={file} at={at} root={root} style={wide ? style : "unified"} wrap={!wide}
-          viewed={viewedOf(file)} onViewed={onViewed} mark={path === address.file && address.line ? { line: address.line, side: address.side } : null} onLine={onLine} />;
+      {entries.map((file) => {
+        const key = keyOf.get(file);
+        return <DiffFile key={`${at.head}:${key}`} task={id} file={file} fileKey={key} at={at} root={root} style={wide ? style : "unified"} wrap={!wide}
+          viewed={viewedOf(file)} onViewed={onViewed} mark={file === named && address.line ? { line: address.line, side: address.side } : null} onLine={onLine} />;
       })}
     </>
   );
   const treeBox = listed ? <FileTree tree={tree} current={current} folded={marks.folded} isViewed={viewedOf} onOpen={open} onFold={onFold} onViewed={onViewed} filterRef={filter} /> : filesState;
-  const nextFile = nextOf(order, current, 1);
-  const nextButton = nextFile ? <button type="button" className="btn primary" aria-keyshortcuts="]" onClick={() => open(nextFile)}><span>{`Next file: ${marked(nextFile.split("/").pop()).text}`}</span><kbd>]</kbd></button> : null;
+  const nextFile = entries[currentAt + 1] ?? null;
+  const nextButton = nextFile ? <button type="button" className="btn primary" aria-keyshortcuts="]" onClick={() => open(nextFile)}><span>{`Next file: ${marked(nextFile.path.split("/").pop()).text}`}</span><kbd>]</kbd></button> : null;
   const answer = ask ? <a className="btn" href={`/asks/${encodeURIComponent(ask.id)}`} aria-keyshortcuts="A">Answer <kbd>A</kbd></a> : null;
 
   if (wide) {
     return (
       <div className="review wide3">
         <aside className="rvside" aria-label="The task and its description">
-          <div className="rvsidescroll">{head}<Description read={description} order={order} onOpen={open} summary={!full} onAll={() => setFull(true)} onBack={() => setFull(false)} repo={task.repo} /></div>
+          <div className="rvsidescroll">{head}<Description read={description} order={order} onOpen={openPath} summary={!full} onAll={() => setFull(true)} onBack={() => setFull(false)} repo={task.repo} /></div>
           <div className="rvacts">{nextButton}{answer}</div>
         </aside>
         <nav className="rvtree" aria-label="Files" ref={tree0}>
@@ -232,7 +278,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
         <section className="rvdiff" aria-label="The diff">
           <div className="rvbar">
             <Segmented options={STYLES} value={style} onPick={pickStyle} label="Layout of the diff" />
-            {current ? <span className="rvwhere mono">{`${marked(current).text}, file ${order.indexOf(current) + 1} of ${order.length}`}</span> : null}
+            {current ? <span className="rvwhere mono">{`${marked(current.path).text}, file ${currentAt + 1} of ${entries.length}`}</span> : null}
           </div>
           {bars}
           <div className="rvfiles" ref={setScroller}>{list}</div>
@@ -252,7 +298,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
         <p className="rvcount pad"><b>Files</b>{`, ${viewedCount} of ${files.length} viewed`}</p>
         {treeBox}
       </div>
-      <div className="rvplace" hidden={place !== "description"}>{head}<Description read={description} order={order} onOpen={open} repo={task.repo} /></div>
+      <div className="rvplace" hidden={place !== "description"}>{head}<Description read={description} order={order} onOpen={openPath} repo={task.repo} /></div>
       <div className="rvacts">
         {place === "diff" ? nextButton : <button type="button" className="btn primary" onClick={() => toPlace("diff")}>{`Read the diff, ${files.length} ${files.length === 1 ? "file" : "files"}`}<Icon name="chevron-right" size="s15" /></button>}
         {answer}

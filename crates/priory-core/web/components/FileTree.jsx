@@ -16,10 +16,10 @@ const Row = memo(function Row({ row, on, current, folded, viewed, count, onOpen,
   const kind = folder ? null : kindOf(row.node);
   const tag = kind ? (kind.short ?? kind.tag) : null;
   return (
-    <li role="treeitem" id={`ft-${row.path}`} aria-level={row.depth + 1} aria-expanded={folder ? !folded : undefined} aria-selected={current}
-      aria-current={current ? "true" : undefined} tabIndex={on ? 0 : -1} data-depth={Math.min(row.depth, 8)} data-path={row.path}
+    <li role="treeitem" id={`ft-${row.key}`} aria-level={row.depth + 1} aria-expanded={folder ? !folded : undefined} aria-selected={current}
+      aria-current={current ? "true" : undefined} tabIndex={on ? 0 : -1} data-depth={Math.min(row.depth, 8)} data-key={row.key} data-path={row.path}
       className={`ftrow ${folder ? "folder" : "file"}${current ? " current" : ""}${shown.hidden ? " hidden-chars" : ""}`}
-      onFocus={onFocus} onKeyDown={onKeyDown} onClick={() => (folder ? onFold(row.path, !folded) : onOpen(row.path))}>
+      onFocus={onFocus} onKeyDown={onKeyDown} onClick={() => (folder ? onFold(row.path, !folded) : onOpen(row.node))}>
       {folder ? <Icon name={folded ? "chevron-right" : "chevron-down"} size="s15" />
         : <input type="checkbox" tabIndex={-1} checked={viewed} aria-label={`Viewed ${shown.text}`} onClick={(event) => event.stopPropagation()} onChange={(event) => onViewed(row.node, event.target.checked)} />}
       <span className="ftname mono"><span className="ftn">{shown.text}</span>{folder ? <span className="ftsub">{`${count.files} ${count.files === 1 ? "file" : "files"}, ${count.viewed} viewed `}<Lines added={count.added} deleted={count.deleted} /></span> : null}</span>
@@ -31,7 +31,8 @@ const Row = memo(function Row({ row, on, current, folded, viewed, count, onOpen,
 
 /**
  * `tree` from filetree.js, `current` the file the diff shows, `marks` the folds and views kept for
- * the pull request, `isViewed(file)`, and the acts: `onOpen(path)`, `onFold(paths, on)`, `onViewed(file, on)`.
+ * the pull request, `isViewed(file)`, and the acts: `onOpen(file)`, `onFold(paths, on)`, `onViewed(file, on)`.
+ * A row is found by its key, of its kind and its file: a folder can have a deleted file's path.
  */
 export const FileTree = memo(function FileTree({ tree, current, folded, isViewed, onOpen, onFold, onViewed, filterRef }) {
   const [filter, setFilter] = useState("");
@@ -40,26 +41,28 @@ export const FileTree = memo(function FileTree({ tree, current, folded, isViewed
   const [at, setAt] = useState(0);
   const list = useRef(null);
   const focused = useRef(false);
-  const currentAt = rows.findIndex((row) => row.path === current);
+  const currentAt = rows.findIndex((row) => row.kind === "file" && row.node === current);
+  const currentKey = rows[currentAt]?.key ?? "";
   // The tab stop follows the file on screen until the person moves in the tree.
   const stop = Math.min(focused.current ? at : currentAt >= 0 ? currentAt : at, rows.length - 1);
   useEffect(() => {
-    if (focused.current) list.current?.querySelector(`[data-path="${CSS.escape(rows[stop]?.path ?? "")}"]`)?.focus();
+    if (focused.current) list.current?.querySelector(`[data-key="${CSS.escape(rows[stop]?.key ?? "")}"]`)?.focus();
   }, [stop, rows]);
   // The file on screen stays in sight in the tree, which scrolls on its own: the frame never moves.
   useEffect(() => {
     const box = list.current;
-    const row = box?.querySelector(`[data-path="${CSS.escape(current ?? "")}"]`);
+    const row = box?.querySelector(`[data-key="${CSS.escape(currentKey)}"]`);
     if (!row || focused.current) return;
     const top = row.getBoundingClientRect().top - box.getBoundingClientRect().top;
     if (top < 0 || top + row.offsetHeight > box.clientHeight) box.scrollTop += top - box.clientHeight / 3;
-  }, [current]);
+  }, [currentKey]);
   const onKeyDown = (event) => {
     if (event.target.tagName === "INPUT" && event.target.type === "search") return;
     const done = keyed(rows, stop, event, foldedSet);
     if (event.key === "v" || event.key === "V") {
       const row = rows[stop];
-      if (row?.kind === "file") onViewed(row.node, !isViewed(row.node));
+      // A held V marks once.
+      if (row?.kind === "file" && !event.repeat) onViewed(row.node, !isViewed(row.node));
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -73,7 +76,7 @@ export const FileTree = memo(function FileTree({ tree, current, folded, isViewed
     if (done.foldAll) onFold(foldersOf(tree), true);
     if (done.open) onOpen(done.open);
   };
-  const counts = useMemo(() => new Map(rows.filter((row) => row.kind === "folder").map((row) => [row.path, countOf(row.node, isViewed)])), [rows, isViewed]);
+  const counts = useMemo(() => new Map(rows.filter((row) => row.kind === "folder").map((row) => [row.key, countOf(row.node, isViewed)])), [rows, isViewed]);
   const all = foldersOf(tree);
   const allFolded = all.length > 0 && all.every((path) => foldedSet.has(path));
   return (
@@ -89,7 +92,7 @@ export const FileTree = memo(function FileTree({ tree, current, folded, isViewed
             event.preventDefault();
             focused.current = true;
             setAt(0);
-            list.current?.querySelector("[data-path]")?.focus();
+            list.current?.querySelector("[data-key]")?.focus();
           }
         }} /><kbd>/</kbd></label>
         {all.length ? <button type="button" className="ghost" onClick={() => onFold(all, !allFolded)}>{allFolded ? "Unfold all" : "Fold all"}</button> : null}
@@ -99,8 +102,8 @@ export const FileTree = memo(function FileTree({ tree, current, folded, isViewed
           if (!event.currentTarget.contains(event.relatedTarget)) focused.current = false;
         }}>
           {rows.map((row, index) => (
-            <Row key={row.path} row={row} on={index === stop} current={row.path === current} folded={foldedSet.has(row.path)} viewed={row.kind === "file" && isViewed(row.node)}
-              count={counts.get(row.path)} onOpen={onOpen} onFold={(path, on) => onFold([path], on)} onFocus={() => setAt(index)} onViewed={onViewed} onKeyDown={onKeyDown} />
+            <Row key={row.key} row={row} on={index === stop} current={row.key === currentKey} folded={row.kind === "folder" && foldedSet.has(row.path)} viewed={row.kind === "file" && isViewed(row.node)}
+              count={counts.get(row.key)} onOpen={onOpen} onFold={(path, on) => onFold([path], on)} onFocus={() => setAt(index)} onViewed={onViewed} onKeyDown={onKeyDown} />
           ))}
         </ul>
       ) : <p className="note">{`No file's path holds “${filter}”.`}</p>}

@@ -3,6 +3,10 @@
 
 use priory_factory::factory::Factory;
 use serde::Deserialize;
+use std::time::Duration;
+
+/// How long the page waits for GitHub: a hung GitHub must not hold the server's lane for diffs.
+pub const WITHIN: Duration = Duration::from_secs(10);
 
 /// What GitHub says of a pull request: its body, its head and when it last changed.
 #[derive(Debug, Deserialize)]
@@ -23,8 +27,9 @@ pub fn configure(factory: &Factory) {
     super::gh::configure(factory);
 }
 
-/// Pull request `number` of `repo`, an `owner/name`, read once, with no retry: a page waits on it.
+/// Pull request `number` of `repo`, an `owner/name`, read once within [`WITHIN`], with no retry: a
+/// page waits on it.
 pub fn read(repo: &str, number: u64) -> Result<PullBody, String> {
-    super::gh::gh_within(&format!("repos/{repo}/pulls/{number}"), &[], &[])
+    super::gh::gh_once(&format!("repos/{repo}/pulls/{number}"), WITHIN)
         .map_err(super::gh::Failed::text)
 }

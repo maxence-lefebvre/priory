@@ -22,30 +22,40 @@ export const generated = (path) => GENERATED.test(path);
 
 const LINK = "120000";
 const SUBMODULE = "160000";
+const NONE = "000000";
 const modeName = (mode) => ({ [LINK]: "symbolic link", [SUBMODULE]: "submodule", "100755": "executable file", "100644": "file" }[mode] ?? mode);
+
+/** The sentence for a mode change, when both sides of `file` exist and their modes differ, else null. */
+export function modeChange(file) {
+  const { old_mode: before, new_mode: after } = file;
+  if (!before || !after || before === NONE || after === NONE || before === after) return null;
+  return `Its mode changed from ${modeName(before)} (${before}) to ${modeName(after)} (${after}).`;
+}
 
 /**
  * What `file` is, from `GET /api/tasks/{id}/files` and its read when there is one: `tag`, a word for
- * its header, `says`, the sentence that replaces its lines, or null when it has lines to draw, and
- * `hold`, true when its lines draw only on request.
+ * its header, `says`, the sentence that replaces its lines, or null when it has lines to draw,
+ * `hold`, true when its lines draw only on request, and `mode`, the change of mode its head says.
  */
 export function kindOf(file, read = null) {
   const lines = (file.added ?? 0) + (file.deleted ?? 0);
-  if (!file.readable && file.readable !== undefined) return { tag: "unreadable name", says: "Its name is not UTF-8, so Priory cannot read its lines." };
-  if (read?.too_large) return { tag: "too large", says: "Too large to show: a side is over 8 MB, or its diff over 16 MB." };
-  if (file.binary || read?.binary) return { tag: "binary", says: "A binary file: there are no lines to show." };
+  const mode = modeChange(file);
+  if (!file.readable && file.readable !== undefined) return { tag: "unreadable name", says: "Its name is not UTF-8, so Priory cannot read its lines.", mode };
+  if (read?.too_large) return { tag: "too large", says: "Too large to show: a side is over 8 MB, or its diff over 16 MB.", mode };
+  if (file.binary || read?.binary) return { tag: "binary", says: "A binary file: there are no lines to show.", mode };
   if (file.status === "type_changed") return { tag: "type changed", says: lines ? null : `Its type changed from ${modeName(file.old_mode)} to ${modeName(file.new_mode)}.` };
   if (file.new_mode === SUBMODULE || file.old_mode === SUBMODULE) return { tag: "submodule", says: null };
-  if (file.status === "renamed" && !lines) return { tag: "renamed", says: `Renamed from ${file.old_path}, with no change.` };
+  if (file.status === "renamed" && !lines) return { tag: "renamed", says: mode ? `Renamed from ${file.old_path}, with no change to its lines.` : `Renamed from ${file.old_path}, with no change.`, mode };
   if (file.status === "added" && !lines) return { tag: "new", says: "A new empty file." };
   if (file.status === "deleted" && !lines) return { tag: "deleted", says: "Deleted an empty file." };
-  if (!lines && file.old_mode !== file.new_mode) return { tag: "mode", says: `Only its mode changed, from ${file.old_mode} to ${file.new_mode}.` };
+  // Only the mode changed: the sentence that replaces the lines says it, once.
+  if (!lines && mode) return { tag: "mode", says: `Only its mode changed, from ${file.old_mode} to ${file.new_mode}.`, mode: null };
   if (!lines) return { tag: null, says: "No line changed." };
   const moved = file.status === "renamed" || file.status === "copied";
-  const tag = file.status === "added" ? "new" : file.status === "deleted" ? "deleted" : moved ? `${file.status}, ${file.similarity}% alike` : file.new_mode === LINK ? "symbolic link" : null;
-  if (generated(file.path)) return { tag: "generated", says: null, hold: true };
+  const tag = file.status === "added" ? "new" : file.status === "deleted" ? "deleted" : moved ? `${file.status}, ${file.similarity}% alike` : file.new_mode === LINK ? "symbolic link" : mode ? "mode" : null;
+  if (generated(file.path)) return { tag: "generated", says: null, hold: true, mode };
   // The tree has room for one word: the file's head keeps the detail.
-  return moved ? { tag, short: file.status, says: null } : { tag, says: null };
+  return moved ? { tag, short: file.status, says: null, mode } : { tag, says: null, mode };
 }
 
 /** The file after `path` in `order`, or before it with `step` -1, or null at an end. */

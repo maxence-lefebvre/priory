@@ -1,5 +1,6 @@
 // A file of the server's diff as the diff library's own parsed form. It skips patch text, so no line of
 // a file can pass for a patch header, and it marks the characters a reader cannot see.
+import { HIDDEN, codeOf } from "./hidden.js";
 
 const LANGS = {
   rust: ["rs"], typescript: ["ts", "mts", "cts"], tsx: ["tsx"], javascript: ["js", "mjs", "cjs"], jsx: ["jsx"], css: ["css"],
@@ -14,15 +15,31 @@ export const langOf = (path) => {
   return name.includes(".") ? LANG_OF.get(name.split(".").pop().toLowerCase()) ?? "text" : "text";
 };
 
-// Direction overrides and isolates, marks and zero-width characters: each can make code read as other code.
-const HIDDEN = /[\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/gu;
-const codeOf = (char) => `U+${char.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}`;
-
-/** `text` with each hidden character drawn as `«U+202E»`, and how many it held. */
+/**
+ * `text` with each hidden character drawn as `«U+202E»`, and how many it held. A carriage return
+ * at the end stays, as git keeps it on a line that ends CRLF; one anywhere else would draw a row of
+ * its own and move every later line number, so it is marked too.
+ */
 export function marked(text) {
   let hidden = 0;
-  const shown = text.replace(HIDDEN, (char) => (hidden++, `«${codeOf(char)}»`));
-  return { text: shown, hidden };
+  const ending = text.endsWith("\r") ? "\r" : "";
+  const shown = text.slice(0, text.length - ending.length).replace(HIDDEN, (char) => (hidden++, `«${codeOf(char)}»`));
+  return { text: shown + ending, hidden };
+}
+
+const bare = (text) => text.replace(/\r$/, "");
+
+/** Whether `hunks` change only line endings: each change's removed lines are its added lines but for a final CR. */
+export function endingsOnly(hunks) {
+  const removed = [];
+  const added = [];
+  for (const hunk of hunks) {
+    for (const line of hunk.lines) {
+      if (line.kind === "delete") removed.push(line.text);
+      else if (line.kind === "add") added.push(line.text);
+    }
+  }
+  return added.length > 0 && added.length === removed.length && added.some((text, at) => text !== removed[at]) && added.every((text, at) => bare(text) === bare(removed[at]));
 }
 
 export const CUT = " «line cut at 4 KB»";
@@ -37,7 +54,7 @@ export function toFileDiff({ path, old_path: oldPath, status, hunks = [], old_mo
     type: status === "added" ? "new" : status === "deleted" ? "deleted" : oldPath && oldPath !== path ? (hunks.length ? "rename-changed" : "rename-pure") : "change",
     prevMode: oldMode, mode: newMode, prevObjectId: oldBlob, newObjectId: newBlob,
     additionLines: [], deletionLines: [], additionCharacterCount: 0, deletionCharacterCount: 0, splitLineCount: 0, unifiedLineCount: 0,
-    hidden: 0, cut: 0,
+    hidden: 0, cut: 0, endings: endingsOnly(hunks),
   };
   let end = 0;
   for (const { old_start: oldStart, new_start: newStart, old_lines: oldLines, new_lines: newLines, header, lines } of hunks) {

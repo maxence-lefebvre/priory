@@ -7,9 +7,15 @@ export const files = (task, base, head) => ({
   meta: { once: true, read: (api, signal) => api(path(task, "files", { base, head }), signal) },
 });
 
+/** A read of a file's lines that is not `ready`, such as `busy`, fails, so the page offers a retry. */
+const ready = (page) => {
+  if (page?.state && page.state !== "ready") throw new Error(page.reason ?? `the server answered ${page.state}`);
+  return page;
+};
+
 export const hunks = (task, file, base, head) => ({
   queryKey: ["review-diff", task, file, base, head],
-  meta: { once: true, read: (api, signal, from) => api(path(task, "diff", { path: file, base, head, from: from ?? 0 }), signal) },
+  meta: { once: true, read: async (api, signal, from) => ready(await api(path(task, "diff", { path: file, base, head, from: from ?? 0 }), signal)) },
   initialPageParam: 0,
   getNextPageParam: (last) => last.next ?? undefined,
 });
