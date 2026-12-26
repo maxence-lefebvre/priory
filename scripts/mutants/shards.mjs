@@ -11,17 +11,18 @@ export function fileArgs(group, root = config.root) {
   return group.files.flatMap((file) => ["-f", `${root}/${file}`]);
 }
 
-// The nextest filter: the group's runtime modules, its unit test modules and whole test binaries.
+// The nextest filter: each test binary's modules, or the whole binary, and the unit test modules.
 export function filter(group) {
-  const parts = [`(binary(runtime) & test(/^(${group.runtime.join("|")})::/))`];
+  const parts = Object.entries(group.tests).map(([binary, modules]) =>
+    modules.length ? `(binary(${binary}) & test(/^(${modules.join("|")})::/))` : `binary(${binary})`,
+  );
   if (group.lib?.length) parts.push(`(binary_id(priory-core) & test(/^(${group.lib.join("|")})::/))`);
-  for (const binary of group.binaries ?? []) parts.push(`binary(${binary})`);
   return parts.join(" | ");
 }
 
 export function runArgs(group, shard, shards, out) {
-  const targets = [...(group.lib?.length ? ["--lib"] : []), "--test", "runtime"];
-  for (const binary of group.binaries ?? []) targets.push("--test", binary);
+  const targets = group.lib?.length ? ["--lib"] : [];
+  for (const binary of Object.keys(group.tests)) targets.push("--test", binary);
   return [
     "mutants", "--in-place", "--baseline", "skip",
     "--timeout", String(group.timeout), "--build-timeout", "900",

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -100,7 +100,7 @@ test("each group splits into shards of at most per_shard mutants", () => {
   ]);
 });
 
-test("a shard runs only its group's runtime modules, unit test modules and test binaries", () => {
+test("a shard runs only its group's test modules, whole test binaries and unit test modules", () => {
   const gates = config.groups.find((g) => g.name === "gates");
   const args = runArgs(gates, 3, 38, "out");
   const tests = args.slice(args.indexOf("--") + 1);
@@ -111,24 +111,36 @@ test("a shard runs only its group's runtime modules, unit test modules and test 
   assert.deepEqual(args.slice(args.indexOf("--shard"), args.indexOf("--shard") + 2), ["--shard", "3/38"]);
   assert.equal(args[args.indexOf("--test-package") + 1], "priory-core,priory");
 
-  const guard = config.groups.find((g) => g.name === "guard");
-  const guardArgs = runArgs(guard, 0, 4, "out");
-  assert.deepEqual(guardArgs.slice(guardArgs.indexOf("--") + 1, -2), ["--test", "runtime", "--test", "guard_input"]);
-  assert.equal(guardArgs[guardArgs.indexOf("--test-package") + 1], "priory");
+  const answers = config.groups.find((g) => g.name === "answers");
+  const answerArgs = runArgs(answers, 0, 17, "out");
+  assert.deepEqual(answerArgs.slice(answerArgs.indexOf("--") + 1, -2), [
+    "--test", "runtime", "--test", "serve", "--test", "answer",
+  ]);
+  assert.equal(
+    filter(answers),
+    "(binary(runtime) & test(/^(answers|stalls|auto_answer)::/)) | (binary(serve) & test(/^(undo|answers)::/)) | binary(answer)",
+  );
+  assert.equal(answerArgs[answerArgs.indexOf("--test-package") + 1], "priory");
 });
 
-test("every file a group names exists, and no file is in two groups", () => {
+test("every file a group names exists, in one group only, and every test binary and module exists", () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  const exists = (path) => existsSync(new URL(`../../${path}`, import.meta.url));
   const seen = new Set();
   for (const group of config.groups) {
     for (const file of group.files) {
       const path = `${config.root}/${file}`;
       assert.ok(!seen.has(path), `${path} is in two groups`);
+      assert.ok(exists(path), `${path} does not exist`);
       seen.add(path);
-      readFileSync(new URL(`../../${path}`, import.meta.url));
     }
-    for (const module of group.runtime) {
-      readFileSync(new URL(`../../crates/priory/tests/runtime/main.rs`, import.meta.url), "utf8").includes(`mod ${module};`) ||
-        assert.fail(`runtime has no module ${module}`);
+    for (const [binary, modules] of Object.entries(group.tests)) {
+      const tests = "crates/priory/tests";
+      const main = exists(`${tests}/${binary}.rs`) ? `${tests}/${binary}.rs` : `${tests}/${binary}/main.rs`;
+      assert.ok(exists(main), `${group.name}: no test binary ${binary}`);
+      for (const module of modules) {
+        assert.match(read(main), new RegExp(`^mod ${module};`, "m"), `${binary} has no module ${module}`);
+      }
     }
   }
 });
