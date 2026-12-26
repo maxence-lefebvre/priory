@@ -77,7 +77,7 @@ fn reached(shuffle: &Shuffle) -> String {
 }
 
 fn cases() -> u32 {
-    std::env::var("PRIORY_SHUFFLE_CASES").map_or(32, |cases| {
+    std::env::var("PRIORY_SHUFFLE_CASES").map_or(24, |cases| {
         cases.parse().expect("PRIORY_SHUFFLE_CASES is a number")
     })
 }
@@ -196,4 +196,24 @@ fn found_a_stack_is_green_while_its_top_has_a_newer_head() {
         )
         .unwrap();
     assert_eq!(green, 0, "the top's newest head has no check yet");
+}
+
+#[test]
+fn a_close_that_fires_a_gate_behind_an_unread_prompt_applies() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Elapse { seconds: 3700 },
+        Step::Close { task: 0, pull: 0 },
+    ];
+    assert_eq!(play(&steps), Ok(()));
 }

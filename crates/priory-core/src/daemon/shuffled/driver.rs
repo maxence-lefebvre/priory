@@ -417,15 +417,7 @@ impl Shuffle {
 
     /// The run's `Stop` hook, sent with a call id as the hook sends it.
     fn stop(&mut self, session: String) -> Done {
-        let signal = Signal {
-            event: "Stop".into(),
-            session,
-            prompt: None,
-            message: None,
-            transcript: None,
-            thread: None,
-            source: None,
-        };
+        let signal = hook("Stop", &session);
         let call = self.id().to_string();
         self.signal(&signal, &call);
         self.last_stop = Some((signal, call));
@@ -659,6 +651,30 @@ impl Shuffle {
         tools::enter_queued(&mut self.db, &self.factory).expect("queued tasks enter");
         self.perform();
         self.launch();
+        self.type_prompts();
+    }
+
+    /// Types each queued prompt an idle run may take, as the daemon pastes it in tmux, and the
+    /// agent's `UserPromptSubmit` hook confirms it.
+    fn type_prompts(&mut self) {
+        let trace = trace(&self.factory);
+        for _ in 0..8 {
+            let Some(found) = state::next_attempt(&self.db, &[]).expect("prompts read") else {
+                return;
+            };
+            let Some(typed) = state::attempt(&mut self.db, &found).expect("the prompt marks")
+            else {
+                return;
+            };
+            let submitted = Signal {
+                event: "UserPromptSubmit".into(),
+                session: typed.session.clone(),
+                prompt: Some(typed.text.clone()),
+                ..hook("UserPromptSubmit", &typed.session)
+            };
+            state::signal(&mut self.db, &submitted, None, &trace, &|_| false)
+                .expect("the hook line applies");
+        }
     }
 
     /// Opens the pull requests of each task at `open-pr`, as `open_pr` would on GitHub.
@@ -773,6 +789,15 @@ impl Shuffle {
                 },
             )
             .expect("the run starts");
+            let trace = trace(&self.factory);
+            state::signal(
+                &mut self.db,
+                &hook("SessionStart", &session),
+                None,
+                &trace,
+                &|_| false,
+            )
+            .expect("the hook line applies");
         }
     }
 }
@@ -790,6 +815,19 @@ fn template() -> &'static Path {
             .expect("the template leaves WAL");
         path
     })
+}
+
+/// A hook line of the run in `session`, with no text.
+fn hook(event: &str, session: &str) -> Signal {
+    Signal {
+        event: event.into(),
+        session: session.into(),
+        prompt: None,
+        message: None,
+        transcript: None,
+        thread: None,
+        source: None,
+    }
 }
 
 fn skipped() -> Done {
