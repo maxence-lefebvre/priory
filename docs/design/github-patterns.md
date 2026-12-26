@@ -8,7 +8,7 @@ takes interaction and information patterns only. The look stays Graphite, and
 [DESIGN.md](../../DESIGN.md) wins where they differ.
 
 Status: partly built. Slices 1 to 9 are built: the task page's pinned header, tabs and Activity
-timeline ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)), the changed rows
+timeline ([DESIGN.md](../../DESIGN.md#task-detail)), the changed rows
 ([desk.md](../daemon/desk.md#changed-marks)), the checks' sum line
 ([DESIGN.md](../../DESIGN.md#pull-request-summary)) and the `?` sheet with its `g` chords. Slices
 10 to 13, the swipe, named saved views and qualifiers, are not built.
@@ -20,7 +20,7 @@ ask, faster scanning of what changed overnight, clearer task state.
 
 Changes 1 to 5, the task page's pinned header and tabs, the changed rows, the checks' sum line, the
 `?` sheet with its `g` chords, and the Activity timeline, are built:
-[DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid) describes them. The rest:
+[DESIGN.md](../../DESIGN.md#task-detail) describes them. The rest:
 
 | # | Page | Change | DESIGN.md section | Slices |
 | - | ---- | ------ | ----------------- | ------ |
@@ -40,7 +40,7 @@ Patterns 1 to 5 are built. The rest:
 ## Decisions
 
 The decisions on the task page's tabs, counters and changed dot are built:
-[DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid) holds them.
+[DESIGN.md](../../DESIGN.md#task-detail) holds them.
 
 - **Patterns, not the look.** No icon, color, wording or layout comes from GitHub. Every board uses
   Graphite's tokens, Lucide icons and Priory's terms.
@@ -66,18 +66,19 @@ The decisions on the task page's tabs, counters and changed dot are built:
 Each slice is one pull request that changes `DESIGN.md` and the code together, after the lead
 reviews the boards.
 
-1. Built: the pinned header and the section tabs. See
-   [DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid).
-2. Built: the counters on the tabs. See [DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid).
+1. Built: the pinned header and the section tabs. Slice 6 of [whose-turn.md](whose-turn.md)
+   replaced the tabs with one thread. See [DESIGN.md](../../DESIGN.md#task-detail).
+2. Built, then replaced with the thread: the counters on the tabs. See
+   [DESIGN.md](../../DESIGN.md#task-detail).
 3. Built: the changed tasks in the listings. See [desk.md](../daemon/desk.md#changed-marks).
 4. Built: the changed dot and the Changed view. See [DESIGN.md](../../DESIGN.md#tasks-panel).
 5. Built: the checks' sum line. See [DESIGN.md](../../DESIGN.md#pull-request-summary).
 6. Built: the `?` sheet and the `g` chords. See [DESIGN.md](../../DESIGN.md#accessibility).
 7. Built: the setting that turns single-key shortcuts off. See
    [DESIGN.md](../../DESIGN.md#accessibility).
-8. Built: the Activity timeline. See [DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid).
+8. Built: the Activity timeline. See [DESIGN.md](../../DESIGN.md#task-detail).
 9. Built: long runs of events folded. See
-   [DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid).
+   [DESIGN.md](../../DESIGN.md#task-detail).
 10. Not built. Desk and Asks, change 6: the snooze swipe, once open question 1 is settled.
 11. Not built. Lists, change 7: a named saved view, kept on this device.
 12. Not built. Lists, change 8: qualifiers parsed from the search box into facet chips.

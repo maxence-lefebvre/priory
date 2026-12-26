@@ -122,7 +122,7 @@ in `items` and `ranked`, and adds `aggregates`, so a view that does not draw agg
 asks as before. The web Desk does not draw them yet.
 
 A new member sends one push, as every new ask does, with the aggregate's title, its new count and
-the member's task, such as `3 plans wait at approve-plan; task cli:42`, and opens that ask's page. The aggregate itself sends
+the member's task, such as `3 plans wait at approve-plan; task cli:42`, and opens that ask in its task's thread. The aggregate itself sends
 nothing, and each member [repeats](serve.md#repeats) once as an ask does.
 
 ## Unrouted events

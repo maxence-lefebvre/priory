@@ -78,7 +78,8 @@ Each check also reads the text before its first colon, so `aproved: ship it` get
 ### Held answers
 
 A client can send an answer with a hold of up to 10 seconds, so it can offer an undo
-([serve.md](../reference/serve.md#writes)). The web view sends none yet. The daemon checks the answer as if it applied now. A
+([serve.md](../reference/serve.md#writes)). The web view holds a one-tap answer in a task's thread
+for 5 s ([DESIGN.md](../../DESIGN.md), Task detail). The daemon checks the answer as if it applied now. A
 refusal comes back at once, and the refused answer is recorded as any other refusal. An answer that
 passes is stored with its deadline in `pending_answers`, and every view shows it on the ask as
 `pending`. The answer, its revision and its author are fixed when it is stored.

@@ -22,10 +22,15 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // (docs/design/standalone-runbooks.md, slice 5), then 2 KB for its returned forms that wait and the
 // note kept over a reload, then 4 KB for its keys and key hint bar (slice 6), then 1 KB for the
 // Tasks table's whole keys and steps, then 1 KB for the copied step the runbook edits keep and an
-// Add that waits for a cold Desk read, then 11 KB for History (docs/design/whose-turn.md, slice 10):
-// its page and feed, and the Mark and Turn parts it is the first page to draw, then 1 KB for the
-// Desk's person-behind-the-look, the hidden failures line and the Unrouted window's foot line.
-const BUDGET = 972 * 1024;
+// Add that waits for a cold Desk read, then 3 KB for the task thread's review fixes
+// (docs/design/whose-turn.md, slice 6): the dock's named ask, links that open at their entry,
+// Undo's focus and server clock, withdrawn asks and the open ask's facts, then 1 KB for the second
+// review's: focus that stays with a person who types, a deadline taken as the read arrives and no
+// held answer in the saved copy, new options that ignore a late tap, and folds that keep drawn rows,
+// then 11 KB for History (slice 10): its page and feed, and the Mark and Turn parts it is the first
+// page to draw, then 1 KB for the Desk's person-behind-the-look, the hidden failures line and the
+// Unrouted window's foot line.
+const BUDGET = 976 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;

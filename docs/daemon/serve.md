@@ -303,6 +303,9 @@ or comes back within those 3 minutes can reach a browser twice, or not at all.
 A notification carries only an id, a title and the path that opens it
 ([serve.md](../reference/serve.md#notifications)), never the question, which can quote a result's
 summary: the phone's lock screen shows only the title. The payload is encrypted for the browser.
+An ask of a task here opens its entry in the task's thread, `/tasks/<task>#ask-<id>`. Another
+runner's ask and an ask outside a task open their own page, `/asks/<id>`. An older notification's
+`/asks/<id>` still opens the thread, since the ask page sends an ask of a task there.
 
 The daemon posts to the push service with `curl`, HTTPS only, with the header lines in a file of
 its own, so the signed token does not show in the process list. It posts only to the push services

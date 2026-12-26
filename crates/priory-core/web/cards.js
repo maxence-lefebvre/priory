@@ -29,8 +29,3 @@ export function linkCard(link) {
 /** "2 more links are only on laptop.", for the links a post on the log dropped. */
 export const droppedLinks = (count, runner) => (count > 0 ? `${count} more ${count === 1 ? "link is" : "links are"} only on ${runner}.` : "");
 
-/**
- * The links of a task's results, newest result first, each `{ step, at, links }`, with none for a
- * result without links. A result from an older build carries no `links`.
- */
-export const resultLinks = (results) => (results || []).filter((result) => result.links?.length).map((result) => ({ key: `${result.run} ${result.step}`, step: result.step, at: result.created, links: result.links })).reverse();

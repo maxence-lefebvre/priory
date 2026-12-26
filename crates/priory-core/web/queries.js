@@ -158,6 +158,9 @@ const withoutRevision = (data) => {
 };
 
 /** The newest read of each listing, to keep on this device: its key, its data and when it was read. */
+// A held answer stays out of the saved copy: a page restored later would count down a hold long gone.
+const unheld = (data) => (Array.isArray(data?.asks) ? { ...data, asks: data.asks.map((ask) => (ask.pending ? { ...ask, pending: null } : ask)) } : data);
+
 export function snapshot(cache) {
   const newest = new Map();
   for (const query of cache.getQueryCache().getAll()) {
@@ -166,7 +169,7 @@ export function snapshot(cache) {
     const before = newest.get(name);
     if (!before || before.state.dataUpdatedAt < query.state.dataUpdatedAt) newest.set(name, query);
   }
-  return { reads: [...newest.values()].map((query) => [query.queryKey, query.state.data, query.state.dataUpdatedAt]) };
+  return { reads: [...newest.values()].map((query) => [query.queryKey, unheld(query.state.data), query.state.dataUpdatedAt]) };
 }
 
 // The value an earlier version of the web view kept: every listing at one time.

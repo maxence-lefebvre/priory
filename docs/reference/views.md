@@ -49,7 +49,7 @@ The web view's Tasks panel lists every task, with the saved views Active, Runnin
 Blocked and Ended and filters by state, lane and workflow. Running now lists each live run with its
 task, step, agent and model, runner and age, and opens the task's page at that run. Changed lists the tasks that [changed since you
 looked](../daemon/desk.md#changed-marks), and their rows carry a dot and a bold title; each row opens the task's page, and a batch's entries link to
-the batch. A task's page lists each of its runs in its Activity timeline, with the agent, model,
+the batch. A task's page lists each of its runs in its thread, with the agent, model,
 outcome, minutes and tokens, and `/tasks/<task>#run-<id>` opens the page at one run. The web nav
 does not offer the Runs panel. `/runs` still lists the runs of the last 7 days, filtered by
 outcome, agent or step, and `/runs/<id>` opens that run on its task's page. `priory tasks` and `priory runs` print the
