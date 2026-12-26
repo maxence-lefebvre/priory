@@ -332,6 +332,9 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .tdock .say textarea { min-height: 44px; resize: none; }
 /* On a phone the acts are a quiet row under the say field, as in the drawing; each keeps its second tap. */
 .tdock .task-acts { order: 2; grid-column: auto; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+/* Rebase and resolve conflicts joins the acts' row. */
+.tdock > .task-acts { flex: 0 1 auto; }
+.tdock > .task-acts:not(:empty) + .task-acts { margin-left: 12px; }
 .tdock .task-acts .act:not(.armed) { padding: 0; box-shadow: none; background: none; color: var(--text-2); font-weight: 500; }
 .tdock .act[id$="-cancel"]:not(.armed) { color: var(--danger-text); }
 .tdock:empty, .tdock:has(> .task-acts:empty):not(:has(> :not(.task-acts))) { display: none; }
@@ -341,6 +344,7 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .wide .tdock:has(> :is(.ghost, .sent, a.btn.primary)) > .task-acts { padding-top: 10px; border-top: 1px solid var(--line); }
 .wide .tdock:has(> :is(.ghost, .sent, a.btn.primary)) > .say { margin-right: -8px; padding-right: 8px; }
 .wide .tdock .task-acts { flex: none; flex-wrap: nowrap; gap: 8px; }
+.wide .tdock > .task-acts:not(:empty) + .task-acts { margin-left: 0; }
 .wide .tdock .task-acts .act:not(.armed) { padding: 0 var(--space-4); box-shadow: inset 0 0 0 1px var(--control-line); background: var(--surface); color: var(--text); }
 .wide .tdock .act[id$="-cancel"]:not(.armed) { box-shadow: inset 0 0 0 1px var(--danger-text); color: var(--danger-text); }
 .sent { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: 10px; background: var(--emph); color: var(--on-emph); font: 400 var(--type-small) var(--font-ui); }
