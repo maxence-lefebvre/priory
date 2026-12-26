@@ -96,15 +96,26 @@ class BuiltSite(unittest.TestCase):
                 script = re.search(r'<script src="([^"]*highlight[^"]*\.js)"', text)[1]
                 self.assertTrue((HTML / posixpath.normpath(posixpath.join(posixpath.dirname(address), script))).exists() or (HTML / script).exists())
 
-    def test_the_landing_links_only_pages_that_exist(self):
-        links = re.findall(r'href="([^"#:]+\.html)', re.search(r'<div class="home">.*</div>', page("index.html"), re.S)[0])
+    def test_the_landing_links_only_pages_and_pictures_that_exist(self):
+        home = re.search(r'<div class="home">.*</div>', page("index.html"), re.S)[0]
+        links = re.findall(r'href="([^"#:]+\.html)', home)
         self.assertGreater(len(links), 15)
         self.assertEqual([link for link in links if not (HTML / link).exists()], [])
+        desk = re.findall(r'<img class="shot mode-(light|dark)" src="([^"]+)"', home)
+        self.assertEqual([mode for mode, _ in desk], ["light", "dark"])
+        self.assertEqual([src for _, src in desk if not (HTML / src).exists()], [])
 
     def test_the_not_found_page_has_no_crumbs_or_copy_button(self):
         text = page("404.html")
         self.assertNotIn('class="crumbs"', text)
         self.assertNotIn("Copy as Markdown", text)
+
+    def test_a_chart_page_keeps_its_source_and_ships_the_chart_code_beside_it(self):
+        text = page("reference/lanes.html")
+        self.assertIn('<code class="language-mermaid">flowchart TD', text)
+        self.assertIn("In words:", text)
+        for name in ("chart.js", "LICENSES.txt"):
+            self.assertEqual((HTML / "assets" / name).read_bytes(), (build.WEB_DIST / name).read_bytes())
 
     def test_the_not_found_page_sends_the_reader_to_each_section(self):
         text = page("404.html")

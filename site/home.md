@@ -26,6 +26,11 @@ nix profile install github:maxence-lefebvre/priory
 <p>Linux, or macOS on Apple silicon. Priory needs git, tmux, openssl, gh logged in to GitHub, and claude or codex. Building from source with <code>cargo install --path crates/priory</code> works too. <a href="start/install.html">What the script checks</a></p>
 </div>
 </section>
+<figure class="desk">
+<img class="shot mode-light" src="docs/images/web-view-desk-1440-light.png" alt="The Desk on a 1440 px screen. On the left, the rail with Desk, Work, History, Flows and the abbots. In the middle, the 6 turns that wait on a person: one stopped task, then 5 quick asks. On the right, the open turn Pick the retry policy for webhooks: the agent's question, a table of three retry policies with the events each lost in a replay of 10,000 deliveries, the trade-off, what waits, and three options, exponential capped at 10 min recommended." width="1440" height="900">
+<img class="shot mode-dark" src="docs/images/web-view-desk-1440-dark.png" alt="The Desk on a 1440 px screen. On the left, the rail with Desk, Work, History, Flows and the abbots. In the middle, the 6 turns that wait on a person: one stopped task, then 5 quick asks. On the right, the open turn Pick the retry policy for webhooks: the agent's question, a table of three retry policies with the events each lost in a replay of 10,000 deliveries, the trade-off, what waits, and three options, exponential capped at 10 min recommended." width="1440" height="900">
+<figcaption>The Desk in the web view, with synthetic data. Every question an agent asks lands here, with its options and a recommendation.</figcaption>
+</figure>
 
 <section class="band">
 
@@ -119,23 +124,14 @@ Priory records each step's outcome, tokens and time. [Spend caps](docs/daemon/sp
 
 ## What Priory is not for
 
-- A hosted service. You run it, on your machines, with your credentials.
-- Kubernetes.
-- Replacing CI. Priory waits on your checks and wakes the agent when one fails.
-- Merging for you by default. A factory can allow it per workflow, with a reason.
-- A general chat assistant.
+<!-- include README.md "What Priory is not for" -->
 
 </div>
 <div>
 
 ## Its state and its limits
 
-- The test suite runs on Linux only. Each release also builds a macOS binary.
-- Agents run with your credentials unless you [jail the workflow](docs/jailing-a-workflow.md), and the jail needs Linux.
-- The daemon checks spend caps between two turns, so one long turn can pass a cap.
-- Priory depends on the hooks and flags of Claude Code, which change often.
-
-[Priory and other agent factories](docs/priory-and-other-factories.md) compares it with other tools and lists what remains to build.
+<!-- include README.md "State and limits" -->
 
 </div>
 </div>

@@ -36,6 +36,11 @@ kbd { font: 500 11px/16px var(--font-mono); padding: 0 5px; border: 1px solid va
 @media (prefers-color-scheme: dark) { [data-mode="system"] .brand .lk-light { display: none; } [data-mode="system"] .brand .lk-dark { display: block; } }
 [data-mode="dark"] .brand .lk-light { display: none; }
 [data-mode="dark"] .brand .lk-dark { display: block; }
+/* A picture drawn in each mode: the one for the page's mode shows */
+.mode-dark { display: none !important; }
+@media (prefers-color-scheme: dark) { [data-mode="system"] .mode-light { display: none !important; } [data-mode="system"] .mode-dark { display: block !important; } }
+[data-mode="dark"] .mode-light { display: none !important; }
+[data-mode="dark"] .mode-dark { display: block !important; }
 .top .brand span { font: 500 var(--type-caption) var(--font-ui); color: var(--text-3); padding-left: var(--space-2); border-left: 1px solid var(--line); }
 /* Section tabs: the app's places, the current one on --raised */
 .tabs { display: flex; align-items: center; gap: 2px; margin-left: var(--space-2); }
@@ -104,7 +109,7 @@ main { min-width: 0; padding: var(--space-6) var(--space-8) var(--space-8); outl
 /* Reading */
 .prose { max-width: var(--measure); font: var(--type-doc) var(--font-ui); color: var(--text); }
 .prose:has(.tbl) { max-width: none; }
-.prose:has(.tbl) > :not(.tbl, pre, h2, h3, p:has(img[src*="images/diagrams/"])) { max-width: var(--measure); }
+.prose:has(.tbl) > :not(.tbl, pre, .chart, h2, h3, p:has(img[src*="images/diagrams/"])) { max-width: var(--measure); }
 .prose > * + * { margin-top: var(--space-4); }
 .prose p, .prose ul, .prose ol { margin-bottom: 0; }
 .prose h1 { font: var(--display-weight) var(--type-doc-title) var(--font-display); letter-spacing: -0.02em; margin: var(--space-3) 0 var(--space-4); text-wrap: balance; }
@@ -137,20 +142,28 @@ main pre .copy svg.i { width: 16px; height: 16px; }
 .hljs-attr, .hljs-attribute, .hljs-params, .hljs-title { color: var(--text); }
 .hljs-emphasis { font-style: italic; }
 .hljs-strong { font-weight: 600; }
+/* A chart that site.js drew: the image at its own size, scrolling sideways when wider than the page */
+.chart { margin-left: 0; margin-right: 0; margin-bottom: 0; }
+.chart details { margin-top: var(--space-2); }
+.chart summary { font: var(--type-caption) var(--font-ui); color: var(--text-3); cursor: pointer; }
+.chart summary:hover { color: var(--text); }
+.chart details pre { margin-top: var(--space-2); }
+.chart-error { font: var(--type-small) var(--font-ui); color: var(--text-2); }
 .prose blockquote { margin-left: 0; margin-right: 0; padding: var(--space-3) var(--space-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); color: var(--text-2); }
 .prose blockquote > :first-child { margin-top: 0; }
 .prose blockquote > :last-child { margin-bottom: 0; }
 .prose img { max-width: 100%; height: auto; border-radius: var(--radius-md); }
-/* A diagram keeps its drawn size so its labels stay legible: a narrow screen scrolls it sideways. */
-.diagram, .prose p:has(img[src*="images/diagrams/"]) { overflow-x: auto; max-width: none; }
-.home .sec .diagram img, .prose img[src*="images/diagrams/"] { vertical-align: top; width: 680px; max-width: none; height: auto; border: 0; border-radius: var(--radius-md); }
+/* A wide drawing, a committed diagram or a drawn chart, keeps its size so its labels stay legible:
+   it scrolls sideways in its own box. A diagram draws its own card; a chart's box draws the same one. */
+.wide, .prose p:has(img[src*="images/diagrams/"]) { overflow-x: auto; max-width: none; }
+.wide { width: fit-content; max-width: 100%; padding: var(--space-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); }
+.wide > img { display: block; max-width: none; height: auto; }
+.prose img[src*="images/diagrams/"] { vertical-align: top; width: 680px; max-width: none; height: auto; border: 0; border-radius: var(--radius-md); }
 @media (min-width: 1280px) { .prose p:has(img[src*="images/diagrams/"]) { margin-right: min(0px, var(--measure) - 680px); } }
-/* Narrower than the drawing, the frame scrolls: a shadow marks the hidden side, and a line says so. */
+/* site.js marks a box wider than the page; with no script, a diagram is wider below 760 px. */
+.wide[data-overflows]::after, .prose p[data-overflows]::after { content: "Scroll sideways to see the whole drawing."; position: sticky; left: 0; display: block; margin-top: var(--space-2); font: var(--type-caption) var(--font-ui); color: var(--text-3); }
 @media (max-width: 759px) {
-  .prose p:has(img[src*="images/diagrams/"]) { border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-2);
-    background: linear-gradient(to right, var(--bg) 30%, transparent) left / 40px 100% no-repeat local, linear-gradient(to left, var(--bg) 30%, transparent) right / 40px 100% no-repeat local,
-      radial-gradient(farthest-side at 0 50%, var(--control-line), transparent) left / 12px 100% no-repeat scroll, radial-gradient(farthest-side at 100% 50%, var(--control-line), transparent) right / 12px 100% no-repeat scroll; }
-  .prose p:has(img[src*="images/diagrams/"])::after { content: "Scroll sideways to see the whole drawing."; position: sticky; left: 0; display: block; margin-top: var(--space-2); font: var(--type-caption) var(--font-ui); color: var(--text-3); }
+  html:not(.js) .prose p:has(img[src*="images/diagrams/"])::after { content: "Scroll sideways to see the whole drawing."; position: sticky; left: 0; display: block; margin-top: var(--space-2); font: var(--type-caption) var(--font-ui); color: var(--text-3); }
 }
 /* mdBook wraps each image in a zoom checkbox with a second copy; the design shows the image once. */
 .checkbox-img, .checkbox-label .img-wrapper { display: none; }
@@ -170,6 +183,7 @@ tbody tr:first-child td { border-top: 0; }
 .ref td.opt { color: var(--text-3); font-weight: 400; }
 .ref td:nth-child(4) { min-width: 12ch; }
 .ref td:nth-child(5) { min-width: 26ch; }
+.ref-short td:nth-child(4) { min-width: 26ch; }
 .ref td:nth-child(6) { white-space: nowrap; }
 
 /* On this page: a hairline rule; the current heading takes a 2 px ink rule */
@@ -220,6 +234,7 @@ footer .project { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-le
 .home pre { position: relative; margin: 0 0 var(--space-3); background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 11px 52px 11px var(--space-4); min-height: 44px; font: var(--type-doc-code) var(--font-mono); overflow-x: auto; }
 .home pre code { background: none; padding: 0; font: inherit; }
 .home figure { margin: 0 0 var(--space-5); }
+.home .desk { margin-bottom: var(--space-8); }
 .shot { display: block; width: 100%; height: auto; border-radius: var(--radius-card); border: 1px solid var(--line); background: var(--surface); }
 figcaption { font: var(--type-caption) var(--font-ui); color: var(--text-3); margin-top: var(--space-2); }
 .band { padding: var(--space-8) 0; border-top: 1px solid var(--line); }
@@ -301,6 +316,8 @@ figcaption { font: var(--type-caption) var(--font-ui); color: var(--text-3); mar
   .edit { margin-left: 0; }
   .copy-md { height: var(--control); }
 
+  /* Other tables let their first column wrap, so a long message leaves room for the next column */
+  .tbl:not(.ref) td:first-child { white-space: normal; position: static; min-width: 14ch; }
   /* Reference tables stack: key, type and required on one line, then meaning, default and example */
   .ref table, .ref tbody, .ref td { display: block; }
   .ref thead { display: none; }
@@ -313,6 +330,8 @@ figcaption { font: var(--type-caption) var(--font-ui); color: var(--text-3); mar
   .ref td:nth-child(4), .ref td:nth-child(6) { order: 2; flex-basis: 100%; font: var(--type-caption) var(--font-ui); color: var(--text-2); }
   .ref td:nth-child(4)::before { content: "Default "; color: var(--text-3); }
   .ref td:nth-child(6)::before { content: "Example "; color: var(--text-3); }
+  .ref-short td:nth-child(4) { order: 1; font: inherit; color: inherit; }
+  .ref-short td:nth-child(4)::before { content: none; }
   .ref td:empty { display: none; }
 
   .home { padding: 0 var(--gutter) var(--space-6); }

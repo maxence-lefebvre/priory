@@ -420,6 +420,10 @@ pub(super) fn start(
         Some(turn) => turn.prompt.clone(),
         None => tools::step_prompt(step),
     };
+    let prompt = match stacked_line(db, admission.task)?.filter(|_| turn.is_none()) {
+        Some(line) if admission.fresh => format!("{line}\n{prompt}"),
+        _ => prompt,
+    };
     let instructions = match detached {
         true => {
             let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)?;

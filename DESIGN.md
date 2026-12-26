@@ -2548,7 +2548,8 @@ turn marks, and it reads on its own, so it differs from the view:
   box on `--surface`, with the script, the Nix line and what Priory needs. Then "One task, turn by
   turn", a thread of turn marks beside four short claims; "Find your page", the four sections with
   four pages each; and what Priory is not for, beside its state and limits. Each band has a
-  `--line` rule above it. The home's picture is a real screenshot of the view, or none.
+  `--line` rule above it. Under the hero, the real Desk at 1440 px, its light or dark shot by the
+  page's mode, with a caption.
 - **Copy as Markdown.** A 28 px `--line` button right of "Edit on GitHub" copies the page's source
   Markdown. `site/build.py` writes each page's source beside it as `<page>.md.txt`, so the site
   needs no server. It shows only once the script can reach the clipboard, and it is 44 px tall
@@ -2574,8 +2575,11 @@ turn marks, and it reads on its own, so it differs from the view:
   Callouts are a `--line` box on `--surface`, with no tinted fill.
 - **Diagrams** are images, so each SVG keeps a copy of the Slate colors.
   `python3 site/build.py diagrams` rewrites them, and a test fails when they drift. A person's
-  step is outlined in `--wait`. Below 760 px, a diagram scrolls inside a `--line` frame, with a
-  shadow on its hidden side and the line "Scroll sideways to see the whole drawing." under it.
+  step is outlined in `--wait`. A chart is a mermaid fence that `site.js` draws with the view's
+  `chart.js`, its source folded under it. Diagrams and charts share one style: each keeps its drawn
+  size on a `--surface` card with a `--line` edge, scrolls sideways in its own box when wider than
+  the page, and then shows "Scroll sideways to see the whole drawing." under it. Without a script,
+  a diagram shows that line below 760 px.
 - **Print.** The page prints alone: no bar, navigation, "On this page", crumbs, pager or buttons.
   Text is black on white, code wraps, a block, table or figure does not break across pages, and
   each link to another site prints its address after it.
