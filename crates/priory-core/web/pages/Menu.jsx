@@ -19,6 +19,7 @@ import { signOut } from "../session.js";
 import { ago, clock } from "../times.js";
 import { menuShown, opener } from "../components/MenuButton.jsx";
 import { SearchButton } from "../components/SearchButton.jsx";
+import { closeOnBack } from "../sheets.js";
 import { Flows } from "./Flows.jsx";
 import { Journals } from "./Journals.jsx";
 import { Memories } from "./Memories.jsx";
@@ -132,12 +133,8 @@ export const Menu = memo(function Menu({ editing = false }) {
 /** The sheet the factory's name opens. A link in it closes it as it opens its page, and closing hands focus back to the name. */
 export const MenuSheet = memo(function MenuSheet() {
   const open = useStore(menuShown);
-  const { href } = usePlace();
-  // Back, or any move to another page, closes it: the page under it changed.
-  useEffect(() => {
-    const dialog = document.getElementById("menu");
-    if (dialog.open) dialog.close();
-  }, [href]);
+  // The person's own Back or Forward closes it; the app's own moves under it keep it open.
+  useEffect(() => closeOnBack(document.getElementById("menu")), []);
   useEffect(() => {
     const dialog = document.getElementById("menu");
     const clicked = (event) => { if (event.target === dialog || event.target.closest?.("a[href]")) dialog.close(); };

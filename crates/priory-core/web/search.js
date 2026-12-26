@@ -91,10 +91,10 @@ const shownPassage = ({ passage, title }) => (passage?.length && passage.map((sp
 /** A result of /api/search as an item: a task's spans are its passage, else its title marked. */
 export function serverItem(result, words) {
   const group = Object.hasOwn(SERVER_GROUP, result.kind) ? SERVER_GROUP[result.kind] : "Places";
-  if (result.kind !== "task") return { group, title: result.title, href: result.href, icon: Object.hasOwn(SERVER_ICON, result.kind) ? SERVER_ICON[result.kind] : "more", spans: marked(result.title, words) };
+  if (result.kind !== "task") return { group, server: true, title: result.title, href: result.href, icon: Object.hasOwn(SERVER_ICON, result.kind) ? SERVER_ICON[result.kind] : "more", spans: marked(result.title, words) };
   const text = words.join(" ");
   const keyed = Boolean(text) && [result.key, result.key?.split(":").at(-1)].some((key) => key?.toLowerCase().startsWith(text));
-  return { group, title: result.title, href: result.href, party: result.turn?.party, key: result.key, keyed, meta: result.turn?.why ?? result.state, spans: marked(result.title, words), passage: shownPassage(result) };
+  return { group, server: true, title: result.title, href: result.href, party: result.turn?.party, key: result.key, keyed, meta: result.turn?.why ?? result.state, spans: marked(result.title, words), passage: shownPassage(result) };
 }
 
 /** The filters over the tasks found: [name, label, the turn's party or null for every task]. */
@@ -174,7 +174,7 @@ export const itemKey = (item) => `${item.group} ${item.href ?? item.act} ${item.
  * What the person did in the search: the text, the filter, the selected row's key, whether they
  * moved it themselves, and whether an Enter waits for the newest text's reply.
  */
-export const VIEW = { text: "", filter: "all", selected: null, moved: false, held: false };
+export const VIEW = { text: "", filter: "all", selected: null, moved: false, held: false, note: null };
 
 /** The index of the selected row in `list`, or the first row once it is gone. */
 export function selectedAt(view, list) {
@@ -186,15 +186,16 @@ export function selectedAt(view, list) {
 export function viewed(view, action) {
   switch (action.type) {
     case "type": return { ...VIEW, text: action.text };
-    case "open": return { ...view, filter: "all", selected: null, moved: false, held: false };
+    case "open": return { ...view, filter: "all", selected: null, moved: false, held: false, note: null };
     case "close": return { ...view, held: false };
     case "filter": return { ...view, filter: action.filter, selected: null, moved: false, held: false };
     case "point": return view.selected === action.key ? view : { ...view, selected: action.key };
-    case "hold": return { ...view, held: true };
+    case "hold": return { ...view, held: true, note: null };
+    case "drop": return { ...view, held: false, note: action.note };
     case "move": {
       const { list, step } = action;
       if (!list.length) return view;
-      return { ...view, selected: itemKey(list[(selectedAt(view, list) + step + list.length) % list.length]), moved: true };
+      return { ...view, selected: itemKey(list[(selectedAt(view, list) + step + list.length) % list.length]), moved: true, note: null };
     }
     default: return view;
   }
@@ -203,19 +204,35 @@ export function viewed(view, action) {
 // Whether the newest text's reply is still out.
 const pending = (state) => state.status === "asking" || state.status === "slow";
 
+// A row the server found for an older text than the one typed, kept through a 503 or a slow reply.
+const stale = (item, state) => Boolean(item?.server) && state.answered !== state.q;
+
 /**
- * What Enter does: { pick } a row, { hold } until the newest text's reply lands, or null with no row.
- * It picks at once a row the person moved to, or a first row whose name starts with the text, as
- * such a row ranks before any task.
+ * What Enter does: { pick } a row, { hold } until the newest text's reply lands, or null. It picks
+ * at once a row the person moved to, or a first row whose name starts with the text, as such a row
+ * ranks before any task. It never picks a task of an older text that the person did not move to.
+ * Once the search settled, the row on screen that is selected opens, Add included.
  */
 export function entered(view, state, list) {
-  if (pending(state) && !view.moved && !list[0]?.named) return { hold: true };
   const item = list[selectedAt(view, list)];
-  return item ? { pick: item } : null;
+  if (view.moved) return item ? { pick: item } : null;
+  if (list[0]?.named) return { pick: list[0] };
+  if (pending(state)) return { hold: true };
+  return item && !stale(item, state) ? { pick: item } : null;
 }
 
-/** The row a held Enter opens once the reply landed or failed, or null while it is out. */
-export const released = (view, state, list) => (view.held && !pending(state) ? list[selectedAt(view, list)] ?? null : null);
+/**
+ * What a held Enter does once the reply landed or failed: { pick } the row then selected, or
+ * { drop, note } when it is a command or a task of an older text, or null while the reply is out.
+ * A held Enter never opens Add: the person did not see it selected. The status line says what
+ * happened, or else the note does.
+ */
+export function released(view, state, list) {
+  if (!view.held || pending(state)) return null;
+  const item = list[selectedAt(view, list)];
+  if (item && !item.act && !stale(item, state)) return { pick: item };
+  return { drop: true, note: statusLine(state) ? null : "Nothing found to open. Press Enter again to add it as a task." };
+}
 
 /** Whether `event` is an Enter that picks, not one that ends an input method's composition. */
 export const isEnter = (event) => event.key === "Enter" && !event.isComposing && event.keyCode !== 229;

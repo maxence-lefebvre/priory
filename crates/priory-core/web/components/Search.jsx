@@ -14,6 +14,7 @@ import { adding, changeAdd, openAdd } from "./AddSheet.jsx";
 import { Icon } from "./Icon.jsx";
 import { openKeys } from "./KeysSheet.jsx";
 import { Mark, PARTY_MARK } from "./Mark.jsx";
+import { closeOnBack } from "../sheets.js";
 import { chord, searchOpener } from "./SearchButton.jsx";
 
 const sheet = () => document.getElementById("search");
@@ -53,7 +54,7 @@ function pick(item, q) {
 const online = () => !session.get().failed && globalThis.navigator?.onLine !== false;
 
 export const Search = memo(function Search() {
-  const { layout, href } = usePlace();
+  const { layout } = usePlace();
   const desk = useDesk().data;
   const drafted = Boolean(useStore(adding).draft.text.trim());
   const failed = Boolean(useStore(session).failed);
@@ -115,13 +116,12 @@ export const Search = memo(function Search() {
     };
   }, [search]);
 
-  // Back to the server once the page reconnects, and closed once the page under it changes.
+  // Back to the server once the page reconnects. The person's own Back or Forward closes it; the
+  // app's own moves under it, such as the Desk opening its first ask, keep it open and focused.
   useEffect(() => {
     if (!failed && sheet().open && ask.current.text.trim()) search(ask.current.text);
   }, [failed, search]);
-  useEffect(() => {
-    if (sheet().open) close();
-  }, [href]);
+  useEffect(() => closeOnBack(sheet()), []);
 
   const typedText = (q) => {
     dispatch({ type: "type", text: q });
@@ -138,17 +138,19 @@ export const Search = memo(function Search() {
   const found = list.filter((item) => item.group !== "Do").length;
   // Whether the server searched the tasks for this text: offline, failed or still asking, it did not.
   const searched = state.status === "idle" && state.answered === state.q;
-  const line = view.held ? "Opens the first result once the search answers…" : statusLine(state);
+  const line = view.held ? "Opens the first result once the search answers…" : view.note ?? statusLine(state);
   const opening = released(view, state, list);
 
   useEffect(() => {
     document.getElementById(`search-${at}`)?.scrollIntoView({ block: "nearest" });
   }, [at]);
-  // A held Enter opens once, and drops its hold before the sheet's close event says so.
+  // A held Enter opens once, and drops its hold before the sheet's close event says so. One it
+  // cannot open drops, and the search stays open with the line that says why.
   useEffect(() => {
     if (!opening) return;
+    if (opening.drop) return dispatch({ type: "drop", note: opening.note });
     dispatch({ type: "close" });
-    pick(opening, text);
+    pick(opening.pick, text);
   }, [opening, text]);
 
   const keyDown = (event) => {

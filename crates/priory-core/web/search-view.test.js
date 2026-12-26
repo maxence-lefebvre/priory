@@ -18,9 +18,7 @@ test("Enter waits for the newest text's reply and opens its first row once it la
   view = viewed(view, { type: "hold" });
   assert.equal(released(view, asking, before), null, "nothing opens while the reply is out");
   const landed = answered(asking, asking.seq, { results: [task(281, "Add the quota model")] });
-  assert.equal(released(view, landed, list(landed, "ENG-281")).href, "/tasks/281");
-  const failed = answered(asking, asking.seq, { status: 500, message: "the server answered 500" });
-  assert.equal(released(view, failed, list(failed, "ENG-281")).act, "add", "a failed reply opens what then shows first");
+  assert.equal(released(view, landed, list(landed, "ENG-281")).pick.href, "/tasks/281");
 });
 
 test("Enter on a cold search waits, and new text, Esc or a close drops a held Enter", () => {
@@ -79,4 +77,31 @@ test("Enter that ends an input method's composition opens nothing", () => {
   assert.equal(isEnter({ key: "Enter", isComposing: true }), false);
   assert.equal(isEnter({ key: "Enter", keyCode: 229 }), false);
   assert.equal(isEnter({ key: "a" }), false);
+});
+
+test("after a 503, Enter opens no task of the previous text, unless the person moved to it, and a held Enter drops", () => {
+  const shown = answered(typed(START, "export", true), 1, { results: [task(5, "Export the orders")] });
+  const asking = typed(shown, "ENG-281", true);
+  const busy = answered(asking, asking.seq, { status: 503 });
+  const now = list(busy, "ENG-281");
+  assert.equal(now[0].href, "/tasks/5", "the kept task of export still shows");
+  const view = viewed(VIEW, { type: "type", text: "ENG-281" });
+  assert.equal(entered(view, busy, now), null);
+  assert.deepEqual(released(viewed(view, { type: "hold" }), busy, now), { drop: true, note: null }, "the busy line stays");
+  assert.deepEqual(entered(viewed(view, { type: "move", step: 0, list: now }), busy, now), { pick: now[0] });
+});
+
+test("a held Enter never opens Add: after an empty reply, a 500, a lost connection or a cold 503 it drops and says why", () => {
+  const asking = typed(START, "refund", true);
+  const held = viewed(viewed(VIEW, { type: "type", text: "refund" }), { type: "hold" });
+  const empty = answered(asking, asking.seq, { results: [] });
+  assert.deepEqual(released(held, empty, list(empty, "refund")), { drop: true, note: "Nothing found to open. Press Enter again to add it as a task." });
+  for (const reply of [{ status: 500, message: "the server answered 500" }, { status: 0, message: "the connection dropped" }, { status: 503 }]) {
+    const settled = answered(asking, asking.seq, reply);
+    assert.deepEqual(released(held, settled, list(settled, "refund")), { drop: true, note: null }, JSON.stringify(reply));
+  }
+  const fresh = viewed(VIEW, { type: "type", text: "refund" });
+  assert.equal(entered(fresh, empty, list(empty, "refund")).pick.act, "add", "once settled, a new Enter on the Add row it shows opens it");
+  const offline = typed(START, "refund", false);
+  assert.equal(entered(fresh, offline, list(offline, "refund")).pick.act, "add", "offline the Add row shows at once, so Enter may open it");
 });

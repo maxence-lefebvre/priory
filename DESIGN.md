@@ -599,7 +599,8 @@ link, Back and a reload reach it, and the phone's Menu tab opens it.
   panel lists them. The menu reads what each abbot owns once, since only a factory reload changes it.
 - "Sign out of this device" is a `.btn secondary` in its own group under them, with no chevron: it
   acts at once, and it opens no page.
-- A link in the sheet closes it as its page opens, and so does Back. Esc and a tap on the backdrop
+- A link in the sheet closes it as its page opens, and so does the person's own Back or Forward,
+  never the app's own move under it. Esc and a tap on the backdrop
   close it, and the focus goes back to the name. Edit order speaks in the sheet's own live region,
   since the page's is inert behind it.
 - A phone reads the abbots' order only while the menu is open or is the page.
@@ -659,11 +660,15 @@ screen, with Close at the top.
 - **Keys**: the arrows move the current row, around the ends, and Enter opens it. The current row
   stays on its item while rows land around it, and goes back to the first once its item is gone.
   While the newest text has no answer, Enter waits and says "Opens the first result once the
-  search answers…", then opens what shows first once the reply lands or fails. It opens at once a
-  row the person moved to, or a first row whose name starts with the text. New text, Esc and a
-  close drop it. An Enter that ends an input method's composition opens nothing. Esc closes the
-  search and gives the focus back to what opened it, and so does a move to another page, Back
-  included. The focus stays in the field: a tap on a row or a chip never takes it. A screen reader
+  search answers…", then opens the row selected once the reply lands. It opens at once a row the
+  person moved to, or a first row whose name starts with the text. New text, Esc and a close drop
+  it. Enter never opens a task kept from an older text, as after a `503`, unless the person moved
+  to it. A held Enter never opens Add: once the reply is empty, failed or busy it drops, the search
+  stays open, and the status line says what happened, or "Nothing found to open. Press Enter again
+  to add it as a task." Once the search has settled, Enter opens the Add row it shows selected. An Enter that ends an input method's composition opens nothing. Esc closes the
+  search and gives the focus back to what opened it, and so does the person's own Back or
+  Forward. The app's own moves under it, such as the Desk opening its first ask or an answer moving
+  to the next one, keep it open with the focus in its field. The focus stays in the field: a tap on a row or a chip never takes it. A screen reader
   hears the count found and the slow, busy, failed, offline and waiting lines from status regions,
   and the current row through `aria-activedescendant`.
 - **Acts**: a row opens its page. Add a task opens the [Add](#add) sheet with the text typed, when
