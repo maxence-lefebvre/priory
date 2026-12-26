@@ -26,7 +26,7 @@ Every GitHub, Linear, Slack and webhook event also carries these in `data`:
 | `baseline` | boolean | True when it came from the first poll of its stream |
 | `triggers` | array of strings | The triggers it matched, so the triggers it requests tasks for; may be empty |
 | `delivery` | string or null, optional | The id of the webhook delivery that published it, on the types its section names; absent when a poll did |
-| `trial` | boolean, optional | True on the copy [`priory trigger try`](cli.md#asking-for-work) publishes, under its own id. The intake keeps no stream position from it, and the daemon routes it to no task |
+| `trial` | boolean, optional | True on the copy [`priory trigger try`](cli.md#priory-trigger) publishes, under its own id. The intake keeps no stream position from it, and the daemon routes it to no task |
 
 A field typed "or null" is always present. A field marked optional may be absent.
 
@@ -1224,7 +1224,7 @@ keep-busy picker takes from a pool. Only this message creates a task. Subject: t
 | `text` | string, optional | The task's request text in place of the source event's, at most 16 KiB. From the trigger's `pre` script |
 | `context` | string, optional | Text the task reads after its request, under a line that names the script, at most 16 KiB. From the trigger's `pre` script |
 | `pre` | object, optional | What the trigger's `pre` script did, below. A trigger with one only. See [pre.md](../intake/pre.md) |
-| `staged` | boolean, optional | True from [`priory trigger try`](cli.md#asking-for-work): no irreversible step of the task runs, whatever its trigger says. See [tools.md](../daemon/tools.md#staged-tasks) |
+| `staged` | boolean, optional | True from [`priory trigger try`](cli.md#priory-trigger): no irreversible step of the task runs, whatever its trigger says. See [tools.md](../daemon/tools.md#staged-tasks) |
 | `picked` | boolean, optional | True when the keep-busy picker requests the task for an item of a pool: the daemon creates the task instead of keeping the request in the pool again |
 | `runner` | string, optional | The runner whose pool the picker took the item from, in a factory of several runners. Only that runner claims the task. Picked requests only |
 | `debounce` | object, optional | How a [debounced trigger](triggers.md#debounce)'s group started the task, below. Debounced triggers only |
@@ -2683,7 +2683,7 @@ applies them in log order, whether or not it holds the batch. A runner records o
 it is malformed, names a runner with no file in `runners/`, names a step, gate or note that does not
 exist, or adds a gate that closes a loop. A write to a runbook that belongs to no batch is `refused`
 too unless that runbook is open. `GET /api/runbooks` and `priory runbook show` read the result (see
-[serve.md](serve.md#runbooks) and [cli.md](cli.md#asking-for-work)). Subject: the runbook's key.
+[serve.md](serve.md#runbooks) and [cli.md](cli.md#priory-runbook)). Subject: the runbook's key.
 
 A release before state schema 222 records `opened` and `closed` as `ignored`, and refuses every other
 write to a runbook that belongs to no batch. A release with that schema keeps a mark: the inbox seq

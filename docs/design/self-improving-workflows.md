@@ -101,7 +101,7 @@ agent or a workflow from evidence.
 - `priory check` runs every rule on the factory, and the daemon runs the same rules before it
   accepts a reload ([reload.md](../daemon/reload.md)). `priory check --explain` lists each
   irreversible step with what approves it.
-- `priory draw DIR WORKFLOW` prints a workflow as a Mermaid flowchart ([cli.md](../reference/cli.md#the-factory)).
+- `priory draw DIR WORKFLOW` prints a workflow as a Mermaid flowchart ([cli.md](../reference/cli.md#priory-draw)).
 - `autonomous = "<reason>"` lets an irreversible step run without an approval
   ([workflows.md](../reference/workflows.md#irreversible-steps-and-their-gates)).
 - The built-in code actions are `open-pr`, `open-issue`, `open-memories-pr`, `run` and

@@ -1,3 +1,6 @@
+#[allow(dead_code)]
+mod harness;
+
 use priory_factory::case::{Answers, Case, GhAnswer};
 use priory_factory::factory::{
     Agent, Benchmark, MemoryFrontmatter, Runner, Scorer, Settings, Trigger, View, Workflow,
@@ -192,6 +195,22 @@ fn the_committed_schemas_match_the_code() {
     assert!(
         stale.is_empty(),
         "docs/schemas differs from the code for {stale:?}: run \
+         `PRIORY_UPDATE_SCHEMAS=1 cargo test -p priory --test schemas` and commit the result"
+    );
+}
+
+#[test]
+fn the_committed_command_table_matches_priory_help() {
+    let output = harness::priory().args(["help", "--json"]).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let table = String::from_utf8(output.stdout).unwrap();
+    let file = root().join("cli.json");
+    if std::env::var_os("PRIORY_UPDATE_SCHEMAS").is_some() {
+        fs::write(&file, &table).unwrap();
+    }
+    assert!(
+        fs::read_to_string(&file).ok() == Some(table),
+        "docs/schemas/cli.json differs from `priory help --json`: run \
          `PRIORY_UPDATE_SCHEMAS=1 cargo test -p priory --test schemas` and commit the result"
     );
 }

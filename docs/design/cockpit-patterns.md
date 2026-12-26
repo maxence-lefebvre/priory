@@ -333,7 +333,7 @@ reviews the boards. Smallest first within each change; change 1 first.
 1. Built. Runbooks, change 1: a read-only Runbooks page and `GET /api/runbooks`
    ([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)).
 2. Built. Runbooks, change 1: the `priory.runbook.*` messages and the `priory runbook` command
-   ([events.md](../reference/events.md#runbooks), [cli.md](../reference/cli.md#asking-for-work)).
+   ([events.md](../reference/events.md#runbooks), [cli.md](../reference/cli.md#priory-runbook)).
    The page shows an operational step's number, status and title only. A factory of several runners
    still refuses batches, so a runbook shows on the page only on the batch's own runner.
 3. Not built. Runbooks, change 1: operational steps, gates and notes in the view: Add a step, Edit, Move, Add a
