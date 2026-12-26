@@ -44,6 +44,10 @@ unattended factory does not watch. Line-by-line review stays on GitHub, where th
 reads it. Resume after a restart is already the daemon's. Grouping by stage adds little to a Desk
 that ranks by what waits on a person.
 
+Reopened: a person decided to comment on the lines of a diff and pin notes on screenshots inside
+Priory, with the comments on code copied to GitHub. Line review is no longer left to GitHub alone.
+See open question 3 of [whose-turn.md](whose-turn.md#open-questions).
+
 Changes 1, 2, 4 and 7 are drawn at 390 px, and changes 1, 5, 6 and 7 wide, in light and dark, in the
 [cockpit patterns boards artifact](https://claude.ai/artifact/CNtJps7zKipzrqEBkuJbbh). The
 artifact is private until its owner shares it. Screenshots of the source pages, the owner's
