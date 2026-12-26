@@ -28,6 +28,16 @@ export const commands = {
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   },
+  // The same tap `ms` from now, sent while the page may be busy, so it lands then and waits its turn.
+  async tapLater(context, x, y, width, ms) {
+    const session = await cdp(context.page);
+    const at = await inPage(context, x, y, width);
+    // Both are sent before the busy page answers the first, so the finger lifts on time too.
+    setTimeout(() => Promise.all([
+      session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] }),
+      session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }),
+    ]), ms);
+  },
   // A mouse button pressed at a point of the story, moved in steps, and let go.
   async mouseDown(context, x, y, width) {
     const at = await inPage(context, x, y, width);

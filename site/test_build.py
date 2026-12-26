@@ -233,5 +233,5 @@ class Intro(unittest.TestCase):
     def test_the_home_intro_leaves_out_the_readme_tagline(self):
         intro = build.section("README.md", "intro")
         self.assertNotIn("<!-- tagline", intro)
-        self.assertNotIn("Build your own agent factory", intro)
-        self.assertTrue(intro.startswith("Priory runs coding agents"), intro[:80])
+        self.assertNotIn("Run coding agents on machines you own", intro)
+        self.assertTrue(intro.startswith("Priory is for a developer"), intro[:80])

@@ -46,6 +46,7 @@ trusted and a path the sweep reads in `/proc` mean the same file on both sides.
 | `spools/<session>/` in Priory home, the run's own spool | read-write |
 | `news/<session>/` in Priory home, where the daemon marks news for the run's hook | read-only |
 | the sandbox's `read` and `write` paths | as declared, skipped when missing |
+| `upgrade/` and `diffs/` in Priory home: an upgrade's next binary, and the mirror the diffs a person reviews come from | a new empty folder in memory, even where a sandbox path names the home |
 
 A write anywhere else lands in the jail's own folders in memory, and is gone when the run ends.
 
