@@ -405,6 +405,18 @@ happens next depends on the task:
   open pull request, the one named is not its own or not open, another active task holds its key
   or a resource it owns, or no agent runs the step it would reopen at (set the workflow's
   `reopen` key). A pick or comment on a done task's report reopens nothing.
+- A `done` task whose pull request no event named yet keeps TEXT, as when its agent opened the pull
+  request a moment before its result and the intake has not polled since. The daemon keeps TEXT
+  when the task owns no pull request, no pull request was named, and the task's newest result is
+  under 10 minutes old and named a `commit` or came from a step that may push. The reply says
+  `task <id> is done and no event named its pull request yet: the say is kept until <time>, and
+  sent once one does`. Once an event makes the pull request the task's, TEXT reopens the task as
+  above, or reaches it as any say does when red CI reopened it first. TEXT lives in the state
+  file, so it survives a restart. When the wait ends with no pull request, when the pull request
+  merged or closed meanwhile, or when the reopen is refused, the daemon drops TEXT and posts a note
+  to the person, `Your say to task <id> was not sent: <reason>. You said: TEXT`, which sends one
+  notification. A done task with an older result, or one that named no commit at a step that
+  cannot push, is refused at once.
 
 `say` refuses a `failed` or `dropped` task, whether or not it ever ran, and a task at a human or
 code step with no open ask. Otherwise it replies with what happens, such as `task <id> will hear it`.
@@ -414,7 +426,8 @@ that run reads it. `POST /api/tasks/{id}/unsay` with `{"prompt": <n>}` is its tw
 prompt the run already read, one an agent's `message` sent, and another runner's task: run it on
 that task's runner.
 
-A TEXT the daemon accepted is never dropped. When a task ends before its run read TEXT, TEXT stays
+A TEXT the daemon accepted is never dropped, except a done task's kept TEXT that its note
+reports. When a task ends before its run read TEXT, TEXT stays
 queued, and a reopen or a revive starts the next generation with TEXT in its first prompt. A task
 that ends done with TEXT unread shows `done with a say no run read: TEXT` as its reason, the only
 place it shows when its pull request merged.

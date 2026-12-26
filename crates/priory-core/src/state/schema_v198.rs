@@ -718,3 +718,18 @@ CREATE TRIGGER IF NOT EXISTS evidence_shots_are_never_changed BEFORE UPDATE ON e
   BEGIN SELECT RAISE(ABORT, 'evidence is never changed'); END;
 PRAGMA user_version = 240;
 ";
+
+/// A person's say to a done task whose pull request no event named yet, kept until `until`.
+pub(super) const SCHEMA_241: &str = "CREATE TABLE IF NOT EXISTS late_says (
+  id       INTEGER PRIMARY KEY,
+  task     INTEGER NOT NULL,
+  text     TEXT NOT NULL,
+  until    TEXT NOT NULL,
+  ended    TEXT,
+  ended_as TEXT CHECK (ended_as IN ('sent', 'refused')),
+  reply    TEXT,
+  CHECK ((ended IS NULL) = (ended_as IS NULL))
+);
+CREATE INDEX IF NOT EXISTS late_says_open ON late_says (id) WHERE ended IS NULL;
+PRAGMA user_version = 241;
+";

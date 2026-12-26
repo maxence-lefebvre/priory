@@ -440,7 +440,9 @@ of these hold:
 Either order works. When the intake saw the pull request first, the result records the row before
 it decides the gate, so `done` gates on the pull request's checks. When the result came first, the
 pull request's next event records the row, and that event also reaches a done task whose result
-named the head. Such a task stays done with no gate, and red CI reopens it.
+named the head. Such a task stays done with no gate, and red CI reopens it. The same holds for a
+pull request on the task's own branch: its first event records the row. A person's `say` in
+between waits for that event (see [desk.md](desk.md#say)).
 
 A result of a `read`, `reversible` or `none` step may name the commit it reviewed, so it owns
 nothing.
