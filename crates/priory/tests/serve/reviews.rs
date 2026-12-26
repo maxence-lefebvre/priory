@@ -88,6 +88,12 @@ fn posted(setup: &Setup) -> Vec<Value> {
         .collect()
 }
 
+/// Whether a post that `review-post-hang` holds is on GitHub, and listed there: the fake takes
+/// the flag away once it has written both.
+fn taken(setup: &Setup) -> bool {
+    !setup.dir.join("fake/review-post-hang").exists()
+}
+
 /// The prompts that hold `text`.
 fn prompts(setup: &Setup, text: &str) -> i64 {
     setup
@@ -269,7 +275,7 @@ fn a_restart_in_the_hold_and_in_the_post_sends_the_review_once() {
     daemon(&mut setup);
     eventually("the post to start", || github(&setup, CALL) == "posting");
     // GitHub takes the post before the crash: the post's `gh` ends with its daemon.
-    eventually("GitHub to take the post", || posted(&setup).len() == 1);
+    eventually("GitHub to take the post", || taken(&setup));
     setup.stop();
     daemon(&mut setup);
 
@@ -593,10 +599,9 @@ fn a_copy_found_after_a_long_sleep_is_posted_and_one_no_read_can_find_may_have_r
             json!({ "drafts": drafts, "head": head, "call": call }),
         );
         assert_eq!(sent.0, 200, "{}", sent.1);
-        let copies = posted(setup).len();
         eventually("the post to hang", || github(setup, call) == "posting");
         // GitHub takes the post before the daemon goes: its `gh` ends with it.
-        eventually("GitHub to take the post", || posted(setup).len() > copies);
+        eventually("GitHub to take the post", || taken(setup));
         setup.stop();
         setup
             .db()
