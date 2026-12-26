@@ -79,10 +79,7 @@ pub(super) fn same_head(
         fire(tx, wait, task, &reason, Some(cancel.seq))?;
         return Ok(Some((true, None)));
     }
-    let hold = || {
-        tx.execute("UPDATE waits SET green = 0 WHERE id = ?1", [wait])
-            .map(|_| Some((false, None)))
-    };
+    let hold = || super::clocks::set_green(tx, wait, false, commit).map(|_| Some((false, None)));
     // Only a read made after the result can know of a rerun the agent started.
     let Some(read) = crate::head_reads::read(tx, resource, (commit, newest, mark), false)? else {
         return hold();

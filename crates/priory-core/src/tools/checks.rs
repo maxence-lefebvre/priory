@@ -311,7 +311,7 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
             return Ok((asked, None));
         }
         // Not green at a head that may still conflict: a newer event or `ci_timeout` decides.
-        return Ok((stack_green(tx, wait, task, false, &stack)?, None));
+        return Ok((stack_green(tx, wait, task, (false, &commit), &stack)?, None));
     }
     let mut checks = seen
         .iter()
@@ -324,7 +324,7 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
     let Some(check) = checks.next().or_else(snapshot) else {
         // A stack's gate at a new head with no check yet is not green any more.
         if stacked {
-            return Ok((stack_green(tx, wait, task, false, &stack)?, None));
+            return Ok((stack_green(tx, wait, task, (false, &commit), &stack)?, None));
         }
         return Ok((false, None));
     };
@@ -396,10 +396,7 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         // The other cancelled checks of the same poll follow this one.
         if after && lone.len() as u64 >= cancelled {
             // A head held by cancels is not green, while it waits for its read too.
-            let held = || {
-                tx.execute("UPDATE waits SET green = 0 WHERE id = ?1", [wait])
-                    .map(|_| (false, None))
-            };
+            let held = || super::clocks::set_green(tx, wait, false, &commit).map(|_| (false, None));
             let Some(read) = crate::head_reads::read(tx, &resource, (&commit, check.seq, 0), true)?
             else {
                 return held();
@@ -428,19 +425,16 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
     };
     // A stack is done once every pull request merged, so green checks leave it waiting.
     if stacked {
-        return Ok((stack_green(tx, wait, task, green, &stack)?, None));
+        return Ok((stack_green(tx, wait, task, (green, &commit), &stack)?, None));
     }
     // A gate before a step that waits for the merge stays open on green checks.
     if !green || after {
-        tx.execute(
-            "UPDATE waits SET green = ?2 WHERE id = ?1",
-            params![wait, green],
-        )?;
+        super::clocks::set_green(tx, wait, green, &commit)?;
         return Ok((false, None));
     }
     // `heard_all` judges the gate again once the run a person's `say` started is out of its turn.
     if hearing(tx, task)? {
-        tx.execute("UPDATE waits SET green = 1 WHERE id = ?1", [wait])?;
+        super::clocks::set_green(tx, wait, true, &commit)?;
         return Ok((false, None));
     }
     done(tx, wait, task, check.seq, factory)
