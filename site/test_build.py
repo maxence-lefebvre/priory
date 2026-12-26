@@ -56,6 +56,13 @@ class RewriteTarget(unittest.TestCase):
         self.assertEqual(out[3], "[c](DESIGN.md)")
         self.assertEqual(out[6], "    [d](DESIGN.md)")
 
+    def test_a_link_whose_text_is_a_file_name_shows_the_pages_title(self):
+        text = "See [watches.md](watches.md), [`routing.md`](../daemon/routing.md#claims) and [DESIGN.md](../../DESIGN.md)."
+        self.assertEqual(build.rewrite_links(text, "docs/intake/linear.md", WHERE), (
+            "See [Watches](../../concepts/intake-watches.md), [Messages and routing](../../concepts/routing.md#claims)"
+            f" and [DESIGN.md]({build.REPO}/blob/main/DESIGN.md)."
+        ))
+
     def test_rewrites_a_link_whose_text_wraps_or_holds_brackets(self):
         out = build.rewrite_links(
             "See [agents\nslice](daemon/room.md#agents-slice) and [`[log]`](reference/factory.md#log).",
@@ -156,10 +163,10 @@ class CopyAsMarkdown(unittest.TestCase):
 
 
 class OnThisPage(unittest.TestCase):
-    def test_the_current_heading_takes_the_amber_rule(self):
+    def test_the_current_heading_takes_the_ink_rule_since_gold_is_the_persons_turn(self):
         css = (build.SITE / "theme" / "site.css").read_text(encoding="utf-8")
         rule = re.search(r'\.toc a\[aria-current="true"\] \{([^}]*)\}', css)
-        self.assertIn("border-left: 2px solid var(--wait)", rule[1])
+        self.assertIn("border-left: 2px solid var(--emph)", rule[1])
 
 
 class Pages(unittest.TestCase):
@@ -212,7 +219,7 @@ class Headings(unittest.TestCase):
     def test_home_includes_every_section_it_names(self):
         home = build.home(WHERE)
         self.assertNotIn("<!-- include", home)
-        self.assertIn("concepts/index.md", home)
+        self.assertIn("(concepts/spend.md)", home)
 
     def test_home_and_readme_give_the_install_script_and_nix_first(self):
         script = "curl -fsSL https://raw.githubusercontent.com/maxence-lefebvre/priory/main/install.sh | sh"

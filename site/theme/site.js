@@ -62,8 +62,13 @@ function mdbook_something_else_has_focus(e) {
     });
   }
 
-  // Copy buttons on code blocks.
-  document.querySelectorAll("main pre").forEach((pre) => {
+  // Code colour: mdBook's bundled highlight.js, for the blocks that name a language other than text.
+  if (window.hljs) {
+    document.querySelectorAll('main pre code[class*="language-"]:not(.language-text)').forEach((code) => window.hljs.highlightBlock(code));
+  }
+
+  // Copy buttons on code blocks, once the script can reach the clipboard.
+  if (navigator.clipboard) document.querySelectorAll("main pre").forEach((pre) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "iconbtn copy";
