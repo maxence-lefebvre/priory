@@ -117,6 +117,19 @@ fn statements() -> [String; 6] {
         || (data ->> '$.title') || ': '
         || replace(replace(data ->> '$.text', char(13), ' '), char(10), ' ')
       ELSE json_extract(data, '$.line') END";
+    // A merge's title: its close event's, else its owner task's as the lists name it, so a row
+    // says what landed.
+    let merge_title = format!(
+        "coalesce(nullif(json_extract(inbox.data, '$.title'), ''),
+           (SELECT nullif({title}, '') FROM tasks WHERE tasks.id = {merge_owner}))",
+        title = crate::listing::TITLE.trim_end_matches(" AS title")
+    );
+    // Another runner's merge has no close event here: the title of its claimed request.
+    let remote_title = format!(
+        "(SELECT {title} FROM claims LEFT JOIN inbox AS request ON request.id = claims.request
+          WHERE claims.key = remote_merges.key AND claims.runner = remote_merges.runner)",
+        title = crate::runners::request_title("request")
+    );
     let inbox_at = format!("strftime({AT}, inbox.time)");
     let inbox_order = "printf('%020d', inbox.seq)";
     [
@@ -124,7 +137,8 @@ fn statements() -> [String; 6] {
             "SELECT {inbox_at}, 'merge', {inbox_order}, json_object('kind', 'merge',
                'at', {inbox_at}, 'task', {merge_owner},
                'key', (SELECT key FROM tasks WHERE id = {merge_owner}),
-               'line', inbox.subject || ' merged', 'pull_request', inbox.subject, 'runner', NULL)
+               'line', inbox.subject || ' merged' || coalesce(': ' || {merge_title}, ''),
+               'title', {merge_title}, 'pull_request', inbox.subject, 'runner', NULL)
              FROM inbox
              WHERE julianday(inbox.time) >= julianday(?1) AND julianday(inbox.time) <= julianday(?2)
                AND {owned} AND {first} AND {after}
@@ -135,10 +149,10 @@ fn statements() -> [String; 6] {
         ),
         format!(
             "SELECT at, 'merge', ord, json_object('kind', 'merge', 'at', at, 'task', NULL,
-               'key', key, 'line', pull_request || ' merged', 'pull_request', pull_request,
-               'runner', runner)
+               'key', key, 'line', pull_request || ' merged' || coalesce(': ' || title, ''),
+               'title', title, 'pull_request', pull_request, 'runner', runner)
              FROM (SELECT strftime({AT}, time) AS at, 'r' || pull_request AS ord, pull_request,
-                 key, runner FROM remote_merges
+                 key, runner, {remote_title} AS title FROM remote_merges
                WHERE julianday(time) >= julianday(?1) AND {first})
              WHERE {after} ORDER BY at DESC, ord DESC LIMIT ?5",
             first = first_remote_merge("remote_merges"),

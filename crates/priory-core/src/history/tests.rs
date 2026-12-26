@@ -155,6 +155,43 @@ fn a_merge_two_runners_report_and_a_task_that_failed_twice_are_one_item_each() {
 }
 
 #[test]
+fn a_merge_says_what_landed_from_its_close_its_task_or_another_runners_request() {
+    let db = state();
+    db.execute_batch(
+        "UPDATE tasks SET tldr = 'Page the orders' WHERE id = 2;
+         INSERT INTO inbox (id, type, subject, time, data, links, outcome) VALUES
+           ('q', 'priory.request', 'cli:z', '2026-12-20T09:00:00Z',
+            '{\"tldr\": \"Cache the prices\"}', '[]', 'stored');
+         INSERT INTO claims (key, runner, request) VALUES ('cli:z', 'laptop', 'q');
+         INSERT INTO remote_merges VALUES ('o/r#9', 'laptop', 'cli:z', '2026-12-23T00:00:00Z');",
+    )
+    .unwrap();
+    close(&db, 1, "2026-12-22T10:00:00Z");
+    db.execute(
+        "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+         VALUES ('c2', 'github.pull_request.closed', 'o/r#2', '2026-12-22T11:00:00Z', ?1, '[]',
+           'stored')",
+        [
+            json!({ "repo": "o/r", "pull_request": 2, "merged": true, "title": "Show the VAT" })
+                .to_string(),
+        ],
+    )
+    .unwrap();
+
+    let page = read(&db, "since=2026-12-20T00:00:00Z");
+
+    assert_eq!(
+        lines(&page),
+        [
+            "merge \"o/r#9 merged: Cache the prices\"",
+            "merge \"o/r#2 merged: Show the VAT\"",
+            "merge \"o/r#1 merged: Page the orders\"",
+        ]
+    );
+    assert_eq!(page["items"][1]["title"], "Show the VAT");
+}
+
+#[test]
 fn pages_stop_at_the_limit_split_a_tie_and_join_to_one_read() {
     let db = state();
     for (line, time) in [
@@ -248,9 +285,11 @@ fn no_statement_reads_the_inbox_outside_its_range() {
             if !inbox {
                 continue;
             }
+            // A merge's title reads its task's request by id: one row, never a range.
             assert!(
                 step.ends_with("USING INDEX inbox_by_day (<expr>>? AND <expr><?)")
-                    || step.ends_with("USING INDEX inbox_by_subject (subject=?)"),
+                    || step.ends_with("USING INDEX inbox_by_subject (subject=?)")
+                    || step.contains("USING INDEX sqlite_autoindex_inbox_1 (id=?)"),
                 "{step}\nin the plan of {statement}:\n{plan}"
             );
         }

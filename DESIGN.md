@@ -615,7 +615,9 @@ file's `inbox`, `reports` and `costs` panels draw History, once per node.
   - An answer the machine made carries the `auto` mark, the double chevron, named "Answered by
     autopilot", "its auto level" or "a lead", and never the `done` check. Its parts read
     "Answered “50” by autopilot" and the why. The row opens its ask.
-  - A merge carries the `done` mark and opens its task. Another runner's merge reads "on desktop".
+  - A merge carries the `done` mark and opens its task. Its line says what landed, "acme/shop#211
+    merged: Show the VAT number on the invoice PDF", with the pull request's title, else its
+    task's. Another runner's merge reads "on desktop".
   - A failure carries `stopped` with "failed 2 times". A report carries the `reports` icon and opens
     at `?report={task}`; a posted note carries `message-text`; a journal entry carries `journal`
     and opens its journal.
@@ -1772,7 +1774,8 @@ its side column.
   "pass rate 79%, 11 pass, 3 fail, 1 error", which names only the verdicts it counted.
 - **Attention headline**: the person's minutes per merged pull request in `--type-count` and
   `--text`, never `--count`, which belongs to asks; beside it "minutes of your attention per
-  merge" in the display role and a caption with the minutes, merges and acts.
+  merge" in the display role and a caption with the minutes, merges and acts. Below 600 px and in
+  History's side column, where the words wrap, the number sits on its own line above them.
 - **Ask waits**: tiles for the median and p90 wait, each with its time "while you were present",
   and the asks acted on with those still open.
 - **Where each task's time went**: one row per task, its key in mono linking to the task, its

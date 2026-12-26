@@ -891,6 +891,10 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .headline .val { font: var(--count-weight) var(--type-count) var(--font-display); font-stretch: var(--count-stretch); letter-spacing: var(--count-tracking); color: var(--text); }
 .headline .w { font: var(--display-weight) var(--type-hero) var(--font-display); font-stretch: var(--display-stretch); padding-bottom: 4px; }
 .headline .w span { display: block; font: 400 var(--type-caption) var(--font-ui); font-stretch: 100%; color: var(--text-3); margin-top: 2px; }
+/* Where the words wrap, on a phone and in History's side column, the number goes on its own line above them. */
+@media (max-width: 600px) { .headline { flex-direction: column; align-items: flex-start; gap: 0; } .headline .w { padding-bottom: 0; } }
+.haside .headline { flex-direction: column; align-items: flex-start; gap: 0; }
+.haside .headline .w { padding-bottom: 0; }
 .sh .by { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .by select { font: 400 16px var(--font-ui); color: var(--text); background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius-md); height: var(--control); padding: 0 8px; }
 @media (pointer: fine) { .by select { height: var(--control-fine); } }

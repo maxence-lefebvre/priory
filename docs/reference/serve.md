@@ -1243,7 +1243,7 @@ sentence to show. `kind` is one of these:
 | `kind` | One item per | Other fields |
 | ------ | ------------ | ------------ |
 | `autopilot`, `auto`, `lead` | Ask answered by [autopilot](../daemon/waits.md#autopilot), by the task's [`auto_answer`](triggers.md#auto_answer) level, or by a lead | `ask`, `answer`, `by` (the ask's `answered_by`) and `why`, the autopilot's reason or null. `line` is the ask's title or question |
-| `merge` | Pull request, at its first merged close, whether this machine's inbox or another runner's post said so | `pull_request` and `runner`, null on this machine. A pull request whose first merged close is older than `since` is left out |
+| `merge` | Pull request, at its first merged close, whether this machine's inbox or another runner's post said so | `pull_request`, `runner`, null on this machine, and `title`: the close event's title, else its task's, or for another runner's merge its request's, else null. `line` is "o/r#7 merged: " and the title. A pull request whose first merged close is older than `since` is left out |
 | `failed` | Task, at its newest failure since `since` | `times`, how many times it failed since then, so a revived task that failed again is one item. `line` is its reason |
 | `report` | Report an agent posted, such as a `notify` | `report`, its inbox position, and `read` |
 | `journal` | Journal entry | `trigger` and `entry`, its id. `line` is its kind and its summary, as [Journals](#journals) gives it |
