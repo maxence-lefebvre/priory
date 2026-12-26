@@ -102,7 +102,7 @@ building from a clone with `cargo install --path crates/priory`. Then follow
 
 [maxence-lefebvre.github.io/priory](https://maxence-lefebvre.github.io/priory/) holds every page, with search.
 
-- Tutorial: [GETTING_STARTED.md](GETTING_STARTED.md), from a build to a first answered ask.
+- Tutorial: [GETTING_STARTED.md](GETTING_STARTED.md), from an install to a first answered ask.
 - How-to guides: one task per file in [docs/](docs/), listed on the site.
 - Reference: [docs/reference/](docs/reference/README.md), every command, file key, endpoint and message.
 - How it works: [concepts](docs/concepts.md), [the daemon](docs/daemon/README.md), [the intake](docs/intake/README.md).
