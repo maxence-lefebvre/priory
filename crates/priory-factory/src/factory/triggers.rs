@@ -390,6 +390,11 @@ pub struct Hold {
     /// Until a commit is live in a GitHub environment, as its deployments say, then a delay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deployed: Option<Deployed>,
+    /// Another task's id or key, such as `12` or `cli:login`: until that task waits on its open
+    /// pull request. The task then starts from that task's branch, and its pull request goes into
+    /// it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stack_on: Option<After>,
 }
 
 /// A hold's `deployed`: until commit `commit`, or pull request `pull_request`'s merge commit, is
@@ -518,21 +523,26 @@ impl Span {
     }
 }
 
-/// What a hold's `after` waits for: another task to end, or a Linear issue to close.
+/// What a hold's `after` waits for: another task to end, or a Linear issue to close. A task named
+/// by its key, such as `cli:login`, deserializes as `Issue` and parses again as `Key`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum After {
     Task(i64),
     Issue(String),
+    Key(String),
 }
 
 impl std::str::FromStr for After {
     type Err = String;
 
-    /// A task id such as `12`, or a Linear issue key such as `ENG-7`.
+    /// A task id such as `12`, a task key such as `cli:login`, or a Linear issue key such as `ENG-7`.
     fn from_str(text: &str) -> Result<Self, String> {
         if let Ok(task) = text.parse() {
             return Ok(Self::Task(task));
+        }
+        if text.strip_prefix("cli:").is_some_and(|key| !key.is_empty()) {
+            return Ok(Self::Key(text.to_owned()));
         }
         let issue = text
             .split_once('-')
@@ -545,7 +555,7 @@ impl std::str::FromStr for After {
             .is_some();
         if !issue {
             return Err(format!(
-                "after takes a task id or a Linear issue such as ENG-7, not {text:?}"
+                "after takes a task id, a task key such as cli:login or a Linear issue such as ENG-7, not {text:?}"
             ));
         }
         Ok(Self::Issue(text.to_ascii_uppercase()))

@@ -991,8 +991,17 @@ fn a_daemon_sends_the_open_asks_the_oldest_s_age_the_tasks_by_state_and_each_cap
     fs::write(setup.dir.join("factory/prices.toml"), PRICES).unwrap();
     setup.calls(&[ask()]);
     setup.hold("hold-call");
+    setup.memory(0);
     setup.publish(&requested(42));
     setup.start();
+    // The task waits for room across one interval, so its `queued` series is sent before it runs.
+    let queued = json!({ "priory.state": "queued", "priory.workflow": "implement" });
+    collector.until(&setup, |requests| {
+        requests
+            .iter()
+            .any(|request| point(request, "priory.tasks", &queued) == Some(1.0))
+    });
+    setup.memory(64);
     // The task runs across one interval, so its `running` series is sent before it asks.
     let running = json!({ "priory.state": "running", "priory.workflow": "implement" });
     collector.until(&setup, |requests| {
@@ -1014,11 +1023,6 @@ fn a_daemon_sends_the_open_asks_the_oldest_s_age_the_tasks_by_state_and_each_cap
     let requests = collector.until(&setup, |requests| requests.iter().any(asking));
 
     let request = requests.iter().find(|request| asking(request)).unwrap();
-    assert_eq!(
-        point(request, "priory.tasks", &running),
-        Some(0.0),
-        "{request}"
-    );
     for kind in ["step", "agent", "outside"] {
         let age = point(
             request,
@@ -1028,7 +1032,13 @@ fn a_daemon_sends_the_open_asks_the_oldest_s_age_the_tasks_by_state_and_each_cap
         assert!(age.is_some_and(|age| age >= 0.0), "{kind}: {request}");
     }
     assert_eq!(points(request, "priory.asks.open").len(), 1, "{request}");
-    assert_eq!(points(request, "priory.tasks").len(), 2, "{request}");
+    let mut tasks = points(request, "priory.tasks");
+    tasks.sort_by_key(|(attributes, _)| attributes.to_string());
+    assert_eq!(
+        tasks,
+        vec![(asleep, 1.0), (queued, 0.0), (running, 0.0)],
+        "{request}"
+    );
     let factory = setup.dir.join("factory");
     let costs = setup.json(&["costs", factory.to_str().unwrap()]);
     let cap = &costs["caps"][0];

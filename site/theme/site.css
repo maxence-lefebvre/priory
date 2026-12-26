@@ -19,6 +19,8 @@ a { color: var(--action-text); text-underline-offset: 3px; text-decoration-thick
 a:hover { text-decoration-thickness: 2px; }
 svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .hidden { display: none; }
+/* What needs a script hides itself without one. */
+html:not(.js) #mdbook-search-wrapper, html:not(.js) .search-icon, html:not(.js) #mode-toggle, html:not(.js) .top .menu { display: none; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip { position: absolute; left: var(--space-2); top: -100px; z-index: 10; padding: var(--space-2) var(--space-3); background: var(--emph); color: var(--on-emph); border-radius: var(--radius-sm); }
 .skip:focus { top: var(--space-2); }
@@ -70,15 +72,19 @@ kbd { font: 500 11px/16px var(--font-mono); padding: 0 5px; border: 1px solid va
 /* Frame: navigation, page, on this page */
 .frame { display: grid; grid-template-columns: var(--nav) minmax(0, 1fr) var(--toc); max-width: 1440px; margin: 0 auto; }
 .nav { position: sticky; top: var(--top-bar); align-self: start; height: calc(100dvh - var(--top-bar)); overflow: auto; overscroll-behavior: contain; padding: var(--space-4) var(--space-3) var(--space-8) var(--gutter); border-right: 1px solid var(--line); }
-.nav ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
-.nav li.part-title { font: 600 var(--type-caption) var(--font-ui); color: var(--text); padding: var(--space-5) var(--space-3) var(--space-1); }
-.nav li.spacer { display: none; }
-.nav .chapter-link-wrapper { display: block; }
+/* The sidebar: the current section's groups, each folding with no script; the current page's group is open */
+.nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.nav .section { font: 600 var(--type-caption) var(--font-ui); color: var(--text-3); margin: var(--space-2) var(--space-3) var(--space-2); }
+.nav .places { display: none; }
+.nav details + details { margin-top: var(--space-1); }
+.nav summary { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-fine); padding: 6px var(--space-3); border-radius: var(--radius-md); font: 600 var(--type-small) var(--font-ui); color: var(--text); cursor: pointer; }
+.nav summary:hover { background: var(--raised); }
+.nav summary .n { margin-left: auto; font: 500 var(--type-caption) var(--font-mono); color: var(--text-3); }
+.nav details ul { padding: 0 0 var(--space-2) var(--space-2); }
 .nav li a { display: flex; align-items: center; min-height: var(--control-fine); padding: 6px var(--space-3); border-radius: var(--radius-md); color: var(--text-2); text-decoration: none; font: var(--type-small) var(--font-ui); }
 .nav li a:hover { background: var(--raised); color: var(--text); }
-.nav li a.active { background: var(--raised); color: var(--text); font-weight: 600; }
+.nav li a[aria-current="page"] { background: var(--raised); color: var(--text); font-weight: 600; }
 .nav li a code { font: inherit; background: none; padding: 0; }
-.nav strong { display: none; }
 
 main { min-width: 0; padding: var(--space-6) var(--space-8) var(--space-8); outline: none; }
 .crumbs { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; font: var(--type-caption) var(--font-ui); color: var(--text-3); }
@@ -100,7 +106,7 @@ main { min-width: 0; padding: var(--space-6) var(--space-8) var(--space-8); outl
 .prose p, .prose ul, .prose ol { margin-bottom: 0; }
 .prose h1 { font: var(--display-weight) var(--type-doc-title) var(--font-display); letter-spacing: -0.02em; margin: var(--space-3) 0 var(--space-4); text-wrap: balance; }
 .prose h2 { font: var(--display-weight) var(--type-doc-h2) var(--font-display); letter-spacing: -0.01em; margin: var(--space-8) 0 0; }
-.prose h1 + p, .prose h1 + .toc-inline + p { font: var(--type-doc-lede) var(--font-ui); color: var(--text-2); }
+.prose h1 + p { font: var(--type-doc-lede) var(--font-ui); color: var(--text-2); }
 .prose h3, .prose h4 { font: 600 var(--type-doc-h3) var(--font-ui); margin: var(--space-6) 0 0; }
 .prose h2 + *, .prose h3 + *, .prose h4 + * { margin-top: var(--space-3); }
 .prose h1 code, .prose h2 code, .prose h3 code { font: 500 0.82em/1 var(--font-mono); background: none; padding: 0; letter-spacing: 0; }
@@ -164,6 +170,11 @@ tbody tr:first-child td { border-top: 0; }
 .pager a:hover { background: var(--surface); }
 footer { border-top: 1px solid var(--line); padding: var(--space-5) var(--gutter); color: var(--text-3); font: var(--type-caption) var(--font-ui); display: flex; flex-wrap: wrap; gap: var(--space-4); justify-content: space-between; }
 footer a { color: var(--text-3); }
+footer .project { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-left: auto; }
+
+/* Not found: no sidebar or crumbs, since the page belongs to no section */
+.is-404 .frame { grid-template-columns: minmax(0, 1fr); max-width: 960px; }
+.is-404 .nav, .is-404 .crumbs, .is-404 .pager { display: none; }
 
 /* Home */
 .is-home .frame { grid-template-columns: minmax(0, 1fr); max-width: none; }
@@ -229,7 +240,10 @@ figcaption { font: var(--type-caption) var(--font-ui); color: var(--text-3); mar
   .nav { display: none; }
   .nav-open .nav, .is-home.nav-open .nav { display: block; position: fixed; inset: var(--top-bar) 0 auto 0; z-index: 4; height: calc(100dvh - var(--top-bar)); border: 0; background: var(--bar); padding: var(--space-2) var(--gutter) var(--space-8); }
   .nav-open body { overflow: hidden; }
-  .nav li a { min-height: var(--control); font-size: 15px; }
+  .nav li a, .nav summary { min-height: var(--control); font-size: 15px; }
+  .nav .places { display: flex; flex-flow: row wrap; gap: var(--space-1); margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); }
+  /* With no script, the menu cannot open: the sidebar follows the page instead. */
+  html:not(.js) .nav { display: block; position: static; order: 1; height: auto; border: 0; border-top: 1px solid var(--line); padding: var(--space-4) var(--gutter) var(--space-6); }
   .top { gap: var(--space-2); padding: 0 var(--space-2); }
   .top .menu, .top .search-icon { display: inline-grid; }
   .tabs { display: none; }
@@ -279,4 +293,5 @@ figcaption { font: var(--type-caption) var(--font-ui); color: var(--text-3); mar
   .tour p:has(img) { flex-direction: column; }
   .home .tour p img { width: 100%; }
   footer { flex-direction: column; }
+  footer .project { margin-left: 0; }
 }

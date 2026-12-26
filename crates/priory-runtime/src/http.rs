@@ -31,6 +31,9 @@ pub enum Lane {
     Listing,
     /// Any other read, and a webhook.
     Read,
+    /// A read of a task's diff, which runs git on a folder an agent writes: `DIFFS` at once, so a
+    /// slow repository holds no reader of the other pages.
+    Diff,
     /// A long poll, on its connection's own thread.
     Wait,
 }
@@ -47,6 +50,7 @@ fn busy() -> Reply {
 pub const WRITES: usize = 8;
 const LISTINGS: usize = 2;
 const READS: usize = 6;
+const DIFFS: usize = 2;
 
 pub struct Reply {
     pub status: u16,
@@ -174,6 +178,7 @@ where
         write: pool(WRITES)?,
         listing: pool(LISTINGS)?,
         read: pool(READS)?,
+        diff: pool(DIFFS)?,
         wait: Arc::new(wait),
     };
     let live = Arc::new(AtomicUsize::new(0));
@@ -217,6 +222,7 @@ struct Lanes<W> {
     write: mpsc::SyncSender<Job>,
     listing: mpsc::SyncSender<Job>,
     read: mpsc::SyncSender<Job>,
+    diff: mpsc::SyncSender<Job>,
     wait: Arc<W>,
 }
 
@@ -228,6 +234,7 @@ impl<W> Clone for Lanes<W> {
             write: self.write.clone(),
             listing: self.listing.clone(),
             read: self.read.clone(),
+            diff: self.diff.clone(),
             wait: Arc::clone(&self.wait),
         }
     }
@@ -289,6 +296,7 @@ fn answer<W: Fn(&Request) -> Reply>(
                     Lane::Write => &lanes.write,
                     Lane::Listing => &lanes.listing,
                     Lane::Read => &lanes.read,
+                    Lane::Diff => &lanes.diff,
                     Lane::Wait => return caught(|| (lanes.wait)(request)),
                 };
                 let (reply, replied) = mpsc::channel();
@@ -653,6 +661,58 @@ mod tests {
     }
 
     #[test]
+    fn slow_diff_reads_hold_no_reader_of_the_other_pages() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (release, held) = mpsc::channel::<()>();
+        let held = Arc::new(Mutex::new(held));
+        let running = Arc::new(AtomicUsize::new(0));
+        let (most, seen) = (Arc::new(AtomicUsize::new(0)), Arc::clone(&running));
+        let peak = Arc::clone(&most);
+        let handler = move || {
+            let (held, running, most) = (Arc::clone(&held), Arc::clone(&seen), Arc::clone(&peak));
+            move |request: &Request| {
+                if request.path == "/diff" {
+                    let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                    most.fetch_max(now, Ordering::SeqCst);
+                    let _ = held.lock().map(|held| held.recv());
+                    running.fetch_sub(1, Ordering::SeqCst);
+                }
+                Reply::json(200, "{}".to_owned())
+            }
+        };
+        serve(
+            listener,
+            "t".to_owned(),
+            Vec::new(),
+            &[],
+            BODY,
+            |_| WRITE,
+            |_| false,
+            |request| match request.path {
+                "/diff" => Lane::Diff,
+                _ => Lane::Read,
+            },
+            |_| Reply::json(202, "{}".to_owned()),
+            handler,
+        )
+        .unwrap();
+        let slow: Vec<_> = (0..8)
+            .map(|_| std::thread::spawn(move || status(address, "/diff")))
+            .collect();
+        std::thread::sleep(Duration::from_millis(300));
+
+        for _ in 0..=READS {
+            assert_eq!(status(address, "/page"), "200");
+        }
+        assert_eq!(most.load(Ordering::SeqCst), DIFFS);
+        drop(release);
+        for slow in slow {
+            assert_eq!(slow.join().unwrap(), "200");
+        }
+    }
+
+    #[test]
     fn a_lane_with_every_worker_busy_holds_no_other_lane() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -677,6 +737,7 @@ mod tests {
             |_| false,
             |request| match request.path {
                 "/slow-listing" => Lane::Listing,
+                "/slow-diff" => Lane::Diff,
                 "/write" => Lane::Write,
                 "/wait" => Lane::Wait,
                 _ => Lane::Read,
@@ -685,7 +746,7 @@ mod tests {
             handler,
         )
         .unwrap();
-        let slow: Vec<_> = ["/slow-listing", "/slow"]
+        let slow: Vec<_> = ["/slow-listing", "/slow", "/slow-diff"]
             .into_iter()
             .flat_map(|path| std::iter::repeat_n(path, 8))
             .map(|path| std::thread::spawn(move || status(address, path)))
