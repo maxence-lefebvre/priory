@@ -50,6 +50,7 @@ node --test adapters/github/test/*.test.js adapters/claude-plugin/test/*.test.js
 ```
 
 CI runs the same five commands on every push to `main` and every pull request.
+`web:check` includes knip. CI also runs cargo-deny, as `CONTRIBUTING.md` says: run it after you change a dependency.
 
 ## Rules
 

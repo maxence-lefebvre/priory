@@ -20,6 +20,18 @@ beside 15 others, or give it `threads-required` in that file.
 A pull request that changes only files under `docs/`, outside `docs/schemas/`, runs only the tests
 that read `docs/`. The required `check` job still reports on it.
 
+CI's `lint` job also runs [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) 0.22.3 as
+`cargo deny check bans licenses sources`. It fails on a license outside the list in `deny.toml`, on a
+registry or git source that file does not name, and on a second version of a crate that its `skip`
+list does not hold. The Advisories workflow, `.github/workflows/deny.yml`, runs
+`cargo deny check advisories` every day and on each change of `Cargo.lock` or `deny.toml`, so a new
+advisory fails that workflow rather than every open pull request. Each exception in `deny.toml` gives
+its reason and the date to review it. Run the same commands locally after you change a dependency.
+
+`corepack pnpm web:check` starts with [knip](https://knip.dev/), which fails on a file, an export or a
+package of the pnpm workspace that nothing uses. `knip.json` names each workspace's entry files: add
+a file there when a build, an HTML page, a manifest or the server loads it by name.
+
 With Nix, `nix develop` opens a shell with the tools the checks need. With
 [direnv](https://direnv.net/), run `direnv allow` once and the repository's `.envrc` opens that
 shell whenever you enter the folder. The shell's Rust is the version `rust-toolchain.toml` pins,
