@@ -244,3 +244,105 @@ fn a_task_that_ends_saying_its_plan_waits_for_approval_leaves_a_to_do_on_the_des
         "{desk:?}"
     );
 }
+
+/// A task asleep on a run's ask that runs `go` on `deploy` and attaches its worktree's plan.
+fn asleep_on_a_command_ask_with_a_plan(name: &str) -> Setup {
+    let mut setup = Setup::with_workflow(name, STEPS);
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[asks.targets]\nops = \"ops\"\n",
+    )
+    .unwrap();
+    let go = setup.dir.join("factory/ops/go");
+    fs::create_dir_all(go.parent().unwrap()).unwrap();
+    fs::write(
+        &go,
+        "#!/bin/sh\necho \"$PWD|$1|\" >> runs.log\necho deployed\n",
+    )
+    .unwrap();
+    fs::set_permissions(&go, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        setup.dir.join("fake/probe"),
+        format!(
+            "mkdir -p .priory && printf '{}' > .priory/plan.md\n",
+            PLAN.replace('\n', "\\n")
+        ),
+    )
+    .unwrap();
+    let mut asked = command_ask(json!({ "argv": ["./go", "now"], "target": "ops" }));
+    asked["arguments"]["plans"] = json!([".priory/plan.md"]);
+    setup.calls(&[asked]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+    setup
+}
+
+/// `priory answer` to ask 1 at revision 1 with one comment on the plan's line 2.
+fn answer_with_a_comment(setup: &Setup, run: bool, text: &str) -> Exit {
+    let mut args = vec![
+        "answer",
+        "--revision",
+        "1",
+        "--comment",
+        ".priory/plan.md:2",
+        "Why a table?",
+    ];
+    if run {
+        args.push("--run");
+    }
+    args.extend(["1", text]);
+    setup.priory(&args)
+}
+
+#[test]
+fn a_commented_answer_that_picks_a_commands_option_runs_it_once_and_the_comment_reaches_the_run() {
+    let setup = asleep_on_a_command_ask_with_a_plan("attach-command");
+    let ops = setup.dir.join("factory/ops");
+
+    let refused = answer_with_a_comment(&setup, false, "deploy");
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(
+        String::from_utf8_lossy(&refused.stderr)
+            .contains("when answered \"deploy\": answer again with --run"),
+        "{refused:?}"
+    );
+    let answered = answer_with_a_comment(&setup, true, "deploy");
+
+    assert!(answered.status.success(), "{answered:?}");
+    assert!(
+        String::from_utf8_lossy(&answered.stdout).starts_with("ask 1 answered: running"),
+        "{answered:?}"
+    );
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    assert_eq!(
+        fs::read_to_string(ops.join("runs.log")).unwrap(),
+        format!("{}|now|\n", ops.display())
+    );
+    let typed = &setup.typed()[1];
+    assert!(
+        typed.contains("which ran [\"./go\",\"now\"]") && typed.contains("| Why a table?"),
+        "{typed}"
+    );
+}
+
+#[test]
+fn a_commented_answer_in_the_persons_own_words_runs_no_command_and_the_comment_reaches_the_run() {
+    let setup = asleep_on_a_command_ask_with_a_plan("attach-written");
+
+    let answered = answer_with_a_comment(&setup, true, "deploy tomorrow instead");
+
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    assert!(
+        !setup.dir.join("factory/ops/runs.log").exists(),
+        "no command ran"
+    );
+    let typed = &setup.typed()[1];
+    assert!(
+        typed.contains("deploy tomorrow instead") && typed.contains("| Why a table?"),
+        "{typed}"
+    );
+}

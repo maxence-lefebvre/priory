@@ -229,7 +229,17 @@ pub(crate) fn answer_in(
         }
         _ => answer,
     };
-    // An answer carries the comments on its plan's lines after its text, or as a step's note.
+    // A gate's and a breaker's asks read the answer as given: they take no plan comments.
+    if let Some(applied) = crate::gates::answered(tx, trace, answer, &options)? {
+        return Ok(applied);
+    }
+    if let Some(applied) = crate::abbots::caps::answered(tx, answer.ask, &answer.text, &answer.by)?
+    {
+        return Ok(applied);
+    }
+    // The option is the answer as given, before the comments on its plan's lines join it.
+    let given = answer.text.clone();
+    // An answer carries those comments after its text, or as a step's note.
     let commented;
     let answer = match crate::plan::comments_block(tx, answer.ask, answer.revision, task.is_some())?
     {
@@ -251,13 +261,6 @@ pub(crate) fn answer_in(
         }
         _ => answer,
     };
-    if let Some(applied) = crate::gates::answered(tx, trace, answer, &options)? {
-        return Ok(applied);
-    }
-    if let Some(applied) = crate::abbots::caps::answered(tx, answer.ask, &answer.text, &answer.by)?
-    {
-        return Ok(applied);
-    }
     let hold = crate::hold::of_ask(tx, answer.ask)?;
     let noted = answer
         .text
@@ -268,6 +271,7 @@ pub(crate) fn answer_in(
         .and_then(|(option, note)| Some((option_typed(option, &options)?, note.trim())));
     let (chosen, note) = match noted {
         Some((known, note)) => (known.clone(), Some(note)),
+        None if options.contains(&given) => (given.clone(), None),
         None => (answer.text.clone(), None),
     };
     let runs = command
@@ -277,7 +281,7 @@ pub(crate) fn answer_in(
         .filter(|command| command.runs.contains(&chosen));
     if (kind == "step" || hold.is_some())
         && !options.contains(&chosen)
-        && let Some(meant) = meant(&chosen, &options)
+        && let Some(meant) = meant(&given, &options)
     {
         return Ok(Err(format!(
             "ask {label} takes one of: {}; did you mean {meant}?",
@@ -405,7 +409,7 @@ pub(crate) fn answer_in(
             runs.dir.display(),
             runs.target,
             answer.revision,
-            answer.text
+            given
         )));
     }
     if kind == "step"
