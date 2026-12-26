@@ -337,6 +337,25 @@ fn catch_up(tx: &Transaction, task: i64, factory: &Factory) -> rusqlite::Result<
     Ok((false, None))
 }
 
+/// Whether the inbox first saw `head` on the pull request `resource` after it first saw `pinned`,
+/// so `head` replaced it. A late check of an older head is never newer.
+fn newer_head(
+    tx: &Transaction,
+    resource: &str,
+    pinned: &str,
+    head: &str,
+) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "WITH seen AS (SELECT seq, json_extract(data, '$.head_sha') AS head FROM inbox
+           WHERE 'github:' || json_extract(data, '$.repo') || '#'
+             || json_extract(data, '$.pull_request') = ?1)
+         SELECT coalesce((SELECT min(seq) FROM seen WHERE head = ?3)
+           > (SELECT min(seq) FROM seen WHERE head = ?2), 0)",
+        params![resource, pinned, head],
+        |row| row.get(0),
+    )
+}
+
 /// Whether a wait fired, and the tmux session of a run its firing ended, to kill once committed.
 pub(crate) type Fired = (bool, Option<String>);
 
@@ -439,7 +458,12 @@ pub(crate) fn event(
             .filter(|_| later || reviewed || not_agents(&data));
         if daemon {
             let Some(said) = said.filter(|_| !settles(&kind_of_event, &data)) else {
-                return judge(tx, wait, factory);
+                // Each gate on the pull request judges the event, as an older one may not fire.
+                let fired = judge(tx, wait, factory)?;
+                if fired.0 {
+                    return Ok(fired);
+                }
+                continue;
             };
             fire(
                 tx,
@@ -451,15 +475,29 @@ pub(crate) fn event(
             return Ok((true, None));
         }
         let wanted = head.as_deref().or(state.as_deref());
-        let woken = match &said {
-            Some(_) => ["pull_request", "review"].contains(&kind.as_str()),
-            // A comment or reply written before the wait, such as the agent's own question, wakes nothing.
-            None => {
-                !FEEDBACK.contains(&kind_of_event.as_str())
-                    && (later || !["linear_comment", "slack_reply"].contains(&kind.as_str()))
-                    && route::satisfies(&kind, &resource, wanted, &kind_of_event, &data)
+        let moved = match (kind.as_str(), head.as_deref(), data["head_sha"].as_str()) {
+            ("checks", Some(pinned), Some(at)) if said.is_none() && pinned != at => {
+                on.as_deref() == Some(resource.as_str()) && newer_head(tx, &resource, pinned, at)?
             }
+            _ => false,
         };
+        if moved {
+            line = format!(
+                "wait {wait} fired: the head of {resource} moved to {}, away from the commit {} the wait named\n{line}",
+                data["head_sha"].as_str().unwrap_or_default(),
+                head.as_deref().unwrap_or_default(),
+            );
+        }
+        let woken = moved
+            || match &said {
+                Some(_) => ["pull_request", "review"].contains(&kind.as_str()),
+                // A comment or reply written before the wait, such as the agent's own question, wakes nothing.
+                None => {
+                    !FEEDBACK.contains(&kind_of_event.as_str())
+                        && (later || !["linear_comment", "slack_reply"].contains(&kind.as_str()))
+                        && route::satisfies(&kind, &resource, wanted, &kind_of_event, &data)
+                }
+            };
         if !after || !woken {
             continue;
         }

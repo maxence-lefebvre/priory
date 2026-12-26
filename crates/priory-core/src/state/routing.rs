@@ -676,6 +676,7 @@ pub(crate) fn route_in(
             [seq, reopened],
         )?;
     }
+    kill.extend(crate::tools::timeouts_ended(tx, factory, message)?);
     // After the delivery above, so the close reaches its subscribers.
     if [CLOSED, ISSUE_CLOSED].contains(&message.kind.as_str()) {
         tx.execute(

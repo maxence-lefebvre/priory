@@ -304,7 +304,10 @@ no check is still running and none waits on a rerun, or a check failed: a fail-f
 cancels the siblings of its failed job still fires the wait. A check run GitHub has not created yet
 is not counted, a pull request with no check runs never fires a checks wait, and neither does one
 with over 100 check runs and statuses on a commit. A checks wait without `head_sha` takes a check
-event on any head, so a late event for an older head can fire it.
+event on any head, so a late event for an older head can fire it. A checks wait with `head_sha`
+fires on an event at a newer head too, one the inbox first saw on the pull request after that
+head: `wait <id> fired: the head of <pull request> moved to <sha>, away from the commit <head_sha>
+the wait named`. A late check of an older head never fires it.
 
 ### A wait claims no work
 
@@ -387,8 +390,8 @@ wait that is asked or set again clears all three. The reason is one of:
 | ------ | -- | ---------------- |
 | `dismissed` | ask, wait | A person dismissed the ask. Its run's open waits go with it |
 | `answered-elsewhere` | wait | A person answered the ask of the wait's run |
-| `sibling-fired` | ask, wait | Another wait of the same run fired first, another gate of the stack fired, or red CI on another pull request of the task woke it (see [Red checks with no wait](#red-checks-with-no-wait)). Only old asks carry it, from before a firing kept the ask open |
-| `moved-on` | ask, wait | A later run of the task called `ask`, `consult` or `position`, which withdraw earlier asks and agent waits, or `result`, `hand_over`, `compact` or `wait`, which withdraw earlier agent waits. No other tool withdraws either |
+| `sibling-fired` | ask, wait | Another wait of the same run fired first, another gate of the stack fired, or red CI on another pull request of the task woke it (see [Red checks with no wait](#red-checks-with-no-wait)). Old asks carry it, from before a firing kept the ask open. A `ci-timeout` ask carries it once a gate it ended fires (see [Checks that stay pending](#checks-that-stay-pending)) |
+| `moved-on` | ask, wait | A later run of the task called `ask`, `consult` or `position`, which withdraw earlier asks and agent waits, or `result`, `hand_over`, `compact` or `wait`, which withdraw earlier agent waits. No other tool withdraws either. A newer result that stores a gate also withdraws the task's older gates on the same pull request |
 | `task-ended` | ask | The task was dropped, done or failed |
 | `revived` | wait | A person revived the task, or feedback reopened it, as its next generation. Old asks carry it too |
 | `predecessor-revived` | ask | A person revived the task that a batch entry's condition waits on, so the condition waits again |
@@ -470,7 +473,11 @@ pull request is still closed, the daemon stores no new gate and marks the task d
 with `after = "merged"`, it blocks the task instead. A pull request that reopens gets a gate again.
 
 Each wake line is followed by the event's own line, unless a queued prompt already carries it. A new
-result stores a new checks wait at its new commit. Old-commit checks that finish before that result
+result stores a new checks wait at its new commit, and withdraws the task's older gates on that pull
+request as `moved-on`, so only the newest result's head counts. A gate stored by an older release
+still judges each event: every open gate of the task on the pull request judges it, in id order,
+and the first that fires wakes the task. Only results from before a gate's own result name its
+earlier commits, so a newer result's commit is a moved head to an older gate, never a late check. Old-commit checks that finish before that result
 do not count as a moved head. A check event of a head that an earlier result of the task named
 never counts as one, even when the intake reports it after the result. A cloud run must push a
 commit to end, so counting such a late check would wake the task again with each new commit. Any
@@ -673,6 +680,22 @@ daemon records it as [`factory.loop.stopped`](../trace-schema.md#factoryloopstop
 While no intake polls the gate's repository cleanly, and it failed since the gate's wait started,
 the ask folds under the intake's `github` report and sends no notification (see
 [desk.md](desk.md#waits-on-a-failing-source)).
+
+Before it asks about checks that ran, the daemon reads the pull request's head on GitHub once, off
+its loop, with the read of [Red checks with no wait](#red-checks-with-no-wait), keyed on the newest
+check event of the pull request. The ask waits for that read:
+
+- A head other than the gate's commit wakes the agent with
+  `wait <id> fired: the head of <pull request> moved to <sha>, away from your result's commit <commit>`.
+  Its next result stores a fresh gate, and a fresh hour.
+- The same head, or a read that failed, asks as above. Green or red checks the inbox already holds
+  fire the gate before the read, as at any event.
+
+An open `ci-timeout` ask withdraws itself when its gates can decide again. At each event of the pull
+request, the daemon reopens the gates the ask ended and judges them. When one fires, on green or red
+checks at the gate's commit, a moved head or a close, the ask is withdrawn as `sibling-fired`, and
+the gate does what it does at any event: green checks and a merge mark the task done, and the rest
+wake the agent. Otherwise the gates stay ended and the ask stays open.
 
 A gate with no check at all counts as pending, as does a check whose only runs were cancelled.
 A completed run of that check's app and name, of any origin, clears the cancelled one. When only

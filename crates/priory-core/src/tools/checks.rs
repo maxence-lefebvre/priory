@@ -212,20 +212,29 @@ impl Seen {
 /// decides: red wakes the agent, and green with none pending or failing marks the task done. With
 /// no check at the commit, a newest snapshot of no check runs marks it done too.
 pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fired> {
-    type Gate = (i64, String, Option<String>, Option<i64>, bool);
-    let (task, resource, pinned, mark, after): Gate = tx.query_row(
+    type Gate = (i64, String, Option<String>, Option<i64>, bool, i64);
+    let (task, resource, pinned, mark, after, run): Gate = tx.query_row(
         "SELECT waits.task, waits.resource, waits.head_sha, coalesce(
            (SELECT max(inbox) FROM actions WHERE result = waits.run AND commit_sha = waits.head_sha),
-           results.inbox), waits.after IS NOT NULL
+           results.inbox), waits.after IS NOT NULL, waits.run
          FROM waits JOIN results ON results.run = waits.run WHERE waits.id = ?1",
         [wait],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+            ))
+        },
     )?;
     let seen = seen_on(tx, &resource)?;
     // A late check of a commit the task itself pushed before tells nothing of the head (#943).
     // Other events still tell it, such as a close, or a person's event after a reset.
     let earlier = match &pinned {
-        Some(commit) => earlier_commits(tx, task, commit)?,
+        Some(commit) => earlier_commits(tx, task, commit, run)?,
         None => BTreeSet::new(),
     };
     let late = |event: &Seen| {
@@ -450,18 +459,20 @@ pub(crate) fn seen_on(tx: &Transaction, resource: &str) -> rusqlite::Result<Vec<
     Ok(seen)
 }
 
-/// The commits other than `commit` that a result of `task`, or an action of one, named.
+/// The commits other than `commit` that a result of `task` before run `before`, or an action of
+/// one, named. A newer result's commit is a newer head, never a late one.
 pub(crate) fn earlier_commits(
     tx: &Transaction,
     task: i64,
     commit: &str,
+    before: i64,
 ) -> rusqlite::Result<BTreeSet<String>> {
     tx.prepare(
-        "SELECT commit_sha FROM results WHERE task = ?1 AND commit_sha != ?2
+        "SELECT commit_sha FROM results WHERE task = ?1 AND commit_sha != ?2 AND run < ?3
          UNION SELECT actions.commit_sha FROM actions JOIN results ON results.run = actions.result
-           WHERE results.task = ?1 AND actions.commit_sha != ?2",
+           WHERE results.task = ?1 AND actions.commit_sha != ?2 AND results.run < ?3",
     )?
-    .query_map(params![task, commit], |row| row.get::<_, String>(0))?
+    .query_map(params![task, commit, before], |row| row.get::<_, String>(0))?
     .collect()
 }
 

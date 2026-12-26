@@ -185,7 +185,7 @@ fn judge(
         )
         .optional()?;
     let earlier = match &latest {
-        Some(commit) => earlier_commits(tx, task, commit)?,
+        Some(commit) => earlier_commits(tx, task, commit, i64::MAX)?,
         None => BTreeSet::new(),
     };
     let late = |kind: &str, head: &str| {

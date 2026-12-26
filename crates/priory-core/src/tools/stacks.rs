@@ -13,7 +13,7 @@ pub(crate) fn timed_out(
 ) -> rusqlite::Result<()> {
     let gates = tx
         .prepare(
-            "SELECT waits.id, waits.task, waits.resource, waits.head_sha, waits.green FROM waits
+            "SELECT waits.id, waits.task, waits.resource, waits.head_sha FROM waits
              JOIN tasks ON tasks.id = waits.task
              WHERE waits.daemon AND waits.kind = 'checks' AND waits.fired IS NULL
                AND waits.withdrawn IS NULL AND waits.green IS NOT 1
@@ -28,25 +28,34 @@ pub(crate) fn timed_out(
                 row.get::<_, i64>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, Option<String>>(3)?,
-                row.get::<_, Option<bool>>(4)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let after = crate::consult::span(timeout);
-    for (wait, task, resource, commit, green) in gates {
-        // A daemon before `ci_timeout` stored no `green` on a gate that waits for the merge, so
-        // the gate's stored events decide first.
-        if green.is_none() {
-            judge(tx, wait, factory)?;
-        }
+    for (wait, task, resource, commit) in gates {
+        // The gate's stored events decide first: green or red checks fire it as usual.
+        judge(tx, wait, factory)?;
         // The first ask ends every gate of the task, so a stack asks once.
-        let open: bool = tx.query_row(
-            "SELECT withdrawn IS NULL AND fired IS NULL AND green IS NOT 1 FROM waits WHERE id = ?1",
-            [wait],
-            |row| row.get(0),
-        )?;
-        if !open {
+        if !still_open(tx, wait)? {
             continue;
+        }
+        // GitHub decides before a person is asked: the intake may have missed a newer head.
+        if let Some(commit) = &commit
+            && let Some(seq) = newest_check(tx, &resource)?
+        {
+            let Some(read) = crate::head_reads::read(tx, &resource, commit, seq, false)? else {
+                continue;
+            };
+            if !still_open(tx, wait)? {
+                continue;
+            }
+            if let Some(head) = read["head_sha"].as_str().filter(|head| head != commit) {
+                let reason = format!(
+                    "wait {wait} fired: the head of {resource} moved to {head}, away from your result's commit {commit}"
+                );
+                fire(tx, wait, task, &reason, None)?;
+                continue;
+            }
         }
         let at = commit
             .as_deref()
@@ -113,6 +122,98 @@ pub(crate) fn timed_out(
         crate::breaker::stop(tx, factory, &ask, waited)?;
     }
     Ok(())
+}
+
+/// Whether gate `wait` is open and not green.
+fn still_open(tx: &Transaction, wait: i64) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "SELECT withdrawn IS NULL AND fired IS NULL AND green IS NOT 1 FROM waits WHERE id = ?1",
+        [wait],
+        |row| row.get(0),
+    )
+}
+
+/// The inbox entry of the newest check run of `resource`, at any head.
+fn newest_check(tx: &Transaction, resource: &str) -> rusqlite::Result<Option<i64>> {
+    Ok(seen_on(tx, resource)?
+        .iter()
+        .find(|event| event.kind == CHECKED)
+        .map(|event| event.seq))
+}
+
+/// Judges again the gates that each open `ci-timeout` ask about the pull request of `message`
+/// ended. When one fires, as on green or red checks at its head, a moved head or a close, the ask
+/// is withdrawn as `sibling-fired`. Otherwise the gates stay ended. Returns the tmux sessions to kill.
+pub(crate) fn timeouts_ended(
+    tx: &Transaction,
+    factory: &Factory,
+    message: &herdr_bus::Message,
+) -> rusqlite::Result<Vec<String>> {
+    let Some(resource) = message.data["repo"]
+        .as_str()
+        .zip(message.data["pull_request"].as_u64())
+        .map(|(repo, number)| route::pull_request(repo, number))
+    else {
+        return Ok(Vec::new());
+    };
+    let asks = tx
+        .prepare(
+            "SELECT asks.id, asks.task, waits.id, waits.withdrawn_at FROM asks
+             JOIN tasks ON tasks.id = asks.task
+             JOIN waits ON 'ci-timeout-' || waits.task || '-' || waits.id = asks.name
+             WHERE asks.answer IS NULL AND asks.withdrawn IS NULL AND waits.resource = ?1
+               AND waits.withdrawn_reason = 'asked' AND waits.fired IS NULL
+               AND tasks.state NOT IN ('done', 'failed', 'dropped')
+             ORDER BY asks.id",
+        )?
+        .query_map([&resource], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut kill = Vec::new();
+    for (ask, task, gate, ended) in asks {
+        // The ask ended every gate of its task in one statement, so they share its time.
+        let gates = tx
+            .prepare(
+                "SELECT id FROM waits WHERE task = ?1 AND daemon AND withdrawn_reason = 'asked'
+                   AND withdrawn_at = ?2 AND fired IS NULL ORDER BY id = ?3 DESC, id",
+            )?
+            .query_map(params![task, ended, gate], |row| row.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let ids = serde_json::json!(gates).to_string();
+        tx.execute(
+            "UPDATE waits SET withdrawn = NULL, withdrawn_reason = NULL
+             WHERE id IN (SELECT value FROM json_each(?1))",
+            [&ids],
+        )?;
+        let mut fired = false;
+        for gate in &gates {
+            let judged = judge(tx, *gate, factory)?;
+            kill.extend(judged.1);
+            if judged.0 {
+                fired = true;
+                break;
+            }
+        }
+        if fired {
+            tx.execute(
+                "UPDATE asks SET withdrawn = 1, withdrawn_reason = 'sibling-fired'
+                 WHERE id = ?1 AND answer IS NULL AND withdrawn IS NULL",
+                [ask],
+            )?;
+        }
+        tx.execute(
+            "UPDATE waits SET withdrawn = 1, withdrawn_reason = 'asked'
+             WHERE id IN (SELECT value FROM json_each(?1)) AND withdrawn IS NULL AND fired IS NULL",
+            [&ids],
+        )?;
+    }
+    Ok(kill)
 }
 
 /// The names of the checks at `commit` of `resource` that keep it pending only because they were
