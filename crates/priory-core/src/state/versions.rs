@@ -307,7 +307,7 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 234 only adds `delivery_answerers`: a release before it passes no answerer to the deliver
     // command, which then names no one, and leaves the rows.
     Kind::Additive,
-    // 235 only adds `typeahead`, the triggers that keep it, which write only it, and an index.
+    // 235 only adds `typeahead` and the triggers that keep it, which write only it.
     Kind::Additive,
 ];
 
