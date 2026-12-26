@@ -9,6 +9,7 @@ use super::steps::Step;
 use crate::daemon::*;
 use crate::tools::undo::{HeldAnswer, Withdraw, WithdrawLine};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 const WORKFLOW: &str = r#"
@@ -75,6 +76,8 @@ pub(super) struct Pushed {
     pub(super) branches: Vec<String>,
     pub(super) commit: String,
     pub(super) after: usize,
+    /// The commit of each branch in the task's worktree when it sent the result.
+    pub(super) heads: BTreeMap<String, String>,
 }
 
 /// A held answer the person may still undo.
@@ -98,6 +101,10 @@ pub(super) struct Shuffle {
     /// Each result the `result` tool stored: its task, branches and commit, and how many messages
     /// were delivered before it.
     pub(super) results: Vec<Pushed>,
+    /// The commit of each branch in the tasks' worktrees, which only the agent's pushes move.
+    worktree: BTreeMap<String, String>,
+    /// The branches the daemon cannot read at the next result.
+    unread: BTreeSet<String>,
     ids: u128,
 }
 
@@ -156,6 +163,8 @@ impl Shuffle {
             held: Vec::new(),
             last_stop: None,
             results: Vec::new(),
+            worktree: BTreeMap::new(),
+            unread: BTreeSet::new(),
             ids: 0,
         }
     }
@@ -247,6 +256,16 @@ impl Shuffle {
                 stack,
             } => self.result(task, failed, stack),
             Step::Ask { task } => self.ask(task),
+            Step::Unread { task, pull } => {
+                let Some(at) = self.task(task).and_then(|task| self.github.pick(task, pull)) else {
+                    return skipped();
+                };
+                let branch = self.github.pulls[at].branch.clone();
+                match self.unread.insert(branch) {
+                    true => Done::default(),
+                    false => skipped(),
+                }
+            }
             Step::Push { task, pull } => self.on_pull(task, pull, |github, at| {
                 let branch = github.pulls[at].branch.clone();
                 github.push(&branch);
@@ -374,7 +393,11 @@ impl Shuffle {
             .collect();
         let Some(commit) = branches
             .iter()
-            .map(|branch| self.github.push(branch))
+            .map(|branch| {
+                let sha = self.github.push(branch);
+                self.worktree.insert(branch.clone(), sha.clone());
+                sha
+            })
             .last()
         else {
             return self.stop(session);
@@ -385,12 +408,15 @@ impl Shuffle {
         if branches.len() > 1 {
             arguments["branches"] = json!(branches);
         }
-        if self.call(&session, "result", arguments).is_ok() {
+        let stored = self.call(&session, "result", arguments).is_ok();
+        self.unread.clear();
+        if stored {
             self.results.push(Pushed {
                 task,
                 branches,
                 commit,
                 after: self.delivered.len(),
+                heads: self.worktree.clone(),
             });
         }
         self.stop(session)
@@ -414,8 +440,12 @@ impl Shuffle {
 
     fn call(&mut self, session: &str, tool: &str, arguments: Value) -> Result<String, String> {
         let trace = trace(&self.factory);
-        let github = &self.github;
-        let head = |_: &Path, branch: &str| github.branches.get(branch).cloned();
+        let (worktree, unread) = (&self.worktree, &self.unread);
+        let head = |_: &Path, branch: &str| {
+            (!unread.contains(branch))
+                .then(|| worktree.get(branch).cloned())
+                .flatten()
+        };
         let call = Call {
             tool: tool.into(),
             session: session.into(),

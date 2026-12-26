@@ -22,6 +22,12 @@ pub(super) enum Step {
     Ask {
         task: u8,
     },
+    /// The daemon cannot read the branch of pull request `pull` of task `task` in its worktree at
+    /// the task's next result.
+    Unread {
+        task: u8,
+        pull: u8,
+    },
     /// A person pushes a new head to pull request `pull` of task `task`. No event says so.
     Push {
         task: u8,
@@ -135,6 +141,7 @@ pub(super) fn step() -> impl Strategy<Value = Step> {
         6 => (task(), prop::bool::weighted(0.08), 1..=3u8)
             .prop_map(|(task, failed, stack)| Step::Result { task, failed, stack }),
         2 => task().prop_map(|task| Step::Ask { task }),
+        1 => (task(), pull()).prop_map(|(task, pull)| Step::Unread { task, pull }),
         2 => (task(), pull()).prop_map(|(task, pull)| Step::Push { task, pull }),
         10 => (task(), pull(), check()).prop_map(|(task, pull, check)| Step::Green { task, pull, check }),
         5 => (task(), pull()).prop_map(|(task, pull)| Step::AllGreen { task, pull }),
@@ -161,6 +168,19 @@ pub(super) fn step() -> impl Strategy<Value = Step> {
         1 => task().prop_map(|task| Step::Release { task }),
         1 => Just(Step::Restart),
         1 => Just(Step::Upgrade),
+    ]
+}
+
+/// One step, or now and then a say, a result and green checks in a row on one task, which a
+/// search of single steps seldom chains.
+pub(super) fn chunk() -> impl Strategy<Value = Vec<Step>> {
+    prop_oneof![
+        12 => step().prop_map(|step| vec![step]),
+        1 => (task(), 1..=3u8, pull()).prop_map(|(task, stack, pull)| vec![
+            Step::Say { task },
+            Step::Result { task, failed: false, stack },
+            Step::AllGreen { task, pull },
+        ]),
     ]
 }
 

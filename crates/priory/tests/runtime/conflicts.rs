@@ -172,8 +172,16 @@ fn a_timeout_with_no_check_run_wakes_the_worker_first_then_asks() {
     assert_eq!(setup.rows("runs").len(), 3);
 }
 
+/// The commit of #7's branch `priory/1-a` in task 1's worktree, which its events name as the head.
+fn lower_head(setup: &Setup) -> String {
+    setup
+        .git(&setup.worktree(1), &["rev-parse", "priory/1-a"])
+        .trim()
+        .to_owned()
+}
+
 /// A stack of two pull requests: `event` hits #7, and the worker repairs it and sends a new top commit.
-fn stack_repaired(name: &str, event: Message) -> Setup {
+fn stack_repaired(name: &str, mut event: Message) -> Setup {
     let top = format!("8{}", "0".repeat(39));
     let next = format!("81{}", "0".repeat(38));
     let mut setup = Setup::new(name);
@@ -186,7 +194,10 @@ fn stack_repaired(name: &str, event: Message) -> Setup {
     setup.start();
     setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
     setup.made(&["priory/1-a"]);
-    setup.publish(&opened_on(7, "priory/1-a", "main"));
+    let mut opened = opened_on(7, "priory/1-a", "main");
+    opened.data["head_sha"] = json!(lower_head(&setup));
+    event.data["head_sha"] = opened.data["head_sha"].clone();
+    setup.publish(&opened);
     setup.publish(&opened_on(8, "priory/1", "priory/1-a"));
     setup.until("inbox", |rows| rows.len() == 3);
     setup.publish(&on_stack(
@@ -310,10 +321,12 @@ fn a_lower_pull_request_that_still_conflicts_is_never_green() {
             json!({ "url": "u", "base_sha": TIP }),
         ),
     );
-    setup.publish(&on_seven(
+    let mut green7 = on_seven(
         "github.check_run.completed",
         json!({ "name": "ci", "conclusion": "success", "github_id": 5, "pending": 0, "failing": 0 }),
-    ));
+    );
+    green7.data["head_sha"] = json!(lower_head(&setup));
+    setup.publish(&green7);
     let mut green8 = on_stack(
         8,
         "github.check_run.completed",

@@ -209,18 +209,80 @@ pub(super) fn result(
             params![run.task, value],
         )?;
     }
-    if let Some(branches) = branches {
+    if let Some(branches) = &branches {
         tx.execute(
             "INSERT INTO result_branches (run, branches) VALUES (?1, ?2)",
-            params![run.id, Value::from(branches).to_string()],
+            params![run.id, json!(branches).to_string()],
         )?;
     }
     if let Some(own) = relink {
         crate::stack::relink(tx, run.task, &own)?;
     }
+    moved_heads(tx, run, commit.as_deref(), branches.as_deref(), head)?;
     Ok(Ok(format!(
         "result stored: the task moves to {next} when this turn ends"
     )))
+}
+
+/// Reads each branch of the task's stack from its worktree, for its gate to judge, and ends at once
+/// the open gates of each pull request whose head the result moves or that it could not read, so
+/// no green report counts a check of an older head, even while an approval waits.
+fn moved_heads(
+    tx: &Transaction,
+    run: &Run,
+    commit: Option<&str>,
+    branches: Option<&[String]>,
+    head: &dyn Fn(&Path, &str) -> Option<String>,
+) -> rusqlite::Result<()> {
+    let worktree: Option<String> = tx.query_row(
+        "SELECT worktree FROM tasks WHERE id = ?1",
+        [run.task],
+        |row| row.get(0),
+    )?;
+    let stack = crate::stack::of(tx, run.task)?;
+    let mut names: BTreeSet<&str> = stack.iter().map(|pull| pull.branch.as_str()).collect();
+    names.extend(branches.into_iter().flatten().map(String::as_str));
+    let mut read = BTreeMap::new();
+    for branch in names {
+        let at = worktree
+            .as_deref()
+            .and_then(|worktree| head(Path::new(worktree), branch));
+        tx.execute(
+            "INSERT OR REPLACE INTO result_heads (run, branch, commit_sha) VALUES (?1, ?2, ?3)",
+            params![run.id, branch, at],
+        )?;
+        read.insert(branch, at);
+    }
+    let (Some(commit), Some(resource)) = (commit, pull_request(tx, run.task)?) else {
+        return Ok(());
+    };
+    let pinned = crate::stack::pinned(tx, run.task, &resource)?;
+    let gates = tx
+        .prepare(
+            "SELECT DISTINCT resource, head_sha FROM waits WHERE task = ?1 AND daemon
+               AND kind = 'checks' AND fired IS NULL AND withdrawn IS NULL",
+        )?
+        .query_map([run.task], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (on, was) in gates {
+        let now = match on == pinned {
+            true => Some(commit.to_owned()),
+            false => stack
+                .iter()
+                .find(|pull| pull.resource == on)
+                .and_then(|pull| read.get(pull.branch.as_str()).cloned().flatten()),
+        };
+        let was = match was {
+            Some(was) => Some(was),
+            None => seen_head(tx, &on)?,
+        };
+        if now.is_none() || now != was {
+            move_on(tx, run.task, &on)?;
+        }
+    }
+    Ok(())
 }
 
 // `inbox_by_pull` indexes this expression.

@@ -131,6 +131,25 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
     Ok(id)
 }
 
+/// Ends the open gates of `task` on the pull request `resource`, with the asks their timeouts put
+/// to a person.
+pub(super) fn move_on(tx: &Transaction, task: i64, resource: &str) -> rusqlite::Result<()> {
+    tx.execute(
+        "UPDATE asks SET withdrawn = 1, withdrawn_reason = 'moved-on'
+         WHERE answer IS NULL AND withdrawn IS NULL AND name IN (
+           SELECT 'ci-timeout-' || task || '-' || id FROM waits
+           WHERE task = ?1 AND resource = ?2 AND daemon AND kind = 'checks')",
+        params![task, resource],
+    )?;
+    tx.execute(
+        "UPDATE waits SET withdrawn = 1, withdrawn_reason = 'moved-on'
+         WHERE task = ?1 AND resource = ?2 AND daemon AND kind = 'checks'
+           AND fired IS NULL AND withdrawn IS NULL",
+        params![task, resource],
+    )?;
+    Ok(())
+}
+
 /// The pull request the task owns: the one its link moved to, else the latest one of its stack,
 /// else the latest one its actions opened, else the one its latest checks or review wait named,
 /// withdrawn or not, else the latest one opened from its branch, else its key when a pull request
@@ -363,21 +382,8 @@ pub(super) fn step_in(
         if !gates.is_empty() {
             let mut waits = Vec::new();
             for (resource, pinned) in gates {
-                // Only the newest result's head counts, so an older gate on the pull request ends,
-                // with the ask its timeout put to a person.
-                tx.execute(
-                    "UPDATE asks SET withdrawn = 1, withdrawn_reason = 'moved-on'
-                     WHERE answer IS NULL AND withdrawn IS NULL AND name IN (
-                       SELECT 'ci-timeout-' || task || '-' || id FROM waits
-                       WHERE task = ?1 AND resource = ?2 AND daemon AND kind = 'checks')",
-                    params![task, resource],
-                )?;
-                tx.execute(
-                    "UPDATE waits SET withdrawn = 1, withdrawn_reason = 'moved-on'
-                     WHERE task = ?1 AND resource = ?2 AND daemon AND kind = 'checks'
-                       AND fired IS NULL AND withdrawn IS NULL",
-                    params![task, resource],
-                )?;
+                // Only the newest result's head counts, so an older gate on the pull request ends.
+                move_on(tx, task, &resource)?;
                 tx.execute(
                     "INSERT INTO waits (task, run, kind, resource, head_sha, daemon, after)
                  VALUES (?1, ?2, 'checks', ?3, ?4, 1, ?5)",

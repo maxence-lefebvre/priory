@@ -754,3 +754,14 @@ pub(super) const SCHEMA_242: &str = "CREATE TABLE IF NOT EXISTS late_says (
 CREATE INDEX IF NOT EXISTS late_says_open ON late_says (id) WHERE ended IS NULL;
 PRAGMA user_version = 242;
 ";
+
+/// The commit of each branch of a task's stack, read from its worktree when a result arrives, or
+/// null when the read failed.
+pub(super) const SCHEMA_243: &str = "CREATE TABLE IF NOT EXISTS result_heads (
+  run        INTEGER NOT NULL,
+  branch     TEXT NOT NULL,
+  commit_sha TEXT,
+  PRIMARY KEY (run, branch)
+);
+PRAGMA user_version = 243;
+";
