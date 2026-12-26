@@ -1130,7 +1130,8 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
 - `Markdown` in `components/Md.jsx` renders GitHub markdown as React elements: paragraphs,
   headings, quotes, bullet, numbered and check lists, nested lists, tables, rules, bold, italics,
   strikethrough, inline code, fenced code blocks, links and images. A newline inside a paragraph
-  breaks the line. Raw HTML and text and leaf directives show as their source text. A fence line's
+  breaks the line, except in a text from a file, a plan part or a brief, whose lines join as GitHub
+  shows a file; two spaces or a backslash at a line's end still break it. Raw HTML and text and leaf directives show as their source text. A fence line's
   other words show as a `.info` line in mono over the block. A link or image whose target is not
   `https:` shows as its source text.
 - Four **named blocks** draw from container directives. A block draws only when its opening line is
@@ -1622,13 +1623,15 @@ keeps it there while late parts draw, until the person scrolls, touches or types
   what the person reads.
 - **Dock**: under the thread, on `--bar` with a top hairline, the open turn's controls. It answers
   the open ask the address names, else one whose answer is held, else the oldest not snoozed. For an
-  ask that the [next thing](#desk) card would answer in place, its options, then "Answer with a
-  note…"; for any other, a primary "Answer: " and its heading, to the ask page. With more than one
+  ask with options, the [next thing](#desk) card's dock: every option, a plan approval's locked
+  until its plan is read, short ones two to a row, then "Answer with a note…". For an ask with no options, a primary
+  "Answer: " and its heading, to the ask page. With more than one
   open ask, a line in `--type-small` and `--text-2` first names the ask it answers, "Answering
   **Which cluster?**", and leads to the next, "1 more waits: show the next", which puts that ask in
   the address. The line names the ask too once its options took another ask's place, and new
   options in the dock, or a new revision of the same ask's, ignore taps for 0.5 s, so a late tap
-  meant for the options before answers nothing. An abbot's dock shares this rule. A
+  meant for the options before answers nothing. An abbot's dock shares the rule for an ask of up to
+  4 options with no command and no plan to read. A
   `--line` hairline sets the answer apart from the task's own say field and acts below it. The say
   field grows with its text up to 40dvh, then scrolls inside, and shrinks again after the send. As
   the dock grows, a thread read to its end keeps its newest entry above it. On a phone the say field

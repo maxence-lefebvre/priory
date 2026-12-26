@@ -19,10 +19,10 @@ const { CommentedPart } = await import("./PlanComments.jsx");
 const { cpu } = await import("../fixtures/cpu.js");
 
 const KEYS = [{ pattern: String.raw`\b[A-Z]{2,5}-\d+\b`, url: "https://linear.app/i/$0" }];
-const draw = (text, { links = [], inline = false, strict = false } = {}) => {
+const draw = (text, { links = [], inline = false, strict = false, flow = false } = {}) => {
   const cache = client({ api: async () => ({}) });
   cache.setQueryData(keyOf("links"), links);
-  return renderToStaticMarkup(<QueryClientProvider client={cache}><Markdown text={text} inline={inline} strict={strict} /></QueryClientProvider>);
+  return renderToStaticMarkup(<QueryClientProvider client={cache}><Markdown text={text} inline={inline} strict={strict} flow={flow} /></QueryClientProvider>);
 };
 const body = (text, options) => draw(text, options).replace(/^<div class="md">|<\/div>$/g, "");
 const ENG7 = (text) => `<a class="autolink" href="https://linear.app/i/ENG-7" rel="noopener noreferrer" target="_blank">${text}</a>`;
@@ -232,6 +232,26 @@ test("a person approving a plan sees every word of hostile text, or a closed par
     });
     assert.ok(missing.length <= said, `${JSON.stringify(text)} hides ${missing.join(" ")} but says ${said} words`);
   }
+});
+
+test("a text from a file flows: its paragraph's lines join, and two spaces or a backslash still break", () => {
+  const wrapped = "The daemon reads the plan file and posts it to the ask, so a person reads it\nbefore the options unlock.\n  Its lines end where the editor wrapped them.";
+  assert.equal(body(wrapped, { flow: true }), "<p>The daemon reads the plan file and posts it to the ask, so a person reads it before the options unlock. Its lines end where the editor wrapped them.</p>");
+  assert.equal(body(wrapped), "<p>The daemon reads the plan file and posts it to the ask, so a person reads it<br/>before the options unlock.<br/>Its lines end where the editor wrapped them.</p>", "a typed text keeps each break");
+  assert.equal(body("Keep this  \nline, and\\\nthis one.", { flow: true }), "<p>Keep this<br/>line, and<br/>this one.</p>");
+  assert.equal(body("- one\n  item\n\n> a\n> quote", { flow: true }), "<ul><li>one item</li></ul><blockquote><p>a quote</p></blockquote>");
+  assert.equal(body("```\nkeep\nlines\n```\n\n<b>\nraw</b>", { flow: true }), "<pre><code>keep\nlines</code></pre><p>&lt;b&gt;<br/>raw&lt;/b&gt;</p>", "code and source keep their lines");
+  assert.equal(draw("a\nb", { flow: true, strict: true }), `<div class="md strict"><p>a b</p></div>`);
+});
+
+test("a pick on a flowed paragraph of a plan names its source lines", () => {
+  const cache = client({ api: async () => ({}) });
+  cache.setQueryData(keyOf("links"), []);
+  const ask = { id: 4, revision: 2, state: "open", approves_plan: true };
+  const text = "# Plan\n\nRead the request, then measure\nthe current state, and write\nthe plan.\n\nAfter.";
+  const html = renderToStaticMarkup(<QueryClientProvider client={cache}><CommentedPart part={{ text, from: "plan.md", path: ".priory/plan.md", truncated: false }} plan={{ comments: [] }} ask={ask} /></QueryClientProvider>);
+  assert.match(html, /<button type="button" class="bpick" data-pick="3" aria-pressed="false" aria-label="Lines 3-5"><\/button><div class="md"><p>Read the request, then measure the current state, and write the plan\.<\/p><\/div>/);
+  assert.match(html, /aria-label="Line 7"><\/button><div class="md"><p>After\.<\/p>/);
 });
 
 test("a diff fence keeps each mark, and a hidden word says it", () => {

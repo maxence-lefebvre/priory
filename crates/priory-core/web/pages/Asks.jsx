@@ -720,10 +720,11 @@ export const AskPanel = memo(function AskPanel({ ask }) {
 });
 
 /**
- * The Desk card's dock for `ask`: every option, one tap for an answer the daemon can hold and two
- * for the rest, locked until its plan is read, and the comments that go with the answer.
+ * The dock of a Desk card or a task's page for `ask`: every option, one tap for an answer the daemon
+ * can hold and two for the rest, locked until its plan is read, and the comments that go with the
+ * answer. `named` and `notice` pass to `CardOptions`.
  */
-export const AskDock = memo(function AskDock({ ask, onSend, onAnswered }) {
+export const AskDock = memo(function AskDock({ ask, named = false, notice = false, onSend, onAnswered }) {
   const { data: task, error: taskError } = useAskTask(ask);
   const { read, error: batchError } = useGoBatch(ask);
   const locked = lockOf(ask, task, read);
@@ -733,7 +734,7 @@ export const AskDock = memo(function AskDock({ ask, onSend, onAnswered }) {
   const comments = commentsNote(answerComments(ask, task));
   return (
     <>
-      <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} hold pairs notice={false} locked={locked === "plan" ? locked : null} bound={bound} label={`Options for ${askHeading(ask)}`} onSend={onSend} onAnswered={onAnswered} />
+      <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} hold pairs named={named} notice={notice} locked={locked === "plan" ? locked : null} bound={bound} label={`Options for ${askHeading(ask)}`} onSend={onSend} onAnswered={onAnswered} />
       <LockedNote ask={ask} task={task} locked={locked === "plan" ? locked : null} error={(ask.approves_plan ? taskError : batchError)?.message} />
       {comments ? <p className="note" role="status"><Icon name="corner-down-right" size="s15" /><span>{comments}</span></p> : null}
     </>

@@ -1748,8 +1748,8 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .card .tdock { animation: rise var(--dur-2) var(--ease-out); }
 /* The dock stays under the thumb at a third of the screen at most, and scrolls when the options do not fit. A written answer takes what it needs. */
 .card .tdock:not(:has(.writeform)) { max-height: 33dvh; }
-/* Short options stand two to a row, so the plan shows more. */
-.card .card-opts.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Short options stand two to a row in a dock, on a card or a task page, so the plan shows more. */
+.tdock .card-opts.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* A written answer: the keyboard takes the tab bar's room, so the question, the field and Send stay in view. */
 :root:has(.card .writeform:focus-within) .tabbar { display: none; }
 @keyframes rise { from { translate: 0 12px; opacity: 0.6; } }
