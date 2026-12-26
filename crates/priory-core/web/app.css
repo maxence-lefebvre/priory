@@ -329,7 +329,8 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .tdock > .dfor a { font-weight: 500; color: var(--text-2); text-decoration: underline; text-decoration-color: var(--control-line); text-underline-offset: 3px; }
 .tdock .acts-note { margin: 0; order: 3; }
 .tdock .say { padding: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
-.tdock .say textarea { min-height: 44px; resize: none; }
+/* Say grows with its text up to 40dvh, then scrolls inside; Say.jsx sets rows where field-sizing is missing. */
+.tdock .say textarea { min-height: 44px; max-height: 40dvh; resize: none; field-sizing: content; }
 /* On a phone the acts are a quiet row under the say field, as in the drawing; each keeps its second tap. */
 .tdock .task-acts { order: 2; grid-column: auto; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; }
 /* Rebase and resolve conflicts joins the acts' row. */

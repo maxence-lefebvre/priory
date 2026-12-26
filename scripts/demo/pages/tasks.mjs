@@ -61,16 +61,16 @@ export async function check({ hooked, evaluate, until, sleep, change, screen }) 
     await until('!document.querySelector(".conn")', "the session to heal");
     return found.strip >= found.top ? true : found;
   });
-  await hooked("on a phone, Rebase and resolve conflicts puts its line after the draft in Say, and a refresh keeps the text and the focus", "/tasks/16", 'document.querySelector("#app .conflict .rebase")', {}, async () => {
+  await hooked("on a phone, Rebase and resolve conflicts puts its line after the draft in Say, which grows to show it whole, and a refresh keeps the text and the focus", "/tasks/16", 'document.querySelector("#app .conflict .rebase")', {}, async () => {
     await sleep(1000);
     const type = `const say = document.getElementById("say"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(say, "Keep the model."); say.dispatchEvent(new Event("input", { bubbles: true }))`;
     await evaluate(`${type}; document.querySelector("#app .conflict .rebase").click(); reads.length = 0`);
     change();
     await until('reads.includes("/api/tasks/16")', "the task to read again");
     await sleep(1000);
-    const found = await evaluate('({ text: document.getElementById("say").value, focus: document.activeElement?.id, caret: document.getElementById("say").selectionStart })');
+    const found = await evaluate('({ text: document.getElementById("say").value, focus: document.activeElement?.id, caret: document.getElementById("say").selectionStart, whole: document.getElementById("say").scrollHeight <= document.getElementById("say").clientHeight + 1 })');
     const line = "Update #251 to the latest main and resolve the conflicts. Rebase, or merge main if this repository forbids force-pushes. Then run the checks again.";
-    return found.text === `Keep the model.\n${line}` && found.focus === "say" && found.caret === found.text.length ? true : found;
+    return found.text === `Keep the model.\n${line}` && found.focus === "say" && found.caret === found.text.length && found.whole ? true : found;
   });
   await screen(1440, 900);
 }

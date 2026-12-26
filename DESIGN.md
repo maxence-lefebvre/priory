@@ -1626,8 +1626,10 @@ keeps it there while late parts draw, until the person scrolls, touches or types
   the address. The line names the ask too once its options took another ask's place, and new
   options in the dock ignore taps for 0.5 s, so a late tap meant for the ask before answers
   nothing. A
-  `--line` hairline sets the answer apart from the task's own say field and acts below it. On a
-  phone the say field fills its row, and under it the acts are a quiet row of text buttons in
+  `--line` hairline sets the answer apart from the task's own say field and acts below it. The say
+  field grows with its text up to 40dvh, then scrolls inside, and shrinks again after the send. As
+  the dock grows, a thread read to its end keeps its newest entry above it. On a phone the say field
+  fills its row, and under it the acts are a quiet row of text buttons in
   `--text-2`, "Cancel task" in `--danger-text`, as in the drawing. On a wide screen the say field,
   Say and the acts share one row, the acts as `.btn secondary` and "Cancel task" with a
   `--danger-text` edge.

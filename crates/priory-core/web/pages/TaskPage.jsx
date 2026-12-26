@@ -1,7 +1,7 @@
 // The task page (DESIGN.md, Task detail): one thread, oldest first, under a pinned head that says whose
 // turn it is, with the pull request and the workflow's stages, and over a docked bar for the open turn.
 import { BackTop } from "../components/PhonePage.jsx";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ENDED } from "../acts.js";
 import { targetOf, threadOf } from "../activity.js";
 import { askHeading, cardOptions, heldOf, openAsksOf, snoozed } from "../asks.js";
@@ -164,11 +164,26 @@ export const Dock = memo(function Dock({ task, open, target }) {
   const [first, setFirst] = useState(ask?.id);
   if (first == null && ask) setFirst(ask.id);
   const named = open.length > 1 || (ask != null && first != null && ask.id !== first);
+  // As the dock grows, such as Say with a long draft, a thread read to its end keeps that end above it.
+  const dock = useRef(null);
+  useEffect(() => {
+    const box = dock.current;
+    const thread = document.getElementById("task-scroll");
+    if (!box || !thread) return undefined;
+    let height = box.offsetHeight;
+    const watch = new ResizeObserver(() => {
+      const grew = box.offsetHeight - height;
+      height = box.offsetHeight;
+      if (grew > 0 && thread.scrollHeight - thread.scrollTop - thread.clientHeight <= grew + 2) thread.scrollTop = thread.scrollHeight;
+    });
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
   const answer = !ask ? null : cardOptions(ask)
     ? <CardOptions ask={ask} hold named={named} label={`Options for ${askHeading(ask)}`} />
     : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Answer: ${askHeading(ask)}`}</a>;
   return (
-    <div className="tdock" tabIndex={-1}>
+    <div className="tdock" tabIndex={-1} ref={dock}>
       {named ? <DockFor ask={ask} open={open} /> : null}{answer}
       {task.id == null ? <RemoteActs task={task} /> : <>{sayId(task) == null ? null : <Say id={task.id} pulls={task.state === "done" ? openPulls(task) : undefined} repo={task.repo} />}<TaskActs task={task.id} state={task.state} revision={task.revision} /></>}
       <QuietRebase task={task} />
