@@ -43,13 +43,36 @@ pub(crate) fn timed_out(
         if let Some(commit) = &commit
             && let Some(seq) = newest_check(tx, &resource)?
         {
-            let Some(read) = crate::head_reads::read(tx, &resource, commit, seq, false)? else {
+            tx.execute(
+                "INSERT OR IGNORE INTO gate_timeouts (wait, seq)
+                 SELECT ?1, coalesce(max(seq), 0) FROM inbox",
+                [wait],
+            )?;
+            // A read that never comes holds the ask back for READ_BOUND at most.
+            let (since, overdue): (i64, bool) = tx.query_row(
+                "SELECT seq, julianday('now') - julianday(at) > ?2 / 86400.0
+                 FROM gate_timeouts WHERE wait = ?1",
+                params![wait, READ_BOUND.as_secs() as i64],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            let read = crate::head_reads::read(tx, &resource, (commit, seq, since), false)?;
+            if read.is_none() && !overdue {
                 continue;
-            };
+            }
             if !still_open(tx, wait)? {
                 continue;
             }
-            if let Some(head) = read["head_sha"].as_str().filter(|head| head != commit) {
+            let moved = read
+                .as_ref()
+                .and_then(|read| read["head_sha"].as_str())
+                .filter(|head| head != commit);
+            // One wake for a moved head in a row: a second one asks a person.
+            if let Some(head) = moved
+                && tx.execute(
+                    "INSERT OR IGNORE INTO moved_wakes (task, resource) VALUES (?1, ?2)",
+                    params![task, resource],
+                )? == 1
+            {
                 let reason = format!(
                     "wait {wait} fired: the head of {resource} moved to {head}, away from your result's commit {commit}"
                 );
@@ -106,6 +129,10 @@ pub(crate) fn timed_out(
         else {
             continue;
         };
+        tx.execute(
+            "DELETE FROM moved_wakes WHERE task = ?1 AND resource = ?2",
+            params![task, resource],
+        )?;
         let name = format!("ci-timeout-{task}-{wait}");
         let title = format!("ci-timeout: {resource}{at}");
         let ask = crate::breaker::Ask {
@@ -123,6 +150,9 @@ pub(crate) fn timed_out(
     }
     Ok(())
 }
+
+/// How long a timed-out gate waits for its read of the pull request's head before it asks anyway.
+const READ_BOUND: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// Whether gate `wait` is open and not green.
 fn still_open(tx: &Transaction, wait: i64) -> rusqlite::Result<bool> {
@@ -142,8 +172,9 @@ fn newest_check(tx: &Transaction, resource: &str) -> rusqlite::Result<Option<i64
 }
 
 /// Judges again the gates that each open `ci-timeout` ask about the pull request of `message`
-/// ended. When one fires, as on green or red checks at its head, a moved head or a close, the ask
-/// is withdrawn as `sibling-fired`. Otherwise the gates stay ended. Returns the tmux sessions to kill.
+/// ended. When one fires, as on red checks at its head, a moved head or a close, or turns green, the
+/// ask is withdrawn as `sibling-fired` and the gates stay open. Otherwise they stay ended. Returns
+/// the tmux sessions to kill.
 pub(crate) fn timeouts_ended(
     tx: &Transaction,
     factory: &Factory,
@@ -191,21 +222,28 @@ pub(crate) fn timeouts_ended(
              WHERE id IN (SELECT value FROM json_each(?1))",
             [&ids],
         )?;
-        let mut fired = false;
+        let mut decided = false;
         for gate in &gates {
             let judged = judge(tx, *gate, factory)?;
             kill.extend(judged.1);
-            if judged.0 {
-                fired = true;
+            // Green checks decide too where the gate waits on for a merge or a person's turn.
+            let green: bool = tx.query_row(
+                "SELECT green IS 1 AND fired IS NULL AND withdrawn IS NULL FROM waits WHERE id = ?1",
+                [gate],
+                |row| row.get(0),
+            )?;
+            if judged.0 || green {
+                decided = true;
                 break;
             }
         }
-        if fired {
+        if decided {
             tx.execute(
                 "UPDATE asks SET withdrawn = 1, withdrawn_reason = 'sibling-fired'
                  WHERE id = ?1 AND answer IS NULL AND withdrawn IS NULL",
                 [ask],
             )?;
+            continue;
         }
         tx.execute(
             "UPDATE waits SET withdrawn = 1, withdrawn_reason = 'asked'

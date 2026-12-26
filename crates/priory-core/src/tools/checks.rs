@@ -387,7 +387,7 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
                 tx.execute("UPDATE waits SET green = 0 WHERE id = ?1", [wait])
                     .map(|_| (false, None))
             };
-            let Some(read) = crate::head_reads::read(tx, &resource, &commit, check.seq, true)?
+            let Some(read) = crate::head_reads::read(tx, &resource, (&commit, check.seq, 0), true)?
             else {
                 return held();
             };

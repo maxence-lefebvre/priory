@@ -361,7 +361,15 @@ pub(super) fn step_in(
         if !gates.is_empty() {
             let mut waits = Vec::new();
             for (resource, pinned) in gates {
-                // Only the newest result's head counts, so an older gate on the pull request ends.
+                // Only the newest result's head counts, so an older gate on the pull request ends,
+                // with the ask its timeout put to a person.
+                tx.execute(
+                    "UPDATE asks SET withdrawn = 1, withdrawn_reason = 'moved-on'
+                     WHERE answer IS NULL AND withdrawn IS NULL AND name IN (
+                       SELECT 'ci-timeout-' || task || '-' || id FROM waits
+                       WHERE task = ?1 AND resource = ?2 AND daemon AND kind = 'checks')",
+                    params![task, resource],
+                )?;
                 tx.execute(
                     "UPDATE waits SET withdrawn = 1, withdrawn_reason = 'moved-on'
                      WHERE task = ?1 AND resource = ?2 AND daemon AND kind = 'checks'

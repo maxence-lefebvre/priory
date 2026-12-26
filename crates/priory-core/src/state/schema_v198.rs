@@ -670,3 +670,18 @@ pub(super) const SCHEMA_237: &str = "CREATE TABLE IF NOT EXISTS visit_lines (
 );
 PRAGMA user_version = 237;
 ";
+
+// When each checks gate timed out, so its read of the pull request's head counts only after it,
+// and the pull requests whose timeout woke a task for a moved head since a person was last asked.
+pub(super) const SCHEMA_238: &str = "CREATE TABLE IF NOT EXISTS gate_timeouts (
+  wait INTEGER PRIMARY KEY,
+  seq  INTEGER NOT NULL,
+  at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE TABLE IF NOT EXISTS moved_wakes (
+  task     INTEGER NOT NULL,
+  resource TEXT NOT NULL,
+  PRIMARY KEY (task, resource)
+);
+PRAGMA user_version = 238;
+";

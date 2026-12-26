@@ -307,9 +307,10 @@ with over 100 check runs and statuses on a commit. A checks wait without `head_s
 event on any head, so a late event for an older head can fire it. A checks wait with `head_sha`
 follows a newer head, one the inbox first saw on the pull request after that head. Green checks
 there, with `pending` 0 and `failing` 0, fire it as `wait <id> fired: the head of <pull request>
-moved to <sha>, away from the commit <head_sha> the wait named`. A red check there reaches the
-task's agent as [red CI](#red-checks-with-no-wait) instead, and a late check of an older head never
-fires it.
+moved to <sha>, away from the commit <head_sha> the wait named`. A red check there does not fire
+it: it reaches the agent as [red CI](#red-checks-with-no-wait) only when the agent's task owns the
+pull request, so an agent waiting on another task's pull request hears nothing of it. A late check of
+an older head never fires it.
 
 ### A wait claims no work
 
@@ -476,7 +477,8 @@ with `after = "merged"`, it blocks the task instead. A pull request that reopens
 
 Each wake line is followed by the event's own line, unless a queued prompt already carries it. A new
 result stores a new checks wait at its new commit, and withdraws the task's older gates on that pull
-request as `moved-on`, so only the newest result's head counts. A gate stored by an older release
+request as `moved-on`, so only the newest result's head counts. It withdraws the open `ci-timeout` ask
+of those gates too, as `moved-on`, so the ask cannot reopen a gate the new result replaced. A gate stored by an older release
 still judges each event: every open gate of the task on the pull request judges it, in id order,
 and the first that fires wakes the task. Only results from before a gate's own result name its
 earlier commits, so a newer result's commit is a moved head to an older gate, never a late check. Old-commit checks that finish before that result
@@ -685,19 +687,23 @@ the ask folds under the intake's `github` report and sends no notification (see
 
 Before it asks about checks that ran, the daemon reads the pull request's head on GitHub once, off
 its loop, with the read of [Red checks with no wait](#red-checks-with-no-wait), keyed on the newest
-check event of the pull request. The ask waits for that read:
+check event of the pull request. Only a read made after the gate timed out counts, so an older read
+never decides. The ask waits for that read for 5 minutes at most, and then asks without it:
 
 - A head other than the gate's commit wakes the agent with
   `wait <id> fired: the head of <pull request> moved to <sha>, away from your result's commit <commit>`.
-  Its next result stores a fresh gate, and a fresh hour.
-- The same head, or a read that failed, asks as above. Green or red checks the inbox already holds
-  fire the gate before the read, as at any event.
+  Its next result stores a fresh gate, and a fresh hour. This wake comes once per task and pull
+  request until a person is asked: a second moved head in a row asks as above.
+- The same head, or a read that failed or did not come, asks as above. Green or red checks the inbox
+  already holds fire the gate before the read, as at any event.
 
 An open `ci-timeout` ask withdraws itself when its gates can decide again. At each event of the pull
-request, the daemon reopens the gates the ask ended and judges them. When one fires, on green or red
-checks at the gate's commit, a moved head or a close, the ask is withdrawn as `sibling-fired`, and
-the gate does what it does at any event: green checks and a merge mark the task done, and the rest
-wake the agent. Otherwise the gates stay ended and the ask stays open.
+request, the daemon reopens the gates the ask ended and judges them. When one fires, on red checks at
+the gate's commit, a moved head or a close, or turns green, the ask is withdrawn as `sibling-fired`,
+and the gates stay open and do what they do at any event. Green checks mark the task done, or leave
+it waiting for the merge in a stack or before a step with `after = "merged"`, or for the end of a
+turn a person's `say` started. A merge marks it done, and the rest wake the agent. Otherwise the
+gates stay ended and the ask stays open.
 
 A gate with no check at all counts as pending, as does a check whose only runs were cancelled.
 A completed run of that check's app and name, of any origin, clears the cancelled one. When only

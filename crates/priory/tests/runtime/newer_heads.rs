@@ -246,3 +246,134 @@ fn replaced_head_the_timeout_ask_withdraws_itself_once_the_pull_request_merges()
     assert!(open_asks(&setup).is_empty());
     assert_eq!(setup.rows("runs").len(), 2);
 }
+
+impl Setup {
+    /// Makes gate `wait` just past `ci_timeout`, so the timeout's read is still fresh.
+    fn just_timed_out(&self, wait: i64) {
+        self.edit(&format!(
+            "UPDATE waits SET created = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes') WHERE id = {wait}"
+        ));
+    }
+
+    /// How many times the daemon read pull request 7's head through the fake `gh`.
+    fn head_reads_on_github(&self) -> usize {
+        fs::read_to_string(self.dir.join("fake/gh.log"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| line.starts_with(r#"["pr","view""#) && line.contains("headRefOid"))
+            .count()
+    }
+}
+
+/// Task 1 gated at `ABC`, whose timeout read `DEF` on GitHub and woke the agent, which sent its
+/// result at `commit`. Returns once that run ended asleep on its gate, wait 3.
+fn woken_by_a_moved_head(name: &str, commit: &str) -> Setup {
+    let setup = gated(name);
+    setup.calls(&[passed_at(commit)]);
+    setup.publish(&check_at(1, 2, ABC));
+    stays_asleep_after(&setup, 2);
+    setup.on_github(DEF, 0);
+    setup.just_timed_out(2);
+    setup.until("runs", |rows| rows.len() == 3 && rows[2][7] == "asleep");
+    setup
+}
+
+#[test]
+fn replaced_head_a_second_timeout_read_at_the_same_newest_check_is_kept_and_asks() {
+    let setup = woken_by_a_moved_head("timeout-second-read", DEF);
+
+    // No check at the new head completes, and GitHub still says it is the head.
+    setup.just_timed_out(3);
+
+    setup.until("asks", |rows| rows.len() == 1);
+    assert_eq!(open_asks(&setup)[0]["id"], "ci-timeout-1-3");
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(setup.head_reads_on_github(), 2, "one read per timeout");
+}
+
+#[test]
+fn replaced_head_a_new_result_withdraws_the_open_timeout_ask_of_its_pull_request() {
+    let setup = timed_out("timeout-then-pushed");
+    setup.calls(&[passed_at(DEF)]);
+    say(&setup, "Merge main in.");
+    setup.until("runs", |rows| rows.len() == 3 && rows[2][7] == "asleep");
+    assert!(
+        open_asks(&setup).is_empty(),
+        "the new result withdraws the ask"
+    );
+
+    setup.publish(&check_at(2, 3, DEF));
+
+    stays_asleep_after(&setup, 3);
+    let reasons = reasons(&setup);
+    assert_eq!(reasons[1], "asked", "{reasons:?}");
+    assert!(reasons[2].is_null(), "the new gate stays open: {reasons:?}");
+    setup.publish(&check_at(3, 0, DEF));
+    setup.until("tasks", |rows| rows[0][4] == "done");
+}
+
+#[test]
+fn replaced_head_a_timeout_reads_again_instead_of_trusting_the_read_that_woke_the_agent() {
+    let setup = woken_by_a_moved_head("timeout-stale-read", ABC);
+    // The head went back to the gate's commit, and its checks still run.
+    setup.on_github(ABC, 2);
+
+    setup.just_timed_out(3);
+
+    setup.until("asks", |rows| rows.len() == 1);
+    assert_eq!(open_asks(&setup)[0]["id"], "ci-timeout-1-3");
+    assert_eq!(setup.rows("runs").len(), 3);
+}
+
+#[test]
+fn replaced_head_a_second_moved_head_in_a_row_asks_a_person() {
+    let setup = woken_by_a_moved_head("timeout-moved-twice", ABC);
+
+    setup.just_timed_out(3);
+
+    setup.until("asks", |rows| rows.len() == 1);
+    assert_eq!(open_asks(&setup)[0]["id"], "ci-timeout-1-3");
+    assert_eq!(
+        setup.rows("runs").len(),
+        3,
+        "the second moved head wakes no agent"
+    );
+}
+
+#[test]
+fn replaced_head_green_checks_withdraw_the_timeout_ask_of_a_gate_that_waits_for_the_merge() {
+    let mut setup = Setup::with_workflow("timeout-after-merge", AFTER_MERGE);
+    setup.calls(&[wait(on_pull_7("review")), passed_at(ABC)]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.publish(&reviewed());
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] != "-");
+    setup.publish(&check_at(1, 2, ABC));
+    stays_asleep_after(&setup, 2);
+    setup.aged(2);
+    setup.until("asks", |rows| rows.len() == 1);
+
+    setup.publish(&check_at(2, 0, ABC));
+
+    setup.until("asks", |_| open_asks(&setup).is_empty());
+    assert_eq!(setup.rows("tasks")[0][4], "asleep");
+    assert!(reasons(&setup)[1].is_null(), "the gate waits for the merge");
+    setup.publish(&closed());
+    setup.until("runs", |rows| rows.len() == 3);
+}
+
+#[test]
+fn replaced_head_green_checks_during_a_say_turn_withdraw_the_timeout_ask_and_finish_after_it() {
+    let setup = timed_out("timeout-green-in-say");
+    setup.hold("hold-call");
+    say(&setup, "How is it going?");
+    setup.until("runs", |rows| rows.len() == 3);
+    setup.written("fake/pending");
+
+    setup.publish(&check_at(2, 0, ABC));
+    setup.until("asks", |_| open_asks(&setup).is_empty());
+    setup.release("hold-call");
+
+    setup.until("tasks", |rows| rows[0][4] == "done");
+}

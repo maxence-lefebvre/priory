@@ -262,7 +262,7 @@ fn judge(
         return Ok(None);
     }
     // The pull request's head, read just now, decides whether this head is still the one to fix.
-    let Some(read) = crate::head_reads::read(tx, &resource, head, seq, stalled)? else {
+    let Some(read) = crate::head_reads::read(tx, &resource, (head, seq, 0), stalled)? else {
         return Ok(None);
     };
     // A check that still runs at the head is a new run, such as one a label started: the cancelled
