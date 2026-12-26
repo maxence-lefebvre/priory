@@ -16,18 +16,18 @@ import { Face } from "./Face.jsx";
 import { Icon } from "./Icon.jsx";
 
 // --dur-2 and --ease-out (DESIGN.md, Motion). dnd-kit makes both 0 under prefers-reduced-motion.
-const SLIDE = { duration: 160, easing: "cubic-bezier(0.2, 0, 0, 1)" };
-const sensors = [PointerSensor.configure({ activationConstraints: () => [new HoldThenMove()] })];
+export const SLIDE = { duration: 160, easing: "cubic-bezier(0.2, 0, 0, 1)" };
+export const sensors = [PointerSensor.configure({ activationConstraints: () => [new HoldThenMove()] })];
 // No keyboard sensor, so Space and Enter open the abbot, and the rail's own live region speaks.
-const plugins = (defaults) => defaults.filter((plugin) => plugin !== Accessibility).map((plugin) => (plugin === Feedback ? Feedback.configure({ dropAnimation: SLIDE }) : plugin));
+export const plugins = (defaults) => defaults.filter((plugin) => plugin !== Accessibility).map((plugin) => (plugin === Feedback ? Feedback.configure({ dropAnimation: SLIDE }) : plugin));
 
 // During a drag, Escape cancels it and must not reach the page's own Escape, which closes an open ask.
 // dnd-kit hears it on the row or on the body, so a listener on the body stops it before the document.
-const keepEscape = (event) => event.key === "Escape" && event.stopPropagation();
+export const keepEscape = (event) => event.key === "Escape" && event.stopPropagation();
 
 // Calls `settled` with dnd-kit's manager each time it is idle again: after a drop has settled, and after
 // a cancel has put the rows back where they were.
-function Settled({ settled }) {
+export function Settled({ settled }) {
   const manager = useDragDropManager();
   const idle = useComputed(() => manager?.dragOperation.status.idle ?? true, [manager]).value;
   useEffect(() => {

@@ -13,7 +13,6 @@ Object.assign(globalThis, {
 });
 const { client } = await import("../queries.js");
 const { UnroutedRows, subscribing } = await import("./Inbox.jsx");
-const { TerminalList, TerminalPage } = await import("./Terminal.jsx");
 const { Place } = await import("./place.js");
 const { keyOf } = await import("../queries.js");
 
@@ -79,14 +78,4 @@ test("the unrouted events load, fail, and keep their groups through a failed re-
 test("nothing unrouted says so", (t) => {
   const empty = { revision: 1, unrouted: { owned: [], other: [] } };
   assert.match(draw(t, UnroutedRows, { inbox: empty }), /^<p class="empty">No event of a task&#x27;s resource went unrouted.[^<]*<\/p><p class="note hfoot">The last 24 hours, as the Desk counts them\. <code>priory inbox --unrouted<\/code> lists every one\.<\/p>$/);
-});
-
-test("the Terminal panel lists the running tasks", (t) => {
-  const tasks = [{ id: 8, key: "ENG-8", state: "running", title: "Ship <it>" }, { id: 9, key: "ENG-9", state: "done" }];
-  const html = draw(t, TerminalList, { tasks });
-  assert.match(html, /^<div class="list" role="region" aria-label="Terminal"><div class="lhead"><h1>Terminal<\/h1><\/div><ol class="hist" aria-label="Running tasks"><li><span class="tile [a-z]+ sm" role="img" aria-label="running">/);
-  assert.match(html, /<\/span><a href="\/tasks\/8#terminal" title="task 8"><span class="mono">ENG-8<\/span> Ship &lt;it&gt;<\/a><\/li><\/ol><\/div>$/);
-  assert.ok(!html.includes("ENG-9"));
-  assert.match(draw(t, TerminalPage, { tasks: [] }), /^<div class="top"><h1>Terminal<\/h1><\/div><p class="empty">No agent runs now. A running task&#x27;s terminal shows here.<\/p>$/);
-  assert.equal(draw(t, TerminalPage), '<div class="top"><h1>Terminal</h1></div>');
 });

@@ -1,4 +1,4 @@
-import { TaskListRow, TaskTableRow } from "./TaskRows.jsx";
+import { TaskListRow } from "./TaskRows.jsx";
 
 const since = new Date(Date.now() - 7 * 60_000).toISOString();
 const turn = (party, why) => ({ party, why, since, on: { kind: "task", id: null, task: null } });
@@ -25,22 +25,14 @@ const long = [
   task({ id: 71, key: "github:acme/a-repository-with-a-really-long-name-for-a-phone#41234", workflow: "implement", step: "implement", title: "Supercalifragilisticexpialidocious-and-then-some-more-without-spaces", turn: turn("you", "held: a person holds it until the release on Tuesday") }),
 ];
 
-const Table = ({ tasks }) => (
-  <table className="tbl tasks"><thead><tr><th>State</th><th>Task</th><th>Title</th><th className="wf">Workflow and step</th><th className="runner">Runner</th><th className="lane">Lane</th><th className="band">Band</th><th className="r age">Changed</th><th className="go"><span className="sr">Open</span></th></tr></thead>
-    <tbody>{tasks.map((row, at) => <TaskTableRow key={at} task={row} runners />)}</tbody></table>
-);
-
 export default {
   title: "TaskRows",
   component: TaskListRow,
-  render: ({ width, table, tasks = rows }) => <div style={{ width }}>{table ? <Table tasks={tasks} /> : tasks.map((row, at) => <TaskListRow key={at} task={row} />)}</div>,
+  render: ({ width, tasks = rows }) => <div style={{ width }}>{tasks.map((row, at) => <TaskListRow key={at} task={row} />)}</div>,
 };
 
 /** Every party's mark and sentence; a blocked and a failed task are stopped and still wait on the person. */
 export const Phone390 = { args: { width: 390 } };
-
-/** The same rows on the Tasks table. */
-export const Table1280 = { args: { width: 1280, table: true } };
 
 /** Another runner's tasks: its name, when it was last seen and the last act sent to it. */
 export const Remote390 = { args: { width: 390, tasks: remote } };
@@ -54,5 +46,3 @@ export const Long390 = { args: { width: 390, tasks: long } };
 /** The narrowest phone. */
 export const Long320 = { args: { width: 320, tasks: long } };
 
-/** Long rows on the Tasks table. */
-export const Long1280 = { args: { width: 1280, table: true, tasks: [...long, ...remote] } };

@@ -83,8 +83,8 @@ export function named(runbook) {
   return { id: key.replace(/^runbook:/, ""), title: runbook.runbook.title, tag: key };
 }
 
-/** The runbook part of an address such as `/runbooks/4` or `/runbooks/invoice-review`, or undefined. */
-export const addressed = (href) => String(href ?? "").split(/[?#]/)[0].split("/").filter(Boolean)[1];
+/** The runbook part of an address such as `/work/runbooks/4` or `/work/runbooks/invoice-review`, or undefined. */
+export const addressed = (href) => String(href ?? "").split(/[?#]/)[0].split("/").filter(Boolean)[2];
 
 /** The runbook an address names, else the first. */
 export function picked(runbooks, href) {

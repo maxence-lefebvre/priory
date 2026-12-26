@@ -17,7 +17,7 @@ registerHooks({
 
 const stored = new Map();
 globalThis.localStorage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: (key) => stored.delete(key) };
-globalThis.location = { pathname: "/runbooks/five" };
+globalThis.location = { pathname: "/work/runbooks/five" };
 globalThis.document = { body: {}, activeElement: null, addEventListener() {} };
 globalThis.window = { addEventListener() {} };
 

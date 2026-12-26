@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
-globalThis.location = { pathname: "/runbooks/flags", origin: "http://localhost" };
+globalThis.location = { pathname: "/work/runbooks/flags", origin: "http://localhost" };
 const focused = [];
 globalThis.document = {
   body: {},
@@ -138,13 +138,13 @@ test("m opens the menu of the step under the cursor with the focus on its first 
 test("[ and ] open the runbook before and after, and stop at either end", () => {
   show();
   press("]");
-  assert.equal(history.location.pathname, "/runbooks/invoices");
+  assert.equal(history.location.pathname, "/work/runbooks/invoices");
   show({ at: "invoices" });
   press("]");
-  assert.equal(history.location.pathname, "/runbooks/invoices");
+  assert.equal(history.location.pathname, "/work/runbooks/invoices");
   show({ at: "4" });
   press("[");
-  assert.equal(history.location.pathname, "/runbooks/invoices");
+  assert.equal(history.location.pathname, "/work/runbooks/invoices");
 });
 
 test("away from the Runbooks page no key acts", () => {

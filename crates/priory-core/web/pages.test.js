@@ -5,22 +5,22 @@ import { backTo, pageTitle, taskRead, visitDue } from "./pages.js";
 test("a detail page's back link names the list the person came from", () => {
   assert.deepEqual(backTo("/"), ["/", "Desk"]);
   assert.deepEqual(backTo("/?view=queue"), ["/?view=queue", "Desk"]);
-  assert.deepEqual(backTo("/queue?view=held"), ["/queue?view=held", "Queue"]);
-  assert.deepEqual(backTo("/tasks?view=blocked"), ["/tasks?view=blocked", "Tasks"]);
+  assert.deepEqual(backTo("/work?group=world"), ["/work?group=world", "Work"]);
   assert.deepEqual(backTo("/history?kind=ended"), ["/history?kind=ended", "History"]);
   assert.deepEqual(backTo("/index.html"), ["/index.html", "Desk"]);
 });
 
-test("a detail page opened first goes back to Tasks", () => {
-  assert.deepEqual(backTo(null), ["/tasks", "Tasks"]);
-  assert.deepEqual(backTo("/more"), ["/tasks", "Tasks"]);
+test("a detail page opened first goes back to Work", () => {
+  assert.deepEqual(backTo(null), ["/work", "Work"]);
+  assert.deepEqual(backTo("/more"), ["/work", "Work"]);
 });
 
 test("each page has its own title, a task by its key", () => {
   const data = { tasks: [{ id: 7, key: "ENG-224" }, { id: 9, key: "linear:ENG-245" }], asks: [{ id: 3 }] };
   assert.equal(pageTitle("/", data), "Desk · Priory");
   assert.equal(pageTitle("/index.html", data), "Desk · Priory");
-  assert.equal(pageTitle("/queue", data), "Queue · Priory");
+  assert.equal(pageTitle("/work?view=lane", data), "Work · Priory");
+  assert.equal(pageTitle("/work/runbooks/4", data), "Runbooks · Priory");
   assert.equal(pageTitle("/workflow", data), "Flows · Priory");
   assert.equal(pageTitle("/tasks/7", data), "ENG-224 · Priory");
   assert.equal(pageTitle("/tasks/9", data), "ENG-245 · Priory");
@@ -40,7 +40,7 @@ test("each page has its own title, a task by its key", () => {
 
 test("a title names the page the address renders", () => {
   const data = { tasks: [] };
-  assert.equal(pageTitle("/tasks/nope", data), "Tasks · Priory");
+  assert.equal(pageTitle("/tasks/nope", data), "Page not found · Priory");
   assert.equal(pageTitle("/batches/nope", data), "Page not found · Priory");
   assert.equal(pageTitle("/menu/other", data), "Page not found · Priory");
 });

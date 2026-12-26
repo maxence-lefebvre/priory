@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TASK_FACETS, TASK_VIEWS, filtered, hits, olderPart, remoteActs, remoteId, remoteSent, keyParts, rowKey, runKey, runningNow, searched, staleSeen, taskFacets, taskHref, taskLabel, taskViews, triageWords, workStep } from "./tasks.js";
+import { TASK_FACETS, filtered, hits, remoteActs, remoteId, remoteSent, keyParts, rowKey, runKey, searched, staleSeen, taskFacets, taskHref, taskLabel, taskViews, triageWords, workStep } from "./tasks.js";
 
 // `/api/tasks` as the server sends it: in start order, ended tasks in it too.
 const tasks = [
@@ -13,8 +13,7 @@ const tasks = [
 ];
 const ids = (list) => list.map((task) => task.id);
 
-test("the saved views split the tasks into active, blocked and ended, each newest change first", () => {
-  assert.deepEqual(TASK_VIEWS, ["active", "blocked", "ended"]);
+test("the views split the tasks into active, blocked and ended, each newest change first", () => {
   const views = taskViews(tasks);
   assert.deepEqual(ids(views.active), [12, 3, 7]);
   assert.deepEqual(ids(views.blocked), [3]);
@@ -28,13 +27,6 @@ test("the facets filter by state, lane and workflow, and a task with no lane cou
   assert.deepEqual(filtered([{ id: null, workflow: null }], new Map([["workflow", "none"]])).length, 1, "another runner's task may have no workflow");
   assert.deepEqual(ids(filtered(tasks, new Map([["workflow", "implement"], ["state", "done"]]))), [5]);
   assert.deepEqual(ids(filtered(tasks, new Map())), ids(tasks));
-});
-
-test("a list's older rows count only without a filter, yet still load in their view while one is set", () => {
-  assert.deepEqual(olderPart({ view: "ended", history: "ended", older: 23, picked: false }), { counted: 23, unloaded: 23 });
-  assert.deepEqual(olderPart({ view: "ended", history: "ended", older: 23, picked: true }), { counted: 0, unloaded: 23 });
-  assert.deepEqual(olderPart({ view: "active", history: "ended", older: 23, picked: true }), { counted: 0, unloaded: 0 });
-  assert.deepEqual(olderPart({ view: "recent", history: "recent", older: undefined, picked: false }), { counted: 0, unloaded: 0 });
 });
 
 test("another runner's task shows in Active, under the state elsewhere", () => {
@@ -76,7 +68,7 @@ test("another runner's task offers the actions its hold allows, sent to its key 
 test("a row of another runner's task opens its page by runner and key, and keys apart from this runner's", () => {
   assert.equal(taskHref(7, "linear:ENG-7"), "/tasks/7");
   assert.equal(taskHref(null, "github:acme/shop#42", "a"), "/tasks/a:github%3Aacme%2Fshop%2342");
-  assert.equal(taskHref(null, "github:acme/shop#42"), "/tasks?q=acme%2Fshop%2342", "a request no runner took yet");
+  assert.equal(taskHref(null, "github:acme/shop#42"), "/work?q=acme%2Fshop%2342", "a request no runner took yet");
   assert.equal(rowKey({ id: 7, key: "linear:ENG-7" }), 7);
   assert.equal(rowKey({ id: null, key: "linear:ENG-7", runner: "a" }), "a:linear%3AENG-7");
   assert.equal(runKey({ run: 12, task: 7 }), 12);
@@ -151,17 +143,4 @@ test("a Runner cell says when another runner was last seen only once it is quiet
   assert.equal(staleSeen(remote("2026-12-02T11:49:00Z"), ago, now), "last seen 11 min ago");
   assert.equal(staleSeen(remote(null), ago, now), "never seen alive");
   assert.equal(staleSeen({ ...tasks[0], runner: "desktop" }, ago, now), null, "this runner's own task");
-});
-
-test("Running now pairs each live run with its task: this runner's by id, another runner's by runner and key", () => {
-  const remote = { key: "linear:ENG-262", runner: "laptop", hold: "kept" };
-  const runs = [
-    { run: 4, task: null, runner: "laptop", key: "linear:ENG-262", step: "implement" },
-    { run: 5, task: null, runner: "server", key: "linear:ENG-262", step: "implement" },
-    { run: 30, task: 12, key: "ENG-244", step: "review" },
-    { run: 29, task: 3, key: "ENG-224", step: "implement", ended: "2026-11-21T09:00:00Z" },
-  ];
-  const running = runningNow([...tasks, remote], runs);
-  assert.deepEqual(running.map(({ run, task }) => [run.run, task.id ?? task.runner]), [[4, "laptop"], [30, 12]]);
-  assert.deepEqual(runningNow(tasks, runs).map(({ run }) => run.run), [30], "a remote task the search dropped drops its run");
 });
