@@ -11,7 +11,7 @@ The extension reads and writes through `priory serve`, with the same token as th
 Guide needs neither: it reads the pull request's description from GitHub. The extension's code
 lives in `adapters/github/`, and its [README](../../adapters/github/README.md) says how to test it.
 
-## Install it
+## Install the extension
 
 1. Add the extension's origin to the factory's `factory.toml` and restart the daemon or `priory serve`:
 
