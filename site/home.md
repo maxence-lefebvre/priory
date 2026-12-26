@@ -7,7 +7,7 @@
 <!-- include README.md "intro" -->
 
 <div class="cta">
-<a class="btn primary" href="GETTING_STARTED.html">Get started</a>
+<a class="btn primary" href="start/first-task.html">Get started</a>
 <a class="btn secondary" href="#where-next">Read the docs</a>
 </div>
 </div>

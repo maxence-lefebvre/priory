@@ -219,15 +219,15 @@ pub(crate) fn prompt_eval(args: Vec<String>) -> ExitCode {
     exit("eval", done)
 }
 
-/// `priory evidence add FILE --caption TEXT`, from a run's pane, sends a cast to the daemon, which
-/// checks and stores it. `priory evidence TASK [--json]` lists a task's items.
+/// `priory evidence add FILE --caption TEXT [--viewport WxH] [--scheme light|dark] [--replaces ID]`,
+/// from a run's pane, sends a cast to the daemon, which checks and stores it.
+/// `priory evidence TASK [--json]` lists a task's items.
 pub(crate) fn evidence(args: Vec<String>) -> ExitCode {
     match &args[..] {
-        [add, file, flag, caption] | [add, flag, caption, file]
-            if add == "add" && flag == "--caption" =>
-        {
-            evidence_add(file, caption)
-        }
+        [add, rest @ ..] if add == "add" => match added(rest) {
+            Some(add) => evidence_add(add),
+            None => usage(),
+        },
         [task] | [task, _] if args.len() == 1 || args[1] == "--json" => {
             let Ok(id) = task.parse::<i64>() else {
                 return usage();
@@ -281,8 +281,55 @@ pub(crate) fn evidence(args: Vec<String>) -> ExitCode {
     }
 }
 
-/// Sends the cast `file` with `caption` to the daemon for the run whose pane this is.
-fn evidence_add(file: &str, caption: &str) -> ExitCode {
+/// The file, caption and shot `priory evidence add` names, with an empty session; none when an
+/// argument is unknown, repeated or missing its value.
+fn added(args: &[String]) -> Option<evidence::Add> {
+    let (mut file, mut caption, mut viewport, mut scheme, mut replaces) =
+        (None, None, None, None, None);
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let mut value = || args.next().cloned();
+        let slot = match arg.as_str() {
+            "--caption" => &mut caption,
+            "--viewport" => &mut viewport,
+            "--scheme" => &mut scheme,
+            "--replaces" => &mut replaces,
+            flag if flag.starts_with("--") => return None,
+            _ if file.is_none() => {
+                file = Some(arg.clone());
+                continue;
+            }
+            _ => return None,
+        };
+        if slot.replace(value()?).is_some() {
+            return None;
+        }
+    }
+    let viewport = match viewport {
+        Some(viewport) => {
+            let (width, height) = viewport.split_once('x')?;
+            Some(evidence::Viewport {
+                width: width.parse().ok()?,
+                height: height.parse().ok()?,
+            })
+        }
+        None => None,
+    };
+    Some(evidence::Add {
+        session: String::new(),
+        file: file?,
+        caption: caption?,
+        viewport,
+        scheme,
+        replaces: match replaces {
+            Some(id) => Some(id.parse().ok()?),
+            None => None,
+        },
+    })
+}
+
+/// Sends `add`'s cast to the daemon for the run whose pane this is.
+fn evidence_add(mut add: evidence::Add) -> ExitCode {
     let Some(session) = std::env::var("PRIORY_SESSION")
         .ok()
         .filter(|id| !id.is_empty())
@@ -290,11 +337,12 @@ fn evidence_add(file: &str, caption: &str) -> ExitCode {
         eprintln!("priory evidence add: PRIORY_SESSION is unset; run it from a run's pane");
         return ExitCode::FAILURE;
     };
-    let file = match std::path::absolute(file) {
+    add.file = match std::path::absolute(&add.file) {
         Ok(file) => file.to_string_lossy().into_owned(),
-        Err(error) => return exit("evidence add", Err(format!("{file}: {error}"))),
+        Err(error) => return exit("evidence add", Err(format!("{}: {error}", add.file))),
     };
-    let line = json!({ "evidence": evidence::Add { session, file, caption: caption.to_owned() } });
+    add.session = session;
+    let line = json!({ "evidence": add });
     let sent = runtime::call_through_restart(&runtime::home(), &line.to_string(), runtime::REPLY)
         .and_then(|reply| {
             serde_json::from_str::<Result<String, String>>(&reply)

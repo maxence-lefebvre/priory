@@ -79,6 +79,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `POST /api/runbooks` | `priory runbook new`, and under `/api/runbooks/{key}/` `add`, `edit`, `remove`, `move`, `done`, `gate`, `note` and `close` | `{"ok": "<what the CLI prints>"}`. See [Writes](#writes) |
 | `POST /api/memories/{id}/drop` | `priory memories drop [DIR] ID` | as above |
 | `POST /api/tasks/{id}/say` | `priory say ID TEXT` | as above |
+| `POST /api/tasks/{id}/unsay` | `priory unsay ID PROMPT` | as above |
 | `POST /api/tasks/{runner}:{key}/{act}` | `priory ACT [DIR] RUNNER:KEY [--generation N]` | `202` `{"sent", "submission"}`: resume, revive, cancel, release or say on another runner's task. See [Writes](#writes) |
 | `POST /api/tasks/{runner}:{key}/give` | `to`, a string: the runner to give the task to, and optionally `call`. It takes no `force`. See [Giving another runner's task](#giving-another-runners-task) |
 | `POST /api/tasks/{id}/move` | `priory move ID --expected N [--band BAND] [--top \| --before TASK \| --after TASK]` | as above |
@@ -234,6 +235,7 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | `POST /api/tasks/{id}/cancel` | optionally `revision`, an integer: the state's revision the client showed, as `--expected`. A newer state gets `409` |
 | `POST /api/tasks/{id}/release` | optionally `revision`, an integer, as `--expected`. A newer state gets `409` |
 | `POST /api/tasks/{id}/say` | `text`, a string: what the task's agent hears. Optionally `pull_request`, a resource such as `github:owner/repo#7`: the pull request a done task reopens on. An active task ignores it |
+| `POST /api/tasks/{id}/unsay` | `prompt`, an integer: the kept say to take back, as `priory unsay ID PROMPT`. Another runner's task gets `400` (see [desk.md](../daemon/desk.md#say)) |
 | `POST /api/tasks/{runner}:{key}/{act}` | `generation`, an integer: the task's `generation` the client showed. Then, as for the same action on a task here, `text` for `say` and optionally `step` for `revive`. It takes no `revision` |
 | `POST /api/tasks/{id}/move` | `revision`, an integer: the state's revision the client showed, as `--expected`. Then `band`, one of the factory's bands, a place, or both. The place is one of `"top": true`, `before` or `after`, a task's id, as `--top`, `--before` and `--after`. A body with two places, or with neither a band nor a place, gets `400`, a newer state `409`, and a band the factory lacks or a task that is not active `422` |
 | `POST /api/subscribe` | `task`, an integer, and `resource`, a string such as `github:owner/name#7`, `linear:ENG-7` or `slack:C0123:1763500000.000100`, as `priory subscribe TASK RESOURCE`. Optionally `revision`, an integer, as `--expected`: a newer state gets `409`. A resource it cannot name gets `400`, a missing task `404`, and a resource another active task owns `422`, naming that task |
@@ -891,8 +893,105 @@ And these objects:
 | `plan` | object or null | The latest result of a step named `plan`, or else of a step whose name starts with `plan-`, such as `plan-implementation`. A result has `run`, `step`, `outcome`, `summary`, `evidence`, `commit_sha` and `created`. When it is null, `progress` holds the plan the agent published |
 | `plan_file` | object or null | The plan the task's latest approval ask shows, as Priory stored it when that ask's revision was raised. It has `ask`, `revision`, `step`, `run` and `files`, one entry per document shown, each with `path`, `text` and `truncated`. `path` is the file it was read from, or null when `text` is the summary of `run`'s result. `text` holds at most the first 64 KB, and `truncated` is true when the file is longer. `comments` lists every [comment](../daemon/asks.md#comments-on-a-plan) on the ask, oldest revision first: `id`, `revision`, `file`, `first`, `last`, `quote`, `body`, `at` and `reply`, the agent's reply or null. `earlier_comments` lists the comments on the task's earlier asks the same way, each with its `ask`. Null when no ask approved a plan, when a later `plan` result replaced an answered ask's plan, and when another runner holds the task. That runner's open ask then carries its plan in [`asks`](#asks) |
 | `check_of` | string or null | The key of the task that left this one as a later check, else null |
+| `diff` | object or null | The totals of the task's [diff](#diff), without its files. Null for a task removed while it was read |
 | `pull_request` | object or null | The latest pull request the task owns that has stored GitHub events: `repo`, `number`, `title`, `url`, `branch`, `base`, `head_sha` (each from the newest event that carries it), `state` (`open`, `closed` or `merged`; a reopened pull request stays `closed`, since the intake publishes no reopen event), `review` (the latest review's state, or null) and `checks`, the latest conclusion of each check run on the head: `name`, `conclusion` and `at`. `conflict` is null, or, while the pull request is open and the intake's newest merge news says its head conflicts with its base ([`github.pull_request.conflicted`](events.md#githubpull_requestconflicted) with no later `conflict_ended`): `base`, `base_sha`, `head_sha`, `since`, the news's time, and `woken`, whether the daemon already woke the task's agent to resolve it at that head |
 | `pull_requests` | array | Every pull request of the task's stack that has stored GitHub events, newest first, else the one `pull_request` names, each shaped as `pull_request`. Empty when it has none |
+
+## Diff
+
+A task's diff is the one its pull request shows: from the merge base of the task's branch and the
+branch the pull request goes into. That branch is the newest base the intake read for the pull
+request of the task's own branch, else that pull request's stored base, else `origin/HEAD`. The
+server reads the diff with git from the task's clone, which holds every commit of its worktrees,
+and never from a worktree.
+
+Git reads the clone as a bare repository, so no file in a worktree reaches it. It reads no system
+or global config. It runs no external diff, text conversion, hook or file system monitor of the
+repository. It ignores replace objects, grafts and the commit graph, fetches no missing object,
+and speaks no network protocol. Git takes the `.gitattributes` of the head commit. A git before
+2.42 ignores that setting, reads only the clone's `info/attributes`, and so may count a file as
+text that the branch marks binary. A file over 8 MB counts as binary. Every submodule bump shows,
+whatever `.gitmodules` says to ignore.
+
+The diff is still the clone's own account. An agent can write the clone's objects and refs, so a
+diff shown here may differ from the one GitHub would merge.
+
+At most 2 diff reads run git at once, in a lane of their own, so slow diffs hold no reader of the
+other pages. A read's file list is kept in memory for its two commits, up to 16 lists and about
+64 MB, so a second read of the same pair starts no git list. A failed read is answered from memory
+for 30 s, and the server's log keeps what git said.
+
+`diff` on [the task's detail](#task-in-detail) and every read below have a `state`:
+
+| `state` | Fields |
+| ------- | ------ |
+| `ready` | `onto` (the base branch's name, or `origin/HEAD`), `base` and `head` (full commit shas), `github`, and the read's own fields |
+| `none` | `reason`: there is nothing to read, as `the task has no branch yet`, `the task's clone is gone` or `branch priory/7 is gone from the clone` |
+| `failed` | `reason`: `git could not read the diff`, `git ran past 10 s reading the diff` or `git printed a diff Priory cannot read` |
+| `busy` | `reason`: the 2 readers stayed taken for 2 s on the detail, or 10 s on a read below. Read it again |
+| `remote` | `reason`: [another runner's task](#another-runners-task-in-detail) |
+
+`github` holds `head`, the head the intake last read from GitHub or null, `compared`, whether
+the clone's head was compared with it, and `differs`. While `compared` is false, an empty
+`differs` says nothing. Otherwise `differs` holds a sentence when the clone's head is not GitHub's,
+such as `the branch's head is 4f2a9c01d3e7 here, and GitHub last showed 9b1e07c2aa44`. A head
+pushed since GitHub's last read differs too, until the intake reads it. The base branch's tip is
+not compared: the intake stores it only with a merge conflict, so it goes stale as the base moves.
+
+On the detail, a `ready` diff adds `files`, `added` and `deleted` (the sums of the files git counts
+lines of) and `binary` (how many it does not). The detail is shared for up to 2 s while the state
+does not change, so a commit shows within 2 s.
+
+### `GET /api/tasks/{id}/files[?base=SHA&head=SHA]`
+
+The diff's files at its current commits, or at `base` and `head`, both full shas the clone holds.
+`{id}` is the task's number, its key, or `<runner>:<key>` for this runner's task. It adds `total`,
+`cut` (true past 3,000 files) and `files`, the first 3,000 in git's order, each with:
+
+| Field | Meaning |
+| ----- | ------- |
+| `path` | The file's path at `head` |
+| `old_path` | Its path at `base` for a rename or a copy, else null |
+| `readable` | False when a path of it is not UTF-8. `path` then shows its bytes with `�`, and no read below can name it |
+| `status` | `added`, `modified`, `deleted`, `renamed`, `copied` or `type_changed` |
+| `similarity` | How alike a rename's or a copy's two sides are, in percent, else null |
+| `old_mode`, `new_mode` | Its git modes, such as `100644`, `100755` or `120000` for a symbolic link. `000000` on the side it is not on |
+| `old_blob`, `new_blob` | Its blob ids, all zeros on the side it is not on |
+| `added`, `deleted` | Its added and deleted lines, null for a binary file |
+| `binary` | Whether git counts no lines of it |
+
+### `GET /api/tasks/{id}/diff?path=PATH&base=SHA&head=SHA[&from=N]`
+
+One file's hunks between `base` and `head`, which are required. `path` must be the `path` of a
+`readable` file of the pair's list; any other answers `404`. It adds the file's fields above and:
+
+| Field | Meaning |
+| ----- | ------- |
+| `binary` | True for a binary file, which has no hunks |
+| `too_large` | True when either side is over 8 MB, or its patch over 16 MB: no hunks |
+| `hunks` | Each `old_start`, `old_lines`, `new_start`, `new_lines`, `header` (the text after its second `@@`) and `lines` |
+| `cut` | True when the file has more lines than this read returns |
+| `next` | The `from` that reads on, or null |
+
+Each line has `kind` (`context`, `add` or `delete`), `old` and `new` (its line numbers, null on the
+side it is not on), `text`, `clipped` (true when `text` was cut at 4,096 bytes) and `no_newline`
+(the file ends on it with no newline). `text` keeps a carriage return at its end. A type change
+lists the old file's deleted lines, then the new file's added lines. A read returns at most 2,000
+lines and 256 KB of text, counted over the file's hunks from line `from`, 0 by default. The server
+keeps only those lines and counts the others. A hunk cut by a read starts the next read with its
+header again.
+
+With these fields, a client rebuilds each hunk of git's own patch byte for byte, except that a
+line's bytes that are not UTF-8 read as `�`. A side of no lines names the line after the hunk, as
+`old_start` 1 where git prints `-0,0`.
+
+Both reads answer `400` for an unknown parameter, a sha that is not 40 or 64 hex digits, or one
+commit without the other, and `404` for a commit the clone lacks or a task that does not exist.
+
+On a debug build on a busy desktop, with 5 changed files, the detail took 57 to 62 ms on its first
+read and 29 to 34 ms after. With a diff that fails, it took 53 to 58 ms on the first read and
+27 ms while the failure was kept. Before the reads were hardened, the same build took 122 to 130 ms
+and 34 to 39 ms, on a branch of 301 files.
 
 ## Another runner's task in detail
 
@@ -913,6 +1012,7 @@ post's [limits](events.md#priorytaskposted) apply. Then:
 | `reason` | The post's, the owner's own words. From the claim when the post has none or is older than the claim |
 | `runs` | The runs that runner posted for the key, oldest first, as [Runs](#runs) lists them, each with `id`, its run number there |
 | `asks` | Each ask's `id` is `<runner>:<ask>`, which the ask writes take, and its `task` is null |
+| `diff` | `{"state": "remote", "reason": "the diff stays on runner <runner>"}`: no diff crosses the log. [`/files` and `/diff`](#diff) answer `404` with that sentence |
 
 Before the first post it serves the claim alone, as Tasks lists it. With `{runner}` this runner, it
 serves the task's own detail. See [runners.md](../daemon/runners.md#every-runners-tasks).
@@ -932,6 +1032,9 @@ Each item in a result's `attachments`, and in `priory evidence TASK --json`, has
 | `sha256` | string | Its SHA-256, in hexadecimal |
 | `created` | string | When it was stored, in UTC |
 | `approved` | boolean | Whether the task's latest approval covers it: it existed when the person answered |
+| `viewport` | object or null | `width` and `height`, the screen it was made on, in pixels, as its [shot](../daemon/evidence.md#what-an-item-was-made-at) declares |
+| `scheme` | string or null | `light` or `dark`, the colour scheme it was made in |
+| `before` | integer or null | The id of the item it replaces, which a page shows beside it as its before |
 
 `GET /api/evidence/{id}` returns the file with a fixed content type for its type: `image/png`,
 `image/jpeg`, `image/webp`, `video/mp4`, `video/webm`, or `text/plain; charset=utf-8` for a cast.

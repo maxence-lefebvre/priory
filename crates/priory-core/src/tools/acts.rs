@@ -99,6 +99,9 @@ pub struct Act {
     /// Whether `hold` ends a running task's turn at once.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub now: bool,
+    /// The kept prompt `unsay` takes back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<i64>,
 }
 
 /// Applies a desk action. `resume` makes a blocked task `ready`, with a prompt that says why it
@@ -199,6 +202,7 @@ pub(crate) fn act_in_tx(
             };
             Ok((said, None))
         }
+        "unsay" => Ok((unsay(tx, act.task, act.prompt)?, None)),
         "wake" => {
             wake_for_attach(tx, act.task, &state, &factory.workflows).map(|woke| (woke, None))
         }

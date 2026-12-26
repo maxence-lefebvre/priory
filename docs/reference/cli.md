@@ -450,8 +450,10 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory resume TASK`: resumes a blocked task. See [desk.md](../daemon/desk.md#resume).
 - `priory say [--generation N] TASK TEXT`: sends a task's agent a message, and wakes it if it sleeps. It
   reopens a done task whose pull request is open, and refuses any other ended task. A TEXT it
-  accepts reaches the current run, or the first prompt of the task's next generation. See
-  [desk.md](../daemon/desk.md#say).
+  accepts reaches the current run, or the first prompt of the task's next generation. A task that
+  has not started keeps it for its first run. See [desk.md](../daemon/desk.md#say).
+- `priory unsay TASK PROMPT`: takes back the say PROMPT that the task keeps for its next run, before
+  that run reads it. See [desk.md](../daemon/desk.md#say).
 - `priory cancel TASK [--expected REVISION]`: drops an active task and ends its run.
 - `priory revive TASK [--step STEP]`: restarts a failed or dropped task as a new generation. While
   priory is paused, the task waits for the pause to end, and the reply names that end when the
@@ -700,9 +702,12 @@ An agent's settings and its shell call these. A person rarely does.
 - `priory gate`: runs the factory's `gate` in the run's worktree, copies its output to the pane, and
   records its exit code and first error line for the branch's head. A second failure in a row with
   the same exit code and line asks a person. See [tools.md](../daemon/tools.md#proofs).
-- `priory evidence add FILE --caption TEXT`: adds an asciicast v2 recording inside the run's
-  worktree to the run's result, once it passes the admission checks. It refuses an image or a
-  video. See [evidence.md](../daemon/evidence.md#a-cast-the-agent-adds).
+- `priory evidence add FILE --caption TEXT [--viewport WxH] [--scheme light|dark] [--replaces ID]`:
+  adds an asciicast v2 recording inside the run's worktree to the run's result, once it passes the
+  admission checks. It refuses an image or a video. `--viewport`, `--scheme` and `--replaces` give
+  the item its [shot](../daemon/evidence.md#what-an-item-was-made-at): the screen it was made on,
+  its colour scheme and the id of the task's item of the same kind it replaces. See
+  [evidence.md](../daemon/evidence.md#a-cast-the-agent-adds).
 - `priory journal append --kind KIND [--trigger NAME] [BODY]`: appends an entry to the journal of the run's task's
   trigger, as `journal_append` does, from the pane where `PRIORY_SESSION` is set. It reads the body
   from stdin when `BODY` is absent. A body that does not parse as JSON is Markdown text. With
