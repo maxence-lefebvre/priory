@@ -352,6 +352,35 @@ fn a_task_keyed_on_the_open_pull_request_it_overlaps_is_not_held_on_it() {
     assert_runs_its_check(&setup);
 }
 
+#[test]
+fn a_task_held_on_an_overlap_is_released_once_its_own_pull_request_is_known() {
+    // The agent opened its pull request inside the run, and its event came after the hold.
+    let setup = overlapping("overlap-own-pr-later", "shared.txt", "name = \"demo\"");
+    setup.until("tasks", |rows| {
+        rows.iter().any(|row| row[0] == "2" && row[4] == "held")
+    });
+
+    records_pull_requests(&setup, "(2, 'github:owner/repo#8', 'priory/2', 'main')");
+
+    setup.until("tasks", |rows| {
+        rows.iter()
+            .any(|row| row[0] == "2" && row[3] == "check" && row[4] == "running")
+    });
+    let met: String = rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .query_row(
+            "SELECT met_as FROM holds JOIN overlap_holds ON overlap_holds.hold = holds.id
+             WHERE holds.task = 2",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        met,
+        "task 2 has its own open pull request github:owner/repo#8"
+    );
+}
+
 /// A task request keyed `key`, as `priory request` publishes it.
 fn requested_as(key: &str) -> Message {
     let mut request = requested(43);

@@ -169,6 +169,11 @@ pub(super) fn lane(request: &Request) -> Lane {
             Lane::Write
         }
         "/api/events" => Lane::Wait,
+        _ if path.starts_with("/api/tasks/")
+            && (path.ends_with("/files") || path.ends_with("/diff")) =>
+        {
+            Lane::Diff
+        }
         "/api/tasks" if query.starts_with("pr=") => Lane::Read,
         _ if LISTED.contains(&path) => Lane::Listing,
         _ => Lane::Read,
@@ -188,10 +193,10 @@ pub(super) fn route(
     home: &Path,
     served: &Served,
     web: bool,
-    method: &str,
-    path: &str,
+    request: &Request,
 ) -> Reply {
-    let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    let method = request.method;
+    let (path, query) = request.path.split_once('?').unwrap_or((request.path, ""));
     if Typing::of(path).is_some() && served.terminal != Terminal::Type {
         return Reply::error(404, NOT_TYPING);
     }
@@ -227,7 +232,7 @@ pub(super) fn route(
         };
     }
     if web && !path.starts_with("/api") && !path.starts_with("/hooks") {
-        return web_file(path);
+        return web_file(request, path);
     }
     match path {
         "/api/views" => return Reply::json(200, served.views.clone()),
@@ -435,13 +440,21 @@ pub(super) fn route(
             .strip_prefix("/api/tasks/")
             .is_some_and(|rest| rest.contains(':') && !rest.contains('/')) =>
         {
-            return remote_task(db, &path["/api/tasks/".len()..]);
+            return remote_task(db, home, &path["/api/tasks/".len()..]);
+        }
+        _ if let Some((task, read)) = path
+            .strip_prefix("/api/tasks/")
+            .and_then(|rest| rest.split_once('/'))
+            && let Some(reply) = super::diffs::read(db, home, task, read, query) =>
+        {
+            return reply;
         }
         _ => match (
             path.strip_prefix("/api/tasks/").map(str::parse),
             path.strip_prefix("/api/reports/").and_then(decode),
         ) {
-            (Some(Ok(id)), _) => listing::revised(db, "task", |db| listing::task(db, id)),
+            (Some(Ok(id)), _) => listing::revised(db, "task", |db| listing::task(db, id))
+                .and_then(|task| crate::diff::attach(db, home, id, task)),
             (_, Some(task)) => listing::revised(db, "report", |db| sections::show(db, Some(&task))),
             _ => return Reply::error(404, "no such path"),
         },

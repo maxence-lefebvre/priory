@@ -780,3 +780,5 @@ next = { fine = "done", undo = "stop" }
     let task: serde_json::Value = serde_json::from_slice(&desk).unwrap();
     assert_eq!(task["results"][0]["attachments"][0]["approved"], true);
 }
+
+mod shots;

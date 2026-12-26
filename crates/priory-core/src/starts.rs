@@ -78,14 +78,10 @@ impl<'f> Checks<'f> {
         })
     }
 
-    /// Why `start` waits, if it does. `checking`, the queue's own probes, runs last: a fetch that
-    /// passes by itself never hides the lane or trigger cap that holds the task.
-    pub(crate) fn waits(
-        &self,
-        db: &Connection,
-        start: &Start,
-        checking: impl FnOnce() -> Option<String>,
-    ) -> rusqlite::Result<Option<Wait>> {
+    /// Why `start` waits, if it does. The queue's own probes, such as a fetch the sweep holds, are
+    /// not here: the queue asks them after these, so one that passes by itself never hides the
+    /// lane or trigger cap that holds the task.
+    pub(crate) fn waits(&self, db: &Connection, start: &Start) -> rusqlite::Result<Option<Wait>> {
         let factory = self.factory;
         if let Some(paused) = self
             .paused
@@ -136,7 +132,7 @@ impl<'f> Checks<'f> {
         {
             return Ok(Some(Wait::own(reason)));
         }
-        Ok(checking().map(Wait::factory))
+        Ok(None)
     }
 
     /// Why a task of an abbot waits for its abbot's caps, when it is new work, or for another of
