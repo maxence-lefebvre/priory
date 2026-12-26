@@ -1149,6 +1149,21 @@
       ],
       "type": "string"
     },
+    "Resume": {
+      "description": "How a resumed Claude Code session that is old and large starts again.",
+      "oneOf": [
+        {
+          "const": "summary",
+          "description": "From a summary of the session, which costs far fewer tokens.",
+          "type": "string"
+        },
+        {
+          "const": "full",
+          "description": "The full session as it was, which keeps every file and output the agent read.",
+          "type": "string"
+        }
+      ]
+    },
     "Runs": {
       "additionalProperties": false,
       "description": "What happens when a run starts.",
@@ -1374,6 +1389,30 @@
           "default": true,
           "description": "Whether to serve the web view's files as well as `/api`.",
           "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "Sessions": {
+      "additionalProperties": false,
+      "description": "How the daemon answers a dialog that holds a run's prompts back.",
+      "properties": {
+        "dialog_timeout": {
+          "default": null,
+          "description": "How long a dialog may hold a run's prompts back before the daemon ends the run and blocks\nits task; 1 hour when unset.",
+          "pattern": "^0*[1-9][0-9]*[smhd]$",
+          "type": "string"
+        },
+        "resume": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Resume"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How Claude Code resumes a session it offers to resume from a summary; `summary` when unset."
         }
       },
       "type": "object"
@@ -2096,6 +2135,9 @@
           "type": "null"
         }
       ]
+    },
+    "sessions": {
+      "$ref": "#/definitions/Sessions"
     },
     "slack": {
       "anyOf": [

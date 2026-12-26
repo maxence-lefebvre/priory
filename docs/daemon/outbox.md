@@ -169,9 +169,39 @@ as for a pane tmux cannot capture. When tmux gives no answer to the listing of a
 harness, its prompts wait the same way.
 
 After 30 seconds of such a wait, the desk lists the run's oldest queued prompt as an alarm `prompt`
-row, and one push says so. `priory snooze prompt ID` hides the row. The row goes once a turn starts
+row, and one push says so. A second push follows 15 minutes later if the wait still stands. For a
+dialog, the push names the task by key and title and quotes the dialog's question: the lines right
+above its first option. `priory snooze prompt ID` hides the row. The row goes once a turn starts
 on the run, a person answers the dialog, for example with `priory attach`, tmux reads the pane
 again, or the run has no queued prompt left.
+
+### Dialogs the daemon answers
+
+Claude Code offers to resume an old, large session from a summary when Priory resumes it:
+
+```text
+This session is 1h 15m old and 335.2k tokens.
+Resuming the full session uses a lot of your usage limits. Resuming from a summary uses less.
+> 1. Resume from summary (instant, recommended)
+  2. Resume full session as-is
+  3. Don't ask again
+enter to confirm, esc to cancel
+```
+
+The daemon recognises it by its two options `Resume from summary` and `Resume full session as-is`.
+It presses the number of the one that `[sessions] resume` names, `summary` by default, once per
+dialog ([factory.md](../reference/factory.md#sessions)). It never presses `Don't ask again`, which
+changes the person's own Claude Code settings. The run's entry on its task page then says
+`Resumed from a summary of the session` or `Resumed the full session`, from a
+`factory.context.resumed` record. Every other dialog waits for a person.
+
+### A dialog nobody answers
+
+A dialog whose lines stay unchanged for `[sessions] dialog_timeout`, 1 hour by default, ends its
+run. The task becomes `blocked` with the dialog's question in its reason, and its prompt stays
+queued, so Resume starts a new run that takes it. The daemon never ends the run while a client that
+can type is attached to its tmux session, or while tmux cannot say whether one is. A key a person
+presses in the dialog changes its lines, and the hour starts again.
 
 A run whose keyboard a person holds gets no prompt while the grant is open
 ([A run's keyboard](serve.md#a-runs-keyboard)). A prompt pasted before the grant gets no Enter

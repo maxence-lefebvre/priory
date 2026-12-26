@@ -109,18 +109,22 @@ test("an answered ask says who answered, and an auto answer says why and how to 
   assert.match(html, /<li id="ask-6" class="e auto">.*aria-label="Autopilot answered for you".*<b>high<\/b> confidence, the agent&#x27;s own\..*<dt>Why<\/dt><dd>the brief says so<\/dd><dt>Autopilot<\/dt><dd>it matched<\/dd>.*Until the agent gets it, priory answer replaces it\./);
 });
 
-test("a run's context lines say each gauge warning and compaction in plain text", (t) => {
+test("a run's context lines say each gauge warning, compaction and resume in plain text", (t) => {
   const html = draw(t, {
     runs: [{ id: 3, step: "implement", started: at(0), ended: at(5), end: "moved" }],
     context: [
+      { run: "3", kind: "resumed", line: "Resumed from a summary of the session", time: at(0) },
       { run: "3", kind: "warned", percent: 86, time: at(1) },
+      { run: "3", kind: "resumed", line: "Resumed the full session", time: at(1) },
       { run: "3", kind: "compacted", before: 871204, after: 61530, time: at(2) },
       { run: "3", kind: "compacted", before: 905000, timed_out: 1, time: at(4) },
       { run: "9", kind: "warned", percent: 99, time: at(4) },
     ],
   });
   assert.deepEqual([...html.matchAll(/<li><span(?: class="t-warn")?>([^<]+)<\/span>/g)].map(([, line]) => line), [
+    "Resumed from a summary of the session",
     "Context at 86%: told the agent to finish its step",
+    "Resumed the full session",
     "Compacted from 871k to 62k tokens",
     "Compaction of 905k tokens timed out after 5 min: held prompts sent anyway",
   ]);

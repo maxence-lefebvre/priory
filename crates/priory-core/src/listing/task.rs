@@ -96,8 +96,12 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
                json_extract(event, '$.data.percent') AS percent,
                json_extract(event, '$.data.before') AS before,
                json_extract(event, '$.data.after') AS after,
-               json_extract(event, '$.data.timed_out') AS timed_out, time
-             FROM trace WHERE type IN ('factory.context.warned', 'factory.context.compacted')
+               json_extract(event, '$.data.timed_out') AS timed_out,
+               CASE json_extract(event, '$.data.choice')
+                 WHEN 'summary' THEN 'Resumed from a summary of the session'
+                 WHEN 'full' THEN 'Resumed the full session' END AS line, time
+             FROM trace WHERE type IN ('factory.context.warned', 'factory.context.compacted',
+               'factory.context.resumed')
                AND json_extract(event, '$.data.task') = CAST(?1 AS TEXT)
              ORDER BY seq",
         ),

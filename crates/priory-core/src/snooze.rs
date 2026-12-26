@@ -235,7 +235,7 @@ mod tests {
             Err("prompt 1 is not on the desk".to_owned())
         );
 
-        crate::state::held_back(&db, 1, false).unwrap();
+        crate::state::held_back(&db, 1, crate::state::Hold::Unread).unwrap();
         assert!(prompt(&mut db, 1).unwrap().contains("is snoozed until"));
     }
 }
