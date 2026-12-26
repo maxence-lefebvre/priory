@@ -9,11 +9,11 @@ where the drawings show what Priory does not have, break a rule, or lose what a 
 It covers structure, data and order. Colour, type and spacing are still under review and are not
 part of this note. It builds nothing.
 
-Status: designed. Slices 0 to 6 and 10 are built: the look and its shared parts, the turn on every
-task and desk item, usual step durations and the tail on live runs, the history feed, give over
-HTTP, pending answers on the server for undo, the task as one thread with one-tap answers, and the
-History page. Slices 11a and 11 are built: search over HTTP, then the factory menu and the search
-over every page.
+Status: designed. Slices 0 to 7, 10, 11a and 11 are built: the look and its shared parts, the turn
+on every task and desk item, usual step durations and the tail on live runs, the history feed, give
+over HTTP, pending answers on the server for undo, the task as one thread with one-tap answers, the
+turn mark and sentence on every task row, the History page, search over HTTP, and the factory menu
+and the search over every page.
 
 ## What exists
 
@@ -67,9 +67,10 @@ come from R4.1 (`docs/prd.md:438`) and the code.
 | `asleep` on an ask | From the ask, below | `asks.created` | The ask's question, first line |
 | `asleep` on waits | From the first open wait, below | `waits.created` | `waits on <on>`, as `priory waits` prints it |
 | `held` | From the hold, below | `holds.created` | `hold.rs` text for the kind (`crates/priory-core/src/hold.rs:530`) |
+| `asleep` or `held` on nothing open | `you` | `tasks.changed` | `asleep with nothing to wake it`, or `held with nothing to wake it` |
 | `blocked` | `you` | `tasks.changed` | The agent's blocked summary |
 | `failed` | `you` | `task_ends` time | `failed at <step>: <reason>`; revive or drop |
-| `done`, `dropped` | `nobody` | `task_ends` time | `done`, `dropped`, with the merged pull request when there is one |
+| `done`, `dropped` | `nobody` | `task_ends` time | `done`, with the merged pull request when there is one; `dropped: <reason>` |
 
 `tasks.changed` moves on every state change, waking and running included
 (`crates/priory-core/src/state/schema_v1.rs:133`). So a `since` read from it resets each time a
@@ -98,7 +99,7 @@ with a `deploy_holds` row (`crates/priory-core/src/deployed.rs:22`).
 | Hold | Party | Why |
 | ---- | ----- | --- |
 | `person`, and `priory hold --lane` | `you` | `held by <who>: <reason>`; Release |
-| `time` | `world` | `held until <time>` |
+| `time` | `world` | `until <time>` |
 | `task` | The other task's party, one step deep | `waits for task <key> to end` |
 | `merge` | `world` | `waits for <owner/name>#<n> to merge` |
 | `blockers`, `issue` | `world` | `waits for <issue> to have no open blocker`, `to be Done` |
@@ -106,6 +107,10 @@ with a `deploy_holds` row (`crates/priory-core/src/deployed.rs:22`).
 | `parked` | `world` | `parked on <pull request>: a comment or review wakes it` |
 | deploy | `world` | `waits for <commit> to be live in <environment>` |
 | Any hold whose `holds.ask` is open | `you` | The ask's question, as a closed pull request with `if_closed = "ask"` raises |
+
+Every kind but `person` starts with the hold's own reason, `held: <reason>, `, so the turn keeps
+why a person or a workflow held the task: `held: needs the paged endpoint, waits for task ENG-231
+to end`. A reason that only repeats the kind, as a parked hold's `parked` does, is left out.
 
 "One step deep" means the turn names the other task and copies its party. When that task itself
 waits on a task, the turn stops there and says `world`. That way a cycle of holds cannot loop.
@@ -141,7 +146,7 @@ A queued task's reason is the first check that holds it, in the order of
 | Shared agent busy | `agent` | `waits for agent X: its shared session serves task N` (`admission.rs:171`) |
 | Cloud | `room` | the four texts of `cloud.rs:280` |
 | Room, or behind the head | `room` | `waits for room...`, `waits behind task N` (`admission.rs:235`) |
-| None of these | `room` | `first in the queue`, `a band above it`, `queue position <n>` |
+| None of these | `room` | `behind <key>`, the task the start pass reaches before it; `starts when a runner has room` for the first |
 
 The spend cap and the review limit name the person. They are waits for room, but only a person
 can lift them: raise the cap, or review the open pull requests.
@@ -235,8 +240,12 @@ Slice 1 follows the code where it and the tables above disagree:
 - The queue has more reasons than the table. `waits for workflow <name>, which the factory lacks`
   and an abbot's breaker that waits for a person's answer are `you`. A red base branch and
   `waits to fetch` are `world`. Waiting for tmux, a connectors check and a worktree that waits to
-  be added back are `room`. A queued task with no reason says `first in the queue`, `queue position <n>`
-  or `waits in the queue`, never `a band above it`.
+  be added back are `room`. A queued task with no reason says `behind <key>`, naming the task
+  the start pass reaches before it, without its scheme, and a schedule's firing by its trigger.
+  The pass skips a breaker's ask's task, a task with an unreleased hold, and one whose worktree
+  runs a recipe, as admission does. When that task's band differs, the band follows:
+  `behind A-1, band now`. The first says `starts when a runner has room`, and `waits in the
+  queue` is left for a task the pass skips. Only such a task makes a listing sort the queue.
 - An ask is autopilot's turn while a window covers its lane and autopilot has not judged its
   revision. The full eligibility needs the factory, which the listings do not read.
 - A running task's holds give no turn: it works now, and they apply after its turn.
@@ -464,12 +473,12 @@ time.
 | 4 | Built: give over HTTP | `serve/remote.rs`, `runners/acts.rs`; `serve.md` Writes | 1, 2, 3 |
 | 5 | Built: pending answers on the server, for undo | A migration in `state/`, `serve/writes.rs`, `tools/answers.rs`, `autopilot.rs`; `serve.md` Writes, `docs/daemon/waits.md`; `DESIGN.md` Principle 8 and Ask detail | 1, 2, 3, 4 |
 | 6 | Built: the thread: a task as one page, oldest first, the ask as its last entry, one tap with server undo in its dock; `/asks/{id}` with a task redirects | `pages/TaskPage.jsx`, `components/TaskSections.jsx`, `components/Activity.jsx`, `activity.js`, `entries/asks.js`, `router.js`, `listing.rs` `ask_page`, `sw.js`; `DESIGN.md` Task detail | 7 |
-| 7 | The row: the turn mark and the "waits on" sentence in today's Desk, Tasks and Queue lists | `components/TaskRows.jsx`, `queue.js` `waitReason` and `parked`, `pages/Queue.jsx` rows; `DESIGN.md` Task row | 6 |
+| 7 | Built: the row: the turn mark and the "waits on" sentence in today's Desk, Tasks and Queue lists. The Queue's waiting and running tables became rows, as the drawing has them | `components/TaskRows.jsx`, `queue.js` `waitReason` and `parked`, `pages/Queue.jsx` rows; `DESIGN.md` Task row | 6 |
 | 8 | The Desk as a deck: first decision first, the turn strip, the unrouted item, one tap with server undo | `pages/Desk.jsx`, `desk.js`, `frame.js`, `pages/Asks.jsx` list parts, `entries/desk.js`; `DESIGN.md` Desk | 10 |
 | 9 | Work replaces Tasks, Queue, Runs and Terminal, with the queue's drag; quiet too long | New `pages/Work.jsx`, `entries/work.js`; deletes `pages/Tasks.jsx`, `Queue.jsx`, `Runs.jsx`, `Terminal.jsx` and their entries; `routes.jsx` | 10 |
 | 10 | Built: History replaces the Changed view, the Reports list and Inbox; Costs becomes its lens. History keeps the Inbox acts until slice 8 takes them, and the bundle rose 10,263 bytes, as Mark and Turn first enter it | New `pages/History.jsx`, `entries/history.js`; deletes `pages/Reports.jsx` list parts and `pages/Inbox.jsx`; `entries/costs.js` | 8, 9 |
 | 11a | Built: search over HTTP, server only: `GET /api/search` and its `typeahead` index | New `crates/priory-core/src/search/http.rs`, a migration in `state/`, `serve/routes.rs`; `serve.md` Search, `docs/daemon/search.md` | 11 |
-| 11 | Built: the factory menu and search: More, Flows, Settings, Memories and Journals of triggers with no abbot go under it. The bundle rose 18,026 bytes, as the search is new: its model, its dialog and what an abbot owns | New `pages/Menu.jsx`, `components/Search.jsx`, `search.js`; deletes `pages/More.jsx`; `entries/more.js`, `flows.js`, `settings.js`, `memories.js`; `routes.jsx`, `moved.js` | 12 |
+| 11 | Built: the factory menu and search: More, Flows, Settings, Memories and Journals of triggers with no abbot go under it. The bundle rose 18,045 bytes, as the search is new: its model, its dialog and what an abbot owns | New `pages/Menu.jsx`, `components/Search.jsx`, `search.js`; deletes `pages/More.jsx`; `entries/more.js`, `flows.js`, `settings.js`, `memories.js`; `routes.jsx`, `moved.js` | 12 |
 | 12 | Abbots as a tab; an abbot's journal moves under it | `pages/Abbot.jsx`, `components/RailAbbots.jsx`, `pages/Journals.jsx` | 11 |
 | 13 | Evidence: screenshots side by side, the diff by file | A migration and `evidence.rs` for viewport, mode and before; `listing/task.rs` `diff`; the thread's evidence entry | |
 | 14 | The now line | `pages/Shell.jsx` | |

@@ -130,6 +130,8 @@ pub fn queue(
             at(b).cmp(&at(a))
         });
     }
+    // One read of the facts gives every list its turns.
+    let mut lists = Vec::new();
     for (list, field, state) in [
         (&mut waiting, "id", None),
         (&mut asleep, "id", None),
@@ -137,9 +139,10 @@ pub fn queue(
         (&mut ended, "id", None),
     ] {
         if let Some(list) = list.as_array_mut() {
-            crate::turn::attach(db, list, field, state)?;
+            lists.push((list.as_mut_slice(), field, state));
         }
     }
+    crate::turn::attach_lists(db, &mut lists)?;
     Ok(json!({
         "bands": state::band_names(db)?,
         "workflows": offered.map(|(requestable, _)| requestable),

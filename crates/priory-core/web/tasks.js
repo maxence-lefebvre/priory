@@ -45,16 +45,6 @@ export function keyParts(key) {
   return [[scheme, true], [team, true], [rest, false], [date, true]].filter(([text]) => text).map(([text, quiet]) => ({ text, quiet }));
 }
 
-/**
- * Where another runner's task runs, from its claim: "On runner a, last seen 12 min ago", or null for
- * a task of this runner, which has an id. `ago` turns a time into "12 min ago".
- * @param {any} task @param {(iso: string) => string} ago
- */
-export function elsewhere(task, ago) {
-  if (task.id != null || !task.runner) return null;
-  return `On runner ${task.runner}, ${task.last_seen ? `last seen ${ago(task.last_seen)}` : "never seen alive"}`;
-}
-
 // The places of `wanted`'s letters in `haystack`, each the first after the one before, from `start`.
 function inOrder(wanted, haystack, start) {
   const found = [];

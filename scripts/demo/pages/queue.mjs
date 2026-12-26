@@ -1,4 +1,4 @@
-import { CELLS } from "../cells.mjs";
+import { ROWS } from "../cells.mjs";
 
 // What the page reads once the revision moves, sorted. The demo's held task names its pull requests from the tasks.
 export const reads = [
@@ -9,7 +9,7 @@ export const reads = [
 // A refresh, a failed read or a lost connection keeps the very row elements and an open Move menu.
 const LIST = 'document.querySelector("#app .list .scroll")';
 const MENU = 'document.querySelector("#app details.move")';
-const HELD = `({ row: ${LIST}?.querySelector("tr[data-href]") })`;
+const HELD = `({ row: ${LIST}?.querySelector(".row[data-href]") })`;
 export async function check({ hooked, evaluate, until, sleep, change, screen, page }) {
   await screen(1440, 900);
   await hooked("the Queue keeps its rows, an open Move menu and its focus through a refresh", "/queue", MENU, {}, async () => {
@@ -41,10 +41,10 @@ export async function check({ hooked, evaluate, until, sleep, change, screen, pa
   await hooked("a Queue whose first read fails says why in the list's place, and draws its rows once it reads", "/queue", 'document.querySelector("#app .pagestate")', { cold: true, fails: ["/api/queue"] }, async () => {
     const said = await evaluate('document.querySelector("#app .pagestate")?.innerText ?? ""');
     await evaluate("hook.fails = []");
-    await until(`${LIST}?.querySelector("tr[data-href]")`, "the rows");
+    await until(`${LIST}?.querySelector(".row[data-href]")`, "the rows");
     return said.startsWith("Could not load the queue") && said.includes("Details: GET /api/queue, 500.") ? true : said;
   });
-  await hooked("offline, the Queue keeps its rows and says it reconnects", "/queue", `${LIST}?.querySelector("tr[data-href]")`, {}, async () => {
+  await hooked("offline, the Queue keeps its rows and says it reconnects", "/queue", `${LIST}?.querySelector(".row[data-href]")`, {}, async () => {
     await sleep(1500);
     await evaluate(`globalThis.held = ${HELD}; hook.fails = ["/api/desk", "/api/asks", "/api/views", "/api/queue"]`);
     change();
@@ -56,10 +56,12 @@ export async function check({ hooked, evaluate, until, sleep, change, screen, pa
     return found.same && found.stale.startsWith("Reconnecting") ? true : found;
   });
   // The seed's two schedule tasks wait in the queue.
-  await screen(1280, 800);
-  await hooked("at 1280 px, no key or step of the Queue's tables is cut, passes its cell or overlaps another part", "/queue", `${LIST}?.querySelector("tr[data-href]")`, {}, async () => {
-    await sleep(1000);
-    return evaluate(CELLS("#app .list .tbl"));
-  });
+  for (const [width, height] of [[390, 844], [1280, 800]]) {
+    await screen(width, height);
+    await hooked(`at ${width} px, no part of a Queue row's meta line overlaps another or passes its edge, and no key part that fits breaks`, "/queue", `${LIST}?.querySelector(".row[data-href]")`, {}, async () => {
+      await sleep(1000);
+      return evaluate(ROWS());
+    });
+  }
   await screen(1440, 900);
 }

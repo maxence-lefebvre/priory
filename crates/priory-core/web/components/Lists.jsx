@@ -59,12 +59,23 @@ export function OlderRow({ listing, count, wide, columns = 6 }) {
   return wide ? <tr className="grp" data-older={listing} ref={row}><td colSpan={columns}>{text}</td></tr> : <p className="empty" data-older={listing} ref={row}>{text}</p>;
 }
 
-// A row's click opens its address; a link or control inside it, such as its key or Move menu, acts on
-// its own, and a click that ends a text selection opens nothing. One listener on the list, as the rows
-// have no role a handler of their own would need.
-function clicked(event) {
+/** A row's click opens its address; a link or control inside it, such as its key or Move menu, acts
+ * on its own, and a click that ends a text selection opens nothing. One listener on the list, as the
+ * rows have no role a handler of their own would need. */
+export function openRow(event) {
   const row = !selecting() && event.target.closest("[data-href]");
   if (row && !event.target.closest("a, button, details")) go(row.dataset.href);
+}
+
+/** Makes each row in `element` open on a click, as `openRow` says. Returns what stops it. */
+export function rowClicks(element) {
+  element.addEventListener("click", openRow);
+  return () => element.removeEventListener("click", openRow);
+}
+
+/** `rowClicks` on the element `ref` holds, for a list that keeps its scroll itself, as the Desk does. */
+export function useRowClicks(ref) {
+  useEffect(() => (ref.current ? rowClicks(ref.current) : undefined));
 }
 
 // The scroll a person left a list at, kept by its address, so Back finds it again.
@@ -76,10 +87,10 @@ function useScroller(href) {
     element.scrollTop = scrolls.get(href) ?? 0;
     const kept = () => scrolls.set(href, element.scrollTop);
     element.addEventListener("scroll", kept, { passive: true });
-    element.addEventListener("click", clicked);
+    const stop = rowClicks(element);
     return () => {
       element.removeEventListener("scroll", kept);
-      element.removeEventListener("click", clicked);
+      stop();
     };
   }, [href]);
   return scroller;

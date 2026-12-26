@@ -1,4 +1,4 @@
-import { CELLS } from "../cells.mjs";
+import { CELLS, ROWS } from "../cells.mjs";
 
 // What the page reads once the revision moves, sorted.
 export const reads = [
@@ -9,41 +9,6 @@ export const reads = [
 // A refresh, a failed read or a lost connection keeps the very row elements.
 const LIST = 'document.querySelector("#app .list .scroll")';
 const HELD = `({ row: ${LIST}?.querySelector("tr[data-href]") })`;
-// Every row's line 1 on Tasks: the parts that overlap, pass the row's edge, or split a step's word, and
-// whether the seed's 46-character key shows.
-const LINE1 = `(() => {
-  const bad = [];
-  const rows = [...document.querySelectorAll("#app .row[data-href]")];
-  if (!rows.some((row) => row.querySelector(".l1 .mono")?.textContent.length === 46)) return "no row shows a 46-character key";
-  for (const row of rows) {
-    const line = row.querySelector(".l1");
-    const key = line.querySelector(".mono")?.textContent;
-    const parts = [...line.children].filter((part) => !part.classList.contains("sr")).flatMap((part) => part.classList.contains("parts") ? [...part.children] : [part]);
-    // A part wrapped over lines has one box a line, and only those boxes may not overlap.
-    const boxes = parts.map((part) => [...part.getClientRects()]);
-    const edge = line.getBoundingClientRect().right + 0.5;
-    const meets = (one, two) => Math.min(one.right, two.right) - Math.max(one.left, two.left) > 0.5 && Math.min(one.bottom, two.bottom) - Math.max(one.top, two.top) > 0.5;
-    boxes.forEach((part, at) => {
-      if (part.some((box) => box.right > edge)) bad.push(key + ": " + parts[at].textContent + " passes the edge");
-      for (const other of boxes.slice(at + 1)) {
-        if (part.some((box) => other.some((next) => meets(box, next)))) bad.push(key + ": " + parts[at].textContent + " overlaps");
-      }
-    });
-    const step = parts.find((part) => !["age", "aside", "mono"].some((name) => part.classList.contains(name)));
-    const texts = document.createTreeWalker(step, NodeFilter.SHOW_TEXT);
-    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
-      for (const word of text.data.matchAll(/\\S+/g)) {
-        const range = document.createRange();
-        range.setStart(text, word.index);
-        range.setEnd(text, word.index + word[0].length);
-        const lines = new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)));
-        if (lines.size > 1) bad.push(key + ": the step word " + word[0] + " breaks over " + lines.size + " lines");
-      }
-    }
-  }
-  return bad.length ? bad.slice(0, 5) : true;
-})()`;
-
 export async function check({ hooked, evaluate, until, sleep, change, screen }) {
   await screen(1280, 800);
   await hooked("at 1280 px, no key or step of the Tasks table is cut, passes its cell or overlaps another part", "/tasks", `${LIST}?.querySelector("tr[data-href]")`, {}, async () => {
@@ -52,9 +17,9 @@ export async function check({ hooked, evaluate, until, sleep, change, screen }) 
   });
   for (const [width, height] of [[320, 800], [390, 844]]) {
     await screen(width, height);
-    await hooked(`at ${width} px, no part of a task row's line 1 overlaps another or passes its edge, and no step word breaks`, "/tasks", 'document.querySelector("#app .row[data-href]")', {}, async () => {
+    await hooked(`at ${width} px, no part of a task row's meta line overlaps another or passes its edge, and no step word or key part that fits breaks`, "/tasks", 'document.querySelector("#app .row[data-href]")', {}, async () => {
       await sleep(500);
-      return evaluate(LINE1);
+      return evaluate(ROWS());
     });
   }
   await screen(1440, 900);
