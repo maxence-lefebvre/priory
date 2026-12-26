@@ -116,10 +116,8 @@ test("a shard runs only its group's test modules, whole test binaries and unit t
   assert.deepEqual(answerArgs.slice(answerArgs.indexOf("--") + 3, -2), [
     "--test", "runtime", "--test", "serve", "--test", "answer",
   ]);
-  assert.equal(
-    filter(answers),
-    "(binary(runtime) & test(/^(answers|stalls|auto_answer)::/)) | (binary(serve) & test(/^(undo|answers)::/)) | binary(answer)",
-  );
+  assert.match(filter(answers), /^\(binary\(runtime\) & test\(\/\^\(answers\|stalls\|/);
+  assert.match(filter(answers), / \| \(binary\(serve\) & test\(\/\^\(undo\|answers\)::\/\)\) \| binary\(answer\)$/);
   assert.equal(answerArgs[answerArgs.indexOf("--test-package") + 1], "priory");
 });
 

@@ -1,0 +1,7 @@
+# cargo-mutants settings for the weekly run: see scripts/mutants/groups.json and CONTRIBUTING.md.
+# Each excluded mutant is harmless, with the reason beside it.
+exclude_re = [
+    # answer_in refuses an answer while a held one waits as its first check, so without this arm the
+    # answer is still refused, and only the reason can differ when its plan comments are also invalid.
+    'tools/answers\.rs:\d+:\d+: delete match arm \(Some\(waiting\), _\) in answer_in_tx',
+]

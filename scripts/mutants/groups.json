@@ -6,14 +6,24 @@
       "name": "answers",
       "files": [
         "tools/answers.rs",
-        "tools/undo.rs",
-        "state/answers.rs"
+        "tools/undo.rs"
       ],
       "tests": {
         "runtime": [
           "answers",
           "stalls",
-          "auto_answer"
+          "auto_answer",
+          "plan_comments",
+          "holds",
+          "paused_holds",
+          "give_held",
+          "steps",
+          "debate",
+          "resume",
+          "lessons",
+          "batches",
+          "batch_entries",
+          "picks"
         ],
         "serve": [
           "undo",
@@ -21,8 +31,8 @@
         ],
         "answer": []
       },
-      "per_shard": 12,
-      "timeout": 600
+      "per_shard": 10,
+      "timeout": 900
     },
     {
       "name": "asks",
@@ -140,14 +150,22 @@
     {
       "name": "admission",
       "files": [
-        "state/admission.rs"
+        "state/admission.rs",
+        "state/answers.rs"
       ],
       "tests": {
         "runtime": [
-          "admission"
+          "admission",
+          "acquire",
+          "actions",
+          "crashes"
         ]
       },
-      "per_shard": 16,
+      "lib": [
+        "memory",
+        "state::answers"
+      ],
+      "per_shard": 12,
       "timeout": 600
     },
     {
