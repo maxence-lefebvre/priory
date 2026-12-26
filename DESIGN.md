@@ -2547,8 +2547,24 @@ turn marks, and it reads on its own, so it differs from the view:
 - **Layout.** The view's 52 px top bar with the lockup, the section tabs, search and a light or
   dark toggle. From 1200 px, a 264 px navigation on the left, the page at most `--measure` wide,
   and a 216 px "On this page" list on the right. From 900 px, the list folds under the title.
-  Below 900 px, the navigation and the search open over the page, and the tabs hide: the
-  navigation's groups carry the same sections.
+  Below 900 px, the navigation and the search open over the page, the tabs hide, and a bottom bar
+  carries the sections.
+- **Bottom bar.** Below 900 px, the four sections sit in a 60 px bar fixed at the foot of the page,
+  as in the view's phone layout: an icon over a 12 px label in `--text-2`, on `--bar` with a
+  `--line` edge above. The current section sits on `--raised` in `--text` at 600. Each target is
+  at least 44 px tall, and the bar adds the phone's safe area below it. `site/build.py` writes it
+  into each page, so it works with no script. It does not print. `contrast.js` holds `--text-2`
+  on `--bar` and `--text` on `--raised` to 4.5:1.
+- **Search.** Results sort into the four sections. The group that holds the best result comes
+  first, so a search for a page's subject opens on that page. Each group opens with its name and
+  count in `--text-3`, such as "Concepts, 3", and keeps mdBook's ranking inside. Headings weigh 3
+  times their text, and the landing is left out of the index, since it only repeats other pages.
+  A row of pill chips above the list, "All" and one per section with its count in the bar's
+  order, shows one group; the chosen chip is `--emph` with `--on-emph` text, and a section with no
+  result is disabled. Below the list, a line says that search leaves out the requirements,
+  decisions and design notes and links each; from 900 px, a line of keys follows: arrows,
+  Enter, Esc, `/` or Ctrl K. Ctrl K or Cmd K opens search as `/` and `s` do. Each chip is 44 px
+  tall below 900 px.
 - **Section tabs.** Start, Guides, Reference and Concepts, the sections of `site/sections.py`,
   drawn as the view's places: 36 px tall, 15 px at 500 in `--text-2`. Each links to its landing
   page. The tab of the current page's section sits on `--raised` in `--text` at 600. The Project
@@ -2570,8 +2586,8 @@ turn marks, and it reads on its own, so it differs from the view:
   below 900 px. The not-found page has neither crumbs nor this button.
 - **Navigation.** The current section's name as a caption in `--text-3`, then its groups. Each
   group is a `<details>` whose summary shows a chevron, its name and page count, and only the
-  current page's group is open. The current page sits on `--raised`. Below 900 px, the four
-  sections head the navigation. `site/build.py` writes the sidebar, the crumbs and "On this page"
+  current page's group is open. The current page sits on `--raised`. Below 900 px, the bottom bar
+  carries the four sections. `site/build.py` writes the sidebar, the crumbs and "On this page"
   into each page, so they work with no script; with none, the sidebar follows the page below
   900 px. In "On this page", a hairline runs beside the list and the current heading takes a
   2 px `--emph` rule.
