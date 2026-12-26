@@ -150,6 +150,28 @@ pub(super) fn base_branch(db: &Connection, task: i64) -> rusqlite::Result<Option
     .optional()
 }
 
+/// The line that tells a stacked task's first run where it starts, while the task it stacks on has
+/// a pull request open from its branch.
+pub(super) fn stacked_line(db: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        "SELECT base.id, base.branch, pull_requests.resource FROM tasks
+         JOIN tasks AS base ON base.id = tasks.base_task
+         JOIN pull_requests ON pull_requests.task = base.id AND pull_requests.branch = base.branch
+           AND pull_requests.state = 'open'
+         WHERE tasks.id = ?1 ORDER BY pull_requests.created DESC LIMIT 1",
+        [task],
+        |row| {
+            let (base, branch, resource): (i64, String, String) =
+                (row.get(0)?, row.get(1)?, row.get(2)?);
+            Ok(format!(
+                "You start from task {base}'s branch {branch}, whose pull request {resource} is open. \
+                 Your pull request goes into {branch}, so it shows only your own commits."
+            ))
+        },
+    )
+    .optional()
+}
+
 /// The branch of the task that `task` stacks on, whatever its pull request's state, and the commits
 /// `task` started from: its worktree's first one, and the parent's one it last followed.
 pub(super) fn parent_branch(

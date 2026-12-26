@@ -34,6 +34,11 @@ pub(crate) fn hold(
     if state == "running" && hold.parked {
         return Ok(Err(format!("task {task} is running: it cannot be parked")));
     }
+    if conditions.is_empty() {
+        return Ok(Ok(format!(
+            "task {task} is not held: the task it stacks on merged, so it starts from the default branch"
+        )));
+    }
     close(tx, task, "replaced by another hold")?;
     for condition in &conditions {
         tx.execute(
@@ -56,6 +61,13 @@ pub(crate) fn hold(
         )?;
         if let Some(spec) = &condition.deploy {
             crate::deployed::insert(tx, tx.last_insert_rowid(), spec)?;
+        }
+        if let ("waiting", Some(other)) = (condition.kind.as_str(), condition.target) {
+            tx.execute(
+                "UPDATE tasks SET base_task = ?2 WHERE id = ?1",
+                params![task, other],
+            )?;
+            crate::relate::insert(tx, task, "builds-on", other, "priory")?;
         }
     }
     if state == "running" {
@@ -600,6 +612,15 @@ fn conditions(
             Err(error) => return Ok(Err(error)),
         }
     }
+    // A stack on a task that already merged waits for nothing: the task starts from the default branch.
+    let mut stacked_on_merged = false;
+    if let Some(stack_on) = &hold.stack_on {
+        match stack_condition(tx, task, stack_on)? {
+            Ok(Some(condition)) => conditions.push(condition),
+            Ok(None) => stacked_on_merged = true,
+            Err(error) => return Ok(Err(error)),
+        }
+    }
     if let Some(deployed) = &hold.deployed {
         let (trigger, repo): (String, Option<String>) = tx.query_row(
             "SELECT trigger, repo FROM tasks WHERE id = ?1",
@@ -636,7 +657,7 @@ fn conditions(
             ..Condition::default()
         });
     }
-    if conditions.is_empty() {
+    if conditions.is_empty() && !stacked_on_merged {
         conditions.push(Condition {
             kind: "person".to_owned(),
             ..Condition::default()
@@ -715,33 +736,108 @@ fn after_condition(
     after: &After,
 ) -> rusqlite::Result<Result<Condition, String>> {
     let after = match after {
-        After::Issue(text) => match text.parse() {
+        After::Issue(text) | After::Key(text) => match text.parse() {
             Ok(after) => after,
             Err(error) => return Ok(Err(error)),
         },
         After::Task(other) => After::Task(*other),
     };
-    let other = match after {
-        After::Issue(issue) => {
-            return Ok(Ok(Condition {
-                kind: "issue".to_owned(),
-                resource: Some(format!("linear:{issue}")),
-                ..Condition::default()
-            }));
-        }
-        After::Task(other) => other,
-    };
-    let known = tx
-        .query_row("SELECT 1 FROM tasks WHERE id = ?1", [other], |_| Ok(()))
-        .optional()?;
-    if known.is_none() || other == task {
-        return Ok(Err(format!("after must name another task, not {other}")));
+    if let After::Issue(issue) = after {
+        return Ok(Ok(Condition {
+            kind: "issue".to_owned(),
+            resource: Some(format!("linear:{issue}")),
+            ..Condition::default()
+        }));
     }
+    let other = match (task_named(tx, &after)?, &after) {
+        (Ok(other), _) if other != task => other,
+        (Ok(other), _) | (Err(_), &After::Task(other)) => {
+            return Ok(Err(format!("after must name another task, not {other}")));
+        }
+        (Err(error), _) => return Ok(Err(format!("after must name another task: {error}"))),
+    };
     Ok(Ok(Condition {
         kind: "task".to_owned(),
         target: Some(other),
         ..Condition::default()
     }))
+}
+
+/// The task an `after` or `stack_on` names: its id, or the newest task of its key on this runner,
+/// an active one first.
+fn task_named(tx: &Transaction, named: &After) -> rusqlite::Result<Result<i64, String>> {
+    let found = match named {
+        After::Task(id) => tx
+            .query_row("SELECT id FROM tasks WHERE id = ?1", [id], |row| row.get(0))
+            .optional()?,
+        After::Key(key) | After::Issue(key) => tx
+            .query_row(
+                "SELECT id FROM tasks WHERE key = ?1
+                 ORDER BY state IN ('done', 'failed', 'dropped'), id DESC LIMIT 1",
+                [key],
+                |row| row.get(0),
+            )
+            .optional()?,
+    };
+    Ok(found.ok_or_else(|| match named {
+        After::Task(id) => format!("there is no task {id}"),
+        After::Key(key) | After::Issue(key) => format!("no task of this runner has key {key}"),
+    }))
+}
+
+/// The condition that the task `stack_on` names waits on its open pull request, which `task` then
+/// starts from: none once that task merged, since `task` starts from the default branch then.
+fn stack_condition(
+    tx: &Transaction,
+    task: i64,
+    stack_on: &After,
+) -> rusqlite::Result<Result<Option<Condition>, String>> {
+    let named = match stack_on {
+        After::Issue(text) | After::Key(text) => match text.parse() {
+            Ok(After::Issue(issue)) => {
+                return Ok(Err(format!("stack_on takes a task, not the issue {issue}")));
+            }
+            Ok(named) => named,
+            Err(error) => return Ok(Err(error)),
+        },
+        After::Task(id) => After::Task(*id),
+    };
+    let other = match task_named(tx, &named)? {
+        Ok(other) => other,
+        Err(error) => return Ok(Err(format!("stack_on must name another task: {error}"))),
+    };
+    let (ran, below, repos): (bool, bool, bool) = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM runs WHERE task = ?1),
+           ?1 IN (WITH RECURSIVE below (id) AS (
+               SELECT ?2 UNION SELECT tasks.base_task FROM tasks JOIN below ON tasks.id = below.id
+             ) SELECT id FROM below WHERE id IS NOT NULL),
+           (SELECT repo FROM tasks WHERE id = ?1) IS (SELECT repo FROM tasks WHERE id = ?2)",
+        [task, other],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    if ran {
+        return Ok(Err(format!(
+            "task {task} already ran from its own base: only a task that has not started can stack on task {other}"
+        )));
+    }
+    if below {
+        return Ok(Err(format!(
+            "task {other} is task {task} or stacks on it: a stack cannot loop"
+        )));
+    }
+    if !repos {
+        return Ok(Err(format!(
+            "task {other} works in another repository than task {task}"
+        )));
+    }
+    if crate::tools::all_merged(tx, other)? {
+        return Ok(Ok(None));
+    }
+    Ok(Ok(Some(Condition {
+        kind: "waiting".to_owned(),
+        target: Some(other),
+        ..Condition::default()
+    })))
 }
 
 /// What a pull request closed without a merge does, `ask` unless `if_closed` names another.
@@ -937,11 +1033,15 @@ pub(crate) fn merged(
             meet(tx, id, &format!("task {other} waits on its pull request"))?;
             continue;
         }
+        let of_batch = match batch {
+            0 => String::new(),
+            batch => format!(" of batch {batch}"),
+        };
         let lost = match state.as_str() {
-            "failed" | "dropped" => format!("Task {other} ({key}) of batch {batch} {state}"),
-            _ if crate::tools::closed_unmerged(tx, other)? => format!(
-                "A pull request of task {other} ({key}) of batch {batch} closed without a merge"
-            ),
+            "failed" | "dropped" => format!("Task {other} ({key}){of_batch} {state}"),
+            _ if crate::tools::closed_unmerged(tx, other)? => {
+                format!("A pull request of task {other} ({key}){of_batch} closed without a merge")
+            }
             _ => continue,
         };
         if ask.is_some() {
