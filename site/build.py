@@ -6,7 +6,7 @@ builds the home page from site/home.md, and points links to files outside the bo
 Beside each page it writes the page's source as `<page>.md.txt`, for the Copy as Markdown button.
 It writes site/build/book.toml with a redirect from each page's old address, and the theme with
 the tabs, the sidebar, the crumbs and "On this page" written out, so they need no script.
-Build the site with `mdbook build site/build`. Run `build.py diagrams` to copy the Graphite colours
+Build the site with `mdbook build site/build`. Run `build.py diagrams` to copy the Slate colours
 into docs/images/diagrams.
 """
 
@@ -27,6 +27,8 @@ SITE = ROOT / "site"
 
 # The target only: a link's text may wrap onto an earlier line or hold brackets of its own.
 LINK = re.compile(r"(\]\()([^)\s]+)((?:\s+\"[^\"]*\")?\))")
+# A link whose text is only a file name, such as [`waits.md`](waits.md): the site shows the page's title.
+NAMED = re.compile(r"(?<!!)\[(`?)([\w.-]+\.md)\1\](?=\(([^)\s]+)[\s)])")
 REF_DEF = re.compile(r"^( {0,3}\[[^\]]+\]:\s+)(\S+)(.*)$", re.M)
 FENCE = re.compile(r"`{3,}|~{3,}")
 LIST_ITEM = re.compile(r"([-*+]|\d{1,9}[.)])( +|$)")
@@ -43,7 +45,7 @@ ICON_EDIT = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.
 ICON_LIST = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8 6h13"></path></svg>'
 
 WEB_DIST = ROOT / "crates" / "priory-core" / "web" / "dist"
-# A diagram is an <img>, so it cannot read the page's tokens: each SVG keeps a copy of these Graphite
+# A diagram is an <img>, so it cannot read the page's tokens: each SVG keeps a copy of these Slate
 # colours, as `--diagram-name: light` and the same names for dark. `build.py diagrams` rewrites them.
 DIAGRAMS = ROOT / "docs" / "images" / "diagrams"
 DIAGRAM_TOKENS = {
@@ -275,6 +277,18 @@ def stage_markdown(out, site_pages):
         target.write_text((ROOT / page.path).read_text(encoding="utf-8"), encoding="utf-8")
 
 
+def resolve(path, source, where):
+    """Return a relative link path's file and its repository path, or None outside the repository."""
+    resolved = (ROOT / Path(source).parent / path).resolve()
+    try:
+        rel = resolved.relative_to(ROOT).as_posix()
+    except ValueError:
+        return None
+    if resolved.is_dir() and f"{rel}/README.md" in where:
+        rel = f"{rel}/README.md"
+    return resolved, rel
+
+
 def rewrite_target(target, source, where):
     """Map a link found in repository file `source` to a link that works from its staged copy.
 
@@ -284,13 +298,10 @@ def rewrite_target(target, source, where):
         return target
     path, _, fragment = target.partition("#")
     path, _, query = path.partition("?")
-    resolved = (ROOT / Path(source).parent / path).resolve()
-    try:
-        rel = resolved.relative_to(ROOT).as_posix()
-    except ValueError:
+    found = resolve(path, source, where)
+    if not found:
         return target
-    if resolved.is_dir() and f"{rel}/README.md" in where:
-        rel = f"{rel}/README.md"
+    resolved, rel = found
     suffix = (f"?{query}" if query else "") + (f"#{fragment}" if fragment else "")
     copied = rel.startswith("docs/") and resolved.is_file() and not rel.endswith(".md")
     if rel in where or copied:
@@ -341,20 +352,36 @@ def code_lines(lines):
     return flags
 
 
+def page_title(m, source, where):
+    """Return a file-name link's text as the title of the page it links, or as it was."""
+    target = m[3]
+    if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I) or target.startswith("#"):
+        return m[0]
+    found = resolve(target.partition("#")[0].partition("?")[0], source, where)
+    if not found or found[1] not in where or found[1] == "README.md":
+        return m[0]
+    return f"[{title_of(found[1])}]"
+
+
 def rewrite_links(text, source, where):
     """Rewrite link targets outside code: fenced blocks, indented blocks and code spans.
 
     Each paragraph is read whole, since a code span or a link's text can wrap onto the next line.
+    A link whose text is only a file name takes the title of the page it links.
     """
     swap = lambda m: m[1] + rewrite_target(m[2], source, where) + m[3]
     lines = text.split("\n")
     out, paragraph = [], []
 
-    def flush():
-        joined = "\n".join(paragraph)
+    def outside_code(pattern, replace, joined):
         spans = [m.span() for m in CODE_SPAN.finditer(joined)]
         inside = lambda m: any(a <= m.start() < b for a, b in spans)
-        joined = LINK.sub(lambda m: m[0] if inside(m) else swap(m), joined)
+        return pattern.sub(lambda m: m[0] if inside(m) else replace(m), joined)
+
+    def flush():
+        joined = "\n".join(paragraph)
+        joined = outside_code(NAMED, lambda m: page_title(m, source, where), joined)
+        joined = outside_code(LINK, swap, joined)
         out.extend(REF_DEF.sub(swap, joined).split("\n"))
         paragraph.clear()
 
@@ -367,6 +394,38 @@ def rewrite_links(text, source, where):
             paragraph.append(line)
     if paragraph:
         flush()
+    return "\n".join(out)
+
+
+# A tutorial paragraph that opens with one of these bold labels starts a turn, drawn with the web
+# view's mark for whose turn it is. The label stays in the text, so the page reads with no style.
+TURN_MARKS = {
+    "you": '<svg class="mk you" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/></svg>',
+    "world": '<svg class="mk world" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/></svg>',
+    "agent": '<svg class="mk agent" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2a6 6 0 1 1-6 6"/></svg>',
+    "done": '<svg class="mk done" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>',
+}
+TURN = re.compile(r"\*\*(?:(Your turn(?:, once)?)|(Priory answers)|(The agent's turn)|(Done))\.\*\*")
+
+
+def turns(text):
+    """Wrap each turn in `<div class="turn ...">` with its mark: a paragraph that opens with a label,
+    and what follows it up to the next label, heading or `---`. Code is never read as a label."""
+    lines = text.split("\n")
+    out, open_turn, before = [], False, ""
+    for line, code in zip(lines, code_lines(lines)):
+        label = None if code or before.strip() else TURN.match(line)
+        if open_turn and not code and (label or BLOCK_BREAK.match(line)):
+            out += ["", "</div>", ""]
+            open_turn = False
+        if label:
+            kind = ("you", "world", "agent", "done")[label.lastindex - 1]
+            out += [f'<div class="turn {kind}">{TURN_MARKS[kind]}', ""]
+            open_turn = True
+        out.append(line)
+        before = line if not code else "code"
+    if open_turn:
+        out += ["", "</div>"]
     return "\n".join(out)
 
 
@@ -393,17 +452,17 @@ def home(where):
     return INCLUDE.sub(lambda m: rewrite_links(section(m[1], m[2]), m[1], where), template)
 
 
-def graphite_colors():
-    """Return {token: (light, dark)} from the Graphite block of design/tokens/themes.css."""
+def slate_colors():
+    """Return {token: (light, dark)} from the Slate block of design/tokens/themes.css, the site's theme."""
     css = (ROOT / "design" / "tokens" / "themes.css").read_text(encoding="utf-8")
-    block = css[css.index('[data-theme="graphite"] {'):]
+    block = css[css.index('[data-theme="slate"] {'):]
     block = block[:block.index("}")]
     return {name: (light, dark) for name, light, dark in re.findall(r"--([\w-]+): light-dark\((#\w+), (#\w+)\)", block)}
 
 
 def diagram_palette(text):
-    """Return an SVG diagram's text with its light, then dark, palette copied from Graphite."""
-    colors = graphite_colors()
+    """Return an SVG diagram's text with its light, then dark, palette copied from Slate."""
+    colors = slate_colors()
     rules = iter(
         "svg { " + " ".join(f"--{name}: {colors[token][mode]};" for name, token in DIAGRAM_TOKENS.items()) + " }"
         for mode in (0, 1)
@@ -436,7 +495,7 @@ def main():
         tocs[page.path] = on_this_page(text)
         target = out / page.staged
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(rewrite_links(text, page.path, where), encoding="utf-8")
+        target.write_text(turns(rewrite_links(text, page.path, where)), encoding="utf-8")
     (out / "SUMMARY.md").write_text(summary(site_pages), encoding="utf-8")
     (out / "index.md").write_text(home(where), encoding="utf-8")
     (out / "404.md").write_text((SITE / "404.md").read_text(encoding="utf-8"), encoding="utf-8")
