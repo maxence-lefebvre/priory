@@ -209,14 +209,15 @@ const stale = (item, state) => Boolean(item?.server) && state.answered !== state
 
 /**
  * What Enter does: { pick } a row, { hold } until the newest text's reply lands, or null. It picks
- * at once a row the person moved to, or a first row whose name starts with the text, as such a row
- * ranks before any task. It never picks a task of an older text that the person did not move to.
+ * at once a row the person moved to, or a first row whose name starts with the text while it is the
+ * row selected, as such a row ranks before any task. It never picks a task of an older text that the person did not move to.
  * Once the search settled, the row on screen that is selected opens, Add included.
  */
 export function entered(view, state, list) {
-  const item = list[selectedAt(view, list)];
+  const at = selectedAt(view, list);
+  const item = list[at];
   if (view.moved) return item ? { pick: item } : null;
-  if (list[0]?.named) return { pick: list[0] };
+  if (at === 0 && list[0]?.named) return { pick: list[0] };
   if (pending(state)) return { hold: true };
   return item && !stale(item, state) ? { pick: item } : null;
 }

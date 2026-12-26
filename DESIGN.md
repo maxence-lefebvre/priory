@@ -661,7 +661,8 @@ screen, with Close at the top.
   stays on its item while rows land around it, and goes back to the first once its item is gone.
   While the newest text has no answer, Enter waits and says "Opens the first result once the
   search answers…", then opens the row selected once the reply lands. It opens at once a row the
-  person moved to, or a first row whose name starts with the text. New text, Esc and a close drop
+  person moved to, or a first row whose name starts with the text while it is the row selected:
+  Enter opens the row that shows as selected, or waits. New text, Esc and a close drop
   it. Enter never opens a task kept from an older text, as after a `503`, unless the person moved
   to it. A held Enter never opens Add: once the reply is empty, failed or busy it drops, the search
   stays open, and the status line says what happened, or "Nothing found to open. Press Enter again

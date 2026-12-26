@@ -105,3 +105,16 @@ test("a held Enter never opens Add: after an empty reply, a 500, a lost connecti
   const offline = typed(START, "refund", false);
   assert.equal(entered(fresh, offline, list(offline, "refund")).pick.act, "add", "offline the Add row shows at once, so Enter may open it");
 });
+
+test("Enter opens the row the pointer selected, not the page the text names, and waits for it while a reply is out", () => {
+  const settled = answered(typed(START, "queue", true), 1, { results: [task(9, "Drain the queue")] });
+  const now = list(settled, "queue");
+  assert.equal(now[0].href, "/queue", "the Queue page ranks first");
+  const pointed = viewed(viewed(VIEW, { type: "type", text: "queue" }), { type: "point", key: itemKey(now.find((item) => item.href === "/tasks/9")) });
+  assert.equal(entered(pointed, settled, now).pick.href, "/tasks/9");
+  const asking = typed(settled, "queue", true);
+  const out = list(asking, "queue");
+  assert.deepEqual(entered(pointed, asking, out), { hold: true });
+  const landed = answered(asking, asking.seq, { results: [task(9, "Drain the queue")] });
+  assert.equal(released(viewed(pointed, { type: "hold" }), landed, list(landed, "queue")).pick.href, "/tasks/9");
+});
