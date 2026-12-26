@@ -126,6 +126,57 @@ Known limits:
 - A plan written within a second of its run's start shows as the result's summary, but is still
   compared. A document Priory refuses to read is compared only by its presence.
 
+## Plans an asker attaches
+
+An ask of a run's `ask` tool, of `priory ask --plan FILE` or of the `ask` tool of `priory mcp
+--outside` can attach up to two Markdown files in `plans`. Priory reads each when the ask is
+stored, and keeps it with that revision as it keeps an approval step's plan. The web view shows it
+in the ask's Plan section, and `priory asks --json` lists it as the open ask's `plan_file`.
+
+The asker's folder bounds what it attaches, by the approval step's rule. A file must be a regular
+file beneath the folder after its links resolve, with no symlink at its end, no FIFO, and at most
+1 MB. Its text is cut past 64 KB. A path is absolute, starts with `~/`, or is relative to the
+folder. The folder is:
+
+| Asker | Folder | Who reads |
+|---|---|---|
+| A run's `ask` tool | the task's worktree | the daemon |
+| `priory ask` | the folder the command runs in | the command |
+| `priory mcp --outside` | the server's working folder, which the server names, never the tool's arguments | the daemon |
+
+A [jailed run](sandboxes.md#what-a-jailed-run-sees) sees its worktree at the same path, so it can
+attach only a file it sees. The daemon sees more than the jail, so it reads nothing outside the
+worktree. Only the asker's `plans` picks a file: no ask text, link or answer does.
+
+Priory refuses the ask, and stores nothing, when a file is missing, outside the folder, a link, a
+FIFO, over 1 MB, named twice, or a third. The refusal names the file and why.
+
+An answer checks the files as it checks a step's plan. When one changed, went, or can no longer be
+read, Priory refuses the answer and asks again as the next revision. That revision's text names
+each file it cannot show. An outside ask asked again with other plan content gets a new revision.
+The post to other runners carries the plan, as for an approval ask.
+
+When an ask's question, title or text names a local Markdown file, by absolute path, `~/` or
+`.priory/`, and attaches none, the ask is stored all the same. The reply then names the file and
+says to pass it in `plans`, or with `--plan` for `priory ask`.
+
+Known limits:
+
+- The daemon reads an outside server's file again as its own user. A file only the session's user
+  may read refuses each answer.
+- A release before schema 243 shows no attached plan and checks no answer against one.
+
+### A result that says a plan waits
+
+A result whose outcome leads to `done` while its summary says a plan or a decision waits for
+approval adds a to-do to the desk, unless the task has an open ask. The to-do names the task.
+The summary must hold, in lowercase, `plan`, `decision`, `design`, `brief`, `proposal` or `spec`,
+then `ready`, `waits`, `waiting`, `awaits`, `awaiting`, `pending` or `needs`, an optional `for`
+and one more word, then `approval`, `sign-off` or `decision`, such as "plan ready for red-zone
+approval". The match is narrow on purpose: on one history of 765 ended tasks it matched the one
+whose plan waited, and none of the 63 others whose summary
+holds "approv".
+
 ## Comments on a plan
 
 A person can comment on a range of lines of the plan an open ask shows, in the web view of the
@@ -151,6 +202,9 @@ An answer to a step's ask carries one block with every comment of that revision,
   the dropped task's reason. An option whose next step reads no note refuses the answer, as it
   refuses any note: delete the comments, or write an answer instead.
 - After a written answer, the block follows the text back to the plan step.
+- After the answer to an [attached plan's](#plans-an-asker-attaches) ask, the block follows the
+  answer. An outside ask's block asks the session to act on each comment, since it has no result
+  to reply in, and the `deliver` command passes it on with the answer.
 
 The block gives each comment its number. The agent replies under each with the `replies` field of a
 later [result](../reference/tools.md), each number mapped to what it changed or why it kept the

@@ -342,12 +342,16 @@ fn plan_file(db: &Connection, task: i64) -> rusqlite::Result<Value> {
     Ok(plan)
 }
 
-/// The plan ask `ask`'s current revision shows, shaped as a task's `plan_file`, or null.
+/// The plan ask `ask`'s current revision shows, its step's or the one its asker attached, shaped
+/// as a task's `plan_file`, or null.
 pub(crate) fn ask_plan(db: &Connection, ask: i64) -> rusqlite::Result<Value> {
     let found = rows(
         db,
         "SELECT asks.id AS ask, asks.revision, ask_plans.step, ask_plans.run, ask_plans.files
-         FROM ask_plans JOIN asks ON asks.id = ask_plans.ask WHERE asks.id = ?1",
+         FROM ask_plans JOIN asks ON asks.id = ask_plans.ask WHERE asks.id = ?1
+         UNION ALL
+         SELECT asks.id, asks.revision, asks.step, asks.run, ask_attachments.files
+         FROM ask_attachments JOIN asks ON asks.id = ask_attachments.ask WHERE asks.id = ?1",
         [ask],
     )?;
     let mut plan = parsed_plan(found);
