@@ -17,19 +17,24 @@ function shard(root, name, outcomes) {
   }
 }
 
-test("the second run lists its new survivor first, keeps the old one apart and counts the gone one", () => {
+test("the second run lists its new survivor first, keeps the old one apart and counts the gone and untested ones", () => {
   const dir = mkdtempSync(join(tmpdir(), "mutants-"));
   try {
     const first = join(dir, "first");
     shard(first, "answers-0", {
       caught: ["src/a.rs:3:5: replace f -> bool with true"],
-      missed: ["src/a.rs:9:5: replace g -> bool with false", "src/b.rs:2:9: delete ! in h"],
+      missed: [
+        "src/a.rs:9:5: replace g -> bool with false",
+        "src/b.rs:2:9: delete ! in h",
+        "src/d.rs:7:1: replace n -> bool with true",
+      ],
     });
     const kept = join(dir, "first.json");
     execFileSync("node", [report, first, join(dir, "none.json"), kept]);
 
     const second = join(dir, "second");
     shard(second, "answers-0", {
+      caught: ["src/b.rs:2:9: delete ! in h"],
       missed: ["src/a.rs:12:5: replace g -> bool with false"],
       unviable: ["src/a.rs:4:5: replace f -> String with String::new()"],
     });
@@ -47,9 +52,9 @@ test("the second run lists its new survivor first, keeps the old one apart and c
       [
         "## Mutation testing",
         "",
-        "5 mutants: 1 caught, 2 survived, 1 timed out, 1 did not build.",
+        "6 mutants: 2 caught, 2 survived, 1 timed out, 1 did not build.",
         "",
-        "1 survivors of the last run are gone.",
+        "Gone since the last run: 1. Not tested in this run: 1.",
         "",
         "### New survivors (1)",
         "",
@@ -68,7 +73,8 @@ test("the second run lists its new survivor first, keeps the old one apart and c
     const saved = JSON.parse(readFileSync(join(dir, "second.json"), "utf8"));
     assert.deepEqual(
       saved.map((m) => m.file),
-      ["src/a.rs", "src/c.rs"],
+      ["src/a.rs", "src/c.rs", "src/d.rs"],
+      "an untested survivor stays on the list",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -29,17 +29,25 @@ function outFolders(dir) {
 export function collect(dir) {
   const counts = Object.fromEntries(OUTCOMES.map((o) => [o, 0]));
   const survivors = [];
+  const tested = new Set();
   for (const folder of outFolders(dir)) {
     for (const outcome of OUTCOMES) {
       const path = join(folder, `${outcome}.txt`);
       if (!existsSync(path)) continue;
       const mutants = readFileSync(path, "utf8").split("\n").map(parse).filter(Boolean);
       counts[outcome] += mutants.length;
+      for (const mutant of mutants) tested.add(key(mutant));
       if (outcome === "missed") survivors.push(...mutants);
     }
   }
   survivors.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
-  return { counts, survivors };
+  return { counts, survivors, tested };
+}
+
+// The last run's survivors that this run did not test, as when a shard timed out: still survivors.
+export function untested({ survivors, tested }, previous) {
+  const now = new Set(survivors.map(key));
+  return (previous ?? []).filter((m) => !now.has(key(m)) && !tested.has(key(m)));
 }
 
 const cell = (text) => text.replaceAll("|", "\\|").replaceAll("`", "'");
@@ -49,7 +57,7 @@ function table(mutants) {
   return ["| File | Line | Change |", "| --- | --- | --- |", ...rows].join("\n");
 }
 
-export function render({ counts, survivors }, previous) {
+export function render({ counts, survivors, tested }, previous) {
   const total = OUTCOMES.reduce((sum, o) => sum + counts[o], 0);
   const lines = [
     "## Mutation testing",
@@ -64,8 +72,9 @@ export function render({ counts, survivors }, previous) {
   const fresh = survivors.filter((m) => !before.has(key(m)));
   const kept = survivors.filter((m) => before.has(key(m)));
   const now = new Set(survivors.map(key));
-  const gone = (previous ?? []).filter((m) => !now.has(key(m))).length;
-  if (previous) lines.push("", `${gone} survivors of the last run are gone.`);
+  const missing = untested({ survivors, tested }, previous).length;
+  const gone = (previous ?? []).filter((m) => !now.has(key(m))).length - missing;
+  if (previous) lines.push("", `Gone since the last run: ${gone}. Not tested in this run: ${missing}.`);
   lines.push("", `### New survivors (${fresh.length})`, "");
   lines.push(fresh.length ? table(fresh) : "None.");
   if (kept.length) lines.push("", `### Survivors of the last run too (${kept.length})`, "", table(kept));
@@ -81,7 +90,8 @@ function main([dir, previousPath, outPath]) {
   const previous =
     previousPath && existsSync(previousPath) ? JSON.parse(readFileSync(previousPath, "utf8")) : null;
   process.stdout.write(render(run, previous));
-  if (outPath) writeFileSync(outPath, `${JSON.stringify(run.survivors, null, 2)}\n`);
+  const kept = [...run.survivors, ...untested(run, previous)];
+  if (outPath) writeFileSync(outPath, `${JSON.stringify(kept, null, 2)}\n`);
   return 0;
 }
 
