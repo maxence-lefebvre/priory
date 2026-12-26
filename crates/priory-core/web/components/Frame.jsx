@@ -58,7 +58,7 @@ const Tab = memo(function Tab({ panel, current, open, layout }) {
   const [label, name] = PANELS[panel];
   return (
     <a href={panelHref(panel, layout)} aria-current={current === panel ? "page" : "false"}>
-      <Icon name={name} size="s20" />{label}{panel === "desk" && open ? <span className="badge num" aria-label={`${open} open asks`}>{open}</span> : null}
+      <Icon name={name} size="s20" />{label}{panel === "desk" && open ? <span className="badge num" aria-label={`${open} ${open === 1 ? "turn" : "turns"} yours`}>{open}</span> : null}
     </a>
   );
 });

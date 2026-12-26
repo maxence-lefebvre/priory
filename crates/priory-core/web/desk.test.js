@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { noteView, nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, memoryNote, memoryTag, deskBanners, autopilotView, plural, taskRepo, cardKey, deckOf, othersOf, deckGroups, cardIn, cardAfter, landing, quietWords } from "./desk.js";
+import { noteView, nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, memoryNote, memoryTag, deskBanners, autopilotView, plural, taskRepo, cardKey, deckOf, othersOf, deckGroups, cardIn, cardAfter, landing, quietWords, commentWords, stoppedView } from "./desk.js";
 import { autolink } from "./links.js";
 
 const why = "work stopped and waits on a person";
@@ -122,27 +122,27 @@ test("an accept or a drop says what happened, or why it was not sent", () => {
   assert.equal(memoryNote("accept", 0, { error: "the connection dropped" }), "The server may have sent this but did not confirm it. Check the list before you send again.");
 });
 
-test("the desk's banners say why runs wait: the pause first, then intake, reclaim and each cap reached", () => {
+test("the desk's banners say why runs wait: the pause first, then intake, reclaim and each cap reached, loud when nothing starts", () => {
   const cap = "spend cap reached: factory spent $50.10 of its day cap of $50.00; its new runs wait for the next day";
   const lane = "spend cap reached: lane core/intake spent $12.40 of its day cap of $10.00; its new runs wait for the next day";
   const reclaim = "reclaimed 14.2 GB of build output from 2 folders in the last 24 hours, last at 2026-11-23T19:00:00Z";
   const ago = () => "1 h ago";
   assert.deepEqual(deskBanners({ paused: "paused since 2026-11-22T21:40:00Z: freeze", banner: "waits for room", intake: "the intake fails", reclaim, caps: [cap, lane] }, ago), [
-    { text: "paused 1 h ago: freeze", icon: "pause", intake: false },
-    { text: "the intake fails", icon: "unplug", intake: true },
-    { text: reclaim, icon: "hard-drive", intake: false },
-    { text: cap, icon: "hourglass", intake: false },
-    { text: lane, icon: "hourglass", intake: false },
+    { text: "paused 1 h ago: freeze", icon: "pause", intake: false, loud: true },
+    { text: "the intake fails", icon: "unplug", intake: true, loud: true },
+    { text: reclaim, icon: "hard-drive", intake: false, loud: false },
+    { text: cap, icon: "hourglass", intake: false, loud: true },
+    { text: lane, icon: "hourglass", intake: false, loud: true },
   ]);
   assert.deepEqual(deskBanners({ paused: null, banner: null, intake: null, caps: [] }, ago), []);
   const trust = "Green labels are trusted from any setter.";
   assert.deepEqual(deskBanners({ caps: [cap], keep_busy: { green: "any", lines: [] } }, ago), [
-    { text: cap, icon: "hourglass", intake: false },
-    { text: trust, icon: "shield", intake: false },
+    { text: cap, icon: "hourglass", intake: false, loud: true },
+    { text: trust, icon: "shield", intake: false, loud: false },
   ]);
   for (const keep_busy of [{ green: "person", lines: [] }, { green: null, lines: [] }, null]) assert.deepEqual(deskBanners({ keep_busy }, ago), []);
   // A desk cached before the fields existed has neither.
-  assert.deepEqual(deskBanners({ intake: "the intake fails" }, ago), [{ text: "the intake fails", icon: "unplug", intake: true }]);
+  assert.deepEqual(deskBanners({ intake: "the intake fails" }, ago), [{ text: "the intake fails", icon: "unplug", intake: true, loud: true }]);
 });
 
 test("the pause banner says when in the page's relative words, not a raw time", () => {
@@ -317,3 +317,24 @@ test("inline markdown's links and code take the markdown styles", () => {
   for (const part of ["a", "code"]) assert.ok(selectors.includes(`:is(.md, .mdl) ${part}`), part);
 });
 
+
+test("a comment that reached no agent says each thing once: what reached no agent in its title, then who wrote it and why", () => {
+  assert.deepEqual(commentWords("acme/shop#198: 2 comments, the newest by rosa, reached no agent: task 12 is blocked; https://github.com/acme/shop/pull/198#c1"), {
+    title: "2 comments on acme/shop#198 reached no agent", line: "The newest by rosa: task 12 is blocked.", url: "https://github.com/acme/shop/pull/198#c1",
+  });
+  assert.equal(commentWords("o/r#1: a comment, the newest by sam, reached no agent: task 3 ended done").title, "A comment on o/r#1 reached no agent");
+  assert.deepEqual(commentWords("something else"), { title: "something else", line: null, url: null });
+});
+
+test("a stopped task's card shows the last lines its last step left, else its last result, and what its act does", () => {
+  const steps = [{ action: "test", status: "failed", stderr: Array.from({ length: 12 }, (_, at) => `line ${at + 1}`).join("\n") + "\n" }];
+  const failed = stoppedView({ step: "build", steps, results: [{ summary: "older" }] }, "failed");
+  assert.equal(failed.tail, Array.from({ length: 8 }, (_, at) => `line ${at + 5}`).join("\n"), "the last 8 lines");
+  assert.equal(failed.tailOf, "test, failed");
+  assert.equal(failed.result, null, "the lines say it; the result is left out");
+  assert.match(failed.act, /^Revive starts it again as its next generation at build\./);
+  const blocked = stoppedView({ step: "implement", steps: [], results: [{ summary: "first" }, { summary: "Stopped at the cluster." }] }, "blocked");
+  assert.deepEqual([blocked.tail, blocked.result], [null, "Stopped at the cluster."]);
+  assert.equal(blocked.act, "Resume makes it ready: its next run resumes the agent's session at implement and tells it why it stopped.");
+  assert.equal(stoppedView(undefined, "blocked").act, "Resume makes it ready: its next run resumes the agent's session and tells it why it stopped.", "before the task is read");
+});

@@ -2,19 +2,17 @@
 // and the asks by state with their facets and older asks, which the Asks list held.
 import { memo } from "react";
 import { placePick } from "../facets.js";
-import { askGroups, askHeading, cardOptions, shownGroups } from "../asks.js";
+import { askGroups, cardOptions, shownGroups } from "../asks.js";
 import { cardHref, cardKey, deckGroups, othersOf, plural } from "../desk.js";
 import { today } from "../times.js";
-import { taskLabel } from "../tasks.js";
 import { Icon } from "../components/Icon.jsx";
-import { Line1 } from "../components/Lists.jsx";
 import { Mark } from "../components/Mark.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
 import { Time } from "../components/Text.jsx";
 import { GroupHeader } from "../components/Turn.jsx";
 import { useOlder } from "../hooks/useOlder.js";
 import { AskRow, OlderRow, facetQuery, facetsOf, faceted, picksOf, useListSearch } from "./Asks.jsx";
-import { ItemRow, PlannedRow, TodoText, useLeft } from "./DeskActs.jsx";
+import { ItemRow, PlannedRow, TodoText, TurnMeta, turnLine, turnTitle, useLeft } from "./DeskActs.jsx";
 
 /** The Desk's lists, by their `list` in the address: the person's turns, then the asks by state. */
 const LISTS = [["yours", "Yours"], ["snoozed", "Snoozed"], ["answered", "Answered"], ["asks", "All asks"]];
@@ -42,21 +40,17 @@ const Facet = memo(function Facet({ list, picks, spec: [key, label, values, orde
   );
 });
 
-// What a turn's third line says: an ask's recommendation, else why it waits on the person.
-const turnLine = (item, ask) => (ask?.recommendation ? <>Recommends <b>{ask.recommendation}</b></> : item.turn?.why && item.turn.why !== item.what ? item.turn.why : null);
-
-/** One turn of the person, which opens its card. */
-export const TurnRow = memo(function TurnRow({ item, ask, current }) {
+/** One turn of the person, which opens its card: the shared task row's title and age, its key and step, then one sentence. */
+export const TurnRow = memo(function TurnRow({ item, ask, tasks, current }) {
   const key = cardKey(item);
   const left = useLeft(`${item.kind}-${item.id}`);
-  const title = item.kind === "ask" ? askHeading(ask ?? { question: item.what }) : item.kind === "todo" ? <TodoText item={item} /> : item.title ?? item.what;
-  const line = turnLine(item, ask);
+  const title = turnTitle(item, ask, tasks);
+  const line = turnLine(item, ask, tasks, title);
   return (
-    <a className={`row turnrow${ask?.changed ? " changed" : ""}`} href={cardHref(key)} aria-current={current ? "true" : "false"} inert={left}>
+    <a className={`row trow turnrow${ask?.changed ? " changed" : ""}`} href={cardHref(key)} aria-current={current ? "true" : "false"} inert={left}>
       <Mark kind={item.priority === "alarm" ? "stopped" : "you"} />
-      <Line1 age={<span className="age"><Time iso={item.since} /></span>}>{item.key ? <span className="mono">{taskLabel(item.key)}</span> : <span>{item.kind}</span>}<span>{item.step || ""}</span></Line1>
-      <span className="l2">{title}</span>{line ? <span className="l3">{line}</span> : null}
-      <span className="chev"><Icon name="chevron-right" size="s15" /></span></a>
+      <span className="ti">{item.kind === "todo" ? <TodoText item={item} /> : title}</span><span className="age"><Time iso={item.since} /></span>
+      <TurnMeta item={item} ask={ask} />{line ? <p className="turn">{line}</p> : null}</a>
   );
 });
 
@@ -71,7 +65,7 @@ const Yours = memo(function Yours({ deck, desk, asks, tasks, current }) {
       {deck.length ? null : <p className="empty">Nothing waits on you. A turn shows here when an agent asks or work stops.</p>}
       {groups.map((group) => [
         <GroupHeader key={group.title} title={group.title} count={group.items.length} />,
-        ...group.items.map((item) => <TurnRow key={cardKey(item)} item={item} ask={askOf(item)} current={cardKey(item) === current} />),
+        ...group.items.map((item) => <TurnRow key={cardKey(item)} item={item} ask={askOf(item)} tasks={tasks} current={cardKey(item) === current} />),
       ])}
       {others.length ? <><GroupHeader title="Waiting on others" count={others.filter((item) => item.kind !== "planned").length || null} />{others.map((item) => (item.kind === "planned"
         ? <PlannedRow key={`planned-${item.id}`} chain={item} tasks={tasks} revision={desk.revision} />

@@ -18,7 +18,6 @@ import { filtered, taskLabel } from "../tasks.js";
 import { age, ago, clock, date, today } from "../times.js";
 import { AskOption, Busy } from "../components/AskOption.jsx";
 import { Icon, Tile } from "../components/Icon.jsx";
-import { openKeys } from "../components/KeysSheet.jsx";
 import { PageState, readError } from "../components/PageState.jsx";
 import { Countdown } from "../components/Countdown.jsx";
 import { IssueTitle, Section, TaskSections } from "../components/TaskSections.jsx";
@@ -122,7 +121,6 @@ export const OlderRow = memo(function OlderRow({ listing, count, wide, columns =
 });
 
 /** The key hint bar of a wide list. "? all keys" is a button too, so the sheet and its setting stay reachable with the keys off. */
-export const KeyHints = () => <div className="keys"><span><kbd>J</kbd><kbd>K</kbd>move</span><span><kbd>Enter</kbd>open</span><span><kbd>Esc</kbd>close</span><span><kbd>N</kbd>add</span><button type="button" data-action="keys-open" aria-haspopup="dialog" aria-keyshortcuts="?" onClick={openKeys}><kbd>?</kbd>all keys</button></div>;
 
 // Answers: each is the twin of a CLI verb, sent with the revision the page showed.
 const listedNow = () => {
@@ -648,7 +646,8 @@ export const Why = memo(function Why({ ask, id = "why", head, children }) {
   );
 });
 
-const Command = memo(function Command({ ask, owner }) {
+/** The command an answer of `ask` runs, or the one an outside asker attached. */
+export const Command = memo(function Command({ ask, owner }) {
   if (!ask.command) return null;
   if (typeof ask.command === "string") {
     return (

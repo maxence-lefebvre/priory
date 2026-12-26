@@ -21,7 +21,7 @@ test("a wide screen draws the top bar, the rail with every panel but Runs, then 
   const html = frame(t, "/", "wide");
   assert.match(html, /^<header class="wtop"><button type="button" class="fac" data-action="menu-open" aria-haspopup="dialog"><span>shop<\/span><svg[^]*?<\/svg><\/button><span class="sp"><\/span><button type="button" class="srchbtn" data-action="search-open" aria-haspopup="dialog" aria-keyshortcuts="Control\+K Meta\+K"><svg[^]*?<\/svg><span>Search or run<\/span><kbd>Ctrl K<\/kbd><\/button><button type="button" class="addtop" data-action="add-open" aria-label="Add a task" aria-keyshortcuts="N" aria-haspopup="dialog">/);
   assert.match(html, /<main class="wide"><nav class="rail" aria-label="Panels"><a href="\/" aria-current="page">/);
-  assert.match(html, /<span class="badge num" aria-label="2 open asks">2<\/span>/);
+  assert.match(html, /<span class="badge num" aria-label="2 turns yours">2<\/span>/);
   assert.ok(html.includes('<a href="/history?kind=unrouted" aria-current="false">'), "a view file's inbox opens History on Unrouted");
   assert.ok(!html.includes('href="/runs"'), "a run opens from its task's page");
   assert.match(html, /<a href="\/history\?kind=unrouted" aria-current="false">.*<a class="settings" href="\/menu\/appearance" aria-current="false">.*Settings<\/a><\/nav><p><\/p><\/main>$/);

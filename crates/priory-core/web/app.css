@@ -109,9 +109,6 @@ a.facet[aria-current="true"] { background: var(--action-soft); color: var(--acti
 /* Room banner */
 .banner { margin: 6px var(--gutter); padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); display: grid; grid-template-columns: 20px 1fr; gap: 10px; font: 400 var(--type-small) var(--font-ui); }
 .banner .ico { color: var(--warn-text); }
-.banner.pilot .ico { color: var(--text); }
-.banner.pilot .btn { margin-top: 10px; }
-.banner.pilot .btn[aria-disabled="true"] { color: var(--text-3); }
 
 /* Rows */
 .sec { display: flex; justify-content: space-between; align-items: baseline; padding: 16px var(--gutter) 6px; font: 600 var(--type-caption) var(--font-ui); color: var(--text-2); }
@@ -1676,9 +1673,11 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .card .tdock > .cmore { order: 4; }
 .card .tdock { animation: rise var(--dur-2) var(--ease-out); }
 @keyframes rise { from { translate: 0 12px; opacity: 0.6; } }
-.cmore { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; margin: 0 -12px; }
-.cmore .ghost { color: var(--text-2); font-weight: 500; }
-.cmore .ghost small { margin-left: 6px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+/* The card's other acts, one row on a phone: Write an answer, Later, Open task and More. */
+.cmore { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0; margin: 0 -10px; }
+.cmore .ghost { padding: 0 10px; color: var(--text-2); font-weight: 500; white-space: nowrap; }
+.cmore .cmenu > summary.iconbtn { width: var(--control); padding: 0; justify-content: center; }
+.wide .cmore { justify-content: flex-start; gap: 8px; }
 .cmenu { position: relative; }
 .cmenu > summary { list-style: none; cursor: pointer; }
 .cmenu > summary::-webkit-details-marker { display: none; }
@@ -1687,7 +1686,23 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .gone b { color: var(--text); font-weight: 600; }
 .lhero { padding: 12px var(--gutter) 4px; font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); }
-.turnrow .mk { margin-top: 3px; }
+.turnrow { color: inherit; text-decoration: none; }
+.turnrow > .meta:empty { display: none; }
+.turnrow > .turn { margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+/* The banners that leave work running: one line each, its act at its end. */
+.blines { flex: none; display: flex; flex-direction: column; }
+.blines:empty { display: none; }
+.bline { display: flex; align-items: center; gap: 8px; min-height: var(--control); margin: 0 var(--gutter); border-bottom: 1px solid var(--line); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.bline > .ico { flex: none; color: var(--text-3); }
+.bline > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bline > .ghost { flex: none; padding: 0 0 0 8px; font-size: var(--type-small); }
+.bline > .ghost[aria-disabled="true"] { color: var(--text-3); }
+.bnote, .deck > .said { flex: none; margin: 4px var(--gutter) 8px; }
+/* A stopped task's last lines, as its terminal printed them. */
+.tailfig { margin: 0; display: grid; gap: 4px; }
+.tailfig figcaption { font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.tail { margin: 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--term-bg); color: var(--term-fg); font: 400 12.5px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+#card-why { display: flex; flex-direction: column; gap: 12px; max-width: var(--measure); }
 /* A quiet Desk: what runs, what comes next and what happened since the person looked. */
 .quiet { display: flex; flex-direction: column; gap: 4px; padding-bottom: 24px; overflow-y: auto; }
 .dhero { padding: 20px var(--gutter) 2px; font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }

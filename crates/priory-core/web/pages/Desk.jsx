@@ -5,7 +5,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { answeredBy, askHeading, cardOptions, dismissable, heldOf, runnerOf, snoozeShortcut } from "../asks.js";
 import { asked, cache, deskShownAt, refresh } from "../data.js";
-import { autopilotView, batchParts, cardAfter, cardHref, cardIn, cardKey, deckOf, deskBanners, noteView, onRoom, plural, quietWords, taskRepo } from "../desk.js";
+import { autopilotView, batchParts, cardAfter, cardHref, cardIn, cardKey, commentWords, deckOf, deskBanners, noteView, onRoom, plural, quietWords, stoppedView, taskRepo } from "../desk.js";
 import { searchOf, where } from "../frame.js";
 import { WORK } from "../moved.js";
 import { role } from "../icons.js";
@@ -15,6 +15,7 @@ import { store } from "../store.js";
 import { taskLabel } from "../tasks.js";
 import { ago, clock, today } from "../times.js";
 import { openAdd } from "../components/AddSheet.jsx";
+import { openKeys } from "../components/KeysSheet.jsx";
 import { Connection } from "../components/Frame.jsx";
 import { Icon, Tile } from "../components/Icon.jsx";
 import { Markdown } from "../components/Md.jsx";
@@ -23,13 +24,13 @@ import { PageState, readError } from "../components/PageState.jsx";
 import { SearchButton } from "../components/SearchButton.jsx";
 import { Linked, Time } from "../components/Text.jsx";
 import { RunningListRow } from "../components/TaskRows.jsx";
-import { useDesk, useQueue, useStore, useTasks, useViews } from "../hooks/useData.js";
+import { useDesk, useQueue, useStore, useTask, useTasks, useViews } from "../hooks/useData.js";
 import { useHistory } from "../hooks/useHistory.js";
 import { useKeptFocus } from "../hooks/useKeptFocus.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useMinute } from "../hooks/useScreen.js";
-import { CardOptions, HeldAnswer, KeyHints, SHOWN_MS, Why, answers, dismiss, snooze, useAsksList, useListSearch, writeAnswer } from "./Asks.jsx";
-import { ItemKey, TodoText, itemActs, itemTile } from "./DeskActs.jsx";
+import { CardOptions, Command, HeldAnswer, SHOWN_MS, answers, dismiss, snooze, useAsksList, useListSearch, writeAnswer } from "./Asks.jsx";
+import { ItemKey, TodoText, askOfItem, itemActs, itemTile, stoppedKind, turnTitle } from "./DeskActs.jsx";
 import { DeskLists, listOf, turnsWords } from "./DeskLists.jsx";
 import { UnroutedRows } from "./Inbox.jsx";
 import { usePlace } from "./place.js";
@@ -93,14 +94,14 @@ function useDeskData() {
 // What the deck holds beyond the reads: the keys each card first saw above it, the last copy of
 // each card, so one that leaves stays drawn until the person moves on, the ask whose answer it holds
 // in the strip, and each item's last refused Later.
-const deck = store({ held: null, notices: new Map() });
+const deck = store({ held: null, notices: new Map(), said: null });
 const known = new Map();
 const kept = new Map();
 
 // A card the deck never drew, such as a notification's for an ask answered meanwhile, from the asks listing.
 function listedItem(key, byId) {
   const ask = key.startsWith("ask:") ? byId.get(key.slice(4)) : null;
-  return ask ? { kind: "ask", id: ask.id, task: ask.task ?? null, key: ask.key, step: ask.step, since: ask.since, what: ask.question } : null;
+  return ask ? { kind: "ask", id: ask.id, task: ask.task ?? null, key: ask.key, step: ask.step, since: ask.since, what: ask.question, question: ask.question } : null;
 }
 
 /** The card key the address names: null when it names none, "" for none on purpose. */
@@ -119,12 +120,19 @@ export function moveOn(key, order) {
 // The time a draw compares snoozes with; useMinute draws the card again each minute.
 const now = () => Date.now();
 
+// What the card after a put-off one says about it, while the person stays on that card.
+function putOff(key, order, text) {
+  if (shownCard() === key) deck.set({ ...deck.get(), said: { on: cardAfter(order, key) ?? "", text } });
+  moveOn(key, order);
+}
+
 // Later on an item: the ask's 1 h snooze, or a stopped task's.
 const SNOOZES = ["blocked", "failed", "prompt"];
-async function later(item, ask, order) {
+async function later(item, ask, order, title) {
   const key = cardKey(item);
+  const back = `Later: ${title} is back in 1 h, at ${clock(new Date(Date.now() + 3_600_000).toISOString())}.`;
   if (ask) {
-    if (await snooze(ask, { for: "1h" })) moveOn(key, order);
+    if (await snooze(ask, { for: "1h" })) putOff(key, order, back);
     return;
   }
   const { status, body } = await post("/api/snooze", { kind: item.kind, id: item.id, for: "1h" }).catch(() => ({ status: 0, body: {} }));
@@ -132,7 +140,7 @@ async function later(item, ask, order) {
   deck.set({ ...deck.get(), notices: new Map(deck.get().notices).set(key, status === 200 ? null : writeRefusal(status, body)) });
   if (status !== 200) return;
   await refresh();
-  moveOn(key, order);
+  putOff(key, order, back);
 }
 
 // Autopilot's off (DESIGN.md, Desk): the window it turned off, whether it is in flight, why no other
@@ -167,15 +175,20 @@ const Autopilot = memo(function Autopilot({ autopilot }) {
   const view = autopilotView(autopilot, off, failed && readAt ? new Date(readAt).toISOString() : null, { clock, ago });
   if (!view) return null;
   return (
-    <div className="banner pilot" role="status"><Icon name="bot" size="s20" /><div><span className={view.error ? "t-danger" : undefined}>{view.words}</span><br />
-      <button type="button" id="autopilot-off" className="btn secondary" aria-disabled={view.busy ? "true" : "false"} onClick={() => { if (!view.busy) turnOff(autopilot?.window ?? off.window); }}>{view.label}</button>
-      {off.notice ? <p className="note acts-note" role="status">{off.notice}</p> : null}</div></div>
+    <><div className="bline pilot" role="status"><Icon name="bot" size="s15" /><span className={view.error ? "t-danger" : undefined} title={view.words}>{view.words}</span>
+      <button type="button" id="autopilot-off" className="ghost" aria-disabled={view.busy ? "true" : "false"} onClick={() => { if (!view.busy) turnOff(autopilot?.window ?? off.window); }}>{view.label}</button></div>
+      {off.notice ? <p className="note acts-note bnote" role="status">{off.notice}</p> : null}</>
   );
 });
 
-// The banners above the deck: autopilot, then the daemon's sentences.
+// The banners above the deck: one that says nothing starts stays a box, then each other one is a
+// line, autopilot's first.
 const Banners = memo(function Banners({ desk }) {
-  return <><Autopilot autopilot={desk.autopilot} />{deskBanners(desk, ago).map(({ text, icon, intake }) => <div key={text} className="banner" role="status" id={intake ? "intake" : undefined}><Icon name={icon} size="s20" /><span>{text}</span></div>)}</>;
+  const banners = deskBanners(desk, ago);
+  const banner = ({ text, icon, intake, loud }) => (loud
+    ? <div key={text} className="banner" role="status" id={intake ? "intake" : undefined}><Icon name={icon} size="s20" /><span>{text}</span></div>
+    : <div key={text} className="bline" role="status"><Icon name={icon} size="s15" /><span title={text}>{text}</span></div>);
+  return <>{banners.filter((each) => each.loud).map(banner)}<div className="blines"><Autopilot autopilot={desk.autopilot} />{banners.filter((each) => !each.loud).map(banner)}</div></>;
 });
 
 // Up next: the next three runs, and the queue that holds them.
@@ -214,9 +227,9 @@ const Quiet = memo(function Quiet({ data, waiting, phone }) {
   const Heading = phone ? "h1" : "h2";
   return (
     <div className="quiet">
-      <Heading className="dhero" tabIndex={-1}>Nothing waits on you.</Heading>
+      <Heading className="dhero" tabIndex={-1}>{waiting ? `${plural(waiting.length, "turn waits", "turns wait")} on you now.` : "Nothing waits on you."}</Heading>
+      {waiting ? <p className="newturn" role="status"><span>{`New: ${turnTitle(waiting[0], null, tasks)}`}</span><a href={cardHref(cardKey(waiting[0]))}>Show it</a></p> : null}
       <p className="dline">{[words.elsewhere, words.last ? `Your last answer went out ${ago(words.last)}.` : null].filter(Boolean).join(" ")}</p>
-      {waiting ? <p className="newturn" role="status"><span>{`${plural(waiting.length, "turn waits", "turns wait")} on you now.`}</span><a href={cardHref(cardKey(waiting[0]))}>Show it</a></p> : null}
       <button type="button" className="btn primary add" data-action="add-open" aria-haspopup="dialog" onClick={openAdd}><Icon name="plus" size="s15" />Add a task</button>
       <section className="dsec" aria-labelledby="agents"><h2 className="gh" id="agents">With agents<span className="count">{plural(running.length, "running", "running")}</span></h2>
         {running.length ? running.slice(0, 3).map((run) => <RunningListRow key={`${run.runner ?? ""}${run.id}`} run={run} />) : <p className="empty">No run is live.</p>}
@@ -233,23 +246,52 @@ const Context = ({ item, ask }) => (
   <p className="ctx"><ItemKey item={item} />{item.step ? <span>{item.step}</span> : null}{runnerOf(ask) ? <span>{`on ${runnerOf(ask)}`}</span> : null}{item.lane ? <span>{item.lane}</span> : null}{item.since ? <span>waits <Time iso={item.since} /></span> : null}{ask?.revision > 1 ? <span>{`revision ${ask.revision}`}</span> : null}</p>
 );
 
-// The title a card's turn takes: an ask's heading, a stopped task's reason, a note's title, else the daemon's words.
-function titleOf(item, ask, tasks) {
-  if (ask) return askHeading(ask);
-  if (item.kind === "report") return noteView(item).title;
-  if (["blocked", "failed"].includes(item.kind)) return tasks.find((task) => task.id === item.task)?.reason ?? item.what;
-  return item.title ?? item.what;
-}
+// A stopped task's card: why it stopped, when, the last lines it left or its last result, and what its act does.
+const StoppedBody = memo(function StoppedBody({ item, tasks, repo, title }) {
+  const reason = tasks.find((each) => each.id === item.task)?.reason ?? item.what;
+  const view = stoppedView(useTask(item.task).data, item.kind);
+  return (
+    <>
+      {reason === title ? null : <p className="dline t-danger"><Linked text={reason} repo={repo} /></p>}
+      <p className="dline t2">{`${item.kind === "blocked" ? "Blocked" : "Failed"} `}<Time iso={item.since} />{item.step ? ` at ${item.step}.` : "."}</p>
+      {view.tail ? <figure className="tailfig"><figcaption>{`The last lines of ${view.tailOf}`}</figcaption><pre className="tail">{view.tail}</pre></figure> : null}
+      {view.result ? <div className="note-body"><Markdown text={view.result} repo={repo} /></div> : null}
+      <p className="fact"><Icon name="rotate-ccw" size="s15" /><span>{view.act}</span></p>
+    </>
+  );
+});
 
-// What an item that is not an ask rests on, under its title.
+// What an item that is not an ask rests on, under its title, each thing once.
 const ItemBody = memo(function ItemBody({ item, tasks, title }) {
   const repo = taskRepo(tasks, item.task);
   if (item.kind === "report") return <div className="note-body"><Markdown text={noteView(item).text} repo={repo} /></div>;
   if (item.kind === "unrouted") return <UnroutedRows />;
+  if (item.kind === "comment") {
+    const words = commentWords(item.what);
+    return <>{words.line ? <p className="dline">{words.line}{words.url ? <>{" "}<a href={words.url}>Open the comment</a></> : null}</p> : null}<UnroutedRows task={item.task} /></>;
+  }
+  if (stoppedKind(item)) return <StoppedBody item={item} tasks={tasks} repo={repo} title={title} />;
   if (item.kind === "memories") return <><p className="dline">{(item.candidates || []).map((candidate) => candidate.name).join(", ")}</p><p className="dline">Accept or drop each before other tasks get it.</p></>;
   const { line, next } = item.kind === "batch" ? batchParts(item.what) : { line: item.what, next: null };
   const why = item.turn?.why && ![item.what, title].includes(item.turn.why) ? item.turn.why : null;
   return <>{line === title ? null : <p className={`dline t-${role(itemTile(item))}`}><Linked text={line} repo={repo} /></p>}{next ? <p className="dline"><Linked text={next} repo={repo} /></p> : null}{why ? <p className="dline">{why}</p> : null}</>;
+});
+
+// The same words, but for case, spaces and the closing mark.
+const same = (a, b) => String(a ?? "").trim().replace(/[.?!:]+$/, "").toLowerCase() === String(b ?? "").trim().replace(/[.?!:]+$/, "").toLowerCase();
+
+// An ask's card under its title: the agent's words when they say more than the title, then the
+// trade-off, what waits and the command its answer runs. No heading: the title is the question.
+const CardWhy = memo(function CardWhy({ ask, title }) {
+  const texts = [ask.question, ask.text].filter((text, at, all) => text && !same(text, title) && all.indexOf(text) === at);
+  return (
+    <div id="card-why">
+      {texts.map((text) => <Markdown key={text} text={text} repo={ask.repo} />)}
+      {ask.tradeoff ? <p className="fact"><Icon name="scale" size="s15" /><span><b>Trade-off.</b>{` ${ask.tradeoff}`}</span></p> : null}
+      {ask.what_waits ? <p className="fact"><Icon name="hourglass" size="s15" /><span><b>What waits.</b>{` ${ask.what_waits}`}</span></p> : null}
+      {ask.command ? <Command ask={ask} owner={runnerOf(ask)} /> : null}
+    </div>
+  );
 });
 
 // The written answer of the card's ask: its draft stays with the ask, on the card or the ask's page.
@@ -271,23 +313,23 @@ const WriteForm = memo(function WriteForm({ ask, onSent }) {
 });
 
 // The card's second row: write an answer, Later, and the task or ask that holds the rest.
-const CardMore = memo(function CardMore({ item, ask, order, writing, setWriting }) {
+const CardMore = memo(function CardMore({ item, ask, order, title, writing, setWriting }) {
   const { failed } = useStore(session);
   const notice = useStore(deck).notices.get(cardKey(item));
   const snoozable = ask ? Boolean(snoozeShortcut(ask, now())) : SNOOZES.includes(item.kind);
   const key = cardKey(item);
   const ghost = (label, run, extra = {}) => <button type="button" className="ghost" aria-disabled={failed ? "true" : "false"} onClick={() => { if (!failed) run(); }} {...extra}>{label}</button>;
-  const open = ask ? <a className="ghost" href={ask.task != null && !runnerOf(ask) ? `/tasks/${ask.task}#ask-${ask.id}` : `/asks/${encodeURIComponent(ask.id)}`}>{ask.task != null && !runnerOf(ask) ? "Open task" : "Open ask"}</a>
+  const open = ask ? <a className="ghost" data-action="open-task" aria-keyshortcuts="T" href={ask.task != null && !runnerOf(ask) ? `/tasks/${ask.task}#ask-${ask.id}` : `/asks/${encodeURIComponent(ask.id)}`}>{ask.task != null && !runnerOf(ask) ? "Open task" : "Open ask"}</a>
     : item.kind === "memories" ? <a className="ghost" href="/menu/memories">Review</a>
-      : item.task != null ? <a className="ghost" href={`/tasks/${item.task}`}>Open task</a> : null;
+      : item.task != null ? <a className="ghost" data-action="open-task" aria-keyshortcuts="T" href={`/tasks/${item.task}`}>Open task</a> : null;
   return (
     <>
       <div className="cmore">
         {ask && ask.state === "open" && !heldOf(ask) && !writing ? ghost("Write an answer", () => setWriting(true)) : null}
-        {snoozable ? ghost(<>Later<small>back in 1 h</small></>, () => later(item, ask, order), { "data-action": "later" }) : null}
+        {snoozable ? ghost("Later", () => later(item, ask, order, title), { "data-action": "later", "aria-label": "Later, back in 1 h", "aria-keyshortcuts": "L" }) : null}
         {open}
-        {ask && ask.state === "open" ? <details className="cmenu"><summary className="ghost">More</summary><div className="pick">
-          {snoozable ? <button type="button" onClick={() => snooze(ask, { tomorrow: 9 }).then((done) => done && moveOn(key, order))}>Snooze until tomorrow 09:00</button> : null}
+        {ask && ask.state === "open" ? <details className="cmenu"><summary className="ghost iconbtn" aria-label="More"><Icon name="more" size="s20" /></summary><div className="pick">
+          {snoozable ? <button type="button" onClick={() => snooze(ask, { tomorrow: 9 }).then((done) => done && putOff(key, order, `Snoozed: ${title} is back tomorrow at 09:00.`))}>Snooze until tomorrow 09:00</button> : null}
           {dismissable(ask) && !runnerOf(ask) ? <button type="button" onClick={() => dismiss(ask).then((done) => done && moveOn(key, order))}>Dismiss</button> : null}
           <a href={`/asks/${encodeURIComponent(ask.id)}`}>{`Open ask ${ask.id}: its history and a note`}</a></div></details> : null}
       </div>
@@ -297,10 +339,10 @@ const CardMore = memo(function CardMore({ item, ask, order, writing, setWriting 
 });
 
 // An ask that left the deck: what became of it, and the turn after it.
-const GoneWords = ({ item, ask }) => {
+const GoneWords = ({ item, ask, tasks }) => {
   if (ask?.state === "answered") return <><b>{`Answered: ${ask.answer}.`}</b>{` ${answeredBy(ask.answered_by) ? `By ${answeredBy(ask.answered_by)}` : "Answered"} ${ask.answered_at ? ago(ask.answered_at) : ""}.`}</>;
   if (ask?.state === "withdrawn") return <b>{`Withdrawn${ask.withdrawn_why ? `: ${ask.withdrawn_why}` : ""}.`}</b>;
-  return <>{`This turn left the Desk${item ? `: ${item.what}` : ""}.`}</>;
+  return <>{`This turn left the Desk${item ? `: ${turnTitle(item, ask, tasks)}` : ""}.`}</>;
 };
 
 /** One turn as a card: its context and question first, then its answer or acts under the thumb. */
@@ -322,8 +364,8 @@ const Card = memo(function Card({ item, ask, data, order, next, gone }) {
   };
   const repo = ask?.repo || taskRepo(tasks, item.task);
   const quick = ask && cardOptions(ask);
-  const title = titleOf(item, ask, tasks);
-  const dock = gone ? <p className="gone"><span><GoneWords item={item} ask={ask} /></span>{next ? <a className="btn primary" href={cardHref(cardKey(next))}>Next turn</a> : null}</p>
+  const title = turnTitle(item, ask, tasks);
+  const dock = gone ? <p className="gone"><span><GoneWords item={item} ask={ask} tasks={tasks} /></span>{next ? <a className="btn primary" href={cardHref(cardKey(next))}>Next turn</a> : null}</p>
     : ask ? <>{quick ? <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} hold notice={false} label={`Options for ${askHeading(ask)}`} onAnswered={answered} /> : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer…</a>}
       {writing ? <WriteForm ask={ask} onSent={moved} /> : null}</>
       : itemActs(item, desk.revision, "card-", moved);
@@ -332,10 +374,10 @@ const Card = memo(function Card({ item, ask, data, order, next, gone }) {
       <div className="scroll" data-sections>
         <Context item={item} ask={ask} />
         <h2 className="q" id="card-q" tabIndex={-1}>{item.kind === "todo" ? <TodoText item={item} /> : <Linked text={title} repo={repo} />}</h2>
-        {ask ? <Why ask={ask} id="card-why" /> : <ItemBody item={item} tasks={tasks} title={title} />}
-        {next && !gone ? <p className="then"><span>Then</span><Tile state={itemTile(next)} size="sm" /><span>{titleOf(next, null, tasks)}</span></p> : null}
+        {ask ? <CardWhy ask={ask} title={title} /> : <ItemBody item={item} tasks={tasks} title={title} />}
+        {next && !gone ? <p className="then"><span>Then</span><Tile state={itemTile(next)} size="sm" /><span>{turnTitle(next, null, tasks)}</span></p> : null}
       </div>
-      <div className="tdock">{dock}{ask ? <HeldAnswer ask={ask} /> : null}{gone ? null : <CardMore item={item} ask={ask} order={order} writing={writing} setWriting={setWriting} />}</div>
+      <div className="tdock">{dock}{ask ? <HeldAnswer ask={ask} /> : null}{gone ? null : <CardMore item={item} ask={ask} order={order} title={title} writing={writing} setWriting={setWriting} />}</div>
     </article>
   );
 });
@@ -365,8 +407,8 @@ const Deck = memo(function Deck({ data, phone }) {
   if (shown.item) kept.set(key, shown.item);
   const byId = new Map(data.listing.asks.map((ask) => [String(ask.id), ask]));
   const item = shown.item ?? kept.get(key) ?? listedItem(key, byId);
-  const askOf = (each) => (each?.kind === "ask" ? byId.get(String(each.id)) ?? { ...each, question: each.what, options: [], state: shown.gone ? "gone" : "open" } : null);
-  const heldId = useStore(deck).held;
+  const askOf = (each) => (each?.kind === "ask" ? byId.get(String(each.id)) ?? askOfItem(each, shown.gone ? "gone" : "open") : null);
+  const { held: heldId, said } = useStore(deck);
   const heldAsk = heldId != null && String(heldId) !== String(item?.id) ? byId.get(String(heldId)) : null;
   const order = deckList.map(cardKey);
   const head = useRef(null);
@@ -382,10 +424,11 @@ const Deck = memo(function Deck({ data, phone }) {
   return (
     <div className="deck" ref={head}>
       <Banners desk={data.desk} />
+      {said?.on === key ? <p className="note said" role="status">{said.text}</p> : null}
       {heldAsk ? <div className="dstrip"><HeldAnswer ask={heldAsk} onUndone={() => go(cardHref(`ask:${heldAsk.id}`))} /></div> : null}
       {quiet ? <Quiet data={data} waiting={deckList.length ? deckList : null} phone={phone} /> : <>
         <Head deckList={deckList} at={shown.at} phone={phone} Heading={Heading} />
-        {fresh.length ? <p className="newturn" role="status"><span>{`${plural(fresh.length, "new turn")} before this one: ${titleOf(fresh[0], askOf(fresh[0]), data.tasks)}`}</span><a href={cardHref(cardKey(fresh[0]))}>Show it</a></p> : null}
+        {fresh.length ? <p className="newturn" role="status"><span>{`${plural(fresh.length, "new turn")} before this one: ${turnTitle(fresh[0], askOf(fresh[0]), data.tasks)}`}</span><a href={cardHref(cardKey(fresh[0]))}>Show it</a></p> : null}
         <Card key={key} item={item} ask={askOf(item)} data={data} order={order} next={shown.next && cardKey(shown.next) !== key ? shown.next : null} gone={shown.gone} />
       </>}
     </div>
@@ -425,7 +468,7 @@ export const DeskList = memo(function DeskList() {
   const list = listOf(useListSearch()) ?? "yours";
   return (
     <div className="list" role="region" aria-label="Desk" ref={part}><div className="lhead"><h1 tabIndex={-1}>Desk</h1></div>
-      {read.data ? <><ListBody data={read.data} list={list} phone={false} /><KeyHints /></> : <PageState what="the desk" error={readError(read.results)} desk />}</div>
+      {read.data ? <><ListBody data={read.data} list={list} phone={false} /><DeckKeys /></> : <PageState what="the desk" error={readError(read.results)} desk />}</div>
   );
 });
 
@@ -454,14 +497,30 @@ export const DeskPreview = memo(function DeskPreview() {
   return <div>{read.data ? <Deck data={read.data} phone /> : null}</div>;
 });
 
-/** 1 to 9 press the card's options, Z undoes the held answer and L puts the card off. A key held down does nothing. */
+// When a sheet last closed, the search's too: a digit typed just after it was meant for the sheet.
+let closedAt = -Infinity;
+if (typeof document !== "undefined") document.addEventListener("close", () => { closedAt = Date.now(); }, true);
+
+// The control each letter of the deck presses: J and K the next and previous turn, Z the held
+// answer's Undo, L Later and T the card's task.
+const DECK_KEYS = { j: '.deck .dhead a[aria-label="Next turn"]', k: '.deck .dhead a[aria-label="Previous turn"]', z: ".deck .sent .btn", l: '.deck [data-action="later"]', t: '.deck [data-action="open-task"]' };
+
+/**
+ * The deck's keys, on the Desk's card: 1 to 9 press the card's options, and DECK_KEYS. A key held
+ * down does nothing, and a digit does nothing for SHOWN_MS after a sheet closes. Off the card, J and K
+ * walk the list.
+ */
 export function deskKey(event) {
   const { here, ask } = where(hrefOf(history.location));
   if (here !== "desk" || ask) return false;
   const digit = /^[1-9]$/.test(event.key);
-  if (!digit && !["z", "Z", "l", "L"].includes(event.key)) return false;
-  if (event.repeat) return true;
-  const target = digit ? `.deck .card-opts [data-answer="${Number(event.key) - 1}"]` : event.key.toLowerCase() === "z" ? ".deck .sent .btn" : '.deck [data-action="later"]';
-  document.querySelector(target)?.click();
+  const name = event.key.toLowerCase();
+  if (!digit && !DECK_KEYS[name]) return false;
+  if (["j", "k"].includes(name) && !document.querySelector(".deck .dhead")) return false;
+  if (event.repeat || (digit && Date.now() - closedAt < SHOWN_MS)) return true;
+  document.querySelector(digit ? `.deck .card-opts [data-answer="${Number(event.key) - 1}"]` : DECK_KEYS[name])?.click();
   return true;
 }
+
+/** The deck's keys under the list on a wide screen. */
+export const DeckKeys = () => <div className="keys"><span><kbd>J</kbd><kbd>K</kbd>next, previous turn</span><span><kbd>1</kbd>to<kbd>9</kbd>answer</span><span><kbd>Z</kbd>undo, 5 s</span><span><kbd>L</kbd>later</span><span><kbd>T</kbd>open task</span><button type="button" data-action="keys-open" aria-haspopup="dialog" aria-keyshortcuts="?" onClick={openKeys}><kbd>?</kbd>all keys</button></div>;

@@ -2,7 +2,8 @@
 // twin of its CLI verb, and the rows of what waits but is not the person's turn.
 import { memo, useState } from "react";
 import { cache, refresh } from "../data.js";
-import { actionNote, batchParts, dueParts, plural, rowAction, taskRepo } from "../desk.js";
+import { askHeading, runnerOf } from "../asks.js";
+import { actionNote, batchParts, commentWords, dueParts, noteView, plural, rowAction, taskRepo } from "../desk.js";
 import { role } from "../icons.js";
 import { post, refuse, session } from "../session.js";
 import { prStack } from "../stack.js";
@@ -12,6 +13,7 @@ import { Icon, Tile } from "../components/Icon.jsx";
 import { Line1 } from "../components/Lists.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
 import { Linked, Time } from "../components/Text.jsx";
+import { Key } from "../components/Turn.jsx";
 import { useStore } from "../hooks/useData.js";
 
 // What the page holds beyond the reads: the item whose act is in flight, each one's last refusal,
@@ -141,7 +143,47 @@ export const TodoText = ({ item }) => {
   return due ? <><Linked text={`${due.text}, due `} /><Time iso={due.iso} text={due.label} /></> : <Linked text={item.what} />;
 };
 
-const stoppedKind = (item) => ["blocked", "failed"].includes(item.kind);
+export const stoppedKind = (item) => ["blocked", "failed"].includes(item.kind);
+
+// A task's own title, from the tasks listing.
+const taskOf = (tasks, id) => (id == null ? null : (tasks || []).find((task) => task.id === id) ?? null);
+const ownTitle = (task) => task?.title || task?.tldr || null;
+/** An ask item's question, which its `what` holds with the options after it. */
+export const questionOf = (item) => item.question ?? item.what;
+/** The ask a desk item stands for when the asks listing lacks it: its question, without options. */
+export const askOfItem = (item, state = "open") => ({ ...item, question: questionOf(item), options: [], state });
+
+/**
+ * The title of a turn, on its row and its card (DESIGN.md, Desk): an ask's heading, a note's title, a
+ * comment's subject, a task's own title, else the daemon's words.
+ */
+export function turnTitle(item, ask, tasks) {
+  if (item.kind === "ask") return askHeading(ask ?? askOfItem(item));
+  if (item.kind === "report") return noteView(item).title;
+  if (item.kind === "comment") return commentWords(item.what).title;
+  if (item.task != null && item.kind !== "batch") return ownTitle(taskOf(tasks, item.task)) ?? item.what;
+  return item.title ?? item.what;
+}
+
+/**
+ * The one sentence under a turn's title, or null: what the agent recommends or the command it runs,
+ * why a task stopped, why a comment reached no agent, else the daemon's words when the title is not them.
+ */
+export function turnLine(item, ask, tasks, title = turnTitle(item, ask, tasks)) {
+  if (ask?.command?.argv) return <>Runs <span className="mono">{ask.command.argv.join(" ")}</span></>;
+  if (ask?.recommendation) return `The agent recommends ${ask.recommendation}`;
+  if (stoppedKind(item)) return taskOf(tasks, item.task)?.reason ?? item.what;
+  if (item.kind === "comment") return commentWords(item.what).line;
+  // An ask's other words repeat its question; its runner is on the meta line.
+  if (item.kind === "ask") return null;
+  return [item.what, item.turn?.why].find((text) => text && text !== title) ?? null;
+}
+
+/** A turn's meta line: its task key, step and runner, else what kind of turn it is. */
+export const TurnMeta = ({ item, ask }) => {
+  const kind = item.kind === "unrouted" ? "unrouted event" : item.kind === "memories" ? "memory candidates" : item.kind === "report" ? "report" : null;
+  return <span className="meta">{item.key ? <Key value={item.key} /> : null}{item.step ? <span>{item.step}</span> : null}{runnerOf(ask) ?? item.runner ? <span>{runnerOf(ask) ?? item.runner}</span> : null}{ask?.revision > 1 ? <span>{`revision ${ask.revision}`}</span> : null}{kind ? <span>{kind}</span> : null}</span>;
+};
 
 /** The acts of an item that is not an ask, or null when it has none. */
 export function itemActs(item, revision, prefix = "", onDone = undefined) {

@@ -45,7 +45,7 @@ export function localItems({ layout, desk, journals, reports }) {
   const former = FORMER.map(([was, title, href]) => ({ group: "Pages", title, href, icon: "history", also: [was], former: true, id: `was ${was}` }));
   const items = desk?.items ?? [];
   const asks = items.filter((item) => item.kind === "ask" && item.task == null)
-    .map((item) => ({ group: "Asks with no task", id: item.id, title: item.what, meta: `Ask ${item.id}`, href: `/asks/${encodeURIComponent(item.id)}`, icon: "asks" }));
+    .map((item) => ({ group: "Asks with no task", id: item.id, title: item.question ?? item.what, meta: `Ask ${item.id}`, href: `/asks/${encodeURIComponent(item.id)}`, icon: "asks" }));
   const memories = (items.find((item) => item.kind === "memories")?.candidates ?? [])
     .map((candidate) => ({ group: "Memories", id: candidate.id, title: candidate.name ?? "", meta: candidate.description ?? "", href: "/menu/memories", icon: "brain" }));
   const kept = (journals?.journals ?? [])

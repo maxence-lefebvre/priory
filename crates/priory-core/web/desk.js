@@ -131,17 +131,18 @@ export const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 
  * reclaimed in the last 24 hours, then one per day or week spend cap reached, as `priory desk` prints them, and last
  * the green trust while green labels are trusted from any setter. The pause says when it began in
  * the page's words: "paused 12 min ago", not "paused since <time>". A stalled queue is its `stall`
- * row, so the desk's `banner` is not one.
+ * row, so the desk's `banner` is not one. A `loud` banner says that nothing starts: the pause, the
+ * intake down and a spend cap reached. The others are one line each.
  * @param {any} desk `/api/desk` @param {(iso: string) => string} ago
  */
 export function deskBanners(desk, ago) {
   const began = (/** @type {string | null | undefined} */ text) => text?.replace(/^paused since (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)/, (_, iso) => `paused ${ago(iso)}`);
   return [
-    { text: began(desk.paused), icon: "pause", intake: false },
-    { text: desk.intake, icon: "unplug", intake: true },
-    { text: desk.reclaim, icon: "hard-drive", intake: false },
-    ...(desk.caps ?? []).map((/** @type {string} */ text) => ({ text, icon: "hourglass", intake: false })),
-    { text: desk.keep_busy?.green === "any" ? "Green labels are trusted from any setter." : null, icon: "shield", intake: false },
+    { text: began(desk.paused), icon: "pause", intake: false, loud: true },
+    { text: desk.intake, icon: "unplug", intake: true, loud: true },
+    { text: desk.reclaim, icon: "hard-drive", intake: false, loud: false },
+    ...(desk.caps ?? []).map((/** @type {string} */ text) => ({ text, icon: "hourglass", intake: false, loud: true })),
+    { text: desk.keep_busy?.green === "any" ? "Green labels are trusted from any setter." : null, icon: "shield", intake: false, loud: false },
   ].filter((banner) => banner.text);
 }
 
@@ -282,6 +283,35 @@ export function cardAfter(order, key) {
 }
 
 /** The card the Desk lands on when a person arrives at it with no card: the first turn, else none. @param {any} desk */
+/**
+ * A `comment` item's words, from its `what`, `<subject>: <count>, the newest by <actor>, reached no
+ * agent: <why>[; <url>]`: the title says each thing once, and the line why no agent read it.
+ * @param {string} what
+ */
+export function commentWords(what) {
+  const parts = /^(.*?): (a comment|\d+ comments), the newest by (.*?), reached no agent: (.*?)(?:; (\S+))?$/.exec(what);
+  if (!parts) return { title: what, line: null, url: null };
+  const [, subject, count, actor, why, url = null] = parts;
+  return { title: `${count === "a comment" ? "A comment" : count[0].toUpperCase() + count.slice(1)} on ${subject} reached no agent`, line: `The newest by ${actor}: ${why}.`, url };
+}
+
+/**
+ * What a stopped task's card says beside its reason: the last lines its last code step or run left,
+ * else its last result's words, and what the task's own act does. `detail` is `/api/tasks/<id>`, or
+ * undefined before it is read.
+ * @param {any} detail @param {string} state blocked or failed
+ */
+export function stoppedView(detail, state) {
+  const step = [...(detail?.steps ?? [])].reverse().find((each) => each.error || each.stderr || each.stdout);
+  const tail = step ? String(step.stderr || step.error || step.stdout).trimEnd().split("\n").slice(-8).join("\n") : null;
+  const result = [...(detail?.results ?? [])].reverse().find((each) => each.summary || each.reason);
+  const at = detail?.step ?? null;
+  const act = state === "blocked"
+    ? `Resume makes it ready: its next run resumes the agent's session${at ? ` at ${at}` : ""} and tells it why it stopped.`
+    : `Revive starts it again as its next generation${at ? ` at ${at}` : ""}. The agent keeps its session, worktree and branch; its old asks and waits are withdrawn.`;
+  return { tail, tailOf: step ? `${step.action ?? step.step}${step.status ? `, ${step.status}` : ""}` : null, result: tail ? null : result?.summary || result?.reason || null, act };
+}
+
 export const landing = (desk) => {
   const [first] = deckOf(desk);
   return first ? cardKey(first) : null;

@@ -6,9 +6,11 @@ import { QueryClientProvider } from "@tanstack/react-query";
 // The data modules read the device's storage and the page as they load.
 const sheet = { addEventListener() {}, open: false };
 let clicked = [];
+// The listener the Desk keeps for a sheet that closes.
+let sheetClosed = () => {};
 Object.assign(globalThis, {
   localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-  document: { hidden: false, addEventListener() {}, getElementById: () => sheet, querySelector: (selector) => ({ click: () => clicked.push(selector) }), querySelectorAll: () => [], documentElement: { dataset: {} } },
+  document: { hidden: false, addEventListener: (name, listener) => { if (name === "close") sheetClosed = listener; }, getElementById: () => sheet, querySelector: (selector) => ({ click: () => clicked.push(selector) }), querySelectorAll: () => [], documentElement: { dataset: {} } },
   addEventListener() {},
   location: { origin: "http://localhost" },
   matchMedia: () => ({ matches: false, addEventListener() {} }),
@@ -36,10 +38,10 @@ const DESK = {
 DESK.ranked = [DESK.items[1], DESK.items[0], DESK.items[3], DESK.items[2]];
 const ASKS = [{ id: 3, task: 3, key: "ENG-3", step: "implement", state: "open", revision: 2, since: "2026-11-25T10:00:00Z", question: "Which cluster?", options: ["a", "b"], recommendation: "a", why: "The default one refused." }];
 const QUEUE = { running: [], waiting: [], asleep: [], up_next: [{ kind: "queued", task: 8, key: "ENG-8", why: "first in the queue", at: "2026-11-25T10:00:00Z" }] };
-const TASKS = [{ id: 7, key: "ENG-7", state: "blocked", repo: "acme/shop", reason: "Fix #12 first" }];
+const TASKS = [{ id: 7, key: "ENG-7", title: "Split the invoice model", state: "blocked", repo: "acme/shop", reason: "Fix #12 first" }];
 const QUIET = { revision: 4, counts: { asleep: 1 }, items: [], ranked: [], next: null };
 
-function draw(t, Part, { size = "compact", search = "", desk = DESK, asks = ASKS, queue = QUEUE, ask = null } = {}) {
+function draw(t, Part, { size = "compact", search = "", desk = DESK, asks = ASKS, queue = QUEUE, ask = null, inbox = null } = {}) {
   const cache = client({ api: async () => ({}) });
   cache.setQueryData(keyOf("links"), LINKS);
   cache.setQueryData(keyOf("views"), { factory: "shop", views: { default: { layout: { tabs: [] } } } });
@@ -47,12 +49,13 @@ function draw(t, Part, { size = "compact", search = "", desk = DESK, asks = ASKS
   cache.setQueryData(keyOf("asks"), { asks, bands: [], older: { answered: 0, withdrawn: 0 } });
   cache.setQueryData(keyOf("queue"), queue);
   cache.setQueryData(keyOf("tasks"), { tasks: TASKS, older: 0 });
+  if (inbox) cache.setQueryData(["inbox"], inbox);
   t.after(() => cache.clear());
   const place = { size, href: `/${search}`, at: { here: "desk", ask }, trail: { list: "desk", listUrl: `/${search}` }, entry: {} };
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={place}><Part /></Place.Provider></QueryClientProvider>);
 }
 
-test("a phone Desk shows the card its address names: context, question and why, then the options with Later and Open task", (t) => {
+test("a phone Desk shows the card its address names: context and the question once, then the options and one row of Write, Later, Open task and More", (t) => {
   const html = draw(t, DeskPage, { search: "?card=ask:3" });
   assert.match(html, /<h1 tabindex="-1">Your turn<span class="pos num">2 of 3<\/span><\/h1>/, "the stopped task ranks first, so the ask is 2 of 3");
   assert.match(html, /<a class="iconbtn" href="\/\?card=blocked%3A7" aria-label="Previous turn">/);
@@ -60,25 +63,28 @@ test("a phone Desk shows the card its address names: context, question and why, 
   assert.match(html, /<a class="all" href="\/\?list=yours">All 3/);
   assert.match(html, /<p class="ctx"><a class="mono" href="\/tasks\/3" title="task 3">ENG-3<\/a><span>implement<\/span>.*?<span>revision 2<\/span><\/p>/);
   assert.match(html, /<h2 class="q" id="card-q" tabindex="-1">Which cluster\?<\/h2>/);
-  assert.match(html, /<section class="sect" id="card-why">.*?What the agent asks/);
+  assert.match(html, /<div id="card-why"><\/div>/, "no heading, and no second copy of the question the title already is");
+  assert.doesNotMatch(html, /What the agent asks/);
   assert.match(html, /<div class="opts card-opts" role="group" aria-label="Options for Which cluster\?"><button type="button" class="opt rec-opt[^"]*" data-option="0" data-answer="0"/);
   assert.match(html, /<span>Then<\/span>.*?<span>Call &lt;the&gt; bank<\/span><\/p>/, "the turn after it, by its title");
-  assert.match(html, /<button type="button" class="ghost" aria-disabled="false">Write an answer<\/button><button type="button" class="ghost" aria-disabled="false" data-action="later">Later<small>back in 1 h<\/small><\/button><a class="ghost" href="\/tasks\/3#ask-3">Open task<\/a>/);
-  assert.match(html, /<summary class="ghost">More<\/summary>.*?Snooze until tomorrow 09:00.*?<a href="\/asks\/3">Open ask 3: its history and a note<\/a>/);
+  assert.match(html, /<div class="cmore"><button type="button" class="ghost" aria-disabled="false">Write an answer<\/button><button type="button" class="ghost" aria-disabled="false" data-action="later" aria-label="Later, back in 1 h" aria-keyshortcuts="L">Later<\/button><a class="ghost" data-action="open-task" aria-keyshortcuts="T" href="\/tasks\/3#ask-3">Open task<\/a><details class="cmenu"><summary class="ghost iconbtn" aria-label="More"><svg/);
+  assert.match(html, /Snooze until tomorrow 09:00.*?<a href="\/asks\/3">Open ask 3: its history and a note<\/a>/);
   assert.doesNotMatch(html, /Answer with a note…/, "the card's More names its own way to a note");
   assert.match(html, /<div class="top"><button type="button" class="fac" data-action="menu-open" aria-haspopup="dialog">/, "the phone's top opens the factory's menu");
 });
 
-test("each kind of turn has its card: a stopped task's acts, a to-do's Done and a non-quick ask's Answer…", (t) => {
+test("each kind of turn has its card: a stopped task's reason, time and act, a to-do's Done, a command and a non-quick ask's Answer…", (t) => {
   const stopped = draw(t, DeskPage, { search: "?card=blocked:7" });
-  assert.match(stopped, /<h2 class="q" id="card-q" tabindex="-1">Fix <a class="autolink" href="https:\/\/github.com\/acme\/shop\/issues\/12"[^>]*>#12<\/a> first<\/h2>/, "the reason links in its task's repository");
+  assert.match(stopped, /<h2 class="q" id="card-q" tabindex="-1">Split the invoice model<\/h2><p class="dline t-danger">Fix <a class="autolink" href="https:\/\/github.com\/acme\/shop\/issues\/12"[^>]*>#12<\/a> first<\/p><p class="dline t2">Blocked <time[^>]*>[^<]*<\/time> at implement\.<\/p>/, "its task's title, then the reason, linked in its task's repository, and when it stopped");
+  assert.match(stopped, /<p class="fact">.*?Resume makes it ready: its next run resumes the agent&#x27;s session and tells it why it stopped\./, "what Resume does");
   assert.match(stopped, /id="card-act-7-resume"/);
-  assert.match(stopped, /data-action="later">Later/, "a stopped task can wait an hour");
+  assert.match(stopped, /data-action="later" aria-label="Later, back in 1 h"[^>]*>Later/, "a stopped task can wait an hour");
   const todo = draw(t, DeskPage, { search: "?card=todo:5" });
   assert.match(todo, /id="card-todo-5" class="btn secondary act" aria-disabled="false">Done</);
   assert.match(todo, /<span class="iconbtn" role="link" aria-disabled="true" aria-label="Next turn">/, "the last card has no Next");
-  const command = [{ ...ASKS[0], options: ["run it", "skip"], command: { runs: ["run it"] } }];
+  const command = [{ ...ASKS[0], options: ["run it", "skip"], command: { runs: ["run it"], argv: ["./deploy", "staging"], dir: "/srv/shop", target: "local" } }];
   const ask = draw(t, DeskPage, { search: "?card=ask:3", asks: command });
+  assert.match(ask, /Command an answer runs.*?<code>\.\/deploy<\/code><\/li><li><code>staging<\/code>/, "the card shows the command its answer runs");
   assert.match(ask, /<a class="btn primary" href="\/asks\/3">Answer…<\/a>/);
   assert.doesNotMatch(ask, /card-opts/);
 });
@@ -100,7 +106,7 @@ test("a turn new above the card waits behind a bar and moves nothing, and a card
   assert.match(draw(t, DeskPage, { search: "?card=ask:3", desk: left, asks: answered }), /<p class="gone"><span><b>Answered: a\.<\/b> By a person on [^<]*<\/span><a class="btn primary" href="\/\?card=blocked%3A7">Next turn<\/a><\/p>/, "a notification's card for an ask answered meanwhile shows the answer");
 });
 
-test("a quiet Desk says nothing waits on the person, then what runs, Up next, Add a task and the asleep tasks", (t) => {
+test("a quiet Desk says nothing waits on the person, then what runs, Up next, Add a task and the asleep tasks, and turns that come in change its title", (t) => {
   const html = draw(t, DeskPage, { search: "?card=", desk: QUIET, asks: [] });
   assert.match(html, /<h1 class="dhero" tabindex="-1">Nothing waits on you\.<\/h1>/);
   assert.match(html, /<button type="button" class="btn primary add" data-action="add-open" aria-haspopup="dialog">.*?Add a task<\/button>/);
@@ -108,7 +114,8 @@ test("a quiet Desk says nothing waits on the person, then what runs, Up next, Ad
   assert.match(html, /<a href="\/tasks\/8" title="task 8"><span class="mono">ENG-8<\/span> first in the queue<\/a>/);
   assert.match(html, /<a href="\/tasks">1 task asleep on waits<\/a>/);
   const busy = draw(t, DeskPage, { search: "?card=" });
-  assert.match(busy, /<p class="newturn" role="status"><span>3 turns wait on you now\.<\/span><a href="\/\?card=blocked%3A7">Show it<\/a><\/p>/, "turns that came in later wait behind a bar too");
+  assert.match(busy, /<h1 class="dhero" tabindex="-1">3 turns wait on you now\.<\/h1><p class="newturn" role="status"><span>New: Split the invoice model<\/span><a href="\/\?card=blocked%3A7">Show it<\/a><\/p>/, "turns that came in later change the title, and the page stays still");
+  assert.doesNotMatch(busy, /Nothing waits on you/);
 });
 
 test("the Yours list groups the person's turns, then what waits on others with its acts", (t) => {
@@ -117,10 +124,31 @@ test("the Yours list groups the person's turns, then what waits on others with i
   assert.match(html, /<h1 class="lhero" tabindex="-1">3 turns are yours<\/h1>/);
   const at = (text) => html.indexOf(text);
   assert.ok(at("Work stopped") < at("Quick") && at("Quick") < at("Waiting on others"));
-  assert.match(html, /<a class="row turnrow" href="\/\?card=ask%3A3" aria-current="false">/);
-  assert.match(html, /Recommends <b>a<\/b>/);
-  assert.match(html, /<span class="l2">Call &lt;the&gt; bank<\/span>/, "a to-do's text stays escaped");
+  assert.match(html, /<a class="row trow turnrow" href="\/\?card=ask%3A3" aria-current="false"><svg class="mk you"[^>]*>.*?<\/svg><span class="ti">Which cluster\?<\/span><span class="age"><time[^>]*>[^<]*<\/time><\/span><span class="meta"><span class="key">.*?<\/span><span>implement<\/span><span>revision 2<\/span><\/span><p class="turn">The agent recommends a<\/p><\/a>/, "the shared task row: the title and age, the key and step, then one sentence");
+  assert.match(html, /<span class="ti">Split the invoice model<\/span>.*?<p class="turn">Fix #12 first<\/p>/, "a stopped task by its title, then its reason");
+  assert.match(html, /<span class="ti">Call &lt;the&gt; bank<\/span>/, "a to-do's text stays escaped");
+  assert.doesNotMatch(html, /class="chev"/);
   assert.match(html, /<a class="mono" href="\/batches\/2">batch:2026-11-25-1<\/a>/, "the batch waits on others, with its key");
+});
+
+test("another runner's ask shows its question, never the options its `what` ends with", (t) => {
+  const remote = { kind: "ask", id: "laptop:3", task: null, key: "ENG-31", step: "plan", runner: "laptop", what: 'Split the migration? ["split it","keep one"]', question: "Split the migration?", since: "2026-11-25T10:30:00Z", priority: "ask", turn: { party: "you", why: "on laptop: Split the migration?" } };
+  const desk = { ...DESK, items: [...DESK.items, remote], ranked: [...DESK.ranked, remote] };
+  const html = draw(t, DeskPage, { search: "?list=yours", desk }) + draw(t, DeskPage, { search: "?card=ask:laptop:3", desk });
+  assert.match(html, /<span class="ti">Split the migration\?<\/span>.*?<span>plan<\/span><span>laptop<\/span>/);
+  assert.match(html, /<h2 class="q" id="card-q" tabindex="-1">Split the migration\?<\/h2>/);
+  assert.doesNotMatch(html, /split it|\[&quot;/);
+});
+
+test("a comment that reached no agent shows who wrote it and why once, and its task's acts: Say to and Resume", (t) => {
+  const comment = { kind: "comment", id: 40, task: 7, key: "ENG-7", what: "acme/shop#198: a comment, the newest by rosa, reached no agent: task 7 is blocked", since: "2026-11-25T10:40:00Z", priority: "warning", turn: you };
+  const desk = { ...DESK, items: [comment], ranked: [comment] };
+  const inbox = { revision: 4, unrouted: { owned: [], other: [], dropped: [], unheard: [{ task: { id: 7, key: "ENG-7", state: "blocked", workflow: "fix" }, say_text: "Read the new comments.", events: [{ type: "github.pull_request_review_comment.created", subject: "acme/shop#198", line: "Use the order id here.", time: "2026-11-25T10:40:00Z" }] }] } };
+  const html = draw(t, DeskPage, { search: "?card=comment:40", desk, inbox });
+  assert.match(html, /<h2 class="q" id="card-q" tabindex="-1">A comment on acme\/shop#198 reached no agent<\/h2><p class="dline">The newest by rosa: task 7 is blocked\.<\/p>/);
+  assert.match(html, /Use the order id here\./, "the comment's own words");
+  assert.match(html, />Say to ENG-7<\/button>.*?id="act-7-resume"/, "the acts the unrouted card has for it");
+  assert.equal(html.match(/task 7 is blocked/g).length, 1, "each thing once");
 });
 
 test("the asks lists keep the Asks list's facets, groups and Older asks, under the Desk's address", (t) => {
@@ -138,7 +166,8 @@ test("the asks lists keep the Asks list's facets, groups and Older asks, under t
 
 test("a wide Desk lists the turns beside the card the address names, and a list alone asks to select one", (t) => {
   const list = draw(t, DeskList, { size: "wide", search: "?card=ask:3" });
-  assert.match(list, /<a class="row turnrow" href="\/\?card=ask%3A3" aria-current="true"/);
+  assert.match(list, /<a class="row trow turnrow" href="\/\?card=ask%3A3" aria-current="true"/);
+  assert.match(list, /<div class="keys"><span><kbd>J<\/kbd><kbd>K<\/kbd>next, previous turn<\/span><span><kbd>1<\/kbd>to<kbd>9<\/kbd>answer<\/span><span><kbd>Z<\/kbd>undo, 5 s<\/span><span><kbd>L<\/kbd>later<\/span><span><kbd>T<\/kbd>open task<\/span>/, "the bar names the deck's own keys");
   assert.match(draw(t, DeskDrawer, { size: "wide", search: "?card=ask:3" }), /<aside class="drawer" aria-label="Your turn"><div class="deck">.*Which cluster\?/);
   assert.match(draw(t, DeskDrawer, { size: "wide", search: "?list=asks" }), /Select a turn or an ask to read it here\./);
 });
@@ -150,7 +179,7 @@ test("a new card's options take no tap for 600 ms, so a double tap's second tap 
   assert.equal(takesTap(1000, 1600), true);
 });
 
-test("1 to 9 press the card's option, Z its Undo and L its Later, and a key held down presses nothing", (t) => {
+test("1 to 9 press the card's option, Z its Undo, L its Later, J and K the next and previous turn and T its task, and a key held down presses nothing", (t) => {
   t.after(() => { clicked = []; history.push("/"); });
   history.push("/?card=ask:3");
   assert.equal(deskKey({ key: "2", repeat: false }), true);
@@ -161,8 +190,25 @@ test("1 to 9 press the card's option, Z its Undo and L its Later, and a key held
   deskKey({ key: "l", repeat: false });
   assert.deepEqual(clicked.slice(1), [".deck .sent .btn", '.deck [data-action="later"]']);
   assert.equal(deskKey({ key: "x", repeat: false }), false);
+  deskKey({ key: "j", repeat: false });
+  deskKey({ key: "k", repeat: false });
+  deskKey({ key: "t", repeat: false });
+  assert.deepEqual(clicked.slice(3), ['.deck .dhead a[aria-label="Next turn"]', '.deck .dhead a[aria-label="Previous turn"]', '.deck [data-action="open-task"]']);
   history.push("/asks/3");
   assert.equal(deskKey({ key: "1", repeat: false }), false, "an ask's own page keeps its keys");
+});
+
+test("a digit typed just after a sheet or the search closes was the sheet's, and presses nothing for 600 ms", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 50_000 });
+  t.after(() => { clicked = []; history.push("/"); });
+  history.push("/?card=ask:3");
+  sheetClosed();
+  assert.equal(deskKey({ key: "1", repeat: false }), true, "the Desk takes the key, so no other shortcut acts on it");
+  deskKey({ key: "l", repeat: false });
+  assert.deepEqual(clicked, ['.deck [data-action="later"]'], "a letter still acts");
+  t.mock.timers.tick(SHOWN_MS);
+  deskKey({ key: "1", repeat: false });
+  assert.deepEqual(clicked.slice(1), ['.deck .card-opts [data-answer="0"]']);
 });
 
 test("the person's own answer moves the deck to the turn after it, and a reply that lands after they moved on moves nothing", (t) => {
@@ -226,10 +272,10 @@ test("a Read and a Done pressed together each keep their own fold until a read d
   liveCache.setQueryData(["desk"], only([]));
 });
 
-test("a Desk with autopilot on draws its banner above the card, with Turn off", (t) => {
+test("a Desk with autopilot on draws it as one line with Turn off at its end, under a banner that says nothing starts", (t) => {
   const autopilot = { window: 4, since: "2026-11-25T22:00:00Z", until: "2026-11-26T08:00:00Z", level: "high", lanes: [], answered: 3, left: 1 };
-  const html = draw(t, DeskPage, { search: "?card=ask:3", desk: { ...DESK, autopilot, paused: "paused since 2026-11-25T09:00:00Z: deploy" } });
-  assert.match(html, /<div class="deck"><div class="banner pilot" role="status"><svg[^>]*>.*?<\/svg><div><span>Autopilot is on until \d\d:\d\d \(high, every lane\)\. It answered 3 and left 1\.<\/span><br\/><button type="button" id="autopilot-off" class="btn secondary" aria-disabled="false">Turn off<\/button><\/div><\/div><div class="banner" role="status">/);
+  const html = draw(t, DeskPage, { search: "?card=ask:3", desk: { ...DESK, autopilot, paused: "paused since 2026-11-25T09:00:00Z: deploy", reclaim: "Reclaimed 2 GB of build output." } });
+  assert.match(html, /<div class="deck"><div class="banner" role="status"><svg[^>]*>.*?<\/svg><span>paused [^<]*: deploy<\/span><\/div><div class="blines"><div class="bline pilot" role="status"><svg[^>]*>.*?<\/svg><span title="[^"]*">Autopilot is on until \d\d:\d\d \(high, every lane\)\. It answered 3 and left 1\.<\/span><button type="button" id="autopilot-off" class="ghost" aria-disabled="false">Turn off<\/button><\/div><div class="bline" role="status"><svg[^>]*>.*?<\/svg><span title="Reclaimed 2 GB of build output\.">Reclaimed 2 GB of build output\.<\/span><\/div><\/div>/, "the pause stays loud; autopilot and the reclaim stack as lines");
   assert.doesNotMatch(draw(t, DeskPage, { search: "?card=ask:3" }), /autopilot-off/, "no banner while autopilot is off");
 });
 

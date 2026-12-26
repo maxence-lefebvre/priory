@@ -139,10 +139,19 @@ const UnheardGroup = memo(function UnheardGroup({ group, revision, record }) {
   );
 });
 
+// One task's groups alone, for the card of a comment that reached no agent: its words and every act on them.
+const TaskRows = memo(function TaskRows({ data, task }) {
+  const { owned, unheard = [] } = data.unrouted;
+  const groups = [...unheard.filter((group) => group.task.id === task).map((group) => <UnheardGroup key={`u${group.task.id}`} group={group} revision={data.revision} />),
+    ...owned.filter((group) => group.task?.id === task).map((group) => <OwnedGroup key={group.resource} group={group} revision={data.revision} />)];
+  return groups.length ? groups : <p className="meta">No event of it waits to be routed now. Open its task to say something to it.</p>;
+});
+
 // The groups, or why there are none. A failed re-read keeps the last groups and says so above them.
-const Rows = memo(function Rows({ data, error, retry, record }) {
+const Rows = memo(function Rows({ data, error, retry, record, task }) {
   if (!data) return <PageState what="the unrouted events" error={error} onRetry={retry} />;
   const failed = error ? <p className="empty">{`Could not read the unrouted events: ${error.message}. `}<button type="button" className="btn secondary" onClick={retry}>Try again</button></p> : null;
+  if (task !== undefined) return <>{failed}<TaskRows data={data} task={task} /></>;
   const { owned, other, unheard = [], dropped = [] } = data.unrouted;
   const rest = neverOwned(other);
   const restLine = rest ? <p className="meta unowned">{rest}</p> : null;
@@ -165,8 +174,11 @@ const Rows = memo(function Rows({ data, error, retry, record }) {
   );
 });
 
-/** The unrouted events and every act on them, on the Desk's card; with `record`, History's list of them, whose acts are the Desk's. */
-export const UnroutedRows = memo(function UnroutedRows({ record = false }) {
+/**
+ * The unrouted events and every act on them, on the Desk's card; with `record`, History's list of
+ * them, whose acts are the Desk's; with `task`, that task's groups alone.
+ */
+export const UnroutedRows = memo(function UnroutedRows({ record = false, task = undefined }) {
   const { data, error, refetch } = useInbox();
-  return <Rows data={data} error={error} retry={() => refetch()} record={record} />;
+  return <Rows data={data} error={error} retry={() => refetch()} record={record} task={task} />;
 });
