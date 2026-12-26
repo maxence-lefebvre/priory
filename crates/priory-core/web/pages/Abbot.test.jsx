@@ -351,9 +351,8 @@ test("a phone's header keeps today's bar, Work holds the caps, and the journal p
   assert.doesNotMatch(header, /Last hour/);
   assert.match(draw(t, NEAR_CAP, [], { size: "compact", href: "/abbots/bonjour#work" }), /<h2 class="ah">Caps<\/h2>.*Last hour/);
   cache.setQueryData(journals().queryKey, { journals: [{ trigger: "abbot-bonjour", entries: 1, documents: 0, bytes: 10, limit: 8388608, written: ASK.since, keep: 200, reads: [] }, { trigger: "standup", entries: 0, documents: 0, bytes: 0, limit: 8388608, written: ASK.since, keep: 200, reads: [] }, { trigger: "nightly", entries: 0, documents: 0, bytes: 0, limit: 8388608, written: ASK.since, keep: 200, reads: [] }] });
-  const own = { ...FULL, journal: "abbot-bonjour" };
-  const journal = draw(t, own, [], { size: "compact", href: "/abbots/bonjour?journal=standup#journal" });
+  const journal = draw(t, FULL, [], { size: "compact", href: "/abbots/bonjour?journal=standup#journal" });
   assert.match(journal, /<a class="kind mono" href="\/abbots\/bonjour#journal">abbot-bonjour<\/a><a class="kind mono" href="\/abbots\/bonjour\?journal=standup#journal" aria-current="true">standup<\/a><\/nav>/);
   assert.doesNotMatch(journal, /nightly/, "a journal it does not own is not its");
-  assert.match(draw(t, own, [], { size: "compact", href: "/abbots/bonjour?journal=nightly#journal" }), /aria-current="true">abbot-bonjour</, "an address naming another's journal opens its own");
+  assert.match(draw(t, FULL, [], { size: "compact", href: "/abbots/bonjour?journal=nightly#journal" }), /aria-current="true">abbot-bonjour</, "an address naming another's journal opens its own");
 });

@@ -124,7 +124,7 @@ export const JournalReader = memo(function JournalReader({ trigger, documents = 
           <p className="cap">{keepWords(journal.keep)}{reads.length ? <>{" Also reads the journal of "}{reads.map((name, at) => <span key={name}>{at ? ", " : ""}<a className="mono" href={journalHref(name, "entries", ids)}>{name}</a></span>)}.</> : null}</p>
         </section>
       ) : null}
-      <Entries trigger={trigger} target={target} />
+      <Entries trigger={trigger} target={listed.data ? target : null} />
       <h2 className="ah" id="documents" ref={heading}>{"Documents "}{journal ? <span className="t-dim num">{journal.documents}</span> : null}</h2>
       <Documents trigger={trigger} />
     </>
@@ -141,7 +141,8 @@ const Entries = memo(function Entries({ trigger, target }) {
   const entries = pages.flatMap((page) => page.entries);
   const kinds = pages[0]?.kinds ?? [];
   const { fresh, unseen, top, list } = useArrivals(entries, kind);
-  // A link to one entry lands on it once, reading older pages until it shows.
+  // A link to one entry lands on it once, reading older pages until it shows. The usage above it
+  // is read first, so nothing arrives above it after.
   const found = useRef(null);
   const shown = target != null && entries.some((entry) => String(entry.id) === target);
   useEffect(() => {

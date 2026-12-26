@@ -53,6 +53,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/journals/{trigger}?before=SEQ&kind=KIND` | `priory journal read --trigger NAME --json` | a page of the trigger's entries, newest first. See [Journals](#journals) |
 | `/api/journals/{trigger}/documents` | `priory journal get --trigger NAME --json` | the trigger's documents, without their bodies. See [Journals](#journals) |
 | `/api/journals/{trigger}/documents/{name}` | `priory journal get NAME --trigger NAME --json` | one document with its body. See [Journals](#journals) |
+| `/api/abbots` | | `abbots`: every abbot's panel, by id, as `/api/abbots/{id}` gives each one. See [Abbots](#abbots) |
 | `/api/abbots/order` | | `order`: the abbot ids `me` saved, in their order. See [Abbot order](#abbot-order) |
 | `/api/abbots/{id}` | `priory abbots --json` | one abbot with what needs you, what it closed and its automations. See [Abbots](#abbots) |
 | `/api/abbots/{id}/avatar` | | the abbot's avatar, a PNG or an SVG. See [Abbots](#abbots) |
@@ -1338,8 +1339,10 @@ a `/` in a trigger or document name.
 
 ## Abbots
 
-The web view's abbot panel reads `/api/abbots/{id}`, where `id` is the abbot's file name
-([abbots.md](abbots.md)). It returns `404` for an id the factory has no abbot for. Its fields:
+The web view's abbot page reads `/api/abbots/{id}`, where `id` is the abbot's file name
+([abbots.md](abbots.md)). It returns `404` for an id the factory has no abbot for. The Abbots page
+and the rail read `/api/abbots`, which returns `abbots`, each abbot's panel by id, read against one
+desk and one caps ledger, and `revision`. Its fields:
 
 | Field | Meaning |
 | ----- | ------- |

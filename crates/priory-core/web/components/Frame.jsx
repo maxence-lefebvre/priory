@@ -64,8 +64,8 @@ const Tab = memo(function Tab({ panel, current, open, layout }) {
 });
 
 /**
- * The navigation: a rail on a wide screen, else a bar of the first four panels and Abbots, or the
- * factory menu in a factory with no abbot. A list's top opens the menu too.
+ * The navigation: a rail on a wide screen, else a bar of the first four panels, Abbots in a factory
+ * that has one, and the factory menu.
  */
 export const Nav = memo(function Nav({ layout, current, rail, open, abbots = [], here = null, tab = false }) {
   const panels = navPanels(layout);
@@ -75,9 +75,9 @@ export const Nav = memo(function Nav({ layout, current, rail, open, abbots = [],
   const settings = menu && (here === "appearance" || here === "notifications");
   const journals = current === "journals" || (menu && here === "journals");
   if (rail) return <nav className="rail" aria-label="Panels">{tabs}<RailAbbots abbots={abbots} current={current} here={here} /><a className="runbooks" href="/runbooks" aria-current={current === "runbooks" ? "page" : "false"}><Icon name="book-open" size="s20" />Runbooks</a><a className="journals" href="/menu/journals" aria-current={journals ? "page" : "false"}><Icon name="journal" size="s20" />Journals</a><a className="settings" href="/menu/appearance" aria-current={settings ? "page" : "false"}><Icon name="settings" size="s20" />Settings</a></nav>;
-  if (tab) return <nav className="tabbar" aria-label="Panels">{tabs}<a href="/abbots" aria-current={current === "abbots" ? "page" : "false"}><Icon name="users" size="s20" />Abbots</a></nav>;
-  const away = menu || journals || current === "runbooks" || current === "abbots" || (PANELS[current] && !shown.includes(current));
-  return <nav className="tabbar" aria-label="Panels">{tabs}<a href="/menu" aria-current={away ? "page" : "false"}><Icon name="more" size="s20" />Menu</a></nav>;
+  const abbotsTab = tab ? <a href="/abbots" aria-current={current === "abbots" ? "page" : "false"}><Icon name="users" size="s20" />Abbots</a> : null;
+  const away = menu || journals || current === "runbooks" || (!tab && current === "abbots") || (PANELS[current] && !shown.includes(current));
+  return <nav className="tabbar" aria-label="Panels">{tabs}{abbotsTab}<a href="/menu" aria-current={away ? "page" : "false"}><Icon name="more" size="s20" />Menu</a></nav>;
 });
 
 /** `factory` and `open` are unknown until the views and the desk are read: the frame draws without them. */

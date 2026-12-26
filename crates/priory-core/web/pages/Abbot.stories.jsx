@@ -2,7 +2,7 @@ import { Framed, seedAvatar } from "../.storybook/framed.jsx";
 import { chat } from "../chat.js";
 import { keyOf } from "../queries.js";
 import { abbot, abbotList } from "../reads/abbots.js";
-import { journalEntries } from "../reads/journals.js";
+import { journalEntries, journals } from "../reads/journals.js";
 import { ASK, ASLEEP, AVATAR_SVG, BUSY, CHIEF, EMPTY, PROJECTS, FULL, HEARD, LISTED, NEAR_CAP, PAUSED, RAIL, SAID, VIEW_ONLY } from "./abbot-fixtures.js";
 import { Abbot } from "./Abbot.jsx";
 
@@ -71,7 +71,7 @@ export const List = {
   args: { href: "/abbots", abbots: ROSTER },
   parameters: { seed: listed([
     { ...FULL, ...asleep("bonjour", "Bonjour"), needs: [ASK] },
-    { ...BUSY, id: "lookout", name: "Lookout", journal: "abbot-lookout" },
+    { ...BUSY, id: "lookout", name: "Lookout", journal: "abbot-lookout", needs: [] },
     asleep("scribe", "Scribe", { automations: [{ ...FULL.automations[0], next: "2026-12-25T16:00:00Z" }] }),
     { ...VIEW_ONLY, ...asleep(LONG.id, LONG.name), state: null, from: null },
   ]) },
@@ -81,4 +81,12 @@ export const ListEmpty = { args: { href: "/abbots", abbots: [] }, parameters: { 
 
 export const ListUnread = { args: { href: "/abbots", abbots: ROSTER } };
 
-export const Journal = { args: { href: "/abbots/bonjour#journal" }, parameters: { seed: seeded(FULL, SAID, { heard: HEARD }) } };
+const LIMIT = 8 * 1048576;
+const withJournal = (cache) => {
+  seeded(FULL, SAID, { heard: HEARD })(cache);
+  cache.setQueryData(journals().queryKey, { journals: [{ trigger: "abbot-bonjour", entries: SAID.length + HEARD.length, documents: 0, bytes: 2048, limit: LIMIT, written: SAID[0].written, keep: 200, reads: [] }, { trigger: "standup", entries: 0, documents: 0, bytes: 0, limit: LIMIT, written: SAID[0].written, keep: 200, reads: [] }] });
+  cache.setQueryData(journalEntries("abbot-bonjour", null).queryKey, { pages: [{ trigger: "abbot-bonjour", kinds: ["heard", "said"], entries: [...SAID, ...HEARD], next: null }], pageParams: [null] });
+  cache.setQueryData(journalEntries("standup", null).queryKey, page([]));
+};
+
+export const Journal = { args: { href: "/abbots/bonjour#journal" }, parameters: { seed: withJournal } };
