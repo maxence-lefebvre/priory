@@ -199,9 +199,10 @@ changes the person's own Claude Code settings. The run's entry on its task page 
 
 A dialog whose lines stay unchanged for `[sessions] dialog_timeout`, 1 hour by default, ends its
 run. The task becomes `blocked` with the dialog's question in its reason, and its prompt stays
-queued, so Resume starts a new run that takes it. The daemon never ends the run while a client that
-can type is attached to its tmux session, or while tmux cannot say whether one is. A key a person
-presses in the dialog changes its lines, and the hour starts again.
+queued, so Resume starts a new run that takes it. The daemon never presses a key or ends the run while a
+client that can type is attached to its tmux session, or while tmux cannot say whether one is, and
+the hour starts again when that client leaves. A key a person presses in the dialog changes its
+lines, and the hour starts again too.
 
 A run whose keyboard a person holds gets no prompt while the grant is open
 ([A run's keyboard](serve.md#a-runs-keyboard)). A prompt pasted before the grant gets no Enter

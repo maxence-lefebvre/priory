@@ -90,12 +90,22 @@ fn dialog(screen: &[String]) -> Option<Dialog> {
             .collect();
         read.starts_with("entertoconfirm")
     })?;
-    let lines: Vec<&str> = screen[below..footer]
+    // Only the lines right above the footer hold its options, never the agent's text further up.
+    let lines: Vec<&str> = screen[below.max(footer.saturating_sub(OPTION_LINES))..footer]
         .iter()
         .map(|line| unboxed(line))
         .collect();
-    let first = lines.iter().position(|line| option(line).is_some());
-    let start = first.map_or(lines.len(), |first| question_start(&lines, first));
+    // The options right above the footer, so a list the agent wrote above the dialog is none.
+    let block = lines.len()
+        - lines
+            .iter()
+            .rev()
+            .take_while(|line| option(line).is_some())
+            .count();
+    let first = (block < lines.len())
+        .then_some(block)
+        .or_else(|| lines.iter().position(|line| option(line).is_some()));
+    let start = first.map_or(0, |first| question_start(&lines, first));
     let question = lines[start..first.unwrap_or(start)]
         .iter()
         .filter(|line| !line.is_empty())
@@ -103,15 +113,22 @@ fn dialog(screen: &[String]) -> Option<Dialog> {
         .collect::<Vec<_>>()
         .join(" ");
     let shown = lines[start..].join("\n");
-    let key = |label: &str| {
-        lines
+    let keys = |label: &str| -> Vec<String> {
+        lines[block..]
             .iter()
             .filter_map(|line| option(line))
-            .find(|(_, text)| text.starts_with(label))
-            .and_then(|(key, _)| key)
+            .filter(|(_, text)| text.starts_with(label))
+            .filter_map(|(key, _)| key)
+            .collect()
     };
-    let resume = match (key("Resume from summary"), key("Resume full session as-is")) {
-        (Some(summary), Some(full)) => Some(ResumeKeys { summary, full }),
+    let resume = match (
+        keys("Resume from summary").as_slice(),
+        keys("Resume full session as-is").as_slice(),
+    ) {
+        ([summary], [full]) if summary != full => Some(ResumeKeys {
+            summary: summary.clone(),
+            full: full.clone(),
+        }),
         _ => None,
     };
     Some(Dialog {
@@ -124,8 +141,12 @@ fn dialog(screen: &[String]) -> Option<Dialog> {
 /// How many lines above its first option a dialog's question may take.
 const QUESTION_LINES: usize = 3;
 
+/// How many lines above its footer a dialog's question and options may take.
+const OPTION_LINES: usize = 10;
+
 /// Where the question above the option at `first` starts: the block of at most
-/// [`QUESTION_LINES`] lines right above it, which a blank line, a rule or the agent's text ends.
+/// [`QUESTION_LINES`] lines right above it, which a blank line, a rule, an option or the agent's
+/// text ends.
 fn question_start(lines: &[&str], first: usize) -> usize {
     let mut start = first;
     while start > 0 && lines[start - 1].is_empty() {
@@ -137,6 +158,7 @@ fn question_start(lines: &[&str], first: usize) -> usize {
         && !lines[start - 1].is_empty()
         && !rule(lines[start - 1])
         && !lines[start - 1].starts_with(['●', '⎿', '✻'])
+        && option(lines[start - 1]).is_none()
     {
         start -= 1;
         taken += 1;
@@ -304,6 +326,21 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(below_a_reply.question, "Install this LSP plugin?");
+        let quoted = dialog(&lines(
+            "● It offers:\n  1. Resume from summary\n  2. Resume full session as-is\n Install this LSP plugin?\n ❯ 1. Not now\n   2. Install\n enter to confirm · esc to cancel",
+        ))
+        .unwrap();
+        assert_eq!(quoted.resume, None, "the agent's list is no offer");
+        assert_eq!(quoted.question, "Install this LSP plugin?");
+        let unlisted = dialog(&lines(
+            "● Done.\n Pick a file\n enter to confirm · esc to cancel",
+        ))
+        .unwrap();
+        assert_eq!(unlisted.question, "");
+        assert!(
+            unlisted.shown.contains("Pick a file"),
+            "its lines still tell a change"
+        );
         let one = dialog(&lines(
             &RESUME.replace("   2. Resume full session as-is\n", ""),
         ))

@@ -1036,6 +1036,14 @@ mod tests {
         );
 
         db.execute_batch(aged).unwrap();
+        dialog_watched(&db, 1).unwrap();
+        assert_eq!(
+            dialog_ran_out(&db, 1, hour).unwrap(),
+            None,
+            "a person watched it"
+        );
+
+        db.execute_batch(aged).unwrap();
         held_back(&db, 1, Hold::Unread).unwrap();
         assert_eq!(
             dialog_ran_out(&db, 1, hour).unwrap(),

@@ -207,7 +207,7 @@ const DESK_TITLE: &str = concat!(
                nullif(task_text.tldr, ''), ",
     first_line!("task_text.request"),
     "), 1, 50) FROM task_text WHERE task_text.task = tasks.id), ''), '')
-             || coalesce(': ' || nullif(screens.question, ''), ': a dialog holds its prompt back')
+             || coalesce(': a dialog asks: ' || nullif(screens.question, ''), ': a dialog holds its prompt back')
            FROM tasks JOIN runs ON runs.task = tasks.id AND runs.ended IS NULL
            LEFT JOIN run_dialog_screens AS screens ON screens.run = runs.id
            WHERE tasks.id = desk.task)

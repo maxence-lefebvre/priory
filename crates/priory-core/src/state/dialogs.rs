@@ -54,7 +54,8 @@ pub(crate) fn held_back(db: &Connection, run: i64, hold: Hold) -> rusqlite::Resu
             &format!(
                 "INSERT INTO run_dialog_screens (run, question, shown, moved) VALUES (?1, ?2, ?3, {NOW})
                  ON CONFLICT (run) DO UPDATE SET question = excluded.question, shown = excluded.shown,
-                   moved = excluded.moved
+                   moved = excluded.moved,
+                   answered = CASE WHEN question IS excluded.question THEN answered END
                  WHERE question IS NOT excluded.question OR shown IS NOT excluded.shown"
             ),
             params![run, dialog.question, dialog.shown],
@@ -70,17 +71,19 @@ pub(crate) fn held_back(db: &Connection, run: i64, hold: Hold) -> rusqlite::Resu
         |row| row.get(0),
     )?;
     if due {
-        db.execute(
+        let tx = db.unchecked_transaction()?;
+        tx.execute(
             "UPDATE run_dialogs SET pushed = pushed + 1 WHERE run = ?1",
             [run],
         )?;
-        db.execute(
+        tx.execute(
             "INSERT INTO push_queue (kind, item, state)
              SELECT 'alarm', min(outbox.id), 'prompt' FROM outbox JOIN runs ON runs.task = outbox.task
              WHERE runs.id = ?1 AND outbox.state = 'queued' AND EXISTS (SELECT 1 FROM push_subscriptions)
              HAVING min(outbox.id) IS NOT NULL",
             [run],
         )?;
+        tx.commit()?;
     }
     Ok(known != Some(unread))
 }
@@ -116,6 +119,29 @@ pub(crate) fn resume_answered(db: &Connection, run: i64, choice: Resume) -> rusq
         params![run, choice],
     )?;
     Ok(changed == 1)
+}
+
+/// Takes back the answer Priory noted for `run`'s offer to resume, as its key never reached the
+/// pane, so a later tick presses it again.
+pub(crate) fn resume_unanswered(db: &Connection, run: i64) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE run_dialog_screens SET answered = NULL WHERE run = ?1",
+        [run],
+    )
+    .map(drop)
+}
+
+/// Starts the timeout of the dialog on `run`'s pane again, as a person can type there. Written at
+/// most once a minute, since each write bumps the desk's revision.
+pub(crate) fn dialog_watched(db: &Connection, run: i64) -> rusqlite::Result<()> {
+    db.execute(
+        &format!(
+            "UPDATE run_dialog_screens SET moved = {NOW}
+             WHERE run = ?1 AND julianday(moved) <= julianday('now', '-1 minute')"
+        ),
+        [run],
+    )
+    .map(drop)
 }
 
 /// Notes that nothing holds back the prompts of `run`.

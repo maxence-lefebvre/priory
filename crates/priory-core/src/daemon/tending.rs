@@ -537,7 +537,7 @@ fn answer(
     dialog: &runtime::Dialog,
 ) -> Result<(), Error> {
     if watched(&found.tmux) {
-        return Ok(());
+        return state::dialog_watched(db, found.run).map_err(Error::from);
     }
     let choice = factory.resume();
     if let Some(keys) = &dialog.resume
@@ -558,11 +558,16 @@ fn answer(
                 crate::trace::terminal(&tx, trace, "factory.context.resumed", found.run, fields)?;
                 tx.commit()?;
             }
-            Err(error) => eprintln!(
-                "priory daemon: run {} waits on its offer to resume from a summary, as pressing \
-                 {key} failed: {error}",
-                found.run
-            ),
+            Err(error) => {
+                eprintln!(
+                    "priory daemon: run {} waits on its offer to resume from a summary, as pressing \
+                     {key} failed: {error}",
+                    found.run
+                );
+                if let runtime::Unpressed::Refused(_) = error {
+                    state::resume_unanswered(db, found.run)?;
+                }
+            }
         }
         return Ok(());
     }

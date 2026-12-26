@@ -695,7 +695,7 @@ fn a_say_waits_while_a_dialog_shows_and_the_desk_names_the_wait() {
         .find(|item| item["kind"] == "prompt");
     assert_eq!(
         prompt.unwrap()["turn"]["why"],
-        "task github:owner/repo#42: Install this LSP plugin?",
+        "task github:owner/repo#42: a dialog asks: Install this LSP plugin?",
         "the push's title names the task and the dialog's question"
     );
     let outbox = setup.rows("outbox");
