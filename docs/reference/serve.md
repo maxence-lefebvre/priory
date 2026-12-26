@@ -910,7 +910,10 @@ branch the pull request goes into. That branch is the newest base the intake rea
 request of the task's own branch, else that pull request's stored base. Both commits are the ones
 GitHub names: the tip of that branch and `refs/pull/<n>/head`, which holds a fork's head and a
 deleted branch's too. A task with no pull request shows its branch as GitHub has it, against
-GitHub's default branch. A branch that is not on GitHub has no diff.
+GitHub's default branch. A branch that is not on GitHub has no diff, and neither has a pull
+request of another repository than the task's. Once the pull request is merged, the diff keeps
+the last commits fetched before the merge. A merged pull request that was never fetched, or a
+head already in its base, has no diff.
 
 The server fetches those commits from `https://github.com/<owner>/<name>.git` into a mirror under
 Priory home, `diffs/<owner>/<name>.git` (see [home.md](../daemon/home.md)), and reads the diff
@@ -924,8 +927,9 @@ only its branch's head, to say what is not pushed. Git may take 1 s for that rea
 is kept 30 s, so a clone whose refs block git holds no reader. A run outside a jail can still
 write the mirror and the person's git config.
 
-A read fetches when the task's last fetch is 30 s old, and when the intake names a head it has not
-fetched, as after a push. One fetch per repository runs at a time, on its own thread, never on the
+A read fetches when the task's last fetch is 30 s old, when the intake names a head it has not
+fetched, as after a push, and when the pull request's base is not the one fetched. It also fetches
+when the task's record of its last fetch is gone, as when another task's fetch deleted it. One fetch per repository runs at a time, on its own thread, never on the
 daemon's loop. The detail waits for it up to 2 s and a read below up to 10 s, then answers from
 the last fetch, or says `busy` with the time the fetch started. A first fetch, while the mirror
 holds no task's commits, takes the repository's history: it may take 30 minutes, since 1.3 GB at
@@ -938,6 +942,15 @@ unchanged one 0.22 s. Each task's two commits keep a ref in the mirror, so a lat
 only what is new. After each fetch, the refs of the repository's tasks that have neither a
 worktree nor an open pull request are deleted, and `git gc --auto` packs and prunes what is left.
 The mirror of a repository with no task left stays until a person deletes it.
+
+A fetch waits for another Priory process's fetch of the same repository up to its own limit, then
+fails. Before each fetch, under the mirror's lock, the `.lock` files of refs that a killed git left
+are deleted. The server deletes the mirror and fetches it again, within a first fetch's limit, only
+when git cannot open it or names one of its objects or packs as corrupt. It does so at most once in
+24 hours: a second damage in that time fails with `the mirror of this repository is damaged again
+within 24 h of its rebuild: delete it to fetch it again`. The time of the last rebuild is kept in `diffs/<owner>/<name>.rebuilt`, beside the mirror,
+so a restart keeps it. Any other failure keeps the mirror and the last commits fetched. The
+deleted mirror held the other tasks' records, so their next read fetches too.
 
 Git reads the mirror as a bare repository, so no file in a worktree reaches it. It reads no system
 or global config. It runs no external diff, text conversion, hook or file system monitor of the
@@ -957,13 +970,13 @@ for 30 s, and the server's log keeps what git said.
 | `state` | Fields |
 | ------- | ------ |
 | `ready` | `source` (`pull_request` or `branch`), `fetched`, `onto` (the base branch's name), `base` and `head` (full commit shas), `github`, and the read's own fields |
-| `none` | `reason`: there is nothing to read, as `the task has no branch yet` or `branch priory/7 is not on GitHub yet` |
-| `failed` | `reason`: `Priory could not fetch the diff from GitHub`, `fetching the diff from GitHub ran past 30 s`, `GitHub has no pull request #7`, `git could not read the diff`, `git ran past 10 s reading the diff` or `git printed a diff Priory cannot read`, while no fetch succeeded |
+| `none` | `reason`: there is nothing to read, as `the task has no branch yet`, `branch priory/7 is not on GitHub yet`, `head 4f2a9c01d3e7 is already in main` or `pull request other/name#7 is not of the task's repository owner/name` |
+| `failed` | `reason`: `Priory could not fetch the diff from GitHub`, `fetching the diff from GitHub ran past 30 s`, `GitHub sent an object that fails git's checks`, `the disk of Priory home is full`, `Priory may not write the mirror of this repository`, `the mirror of this repository is damaged`, `another Priory process still fetches this repository`, `GitHub has no pull request #7`, `git could not read the diff`, `git ran past 10 s reading the diff` or `git printed a diff Priory cannot read`, while no fetch succeeded |
 | `busy` | `reason`: the first fetch is still running, or the 2 readers stayed taken for 2 s on the detail, or 10 s on a read below. Read it again |
 | `remote` | `reason`: [another runner's task](#another-runners-task-in-detail) |
 
 `fetched` holds `at`, when the commits were fetched, `age_s`, its age in seconds, and `error`,
-null or why the last fetch failed: GitHub could not be reached or refused it. With an `error`, the
+null or why the last fetch failed, in the words of a `failed` reason above. With an `error`, the
 commits are the last ones fetched.
 
 `github` holds `head`, GitHub's head, `compared`, whether the clone's head was compared with it,

@@ -166,7 +166,13 @@ fn located(
     }
     // The pull request of the task's own branch: a task of a stack owns several. Its base is the
     // newest the intake read, as the detail's `pull_request.base` shows it.
-    type Pull = (String, Option<String>, Option<String>, Option<String>);
+    type Pull = (
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        String,
+    );
     let pull: Option<Pull> = db
         .query_row(
             "SELECT pr.subject, pr.base,
@@ -175,23 +181,45 @@ fn located(
                   AND json_extract(data, '$.base_branch') IS NOT NULL ORDER BY seq DESC LIMIT 1),
                (SELECT json_extract(data, '$.head_sha') FROM inbox WHERE subject = pr.subject
                   AND type LIKE 'github.pull_request%'
-                  AND json_extract(data, '$.head_sha') IS NOT NULL ORDER BY seq DESC LIMIT 1)
-             FROM (SELECT base, substr(resource, 8) AS subject FROM pull_requests
+                  AND json_extract(data, '$.head_sha') IS NOT NULL ORDER BY seq DESC LIMIT 1),
+               pr.state
+             FROM (SELECT base, state, substr(resource, 8) AS subject FROM pull_requests
                    WHERE task = ?1 AND branch = ?2 ORDER BY rowid DESC LIMIT 1) AS pr",
             rusqlite::params![task, branch],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
         )
         .optional()?;
     let (names, hint) = match pull {
-        Some((subject, stored, moved, head)) => {
-            let number = subject.rsplit_once('#').and_then(|(_, n)| n.parse().ok());
+        Some((subject, stored, moved, head, state)) => {
+            let (of, number) = subject.rsplit_once('#').unwrap_or((&subject, ""));
+            if of != repo {
+                return Ok(Some(Err(none(format!(
+                    "pull request {subject} is not of the task's repository {repo}"
+                )))));
+            }
             let onto = moved.or(stored);
-            let (Some(number), Some(onto)) = (number, onto) else {
+            let (Ok(number), Some(onto)) = (number.parse(), onto) else {
                 return Ok(Some(Err(none(format!(
                     "the pull request of branch {branch} names no number or base"
                 )))));
             };
-            (fetched::Names::Pull { number, onto }, head)
+            let merged = state == "merged";
+            (
+                fetched::Names::Pull {
+                    number,
+                    onto,
+                    merged,
+                },
+                head,
+            )
         }
         None => (
             fetched::Names::Branch {
@@ -386,13 +414,22 @@ fn read_at(located: &Located, wait: Duration) -> Result<At, Missing> {
         key,
         |_| 128,
         || runtime::merge_base(git_dir, &pinned.tip, &pinned.head).map_err(failed),
-    )?;
+    )
+    // A mirror git cannot read: the last fetch says why.
+    .map_err(|missing| problem.clone().unwrap_or(missing))?;
     let Some(base) = base else {
         return Err(none(format!(
             "branch {} shares no commit with {}",
             located.branch, pinned.onto
         )));
     };
+    if base == pinned.head {
+        return Err(none(format!(
+            "head {} is already in {}",
+            short(&pinned.head),
+            pinned.onto
+        )));
+    }
     let branch_ref = format!("refs/heads/{}", located.branch);
     // An agent can make the clone's refs block git, so this read is short and its failure kept.
     let key = (
