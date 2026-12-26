@@ -31,7 +31,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_210, SCHEMA_211, SCHEMA_212, SCHEMA_213, SCHEMA_214, SCHEMA_215, SCHEMA_216, SCHEMA_217,
     SCHEMA_218, SCHEMA_219, SCHEMA_220, SCHEMA_221, SCHEMA_222, SCHEMA_223, SCHEMA_224, SCHEMA_225,
     SCHEMA_226, SCHEMA_227, SCHEMA_228, SCHEMA_229, SCHEMA_230, SCHEMA_231, SCHEMA_232, SCHEMA_233,
-    SCHEMA_234, SCHEMA_235, SCHEMA_236, SCHEMA_237, SCHEMA_238,
+    SCHEMA_234, SCHEMA_235, SCHEMA_236, SCHEMA_237, SCHEMA_238, SCHEMA_239,
 ];
 
 /// What a migration does to the releases before it.
@@ -315,7 +315,10 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 237 only adds `visit_lines`: a release before it moves no line, so History counts from the
     // line it last saw, and leaves the rows.
     Kind::Additive,
-    // 238 only adds an index, which a release before it never reads.
+    // 238 only adds `gate_timeouts`, `moved_wakes` and the triggers that clear them, which write
+    // only them: a release before it asks at a timeout with no read of the head, as before.
+    Kind::Additive,
+    // 239 only adds an index, which a release before it never reads.
     Kind::Additive,
 ];
 

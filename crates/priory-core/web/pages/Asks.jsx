@@ -17,7 +17,7 @@ import { onSignOut, post, refuse, session } from "../session.js";
 import { store } from "../store.js";
 import { filtered, taskLabel } from "../tasks.js";
 import { age, ago, clock, date, today } from "../times.js";
-import { AskOption, Busy } from "../components/AskOption.jsx";
+import { AskOption, Busy, keyOnce } from "../components/AskOption.jsx";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { openKeys } from "../components/KeysSheet.jsx";
 import { PageState, readError } from "../components/PageState.jsx";
@@ -600,7 +600,7 @@ const Held = memo(function Held({ ask, held, named }) {
   const busy = pending?.id === ask.id ? "true" : undefined;
   return (
     <div className="sent"><span><b>Answered</b>{` ${held.answer}`}{named ? <> to <q>{askHeading(ask)}</q></> : null}{". "}<span aria-hidden="true">{left > 0 ? `Sends in ${left} s.` : "Sending…"}</span></span>
-      <button ref={button} type="button" className="btn" aria-disabled={busy} aria-busy={busy} onClick={() => undo(ask)}><Countdown at={due - HOLD_MS} ms={HOLD_MS} />Undo</button></div>
+      <button ref={button} type="button" className="btn" aria-disabled={busy} aria-busy={busy} onKeyDown={keyOnce} onClick={() => undo(ask)}><Countdown at={due - HOLD_MS} ms={HOLD_MS} />Undo</button></div>
   );
 });
 
@@ -627,6 +627,9 @@ export const AskNotice = memo(function AskNotice({ id }) {
  * detail): each arms on the first tap and sends on the second, as in the detail. With `hold`, an
  * answer that can be undone sends on one tap, and the daemon holds it 5 s for Undo. A note goes through the detail.
  */
+/** What the options show: another ask, another revision of it, or its held answer's coming or going. */
+export const shownKey = (ask, holding) => `${ask.id} ${ask.revision} ${holding}`;
+
 export const CardOptions = memo(function CardOptions({ ask, label = "Options", hold = false, named = false }) {
   // Offline disables the options.
   useStore(session);
@@ -647,10 +650,10 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", h
   // Options that take another ask's place ignore taps for a moment, so a late tap meant for the
   // ask before answers nothing.
   const shownAt = useRef(0);
-  const holding = Boolean(kept);
+  const shown = shownKey(ask, Boolean(kept));
   useEffect(() => {
     shownAt.current = now();
-  }, [id, holding]);
+  }, [shown]);
   return (
     <>
       <HeldOr ask={ask} named={named}><div ref={group} className="opts card-opts" role="group" aria-label={label}>{ask.options.map((option, i) => {

@@ -671,9 +671,34 @@ pub(super) const SCHEMA_237: &str = "CREATE TABLE IF NOT EXISTS visit_lines (
 PRAGMA user_version = 237;
 ";
 
+// When each checks gate timed out, so its read of the pull request's head counts only after it,
+// and the pull requests whose timeout woke a task for a moved head since a person was last asked.
+pub(super) const SCHEMA_238: &str = "CREATE TABLE IF NOT EXISTS gate_timeouts (
+  wait INTEGER PRIMARY KEY,
+  seq  INTEGER NOT NULL,
+  at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE TABLE IF NOT EXISTS moved_wakes (
+  task     INTEGER NOT NULL,
+  resource TEXT NOT NULL,
+  PRIMARY KEY (task, resource)
+);
+CREATE TRIGGER IF NOT EXISTS an_ended_task_clears_its_timeouts AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IN ('done', 'failed', 'dropped') AND OLD.state IS NOT NEW.state BEGIN
+  DELETE FROM moved_wakes WHERE task = NEW.id;
+  DELETE FROM gate_timeouts WHERE wait IN (SELECT id FROM waits WHERE task = NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS a_spent_gate_clears_its_timeout AFTER UPDATE OF fired, withdrawn
+  ON waits WHEN NEW.fired IS NOT NULL
+  OR (NEW.withdrawn IS NOT NULL AND NEW.withdrawn_reason IS NOT 'asked') BEGIN
+  DELETE FROM gate_timeouts WHERE wait = NEW.id;
+END;
+PRAGMA user_version = 238;
+";
+
 // The results that name a commit, so an event at a pull request's head finds the task that pushed it.
-pub(super) const SCHEMA_238: &str =
+pub(super) const SCHEMA_239: &str =
     "CREATE INDEX IF NOT EXISTS results_by_commit ON results (commit_sha)
   WHERE commit_sha IS NOT NULL;
-PRAGMA user_version = 238;
+PRAGMA user_version = 239;
 ";

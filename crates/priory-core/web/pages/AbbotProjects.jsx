@@ -2,9 +2,10 @@
 // progress, workers, next wake and its plan's next issues.
 import { memo, useRef, useState } from "react";
 import { projectView } from "../abbots.js";
+import { abbotJournal } from "../journals.js";
 import { Line1 } from "../components/Lists.jsx";
 
-export const Projects = memo(function Projects({ projects }) {
+export const Projects = memo(function Projects({ projects, abbot }) {
   const [picked, setPicked] = useState(0);
   const tabs = useRef([]);
   if (!projects?.length) return null;
@@ -27,12 +28,12 @@ export const Projects = memo(function Projects({ projects }) {
           </button>
         ))}
       </div>
-      <Project key={project.key} project={project} />
+      <Project key={project.key} project={project} abbot={abbot} />
     </section>
   );
 });
 
-const Project = memo(function Project({ project }) {
+const Project = memo(function Project({ project, abbot }) {
   const view = projectView(project);
   return (
     <div className="ppanel" role="tabpanel" id={`ppanel-${project.key}`} aria-labelledby={`ptab-${project.key}`}>
@@ -44,7 +45,7 @@ const Project = memo(function Project({ project }) {
         </div> : null}
         {view.line ? <p className="t-dim">{view.line}</p> : null}
       </div>
-      <h2 className="ah">Next in the plan<a href={`/journals/${encodeURIComponent(project.journal)}`}>Open the journal</a></h2>
+      <h2 className="ah">Next in the plan<a href={abbotJournal(abbot, project.journal)}>Open the journal</a></h2>
       {project.next.length ? <div className="rows">{project.next.map((issue, index) => (
         <div key={issue.id ?? index} className="row pnext">
           <Line1><span className="mono">{issue.id ?? ""}</span><span>{issue.title ?? ""}</span></Line1>
