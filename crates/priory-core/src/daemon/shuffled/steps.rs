@@ -156,7 +156,7 @@ pub(super) fn step() -> impl Strategy<Value = Step> {
             .prop_map(|(ask, option, seconds)| Step::HeldAnswer { ask, option, seconds }),
         2 => Just(Step::Undo),
         1 => (0..3u8).prop_map(|ask| Step::Dismiss { ask }),
-        2 => task().prop_map(|task| Step::Say { task }),
+        4 => task().prop_map(|task| Step::Say { task }),
         1 => task().prop_map(|task| Step::Hold { task }),
         1 => task().prop_map(|task| Step::Release { task }),
         1 => Just(Step::Restart),
