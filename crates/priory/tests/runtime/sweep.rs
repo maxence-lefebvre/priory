@@ -388,9 +388,17 @@ fn a_sweep_keeps_a_worktree_a_process_runs_in() {
         );
     });
     let mut process = process.unwrap();
+    let pid = process.id();
     process.kill().unwrap();
     process.wait().unwrap();
-    assert_eq!(reason.as_deref(), Some("a process runs in it"));
+    // A test run from a run's pane starts it in that run's scope, which this daemon never recorded.
+    let named = format!("a process runs in it: sleep {pid} (");
+    assert!(
+        reason
+            .as_deref()
+            .is_some_and(|reason| reason.starts_with(&named)),
+        "{reason:?}"
+    );
 }
 
 #[test]
@@ -408,14 +416,17 @@ fn a_sweep_keeps_a_worktree_a_process_runs_in_that_claims_to_be_priorys_git() {
     let (setup, reason) = kept_by("sweep-forged", |setup| {
         first = Some(sleep(setup, "1".to_owned()));
     });
-    assert_eq!(reason.as_deref(), Some("a process runs in it"));
+    let occupied = |reason: Option<String>| {
+        reason.is_some_and(|reason| reason.starts_with("a process runs in it: sleep "))
+    };
+    assert!(occupied(reason));
     // The daemon's pid, while the process is no child of the daemon.
     let daemon = setup.daemon.as_ref().unwrap().id();
     let mut second = sleep(&setup, daemon.to_string());
     let mut first = first.unwrap();
     first.kill().unwrap();
     first.wait().unwrap();
-    assert_eq!(setup.stays(2).as_deref(), Some("a process runs in it"));
+    assert!(occupied(setup.stays(2)));
     second.kill().unwrap();
     second.wait().unwrap();
 }
@@ -530,7 +541,11 @@ fn a_sweep_shows_the_first_reason_in_the_documented_order_until_each_goes() {
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             let stays = setup.stays(2);
-            if stays.as_deref() == Some(want) {
+            // A process's reason goes on with its name and pid.
+            if stays
+                .as_deref()
+                .is_some_and(|stays| stays.split(": ").next() == Some(want))
+            {
                 break;
             }
             assert!(
@@ -561,4 +576,23 @@ fn a_sweep_shows_the_first_reason_in_the_documented_order_until_each_goes() {
         documented.is_sorted(),
         "\"Which reason wins\" lists {order:?} out of order: {documented:?}"
     );
+}
+
+#[test]
+fn a_wait_for_disk_names_the_largest_kept_worktree_and_why_it_stays() {
+    let mut setup = Setup::ended("sweep-most-held", 2);
+    setup.work_on(2);
+    setup.swept();
+    let kept = setup.measured(2);
+    let size = kept.strip_prefix("unpushed commits, ").expect(&kept);
+
+    setup.disk(10);
+    setup.publish(&requested(99));
+
+    let reason = format!(
+        "waits for room: 10.0 GB of disk free, keeps 20.0 GB free; most disk is held by task 2 ({size}, unpushed commits)"
+    );
+    setup.until("tasks", |rows| {
+        rows.iter().any(|row| row[0] == "3" && row[7] == reason)
+    });
 }

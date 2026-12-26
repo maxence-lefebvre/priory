@@ -3,7 +3,7 @@
 use super::{
     Files, Found, Mounts, aside, clear, deletable, drop_entry, entry_of, files, holds_repository,
     known, lost_entry, mountinfo, occupied, open_all, remove_branch, task_of, trashed, unmounted,
-    unsettled, walked,
+    unsettled, used, walked,
 };
 use crate::room::TOOL;
 use crate::runtime::{as_one, as_one_within, move_aside, soon, uid};
@@ -44,6 +44,9 @@ pub fn set_aside(
         return Err(reason.into());
     }
     deletable(found, path)?;
+    if used(path) {
+        return Err(format!("a process uses {}", path.display()).into());
+    }
     // Moving a folder to another parent rewrites its `..`, which a read-only folder refuses.
     let failed = |error: std::io::Error| Unmoved {
         reason: format!("cannot move {}: {error}", path.display()),

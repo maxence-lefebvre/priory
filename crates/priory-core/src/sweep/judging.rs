@@ -134,7 +134,9 @@ pub(super) fn assess(db: &Connection, home: &Path, judge: Judge) -> rusqlite::Re
                 entry.judged = match judge {
                     Judge::Answers(answers) => match answers.get(&entry.found.path) {
                         None => Some("its checks wait for the next sweep".to_owned()),
-                        Some(answer) => judged(answer, &mut entry),
+                        Some(answer) => judged(answer, &mut entry)
+                            .map(|reason| crate::leftovers::owned(db, reason))
+                            .transpose()?,
                     },
                     Judge::Recorded(record) => record
                         .get(&entry.found.path.display().to_string())

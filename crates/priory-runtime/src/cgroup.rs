@@ -131,6 +131,25 @@ pub fn sample_in(root: &Path, path: &str) -> Option<Sample> {
     })
 }
 
+/// The processes in the cgroup `path`, from its `cgroup.procs`, empty while it holds none. None
+/// once the cgroup is gone, as systemd removes a scope when its last process exits.
+pub fn processes(path: &str) -> Option<Vec<u32>> {
+    let listed = read(path, "cgroup.procs")?;
+    Some(
+        listed
+            .lines()
+            .filter_map(|pid| pid.trim().parse().ok())
+            .collect(),
+    )
+}
+
+/// The inode of the cgroup `path`'s folder, which a new cgroup of the same name does not share.
+pub fn inode(path: &str) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    let folder = root().join(path.trim_start_matches('/'));
+    std::fs::metadata(folder).ok().map(|meta| meta.ino())
+}
+
 /// The `rbytes` and `wbytes` of every device in the text of an `io.stat` file, summed.
 fn io_of(text: &str) -> (u64, u64) {
     let mut sum = (0u64, 0u64);

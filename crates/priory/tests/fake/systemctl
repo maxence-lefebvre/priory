@@ -10,6 +10,15 @@ if [ "${2-}" = show ] && [ "${4-}" = --property=KillMode ]; then
   cat "$FAKE_DIR/kill-mode" 2>/dev/null || echo process
   exit 0
 fi
+# `kill --kill-whom=all --signal=SIG UNIT` signals each pid in the unit's cgroup.procs, then empties it.
+if [ "${2-}" = kill ]; then
+  echo "$*" >> "$FAKE_DIR/systemctl.log"
+  find "$FAKE_DIR/../cgroup" -path "*/${5-}/cgroup.procs" | while read -r procs; do
+    while read -r pid; do kill -s "${4#--signal=}" "$pid" 2>/dev/null; done < "$procs"
+    : > "$procs"
+  done
+  exit 0
+fi
 # `show` prints the cgroup path in FAKE_DIR/slice-cgroup, logged in FAKE_DIR/shown.log.
 if [ "${2-}" = show ]; then
   echo "$*" >> "$FAKE_DIR/shown.log"

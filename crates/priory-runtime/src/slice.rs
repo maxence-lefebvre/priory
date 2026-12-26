@@ -275,6 +275,19 @@ pub fn kill_mode(unit: &str) -> Result<String, String> {
     Ok(mode.trim().to_owned())
 }
 
+/// Sends `signal`, such as `TERM`, to every process of the user unit `unit`. It fails with no
+/// systemd user manager.
+pub fn signal(unit: &str, signal: &str) -> Result<(), String> {
+    soon(Command::new("systemctl").args([
+        "--user",
+        "kill",
+        "--kill-whom=all",
+        &format!("--signal={signal}"),
+        unit,
+    ]))
+    .map(drop)
+}
+
 /// The command that starts a process in its own scope inside the user slice `slice`, or in the
 /// user manager's default slice.
 pub fn scope(slice: Option<&str>) -> Result<Vec<String>, String> {

@@ -93,10 +93,19 @@ fn pass(db: &Connection, room: &Result<Room, String>) -> Option<i64> {
     let probe = |admission: &Admission| {
         (admission.task == 1).then(|| "waits to fetch owner/repo: the sweep fetches it".to_owned())
     };
-    admissible(db, &factory, None, &share, || room, &|_| false, &probe)
-        .unwrap()
-        .admission
-        .map(|admission| admission.task)
+    admissible(
+        db,
+        &factory,
+        None,
+        &share,
+        || room,
+        &|_| false,
+        &probe,
+        &|| None,
+    )
+    .unwrap()
+    .admission
+    .map(|admission| admission.task)
 }
 
 fn reason(db: &Connection, task: i64) -> String {
