@@ -426,7 +426,13 @@ pub(crate) fn answer_in(
     )?;
     drop_lead(tx, answer.ask, &format!("ask {label} was answered first"))?;
     let Some(task) = task else {
-        crate::deliver::queue(tx, answer.ask, Some(&answer.text), trace.factory)?;
+        crate::deliver::queue(
+            tx,
+            answer.ask,
+            Some(&answer.text),
+            Some(&answer.by),
+            trace.factory,
+        )?;
         if command.is_some() {
             return Ok(Ok(format!(
                 "ask {label} answered; its command does not run: Priory runs only the commands of its own runs' asks"

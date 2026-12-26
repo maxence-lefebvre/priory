@@ -607,3 +607,12 @@ CREATE INDEX IF NOT EXISTS pending_answers_due ON pending_answers (due) WHERE ou
     "PRAGMA user_version = 233;
 "
 );
+
+// Who answered or dismissed each delivery's ask, as the deliver command is told it. A side table,
+// unlike ADD COLUMN, runs again on a file the upgrade tests set back to an older version.
+pub(super) const SCHEMA_234: &str = "CREATE TABLE IF NOT EXISTS delivery_answerers (
+  delivery INTEGER PRIMARY KEY,
+  by       TEXT NOT NULL
+);
+PRAGMA user_version = 234;
+";

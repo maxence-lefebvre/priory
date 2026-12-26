@@ -15,23 +15,47 @@ const TIMEOUT: Duration = Duration::from_secs(180);
 const TRIES: i64 = 5;
 
 /// Stores the delivery of ask `ask`'s answer, or of its dismissal when `answer` is none, if the
-/// factory delivers answers and the ask is an outside one with a session.
+/// factory delivers answers and the ask is an outside one with a session. `by` is who decided, as
+/// `answered_by` holds it; `None` is a person.
 pub(crate) fn queue(
     db: &Connection,
     ask: i64,
     answer: Option<&str>,
+    by: Option<&str>,
     factory: &Factory,
 ) -> rusqlite::Result<()> {
     if factory.deliver().is_none() {
         return Ok(());
     }
-    db.execute(
+    let queued = db.execute(
         "INSERT INTO deliveries (ask, revision, session, answer)
          SELECT id, revision, session, ?2 FROM asks
          WHERE id = ?1 AND kind = 'outside' AND session IS NOT NULL",
         params![ask, answer],
     )?;
+    if queued == 1 {
+        db.execute(
+            "INSERT INTO delivery_answerers (delivery, by) VALUES (?1, ?2)",
+            params![db.last_insert_rowid(), answerer(by)],
+        )?;
+    }
     Ok(())
+}
+
+/// What `PRIORY_ANSWERED_BY` says of `by`: `session:<name>`, `agent:<name>`, `autopilot`, `auto`,
+/// or `person` for anyone else, as `by_person` decides.
+fn answerer(by: Option<&str>) -> &str {
+    match by {
+        Some(by)
+            if by.starts_with(crate::tools::SESSION)
+                || by.starts_with("agent:")
+                || by == crate::tools::AUTO
+                || by == crate::tools::AUTOPILOT =>
+        {
+            by
+        }
+        _ => "person",
+    }
 }
 
 /// A person's `priory deliver ASK (--retry | --clear)` on the socket: `act` is `retry` or `clear`.
@@ -130,6 +154,9 @@ pub(crate) fn adopt(db: &Connection) -> rusqlite::Result<Vec<Delivering>> {
     .collect()
 }
 
+/// A due delivery: its id, ask name, revision, session, answer and who decided.
+type Due = (i64, String, i64, String, Option<String>, Option<String>);
+
 /// Settles the deliveries whose command ended, then starts the due ones.
 pub(crate) fn tick(
     db: &Connection,
@@ -164,11 +191,12 @@ pub(crate) fn tick(
     let Some(deliver) = factory.deliver() else {
         return Ok(());
     };
-    let due: Vec<(i64, String, i64, String, Option<String>)> = db
+    let due: Vec<Due> = db
         .prepare(
             "SELECT deliveries.id, asks.name, deliveries.revision, deliveries.session,
-               deliveries.answer
+               deliveries.answer, delivery_answerers.by
              FROM deliveries JOIN asks ON asks.id = deliveries.ask
+             LEFT JOIN delivery_answerers ON delivery_answerers.delivery = deliveries.id
              WHERE deliveries.state = 'queued'
                AND deliveries.due <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
              ORDER BY deliveries.id",
@@ -180,10 +208,11 @@ pub(crate) fn tick(
                 row.get(2)?,
                 row.get(3)?,
                 row.get(4)?,
+                row.get(5)?,
             ))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    for (id, name, revision, session, answer) in due {
+    for (id, name, revision, session, answer, by) in due {
         // An earlier try's exit code would pass for this one's after a restart.
         match std::fs::remove_file(file(home, id, "status")) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
@@ -213,6 +242,10 @@ pub(crate) fn tick(
                 },
                 answer.as_deref().unwrap_or_default(),
             ]);
+        // A delivery queued before schema 234 has none: the command then names no one.
+        if let Some(by) = &by {
+            command.env("PRIORY_ANSWERED_BY", by);
+        }
         match script::spawn_command(command, &factory.dir, &file(home, id, "log"), TIMEOUT) {
             Ok(script) => {
                 let (pid, started) = (script.pid(), memory::start_time(script.pid()));

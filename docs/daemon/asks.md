@@ -21,6 +21,19 @@ Each value is one argument, never parsed by a shell, so an answer with quotes, `
 newlines reaches the command as the person wrote it. Exit 0 means the session got the text.
 Anything else is a failed try. A delivery keeps the session the ask had when it was answered.
 
+The daemon also sets `PRIORY_ANSWERED_BY` in the command's environment, to who answered or
+dismissed the ask. A command that ignores it keeps working. A delivery keeps this value too.
+
+| Value | Who decided |
+|---|---|
+| `person` | A person, from the CLI, the desk or another runner |
+| `session:<name>` | A person's own session, through [`priory mcp --outside`](tools.md#answers-from-the-session) |
+| `agent:<name>` | A [lead](tools.md#hand-an-ask-to-the-lead) agent |
+| `autopilot`, `auto` | The daemon. Neither answers an outside ask today |
+
+A daemon older than schema 234 sets no value. The Herdr `deliver` command then writes `Someone
+answered`, since it cannot tell a person from an agent.
+
 ## Retries and failure
 
 A delivery is `queued`, `running`, `delivered` or `failed` (`delivery` in `priory asks --json`). A

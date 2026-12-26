@@ -411,6 +411,108 @@ fn whoami() -> Value {
         "params": { "name": "whoami", "arguments": {} } })
 }
 
+/// A request `method` of revision 2026-07-28, with the `_meta` every such request carries.
+fn modern(method: &str, version: &str, mut params: Value) -> Value {
+    params["_meta"] = json!({ "io.modelcontextprotocol/protocolVersion": version,
+        "io.modelcontextprotocol/clientCapabilities": {} });
+    json!({ "jsonrpc": "2.0", "id": 9, "method": method, "params": params })
+}
+
+/// Posts `message` with `token` and the header lines `headers`, and returns the status and the reply.
+fn modern_call(address: &str, token: &str, headers: &[&str], message: &Value) -> (u16, Value) {
+    let body = message.to_string();
+    let headers: String = headers.iter().map(|line| format!("{line}\r\n")).collect();
+    let mut stream = TcpStream::connect(address).unwrap();
+    write!(
+        stream,
+        "POST /mcp HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {token}\r\n{headers}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    let status = response[9..12].parse().unwrap();
+    let body = response.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+    (status, serde_json::from_str(body).unwrap())
+}
+
+#[test]
+fn gateway_speaks_revision_2026_07_28_when_the_headers_repeat_the_message() {
+    let mut setup = Setup::new("revision");
+    let (_, token) = setup.grant("2026-11-26T12:00:00Z", "1h");
+    let address = setup.start("2026-11-26T12:00:30Z");
+    let version = "MCP-Protocol-Version: 2026-07-28";
+    let discover = modern("server/discover", "2026-07-28", json!({}));
+    let whoami = modern(
+        "tools/call",
+        "2026-07-28",
+        json!({ "name": "whoami", "arguments": {} }),
+    );
+
+    let (status, reply) = modern_call(
+        &address,
+        &token,
+        &[version, "Mcp-Method: server/discover"],
+        &discover,
+    );
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(reply["result"]["resultType"], "complete");
+    assert_eq!(reply["result"]["supportedVersions"], json!(["2026-07-28"]));
+    assert_eq!(reply["result"]["capabilities"], json!({ "tools": {} }));
+    // A client may encode any header value, and the gateway decodes it before comparing.
+    let call = [
+        version,
+        "Mcp-Method: tools/call",
+        "Mcp-Name: =?base64?d2hvYW1p?=",
+    ];
+    let (status, reply) = modern_call(&address, &token, &call, &whoami);
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(reply["result"]["resultType"], "complete");
+    assert!(
+        reply["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("run grant")
+    );
+
+    let unknown = modern("tools/list", "2099-01-01", json!({}));
+    let listed = modern("resources/list", "2026-07-28", json!({}));
+    for (headers, message, status, code) in [
+        (
+            &[version, "Mcp-Method: tools/call", "Mcp-Name: ask"][..],
+            &whoami,
+            400,
+            -32020,
+        ),
+        (
+            &[version, "Mcp-Method: tools/call"][..],
+            &whoami,
+            400,
+            -32020,
+        ),
+        (&["Mcp-Method: server/discover"][..], &discover, 400, -32020),
+        (
+            &["MCP-Protocol-Version: 2099-01-01", "Mcp-Method: tools/list"][..],
+            &unknown,
+            400,
+            -32022,
+        ),
+        (
+            &[version, "Mcp-Method: resources/list"][..],
+            &listed,
+            404,
+            -32601,
+        ),
+    ] {
+        let (answered, reply) = modern_call(&address, &token, headers, message);
+        assert_eq!(
+            (answered, &reply["error"]["code"]),
+            (status, &json!(code)),
+            "{headers:?}: {reply}"
+        );
+    }
+}
+
 #[test]
 fn gateway_serves_whoami_to_a_live_grant_and_refuses_and_audits_every_other_token() {
     let mut setup = Setup::new("refuses");

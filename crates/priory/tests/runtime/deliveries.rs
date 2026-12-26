@@ -206,6 +206,70 @@ fn a_retried_delivery_goes_to_the_session_that_asked_even_after_the_ask_changed(
         .map(|call| call[2].clone())
         .collect();
     assert_eq!(sessions, ["cache-worker", "cache-worker"]);
+    assert_eq!(answerers(&setup), ["person", "person"]);
+}
+
+#[test]
+fn a_delivery_names_the_session_or_person_that_answered_or_dismissed_the_ask() {
+    let mut setup = delivering("deliver-answerer", "exit 0");
+    setup.start();
+    listening(&setup);
+    let asker = [
+        ("HC_TERMINAL_ID", "t9"),
+        ("CLAUDE_CODE_SESSION_ID", "8f3c2a10"),
+    ];
+    let other = [
+        ("HC_TERMINAL_ID", "t8"),
+        ("CLAUDE_CODE_SESSION_ID", "77aa0001"),
+    ];
+    for id in ["cache.ship", "cache.test", "cache.lint"] {
+        let (text, failed) = setup.outside_call(&asker, "ask", mcp_ask(id, &["ship", "wait"]));
+        assert!(!failed, "{text}");
+    }
+
+    let (answered, failed) = setup.outside_call(
+        &other,
+        "answer",
+        json!({"ask": "cache.ship", "revision": 1, "answer": "ship"}),
+    );
+    assert!(!failed, "{answered}");
+    delivery(&setup, "cache.ship", |delivery| {
+        delivery["state"] == "delivered"
+    });
+    let (dismissed, failed) = setup.outside_call(
+        &other,
+        "dismiss",
+        json!({"ask": "cache.test", "revision": 1}),
+    );
+    assert!(!failed, "{dismissed}");
+    delivery(&setup, "cache.test", |delivery| {
+        delivery["state"] == "delivered"
+    });
+    setup.priory(&["dismiss", "--expected", "1", "cache.lint"]);
+    delivery(&setup, "cache.lint", |delivery| {
+        delivery["state"] == "delivered"
+    });
+
+    let calls: Vec<(String, String)> = delivered(&setup)
+        .into_iter()
+        .map(|call| (call[0].clone(), call[3].clone()))
+        .zip(answerers(&setup))
+        .map(|((id, state), by)| (format!("{id} {state}"), by))
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            (
+                "cache.ship answered".to_owned(),
+                "session:t8 77aa0001".to_owned()
+            ),
+            (
+                "cache.test dismissed".to_owned(),
+                "session:t8 77aa0001".to_owned()
+            ),
+            ("cache.lint dismissed".to_owned(), "person".to_owned()),
+        ]
+    );
 }
 
 #[test]
