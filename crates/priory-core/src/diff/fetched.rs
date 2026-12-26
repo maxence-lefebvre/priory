@@ -22,6 +22,8 @@ const FIRST_FETCH_TIME: Duration = Duration::from_secs(30 * 60);
 /// After fetches that ran past their limit, the longest wait before the next and its longest limit.
 const MOST_WAIT: Duration = Duration::from_secs(10 * 60);
 const MOST_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
+/// How long after a rebuild of a mirror another waits for a person.
+const REBUILD_EVERY: i64 = 24 * 60 * 60;
 /// Where the mirror keeps each task's commits.
 const PINS: &str = "refs/priory/tasks/";
 
@@ -268,8 +270,8 @@ fn write(wanted: &Wanted, record: &Record) {
 
 /// Fetches `wanted`'s commits from GitHub within `limit`, under a lock on the repository, which
 /// another Priory process on the same home takes too. A failure keeps the commits fetched before
-/// it, and a fetch that ran past `limit` says so. A damaged mirror that held pinned commits is
-/// deleted and fetched again once, within a first fetch's limit.
+/// it, and a fetch that ran past `limit` says so. A mirror git names as broken is deleted and
+/// fetched again within a first fetch's limit, at most once in `REBUILD_EVERY`.
 fn fetch(wanted: &Wanted, limit: Duration) -> Outcome {
     let mut deadline = Instant::now() + limit;
     let _locked = match lock_file(&wanted.mirror, deadline) {
@@ -278,18 +280,15 @@ fn fetch(wanted: &Wanted, limit: Duration) -> Outcome {
     };
     // A fetch cut short leaves its pack, which the next would never finish.
     runtime::drop_partial_packs(&wanted.mirror);
+    runtime::drop_ref_locks(&wanted.mirror);
     let mut pinned = pin(wanted, deadline, limit);
-    if matches!(&pinned, Err(unpinned) if unpinned.damaged) && held_pins(&wanted.mirror) {
-        eprintln!(
-            "priory: {} is damaged: fetching it again",
-            wanted.mirror.display()
-        );
-        match fs::remove_dir_all(&wanted.mirror) {
+    if matches!(&pinned, Err(unpinned) if unpinned.damaged) {
+        match rebuild(&wanted.mirror) {
             Ok(()) => {
                 deadline = Instant::now() + FIRST_FETCH_TIME;
                 pinned = pin(wanted, deadline, FIRST_FETCH_TIME);
             }
-            Err(error) => eprintln!("priory: {}: {error}", wanted.mirror.display()),
+            Err(reason) => pinned = Err(failed(reason).into()),
         }
     }
     let pinned = pinned.map_err(|unpinned| unpinned.problem);
@@ -317,15 +316,28 @@ fn recorded(wanted: &Wanted, pinned: Result<Pinned, Problem>) -> Record {
     }
 }
 
-/// Whether a fetch into `mirror` ever succeeded: a task's record holds its pinned commits.
-fn held_pins(mirror: &Path) -> bool {
-    let Ok(records) = fs::read_dir(mirror.join("priory")) else {
-        return false;
+/// Deletes the damaged `mirror`, unless one was deleted in the last `REBUILD_EVERY`. The time of
+/// the last rebuild is kept beside the mirror, so a restart keeps it and a rebuild never deletes it.
+fn rebuild(mirror: &Path) -> Result<(), String> {
+    let stamp = mirror.with_extension("rebuilt");
+    let now = jiff::Timestamp::now().as_second();
+    let last: Option<i64> = fs::read_to_string(&stamp)
+        .ok()
+        .and_then(|text| text.trim().parse().ok());
+    if last.is_some_and(|last| now - last < REBUILD_EVERY) {
+        return Err(
+            "the mirror of this repository is damaged again within 24 h of its rebuild: \
+             delete it to fetch it again"
+                .to_owned(),
+        );
+    }
+    eprintln!("priory: {} is damaged: fetching it again", mirror.display());
+    let unmade = |error: std::io::Error| {
+        eprintln!("priory: {}: {error}", mirror.display());
+        "the mirror of this repository is damaged, and Priory could not delete it".to_owned()
     };
-    records.flatten().any(|record| {
-        let text = fs::read(record.path()).unwrap_or_default();
-        serde_json::from_slice::<Record>(&text).is_ok_and(|record| record.pinned.is_some())
-    })
+    fs::write(&stamp, now.to_string()).map_err(unmade)?;
+    fs::remove_dir_all(mirror).map_err(unmade)
 }
 
 /// The lock on `mirror`, waiting for another process's fetch until `deadline`.
@@ -376,21 +388,30 @@ impl From<Problem> for Unpinned {
 
 /// GitHub's tip of the base and head of `wanted`, pinned in the mirror.
 fn pin(wanted: &Wanted, deadline: Instant, limit: Duration) -> Result<Pinned, Unpinned> {
-    // `listed`: whether GitHub answered this fetch's `ls-remote`, so the failure came after it.
-    let unreached = |listed: bool| {
-        move |detail: String| {
-            eprintln!("priory: a diff's fetch from GitHub failed: {detail}");
-            if runtime::timed_out(&detail) {
-                return Unpinned::from(failed(format!(
-                    "fetching the diff from GitHub ran past {} s",
-                    limit.as_secs()
-                )));
-            }
-            let remote = !listed || runtime::remote_failed(&detail);
-            Unpinned {
-                problem: failed("Priory could not fetch the diff from GitHub".to_owned()),
-                damaged: !remote || runtime::mirror_damaged(&wanted.mirror),
-            }
+    let unreached = |detail: String| {
+        eprintln!("priory: a diff's fetch from GitHub failed: {detail}");
+        let damaged = !runtime::timed_out(&detail)
+            && !detail.contains("fsck error")
+            && runtime::mirror_damaged(&wanted.mirror, &detail);
+        let reason = if runtime::timed_out(&detail) {
+            format!(
+                "fetching the diff from GitHub ran past {} s",
+                limit.as_secs()
+            )
+        } else if detail.contains("fsck error") {
+            "GitHub sent an object that fails git's checks".to_owned()
+        } else if damaged {
+            "the mirror of this repository is damaged".to_owned()
+        } else if detail.contains("No space left on device") {
+            "the disk of Priory home is full".to_owned()
+        } else if detail.contains("Permission denied") && !detail.contains("publickey") {
+            "Priory may not write the mirror of this repository".to_owned()
+        } else {
+            "Priory could not fetch the diff from GitHub".to_owned()
+        };
+        Unpinned {
+            problem: failed(reason),
+            damaged,
         }
     };
     let (refs, source) = match &wanted.names {
@@ -407,8 +428,8 @@ fn pin(wanted: &Wanted, deadline: Instant, limit: Duration) -> Result<Pinned, Un
         ),
     };
     let named: Vec<&str> = refs.iter().map(String::as_str).collect();
-    let (tips, default) = runtime::remote_tips(&wanted.mirror, &wanted.url, &named, deadline)
-        .map_err(unreached(false))?;
+    let (tips, default) =
+        runtime::remote_tips(&wanted.mirror, &wanted.url, &named, deadline).map_err(unreached)?;
     let (tip, head) = (tips[0].clone(), tips[1].clone());
     let (onto, tip, head) = match (&wanted.names, tip, head) {
         (Names::Pull { onto, .. }, Some(tip), Some(head)) => (onto.clone(), tip, head),
@@ -435,7 +456,7 @@ fn pin(wanted: &Wanted, deadline: Instant, limit: Duration) -> Result<Pinned, Un
     let task = wanted.task;
     let (base_ref, head_ref) = (format!("{PINS}{task}/base"), format!("{PINS}{task}/head"));
     let pins = [(tip.as_str(), base_ref.as_str()), (&head, &head_ref)];
-    runtime::pin_commits(&wanted.mirror, &wanted.url, &pins, deadline).map_err(unreached(true))?;
+    runtime::pin_commits(&wanted.mirror, &wanted.url, &pins, deadline).map_err(unreached)?;
     Ok(Pinned {
         at: jiff::Timestamp::now().as_second(),
         onto,
@@ -655,10 +676,10 @@ mod tests {
         RUNS.fetch_add(1, Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(200));
         AT_ONCE.fetch_sub(1, Ordering::SeqCst);
-        (unreached(), None)
+        (offline(), None)
     }
 
-    fn unreached() -> Record {
+    fn offline() -> Record {
         Record {
             pinned: None,
             problem: Some(failed("offline".to_owned())),
@@ -699,7 +720,7 @@ mod tests {
 
     fn stalled(_: &Wanted, _: Duration) -> Outcome {
         std::thread::sleep(Duration::from_millis(300));
-        (unreached(), None)
+        (offline(), None)
     }
 
     #[test]

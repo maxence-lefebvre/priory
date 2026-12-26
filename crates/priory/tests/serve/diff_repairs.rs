@@ -2,8 +2,9 @@
 //! damaged mirror (docs/reference/serve.md, "Diff").
 
 use super::diff_sources::intake_reads;
-use super::diffs::{Repo, git, serve};
+use super::diffs::{Repo, git, serve, serving};
 use super::*;
+use std::os::unix::fs::PermissionsExt;
 
 fn db(setup: &Setup) -> rusqlite::Connection {
     rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap()
@@ -112,35 +113,170 @@ fn two_ended_tasks_of_one_repository_each_read_their_diff() {
     }
 }
 
+/// Commits a change on the task's branch, pushes it and has the intake read it, so the next read
+/// fetches.
+fn push_again(setup: &Setup, repo: &Repo, text: &str) -> String {
+    let head = repo.commit(&repo.worktree, &[("later.txt", text.as_bytes())], text);
+    repo.push();
+    intake_reads(setup, text, &head);
+    head
+}
+
+/// A file in the mirror that a rebuild would delete.
+fn mark(repo: &Repo) -> PathBuf {
+    let marker = repo.mirror.join("kept");
+    fs::write(&marker, "").unwrap();
+    marker
+}
+
 #[test]
-fn a_stale_ref_lock_or_an_empty_head_in_the_mirror_is_rebuilt() {
-    let mut setup = Setup::new("diff-damaged", SERVE);
+fn a_stale_ref_lock_is_dropped_and_the_mirror_kept() {
+    let mut setup = Setup::new("diff-ref-lock", SERVE);
     setup.seed();
     let repo = Repo::new(&setup);
     let head = repo.change();
     let address = serve(&mut setup);
     assert_eq!(api(&address, "/api/tasks/1/files")["head"], json!(head));
+    let marker = mark(&repo);
     let lock = repo.mirror.join("refs/priory/tasks/1/head.lock");
     fs::create_dir_all(lock.parent().unwrap()).unwrap();
     fs::write(&lock, "").unwrap();
-    let locked = repo.commit(&repo.worktree, &[("later.txt", b"one\n")], "later");
-    repo.push();
-    intake_reads(&setup, "locked", &locked);
+    let later = push_again(&setup, &repo, "later");
 
-    let after_lock = api(&address, "/api/tasks/1/files");
+    let files = api(&address, "/api/tasks/1/files");
+
+    assert_eq!(
+        (&files["head"], &files["fetched"]["error"]),
+        (&json!(later), &json!(null)),
+        "{files}"
+    );
+    assert!(marker.exists(), "the mirror was rebuilt");
+}
+
+#[test]
+fn a_mirror_git_cannot_open_is_rebuilt_once_a_day() {
+    let mut setup = Setup::new("diff-empty-head", SERVE);
+    setup.seed();
+    let repo = Repo::new(&setup);
+    repo.change();
+    let address = serve(&mut setup);
+    api(&address, "/api/tasks/1/files");
     fs::write(repo.mirror.join("HEAD"), "").unwrap();
-    let emptied = repo.commit(&repo.worktree, &[("later.txt", b"two\n")], "again");
-    repo.push();
-    intake_reads(&setup, "emptied", &emptied);
-    let after_head = api(&address, "/api/tasks/1/files");
+    let rebuilt = push_again(&setup, &repo, "one");
+    let first = api(&address, "/api/tasks/1/files");
+    // A restart forgets nothing: the time of the rebuild is kept beside the mirror.
+    let address = serve(&mut setup);
+    fs::write(repo.mirror.join("HEAD"), "").unwrap();
+    push_again(&setup, &repo, "two");
 
-    for (files, head) in [(&after_lock, &locked), (&after_head, &emptied)] {
-        assert_eq!(
-            (&files["head"], &files["fetched"]["error"]),
-            (&json!(head), &json!(null)),
-            "{files}"
-        );
-    }
+    let second = api(&address, "/api/tasks/1")["diff"].clone();
+
+    assert_eq!(
+        (&first["head"], &first["fetched"]["error"]),
+        (&json!(rebuilt), &json!(null)),
+        "{first}"
+    );
+    let reason = "the mirror of this repository is damaged again within 24 h of its rebuild: \
+                  delete it to fetch it again";
+    assert_eq!(second, json!({ "state": "failed", "reason": reason }));
+    assert_eq!(fs::read(repo.mirror.join("HEAD")).unwrap(), b"");
+}
+
+#[test]
+fn an_object_that_fails_gits_checks_keeps_the_mirror_and_the_other_tasks_diff() {
+    let mut setup = Setup::new("diff-hostile", SERVE);
+    setup.seed();
+    let repo = Repo::new(&setup);
+    let head = repo.change();
+    // A tree with a `.git` entry, which git refuses to check out: #8's head holds one.
+    let blob = git(&repo.clone, &["rev-parse", "main:a.txt"]);
+    let mut raw = b"100644 .git\0".to_vec();
+    raw.extend((0..20).map(|at| u8::from_str_radix(&blob[2 * at..2 * at + 2], 16).unwrap()));
+    let entry = setup.dir.join("hostile-tree");
+    fs::write(&entry, raw).unwrap();
+    let tree = git(
+        &repo.clone,
+        &["hash-object", "--literally", "-t", "tree", "-w"]
+            .into_iter()
+            .chain([entry.to_str().unwrap()])
+            .collect::<Vec<_>>(),
+    );
+    let hostile = git(
+        &repo.clone,
+        &["commit-tree", &tree, "-p", "main", "-m", "x"],
+    );
+    repo.push_as(&[&format!("{hostile}:refs/pull/8/head")]);
+    let db = db(&setup);
+    db.execute(
+        "UPDATE tasks SET repo = 'owner/repo', branch = 'priory/2' WHERE id = 2",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO pull_requests (task, resource, branch, base)
+         VALUES (2, 'github:owner/repo#8', 'priory/2', 'main')",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    let address = serve(&mut setup);
+    assert_eq!(api(&address, "/api/tasks/1/files")["head"], json!(head));
+    let marker = mark(&repo);
+
+    let refused = api(&address, "/api/tasks/2")["diff"].clone();
+    let other = api(&address, "/api/tasks/1/files");
+
+    let reason = "GitHub sent an object that fails git's checks";
+    assert_eq!(refused, json!({ "state": "failed", "reason": reason }));
+    assert_eq!((&other["head"], &other["total"]), (&json!(head), &json!(5)));
+    assert!(marker.exists(), "the mirror was rebuilt");
+}
+
+#[test]
+fn a_full_disk_keeps_the_mirror_and_the_pinned_commits() {
+    let mut setup = Setup::new("diff-full-disk", SERVE);
+    setup.seed();
+    let repo = Repo::new(&setup);
+    let head = repo.change();
+    let full = setup.dir.join("disk-full");
+    let bin = setup.dir.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let real = harness::command("sh")
+        .args(["-c", "command -v git"])
+        .output()
+        .unwrap();
+    let real = String::from_utf8(real.stdout).unwrap();
+    // Git, but each fetch fails as on a full disk once `disk-full` exists.
+    let fake = format!(
+        "#!/bin/sh\nif [ -e '{}' ]; then for arg in \"$@\"; do if [ \"$arg\" = fetch ]; then \
+         echo 'fatal: write error: No space left on device' >&2; exit 128; fi; done; fi\n\
+         exec '{}' \"$@\"\n",
+        full.display(),
+        real.trim()
+    );
+    fs::write(bin.join("git"), fake).unwrap();
+    fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+    let mut command = serving(&setup);
+    let path = std::env::var("PATH").unwrap_or_default();
+    command.env("PATH", format!("{}:{path}", bin.display()));
+    let address = setup.listen(command);
+    assert_eq!(api(&address, "/api/tasks/1/files")["head"], json!(head));
+    let marker = mark(&repo);
+    fs::write(&full, "").unwrap();
+    push_again(&setup, &repo, "later");
+
+    let files = api(&address, "/api/tasks/1/files");
+
+    assert_eq!(
+        (&files["head"], &files["total"], &files["fetched"]["error"]),
+        (
+            &json!(head),
+            &json!(5),
+            &json!("the disk of Priory home is full")
+        ),
+        "{files}"
+    );
+    assert!(marker.exists(), "the mirror was rebuilt");
 }
 
 #[test]

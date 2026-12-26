@@ -372,7 +372,9 @@ fn read_at(located: &Located, wait: Duration) -> Result<At, Missing> {
         key,
         |_| 128,
         || runtime::merge_base(git_dir, &pinned.tip, &pinned.head).map_err(failed),
-    )?;
+    )
+    // A mirror git cannot read: the last fetch says why.
+    .map_err(|missing| problem.clone().unwrap_or(missing))?;
     let Some(base) = base else {
         return Err(none(format!(
             "branch {} shares no commit with {}",
