@@ -529,9 +529,15 @@ pub(crate) fn resend(db: &Connection, outbox: i64) -> rusqlite::Result<Option<i6
 pub(crate) const HELD_BACK: &str = "30 seconds";
 
 /// Notes that the prompts of `run` wait: a dialog shows on its pane, or tmux cannot read the pane
-/// when `unread`. Once they waited `HELD_BACK`, queues one push for the oldest, as the desk then
-/// shows it as an alarm. Returns whether the wait is new or its reason changed.
-pub(crate) fn held_back(db: &Connection, run: i64, unread: bool) -> rusqlite::Result<bool> {
+/// when `unread`. A new wait counts from `silent`, when tmux went silent, or from the oldest queued
+/// prompt when that came later. Once they waited `HELD_BACK`, queues one push for the oldest, as the
+/// desk then shows it as an alarm. Returns whether the wait is new or its reason changed.
+pub(crate) fn held_back(
+    db: &Connection,
+    run: i64,
+    unread: bool,
+    silent: Option<jiff::Timestamp>,
+) -> rusqlite::Result<bool> {
     let known: Option<bool> = db
         .query_row(
             "SELECT unread FROM run_dialogs WHERE run = ?1",
@@ -541,9 +547,15 @@ pub(crate) fn held_back(db: &Connection, run: i64, unread: bool) -> rusqlite::Re
         .optional()?;
     match known {
         None => {
+            // SQLite's max of a NULL is NULL, so no silence or no queued prompt counts from now.
+            let silent = silent.map(|at| at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string());
             db.execute(
-                &format!("INSERT INTO run_dialogs (run, since, unread) VALUES (?1, {NOW}, ?2)"),
-                params![run, unread],
+                &format!(
+                    "INSERT INTO run_dialogs (run, since, unread) VALUES (?1, coalesce(max(?3,
+                       (SELECT min(outbox.created) FROM outbox JOIN runs ON runs.task = outbox.task
+                        WHERE runs.id = ?1 AND outbox.state = 'queued')), {NOW}), ?2)"
+                ),
+                params![run, unread, silent],
             )?;
         }
         Some(was) if was != unread => {
@@ -1000,6 +1012,29 @@ mod tests {
     }
 
     #[test]
+    fn a_wait_on_a_silent_tmux_counts_from_the_silence_or_from_a_later_queued_prompt() {
+        let db = pasted();
+        db.execute_batch(
+            "UPDATE outbox SET state = 'confirmed' WHERE id = 1;
+             UPDATE outbox SET created = '2026-12-26T10:00:30Z' WHERE id = 2;",
+        )
+        .unwrap();
+        let since = |silent: Option<&str>| -> String {
+            db.execute_batch("DELETE FROM run_dialogs").unwrap();
+            held_back(&db, 1, true, silent.map(|at| at.parse().unwrap())).unwrap();
+            db.query_row("SELECT since FROM run_dialogs", [], |row| row.get(0))
+                .unwrap()
+        };
+
+        assert_eq!(since(Some("2026-12-26T10:00:00Z")), "2026-12-26T10:00:30Z");
+        assert_eq!(
+            since(Some("2026-12-26T10:01:00.5Z")),
+            "2026-12-26T10:01:00Z"
+        );
+        assert!(since(None) > "2026-12-26T10:01:00Z".to_owned(), "from now");
+    }
+
+    #[test]
     fn a_wait_on_a_dialog_pushes_once_after_it_held_a_prompt_back_and_a_turn_clears_it() {
         let mut db = pasted();
         db.execute_batch(
@@ -1015,15 +1050,18 @@ mod tests {
                 .collect::<rusqlite::Result<_>>()
                 .unwrap()
         };
-        assert!(held_back(&db, 1, false).unwrap(), "new");
-        assert!(!held_back(&db, 1, false).unwrap());
-        assert!(held_back(&db, 1, true).unwrap(), "now for another reason");
+        assert!(held_back(&db, 1, false, None).unwrap(), "new");
+        assert!(!held_back(&db, 1, false, None).unwrap());
+        assert!(
+            held_back(&db, 1, true, None).unwrap(),
+            "now for another reason"
+        );
         assert_eq!(pushes(&db), [], "not yet {HELD_BACK} old");
 
         db.execute_batch("UPDATE run_dialogs SET since = '2026-01-01T00:00:00Z'")
             .unwrap();
-        held_back(&db, 1, false).unwrap();
-        held_back(&db, 1, false).unwrap();
+        held_back(&db, 1, false, None).unwrap();
+        held_back(&db, 1, false, None).unwrap();
         assert_eq!(
             pushes(&db),
             [(2, "prompt".to_owned())],

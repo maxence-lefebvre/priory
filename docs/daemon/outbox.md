@@ -168,6 +168,9 @@ the tick's other tmux calls, and the daemon leaves that pane unread for 5 minute
 as for a pane tmux cannot capture. When tmux gives no answer to the listing of a run's panes, of any
 harness, its prompts wait the same way.
 
+A wait on a tmux that gives no answer counts from the first tick that got none, or from when the
+prompt was queued if that came later. It does not count from the timeout of the call that noticed it.
+So an agent's turn that ends during the hang adds no second timeout before the desk shows it.
 After 30 seconds of such a wait, the desk lists the run's oldest queued prompt as an alarm `prompt`
 row, and one push says so. `priory snooze prompt ID` hides the row. The row goes once a turn starts
 on the run, a person answers the dialog, for example with `priory attach`, tmux reads the pane

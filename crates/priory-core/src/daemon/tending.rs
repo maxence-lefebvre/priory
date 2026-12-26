@@ -465,7 +465,7 @@ pub(super) fn tend(
         // the desk shows its wait as for a pane tmux cannot capture.
         let pane = runtime::pane(&found.tmux, &found.session);
         if let runtime::Found::Unknown(error) = &pane {
-            if state::held_back(db, found.run, true)? {
+            if state::held_back(db, found.run, true, silent())? {
                 eprintln!(
                     "priory daemon: run {} waits: tmux cannot list its pane: {error}",
                     found.run
@@ -486,7 +486,7 @@ pub(super) fn tend(
             match unread {
                 None => state::dialog_gone(db, found.run)?,
                 Some(unread) => {
-                    if state::held_back(db, found.run, unread)? {
+                    if state::held_back(db, found.run, unread, silent())? {
                         let why = if unread {
                             "tmux cannot read its pane"
                         } else {
@@ -518,6 +518,11 @@ pub(super) fn tend(
         }
     }
     Ok(())
+}
+
+/// When tmux went silent, within a tick that got no answer from it.
+fn silent() -> Option<jiff::Timestamp> {
+    runtime::silent_since().and_then(|at| jiff::Timestamp::try_from(at).ok())
 }
 
 /// Settles a prompt whose paste failed: back to the queue when nothing reached the pane, else
