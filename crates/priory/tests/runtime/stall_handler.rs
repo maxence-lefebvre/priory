@@ -22,6 +22,9 @@ fn a_stalled_run_gets_a_handler_call_whose_nudge_reaches_its_pane_and_whose_cost
     }
     let args = fs::read_to_string(setup.dir.join("fake/handler-args.log")).unwrap();
     assert!(args.contains("haiku"), "{args}");
+    assert!(args.contains("--tools\n\n"), "{args}");
+    let attachments = fs::read_to_string(setup.dir.join("fake/handler-attachments.log")).unwrap();
+    assert_eq!(attachments, "1\n");
     let records = setup.handler_records();
     assert_eq!(records.len(), 1, "{records:?}");
     let data = &records[0]["data"];

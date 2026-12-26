@@ -54,8 +54,10 @@ did not. Priory has since built parts of all five, and this list says what remai
    worktrees, an agent names the MCP servers and skills its runs get, and
    [`priory check --repo`](reference/readiness.md) scores what an unattended agent needs from a
    repository. A run can [consult](daemon/tools.md#consulting-an-investigator) a read-only
-   investigator, so MCP servers and their credentials stay away from the agent that pushes code. A factory cannot declare a token per agent or network rules.
-   [agent-credentials.md](design/agent-credentials.md) designs them.
+   investigator, so MCP servers and their credentials stay away from the agent that pushes code. A
+   factory can [give an agent its own token](giving-an-agent-its-own-token.md) through `[secrets]`.
+   It cannot declare network rules yet: [agent-credentials.md](design/agent-credentials.md)
+   designs them.
 
 Three more features came after the first reading. A [review limit](daemon/runs.md#review-limit)
 holds new starts while too many pull requests of a lane or batch wait for a person. When two
