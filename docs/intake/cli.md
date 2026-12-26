@@ -102,7 +102,7 @@ It differs from the script of other sources in these ways:
 
 `priory add` is the quick form of `priory request`. It takes the workflow and band from the
 factory's [`[request]`](../reference/factory.md#request) table, makes up the key, and prints it.
-`POST /api/request` does the same (see [serve.md](../reference/serve.md#writes)), and so does the
+`POST /api/request` does the same (see [serve-writes.md](../reference/serve-writes.md#writes)), and so does the
 web view's Add control.
 That control leave out a workflow with
 [`requestable = false`](../reference/workflows.md#top-level-keys), and `POST /api/request` refuses
