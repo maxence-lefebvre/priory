@@ -134,7 +134,19 @@ fn known_head(shuffle: &Shuffle, pull: &Pull) -> String {
                 .heads
                 .iter()
                 .rposition(|head| results.iter().any(|pushed| &pushed.commit == head));
-            index.map_or_else(|| pull.head().to_owned(), |at| pull.heads[at].clone())
+            // A lower pull request's head reaches the daemon only through an event, since a
+            // result names its branches with no commit.
+            let heard = || {
+                shuffle
+                    .delivered
+                    .iter()
+                    .rev()
+                    .filter(|message| message.data["pull_request"].as_u64() == Some(pull.number))
+                    .find_map(|message| message.data["head_sha"].as_str())
+                    .filter(|head| pull.heads.iter().any(|known| known == head))
+                    .map_or_else(|| pull.head().to_owned(), str::to_owned)
+            };
+            index.map_or_else(heard, |at| pull.heads[at].clone())
         }
     }
 }

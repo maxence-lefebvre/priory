@@ -181,21 +181,29 @@ fn found_a_stack_is_green_while_its_top_has_a_newer_head() {
         },
         Step::AllGreen { task: 0, pull: 2 },
     ];
+    assert_eq!(
+        green_reports(&steps),
+        0,
+        "the top's newest head has no check yet"
+    );
+}
+
+/// How many green stack reports `steps` post, with no rule judging them.
+fn green_reports(steps: &[Step]) -> i64 {
     let mut shuffle = Shuffle::new(2);
-    for step in &steps {
+    for step in steps {
         if !shuffle.apply(step).skipped {
             shuffle.pass();
         }
     }
-    let green: i64 = shuffle
+    shuffle
         .db
         .query_row(
             "SELECT count(*) FROM inbox WHERE json_extract(data, '$.line') LIKE '%is green%'",
             [],
             |row| row.get(0),
         )
-        .unwrap();
-    assert_eq!(green, 0, "the top's newest head has no check yet");
+        .expect("reports read")
 }
 
 #[test]
@@ -216,4 +224,49 @@ fn a_close_that_fires_a_gate_behind_an_unread_prompt_applies() {
         Step::Close { task: 0, pull: 0 },
     ];
     assert_eq!(play(&steps), Ok(()));
+}
+
+#[test]
+#[ignore = "fails on main: a result names its branches with no commit, so a lower gate trusts its old head's green checks until the intake hears of the new head"]
+fn found_a_stack_is_green_while_its_bottom_has_a_newer_head() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 2,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::AllGreen { task: 0, pull: 2 },
+        Step::Red {
+            task: 0,
+            pull: 0,
+            check: 1,
+        },
+        Step::Green {
+            task: 0,
+            pull: 0,
+            check: 1,
+        },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 2,
+        },
+        Step::AllGreen { task: 0, pull: 1 },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+    ];
+    assert_eq!(
+        green_reports(&steps),
+        0,
+        "the bottom's newest head has no check yet"
+    );
 }
