@@ -1,0 +1,529 @@
+// Work (DESIGN.md, Work): every active task once, under the party whose turn it is, by machine or by
+// lane. The room group keeps the queue's order, its Move menu and a drag; a wide screen opens the
+// picked task in a side pane, with its terminal when it runs here.
+import { memo, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { DragDropProvider } from "@dnd-kit/react";
+import { isSortable, useSortable } from "@dnd-kit/react/sortable";
+import { ENDED } from "../acts.js";
+import { stepOf } from "../abbots.js";
+import { askFor, asked, refresh } from "../data.js";
+import { actionNote, onRoom } from "../desk.js";
+import { parts } from "../frame.js";
+import { idleText, laneCap, moveOptions, noneWaitText } from "../queue.js";
+import { go, replace, selecting } from "../router.js";
+import { left, named } from "../runbooks.js";
+import { linkedRun, runHref } from "../runs.js";
+import { post, refuse } from "../session.js";
+import { store } from "../store.js";
+import { remoteId, rowKey, searched, taskFacets, taskHref, taskLabel, filtered } from "../tasks.js";
+import { clock, today } from "../times.js";
+import { GROUPS, byLane, byMachine, byTurn, dropMove, paneId, roomBands, span, stepMove, withParam, workAt, workRows } from "../work.js";
+import { Icon } from "../components/Icon.jsx";
+import { Facets, facetPicks } from "../components/Lists.jsx";
+import { PageState } from "../components/PageState.jsx";
+import { PageTop } from "../components/PhonePage.jsx";
+import { RemoteActs, Say } from "../components/RemoteActs.jsx";
+import { SLIDE, Settled, keepEscape, plugins, sensors } from "../components/RailAbbots.jsx";
+import { Segmented } from "../components/Segmented.jsx";
+import { TaskActs } from "../components/TaskActs.jsx";
+import { TaskListRow } from "../components/TaskRows.jsx";
+import { Time } from "../components/Text.jsx";
+import { GroupHeader } from "../components/Turn.jsx";
+import { useQueue, useReads, useRuns, useStore, useTask, useTasks } from "../hooks/useData.js";
+import { useKeptScroll } from "../hooks/useKeptScroll.js";
+import { useLiveRuns } from "../hooks/useLiveRuns.js";
+import { useRunbooks } from "../hooks/useRunbooks.js";
+import { useMinute } from "../hooks/useScreen.js";
+import { runbooksKey } from "../runbookkeys.js";
+import { Runbooks } from "./Runbooks.jsx";
+import { Terminal, TaskHead } from "./TaskPage.jsx";
+import { usePlace } from "./place.js";
+
+// The task whose move is in flight, each task's last refusal, the open Move menu, and a move the
+// page draws before the server's next read: { id, band, index, revision }.
+export const moving = store({ busy: null, notices: new Map(), open: null, pending: null });
+const change = (part) => moving.set({ ...moving.get(), ...part });
+
+// A write's reply; a dropped connection answers status 0.
+const send = (path, body) => post(path, body).catch(() => ({ status: 0, body: { error: "the connection dropped" } }));
+
+/** Sends one move of a task, as `priory move --expected`; a refusal puts the row back and says why under it. */
+export async function moveTask(task, body, pending = null, menu = false) {
+  if (moving.get().busy !== null) return;
+  change({ busy: task.id, pending });
+  const reply = await send(`/api/tasks/${task.id}/move`, body);
+  const notices = new Map(moving.get().notices);
+  if (reply.status === 401) {
+    change({ busy: null, open: null, pending: null });
+    return refuse();
+  }
+  if (reply.status === 200) notices.delete(task.id);
+  else notices.set(task.id, actionNote("Move", reply.status, reply.body));
+  change({ busy: null, open: null, notices, pending: reply.status === 200 ? pending : null });
+  if (menu) document.getElementById(`move-${task.id}`)?.focus();
+  refresh();
+}
+
+// The menu's options read the queue as drawn when it opens, so a closed menu draws again only with its own task.
+const MoveMenu = memo(function MoveMenu({ task, menu, revision }) {
+  const { busy, open } = useStore(moving);
+  const toggle = (event) => {
+    if (event.currentTarget.open) change({ open: task.id });
+    else if (moving.get().open === task.id) change({ open: null });
+  };
+  return (
+    <details className="move" data-move={task.id} open={open === task.id} onToggle={toggle}><summary id={`move-${task.id}`} className="btn secondary" aria-label={`Move ${taskLabel(task.key)}`} aria-busy={busy === task.id ? "true" : undefined}>Move<Icon name="chevron-down" size="s13" /></summary>
+      <div className="pick">{open === task.id ? moveOptions(task, menu.current.bands, menu.current.factoryBands, revision).map((option, at) => (
+        <button key={option.label} type="button" id={`move-${task.id}-${at}`} data-action="move" aria-disabled={busy === task.id ? "true" : undefined} onClick={() => moveTask(task, option.body, null, true)}>{option.label}</button>
+      )) : null}</div></details>
+  );
+});
+
+const MoveNote = memo(function MoveNote({ task }) {
+  const notice = useStore(moving).notices.get(task.id);
+  return notice ? <p className="note warn" role="status"><Icon name="circle-x" size="s15" /><span>{notice}</span></p> : null;
+});
+
+/** Esc closes an open Move menu and gives its button the focus. */
+function closeMove(event) {
+  const menu = event.key === "Escape" && document.querySelector("details.move[open]");
+  if (!menu) return false;
+  change({ open: null });
+  menu.querySelector("summary").focus();
+  return true;
+}
+
+// A row's run: its last terminal line, and how long it has said nothing when that is far past its step's usual time.
+const Run = ({ run, quiet }) => (
+  <>
+    {run?.tail?.line ? <p className="wtail">{run.tail.line}</p> : null}
+    {quiet ? <p className="quiet"><b>{`No output for ${span(quiet)}.`}</b>{` This step usually takes ${span(run.usual_ms)}.`}</p> : null}
+  </>
+);
+
+// A row opens its task's page on a phone, and on a wide screen the side pane.
+const Row = memo(function Row({ task, run, quiet, current, query, pane, place, children }) {
+  return (
+    <TaskListRow task={task} query={query} place={place} open={pane ? paneId(task) : undefined} current={current}>
+      <Run run={run} quiet={quiet} />{children}</TaskListRow>
+  );
+});
+
+// A queued row: a press held 150 ms then moved lifts it, and Queue's `stepKey` moves it on Alt+Up and Alt+Down.
+const QueueRow = memo(function QueueRow({ task, run, quiet, current, hidden, index, band, above, below, revision, menu, query, pane }) {
+  const { ref } = useSortable({ id: task.id, index, group: band, transition: { ...SLIDE, idle: true } });
+  return (
+    <div ref={ref} role="listitem" className="drag" hidden={hidden} data-task-id={task.id} data-band={band} data-index={index} data-above={above} data-below={below} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">
+      <Row task={task} run={run} quiet={quiet} current={current} query={hidden ? undefined : query} pane={pane} place={<span className="num">{`#${index + 1}`}</span>}><MoveMenu task={task} menu={menu} revision={revision} /><MoveNote task={task} /></Row>
+    </div>
+  );
+});
+
+// The queue by band, in start order. A drag holds the rows as they were while dnd-kit moves them, and
+// a move the server has not read back yet draws where it went.
+const Queue = memo(function Queue({ rows, shown, factoryBands, revision, props }) {
+  const pending = useStore(moving).pending;
+  const [held, setHeld] = useState(null);
+  const groups = held ?? placed(roomBands(rows), pending?.revision === revision ? pending : null);
+  const focus = useRef(null);
+  const menu = useRef(null);
+  useLayoutEffect(() => {
+    menu.current = { bands: groups.filter((group) => group.band !== null).map((group) => ({ band: group.band, tasks: group.rows.map((row) => row.task) })), factoryBands };
+  });
+  useLayoutEffect(() => {
+    const id = focus.current;
+    focus.current = null;
+    if (id != null) document.querySelector(`[data-task-id="${id}"] .meta a`)?.focus();
+  });
+  useEffect(() => () => document.body.removeEventListener("keydown", keepEscape), []);
+  const list = useRef(null);
+  useEffect(() => {
+    const node = list.current;
+    const key = (event) => stepKey(event, revision);
+    node.addEventListener("keydown", key);
+    return () => node.removeEventListener("keydown", key);
+  }, [revision]);
+  const lift = ({ operation }) => {
+    if (!isSortable(operation.source)) return;
+    document.body.addEventListener("keydown", keepEscape);
+    setHeld(groups);
+  };
+  const drop = ({ operation, canceled }) => {
+    const { source } = operation;
+    if (canceled || !isSortable(source) || !held) return;
+    const from = source.initialGroup;
+    const list = held.find((group) => group.band === source.group)?.rows ?? [];
+    const task = held.find((group) => group.band === from)?.rows.find((row) => row.task.id === source.id)?.task;
+    const body = task && dropMove(list, task.id, source.group, source.index, from, revision);
+    if (body) moveTask(task, body, { id: task.id, band: source.group, index: source.index, revision });
+  };
+  const settled = () => {
+    if (!held) return;
+    document.body.removeEventListener("keydown", keepEscape);
+    if (document.activeElement === document.body) focus.current = moving.get().pending?.id ?? null;
+    setHeld(null);
+  };
+  return (
+    <DragDropProvider sensors={sensors} plugins={plugins} onBeforeDragStart={lift} onDragEnd={drop}>
+      <Settled settled={settled} />
+      <div ref={list}>
+      {groups.map((group) => {
+        const seen = group.rows.filter((row) => shown.has(rowKey(row.task)));
+        const near = (row, step) => seen[seen.indexOf(row) + step]?.task.id;
+        return (
+          <div key={group.band ?? ""} className="wband">
+            {seen.length ? <div className="sec">{group.band === null ? "Outside the queue" : `Band ${group.band}`}<span>{seen.length}</span></div> : null}
+            {group.band === null
+              ? seen.map((row) => <Row key={rowKey(row.task)} {...row} {...props} />)
+              : <div role="list" aria-label={`Band ${group.band}`}>{group.rows.map((row, index) => <QueueRow key={row.task.id} {...row} {...props} hidden={!seen.includes(row)} index={index} band={group.band} above={near(row, -1)} below={near(row, 1)} revision={revision} menu={menu} />)}</div>}
+          </div>
+        );
+      })}
+      </div>
+    </DragDropProvider>
+  );
+});
+
+// Alt+Up and Alt+Down on a queued row move it past the shown row above or below it, in its band.
+function stepKey(event, revision) {
+  const step = stepOf(event);
+  const row = step ? event.target.closest(".drag") : null;
+  if (!row) return;
+  event.preventDefault();
+  const { taskId, band, above, below } = row.dataset;
+  const body = stepMove(above && Number(above), below && Number(below), step, revision);
+  // It takes the place of the row it passes, which a search may have drawn several rows away.
+  const passed = row.parentElement.querySelector(`[data-task-id="${step < 0 ? above : below}"]`);
+  if (body) moveTask({ id: Number(taskId) }, body, { id: Number(taskId), band, index: Number(passed.dataset.index), revision });
+}
+
+/** The bands with the pending move drawn: its row taken out of its band and put at its index of the band it went to. */
+export function placed(groups, pending) {
+  if (!pending) return groups;
+  const row = groups.flatMap((group) => group.rows).find((each) => each.task.id === pending.id);
+  if (!row) return groups;
+  return groups.map((group) => {
+    const rows = group.rows.filter((each) => each !== row);
+    if (group.band === pending.band) rows.splice(pending.index, 0, row);
+    return { ...group, rows };
+  });
+}
+
+// The next 3 runs, queued or scheduled, and each capped lane's runs against its cap.
+const UpNext = memo(function UpNext({ queue }) {
+  const next = (queue.up_next ?? []).slice(0, 3);
+  const when = (run) => (run.kind === "queued" ? (onRoom(run) ? "now, when a runner has room" : "now") : today(run.at) ? clock(run.at) : `${clock(run.at)} ${new Date(run.at).toLocaleDateString("en", { weekday: "short" })}`);
+  const what = (run) => <><span className="mono">{run.key ? taskLabel(run.key) : run.trigger}</span>{` ${run.why}`}</>;
+  return (
+    <>
+      {next.length ? <><div className="sec">Up next<span>next 3 runs</span></div><div className="strip"><ol>{next.map((run, at) => <li key={at}><Time iso={run.at} text={when(run)} />{run.task ? <a href={`/tasks/${run.task}`}>{what(run)}</a> : <span>{what(run)}</span>}</li>)}</ol></div></> : null}
+      {queue.lanes?.length ? <><div className="sec">Lane caps<span>runs per lane on this runner</span></div><ul className="strip caps">{queue.lanes.map((each) => {
+        const { lane, now, cap, full } = laneCap(each);
+        return <li key={lane}><span className="mono">{lane}</span><span className={full ? "t-warn" : ""}>{now}</span><span className="cap">{cap}</span></li>;
+      })}</ul></> : null}
+    </>
+  );
+});
+
+// A group: its header, its rows or its empty text, and on a wide screen its own scroll.
+// One with no title holds other groups, as the third column of a wide screen holds the world's and the person's.
+const Group = memo(function Group({ id, title, count, wide, keep, children }) {
+  const scroll = useKeptScroll(keep, wide);
+  return (
+    <section className="wgroup" id={`work-${id}`} aria-label={title}>
+      {title ? <GroupHeader title={title} count={count} /> : null}
+      {wide ? <div className="scroll" ref={scroll}>{children}</div> : children}
+    </section>
+  );
+});
+
+const rowsOf = (rows, props) => rows.map((row) => <Row key={rowKey(row.task)} {...row} {...props} />);
+const Empty = ({ text }) => <p className="empty">{text}</p>;
+
+// The groups by turn. The runs gone quiet too long lead the agents' group.
+// The queue keeps every row it holds mounted, the ones a search or a filter leaves out hidden, so
+// a letter typed never takes 400 rows out of the drag.
+function turnGroups({ rows, every, queue, tasks, wide, props, keep }) {
+  const groups = byTurn(rows, queue?.bands);
+  const shown = new Set(groups.room.map((row) => rowKey(row.task)));
+  const { agents } = groups;
+  const quiet = agents.filter((row) => row.quiet).length;
+  const room = groups.room.length ? <Queue rows={byTurn(every, queue?.bands).room} shown={shown} factoryBands={queue?.bands ?? []} revision={tasks.revision} props={props} /> : <Empty text={queue ? noneWaitText(queue) : "Nothing waits for room."} />;
+  return [
+    <Group key="agents" id="agents" title={GROUPS[0][1]} count={quiet ? `${agents.length}, ${quiet} quiet too long` : agents.length} wide={wide} keep={`${keep} agents`}>{agents.length ? rowsOf(agents, props) : <Empty text={queue ? idleText(queue) : "No agent runs now."} />}</Group>,
+    <Group key="room" id="room" title={GROUPS[1][1]} count={groups.room.length ? `${groups.room.length}, drag or Alt and arrows` : 0} wide={wide} keep={`${keep} room`}>{room}{queue ? <UpNext queue={queue} /> : null}</Group>,
+    <Group key="rest" id="rest" wide={wide} keep={`${keep} rest`}>{GROUPS.slice(2).map(([name, title]) => (groups[name].length ? <Group key={name} id={name} title={title} count={groups[name].length}>{rowsOf(groups[name], props)}</Group> : null))}</Group>,
+  ];
+}
+
+const plural = (count, one) => `${count} ${one}${count === 1 ? "" : "s"}`;
+const giving = store({ armed: null, busy: null, notes: new Map() });
+
+/** Gives another runner's task to `to`, as `priory give` without `--force`; the first tap arms it. */
+async function give(task, to) {
+  const id = remoteId(task);
+  const { armed, busy, notes } = giving.get();
+  if (busy) return;
+  if (armed !== `${id} ${to}`) return giving.set({ ...giving.get(), armed: `${id} ${to}` });
+  giving.set({ armed: null, busy: id, notes });
+  const reply = await send(`/api/tasks/${id}/give`, { to, call: crypto.randomUUID() });
+  if (reply.status === 401) return refuse();
+  const next = new Map(giving.get().notes).set(id, reply.status === 200 ? reply.body.ok : `Not given: ${reply.body?.error || `the server answered ${reply.status}`}.`);
+  giving.set({ armed: null, busy: null, notes: next });
+  refresh();
+}
+
+// Give on a silent machine's task: each other runner, and the CLI's warning that the task may run twice.
+const Give = memo(function Give({ task, to }) {
+  const { armed, busy, notes } = useStore(giving);
+  const id = remoteId(task);
+  if (!to.length) return null;
+  return (
+    <div className="give">
+      {to.map((name) => (
+        <button key={name} type="button" className={`btn secondary${armed === `${id} ${name}` ? " armed" : ""}`} aria-busy={busy === id ? "true" : undefined} onClick={() => give(task, name)}>{armed === `${id} ${name}` ? `Tap again to give to ${name}` : `Give to ${name}`}</button>
+      ))}
+      <p className="note">{notes.get(id) ?? `${task.runner} may still run ${taskLabel(task.key)}. A give starts it over from its request, and it runs on both until ${task.runner} reads the claim.`}</p>
+    </div>
+  );
+});
+
+// The groups by machine: what each runs, and when another was last seen. A silent one may still run.
+function machineGroups({ machines, wide, props, keep }) {
+  const names = machines.filter((machine) => machine.name && !machine.silent).map((machine) => machine.name);
+  return machines.map((machine) => {
+    const running = machine.rows.filter((row) => row.run).length;
+    const title = machine.name === null ? "No runner accepts it yet" : machine.name || "This machine";
+    const state = machine.never ? "never seen alive, may still run" : machine.silent ? `silent since ${span(machine.silent)}, may still run` : machine.here ? `here, ${running} running` : `${running} running`;
+    return (
+      <Group key={machine.name ?? "none"} id={`machine-${machine.name ?? "none"}`} title={title} count={machine.name === null ? machine.rows.length : state} wide={wide} keep={`${keep} ${machine.name}`}>
+        {machine.rows.length ? machine.rows.map((row) => <Row key={rowKey(row.task)} {...row} {...props}>{machine.silent ? <Give task={row.task} to={names.filter((name) => name !== machine.name)} /> : null}</Row>) : <Empty text="It holds no active task." />}
+      </Group>
+    );
+  });
+}
+
+function laneGroups({ rows, wide, props, keep }) {
+  return byLane(rows).map(({ lane, rows: list }) => <Group key={lane ?? ""} id={`lane-${lane ?? "none"}`} title={lane ?? "No lane"} count={list.length} wide={wide} keep={`${keep} ${lane}`}>{rowsOf(list, props)}</Group>);
+}
+
+// The open runbooks, each with the steps left, opening it under Work.
+const RunbookRows = memo(function RunbookRows() {
+  const runbooks = useRunbooks().data?.runbooks;
+  if (!runbooks) return null;
+  return (
+    <section className="wgroup" id="work-runbooks" aria-label="Runbooks">
+      <GroupHeader title="Runbooks" count={`${runbooks.length} open`} />
+      {runbooks.map((runbook) => {
+        const { id, title } = named(runbook);
+        return <a key={id} className="row one" href={`/work/runbooks/${id}`}><Icon name="book-open" size="s15" /><span>{title}</span><span className="num t3">{`${left(runbook)} to do`}</span><Icon name="chevron-right" size="s15" /></a>;
+      })}
+      <a className="open" href="/work/runbooks">{runbooks.length ? "All runbooks" : "Start a runbook"}</a>
+    </section>
+  );
+});
+
+// The side pane: the picked task's turn, whose words name a held task's conditions, its acts, and its
+// live terminal when it runs here.
+// Another runner's task shows no terminal, diff or screen: none crosses the log.
+const Pane = memo(function Pane({ id }) {
+  const read = useTask(/^\d+$/.test(id ?? "") ? Number(id) : id, { enabled: useReads() && Boolean(id) });
+  const task = id ? read.data : null;
+  return (
+    <aside className="wpane" aria-label="Picked task">
+      {!id ? <p className="empty">Pick a task to see its turn, its acts and its terminal here.</p> : !task ? <PageState what="the task" error={read.error} /> : (
+        <>
+          <TaskHead task={task} />
+          <div className="wacts"><a className="btn primary" href={taskHref(task.id, task.key, task.runner)}>Open the task</a>
+            {task.id == null ? <RemoteActs task={task} /> : <>{ENDED.includes(task.state) ? null : <Say id={task.id} />}<TaskActs task={task.id} state={task.state} revision={task.revision} prefix="pane-" /></>}</div>
+          <Terminal task={task} />
+        </>
+      )}
+      <RunbookRows />
+    </aside>
+  );
+});
+
+/** Keeps the search box on the address's query while the person types, and sets it on Back or Forward. */
+export function boxSync(win) {
+  let popped = false;
+  const pop = () => { popped = true; };
+  win.addEventListener("popstate", pop);
+  return {
+    typed() { popped = false; },
+    show(input, query, focused) {
+      if (input.value !== query && (popped || !focused)) input.value = query;
+      popped = false;
+    },
+    stop() { win.removeEventListener("popstate", pop); },
+  };
+}
+
+const here = () => location.pathname + location.search;
+
+// The search box: each letter replaces the address, so Back leaves the page rather than the letter.
+const Search = memo(function Search({ query }) {
+  const box = useRef(null);
+  const sync = useRef(null);
+  useEffect(() => {
+    sync.current = boxSync(window);
+    return () => sync.current.stop();
+  }, []);
+  useEffect(() => sync.current.show(box.current, query, document.activeElement === box.current), [query]);
+  const set = (text) => {
+    sync.current?.typed();
+    replace(withParam(here(), "q", text || null));
+  };
+  const keyDown = (event) => {
+    if (event.key !== "Escape" || !event.target.value) return;
+    event.preventDefault();
+    event.target.value = "";
+    set("");
+  };
+  return (
+    <label className="find"><Icon name="search" size="s15" /><span className="sr">Search tasks</span>
+      <input ref={box} type="search" data-search="" defaultValue={query} placeholder="Search key, title, lane or step" autoComplete="off" spellCheck="false" onChange={(event) => set(event.target.value)} onKeyDown={keyDown} />
+      <kbd aria-hidden="true">{query ? "Esc" : "/"}</kbd></label>
+  );
+});
+
+const VIEW_NAMES = [["turn", "By turn"], ["machine", "By machine"], ["lane", "By lane"]];
+const KEYS = [["J K", "move"], ["Enter", "open"], ["Alt ↑ ↓", "earlier or later in the queue"], ["S", "say"], ["M", "by machine"], ["/", "search"]];
+const Keys = () => <p className="keybar" aria-label="Keys">{KEYS.map(([keys, what]) => <span key={what}>{keys.split(" ").map((key) => <kbd key={key}>{key}</kbd>)}{what}</span>)}</p>;
+
+function Board() {
+  const { href, size } = usePlace();
+  const wide = size === "wide";
+  const at = workAt(href);
+  const tasks = useTasks();
+  const queue = useQueue().data;
+  const runs = useLiveRuns().data?.runs;
+  useMinute();
+  // The rows follow the address a draw behind, so a letter typed never waits for 500 rows.
+  const shown = useDeferredValue(href);
+  const all = tasks.data?.tasks ?? [];
+  const specs = taskFacets(all);
+  const picks = facetPicks(shown, specs);
+  const query = workAt(shown).q;
+  const rows = workRows(searched(filtered(all, picks, specs), query), runs);
+  useEffect(() => {
+    if (at.group) document.getElementById(`work-${at.group}`)?.scrollIntoView({ block: "start" });
+  }, [at.group]);
+  const keep = `${at.view} ${parts(href)[0]}`;
+  const scroll = useKeptScroll(`${keep} page`, !wide && Boolean(tasks.data));
+  // One listener on the board opens a tapped row, as Lists.jsx's rowClicks does.
+  const board = useRef(null);
+  const drawn = Boolean(tasks.data);
+  useEffect(() => {
+    const node = wide ? board.current : scroll.current;
+    if (!node) return undefined;
+    const tap = (event) => pick(event, wide);
+    node.addEventListener("click", tap);
+    return () => node.removeEventListener("click", tap);
+  }, [wide, drawn, scroll]);
+  if (!tasks.data) return <><Head at={at} /><PageState what="tasks" error={tasks.error} /></>;
+  const props = { query: query || undefined, pane: wide };
+  const current = wide ? at.task : null;
+  const mark = (list) => (current ? list.map((row) => (paneId(row.task) === current ? { ...row, current: true } : row)) : list);
+  const marked = mark(rows);
+  const machines = at.view === "machine" ? byMachine(marked, queue?.unheard) : null;
+  const input = { machines, rows: marked, every: mark(workRows(all, runs)), queue, tasks: tasks.data, wide, props, keep };
+  const groups = at.view === "machine" ? machineGroups(input) : at.view === "lane" ? laneGroups(input) : turnGroups(input);
+  const quiet = rows.filter((row) => row.quiet).length;
+  const silent = machines?.filter((machine) => machine.silent).length;
+  const meta = machines ? `${plural(machines.length, "machine")}${silent ? `, ${silent} silent` : ""}` : `${rows.length} active${quiet ? `, ${quiet} quiet too long` : ""}`;
+  const ended = queue?.ended?.length ? <a href="/history?kind=ended">{`${plural(queue.ended.length, "task")} ended in the last day`}</a> : null;
+  const kept = `${at.group ? `&group=${at.group}` : ""}${query ? `&q=${encodeURIComponent(query)}` : ""}`;
+  const head = (
+    <Head at={at} meta={meta} ended={ended}>
+      <div className="views"><Search query={at.q} /></div>
+      <Facets view={at.view} picks={picks} specs={specs} base="/work" items={all} kept={kept} />
+    </Head>
+  );
+  const empty = !rows.length ? <Empty text={query || picks.size ? `No active task matches${query ? ` “${query}”` : " these filters"}.` : "No active task. Add one with the + button, or run priory add."} /> : null;
+  if (wide) {
+    return (
+      <>
+        {head}
+        <div className="wboard" ref={board}>{empty ?? groups}</div>
+        <Pane id={at.task} />
+        <Keys />
+      </>
+    );
+  }
+  return (
+    <div className="scroll" ref={scroll}>
+      {head}{empty ?? groups}<RunbookRows />
+    </div>
+  );
+}
+
+// A tap on a row opens its task, on a wide screen in the side pane, which replaces the address so Back leaves Work.
+function pick(event, wide) {
+  const row = selecting() ? null : event.target.closest("[data-href]");
+  if (!row || event.target.closest("a, button, details, textarea")) return;
+  if (wide && row.dataset.pane) replace(withParam(here(), "task", row.dataset.pane));
+  else go(row.dataset.href);
+}
+
+const Head = memo(function Head({ at, meta, ended, children }) {
+  const { size } = usePlace();
+  const views = <Segmented options={VIEW_NAMES} value={at.view} label="Arrange the tasks" onPick={(view) => go(withParam(here(), "view", view === "turn" ? null : view))} />;
+  return (
+    <div className="whead">
+      {size === "compact" ? <PageTop title="Work" /> : <h1>Work</h1>}
+      {meta || ended ? <p className="meta">{meta}{meta && ended ? ", " : null}{ended}</p> : null}
+      {views}{children}
+    </div>
+  );
+});
+
+/** Work in its slot: the board, or a runbook under `/work/runbooks`. */
+export const Work = memo(function Work() {
+  const { href, size } = usePlace();
+  if (parts(href)[1] === "runbooks") return <Runbooks />;
+  return <div className={size === "wide" ? "work wide-board" : "work"}><Board /></div>;
+});
+
+const picked = () => document.querySelector(".work .trow[aria-current='true']");
+
+/** Moves the pick by `step` rows; on a phone the focus moves instead. */
+function stepPick(step) {
+  const rows = [...document.querySelectorAll(".work .trow[data-href]")].filter((row) => !row.closest("[hidden]"));
+  const at = rows.findIndex((row) => row.getAttribute("aria-current") === "true" || row.contains(document.activeElement));
+  const next = rows[Math.max(0, Math.min(rows.length - 1, at + step))];
+  if (!next) return;
+  next.scrollIntoView({ block: "nearest" });
+  if (next.dataset.pane) replace(withParam(here(), "task", next.dataset.pane));
+  next.querySelector(".meta a")?.focus({ preventScroll: true });
+}
+
+/** Work's keys: J and K move, Enter opens, M switches to machines, S says to the picked task. */
+export function workKey(event) {
+  if (parts(here())[1] === "runbooks") return runbooksKey(event);
+  if (closeMove(event)) return true;
+  const { key } = event;
+  if (key === "j" || key === "k") stepPick(key === "j" ? 1 : -1);
+  else if (key === "m") go(withParam(here(), "view", workAt(here()).view === "machine" ? null : "machine"));
+  else if (key === "s" && document.getElementById("say")) document.getElementById("say").focus();
+  else if (key === "Enter" && document.activeElement === document.body && picked()) go(picked().dataset.href);
+  else return false;
+  event.preventDefault();
+  return true;
+}
+
+/** `/runs/<id>`: once the runs read holds the run, its task's page at that run, the older runs read if it must. */
+export const RunLink = memo(function RunLink() {
+  const { href } = usePlace();
+  const wanted = useStore(asked);
+  const read = useRuns(wanted);
+  const id = linkedRun(href);
+  const run = id === null ? null : read.data?.runs?.find((each) => each.run === id);
+  const older = !run && read.data?.older > 0 && !wanted.all.runs;
+  useEffect(() => {
+    if (run) replace(runHref(run));
+    else if (older) askFor({ all: { ...wanted.all, runs: true } });
+  }, [run, older, wanted]);
+  if (!read.data || run || older) return <PageState what="the run" error={read.error} />;
+  return <div className="list page"><p className="empty">{`No run ${id ?? ""}: Priory no longer lists it. `}<a href="/work">Open Work</a></p></div>;
+});

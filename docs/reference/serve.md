@@ -1543,7 +1543,7 @@ JSON with three fields and nothing else:
 | ----- | ------------- | ------------ |
 | `id` | `<queued>/<row>`: when the daemon queued the notification and its row, so a service worker drops a copy | as for an ask |
 | `title` | the ask's title, cut to 120 characters; without one, `task <key> asks at <step>`, or `ask <name>` for an outside ask | `task <key> <state>`, such as `task gh:o/r#42 blocked`; for a spend cap reached, the desk's line for it, cut to 120 characters; for a stall, `the queue is stalled: short of <resource>`; for a jam, `the queue is jammed: task <id> waits for <resource>`, with `on <runner>` after `queue` for another runner's jam; for a failed delivery, `an answer did not reach its session` |
-| `url` | `/asks/<id>`, with the ask's `id` as `/api/asks` lists it: an outside ask's or the daemon's ask's name, else its number | `/tasks/<id>`, with the task's `id` as `/api/tasks` lists it, `/` for a spend cap or a report, `/queue` for a stall or a jam, or `/asks/<name>` for a failed delivery |
+| `url` | `/asks/<id>`, with the ask's `id` as `/api/asks` lists it: an outside ask's or the daemon's ask's name, else its number | `/tasks/<id>`, with the task's `id` as `/api/tasks` lists it, `/` for a spend cap or a report, `/work?group=room` for a stall or a jam, or `/asks/<name>` for a failed delivery |
 
 ## Report
 

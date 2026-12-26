@@ -21,11 +21,8 @@ const shots = process.env.SHOTS ? JSON.parse(process.env.SHOTS) : [
   ["web-view-history-390-dark", "/history", 390, 844, "dark", 0],
   ["web-view-inbox-1440-light", "/history?kind=unrouted", 1440, 900, "light", 0],
   ["web-view-inbox-390-dark", "/history?kind=unrouted", 390, 844, "dark", 0],
-  ["web-view-tasks-1440-light", "/tasks", 1440, 900, "light", 0],
-  ["web-view-tasks-390-dark", "/tasks", 390, 844, "dark", 0],
-  ["web-view-tasks-running-1440-light", "/tasks?view=running", 1440, 900, "light", 0],
-  ["web-view-tasks-running-390-dark", "/tasks?view=running", 390, 844, "dark", 0],
-  ["web-view-queue-1440-light", "/queue", 1440, 900, "light", 0],
+  ["web-view-work-1440-light", "/work", 1440, 900, "light", 0],
+  ["web-view-work-390-dark", "/work", 390, 844, "dark", 0],
   ["web-view-flows-1440-light", "/workflow", 1440, 900, "light", 0],
   ["web-view-flows-390-dark", "/workflow", 390, 844, "dark", 0],
   ["web-view-costs-1440-light", "/history?lens=costs", 1440, 900, "light", 0],
@@ -36,8 +33,8 @@ const shots = process.env.SHOTS ? JSON.parse(process.env.SHOTS) : [
   ["web-view-journal-390-dark", "/journals/daily-report", 390, 844, "dark", 0],
   ["web-view-journal-documents-390-light", "/journals/daily-report/documents", 390, 844, "light", 0],
   ["web-view-journal-1440-light", "/journals/weekly-retro", 1440, 900, "light", 0],
-  ["web-view-runbooks-1440-light", "/runbooks/2", 1440, 900, "light", 0],
-  ["web-view-runbooks-390-light", "/runbooks/2", 390, 844, "light", 0],
+  ["web-view-runbooks-1440-light", "/work/runbooks/2", 1440, 900, "light", 0],
+  ["web-view-runbooks-390-light", "/work/runbooks/2", 390, 844, "light", 0],
 ];
 
 const browser = await chromium.launch();

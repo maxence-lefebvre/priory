@@ -31,8 +31,9 @@ export function leaves(node) {
   return Object.values(node).flat().flatMap(leaves);
 }
 
-// History took the Reports, Costs and Unrouted events pages: a view file that names them draws it.
-const RETIRED = { inbox: "history", reports: "history", costs: "history" };
+// History took the Reports, Costs and Unrouted events pages, and Work the Tasks, Runs, Queue and
+// Terminal pages: a view file that names them draws the place that took them.
+const RETIRED = { inbox: "history", reports: "history", costs: "history", tasks: "work", runs: "work", queue: "work", terminal: "work" };
 
 /**
  * The view file's tree with each retired panel drawn by the place that took it, once per node. A
@@ -58,8 +59,8 @@ export const panelHref = (panel, layout) => {
   return opens ? `/history?kind=${opens}` : `/${panel}`;
 };
 
-/** The panels the nav offers, once each: a run opens from its task's page and the Tasks page's Running now. */
-export const navPanels = (layout) => [...new Set(leaves(layout))].filter((panel) => panel !== "runs");
+/** The panels the nav offers, once each. */
+export const navPanels = (layout) => [...new Set(leaves(layout))];
 
 export const shownTab = (children, list) => children.find((child) => leaves(child).includes(list)) || children[0];
 
@@ -73,9 +74,9 @@ export function shownPanels(node, list) {
 export const plain = (layout) => Boolean(layout.tabs?.every((child) => child.panel));
 
 // Lists whose rows open a page of their own, so they take the whole width, with no drawer.
-const OWN_PAGE = ["tasks", "runs", "queue"];
+const OWN_PAGE = ["work"];
 // Pages with neither a list nor a drawer.
-const UTILITY = ["memories", "history", "workflow", "settings", "more", "journals", "runbooks", "abbots"];
+const UTILITY = ["memories", "history", "workflow", "settings", "more", "journals", "abbots"];
 
 /**
  * The shell around the page: the class of its grid, the navigation entry that is current, and the
@@ -84,10 +85,10 @@ const UTILITY = ["memories", "history", "workflow", "settings", "more", "journal
 export function shellOf(at, { size, list, layout }) {
   const { here, ask, task, batch } = at;
   const detail = Boolean(task || batch);
-  const entry = batch ? "tasks" : here === "memories" ? "desk" : here;
+  const entry = detail ? "work" : here === "memories" ? "desk" : here;
   if (size === "compact") return { nav: ask ? null : here === "settings" ? "more" : entry, panels: ask || detail ? [] : [here] };
   const shown = ask ? list : here;
-  const nav = here === "settings" ? (size === "wide" ? "settings" : "more") : batch || here === "memories" ? entry : shown;
+  const nav = here === "settings" ? (size === "wide" ? "settings" : "more") : detail || here === "memories" ? entry : shown;
   if (detail || UTILITY.includes(here) || !PANELS[shown]) return { grid: `${size} no-drawer`, nav, panels: [] };
   if (OWN_PAGE.includes(shown)) return { grid: `${size} no-drawer`, nav, panels: [shown] };
   if (size === "medium") return { grid: "medium", nav, panels: [shown] };

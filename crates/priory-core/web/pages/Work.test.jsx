@@ -1,0 +1,176 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClientProvider } from "@tanstack/react-query";
+
+// The data modules this page imports read the device's storage and the page as they load.
+const sheet = { addEventListener() {}, open: false };
+Object.assign(globalThis, {
+  localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  document: { hidden: false, addEventListener() {}, getElementById: () => sheet, documentElement: { dataset: {} } },
+  addEventListener() {},
+  matchMedia: () => ({ matches: false, addEventListener() {} }),
+});
+const { client, keyOf } = await import("../queries.js");
+const { Work, boxSync, moveTask, moving, placed } = await import("./Work.jsx");
+const { Place } = await import("./place.js");
+
+const SINCE = "2026-11-25T10:00:00Z";
+const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+const task = (id, state, more = {}) => ({ id, key: `linear:ENG-${id}`, state, workflow: "build", step: "implement", lane: "web", runner: "workstation", since: SINCE, updated_at: SINCE, ...more });
+const TASKS = {
+  revision: 9,
+  tasks: [
+    task(1, "running", { title: "Ship the invoices", turn: { party: "agent", why: "implement, run 12, 40 min" } }),
+    task(5, "queued", { title: "First", band: "now", position: 1, turn: { party: "room", why: "queue position 1" } }),
+    task(6, "queued", { title: "Second", band: "now", position: 2, turn: { party: "room", why: "queue position 2" } }),
+    task(7, "held", { title: "Kept back", reason: "until the release", turn: { party: "you", why: "held: until the release" } }),
+    task(8, "asleep", { title: "Waits on CI", turn: { party: "world", why: "waits on CI" } }),
+    task(9, "done", { title: "Ended", turn: { party: "nobody", why: "done" } }),
+    { key: "linear:ENG-264", runner: "desktop", hold: "kept", generation: 2, state: "waiting", workflow: "build", step: "implement", since: SINCE, last_seen: ago(42), title: "Reindex the catalog", turn: { party: "you", why: "desktop was last seen 42 min ago" } },
+  ],
+};
+const QUEUE = { revision: 9, bands: ["now", "later"], waiting: [], ended: [task(9, "done")], up_next: [{ kind: "queued", task: 5, key: "linear:ENG-5", why: "first in the queue", at: SINCE }], lanes: [], unheard: [] };
+const RUNS = { runs: [{ run: 12, task: 1, key: "linear:ENG-1", step: "implement", started: ago(40), usual_ms: 6 * 60000, tail: { line: "cargo test: 41 passed" } }] };
+const K = (name) => JSON.stringify(keyOf(name, { all: { asks: false, tasks: false, runs: false } }));
+const DATA = { [K("tasks")]: TASKS, [K("queue")]: QUEUE, [JSON.stringify(["live-runs"])]: RUNS };
+
+function draw(t, { href = "/work", size = "wide", data = DATA, errors = {} } = {}) {
+  const cache = client({ api: async () => ({}) });
+  for (const [key, value] of Object.entries(data)) cache.setQueryData(JSON.parse(key), value);
+  for (const [key, [path, status]] of Object.entries(errors)) cache.getQueryCache().build(cache, { queryKey: JSON.parse(key) }).setState({ status: "error", error: Object.assign(new Error(`${path} answered ${status}`), { path, status }) });
+  t.after(() => cache.clear());
+  return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ href, size }}><Work /></Place.Provider></QueryClientProvider>);
+}
+const order = (html, ...parts) => {
+  const at = parts.map((part) => html.indexOf(part));
+  assert.ok(at.every((each) => each >= 0), `missing ${parts[at.indexOf(-1)]}`);
+  assert.deepEqual([...at].sort((a, b) => a - b), at, `out of order: ${parts.join(", ")}`);
+};
+
+test("Work draws every active task once, under whose turn it is, in the drawing's order", (t) => {
+  const html = draw(t);
+  order(html, 'id="work-agents"', "With agents", "Ship the invoices", 'id="work-room"', "Waiting for room", "First", "Second", "Up next", 'id="work-world"', "Waits on CI", 'id="work-you"', "Kept back", "Reindex the catalog");
+  assert.equal(html.split("Ship the invoices").length, 2, "once");
+  assert.doesNotMatch(html, /<span class="ti">Ended<\/span>/, "an ended task goes to History");
+  assert.match(html, /<a href="\/history\?kind=ended">1 task ended in the last day<\/a>/);
+  assert.match(html, /6 active, 1 quiet too long/);
+});
+
+test("a run quiet past its step's usual time shows both spans, and its last line", (t) => {
+  const html = draw(t);
+  assert.match(html, /<p class="wtail">cargo test: 41 passed<\/p><p class="quiet"><b>No output for 40 min.<\/b> This step usually takes 6 min.<\/p>/);
+  assert.match(html, /With agents<\/h2><span class="count">1, 1 quiet too long<\/span>|1, 1 quiet too long/);
+});
+
+test("the queue keeps its bands, places and Move menus, and each row drags by pointer and by keys", (t) => {
+  const html = draw(t);
+  assert.match(html, /<div class="sec">Band now<span>2<\/span><\/div><div role="list" aria-label="Band now"><div role="listitem" class="drag" data-task-id="5" data-band="now" data-index="0" data-below="6" aria-keyshortcuts="Alt\+ArrowUp Alt\+ArrowDown">/);
+  assert.match(html, /<span class="num">#2<\/span>.*?<details class="move" data-move="6"><summary id="move-6" class="btn secondary" aria-label="Move ENG-6">Move/);
+  assert.match(html, /2, drag or Alt and arrows/);
+});
+
+test("a move the server refuses puts the row back and says why under it", async (t) => {
+  const posted = [];
+  globalThis.fetch = async (path, init) => {
+    posted.push([path, JSON.parse(init.body)]);
+    return { status: 409, json: async () => ({ error: "the queue changed" }) };
+  };
+  t.after(() => {
+    delete globalThis.fetch;
+    moving.set({ busy: null, notices: new Map(), open: null, pending: null });
+  });
+  const pending = { id: 6, band: "now", index: 0, revision: 9 };
+  const move = moveTask({ id: 6, key: "ENG-6" }, { revision: 9, before: 5 }, pending);
+  assert.deepEqual(moving.get().pending, pending, "drawn where it went while the server answers");
+  await move;
+  assert.deepEqual(posted, [["/api/tasks/6/move", { revision: 9, before: 5 }]]);
+  assert.equal(moving.get().pending, null, "back where it was");
+  assert.match(moving.get().notices.get(6), /^The state changed since this page loaded/);
+  const html = draw(t);
+  order(html, 'data-task-id="5"', 'data-task-id="6"', "The state changed since this page loaded");
+});
+
+test("a pending move draws the row at its new place until the server's next read", () => {
+  const rows = (ids) => ids.map((id) => ({ task: { id } }));
+  const groups = [{ band: "now", rows: rows([5, 6]) }, { band: "later", rows: rows([7]) }];
+  const ids = (list) => list.map((group) => [group.band, group.rows.map((row) => row.task.id)]);
+  assert.deepEqual(ids(placed(groups, { id: 6, band: "now", index: 0 })), [["now", [6, 5]], ["later", [7]]]);
+  assert.deepEqual(ids(placed(groups, { id: 5, band: "later", index: 1 })), [["now", [6]], ["later", [7, 5]]]);
+  assert.equal(placed(groups, null), groups);
+});
+
+test("by machine, a silent machine may still run, and Give carries the CLI's warning with no force", (t) => {
+  const html = draw(t, { href: "/work?view=machine" });
+  order(html, 'aria-label="workstation"', "here, 1 running", 'aria-label="desktop"', "silent since 42 min, may still run", "Reindex the catalog", "Give to workstation");
+  assert.match(html, /desktop may still run ENG-264\. A give starts it over from its request, and it runs on both until desktop reads the claim\./);
+  assert.match(html, /2 machines, 1 silent/);
+  assert.doesNotMatch(html, /lost|of \d runs|force/i);
+});
+
+const REMOTE = "desktop:linear%3AENG-264";
+const withTask = (id, value) => ({ ...DATA, [JSON.stringify(["task", id])]: value });
+
+test("another machine's task shows no live line, diff or screenshot in the pane", (t) => {
+  const html = draw(t, { href: `/work?task=${encodeURIComponent(REMOTE)}`, data: withTask(REMOTE, TASKS.tasks.at(-1)) });
+  const pane = html.slice(html.indexOf('class="wpane"'));
+  assert.match(pane, /Reindex the catalog.*Open the task.*>Resume<.*>Cancel task<.*>Release</, "a kept task keeps Release");
+  assert.doesNotMatch(pane, /class="wtail"|class="diff"|screenshot|class="term/);
+});
+
+test("a held task's pane keeps its turn, which names its reason and conditions, and Cancel", (t) => {
+  const held = { ...TASKS.tasks[3], revision: 4 };
+  const html = draw(t, { href: "/work?task=7", data: withTask(7, held) });
+  const pane = html.slice(html.indexOf('class="wpane"'));
+  assert.match(pane, /held: until the release/);
+  assert.match(pane, /id="pane-act-7-cancel"/);
+});
+
+test("a held task keeps its reason, and the lane view groups A to Z", (t) => {
+  assert.match(draw(t), /<span class="ti">Kept back<\/span>.*?held: until the release/);
+  order(draw(t, { href: "/work?view=lane" }), "web", "Reindex the catalog");
+});
+
+test("a phone draws the groups one under the other, and opens a row's page", (t) => {
+  const html = draw(t, { size: "compact" });
+  assert.doesNotMatch(html, /class="wpane"|class="keybar"/);
+  assert.match(html, /<div class="row trow" data-href="\/tasks\/5"/);
+  assert.doesNotMatch(html, /data-pane=/);
+});
+
+test("a wide screen opens a row in the side pane, and a key bar shows the keys", (t) => {
+  const html = draw(t, { href: "/work?task=5" });
+  assert.match(html, /data-href="\/tasks\/5" data-pane="5" aria-current="true"/);
+  assert.match(html, /class="keybar"/);
+});
+
+test("a search or a filter that leaves nothing says so, and a failed read says what failed", (t) => {
+  assert.match(draw(t, { href: "/work?q=zzz" }), /No active task matches “zzz”\./);
+  assert.match(draw(t, { data: { [K("tasks")]: { revision: 1, tasks: [] } } }), /No active task\. Add one with the \+ button, or run priory add\./);
+  assert.match(draw(t, { data: {}, errors: { [K("tasks")]: ["/api/tasks", 500] } }), /<h2>Could not load tasks<\/h2><p>The server answered 500\./);
+});
+
+test("the search box follows Back and Forward while focused, and keeps the letters being typed", () => {
+  const heard = new EventTarget();
+  const sync = boxSync(heard);
+  const box = { value: "alpha" };
+  box.value = "be";
+  sync.typed();
+  sync.show(box, "b", true);
+  assert.equal(box.value, "be", "the address arrives a draw behind the letters");
+  box.value = "beta";
+  sync.typed();
+  heard.dispatchEvent(new Event("popstate"));
+  sync.show(box, "alpha", true);
+  assert.equal(box.value, "alpha", "Back with the box focused: the address wins");
+  box.value = "alphab";
+  sync.typed();
+  sync.show(box, "alpha", true);
+  assert.equal(box.value, "alphab");
+  sync.show(box, "gamma", false);
+  assert.equal(box.value, "gamma", "unfocused, the box shows the address");
+  sync.stop();
+  heard.dispatchEvent(new Event("popstate"));
+  sync.show(box, "delta", true);
+  assert.equal(box.value, "gamma", "a stopped sync hears no history move");
+});

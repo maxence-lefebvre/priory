@@ -19,12 +19,10 @@ const Tree = memo(function Tree({ node, list }) {
   if (node.panel) return <Slot kind="list" name={node.panel} opens={node.opens} />;
   const [kind, children] = Object.entries(node)[0];
   if (kind !== "tabs") return <div className={`tree tree-${kind}`}>{children.map((child, i) => <Tree key={i} node={child} list={list} />)}</div>;
-  // A run opens from its task's page, so the tab bar offers no Runs tab, as the nav offers no Runs.
-  const offered = children.filter((child) => leaves(child)[0] !== "runs");
-  const open = shownTab(offered.length ? offered : children, list);
+  const open = shownTab(children, list);
   return (
     <div className="tree-tabs">
-      <nav className="tabbar" aria-label="Tabs">{offered.map((child) => <TreeTab key={leaves(child)[0]} panel={leaves(child)[0]} node={child} open={child === open} />)}</nav>
+      <nav className="tabbar" aria-label="Tabs">{children.map((child) => <TreeTab key={leaves(child)[0]} panel={leaves(child)[0]} node={child} open={child === open} />)}</nav>
       <Tree node={open} list={list} />
     </div>
   );

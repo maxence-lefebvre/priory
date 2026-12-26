@@ -1,7 +1,6 @@
-// A task's row in a list or a table (DESIGN.md, Task row and run row), as Tasks, Queue and the Desk
-// draw it, and a live run's row in Tasks' Running now. Its mark and sentence are the server's `turn`.
-// Tasks alone passes `query`, which marks the letters a search found, and `runners`, set in a
-// factory of several runners.
+// A task's row in a list (DESIGN.md, Task row and run row), as Work, History and the Desk draw it,
+// and a live run's row on the Desk. Its mark and sentence are the server's `turn`. Work alone passes
+// `query`, which marks the letters a search found.
 import { Fragment, memo } from "react";
 import { runHref } from "../runs.js";
 import { prStack } from "../stack.js";
@@ -70,25 +69,15 @@ const Lead = ({ task, size }) => (task.turn && task.state !== "dropped" ? <Mark 
 const Why = ({ task }) => (task.turn ? <TurnSentence party={task.turn.party} why={task.turn.why} /> : task.reason ? <p className="turn">{task.reason}</p> : null);
 
 /** A task's row in a list, this runner's or another's. `stack` is its pull requests, from the tasks
- * listing; `place` leads its meta line, and `children` follow, as the Queue's Move. */
-export const TaskListRow = memo(function TaskListRow({ task, stack = task.stack, query, place = null, children }) {
+ * listing; `place` leads its meta line, and `children` follow, as Work's Move. `open` names it for
+ * Work's side pane, which a tap opens instead of its page, and `current` marks it picked. */
+export const TaskListRow = memo(function TaskListRow({ task, stack = task.stack, query, place = null, open, current, children }) {
   const href = taskHref(task.id, task.key, task.runner);
   return (
-    <div className={`row trow${task.changed ? " changed" : ""}${task.id == null ? " remote" : ""}`} data-href={href}><Changed task={task} /><Lead task={task} />
+    <div className={`row trow${task.changed ? " changed" : ""}${task.id == null ? " remote" : ""}`} data-href={href} data-pane={open} aria-current={current ? "true" : undefined}><Changed task={task} /><Lead task={task} />
       <Title task={task} query={query} className="ti" /><span className="age"><Time iso={task.since} /></span>
       <span className="meta">{place}<KeyLink task={task} href={href} query={query} /><span><WorkStep task={task} query={query} /></span><span>{task.state ?? task.hold}</span><PrsTag stack={stack} /><BatchTag task={task} />{task.lane ? <span><Hit text={task.lane} query={query} /></span> : null}{task.band ? <span>{task.band}</span> : null}{task.runner ? <span><Runner task={task} /></span> : null}</span>
       <Why task={task} /><Sent task={task} />{children}</div>
-  );
-});
-
-/** A task's row in the Tasks table, this runner's or another's. */
-export const TaskTableRow = memo(function TaskTableRow({ task, query, runners }) {
-  const href = taskHref(task.id, task.key, task.runner);
-  return (
-    <tr className={[task.changed && "changed", task.id == null && "remote"].filter(Boolean).join(" ") || undefined} data-href={href}><td><Changed task={task} /><span className="sti"><Lead task={task} size="sm" />{task.state ?? task.hold}</span></td><td className="mono"><KeyLink task={task} href={href} query={query} /></td>
-      <td className="q full"><span className="line"><Title task={task} query={query} /><PrsTag stack={task.stack} /><BatchTag task={task} /></span><Why task={task} /><Sent task={task} /></td>
-      <td className="wf"><Hit text={task.workflow ?? ""} query={query} />{task.step && task.step !== task.workflow ? <>{" "}<span className="t3 part"><Hit text={task.step} query={query} /></span></> : null}</td>{runners ? <td><Runner task={task} /></td> : null}<td><Hit text={task.lane || ""} query={query} /></td><td>{task.band || ""}</td><td className="r"><Time iso={task.since} /></td>
-      <td className="go"><Icon name="chevron-right" size="s15" /></td></tr>
   );
 });
 
@@ -108,14 +97,5 @@ export const RunningListRow = memo(function RunningListRow({ run, task = { id: r
     <div className="row trow" data-href={runHref(run)}><RunMark turn={turn} />
       <Title task={task} query={query} className="ti" /><span className="age"><Time iso={run.started} /></span>
       <span className="meta"><RunKey run={run} task={task} query={query} /><span><Hit text={run.step} query={query} /></span><span>{agentModel(run)}</span>{run.band ? <span>{`band ${run.band}`}</span> : null}{runners && task.runner ? <span>{task.runner}</span> : null}<span>{`run ${run.run}`}</span></span><RunWhy turn={turn} /></div>
-  );
-});
-
-export const RunningTableRow = memo(function RunningTableRow({ run, task, query, runners }) {
-  const turn = run.turn ?? task.turn;
-  return (
-    <tr data-href={runHref(run)}><td><span className="sti"><RunMark turn={turn} />running</span></td><td className="mono"><RunKey run={run} task={task} query={query} /></td>
-      <td className="q full"><span className="line"><Title task={task} query={query} /></span><RunWhy turn={turn} /></td><td className="wf"><Hit text={run.step} query={query} /></td><td>{`${run.agent || "no agent"} `}<span className="t3">{run.model || ""}</span></td>
-      {runners ? <td>{task.runner ?? ""}</td> : null}<td className="r"><Time iso={run.started} /></td><td className="go"><Icon name="chevron-right" size="s15" /></td></tr>
   );
 });

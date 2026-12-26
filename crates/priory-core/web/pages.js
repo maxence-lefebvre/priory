@@ -3,8 +3,7 @@ import { taskLabel } from "./tasks.js";
 
 /** Each panel's label and icon. */
 export const PANELS = {
-  desk: ["Desk", "desk"], asks: ["Asks", "asks"], tasks: ["Tasks", "tasks"], runs: ["Runs", "runs"],
-  history: ["History", "history"], queue: ["Queue", "queue"], terminal: ["Terminal", "terminal"], workflow: ["Flows", "workflow"],
+  desk: ["Desk", "desk"], asks: ["Asks", "asks"], work: ["Work", "tasks"], history: ["History", "history"], workflow: ["Flows", "workflow"],
 };
 
 
@@ -14,19 +13,19 @@ const parts = (url) => {
   return [!first || first === "index.html" ? "desk" : first, ...rest];
 };
 
-/** The panel a list URL such as `/queue?view=held` shows, else null. @param {string} url */
+/** The panel a list URL such as `/work?view=machine` shows, else null. @param {string} url */
 const panelOf = (url) => {
   const [first, id] = parts(url);
   return !id && Object.hasOwn(PANELS, first) ? first : null;
 };
 
 /**
- * A detail page's back link, `[href, label]`: the list `from` that the person left, or Tasks.
+ * A detail page's back link, `[href, label]`: the list `from` that the person left, or Work.
  * @param {string | null} from
  */
 export function backTo(from) {
   const panel = from && panelOf(from);
-  return panel ? [from, PANELS[panel][0]] : ["/tasks", "Tasks"];
+  return panel ? [from, PANELS[panel][0]] : ["/work", "Work"];
 }
 
 /** A part of an address as text, or as it is written when it does not decode. */
@@ -52,7 +51,7 @@ export function pageTitle(path, data) {
   else if (first === "batches" && number) name = `Batch ${id}`;
   else if (first === "memories") name = "Memory candidates";
   else if (first === "more") name = "More";
-  else if (first === "runbooks") name = "Runbooks";
+  else if (first === "work" && id === "runbooks") name = "Runbooks";
   else if (first === "abbots" && id) name = data.abbots?.find((abbot) => abbot.id === decoded(id))?.name ?? decoded(id);
   else if (first === "journals") name = id ? `Journal of ${decoded(id)}` : "Journals";
   else if (first === "settings") name = id === "notifications" ? "Notifications" : "Appearance";

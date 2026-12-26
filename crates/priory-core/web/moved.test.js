@@ -14,6 +14,28 @@ test("each address History took lands on its filter, with the rest of its query 
   assert.equal(moved("/inbox?view=unrouted#dropped"), "/history?kind=unrouted#dropped");
 });
 
+test("each address Work took lands on its group, with the rest of its query and its hash", () => {
+  assert.equal(moved("/tasks"), "/work");
+  assert.equal(moved("/tasks?view=active&state=held&lane=web&workflow=build&runner=laptop&q=eng"), "/work?state=held&lane=web&workflow=build&runner=laptop&q=eng");
+  assert.equal(moved("/tasks?view=running"), "/work?group=agents");
+  assert.equal(moved("/tasks?view=blocked"), "/work?group=you");
+  assert.equal(moved("/tasks?view=ended&lane=web"), "/history?lane=web&kind=ended");
+  assert.equal(moved("/runs?view=live"), "/work?group=agents");
+  assert.equal(moved("/terminal"), "/work?group=agents");
+  assert.equal(moved("/queue"), "/work?group=room");
+  assert.equal(moved("/queue?view=waiting"), "/work?group=room");
+  assert.equal(moved("/queue?view=running"), "/work?group=agents");
+  assert.equal(moved("/queue?view=held#queue-held"), "/work?group=world#queue-held");
+  assert.equal(moved("/queue?view=ended"), "/history?kind=ended");
+  assert.equal(moved("/runbooks"), "/work?group=runbooks");
+  assert.equal(moved("/runbooks/invoice-review?filter=x"), "/work/runbooks/invoice-review?filter=x");
+  assert.equal(moved("/?view=needs"), "/");
+  assert.equal(moved("/?view=running"), "/work?group=agents");
+  assert.equal(moved("/index.html?view=queue"), "/work?group=room");
+  assert.equal(moved("/?view=asleep&lane=web"), "/work?lane=web&group=world");
+  assert.equal(moved("/?view=all"), "/work");
+});
+
 test("every other address stays", () => {
-  for (const href of ["/", "/tasks", "/tasks?view=ended", "/tasks/7", "/asks/3", "/history?kind=report", "/costs/x/y", "/inboxes"]) assert.equal(moved(href), null, href);
+  for (const href of ["/", "/?view=other", "/tasks/7", "/tasks/laptop:ENG-1", "/runs/7", "/asks/3", "/work", "/work/runbooks/x", "/history?kind=report", "/costs/x/y", "/inboxes"]) assert.equal(moved(href), null, href);
 });

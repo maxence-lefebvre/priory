@@ -67,7 +67,7 @@ export const More = memo(function More({ editing = false }) {
         {rest.length ? <ul className="links">{rest.map((panel) => <Link key={panel} href={panelHref(panel, layout)} icon={PANELS[panel][1]}>{PANELS[panel][0]}</Link>)}</ul> : null}
         {abbots.length ? <Abbots abbots={abbots} editing={editing} /> : null}
         <ul className="links">
-          <Link href="/runbooks" icon="book-open">Runbooks</Link>
+          <Link href="/work/runbooks" icon="book-open">Runbooks</Link>
           <Link href="/journals" icon="journal">Journals</Link>
           <Link href="/settings/appearance" icon="settings">Appearance</Link>
           <Link href="/settings/notifications" icon="bell">Notifications</Link></ul>

@@ -195,7 +195,7 @@ test("the conversation sorts its notes and open asks by time, and leaves out wha
 test("More lists each abbot with its face before Runbooks", (t) => {
   t.after(() => cache.clear());
   const html = renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size: "compact", layout: { tabs: [] }, abbots: [{ id: "bonjour", name: "Bonjour", avatar: null }] }}><More /></Place.Provider></QueryClientProvider>);
-  assert.match(html, /<a href="\/abbots\/bonjour"><span class="face " aria-hidden="true">B<\/span>Bonjour<span class="chev">.*<a href="\/runbooks">/);
+  assert.match(html, /<a href="\/abbots\/bonjour"><span class="face " aria-hidden="true">B<\/span>Bonjour<span class="chev">.*<a href="\/work\/runbooks">/);
 });
 
 test("the view switch is one tab stop, and the arrow keys, Home and End move the choice", (t) => {
