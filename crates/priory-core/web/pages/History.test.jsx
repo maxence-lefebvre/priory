@@ -78,6 +78,9 @@ test("a failure older than every loaded row is in Went wrong, counted over the r
   const html = draw(t, { pages: [page(ITEMS, true, [failure])] });
   assert.match(html, /<section><h2 class="gh">Went wrong<span class="count">1<\/span><\/h2><div class="row hrow" data-href="\/tasks\/7"><svg class="mk stopped"/);
   assert.match(html, /<b class="num">1<\/b>failed/, "the range's count, with no plus");
+  assert.doesNotMatch(html, /not shown/);
+  const many = draw(t, { pages: [{ ...page(ITEMS, true, [failure]), failed: 3 }] });
+  assert.match(many, /failed 2 times<\/span>.*<\/div><p class="note hfoot">2 older failures not shown\.<\/p><\/section>/);
 });
 
 test("the Unrouted chip counts what waits for an act there, from the Desk's counts", (t) => {

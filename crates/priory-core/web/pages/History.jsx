@@ -5,7 +5,7 @@ import { askGroups } from "../asks.js";
 import { money } from "../costs.js";
 import { asked } from "../data.js";
 import { pathOf, searchOf, where } from "../frame.js";
-import { RANGES, feed, groupNote, historyAt, itemKey, reportItems, rowOf, sinceOf, sinceWords, tally } from "../history.js";
+import { RANGES, feed, groupNote, hiddenFailures, historyAt, itemKey, reportItems, rowOf, sinceOf, sinceWords, tally } from "../history.js";
 import { replace } from "../router.js";
 import { failureWords } from "../session.js";
 import { taskViews } from "../tasks.js";
@@ -96,7 +96,7 @@ const Feed = memo(function Feed({ range, wide }) {
   const words = sinceWords(first.since, now);
   const head = <Head range={range} words={words} counts={[...tally(loaded, read.hasNextPage, first.failed), [money(first.spend?.usd), "spent"]]} />;
   const rows = groups.length || older.length
-    ? <>{groups.map((group) => <section key={group.id}><GroupHeader title={group.title} count={groupNote(group, read.hasNextPage, first.failed)} />{group.items.map((item) => <FeedRow key={itemKey(item)} item={item} />)}</section>)}
+    ? <>{groups.map((group) => <section key={group.id}><GroupHeader title={group.title} count={groupNote(group, read.hasNextPage, first.failed)} />{group.items.map((item) => <FeedRow key={itemKey(item)} item={item} />)}{hiddenFailures(group, first.failed) ? <p className="note hfoot">{hiddenFailures(group, first.failed)}</p> : null}</section>)}
       {older.length ? <section><GroupHeader title="Earlier" count={older.length} />{older.map((item) => <FeedRow key={itemKey(item)} item={item} />)}</section> : null}</>
     : <p className="empty">{`Nothing happened for you ${words.title.toLowerCase()}. Merges, answers made for you, failures, reports and journal entries show here.`}</p>;
   const more = read.isFetchingNextPage ? <p className="empty" role="status">Loading older entries…</p>

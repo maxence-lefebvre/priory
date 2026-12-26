@@ -48,7 +48,7 @@ test("the unrouted events draw each kind of group, agent text escaped", (t) => {
   assert.deepEqual([...html.matchAll(/<div class="sec"( id="\w+")?>(\w+)/g)].map((found) => found[2]), ["Unheard", "Dropped", "Unrouted"]);
   assert.match(html, /<b title="github.pr_review">GitHub pr review<\/b> &lt;script&gt;<span class="meta">&lt;b&gt;said&lt;\/b&gt;<\/span>/);
   assert.match(html, /<p class="meta">and 1 older<\/p>/);
-  assert.match(html, /<p class="meta unowned">No task ever owned: 2 slack events.<\/p>$/);
+  assert.match(html, /<p class="meta unowned">No task ever owned: 2 slack events.<\/p><p class="note hfoot">The last 24 hours, [^<]*<code>/);
 });
 
 test("each group routes its next event its own way", (t) => {
@@ -78,7 +78,7 @@ test("the unrouted events load, fail, and keep their groups through a failed re-
 
 test("nothing unrouted says so", (t) => {
   const empty = { revision: 1, unrouted: { owned: [], other: [] } };
-  assert.match(draw(t, UnroutedRows, { inbox: empty }), /^<p class="empty">No event of a task&#x27;s resource went unrouted.[^<]*<\/p>$/);
+  assert.match(draw(t, UnroutedRows, { inbox: empty }), /^<p class="empty">No event of a task&#x27;s resource went unrouted.[^<]*<\/p><p class="note hfoot">The last 24 hours, as the Desk counts them\. <code>priory inbox --unrouted<\/code> lists every one\.<\/p>$/);
 });
 
 test("the Terminal panel lists the running tasks", (t) => {

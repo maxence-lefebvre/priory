@@ -69,34 +69,46 @@ export function focusPast(row, heading) {
 const useLeft = (key) => useStore(acts).leaving.has(key);
 const handFocus = () => focusPast(document.activeElement?.closest(".row, tr"), document.querySelector("[aria-label=Desk] h1"))?.focus();
 
+/** How long after a key or pointer input a look still has a person behind it. */
+export const ACTIVE_MS = 5 * 60_000;
+/** Whether a person is behind a look: the Desk just came into view, or an input came within ACTIVE_MS. */
+export const activeLook = (cameIntoView, input, now) => cameIntoView || now - input < ACTIVE_MS;
+
 // Records a visit as of the last desk read, which each task's and ask's changed mark counts from. A visit
-// bumps the revision, so the read it starts must not send it again.
-let sent = null;
-async function seen() {
+// bumps the revision, so the read it starts must not send it again, unless this look is a person's and
+// that one was not: only a person's look moves History's Since I looked.
+let sent = { at: null, active: false };
+let input = -Infinity;
+async function seen(cameIntoView) {
   const at = deskShownAt();
-  if (!at || at === sent || session.get().failed) return;
-  sent = at;
+  const active = activeLook(cameIntoView, input, Date.now());
+  if (!at || (at === sent.at && (sent.active || !active)) || session.get().failed) return;
+  sent = { at, active };
   // One try. A visit not recorded keeps the changed marks until the next one.
-  const { status, body } = await post("/api/seen", { at }).catch((error) => ({ status: 0, body: { error: error.message } }));
+  const { status, body } = await post("/api/seen", { at, active }).catch((error) => ({ status: 0, body: { error: error.message } }));
   if (status !== 200) console.warn(`priory: could not record the visit: ${body.error || status}`);
 }
 
 /**
- * Calls `look` while `node` is on screen in a visible page: when it comes on screen, when the page turns
- * visible, and after each desk read that succeeds. Returns the cleanup.
+ * Calls `look` while `node` is on screen in a visible page: with true when it comes on screen or the
+ * page turns visible, with false after each desk read that succeeds. Notes each key and pointer input
+ * meanwhile, for the next look. Returns the cleanup.
  */
 export function watchLooks(node, look) {
   let onScreen = false;
-  const check = () => { if (onScreen && document.visibilityState === "visible") look(); };
-  const observer = new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; check(); });
+  const check = (cameIntoView) => { if (onScreen && document.visibilityState === "visible") look(cameIntoView); };
+  const shown = () => check(true);
+  const noted = () => { input = Date.now(); };
+  const observer = new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; check(true); });
   observer.observe(node);
-  document.addEventListener("visibilitychange", check);
+  const listens = [["visibilitychange", shown], ["pointerdown", noted], ["keydown", noted]];
+  for (const [name, listener] of listens) document.addEventListener(name, listener);
   const unsubscribe = cache.getQueryCache().subscribe((event) => {
-    if (event.type === "updated" && event.action.type === "success" && event.query.queryKey[0] === "desk") check();
+    if (event.type === "updated" && event.action.type === "success" && event.query.queryKey[0] === "desk") check(false);
   });
   return () => {
     observer.disconnect();
-    document.removeEventListener("visibilitychange", check);
+    for (const [name, listener] of listens) document.removeEventListener(name, listener);
     unsubscribe();
   };
 }

@@ -1,6 +1,7 @@
 // History's pure parts (DESIGN.md, History): its address, the time it counts from, and its groups.
 import { taskHref } from "./tasks.js";
 import { clock, date } from "./times.js";
+import { plural } from "./desk.js";
 
 export const KINDS = ["report", "answered", "snoozed", "asks", "ended", "unrouted"];
 export const LENSES = ["costs", "attention"];
@@ -66,6 +67,12 @@ export function groupNote(group, more, failed) {
   const by = new Map();
   for (const item of group.items) by.set(answerer(item), (by.get(answerer(item)) ?? 0) + 1);
   return [...by].map(([who, count]) => `${count}${plus} by ${who}`).join(", ");
+}
+
+/** The line under Went wrong when the range failed more than the first page lists, else null. */
+export function hiddenFailures(group, failed) {
+  const hidden = group.id === "failed" ? (failed ?? 0) - group.items.length : 0;
+  return hidden > 0 ? `${plural(hidden, "older failure")} not shown.` : null;
 }
 
 /** The head's counts: merged and answered over the loaded items, with "+" while older pages wait; failed over the range. */

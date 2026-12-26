@@ -607,15 +607,19 @@ such panel is `inbox` opens History on Unrouted, and its nav item goes to `/hist
 - **Since line**: "Since 22:40 last night" in the page role, with its span, "9 h 20 min.", in
   `--text-2` under it. Since I looked counts from the server's line, the end of the person's
   visit before this one, or a day ago before a second visit. The page sends no `since` for it, so
-  every device, tab and reload shows the same line. A look an hour or more after the one before
-  starts a new visit (see [serve.md](docs/reference/serve.md#history)). A segmented control picks
+  every device, tab and reload shows the same line. A look with a person behind it an hour or more
+  after the one before starts a new visit (see [serve.md](docs/reference/serve.md#history)). The
+  Desk sends `active` when it has just come into view, or after a key or pointer input in the last
+  5 minutes, so a Desk left on a second screen all night moves no line. A segmented control picks
   Since I looked, Today or This week, keys `1`, `2` and `3`, kept in `?range=`.
 - **Tally**: merged, answered for you, failed and spent, each a numeral over its caption. Merged and
   answered take "+" while older entries wait to load. Failed counts the whole range, so it never
   takes one.
 - **Groups** in this order, each a group header with its count: Went wrong, Answered for you
   ("1 by autopilot, 2 by a lead"), Landed, then Reports and journals. A group's count takes "+"
-  when the head's does. Went wrong holds every failure of the range, however old, up to 100. A row is a turn mark or an
+  when the head's does. Went wrong holds every failure of the range, however old, up to 100, and
+  past them ends with a `--text-3` line, "4 older failures not shown.". A failure that is over
+  reads "failed, now done", since the task's reason now names something else. A row is a turn mark or an
   icon, its line in bold with its time aside, then its key and its parts in `--text-2`:
   - An answer the machine made carries the `auto` mark, the double chevron, named "Answered by
     autopilot", "its auto level" or "a lead", and never the `done` check. Its parts read
@@ -637,10 +641,11 @@ such panel is `inbox` opens History on Unrouted, and its nav item goes to `/hist
   Snoozed and Asks (the asks listing's groups), Ended (ended tasks), Unrouted (the
   [unrouted events](#unrouted-events)), then the lenses Costs and Attention (`?lens=`, the
   [Costs panel](#costs-panel)). Unrouted shows its count, the Desk's unrouted, unheard and dropped
-  events, when it is above zero.
+  events, when it is above zero. It counts the last 24 hours, as its list holds them.
 - **Wide**: from a panel 940 px wide the feed sits beside a 320 to 420 px column with Costs and
-  Attention, and the Costs lens draws Costs and Attention side by side. The width is the panel's,
-  so a narrow panel in a view file's tree stacks them.
+  Attention, and the Costs lens draws Costs and Attention side by side. The width is the panel's
+  scroller's border box, which its own scrollbar does not narrow, so a narrow panel in a view file's
+  tree stacks them and the column never comes and goes with its scrollbar.
 - **Asks**: an ask opened from History goes back to History at the same filter, with Esc and with
   its back link, which reads "History".
 - **States**: nothing read yet draws the head, then nothing for 300 ms, then a skeleton, "Loading the
@@ -657,7 +662,9 @@ such panel is `inbox` opens History on Unrouted, and its nav item goes to `/hist
 Unrouted events are [History](#history)'s Unrouted filter, `/history?kind=unrouted`, which the
 Desk's Unrouted, Unheard and Dropped rows open. They keep the acts of the retired Inbox page until
 the Desk takes them. The filter lists the
-`owned` groups of `/api/inbox?unrouted=1`, one per resource, newest first. A group shows the
+`owned` groups of `/api/inbox?unrouted=1`, one per resource, newest first, over the last 24 hours
+the Desk counts. A `.hfoot` line under the list says so: "The last 24 hours, as the Desk counts
+them. `priory inbox --unrouted` lists every one." A group shows the
 resource in mono with its event count, then its task as a caption line: state tile, "task 12"
 linking to the task page, state and key. Then its 5 newest events as history rows (`queued` tile,
 type in plain words in bold, such as "Linear issue updated" for `linear.issue.updated`, subject, the event's first line in `--text-2` under them, time), and "and 3 older"

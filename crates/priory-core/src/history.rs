@@ -107,11 +107,16 @@ fn after(at: &str, kind: &str, order: &str) -> String {
 }
 
 /// The range's failures, newest first, at most [`FAILURES`], each as JSON. A task that failed,
-/// was revived and failed again is one item, at its last failure.
+/// was revived and failed again is one item, at its last failure. `state` is the task's state
+/// now: its reason is the line only while it is still failed, since a later one names something
+/// else, so a failure that is over says "failed, now done".
 fn failures() -> String {
     format!(
         "SELECT json_object('kind', 'failed', 'at', at, 'task', task, 'key', tasks.key,
-           'line', coalesce(tasks.reason, 'failed'), 'times', times)
+           'state', tasks.state,
+           'line', CASE WHEN tasks.state = 'failed' THEN coalesce(tasks.reason, 'failed')
+             ELSE 'failed, now ' || coalesce(tasks.state, 'gone') END,
+           'times', times)
          FROM (SELECT strftime({AT}, max(julianday(ended))) AS at, task, count(*) AS times
            FROM task_ends WHERE state = 'failed' AND julianday(ended) >= julianday(?1)
            GROUP BY task)
@@ -232,13 +237,15 @@ pub fn page(
             |row| row.get(0),
         )
         .optional()?;
+    // Null until the person's second visit.
     let line: Option<String> = db
         .query_row(
             "SELECT line FROM visit_lines WHERE person = ?1",
             [crate::listing::ME],
             |row| row.get(0),
         )
-        .optional()?;
+        .optional()?
+        .flatten();
     let day_ago = now - jiff::SignedDuration::from_hours(24);
     let since = asked
         .since

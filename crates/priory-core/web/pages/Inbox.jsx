@@ -158,6 +158,7 @@ const Rows = memo(function Rows({ data, error, retry }) {
       {owned.length ? owned.map((group) => <OwnedGroup key={group.resource} group={group} revision={data.revision} />)
         : <p className="empty">{"No event of a task's resource went unrouted. An event about an ended task's pull request or issue shows here."}</p>}
       {restLine}
+      <p className="note hfoot">The last 24 hours, as the Desk counts them. <code>priory inbox --unrouted</code> lists every one.</p>
     </>
   );
 });

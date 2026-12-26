@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { feed, groupNote, historyAt, itemKey, reportItems, rowOf, sinceOf, sinceWords, tally } from "./history.js";
+import { feed, groupNote, hiddenFailures, historyAt, itemKey, reportItems, rowOf, sinceOf, sinceWords, tally } from "./history.js";
 
 const at = (hour, minute = 0) => new Date(2026, 11, 26, hour, minute).toISOString();
 const answer = (ask, kind, hour) => ({ kind, at: at(hour), task: 12, key: "ENG-231", line: "Which page size?", ask, answer: "50", by: kind, why: null });
@@ -43,6 +43,15 @@ test("a failure older than every loaded row still shows in Went wrong, and its c
   assert.deepEqual(older, []);
   assert.equal(groupNote(groups[0], true, 3), "3", "the range's count, with no plus");
   assert.deepEqual(tally([merge(1, 6)], true, 3).at(-1), ["3", "failed"]);
+});
+
+test("past the failures the first page lists, Went wrong ends with how many older ones it leaves out", () => {
+  const failures = Array.from({ length: 100 }, (_, task) => ({ kind: "failed", at: at(1), task, key: `ENG-${task}`, line: "failed", times: 1 }));
+  const [wrong] = feed([], null, failures).groups;
+  assert.equal(hiddenFailures(wrong, 104), "4 older failures not shown.");
+  assert.equal(hiddenFailures(wrong, 101), "1 older failure not shown.");
+  assert.equal(hiddenFailures(wrong, 100), null);
+  assert.equal(hiddenFailures({ id: "merge", items: [] }, 104), null);
 });
 
 test("an older page adds its rows under the groups and never among the rows already read", () => {

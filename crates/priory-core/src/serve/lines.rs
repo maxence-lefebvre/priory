@@ -357,6 +357,7 @@ pub(super) fn write_line(
                 person: listing::ME.to_owned(),
                 at,
                 task: body.task,
+                active: body.active,
             };
             Ok((line(&state::SeenLine { seen }), Sent::Nothing))
         }

@@ -42,16 +42,23 @@ const watchMinute = (changed) => {
 export const useMinute = () => useSyncExternalStore(watchMinute, minute, minute);
 
 /**
- * Whether the element the returned ref is on is at least `min` px wide: a panel's own width, which a
+ * Calls `set` with whether the scroller around `element` is at least `min` px wide. It measures the
+ * scroller's border box, which its own scrollbar does not narrow, so a scrollbar that a wider
+ * layout brings cannot take that layout away again. Returns the cleanup.
+ */
+export function watchWidth(element, min, set) {
+  const target = element.closest(".scroll") ?? element;
+  const watch = new ResizeObserver(([entry]) => set(entry.borderBoxSize[0].inlineSize >= min));
+  watch.observe(target, { box: "border-box" });
+  return () => watch.disconnect();
+}
+
+/**
+ * Whether the panel the returned ref is in is at least `min` px wide: a panel's own width, which a
  * view file's tree can make narrower than the screen. `fallback` holds until it is measured.
  */
 export function useWidth(min, fallback) {
   const [wide, setWide] = useState(fallback);
-  const ref = useCallback((element) => {
-    if (!element || typeof ResizeObserver === "undefined") return undefined;
-    const watch = new ResizeObserver(([entry]) => setWide(entry.contentRect.width >= min));
-    watch.observe(element);
-    return () => watch.disconnect();
-  }, [min]);
+  const ref = useCallback((element) => (element && typeof ResizeObserver !== "undefined" ? watchWidth(element, min, setWide) : undefined), [min]);
   return [ref, wide];
 }

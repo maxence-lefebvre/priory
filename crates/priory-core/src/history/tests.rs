@@ -170,6 +170,7 @@ fn a_failure_older_than_the_first_page_still_shows_and_counts() {
 
     assert_eq!(first["more"], true);
     assert_eq!(first["failures"][0]["line"], "tests failed");
+    assert_eq!(first["failures"][0]["state"], "failed");
     assert_eq!(first["failed"], 1);
     assert_eq!(second["failures"], json!([]));
     assert_eq!(
@@ -177,6 +178,21 @@ fn a_failure_older_than_the_first_page_still_shows_and_counts() {
         Value::Null,
         "only the first page counts them"
     );
+}
+
+#[test]
+fn a_failure_that_is_over_says_so_and_not_the_reason_the_task_has_now() {
+    let db = state();
+    failed(&db, 1, 1, "2026-12-23T10:00:00Z");
+    db.execute_batch(
+        "UPDATE tasks SET state = 'done', reason = 'stopped for task 12' WHERE id = 1",
+    )
+    .unwrap();
+
+    let failure = &read(&db, "since=2026-12-20T00:00:00Z")["failures"][0];
+
+    assert_eq!(failure["line"], "failed, now done");
+    assert_eq!(failure["state"], "done");
 }
 
 #[test]
@@ -254,7 +270,8 @@ fn reading_starts_at_the_line_and_leaves_it_where_it_was() {
     report(&db, "after", "2026-12-23T10:00:00Z");
     db.execute_batch(
         "INSERT INTO visits (person, seen) VALUES ('me', '2026-12-24T23:00:00Z');
-         INSERT INTO visit_lines (person, line) VALUES ('me', '2026-12-22T00:00:00Z');",
+         INSERT INTO visit_lines (person, line, looked)
+           VALUES ('me', '2026-12-22T00:00:00Z', '2026-12-24T23:00:00Z');",
     )
     .unwrap();
 
@@ -272,17 +289,80 @@ fn reading_starts_at_the_line_and_leaves_it_where_it_was() {
     assert_eq!(line, "2026-12-22T00:00:00Z");
 }
 
-/// Where History's Since I looked starts once `me` looked at each of `looks`, in order.
+/// Records that `me` looked at `at`, `active` when a person was behind the look.
+fn look(db: &Connection, at: &str, active: bool) {
+    let visit = crate::state::Visit {
+        person: "me".to_owned(),
+        at: at.parse().unwrap(),
+        task: None,
+        active,
+    };
+    crate::state::seen(db, &visit).unwrap();
+}
+
+/// Where History's Since I looked starts once `me` looked at each of `looks`, in order, each
+/// with a person behind it.
 fn line_after(db: &Connection, looks: &[&str]) -> Value {
     for at in looks {
-        let visit = crate::state::Visit {
-            person: "me".to_owned(),
-            at: at.parse().unwrap(),
-            task: None,
-        };
-        crate::state::seen(db, &visit).unwrap();
+        look(db, at, true);
     }
     read(db, "")["since"].clone()
+}
+
+#[test]
+fn a_desk_on_screen_with_no_one_at_it_neither_moves_nor_measures_the_line() {
+    let db = state();
+    line_after(&db, &["2026-12-24T08:00:00Z", "2026-12-24T20:00:00Z"]);
+    // A Desk left on a second screen all night looks every quiet hour.
+    for hour in 21..24 {
+        look(&db, &format!("2026-12-24T{hour}:30:00Z"), false);
+    }
+    let visit: String = db
+        .query_row("SELECT seen FROM visits WHERE person = 'me'", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(visit, "2026-12-24T23:30:00Z", "last_visit still moves");
+    // The morning's first look counts from the evening's last one by a person.
+    assert_eq!(
+        line_after(&db, &["2026-12-25T07:00:00Z"]),
+        "2026-12-24T20:00:00.000Z"
+    );
+}
+
+#[test]
+fn a_look_an_exact_hour_after_the_one_before_starts_a_visit() {
+    let db = state();
+    for (before, after) in [
+        ("2026-12-24T08:00:00Z", "2026-12-24T09:00:00Z"),
+        ("2026-12-24T09:00:00Z", "2026-12-24T10:00:00Z"),
+        ("2026-12-24T10:00:00Z", "2026-12-24T11:00:00Z"),
+        ("2026-12-24T13:17:00Z", "2026-12-24T14:17:00Z"),
+    ] {
+        assert_eq!(
+            line_after(&db, &[before, after]),
+            format!("{}.000Z", before.trim_end_matches('Z')),
+            "{after}"
+        );
+    }
+}
+
+#[test]
+fn a_clock_ahead_counts_as_now_and_cannot_freeze_the_line() {
+    let db = state();
+    look(&db, "2026-12-24T08:00:00Z", true);
+    look(&db, "2100-01-01T00:00:00Z", true);
+    let looked: String = db
+        .query_row(
+            "SELECT looked FROM visit_lines WHERE person = 'me'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(
+        looked.parse::<jiff::Timestamp>().unwrap() <= jiff::Timestamp::now(),
+        "{looked}"
+    );
 }
 
 #[test]

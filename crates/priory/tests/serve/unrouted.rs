@@ -273,6 +273,23 @@ fn the_desk_counts_the_last_24_hours_unrouted_events_of_ended_tasks_in_a_calm_li
 
     assert_eq!(api(&address, "/api/desk")["counts"]["unrouted"], 2);
     assert_eq!(json_of(&setup, "desk")["counts"]["unrouted"], 2);
+    // The web's Unrouted filter lists what the desk and its chip count, the same 24 hours.
+    let listed = api(&address, "/api/inbox?unrouted=1");
+    let owned: Vec<_> = listed["unrouted"]["owned"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|group| group["resource"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(owned, ["github:owner/repo#9", "github:owner/repo#8"]);
+    let output = setup.priory(&["inbox", "--unrouted", "--json"]);
+    succeeded(&output);
+    let every = serde_json::from_slice::<Value>(&output.stdout).unwrap();
+    assert_eq!(
+        every["unrouted"]["owned"].as_array().unwrap().len(),
+        4,
+        "the command lists every one"
+    );
     let output = setup.priory(&["desk"]);
     succeeded(&output);
     let text = String::from_utf8(output.stdout).unwrap();
