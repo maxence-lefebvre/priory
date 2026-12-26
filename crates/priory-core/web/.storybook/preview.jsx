@@ -23,7 +23,7 @@ const Seeded = ({ seed, server, children }) => {
 
 // Sizes a story can run at, as `globals: { viewport: { value: "keyboard" } }`.
 const size = (name, width, height) => ({ name, styles: { width: `${width}px`, height: `${height}px` }, type: width < 600 ? "mobile" : "desktop" });
-const SIZES = { phone: size("Phone", 390, 844), keyboard: size("Phone, keyboard open", 390, 510), wide: size("Wide", 1280, 800) };
+const SIZES = { phone: size("Phone", 390, 844), keyboard: size("Phone, keyboard open", 390, 510), wide: size("Wide", 1280, 800), desktop: size("Desktop", 1440, 900) };
 
 export default {
   globalTypes: {
