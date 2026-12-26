@@ -30,7 +30,8 @@ new tasks keep the fallback.
 
 The daemon calls it as it calls the stall handler ([health.md](health.md#stalls-and-the-handler)):
 one headless `claude -p --output-format json` call in `PRIORY_HOME/summaries`, outside the task's
-runs, scrubbed of the user's settings and MCP servers, with no session kept. Its JSON reports the
+runs, scrubbed of the user's settings and MCP servers, with no tool, no session kept and no
+[file mentions](guard.md#file-mentions), since the request is anyone's text. Its JSON reports the
 model, tokens and cost. The call runs in the background, at most two at once, for at most two
 minutes, so it never delays the task, which can start before its TL;DR arrives.
 
