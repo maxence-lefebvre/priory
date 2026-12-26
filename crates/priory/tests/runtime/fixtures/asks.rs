@@ -101,7 +101,7 @@ pub(crate) fn fleet_ask(options: &[&str]) -> String {
 }
 
 /// A fake `deliver` command that records its arguments, then runs `then`: each call ends with
-/// `\x1e`, each argument with `\0`.
+/// `\x1e`, each argument with `\0`. It writes each call's `PRIORY_ANSWERED_BY` to its own log.
 pub(crate) fn delivering(name: &str, then: &str) -> Setup {
     let setup = Setup::new(name);
     fs::write(
@@ -114,7 +114,8 @@ pub(crate) fn delivering(name: &str, then: &str) -> Setup {
     fs::write(
         &deliver,
         format!(
-            "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\0' \"$arg\"; done >> \"$FAKE_DIR/deliver.log\"\nprintf '\\036' >> \"$FAKE_DIR/deliver.log\"\n{then}\n"
+            "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\0' \"$arg\"; done >> \"$FAKE_DIR/deliver.log\"\nprintf '\\036' >> \"$FAKE_DIR/deliver.log\"\n\
+             printf '%s\\n' \"${{PRIORY_ANSWERED_BY-unset}}\" >> \"$FAKE_DIR/answerers.log\"\n{then}\n"
         ),
     )
     .unwrap();
@@ -128,6 +129,15 @@ pub(crate) fn delivered(setup: &Setup) -> Vec<Vec<String>> {
         .unwrap_or_default()
         .split_terminator('\x1e')
         .map(|call| call.split_terminator('\0').map(str::to_owned).collect())
+        .collect()
+}
+
+/// The `PRIORY_ANSWERED_BY` of each call of the fake `deliver`, in order, `unset` for none.
+pub(crate) fn answerers(setup: &Setup) -> Vec<String> {
+    fs::read_to_string(setup.dir.join("fake/answerers.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
         .collect()
 }
 

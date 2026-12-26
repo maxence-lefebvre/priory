@@ -2,7 +2,8 @@
 //! step whose result waits on it.
 
 use super::{
-    Answer, NOW, SESSION, by_person, drop_lead, enter, plan_changed, queue_first, void_approvals,
+    Answer, NOW, SESSION, by_person, decider, drop_lead, enter, plan_changed, queue_first,
+    void_approvals,
 };
 use crate::trace::{self, Trace};
 use rusqlite::{Transaction, params};
@@ -46,8 +47,9 @@ pub(super) fn redirect(
         workflow,
         at,
         &format!(
-            "A person answered your plan with an instruction instead of approving it: {}. \
+            "{} answered your plan with an instruction instead of approving it: {}. \
              Revise your plan or your result to follow it, then end the step again.",
+            decider(&answer.by),
             answer.text.trim_end().trim_end_matches('.')
         ),
     )?;
