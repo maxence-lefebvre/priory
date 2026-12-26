@@ -535,7 +535,8 @@ issue the caller's issue duplicates, or the reverse. It does not end the turn. T
   carries it after the turn;
 - as a prompt that wakes it, when it sleeps at a model step;
 - on its open step ask, when a person decides;
-- with the first prompt of the step after a debate, during one.
+- with the first prompt of the step after a debate, during one;
+- with its first prompt, when it has not started yet.
 
 It answers with `message` too. A pair of tasks may send each other six messages an hour. See
 [Two tasks on the same work](../daemon/routing.md#two-tasks-on-the-same-work).
@@ -555,7 +556,6 @@ It answers with `message` too. A pair of tasks may send each other six messages 
 | `a debate turn ends with position` | the caller is in a debate turn |
 | `task <a> and task <b> sent each other 6 messages in the last hour: ...` | the pair already sent six messages, in either direction, in the last hour |
 | `task <id> is at step <step>, which no agent runs` | the task waits at a human step with no open ask |
-| `task <id> has no run yet: say it once its agent started` | the task's agent has not started |
 
 ## `hand_over(task, summary)`
 

@@ -230,6 +230,28 @@ pub(super) fn pull_state(tx: &Connection, resource: &str) -> rusqlite::Result<Op
     .optional()
 }
 
+/// Takes back the person's say `prompt` that `task` keeps for its next run, before that run reads it.
+pub(crate) fn unsay(
+    tx: &Transaction,
+    task: i64,
+    prompt: Option<i64>,
+) -> rusqlite::Result<Result<String, String>> {
+    let Some(prompt) = prompt else {
+        return Ok(Err("unsay needs a prompt".to_owned()));
+    };
+    let taken = tx.execute(
+        "UPDATE outbox SET state = 'withdrawn' WHERE id = ?1 AND task = ?2 AND state = 'held'
+         AND EXISTS (SELECT 1 FROM says WHERE says.outbox = outbox.id)",
+        params![prompt, task],
+    )?;
+    if taken == 0 {
+        return Ok(Err(format!(
+            "task {task} keeps no say as prompt {prompt}: its run read it, or it was never kept"
+        )));
+    }
+    Ok(Ok(format!("prompt {prompt} of task {task} taken back")))
+}
+
 /// Queues `text` as the next prompt of the agent at the task's model step, as an answer
 /// is: typed once its run is idle, or waking an asleep task into a new run that resumes the session.
 pub(crate) fn say(
@@ -266,7 +288,7 @@ fn queue_say(
         )));
     }
     // A task with no run and no queued prompt still has its step's prompt to build at its first
-    // run, which a queued text would skip.
+    // run, which a queued text would skip: the text is kept for that run's first prompt.
     let unstarted: bool = tx.query_row(
         "SELECT NOT EXISTS (SELECT 1 FROM runs WHERE task = ?1)
          AND NOT EXISTS (SELECT 1 FROM outbox WHERE task = ?1 AND state = 'queued')",
@@ -274,8 +296,14 @@ fn queue_say(
         |row| row.get(0),
     )?;
     if unstarted {
-        return Ok(Err(format!(
-            "task {task} has no run yet: say it once its agent started"
+        tx.execute(
+            "INSERT INTO outbox (task, text, state) VALUES (?1, ?2, 'held')",
+            params![task, text],
+        )?;
+        let kept = tx.last_insert_rowid();
+        hear(tx, kept, said)?;
+        return Ok(Ok(format!(
+            "task {task} has not started: its first run reads it (prompt {kept}; priory unsay {task} {kept} takes it back)"
         )));
     }
     // A debater never reads it: the step after the debate does, with its first prompt.

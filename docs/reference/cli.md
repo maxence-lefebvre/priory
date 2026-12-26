@@ -450,8 +450,10 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory resume TASK`: resumes a blocked task. See [desk.md](../daemon/desk.md#resume).
 - `priory say [--generation N] TASK TEXT`: sends a task's agent a message, and wakes it if it sleeps. It
   reopens a done task whose pull request is open, and refuses any other ended task. A TEXT it
-  accepts reaches the current run, or the first prompt of the task's next generation. See
-  [desk.md](../daemon/desk.md#say).
+  accepts reaches the current run, or the first prompt of the task's next generation. A task that
+  has not started keeps it for its first run. See [desk.md](../daemon/desk.md#say).
+- `priory unsay TASK PROMPT`: takes back the say PROMPT that the task keeps for its next run, before
+  that run reads it. See [desk.md](../daemon/desk.md#say).
 - `priory cancel TASK [--expected REVISION]`: drops an active task and ends its run.
 - `priory revive TASK [--step STEP]`: restarts a failed or dropped task as a new generation. While
   priory is paused, the task waits for the pause to end, and the reply names that end when the
