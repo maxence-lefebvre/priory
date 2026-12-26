@@ -386,12 +386,14 @@ fn stuck(db: &Connection) -> Option<String> {
     .expect("tasks read")
 }
 
-/// No run hears one line twice, and no question is open twice.
+/// No run hears one event line twice, and no question is open twice.
 fn twice(db: &Connection) -> Option<String> {
     let news = db
         .query_row(
-            "SELECT run, text FROM outbox WHERE run IS NOT NULL GROUP BY run, text
-             HAVING count(*) > 1",
+            // Only an event line is news: a run that ends two turns in text only hears the nudge twice.
+            "SELECT run, text FROM outbox WHERE run IS NOT NULL
+             AND instr(char(10) || text, char(10) || 'github.') > 0
+             GROUP BY run, text HAVING count(*) > 1",
             [],
             |row| {
                 Ok(format!(
