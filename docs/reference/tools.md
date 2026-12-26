@@ -1002,7 +1002,7 @@ noted as inbox 41; a person gets one notification. It does not end your turn.
 
 ## `runbook(title?, key?, issue?, repo?, lines?, close?, reason?)`
 
-`runbook` opens a [runbook](../design/standalone-runbooks.md) that belongs to no batch, a checklist
+`runbook` opens a [runbook](../daemon/runbooks.md) that belongs to no batch, a checklist
 on a person's Runbooks page, or closes one that its own task opened. It does not end the turn. A
 task run and a jam agent's run get it; an investigator's run, `priory mcp --outside` and the gateway
 do not.

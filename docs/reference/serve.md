@@ -358,7 +358,7 @@ does. [waits.md](../daemon/waits.md#held-answers) explains what holds it and wha
 Each runbook write checks its body against this machine's state with the code that `priory runbook`
 runs, then publishes the write on the factory's log itself, so it needs no daemon. Every runner
 applies it as it reads the log. `{key}` is a batch id, a standalone runbook's slug, or its whole key,
-and `by` is `me`. See [standalone-runbooks.md](../design/standalone-runbooks.md#the-endpoints).
+and `by` is `me`. See [runbooks.md](../daemon/runbooks.md#the-endpoints).
 
 | Reply | When |
 | ----- | ---- |
@@ -1149,7 +1149,7 @@ read from its entries and their pull requests on each request, and are never sto
 steps, gates, notes and order come from the [`priory.runbook.*` messages](events.md#runbooks) that
 `priory runbook` publishes. See
 [docs/design/cockpit-patterns.md](../design/cockpit-patterns.md#the-runbooks-page) and
-[docs/design/standalone-runbooks.md](../design/standalone-runbooks.md).
+[docs/daemon/runbooks.md](../daemon/runbooks.md).
 
 | Field | Meaning |
 | ----- | ------- |

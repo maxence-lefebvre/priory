@@ -20,8 +20,8 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // on @dnd-kit/react (docs/design/shadcn-web-view.md, slice 0), then 2 KB for the Desk's planned holds,
 // then 110 KB for the markdown parser (docs/design/agent-markdown.md, slice 1), then 40 KB for its
 // slices 2 to 6, then 12 KB for the runbook's step panel, step form, notes and Close
-// (docs/design/standalone-runbooks.md, slice 5), then 2 KB for its returned forms that wait and the
-// note kept over a reload, then 4 KB for its keys and key hint bar (slice 6), then 1 KB for the
+// (docs/daemon/runbooks.md#what-a-write-does), then 2 KB for its returned forms that wait and the
+// note kept over a reload, then 4 KB for its keys and key hint bar, then 1 KB for the
 // Tasks table's whole keys and steps, then 1 KB for the copied step the runbook edits keep and an
 // Add that waits for a cold Desk read, then 3 KB for the task thread's review fixes
 // (docs/design/whose-turn.md, slice 6): the dock's named ask, links that open at their entry,
