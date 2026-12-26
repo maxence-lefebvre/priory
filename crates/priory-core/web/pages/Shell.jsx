@@ -15,7 +15,8 @@ import { useSize } from "../hooks/useScreen.js";
 import { pageTitle } from "../pages.js";
 import { placeAt, replace } from "../router.js";
 import { session, signIn } from "../session.js";
-import { refresh } from "../data.js";
+import { cache, refresh } from "../data.js";
+import { keyOf } from "../queries.js";
 import { deckOf, firstAsk } from "../desk.js";
 import { taskLabel } from "../tasks.js";
 import { Icon } from "../components/Icon.jsx";
@@ -62,8 +63,8 @@ const Signed = memo(function Signed() {
   const views = useViews().data;
   const desk = useDesk().data;
   useLinks();
-  // The Desk lands on its first card once, on every screen.
-  const place = placeAt(location, desk);
+  // The Desk lands on its first card once, on every screen, the list's first when its asks are read.
+  const place = placeAt(location, desk, cache.getQueryData(keyOf("asks"))?.asks);
   const at = useMemo(() => where(place.href), [place.href]);
   const task = useKeptTask(at.task);
   const tasks = useKeptTasks();

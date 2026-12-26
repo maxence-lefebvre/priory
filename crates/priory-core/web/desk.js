@@ -1,5 +1,6 @@
 // The web Desk's pure parts: where the next thing opens, Since you looked, a task's progress and
 // the section chip in view. No drawing, no IO.
+import { cardOptions } from "./asks.js";
 
 /** The page that answers the desk's `next`: the ask, the task page, the intake banner, or none. @param {any} item */
 export function nextLink(item) {
@@ -217,18 +218,21 @@ export const cardKey = (item) => `${item.kind}:${item.id}`;
 export const cardHref = (key) => `/?card=${encodeURIComponent(key)}`;
 
 /**
- * The deck: every ranked item whose turn is the person's, and every alarm, once each, in the
- * server's order, which puts the alarms first (docs/design/whose-turn.md, slice 8).
- * @param {any} desk the desk listing
+ * The deck: every ranked item whose turn is the person's, and every alarm, once each, in the order
+ * the Desk's list shows them: `deckGroups`' groups, each in the server's order (docs/design/whose-turn.md,
+ * slice 8). An ask is quick when the asks listing holds it with options the card draws.
+ * @param {any} desk the desk listing @param {any[]} [asks] the asks listing's asks
  */
-export function deckOf(desk) {
+export function deckOf(desk, asks = []) {
   const seen = new Set();
-  return (desk?.ranked ?? []).filter((/** @type {any} */ item) => {
+  const turns = (desk?.ranked ?? []).filter((/** @type {any} */ item) => {
     const key = cardKey(item);
     if (seen.has(key) || (item.priority !== "alarm" && item.turn?.party !== "you")) return false;
     seen.add(key);
     return true;
   });
+  const byId = new Map(asks.map((ask) => [String(ask.id), ask]));
+  return deckGroups(turns, (item) => cardOptions(byId.get(String(item.id)))).flatMap((group) => group.items);
 }
 
 /** What the Desk lists that is not the person's turn: every other item but the queue, planned holds folded. @param {any} desk @param {any[]} deck */
@@ -312,8 +316,8 @@ export function stoppedView(detail, state) {
   return { tail, tailOf: step ? `${step.action ?? step.step}${step.status ? `, ${step.status}` : ""}` : null, result: tail ? null : result?.summary || result?.reason || null, act };
 }
 
-export const landing = (desk) => {
-  const [first] = deckOf(desk);
+export const landing = (desk, asks = []) => {
+  const [first] = deckOf(desk, asks);
   return first ? cardKey(first) : null;
 };
 
