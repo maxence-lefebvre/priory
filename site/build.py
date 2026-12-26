@@ -39,7 +39,7 @@ ATX = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
 
 Page = namedtuple("Page", "path staged section group")
 # The label beside the crumbs: a page's own, else its section's.
-KINDS = {"GETTING_STARTED.md": "Tutorial", "Start": "How-to", "Guides": "How-to", "Reference": "Reference",
+KINDS = {"GETTING_STARTED.md": "Tutorial", "docs/letting-github-start-tasks.md": "Tutorial", "Start": "How-to", "Guides": "How-to", "Reference": "Reference",
          "Concepts": "Explanation", "Project": "Project"}
 ICON_EDIT = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"></path></svg>'
 ICON_LIST = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8 6h13"></path></svg>'
@@ -397,6 +397,38 @@ def rewrite_links(text, source, where):
     return "\n".join(out)
 
 
+# A tutorial paragraph that opens with one of these bold labels starts a turn, drawn with the web
+# view's mark for whose turn it is. The label stays in the text, so the page reads with no style.
+TURN_MARKS = {
+    "you": '<svg class="mk you" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/></svg>',
+    "world": '<svg class="mk world" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/></svg>',
+    "agent": '<svg class="mk agent" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2a6 6 0 1 1-6 6"/></svg>',
+    "done": '<svg class="mk done" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>',
+}
+TURN = re.compile(r"\*\*(?:(Your turn(?:, once)?)|(Priory answers)|(The agent's turn)|(Done))\.\*\*")
+
+
+def turns(text):
+    """Wrap each turn in `<div class="turn ...">` with its mark: a paragraph that opens with a label,
+    and what follows it up to the next label, heading or `---`. Code is never read as a label."""
+    lines = text.split("\n")
+    out, open_turn, before = [], False, ""
+    for line, code in zip(lines, code_lines(lines)):
+        label = None if code or before.strip() else TURN.match(line)
+        if open_turn and not code and (label or BLOCK_BREAK.match(line)):
+            out += ["", "</div>", ""]
+            open_turn = False
+        if label:
+            kind = ("you", "world", "agent", "done")[label.lastindex - 1]
+            out += [f'<div class="turn {kind}">{TURN_MARKS[kind]}', ""]
+            open_turn = True
+        out.append(line)
+        before = line if not code else "code"
+    if open_turn:
+        out += ["", "</div>"]
+    return "\n".join(out)
+
+
 def section(path, heading):
     """Return the body under `## heading` in a repository file, or the intro before the first ##."""
     lines = (ROOT / path).read_text(encoding="utf-8").splitlines()
@@ -463,7 +495,7 @@ def main():
         tocs[page.path] = on_this_page(text)
         target = out / page.staged
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(rewrite_links(text, page.path, where), encoding="utf-8")
+        target.write_text(turns(rewrite_links(text, page.path, where)), encoding="utf-8")
     (out / "SUMMARY.md").write_text(summary(site_pages), encoding="utf-8")
     (out / "index.md").write_text(home(where), encoding="utf-8")
     (out / "404.md").write_text((SITE / "404.md").read_text(encoding="utf-8"), encoding="utf-8")

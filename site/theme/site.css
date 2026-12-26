@@ -262,6 +262,13 @@ figcaption { font: var(--type-caption) var(--font-ui); color: var(--text-3); mar
 .turns .who.you { color: var(--text); }
 .turns b { display: block; font-weight: 600; }
 .turns small { display: block; font-size: 13px; line-height: 19px; color: var(--text-3); }
+/* A tutorial's turns: build.py wraps each labelled paragraph and what follows it, and a line joins the marks. */
+.prose .turn { position: relative; padding-left: 30px; }
+.prose .turn > .mk { position: absolute; left: 0; top: 5px; background: var(--bg); border-radius: 50%; box-shadow: 0 0 0 4px var(--bg); z-index: 1; }
+.prose .turn > :nth-child(2) { margin-top: 0; }
+.prose .turn > * + * { margin-top: var(--space-4); }
+.prose .turn:has(+ .turn)::before { content: ""; position: absolute; left: 7.5px; top: 12px; bottom: calc(-1 * var(--space-4) - 12px); width: 1px; background: var(--line); }
+.prose .turn.world > p:nth-child(2) > strong:first-child { color: var(--text-2); }
 .opts { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
 .opts span { border: 1px solid var(--control-line); border-radius: var(--radius-md); padding: 5px 12px; font-size: 14px; line-height: 18px; background: var(--surface); }
 .opts .rec { border: 2px solid var(--emph); padding: 4px 11px; font-weight: 600; }
@@ -356,6 +363,7 @@ figcaption { font: var(--type-caption) var(--font-ui); color: var(--text-3); mar
   .prose, .home { max-width: none; font-size: 11pt; line-height: 1.45; color: black; }
   .prose pre, .home pre { white-space: pre-wrap; overflow: visible; }
   .prose pre, .tbl, figure, .turns > li, .prose p:has(img) { break-inside: avoid; }
+  .prose .turn > .mk { background: white; box-shadow: none; }
   .prose h2, .prose h3 { break-after: avoid; }
   .tbl { overflow: visible; }
   .prose a[href^="http"]::after { content: " (" attr(href) ")"; font-size: 9pt; color: dimgray; overflow-wrap: anywhere; }

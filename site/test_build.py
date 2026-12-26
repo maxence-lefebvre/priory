@@ -144,6 +144,51 @@ class Tabs(unittest.TestCase):
         self.assertNotIn("<!--", page)
 
 
+class Turns(unittest.TestCase):
+    def test_a_labelled_paragraph_and_what_follows_it_become_one_turn_with_its_mark(self):
+        text = "\n".join([
+            "## 2. Run it",
+            "",
+            "Intro, in no turn.",
+            "",
+            "**Your turn, once.** Run this:",
+            "",
+            "```sh",
+            "**Priory answers.** inside code is no label",
+            "```",
+            "",
+            "**Priory answers.** It prints a line.",
+            "",
+            "**The agent's turn.** It works.",
+            "",
+            "A note that stays in the agent's turn.",
+            "",
+            "## 3. Next",
+            "",
+            "Not **Done.** in the middle of a line.",
+        ])
+        staged = build.turns(text)
+        kinds = re.findall(r'<div class="turn (\w+)"><svg class="mk \1"', staged)
+        self.assertEqual(kinds, ["you", "world", "agent"])
+        agent = staged.split('<div class="turn agent">')[1].split("</div>")[0]
+        self.assertIn("A note that stays", agent)
+        self.assertEqual(staged.count('<div class="turn'), staged.count("</div>"))
+        self.assertIn("**Priory answers.** inside code is no label\n```", staged)
+        self.assertIn("\n\n</div>\n\n## 3. Next", staged)
+        self.assertNotIn("Intro", staged.split('<div class="turn')[1])
+
+    def test_the_label_stays_in_the_text_so_the_page_reads_with_no_style(self):
+        staged = build.turns("**Done.** The pull request is open.")
+        self.assertIn('<svg class="mk done" viewBox="0 0 16 16" aria-hidden="true">', staged)
+        self.assertIn("\n\n**Done.** The pull request is open.\n\n</div>", staged)
+
+    def test_the_tutorial_draws_each_of_its_turns(self):
+        page = (build.ROOT / "GETTING_STARTED.md").read_text(encoding="utf-8")
+        labels = len(re.findall(r"^\*\*(Your turn|Priory answers|The agent's turn|Done)", page, re.M))
+        self.assertGreater(labels, 10)
+        self.assertEqual(build.turns(page).count('<div class="turn'), labels)
+
+
 class CopyAsMarkdown(unittest.TestCase):
     def test_build_stages_each_page_source_beside_it_as_text(self):
         out = Path(tempfile.mkdtemp())

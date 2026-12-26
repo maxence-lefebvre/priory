@@ -11,6 +11,7 @@ SECTIONS = [
         ("First steps", [
             ("docs/installing-a-release.md", "install"),
             ("GETTING_STARTED.md", "first-task"),
+            ("docs/letting-github-start-tasks.md", "github-tasks"),
             ("docs/starting-from-a-starter.md", "starters"),
         ]),
     ]),

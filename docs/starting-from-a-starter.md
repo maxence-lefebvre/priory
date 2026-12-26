@@ -5,7 +5,7 @@ This guide shows how to start your factory from one of the ready-made factories 
 
 ## Before you start
 
-- Priory, built as [Getting started](../GETTING_STARTED.md#1-build-priory) shows.
+- Priory, installed as [How to install Priory](installing-a-release.md) shows.
 - A clone of this repository.
 
 ## 1. Pick a starter
@@ -52,8 +52,9 @@ priory check my-factory
 
 It prints a line that starts with `ok:` and counts the factory's agents, triggers, workflows and
 runners. When a file has a problem, it prints the file, the line and what is wrong, and exits 1, as
-[Getting started](../GETTING_STARTED.md#3-check-and-draw-it) shows.
+[Run your first task](../GETTING_STARTED.md#1-write-the-factory) shows.
 
-Then run it as [Getting started](../GETTING_STARTED.md#4-run-it) runs its `example` folder. Use
-`my-factory` in place of `example`, and the starter's workflow, the file name under its
-`workflows/`, in place of `implement`.
+Then run it as [Run your first task](../GETTING_STARTED.md#2-run-the-daemon) runs its `example`
+folder, with its intake as [Let GitHub start tasks](letting-github-start-tasks.md#1-start-the-intake)
+starts it. Use `my-factory` in place of `example`, and the starter's workflow, the file name
+under its `workflows/`, in place of `implement`.

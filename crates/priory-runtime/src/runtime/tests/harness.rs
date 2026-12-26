@@ -190,7 +190,19 @@ fn claudes_trust_dialog_is_seen_in_each_version_tested_and_nothing_else_is() {
     // 2.1.42 and 2.1.198 preselect yes, 2.1.330 no.
     assert!(ClaudeCode.asks_trust(&dialog(" ❯ 1. Yes, I trust this folder\n   2. No, exit")));
     assert!(ClaudeCode.asks_trust(&dialog(" ❯ No, exit\n   Yes, I trust this folder")));
+    // 2.1.358 titles the dialog by what it asks about: the worktrees folder, or a task's clone.
+    let titled = |title: &str, yes: &str| {
+        format!(
+            " {title}\n /home/a/repos/o/r\n Opened from /home/a/worktrees/o/r/1\n Files here can run code without asking. Learn more\n ❯ No, exit\n   {yes}\n enter to confirm · esc to cancel"
+        )
+    };
+    assert!(ClaudeCode.asks_trust(&titled("Trust this folder?", "Yes, I trust this folder")));
+    assert!(ClaudeCode.asks_trust(&titled(
+        "Trust this repository?",
+        "Yes, I trust this repository"
+    )));
     assert!(!ClaudeCode.asks_trust("  Trust this folder?"));
+    assert!(!ClaudeCode.asks_trust("  Trust this repository?"));
     assert!(!ClaudeCode.asks_trust(" Do you want to use this API key?\n ❯ No (recommended)"));
     assert!(!Codex.asks_trust(&dialog(" ❯ No, exit")));
 }
