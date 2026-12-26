@@ -2,9 +2,9 @@
   <title id="title">Two runners sharing one log</title>
   <desc id="desc">A sequence between runner a, the log and runner b, in four parts from top to bottom. Claiming a task: a task request lands, both runners read it and each claims the key, and the first claim in the log wins, so runner a owns the task. Holding it: runner a publishes an alive message once a minute, the hold waiting while no run started, and the hold kept before the first run, which starts once runner a reads kept back from the log. Runner a is cut off: its kept tasks go on and its waiting tasks stay unstarted, its lease ends 30 minutes after its last alive message, then runner b claims its waiting tasks, takes them over and runs them, while kept tasks stay with runner a. Runner a is back: it reads the log before any run and drops each task that moved to runner b.</desc>
   <style>
-    svg { --surface: #FFFFFF; --raised: #F1F1F1; --line: #E7E7E7; --edge: #878787; --text: #161616; --text-2: #4A4A4A; --text-3: #6E6E6E; --action: #161616; --action-soft: #F1F1F1; --wait: #A84D06; --danger: #C0262D; }
+    svg { --surface: #FFFFFF; --raised: #F1F5F9; --line: #E2E8F0; --edge: #7C8AA0; --text: #0F172A; --text-2: #334155; --text-3: #566379; --action: #0F172A; --action-soft: #EDF1F6; --wait: #F5B400; --danger: #BE123C; }
     @media (prefers-color-scheme: dark) {
-      svg { --surface: #141414; --raised: #1D1D1D; --line: #262626; --edge: #6B6B6B; --text: #EDEDED; --text-2: #B5B5B5; --text-3: #8A8A8A; --action: #EDEDED; --action-soft: #1D1D1D; --wait: #F0A04B; --danger: #F2777A; }
+      svg { --surface: #111A2C; --raised: #0E1728; --line: #1F2B40; --edge: #62728C; --text: #E8EEF7; --text-2: #BAC6D8; --text-3: #8E9DB5; --action: #E8EEF7; --action-soft: #182338; --wait: #FBBF24; --danger: #FB7185; }
     }
     text { font: 12px "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--text-2); }
     .t { font-weight: 600; font-size: 14px; fill: var(--text); }

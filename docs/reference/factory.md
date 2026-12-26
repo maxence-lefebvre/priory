@@ -353,7 +353,7 @@ endpoints. With no `[serve]` table, nothing listens.
 | `web` | boolean | no | `true` | Serve the web view's files as well as `/api`. `false` serves only `/api` | `false` |
 | `public` | boolean | no | `false` | Allow a `listen` address beyond this machine | `true` |
 | `extension_origins` | array of strings | no | `[]` | The browser extensions whose pages may write, each an exact origin: `chrome-extension://` and the extension's 32-letter id, such as the [GitHub extension](../adapters/github.md)'s. They still send the token. `priory check` refuses any other value | `["chrome-extension://ekngedcpijdeijlmffkeehilmafoikkm"]` |
-| `terminal` | string | no | `"watch"` | What a token holder may do with a run's terminal. `"watch"` serves its screen at [`/api/runs/{id}/screen`](serve.md#run-screen); `"type"` also lets a token holder take its [keyboard](serve.md#keyboard) and type into it, past the tool guard; `"off"` serves none | `"off"` |
+| `terminal` | string | no | `"watch"` | What a token holder may do with a run's terminal. `"watch"` serves its screen at [`/api/runs/{id}/screen`](serve.md#run-screen); `"type"` also lets a token holder take its [keyboard](serve-writes.md#keyboard) and type into it, past the tool guard; `"off"` serves none | `"off"` |
 | `redact_env` | array of strings | no | `[]` | More environment variables whose values the screen hides, besides the token and the factory's other secrets. Evidence is also searched for their values ([evidence.md](../daemon/evidence.md#never-secrets)) | `["OPENAI_API_KEY"]` |
 | `url` | string | no | none | The address a person opens the server at, `http://` or `https://` and a host. The Evidence section of a pull request body links each item to the task page under it. Without it, the section holds captions alone. `priory check` refuses another shape with `` `[serve] url` "<url>" is not an address: write it as https://host:port `` | `"https://runner.example.ts.net:7340"` |
 
@@ -365,7 +365,7 @@ may do that is the factory owner's choice, per machine. The server speaks plain 
 
 ## `[webhooks.github]`
 
-See [webhooks.md](../intake/webhooks.md) for what a delivery publishes, and [serve.md](serve.md#post-hooksgithub)
+See [webhooks.md](../intake/webhooks.md) for what a delivery publishes, and [serve-writes.md](serve-writes.md#post-hooksgithub)
 for the endpoint. With this table, the server takes GitHub deliveries at `POST /hooks/github`.
 
 | Key | Type | Required | Default | Meaning | Example |
@@ -377,7 +377,7 @@ for the endpoint. With this table, the server takes GitHub deliveries at `POST /
 ## `[webhooks.linear]`
 
 See [webhooks.md](../intake/webhooks.md#linear) for what a delivery publishes, and
-[serve.md](serve.md#post-hookslinear) for the endpoint. With this table, the server takes Linear
+[serve-writes.md](serve-writes.md#post-hookslinear) for the endpoint. With this table, the server takes Linear
 deliveries at `POST /hooks/linear`.
 
 | Key | Type | Required | Default | Meaning | Example |
@@ -389,7 +389,7 @@ deliveries at `POST /hooks/linear`.
 ## `[webhooks.sentry]`
 
 See [sentry.md](../intake/sentry.md) for what a delivery publishes, and
-[serve.md](serve.md#post-hookssentry) for the endpoint. With this table, the server takes Sentry
+[serve-writes.md](serve-writes.md#post-hookssentry) for the endpoint. With this table, the server takes Sentry
 deliveries at `POST /hooks/sentry`. A [`sentry` trigger](triggers.md#sentry) needs it.
 
 | Key | Type | Required | Default | Meaning | Example |
@@ -401,7 +401,7 @@ deliveries at `POST /hooks/sentry`. A [`sentry` trigger](triggers.md#sentry) nee
 ## `[webhooks.cloudwatch]`
 
 See [cloudwatch.md](../intake/cloudwatch.md) for what a delivery publishes and how to set up
-EventBridge, and [serve.md](serve.md#post-hookscloudwatch) for the endpoint. With this table, the
+EventBridge, and [serve-writes.md](serve-writes.md#post-hookscloudwatch) for the endpoint. With this table, the
 server takes CloudWatch alarm state changes from an EventBridge API destination at
 `POST /hooks/cloudwatch`. A [`cloudwatch` trigger](triggers.md#cloudwatch) needs it.
 
@@ -414,7 +414,7 @@ server takes CloudWatch alarm state changes from an EventBridge API destination 
 ## `[webhooks.honeycomb]`
 
 See [honeycomb.md](../intake/honeycomb.md) for the payload template and what a delivery publishes,
-and [serve.md](serve.md#post-hookshoneycomb) for the endpoint. With this table, the server takes
+and [serve-writes.md](serve-writes.md#post-hookshoneycomb) for the endpoint. With this table, the server takes
 Honeycomb deliveries at `POST /hooks/honeycomb`. A [`honeycomb` trigger](triggers.md#honeycomb)
 needs it.
 
@@ -427,7 +427,7 @@ needs it.
 ## `[webhooks.figma]`
 
 See [figma.md](../intake/figma.md) for what the passcode proves, how to create the webhook and what
-a delivery publishes, and [serve.md](serve.md#post-hooksfigma) for the endpoint. With this table,
+a delivery publishes, and [serve-writes.md](serve-writes.md#post-hooksfigma) for the endpoint. With this table,
 the server takes Figma deliveries at `POST /hooks/figma`. A [`figma` trigger](triggers.md#figma)
 needs it.
 
@@ -440,7 +440,7 @@ needs it.
 ## `[webhooks.intercom]`
 
 See [intercom.md](../intake/intercom.md) for what a notification publishes, and
-[serve.md](serve.md#post-hooksintercom) for the endpoint. With this table, the server takes Intercom
+[serve-writes.md](serve-writes.md#post-hooksintercom) for the endpoint. With this table, the server takes Intercom
 notifications at `POST /hooks/intercom` and answers `HEAD` there. An
 [`intercom` trigger](triggers.md#intercom) needs it.
 

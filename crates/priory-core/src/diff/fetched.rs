@@ -22,14 +22,20 @@ const FIRST_FETCH_TIME: Duration = Duration::from_secs(30 * 60);
 /// After fetches that ran past their limit, the longest wait before the next and its longest limit.
 const MOST_WAIT: Duration = Duration::from_secs(10 * 60);
 const MOST_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
+/// How long after a rebuild of a mirror another waits for a person.
+const REBUILD_EVERY: i64 = 24 * 60 * 60;
 /// Where the mirror keeps each task's commits.
 const PINS: &str = "refs/priory/tasks/";
 
 /// What GitHub names a task's diff by.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Names {
-    /// Pull request `number`, which goes into branch `onto`.
-    Pull { number: u64, onto: String },
+    /// Pull request `number`, which goes into branch `onto`, and whether it is merged.
+    Pull {
+        number: u64,
+        onto: String,
+        merged: bool,
+    },
     /// The task's own branch, with no pull request, against the default branch.
     Branch { branch: String },
 }
@@ -71,10 +77,11 @@ pub struct Record {
     pub problem: Option<Problem>,
 }
 
-/// When a task's last fetch started, and the head the intake named then.
+/// When a task's last fetch started, and the head the intake and the base the task named then.
 struct Tried {
     at: Instant,
     hint: Option<String>,
+    onto: Option<String>,
 }
 
 /// A repository whose last fetch ran past its limit: when the next may start, after what wait, and
@@ -127,16 +134,44 @@ fn slowed(slow: Option<&Slow>, limit: Duration, now: Instant) -> Slow {
     }
 }
 
-/// Whether a read fetches again: never fetched, fetched over `FRESH_FOR` ago, or the intake names
-/// a new head, as after a push.
-fn due(tried: Option<&Tried>, hint: Option<&str>, pinned: Option<&str>, now: Instant) -> bool {
+fn onto(names: &Names) -> Option<&str> {
+    match names {
+        Names::Pull { onto, .. } => Some(onto),
+        Names::Branch { .. } => None,
+    }
+}
+
+/// Whether a read fetches again: never a merged pull request's pinned pair, else when never
+/// fetched, when its record is gone, as another task's tidy drops it, when fetched over
+/// `FRESH_FOR` ago, or once for each new head the intake names and each new base.
+fn due(
+    tried: Option<&Tried>,
+    names: &Names,
+    hint: Option<&str>,
+    record: &Record,
+    now: Instant,
+) -> bool {
+    let pinned = record.pinned.as_ref();
+    if matches!(names, Names::Pull { merged: true, .. }) && pinned.is_some() {
+        return false;
+    }
     let Some(tried) = tried else {
         return true;
     };
+    if pinned.is_none() && record.problem.is_none() {
+        return true;
+    }
     if now.saturating_duration_since(tried.at) >= FRESH_FOR {
         return true;
     }
-    hint.is_some_and(|hint| Some(hint) != pinned && Some(hint) != tried.hint.as_deref())
+    let head = pinned.map(|pinned| pinned.head.as_str());
+    let new_head =
+        hint.is_some_and(|hint| Some(hint) != head && Some(hint) != tried.hint.as_deref());
+    let base = pinned.map(|pinned| pinned.onto.as_str());
+    let new_base = onto(names).is_some_and(|onto| {
+        base.is_some_and(|base| base != onto) && Some(onto) != tried.onto.as_deref()
+    });
+    new_head || new_base
 }
 
 /// What ran past its limit, and how long that limit was.
@@ -160,14 +195,16 @@ fn awaited(
     let mut fetches = lock.lock().unwrap_or_else(PoisonError::into_inner);
     loop {
         let running = fetches.running.contains_key(&wanted.mirror);
-        let pinned = read(wanted).pinned.map(|pinned| pinned.head);
+        let record = read(wanted);
         let now = Instant::now();
         let slow = fetches.slow.get(&wanted.mirror).copied();
         let waits = slow.is_some_and(|slow| slow.again > now);
-        if !running && !waits && due(fetches.tried.get(&key), hint, pinned.as_deref(), now) {
+        let tried = fetches.tried.get(&key);
+        if !running && !waits && due(tried, &wanted.names, hint, &record, now) {
             let tried = Tried {
                 at: now,
                 hint: hint.map(str::to_owned),
+                onto: onto(&wanted.names).map(str::to_owned),
             };
             fetches.tried.insert(key.clone(), tried);
             let (limit, first) = limit(&wanted.mirror, slow.as_ref());
@@ -233,13 +270,28 @@ fn write(wanted: &Wanted, record: &Record) {
 
 /// Fetches `wanted`'s commits from GitHub within `limit`, under a lock on the repository, which
 /// another Priory process on the same home takes too. A failure keeps the commits fetched before
-/// it, and a fetch that ran past `limit` says so.
+/// it, and a fetch that ran past `limit` says so. A mirror git names as broken is deleted and
+/// fetched again within a first fetch's limit, at most once in `REBUILD_EVERY`.
 fn fetch(wanted: &Wanted, limit: Duration) -> Outcome {
-    let _locked = lock_file(&wanted.mirror);
+    let mut deadline = Instant::now() + limit;
+    let _locked = match lock_file(&wanted.mirror, deadline) {
+        Ok(locked) => locked,
+        Err(problem) => return (recorded(wanted, Err(problem)), None),
+    };
     // A fetch cut short leaves its pack, which the next would never finish.
     runtime::drop_partial_packs(&wanted.mirror);
-    let deadline = Instant::now() + limit;
-    let pinned = pin(wanted, deadline, limit);
+    runtime::drop_ref_locks(&wanted.mirror);
+    let mut pinned = pin(wanted, deadline, limit);
+    if matches!(&pinned, Err(unpinned) if unpinned.damaged) {
+        match rebuild(&wanted.mirror) {
+            Ok(()) => {
+                deadline = Instant::now() + FIRST_FETCH_TIME;
+                pinned = pin(wanted, deadline, FIRST_FETCH_TIME);
+            }
+            Err(reason) => pinned = Err(failed(reason).into()),
+        }
+    }
+    let pinned = pinned.map_err(|unpinned| unpinned.problem);
     let timed_out = matches!(&pinned, Err(problem) if problem.reason.contains("ran past"));
     if let Err(why) = tidy(wanted, deadline) {
         eprintln!("priory: tidying {}: {why}", wanted.mirror.display());
@@ -264,12 +316,52 @@ fn recorded(wanted: &Wanted, pinned: Result<Pinned, Problem>) -> Record {
     }
 }
 
-fn lock_file(mirror: &Path) -> Option<fs::File> {
+/// Deletes the damaged `mirror`, unless one was deleted in the last `REBUILD_EVERY`. The time of
+/// the last rebuild is kept beside the mirror, so a restart keeps it and a rebuild never deletes it.
+fn rebuild(mirror: &Path) -> Result<(), String> {
+    let stamp = mirror.with_extension("rebuilt");
+    let now = jiff::Timestamp::now().as_second();
+    let last: Option<i64> = fs::read_to_string(&stamp)
+        .ok()
+        .and_then(|text| text.trim().parse().ok());
+    if last.is_some_and(|last| now - last < REBUILD_EVERY) {
+        return Err(
+            "the mirror of this repository is damaged again within 24 h of its rebuild: \
+             delete it to fetch it again"
+                .to_owned(),
+        );
+    }
+    eprintln!("priory: {} is damaged: fetching it again", mirror.display());
+    let unmade = |error: std::io::Error| {
+        eprintln!("priory: {}: {error}", mirror.display());
+        "the mirror of this repository is damaged, and Priory could not delete it".to_owned()
+    };
+    fs::write(&stamp, now.to_string()).map_err(unmade)?;
+    fs::remove_dir_all(mirror).map_err(unmade)
+}
+
+/// The lock on `mirror`, waiting for another process's fetch until `deadline`.
+fn lock_file(mirror: &Path, deadline: Instant) -> Result<fs::File, Problem> {
     let path = mirror.with_extension("lock");
-    fs::create_dir_all(path.parent()?).ok()?;
-    let file = fs::File::create(&path).ok()?;
-    file.lock().ok()?;
-    Some(file)
+    let unlocked = |error: std::io::Error| {
+        eprintln!("priory: {}: {error}", path.display());
+        failed("Priory could not lock the mirror of this repository".to_owned())
+    };
+    let parent = path.parent().unwrap_or(mirror);
+    fs::create_dir_all(parent).map_err(unlocked)?;
+    let file = fs::File::create(&path).map_err(unlocked)?;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(fs::TryLockError::Error(error)) => return Err(unlocked(error)),
+            Err(fs::TryLockError::WouldBlock) if Instant::now() >= deadline => {
+                return Err(failed(
+                    "another Priory process still fetches this repository".to_owned(),
+                ));
+            }
+            Err(fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
 }
 
 fn failed(reason: String) -> Problem {
@@ -279,20 +371,51 @@ fn failed(reason: String) -> Problem {
     }
 }
 
+/// Why a fetch pinned nothing, and whether the mirror, not GitHub or the network, failed it.
+struct Unpinned {
+    problem: Problem,
+    damaged: bool,
+}
+
+impl From<Problem> for Unpinned {
+    fn from(problem: Problem) -> Self {
+        Unpinned {
+            problem,
+            damaged: false,
+        }
+    }
+}
+
 /// GitHub's tip of the base and head of `wanted`, pinned in the mirror.
-fn pin(wanted: &Wanted, deadline: Instant, limit: Duration) -> Result<Pinned, Problem> {
+fn pin(wanted: &Wanted, deadline: Instant, limit: Duration) -> Result<Pinned, Unpinned> {
     let unreached = |detail: String| {
         eprintln!("priory: a diff's fetch from GitHub failed: {detail}");
-        match runtime::timed_out(&detail) {
-            true => failed(format!(
+        let damaged = !runtime::timed_out(&detail)
+            && !detail.contains("fsck error")
+            && runtime::mirror_damaged(&wanted.mirror, &detail);
+        let reason = if runtime::timed_out(&detail) {
+            format!(
                 "fetching the diff from GitHub ran past {} s",
                 limit.as_secs()
-            )),
-            false => failed("Priory could not fetch the diff from GitHub".to_owned()),
+            )
+        } else if detail.contains("fsck error") {
+            "GitHub sent an object that fails git's checks".to_owned()
+        } else if damaged {
+            "the mirror of this repository is damaged".to_owned()
+        } else if detail.contains("No space left on device") {
+            "the disk of Priory home is full".to_owned()
+        } else if detail.contains("Permission denied") && !detail.contains("publickey") {
+            "Priory may not write the mirror of this repository".to_owned()
+        } else {
+            "Priory could not fetch the diff from GitHub".to_owned()
+        };
+        Unpinned {
+            problem: failed(reason),
+            damaged,
         }
     };
     let (refs, source) = match &wanted.names {
-        Names::Pull { number, onto } => (
+        Names::Pull { number, onto, .. } => (
             [
                 format!("refs/heads/{onto}"),
                 format!("refs/pull/{number}/head"),
@@ -311,19 +434,20 @@ fn pin(wanted: &Wanted, deadline: Instant, limit: Duration) -> Result<Pinned, Pr
     let (onto, tip, head) = match (&wanted.names, tip, head) {
         (Names::Pull { onto, .. }, Some(tip), Some(head)) => (onto.clone(), tip, head),
         (Names::Pull { onto, .. }, None, _) => {
-            return Err(failed(format!("GitHub has no branch {onto}")));
+            return Err(failed(format!("GitHub has no branch {onto}")).into());
         }
         (Names::Pull { number, .. }, _, None) => {
-            return Err(failed(format!("GitHub has no pull request #{number}")));
+            return Err(failed(format!("GitHub has no pull request #{number}")).into());
         }
         (Names::Branch { branch }, _, None) => {
             return Err(Problem {
                 state: "none".to_owned(),
                 reason: format!("branch {branch} is not on GitHub yet"),
-            });
+            }
+            .into());
         }
         (Names::Branch { .. }, None, _) => {
-            return Err(failed("GitHub names no default branch".to_owned()));
+            return Err(failed("GitHub names no default branch".to_owned()).into());
         }
         (Names::Branch { .. }, Some(tip), Some(head)) => {
             (default.unwrap_or_else(|| "HEAD".to_owned()), tip, head)
@@ -370,21 +494,116 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    fn pull(onto: &str, merged: bool) -> Names {
+        Names::Pull {
+            number: 7,
+            onto: onto.to_owned(),
+            merged,
+        }
+    }
+
+    fn pinned(onto: &str, head: &str) -> Record {
+        Record {
+            pinned: Some(Pinned {
+                at: 0,
+                onto: onto.to_owned(),
+                tip: "t".to_owned(),
+                head: head.to_owned(),
+                source: "pull_request".to_owned(),
+            }),
+            problem: None,
+        }
+    }
+
+    fn tried(now: Instant, ago: u64, hint: Option<&str>, onto: &str) -> Tried {
+        Tried {
+            at: now - Duration::from_secs(ago),
+            hint: hint.map(str::to_owned),
+            onto: Some(onto.to_owned()),
+        }
+    }
+
     #[test]
     fn a_read_fetches_again_after_30_s_or_once_for_each_new_head_the_intake_names() {
         let now = Instant::now();
-        let tried = |ago: u64, hint: Option<&str>| Tried {
-            at: now - Duration::from_secs(ago),
-            hint: hint.map(str::to_owned),
-        };
+        let main = pull("main", false);
+        let at_a = pinned("main", "a");
+        let tried = |ago, hint| tried(now, ago, hint, "main");
 
-        assert!(due(None, None, None, now));
-        assert!(!due(Some(&tried(29, None)), None, Some("a"), now));
-        assert!(due(Some(&tried(30, None)), None, Some("a"), now));
+        assert!(due(None, &main, None, &Record::default(), now));
+        assert!(!due(Some(&tried(29, None)), &main, None, &at_a, now));
+        assert!(due(Some(&tried(30, None)), &main, None, &at_a, now));
         // A push the intake read: fetched once, and not again for the same head.
-        assert!(due(Some(&tried(1, None)), Some("b"), Some("a"), now));
-        assert!(!due(Some(&tried(1, Some("b"))), Some("b"), Some("a"), now));
-        assert!(!due(Some(&tried(1, None)), Some("a"), Some("a"), now));
+        assert!(due(Some(&tried(1, None)), &main, Some("b"), &at_a, now));
+        assert!(!due(
+            Some(&tried(1, Some("b"))),
+            &main,
+            Some("b"),
+            &at_a,
+            now
+        ));
+        assert!(!due(Some(&tried(1, None)), &main, Some("a"), &at_a, now));
+    }
+
+    #[test]
+    fn a_read_fetches_once_for_a_new_base_and_again_when_its_record_is_gone() {
+        let now = Instant::now();
+        let at_main = pinned("main", "a");
+        let release = pull("release", false);
+
+        assert!(due(
+            Some(&tried(now, 1, None, "main")),
+            &release,
+            None,
+            &at_main,
+            now
+        ));
+        // A fetch for release failed and kept main's pair: not again until 30 s.
+        assert!(!due(
+            Some(&tried(now, 1, None, "release")),
+            &release,
+            None,
+            &at_main,
+            now
+        ));
+        let gone = Record::default();
+        assert!(due(
+            Some(&tried(now, 1, None, "release")),
+            &release,
+            None,
+            &gone,
+            now
+        ));
+    }
+
+    #[test]
+    fn a_merged_pull_requests_pinned_pair_is_never_fetched_again() {
+        let now = Instant::now();
+        let merged = pull("main", true);
+
+        assert!(!due(None, &merged, Some("b"), &pinned("main", "a"), now));
+        assert!(due(None, &merged, None, &Record::default(), now));
+    }
+
+    #[test]
+    fn a_fetch_waits_for_another_processs_lock_until_its_deadline() {
+        let dir = scratch("locked");
+        let mirror = dir.join("owner/repo.git");
+        fs::create_dir_all(dir.join("owner")).unwrap();
+        let held = fs::File::create(mirror.with_extension("lock")).unwrap();
+        held.lock().unwrap();
+
+        let started = Instant::now();
+        let waited = lock_file(&mirror, started + Duration::from_millis(200));
+
+        let reason = "another Priory process still fetches this repository";
+        assert_eq!(
+            waited.err().map(|problem| problem.reason),
+            Some(reason.to_owned())
+        );
+        drop(held);
+        assert!(lock_file(&mirror, Instant::now()).is_ok());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     fn scratch(name: &str) -> PathBuf {
@@ -457,7 +676,14 @@ mod tests {
         RUNS.fetch_add(1, Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(200));
         AT_ONCE.fetch_sub(1, Ordering::SeqCst);
-        (Record::default(), None)
+        (offline(), None)
+    }
+
+    fn offline() -> Record {
+        Record {
+            pinned: None,
+            problem: Some(failed("offline".to_owned())),
+        }
     }
 
     fn wanted(dir: &Path, task: i64) -> Wanted {
@@ -494,7 +720,7 @@ mod tests {
 
     fn stalled(_: &Wanted, _: Duration) -> Outcome {
         std::thread::sleep(Duration::from_millis(300));
-        (Record::default(), None)
+        (offline(), None)
     }
 
     #[test]

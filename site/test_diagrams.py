@@ -38,7 +38,7 @@ class Diagrams(unittest.TestCase):
                 self.assertGreater(len(root[1].text.strip()), 80)
                 self.assertIn("@media (prefers-color-scheme: dark)", text)
 
-    def test_each_diagram_draws_the_graphite_colors_of_the_token_files(self):
+    def test_each_diagram_draws_the_slate_colors_of_the_token_files(self):
         for name in PLACES:
             with self.subTest(name):
                 text = (FOLDER / f"{name}.svg").read_text(encoding="utf-8")

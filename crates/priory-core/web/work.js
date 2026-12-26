@@ -3,14 +3,14 @@
 import { searchOf } from "./frame.js";
 import { remoteId, rowKey, taskViews } from "./tasks.js";
 
-export const VIEWS = ["turn", "machine", "lane"];
+const VIEWS = ["turn", "machine", "lane"];
 /** The groups by turn, in drawing order: the address's `group`, and its title. */
 export const GROUPS = [["agents", "With agents"], ["room", "Waiting for room"], ["world", "Waiting on the world"], ["you", "Waits on you"]];
 const OF_PARTY = { you: "you", agent: "agents", room: "room", world: "world" };
 // A server from before `turn` says no party: its state gives the group.
 const OF_STATE = { running: "agents", queued: "room", ready: "room" };
 /** The group of a task: the queue's while it holds a place there, whatever its turn, else its turn's party. */
-export const groupOf = (task) => (queued(task) ? "room" : task.turn ? OF_PARTY[task.turn.party] ?? "you" : OF_STATE[task.state] ?? "you");
+const groupOf = (task) => (queued(task) ? "room" : task.turn ? OF_PARTY[task.turn.party] ?? "you" : OF_STATE[task.state] ?? "you");
 
 // A turn that comes from the task's own ask, which a pause leaves in front of it.
 export const ownAsk = (task) => task.turn?.on?.kind === "ask" && (task.turn.on.task == null || task.turn.on.task === task.id);
@@ -27,7 +27,7 @@ export function queueHeld(rows) {
 }
 
 /** `[health] stalled`'s default: a run quiet for less never counts as quiet too long. */
-export const STALLED_MS = 600000;
+const STALLED_MS = 600000;
 /** How long a live run has been silent, once that passes twice its step's usual time and STALLED_MS, else 0. */
 export function quietFor(run, now = Date.now()) {
   if (!run?.usual_ms) return 0;
@@ -43,7 +43,7 @@ export const span = (ms) => {
 
 
 /** A task in the queue's start order, which a person can move: this machine's queued or ready task. */
-export const queued = (task) => task.id != null && task.position != null;
+const queued = (task) => task.id != null && task.position != null;
 
 /**
  * Every active task of `/api/tasks` once, as { task, run, quiet }: its live run of `/api/runs?live=1`

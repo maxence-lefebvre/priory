@@ -78,7 +78,7 @@ Each check also reads the text before its first colon, so `aproved: ship it` get
 ### Held answers
 
 A client can send an answer with a hold of up to 10 seconds, so it can offer an undo
-([serve.md](../reference/serve.md#writes)). The web view holds a one-tap answer in a task's thread
+([serve-writes.md](../reference/serve-writes.md#writes)). The web view holds a one-tap answer in a task's thread
 for 5 s ([DESIGN.md](../../DESIGN.md), Task detail). The daemon checks the answer as if it applied now. A
 refusal comes back at once, and the refused answer is recorded as any other refusal. An answer that
 passes is stored with its deadline in `pending_answers`, and every view shows it on the ask as
@@ -440,7 +440,9 @@ of these hold:
 Either order works. When the intake saw the pull request first, the result records the row before
 it decides the gate, so `done` gates on the pull request's checks. When the result came first, the
 pull request's next event records the row, and that event also reaches a done task whose result
-named the head. Such a task stays done with no gate, and red CI reopens it.
+named the head. Such a task stays done with no gate, and red CI reopens it. The same holds for a
+pull request on the task's own branch: its first event records the row. A person's `say` in
+between waits for that event (see [desk.md](desk.md#say)).
 
 A result of a `read`, `reversible` or `none` step may name the commit it reviewed, so it owns
 nothing.
@@ -495,7 +497,8 @@ the agent or asks `ci-fix-exhausted`, and `ci_timeout` asks a person if no other
 Green checks wait for a person's `say`. The gate stays open while a run that a `say` was typed into
 is in a turn, or while a `say` waits to be typed into a run. Once that turn ends, however it ends,
 the daemon judges the gate again within one tick, which marks the task done, ends any live run as
-`done` and kills its session. A merge marks the task done at once; a `say` still unread then stays
+`done` and kills its session. A turn that ends with a new result leaves the old gate unjudged: the
+result's commit has no checks yet, so the result's own gate judges them. A merge marks the task done at once; a `say` still unread then stays
 queued, and the task's reason reads `done with a say no run read: TEXT`.
 
 A close without a merge wakes the agent once. When the agent's next result reaches `done` and the
@@ -965,7 +968,7 @@ differences:
 | Condition | Effect |
 | --------- | ------ |
 | Green checks at the head | the task sleeps on: a stack is done only once every pull request merged. When every open gate is green, the daemon posts one report, such as `the stack of task 1 (github:owner/repo#42) is green: merge #57 first` |
-| Merged, and every pull request of the stack merged | marks the task done and starts no run |
+| Merged, and no pull request of the stack is open | marks the task done and starts no run, also when a person dropped a closed one with `restack onto <base>` |
 | Merged, with open pull requests above it | wakes the agent: `#57 merged; rebase #58 and #59 onto main`, where `main` is the merged pull request's base |
 | Merged, with none open above it | the task sleeps on |
 | Feedback on a pull request of the stack that already merged | fires the lowest open gate, with the feedback's line and the pull request's place, such as `(#57, 1 of 3)` |

@@ -20,7 +20,7 @@ export const acts = store(EMPTY());
 const change = (part) => acts.set({ ...acts.get(), ...part });
 onSignOut(() => disarmTask());
 
-export const noticeOf = (status, act, answered, remote) => (status === 200 ? `${DONE_AS[act]}: ${answered.ok}.`
+const noticeOf = (status, act, answered, remote) => (status === 200 ? `${DONE_AS[act]}: ${answered.ok}.`
   : remote && status === 409 ? `Not sent: ${answered.error}. The list reads it again: check the task, then send again.`
   : remote && status === 503 ? `Could not send: ${answered.error}.`
   : status === 409 ? "The state changed since this page loaded. Read the task again, then tap again."

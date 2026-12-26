@@ -235,10 +235,7 @@ pub fn wake(session: &str, text: &str, env: &crate::script::Env) -> Result<(), S
 }
 
 fn wake_command(session: &str, env: &crate::script::Env) -> crate::script::Prepared {
-    let mut command = env.command("claude");
-    for variable in NESTED {
-        command.env_remove(variable);
-    }
+    let mut command = crate::runtime::headless_claude(env);
     command.args(["-p", "--cloud", session]);
     command
 }
@@ -796,6 +793,16 @@ mod tests {
         assert_eq!(
             wake.get_args().collect::<Vec<_>>(),
             ["-p", "--cloud", "session_01"]
+        );
+        let attachments = wake
+            .get_envs()
+            .find(|(name, _)| *name == "CLAUDE_CODE_DISABLE_ATTACHMENTS");
+        assert_eq!(
+            attachments,
+            Some((
+                "CLAUDE_CODE_DISABLE_ATTACHMENTS".as_ref(),
+                Some("1".as_ref())
+            ))
         );
     }
 

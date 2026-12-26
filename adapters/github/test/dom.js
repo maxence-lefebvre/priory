@@ -140,7 +140,7 @@ export class Node {
   }
 }
 
-export class Text extends Node {
+class Text extends Node {
   constructor(document, data) {
     super(document);
     this.data = data;
@@ -165,7 +165,7 @@ export class Text extends Node {
   }
 }
 
-export class Element extends Node {
+class Element extends Node {
   constructor(document, tag) {
     super(document);
     this.localName = tag.toLowerCase();
@@ -278,7 +278,7 @@ export class Element extends Node {
   setSelectionRange() {}
 }
 
-export class Document extends Node {
+class Document extends Node {
   constructor() {
     super(null);
     this.ownerDocument = this;

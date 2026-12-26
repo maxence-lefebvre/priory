@@ -2,9 +2,9 @@
   <title id="title">The life of an ask</title>
   <desc id="desc">A sequence between the agent, the daemon and a person, from top to bottom. The agent calls ask with a question, options and a recommendation. Its turn ends and the task sleeps, with no process. The desk lists the ask in the web view and priory desk. The person can snooze the ask, say for an hour: it leaves the desk and comes back when the time is up. The person answers with an option or a text, at the ask's revision. The first answer stands and waits as the task's next prompt. The next run resumes the agent's session and types the answer as a prompt, and the agent carries on with it.</desc>
   <style>
-    svg { --surface: #FFFFFF; --raised: #F1F1F1; --line: #E7E7E7; --edge: #878787; --text: #161616; --text-2: #4A4A4A; --text-3: #6E6E6E; --action: #161616; --action-soft: #F1F1F1; --wait: #A84D06; --danger: #C0262D; }
+    svg { --surface: #FFFFFF; --raised: #F1F5F9; --line: #E2E8F0; --edge: #7C8AA0; --text: #0F172A; --text-2: #334155; --text-3: #566379; --action: #0F172A; --action-soft: #EDF1F6; --wait: #F5B400; --danger: #BE123C; }
     @media (prefers-color-scheme: dark) {
-      svg { --surface: #141414; --raised: #1D1D1D; --line: #262626; --edge: #6B6B6B; --text: #EDEDED; --text-2: #B5B5B5; --text-3: #8A8A8A; --action: #EDEDED; --action-soft: #1D1D1D; --wait: #F0A04B; --danger: #F2777A; }
+      svg { --surface: #111A2C; --raised: #0E1728; --line: #1F2B40; --edge: #62728C; --text: #E8EEF7; --text-2: #BAC6D8; --text-3: #8E9DB5; --action: #E8EEF7; --action-soft: #182338; --wait: #FBBF24; --danger: #FB7185; }
     }
     text { font: 12px "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--text-2); }
     .t { font-weight: 600; font-size: 14px; fill: var(--text); }

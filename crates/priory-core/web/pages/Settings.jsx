@@ -164,7 +164,7 @@ const install = () => {
   change({ install: null });
 };
 
-export const Notifications = memo(function Notifications() {
+const Notifications = memo(function Notifications() {
   const { status, kinds, busy, error, install: offered } = useStore(push);
   useEffect(checkPush, [status]);
   const button = status === "on" || status === "unconfirmed"
@@ -187,7 +187,7 @@ export const Notifications = memo(function Notifications() {
 // The VAPID key as the bytes PushManager.subscribe takes.
 const keyBytes = (base64url) => Uint8Array.from(atob(base64url.replace(/-/g, "+").replace(/_/g, "/")), (char) => char.charCodeAt(0));
 
-export async function turnPush(on) {
+async function turnPush(on) {
   if (push.get().busy) return;
   change({ busy: true, error: null, checking: false, check: push.get().check + 1 });
   try {
@@ -227,7 +227,7 @@ export async function turnPush(on) {
 
 // A refused save shows the choice as it was. A lost reply proves nothing, so the boxes hide until the
 // next status read.
-export async function chooseKind(kind, on) {
+async function chooseKind(kind, on) {
   if (push.get().busy) return;
   const before = push.get().kinds;
   change({ busy: true, error: null, kinds: { ...before, [kind]: on } });

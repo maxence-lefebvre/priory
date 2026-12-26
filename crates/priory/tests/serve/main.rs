@@ -925,6 +925,7 @@ mod asks;
 mod cloudwatch;
 mod desk;
 mod desktop;
+mod diff_repairs;
 mod diff_sources;
 mod diffs;
 mod endpoints;

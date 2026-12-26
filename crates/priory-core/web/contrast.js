@@ -43,7 +43,13 @@ const PAIRS = [
 const WORD_COUNT = [["count", "bg", 4.5], ["count", "bar", 4.5], ["count", "raised", 4.5]];
 const ADDED = {
   graphite: WORD_COUNT,
-  slate: [...WORD_COUNT, ["text-3", "raised", 4.5]],
+  // The docs site's code colours sit on a code block's `--raised`, and its phone bar's labels on `--bar`.
+  slate: [
+    ...WORD_COUNT,
+    ...["text-3", "agent", "ok-text", "warn-text", "danger-text"].map((token) => [token, "raised", 4.5]),
+    ["text-2", "bar", 4.5],
+    ["text", "raised", 4.5],
+  ],
 };
 
 /** Each `[data-theme]` block's custom properties, by theme name. */

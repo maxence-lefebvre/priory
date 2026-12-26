@@ -176,3 +176,20 @@ test("words being written stay, to copy, once someone else answers the ask", PRE
   assert.match(host.querySelector(".gone").textContent, /Answered: b\./);
   assert.equal(host.querySelector(".keptdraft textarea").value, "use staging-c, the others are full");
 });
+
+test("the card counts and J step through the rows in the order the list shows them", PRESSED, async (t) => {
+  serve(t);
+  const alarm = (id, what) => ({ kind: "failed", id, task: id, key: `ENG-${id}`, what, since: "2026-11-25T07:00:00Z", priority: "alarm", turn: you });
+  const read = (id, question) => ({ ...askItem(id, question), priority: "warning" });
+  // The server ranks by priority and age, so its order interleaves the list's groups.
+  const items = [alarm(1, "Tests failed"), read(11, "Read the plan"), alarm(2, "Disk full"), askItem(12, "Pick a name"), todo(13, "Call the bank"), askItem(14, "Pick a port"), alarm(3, "Deploy red"), askItem(15, "Pick a cursor"), read(16, "Read the diff")];
+  const asks = [ask(11, "Read the plan", { approves_plan: true }), ask(12, "Pick a name"), ask(14, "Pick a port"), ask(15, "Pick a cursor"), ask(16, "Read the diff", { options: [] })];
+  const { host } = await draw(t, deskOf(items), "/?list=yours", asks);
+  const rows = [...host.querySelectorAll("a.turnrow")].map((row) => decodeURIComponent(row.getAttribute("href")).replace("/?card=", ""));
+  assert.deepEqual(rows, ["failed:1", "failed:2", "failed:3", "ask:12", "ask:14", "ask:15", "ask:11", "ask:16", "todo:13"]);
+  await act(async () => history.push(`/?card=${encodeURIComponent(rows[5])}`));
+  await wait(0);
+  assert.equal(host.querySelector(".dhead .pos").textContent, "6 of 9", "the sixth row is the sixth card");
+  const next = host.querySelector('.dhead a[aria-label="Next turn"]');
+  assert.equal(decodeURIComponent(next.getAttribute("href")), `/?card=${rows[6]}`, "J opens the seventh row");
+});

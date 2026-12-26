@@ -8,7 +8,7 @@ export const searchOf = (href) => /\?[^#]*/.exec(href)?.[0] ?? "";
 export const parts = (href) => pathOf(href).split("/").filter(Boolean);
 
 /** Another runner's task in an address, `<runner>:<key>` with the key percent-encoded. */
-export const remoteTask = (id) => (/^[^:/]+:[^/]+$/.test(id || "") ? id : null);
+const remoteTask = (id) => (/^[^:/]+:[^/]+$/.test(id || "") ? id : null);
 
 /**
  * Where `href` leads: the page, and the ask, task or batch it opens. A task here is its number,
@@ -69,13 +69,13 @@ export const navPanels = (layout) => [...new Set(leaves(layout))];
 export const shownTab = (children, list) => children.find((child) => leaves(child).includes(list)) || children[0];
 
 // The panels the view file's tree draws: each tabs node shows one child.
-export function shownPanels(node, list) {
+function shownPanels(node, list) {
   if (node.panel) return [node.panel];
   const [kind, children] = Object.entries(node)[0];
   return kind === "tabs" ? shownPanels(shownTab(children, list), list) : children.flatMap((child) => shownPanels(child, list));
 }
 
-export const plain = (layout) => Boolean(layout.tabs?.every((child) => child.panel));
+const plain = (layout) => Boolean(layout.tabs?.every((child) => child.panel));
 
 // Lists whose rows open a page of their own, so they take the whole width, with no drawer.
 const OWN_PAGE = ["work"];
@@ -141,12 +141,13 @@ export function step(trail, href, entry) {
 
 /**
  * The card the Desk lands on as the person arrives at `href` with no card or list named, else
- * null. It lands once: a redraw, a new read or a new turn never moves the card (whose-turn.md, slice 8).
+ * null, in the list's order when `asks` holds the asks listing. It lands once: a redraw, a new
+ * read or a new turn never moves the card (whose-turn.md, slice 8).
  */
-export function arrive(desk, href) {
+export function arrive(desk, href, asks = []) {
   if (where(href).here !== "desk") return null;
   const query = new URLSearchParams(searchOf(href));
-  return query.has("card") || query.has("list") ? null : landing(desk);
+  return query.has("card") || query.has("list") ? null : landing(desk, asks);
 }
 
 /** What a new history entry for `href` holds. */

@@ -58,7 +58,7 @@ export function pullKey(text) {
 const placeOf = (steps, index) => (index > 0 ? steps[index - 1].id : "top");
 
 /** The step that would follow step `id` put at `place` in `steps`: the one the box "Step N waits on this step" gates. */
-export function nextAt(steps, id, place) {
+function nextAt(steps, id, place) {
   const rest = steps.filter((step) => step.id !== id);
   if (place === "end") return null;
   const to = place === "top" ? 0 : rest.findIndex((step) => step.id === place) + 1;

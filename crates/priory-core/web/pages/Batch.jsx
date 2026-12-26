@@ -23,7 +23,7 @@ import { listClass, usePlace } from "./place.js";
 // The go ask's plan edits: the entry whose menu is open and the drop armed by its first tap, both for
 // one batch at one plan revision, whether an edit is in flight, and what the last one said.
 const EMPTY = () => ({ at: null, batch: null, open: null, armed: null, busy: false, note: null });
-export const planEdits = store(EMPTY());
+const planEdits = store(EMPTY());
 onSignOut(() => planEdits.set(EMPTY()));
 
 const planEditAt = (batch) => `${batch.id}:${batch.plan_revision}`;
@@ -179,7 +179,7 @@ export const Closes = memo(function Closes({ batch }) {
 });
 
 /** The plan's splits as the planner sent them, each kept only when it names an issue. */
-export const splitsOf = (batch) => (batch.splits || []).filter((split) => typeof split?.issue === "string");
+const splitsOf = (batch) => (batch.splits || []).filter((split) => typeof split?.issue === "string");
 
 export const Splits = memo(function Splits({ batch }) {
   const splits = splitsOf(batch);

@@ -49,7 +49,7 @@ fn texts(read: &Value) -> Vec<String> {
 }
 
 /// Records that the intake read `head` as the head of pull request #7.
-fn intake_reads(setup: &Setup, id: &str, head: &str) {
+pub(super) fn intake_reads(setup: &Setup, id: &str, head: &str) {
     let data = json!({ "repo": "owner/repo", "pull_request": 7, "head_sha": head });
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
     db.execute(

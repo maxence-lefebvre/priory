@@ -15,7 +15,7 @@ const RULE = "=".repeat(80);
  */
 const REPOSITORY = fileURLToPath(new URL("../../..", import.meta.url));
 
-export const COPIED = [
+const COPIED = [
   {
     name: "lucide",
     license: "ISC AND MIT",
