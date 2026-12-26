@@ -4,32 +4,10 @@
   "groups": [
     {
       "name": "answers",
-      "files": [
-        "tools/answers.rs",
-        "tools/undo.rs"
-      ],
+      "files": ["tools/answers.rs", "tools/undo.rs"],
       "tests": {
-        "runtime": [
-          "answers",
-          "stalls",
-          "auto_answer",
-          "plan_comments",
-          "holds",
-          "paused_holds",
-          "give_held",
-          "steps",
-          "debate",
-          "resume",
-          "lessons",
-          "batches",
-          "batch_entries",
-          "picks",
-          "command_asks"
-        ],
-        "serve": [
-          "undo",
-          "answers"
-        ],
+        "runtime": ["answers", "stalls", "auto_answer", "plan_comments", "holds", "paused_holds", "give_held", "steps", "debate", "resume", "lessons", "batches", "batch_entries", "picks", "command_asks"],
+        "serve": ["undo", "answers"],
         "answer": []
       },
       "per_shard": 8,
@@ -37,147 +15,68 @@
     },
     {
       "name": "asks",
-      "files": [
-        "tools/asks.rs",
-        "tools/says.rs",
-        "tools/tells.rs"
-      ],
+      "files": ["tools/asks.rs", "tools/says.rs", "tools/tells.rs"],
       "tests": {
-        "runtime": [
-          "agent_asks",
-          "ask_tasks",
-          "command_asks",
-          "outside_asks",
-          "unanswered",
-          "messages",
-          "kept_says",
-          "say_at_stop"
-        ]
+        "runtime": ["agent_asks", "ask_tasks", "command_asks", "outside_asks", "unanswered", "messages", "kept_says", "say_at_stop"]
       },
-      "lib": [
-        "tools::asks",
-        "tools::says",
-        "tools::tells"
-      ],
+      "lib": ["tools::asks", "tools::says", "tools::tells"],
       "per_shard": 12,
       "timeout": 600
     },
     {
       "name": "gates",
-      "files": [
-        "gates.rs",
-        "tools/checks.rs",
-        "tools/clocks.rs",
-        "tools/reruns.rs",
-        "tools/approvals.rs"
-      ],
+      "files": ["gates.rs", "tools/checks.rs", "tools/clocks.rs", "tools/reruns.rs", "tools/approvals.rs"],
       "tests": {
-        "runtime": [
-          "checks",
-          "gates",
-          "done_gate",
-          "decision_gate",
-          "gate_scorers",
-          "later_checks",
-          "red_ci",
-          "red_base",
-          "ci_timeout",
-          "approvals",
-          "reruns"
-        ]
+        "runtime": ["checks", "gates", "done_gate", "decision_gate", "gate_scorers", "later_checks", "red_ci", "red_base", "ci_timeout", "approvals", "reruns"]
       },
-      "lib": [
-        "gates",
-        "tools::checks"
-      ],
+      "lib": ["gates", "tools::checks"],
       "per_shard": 10,
       "timeout": 900
     },
     {
       "name": "waits",
-      "files": [
-        "tools/waits.rs",
-        "tools/wakes.rs",
-        "tools/settling.rs"
-      ],
+      "files": ["tools/waits.rs", "tools/wakes.rs", "tools/settling.rs"],
       "tests": {
-        "runtime": [
-          "waits",
-          "waiters",
-          "newer_heads",
-          "replaced_heads"
-        ]
+        "runtime": ["waits", "waiters", "newer_heads", "replaced_heads"]
       },
       "per_shard": 10,
       "timeout": 900
     },
     {
       "name": "budgets",
-      "files": [
-        "tools/budgets.rs"
-      ],
+      "files": ["tools/budgets.rs"],
       "tests": {
-        "runtime": [
-          "budgets",
-          "usage_budget",
-          "usage_caps"
-        ]
+        "runtime": ["budgets", "usage_budget", "usage_caps"]
       },
-      "lib": [
-        "tools::budgets"
-      ],
+      "lib": ["tools::budgets"],
       "per_shard": 14,
       "timeout": 600
     },
     {
       "name": "routing",
-      "files": [
-        "route.rs",
-        "state/routing.rs"
-      ],
+      "files": ["route.rs", "state/routing.rs"],
       "tests": {
-        "runtime": [
-          "routing",
-          "fair_lanes",
-          "queue"
-        ]
+        "runtime": ["routing", "fair_lanes", "queue"]
       },
-      "lib": [
-        "route"
-      ],
+      "lib": ["route"],
       "per_shard": 14,
       "timeout": 600
     },
     {
       "name": "admission",
-      "files": [
-        "state/admission.rs",
-        "state/answers.rs"
-      ],
+      "files": ["state/admission.rs", "state/answers.rs"],
       "tests": {
-        "runtime": [
-          "admission",
-          "acquire",
-          "actions",
-          "crashes"
-        ]
+        "runtime": ["admission", "acquire", "actions", "crashes"]
       },
-      "lib": [
-        "memory",
-        "state::answers"
-      ],
+      "lib": ["memory", "state::answers"],
       "per_shard": 12,
       "timeout": 600
     },
     {
       "name": "guard",
-      "files": [
-        "guard.rs"
-      ],
+      "files": ["guard.rs"],
       "tests": {
-        "runtime": [
-          "guard"
-        ],
+        "runtime": ["guard"],
         "guard_input": []
       },
       "per_shard": 16,
@@ -185,84 +84,30 @@
     },
     {
       "name": "claims",
-      "files": [
-        "person_claims.rs",
-        "runners/claims.rs",
-        "runners/leases.rs",
-        "hold.rs",
-        "hold/remote.rs",
-        "tools/holds.rs"
-      ],
+      "files": ["person_claims.rs", "runners/claims.rs", "runners/leases.rs", "hold.rs", "hold/remote.rs", "tools/holds.rs"],
       "tests": {
-        "runtime": [
-          "claims",
-          "person_claims",
-          "holds",
-          "paused_holds",
-          "remote_holds",
-          "deploy_holds",
-          "give_held",
-          "takeover",
-          "runners"
-        ]
+        "runtime": ["claims", "person_claims", "holds", "paused_holds", "remote_holds", "deploy_holds", "give_held", "takeover", "runners"]
       },
-      "lib": [
-        "person_claims",
-        "runners",
-        "hold"
-      ],
+      "lib": ["person_claims", "runners", "hold"],
       "per_shard": 10,
       "timeout": 900
     },
     {
       "name": "stacks",
-      "files": [
-        "tools/stacks.rs",
-        "tools/conflicts.rs",
-        "tools/staging.rs"
-      ],
+      "files": ["tools/stacks.rs", "tools/conflicts.rs", "tools/staging.rs"],
       "tests": {
-        "runtime": [
-          "stacks",
-          "stack_on",
-          "conflicts",
-          "staged_writes",
-          "staged_secrets"
-        ]
+        "runtime": ["stacks", "stack_on", "conflicts", "staged_writes", "staged_secrets"]
       },
       "per_shard": 12,
       "timeout": 600
     },
     {
       "name": "steps",
-      "files": [
-        "tools.rs",
-        "tools/steps.rs",
-        "tools/results.rs",
-        "tools/endings.rs",
-        "tools/reopens.rs",
-        "tools/redirect.rs",
-        "tools/leads.rs",
-        "tools/calls.rs",
-        "tools/acts.rs",
-        "tools/attach.rs",
-        "tools/compaction.rs"
-      ],
+      "files": ["tools.rs", "tools/steps.rs", "tools/results.rs", "tools/endings.rs", "tools/reopens.rs", "tools/redirect.rs", "tools/leads.rs", "tools/calls.rs", "tools/acts.rs", "tools/attach.rs", "tools/compaction.rs"],
       "tests": {
-        "runtime": [
-          "steps",
-          "resume",
-          "actions",
-          "attach",
-          "compact",
-          "mcp_tools",
-          "passes",
-          "task_pages"
-        ]
+        "runtime": ["steps", "resume", "actions", "attach", "compact", "mcp_tools", "passes", "task_pages"]
       },
-      "lib": [
-        "tools"
-      ],
+      "lib": ["tools"],
       "per_shard": 10,
       "timeout": 900
     }
