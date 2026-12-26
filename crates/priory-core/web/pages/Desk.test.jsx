@@ -69,9 +69,7 @@ test("a phone Desk shows the card its address names: context and the question on
   assert.doesNotMatch(html, /What the agent asks/);
   assert.match(html, /<div class="opts card-opts pair" role="group" aria-label="Options for Which cluster\?" data-ask="3"><button type="button" class="opt rec-opt[^"]*" data-option="0" data-answer="0"/);
   assert.match(html, /<span>Then<\/span>.*?<span>Call &lt;the&gt; bank<\/span><\/p>/, "the turn after it, by its title");
-  assert.match(html, /<div class="cmore"><button type="button" class="ghost" aria-disabled="false">Write an answer<\/button><button type="button" class="ghost" aria-disabled="false" data-action="later" aria-label="Later, back in 1 h" aria-keyshortcuts="L">Later<\/button><a class="ghost" data-action="open-task" aria-keyshortcuts="T" href="\/tasks\/3#ask-3">Open task<\/a><button type="button" class="ghost iconbtn" aria-label="More" popoverTarget="card-more"><svg/);
-  assert.match(html, /<div id="card-more" popover="auto" class="cpick">/, "More opens a popover, which Esc and a tap outside close");
-  assert.match(html, /Snooze until tomorrow 09:00.*?<a href="\/asks\/3">Open ask 3: its history and a note<\/a>/);
+  assert.match(html, /<div class="cmore"><button type="button" class="ghost" aria-disabled="false">Write an answer<\/button><button type="button" class="ghost" aria-disabled="false" data-action="later" aria-label="Later, back in 1 h" aria-keyshortcuts="L">Later<\/button><a class="ghost" data-action="open-task" aria-keyshortcuts="T" href="\/tasks\/3#ask-3">Open task<\/a><button type="button" tabindex="0" aria-haspopup="menu" aria-expanded="false" id="[^"]+" aria-label="More" class="ghost iconbtn"><svg/, "More opens a menu, drawn only once open: the Desk's MoreIsAMenu stories press it");
   assert.doesNotMatch(html, /Answer with a note…/, "the card's More names its own way to a note");
   assert.match(html, /<div class="top"><button type="button" class="fac" data-action="menu-open" aria-haspopup="dialog">/, "the phone's top opens the factory's menu");
 });
