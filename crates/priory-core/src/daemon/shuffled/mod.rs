@@ -1,0 +1,158 @@
+//! Random orders of events played through routing, gates and asks, with the rules of `rules.rs`
+//! checked after each step. A failure prints its shortest sequence as Rust to paste into a test.
+//!
+//! `PRIORY_SHUFFLE_CASES` sets how many sequences run, for a long run in a release build:
+//!
+//! ```sh
+//! PRIORY_SHUFFLE_CASES=100000 cargo test -p priory-core --release --lib shuffled -- --nocapture
+//! ```
+
+mod clock;
+mod driver;
+mod github;
+mod rules;
+mod steps;
+
+use driver::Shuffle;
+use proptest::prelude::*;
+use std::collections::BTreeMap;
+use steps::{Step, pasteable};
+
+/// Plays `steps` and returns the first broken rule, with the steps up to it.
+fn play(steps: &[Step]) -> Result<(), String> {
+    let mut shuffle = Shuffle::new(0);
+    let mut applied = BTreeMap::new();
+    let mut skipped = 0;
+    for (at, step) in steps.iter().enumerate() {
+        let digested = matches!(step, Step::Restart | Step::Upgrade | Step::Again { .. });
+        let before = rules::before(&shuffle, digested);
+        let done = shuffle.apply(step);
+        let unchanged = match step {
+            Step::Restart | Step::Upgrade => Some(rules::digest(&shuffle.db)),
+            Step::Again { .. } if done.again => Some(rules::digest(&shuffle.db)),
+            _ => None,
+        };
+        match done.skipped {
+            true => skipped += 1,
+            false => shuffle.pass(),
+        }
+        let broken = rules::broken(&shuffle, &before, &done, unchanged.as_deref(), &mut applied);
+        if let Some(broken) = broken {
+            return Err(format!(
+                "after step {at}, {step:?}: {broken}\n{}",
+                pasteable(&steps[..=at])
+            ));
+        }
+    }
+    if std::env::var_os("PRIORY_SHUFFLE_STATS").is_some() {
+        eprintln!(
+            "reached: {} steps, {skipped} skipped, {}",
+            steps.len(),
+            reached(&shuffle)
+        );
+    }
+    Ok(())
+}
+
+/// What a sequence reached, so a long run shows that its steps did more than nothing.
+fn reached(shuffle: &Shuffle) -> String {
+    let count = |sql: &str| -> i64 {
+        shuffle
+            .db
+            .query_row(sql, [], |row| row.get(0))
+            .expect("a count")
+    };
+    [
+        ("done", "SELECT count(*) FROM tasks WHERE state = 'done'"),
+        ("gates", "SELECT count(*) FROM waits WHERE daemon AND kind = 'checks'"),
+        ("stacked", "SELECT count(*) FROM (SELECT task FROM pull_requests GROUP BY task HAVING count(*) > 1)"),
+        ("timeouts", "SELECT count(*) FROM asks WHERE name LIKE 'ci-timeout-%'"),
+        ("agent asks", "SELECT count(*) FROM asks WHERE kind = 'agent'"),
+        ("held answers", "SELECT count(*) FROM pending_answers WHERE outcome IS NOT NULL"),
+        ("green stacks", "SELECT count(*) FROM inbox WHERE json_extract(data, '$.line') LIKE 'the stack of task % is green%'"),
+        ("head reads", "SELECT count(*) FROM inbox WHERE type = 'priory.pull_request.head_read'"),
+    ]
+    .map(|(name, sql)| format!("{name} {}", count(sql)))
+    .join(", ")
+}
+
+fn cases() -> u32 {
+    std::env::var("PRIORY_SHUFFLE_CASES").map_or(32, |cases| {
+        cases.parse().expect("PRIORY_SHUFFLE_CASES is a number")
+    })
+}
+
+/// A sequence that starts with a request, and half the time with the result and the answer that
+/// open its pull requests, so most steps have a task and a pull request to act on.
+fn sequence() -> impl Strategy<Value = Vec<Step>> {
+    let opened = (1..=3u8).prop_map(|stack| {
+        vec![
+            Step::Request { issue: 0 },
+            Step::Result {
+                task: 0,
+                failed: false,
+                stack,
+            },
+            Step::Answer {
+                ask: 0,
+                option: 0,
+                stale: false,
+            },
+        ]
+    });
+    let start = prop_oneof![Just(vec![Step::Request { issue: 0 }]), opened];
+    (start, prop::collection::vec(steps::step(), 1..60)).prop_map(|(mut start, steps)| {
+        start.extend(steps);
+        start
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: cases(), ..ProptestConfig::default() })]
+
+    #[test]
+    fn shuffled_events_keep_the_rules(steps in sequence()) {
+        if let Err(broken) = play(&steps) {
+            prop_assert!(false, "{}", broken);
+        }
+    }
+}
+
+#[test]
+fn a_result_answered_open_and_green_checks_end_the_task_done() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Green {
+            task: 0,
+            pull: 0,
+            check: 0,
+        },
+        Step::Green {
+            task: 0,
+            pull: 0,
+            check: 1,
+        },
+    ];
+    let mut shuffle = Shuffle::new(1);
+    for step in &steps {
+        let done = shuffle.apply(step);
+        assert!(!done.skipped, "{step:?} did nothing");
+        shuffle.pass();
+    }
+    let state: String = shuffle
+        .db
+        .query_row("SELECT state FROM tasks", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(state, "done");
+    assert_eq!(play(&steps), Ok(()));
+}

@@ -1,0 +1,356 @@
+//! The rules that hold after every step, each as `docs/daemon/` states it. Each returns the broken
+//! rule as a line, or None.
+
+use super::driver::{Done, Shuffle};
+use super::github::{Pull, State};
+use rusqlite::{Connection, OptionalExtension};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// What the rules compare across one step.
+pub(super) struct Before {
+    states: BTreeMap<i64, String>,
+    reports: i64,
+    /// The state's digest, for a step that must leave the state as it was.
+    digest: Option<String>,
+}
+
+pub(super) fn before(shuffle: &Shuffle, digested: bool) -> Before {
+    Before {
+        states: states(&shuffle.db),
+        reports: green_reports(&shuffle.db).len() as i64,
+        digest: digested.then(|| digest(&shuffle.db)),
+    }
+}
+
+fn states(db: &Connection) -> BTreeMap<i64, String> {
+    let mut statement = db
+        .prepare("SELECT id, state FROM tasks")
+        .expect("tasks read");
+    statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .expect("tasks read")
+        .collect::<rusqlite::Result<_>>()
+        .expect("tasks read")
+}
+
+/// The `is green` report lines of stacks, oldest first.
+fn green_reports(db: &Connection) -> Vec<String> {
+    let mut statement = db
+        .prepare(
+            "SELECT json_extract(data, '$.line') FROM inbox
+             WHERE json_extract(data, '$.line') LIKE 'the stack of task % is green%' ORDER BY seq",
+        )
+        .expect("reports read");
+    statement
+        .query_map([], |row| row.get(0))
+        .expect("reports read")
+        .collect::<rusqlite::Result<_>>()
+        .expect("reports read")
+}
+
+/// Every row of every table, hashed, so two states compare at once.
+pub(super) fn digest(db: &Connection) -> String {
+    let tables: Vec<String> = {
+        let mut statement = db
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+            .expect("tables read");
+        statement
+            .query_map([], |row| row.get(0))
+            .expect("tables read")
+            .collect::<rusqlite::Result<_>>()
+            .expect("tables read")
+    };
+    let mut hash = Sha256::new();
+    for table in tables {
+        let mut statement = db
+            .prepare(&format!("SELECT * FROM \"{table}\""))
+            .expect("rows read");
+        let columns = statement.column_count();
+        let mut rows = statement.query([]).expect("rows read");
+        hash.update(table.as_bytes());
+        while let Some(row) = rows.next().expect("a row") {
+            for at in 0..columns {
+                let value: rusqlite::types::Value = row.get(at).expect("a value");
+                hash.update(format!("{value:?}\u{1f}").as_bytes());
+            }
+            hash.update(b"\x1e");
+        }
+    }
+    hash.finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The pull requests of `task`'s newest stack, the branches of its last stored result.
+fn stack(shuffle: &Shuffle, task: i64) -> Vec<&Pull> {
+    let Some(last) = shuffle
+        .results
+        .iter()
+        .rev()
+        .find(|pushed| pushed.task == task)
+    else {
+        return Vec::new();
+    };
+    last.branches
+        .iter()
+        .filter_map(|branch| {
+            shuffle
+                .github
+                .pulls
+                .iter()
+                .rev()
+                .find(|pull| pull.task == task && &pull.branch == branch)
+        })
+        .collect()
+}
+
+/// The newest head of `pull` the daemon could know: the head of an event delivered after the
+/// task's last result that no result of the task named, else that result's commit on its branch.
+fn known_head(shuffle: &Shuffle, pull: &Pull) -> String {
+    let results: Vec<_> = shuffle
+        .results
+        .iter()
+        .filter(|pushed| pushed.task == pull.task)
+        .collect();
+    let named: BTreeSet<&str> = results
+        .iter()
+        .map(|pushed| pushed.commit.as_str())
+        .collect();
+    let after = results.last().map_or(0, |pushed| pushed.after);
+    let moved = shuffle.delivered[after..]
+        .iter()
+        .rev()
+        .filter(|message| message.data["pull_request"].as_u64() == Some(pull.number))
+        .filter_map(|message| message.data["head_sha"].as_str())
+        .find(|head| !named.contains(head));
+    match moved {
+        Some(head) => head.to_owned(),
+        None => {
+            let index = pull
+                .heads
+                .iter()
+                .rposition(|head| results.iter().any(|pushed| &pushed.commit == head));
+            index.map_or_else(|| pull.head().to_owned(), |at| pull.heads[at].clone())
+        }
+    }
+}
+
+/// A task done on its checks has every open pull request of its stack green at its newest head,
+/// and a stack is done only once none of its pull requests is open (waits.md, Done and checks).
+fn done_on_checks(shuffle: &Shuffle, before: &Before) -> Option<String> {
+    for (task, state) in states(&shuffle.db) {
+        if state != "done" || before.states.get(&task).is_some_and(|was| was == "done") {
+            continue;
+        }
+        let stack = stack(shuffle, task);
+        let open: Vec<&&Pull> = stack
+            .iter()
+            .filter(|pull| pull.state == State::Open)
+            .collect();
+        if stack.len() > 1 && !open.is_empty() {
+            return Some(format!(
+                "task {task} is done while #{} of its stack of {} is open",
+                open[0].number,
+                stack.len()
+            ));
+        }
+        for pull in open {
+            let head = known_head(shuffle, pull);
+            if !shuffle.github.green(&head) {
+                return Some(format!(
+                    "task {task} is done while the checks of #{} at its newest head {} are {:?}",
+                    pull.number,
+                    &head[..12],
+                    shuffle.github.checks.get(&head)
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// A stack's green report comes only when every open pull request of it is green.
+fn green_report(shuffle: &Shuffle, before: &Before) -> Option<String> {
+    for line in green_reports(&shuffle.db)
+        .iter()
+        .skip(before.reports as usize)
+    {
+        let Some(task) = line
+            .strip_prefix("the stack of task ")
+            .and_then(|rest| rest.split_once(' '))
+            .and_then(|(task, _)| task.parse::<i64>().ok())
+        else {
+            continue;
+        };
+        for pull in stack(shuffle, task) {
+            let head = known_head(shuffle, pull);
+            if pull.state == State::Open && !shuffle.github.green(&head) {
+                return Some(format!(
+                    "{line:?} while #{} at {} has {:?}",
+                    pull.number,
+                    &head[..12],
+                    shuffle.github.checks.get(&head)
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// An answer applies once, to the revision it named, or is refused with a line (waits.md, Asks
+/// and answers).
+fn answered(
+    shuffle: &Shuffle,
+    done: &Done,
+    applied: &mut BTreeMap<(i64, i64), u32>,
+) -> Option<String> {
+    let answered = done.answered.as_ref()?;
+    if answered.reply.is_err() || answered.held {
+        return None;
+    }
+    if answered.revision != answered.current {
+        return Some(format!(
+            "ask {} took an answer to revision {} at revision {}",
+            answered.ask, answered.revision, answered.current
+        ));
+    }
+    let count = applied
+        .entry((answered.ask, answered.revision))
+        .or_default();
+    *count += 1;
+    if *count > 1 {
+        return Some(format!(
+            "ask {} took a second answer at revision {}",
+            answered.ask, answered.revision
+        ));
+    }
+    let stored = stored_answer(&shuffle.db, answered.ask, answered.revision);
+    (stored.as_deref() != Some(answered.text.as_str())).then(|| {
+        format!(
+            "ask {} replied that {:?} applied at revision {}, and stores {stored:?}",
+            answered.ask, answered.text, answered.revision
+        )
+    })
+}
+
+fn stored_answer(db: &Connection, ask: i64, revision: i64) -> Option<String> {
+    db.query_row(
+        "SELECT coalesce(
+           (SELECT answer FROM ask_revisions WHERE ask = ?1 AND revision = ?2),
+           (SELECT answer FROM asks WHERE id = ?1 AND revision = ?2))",
+        [ask, revision],
+        |row| row.get(0),
+    )
+    .optional()
+    .expect("answers read")
+    .flatten()
+}
+
+/// A held answer applies or is refused at the first pass after its deadline (waits.md, Held
+/// answers).
+fn held_answers(db: &Connection) -> Option<String> {
+    db.query_row(
+        "SELECT ask, answer, due FROM pending_answers
+         WHERE outcome IS NULL AND due <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+        [],
+        |row| {
+            Ok(format!(
+                "the held answer {:?} to ask {} is still held after its deadline {}",
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(2)?
+            ))
+        },
+    )
+    .optional()
+    .expect("held answers read")
+}
+
+/// A task that has not ended waits on something that can end the wait: a run, a place in the
+/// queue, an open wait, an open ask, a hold, or a held answer. A blocked task waits on a person
+/// who sees it.
+fn stuck(db: &Connection) -> Option<String> {
+    db.query_row(
+        "SELECT id, state, step FROM tasks
+         WHERE state NOT IN ('done', 'failed', 'dropped', 'queued', 'ready', 'blocked')
+           AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id AND ended IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM waits WHERE waits.task = tasks.id
+             AND fired IS NULL AND withdrawn IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM asks WHERE asks.task = tasks.id
+             AND answer IS NULL AND withdrawn IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM holds WHERE holds.task = tasks.id
+             AND met IS NULL AND released IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM pending_answers JOIN asks ON asks.id = pending_answers.ask
+             WHERE asks.task = tasks.id AND outcome IS NULL)",
+        [],
+        |row| {
+            Ok(format!(
+                "task {} is {} at {} with no run, queue place, wait, ask or hold",
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?
+            ))
+        },
+    )
+    .optional()
+    .expect("tasks read")
+}
+
+/// No run hears one line twice, and no question is open twice.
+fn twice(db: &Connection) -> Option<String> {
+    let news = db
+        .query_row(
+            "SELECT run, text FROM outbox WHERE run IS NOT NULL GROUP BY run, text
+             HAVING count(*) > 1",
+            [],
+            |row| {
+                Ok(format!(
+                    "run {} hears {:?} twice",
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?
+                ))
+            },
+        )
+        .optional()
+        .expect("outbox read");
+    news.or_else(|| {
+        db.query_row(
+            "SELECT task, coalesce(name, question) FROM asks
+             WHERE answer IS NULL AND withdrawn IS NULL
+             GROUP BY task, coalesce(name, question) HAVING count(*) > 1",
+            [],
+            |row| {
+                Ok(format!(
+                    "task {} has two open asks {:?}",
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?
+                ))
+            },
+        )
+        .optional()
+        .expect("asks read")
+    })
+}
+
+/// The rules after a step and its pass. `unchanged` says the step must leave the state as it was.
+pub(super) fn broken(
+    shuffle: &Shuffle,
+    before: &Before,
+    done: &Done,
+    unchanged: Option<&str>,
+    applied: &mut BTreeMap<(i64, i64), u32>,
+) -> Option<String> {
+    if let Some(after) = unchanged
+        && Some(after) != before.digest.as_deref()
+    {
+        return Some("the state changed on a step that must leave it as it was".to_owned());
+    }
+    done_on_checks(shuffle, before)
+        .or_else(|| green_report(shuffle, before))
+        .or_else(|| answered(shuffle, done, applied))
+        .or_else(|| held_answers(&shuffle.db))
+        .or_else(|| stuck(&shuffle.db))
+        .or_else(|| twice(&shuffle.db))
+}
