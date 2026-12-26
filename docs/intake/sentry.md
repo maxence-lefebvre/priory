@@ -4,7 +4,7 @@ Sentry can start a task when it creates an issue. This page explains how a Sentr
 a `sentry.issue.created` message, and what Priory checks first. The key is under
 [`[webhooks.sentry]`](../reference/factory.md#webhookssentry), the trigger under
 [`sentry`](../reference/triggers.md#sentry), the endpoint in
-[serve.md](../reference/serve.md#post-hookssentry) and the message in
+[serve-writes.md](../reference/serve-writes.md#post-hookssentry) and the message in
 [events.md](../reference/events.md#sentryissuecreated).
 
 ## Webhook only

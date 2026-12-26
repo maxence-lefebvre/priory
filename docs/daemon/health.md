@@ -189,7 +189,8 @@ marked read when the stall ends. The desk ranks it as an alarm ([desk.md](desk.m
 
 The handler is opt-in: `handler` in `factory.toml` names a Claude Code agent whose model it uses,
 `haiku` when the agent sets none. On a stall, the daemon makes one headless `claude -p` call in
-`PRIORY_HOME/handlers`, with none of the user's settings or MCP servers and no session kept. The
+`PRIORY_HOME/handlers`, with none of the user's settings or MCP servers, no tool, no session kept
+and no [file mentions](guard.md#file-mentions), since the screen can hold anyone's text. The
 handler reads the step's prompt, the task's last three prompts that were not withdrawn, its last
 three trace records and the last 30 screen lines. It answers one of:
 

@@ -718,3 +718,39 @@ CREATE TRIGGER IF NOT EXISTS evidence_shots_are_never_changed BEFORE UPDATE ON e
   BEGIN SELECT RAISE(ABORT, 'evidence is never changed'); END;
 PRAGMA user_version = 240;
 ";
+
+// How long each checks gate's checks have been undecided: at which head, since when, or since the
+// gate was stored when null, whether green stopped the clock, and the undecided time spent before.
+pub(super) const SCHEMA_241: &str = "CREATE TABLE IF NOT EXISTS gate_clocks (
+  wait    INTEGER PRIMARY KEY,
+  head    TEXT,
+  since   TEXT,
+  decided INTEGER NOT NULL DEFAULT 0,
+  spent_s INTEGER NOT NULL DEFAULT 0
+);
+CREATE TRIGGER IF NOT EXISTS an_ended_task_clears_its_clocks AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IN ('done', 'failed', 'dropped') AND OLD.state IS NOT NEW.state BEGIN
+  DELETE FROM gate_clocks WHERE wait IN (SELECT id FROM waits WHERE task = NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS a_spent_gate_clears_its_clock AFTER UPDATE OF fired, withdrawn
+  ON waits WHEN NEW.fired IS NOT NULL
+  OR (NEW.withdrawn IS NOT NULL AND NEW.withdrawn_reason IS NOT 'asked') BEGIN
+  DELETE FROM gate_clocks WHERE wait = NEW.id;
+END;
+PRAGMA user_version = 241;
+";
+
+/// A person's say to a done task whose pull request no event named yet, kept until `until`.
+pub(super) const SCHEMA_242: &str = "CREATE TABLE IF NOT EXISTS late_says (
+  id       INTEGER PRIMARY KEY,
+  task     INTEGER NOT NULL,
+  text     TEXT NOT NULL,
+  until    TEXT NOT NULL,
+  ended    TEXT,
+  ended_as TEXT CHECK (ended_as IN ('sent', 'refused')),
+  reply    TEXT,
+  CHECK ((ended IS NULL) = (ended_as IS NULL))
+);
+CREATE INDEX IF NOT EXISTS late_says_open ON late_says (id) WHERE ended IS NULL;
+PRAGMA user_version = 242;
+";
