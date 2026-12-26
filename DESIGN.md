@@ -1329,9 +1329,9 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   the page aligns it to the top of the diff, or as near as the end of the diff lets it. The choice
   holds while the file stays within 4 px of where the align left it. When a file above draws and
   moves it, the page aligns it again. Once anything else moves it, such as a key, a finger, a
-  screen reader or the focus, the current file is the one at the top of the diff. In the tree, `V`
-  marks that file too, until the arrow keys move the tree's row: then it marks the row. A held `V`
-  marks once. An address with a line scrolls to that line once its file draws, and a click on a
+  screen reader or the focus, the current file is the one at the top of the diff. `V` always marks
+  the file the bar names, also from the tree: `Enter` on a row opens it, which makes it the bar's
+  file. On a phone, Files shows the bar's file as the current row. A held `V` marks once. An address with a line scrolls to that line once its file draws, and a click on a
   line leaves the scroll where it is. A line past the lines read says "Line 2500 is past the lines
   drawn: read on to reach it." beside "Read on". The setting that turns single keys off turns these
   off too, and `G` then a letter stays the place's. A file stays viewed while both its sides and its modes stay the same.

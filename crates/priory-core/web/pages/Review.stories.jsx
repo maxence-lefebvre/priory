@@ -659,7 +659,7 @@ export const FlingOnPhone = {
   },
 };
 
-/** A click on a row, then a wheel away: V and ] in the tree act on the file the bar names. */
+/** A click on a row, then a wheel away: V and ] in the tree act on the file the bar names, also after an arrow. */
 export const TreeThenWheel = {
   globals: { viewport: { value: "desktop" } },
   parameters: { server: manyRoutes },
@@ -673,16 +673,9 @@ export const TreeThenWheel = {
     await expect(named).not.toBe(STEPS[2]);
     await pressKey("]");
     await waitFor(() => expect(new URLSearchParams(address.location.search).get("file")).toBe(STEPS[STEPS.indexOf(named) + 1]));
-    // Arrows that move the tree's row make V mark that row.
+    // Arrows that move the tree's row leave V on the file the bar names.
     await pressKey("ArrowDown");
-    const row = document.activeElement.dataset.path;
-    const before = new Set(viewedKeys());
-    await pressKey("v");
-    const changed = () => {
-      const after = new Set(viewedKeys());
-      return [...before, ...after].filter((key) => before.has(key) !== after.has(key)).map((key) => key.split("\u0000")[0]);
-    };
-    await waitFor(() => expect(changed()).toEqual([row]));
+    await expect(await agrees(canvasElement, root)).toBe(barPath(canvasElement));
   },
 };
 
@@ -729,5 +722,80 @@ export const CloneAheadAndFailed = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByText(/GitHub could not be read: gh timed out after 10 s\. Commit 4f2a9c01d3e7 is in the clone and not on GitHub yet\. Fetched/);
+  },
+};
+
+const diffShown = (canvas) => {
+  const place = scrollerOf(canvas);
+  return Boolean(place && !place.hidden && place.querySelector(".dfile") && place.getBoundingClientRect().height > 0);
+};
+
+/** At 390 px, the ask's link opens the description: "Read the diff" and the Diff tab each show the diff. */
+export const PhoneToTheDiff = {
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await tap(await canvas.findByRole("button", { name: /^Read the diff, 6 files/ }));
+    await waitFor(() => expect(new URLSearchParams(address.location.search).get("place")).toBe("diff"));
+    await waitFor(() => expect(diffShown(canvasElement)).toBe(true));
+    await tap(canvas.getByRole("radio", { name: "Description" }));
+    await waitFor(() => expect(canvas.getByRole("radio", { name: "Description" })).toHaveAttribute("aria-checked", "true"));
+    await tap(canvas.getByRole("radio", { name: "Diff" }));
+    await waitFor(() => expect(canvas.getByRole("radio", { name: "Diff" })).toHaveAttribute("aria-checked", "true"));
+    await waitFor(() => expect(diffShown(canvasElement)).toBe(true));
+  },
+};
+
+// A click on a row, then arrows in the tree and `then`: V marks the file the bar names, never the row.
+const arrowsThen = (then) => async ({ canvasElement }) => {
+  const root = await drawnAll(canvasElement);
+  await userEvent.click(rowOf(canvasElement, STEPS[5]));
+  await wait(800);
+  for (let press = 0; press < 3; press += 1) await pressKey("ArrowDown");
+  await expect(document.activeElement.dataset.path).toBe(STEPS[8]);
+  await then(root);
+  await expect(document.activeElement.closest(".ftlist")).not.toBeNull();
+  await expect(await agrees(canvasElement, root)).toBe(barPath(canvasElement));
+};
+
+/** Arrows in the tree after a click on a row, then a wait: V marks the bar's file, not the focused row. */
+export const TreeArrowsThenWait = {
+  globals: { viewport: { value: "desktop" } },
+  parameters: { server: manyRoutes },
+  play: async (context) => {
+    await arrowsThen(() => wait(1500))(context);
+    await expect(barPath(context.canvasElement)).toBe(STEPS[5]);
+    await expect(viewedKeys().map((one) => one.split("\u0000")[0])).toEqual([STEPS[5]]);
+  },
+};
+
+/** Arrows in the tree, then a 2 px scroll of the diff: V still marks the bar's file. */
+export const TreeArrowsThenScroll = {
+  globals: { viewport: { value: "desktop" } },
+  parameters: { server: manyRoutes },
+  play: arrowsThen(async (root) => {
+    root.scrollTop += 2;
+    await wait(300);
+  }),
+};
+
+/** At 390 px, a tap in Files, then a scroll on in the diff: Files shows the bar's file as current, not the tapped one. */
+export const PhoneFilesFollow = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { server: manyRoutes },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await tap(await canvas.findByRole("radio", { name: "Files" }));
+    await waitFor(() => expect(rowOf(canvasElement, STEPS[1])).not.toBeNull());
+    await tap(rowOf(canvasElement, STEPS[1]));
+    await waitFor(() => expect(diffShown(canvasElement)).toBe(true));
+    await wait(800);
+    const root = scrollerOf(canvasElement);
+    root.scrollTop += 3000;
+    await wait(500);
+    const shown = barPath(canvasElement);
+    await expect(shown).not.toBe(STEPS[1]);
+    await tap(canvas.getByRole("radio", { name: "Files" }));
+    await waitFor(() => expect(canvasElement.querySelector('[role="treeitem"][aria-current="true"]')?.dataset.path).toBe(shown));
   },
 };

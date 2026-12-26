@@ -88,7 +88,7 @@ const Bars = memo(function Bars({ push, onShow, diff }) {
 
 const Hints = memo(function Hints({ tree }) {
   const keys = tree
-    ? [["↓ ↑", "move"], ["→ ←", "unfold, fold"], ["Shift ←", "fold all"], ["Enter", "open in the diff"], ["V", "mark viewed"], ["/", "filter"]]
+    ? [["↓ ↑", "move"], ["→ ←", "unfold, fold"], ["Shift ←", "fold all"], ["Enter", "open in the diff"], ["V", "mark the bar's file viewed"], ["/", "filter"]]
     : [["] [", "next, previous file"], ["↓ ↑", "lines"], ["V", "mark viewed"], ["D", "description"], ["T", "files"], ["A", "answer"], ["Esc", "your turns"]];
   return <p className="rvhints" aria-hidden="true">{keys.map(([key, words]) => <span key={key}><kbd>{key}</kbd>{words}</span>)}</p>;
 });
@@ -151,18 +151,18 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   // above that draws, moves the file's place in the content too: the page realigns and keeps the
   // choice. When only the scroll moved the file, the current file is the one at the top of the diff.
   const chosen = useRef(null);
-  const arrowed = useRef(false);
   const [shownKey, setShownKey] = useState(null);
   const byKey = useMemo(() => new Map([...keyOf].map(([file, key]) => [key, file])), [keyOf]);
   const live = useRef({});
-  live.current = { root, byKey };
+  live.current = { root, byKey, shown: shownKey };
   const sectionAt = (key) => live.current.root?.querySelector(`[data-file="${CSS.escape(key)}"]`);
   const offsetOf = (element) => element.getBoundingClientRect().top - live.current.root.getBoundingClientRect().top;
   // Whether the choice holds, realigning it when the content moved under a kept scroll position.
   const holds = useCallback(() => {
     const choice = chosen.current;
     const scroller = live.current.root;
-    if (!choice || !scroller) return Boolean(choice);
+    // A hidden diff, behind another place on a phone, measures nothing: the choice stays as it was.
+    if (!choice || !scroller || !scroller.getClientRects().length) return Boolean(choice);
     const element = sectionAt(choice.key);
     if (!element) return true;
     const top = scroller.scrollTop;
@@ -197,11 +197,13 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     choice.aligned ??= performance.now();
     return true;
   }, []);
-  // The current file's key at this moment: the choice while it holds, else the file at the top.
+  // The current file's key at this moment: the choice while it holds, else the file at the top. A
+  // hidden diff keeps the file it last showed.
   const currentKey = useCallback(() => {
     if (holds()) return chosen.current.key;
     const scroller = live.current.root;
     if (!scroller) return null;
+    if (!scroller.getClientRects().length) return live.current.shown;
     const edge = scroller.getBoundingClientRect().top + 1;
     return [...scroller.querySelectorAll("[data-file]")].find((one) => one.getBoundingClientRect().bottom > edge)?.dataset.file ?? null;
   }, [holds]);
@@ -209,7 +211,6 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   // A choice aligns at once, and again on each frame for 3 s after its first align.
   const choose = useCallback((key, { align = true } = {}) => {
     chosen.current = { key, target: align ? 0 : null, kept: null, aligned: null, seeking: 0 };
-    arrowed.current = false;
     const choice = chosen.current;
     const step = () => {
       if (chosen.current !== choice) return;
@@ -282,7 +283,6 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       refresh();
     };
     const onScroll = () => {
-      arrowed.current = false;
       frame ||= requestAnimationFrame(read);
     };
     root.addEventListener("scroll", onScroll, { passive: true });
@@ -369,7 +369,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       })}
     </>
   );
-  const treeBox = listed ? <FileTree tree={tree} current={current} folded={marks.folded} isViewed={viewedOf} onOpen={open} onFold={onFold} onViewed={onViewed} filterRef={filter} arrowed={arrowed} /> : filesState;
+  const treeBox = listed ? <FileTree tree={tree} current={current} folded={marks.folded} isViewed={viewedOf} onOpen={open} onFold={onFold} onViewed={onViewed} filterRef={filter} /> : filesState;
   const nextFile = entries[currentAt + 1] ?? null;
   const nextButton = nextFile ? <button type="button" className="btn primary" aria-keyshortcuts="]" onClick={() => step(1)}><span>{`Next file: ${marked(nextFile.path.split("/").pop()).text}`}</span><kbd>]</kbd></button> : null;
   const answer = ask ? <a className="btn" href={`/asks/${encodeURIComponent(ask.id)}`} aria-keyshortcuts="A">Answer <kbd>A</kbd></a> : null;

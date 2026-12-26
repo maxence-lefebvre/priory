@@ -11,6 +11,9 @@ test("the address names the file and the line on its side, and reads back the sa
   assert.deepEqual(reviewOf(href.slice(href.indexOf("?"))), { file: "crates/a b/lib.rs", line: 18, side: "old", place: "files" });
   assert.deepEqual(reviewOf("?line=0&place=elsewhere"), { file: null, line: null, side: "new", place: null });
   assert.equal(reviewHref(7), "/review/7");
+  // Diff stays in the address: a phone with no place opens the description.
+  assert.equal(reviewHref(7, { place: "diff" }), "/review/7?place=diff");
+  assert.equal(reviewOf("?place=diff").place, "diff");
 });
 
 test("each kind of file says what it is", () => {
