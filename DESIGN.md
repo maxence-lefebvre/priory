@@ -289,6 +289,7 @@ and the rubric red `--count`.
   face, its name and, in `--count`, how many of its items wait on the person. Runbooks, Journals and
   Settings sit at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
   count as on the tab bar.
+  During a [review](#review) the rail folds to 64 px of icons, with no labels, and keeps its badges.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
   holds no facet column and no histogram: facets are chips.
 - **Drawer**, `--drawer` (640 px) on `--surface`: the selected ask, task or run. It opens beside
@@ -1240,6 +1241,63 @@ A result, a report and an ask carry up to 10 links to what an agent made for a p
 | another runner's task | The same cards, from the post on the log |
 | a dropped link | "2 more links are only on laptop." under the cards, in `.note` |
 | a link that fails the check again | A card with no link: `triangle-alert` and the title, then "Not a safe link: only https: opens." in `--warn-text` |
+
+### Review
+
+The review page, at `/review/<task>`, reads a task's pull request: its diff, its files as a tree and
+its description. The task's page, the Desk's card and the ask's detail open it with a secondary "Review
+the diff, N files". `docs/design/review-page.md` holds its plan and its measures.
+
+- **Wide screen**: the rail folds (above). Three columns sit beside it. The first is 376 px: a
+  context line ("‹ Task", the key, the step), the open ask's question in the question role, the
+  pull request pin, chips for the checks, `+N -N` and the head sha, then "N of M files viewed".
+  The description's summary follows. Its foot holds a primary "Next file: name `]`" and, while an
+  ask is open, a secondary "Answer `A`", which opens the ask's own options. The tree takes 264 px
+  on `--surface`. The diff takes the rest: a bar with Split and Unified as a segmented control and
+  the file's path, then each file as a card. A key hint bar spans the foot.
+- **Phone**: the frame's tab bar hides. A header holds "‹" and three places as a segmented
+  control: Diff, Files and Description. Each place keeps its own scroll. The diff is unified, with
+  wrapped lines. The first place is the description, unless the address names a file. The foot
+  holds "Read the diff, N files" or "Next file: name", and Answer.
+- **File card**: `--surface`, a `--line` edge, `--radius-card`. Its sticky head holds the path in
+  mono with its folder in `--text-3`, a tag for what the file is ("new", "deleted", "renamed, 98%
+  alike", "mode", "binary", "generated", "too large"), `+N` in `--ok-text`, `-N` in `--danger-text`,
+  and a Viewed checkbox with its `V` key. A file with no lines to draw says what it is in
+  `--text-2`: "A binary file: there are no lines to show.", "Only its mode changed, from 100644 to
+  100755.", "A new empty file.". A generated file holds its lines behind a ghost "Show its N changed
+  lines".
+- **Lines**: an added line on `--ok-soft`, a removed one on `--danger-soft`, its number on the same
+  tint, with a 4 px bar in `--ok-text` or `--danger-text`. A changed word sits on `--diff-add-word`
+  or `--diff-del-word`. The picked line sits on `--you-soft`. Code is mono, 12.5 px on 20 px.
+- **Syntax**: `--syn-keyword`, `--syn-function`, `--syn-constant`, `--syn-string` and
+  `--syn-comment` (italic), each at 4.5:1 or more on every line background, as `contrast.js`
+  asserts. No gold: gold stays the person's. Colours come after the text with no change of layout.
+- **Tree**: folders first, each by name. A folder that holds one folder joins it in one row
+  (`crates/mailer/src`). A folder shows its viewed count over its files and its lines; on a phone it
+  says "2 files, 0 viewed" under its name. A file row holds a checkbox, its name and its lines, or
+  its tag. The file on screen sits on `--action-soft` with a 3 px `--action` edge. Above the tree,
+  a filter with its `/` key and "Fold all" or "Unfold all". Rows are 28 px on a fine pointer and
+  44 px on a coarse one.
+- **Description**: the summary, the text before its first heading or else its first section, under "The description" and
+  "its summary", then "Read all of it `D`". Read in full, it lists its sections as chips, draws
+  GitHub's folds open under a dashed `--control-line` rule ("GitHub folds what follows under “Logs”.
+  Here it is open."), and draws a file the diff holds, named in code, as a link that opens it. A
+  source line names where the text came from and when.
+- **Hostile content**: names and lines stay text. A hidden direction or zero-width character
+  shows as its code in `«U+202E»`, and the file's head warns in `--warn-text`. A line longer than
+  4 KB ends with `«line cut at 4 KB»`, and the head counts such lines.
+- **States**: a file waiting for its lines shows three `--raised` bars. A failed read says what
+  failed and offers a ghost Retry, and never retries by itself. Offline, the library's failure says
+  the page is offline. A push while the person reads shows a bar on `--agent-soft`, "A new push
+  came: head abc1234. The diff on screen stays until you show it.", with "Show the new push". When
+  the clone's head differs from GitHub's, a `--warn-text` line under the bar says so.
+- **Keys**: `]` and `[` the next and previous file, `↓` `↑` or `J` `K` a file's lines, `V` mark
+  viewed, `D` the description, `T` the tree, `/` the filter, `A` the ask's options, `Esc` the Desk.
+  In the tree, `→` unfolds then enters, `←` folds then climbs, `Shift` `←` folds all, `Enter` opens.
+  No key on this page answers an ask.
+- **Screen reader**: the tree is a `tree` of `treeitem`s with one tab stop. Each line reads its
+  change and its number, such as "added line 12:", and the gutter is hidden. A move between lines
+  is announced in a live region. Focus never jumps: only the diff's own column scrolls.
 
 ### Pull request summary
 

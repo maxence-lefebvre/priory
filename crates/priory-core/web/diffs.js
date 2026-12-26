@@ -18,14 +18,14 @@ export const langOf = (path) => {
 const HIDDEN = /[\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/gu;
 const codeOf = (char) => `U+${char.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}`;
 
-/** `text` with each hidden character drawn as `⟦U+202E⟧`, and how many it held. */
+/** `text` with each hidden character drawn as `«U+202E»`, and how many it held. */
 export function marked(text) {
   let hidden = 0;
-  const shown = text.replace(HIDDEN, (char) => (hidden++, `⟦${codeOf(char)}⟧`));
+  const shown = text.replace(HIDDEN, (char) => (hidden++, `«${codeOf(char)}»`));
   return { text: shown, hidden };
 }
 
-export const CUT = " ⟦line cut at 4 KB⟧";
+export const CUT = " «line cut at 4 KB»";
 
 /**
  * `diff`, one read of `GET /api/tasks/{id}/diff`, as `FileDiffMetadata`, with `hidden`, the hidden
@@ -71,9 +71,15 @@ export function toFileDiff({ path, old_path: oldPath, status, hunks = [], old_mo
         hunk.deletionCount++;
         if (line.no_newline) hunk.noEOFCRDeletions = true;
       }
-      if (line.kind === "context") block.lines++;
-      else if (line.kind === "add") (block.additions++, hunk.additionLines++);
-      else (block.deletions++, hunk.deletionLines++);
+      if (line.kind === "context") {
+        block.lines++;
+      } else if (line.kind === "add") {
+        block.additions++;
+        hunk.additionLines++;
+      } else {
+        block.deletions++;
+        hunk.deletionLines++;
+      }
     }
     for (const part of hunk.hunkContent) {
       hunk.splitLineCount += part.type === "context" ? part.lines : Math.max(part.additions, part.deletions);

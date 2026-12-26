@@ -986,6 +986,30 @@ line's bytes that are not UTF-8 read as `�`. A side of no lines names the line
 Both reads answer `400` for an unknown parameter, a sha that is not 40 or 64 hex digits, or one
 commit without the other, and `404` for a commit the clone lacks or a task that does not exist.
 
+### `GET /api/tasks/{id}/description`
+
+The description of the task's pull request, for the [review page](../design/review-page.md). It
+takes no parameter: any answers `400`. A task that does not exist answers `404`, and so does another
+runner's task, with a sentence that names the runner. A task with no pull request answers
+`{"state": "none", "reason": "the task has no pull request"}`.
+
+It reads the body from one of two places. A closed pull request's body comes from the newest
+`github.pull_request.closed` event the intake stored with one. An open one's comes from GitHub,
+through the intake's `gh` login, in the server's lane for diffs. A GitHub read is kept per head
+for 60 s, a failed one for 30 s, and at most 16 of them are kept. A failed read answers `state` `failed`,
+`reason` `GitHub did not answer with the description`, and the pull request's fields below. The
+server's log names the cause.
+
+| Field | Meaning |
+| ----- | ------- |
+| `repo`, `number`, `title`, `url` | The pull request |
+| `state` | `ready`, `failed` or `none` |
+| `source` | `stored` or `github` |
+| `body` | Its Markdown, which its author wrote: untrusted text |
+| `cut` | True when the body was longer than 64 KB and cut there, on a character's boundary |
+| `head` | The head GitHub named with it, or for a stored body the pull request's last head the intake read |
+| `at` | When GitHub last changed the pull request, or when the stored event came, in RFC 3339 |
+
 On a debug build on a busy desktop, with 5 changed files, the detail took 57 to 62 ms on its first
 read and 29 to 34 ms after. With a diff that fails, it took 53 to 58 ms on the first read and
 27 ms while the failure was kept. Before the reads were hardened, the same build took 122 to 130 ms

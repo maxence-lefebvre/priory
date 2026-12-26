@@ -67,7 +67,7 @@ const Tab = memo(function Tab({ panel, current, open, layout }) {
  * The navigation: a rail on a wide screen, else a bar of the first four panels, Abbots in a factory
  * that has one, and the factory menu. On a phone Flows is in the menu, which lists it first.
  */
-export const Nav = memo(function Nav({ layout, current, rail, open, abbots = [], here = null, tab = false }) {
+export const Nav = memo(function Nav({ layout, current, rail, open, abbots = [], here = null, tab = false, folded = false }) {
   const panels = navPanels(layout);
   const shown = rail ? panels : panels.filter((panel) => panel !== "workflow").slice(0, 4);
   // Runbooks live under Work: on a wide screen their own link is the current one.
@@ -76,7 +76,7 @@ export const Nav = memo(function Nav({ layout, current, rail, open, abbots = [],
   const menu = current === "menu";
   const settings = menu && (here === "appearance" || here === "notifications");
   const journals = current === "journals" || (menu && here === "journals");
-  if (rail) return <nav className="rail" aria-label="Panels">{tabs}<RailAbbots abbots={abbots} current={current} here={here} /><a className="runbooks" href="/work/runbooks" aria-current={runbooks ? "page" : "false"}><Icon name="book-open" size="s20" />Runbooks</a><a className="journals" href="/menu/journals" aria-current={journals ? "page" : "false"}><Icon name="journal" size="s20" />Journals</a><a className="settings" href="/menu/appearance" aria-current={settings ? "page" : "false"}><Icon name="settings" size="s20" />Settings</a></nav>;
+  if (rail) return <nav className={folded ? "rail folded" : "rail"} aria-label="Panels">{tabs}<RailAbbots abbots={abbots} current={current} here={here} /><a className="runbooks" href="/work/runbooks" aria-current={runbooks ? "page" : "false"}><Icon name="book-open" size="s20" />Runbooks</a><a className="journals" href="/menu/journals" aria-current={journals ? "page" : "false"}><Icon name="journal" size="s20" />Journals</a><a className="settings" href="/menu/appearance" aria-current={settings ? "page" : "false"}><Icon name="settings" size="s20" />Settings</a></nav>;
   const abbotsTab = tab ? <a href="/abbots" aria-current={current === "abbots" ? "page" : "false"}><Icon name="users" size="s20" />Abbots</a> : null;
   const away = menu || journals || (!tab && current === "abbots") || (PANELS[current] && !shown.includes(current));
   return <nav className="tabbar" aria-label="Panels">{tabs}{abbotsTab}<a href="/menu" aria-current={away ? "page" : "false"}><Icon name="more" size="s20" />Menu</a></nav>;
@@ -91,8 +91,8 @@ export const Frame = memo(function Frame({ shell, size, factory, abbots, tab = f
   return (
     <>
       {strip}{compact ? null : <TopBar factory={factory} onAdd={onAdd} />}
-      <main className={compact ? "flat" : shell.grid}>{wide ? <Nav rail layout={layout} current={shell.nav} open={open} abbots={abbots} here={here} /> : null}{children}</main>
-      {wide || (compact && !shell.nav) ? null : <Nav layout={layout} current={shell.nav} open={open} tab={tab} />}
+      <main className={compact ? "flat" : shell.grid}>{wide ? <Nav rail layout={layout} current={shell.nav} open={open} abbots={abbots} here={here} folded={shell.grid.includes("reviewing")} /> : null}{children}</main>
+      {wide || !shell.nav ? null : <Nav layout={layout} current={shell.nav} open={open} tab={tab} />}
     </>
   );
 });

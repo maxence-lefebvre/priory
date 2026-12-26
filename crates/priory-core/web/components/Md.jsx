@@ -13,6 +13,8 @@ import { Chart, countOf } from "./Chart.jsx";
 const Source = createContext({ repo: null, source: "", number: null, strict: false });
 
 const InLink = createContext(false);
+/** `open(text)` gives the action of an inline code that names something the page opens, such as a file of a diff, or null. */
+export const OpenCode = createContext(null);
 const InBlock = createContext(false);
 const DEPTH = 32;
 const BLOCKS = new Set(["root", "blockquote", "listItem", "containerDirective"]);
@@ -87,6 +89,8 @@ const Kids = memo(function Kids({ node, depth }) {
 
 const Node = memo(function Node({ node, depth, block }) {
   const { source, strict } = useContext(Source);
+  const opens = useContext(OpenCode);
+  const inLink = useContext(InLink);
   const show = strict ? visible : String;
   if (depth > DEPTH) return <Lines text={sourceOf(source, node)} />;
   const kids = <Kids node={node} depth={depth} />;
@@ -112,7 +116,10 @@ const Node = memo(function Node({ node, depth, block }) {
     case "emphasis": return <em>{kids}</em>;
     case "strong": return <strong>{kids}</strong>;
     case "delete": return <del>{kids}</del>;
-    case "inlineCode": return <code>{show(node.value)}</code>;
+    case "inlineCode": {
+      const open = inLink ? null : opens?.(node.value);
+      return open ? <button type="button" className="mdcode" onClick={open}><code>{show(node.value)}</code></button> : <code>{show(node.value)}</code>;
+    }
     case "break": return <br />;
     case "link": {
       const host = httpsHost(node.url);

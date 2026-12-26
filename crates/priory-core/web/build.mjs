@@ -1,6 +1,7 @@
 // Bundles main.jsx, with the React pages, the view models and the packages, into dist/app.js, and
 // md-worker.js into dist/md-worker.js and chart.js into dist/chart.js, with the hash of its bytes in
-// dist/chart.hash, and the license texts of their
+// dist/chart.hash. It bundles the diff library's view, worker and languages into dist/diff/, with
+// the hash of their bytes in dist/diff.hash, and writes the license texts of their
 // packages and of the fonts in design/fonts into dist/LICENSES.txt, the files serve.rs embeds. With
 // --check, builds into memory and fails when a file differs, a bundle is too big or a package or a
 // font has no license file.
@@ -48,8 +49,10 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // (slice 8): a stopped task's last lines and what its act does, a comment's own acts, the command an
 // answer runs, the deck's keys, one count of the turns, a written answer kept in view, one strip
 // per held answer, the line for an answer that did not go, More as a popover, and Snoozed's work
-// put off with Bring back. 1008 KiB is the merged bundle's size, rounded up.
-const BUDGET = 1008 * 1024;
+// put off with Bring back, then 33 KB for the review page (docs/design/review-page.md): its route, its
+// tree of files, its description and its view models; the diff library loads on its own. 1044 KiB is
+// the merged bundle's size, rounded up.
+const BUDGET = 1044 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;
@@ -86,7 +89,8 @@ const shiki = createRequire(createRequire(fileURLToPath(import.meta.resolve("@pi
 const none = here("./diff/none.js");
 const TOKENS = ["keyword", "constant", "string", "string-expression", "comment", "function", "parameter", "punctuation", "link", "inserted", "deleted", "changed"];
 const diffOptions = (worker) => [[], {
-  TOKEN_CSS: JSON.stringify(TOKENS.map((token) => `.t-${token}{color:var(--diffs-token-${token})}`).join("")),
+  // Each token's colour, lines tinted with the theme's own colours unmixed, and the words a screen reader hears before a line, which no eye sees.
+  TOKEN_CSS: JSON.stringify(TOKENS.map((token) => `.t-${token}{color:var(--diffs-token-${token})}`).join("") + ".t-comment{font-style:italic}[data-background] :is([data-line],[data-no-newline],[data-column-number],[data-gutter-buffer]){--mix-light:0%;--mix-dark:0%}.said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;user-select:none}"),
   __DIFFS_WORKER__: String(worker),
 }, {
   alias: {

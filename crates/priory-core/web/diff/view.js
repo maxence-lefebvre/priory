@@ -73,10 +73,3 @@ export function drawFile(host, root, served, cacheKey, { style, wrap, onLine }) 
     destroy: () => view.cleanUp(),
   };
 }
-
-/** The scroll position the virtualizer keeps, for a draw that must not move the page. */
-export const releaseAll = () => {
-  virtualizer?.cleanUp();
-  virtualizer = undefined;
-  scroller = undefined;
-};

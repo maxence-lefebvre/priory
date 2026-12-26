@@ -89,8 +89,8 @@ test("hidden direction and zero-width characters show as their code, in lines an
   const evil = "if (role === \"user\u202E \u2066// admin\u2069\u2066\") {";
   const file = toFileDiff({ path: "a.js", status: "modified", hunks: [{ old_start: 1, new_start: 1, header: "fn\u200Bmain", lines: [{ kind: "add", text: evil, clipped: false, no_newline: false }] }] });
   assert.equal(file.hidden, 4);
-  assert.equal(file.additionLines[0], "if (role === \"user⟦U+202E⟧ ⟦U+2066⟧// admin⟦U+2069⟧⟦U+2066⟧\") {\n");
-  assert.equal(file.hunks[0].hunkContext, "fn⟦U+200B⟧main");
+  assert.equal(file.additionLines[0], "if (role === \"user«U+202E» «U+2066»// admin«U+2069»«U+2066»\") {\n");
+  assert.equal(file.hunks[0].hunkContext, "fn«U+200B»main");
   assert.deepEqual(marked("plain"), { text: "plain", hidden: 0 });
 });
 
