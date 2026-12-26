@@ -1,11 +1,11 @@
-// Reports (DESIGN.md, Reports panel): the report written last, its sections in its own order, picks
+// A report (DESIGN.md, Reports panel), opened from its History row: its sections in its own order, picks
 // with an Undo, and threads on rows through the report endpoints.
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { askFor, asked, cache, refresh } from "../data.js";
 import { sectionInView } from "../desk.js";
 import { keyOf } from "../queries.js";
 import { picking } from "../picking.js";
-import { around, dossier, nextPick, refusal } from "../reports.js";
+import { dossier, nextPick, refusal } from "../reports.js";
 import { onSignOut, post, refuse, session, writeRefusal } from "../session.js";
 import { store } from "../store.js";
 import { taskHref, taskLabel } from "../tasks.js";
@@ -134,7 +134,7 @@ async function remark(rowId, path, body, sent = () => {}) {
   set({ remarking: false });
 }
 
-const onNewest = (read, reports) => asked.get().reportShown == null && read?.report.task === reports?.[0]?.task;
+const onNewest = (read, reports) => read?.report.task === reports?.[0]?.task;
 
 function submitRemark(reports) {
   const read = drawn();
@@ -150,13 +150,6 @@ function submitRemark(reports) {
   remark(row.id, ...(sent.replyTo == null
     ? ["/api/reports/comment", { row: row.target, text, revision: read.report.revision }]
     : ["/api/reports/reply", { comment: sent.replyTo, text }]), done);
-}
-
-// The newest report is followed as it changes; an older one stays until an arrow moves on.
-function showReport(task, reports) {
-  askFor({ reportShown: task === reports?.[0]?.task ? null : task });
-  set({ changing: null });
-  reached = null;
 }
 
 function reachNextPick(model) {
@@ -274,8 +267,6 @@ const Row = memo(function Row({ row, held, failed, newest, task, reports }) {
   );
 });
 
-const NONE = [];
-
 const Report = memo(function Report({ read, reports, tasks }) {
   const held = useStore(page);
   const failed = Boolean(useStore(session).failed);
@@ -309,7 +300,6 @@ const Report = memo(function Report({ read, reports, tasks }) {
     if (chip && chips.scrollWidth > chips.clientWidth) chips.scrollLeft = chip.offsetLeft - (chips.clientWidth - chip.offsetWidth) / 2;
   }, [lit]);
   const { agreed, total, label } = model.progress;
-  const { older, newer } = around(reports ?? NONE, model.task);
   const task = tasks?.find((each) => each.id === model.task);
   // Another runner's report links to its task's page there, which the key names.
   const { runner, key, cut } = read.report;
@@ -319,10 +309,9 @@ const Report = memo(function Report({ read, reports, tasks }) {
   useLayoutEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
   }, [model.task]);
-  const arrow = (to, glyph, name) => <button type="button" className="iconbtn" aria-label={name} aria-disabled={to == null ? "true" : "false"} onClick={unless(to == null, () => showReport(to, reports))}><Icon name={glyph} size="s20" /></button>;
   return (
-    <Panel label="Reports" kind="report">
-      <div className="rbar">{arrow(older, "chevron-left", "Older report")}<span className="rdate">{model.date}</span>{arrow(newer, "chevron-right", "Newer report")}<span className="sp" />
+    <Panel label="Report" kind="report">
+      <div className="rbar"><a className="iconbtn" href="/history?kind=report" aria-label="Every report"><Icon name="chevron-left" size="s20" /></a><span className="rdate">{model.date}</span><span className="sp" />
         {model.views[1].count ? <button type="button" className="btn secondary" onClick={() => reachNextPick(model)}>Next pick</button> : null}
         <button type="button" className="iconbtn" aria-label="Search this report" aria-pressed={held.query == null ? "false" : "true"} onClick={() => set({ query: held.query == null ? "" : null })}><Icon name="search" size="s20" /></button></div>
       {held.query == null ? null : (
@@ -348,20 +337,28 @@ const Report = memo(function Report({ read, reports, tasks }) {
   );
 });
 
-export const Reports = memo(function Reports() {
+/** The report of task `id`, a number here or `<runner>:<number>`, which History opens from its row. */
+export const ReportDetail = memo(function ReportDetail({ id }) {
   const { size } = usePlace();
-  const { data: read, error } = useReport(useStore(asked));
+  const wanted = useStore(asked);
+  const { data: read, error } = useReport({ ...wanted, reportShown: id });
   const reports = useReports().data;
   const tasks = useTasks().data?.tasks;
+  // The writes find the report on screen by the asked report.
+  useEffect(() => {
+    askFor({ reportShown: id });
+    reached = null;
+    set({ changing: null });
+  }, [id]);
   useEffect(() => {
     if (read !== undefined) accept(read);
   }, [read]);
   // A pick still waiting out its Undo does not go once its page is left.
   useEffect(() => () => picks.cancel(), []);
-  const head = size === "compact" ? <PageTop title="Reports" /> : <div className="lhead"><h1>Reports</h1></div>;
+  const head = size === "compact" ? <PageTop title="Report" /> : <div className="lhead"><h1>Report</h1></div>;
   // `read` is undefined until the first read lands, and null once it found no report.
-  let body = <Panel label="Reports"><PageState what="the report" error={error} /></Panel>;
+  let body = <Panel label="Report"><PageState what="the report" error={error} /></Panel>;
   if (read) body = <Report read={read} reports={reports} tasks={tasks} />;
-  else if (read === null) body = <Panel label="Reports"><p className="empty">No report yet. A workflow writes one with the <code>report</code> tool or <code>priory report put</code>.</p></Panel>;
+  else if (read === null) body = <Panel label="Report"><p className="empty">No report has this address. <a href="/history?kind=report">See every report</a>.</p></Panel>;
   return <div className={listClass(size, "list")}>{head}{body}</div>;
 });

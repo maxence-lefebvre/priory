@@ -9,10 +9,11 @@ where the drawings show what Priory does not have, break a rule, or lose what a 
 It covers structure, data and order. Colour, type and spacing are still under review and are not
 part of this note. It builds nothing.
 
-Status: designed. Slices 0 to 7 are built: the look and its shared parts, the turn on every task
-and desk item, usual step durations and the tail on live runs, the history feed, give over HTTP,
-pending answers on the server for undo, the task as one thread with one-tap answers, and the turn
-mark and sentence on every task row. Slice 11a, search over HTTP, is built.
+Status: designed. Slices 0 to 7 and 10 are built: the look and its shared parts, the turn on
+every task and desk item, usual step durations and the tail on live runs, the history feed, give
+over HTTP, pending answers on the server for undo, the task as one thread with one-tap answers,
+the turn mark and sentence on every task row, and the History page. Slice 11a, search over HTTP,
+is built.
 
 ## What exists
 
@@ -468,7 +469,7 @@ time.
 | 7 | Built: the row: the turn mark and the "waits on" sentence in today's Desk, Tasks and Queue lists. The Queue's waiting and running tables became rows, as the drawing has them | `components/TaskRows.jsx`, `queue.js` `waitReason` and `parked`, `pages/Queue.jsx` rows; `DESIGN.md` Task row | 6 |
 | 8 | The Desk as a deck: first decision first, the turn strip, the unrouted item, one tap with server undo | `pages/Desk.jsx`, `desk.js`, `frame.js`, `pages/Asks.jsx` list parts, `entries/desk.js`; `DESIGN.md` Desk | 10 |
 | 9 | Work replaces Tasks, Queue, Runs and Terminal, with the queue's drag; quiet too long | New `pages/Work.jsx`, `entries/work.js`; deletes `pages/Tasks.jsx`, `Queue.jsx`, `Runs.jsx`, `Terminal.jsx` and their entries; `routes.jsx` | 10 |
-| 10 | History replaces the Changed view, the Reports list and Inbox; Costs becomes its lens | New `pages/History.jsx`, `entries/history.js`; deletes `pages/Reports.jsx` list parts and `pages/Inbox.jsx`; `entries/costs.js` | 8, 9 |
+| 10 | Built: History replaces the Changed view, the Reports list and Inbox; Costs becomes its lens. History keeps the Inbox acts until slice 8 takes them, and the bundle rose 10,263 bytes, as Mark and Turn first enter it | New `pages/History.jsx`, `entries/history.js`; deletes `pages/Reports.jsx` list parts and `pages/Inbox.jsx`; `entries/costs.js` | 8, 9 |
 | 11a | Built: search over HTTP, server only: `GET /api/search` and its `typeahead` index | New `crates/priory-core/src/search/http.rs`, a migration in `state/`, `serve/routes.rs`; `serve.md` Search, `docs/daemon/search.md` | 11 |
 | 11 | The factory menu and search: More, Flows, Settings, Memories and Journals of triggers with no abbot go under it | New `pages/Menu.jsx`; deletes `pages/More.jsx`; `entries/more.js`, `flows.js`, `settings.js`, `memories.js`; `routes.jsx` | 12 |
 | 12 | Abbots as a tab; an abbot's journal moves under it | `pages/Abbot.jsx`, `components/RailAbbots.jsx`, `pages/Journals.jsx` | 11 |

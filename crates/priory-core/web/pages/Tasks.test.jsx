@@ -44,7 +44,7 @@ const K = (name, all) => JSON.stringify(keyOf(name, { all: { asks: false, tasks:
 
 test("Tasks draws its views, facets and table rows as before React", (t) => {
   const html = draw(t, TasksList, { data: { [K("tasks")]: TASKS } });
-  assert.match(html, /^<div class="list" role="region" aria-label="Tasks"><div class="lhead"><h1>Tasks<\/h1><\/div><nav class="views" aria-label="Saved views"><a href="\/tasks\?view=active" aria-current="true">Active<span class="num">3<\/span><\/a><a href="\/tasks\?view=running" aria-current="false">Running now<\/a><a href="\/tasks\?view=changed" aria-current="false">Changed<span class="num">0<\/span><\/a><a href="\/tasks\?view=blocked" aria-current="false">Blocked<span class="num">1<\/span><\/a><a href="\/tasks\?view=ended" aria-current="false">Ended<span class="num">4<\/span><\/a><label class="find"><svg[^>]*>.*?<\/svg><span class="sr">Search tasks<\/span><input type="search" data-search=""[^>]* placeholder="Search key, title, lane or step"[^>]*\/><kbd aria-hidden="true">\/<\/kbd><\/label><\/nav><div class="facets" aria-label="Facets"><details class="facet"><summary aria-label="Filter by state">State<svg/);
+  assert.match(html, /^<div class="list" role="region" aria-label="Tasks"><div class="lhead"><h1>Tasks<\/h1><\/div><nav class="views" aria-label="Saved views"><a href="\/tasks\?view=active" aria-current="true">Active<span class="num">3<\/span><\/a><a href="\/tasks\?view=running" aria-current="false">Running now<\/a><a href="\/tasks\?view=blocked" aria-current="false">Blocked<span class="num">1<\/span><\/a><a href="\/tasks\?view=ended" aria-current="false">Ended<span class="num">4<\/span><\/a><label class="find"><svg[^>]*>.*?<\/svg><span class="sr">Search tasks<\/span><input type="search" data-search=""[^>]* placeholder="Search key, title, lane or step"[^>]*\/><kbd aria-hidden="true">\/<\/kbd><\/label><\/nav><div class="facets" aria-label="Facets"><details class="facet"><summary aria-label="Filter by state">State<svg/);
   assert.match(html, /<div class="scroll"><table class="tbl tasks"><thead><tr><th>State<\/th><th>Task<\/th><th>Title<\/th><th class="wf">Workflow and step<\/th><th class="runner">Runner<\/th><th class="lane">Lane<\/th><th class="band">Band<\/th><th class="r age" aria-sort="descending">Changed<span aria-hidden="true"> ↓<\/span><\/th><th class="go"><span class="sr">Open<\/span><\/th><\/tr><\/thead><tbody><tr data-href="\/tasks\/1"><td><span class="sti"><svg class="mk agent"/);
   assert.ok(html.includes(`<td class="mono"><a href="/tasks/1" title="task 1">${key(1)}</a></td><td class="q full"><span class="line"><span>Ship &lt;it&gt;</span><span class="tag">2 PRs</span></span><p class="turn"><span class="party">An agent works:</span> implement, run 12, 3 min</p></td><td class="wf">build <span class="t3 part">implement</span></td><td></td><td>web</td><td>now</td>`), html);
   // A task with no title says so, never its key twice. Its batch tag follows the title, outside the text the ellipsis cuts.
@@ -106,13 +106,11 @@ test("Tasks on a phone draws rows, a picked facet and its older rows", (t) => {
   assert.match(html, /<p class="empty" data-older="tasks">Loading older tasks…<\/p><\/div><\/div>$/);
 });
 
-test("a changed task has a dot and a bold title in both rows, and the Changed view says since when", (t) => {
+test("a changed task has a dot and a bold title in both rows", (t) => {
   const changed = { ...TASKS, last_visit: "2026-11-24T08:05:00Z", tasks: TASKS.tasks.map((one) => ({ ...one, changed: one.id === 2 ? "2026-11-25T09:00:00Z" : one.id ? null : undefined })) };
-  const wide = draw(t, TasksList, { href: "/tasks?view=changed", data: { [K("tasks")]: changed } });
-  assert.match(wide, /<a href="\/tasks\?view=changed" aria-current="true">Changed<span class="num">1<\/span><\/a>/);
-  assert.match(wide, /<p class="note runners">Changed since you looked at Nov 24, \d\d:05, newest change first\.<\/p><table/);
-  assert.match(wide, /<tbody><tr class="changed" data-href="\/tasks\/2"><td><span class="sr">Changed\. <\/span><span class="sti/);
-  assert.ok(!wide.includes('data-href="/tasks/1"'), "an unchanged task stays out of the view");
+  const wide = draw(t, TasksList, { href: "/tasks?view=blocked", data: { [K("tasks")]: changed } });
+  assert.match(wide, /<tr class="changed" data-href="\/tasks\/2"><td><span class="sr">Changed\. <\/span><span class="sti/);
+  assert.ok(!wide.includes("Changed since you looked"), "History says since when");
   const phone = draw(t, TasksPage, { size: "compact", data: { [K("tasks")]: changed } });
   assert.match(phone, /<div class="row trow changed" data-href="\/tasks\/2"><span class="sr">Changed\. <\/span><svg class="mk stopped"/);
   assert.match(phone, /<div class="row trow" data-href="\/tasks\/1">/);

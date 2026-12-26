@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { where, shellOf } from "../frame.js";
+import { placed, where, shellOf } from "../frame.js";
 
 // The data modules read the device's storage as they load.
 Object.assign(globalThis, {
@@ -46,8 +46,10 @@ const DESK = '<div class="list" role="region" aria-label="Desk"><div class="lhea
 const DRAWER = '<aside class="drawer" aria-label="Ask"><p class="empty">Select an ask to read it here.</p></aside>';
 const later = (label) => `<div class="list" role="region" aria-label="${label}"><div class="lhead"><h1>${label}</h1></div><p class="empty">The ${label} panel comes in a later version of the web view. Meanwhile run <code></code>.</p></div>`;
 
-test("a panel with only a page says it comes later, and a list says it loads beside its drawer", () => {
-  assert.equal(draw("/", { layout: { row: [{ panel: "costs" }, { panel: "reports" }] } }), `<div class="tree tree-row">${later("Costs")}${later("Reports")}</div>${DRAWER}`);
+test("a panel with only a page says it comes later, the retired ones draw History once, and a list loads beside its drawer", () => {
+  const row = draw("/", { layout: placed({ row: [{ panel: "workflow" }, { panel: "costs" }, { panel: "reports" }] }) });
+  assert.ok(row.startsWith(`<div class="tree tree-row">${later("Flows")}<div class="list" role="region" aria-label="History">`), row);
+  assert.equal(row.match(/aria-label="History"/g).length, 1);
   assert.equal(draw("/tasks"), loading("Tasks"), "a list loads in its own place, under its title");
   assert.equal(draw("/queue"), loading("Queue"));
   assert.equal(draw("/"), DESK + DRAWER);

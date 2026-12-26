@@ -31,6 +31,7 @@ pub mod wants;
 
 pub use named::{Named, named};
 pub(crate) use posts::{remote_runs, remote_tasks_in};
+pub(crate) use remote::request_title;
 
 pub use acts::*;
 pub use asks::*;

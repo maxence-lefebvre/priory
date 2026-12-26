@@ -67,11 +67,25 @@ runner through the log, and the row then shows "Sent to laptop: cancel", or what
 
 ![Running now on a phone in dark mode.](../images/web-view-tasks-running-390-dark.png)
 
-The `inbox` panel, Unrouted events, opens from the Desk's Unrouted, Unheard and Dropped rows: the web view's nav does not offer it. It groups unrouted events by resource and offers actions to subscribe an existing task or request a new one. Above them, it lists the events a sleeping task kept that no agent read, with a Say that tells the task to read them. Then it lists the requests a trigger's `pre` script dropped, each with why.
+The `history` panel, History, answers what happened since you last looked at the Desk. It groups
+what went wrong, what autopilot, an auto level or a lead answered for you, what landed, and the
+reports and journal entries, under a since line and a tally of merges, answers, failures and spend.
+An answer the machine made carries a double chevron and opens its ask. Older entries load below the
+groups, so nothing you read moves. Its filters live in the address: `?kind=report`, `answered`,
+`snoozed`, `asks`, `ended` and `unrouted`, and the lenses `?lens=costs` and `?lens=attention`.
+Another runner's answers, failures and notes stay on that runner: only its merges, reports and
+journal entries reach History. A view file's `inbox`, `reports` and `costs` panels draw History,
+and the old `/inbox`, `/reports` and `/costs` addresses, and `/tasks?view=changed`, redirect to it.
 
-![Unrouted events, then called the Inbox, on a 1440 px screen in light mode: first the events sleeping tasks kept that no agent read, each task with a Say or a route button, then the unrouted events grouped by resource.](../images/web-view-inbox-1440-light.png)
+![History on a 1440 px screen in light mode: the since line, the tally, then the groups Went wrong, Answered for you, Landed, and Reports and journals, beside the week's costs and attention.](../images/web-view-history-1440-light.png)
 
-![Unrouted events, then called the Inbox, on a phone in dark mode.](../images/web-view-inbox-390-dark.png)
+![History on a phone in dark mode.](../images/web-view-history-390-dark.png)
+
+History's Unrouted filter, `/history?kind=unrouted`, opens from the Desk's Unrouted, Unheard and Dropped rows. It groups unrouted events by resource and offers actions to subscribe an existing task or request a new one. Above them, it lists the events a sleeping task kept that no agent read, with a Say that tells the task to read them. Then it lists the requests a trigger's `pre` script dropped, each with why.
+
+![History's unrouted events on a 1440 px screen in light mode: first the events sleeping tasks kept that no agent read, each task with a Say or a route button, then the unrouted events grouped by resource.](../images/web-view-inbox-1440-light.png)
+
+![History's unrouted events on a phone in dark mode.](../images/web-view-inbox-390-dark.png)
 
 The Queue panel, under More on a phone, shows its sections on one page: Running, with each live
 run's task, band, step, runner and age, then Waiting, Up next, Held and Last day. Each header opens
@@ -88,15 +102,14 @@ every runner was heard from.
 ![The queue on a 1440 px screen in light mode: the Running section with the live run's task, band, step, runner and age, then Waiting with the bands today and later, each task with its place, state, key, title, why it waits and a Move button, then Up next, Held and a closed Last day.](../images/web-view-queue-1440-light.png)
 
 A workflow can write a report for you, such as a morning dossier: `priory report show` prints the
-last one, and `priory report list` lists the earlier ones. The web view's Reports panel shows it, and takes its picks and row comments as
+last one, and `priory report list` lists the earlier ones. In the web view a report opens from its row in History, at `/history?report=<task>`, and takes its picks and row comments as
 `priory report pick` and `priory report comment` do. See [docs/daemon/reports.md](../daemon/reports.md).
 
-The web view's Costs panel shows what the factory spent this week against last week, each day, and
+History's Costs lens shows what the factory spent this week against last week, each day, and
 split by workflow, agent, model, machine, repository or lane, as `priory costs` prints it. Beside it,
 Attention shows the minutes of your attention per merged pull request, how long asks waited for
-you, and where each task's time went, as `priory report attention` prints it. On a phone, both sit
-under More. See [docs/daemon/trace.md](../daemon/trace.md#costs).
-Once you grade runs with `priory score`, the Costs panel adds each scorer's pass rate under the
+you, and where each task's time went, as `priory report attention` prints it. On a phone, the Attention lens shows that half. See [docs/daemon/trace.md](../daemon/trace.md#costs).
+Once you grade runs with `priory score`, the Costs lens adds each scorer's pass rate under the
 split, and a task's page lists each run's scores under it. See
 [docs/daemon/score.md](../daemon/score.md#where-scores-show).
 

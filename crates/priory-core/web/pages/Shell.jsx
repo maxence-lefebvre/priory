@@ -4,7 +4,7 @@ import { Outlet, useRouterState } from "@tanstack/react-router";
 import { AddSheet, openAdd } from "../components/AddSheet.jsx";
 import { KeysSheet } from "../components/KeysSheet.jsx";
 import { Frame } from "../components/Frame.jsx";
-import { SHIPPED_LAYOUT, parts, pathOf, shellOf, where } from "../frame.js";
+import { SHIPPED_LAYOUT, parts, pathOf, placed, shellOf, where } from "../frame.js";
 import { useDesk, useKeptTask, useKeptTasks, useLinks, useStore, useViews } from "../hooks/useData.js";
 import { useOrderedAbbots } from "../hooks/useAbbotOrder.js";
 import { useShortcuts } from "../hooks/useShortcuts.js";
@@ -71,7 +71,8 @@ const Signed = memo(function Signed() {
     document.title = pageTitle(pathOf(place.href), { tasks: [...(tasks ?? []), task].filter(Boolean), abbots: views?.abbots });
   }, [place.href, tasks, task, views]);
   // The frame draws at once: with the view Priory ships until the views are read, and no count until the desk is.
-  const layout = views?.views.default.layout ?? SHIPPED_LAYOUT;
+  const named = views?.views.default.layout;
+  const layout = useMemo(() => (named ? placed(named) : SHIPPED_LAYOUT), [named]);
   const list = place.trail.list;
   const shell = useMemo(() => shellOf(at, { size, list, layout }), [at, size, list, layout]);
   const section = parts(place.href)[1];

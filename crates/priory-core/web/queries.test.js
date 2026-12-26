@@ -248,6 +248,14 @@ test("the next wait starts at the oldest revision on screen, once every listing 
   assert.equal(heldRevision(cache), undefined, "data kept on the device names no revision");
 });
 
+test("a kept report files under its own task, which its History address reads offline", (t) => {
+  const { cache } = start(t);
+  const read = { report: { task: 21, sections: [] }, revision: 3 };
+  restore(cache, { reads: [[["report", null], read, 5], [["report", "laptop:4"], { report: { task: "laptop:4" } }, 6]] });
+  assert.deepEqual(cache.getQueryData(keyOf("report", params(undefined, "21"))), { report: { task: 21, sections: [] } });
+  assert.deepEqual(cache.getQueryData(["report", "laptop:4"]), { report: { task: "laptop:4" } });
+});
+
 test("a kept snapshot draws at once and is read again when a page shows it", async (t) => {
   const { cache, paths } = start(t);
   await mount(t, cache, [...FRAME, keyOf("tasks", params({ asks: false, tasks: true, runs: false }))]);

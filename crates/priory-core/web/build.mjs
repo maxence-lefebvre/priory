@@ -26,8 +26,11 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // (docs/design/whose-turn.md, slice 6): the dock's named ask, links that open at their entry,
 // Undo's focus and server clock, withdrawn asks and the open ask's facts, then 1 KB for the second
 // review's: focus that stays with a person who types, a deadline taken as the read arrives and no
-// held answer in the saved copy, new options that ignore a late tap, and folds that keep drawn rows.
-const BUDGET = 964 * 1024;
+// held answer in the saved copy, new options that ignore a late tap, and folds that keep drawn rows,
+// then 11 KB for History (slice 10): its page and feed, and the Mark and Turn parts it is the first
+// page to draw, then 1 KB for the Desk's person-behind-the-look, the hidden failures line and the
+// Unrouted window's foot line.
+const BUDGET = 976 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;

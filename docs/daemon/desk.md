@@ -231,7 +231,7 @@ ending in `…`.
 
 An unread report shows on the desk as a `report` row, under **Notes** with the notes agents send
 with [`notify`](../reference/tools.md#notifytitle-text). The desk calls them notes, so they differ from
-the structured reports of the Reports page. In Needs me on the web, Notes come right
+the structured reports under History's Reports filter. In Needs me on the web, Notes come right
 after Asks, so the Needs me count is every row the view lists. A row shows one line: the title,
 which is the note's or the report's own, or else the first sentence of its text, cut at a word to
 80 characters. The desk listing gives each report row a `note` with that `title`, the whole `text`
@@ -540,6 +540,11 @@ night is not lost.
 `priory seen` records a person's visit to the desk, now or at `--at TIME`, for `--person NAME`, `me`
 by default. A name is free text: Priory has no accounts. Each person keeps one visit, the latest:
 a `seen` with an earlier or equal time changes nothing, so a client that slept cannot move it back.
+A `seen` with a person behind it, 1 hour or more after the one before, starts a new visit, and keeps
+the earlier time as the line History's Since I looked counts from (see
+[serve.md](../reference/serve.md#history)). `priory seen` always has a person behind it; the web
+Desk says so when it has just come into view or after a key or pointer input in the last 5 minutes.
+A time later than now counts as now.
 It writes the state file, so it works while the daemon is stopped.
 
 Reading the desk records no visit, so a client calls `priory seen`, or `POST /api/seen`, once the

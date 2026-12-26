@@ -137,6 +137,9 @@ pub struct SeenLine {
     pub seen: Visit,
 }
 
+/// How long a person stays away before their next look starts a new visit.
+pub const NEW_VISIT: std::time::Duration = std::time::Duration::from_secs(3600);
+
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Visit {
@@ -144,6 +147,10 @@ pub struct Visit {
     pub at: jiff::Timestamp,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<i64>,
+    /// Whether a person was behind the look: a key or pointer input in the last minutes, or a page
+    /// that just came into view. Only such a look moves History's line.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub active: bool,
 }
 
 /// Records that `person` looked at the desk at `at`, so its Since you looked starts there, or at
@@ -151,17 +158,40 @@ pub struct Visit {
 /// nothing, so a stale client cannot move it back and a repeat bumps no revision. Whole seconds,
 /// as inbox times are: the desk lists events from the visit's second on, so an event in that
 /// second shows again rather than never.
+///
+/// An active look, one with a person behind it ([`Visit::active`]), that comes [`NEW_VISIT`] or more after the
+/// one before it starts a new visit: the time of that earlier look becomes the line History's Since
+/// I looked counts from. A look inside it leaves the line, so every device and tab counts from the
+/// same line until the person is away again. A look with no person behind it, such as a Desk left
+/// on screen all night, neither moves nor measures the line. `at` is now at most, so a clock ahead
+/// cannot freeze the line.
 pub fn seen(db: &Connection, visit: &Visit) -> rusqlite::Result<String> {
     let (person, at) = (
         &visit.person,
-        visit.at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        visit
+            .at
+            .min(jiff::Timestamp::now())
+            .strftime("%Y-%m-%dT%H:%M:%SZ")
+            .to_string(),
     );
     let Some(task) = visit.task else {
-        db.execute(
+        let tx = db.unchecked_transaction()?;
+        if visit.active {
+            tx.execute(
+                "INSERT INTO visit_lines (person, line, looked) VALUES (?1, NULL, ?2)
+                 ON CONFLICT (person) DO UPDATE SET
+                   line = CASE WHEN unixepoch(excluded.looked) - unixepoch(looked) >= ?3
+                     THEN looked ELSE line END,
+                   looked = max(looked, excluded.looked)",
+                params![person, at, NEW_VISIT.as_secs() as i64],
+            )?;
+        }
+        tx.execute(
             "INSERT INTO visits (person, seen) VALUES (?1, ?2)
              ON CONFLICT (person) DO UPDATE SET seen = excluded.seen WHERE excluded.seen > seen",
             [person, &at],
         )?;
+        tx.commit()?;
         return Ok(format!("{person} looked at {at}"));
     };
     db.execute(

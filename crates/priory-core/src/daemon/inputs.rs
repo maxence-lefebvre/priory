@@ -623,6 +623,7 @@ mod tests {
                 person: "me".to_owned(),
                 at: "2026-01-02T03:04:05Z".parse().unwrap(),
                 task: None,
+                active: false,
             },
         };
         send(r#"{"session":"s","event":"Stop"}"#.to_owned());

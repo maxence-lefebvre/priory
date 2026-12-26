@@ -116,13 +116,14 @@ fn each_kind_lists_what_falls_in_the_range_newest_first() {
             "merge \"o/r#1 merged\"",
             "lead \"Ship it?\"",
             "journal \"note: saw in\"",
-            "failed \"tests failed\"",
             "autopilot \"Ship it?\"",
             "auto \"Ship it?\"",
         ]
     );
     assert_eq!(page["items"][0]["runner"], "laptop");
     assert_eq!(page["items"][2]["key"], "cli:b");
+    assert_eq!(page["failures"][0]["line"], "tests failed");
+    assert_eq!(page["failed"], 1);
     assert_eq!(
         (&page["more"], &page["next"]),
         (&json!(false), &Value::Null)
@@ -146,12 +147,89 @@ fn a_merge_two_runners_report_and_a_task_that_failed_twice_are_one_item_each() {
 
     let page = read(&db, "since=2026-12-20T00:00:00Z");
 
+    assert_eq!(lines(&page), ["merge \"o/r#1 merged\""]);
+    assert_eq!(page["failures"][0]["times"], 2);
+    assert_eq!(page["failures"][0]["at"], "2026-12-23T10:00:00.000Z");
+    assert_eq!(page["failed"], 1);
+}
+
+#[test]
+fn a_failure_older_than_the_first_page_still_shows_and_counts() {
+    let db = state();
+    for (pull, time) in [(1, "2026-12-23T10:00:00Z"), (2, "2026-12-23T11:00:00Z")] {
+        close(&db, pull, time);
+    }
+    failed(&db, 1, 1, "2026-12-21T10:00:00Z");
+
+    let first = read(&db, "since=2026-12-20T00:00:00Z&limit=1");
+    let next = first["next"].as_str().unwrap().replace('|', "%7C");
+    let second = read(
+        &db,
+        &format!("since=2026-12-20T00:00:00Z&limit=1&before={next}"),
+    );
+
+    assert_eq!(first["more"], true);
+    assert_eq!(first["failures"][0]["line"], "tests failed");
+    assert_eq!(first["failures"][0]["state"], "failed");
+    assert_eq!(first["failed"], 1);
+    assert_eq!(second["failures"], json!([]));
+    assert_eq!(
+        second["failed"],
+        Value::Null,
+        "only the first page counts them"
+    );
+}
+
+#[test]
+fn a_failure_that_is_over_says_so_and_not_the_reason_the_task_has_now() {
+    let db = state();
+    failed(&db, 1, 1, "2026-12-23T10:00:00Z");
+    db.execute_batch(
+        "UPDATE tasks SET state = 'done', reason = 'stopped for task 12' WHERE id = 1",
+    )
+    .unwrap();
+
+    let failure = &read(&db, "since=2026-12-20T00:00:00Z")["failures"][0];
+
+    assert_eq!(failure["line"], "failed, now done");
+    assert_eq!(failure["state"], "done");
+}
+
+#[test]
+fn a_merge_says_what_landed_from_its_close_its_task_or_another_runners_request() {
+    let db = state();
+    db.execute_batch(
+        "UPDATE tasks SET tldr = 'Page the orders' WHERE id = 2;
+         INSERT INTO inbox (id, type, subject, time, data, links, outcome) VALUES
+           ('q', 'priory.request', 'cli:z', '2026-12-20T09:00:00Z',
+            '{\"tldr\": \"Cache the prices\"}', '[]', 'stored');
+         INSERT INTO claims (key, runner, request) VALUES ('cli:z', 'laptop', 'q');
+         INSERT INTO remote_merges VALUES ('o/r#9', 'laptop', 'cli:z', '2026-12-23T00:00:00Z');",
+    )
+    .unwrap();
+    close(&db, 1, "2026-12-22T10:00:00Z");
+    db.execute(
+        "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+         VALUES ('c2', 'github.pull_request.closed', 'o/r#2', '2026-12-22T11:00:00Z', ?1, '[]',
+           'stored')",
+        [
+            json!({ "repo": "o/r", "pull_request": 2, "merged": true, "title": "Show the VAT" })
+                .to_string(),
+        ],
+    )
+    .unwrap();
+
+    let page = read(&db, "since=2026-12-20T00:00:00Z");
+
     assert_eq!(
         lines(&page),
-        ["failed \"tests failed\"", "merge \"o/r#1 merged\""]
+        [
+            "merge \"o/r#9 merged: Cache the prices\"",
+            "merge \"o/r#2 merged: Show the VAT\"",
+            "merge \"o/r#1 merged: Page the orders\"",
+        ]
     );
-    assert_eq!(page["items"][0]["times"], 2);
-    assert_eq!(page["items"][0]["at"], "2026-12-23T10:00:00.000Z");
+    assert_eq!(page["items"][1]["title"], "Show the VAT");
 }
 
 #[test]
@@ -186,13 +264,14 @@ fn pages_stop_at_the_limit_split_a_tie_and_join_to_one_read() {
 }
 
 #[test]
-fn reading_starts_at_the_visit_and_leaves_it_where_it_was() {
+fn reading_starts_at_the_line_and_leaves_it_where_it_was() {
     let db = state();
     report(&db, "before", "2026-12-21T10:00:00Z");
     report(&db, "after", "2026-12-23T10:00:00Z");
-    db.execute(
-        "INSERT INTO visits (person, seen) VALUES ('me', '2026-12-22T00:00:00Z')",
-        [],
+    db.execute_batch(
+        "INSERT INTO visits (person, seen) VALUES ('me', '2026-12-24T23:00:00Z');
+         INSERT INTO visit_lines (person, line, looked)
+           VALUES ('me', '2026-12-22T00:00:00Z', '2026-12-24T23:00:00Z');",
     )
     .unwrap();
 
@@ -200,12 +279,121 @@ fn reading_starts_at_the_visit_and_leaves_it_where_it_was() {
 
     assert_eq!(lines(&page), ["report \"intake: after\""]);
     assert_eq!(page["since"], "2026-12-22T00:00:00.000Z");
-    let seen: String = db
+    let line: String = db
+        .query_row(
+            "SELECT line FROM visit_lines WHERE person = 'me'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(line, "2026-12-22T00:00:00Z");
+}
+
+/// Records that `me` looked at `at`, `active` when a person was behind the look.
+fn look(db: &Connection, at: &str, active: bool) {
+    let visit = crate::state::Visit {
+        person: "me".to_owned(),
+        at: at.parse().unwrap(),
+        task: None,
+        active,
+    };
+    crate::state::seen(db, &visit).unwrap();
+}
+
+/// Where History's Since I looked starts once `me` looked at each of `looks`, in order, each
+/// with a person behind it.
+fn line_after(db: &Connection, looks: &[&str]) -> Value {
+    for at in looks {
+        look(db, at, true);
+    }
+    read(db, "")["since"].clone()
+}
+
+#[test]
+fn a_desk_on_screen_with_no_one_at_it_neither_moves_nor_measures_the_line() {
+    let db = state();
+    line_after(&db, &["2026-12-24T08:00:00Z", "2026-12-24T20:00:00Z"]);
+    // A Desk left on a second screen all night looks every quiet hour.
+    for hour in 21..24 {
+        look(&db, &format!("2026-12-24T{hour}:30:00Z"), false);
+    }
+    let visit: String = db
         .query_row("SELECT seen FROM visits WHERE person = 'me'", [], |row| {
             row.get(0)
         })
         .unwrap();
-    assert_eq!(seen, "2026-12-22T00:00:00Z");
+    assert_eq!(visit, "2026-12-24T23:30:00Z", "last_visit still moves");
+    // The morning's first look counts from the evening's last one by a person.
+    assert_eq!(
+        line_after(&db, &["2026-12-25T07:00:00Z"]),
+        "2026-12-24T20:00:00.000Z"
+    );
+}
+
+#[test]
+fn a_look_an_exact_hour_after_the_one_before_starts_a_visit() {
+    let db = state();
+    for (before, after) in [
+        ("2026-12-24T08:00:00Z", "2026-12-24T09:00:00Z"),
+        ("2026-12-24T09:00:00Z", "2026-12-24T10:00:00Z"),
+        ("2026-12-24T10:00:00Z", "2026-12-24T11:00:00Z"),
+        ("2026-12-24T13:17:00Z", "2026-12-24T14:17:00Z"),
+    ] {
+        assert_eq!(
+            line_after(&db, &[before, after]),
+            format!("{}.000Z", before.trim_end_matches('Z')),
+            "{after}"
+        );
+    }
+}
+
+#[test]
+fn a_clock_ahead_counts_as_now_and_cannot_freeze_the_line() {
+    let db = state();
+    look(&db, "2026-12-24T08:00:00Z", true);
+    look(&db, "2100-01-01T00:00:00Z", true);
+    let looked: String = db
+        .query_row(
+            "SELECT looked FROM visit_lines WHERE person = 'me'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(
+        looked.parse::<jiff::Timestamp>().unwrap() <= jiff::Timestamp::now(),
+        "{looked}"
+    );
+}
+
+#[test]
+fn a_look_an_hour_after_the_one_before_starts_a_visit_and_the_line_is_its_end() {
+    // A first visit ever counts from a day ago.
+    assert_eq!(
+        line_after(&state(), &["2026-12-24T22:00:00Z"]),
+        "2026-12-24T00:00:00.000Z"
+    );
+    // Desk, History, a row, Back, a reload or a direct open: each look inside the hour, from any
+    // device or tab, leaves the line.
+    let db = state();
+    assert_eq!(
+        line_after(&db, &["2026-12-24T08:00:00Z", "2026-12-24T20:00:00Z"]),
+        "2026-12-24T08:00:00.000Z"
+    );
+    assert_eq!(
+        line_after(&db, &["2026-12-24T20:10:00Z", "2026-12-24T20:59:00Z"]),
+        "2026-12-24T08:00:00.000Z"
+    );
+    // Away an hour or more, as a tab left open for days is between its looks: a new visit, whose
+    // line is the last look before it.
+    assert_eq!(
+        line_after(&db, &["2026-12-24T23:59:00Z"]),
+        "2026-12-24T20:59:00.000Z"
+    );
+    // A stale look moves nothing.
+    assert_eq!(
+        line_after(&db, &["2026-12-20T00:00:00Z"]),
+        "2026-12-24T20:59:00.000Z"
+    );
 }
 
 #[test]
@@ -248,9 +436,11 @@ fn no_statement_reads_the_inbox_outside_its_range() {
             if !inbox {
                 continue;
             }
+            // A merge's title reads its task's request by id: one row, never a range.
             assert!(
                 step.ends_with("USING INDEX inbox_by_day (<expr>>? AND <expr><?)")
-                    || step.ends_with("USING INDEX inbox_by_subject (subject=?)"),
+                    || step.ends_with("USING INDEX inbox_by_subject (subject=?)")
+                    || step.contains("USING INDEX sqlite_autoindex_inbox_1 (id=?)"),
                 "{step}\nin the plan of {statement}:\n{plan}"
             );
         }

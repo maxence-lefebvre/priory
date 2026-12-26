@@ -22,7 +22,8 @@ try {
     outExtension: { ".js": ".mjs" },
     logLevel: "warning",
   });
-  ({ status } = spawnSync(process.execPath, ["--test", ...globSync("**/*.mjs", { cwd: out })], { cwd: out, stdio: "inherit" }));
+  // NODE_ENV=test lets the router take a browser's path under Node, so a test sees a redirect replace the address.
+  ({ status } = spawnSync(process.execPath, ["--test", ...globSync("**/*.mjs", { cwd: out })], { cwd: out, stdio: "inherit", env: { ...process.env, NODE_ENV: "test" } }));
 } finally {
   rmSync(out, { recursive: true, force: true });
 }

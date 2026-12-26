@@ -659,3 +659,14 @@ CREATE TRIGGER IF NOT EXISTS typeahead_result_stored AFTER INSERT ON results BEG
 END;
 PRAGMA user_version = 236;
 ";
+
+// The line each person's Since I looked counts from: the end of their visit before this one, and
+// their last look with a person behind it. A side table, as 234 is, so the upgrade tests can run it
+// again.
+pub(super) const SCHEMA_237: &str = "CREATE TABLE IF NOT EXISTS visit_lines (
+  person TEXT PRIMARY KEY,
+  line   TEXT,
+  looked TEXT NOT NULL
+);
+PRAGMA user_version = 237;
+";

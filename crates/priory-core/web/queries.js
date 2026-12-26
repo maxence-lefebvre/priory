@@ -182,6 +182,9 @@ function earlier({ data, updated }) {
   ].filter(([, body]) => body !== undefined).map(([key, body]) => [key, body, updated ?? 0]);
 }
 
+// The id a report's page reads it by: its task, as the address writes it.
+const reportId = (data, part) => (data?.report?.task != null ? String(data.report.task) : part ?? null);
+
 /** Puts a kept snapshot in the cache, marked stale so a live page reads it again. */
 export function restore(cache, kept) {
   const reads = kept?.reads ?? (kept?.data ? earlier(kept) : []);
@@ -190,8 +193,9 @@ export function restore(cache, kept) {
   const split = spend?.[1] ? [[["costs", spend[1].costs.by], spend[1].costs, spend[2]], [["attention"], spend[1].attention, spend[2]]] : [];
   const missing = split.filter(([[name]]) => !reads.some(([key]) => key[0] === name));
   for (const [[name, part], data, updatedAt] of [...reads.filter(([[name]]) => name !== "spend"), ...missing]) {
-    // A page opens on its listings' newest rows, and on the newest report.
-    const key = part === true ? [name, false] : name === "report" ? ["report", null] : part === undefined ? [name] : [name, part];
+    // A page opens on its listings' newest rows. A report files under its own task, which History's
+    // `?report=` address reads, so an offline reload of it draws the copy kept.
+    const key = part === true ? [name, false] : name === "report" ? ["report", reportId(data, part)] : part === undefined ? [name] : [name, part];
     hold(cache, { queryKey: key, meta: { kept: true } }, withoutRevision(data), { updatedAt });
     cache.invalidateQueries({ queryKey: key, exact: true, refetchType: "none" });
   }
