@@ -543,7 +543,15 @@ fn green_finishes(shuffle: &Shuffle, before: &Before) -> Option<String> {
                     && message.data["failing"].as_u64() == Some(0)
             });
         let state = states.get(&task).map_or("gone", String::as_str);
-        if green && pull.state == State::Open && state != "done" {
+        // A pull request of an earlier stack that is still open keeps the task's stack.
+        let alone = shuffle
+            .github
+            .pulls
+            .iter()
+            .filter(|other| other.task == task && other.state == State::Open)
+            .count()
+            == 1;
+        if green && alone && pull.state == State::Open && state != "done" {
             return Some(format!(
                 "task {task} is {state}, not done, on green checks of #{} at {}",
                 pull.number,
