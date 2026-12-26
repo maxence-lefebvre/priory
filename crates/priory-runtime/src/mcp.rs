@@ -3,6 +3,8 @@ use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::time::Duration;
 
+mod revision;
+
 // shortcut: hand-written JSON-RPC over stdio for initialize, ping, tools/list and tools/call; switch to rmcp if Priory needs more of MCP.
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
