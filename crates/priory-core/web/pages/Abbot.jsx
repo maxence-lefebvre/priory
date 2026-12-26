@@ -26,6 +26,9 @@ import { replace } from "../router.js";
 import { taskHref, taskLabel } from "../tasks.js";
 import { Projects } from "./AbbotProjects.jsx";
 import { CardOptions } from "./Asks.jsx";
+import { DockFor, dockAsk } from "./TaskPage.jsx";
+import { Entry } from "../components/Thread.jsx";
+import { Mark } from "../components/Mark.jsx";
 import { ItemRow } from "./Desk.jsx";
 import { JournalReader, entryIn } from "./Journals.jsx";
 import { listClass, usePlace } from "./place.js";
@@ -103,13 +106,13 @@ const AbbotPage = memo(function AbbotPage({ id, href, size }) {
   return (
     <div className={listClass(size, `list page abbot${wide ? " two" : ""}`)}>
       {top}
-      <Header panel={panel} thread={thread.messages} meter={!wide} />
+      <Header panel={panel} thread={thread.messages} phone={!wide} tab={tab} />
       {wide ? (
         <div className="abody">
-          <section className="atalk" aria-label={`Conversation with ${panel.name}`}><Conversation panel={panel} thread={thread} /></section>
+          <section className="atalk" aria-label={`Conversation with ${panel.name}`}><Conversation panel={panel} thread={thread} target={hash.slice(1)} /></section>
           <aside className="aparts" aria-label={`About ${panel.name}`}><Segmented className="seg apick" label="Part" options={SIDE_TABS} value={tab} onPick={pick} />{part}</aside>
         </div>
-      ) : <><Segmented className="seg apick" label="Part" options={PHONE_TABS} value={tab} onPick={pick} />{tab === "talk" ? <Conversation panel={panel} thread={thread} /> : part}</>}
+      ) : <><Segmented className="seg apick" label="Part" options={PHONE_TABS} value={tab} onPick={pick} />{tab === "talk" ? <Conversation panel={panel} thread={thread} target={hash.slice(1)} /> : part}</>}
     </div>
   );
 });
@@ -125,18 +128,34 @@ function useThread(id, panel, wanted) {
   return { messages, loading: (said.isLoading || heard.isLoading) && !messages.length };
 }
 
-const Header = memo(function Header({ panel, thread, meter: shown }) {
+// The name and purpose, then its state. A phone says the state and today's spend on one line over
+// today's bar, and on Work and Journal cuts the purpose to one line.
+const Header = memo(function Header({ panel, thread, phone, tab }) {
   const line = stateLine(panel, thread);
+  const state = line ? <span className={`astate ${line.state}`}><span className="dot" aria-hidden="true" />{line.words}{line.link ? <>{". "}<a href={line.link.href}>{line.link.words}</a></> : null}</span> : null;
   return (
     <div className="abhead">
       <Face name={panel.name} path={panel.avatar} size="l" />
       <div className="aname">
         <h1>{panel.name}</h1>
-        {panel.description ? <p className="t-muted">{panel.description}</p> : null}
-        {line ? <span className={`astate ${line.state}`}><span className="dot" aria-hidden="true" />{line.words}{line.link ? <>{". "}<a href={line.link.href}>{line.link.words}</a></> : null}</span> : null}
+        {panel.description ? <p className={`t-muted${phone && tab !== "talk" ? " clamp1" : ""}`}>{panel.description}</p> : null}
+        {phone ? null : state}
         {panel.from ? <From from={panel.from} /> : null}
       </div>
-      {shown ? <Meter spend={panel.spend} first /> : null}
+      {phone ? <Strip spend={panel.spend} state={state} /> : null}
+    </div>
+  );
+});
+
+// A phone's one line of state and today's spend against its day cap, over its bar. Work holds the rest.
+const Strip = memo(function Strip({ spend, state }) {
+  const shown = meter(spend);
+  const today = shown?.bars.find((bar) => bar.label === "Today");
+  if (!state && !today) return null;
+  return (
+    <div className={`astrip gauge ${today?.level ?? ""}`}>
+      <span className="gl">{state}{today ? <Spent bar={today} /> : null}</span>
+      {today ? <Bar bar={today} /> : null}
     </div>
   );
 });
@@ -148,19 +167,20 @@ const From = memo(function From({ from }) {
     : <span className="afrom t-dim">{line.words}</span>;
 });
 
+const Spent = ({ bar }) => <span className="num"><b>{bar.spent}</b> <span className="t-dim">{`of ${bar.cap}`}</span></span>;
+const Bar = ({ bar }) => <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={bar.percent} aria-label={bar.name}><span style={{ width: `${bar.percent}%` }} /></div>;
+
 // Today's spend against its `day` cap and the last hour's against `burn`, or the spend alone.
-// With `first`, only today's bar, as a phone's header draws it.
-const Meter = memo(function Meter({ spend, first = false }) {
+const Meter = memo(function Meter({ spend }) {
   const shown = meter(spend);
   if (!shown) return null;
-  if (first) shown.bars = shown.bars.slice(0, 1);
   return (
-    <div className={first ? "ameter slim" : "ameter"} aria-label="Spend">
+    <div className="ameter" aria-label="Spend">
       {shown.line ? <p className="num">{shown.line}</p> : null}
       {shown.bars.map((bar) => (
         <div key={bar.label} className={`gauge ${bar.level}`}>
-          <span className="gl"><span>{bar.label}</span><span className="num"><b>{bar.spent}</b> <span className="t-dim">{`of ${bar.cap}`}</span></span></span>
-          <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={bar.percent} aria-label={bar.name}><span style={{ width: `${bar.percent}%` }} /></div>
+          <span className="gl"><span>{bar.label}</span><Spent bar={bar} /></span>
+          <Bar bar={bar} />
           {bar.note ? <span className="gn">{bar.note}</span> : null}
         </div>
       ))}
@@ -232,12 +252,12 @@ const AbbotJournal = memo(function AbbotJournal({ panel, journal, hash }) {
   const listed = useJournals().data?.journals ?? [];
   const shown = journal && ownerOf(journal, owners) ? journal : panel.journal;
   const choices = [...new Set([panel.journal, ...listed.map((each) => each.trigger).filter((name) => ownerOf(name, owners)), shown])];
-  return (
-    <>
-      {choices.length > 1 ? <nav className="chips jkinds" aria-label="Its journals">{choices.map((name) => <a key={name} className="kind mono" href={abbotJournal(panel.id, name)} aria-current={name === shown ? "true" : undefined}>{name}</a>)}</nav> : null}
-      <JournalReader key={shown} trigger={shown} documents={hash === "#documents"} target={entryIn(hash)} />
-    </>
-  );
+  const menu = choices.length > 1 ? (
+    <label className="chip"><span>Journal</span><select value={shown} onChange={(event) => replace(abbotJournal(panel.id, event.target.value))}>
+      {choices.map((name) => <option key={name} value={name}>{name}</option>)}
+    </select><Icon name="chevron-down" size="s13" /></label>
+  ) : null;
+  return <JournalReader key={shown} trigger={shown} documents={hash === "#documents"} target={entryIn(hash)} journals={menu} />;
 });
 
 const ENDED = ["done", "failed", "dropped"];
@@ -291,50 +311,55 @@ const Watch = memo(function Watch({ abbot, automation }) {
   );
 });
 
-const Conversation = memo(function Conversation({ panel, thread }) {
+// The exchange as the task's thread draws it (DESIGN.md, Task detail): one rail, oldest first, its
+// open asks last, and the dock under the thumb that answers them over the message box.
+const Conversation = memo(function Conversation({ panel, thread, target }) {
   const asks = useAsks().data?.asks ?? [];
   const { messages, loading } = thread;
   const scroll = useRef(null);
   const atEnd = useRef(true);
   const newest = messages.at(-1)?.id;
-  // The newest message stays in view, unless the person scrolled up to read older ones.
+  // The newest message stays in view, unless the person scrolled up to read older ones, also as the
+  // dock above the message box or a long message grows.
   useLayoutEffect(() => {
     const box = scroll.current;
-    if (box && atEnd.current) box.scrollTop = box.scrollHeight;
+    const pin = () => {
+      if (atEnd.current) box.scrollTop = box.scrollHeight;
+    };
+    pin();
+    const follow = new ResizeObserver(pin);
+    for (const each of [box, box.firstElementChild]) if (each) follow.observe(each);
+    return () => follow.disconnect();
   }, [newest, messages.length]);
   const onScroll = (event) => {
     const box = event.currentTarget;
     atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
   };
+  const open = messages.flatMap((message) => (message.open ? [askOf(asks, message.item)].filter(Boolean) : []));
   return (
     <>
-      <div className="scroll" ref={scroll} onScroll={onScroll}>
+      <div className="scroll atalk-scroll" ref={scroll} onScroll={onScroll}>
         {loading ? null : messages.length ? (
-          <ol className="thread" aria-label={`Conversation with ${panel.name}`}>
+          <ol className="th" aria-label={`Conversation with ${panel.name}`}>
             {messages.map((message) => message.mine ? <Mine key={message.id} abbot={panel.id} message={message} />
-              : <Said key={message.id} panel={panel} message={message} ask={message.open ? askOf(asks, message.item) : undefined} />)}
+              : <Said key={message.id} panel={panel} message={message} />)}
           </ol>
         ) : <p className="empty">{`${panel.name} has said nothing yet. Write below to start.`}</p>}
       </div>
-      <Composer panel={panel} />
+      <AbbotDock panel={panel} open={open} target={target} />
     </>
   );
 });
 
-const TaskLink = ({ task }) => (task ? <> · <a href={`/tasks/${task}`}>task {task}</a></> : null);
+const TaskLink = ({ task }) => (task ? <>{", "}<a href={`/tasks/${task}`}>{`task ${task}`}</a></> : null);
 
-const Said = memo(function Said({ panel, message, ask }) {
-  const text = ask ? askHeading(ask) : message.text;
+// What the abbot said, or its open ask's question, which the dock answers and which opens its page.
+const Said = memo(function Said({ panel, message }) {
+  if (!message.open) return <Entry id={`m-${message.id}`} kind="said" who={<>{panel.name}<TaskLink task={message.task} /></>} time={message.at}><div className="bub"><Markdown text={message.text} /></div></Entry>;
   return (
-    <li className={message.open ? "open" : ""}>
-      <Face name={panel.name} path={panel.avatar} />
-      <div className="bubble">
-        <span className="t-dim">{panel.name} · <Time iso={message.at} /><TaskLink task={message.task} /></span>
-        {ask ? <p>{text}</p> : <Markdown text={text} />}
-        {ask && cardOptions(ask) ? <CardOptions ask={ask} label={`Options for ${text}`} />
-          : message.open ? <a className="btn secondary" href={ask ? `/asks/${encodeURIComponent(ask.id)}` : `/tasks/${message.task}`}>Answer…</a> : null}
-      </div>
-    </li>
+    <Entry id={`ask-${message.item.id}`} kind="open" mark={<Mark kind="you" />} who={<>{`${panel.name} asks`}<TaskLink task={message.task} /></>} time={message.at}>
+      <p className="aq"><a href={`/asks/${message.item.id}`}>{message.text}</a></p>
+    </Entry>
   );
 });
 
@@ -344,16 +369,29 @@ const MARKS = { sending: "Sending", sent: "Sent, waiting for the factory to read
 // It shows as typed, since GFM would read `__init__.py` or `a *b* c` as emphasis.
 const Mine = memo(function Mine({ abbot, message }) {
   const failed = message.state === "failed";
+  const who = failed ? <span className="t-danger" role="alert">{`Not sent: ${message.error}. Your text is kept.`}</span>
+    : message.state ? <span className="pending"><Icon name="clock" size="s15" />{MARKS[message.state]}</span>
+      : <>You<TaskLink task={message.task} /></>;
   return (
-    <li className={`mine${failed ? " failed" : ""}`}>
-      <div className="bubble">
-        {failed ? <span className="t-danger" role="alert">{`Not sent: ${message.error}. Your text is kept.`}</span>
-          : message.state ? <span className="t-dim pending"><Icon name="clock" size="s15" />{MARKS[message.state]}</span>
-            : <span className="t-dim">You · <Time iso={message.at} /><TaskLink task={message.task} /></span>}
-        <p><Linked text={message.text} /></p>
-        {failed ? <button type="button" className="btn secondary" onClick={() => retry(abbot, message.key)}>Retry</button> : null}
-      </div>
-    </li>
+    <Entry id={`m-${message.id}`} kind={`me${failed ? " failed" : ""}`} mark={<Mark kind="you" label="You" />} who={who} time={message.state ? null : message.at}>
+      <p className="said"><span className="ans typed"><Linked text={message.text} /></span></p>
+      {failed ? <button type="button" className="btn secondary" onClick={() => retry(abbot, message.key)}>Retry</button> : null}
+    </Entry>
+  );
+});
+
+// The open turn, docked as on a task's page: the open ask's options, held 5 s with Undo for a normal
+// answer, then the message box.
+const AbbotDock = memo(function AbbotDock({ panel, open, target }) {
+  const ask = dockAsk(open, target);
+  const named = open.length > 1;
+  return (
+    <div className="tdock" tabIndex={-1}>
+      {named ? <DockFor ask={ask} open={open} /> : null}
+      {!ask ? null : cardOptions(ask) ? <CardOptions ask={ask} hold named={named} label={`Options for ${askHeading(ask)}`} />
+        : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Answer: ${askHeading(ask)}`}</a>}
+      <Composer panel={panel} />
+    </div>
   );
 });
 
@@ -374,7 +412,7 @@ const Composer = memo(function Composer({ panel }) {
     sendTo(panel.id);
   };
   return (
-    <form className="composer" onSubmit={send}>
+    <form className="writeform say" onSubmit={send}>
       <label className="sr" htmlFor="abbot-say">{`Message ${panel.name}`}</label>
       <textarea id="abbot-say" name="text" rows="2" placeholder={`Message ${panel.name}`} enterKeyHint="enter" value={text}
         onChange={(event) => draftTo(panel.id, event.target.value)} onKeyDown={onKeyDown} />

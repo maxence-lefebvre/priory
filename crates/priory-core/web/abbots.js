@@ -68,7 +68,7 @@ const byLog = (a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity) || moment(a.at
 export function conversation(panel, said, heard = [], sent = []) {
   const notes = said.map((entry) => ({ id: entry.id, at: entry.written, seq: entry.seq, text: noteText(entry.body), task: entry.task_id }));
   const mine = heard.map((entry) => ({ id: entry.id, at: entry.written, seq: entry.seq, text: noteText(entry.body), task: entry.task_id, mine: true }));
-  const asked = (panel.needs ?? []).map((item) => ({ id: `n${item.id}-${item.kind}`, at: item.since, text: withoutOptions(item.what), task: item.task, open: true, item }));
+  const asked = (panel.needs ?? []).filter((item) => item.kind === "ask").map((item) => ({ id: `n${item.id}-${item.kind}`, at: item.since, text: withoutOptions(item.what), task: item.task, open: true, item }));
   const held = new Set(heard.map((entry) => entry.id));
   const waiting = sent.filter((message) => !held.has(message.key) && !held.has(message.heard)).map((message) => ({ ...message, id: message.key, mine: true }));
   const known = [];

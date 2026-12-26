@@ -285,6 +285,13 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .e.fold { padding-left: 28px; }
 .e.fold .ghost { align-self: flex-start; margin-left: -8px; min-height: var(--control); color: var(--text-2); font: 500 var(--type-caption) var(--font-ui); }
 .e .term, .e .tpane { margin-top: 4px; }
+/* An abbot's conversation is this thread: its newest entry sits over the dock, a person's line keeps
+   their text as typed, and a failed send says so in its head. */
+.atalk-scroll { display: flex; flex-direction: column; }
+.atalk-scroll > .th { margin-top: auto; }
+.e.failed .ans { box-shadow: inset 0 0 0 1px var(--danger-text); }
+.e .pending { display: inline-flex; align-items: center; gap: 4px; }
+.tdock .say textarea { max-height: 40dvh; }
 @media (max-width: 599px) {
   .e .why { grid-template-columns: minmax(0, 1fr); }
   .e .course a { min-height: var(--control); display: inline-flex; align-items: center; }
@@ -407,7 +414,6 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 /* Text a person typed keeps its spaces and line breaks. */
 .typed { white-space: pre-wrap; overflow-wrap: anywhere; }
 .jbody.jmd { font: 400 var(--type-small) var(--font-ui); color: var(--text); }
-.thread .bubble .md { font: 400 var(--type-body) var(--font-ui); color: var(--text); }
 .md li > :is(ul, ol) { margin-top: 4px; }
 .md blockquote { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); color: var(--text-2); display: grid; gap: 10px; }
 .md hr { border: 0; border-top: 1px solid var(--line); }
@@ -1282,9 +1288,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .jhead h1 { font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
 .jhead h1.mono { font: 500 var(--type-page) var(--font-mono); font-stretch: normal; letter-spacing: 0; }
 .jhead .meta { font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
-.jcap, .jabout .cap { padding: 4px var(--gutter) 8px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); max-width: var(--measure); }
-.jabout .cap { padding: 0; }
-.jabout .cap a { color: var(--action-text); }
+.jcap { padding: 4px var(--gutter) 8px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); max-width: var(--measure); }
 .jlist li, .jdocs li { border-bottom: 1px solid var(--line); }
 .jlist a, .jdoc { width: 100%; display: flex; gap: 12px; align-items: flex-start; min-height: var(--row-min); padding: 12px var(--gutter); text-align: left; }
 .jlist a > .ico, .jdoc > .ico:first-child { flex: none; margin-top: 1px; color: var(--text-2); }
@@ -1295,15 +1299,15 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .jrow .l2 { font: 400 15px/20px var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jrow > .meta { font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .jbar { display: block; flex: none; width: 64px; height: 6px; border-radius: var(--radius-full); background: var(--raised); overflow: hidden; }
-.jbar.wide { flex: 1; width: auto; }
 .jbar > span { display: block; height: 100%; background: var(--tile-live); }
 .jbar.near > span { background: var(--tile-warn); }
-.jabout { display: flex; flex-direction: column; gap: 8px; padding: 12px var(--gutter); border-bottom: 1px solid var(--line); }
-.jusage { display: flex; align-items: center; gap: 8px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
-.jkinds { padding: 12px var(--gutter) 0; }
-.jkinds .kind { display: inline-flex; align-items: center; height: var(--chip); padding: 0 12px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--control-line); font: 500 13px/1 var(--font-ui); }
-.jkinds .kind.mono { font: 400 13px/1 var(--font-mono); }
-.jkinds .kind:is([aria-pressed="true"], [aria-current="true"]) { background: var(--emph); color: var(--on-emph); box-shadow: none; }
+/* A journal opens with one line, then one row of its journal and kind menus. */
+.jabout { display: flex; flex-direction: column; gap: 4px; padding: 10px var(--gutter) 0; }
+.jline { margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.jline a { color: var(--action-text); }
+.jmenus { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: 10px var(--gutter) 0; }
+.jentry .l1 .jsrc { min-height: 0; padding: 0; font: 500 var(--type-caption) var(--font-ui); color: var(--text-2); }
+@media (pointer: coarse) { .jentry .l1 .jsrc { min-height: 44px; margin-block: -13px; padding-inline: 4px; margin-inline-end: -4px; } }
 .jentries { margin-top: 12px; border-top: 1px solid var(--line); }
 /* The page keeps a scrolled place itself, also where the browser does not, so the two never add up. */
 .scroll:has(> .jentries) { overflow-anchor: none; }
@@ -1464,16 +1468,15 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .abhead h1 { margin: 0; font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
 .aname { display: flex; flex-direction: column; gap: 2px; font: 400 var(--type-small) var(--font-ui); }
 .aname p { margin: 0; }
+/* A phone's head: the name and purpose, then one line of state and spend over today's bar. */
+.aname .clamp1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.astrip { grid-column: 1 / -1; gap: 6px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.astrip .gl { align-items: baseline; }
+.astrip .astate { min-width: 0; }
 .acount { color: var(--count); font-weight: 600; }
 .ah { display: flex; justify-content: space-between; align-items: baseline; margin: 0; padding: var(--space-6) var(--gutter) 8px; font: 600 var(--type-caption) var(--font-ui); color: var(--text-2); }
 .abbot .rows > .row:last-child { border-bottom: 1px solid var(--line); }
 .abbot .row > .ico:first-child { grid-row: 1 / 3; margin-top: 2px; color: var(--text-2); }
-.thread { list-style: none; margin: 0; padding: var(--space-4) var(--gutter); display: flex; flex-direction: column; gap: 12px; }
-.thread > li { display: flex; gap: 10px; align-items: flex-start; }
-.thread .bubble { max-width: 60ch; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; font: 400 var(--type-caption) var(--font-ui); }
-.thread .bubble p { margin: 0; font: 400 var(--type-body) var(--font-ui); color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; }
-.thread li.open .bubble { border-color: var(--count); }
-.thread .bubble .btn { align-self: flex-start; margin-top: 4px; }
 .astate { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
 .astate .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tile-muted); flex: none; }
 .astate.awake .dot { background: var(--tile-live); } .astate.paused .dot, .astate.capped .dot { background: var(--tile-warn); }
@@ -1505,15 +1508,6 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .row.pnext .l2 { grid-column: 1; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .row.pnext .l1 .parts > span:last-child { display: inline; font: 400 var(--type-body) var(--font-ui); color: var(--text); }
 .pplan { margin: 0; padding: var(--space-3) var(--gutter); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); white-space: pre-wrap; }
-.thread li.mine { justify-content: flex-end; }
-.thread li.mine .bubble { background: var(--raised); border-color: transparent; }
-.thread li.mine.failed .bubble { border-color: var(--danger-text); }
-.thread li.mine .btn { align-self: flex-end; }
-.thread .pending { display: inline-flex; align-items: center; gap: 4px; }
-/* The message box stays at the page's foot, above the tab bar, and above the keyboard as the view shrinks. */
-.composer { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; padding: 8px var(--gutter) 10px; border-top: 1px solid var(--line); background: var(--bar); }
-.composer textarea { resize: none; min-height: 44px; max-height: 40dvh; }
-.composer .btn { min-height: 44px; }
 .rail a.abbot { font-size: 11px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: box-shadow var(--dur-2) var(--ease-out); }
 .rail a.abbot .name { max-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .links a .face { margin: 0 -2px; }
@@ -1535,7 +1529,6 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .tag.yours::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--you); }
 .acap { margin: 0; padding: 12px var(--gutter); font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .apick { flex: none; margin: 0 var(--gutter) 8px; }
-.ameter.slim { padding: 0; border: 0; background: none; grid-template-columns: minmax(0, 1fr); }
 .alatest { margin: 0; padding: 0 var(--gutter) 6px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
 .alatest .ghost { margin-left: -12px; color: var(--action-text); }
 /* A wide screen: the conversation, with its work, journal or watches beside it. */
@@ -1547,8 +1540,6 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .apart { flex: 1; min-height: 0; }
 .apart > .aprojects:first-child .ptabs { margin-top: 4px; }
 /* The newest message sits over the message box, as in a chat, however few there are. */
-.scroll:has(> ol.thread) { display: flex; flex-direction: column; }
-.scroll > ol.thread { margin-top: auto; }
 .wide .abbot.two .apart > * { max-width: none; }
 .aparts .ameter { margin: 0 var(--gutter); grid-template-columns: minmax(0, 1fr); }
 .jentry[aria-current="true"] { box-shadow: inset 3px 0 0 var(--action); background: var(--action-soft); }

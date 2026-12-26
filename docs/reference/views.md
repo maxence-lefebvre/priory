@@ -127,7 +127,7 @@ leads there. It only reads. See [serve.md's Journals](serve.md#journals) and
 
 ![A trigger's journal near its 8 MB limit, on a 1440 px screen in light mode.](../images/web-view-journal-1440-light.png)
 
-![A trigger's documents on a phone in light mode.](../images/web-view-journal-documents-390-light.png)
+![An abbot's journal at its documents on a phone in light mode.](../images/web-view-journal-documents-390-light.png)
 
 The web view's Abbots page is no panel of a view either, and no view file names it. `/abbots` lists
 every abbot with whose turn it is: what waits on the person, what it does, why it waits, or what it

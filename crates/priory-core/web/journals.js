@@ -30,13 +30,13 @@ export function usage(bytes, limit) {
   return { pct: `${Math.round(share * 100)}%`, near, label: `${short} used`, short };
 }
 
-/** A trigger's `keep` in words: a count, or a duration the log carries as seconds, such as "7776000s". */
+/** A trigger's `keep` as the journal line's end, ", keeps 90 days": a count, or a duration the log carries as seconds, such as "7776000s". */
 export function keepWords(keep) {
-  if (typeof keep === "number") return `Keeps its newest ${keep} ${keep === 1 ? "entry" : "entries"}.`;
+  if (typeof keep === "number") return `, keeps its newest ${keep} ${keep === 1 ? "entry" : "entries"}`;
   const seconds = Number(/^(\d+)s$/.exec(String(keep))?.[1]);
   if (!seconds) return "";
   const [n, unit] = seconds % 86400 === 0 ? [seconds / 86400, "day"] : seconds % 3600 === 0 ? [seconds / 3600, "hour"] : [seconds, "second"];
-  return `Keeps ${n} ${unit}${n === 1 ? "" : "s"} of entries.`;
+  return `, keeps ${n} ${unit}${n === 1 ? "" : "s"}`;
 }
 
 /** Who wrote an entry or document: its task's key, or a person's import. */

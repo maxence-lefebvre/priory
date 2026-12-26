@@ -119,7 +119,7 @@ export const dockAsk = (open, target, now = Date.now()) =>
 
 // The dock names the ask it answers when more than one waits, or once its options took another
 // ask's place, and leads to the next.
-const DockFor = memo(function DockFor({ ask, open }) {
+export const DockFor = memo(function DockFor({ ask, open }) {
   const others = open.length - 1;
   const next = open[(open.indexOf(ask) + 1) % open.length];
   const hash = `#ask-${next.id}`;

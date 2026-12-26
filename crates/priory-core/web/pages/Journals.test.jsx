@@ -38,16 +38,16 @@ test("HTML-looking bodies and summaries render as text, never as elements", (t) 
   assert.match(page, /<p class="jsum">&lt;b&gt;bold&lt;\/b&gt; claim<\/p>/);
   assert.equal(page.match(/class="jsum"/g).length, 1, "a string body is its own summary, so it shows once");
   // A string body is markdown, and a raw HTML block shows as its text.
-  assert.match(page, /<div class="jbody jmd"><div class="md"><p>&lt;script&gt;alert\(2\)&lt;\/script&gt;<\/p><p>second line<\/p><\/div><\/div><button type="button" class="ghost" aria-pressed="false">Source<\/button>/);
+  assert.match(page, /<div class="jbody jmd"><div class="md"><p>&lt;script&gt;alert\(2\)&lt;\/script&gt;<\/p><p>second line<\/p><\/div><\/div>/);
+  assert.match(page, /<time [^>]+>[^<]+<\/time><button type="button" class="ghost jsrc" aria-pressed="false">Source<\/button><\/p>/, "Source ends the entry's head line");
 });
 
-test("a trigger's page shows its usage near the limit, keep, reads, kind chips, then its documents", (t) => {
+test("a trigger's page opens with one line of usage, keep and reads, a kind menu, then its documents", (t) => {
   const html = draw(t, "/menu/journals/daily");
-  assert.match(html, /<span class="jbar near wide" role="img" aria-label="7.2 MB of 8 MB used">/);
-  assert.match(html, /<p class="note warn">7.2 MB of 8 MB. Writes past 8 MB fail\./);
-  assert.match(html, /Keeps its newest 500 entries\. Also reads the journal of <span><a class="mono" href="\/journals\/ci-report">ci-report<\/a><\/span>\./);
+  assert.match(html, /<p class="jline"><span class="t-warn">Journal, 7.2 MB of 8 MB<\/span>, keeps its newest 500 entries\. Also reads <span><a class="mono" href="\/journals\/ci-report">ci-report<\/a><\/span><\/p>/);
+  assert.match(html, /<p class="note warn">Writes past 8 MB fail\./);
   assert.match(html, /<h2 class="ah" id="documents">Documents <span class="t-dim num">0<\/span><\/h2>/);
-  assert.match(html, /<button type="button" class="kind" aria-pressed="true">All kinds<\/button><button type="button" class="kind mono" aria-pressed="false">note<\/button>/);
+  assert.match(html, /<div class="jmenus"><label class="chip"><span>Kind<\/span><select><option value="" selected="">All kinds<\/option><option value="note">note<\/option>/);
   assert.match(html, /<a class="mono" href="\/tasks\/4">task github:o\/r#1<\/a>/);
   assert.match(html, /imported by a person/);
 });

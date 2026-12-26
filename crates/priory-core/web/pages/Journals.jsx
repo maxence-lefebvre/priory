@@ -53,8 +53,8 @@ const Status = memo(function Status({ read, what, shape = "rows" }) {
   return <p className="stale" role="status">Reconnecting.{at ? <> Last update <Time iso={at} />.</> : null}</p>;
 });
 
-const Bar = ({ use, wide = false }) => (
-  <span className={`jbar${use.near ? " near" : ""}${wide ? " wide" : ""}`} role="img" aria-label={use.label}><span style={{ width: use.pct }} /></span>
+const Bar = ({ use }) => (
+  <span className={`jbar${use.near ? " near" : ""}`} role="img" aria-label={use.label}><span style={{ width: use.pct }} /></span>
 );
 
 const List = memo(function List({ size }) {
@@ -105,7 +105,7 @@ const Journal = memo(function Journal({ trigger, part, target }) {
  * A journal's usage, its entries and its documents, in the scroll box around it: the menu's page or
  * its abbot's. It arrives at its documents with `documents`, or at the entry `target`.
  */
-export const JournalReader = memo(function JournalReader({ trigger, documents = false, target = null }) {
+export const JournalReader = memo(function JournalReader({ trigger, documents = false, target = null, journals = null }) {
   const ids = useOwners();
   const listed = useJournals();
   const journal = listed.data?.journals.find((each) => each.trigger === trigger);
@@ -119,12 +119,11 @@ export const JournalReader = memo(function JournalReader({ trigger, documents = 
     <>
       {journal ? (
         <section className="jabout" aria-label="About this journal">
-          <p className="jusage"><Bar use={use} wide /><span className={`num${use.near ? " t-warn" : ""}`}>{use.short}</span></p>
-          {use.near ? <p className="note warn">{`${use.short}. Writes past ${size(journal.limit)} fail. Lower the trigger's keep, or prune with `}<code>priory journal prune</code>.</p> : null}
-          <p className="cap">{keepWords(journal.keep)}{reads.length ? <>{" Also reads the journal of "}{reads.map((name, at) => <span key={name}>{at ? ", " : ""}<a className="mono" href={journalHref(name, "entries", ids)}>{name}</a></span>)}.</> : null}</p>
+          <p className="jline"><span className={use.near ? "t-warn" : undefined}>{`Journal, ${use.short}`}</span>{keepWords(journal.keep)}{reads.length ? <>{". Also reads "}{reads.map((name, at) => <span key={name}>{at ? ", " : ""}<a className="mono" href={journalHref(name, "entries", ids)}>{name}</a></span>)}</> : null}</p>
+          {use.near ? <p className="note warn">{`Writes past ${size(journal.limit)} fail. Lower the trigger's keep, or prune with `}<code>priory journal prune</code>.</p> : null}
         </section>
       ) : null}
-      <Entries trigger={trigger} target={listed.data ? target : null} />
+      <Entries trigger={trigger} target={listed.data ? target : null} journals={journals} />
       <h2 className="ah" id="documents" ref={heading}>{"Documents "}{journal ? <span className="t-dim num">{journal.documents}</span> : null}</h2>
       <Documents trigger={trigger} />
     </>
@@ -134,7 +133,7 @@ export const JournalReader = memo(function JournalReader({ trigger, documents = 
 // How many pages of older entries a link to one entry reads to find it.
 const SEEK_PAGES = 10;
 
-const Entries = memo(function Entries({ trigger, target }) {
+const Entries = memo(function Entries({ trigger, target, journals = null }) {
   const [kind, setKind] = useState(null);
   const read = useJournalEntries(trigger, kind);
   const pages = read.data?.pages ?? [];
@@ -154,10 +153,12 @@ const Entries = memo(function Entries({ trigger, target }) {
   }, [target, shown, read, pages.length, list]);
   return (
     <>
-      {kinds.length > 1 ? (
-        <div className="chips jkinds" aria-label="Filter by kind">
-          <button type="button" className="kind" aria-pressed={kind === null} onClick={() => setKind(null)}>All kinds</button>
-          {kinds.map((each) => <button key={each} type="button" className="kind mono" aria-pressed={kind === each} onClick={() => setKind(each)}>{each}</button>)}
+      {journals || kinds.length > 1 ? (
+        <div className="jmenus">
+          {journals}
+          {kinds.length > 1 ? <label className="chip"><span>Kind</span><select value={kind ?? ""} onChange={(event) => setKind(event.target.value || null)}>
+            <option value="">All kinds</option>{kinds.map((each) => <option key={each} value={each}>{each}</option>)}
+          </select><Icon name="chevron-down" size="s13" /></label> : null}
         </div>
       ) : null}
       <Status read={read} what={`the journal of ${trigger}`} />
@@ -205,27 +206,24 @@ function useArrivals(entries, scope) {
   return { fresh: seen.fresh, unseen: seen.unseen, top, list };
 }
 
-// A string body is agent markdown, with Source for the stored text. An object body stays its JSON.
-const Body = ({ body, text, className }) => {
-  const [source, setSource] = useState(false);
+// A string body is agent markdown, or with `source` its stored text. An object body stays its JSON.
+const Body = ({ body, text, className, source }) => {
   if (typeof body !== "string") return <pre className={className}>{text}</pre>;
-  return (
-    <>
-      {source ? <pre className={className}>{body}</pre> : <div className={`${className} jmd`}><Markdown text={body} /></div>}
-      <button type="button" className="ghost" aria-pressed={source ? "true" : "false"} onClick={() => setSource(!source)}>Source</button>
-    </>
-  );
+  return source ? <pre className={className}>{body}</pre> : <div className={`${className} jmd`}><Markdown text={body} /></div>;
 };
 
 const Entry = memo(function Entry({ entry, fresh, here }) {
   const [whole, setWhole] = useState(false);
+  const [source, setSource] = useState(false);
   const text = bodyText(entry.body);
   const long = text.split("\n").length > CLIP_LINES || text.length > CLIP_CHARS;
+  const markdown = typeof entry.body === "string";
   return (
     <li className={fresh ? "jentry fresh" : "jentry"} data-id={entry.id} id={`entry-${entry.id}`} aria-current={here ? "true" : undefined}>
-      <p className="l1"><span className="tag mono">{entry.kind}</span><span className="meta">{entry.task_id ? <a className="mono" href={`/tasks/${entry.task_id}`}>{writer(entry)}</a> : writer(entry)}</span><span className="sp" /><Time iso={entry.written} /></p>
-      {typeof entry.body === "string" ? null : <p className="jsum">{summary(entry.body)}</p>}
-      <Body body={entry.body} text={text} className={long && !whole ? "jbody clip" : "jbody"} />
+      <p className="l1"><span className="tag mono">{entry.kind}</span><span className="meta">{entry.task_id ? <a className="mono" href={`/tasks/${entry.task_id}`}>{writer(entry)}</a> : writer(entry)}</span><span className="sp" /><Time iso={entry.written} />
+        {markdown ? <button type="button" className="ghost jsrc" aria-pressed={source ? "true" : "false"} onClick={() => setSource(!source)}>Source</button> : null}</p>
+      {markdown ? null : <p className="jsum">{summary(entry.body)}</p>}
+      <Body body={entry.body} text={text} source={source} className={long && !whole ? "jbody clip" : "jbody"} />
       {long ? <button type="button" className="ghost" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? "Show less" : "Show the whole entry"}</button> : null}
     </li>
   );

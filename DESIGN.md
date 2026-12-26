@@ -2006,15 +2006,18 @@ like the task page.
 - **List** (`/menu/journals`): one row per trigger with a journal, newest write first. A row holds the
   trigger's name in mono, the time of its last write, the newest entry's summary on one line, then
   its counts and a 64 px usage bar with the size beside it, such as "1.1 MB of 8 MB".
-- **Trigger page** (`/menu/journals/NAME`): the back link to Journals, the name in mono at
-  `--type-page`, a full-width usage bar, and a caption line with the trigger's `keep` and the
-  journals it reads, each a link. Under them, its entries, then the caption head "Documents" with
-  their count and its documents. An abbot's journal draws the same parts on the abbot's page.
-- **Entries**: kind chips, with All kinds first, when the journal has two kinds or more. Each entry
-  shows its kind as a mono tag, who wrote it (its task, as a link when this runner has it, or
-  "imported by a person"), and its time. An object body adds its one-line summary. Under them, a string body draws as
-  [Markdown](#markdown) on `--raised`, with a ghost Source toggle that shows the stored text in a
-  `pre` block. An object body stays its JSON in a `pre` block. Either clips to 64 px when it runs
+- **Trigger page** (`/menu/journals/NAME`): the back link to Journals and the name in mono at
+  `--type-page`. Under them one `--type-small` line in `--text-2`: "Journal, 1 KB of 8 MB, keeps 90
+  days", in `--warn-text` near the limit, then "Also reads" and each journal it reads, a link. Then
+  its entries, then the caption head "Documents" with their count and its documents. An abbot's
+  journal draws the same parts on the abbot's page.
+- **Entries**: one row of chip menus over them: Journal, on an abbot's page that owns two journals
+  or more, and Kind, with All kinds first, when the journal has two kinds or more. Each entry's
+  head line shows its kind as a mono tag, who wrote it (its task, as a link when this runner has
+  it, or "imported by a person"), its time and, for a string body, a ghost Source toggle at its
+  right end that shows the stored text in a `pre` block. An object body adds its one-line summary.
+  Under them, a string body draws as [Markdown](#markdown) on `--raised`. An object body stays its
+  JSON in a `pre` block. Either clips to 64 px when it runs
   past four lines.
   "Show the whole entry" opens it. "Show older entries" reads the next 50.
 - **Documents** (`/menu/journals/NAME/documents` arrives at them, as `#documents` does on an abbot's page): one row per document, its name, who put it, when
@@ -2039,7 +2042,7 @@ like the task page.
 | Near the limit | The ochre bar and "7.1 MB of 8 MB. Writes past 8 MB fail. Lower the trigger's keep, or prune with `priory journal prune`." |
 
 ![The Journals list on a phone.](docs/images/web-view-journals-390-light.png)
-![A trigger's entries on a phone in dark mode.](docs/images/web-view-journal-390-dark.png)
+![An abbot's journal on a phone in dark mode: one line, the Journal and Kind menus, then its entries.](docs/images/web-view-journal-390-dark.png)
 
 ### Abbot panel
 
@@ -2084,7 +2087,9 @@ except an abbot's page on a wide screen, which takes the whole width.
   The image comes through the token's fetch, since an `img` request carries no token. A missing
   or unread avatar draws the name's first letter on `--raised`.
 - **Header**: the face, the name at `--type-page`, the description in `--text-2`, and the state
-  line. On a phone, today's bar of the meter follows, with no box.
+  line. On a phone, the state line and today's spend against its day cap share one line, over
+  today's bar with no box and no note, so the head takes about 150 px before the parts. On Work and
+  Journal the description cuts to one line.
 - **State line**: an 8 px dot, then the state in `--text-2`, with the time it started or ends:
   "Asleep since 04:31" with a `--tile-muted` dot; "Awake since 09:12", or "Awake, thinking about
   your message" while the person's message is the newest, with a `--tile-live` dot; "Paused by
@@ -2117,9 +2122,10 @@ except an abbot's page on a wide screen, which takes the whole width.
   with "N more" in `--text-3`.
 - **Watching** lists the triggers it owns: an icon for the source, the name in mono, a link to its
   journal when it has one, the source, the next firing at the right, and when it fires.
-- **Journal**: chips in mono for each journal it owns that holds anything, its own first, when it
-  owns two or more; the address's `?journal=NAME` picks one, and a name it does not own opens its
-  own. Under them, the journal as the [Journals panel](#journals-panel) draws it.
+- **Journal**: the journal as the [Journals panel](#journals-panel) draws it, with a Journal menu
+  of each journal it owns that holds anything, its own first, when it owns two or more. The
+  address's `?journal=NAME` picks one, and a name it does not own opens its own. 390 x 844 shows
+  the first entry above y = 420.
 - **Spend**: dollars, or a share of the week once a usage rate prices the plan (`spend.rate`), as on
   a subscription: "0.42%" in a row, "0.5% of its 2% day" on a bar.
 - **Meter**: a box on `--surface` with a `--line` edge. A bar for each cap set: "Today" against
@@ -2141,18 +2147,23 @@ except an abbot's page on a wide screen, which takes the whole width.
   id in mono, the title, and what it waits on in `--text-3`. A plan that is no issue list shows
   as text. With no plan: "No plan yet. Its daily wake writes one."; with every issue done: "Every
   planned issue is done." An abbot with no projects shows no tabs.
-- **Conversation**: the notes its wakes wrote with `note`, the `said` entries of its journal
-  `abbot-ID`, and its open asks, as messages, oldest first: the face, then a bubble on
-  `--surface` with a `--line` edge, "NAME · time · task N" in `--text-3`, and the text. An open
-  ask's bubble has a `--count` edge and its heading, with its options as the Desk's option
-  buttons when they fit, else Answer…. A note whose body is an object shows its `text` or
-  `summary` field. Its text draws as [Markdown](#markdown). The person's messages sit on
-  the right, a bubble on `--raised` with no face and "You · time", their text as typed with autolinks. A message this page sent shows
-  at once, marked "Sending", then "Sent, waiting for the factory to read it" until its `heard`
-  entry arrives. A failed one has a `--danger-text` edge, "Not sent: WHY. Your text is kept.",
-  and Retry. The newest message sits over the message box, however few there are, and stays in
-  view unless the person scrolled up.
-- **Message box**: at the page's foot on `--bar`, above the tab bar on a phone, a textarea of two
+- **Conversation**: the [task's thread](#task-detail) and its dock. The notes its wakes wrote
+  with `note`, the `said` entries of its journal `abbot-ID`, the person's messages and its open
+  asks are entries on one rail, oldest first: "NAME, task N" and the time in `--text-3` over the
+  text. The abbot's entries take the hollow dot and draw as [Markdown](#markdown); a note whose
+  body is an object shows its `text` or `summary` field. An open ask takes the Yours mark, "NAME
+  asks", and its question, a link to its page. The person's entries take the Yours mark too, "You",
+  and their text as typed on `--you-soft`, with autolinks. A message this page sent shows at once,
+  marked "Sending", then "Sent, waiting for the factory to read it" until its `heard` entry
+  arrives. A failed one has a `--danger-text` edge, "Not sent: WHY. Your text is kept.", and
+  Retry. Its stopped items that are no ask stay in Work. The newest entry sits over the dock,
+  however few there are, and stays in view as the dock or an entry grows, unless the person
+  scrolled up.
+- **Dock**: the task page's dock over the message box. It answers the oldest open ask not snoozed,
+  or the one `#ask-ID` names, with its options: a normal answer goes out on one tap, held 5 s by
+  the server with Undo; an irreversible one, a review or a command keeps its second tap. With two
+  open asks or more it names the ask it answers and leads to the next.
+- **Message box**: the dock's foot, above the tab bar on a phone, a textarea of two
   lines and a Send button, each at least 44 px tall. Enter sends and Shift+Enter adds a line,
   except on a touch screen, where Enter adds a line and Send sends. The draft is kept per abbot
   while the person moves between pages. The viewport resizes with the phone's keyboard, so the
@@ -2408,7 +2419,8 @@ every duration is zero, so each change below happens in place.
 - Meet WCAG 2.2 AA in every theme and mode. The tokens already meet the contrast part; keep it so.
 - Focus ring: 2 px solid `--action-text` with a 2 px offset, on every focusable element, using
   `:focus-visible`.
-- Every control works by keyboard. Desktop shortcuts: `j` and `k` move, `Enter` opens, `1` to
+- Every control works by keyboard. Desktop shortcuts: `j` and `k` move over a list's asks, never
+  over a thread's or a dock's links to one, `Enter` opens, `1` to
   `9` pick an option of the open ask (twice for a command), `n` adds a task, `Esc` closes. `s`
   snoozes the open ask for 1 h when it is open, not snoozed, belongs to a task on this runner, and
   the page is online with no answer sending. `t` opens the open ask's task. `/` focuses the list's filter, or opens the [search](#search) on a page with none. `Ctrl K` and `Cmd K` open the search from any page, a field included, unless the Add sheet or an answer is open. `g` then a letter opens a
