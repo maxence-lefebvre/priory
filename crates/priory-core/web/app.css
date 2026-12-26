@@ -1302,7 +1302,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .rbtabs a[aria-selected="true"] { background: var(--emph); color: var(--on-emph); box-shadow: none; }
 /* A tab never grows past the strip, so the picked one can always show whole; its title ends with an ellipsis first. */
 .rbtabs a { max-width: 100%; }
-.rbtabs a .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rbtabs a .tname { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* On a phone, New runbook keeps only its icon, so the tabs get the row's width. */
 .flat .rbtabs > #rb-new { width: var(--chip); padding: 0; justify-content: center; }
 .flat .rbtabs > #rb-new span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

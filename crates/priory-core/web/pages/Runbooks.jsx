@@ -74,7 +74,7 @@ export const Runbooks = memo(function Runbooks() {
                 const { id: tab, title } = named(runbook);
                 return (
                   <a key={tab} role="tab" href={`/work/runbooks/${tab}`} aria-selected={!form && runbook === shown} onClick={() => openNew(false)}>
-                    <span className="tt">{title}</span><span className="num">{`${left(runbook)} to do`}</span>
+                    <span className="tname">{title}</span><span className="num">{`${left(runbook)} to do`}</span>
                   </a>
                 );
               })}
