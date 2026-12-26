@@ -106,6 +106,8 @@ fn an_abbots_panel_lists_only_its_labelled_items_and_its_svg_avatar_runs_no_scri
     let address = setup.start(&["serve", &setup.factory()]);
 
     let panel = api(&address, "/api/abbots/bonjour");
+    let listed = api(&address, "/api/abbots");
+    let desk = api(&address, "/api/desk");
     let unknown = get(&address, "/api/abbots/wren", Some(TOKEN));
     let avatar = head_and_body(&address, "/api/abbots/bonjour/avatar");
 
@@ -121,6 +123,15 @@ fn an_abbots_panel_lists_only_its_labelled_items_and_its_svg_avatar_runs_no_scri
     assert_eq!(
         panel["spend"],
         json!({ "today": 0.0, "day": null, "hour": 0.0, "burn": null, "rate": null, "workers": 0, "unpriced": false })
+    );
+    let mut listed_panel = listed["abbots"][0].clone();
+    listed_panel["revision"] = panel["revision"].clone();
+    assert_eq!(listed["abbots"].as_array().unwrap().len(), 1, "{listed}");
+    assert_eq!(listed_panel, panel, "the list holds each abbot's panel");
+    assert_eq!(
+        desk["abbots"],
+        json!({ "bonjour": 1 }),
+        "the desk counts what waits on the person for each abbot, as its panel's needs: {desk}"
     );
     assert_eq!(unknown.0, 404, "{}", unknown.1);
     let (head, body) = avatar;

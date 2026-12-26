@@ -5,7 +5,7 @@ export const ASK = { kind: "ask", id: 4, task: 1, key: "schedule:standup@2026-12
 export const LISTED = { id: 4, task: 1, key: ASK.key, step: "implement", state: "open", revision: 2, since: ASK.since, question: "Post the summary to the team channel?", options: ["post", "skip"], recommendation: null, dismissable: true };
 export const CLOSED = { id: 3, key: "schedule:standup@2026-12-17T06:00:00Z", state: "done", since: "2026-12-17T06:30:00Z", title: "Standup", tldr: HOSTILE };
 export const STANDUP = { trigger: "standup", source: "schedule", on: null, workflow: "day", when: "Weekdays at 07:00", next: "2026-12-21T06:00:00Z", held: false, paused: false, journal: true };
-export const FULL = { id: "bonjour", name: "Bonjour", avatar: null, description: "Runs the morning standup.", lane: "me/standup", agent: "bonjour", needs: [ASK], closed: [CLOSED], closed_count: 3, automations: [STANDUP] };
+export const FULL = { id: "bonjour", name: "Bonjour", avatar: null, description: "Runs the morning standup.", lane: "me/standup", agent: "bonjour", journal: "abbot-bonjour", needs: [ASK], closed: [CLOSED], closed_count: 3, automations: [STANDUP] };
 export const EMPTY = { ...FULL, description: null, needs: [], closed: [], closed_count: 0, automations: [] };
 
 /** Its journal's notes, newest first, as `GET /api/journals/abbot-bonjour?kind=said` pages them. */

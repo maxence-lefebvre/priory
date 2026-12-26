@@ -14,6 +14,7 @@ const { Journals } = await import("./Journals.jsx");
 const { cache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { journalEntries, journals } = await import("../reads/journals.js");
+const { abbotList } = await import("../reads/abbots.js");
 
 const LIMIT = 8 * 1048576;
 const HOSTILE = '<img src=x onerror="alert(1)">';
@@ -33,26 +34,41 @@ function draw(t, href, { listed = [JOURNAL], entries = ENTRIES } = {}) {
 test("HTML-looking bodies and summaries render as text, never as elements", (t) => {
   const list = draw(t, "/journals");
   assert.match(list, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
-  const page = draw(t, "/journals/daily");
+  const page = draw(t, "/menu/journals/daily");
   assert.doesNotMatch(page, /<img|<script|<b>/);
   assert.match(page, /<p class="jsum">&lt;b&gt;bold&lt;\/b&gt; claim<\/p>/);
-  assert.match(page, /<p class="jsum">&lt;script&gt;alert\(2\)&lt;\/script&gt;<\/p>/, "a summary falls back to the first line");
+  assert.equal(page.match(/class="jsum"/g).length, 1, "a string body is its own summary, so it shows once");
   // A string body is markdown, and a raw HTML block shows as its text.
-  assert.match(page, /<div class="jbody jmd"><div class="md"><p>&lt;script&gt;alert\(2\)&lt;\/script&gt;<\/p><p>second line<\/p><\/div><\/div><button type="button" class="ghost" aria-pressed="false">Source<\/button>/);
+  assert.match(page, /<div class="jbody jmd"><div class="md"><p>&lt;script&gt;alert\(2\)&lt;\/script&gt;<\/p><p>second line<\/p><\/div><\/div>/);
+  assert.match(page, /<time [^>]+>[^<]+<\/time><button type="button" class="ghost jsrc" aria-pressed="false">Source<\/button><\/p>/, "Source ends the entry's head line");
 });
 
-test("a trigger's page shows its usage near the limit, keep, reads, tabs and kind chips", (t) => {
-  const html = draw(t, "/journals/daily");
-  assert.match(html, /<span class="jbar near wide" role="img" aria-label="7.2 MB of 8 MB used">/);
-  assert.match(html, /<p class="note warn">7.2 MB of 8 MB. Writes past 8 MB fail\./);
-  assert.match(html, /Keeps its newest 500 entries\. Also reads the journal of <span><a class="mono" href="\/journals\/ci-report">ci-report<\/a><\/span>\./);
-  assert.match(html, /<a role="tab" href="\/journals\/daily" aria-selected="true">Entries <span class="num">2<\/span><\/a>/);
-  assert.match(html, /<button type="button" class="kind" aria-pressed="true">All kinds<\/button><button type="button" class="kind mono" aria-pressed="false">note<\/button>/);
+test("a trigger's page opens with one line of usage, keep and reads, a kind menu, then its documents", (t) => {
+  const html = draw(t, "/menu/journals/daily");
+  assert.match(html, /<p class="jline"><span class="t-warn">Journal, 7.2 MB of 8 MB<\/span>, keeps its newest 500 entries\. Also reads <span><a class="mono" href="\/journals\/ci-report">ci-report<\/a><\/span><\/p>/);
+  assert.match(html, /<p class="note warn">Writes past 8 MB fail\./);
+  assert.match(html, /<h2 class="ah" id="documents">Documents <span class="t-dim num">0<\/span><\/h2>/);
+  assert.match(html, /<div class="jmenus"><label class="chip"><span>Kind<\/span><select><option value="" selected="">All kinds<\/option><option value="note">note<\/option>/);
   assert.match(html, /<a class="mono" href="\/tasks\/4">task github:o\/r#1<\/a>/);
   assert.match(html, /imported by a person/);
 });
 
 test("no journal and no entry each say how one is written", (t) => {
   assert.match(draw(t, "/journals", { listed: [] }), /No journals yet\. An automation writes one with <code>journal_append<\/code>/);
-  assert.match(draw(t, "/journals/daily", { entries: [] }), /No entries in daily\. Its runs add one each time they call <code>journal_append<\/code>/);
+  assert.match(draw(t, "/menu/journals/daily", { entries: [] }), /No entries in daily\. Its runs add one each time they call <code>journal_append<\/code>/);
+});
+
+test("an old journal address draws nothing to open until it moves, and a link to one entry marks that entry", (t) => {
+  assert.doesNotMatch(draw(t, "/journals/daily"), /jentry|Source/, "it waits for what the abbots own");
+  const html = draw(t, "/menu/journals/daily#entry-e1");
+  assert.match(html, /<li class="jentry" data-id="e1" id="entry-e1" aria-current="true">/);
+  assert.match(html, /<li class="jentry" data-id="e2" id="entry-e2">/);
+});
+
+test("once the abbots' read failed, an old journal address draws its journal, also while it is read again", (t) => {
+  // A new observer reads a failed query again, and the read in flight clears its error: the page
+  // waited again, unmounted the journal and read again, in a loop.
+  const owners = cache.getQueryCache().build(cache, abbotList);
+  owners.setState({ status: "pending", fetchStatus: "fetching", error: null, errorUpdatedAt: Date.now(), fetchFailureCount: 1 });
+  assert.match(draw(t, "/journals/daily"), /<li class="jentry" data-id="e1"/);
 });

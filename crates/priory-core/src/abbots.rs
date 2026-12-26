@@ -81,17 +81,52 @@ impl Abbots {
 
     /// Each abbot with its counts and automations, as `priory abbots --json` prints them.
     pub fn list(&self, db: &Connection, home: &Path, now: Timestamp) -> rusqlite::Result<Value> {
+        let mut listed = self.panels(db, home, now)?;
+        for abbot in &mut listed {
+            abbot["needs"] = json!(abbot["needs"].as_array().map_or(0, Vec::len));
+        }
+        Ok(json!({ "abbots": listed }))
+    }
+
+    /// How many items of `desk` wait on the person for each abbot, by id, as its panel's `needs`
+    /// counts them: what the rail shows, read with the desk and not with every panel.
+    pub fn waiting(&self, db: &Connection, desk: &Value) -> rusqlite::Result<Value> {
+        let mut owned = db.prepare("SELECT id, json_extract(labels, ?1) FROM tasks WHERE json_extract(labels, ?1) IS NOT NULL")?;
+        let owners: BTreeMap<i64, String> = owned
+            .query_map([format!("$.\"{LABEL}\"")], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut counts: BTreeMap<&str, u64> = self.0.keys().map(|id| (id.as_str(), 0)).collect();
+        for item in desk["items"].as_array().into_iter().flatten() {
+            if !NEEDS.contains(&item["kind"].as_str().unwrap_or_default()) {
+                continue;
+            }
+            let owner = item["task"].as_i64().and_then(|task| owners.get(&task));
+            if let Some(count) = owner.and_then(|id| counts.get_mut(id.as_str())) {
+                *count += 1;
+            }
+        }
+        Ok(json!(counts))
+    }
+
+    /// Each abbot as `show` gives it, by id, read against one desk and one ledger.
+    pub fn panels(
+        &self,
+        db: &Connection,
+        home: &Path,
+        now: Timestamp,
+    ) -> rusqlite::Result<Vec<Value>> {
         let desk = crate::listing::desk(db, home, false, now)?;
         let ledger = caps::Ledger::read(db, &self.2, now)?;
         let mut listed = Vec::new();
         for id in self.0.keys() {
-            let mut abbot = self
-                .read(db, &desk, &ledger, id, now)?
-                .expect("the id is listed");
-            abbot["needs"] = json!(abbot["needs"].as_array().map_or(0, Vec::len));
-            listed.push(abbot);
+            listed.push(
+                self.read(db, &desk, &ledger, id, now)?
+                    .expect("the id is listed"),
+            );
         }
-        Ok(json!({ "abbots": listed }))
+        Ok(listed)
     }
 
     /// The abbot `id` with its lists, or none without such an abbot.
