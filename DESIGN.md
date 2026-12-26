@@ -19,7 +19,7 @@ default theme and the components below. A person picks a theme and a mode on the
 Appearance screen.
 
 Explorer treats every list as one query over the factory. Saved views and facet chips narrow it,
-so nobody has to learn a syntax. The desk is the "Needs me" view. An ask opens into a detail that
+so nobody has to learn a syntax. The Desk is a deck of the person's turns. An ask opens into a detail that
 puts the decision first and everything to read after it.
 
 ## Principles
@@ -31,9 +31,9 @@ puts the decision first and everything to read after it.
    person: the ask icon, the ask count and the Desk count. Every other color belongs to a state
    icon. Few shapes are filled: primary buttons, the active saved view and an armed option. A
    screen with nothing to do looks quiet.
-3. **Decide first, then read.** An ask shows its question, recommendation and options before any
-   context. The context follows for the person who doubts, and answering stays one tap away while
-   they read.
+3. **One turn at a time, decide first.** The Desk shows the person's turns as a deck of cards, the
+   first one first. A card shows its question and context, with its answers under the thumb, and
+   the deck never moves under the person: only their own act moves it on.
 4. **Dense, not cramped.** Rows show state, key, step and age in one glance. Density comes from
    tight type and hairlines, never from small touch targets.
 5. **Phone first, desktop extends.** Design each panel at 360 px wide first. Wider screens show
@@ -41,10 +41,11 @@ puts the decision first and everything to read after it.
 6. **State is a stroke icon and a word, then color.** Every state has an icon and its daemon
    name. Color only reinforces it, and no state draws a filled square.
 7. **One structure, many themes.** A theme changes colors and the three font roles, nothing else.
-8. **Never answer by accident.** No gesture answers an ask. In a task's thread, an answer that
-   can be undone goes out on one tap, held 5 s on the server for Undo. An answer that cannot be
-   undone needs a second, deliberate tap: an irreversible ask's, a command's, a review ask's and
-   another runner's.
+8. **Never answer by accident.** No gesture answers an ask. On a Desk card and in a task's thread,
+   an answer that can be undone goes out on one tap, held 5 s on the server for Undo. An answer
+   that cannot be undone needs a second, deliberate tap: an irreversible ask's, a command's, a
+   review ask's, a drop's, a cancel's, a give's and another runner's. New options take no tap for
+   600 ms, and a key held down presses nothing.
 9. **Agent text is untrusted.** Render questions, options, summaries and terminal output as text
    or sanitized Markdown. Never as HTML.
 10. **Offline is normal.** Show the last known state with its age when the connection drops.
@@ -101,12 +102,12 @@ The view sets two attributes on `<html>`:
   in the wide layout.
 - **Radii:** two sizes. `--radius-md` (6 px) for buttons, saved views, inputs, the segmented
   control, tab and rail items and the terminal. `--radius-card` (10 px) for panels: banners, the
-  next-thing card, option buttons, the answer bar's buttons, the Answer capsule, sheets and theme
+  Desk card's dock, option buttons, the answer bar's buttons, sheets and theme
   cards. `--radius-sm` (4 px) for tags, key hints and facet chips. Progress and stage bars take
   `--radius-sm` too. `--radius-full` only for dots and radios, never for a button, a chip or a
   bar. `--radius-tile` (8 px) is a pane tile's, as the GitHub extension draws it. Rows have no radius.
 - **Elevation:** hairlines (`--line`) separate. Only sheets and menus (`--shadow-sheet`) cast a
-  shadow. The Answer capsule floats with a 1 px ring in `--bg` instead. A sheet on a phone sits
+  shadow. A sheet on a phone sits
   over `--scrim`, which dims and disables everything behind it.
 - **Sizes:** `--rail` (72 px) and `--drawer` (640 px) on wide screens, `--chip` (34 px) for views
   and chips, `--answer-bar` (64 px) for the sticky answer bar, `--measure` (68ch) for Markdown.
@@ -127,7 +128,7 @@ The view sets two attributes on `<html>`:
 | `--type-question-wide` | 22 / 28 | display | theme   | the question in the ask drawer                 |
 | `--type-hero`     | 20 / 24     | display | theme    | "asks need you" beside the count               |
 | `--type-read-h1`  | 20 / 26     | display | theme    | Markdown h1                                    |
-| `--type-option`   | 17 / 22     | UI      | 600      | option labels, the Answer capsule, answer bar  |
+| `--type-option`   | 17 / 22     | UI      | 600      | option labels, answer bar                      |
 | `--type-read-h2`  | 16 / 22     | UI      | 650      | Markdown h2 and h3, collapsible section titles |
 | `--type-read`     | 15 / 23     | UI      | 400      | Markdown body: ask text, briefs and plans      |
 | `--type-body`     | 15 / 20     | UI      | 400, 500 | row text, default text                         |
@@ -175,7 +176,7 @@ The view sets two attributes on `<html>`:
   tell them apart.
 - **Rubric red marks only what waits on a person.** In Parchment and Abbey, red appears on ask
   tiles, the ask count and the Desk badge, and nowhere else. Actions, including the recommended
-  option and the Answer capsule, take the lapis action color. Failure takes dark oxblood, and
+  option, take the lapis action color. Failure takes dark oxblood, and
   danger text a pale rose in dark mode, both apart from rubric red in lightness.
 - **The recommended option is outlined in `--recommended`, which is the theme's action color in
   every theme.** It is never `--wait`, and it is filled only while armed.
@@ -194,11 +195,11 @@ The view sets two attributes on `<html>`:
 | `--raised`                                  | pressed rows, the segmented control track, skeletons, code and commands |
 | `--line`                                    | hairlines between rows and around panels; never the only edge of a control |
 | `--control-line`                            | edges of inputs, option buttons and secondary buttons, at least 3:1    |
-| `--bar`                                     | the tab bar, the rail, the answer bar and the fade behind the capsule  |
+| `--bar`                                     | the tab bar, the rail and the answer bar                               |
 | `--scrim`                                   | the dimmed backdrop behind a sheet; alpha over the page                |
 | `--text`, `--text-2`, `--text-3`            | primary, secondary and metadata text                                   |
 | `--emph`, `--on-emph`, `--on-emph-2`        | solid ink: the active saved view, an armed command option, a held answer's strip |
-| `--action`, `--on-action`                   | primary buttons, the Answer capsule, the recommended option's outline  |
+| `--action`, `--on-action`                   | primary buttons and the recommended option's outline                   |
 | `--action-soft`, `--action-text`            | selected rows, set facet chips, links, ghost buttons, the focus ring   |
 | `--wait`, `--on-wait`                       | what waits on a person: the ask tile in a pane, stripes in charts |
 | `--count`                                   | the desk's ask count, the Desk count on the tab bar and rail, the ask icon and the `ask` state word |
@@ -250,7 +251,7 @@ and the rubric red `--count`.
 - A view file (R8.2) describes the wide layout. On compact screens, each leaf panel becomes a tab
   in the tree's order. The bottom bar shows the first four and a "Menu" tab, the [factory
   menu](#factory-menu), for the rest.
-- The default view puts the desk first, then asks, Work, History and flows. On a phone, flows sit
+- The default view puts the desk first, then Work, History and flows. On a phone, flows sit
   under "Menu". A view file's `tasks`, `runs`, `queue` and `terminal` panels draw
   [Work](#work), once in each node. The nav never offers the `inbox` panel: the Desk's Unrouted
   rows open its page, [Unrouted events](#unrouted-events). The Desk's Up next strip links to
@@ -266,11 +267,10 @@ and the rubric red `--count`.
 - **Top bar**, `--top-bar` (52 px), with a hairline under it: the factory name in the display
   role. A lost connection adds a dot and the word "reconnecting"; a live one shows nothing. A list
   panel shows its title in `--type-page`, then a search icon button and the factory name with a
-  chevron, which opens the [factory menu](#factory-menu). The Desk keeps its factory name as text
-  until its own slice; the Menu tab opens the menu there.
-  Add lives beside the Answer capsule instead, in the thumb's reach (see [Add](#add)).
+  chevron, which opens the [factory menu](#factory-menu). The Desk's top bar holds the factory
+  menu, the connection, Search and Add, with no title: its card names the turn.
   It stays sticky below the safe-area inset.
-- **Tab bar**, `--tab-bar` (60 px plus the bottom safe area), on `--bar`: Desk, Asks, Work,
+- **Tab bar**, `--tab-bar` (60 px plus the bottom safe area), on `--bar`: Desk, Work,
   History, Abbots in a factory that has one, and Menu, each an icon and a label. Menu stays until
   the Desk has a top of its own that opens the menu. The active tab sits on `--raised` in `--text`, with
   `--radius-md`. The Desk tab carries the open-ask count as an 11 px mono numeral in `--count`,
@@ -283,8 +283,8 @@ and the rubric red `--count`.
 - **Top bar**: the factory name with a chevron, which opens the [factory menu](#factory-menu), the
   connection state while it is lost, then on the right the [search](#search) button, "Search or
   run" with its `Ctrl K` key (`⌘ K` on a Mac), and the [Add](#add) button.
-- **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Asks, Tasks,
-  History, Queue and Flows), each an icon over a label, then the Abbots group: its head,
+- **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Work,
+  History and Flows), each an icon over a label, then the Abbots group: its head,
   `users` over "Abbots", opens the [Abbots page](#abbot-panel), and each abbot follows with its
   face, its name and, in `--count`, how many of its items wait on the person. Runbooks, Journals and
   Settings sit at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
@@ -292,9 +292,7 @@ and the rubric red `--count`.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
   holds no facet column and no histogram: facets are chips.
 - **Drawer**, `--drawer` (640 px) on `--surface`: the selected ask, task or run. It opens beside
-  the list and never covers it. A person who arrives on the Desk's Needs me view finds its oldest
-  ask open in the drawer, its row marked; once they close it, the drawer stays empty until they
-  leave the Desk. Tasks, Runs, Queue and History have no drawer: the list takes the width.
+  the list and never covers it. On the Desk it holds the current card, its row marked in the list. Tasks, Runs, Queue and History have no drawer: the list takes the width.
 - **Page width**: the task, batch and memories pages, and History's unrouted events, are at most 960 px
   wide, against the rail. The Tasks and Runs tables and the Queue keep the full width.
 - **Back link**: its chevron lines up with the context line under it.
@@ -461,123 +459,124 @@ question wraps to two lines instead of truncating.
 
 ### Desk
 
-The desk is the "Needs me" view. It lists, top to bottom:
+The Desk is a deck of the person's turns, one card at a time. Its address names the card:
+`/?card=ask:12`, `/?card=blocked:7` or `/?card=unrouted:events`. A turn is an item of the desk's
+`ranked` whose [turn](docs/design/whose-turn.md) is the person's, or an alarm. The deck keeps the
+server's order: work stopped first, then asks, reports and to-dos, then the factory's own turns.
 
-1. **Count**: the number of open asks in `--type-count` and `--count`, beside "asks need you" in
-   `--type-hero` and a line in `--text-3`: "Oldest waits 42 min. Also 2 stopped and 1 waiting."
-   The line names every other item the Needs me view counts, stopped, to-dos, notes and also
-   waiting, so the count and the Needs me chip add up. On wide screens the count sits at the
-   right of the list header in `--type-count-wide`. With no open ask the desk stays quiet: no
-   number, and "No asks need you" in `--type-body` and `--text-2`, over the same line, which
-   still names any stopped work.
-2. **The next thing**: a card on `--surface` with `--radius-card` and a `--line` edge, in every
-   saved view, with the desk's `next` whatever its kind: an alarm (a blocked or failed task, an
-   uncertain prompt or command, a failing intake) or the ask that ranks first. It shows the tile,
-   key, step and age, the question or the reason on at most three lines, then `why` in the role's text color, and an
-   ask's recommendation on at most two lines. One button opens what answers it: Answer… (primary) for an ask, Open
-   task (secondary) for a task's item, and See the banner for a failing intake, which scrolls to
-   the intake banner. An open ask of 1 to 4 options, with no command and no plan to read first,
-   shows its options instead of Answer…: the [ask detail's](#ask-detail) option buttons, full
-   width, each armed by its first tap and sent by its second, with the same sending, refused and
-   offline states. A ghost "Answer with a note…" under them opens the ask. A command ask, a plan
-   ask and an ask of 5 or more options keep Answer… only. Number keys press only the detail's
-   options, never the card's. Leaving the card disarms its option, so the ask never opens armed. On wide screens the card is at most 440 px wide. With no `next` it hides.
-3. **Saved views**: Needs me, Running, Asleep, All on a phone; Queue joins them on wide screens.
-4. **Banners**: a `--line` edge on `--surface` with `--radius-card`, an icon, and the daemon's
-   sentence. The intake banner has the `unplug` icon: which source fails to poll, since when and
-   why, or since when the intake has not polled. The pause banner has the `pause` icon and the
-   desk's `paused` line, and one banner per day or week spend cap reached has the `hourglass` icon
-   and its line of `caps`. A stalled queue (R4.3) has no banner: its `stall` row in Also waiting says
-   what is short, by how much, and the waiting task. While `keep_busy.green` is `any`, one
-   banner with the `shield` icon says "Green labels are trusted from any setter." The order is
-   autopilot, pause, intake, the caps, then the green trust. The autopilot banner, with the
-   `bot` icon in `--text`, says "Autopilot is on until 08:00 (high, every lane). It answered 3 and
-   left 1." over Turn off in `.btn secondary`.
-   A tap reads "Turning off" until the reply, and the banner goes once off. When no other runner was
-   told, its sentence turns `--danger-text`, "Autopilot is off here, and no other runner was told:
-   <why>.", over Tell them again. A refused off keeps the banner, with why in its note. Offline it
-   says "Autopilot was on 4 min ago, until 08:00 (high, every lane)." and its button is disabled.
-5. **Asks**: the open asks, oldest first, as ask rows. An ask routed to a lead carries the
-   [routed mark](#routed-ask) in its row and in the next thing's card. Then **Notes**: every
-   unread report, a worker's `notify` note or a posted line, as one row: its task key, or "from"
-   and its source, its age, its title on one line ending in an ellipsis, and a Read button in
-   `.btn secondary` (`POST /api/inbox/{seq}/read`). The title is the note's own, at most 80
-   characters, or else the first sentence of its text cut at a word. The section is Notes, not
-   Reports, so it is not taken for History's Reports filter. A click anywhere on the row, phone row or
-   table row, or `Enter` on its focused title, opens the **note sheet**; Read and the task key act
-   on their own. The row has the pointer cursor and `.row:active`, as an ask's row. The sheet is a
-   modal `dialog` over `--scrim` like [Add](#add)'s: the title in the
-   display role and Close, the key and age in `--type-caption`, then the whole text as
-   [Markdown](#markdown) in `--type-read`, and Open task (`.btn secondary`)
-   and Read (`--action`) at the bottom right. It slides up on a phone and sits centered, 560 px
-   wide, from 600 px. `Esc`, Close and a tap on the scrim close it, and focus returns to the row.
-   Read reads "Reading…" while its request runs, and closes the sheet once the request succeeds,
-   even while the row waits to leave, as on a view-only machine. Focus then moves to the next
-   note's title, or to the Desk heading when no note is left. A refused Read keeps the sheet open
-   with why under Read. A note read anywhere else closes the sheet once it leaves the desk. The Needs me chip
-   counts every row the view lists, asks and notes included, so its count matches its rows.
-6. **Stopped**: blocked tasks, uncertain prompts (R5.4) and failed tasks, each with its reason in
-   the role's text color. A blocked row carries Resume and Cancel buttons, a failed row Revive, in
-   `.btn secondary` under its reason; its key opens the task page. On wide screens the Recommends
-   column holds the same buttons, compact. When the list is narrower than 860 px, as beside the
-   drawer at 1280 px and 1440 px, that column folds: its buttons, the recommendation ("Recommends open") and
-   an ask's status, such as "Sent to desktop: approved", move under the question in the same
-   cell, in `--text-2`, as on the phone row. The Step column folds with it, and the step moves
-   under the key in `--text-3`, as the Tasks table puts a step under its workflow. The Desk's and
-   the Asks table's key and step never truncate, nor do the Queue rows' and the Runs table's: each wraps by
-   whole parts, as on the Tasks table. Then **To-dos**: the person's own items, each with
-   the `square` tile in the ask role, its text and due time, and a Done button in `.btn
-   secondary` that marks it done (`POST /api/todos/{id}/done`). The next thing card offers Done
-   for a to-do. Then **Also waiting**: the desk's other items (held tasks, going batches, sweeps,
-   memory waits, retired tasks and worktrees that stay), each with the daemon's sentence. The
-   [memory candidates](#memory-candidates) row names the candidates instead and opens their
-   review list; on wide screens its Recommends column holds a Review button. A
-   batch row stands for its entries' held rows. On the phone list, its title and counts are the
-   main line and the `Next: ...` sentence a caption below; the wide table keeps the
-   line whole, as board 3 shows. Its key opens the [batch page](#batch-page-and-lane-graph). A held task's row carries a
-   Release button in `.btn secondary`, which sends the revision the page drew
-   (`POST /api/tasks/{id}/release`).
-   A refused action keeps the row and shows why under it, in the row's note.
-   A chain of [planned holds](docs/daemon/desk.md#planned-holds) is one line in its oldest
-   member's place: the `pause` tile in the hold role and the daemon's line, such as "4 tasks wait
-   on ENG-231". On the phone it is a calm `.row.one` with the count and a chevron. Wide, it is a
-   `planned` row whose key opens the root task, with "None needs you yet." after the line and a
-   "Show 4 tasks" button in `.btn secondary`, which reads "Hide tasks" once open. Opening it
-   lists its held rows under it, indented 16 px, each with its Release button. The line asks for
-   nothing: the Also waiting count, the count line and the Needs me chip leave its tasks out.
-7. **Up next**: a strip with the next 3 runs, queued or scheduled.
-   Each line shows when, the task and why, and opens the task. A queued task waiting for its place
-   shows "now, when a runner has room"; one with its own wait reason shows "now" and that reason. With none, a
-   plain sentence with no strip says "Nothing is queued or scheduled to run next." An "Open the
-   queue" link ends the strip, or follows that sentence, and opens Work at its queue, where Move
-   and the held tasks live.
-8. **Asleep**: one row, "9 tasks asleep on waits", that opens the Asleep view. Its rows, like the
-   Queue and All views' rows, are [task rows](#task-row-and-run-row): each says whose turn it is,
-   such as "Waits on the world: waits for a review on github:o/r#7", and opens the task page.
-9. **Unrouted**: when events reached no task in the last 24 hours, one calm row under Asleep,
-   "3 events reached no task in the last 24 hours", with the `queued` tile and the count, that
-   opens [Unrouted events](#unrouted-events). It never ranks and never takes an alarm color.
-   Under it, when a task kept events no agent read (`counts.unheard`), one more calm row, "2 events
-   kept by a sleeping task reached no agent", with the `asleep` tile and the count, that opens the
-   same view at its Unheard section. Under that, when a pre script dropped requests
-   (`counts.dropped`), one more calm row, "1 request a pre script dropped in the last 24 hours",
-   with the `dropped` tile and the count, that opens the same view at its Dropped section.
-On a phone, the **Answer capsule** floats above the tab bar: a full-width `--action` button,
-`--capsule` (54 px) tall, `--capsule-gap` above the tab bar, with `--radius-card`, no shadow and
-a 1 px ring in `--bg`, labelled "Answer 3 asks". It opens the detail of the ask that ranks first (see `docs/daemon/desk.md`, The next thing). A fade from
-transparent to `--bar` sits behind it. Wide screens have no capsule: `Enter` opens the
-selected row.
+- **Arrival.** A person who arrives at `/` lands on the first card, once. A later read never
+  moves the card on screen: a turn that comes in above it shows a `.newturn` bar in `--you-soft`,
+  "1 new turn before this one: Ship the fix?", with Show it. The card moves only on the person's
+  own act: an answer, Later, Done, Read, Release or a step with Previous and Next. Each move pushes
+  the address, so Back returns to the card before, and a reload or a second tab shows the same one.
+- **Head.** "Your turn" with "2 of 9" in `--text-3`, Previous and Next turn as icon buttons, a
+  disabled link at either end, and on a phone "All 9", which opens the Yours list. Under them the
+  turn strip: one tick a turn, the current one in `--you` with `--you-line`, an alarm in `--danger`.
+  The Desk tab, the rail, the head and the app icon's badge show one number: the person's turns.
+- **Card.** The context line (key, step, runner, lane and how long it waits), then the title in
+  `--type-question`. Each thing shows once. An ask's title is its question; under it come the
+  agent's words only when they say more, then the trade-off, what waits and the command its answer
+  runs, with no heading. A report shows its text as [Markdown](#markdown). A stopped task shows its
+  task's title, its reason in `--danger-text`, "Blocked 3 h ago at implement.", the last 8 lines its
+  last code step left in `--term-bg`, else its last result, and what Resume or Revive does. A
+  comment that reached no agent says who wrote it and why, then its events with their words and
+  the acts the [unrouted card](#unrouted-events) has for its task. A "Then" line names the turn
+  after it. The dock at the bottom holds the answer: an ask of 1 to 4
+  options with no command and no plan shows its options, which answer as
+  [Principle 8](#principles) says; any other ask shows Answer… (`--action`), which opens the ask.
+  A stopped task shows the task page's acts, a to-do Done, a report Read, a held task Release, the
+  memory candidates Review, and the unrouted card the acts of [Unrouted events](#unrouted-events).
+- **Under the dock**, one row of ghost buttons in `--text-2`, on a phone too: Write an answer,
+  which opens a field under the options whose draft stays with the ask while offline. While the
+  form has the focus, Send included, the tab bar gives its room to the keyboard, and the dock keeps
+  the field and Send at its end, under the question. When someone else answers the ask first, the
+  words stay under its "Answered" line, in a read-only field to copy. Later, which
+  snoozes an ask or a stopped task for 1 h; Open task, or Open ask for an ask with no task; and
+  More, an icon button. Later's name is "Later, back in 1 h", and the next card says "Later:
+  Deploy to staging is back in 1 h, at 11:45." More opens a popover above it, which Esc and a tap
+  outside close: Snooze until tomorrow 09:00, Dismiss and Open ask, the ask's page with its history
+  and a note.
+- **A new card takes no tap for 600 ms** (`SHOWN_MS`) anywhere in its dock, and no key: a double
+  tap's second tap or a key meant for the card before never answers, marks done, reads or puts off
+  the next card. Options that change under the finger, with a new revision or a new list, take no
+  tap for 600 ms either, on the card and in a task's dock. While an answer is sending, every card's
+  options are disabled. An answer goes with the card's ask id and revision, and a reply that lands
+  after the person moved on moves nothing and takes no focus.
+- **After the person's own act**, an answer, Later, Done or Read, the next card's title takes the
+  focus, or the quiet Desk's title once no turn is left. What the next card says about the last one
+  is a live region that stays mounted.
+- **An answer that did not go** after the person moved on says so above the card they are on,
+  "Your answer to “Which cluster?” did not go: <why>.", with Back to it. It goes once that card
+  shows again.
+- **Another runner's ask** says on its card and its row what this desk sent it, "Sent to laptop:
+  split it", or that runner's refusal in `--warn-text`. A routed ask's row names its lead, "with
+  lead", and its card says the lead is answering.
+- **A held answer** stays above the next card as the [held strip](#ask-detail), with Undo and its
+  countdown, after a reload and in a second tab too. Each answer held at once has its own strip,
+  the soonest to send first, and a card shows its own held answer once, in its dock. Undo brings its card back, with the focus on
+  the option it withdrew. An Undo too late says "Too late to undo: order id was sent."
+- **A card that left** the deck, as one answered on another device, stays drawn with what became of
+  it, "Answered: staging-b. By a person 2 min ago.", and Next turn. A notification opens such a card too.
+- **Keys.** `J` and `K` step to the next and previous turn, `1` to `9` press the card's options,
+  `Z` its Undo, `L` its Later and `T` opens its task. A key held down presses nothing, and a digit
+  presses nothing for 600 ms after a sheet or the search closes. On a wide screen the bar under
+  the list names these keys.
 
-- **The desk list ends with bottom padding of `--desk-end`**: the capsule's height plus its gap
-  above and below, so the capsule never covers the last row when the list is scrolled to the end.
-- Offline, the capsule leaves the primary look: `--surface` with a `--control-line` edge, `unplug`
-  and `--warn-text`, reading "Read 3 asks, offline". It still opens the ask, whose options stay
-  disabled until the view reconnects.
-- The capsule hides when no ask is open. An empty desk shows: "No open asks. Agents ask here when
-  they need you."
-- A square [Add](#add) button with `--radius-card`, `--capsule` wide and tall, sits at the right of the capsule with
-  `--space-2` between them. It stays where the capsule hides. It takes `--surface` with a
-  `--control-line` edge and `--action-text`, so the capsule stays the one primary action.
+With no turn, the Desk is quiet. "Nothing waits on you." in `--type-hero`, a line naming how many
+tasks are with agents or the world and when the person's last answer went out, then Add a task
+(`--action`) and these sections:
+
+- **With agents**: the 3 newest live runs as [run rows](#task-row-and-run-row), and "Open what runs", which opens Work at what runs.
+- **Up next** follows.
+  Each line shows when, the task and why, and opens the task. A queued task waiting for its place
+  shows "now, when a runner has room"; one with its own wait reason shows "now" and that reason. With none, a
+  plain sentence with no strip says "Nothing is queued or scheduled to run next." An "Open the
+  queue" link ends the strip, or follows that sentence, and opens Work at its queue, where Move
+  and the held tasks live.
+- **Since you looked**: how much History holds since the person's line, and "Open History".
+- **Asleep**: "9 tasks asleep on waits", which opens Work at what waits on the world.
+
+When turns come in while the person reads a quiet Desk, its title becomes "15 turns wait on you
+now." and a `.newturn` bar names the first, with Show it. Nothing else on the page moves.
+
+The banners sit above the card and the quiet Desk:
+
+- **Banners** that say nothing starts, the pause, the intake and a spend cap reached: a `--line`
+  edge on `--surface` with `--radius-card`, an icon, and the daemon's sentence. Each other banner
+  is one line in `--text-2` over a `--line` rule, its sentence cut with an ellipsis and its act at
+  its end, and several stack as lines. The intake banner has the `unplug` icon: which source fails to poll, since when and
+  why, or since when the intake has not polled. The pause banner has the `pause` icon and the
+  desk's `paused` line, and one banner per day or week spend cap reached has the `hourglass` icon
+  and its line of `caps`. A stalled queue (R4.3) has no banner: its `stall` row in Also waiting says
+  what is short, by how much, and the waiting task. While `keep_busy.green` is `any`, one
+  banner with the `shield` icon says "Green labels are trusted from any setter." The order is
+  pause, intake and the caps, then the lines: autopilot, the reclaim and the green trust. The
+  autopilot line, with the `bot` icon, says "Autopilot is on until 08:00 (high, every lane). It
+  answered 3 and left 1." with Turn off as a ghost button at its end.
+  A tap reads "Turning off" until the reply, and the banner goes once off. When no other runner was
+  told, its sentence turns `--danger-text`, "Autopilot is off here, and no other runner was told:
+  <why>.", with Tell them again at its end. A refused off keeps the banner, with why in its note. Offline it
+  says "Autopilot was on 4 min ago, until 08:00 (high, every lane)." and its button is disabled.
+
+**Lists.** The chips Yours, Snoozed, Answered and All asks name the list, as `/?list=yours`.
+Yours groups the person's turns as Work stopped, Quick, To read, and From abbots and the
+factory. Each row is the [task row](#task-row-and-run-row) and opens its card: the title and age,
+then the key, step and runner, then one sentence, such as "The agent recommends staging-b", the
+command its answer runs, or why its task stopped. An ask's options never show in a row. Under them, **Waiting on others** lists the rest of the desk
+with its acts: held tasks with Release, going batches, sweeps, memory waits, retired tasks and
+worktrees that stay. Snoozed opens with **Work put off**: each stopped task or prompt put off with
+Later, when it comes back, and Bring back, which ends its snooze now.
+
+- A chain of [planned holds](docs/daemon/desk.md#planned-holds) is one line in its oldest
+  member's place: the `pause` tile in the hold role and the daemon's line, such as "4 tasks wait
+  on ENG-231". It is a calm `.row.one` with the count and a chevron. Opening it
+  lists its held rows under it, indented 16 px, each with its Release button. The line asks for
+  nothing: the Waiting on others count leaves its tasks out.
+
+The other lists are the [asks lists](#asks-list). On a phone a list replaces the card, and the
+phone's top bar holds the [factory menu](#factory-menu), the connection, Search and Add. On wide
+screens the list sits beside the card, the current row marked, and an ask opened from a list
+takes the card's place.
 
 ### Factory menu
 
@@ -763,8 +762,8 @@ such panel is `inbox` opens History on Unrouted, and its nav item goes to `/hist
 ### Unrouted events
 
 Unrouted events are [History](#history)'s Unrouted filter, `/history?kind=unrouted`, which the
-Desk's Unrouted, Unheard and Dropped rows open. They keep the acts of the retired Inbox page until
-the Desk takes them. The filter lists the
+Desk's unrouted card holds, with their acts. History's filter keeps the record without the acts,
+and links the card. The filter lists the
 `owned` groups of `/api/inbox?unrouted=1`, one per resource, newest first, over the last 24 hours
 the Desk counts. A `.hfoot` line under the list says so: "The last 24 hours, as the Desk counts
 them. `priory inbox --unrouted` lists every one." A group shows the
@@ -804,8 +803,8 @@ Events open no detail, so the filter has no drawer on wide screens.
 ### Add
 
 Add queues a task by hand, as `priory add` does. It opens a sheet with one text field and three
-chips, and nothing else. `N` opens it on a keyboard, the Add button in the wide top bar opens it
-with a pointer, and the `+` beside the Answer capsule opens it on a phone.
+chips, and nothing else. `N` opens it on a keyboard, and the Add button in the top bar opens it
+with a pointer, on a phone too.
 
 - **The sheet** is a modal `dialog` over `--scrim`: "Add a task" in the display role and a close
   button, then the field, the chips, and the primary Add button at the bottom right. On a phone it
@@ -845,7 +844,8 @@ request number). The whole row is the touch target.
 
 ### Asks list
 
-The Asks tab lists every ask. Saved views: Open, Snoozed, Answered and All, each with a count. Facet
+The Desk's asks lists hold every ask: Snoozed, Answered and All asks, at `/?list=snoozed`,
+`/?list=answered` and `/?list=asks`. An older `/asks` address opens the list of its view. Facet
 chips: Command, Lane, Band, Risk and Task, shown on a phone too, and Runner in a factory of several
 runners. Band picks the task's band, with
 its values in the factory's band order, then `none` for an ask with no band, such as an outside
@@ -2437,9 +2437,8 @@ every duration is zero, so each change below happens in place.
   `9` pick an option of the open ask (twice for a command), `n` adds a task, `Esc` closes. `s`
   snoozes the open ask for 1 h when it is open, not snoozed, belongs to a task on this runner, and
   the page is online with no answer sending. `t` opens the open ask's task. `/` focuses the list's filter, or opens the [search](#search) on a page with none. `Ctrl K` and `Cmd K` open the search from any page, a field included, unless the Add sheet or an answer is open. `g` then a letter opens a
-  panel: `d` Desk, `a` Asks, `w` Work, `h` History, `b` Runbooks. `g` then `n` opens the
-  next ask: the open ask that ranks first, the one the Answer capsule opens. With no open ask it
-  opens Asks, which says so. The chord waits 1.5 s for its letter. Any other key ends the chord and acts as itself, so `g` then `Esc` still closes. Single-key shortcuts never fire inside an input or an open sheet.
+  panel: `d` Desk, `a` the All asks list, `w` Work, `h` History, `b` Runbooks. `g` then `n` opens the
+  next ask's card: the open ask that ranks first. With no open ask it opens the Desk. The chord waits 1.5 s for its letter. Any other key ends the chord and acts as itself, so `g` then `Esc` still closes. Single-key shortcuts never fire inside an input or an open sheet.
 - **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:
   the title "Keyboard shortcuts", a Close button, then the groups of name and `kbd` rows: Anywhere, with Search or run `Ctrl K`, Go to,
   This list, A runbook, History and An open ask. Go to ends with Next ask, `g n`. The groups sit in two columns at 600 px and wider, one below. Its last

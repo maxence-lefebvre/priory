@@ -1,9 +1,8 @@
-import { AskDrawer, AskPage, AsksList, AsksPage, asksHeld, asksKey } from "../pages/Asks.jsx";
+import { AskDrawer, AskPage, asksHeld, asksKey } from "../pages/Asks.jsx";
 
+// The Desk took the Asks list; `/asks/{id}` still opens one ask.
 export const asks = {
   name: "asks",
-  List: AsksList,
-  Page: AsksPage,
   Detail: AskPage,
   Drawer: AskDrawer,
   key: asksKey,

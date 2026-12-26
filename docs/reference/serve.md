@@ -518,10 +518,11 @@ conversation that lacks its `id` or `created_at`, gets `400`.
 | `counts.dropped` | integer | Requests a trigger's `pre` script dropped in the 24 hours before now (`PRIORY_NOW` when set), as [`dropped`](#unrouted) lists them. See [desk.md](../daemon/desk.md#unrouted-events) |
 | `counts.outsider` | integer | The comments and reviews from outside the repository in the 24 hours before now (`PRIORY_NOW` when set). See [desk.md](../daemon/desk.md#unrouted-events) |
 | `items` | array | What waits on a person, then the queue, then worktrees that stay. `priory desk --all --json` keeps the snoozed items |
+| `snoozed` | array | The stopped tasks and prompts snoozed now, as desk items with their snooze: `items` leaves them out, and with `--all` keeps them too. A snoozed ask is in [Asks](#asks) |
 | `aggregates` | array | One entry per human step where two or more open asks wait, oldest first: `kind` (`aggregate`), `priority` (`warning`), `workflow`, `step`, `count`, `title` (such as `2 plans wait at approve-plan`, the title a new member's push carries before `; task <key>`), `since` (its oldest member's), `members`, the asks' ids oldest first, and `questions`, each member's question cut to its first line and 60 characters, in the same order. An ask only a person answers joins none. Each member stays in `items` and `ranked`. See [desk.md](../daemon/desk.md#aggregates) |
 | `planned` | array | One entry per chain of [planned holds](../daemon/desk.md#planned-holds), in the order of its oldest `held` item: `root`, what the chain waits on (a task's key without its source, a pull request such as `owner/name#12`, an issue such as `ENG-7`, or `time`); `task`, the root's task when it is one of this runner's, else null; `line`, such as `4 tasks wait on cli:42`; `since`, its oldest member's; and `tasks`, the held tasks. Each member stays in `items` with `planned` set, and leaves `ranked` |
 | `next` | object or null | The first item of `ranked` that is an alarm, a warning or a to-do; null when there is none |
-| `ranked` | array | What waits on a person, best first, without the snoozed items: each a desk item with `why`, why it ranks there, and `title`, the line a notification carries. See [desk.md](../daemon/desk.md#the-next-thing) |
+| `ranked` | array | What waits on a person, best first, without the snoozed items: each a desk item with `why`, why it ranks there, and `title`, the line a notification carries. Its last item is the `unrouted` one, when events reached no task. See [desk.md](../daemon/desk.md#the-next-thing) |
 | `abbots` | object | Only on `/api/desk`, which reads the factory: each abbot's id to how many of these items wait on the person for it: its asks and its stopped tasks, as its panel's `needs` lists them. The web view's rail shows these counts. See [Abbots](#abbots) |
 
 `/api/desk` takes no parameter: one gets `400`.
@@ -531,7 +532,7 @@ Each item:
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `priority` | string | `alarm`, `warning`, `caution` or `info`, from the item's kind, and for a `stall`, from its age at the time of the request. See [desk.md](../daemon/desk.md#the-next-thing) |
-| `kind` | string | `ask`, `delivery`, `blocked`, `failed`, `prompt`, `command`, `held`, `batch`, `sweep`, `memory`, `memories`, `pattern`, `stall`, `jam`, `report`, `retired`, `todo`, `base`, `comment`, `queue`, `worktree` or `review`. See [desk.md](../daemon/desk.md) |
+| `kind` | string | `ask`, `delivery`, `blocked`, `failed`, `prompt`, `command`, `held`, `batch`, `sweep`, `memory`, `memories`, `pattern`, `stall`, `jam`, `report`, `retired`, `todo`, `base`, `comment`, `queue`, `worktree`, `review` or `unrouted`, which only the ranked list holds. See [desk.md](../daemon/desk.md) |
 | `id` | integer or string | The ask, task, prompt, answer's action, hold, batch, sweep, grant, report's inbox sequence number, to-do or queue place; `memories`; a failure pattern's id; a worktree's path; the key of a `queue` item that no runner accepts |
 | `task` | integer or null | The task; for a `batch`, its planning task |
 | `key` | string or null | The task's key |
@@ -539,6 +540,7 @@ Each item:
 | `lane` | string or null | The task's lane |
 | `since` | string or null | When the item started waiting |
 | `what` | string | What the item is about |
+| `question` | string or null | An `ask` item's question alone: its `what` ends with the options, as `priory desk` prints them. Other kinds have no `question` |
 | `routed_to` | string or null | An `ask` item's lead, which answers it in the person's place, or null. Other kinds have no `routed_to` |
 | `confidence`, `rationale` | string or null | An `ask` item's stated confidence and its rationale, or null, as for an open audit sample. Other kinds have neither |
 | `autopilot_left` | string or null | Why [autopilot](../daemon/waits.md#autopilot) left an `ask` item to the person, or null. Other kinds have none |

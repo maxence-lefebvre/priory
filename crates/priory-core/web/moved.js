@@ -11,6 +11,9 @@ const to = (path, set, query, drop, hash) => {
   return `${path}${text ? `?${text}` : ""}${hash}`;
 };
 
+/** The Desk's lists, by the Asks list's view each took: the person's turns, then the asks by state. */
+export const DECK_LISTS = { open: "yours", snoozed: "snoozed", answered: "answered", all: "asks" };
+
 // The factory menu took these pages: More, Flows, Memories and Settings.
 const MENU = { more: "/menu", workflow: "/menu/workflows", memories: "/menu/memories" };
 // The Desk's views and the retired lists' views, by the Work group that took each.
@@ -45,6 +48,8 @@ export function moved(href, owners = null) {
   if (first === "queue" && !id) return view === "ended" ? to("/history", { kind: "ended" }, query, ["view"], hash) : work(QUEUE[view] ?? "room");
   if ((first === "runs" || first === "terminal") && !id) return work("agents");
   if (first === "runbooks") return id ? to(`/work/runbooks/${id}`, {}, query, [], hash) : work("runbooks");
+  // The deck took the Asks list: its views, facets and older asks are the Desk's lists.
+  if (first === "asks" && !id) return to("/", { list: DECK_LISTS[view] ?? "yours" }, query, ["view"], hash);
   if (first === "reports") return to("/history", id ? { report: decoded(id) } : { kind: "report" }, query, [], hash);
   if (first === "costs" && !id) return to("/history", { lens: view === "attention" ? "attention" : "costs" }, query, ["view"], hash);
   if (first === "inbox" && !id) return to("/history", { kind: "unrouted" }, query, ["view"], hash);
