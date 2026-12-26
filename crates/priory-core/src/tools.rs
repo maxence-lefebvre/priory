@@ -26,6 +26,7 @@ mod attach;
 mod budgets;
 mod calls;
 mod checks;
+mod clocks;
 mod compaction;
 mod conflicts;
 mod endings;

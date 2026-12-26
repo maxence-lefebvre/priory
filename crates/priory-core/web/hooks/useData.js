@@ -39,5 +39,7 @@ export const useTask = (id, options) => useQuery({ queryKey: ["task", id], enabl
 /** What the cache holds of a task and of the tasks list, read by no one for this. */
 export const useKeptTask = (id) => useQuery({ queryKey: ["task", id], enabled: false }).data;
 export const useKeptTasks = () => useQuery({ queryKey: keyOf("tasks"), enabled: false }).data?.tasks;
+/** The asks listing the cache holds as `wanted` reads it, read by no one for this. */
+export const useKeptAsks = (wanted) => useQuery({ queryKey: keyOf("asks", wanted), enabled: false }).data?.asks;
 
 const NO_LINKS = [];
