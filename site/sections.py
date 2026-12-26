@@ -97,6 +97,8 @@ SECTIONS = [
         ]),
         ("HTTP and measures", [
             ("docs/reference/serve.md", "serve"),
+            ("docs/reference/serve-writes.md", "serve-writes"),
+            ("docs/reference/serve-web.md", "serve-web"),
             ("docs/reference/metrics.md", "metrics"),
             ("docs/trace-schema.md", "trace-schema"),
         ]),

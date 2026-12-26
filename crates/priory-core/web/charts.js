@@ -20,7 +20,7 @@ export const loadCharts = () => (loading ??= import(`/chart.${CHART_HASH}.js`).c
 }));
 
 // Why the module did not load, in a person's words: the worker keeps it once a page fetched it.
-export const unloadedWhy = (online) => (online
+const unloadedWhy = (online) => (online
   ? "the code that draws charts did not load, so reload the page"
   : "you are offline, and this device has not saved the code that draws charts yet");
 
