@@ -9,8 +9,18 @@ export const GROUPS = [["agents", "With agents"], ["room", "Waiting for room"], 
 const OF_PARTY = { you: "you", agent: "agents", room: "room", world: "world" };
 // A server from before `turn` says no party: its state gives the group.
 const OF_STATE = { running: "agents", queued: "room", ready: "room" };
-/** The group of a task: its turn's party. */
-export const groupOf = (task) => (task.turn ? OF_PARTY[task.turn.party] ?? "you" : OF_STATE[task.state] ?? "you");
+/** The group of a task: the queue's while it holds a place there, whatever its turn, else its turn's party. */
+export const groupOf = (task) => (queued(task) ? "room" : task.turn ? OF_PARTY[task.turn.party] ?? "you" : OF_STATE[task.state] ?? "you");
+
+/**
+ * What holds the whole queue, as a pause or a spend cap does: the turn every queued row shares when
+ * none of them waits for room, else null.
+ */
+export function queueHeld(rows) {
+  const turns = rows.filter((row) => queued(row.task)).map((row) => row.task.turn);
+  const [turn] = turns;
+  return turn && turn.party !== "room" && turns.every((each) => each?.party === turn.party && each.why === turn.why) ? turn : null;
+}
 
 /** `[health] stalled`'s default: a run quiet for less never counts as quiet too long. */
 export const STALLED_MS = 600000;

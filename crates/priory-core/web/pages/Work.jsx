@@ -6,9 +6,10 @@ import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { ENDED } from "../acts.js";
 import { nextLabel, stepOf } from "../abbots.js";
+import { ARM_MS } from "../asks.js";
 import { askFor, asked, refresh } from "../data.js";
 import { actionNote, onRoom, plural } from "../desk.js";
-import { parts } from "../frame.js";
+import { parts, where } from "../frame.js";
 import { idleText, laneCap, moveOptions, noneWaitText } from "../queue.js";
 import { go, replace, selecting } from "../router.js";
 import { left, named } from "../runbooks.js";
@@ -16,7 +17,7 @@ import { linkedRun, runHref } from "../runs.js";
 import { post, refuse } from "../session.js";
 import { store } from "../store.js";
 import { remoteId, rowKey, searched, taskFacets, taskHref, taskLabel, filtered } from "../tasks.js";
-import { GROUPS, byLane, byMachine, byTurn, dropMove, paneId, roomBands, span, stepMove, withParam, workAt, workRows } from "../work.js";
+import { GROUPS, byLane, byMachine, byTurn, dropMove, paneId, queueHeld, roomBands, span, stepMove, withParam, workAt, workRows } from "../work.js";
 import { Icon } from "../components/Icon.jsx";
 import { Facets, facetPicks } from "../components/Lists.jsx";
 import { PageState } from "../components/PageState.jsx";
@@ -27,7 +28,7 @@ import { Segmented } from "../components/Segmented.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
 import { TaskListRow } from "../components/TaskRows.jsx";
 import { Time } from "../components/Text.jsx";
-import { GroupHeader } from "../components/Turn.jsx";
+import { GroupHeader, TurnSentence } from "../components/Turn.jsx";
 import { useQueue, useReads, useRuns, useStore, useTask, useTasks } from "../hooks/useData.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useLiveRuns } from "../hooks/useLiveRuns.js";
@@ -40,18 +41,27 @@ import { usePlace } from "./place.js";
 
 // The task whose move is in flight, each task's last refusal, the open Move menu, and a move the
 // page draws before the server's next read: { id, band, index, revision }.
-export const moving = store({ busy: null, notices: new Map(), open: null, pending: null });
+export const moving = store({ busy: null, notices: new Map(), open: null, pending: null, seen: null });
 const change = (part) => moving.set({ ...moving.get(), ...part });
 
 // A write's reply; a dropped connection answers status 0.
 const send = (path, body) => post(path, body).catch(() => ({ status: 0, body: { error: "the connection dropped" } }));
 
-/** Sends one move of a task, as `priory move --expected`; a refusal puts the row back and says why under it. */
-export async function moveTask(task, body, pending = null, menu = false) {
+// The page's live region, which a screen reader reads out.
+const say = (text) => { document.getElementById("announce").textContent = text; };
+
+/**
+ * Sends one move of a task, as `priory move --expected`; a refusal puts the row back and says why
+ * under it. `menu`: its Move button takes the focus back, unless the person put it elsewhere
+ * meanwhile. `said`: the live region says it, or the refusal.
+ */
+export async function moveTask(task, body, pending = null, menu = false, said = null) {
   if (moving.get().busy !== null) return;
   change({ busy: task.id, pending });
   const reply = await send(`/api/tasks/${task.id}/move`, body);
   const notices = new Map(moving.get().notices);
+  const focus = document.activeElement;
+  const back = menu && (focus === document.body || focus?.closest(`[data-move="${task.id}"]`));
   if (reply.status === 401) {
     change({ busy: null, open: null, pending: null });
     return refuse();
@@ -59,23 +69,37 @@ export async function moveTask(task, body, pending = null, menu = false) {
   if (reply.status === 200) notices.delete(task.id);
   else notices.set(task.id, actionNote("Move", reply.status, reply.body));
   change({ busy: null, open: null, notices, pending: reply.status === 200 ? pending : null });
-  if (menu) document.getElementById(`move-${task.id}`)?.focus();
+  if (said) say(reply.status === 200 ? said : notices.get(task.id));
+  if (back) document.getElementById(`move-${task.id}`)?.focus();
   refresh();
 }
 
 // The queue and its revision as Queue last drew them, so a closed menu draws again only with its own
 // task, and each option's move names the revision of the bands it was worked out from.
 let drawn = { bands: [], factoryBands: [], revision: 0 };
+// Where task `id` stands in the queue as last drawn: "<band> <index>".
+const placeOf = (id) => drawn.bands.map((band) => `${band.band} ${band.tasks.findIndex((task) => task.id === id)}`).find((at) => !at.endsWith(" -1"));
+
+/**
+ * A pick of the open menu sends its move with the newest revision. If the row's own place or band
+ * changed since the menu drew, the menu draws again with that place, and sends nothing.
+ */
+function pickMove(task, label, seen) {
+  if (placeOf(task.id) !== seen) return change({ seen: placeOf(task.id) });
+  const option = moveOptions(task, drawn.bands, drawn.factoryBands, drawn.revision).find((each) => each.label === label);
+  if (option) moveTask(task, option.body, null, true);
+}
+
 const MoveMenu = memo(function MoveMenu({ task }) {
-  const { busy, open } = useStore(moving);
+  const { busy, open, seen } = useStore(moving);
   const toggle = (event) => {
-    if (event.currentTarget.open) change({ open: task.id });
+    if (event.currentTarget.open) change({ open: task.id, seen: placeOf(task.id) });
     else if (moving.get().open === task.id) change({ open: null });
   };
   return (
     <details className="move" data-move={task.id} open={open === task.id} onToggle={toggle}><summary id={`move-${task.id}`} className="btn secondary" aria-label={`Move ${taskLabel(task.key)}`} aria-busy={busy === task.id ? "true" : undefined}><Icon name="more" size="s15" /></summary>
       <div className="pick">{open === task.id ? moveOptions(task, drawn.bands, drawn.factoryBands, drawn.revision).map((option, at) => (
-        <button key={option.label} type="button" id={`move-${task.id}-${at}`} data-action="move" aria-disabled={busy === task.id ? "true" : undefined} onClick={() => moveTask(task, option.body, null, true)}>{option.label}</button>
+        <button key={option.label} type="button" id={`move-${task.id}-${at}`} data-action="move" aria-disabled={busy === task.id ? "true" : undefined} onClick={() => pickMove(task, option.label, seen)}>{option.label}</button>
       )) : null}</div></details>
   );
 });
@@ -126,6 +150,14 @@ const Queue = memo(function Queue({ rows, shown, factoryBands, revision, props }
   const pending = useStore(moving).pending;
   const [held, setHeld] = useState(null);
   const groups = held?.groups ?? placed(roomBands(rows), pending?.revision === revision ? pending : null);
+  // The row a drag carries into another band moves there in React, and not in the page: React then
+  // owns each band's rows, and a drop or Esc never finds a row where React does not expect it.
+  const over = (event) => {
+    const { source, target } = event.operation;
+    if (!held || !isSortable(source) || !isSortable(target) || source.group === target.group) return;
+    event.preventDefault();
+    setHeld((now) => now && { ...now, groups: placed(now.groups, { id: source.id, band: target.group, index: target.index }) });
+  };
   const focus = useRef(null);
   useLayoutEffect(() => {
     drawn = { bands: groups.filter((group) => group.band !== null).map((group) => ({ band: group.band, tasks: group.rows.map((row) => row.task) })), factoryBands, revision };
@@ -146,16 +178,19 @@ const Queue = memo(function Queue({ rows, shown, factoryBands, revision, props }
   const lift = ({ operation }) => {
     if (!isSortable(operation.source)) return;
     document.body.addEventListener("keydown", keepEscape);
-    setHeld({ groups, revision });
+    setHeld({ lifted: groups, groups, revision });
   };
   const drop = ({ operation, canceled }) => {
     const { source } = operation;
-    if (canceled || !isSortable(source) || !held) return;
+    if (!held) return;
+    // Esc draws the rows as they were at the lift, the row back in its own band.
+    if (canceled || !isSortable(source)) return setHeld({ ...held, groups: held.lifted });
     // The move names the revision the person saw at the lift, so a queue changed meanwhile refuses it.
-    const { groups: lifted, revision: seen } = held, from = source.initialGroup, rowsOf = (band) => lifted.find((group) => group.band === band)?.rows ?? [];
+    // The row's band at the lift: one React moved to another band mounted there anew, with that band as its first.
+    const { lifted, revision: seen } = held, from = lifted.find((group) => group.rows.some((row) => row.task.id === source.id))?.band, rowsOf = (band) => lifted.find((group) => group.band === band)?.rows ?? [];
     const task = rowsOf(from).find((row) => row.task.id === source.id)?.task;
     const body = task && dropMove(rowsOf(source.group), task.id, source.group, source.index, from, seen);
-    if (!body) return;
+    if (!body) return setHeld({ ...held, groups: lifted });
     // The held rows take the place dnd-kit moved the row to, so a refusal that lands before the drop
     // settles still draws the row back where it was.
     const spec = { id: task.id, band: source.group, index: source.index, revision: seen };
@@ -169,7 +204,7 @@ const Queue = memo(function Queue({ rows, shown, factoryBands, revision, props }
     setHeld(null);
   };
   return (
-    <DragDropProvider sensors={sensors} plugins={plugins} onBeforeDragStart={lift} onDragEnd={drop}>
+    <DragDropProvider sensors={sensors} plugins={plugins} onBeforeDragStart={lift} onDragOver={over} onDragEnd={drop}>
       <Settled settled={settled} />
       <div ref={list}>
       {groups.map((group) => {
@@ -199,7 +234,9 @@ function stepKey(event, revision) {
   const body = stepMove(above && Number(above), below && Number(below), step, revision);
   // It takes the place of the row it passes, which a search may have drawn several rows away.
   const passed = row.parentElement.querySelector(`[data-task-id="${step < 0 ? above : below}"]`);
-  if (body) moveTask({ id: Number(taskId) }, body, { id: Number(taskId), band, index: Number(passed.dataset.index), revision });
+  // The announcement names the row by its title, as the person reads it.
+  const key = row.querySelector(".ti")?.textContent;
+  if (body && passed) moveTask({ id: Number(taskId) }, body, { id: Number(taskId), band, index: Number(passed.dataset.index), revision }, false, `${key} moved ${step < 0 ? "up" : "down"} one.`);
 }
 
 /** The bands with the pending move drawn: its row taken out of its band and put at its index of the band it went to. */
@@ -260,23 +297,31 @@ function turnGroups({ rows, every, queue, tasks, wide, props, keep }) {
   const shown = new Set(groups.room.map((row) => rowKey(row.task)));
   const { agents } = groups;
   const quiet = agents.filter((row) => row.quiet).length;
+  // A pause, a spend cap or a review limit holds every queued task: the group says why once.
+  const hold = queueHeld(groups.room);
   const room = groups.room.length ? <Queue rows={byTurn(every, queue?.bands).room} shown={shown} factoryBands={queue?.bands ?? []} revision={tasks.revision} props={props} /> : <Empty text={queue ? noneWaitText(queue) : "Nothing waits for room."} />;
   return [
     <Group key="agents" id="agents" title={GROUPS[0][1]} count={quiet ? `${agents.length}, ${quiet} quiet too long` : agents.length} wide={wide} keep={`${keep} agents`}>{agents.length ? rowsOf(agents, props) : <Empty text={queue ? idleText(queue) : "No agent runs now."} />}</Group>,
-    <Group key="room" id="room" title={GROUPS[1][1]} count={groups.room.length} wide={wide} keep={`${keep} room`}>{room}{queue ? <UpNext queue={queue} /> : null}</Group>,
+    <Group key="room" id="room" title={GROUPS[1][1]} count={groups.room.length} wide={wide} keep={`${keep} room`}>{hold ? <div className="whold"><TurnSentence party={hold.party} why={hold.why} /></div> : null}{room}{queue ? <UpNext queue={queue} /> : null}</Group>,
     <Group key="rest" id="rest" wide={wide} keep={`${keep} rest`}>{GROUPS.slice(2).map(([name, title]) => (groups[name].length ? <Group key={name} id={name} title={title} count={groups[name].length}>{name === "you" ? <Yours rows={groups.you} props={props} /> : rowsOf(groups[name], props)}</Group> : null))}</Group>,
   ];
 }
 
 const giving = store({ armed: null, busy: null, notes: new Map() });
 const gave = (part) => giving.set({ ...giving.get(), ...part });
+// An armed give disarms after ARM_MS, as Cancel does, and when its row leaves the page.
+let disarm = null;
 
 /** Gives another runner's task to `to`, as `priory give` without `--force`; the first tap arms it. */
 async function give(task, to) {
   const id = remoteId(task);
   const { armed, busy } = giving.get();
   if (busy) return;
-  if (armed !== `${id} ${to}`) return gave({ armed: `${id} ${to}` });
+  clearTimeout(disarm);
+  if (armed !== `${id} ${to}`) {
+    disarm = setTimeout(() => gave({ armed: null }), ARM_MS);
+    return gave({ armed: `${id} ${to}` });
+  }
   gave({ armed: null, busy: id });
   const reply = await send(`/api/tasks/${id}/give`, { to, call: crypto.randomUUID() });
   if (reply.status === 401) {
@@ -292,6 +337,7 @@ async function give(task, to) {
 const Give = memo(function Give({ task, to }) {
   const { armed, busy, notes } = useStore(giving);
   const id = remoteId(task);
+  useEffect(() => () => { if (giving.get().armed?.startsWith(`${id} `)) gave({ armed: null }); }, [id]);
   if (!to.length) return null;
   return (
     <div className="give">
@@ -307,7 +353,8 @@ const Give = memo(function Give({ task, to }) {
 // The groups by machine: what each runs, and when another was last seen. A silent one may still run.
 function machineGroups({ machines, every, queue, wide, props, keep }) {
   // Give offers each machine that answers, whatever the filters leave in view.
-  const names = byMachine(every, queue?.unheard).filter((machine) => machine.name && !machine.silent).map((machine) => machine.name);
+  // This machine always answers, with or without an active task of its own.
+  const names = [...new Set([queue?.runner, ...byMachine(every, queue?.unheard).filter((machine) => machine.name && !machine.silent).map((machine) => machine.name)].filter(Boolean))];
   return machines.map((machine) => {
     const running = machine.rows.filter((row) => row.run).length;
     const title = machine.name === null ? "No runner accepts it yet" : machine.name || "This machine";
@@ -408,9 +455,34 @@ const VIEW_NAMES = [["turn", "By turn"], ["machine", "By machine"], ["lane", "By
 const KEYS = [["J K", "move"], ["Enter", "open"], ["Alt ↑ ↓", "reorder, or drag"], ["S", "say"], ["M", "by machine"], ["/", "search"]];
 const Keys = () => <p className="keybar" aria-label="Keys">{KEYS.map(([keys, what]) => <span key={what}>{keys.split(" ").map((key) => <kbd key={key}>{key}</kbd>)}{what}</span>)}</p>;
 
-function Board() {
-  const { href, size } = usePlace();
-  const wide = size === "wide";
+// The history entries whose `?group=` was scrolled to: Back to one keeps the scroll the person left.
+const visited = new Set();
+
+/** Scrolls to the group `?group=` names on a new visit, once the group draws, as Runbooks draws late. */
+function useGroupScroll(group, entry) {
+  useEffect(() => {
+    if (!group || visited.has(entry)) return undefined;
+    const to = () => {
+      const node = document.getElementById(`work-${group}`);
+      if (node) {
+        visited.add(entry);
+        node.scrollIntoView({ block: "start" });
+      }
+      return Boolean(node);
+    };
+    if (to()) return undefined;
+    const watch = new MutationObserver(() => to() && watch.disconnect());
+    watch.observe(document.body, { childList: true, subtree: true });
+    const stop = setTimeout(() => watch.disconnect(), 10000);
+    return () => {
+      watch.disconnect();
+      clearTimeout(stop);
+    };
+  }, [group, entry]);
+}
+
+function Board({ wide }) {
+  const { href, size, entry } = usePlace();
   const at = workAt(href);
   const tasks = useTasks();
   const queue = useQueue().data;
@@ -424,10 +496,7 @@ function Board() {
   const picks = facetPicks(shown, specs);
   const query = workAt(shown).q;
   const rows = workRows(searched(filtered(active, picks, specs), query), runs);
-  const loaded = !tasks.data;
-  useEffect(() => {
-    if (at.group) document.getElementById(`work-${at.group}`)?.scrollIntoView({ block: "start" });
-  }, [at.group, loaded]);
+  useGroupScroll(at.group, entry?.__TSR_key ?? href);
   const keep = `${at.view} ${parts(href)[0]}`;
   const scroll = useKeptScroll(`${keep} page`, !wide && Boolean(tasks.data));
   // One listener on the board opens a tapped row, as Lists.jsx's rowClicks does.
@@ -498,11 +567,31 @@ const Head = memo(function Head({ at, meta, ended, children }) {
   );
 });
 
-/** Work in its slot: the board, or a runbook under `/work/runbooks`. A phone's top bar leads it, as each phone page's does. */
+// The width a slot needs for the board's columns and the side pane.
+const BOARD_PX = 1000;
+
+/**
+ * Work in its slot: the board, or a runbook under `/work/runbooks`. A phone's top bar leads it, as
+ * each phone page's does. The board takes its columns and side pane on a wide screen only where its
+ * own slot is wide enough, so a view file's column draws it as on a phone.
+ */
 export const Work = memo(function Work() {
   const { href, size } = usePlace();
+  const slot = useRef(null);
+  const [room, setRoom] = useState(null);
+  useLayoutEffect(() => {
+    const node = slot.current;
+    if (!node || size !== "wide") return undefined;
+    const measure = () => setRoom(node.getBoundingClientRect().width);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, [size]);
   if (parts(href)[1] === "runbooks") return <Runbooks />;
-  return <div className="flat">{size === "compact" ? <PageTop title="Work" /> : null}<div className={size === "wide" ? "work wide-board" : "work"}><Board /></div></div>;
+  const wide = size === "wide" && (room ?? BOARD_PX) >= BOARD_PX;
+  // .flat draws no box of its own on a wide screen: .work is the slot's width.
+  return <div className="flat">{size === "compact" ? <PageTop title="Work" /> : null}<div className={wide ? "work wide-board" : "work"} ref={slot}><Board wide={wide} /></div></div>;
 });
 
 const picked = () => document.querySelector(".work .trow[aria-current='true']");
@@ -514,13 +603,19 @@ function stepPick(step) {
   const next = rows[Math.max(0, Math.min(rows.length - 1, at + step))];
   if (!next) return;
   next.scrollIntoView({ block: "nearest" });
-  if (next.dataset.pane) replace(withParam(here(), "task", next.dataset.pane));
+  // A request no runner accepts opens no pane: the pick goes, so S speaks to no other task.
+  if (document.querySelector(".wpane")) replace(withParam(here(), "task", next.dataset.pane ?? null));
   next.querySelector(".meta a")?.focus({ preventScroll: true });
 }
 
 /** Work's keys: J and K move, Enter opens, M switches to machines, S says to the picked task. */
 export function workKey(event) {
-  if (parts(here())[1] === "runbooks") return runbooksKey(event);
+  const focus = document.activeElement, work = document.querySelector(".work");
+  const page = where(location.pathname).here === "work";
+  if (page && parts(here())[1] === "runbooks") return runbooksKey(event);
+  // Each entry hears every key: Work's act only while the person sees Work, with the focus in it,
+  // or on its own page with the focus outside every panel, as on the rail.
+  if (!work || !(work.contains(focus) || (page && !focus?.closest("main > :not(nav)")))) return false;
   if (closeMove(event)) return true;
   const { key } = event, say = document.getElementById("say"), pick = picked();
   if (key === "j" || key === "k") stepPick(key === "j" ? 1 : -1);

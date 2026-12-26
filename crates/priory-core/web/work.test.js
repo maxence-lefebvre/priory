@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { byLane, byMachine, byTurn, dropMove, paneId, quietFor, roomBands, span, stepMove, withParam, workAt, workRows } from "./work.js";
+import { readFileSync } from "node:fs";
+import { byLane, byMachine, byTurn, dropMove, paneId, queueHeld, quietFor, roomBands, span, stepMove, withParam, workAt, workRows } from "./work.js";
 
 const NOW = Date.parse("2026-12-25T12:00:00Z");
 const ago = (minutes) => new Date(NOW - minutes * 60000).toISOString();
@@ -19,6 +20,24 @@ test("each active task lands once, under the party whose turn it is", () => {
   const groups = byTurn(workRows(tasks, [], NOW), ["now"]);
   const ids = Object.fromEntries(Object.entries(groups).map(([name, rows]) => [name, rows.map((one) => one.task.id)]));
   assert.deepEqual(ids, { agents: [1], room: [2, 6], world: [3], you: [4] }, "a server without turn groups by state; an ended task is in none");
+});
+
+test("a task with a place in the queue stays there, in its order, whatever its turn, and once", () => {
+  const paused = { party: "you", why: "the factory is paused" };
+  const tasks = [
+    task(1, { position: 2, band: "now", turn: paused }),
+    task(2, { position: 1, band: "now", turn: paused }),
+    task(3, { state: "ready", position: 1, band: "later", turn: { party: "you", why: "an ask is open" } }),
+    task(4, { state: "held", turn: { party: "world", why: "held" } }),
+  ];
+  const groups = byTurn(workRows(tasks, [], NOW), ["now", "later"]);
+  assert.deepEqual(groups.room.map((one) => one.task.id), [2, 1, 3], "a pause, a spend cap or an open ask keeps each place");
+  assert.deepEqual([groups.you.length, groups.world.map((one) => one.task.id)], [0, [4]]);
+  assert.equal(queueHeld(groups.room), null, "two reasons: each row says its own");
+  assert.deepEqual(queueHeld(groups.room.slice(0, 2)), paused, "one reason holds the whole queue");
+  assert.equal(queueHeld([row(task(5, { position: 1, band: "now", turn: { party: "room", why: "queue position 1" } }))]), null);
+  const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
+  assert.match(css, /\.whold ~ \* \.drag \.turn \{ display: none; \}/, "under the group's head, each queued row leaves its reason out");
 });
 
 test("a run is quiet too long past twice its step's usual time, and never under ten minutes", () => {

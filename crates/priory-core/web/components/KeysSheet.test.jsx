@@ -19,3 +19,9 @@ test("the sheet's Runbook group lists each key of the Runbooks page", () => {
   const rows = [...group.matchAll(/<dd><span>(.*?)<\/span><\/dd>/g)].map(([, keys]) => [...keys.matchAll(/<kbd>([^<]+)<\/kbd>/g)].map(([, key]) => key).join(" "));
   assert.deepEqual(rows, ["j k", "] [", "Enter", "a", "e", "Shift J K", "m", "x", "Shift D", "/"]);
 });
+
+test("the sheet's Work group lists Work's own keys", () => {
+  const group = renderToStaticMarkup(<KeysMap />).match(/<h3>Work<\/h3><dl>(.*?)<\/dl>/)?.[1] ?? "";
+  const rows = [...group.matchAll(/<dd><span>(.*?)<\/span><\/dd>/g)].map(([, keys]) => [...keys.matchAll(/<kbd>([^<]+)<\/kbd>/g)].map(([, key]) => key).join(" "));
+  assert.deepEqual(rows, ["Alt ↑ ↓", "m", "s"]);
+});

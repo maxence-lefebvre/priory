@@ -91,7 +91,9 @@ test("the frame's layout before the views are read is the view Priory ships, wit
   assert.deepEqual(SHIPPED_LAYOUT.tabs.map(({ panel }) => panel), ["desk", "asks", "work", "history", "workflow"]);
 });
 
-test("a view file's retired panels draw the place that took them, once in each node", () => {
+test("a view file's retired panels draw the place that took them, once in the tree", () => {
+  assert.deepEqual(placed({ columns: [{ panel: "queue" }, { rows: [{ panel: "runs" }, { panel: "desk" }] }] }), { columns: [{ panel: "work" }, { rows: [{ panel: "desk" }] }] }, "one Work, so its ids stay one each");
+  assert.deepEqual(placed({ columns: [{ panel: "tasks" }, { rows: [{ panel: "runs" }] }, { panel: "desk" }] }), { columns: [{ panel: "work" }, { panel: "desk" }] }, "a node left empty goes too");
   assert.deepEqual(placed({ columns: [{ panel: "desk" }, { tabs: [{ panel: "costs" }, { panel: "reports" }, { panel: "queue" }] }] }), { columns: [{ panel: "desk" }, { tabs: [{ panel: "history" }, { panel: "work" }] }] });
   assert.deepEqual(navPanels(placed({ tabs: [{ panel: "inbox" }, { panel: "desk" }, { panel: "runs" }, { panel: "tasks" }, { panel: "terminal" }] })), ["history", "desk", "work"]);
 });

@@ -114,6 +114,9 @@ INSERT INTO inbox (id,type,subject,time,data,links,outcome) VALUES
 ('r-264','priory.task.requested','ENG-264',strftime('%Y-%m-%dT%H:%M:%SZ','now','-30 minutes'),'{"key":"ENG-264","workflow":"implement","band":"today","lane":"search","tldr":"Reindex the product catalog"}','[]','ignored'),
 ('c-262','priory.task.claimed','ENG-262',strftime('%Y-%m-%dT%H:%M:%SZ','now','-48 minutes'),'{"key":"ENG-262","runner":"laptop"}','[]','ignored'),
 ('c-264','priory.task.claimed','ENG-264',strftime('%Y-%m-%dT%H:%M:%SZ','now','-28 minutes'),'{"key":"ENG-264","runner":"desktop"}','[]','ignored');
+-- a request no runner's filters accept yet, which Work lists under no runner
+INSERT INTO inbox (id,type,subject,time,data,links,outcome,reason) VALUES
+('r-266','priory.task.requested','ENG-266',strftime('%Y-%m-%dT%H:%M:%SZ','now','-20 minutes'),'{"key":"ENG-266","workflow":"implement","band":"later","lane":"search","tldr":"Index the archived orders"}','[]','unaccepted','no runner accepts it until 18:00');
 INSERT INTO claims (key,runner,request,hold,won,generation) VALUES
 ('ENG-262','laptop','r-262','kept',(SELECT seq FROM inbox WHERE id='c-262'),2),
 ('ENG-264','desktop','r-264','waiting',(SELECT seq FROM inbox WHERE id='c-264'),1);
@@ -410,7 +413,7 @@ INSERT INTO runbook_notes (batch,id,text,by,written) VALUES ('runbook:review-the
 INSERT INTO tasks (id,key,workflow,step,state,band,lane,trigger,source,repo,tldr,created,changed,entered,model,branch) VALUES
 (60,'schedule:mutation-cleanup@2026-12-25T01:00:00Z','mutation-cleanup','mutation-cleanup','queued','later','ops/reports','mutation-cleanup','seed-60','acme/shop',NULL,strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 minutes'),NULL,NULL),
 (61,'schedule:bonjour@2026-12-25T06:00:00Z','bonjour','bonjour','queued','later','ops/reports','bonjour','seed-61','acme/shop',NULL,strftime('%Y-%m-%dT%H:%M:%SZ','now','-4 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-4 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-4 minutes'),NULL,NULL),
-(62,'cli:check-replaced-head','implement','implement','queued','later','payments','cli','seed-62','acme/shop',NULL,strftime('%Y-%m-%dT%H:%M:%SZ','now','-5 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-5 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-5 minutes'),NULL,NULL);
+(62,'cli:check-replaced-head','implement','implement','queued','today','payments','cli','seed-62','acme/shop',NULL,strftime('%Y-%m-%dT%H:%M:%SZ','now','-5 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-5 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-5 minutes'),NULL,NULL);
 INSERT INTO inbox (id,type,subject,time,data,links,outcome,task) VALUES
 ('seed-60','factory.task.requested','schedule:mutation-cleanup@2026-12-25T01:00:00Z','2026-12-25T01:00:00Z',json_object('trigger','mutation-cleanup','scheduled','2026-12-25T01:00:00Z','due','2026-12-25T02:00:00'),'[]','task',60),
 ('seed-61','factory.task.requested','schedule:bonjour@2026-12-25T06:00:00Z','2026-12-25T06:00:00Z',json_object('trigger','bonjour','scheduled','2026-12-25T06:00:00Z','due','2026-12-25T07:00:00'),'[]','task',61),

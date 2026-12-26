@@ -1600,9 +1600,13 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 @media (pointer: coarse) { .keybar { display: none; } }
 .wmore { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; border-bottom: 1px solid var(--line); color: var(--action-text); font: 500 var(--type-small) var(--font-ui); }
 /* By turn, a row's sentence leaves out its group's words, which a screen reader still hears, and
-   keeps to two lines: the pane and the task's page hold the rest. */
-:is(#work-agents, #work-room, #work-world, #work-you) .turn .party { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-:is(#work-agents, #work-room, #work-world, #work-you) .turn::first-letter { text-transform: uppercase; }
+   keeps to two lines: the pane and the task's page hold the rest.
+   A queued row whose turn is another party's keeps its own mark and its whole sentence. */
+:is(#work-agents .mk.agent, #work-room .mk.room, #work-world .mk.world, #work-you .mk:is(.you, .stopped)) ~ .turn .party { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:is(#work-agents .mk.agent, #work-room .mk.room, #work-world .mk.world, #work-you .mk:is(.you, .stopped)) ~ .turn::first-letter { text-transform: uppercase; }
+.whold { padding: 8px var(--gutter); border-bottom: 1px solid var(--line); font: 500 var(--type-small) var(--font-ui); color: var(--warn-text); }
+/* The head says what holds the whole queue, so each queued row leaves out the same sentence. */
+.whold ~ * .drag .turn { display: none; }
 .work .trow > .turn { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 /* Work's meta line keeps the key, the step and, where there is more than one machine, the runner:
    the mark, the sentence and the group say the rest, and the pane holds it. Its batch tag shows only

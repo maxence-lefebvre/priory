@@ -12,9 +12,9 @@ const Slot = memo(function Slot({ kind, name, id, panels, opens }) {
   return Part ? <Part key={id ?? name} id={id} panels={panels} opens={opens} /> : <NotFound />;
 });
 
-// The view file's tree, for a layout that is not a plain set of tabs. Its first
-// panel is the main slot's, which a smaller screen draws alone. A view file's Runs tab draws no tab
-// here.
+// The view file's tree, for a layout that is not a plain set of tabs. Its first panel is the main
+// slot's, which a smaller screen draws alone. Its retired panels draw the place that took them, once
+// in the tree: a Runs, Tasks, Queue or Terminal tab draws Work.
 const Tree = memo(function Tree({ node, list }) {
   if (node.panel) return <Slot kind="list" name={node.panel} opens={node.opens} />;
   const [kind, children] = Object.entries(node)[0];

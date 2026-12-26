@@ -951,6 +951,7 @@ image or a video `Content-Disposition: inline`. See [evidence.md](../daemon/evid
 | `usage_caps` | Not a list of rows: one object per [usage cap](factory.md#capsusagewindow) of the factory, as `priory budget --json` prints it: `window`; `ceiling`, today's; `set_until`, the end of a `priory budget set`, else null; `next_day`, when the next budget day starts; `used` and `at`, the fresh reading and its time, both null without one; `fresh`; `source`, `run`, `probe` or `snapshot`, and `taken`, when that source took the reading, both null without a reading; `reset`, the `at`, `from` and `to` of a reset the probe saw, else null; `pending`, each `used` and `from` source that waits for a probe; `holds`, whether new runs wait; and `line`, the desk line while it holds, why there is no fresh reading, or null. `[]` from `priory queue --json` without `DIR`. See [spend.md](../daemon/spend.md#usage-caps) |
 | `view_only` | `true` on a view-only machine |
 | `unheard` | The factory's other runners whose lease lapsed, by name: this machine does not know their runs or queue. `[]` without runners |
+| `runner` | This machine's runner name, which Work offers as a give's target. `null` before the machine has one |
 
 Each row of `waiting`, `asleep`, `running` and `ended` also has `turn`, [whose turn it is](#turn).
 

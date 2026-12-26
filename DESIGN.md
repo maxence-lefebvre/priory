@@ -2145,7 +2145,7 @@ slices: Run, the ready step on the Desk, and Every runbook.
 - **Header**: the batch's title, 17 px semibold, with "batch 4" in mono `--text-3`. Under it, "2 of
   7 done, updated 16:35." and the batch's key as a mono link to its batch page. A standalone
   runbook's header has its key, such as `runbook:invoice-review`, in place of "batch 4", and "Opened
-  by ana." and its issue in mono in place of the batch's key. Its tab is at `/runbooks/SLUG`.
+  by ana." and its issue in mono in place of the batch's key. Its tab is at `/work/runbooks/SLUG`.
   When an agent's task opened it, the line reads "Opened by ana through task cli:review.", the
   key a mono link to the task page, with ", which ended." once the task ended. **Talk**, a `.btn
   secondary` at the header's right, wraps under the line on a phone. While the task is active it

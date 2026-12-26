@@ -15,11 +15,14 @@ import { READ } from "./cells.mjs";
 
 const [dir, chromium = process.env.CHROMIUM || "chromium"] = process.argv.slice(2);
 if (!dir) throw new Error("usage: refresh.mjs DIR [CHROMIUM]");
-const BASE = "http://127.0.0.1:7391";
+// $BASE replaces it, as for a demo that serve.sh started with another PORT.
+const BASE = process.env.BASE ?? "http://127.0.0.1:7391";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const profile = mkdtempSync(join(tmpdir(), "priory-refresh-"));
-const browser = spawn(chromium, ["--headless=new", "--no-sandbox", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+// No back/forward cache: a page it keeps holds its 25 s event poll, and six of them take every
+// connection to the demo, so the next page waits for its scripts.
+const browser = spawn(chromium, ["--headless=new", "--no-sandbox", "--disable-features=BackForwardCache", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
 // A check that throws would leave the browser polling the server, which holds only four waits.
 process.on("exit", () => browser.kill());
 const address = await new Promise((resolve, reject) => {
@@ -38,10 +41,12 @@ let next = 0;
 const waiting = new Map();
 const web = process.env.WEB;
 const served = { "/app.js": ["dist/app.js", "text/javascript"], "/app.css": ["app.css", "text/css"] };
+// Every page of the app is index.html, which names the dialogs the bundle draws in.
+const PAGE = ["index.html", "text/html"];
 socket.addEventListener("message", ({ data }) => {
   const message = JSON.parse(data);
   if (message.method === "Fetch.requestPaused") {
-    const [file, type] = served[new URL(message.params.request.url).pathname];
+    const [file, type] = message.params.resourceType === "Document" ? PAGE : served[new URL(message.params.request.url).pathname];
     page("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: type }], body: readFileSync(join(web, file)).toString("base64") });
   }
   if (waiting.has(message.id)) {
@@ -76,7 +81,7 @@ await page("Page.enable");
 if (web) {
   await page("Network.enable");
   await page("Network.setBypassServiceWorker", { bypass: true });
-  await page("Fetch.enable", { patterns: Object.keys(served).map((path) => ({ urlPattern: `*${path}` })) });
+  await page("Fetch.enable", { patterns: [...Object.keys(served).map((path) => ({ urlPattern: `*${path}` })), { urlPattern: `${BASE}/*`, resourceType: "Document" }] });
 }
 await page("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 // `reads` holds the paths the page read, and `hidden` is what the page says of its tab.
@@ -101,7 +106,12 @@ await page("Page.addScriptToEvaluateOnNewDocument", { source: `
       views.views.default.layout = hook.layout;
       return new Response(JSON.stringify(views));
     }
-    if (options?.method === "POST" && hook.reply && path !== "/api/seen") { posts.push([path, JSON.parse(options.body)]); return new Response(JSON.stringify(hook.reply), { status: 409 }); }
+    // \`reply\` refuses a POST and \`accept\` takes it, as a daemon would, each after \`postMs\`.
+    if (options?.method === "POST" && (hook.reply || hook.accept) && path !== "/api/seen") {
+      posts.push([path, JSON.parse(options.body)]);
+      await new Promise((done) => setTimeout(done, hook.postMs ?? 0));
+      return hook.accept ? new Response(JSON.stringify({ ok: "Moved." })) : new Response(JSON.stringify(hook.reply), { status: 409 });
+    }
     const counted = String(path).startsWith("/api/") && !String(path).startsWith("/api/events") && options?.method !== "POST";
     if (counted) reads.push(path);
     if (String(path).startsWith("/api/events")) polls++;
@@ -159,6 +169,20 @@ async function check(name, path, ready, probe, bad, prepare = async () => {}) {
   const { reread, frames } = await sampled;
   const wrong = frames.map(bad).filter(Boolean);
   report(reread && wrong.length === 0, name, `${frames.length} frames${reread ? "" : ", the page never read again"}${wrong.length ? `, ${wrong.length} wrong, first: ${wrong[0]}` : ""}`);
+}
+
+// ONLY=<file> runs the own checks of pages/<file>.mjs alone, as after a change to that page.
+if (process.env.ONLY) {
+  const { check: own } = await import(new URL(`./pages/${process.env.ONLY}.mjs`, import.meta.url));
+  const size = (width, height) => page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 1000 });
+  // A check keeps its hook in the page's own storage, so the first one needs a page of the demo.
+  await open("/", 'document.querySelector("#app nav")');
+  await own({ open, holds, hooked, page, evaluate, until, sleep, change, report, screen: size });
+  socket.close();
+  browser.kill();
+  await sleep(800);
+  rmSync(profile, { recursive: true, force: true });
+  process.exit(results.every(Boolean) ? 0 : 1);
 }
 
 // A task's thread keeps the entries it drew before the refresh, its open ask among them.

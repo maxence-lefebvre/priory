@@ -13,7 +13,116 @@ const MENU = 'document.querySelector("#work-room details.move")';
 const HELD = '({ row: document.querySelector("#work-room .row[data-href]") })';
 const DOWN = '["/api/desk", "/api/asks", "/api/views", "/api/tasks", "/api/queue"]';
 
+// The room group's rows by band, as the page draws them: "today:62,4 later:7,60,61".
+const BANDS = '[...document.querySelectorAll("#work-room [role=list]")].map((list) => `${list.getAttribute("aria-label").slice(5)}:${[...list.children].filter((row) => !row.hidden).map((row) => row.dataset.taskId).join()}`).join(" ")';
+// A page that drew no error: none thrown, and no "Could not draw this page".
+const WHOLE = '({ errors, broken: document.body.innerText.includes("Could not draw this page") })';
+const key = (name, code = name, more = {}) => ({ type: "keyDown", key: name, code, ...more });
+
 export async function check({ hooked, evaluate, until, sleep, change, screen, page }) {
+  const press = async (name, code, more) => {
+    await page("Input.dispatchKeyEvent", key(name, code, more));
+    await page("Input.dispatchKeyEvent", { ...key(name, code, more), type: "keyUp" });
+  };
+  // Lifts the first row of band `from` and carries it over the first row of band `to`; `release` drops it.
+  const carry = async (from, to, release = true) => {
+    const at = await evaluate(`(() => { const box = (band) => document.querySelector(\`#work-room [role=list][aria-label="Band \${band}"] [role=listitem]:not([hidden])\`).getBoundingClientRect(); const a = box(${JSON.stringify(from)}), b = box(${JSON.stringify(to)}); return { x: a.x + 80, y: a.y + 20, to: b.y + 12 }; })()`);
+    await page("Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", buttons: 1, clickCount: 1 });
+    await sleep(300);
+    for (let step = 1; step <= 12; step++) {
+      await page("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y + ((at.to - at.y) * step) / 12, button: "left", buttons: 1 });
+      await sleep(40);
+    }
+    await sleep(400);
+    if (release) await page("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.to, button: "left", buttons: 0, clickCount: 1 });
+  };
+  await screen(1440, 900);
+  const ROOM_READY = 'document.querySelectorAll("#work-room [role=list]").length > 1';
+  // A drag into another band: React draws the row there, the page keeps working, and the move names the band.
+  for (const [how, hook] of [["accepted", { accept: true }], ["refused", { reply: { error: "refused by the check" } }], ["answered late", { accept: true, postMs: 3000 }]]) {
+    await hooked(`a drag into another band that the server ${how === "refused" ? "refuses" : how === "accepted" ? "accepts" : "answers late"} draws the row where the answer puts it, with no error`, "/work", ROOM_READY, hook, async () => {
+      await sleep(1500);
+      const before = await evaluate(BANDS);
+      const id = await evaluate('document.querySelector("#work-room [role=list][aria-label=\'Band later\'] [role=listitem]:not([hidden])").dataset.taskId');
+      const band = `document.querySelector('#work-room [data-task-id="${id}"]')?.dataset.band`;
+      await carry("later", "today");
+      await until("posts.length", "the move");
+      const flying = await evaluate(band);
+      await sleep(how === "answered late" ? 4000 : 1500);
+      const found = await evaluate(`({ ...${WHOLE}, posts, bands: ${BANDS}, band: ${band} })`);
+      const sent = found.posts.length === 1 && found.posts[0][1].band === "today";
+      const where = how === "refused" ? found.bands === before : found.band === "today";
+      const meanwhile = how !== "answered late" || flying === "today";
+      return sent && where && meanwhile && !found.errors.length && !found.broken ? true : { ...found, before, flying };
+    });
+  }
+  await hooked("Esc during a drag into another band puts the row back in its band, sends nothing, and Alt+Up on it still works", "/work", ROOM_READY, { reply: { error: "refused by the check" } }, async () => {
+    await sleep(1500);
+    const before = await evaluate(BANDS);
+    await carry("later", "today", false);
+    await press("Escape", "Escape", { windowsVirtualKeyCode: 27 });
+    await sleep(800);
+    const back = await evaluate(BANDS);
+    await evaluate('document.querySelector("#work-room [role=list][aria-label=\'Band later\'] [role=listitem]:nth-child(2) .meta a").focus()');
+    await press("ArrowUp", "ArrowUp", { modifiers: 1, windowsVirtualKeyCode: 38 });
+    await sleep(800);
+    const found = await evaluate(`({ ...${WHOLE}, posts })`);
+    return back === before && found.posts.length === 1 && !found.errors.length && !found.broken ? true : { ...found, before, back };
+  });
+  // A task with a place in the queue stays in it, whatever its turn: ENG-231 has an open ask.
+  await hooked("a queued task whose turn is not the room's keeps its place, its Move and its whole sentence", "/work", ROOM_READY, {}, async () => {
+    const found = await evaluate('(() => { const row = [...document.querySelectorAll("#work-room [role=listitem]")].find((each) => each.querySelector(".mk.you")); return row ? { move: Boolean(row.querySelector("details.move")), words: row.querySelector(".turn .party").getBoundingClientRect().width > 1, place: row.querySelector(".num").innerText } : null; })()');
+    return found?.move && found.words && found.place.startsWith("#") ? true : found;
+  });
+  // An open Move menu sends the revision the queue has now, not the one it drew with.
+  await hooked("a Move picked after the queue changed sends the newest revision", "/work", MENU, { reply: { error: "refused by the check" } }, async () => {
+    await sleep(1500);
+    await evaluate(`${MENU}.querySelector("summary").click()`);
+    await until(`${MENU}.open && ${MENU}.querySelector(".pick button")`, "the Move menu to open");
+    await evaluate("reads.length = 0");
+    change();
+    await until('reads.includes("/api/tasks")', "Work to read again");
+    await sleep(1500);
+    const now = await evaluate('fetch("/api/tasks", { headers: { Authorization: "Bearer demo-token" } }).then((reply) => reply.json()).then((body) => body.revision)');
+    await evaluate(`${MENU}.querySelector(".pick button").click()`);
+    await until("posts.length", "the move");
+    const sent = await evaluate("posts[0][1].revision");
+    return sent === now ? true : { sent, now };
+  });
+  // Work's keys act on Work only: J and K stay the asks', and M changes no other page's address.
+  for (const [path, ready] of [["/history", 'document.querySelector("#app .feed, #app .row")'], ["/tasks/3", 'document.getElementById("say")'], ["/abbots/bonjour", 'document.querySelector("#app h1")']]) {
+    await hooked(`M on ${path} leaves its address alone`, path, ready, {}, async () => {
+      await sleep(1000);
+      await evaluate("document.activeElement?.blur()");
+      const before = await evaluate("location.pathname + location.search");
+      await press("m", "KeyM");
+      await sleep(600);
+      const after = await evaluate("location.pathname + location.search");
+      return after === before || { before, after };
+    });
+  }
+  await hooked("J on Asks still moves to the next ask", "/asks", 'document.querySelector("#app .list [href^=\'/asks/\']")', {}, async () => {
+    await sleep(1000);
+    await evaluate("document.activeElement?.blur()");
+    await press("j", "KeyJ");
+    await until('location.pathname.startsWith("/asks/")', "J to open an ask");
+    return true;
+  });
+  // A view file that draws Work in a column: one Work, as on a phone, whose keys need the focus in it.
+  const COLUMN = { layout: { columns: [{ panel: "queue" }, { rows: [{ panel: "runs" }, { panel: "workflow" }] }] } };
+  await hooked("a view file's column draws Work once, without the side pane, and M acts only with the focus in it", "/", 'document.querySelector("#app .work .trow")', COLUMN, async () => {
+    await sleep(1500);
+    const drawn = await evaluate('({ works: document.querySelectorAll("#app .work").length, rooms: document.querySelectorAll("#work-room").length, wide: Boolean(document.querySelector(".wide-board")) })');
+    await evaluate("document.activeElement?.blur()");
+    await press("m", "KeyM");
+    await sleep(500);
+    const away = await evaluate("location.search");
+    await evaluate('document.querySelector("#app .work .trow .meta a").focus()');
+    await press("m", "KeyM");
+    await sleep(500);
+    const inside = await evaluate("location.search");
+    return drawn.works === 1 && drawn.rooms === 1 && !drawn.wide && !away.includes("view=machine") && inside.includes("view=machine") ? true : { ...drawn, away, inside };
+  });
   for (const [width, height] of [[320, 800], [390, 844], [1280, 800]]) {
     await screen(width, height);
     await hooked(`at ${width} px, no part of a Work row's meta line overlaps another or passes its edge, and no step word or key part that fits breaks`, "/work", 'document.querySelector("#app .row[data-href]")', {}, async () => {
@@ -115,4 +224,16 @@ export async function check({ hooked, evaluate, until, sleep, change, screen, pa
     return found.strip >= found.top ? true : found;
   });
   await screen(1440, 900);
+  // J moves the pick to the row it focuses: a request no runner accepts opens no pane, so the pick goes.
+  await hooked("J on a request no runner accepts leaves no other task picked", "/work?view=machine", 'document.querySelector("#work-machine-none .trow")', {}, async () => {
+    await sleep(1500);
+    await evaluate("document.activeElement?.blur()");
+    for (let at = 0; at < 30; at++) {
+      await press("j", "KeyJ");
+      await sleep(150);
+      if (await evaluate('Boolean(document.activeElement?.closest("#work-machine-none"))')) break;
+    }
+    const found = await evaluate('({ inNone: Boolean(document.activeElement?.closest("#work-machine-none")), task: new URLSearchParams(location.search).get("task") })');
+    return found.inNone && found.task === null ? true : found;
+  });
 }

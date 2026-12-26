@@ -37,17 +37,19 @@ export function leaves(node) {
 const RETIRED = { inbox: "history", reports: "history", costs: "history", tasks: "work", runs: "work", queue: "work", terminal: "work" };
 
 /**
- * The view file's tree with each retired panel drawn by the place that took it, once per node. A
- * view file whose only such panel is `inbox` opens History on Unrouted, as its Inbox page did.
+ * The view file's tree with each retired panel drawn by the place that took it, once in the tree, so
+ * a page's ids stay one each; a node left with no panel goes too. A view file whose only such panel
+ * is `inbox` opens History on Unrouted, as its Inbox page did.
  */
-export function placed(node, root = node) {
+export function placed(node, root = node, kept = new Set()) {
   if (node.panel) {
     const unrouted = node.panel === "inbox" && !leaves(root).some((panel) => ["reports", "costs", "history"].includes(panel));
-    return unrouted ? { panel: "history", opens: "unrouted" } : { panel: RETIRED[node.panel] ?? node.panel };
+    const panel = unrouted ? { panel: "history", opens: "unrouted" } : { panel: RETIRED[node.panel] ?? node.panel };
+    return kept.has(panel.panel) ? null : (kept.add(panel.panel), panel);
   }
   const [kind, children] = Object.entries(node)[0];
-  const kept = new Set();
-  return { [kind]: children.map((child) => placed(child, root)).filter((child) => !child.panel || (!kept.has(child.panel) && kept.add(child.panel))) };
+  const left = children.map((child) => placed(child, root, kept)).filter(Boolean);
+  return left.length || node === root ? { [kind]: left } : null;
 }
 
 /** The filter a layout's History panel opens on, or null. */

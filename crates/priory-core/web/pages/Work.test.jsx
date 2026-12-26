@@ -195,3 +195,27 @@ test("the search box follows Back and Forward while focused, and keeps the lette
   sync.show(box, "delta", true);
   assert.equal(box.value, "gamma", "a stopped sync hears no history move");
 });
+
+test("a queued task keeps its place, its Move and its own sentence when its turn is not the room's", (t) => {
+  const asked = task(6, "queued", { title: "Second", band: "now", position: 2, turn: { party: "you", why: "ask 3: Which region?" } });
+  const html = draw(t, { data: { ...DATA, [K("tasks")]: { ...TASKS, tasks: TASKS.tasks.map((each) => (each.id === 6 ? asked : each)) } } });
+  order(html, 'id="work-room"', "First", "Second", 'id="work-world"');
+  assert.match(html, /<span class="num">#2<\/span>.*?data-move="6"/, "it keeps its place and Move");
+  assert.equal(html.split(">Second<").length, 2, "it shows once");
+  assert.match(html, /Waiting for room<span class="count">2<\/span>/, "the count matches the rows");
+  assert.match(html, /data-task-id="6".*?<svg class="mk you".*?<p class="turn"><span class="party">Waits on you:<\/span> ask 3: Which region\?<\/p>/, "its own mark and whole sentence");
+});
+
+test("a reason that holds the whole queue shows once in its head", (t) => {
+  const paused = (each) => (each.state === "queued" ? { ...each, turn: { party: "you", why: "the factory is paused" } } : each);
+  const html = draw(t, { data: { ...DATA, [K("tasks")]: { ...TASKS, tasks: TASKS.tasks.map(paused) } } });
+  assert.match(html, /Waiting for room<span class="count">2<\/span><\/h2><div class="scroll"><div class="whold"><p class="turn"><span class="party">Waits on you:<\/span> the factory is paused<\/p><\/div>/);
+  assert.equal(html.split('<div role="listitem" class="drag"').length, 3, "each queued task still shows once");
+});
+
+test("Give offers this machine when no machine but the silent one holds a task", (t) => {
+  const remote = TASKS.tasks.filter((each) => each.runner === "desktop");
+  const html = draw(t, { href: "/work?view=machine", data: { ...DATA, [K("tasks")]: { ...TASKS, tasks: remote }, [K("queue")]: { ...QUEUE, runner: "workstation" } } });
+  assert.match(html, /Give to workstation/);
+  assert.doesNotMatch(html, /Give to desktop/, "never to the machine that holds it");
+});

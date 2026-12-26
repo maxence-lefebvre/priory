@@ -57,6 +57,12 @@ test("before the views and the desk are read, the frame draws the shipped panels
   assert.match(phone, /^<main class="flat"><p><\/p><\/main><nav class="tabbar" aria-label="Panels">.*<a href="\/history" aria-current="false">.*<a href="\/menu" aria-current="page">/);
 });
 
+test("the rail marks Runbooks on /work/runbooks, and Work no more", (t) => {
+  const html = draw(t, <Frame shell={shellOf(where("/work/runbooks"), { size: "wide", list: "desk", layout })} size="wide" factory="shop" layout={layout} here="runbooks" onRetry={() => {}}><p /></Frame>);
+  assert.match(html, /<a href="\/work" aria-current="false">/);
+  assert.match(html, /<a class="runbooks" href="\/work\/runbooks" aria-current="page">/);
+});
+
 test("a lost connection says reconnecting beside the factory; a live one says nothing", (t) => {
   assert.ok(!frame(t, "/", "wide").includes('class="conn'));
   t.after(() => setFailed(null));
