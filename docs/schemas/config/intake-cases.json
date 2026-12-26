@@ -8,7 +8,7 @@
       "description": "One task request, and whether a person called it noise or gave it a band.",
       "properties": {
         "band": {
-          "description": "The band a person gave a request that is not noise: one of the factory's bands.",
+          "description": "The band a person gave a request that is not noise: one of the factory's bands. A case\nthat is not noise needs it.",
           "type": [
             "string",
             "null"

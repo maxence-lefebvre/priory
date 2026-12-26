@@ -11,9 +11,10 @@ use std::time::Duration;
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RequestDefaults {
-    /// The workflow a request starts when it names none.
+    /// The workflow a request starts when it names none, by file name. It is always requestable.
     pub workflow: String,
-    /// The band of a request that names none.
+    /// The band of a request that names none; none when unset, as `priory request` without
+    /// `--band`.
     pub band: Option<String>,
 }
 
@@ -21,7 +22,8 @@ pub struct RequestDefaults {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BatchDefaults {
-    /// The workflow of a batch's planning task. It needs a human step after a model step: the go.
+    /// The workflow of a batch's planning task, by file name. It needs a human step right after a
+    /// model step: the go.
     pub workflow: String,
     /// The workflow of each entry's task; the `[request]` workflow when unset.
     pub entries: Option<String>,
@@ -35,13 +37,16 @@ pub struct BatchDefaults {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Asks {
-    /// The folders, besides the task's worktree, where an answer can run an ask's command, by
-    /// name. A relative folder is under the factory folder.
+    /// The folders, besides the task's worktree, where an answer can run an agent's ask command, by
+    /// name, relative to the factory folder or absolute, such as `{ ops = "../ops" }`; only
+    /// `worktree` when unset.
     #[serde(default)]
     pub targets: BTreeMap<String, PathBuf>,
-    /// The command that delivers an answer to the session that asked, relative to the factory
-    /// folder. It gets the ask's id, revision, session, `answered` or `dismissed`, and the answer
-    /// as its arguments. Without it, the answer is only stored.
+    /// The command that delivers an outside ask's answer or dismissal to the session that asked,
+    /// relative to the factory folder. It gets the ask's id, revision, session, `answered` or
+    /// `dismissed`, and the answer as its arguments, and who decided in `PRIORY_ANSWERED_BY`:
+    /// `person`, `session:<name>` or `agent:<name>`. Without it, the answer is only stored.
+    /// `priory check` refuses one that is not an executable file.
     pub deliver: Option<PathBuf>,
 }
 
@@ -49,8 +54,9 @@ pub struct Asks {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AutoAnswer {
-    /// One eligible ask in this many goes to a person anyway, with its confidence hidden until
-    /// they answer, so the share they answer otherwise measures the level: 10 when unset.
+    /// One ask in this many that the daemon would answer by a task's `auto_answer` level goes to a
+    /// person instead, with its confidence hidden until they answer, so the share they answer
+    /// otherwise measures the level: 10 when unset.
     pub audit: Option<std::num::NonZeroU32>,
 }
 
@@ -65,8 +71,10 @@ impl AutoAnswer {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Autopilot {
-    /// The workflows whose green plans autopilot approves for a task with `intervention = "plan"`,
-    /// where a person decides again before any irreversible step.
+    /// The workflows whose green plans autopilot approves for a task with `intervention = "plan"`;
+    /// no plan when unset. `priory check` refuses a workflow where every green plan leads to a
+    /// person, to a batch, or to an irreversible step before a person decides again, and any
+    /// workflow in a factory with no `critic`.
     #[serde(default)]
     pub approve_plans: Vec<String>,
     /// The IANA zone `--until HH:MM` and the default end, 08:00, are read in, such as
@@ -82,7 +90,8 @@ pub struct Autopilot {
 pub struct Runs {
     /// The command that opens a run where a person can watch it, relative to the factory folder.
     /// The daemon runs it once per new run of a step with `attach = true`, with the task id and
-    /// run id as its arguments.
+    /// run id as its arguments. No run opens by itself when unset. `priory check` refuses one that
+    /// is not an executable file.
     pub attach: Option<PathBuf>,
 }
 
@@ -91,7 +100,8 @@ pub struct Runs {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct KeepRuns {
-    /// The most kept runs at once; the longest idle stops first. 2 when unset.
+    /// The most kept runs a runner holds at once; past it, the longest idle process stops. 2 when
+    /// unset.
     pub max: Option<u32>,
     /// How long a kept run may stay idle before its process stops, such as `8h`; 8 hours when
     /// unset.

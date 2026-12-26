@@ -13,44 +13,67 @@ an absolute path, so its instructions and the step's `prompt` can call a factory
 variable.
 
 Schema: [`config/agent.json`](../schemas/config/agent.json). Editors do not validate frontmatter
-against it, but `priory check` applies the same rules.
+against it, but `priory check` applies the same rules. The two key tables on this page are built
+from it.
 
 ## Frontmatter keys
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `description` | string | yes | | One line on what the agent does | `"Implements one task."` |
-| `harness` | `claude-code`, `codex` or `claude-cloud` | yes | | The coding agent CLI that runs it. `claude-cloud` runs each step in a Claude cloud session. See [codex.md](../daemon/codex.md) and [cloud.md](../daemon/cloud.md) | `"claude-code"` |
-| `model` | string | no | the harness's default | The harness's model name | `"sonnet"` |
-| `effort` | string | no | the harness's default | The harness's reasoning effort | `"high"` |
-| `runner` | string | no | | Reserved for pinning the agent's runs to one runner, by Tailscale hostname, or `any`. `priory check` accepts it and nothing reads it yet: a run starts on the runner whose daemon owns its task | `"any"` |
-| `session` | `per-task` or `shared` | no | `"per-task"` | `per-task`: one conversation per task. `shared`: one conversation across tasks, such as a lead. See [sessions.md](../daemon/sessions.md) | `"shared"` |
-| `compactAt` | integer | no | | The context size, in tokens, past which the daemon compacts the conversation between turns. See [sessions.md](../daemon/sessions.md#compacting-a-long-session) | `150000` |
-| `contextGauge` | integer, 0 to 100 | no | `85` | The share of the model's context window, in percent, from which a Claude Code run hears its context usage and the daemon compacts its conversation at the next boundary. `0` turns both off. Claude Code only. See [sessions.md](../daemon/sessions.md#the-context-gauge) | `90` |
-| `contextWindow` | integer | no | the model's window | The model's context window, in tokens, for `contextGauge`. Unset, a Claude model id of the opus, sonnet, haiku, fable or mythos family gets 1M from version 4.6 on and 200k before, and any other model no gauge. Claude Code only | `200000` |
-| `idleCompactAt` | integer | no | | The context size, in tokens, past which the daemon compacts a shared session idle for 55 minutes, before its prompt cache expires. Claude Code and `session = "shared"` only. See [sessions.md](../daemon/sessions.md#compacting-an-idle-session) | `60000` |
-| `freshAfterIdle` | duration | no | | How long a shared session sits idle, from the end of its last run, before the next task starts a new session instead of resuming it. Unset, a shared session is always resumed. `session = "shared"` only. Set it once every runner has a release that knows it. See [sessions.md](../daemon/sessions.md#starting-fresh-after-idle-time) | `"10m"` |
-| `onChange` | `tell` or `fresh` | no | `"tell"` | What a resumed shared session gets when the agent changed since it started. `tell`: a line naming what changed. `fresh`: a new session. `session = "shared"` only. See [sessions.md](../daemon/sessions.md#when-the-agent-changes) | `"fresh"` |
-| `memory` | size | no | | What a runner must have free to admit a run. See [room.md](../daemon/room.md#memory-gate) | `"6GB"` |
-| `disk` | size | no | | Disk a run reserves above the runner's floor | `"20GB"` |
-| `mcpServers` | array of strings | no | `[]` | The MCP servers the run gets beside `priory`, and no others, by their names in the person's own harness config. See [mcpServers](#mcpservers) | `["github"]` |
-| `connectors` | array of strings | no | `[]` | The claude.ai connectors the run gets, by the name claude.ai shows, and no other connector or server of the person's. Claude Code only. See [connectors](#connectors) | `["Linear", "Slack"]` |
-| `skills` | array of strings | no | every skill | The skills the run gets, by name, from the factory's `skills/` or the kit's. `[]` gives none. See [skills.md](../daemon/skills.md#skills-per-agent) | `["review-comments"]` |
-| `connectorSignIn` | boolean | no | `false` | Lets the run call an MCP server's `authenticate` and `complete_authentication` tools. Off by default: an unattended run that signs in clears the stored token every later run needs. See [guard.md](../daemon/guard.md#connector-sign-in) | `true` |
-| `secrets` | array of strings | no | unset: the person's own credentials | The secrets of [`factory.toml`](factory.md#secretsname) the run gets, by name, each under its `as` variable. Set, even to `[]`, the run also loses every other declared secret's `as` variable. Not on a cloud agent. See [secrets.md](../daemon/secrets.md) | `["github-review"]` |
-| `investigator` | boolean | no | `false` | Makes the agent an investigator: a read-only agent that answers other agents' consults, one question each, in a fresh run. See [Investigators](#investigators) | `true` |
-| `permissions` | table | no | | Claude Code's own `permissions` settings, so rules copy across. See below | |
+<!-- keys: top -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `compactAt` | integer, at least 1 | no | The context size, in tokens, past which the daemon compacts the conversation between turns. |
+| `connectorSignIn` | boolean | no | Lets the run call an MCP server's `authenticate` and `complete_authentication` tools. Off by default: an unattended run that signs in clears the stored token every later run needs. |
+| `connectors` | array of strings | no | The claude.ai connectors the run gets, by the name claude.ai shows, such as `Linear`. A Claude Code run that names one loads no other connector's or server's tools. Claude Code only; none when unset. |
+| `contextGauge` | integer, 0 to 100 | no | The share of the model's context window, in percent, from which a Claude Code run hears its context usage and the daemon compacts its conversation at the next boundary. 85 when unset; 0 turns both off. Claude Code only. |
+| `contextWindow` | integer, at least 1 | no | The model's context window, in tokens, for `contextGauge`. Unset, a Claude model id of the opus, sonnet, haiku, fable or mythos family gets 1M from version 4.6 on and 200k before, and any other model no gauge. Claude Code only. |
+| `description` | string | yes | One line on what the agent does. |
+| `disk` | size | no | What a runner keeps free on disk for a run of this agent, past its floor, in bytes: the disk a run reserves above the runner's floor. |
+| `effort` | string | no | The harness's reasoning effort, such as `high`; the harness default when unset. |
+| `freshAfterIdle` | duration | no | How long a shared session sits idle, from the end of its last run, before the next task starts a new session instead of resuming it. Unset, a shared session is always resumed. `session = "shared"` only. Set it once every runner has a release that knows it. |
+| `harness` | `claude-code`, `codex` or `claude-cloud` | yes | The coding agent CLI that runs it. `claude-cloud` runs each step in a Claude cloud session. |
+| `idleCompactAt` | integer, at least 1 | no | The context size, in tokens, past which the daemon compacts a shared session left idle for 55 minutes, before its prompt cache expires. Unset, it never compacts an idle session. Claude Code and `session = "shared"` only. |
+| `investigator` | boolean | no | Makes the agent an investigator: a read-only agent that only answers other agents' consults, one question each, in a fresh run. False when unset. |
+| `mcpServers` | array of strings | no | The MCP servers the run gets beside `priory`, and no others, by their names in the person's own harness config; none when unset. |
+| `memory` | size | no | What a runner must have free to admit a run of this agent, in bytes. |
+| `model` | string | no | The harness's model name, such as `sonnet`; the harness default when unset. |
+| `onChange` | `tell` or `fresh` | no | What a resumed shared session gets when the agent changed since it started; `tell` when unset. `tell`: a line naming what changed. `fresh`: a new session. `session = "shared"` only. |
+| `permissions` | table | no | Claude Code's own `permissions` settings, so rules copy across. |
+| `runner` | string | no | Reserved for pinning the agent's runs to one runner, by Tailscale hostname, or `any`. `priory check` accepts it and nothing reads it yet: a run starts on the runner whose daemon owns its task. |
+| `secrets` | array of strings | no | The secrets of `factory.toml` the run gets, by name, each under its `as` variable. Set, even empty, the run also loses every other declared secret's `as` variable. Unset, it keeps the daemon's: the person's own credentials. Not on a cloud agent. |
+| `session` | `per-task` or `shared` | no | `per-task`: one conversation per task, as when unset. `shared`: one conversation across tasks, such as a lead. |
+| `skills` | array of strings | no | The skills the run gets, by name, from the factory's `skills/` or the kit's. Unset, it gets every skill; empty, none. |
+<!-- /keys -->
+
+More on each key:
+
+- `harness`: [codex.md](../daemon/codex.md), [cloud.md](../daemon/cloud.md)
+- `session`: [sessions.md](../daemon/sessions.md)
+- `compactAt`: [sessions.md](../daemon/sessions.md#compacting-a-long-session)
+- `contextGauge`: [sessions.md](../daemon/sessions.md#the-context-gauge)
+- `idleCompactAt`: [sessions.md](../daemon/sessions.md#compacting-an-idle-session)
+- `freshAfterIdle`: [sessions.md](../daemon/sessions.md#starting-fresh-after-idle-time)
+- `onChange`: [sessions.md](../daemon/sessions.md#when-the-agent-changes)
+- `memory`: [room.md](../daemon/room.md#memory-gate)
+- `mcpServers`: [mcpServers](#mcpservers)
+- `connectors`: [connectors](#connectors)
+- `skills`: [skills.md](../daemon/skills.md#skills-per-agent)
+- `connectorSignIn`: [guard.md](../daemon/guard.md#connector-sign-in)
+- `secrets`: [`factory.toml`](factory.md#secretsname), [secrets.md](../daemon/secrets.md)
+- `investigator`: [Investigators](#investigators)
 
 A size is a number followed by `KB`, `MB`, `GB` or `TB`, such as `"512MB"` or `"1.5TB"`. Units are
-binary, as in `/proc/meminfo`.
+binary, as in `/proc/meminfo`. A duration is a whole number followed by `s`, `m`, `h` or `d`, such
+as `"10m"`.
 
 ### `permissions`
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `defaultMode` | `manual`, `acceptEdits`, `plan`, `auto` or `dontAsk` | no | `manual` | The run's `--permission-mode`. `default` reads as `manual`. `bypassPermissions` is refused | `"auto"` |
-| `allow` | array of strings | no | `[]` | Claude Code permission rules the run allows | `["Bash(cargo test:*)"]` |
-| `deny` | array of strings | no | `[]` | Claude Code permission rules the run denies | `["Bash(git push:*)"]` |
+<!-- keys: Permissions -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `allow` | array of strings | no | Claude Code permission rules the run allows, such as `Bash(cargo test:*)`; none when unset. |
+| `defaultMode` | `acceptEdits`, `plan`, `auto`, `dontAsk` or `manual` | no | The run's `--permission-mode`, not a setting: Claude's flag outranks every settings file. `manual` when unset. `default` reads as `manual`. `bypassPermissions` is refused. |
+| `deny` | array of strings | no | Claude Code permission rules the run denies, such as `Bash(git push:*)`; none when unset. |
+<!-- /keys -->
 
 A Codex agent takes `defaultMode` only, and not `plan`: Codex has no per-tool rules.
 

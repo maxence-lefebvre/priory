@@ -8,7 +8,7 @@
       "description": "What happens to the answer of an ask: where an agent's ask can run a command, and how an\noutside ask's answer reaches the session that asked.",
       "properties": {
         "deliver": {
-          "description": "The command that delivers an answer to the session that asked, relative to the factory\nfolder. It gets the ask's id, revision, session, `answered` or `dismissed`, and the answer\nas its arguments. Without it, the answer is only stored.",
+          "description": "The command that delivers an outside ask's answer or dismissal to the session that asked,\nrelative to the factory folder. It gets the ask's id, revision, session, `answered` or\n`dismissed`, and the answer as its arguments, and who decided in `PRIORY_ANSWERED_BY`:\n`person`, `session:<name>` or `agent:<name>`. Without it, the answer is only stored.\n`priory check` refuses one that is not an executable file.",
           "type": [
             "string",
             "null"
@@ -19,7 +19,7 @@
             "type": "string"
           },
           "default": {},
-          "description": "The folders, besides the task's worktree, where an answer can run an ask's command, by\nname. A relative folder is under the factory folder.",
+          "description": "The folders, besides the task's worktree, where an answer can run an agent's ask command, by\nname, relative to the factory folder or absolute, such as `{ ops = \"../ops\" }`; only\n`worktree` when unset.",
           "type": "object"
         }
       },
@@ -30,7 +30,7 @@
       "description": "`[attention]`: when the daemon tells a person what a trigger's tasks cost them.",
       "properties": {
         "notice": {
-          "description": "The share of the week's person-minutes past which a trigger's tasks that should have been\nno-ops post a report, once per trigger and week, such as `0.1`; no report when unset.",
+          "description": "The share of the week's person-minutes past which the tasks of one trigger that should have\nbeen no-ops post one `attention` report, once per trigger and week, such as `0.1`; no report\nwhen unset.",
           "format": "double",
           "maximum": 1.0,
           "minimum": 0.0,
@@ -56,7 +56,7 @@
       "description": "How the daemon checks the asks it answers under a task's `auto_answer` level.",
       "properties": {
         "audit": {
-          "description": "One eligible ask in this many goes to a person anyway, with its confidence hidden until\nthey answer, so the share they answer otherwise measures the level: 10 when unset.",
+          "description": "One ask in this many that the daemon would answer by a task's `auto_answer` level goes to a\nperson instead, with its confidence hidden until they answer, so the share they answer\notherwise measures the level: 10 when unset.",
           "format": "uint32",
           "minimum": 1,
           "type": [
@@ -73,7 +73,7 @@
       "properties": {
         "approve_plans": {
           "default": [],
-          "description": "The workflows whose green plans autopilot approves for a task with `intervention = \"plan\"`,\nwhere a person decides again before any irreversible step.",
+          "description": "The workflows whose green plans autopilot approves for a task with `intervention = \"plan\"`;\nno plan when unset. `priory check` refuses a workflow where every green plan leads to a\nperson, to a batch, or to an irreversible step before a person decides again, and any\nworkflow in a factory with no `critic`.",
           "items": {
             "type": "string"
           },
@@ -114,7 +114,7 @@
           ]
         },
         "workflow": {
-          "description": "The workflow of a batch's planning task. It needs a human step after a model step: the go.",
+          "description": "The workflow of a batch's planning task, by file name. It needs a human step right after a\nmodel step: the go.",
           "type": "string"
         }
       },
@@ -144,7 +144,7 @@
       "properties": {
         "day": {
           "default": null,
-          "description": "What the factory may spend in a local day.",
+          "description": "Dollars the factory may spend in a local day; no cap when unset. Past it, a running task is\nheld with an ask, and new runs wait.",
           "exclusiveMinimum": 0,
           "format": "double",
           "type": [
@@ -156,12 +156,12 @@
           "additionalProperties": {
             "$ref": "#/definitions/Limits"
           },
-          "description": "Each lane's caps, by its `<team>/<theme>` name. A lane's day or week cap holds new starts.",
+          "description": "Each lane's `task`, `day` and `week` caps, by its `<team>/<theme>` name, such as\n`{ \"core/intake\" = { day = 10.0 } }`; no lane cap when unset. A lane's `day` or `week` cap\nonly holds new runs.",
           "type": "object"
         },
         "task": {
           "default": null,
-          "description": "What one task may spend.",
+          "description": "Dollars one task may spend; no cap when unset. Past it, the task is held with an ask to\nraise the cap or stop.",
           "exclusiveMinimum": 0,
           "format": "double",
           "type": [
@@ -171,7 +171,7 @@
         },
         "usage": {
           "additionalProperties": false,
-          "description": "Ceilings on the Claude plan's usage, by window, which hold new runs.",
+          "description": "Ceilings on the Claude plan's usage, in percent, by window, which hold new runs; no usage\ncap when unset.",
           "properties": {
             "five_hour": {
               "$ref": "#/definitions/UsageCap"
@@ -184,7 +184,7 @@
         },
         "week": {
           "default": null,
-          "description": "What the factory may spend in a week from Monday 00:00 local time.",
+          "description": "Dollars the factory may spend in a week from Monday 00:00 local time, as `day`; no cap when\nunset.",
           "exclusiveMinimum": 0,
           "format": "double",
           "type": [
@@ -238,11 +238,11 @@
       "properties": {
         "gateway": {
           "default": false,
-          "description": "Whether each cloud run gets a run grant and reaches `ask`, `wait` and `result` through the\ndiocese's gateway. False when unset: a cloud run reports by its branch push only.",
+          "description": "Whether each cloud run gets a run grant and reaches `ask`, `wait` and `result` through the\ndiocese's gateway, and a cloud step may route any outcome. False when unset: a cloud run\nreports by its branch push only. The repository's `.mcp.json` declares the server, and the\ncloud environment holds `PRIORY_CLOUD_KEY`.",
           "type": "boolean"
         },
         "gateway_url": {
-          "description": "The gateway's public MCP endpoint, such as `https://diocese.example/mcp`, which a cloud\nsession connects to. `gateway = true` needs it.",
+          "description": "The gateway's public MCP endpoint, such as `https://diocese.example/mcp`, which each cloud\nsession connects to with the cloud key, and the `url` of the repository's `priory` server:\n`https://`, or `http://` to a loopback host only. None when unset; `gateway = true` needs\nit.",
           "type": [
             "string",
             "null"
@@ -275,7 +275,7 @@
       "properties": {
         "secret_env": {
           "default": "CLOUDWATCH_WEBHOOK_SECRET",
-          "description": "The environment variable that holds the API key value of the EventBridge connection, never\nthe value itself.",
+          "description": "The environment variable that holds the value of the EventBridge connection's API key,\n`X-Priory-Webhook-Token`, never the value itself; `CLOUDWATCH_WEBHOOK_SECRET` when unset.",
           "type": "string"
         }
       },
@@ -287,18 +287,18 @@
       "properties": {
         "flags": {
           "default": [],
-          "description": "When set, the command matches only with one of these options, such as `--prod`.",
+          "description": "When set, the command matches only with one of these options, such as `--prod`. None when\nunset: any options match.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "name": {
-          "description": "The guard's name, which a workflow's `guard.allow` names.",
+          "description": "The guard's name, which no other guard has and a workflow's `guard.allow` names.",
           "type": "string"
         },
         "run": {
-          "description": "The program and the words it starts with, such as `[\"fly\", \"deploy\"]`.",
+          "description": "The program, then the first words after its options, such as `[\"fly\", \"deploy\"]`.",
           "items": {
             "type": "string"
           },
@@ -323,12 +323,12 @@
             "type": "array"
           },
           "default": {},
-          "description": "Each asking agent's investigators, by the asking agent's name. An agent with no line\nconsults nobody.",
+          "description": "Each asking agent's investigators, by the asking agent's name, such as\n`{ implementer = [\"sentry\"] }`; nobody consults when unset.\nAn agent with no line gets no `consult` tool.",
           "type": "object"
         },
         "cap": {
           "default": null,
-          "description": "What one consult may cost, in dollars; 0.50 when unset.",
+          "description": "What one consult may cost, in dollars; 0.50 when unset. The daemon prices the investigator's\ntokens each second and ends its run once they cost this much.",
           "exclusiveMinimum": 0,
           "format": "double",
           "type": [
@@ -338,7 +338,7 @@
         },
         "deadline": {
           "default": null,
-          "description": "How long from the `consult` call to its report, the wait for room included; 15m when unset.",
+          "description": "How long from the `consult` call to its report, the wait for room included; 15m when unset.\nPast it, the daemon ends the investigator's task, queued or running.",
           "pattern": "^0*[1-9][0-9]*[smhd]$",
           "type": "string"
         },
@@ -359,7 +359,7 @@
       "description": "A decision model: a command that answers typed questions with probabilities, and how much of\nits answer Priory trusts.",
       "properties": {
         "agreement": {
-          "description": "The least share of labeled cases it must sort as the person did; 0.9 when unset.",
+          "description": "The least share of labeled cases it must decide as the person did, from 0.5 to 1; 0.9 when\nunset.",
           "format": "double",
           "maximum": 1.0,
           "minimum": 0.5,
@@ -369,7 +369,7 @@
           ]
         },
         "daily_calls": {
-          "description": "The most calls the daemon makes in a day; 200 when unset.",
+          "description": "The most calls the daemon makes for this point in a local day, apart from the other points';\n200 when unset.",
           "format": "uint32",
           "minimum": 1,
           "type": [
@@ -378,7 +378,7 @@
           ]
         },
         "evaluation": {
-          "description": "The file of a person's labeled cases, relative to the factory's folder, named `*.eval.toml`.",
+          "description": "The file of a person's labeled cases, relative to the factory's folder, named `*.eval.toml`.\n`priory calibrate` measures the model on it, and its answers count only after that.",
           "type": "string"
         },
         "key_env": {
@@ -391,7 +391,7 @@
           "type": "string"
         },
         "threshold": {
-          "description": "The least probability of an answer that Priory acts on; 0.9 when unset.",
+          "description": "The least probability of an answer that Priory acts on, from 0.5 to 1; 0.9 when unset.",
           "format": "double",
           "maximum": 1.0,
           "minimum": 0.5,
@@ -460,7 +460,7 @@
       "properties": {
         "repeat": {
           "default": null,
-          "description": "How long an unacknowledged alarm waits before it notifies again, and an unacknowledged ask\nbefore its one repeat; 30 minutes when unset, and at least 1 minute.",
+          "description": "How long an unacknowledged alarm waits before it notifies again, each time, and an\nunacknowledged ask\nbefore its one repeat; 30 minutes when unset, and at least 1 minute.",
           "pattern": "^0*[1-9][0-9]*[smhd]$",
           "type": "string"
         }
@@ -472,7 +472,12 @@
       "description": "Where the event log lives: herdr-bus's file on this machine, or a Postgres database that\nseveral machines share.",
       "properties": {
         "backend": {
-          "$ref": "#/definitions/Backend"
+          "allOf": [
+            {
+              "$ref": "#/definitions/Backend"
+            }
+          ],
+          "description": "The store; `herdr-bus` when unset. `herdr-bus` is the SQLite file `HERDR_BUS_DB` names.\n`postgres` is a database several machines share, and needs a `priory` built with\n`--features postgres`."
         },
         "timeout": {
           "default": null,
@@ -481,7 +486,7 @@
           "type": "string"
         },
         "url_env": {
-          "description": "The environment variable that holds the Postgres connection string, `PRIORY_LOG_URL`\nunless named: the file never holds the string itself.",
+          "description": "The environment variable that holds the Postgres connection string, a libpq URL such as\n`postgresql://user:password@host/db`; `PRIORY_LOG_URL` when unset. The file never holds the\nstring itself.",
           "type": [
             "string",
             "null"
@@ -504,7 +509,7 @@
       "properties": {
         "secret_env": {
           "default": "FIGMA_WEBHOOK_PASSCODE",
-          "description": "The environment variable that holds the passcode the webhook was created with, never the\npasscode itself.",
+          "description": "The environment variable that holds the passcode the Figma webhook was created with, never\nthe passcode itself; `FIGMA_WEBHOOK_PASSCODE` when unset.",
           "type": "string"
         }
       },
@@ -516,7 +521,7 @@
       "properties": {
         "secret_env": {
           "default": "PRIORY_GITHUB_WEBHOOK_SECRET",
-          "description": "The environment variable that holds the webhook's secret, never the secret itself.",
+          "description": "The environment variable that holds the webhook's secret, never the secret itself;\n`PRIORY_GITHUB_WEBHOOK_SECRET` when unset.",
           "type": "string"
         }
       },
@@ -527,7 +532,7 @@
       "description": "`[guard.caps]`: the most calls of one guard, counted across every step and workflow.",
       "properties": {
         "max_per_day": {
-          "description": "The most calls of the guard since local midnight, across every task the same trigger\nrequested, in any workflow and step. No cap when unset.",
+          "description": "The most calls of the guard since local midnight on the runner, across every task the same\ntrigger\nrequested, in any workflow and step. No cap when unset.",
           "format": "uint",
           "minimum": 1,
           "type": [
@@ -556,12 +561,12 @@
             "$ref": "#/definitions/GuardCap"
           },
           "default": {},
-          "description": "Write caps by guard name, built-in or from this table. Each counts every call of the guard\nthat the guard lets through, whichever `guard.allow` grants it.",
+          "description": "Write caps by guard name, built-in or from this table. Each counts every call of the guard\nthat the guard lets through, whichever workflow's or step's `guard.allow` grants it. No cap\nwhen unset.",
           "type": "object"
         },
         "commands": {
           "default": [],
-          "description": "Shell commands, each a guard of its own name.",
+          "description": "Shell commands, each a guard of its own name; none when unset.",
           "items": {
             "$ref": "#/definitions/CommandGuard"
           },
@@ -569,7 +574,7 @@
         },
         "tools": {
           "default": [],
-          "description": "MCP tools by full name, such as `mcp__stripe__create_refund`, or a prefix ending in `*`.",
+          "description": "MCP tools, each a guard named as written: a full name, such as `mcp__stripe__create_refund`,\nor a prefix ending in `*`. `guard.allow` names the pattern, such as `mcp__stripe__*`. None\nwhen unset.",
           "items": {
             "type": "string"
           },
@@ -584,7 +589,7 @@
       "properties": {
         "secret_env": {
           "default": "HONEYCOMB_WEBHOOK_SECRET",
-          "description": "The environment variable that holds the webhook recipient's Shared Secret, never the secret\nitself.",
+          "description": "The environment variable that holds the Honeycomb webhook recipient's Shared Secret, never\nthe secret itself; `HONEYCOMB_WEBHOOK_SECRET` when unset.",
           "type": "string"
         }
       },
@@ -596,12 +601,12 @@
       "properties": {
         "alarm_after": {
           "default": null,
-          "description": "How long a source's polls fail before the intake posts its report, which the desk ranks as\nan alarm; 15 minutes when unset. Until then the desk shows only its banner.",
+          "description": "How long a source's polls fail before the intake posts its `intake` report, which the desk\nranks as an alarm and Web Push sends; 15 minutes when unset. Until then, the desk shows only\nthe banner `the intake on <host> retries <source> ...`. A source that cannot start reports\nat once.",
           "pattern": "^0*[1-9][0-9]*[smhd]$",
           "type": "string"
         },
         "github_login": {
-          "description": "The GitHub login the runners' `gh` posts as, which marks a comment or review `own`; the\nlogin of the intake's own `gh` when unset. Set it when the intake reads as a GitHub App.",
+          "description": "The GitHub login the runners' `gh` posts as. A comment or review by it is `own`, and one\nthat also holds the agent marker starts no feedback task. When set, the intake never asks\n`gh` for its login; when unset, it takes the login of its own `gh`, from `gh api user`.\nSet it when the intake reads GitHub as a GitHub App, whose login is its bot. `priory check`\nrefuses a value that is not a GitHub login.",
           "type": [
             "string",
             "null"
@@ -613,11 +618,11 @@
             "type": "string"
           },
           "default": {},
-          "description": "The environment variable that holds the GitHub token for each repository owner, such as\n`{ acme = \"GH_TOKEN_ACME\" }`. A value of `@<path>` in the variable names a file read at each\ncall. An owner not listed uses `GH_TOKEN`.",
+          "description": "The environment variable that holds the GitHub token of each repository owner, such as\n`{ acme = \"GH_TOKEN_ACME\" }`. Every `gh` call the intake makes for a repository of a listed\nowner runs with `GH_TOKEN` set from that variable, and no other token. On a `GH_HOST` other\nthan github.com or a `*.ghe.com` host, it gets `GH_ENTERPRISE_TOKEN` too, which is the only\none `gh` reads there. A variable whose value starts with `@` names a file that holds the\ntoken. The intake reads the variable or file at each call. An owner not listed uses\n`GH_TOKEN`, except in a repository that a review request trigger's `repos` lists, which uses\nthat trigger's entry. An intake with no token of its own reads a public repository of an\nowner not listed with the first listed owner's token, for reads on github.com only. A review\nrequest search runs with its trigger's entry. `priory check` refuses a key that is not a\nGitHub owner, two keys that differ only in case, a value that is not a variable name, and a\nvalue that `gh` reads for every call (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` or\n`GITHUB_ENTERPRISE_TOKEN`), and warns when the variable is unset. Every call uses `GH_TOKEN`\nwhen unset.",
           "type": "object"
         },
         "host": {
-          "description": "The host name of the one machine that runs `priory intake`, such as the diocese's. When\nunset, the intake runs on any machine.",
+          "description": "The host name of the one machine that runs `priory intake`, such as the diocese's. On any\nother machine, `priory intake` refuses to start and `priory check` skips the `github_tokens`\nwarning, since that machine needs no token. When unset, the intake runs on any machine.\n`priory check` refuses a value that is not a host name. Set it only once every machine of\nthe factory runs 1.3.26 or later: an older release refuses the unknown key and so the whole\nfactory.",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9.-]*$",
           "type": [
             "string",
@@ -630,10 +635,10 @@
               "$ref": "#/definitions/BlockerCloses"
             }
           ],
-          "description": "When a Linear blocker stops blocking: `closed` once its issue is completed or canceled,\n`released` once a completed issue is also in a release at a completed stage."
+          "description": "When a Linear blocker stops blocking; `closed` when unset. `closed`: once its issue is\ncompleted or canceled. `released`: a canceled issue at once, a completed one only once one\nof its releases reaches a stage of type `completed`; a completed issue in no release stays\nopen. `released` also polls Linear for releases that complete. Set it only once every\nmachine of the factory runs 1.3.47 or later: an older release refuses the unknown key and so\nthe whole factory."
         },
         "pre_scripts": {
-          "description": "How many `pre` scripts the intake, and apart from it the server, run at once; 4 when unset.\nOne trigger runs one script at a time, in the order of its events.",
+          "description": "How many `pre` scripts the intake, and apart from it the server, run at once; 4 when unset.\nOne trigger runs one script at a time, in the order of its events. Set it only once every\nmachine of the factory runs 1.3.56 or later: an older release refuses the unknown key and so\nthe whole factory.",
           "format": "uint32",
           "minimum": 1,
           "type": [
@@ -650,11 +655,11 @@
       "properties": {
         "secret_env": {
           "default": "INTERCOM_CLIENT_SECRET",
-          "description": "The environment variable that holds the app's client secret, never the secret itself.",
+          "description": "The environment variable that holds the Intercom app's client secret, never the secret\nitself; `INTERCOM_CLIENT_SECRET` when unset.",
           "type": "string"
         },
         "workspace": {
-          "description": "The workspace id, such as `a86dr8yl`, whose notifications Priory takes. Intercom sends an\napp's notifications from every workspace that installed it.",
+          "description": "The workspace id, such as `a86dr8yl`, whose notifications Priory takes: a notification's\n`app_id`. Intercom sends an app's notifications from every workspace that installed it;\nnotifications from other workspaces get `202` and publish nothing.",
           "type": "string"
         }
       },
@@ -674,7 +679,7 @@
           "type": "string"
         },
         "max": {
-          "description": "The most kept runs at once; the longest idle stops first. 2 when unset.",
+          "description": "The most kept runs a runner holds at once; past it, the longest idle process stops. 2 when\nunset.",
           "format": "uint32",
           "minimum": 0,
           "type": [
@@ -696,7 +701,7 @@
           "type": "string"
         },
         "index": {
-          "description": "The index file of the memories that the daily pull request writes for interactive sessions,\nwithout `[memories]`; none when unset.",
+          "description": "Without `[memories]`: the index file of the memories that each `open-memories-pr` pull\nrequest writes, for an interactive session to import; none when unset.",
           "type": [
             "string",
             "null"
@@ -784,7 +789,7 @@
       "properties": {
         "secret_env": {
           "default": "PRIORY_LINEAR_WEBHOOK_SECRET",
-          "description": "The environment variable that holds the webhook's signing secret, never the secret itself.",
+          "description": "The environment variable that holds the webhook's signing secret, never the secret itself;\n`PRIORY_LINEAR_WEBHOOK_SECRET` when unset.",
           "type": "string"
         }
       },
@@ -795,7 +800,7 @@
       "description": "`[mcp.<name>]`: a person's statement about one MCP server of their own harness config.",
       "properties": {
         "read_only": {
-          "description": "Where the service enforces that the server only reads, such as \"The token has the\norg:read and event:read scopes only.\" Priory cannot check it.",
+          "description": "Where the service enforces that the server only reads, such as \"The token has the\norg:read and event:read scopes only.\" Priory cannot check it; `priory check --explain`\nprints it for review.",
           "type": [
             "string",
             "null"
@@ -815,7 +820,7 @@
           "type": "string"
         },
         "index": {
-          "description": "The index file of the memories that the daily pull request writes for interactive sessions;\nnone when unset.",
+          "description": "The index file of the memories that each `open-memories-pr` pull request writes, for an\ninteractive session to import; none when unset.",
           "type": [
             "string",
             "null"
@@ -852,7 +857,7 @@
       "properties": {
         "give_up_after": {
           "default": null,
-          "description": "How long `priory memory acquire` without `--timeout` waits for its grant before it exits 75\nand says to run the command on CI, below 1 hour; it never does when unset.",
+          "description": "How long `priory memory acquire` without `--timeout` waits for its grant before it exits 75\nand says to run the command on CI, below 1 hour; it waits until `--timeout` when unset. Set\nit when your repositories' CI runs the gated commands.",
           "pattern": "^0*[1-9][0-9]*[smh]$",
           "type": "string"
         }
@@ -865,7 +870,7 @@
       "properties": {
         "desktop": {
           "default": false,
-          "description": "Whether the daemon runs `notify-send` with the title of each new next item that is an ask\nor an alarm.",
+          "description": "Whether the daemon runs `notify-send` with the title of each new next item on the desk that\nis an ask or an alarm; false when unset.",
           "type": "boolean"
         }
       },
@@ -877,7 +882,7 @@
       "properties": {
         "least": {
           "default": null,
-          "description": "The fewest tasks an open pattern holds before the desk shows it; 2 when unset.",
+          "description": "The fewest tasks an open pattern holds before the desk and `priory patterns` show it; 2 when\nunset. One task is already its own `failed` or `blocked` row, so `priory check` refuses 0\nand 1.",
           "format": "uint32",
           "minimum": 2,
           "type": [
@@ -894,7 +899,7 @@
       "properties": {
         "repos": {
           "default": [],
-          "description": "The GitHub repositories, each `owner/name`, that must never hold a term.",
+          "description": "The GitHub repositories to keep the terms out of, each `owner/name`, in any case; nothing is\nscreened when unset.",
           "items": {
             "type": "string"
           },
@@ -902,6 +907,7 @@
         },
         "terms": {
           "default": [],
+          "description": "The terms, in labelled groups; nothing is screened when unset.",
           "items": {
             "$ref": "#/definitions/Term"
           },
@@ -929,16 +935,16 @@
               "type": "null"
             }
           ],
-          "description": "`lane` or `trigger`: what the queue takes turns between inside a band; oldest first when\nunset."
+          "description": "`lane` or `trigger`: what the queue takes turns between inside a band, among the tasks no\nperson ordered; oldest first when unset. A lane's `weight` counts only under `lane`."
         },
         "jam_after": {
           "default": null,
-          "description": "How long the head of the queue waits for room, for any cause, before the queue is jammed:\nthe desk shows an alarm and a push goes out; 30 minutes when unset.",
+          "description": "How long the head of the queue waits for room, for any cause, before the queue is jammed:\nthe desk shows a `jam` alarm and a push goes out; 30 minutes when unset.",
           "pattern": "^0*[1-9][0-9]*[smhd]$",
           "type": "string"
         },
         "jam_agent": {
-          "description": "The agent of the built-in `jam` workflow, which decides what to do about a jam; no agent\nstarts without one.",
+          "description": "The agent of the built-in `jam` workflow, which a jam starts once to decide what to do; no\nagent starts without one.",
           "type": [
             "string",
             "null"
@@ -946,12 +952,12 @@
         },
         "overlap": {
           "default": true,
-          "description": "Whether a task waits for an earlier active task that changes the same files; true when unset.",
+          "description": "Whether a task waits for an earlier active task whose branch changes the same files; true\nwhen unset. A workflow's own `overlap` key turns the check off for that workflow's tasks\nonly.",
           "type": "boolean"
         },
         "overlap_ignore": {
           "default": [],
-          "description": "Path globs of generated files, such as lockfiles, that never count toward an overlap;\nnone when unset.",
+          "description": "Path globs of files that never count toward an overlap, such as a lockfile a rebase\nregenerates; none when unset. A glob that matches every file, such as `**` or `**/*`, or\nglobs that do so together, such as `*` and `*/**`, are refused: set `overlap = false`\ninstead. `*` matches root files only and is accepted.",
           "items": {
             "type": "string"
           },
@@ -959,7 +965,7 @@
         },
         "preempt": {
           "default": [],
-          "description": "The bands whose waiting head may stop a run of a lower band at the end of its turn; none\nwhen unset.",
+          "description": "The bands whose task at the head of the queue, waiting for memory or disk, may stop runs of\na lower band at the end of their turn; none when unset.",
           "items": {
             "type": "string"
           },
@@ -967,7 +973,7 @@
         },
         "review_limit": {
           "default": null,
-          "description": "How many pull requests of a lane, or of a batch, may wait for a person before its new tasks\nwait to start; no limit when unset. A task of the first band never waits.",
+          "description": "How many pull requests of a lane, or of a batch, may wait for a person before its new tasks\nwait to start; no limit when unset. A lane's own `review_limit` replaces it for that lane. A\ntask of the first band never waits.",
           "format": "uint32",
           "minimum": 1,
           "type": [
@@ -977,7 +983,7 @@
         },
         "review_limit_notice": {
           "default": null,
-          "description": "How long a lane's or a batch's count stays at its review limit before the desk shows a\nnotice; one day when unset.",
+          "description": "How long a lane's or a batch's count stays at its review limit before the desk shows a\n`review` row; one day when unset.",
           "pattern": "^0*[1-9][0-9]*[smhd]$",
           "type": "string"
         }
@@ -989,7 +995,7 @@
       "description": "The days and hours the daemon never upgrades in.",
       "properties": {
         "days": {
-          "description": "The weekdays it starts on; every day when unset.",
+          "description": "The weekdays it starts on, from `mon` to `sun`; every day when unset.",
           "items": {
             "enum": [
               "mon",
@@ -1030,7 +1036,7 @@
       "description": "One command of a repository's recipe: `argv`, which Priory execs as it is, or `shell`, which it\nruns with `sh -c`.",
       "properties": {
         "argv": {
-          "description": "The program and its arguments, run with no shell.",
+          "description": "The program and its arguments. Priory execs them as they are, with no shell. A recipe\nneeds one of `argv` and `shell`.",
           "items": {
             "type": "string"
           },
@@ -1041,7 +1047,7 @@
           ]
         },
         "shell": {
-          "description": "A shell command, run with `sh -c`.",
+          "description": "A shell command, run with `sh -c`, in place of `argv`.",
           "minLength": 1,
           "type": [
             "string",
@@ -1062,7 +1068,7 @@
       "description": "`[repos.\"owner/name\"]`: what the daemon runs in a worktree of the repository, so no run has to\nfind out how to install and build it.",
       "properties": {
         "build": {
-          "description": "The folders, relative to the worktree, that a build regenerates and a reclaim may delete;\n`[\"target\"]` in a worktree with a `Cargo.toml` when unset.",
+          "description": "The folders, relative to the worktree, that a build regenerates; `[\"target\"]` in a worktree\nwith a `Cargo.toml` when unset, else none. The sweep deletes them in idle worktrees when\ndisk runs low, except a folder that holds a tracked file, a mount or a git repository. `[]`\nopts the repository out. `priory check` refuses an empty or absolute path, or one with `.`\nor `..`.",
           "items": {
             "type": "string"
           },
@@ -1073,11 +1079,11 @@
         },
         "cloud": {
           "default": false,
-          "description": "Whether a task of the repository may start Claude cloud sessions, which push its branch to\nGitHub before a person approves `open-pr`.",
+          "description": "Whether a task of the repository may start Claude cloud sessions, which push its branch to\nGitHub before a person approves `open-pr`; false when unset. Without it, such a task blocks.",
           "type": "boolean"
         },
         "cloud_setup": {
-          "description": "A script in the repository that installs what its checks need in a Claude cloud session.\n`priory cloud setup-script` copies it into the cloud environment's setup script. It holds\nno secret: anyone who uses the environment can read it.",
+          "description": "A script in the repository that installs what its checks need in a Claude cloud session.\n`priory cloud setup-script` copies it, from the default branch of Priory's clone, into the\ncloud environment's setup script. It holds\nno secret: anyone who uses the environment can read it.",
           "type": [
             "string",
             "null"
@@ -1092,7 +1098,7 @@
               "type": "null"
             }
           ],
-          "description": "Runs after the daemon adds back the worktree a retirement removed, before its agent\nstarts. A failure blocks the task."
+          "description": "Runs after the daemon adds back the worktree a retirement removed, before its agent\nstarts. A failure blocks the task. Nothing runs when unset."
         },
         "setup": {
           "anyOf": [
@@ -1103,7 +1109,7 @@
               "type": "null"
             }
           ],
-          "description": "Runs after the daemon adds a task's new worktree, before its agent starts. A failure blocks\nthe task."
+          "description": "Runs after the daemon adds a task's new worktree, before its agent starts. A failure blocks\nthe task. Nothing runs when unset."
         },
         "teardown": {
           "anyOf": [
@@ -1114,7 +1120,7 @@
               "type": "null"
             }
           ],
-          "description": "Runs before the sweep or a retirement removes the worktree. A failure keeps the worktree."
+          "description": "Runs before the sweep or a retirement removes the worktree. A failure keeps the worktree.\nNothing runs when unset."
         }
       },
       "type": "object"
@@ -1124,14 +1130,14 @@
       "description": "What `priory add` and `POST /api/request` use when a request names no workflow or band.",
       "properties": {
         "band": {
-          "description": "The band of a request that names none.",
+          "description": "The band of a request that names none; none when unset, as `priory request` without\n`--band`.",
           "type": [
             "string",
             "null"
           ]
         },
         "workflow": {
-          "description": "The workflow a request starts when it names none.",
+          "description": "The workflow a request starts when it names none, by file name. It is always requestable.",
           "type": "string"
         }
       },
@@ -1154,7 +1160,7 @@
       "description": "What happens when a run starts.",
       "properties": {
         "attach": {
-          "description": "The command that opens a run where a person can watch it, relative to the factory folder.\nThe daemon runs it once per new run of a step with `attach = true`, with the task id and\nrun id as its arguments.",
+          "description": "The command that opens a run where a person can watch it, relative to the factory folder.\nThe daemon runs it once per new run of a step with `attach = true`, with the task id and\nrun id as its arguments. No run opens by itself when unset. `priory check` refuses one that\nis not an executable file.",
           "type": [
             "string",
             "null"
@@ -1169,18 +1175,23 @@
       "properties": {
         "env": {
           "default": [],
-          "description": "The daemon's variables the run keeps, by name, beside the few every jailed run keeps.",
+          "description": "The daemon's variables the run keeps, by name, beside `PATH`, `LANG`, `TERM`, `HOME`,\n`XDG_RUNTIME_DIR` and Priory's own.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "kind": {
-          "$ref": "#/definitions/SandboxKind"
+          "allOf": [
+            {
+              "$ref": "#/definitions/SandboxKind"
+            }
+          ],
+          "description": "`bwrap`: a bubblewrap jail. It needs Linux and the `bwrap` program."
         },
         "read": {
           "default": [],
-          "description": "Paths bound read-only, each absolute or under `~/`.",
+          "description": "Paths bound read-only, each absolute or under `~/`. A missing path is skipped. None when\nunset.",
           "items": {
             "type": "string"
           },
@@ -1188,7 +1199,7 @@
         },
         "write": {
           "default": [],
-          "description": "Paths bound read-write, each absolute or under `~/`.",
+          "description": "Paths bound read-write, each absolute or under `~/`. A missing path is skipped. None when\nunset.",
           "items": {
             "type": "string"
           },
@@ -1215,7 +1226,7 @@
       "properties": {
         "every": {
           "default": null,
-          "description": "How often the script runs, at least 10s, counted from its last run, a stall's run included;\nonly when `when` stalls the queue when unset.",
+          "description": "How often the script runs, counted from its last start, a stall's run included: at least\n`\"10s\"` and at most `\"36500d\"`. It runs only when `when` stalls the queue when unset.",
           "pattern": "^0*[1-9][0-9]*[smhd]$",
           "type": "string"
         },
@@ -1238,7 +1249,7 @@
               "type": "null"
             }
           ],
-          "description": "The resource whose shortage runs the script; it runs only on its `every` when unset."
+          "description": "The resource whose shortage runs the script; it runs only on its `every` when unset. A\nscript needs `when`, `every` or both."
         }
       },
       "required": [
@@ -1259,18 +1270,18 @@
         },
         "embeddings": {
           "default": false,
-          "description": "Whether search compares embeddings of TL;DRs as well as keywords.",
+          "description": "Whether search compares embeddings of TL;DRs as well as keywords; false when unset.",
           "type": "boolean"
         },
         "model": {
-          "description": "The embedding model Priory runs in process, a Hugging Face repository.",
+          "description": "The embedding model Priory runs in process, a Hugging Face repository;\n`sentence-transformers/all-MiniLM-L6-v2` when unset.",
           "type": [
             "string",
             "null"
           ]
         },
         "tldr": {
-          "description": "The agent whose model writes a new task's TL;DR; no summarizer runs without one.",
+          "description": "The agent whose model writes a new task's TL;DR; no summarizer runs without one. It needs\n`harness = \"claude-code\"`.",
           "type": [
             "string",
             "null"
@@ -1284,15 +1295,15 @@
       "description": "`[secrets.<name>]`: a value a run can get, which a variable of the daemon's environment holds.",
       "properties": {
         "as": {
-          "description": "The variable the run gets the value under, such as `GH_TOKEN`.",
+          "description": "The variable the run gets the value under, such as `GH_TOKEN`. It cannot be one of the\ndaemon's own secret variables, such as `PRIORY_TOKEN`.",
           "type": "string"
         },
         "env": {
-          "description": "The variable of the daemon's environment that holds the value, never the value itself.",
+          "description": "The variable of the daemon's environment that holds the value, never the value itself. Every\nrun starts without it.",
           "type": "string"
         },
         "repos": {
-          "description": "The repositories, each `owner/name`, whose tasks' runs get it. Unset, every repository's.",
+          "description": "The repositories, each `owner/name` in any case, whose tasks' runs get it. Unset, every\nrepository's. `priory check` warns about an entry that no `[repos]` key, trigger or sweep\nnames.",
           "items": {
             "type": "string"
           },
@@ -1314,7 +1325,7 @@
       "properties": {
         "secret_env": {
           "default": "SENTRY_CLIENT_SECRET",
-          "description": "The environment variable that holds the integration's Client Secret, never the secret itself.",
+          "description": "The environment variable that holds the Sentry integration's Client Secret, never the secret\nitself; `SENTRY_CLIENT_SECRET` when unset.",
           "type": "string"
         }
       },
@@ -1326,7 +1337,7 @@
       "properties": {
         "extension_origins": {
           "default": [],
-          "description": "The browser extensions whose pages may write, by exact origin, such as\n`chrome-extension://<id>`. They still send the token.",
+          "description": "The browser extensions whose pages may write, each an exact origin: `chrome-extension://`\nand the extension's 32-letter id, such as the GitHub extension's. They still send the token.\n`priory check` refuses any other value. None when unset.",
           "items": {
             "type": "string"
           },
@@ -1334,17 +1345,17 @@
         },
         "listen": {
           "default": "127.0.0.1:7340",
-          "description": "The address and port to listen on; a loopback address unless `public` is set.",
+          "description": "The IP address and port to listen on, a loopback address unless `public` is set;\n`127.0.0.1:7340` when unset. A host name is refused.",
           "type": "string"
         },
         "public": {
           "default": false,
-          "description": "Whether `listen` may be an address beyond this machine.",
+          "description": "Whether `listen` may be an address beyond this machine; false when unset.",
           "type": "boolean"
         },
         "redact_env": {
           "default": [],
-          "description": "More environment variables whose values the terminal hides, besides the factory's secrets.",
+          "description": "More environment variables whose values the screen hides, besides the token and the\nfactory's other secrets; none when unset. Evidence is also searched for their values.",
           "items": {
             "type": "string"
           },
@@ -1356,15 +1367,15 @@
               "$ref": "#/definitions/Terminal"
             }
           ],
-          "description": "Whether a token holder may watch a run's terminal, its screen with known secrets hidden, and\ntype into it."
+          "description": "What a token holder may do with a run's terminal; `watch` when unset. `watch` serves its\nscreen, with known secrets hidden, at `/api/runs/{id}/screen`; `type` also lets a token\nholder take its keyboard and type into it, past the tool guard; `off` serves none."
         },
         "token_env": {
           "default": "PRIORY_TOKEN",
-          "description": "The environment variable that holds the token clients send, never the token itself.",
+          "description": "The environment variable that holds the token clients send, never the token itself;\n`PRIORY_TOKEN` when unset.",
           "type": "string"
         },
         "url": {
-          "description": "The address a person opens the server at, such as `https://runner.example.ts.net:7390`,\nwhich links in a pull request body start with.",
+          "description": "The address a person opens the server at, `http://` or `https://` and a host, such as\n`https://runner.example.ts.net:7340`. The Evidence section of a pull request body links each\nitem to the task page under it; without it, the section holds captions alone. `priory check`\nrefuses another shape with `` `[serve] url` \"<url>\" is not an address: write it as\nhttps://host:port ``.",
           "type": [
             "string",
             "null"
@@ -1372,7 +1383,7 @@
         },
         "web": {
           "default": true,
-          "description": "Whether to serve the web view's files as well as `/api`.",
+          "description": "Whether to serve the web view's files as well as `/api`; true when unset. `false` serves\nonly `/api`.",
           "type": "boolean"
         }
       },
@@ -1390,7 +1401,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The \"Queue in Priory\" message shortcut."
         }
       },
       "type": "object"
@@ -1401,11 +1413,11 @@
       "properties": {
         "token_env": {
           "default": "SLACK_APP_TOKEN",
-          "description": "The environment variable that holds the app-level token (`xapp-`), never the token itself.",
+          "description": "The environment variable that holds the app-level token (`xapp-`), never the token itself;\n`SLACK_APP_TOKEN` when unset.",
           "type": "string"
         },
         "users": {
-          "description": "The Slack user ids, such as `U0123ABCD`, allowed to queue a task; the shortcut refuses\neveryone else.",
+          "description": "The Slack user ids, such as `U0123ABCD`, allowed to queue a task; the shortcut refuses\neveryone else. Slack's profile menu shows yours under \"Copy member ID\".",
           "items": {
             "type": "string"
           },
@@ -1457,7 +1469,7 @@
       "description": "`[staged]`: the secrets a staged task's irreversible run gets in place of its agent's own, so\nthat run can hold a token that only reads.",
       "properties": {
         "secrets": {
-          "description": "The declared secrets every staged irreversible run gets, and only these.",
+          "description": "The declared secrets every staged irreversible run gets, and only these. `priory check`\nrefuses a name the factory does not declare, and two names under one `as`.",
           "items": {
             "type": "string"
           },
@@ -1502,19 +1514,19 @@
         },
         "reclaim": {
           "default": null,
-          "description": "The free disk under which the sweep deletes idle tasks' build output; 20 % of the disk,\nat most 40 GB, when unset.",
+          "description": "The free disk under which the sweep deletes idle tasks' build output; 20 % of the disk,\nat most 40 GB, when unset. Below the room's disk floor, the floor applies.",
           "pattern": "^(?=[^KMGT]*[1-9])([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(KB|MB|GB|TB)$",
           "type": "string"
         },
         "repo": {
-          "description": "The repository the sweeper works in and files its issue on, a GitHub `owner/name`.",
+          "description": "The repository the sweeper works in and files its issue on, a GitHub `owner/name`;\n`maxence-lefebvre/priory` when unset.",
           "type": [
             "string",
             "null"
           ]
         },
         "scripts": {
-          "description": "Scripts run when the resource they name stalls the queue.",
+          "description": "Scripts run when the resource they name stalls the queue, on a schedule, or both; none\nwhen unset.",
           "items": {
             "$ref": "#/definitions/Script"
           },
@@ -1528,7 +1540,7 @@
       "description": "Where the daemon exports its trace records as OpenTelemetry spans.",
       "properties": {
         "headers_env": {
-          "description": "The environment variable that holds the headers each request carries, such as an API key,\nas `key1=value1,key2=value2` with URL-encoded values. Never the headers themselves.",
+          "description": "The environment variable that holds the headers each request carries, such as an API key,\nas `key1=value1,key2=value2` with URL-encoded values; no headers when unset. Never the\nheaders themselves. The daemon refuses to start when it is unset, empty or malformed.\n`priory check` refuses a value that is not a variable name. No run, hook, `.envrc` or\ncommand the daemon starts gets the variable, even under its standard name. An agent gets it\nonly through a secret it names whose `env` and `as` both name the variable. Screens hide its\nvalue.",
           "type": [
             "string",
             "null"
@@ -1536,7 +1548,7 @@
         },
         "metrics": {
           "default": [],
-          "description": "The metric groups each process sends to the endpoint's `/v1/metrics`; none sends no metric.",
+          "description": "The metric groups each process sends to the endpoint's `/v1/metrics`: `process`, `log`,\n`runs`, `intake`, `work` and `room`. None when unset: no metric is sent. `PRIORY_METRICS`\nreplaces it for one process.",
           "items": {
             "enum": [
               "process",
@@ -1550,7 +1562,7 @@
           "type": "array"
         },
         "metrics_cap": {
-          "description": "The data points a process sends per minute at most, over a rolling minute; 1000 when unset.",
+          "description": "The data points a process sends per minute at most, over a rolling minute, at least 1; 1000\nwhen unset.",
           "format": "uint64",
           "minimum": 1,
           "type": [
@@ -1579,11 +1591,12 @@
       "description": "Private terms under one label, which a refusal names instead of the term.",
       "properties": {
         "label": {
+          "description": "The name a refusal gives in place of the term. Used once, and holds no term itself.",
           "type": "string"
         },
         "regex": {
           "default": [],
-          "description": "Regexes, in the regex crate's syntax.",
+          "description": "Regexes, in the regex crate's syntax, such as `'\\bACME-\\d+'`, matched one line at a time;\nnone when unset.",
           "items": {
             "type": "string"
           },
@@ -1591,7 +1604,7 @@
         },
         "text": {
           "default": [],
-          "description": "Literal strings, matched in any case and as whole words.",
+          "description": "Literal strings, matched in any case. An end that is a letter, a digit or `_` matches only\nat a word's edge, so `acme` does not match `acme_x`: use `regex` for that. None when unset.",
           "items": {
             "type": "string"
           },
@@ -1633,7 +1646,7 @@
               "$ref": "#/definitions/Channel"
             }
           ],
-          "description": "`patch` takes releases of the running major and minor version; `minor` takes releases of the\nrunning major version."
+          "description": "`patch` takes releases of the running major and minor version; `minor` takes releases of the\nrunning major version. Neither takes a pre-release or an older version."
         },
         "every": {
           "default": null,
@@ -1657,7 +1670,7 @@
             "priory-daemon.service",
             "priory-intake.service"
           ],
-          "description": "The systemd user units of the daemon and the intake, in that order.",
+          "description": "The systemd user units of the daemon and the intake, in that order;\n`[\"priory-daemon.service\", \"priory-intake.service\"]` when unset.",
           "items": {
             "type": "string"
           },
@@ -1681,11 +1694,11 @@
               "$ref": "#/definitions/Ceiling"
             }
           ],
-          "description": "The percent of the window at which new runs wait, 1 to 100: one number, or one per weekday\nsuch as `{ tue = 20, fri = 80 }`."
+          "description": "The percent of the window at which new runs wait, 1 to 100: one number, or a table of one\nper weekday keyed `mon` to `sun`, such as `{ tue = 20, fri = 80 }`. A day the table leaves\nout takes the nearest earlier day's percent. `priory budget set` overrides it for one budget\nday."
         },
         "day_starts": {
           "default": null,
-          "description": "When a budget day starts, `HH:MM` local time; `00:00` when unset.",
+          "description": "When a budget day starts, `HH:MM` in the runner's time zone; `00:00` when unset. It picks\nthe weekday of a `ceiling` table and ends a `priory budget set`.",
           "pattern": "^([01]?[0-9]|2[0-3]):[0-5][0-9]$",
           "type": "string"
         },
@@ -1704,7 +1717,7 @@
               "type": "null"
             }
           ],
-          "description": "Where the reading comes from instead of the Claude Code snapshot file."
+          "description": "A JSON file to read instead of the Claude Code snapshot file,\n`~/.cache/over9k/usage/claude.json`, which it reads when unset. A field holds a number or a\nstring of one. A time above 100000000000 is read as milliseconds. A field that holds anything else is an error\nthat names the file and the field. When the source has no reading, the cap reports the\nsource's error."
         },
         "stale": {
           "allOf": [
@@ -1712,7 +1725,7 @@
               "$ref": "#/definitions/Stale"
             }
           ],
-          "description": "What a missing, unreadable or stale reading does: `wait` holds new runs, `start` holds\nnothing. `wait` when unset."
+          "description": "What a missing, unreadable, malformed or stale reading does: `wait` holds new runs, `start`\nholds nothing. `wait` when unset. With `start`, a stale reading at the ceiling or above\nstill holds until its window's reset passes."
         },
         "when": {
           "anyOf": [
@@ -1723,7 +1736,7 @@
               "type": "null"
             }
           ],
-          "description": "When the cap holds; always when unset. Outside it, the cap holds nothing."
+          "description": "When the cap holds; always when unset. It takes the `days`, `hours` and `timezone` of a\nrunner filter's `when`, in the runner's own time zone without `timezone`, such as\n`{ days = [\"mon\", \"tue\", \"wed\", \"thu\", \"fri\"], hours = \"08:00-18:00\" }`. Outside it, the\ncap holds nothing."
         }
       },
       "required": [
@@ -1743,7 +1756,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "CloudWatch alarm state changes, at `POST /hooks/cloudwatch`."
         },
         "figma": {
           "anyOf": [
@@ -1753,7 +1767,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Figma v2 webhooks, at `POST /hooks/figma`."
         },
         "github": {
           "anyOf": [
@@ -1763,7 +1778,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "GitHub webhooks, at `POST /hooks/github`."
         },
         "honeycomb": {
           "anyOf": [
@@ -1773,7 +1789,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Honeycomb alert webhooks, at `POST /hooks/honeycomb`."
         },
         "intercom": {
           "anyOf": [
@@ -1783,7 +1800,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Intercom conversation webhooks, at `POST /hooks/intercom`."
         },
         "linear": {
           "anyOf": [
@@ -1793,7 +1811,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Linear webhooks, at `POST /hooks/linear`."
         },
         "sentry": {
           "anyOf": [
@@ -1803,7 +1822,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Sentry issue webhooks, at `POST /hooks/sentry`."
         }
       },
       "type": "object"
@@ -1845,19 +1865,39 @@
   "description": "`factory.toml` or `factory.yaml`: the factory's name and the daemon's settings.",
   "properties": {
     "asks": {
-      "$ref": "#/definitions/Asks"
+      "allOf": [
+        {
+          "$ref": "#/definitions/Asks"
+        }
+      ],
+      "description": "What happens to the answer of an ask from outside Priory; answers are only stored when\nunset."
     },
     "attention": {
-      "$ref": "#/definitions/Attention"
+      "allOf": [
+        {
+          "$ref": "#/definitions/Attention"
+        }
+      ],
+      "description": "When the daemon tells a person what a trigger's tasks cost them."
     },
     "auto_answer": {
-      "$ref": "#/definitions/AutoAnswer"
+      "allOf": [
+        {
+          "$ref": "#/definitions/AutoAnswer"
+        }
+      ],
+      "description": "How the daemon checks the asks it answers by a task's `auto_answer` level; one eligible ask\nin 10 goes to a person when unset."
     },
     "autopilot": {
-      "$ref": "#/definitions/Autopilot"
+      "allOf": [
+        {
+          "$ref": "#/definitions/Autopilot"
+        }
+      ],
+      "description": "What `priory autopilot` may approve, and the zone of its end; no plan is approved, in the\nmachine's zone, when unset."
     },
     "bands": {
-      "description": "The bands, highest first, when they are not the default ones.",
+      "description": "The bands, highest first; `[\"blocker\", \"now\", \"today\", \"later\"]` when unset.",
       "items": {
         "type": "string"
       },
@@ -1874,7 +1914,8 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "How `priory batch add` plans batches; `priory batch add` is refused when unset."
     },
     "caps": {
       "anyOf": [
@@ -1885,20 +1926,25 @@
           "type": "null"
         }
       ],
-      "description": "Spend caps in dollars for every task, and for each lane by its name."
+      "description": "Spend caps in dollars for every task and for each lane by its name, and usage caps in\npercent of the Claude plan; no cap when unset."
     },
     "ci_timeout": {
       "default": null,
-      "description": "How long a done gate's checks may stay pending before the daemon asks a person.",
+      "description": "How long a done gate's checks may stay pending at one head before the daemon ends the gate\nand asks a person; `\"1h\"` when unset, and at least `\"10m\"`. Three times its value bounds\ntheir pending time across all heads.",
       "pattern": "^0*[1-9][0-9]*[smhd]$",
       "type": "string"
     },
     "cloud": {
-      "$ref": "#/definitions/Cloud"
+      "allOf": [
+        {
+          "$ref": "#/definitions/Cloud"
+        }
+      ],
+      "description": "The bounds of cloud runs; 4 cloud runs at once and 10 sessions per task when unset."
     },
     "command_timeout": {
       "default": null,
-      "description": "How long one git, gh or tmux command may run before Priory kills it.",
+      "description": "How long one `git`, `gh` or `tmux` command may run before Priory kills it; `\"5m\"` when\nunset.",
       "pattern": "^0*[1-9][0-9]*[smhd]$",
       "type": "string"
     },
@@ -1911,10 +1957,10 @@
           "type": "null"
         }
       ],
-      "description": "Who may consult which investigator, and the bounds of one consult."
+      "description": "Who may consult which investigator, and the bounds of one consult; no agent consults when\nunset."
     },
     "critic": {
-      "description": "The scorer that grades a plan no person reads: a grade that leads to a model or code step\nof a task without `intervention = \"plan\"`. It can only refuse the grade.",
+      "description": "The scorer on `result` that grades a plan no person reads: a `red`, `yellow` or `green`\noutcome that leads to a model or code step, of a task without `intervention = \"plan\"`. It\ncan only refuse the plan. Without it, such a plan moves on unread.",
       "type": [
         "string",
         "null"
@@ -1926,13 +1972,18 @@
           "$ref": "#/definitions/Decisions"
         }
       ],
-      "description": "A decision model for each decision point that names one."
+      "description": "A decision model for each decision point that names one; no decision model when unset."
     },
     "desk": {
-      "$ref": "#/definitions/Desk"
+      "allOf": [
+        {
+          "$ref": "#/definitions/Desk"
+        }
+      ],
+      "description": "How the desk tells a person again about what still waits on them."
     },
     "gate": {
-      "description": "The project's gate: the command `priory gate` runs with `sh -c` in a task's worktree.",
+      "description": "The project's check, such as its tests: the command `priory gate` runs with `sh -c` in a\ntask's worktree. Without it, no step can name the `gate-passed` proof.",
       "type": [
         "string",
         "null"
@@ -1949,20 +2000,30 @@
         "commands": [],
         "tools": []
       },
-      "description": "Irreversible commands and MCP tools on top of the built-in ones."
+      "description": "Irreversible commands and MCP tools the tool guard denies on top of the built-in ones; the\nbuilt-in guards alone when unset."
     },
     "handler": {
-      "description": "The agent whose model reads a stalled run's screen; no handler runs without one.",
+      "description": "The agent whose model reads a stalled run's screen; no handler runs without one. It needs\n`harness = \"claude-code\"`.",
       "type": [
         "string",
         "null"
       ]
     },
     "intake": {
-      "$ref": "#/definitions/IntakeSettings"
+      "allOf": [
+        {
+          "$ref": "#/definitions/IntakeSettings"
+        }
+      ],
+      "description": "How the intake treats a failing poll; it reports one after 15 minutes when unset."
     },
     "keep": {
-      "$ref": "#/definitions/KeepRuns"
+      "allOf": [
+        {
+          "$ref": "#/definitions/KeepRuns"
+        }
+      ],
+      "description": "How many kept runs a runner holds, and for how long; 2 kept runs, each for 8 hours, when\nunset."
     },
     "kit": {
       "anyOf": [
@@ -1972,24 +2033,30 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "The kit repository whose skills, instructions and memories every run gets, before the\nfactory's own."
     },
     "links": {
       "additionalProperties": {
         "type": "string"
       },
       "default": {},
-      "description": "Autolinks, in order: each key a regex, each value an `https://` URL template whose `$1`\nnames the regex's first group. An entry with a built-in link's regex replaces it.",
+      "description": "Autolinks, in order: each key a regex, each value an `https://` URL template whose `$1`\nnames the regex's first group. An entry with a built-in link's regex replaces it; the\nbuilt-in `#n` link alone when unset.",
       "type": "object"
     },
     "log": {
-      "$ref": "#/definitions/EventLog"
+      "allOf": [
+        {
+          "$ref": "#/definitions/EventLog"
+        }
+      ],
+      "description": "Where the event log lives; herdr-bus's file on this machine when unset."
     },
     "mcp": {
       "additionalProperties": {
         "$ref": "#/definitions/McpServer"
       },
-      "description": "What a person states about each MCP server an investigator names, by the server's name.",
+      "description": "What a person states about each MCP server or connector an investigator names, by its name.",
       "type": "object"
     },
     "memories": {
@@ -2000,10 +2067,16 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "The memories repository whose memories every run gets, after the kit's and before the\nfactory's own."
     },
     "memory": {
-      "$ref": "#/definitions/MemoryGate"
+      "allOf": [
+        {
+          "$ref": "#/definitions/MemoryGate"
+        }
+      ],
+      "description": "How long a gated command waits for memory; no limit when unset."
     },
     "name": {
       "description": "The factory's name.",
@@ -2017,13 +2090,19 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "Notifications besides Web Push; no desktop notification when unset."
     },
     "patterns": {
-      "$ref": "#/definitions/Patterns"
+      "allOf": [
+        {
+          "$ref": "#/definitions/Patterns"
+        }
+      ],
+      "description": "When a failure pattern shows on the desk; from 2 tasks when unset."
     },
     "pre_review": {
-      "description": "The judge that reads a step's lessons before an approval step asks a person: a result that\nrepeats one goes back to the agent once. It can only send the result back.",
+      "description": "The judge scorer that reads the lessons kept for an approval step before that step asks a\nperson: a result that repeats one goes back to the agent once, with the lessons. It never\napproves anything. Without it, an approval ask reaches the desk unreviewed.",
       "type": [
         "string",
         "null"
@@ -2039,14 +2118,19 @@
         "repos": [],
         "terms": []
       },
-      "description": "Terms no run may publish to the repositories it lists."
+      "description": "Terms no run may publish to the repositories it lists; no term is private when unset."
     },
     "queue": {
-      "$ref": "#/definitions/Queue"
+      "allOf": [
+        {
+          "$ref": "#/definitions/Queue"
+        }
+      ],
+      "description": "How the queue orders and holds tasks."
     },
     "red_base_timeout": {
       "default": null,
-      "description": "How long a done gate may wait for its red base branch to turn green before the daemon asks\na person.",
+      "description": "How long a done gate may wait for its red base branch to turn green before the daemon ends\nthe gate and asks a person; `\"4h\"` when unset.",
       "pattern": "^0*[1-9][0-9]*[smhd]$",
       "type": "string"
     },
@@ -2054,7 +2138,7 @@
       "additionalProperties": {
         "$ref": "#/definitions/Repo"
       },
-      "description": "Recipes by repository, each key a GitHub `owner/name`: the commands the daemon runs in a\ntask's worktree of that repository.",
+      "description": "Recipes by repository, each key a GitHub `owner/name`: the commands the daemon runs in a\ntask's worktree of that repository, with its cloud opt-in and cloud setup script; no recipe\nruns when unset.",
       "type": "object"
     },
     "request": {
@@ -2065,26 +2149,37 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "The defaults of `priory add` and `POST /api/request`; `priory add` needs `--workflow` when\nunset."
     },
     "runs": {
-      "$ref": "#/definitions/Runs"
+      "allOf": [
+        {
+          "$ref": "#/definitions/Runs"
+        }
+      ],
+      "description": "What the daemon runs when a run starts; no command when unset."
     },
     "sandboxes": {
       "additionalProperties": {
         "$ref": "#/definitions/Sandbox"
       },
-      "description": "Each sandbox a workflow can turn on with `sandbox`, by its name.",
+      "description": "Each sandbox, a jail a workflow can turn on with `sandbox` to start its agents in, by its\nname; no sandbox when unset.",
       "type": "object"
     },
     "search": {
-      "$ref": "#/definitions/Search"
+      "allOf": [
+        {
+          "$ref": "#/definitions/Search"
+        }
+      ],
+      "description": "How tasks are found; keyword search with no summarizer when unset."
     },
     "secrets": {
       "additionalProperties": {
         "$ref": "#/definitions/Secret"
       },
-      "description": "Each secret an agent or a step can get, by its name. The factory names the variable that\nholds it, never its value.",
+      "description": "Each secret an agent or a step can get, by its name. The factory names the variable that\nholds it, never its value. No secret when unset.",
       "type": "object"
     },
     "serve": {
@@ -2095,7 +2190,8 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "The HTTP server over the factory's state; nothing listens when unset."
     },
     "slack": {
       "anyOf": [
@@ -2105,7 +2201,8 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "The Slack message shortcut; none when unset."
     },
     "staged": {
       "anyOf": [
@@ -2116,16 +2213,21 @@
           "type": "null"
         }
       ],
-      "description": "What a staged task's irreversible run holds in place of its agent's own credentials."
+      "description": "The secrets a staged task's irreversible run gets in place of its agent's own credentials;\nit holds its agent's credentials when unset."
     },
     "stalled": {
       "default": null,
-      "description": "How long a run goes without a hook event or a change on its pane before it counts as stalled.",
+      "description": "How long a run goes without a hook event or a change on its pane before it counts as\nstalled; `\"10m\"` when unset. A stalled run gets a `stall` report on the desk, with or\nwithout `handler`.",
       "pattern": "^0*[1-9][0-9]*[smhd]$",
       "type": "string"
     },
     "sweep": {
-      "$ref": "#/definitions/Sweep"
+      "allOf": [
+        {
+          "$ref": "#/definitions/Sweep"
+        }
+      ],
+      "description": "How the daemon frees room; the built-in worktree sweep alone when unset."
     },
     "telemetry": {
       "anyOf": [
@@ -2135,11 +2237,12 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "Where trace records go; no export when unset."
     },
     "trust_worktrees": {
       "default": false,
-      "description": "Priory records Claude Code's and Codex's folder trust for the worktrees and clones it\ncreates for the repositories the factory names, so no run stops on a trust dialog.",
+      "description": "Priory records Claude Code's, Codex's and direnv's folder trust for the worktrees and clones\nit creates for the repositories the factory names, so no run stops on a trust dialog. When\nthe worktree has an `.envrc` that passes the check against the commit the task started from\nor the default branch, and `direnv` is installed, the run starts in its environment. False\nwhen unset: a person trusts each folder by hand.",
       "type": "boolean"
     },
     "upgrade": {
@@ -2161,10 +2264,11 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "description": "The signed webhooks the server takes, which need `[serve]`; no webhook is taken when unset."
     },
     "writing": {
-      "description": "A writing guide, as a path relative to the factory folder. Priory appends its text to the\nsystem prompt of every agent it starts.",
+      "description": "A writing guide, as a path relative to the factory folder. Priory appends its text to the\nsystem prompt of every agent it starts; agents get only their own prompt when unset.\n`priory check` refuses a missing file and warns past 4096 bytes.",
       "type": [
         "string",
         "null"

@@ -16,35 +16,42 @@ use std::time::Duration;
 pub struct Workflow {
     /// The id of the first step.
     pub start: String,
-    /// The band of its tasks when neither their request nor their trigger sets one.
+    /// The band of its tasks when neither their request nor their trigger sets one; the last band
+    /// when unset.
     pub band: Option<String>,
     /// The band a sleeping task takes when an event, an answer or a `say` wakes it, if higher than
-    /// its own, until it next sleeps or ends.
+    /// its own, until it next sleeps or ends. A woken task keeps its band when unset.
     pub wake_band: Option<String>,
     /// The model step a done task goes back to when its open pull request gets feedback; by
     /// default, the step that opened the pull request.
     pub reopen: Option<String>,
-    /// The guarded calls every step of the workflow may make with no approval.
+    /// `allow`: the guards whose calls every step of the workflow may make with no approval,
+    /// built-in or from `[guard]`; none when unset. It cannot name `gh-pr-merge`, `gh-pr-approve`,
+    /// `priory-person`, `priory-outside`, `connector-sign-in` or `unreadable`.
     #[serde(default)]
     pub guard: GuardAllow,
     /// The most pull requests a task's stack may hold: `open-pr` refuses a longer one. No cap
     /// when unset.
     pub max_prs: Option<std::num::NonZeroUsize>,
     /// The workflow of the later checks its agents leave with the `check_later` tool. The tool is
-    /// refused when unset.
+    /// refused when unset. `priory check` refuses a name that is no workflow.
     pub check_later: Option<String>,
-    /// The sandbox of `factory.toml` that every model step of the workflow runs its agent in.
-    /// None runs agents with the person's whole user, as before.
+    /// A sandbox of `[sandboxes]` in `factory.toml` that every model step of the workflow, debate
+    /// turns included, starts its agent in. Without it, agents run as the person's whole user.
+    /// `priory check` refuses it on a machine without `bwrap`.
     pub sandbox: Option<String>,
     /// Whether the web view's Add control and the Slack shortcut offer it, and
-    /// `POST /api/request` takes it. The `[request] workflow` is always requestable. `priory add`,
+    /// `POST /api/request` takes it; true when unset. The `[request] workflow` is always
+    /// requestable, whatever this key says. `priory add`,
     /// `priory request`, the MCP `add` tool, batches and triggers start any workflow.
     #[serde(default = "on")]
     pub requestable: bool,
     /// Whether its tasks wait for an earlier active task that changes the same files. Its tasks
-    /// can still hold later tasks. `[queue] overlap = false` turns the check off for every workflow.
+    /// can still hold later tasks. True when unset. `[queue] overlap = false` in `factory.toml`
+    /// turns the check off for every workflow.
     #[serde(default = "on")]
     pub overlap: bool,
+    /// The steps, in any order.
     pub steps: Vec<Step>,
 }
 
@@ -79,94 +86,138 @@ impl Workflow {
 pub struct Step {
     /// The step's id, unique in the workflow; `done` and `stop` are reserved.
     pub id: String,
+    /// Who decides the outcome: a built-in action, an agent's run or a person.
     pub decides: Decider,
+    /// What the step may change.
     pub effect: Effect,
-    /// The agent that runs a model step.
+    /// The agent that runs a model step, by folder name under `agents/`. A model step without
+    /// `debate` needs it.
     pub agent: Option<String>,
-    /// Two agents who debate the model step's question for a fixed number of rounds, in place of
-    /// its `agent`.
+    /// Model steps only, in place of `agent`: two agents who debate the step's prompt for a fixed
+    /// number of rounds. `agents`, exactly two different agents in speaking order; `rounds`, the
+    /// rounds after the openings, 1 to 5; `cap`, the most the debate may cost, such as `"$3.00"`,
+    /// priced from `prices.toml`; `roles`, optional, each agent's role, such as
+    /// `{ architect = "propose", skeptic = "attack" }`. No debate when unset.
     pub debate: Option<Debate>,
-    /// What a model step tells its agent.
+    /// What a model step tells its agent. A model step needs it.
     pub prompt: Option<String>,
-    /// The answers a person picks from at a human step.
+    /// The answers a person picks from at a human step, which needs them; none when unset.
     #[serde(default)]
     pub options: Vec<String>,
     /// What a human step's ask says, the step's id when unset. It may name fields of the task's
-    /// event, as `{pull_request}`.
+    /// event, as `{pull_request}` does, and as `command` does.
     pub question: Option<String>,
     /// The built-in action a code step runs: `open-pr`, `open-issue`, `open-memories-pr`, `run` or
-    /// `start-batch`.
+    /// `start-batch`. A code step needs it.
     pub action: Option<String>,
-    /// The command a `run` action runs with `sh -c`.
+    /// The command a `run` action runs with `sh -c`. A `run` action needs it.
     pub run: Option<String>,
-    /// The secrets of `factory.toml` that the step's `run` command or `record` command gets, by
-    /// name. Unset, they get none.
+    /// `run` actions and steps with `record` only: the secrets of `factory.toml` that the step's
+    /// `run` command or `record` command gets, by name, each under its `as` variable. Unset, they
+    /// get none.
     pub secrets: Option<Vec<String>>,
-    /// The irreversible steps a human step approves.
+    /// The irreversible steps a human step's answer approves; none when unset.
     #[serde(default)]
     pub approves: Vec<String>,
-    /// The command a human step's answer runs, as an ask's `command`.
+    /// Human steps only: a command an answer runs once, as an ask's `command`. `argv`, the program
+    /// and its arguments; `target`, `worktree` or a name in `[asks.targets]`, `worktree` when
+    /// unset; `runs`, the options that run it. Such as
+    /// `{ argv = ["cargo", "test"], target = "repo", runs = ["run"] }`.
     pub command: Option<StepCommand>,
-    /// Each outcome and the step it leads to, or `done` or `stop`.
+    /// Each outcome and the step it leads to, or `done` or `stop`, such as
+    /// `{ passed = "done", failed = "stop" }`.
     pub next: BTreeMap<String, String>,
-    /// Who decides an outcome's edge, where it differs from the step's decider.
+    /// Who decides an outcome's edge, where it differs from the step's decider, such as
+    /// `{ passed = "asleep" }`; the step's `decides` when unset.
     #[serde(default)]
     pub by: BTreeMap<String, By>,
-    /// What the daemon checks before it accepts an outcome, by outcome.
+    /// Model steps only: the proof the daemon checks before it accepts an outcome, by outcome.
+    /// `gate-passed`: the factory's `gate` passed at the head of the task's branch. Such as
+    /// `{ passed = "gate-passed" }`. Without it, every outcome is the agent's word.
     #[serde(default)]
     pub proof: BTreeMap<String, Proof>,
-    /// The scorers that grade an outcome before the daemon accepts it, by outcome. A failing one
-    /// refuses the outcome; none can approve anything.
+    /// Model steps only: the scorers that grade an outcome before the daemon stores it, by outcome,
+    /// each on `result` or `diff`. Its `fail` or `error` refuses the outcome. A gate never approves
+    /// anything. Such as `{ passed = ["tests", "does-what-was-asked"] }`. Without it, no scorer
+    /// grades an outcome.
     #[serde(default)]
     pub gate: BTreeMap<String, Vec<String>>,
-    /// The fields of a plan result that this model step's prompt or agent must ask for.
+    /// Model steps only: the plan result fields this step's `prompt` or its agent's instructions
+    /// must ask for; none when unset. `priory check` refuses the step when neither mentions a named
+    /// field.
     #[serde(default)]
     pub plan_requires: Vec<PlanField>,
-    /// What the task waits for before it enters the step: `merged`, every pull request it owns.
+    /// What the task waits for before it enters the step. `merged`: every pull request of the
+    /// task's stack merged. Until then the task sleeps on the checks, and green checks alone do not
+    /// move it on. The task enters the step at once when unset.
     pub after: Option<StepAfter>,
     /// Why an irreversible step may run without a person's approval.
     pub autonomous: Option<String>,
-    /// The guarded calls an irreversible step may make while it is approved or autonomous.
+    /// Irreversible model steps only. `allow`: the guards whose calls the step's agent may make
+    /// while the step is approved at the task's commit or `autonomous`; none when unset. An
+    /// `autonomous` step cannot name `gh-pr-merge` or `gh-pr-approve`, and no step can name
+    /// `priory-person`, `priory-outside`, `connector-sign-in` or `unreadable`.
     #[serde(default)]
     pub guard: GuardAllow,
     /// Irreversible model steps with a `guard.allow` only: the most guarded calls the step's own
-    /// `guard.allow` grants one task, across every run and generation of the step. The guard denies
+    /// `guard.allow` names, also those the workflow's `guard.allow` lets through, grants one task,
+    /// across every run and generation of the step. The guard denies
     /// the call past it. No cap when unset.
     pub max_per_run: Option<std::num::NonZeroUsize>,
     /// Irreversible model steps with a `guard.allow` only: the most guarded calls the step's own
-    /// `guard.allow` grants the tasks of one trigger since local midnight. The guard denies the call
-    /// past it. No cap when unset.
+    /// `guard.allow` names, also those the workflow's `guard.allow` lets through, grants since
+    /// local midnight, across the tasks of the step's workflow that the same trigger requested. The
+    /// guard denies the call past it. No cap when unset.
     pub max_per_day: Option<std::num::NonZeroUsize>,
     /// How long one turn of a model step, a `run` action's command, or the command a human step's
-    /// answer runs, may run before Priory ends it.
+    /// answer runs, may run before Priory ends it. Unset: no limit for a model step,
+    /// `command_timeout` for a command, `"2h"` for a cloud step. A cloud step that pushed no branch
+    /// by then ends `failed`.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub timeout: Option<Duration>,
-    /// Model steps only: the dollars the task may spend at this step, such as `"1.00"`, priced
-    /// with `prices.toml` at each turn end.
+    /// Model steps only: the dollars the task may spend at this step, such as `"1.00"`, an amount
+    /// above zero. At each turn end, Priory prices the step's tokens with `prices.toml`, by the
+    /// model the transcript names. A turn over it that sent a result moves the task and its
+    /// `factory.step.ended` record carries `overrun`. Any other turn over it, or a turn whose cost
+    /// is unknown, ends the run and fails the task. Inside a turn, the daemon reads the transcript
+    /// at most once a minute and ends a run that passed the budget, unless it sent its result. No
+    /// budget when unset.
     #[schemars(regex(pattern = r"^[0-9]+(\.[0-9]+)?$"))]
     pub budget: Option<String>,
-    /// Model steps only: the factory's command that records evidence after the step's result, in a
-    /// checkout of the result's commit, relative to the factory folder.
+    /// Model steps only: the factory's command that records evidence after the step's result,
+    /// relative to the factory folder. It must be an executable file inside the folder. The daemon
+    /// runs it in a checkout of the result's commit, and admits the files it writes as the result's
+    /// items. Nothing records evidence when unset.
     pub record: Option<PathBuf>,
-    /// Model steps only: whether each new run of the step runs the factory's `[runs] attach`
-    /// command, which opens the run where a person can watch it.
+    /// Model steps only, debate steps included: whether each new run of the step runs the factory's
+    /// `[runs] attach` command, which opens the run where a person can watch it. False when unset.
     #[serde(default)]
     pub attach: bool,
-    /// Model steps only, not debates: whether the step's prompt carries the task's stored brief,
-    /// the `brief` an earlier result gave.
+    /// Model steps only, not debates: whether the step's prompt carries `Brief: ` and the task's
+    /// stored brief, the `brief` an earlier result gave. True when unset. `false` leaves it out,
+    /// for a step that reads the brief elsewhere.
     #[serde(default = "yes")]
     pub brief: bool,
-    /// Model steps only: whether a run of the step that ends asleep keeps its agent process, so
-    /// the task's next wake reaches the same process instead of resuming its session in a new one.
+    /// Model steps only, no debate step and no agent with `session = "shared"`: whether a run of
+    /// the step that ends asleep keeps its agent process, so the task's next wake types into the
+    /// same process instead of resuming its session in a new one. False when unset.
     #[serde(default)]
     pub keep: bool,
-    /// Model steps only: where the step's agent runs. `detached` gives each run its own clone at the
-    /// head of the task's branch, which nothing pushes from, removed when the run ends.
+    /// Model steps only, not debates or cloud agents: where the step's agent runs; `task` when
+    /// unset. `detached`: each run gets its own clone of the head of the task's branch, detached,
+    /// with no remote, under `PRIORY_HOME/checkouts/<session>`, removed when the run ends. Each run
+    /// starts a new conversation and no run carries into or out of the step. Its first prompt
+    /// carries the step's prompt, the task's brief and the diff against the task's base, and its
+    /// tool guard denies the pushes and publishing calls it reads. Nothing it commits there reaches
+    /// the task's branch. The checkout is no jail: without a workflow `sandbox`, its scripts can
+    /// write elsewhere on the machine.
     #[serde(default)]
     pub checkout: Checkout,
-    /// Steps with an `agent` only: the skills this step's runs get, by name, in place of the
-    /// agent's `skills`. `[]` gives none.
+    /// Model steps with an `agent` only, not a cloud agent or one with `session = "shared"`: the
+    /// skills the step's runs get, by name, in place of the agent's `skills`, which it may only
+    /// narrow. `[]` gives none; the agent's `skills` when unset. A run carries its process into the
+    /// next step only when both steps have the same `skills`.
     pub skills: Option<Vec<String>>,
 }
 

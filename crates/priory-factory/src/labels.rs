@@ -117,12 +117,12 @@ pub struct TriageCases {
 pub struct TriageCase {
     /// A name, unique in the file.
     pub name: String,
-    /// The event type, such as `github.pull_request_review_comment`; a pull request comment when
-    /// unset.
+    /// The event type, such as `github.pull_request_review_comment`; `github.pull_request.comment`
+    /// when unset.
     pub kind: Option<String>,
     /// What the person wrote.
     pub body: String,
-    /// The right class.
+    /// The class the person gave it.
     pub label: Class,
     /// Why the person gave that class, for a reader.
     pub why: Option<String>,
@@ -204,7 +204,8 @@ pub struct IntakeCase {
     pub text: String,
     /// Whether the request should start no task.
     pub noise: bool,
-    /// The band a person gave a request that is not noise: one of the factory's bands.
+    /// The band a person gave a request that is not noise: one of the factory's bands. A case
+    /// that is not noise needs it.
     pub band: Option<String>,
     /// Why the person labeled it so, for a reader.
     pub why: Option<String>,

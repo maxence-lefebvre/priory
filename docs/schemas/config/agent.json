@@ -53,7 +53,7 @@
       "properties": {
         "allow": {
           "default": [],
-          "description": "Claude Code permission rules the run allows, such as `Bash(cargo test:*)`.",
+          "description": "Claude Code permission rules the run allows, such as `Bash(cargo test:*)`; none when unset.",
           "items": {
             "type": "string"
           },
@@ -68,12 +68,12 @@
               "type": "null"
             }
           ],
-          "description": "The run's `--permission-mode`, not a setting: Claude's flag outranks every settings file.",
+          "description": "The run's `--permission-mode`, not a setting: Claude's flag outranks every settings file.\n`manual` when unset. `default` reads as `manual`. `bypassPermissions` is refused.",
           "writeOnly": true
         },
         "deny": {
           "default": [],
-          "description": "Claude Code permission rules the run denies, such as `Bash(git push:*)`.",
+          "description": "Claude Code permission rules the run denies, such as `Bash(git push:*)`; none when unset.",
           "items": {
             "type": "string"
           },
@@ -104,19 +104,19 @@
     },
     "connectorSignIn": {
       "default": false,
-      "description": "Lets the run call an MCP server's `authenticate` tools. Off by default: an unattended run\nthat signs in clears the stored token every later run needs.",
+      "description": "Lets the run call an MCP server's `authenticate` and `complete_authentication` tools. Off by\ndefault: an unattended run\nthat signs in clears the stored token every later run needs.",
       "type": "boolean"
     },
     "connectors": {
       "default": [],
-      "description": "The claude.ai connectors the run gets, by the name claude.ai shows, such as `Linear`. A\nClaude Code run that names one loads no other connector's or server's tools.",
+      "description": "The claude.ai connectors the run gets, by the name claude.ai shows, such as `Linear`. A\nClaude Code run that names one loads no other connector's or server's tools. Claude Code\nonly; none when unset.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "contextGauge": {
-      "description": "The share of the model's context window, in percent, from which a Claude Code run hears its\ncontext usage and the daemon compacts its conversation at the next boundary. 85 when\nunset; 0 turns both off.",
+      "description": "The share of the model's context window, in percent, from which a Claude Code run hears its\ncontext usage and the daemon compacts its conversation at the next boundary. 85 when\nunset; 0 turns both off. Claude Code only.",
       "format": "uint8",
       "maximum": 100,
       "minimum": 0,
@@ -126,7 +126,7 @@
       ]
     },
     "contextWindow": {
-      "description": "The model's context window, in tokens, for `contextGauge`. Unset, Priory knows the window\nof Claude's own model ids.",
+      "description": "The model's context window, in tokens, for `contextGauge`. Unset, a Claude model id of the\nopus, sonnet, haiku, fable or mythos family gets 1M from version 4.6 on and 200k before, and\nany other model no gauge. Claude Code only.",
       "format": "uint64",
       "minimum": 1,
       "type": [
@@ -140,7 +140,7 @@
     },
     "disk": {
       "default": null,
-      "description": "What a runner keeps free on disk for a run of this agent, past its floor, in bytes.",
+      "description": "What a runner keeps free on disk for a run of this agent, past its floor, in bytes: the disk\na run reserves above the runner's floor.",
       "pattern": "^(?=[^KMGT]*[1-9])([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(KB|MB|GB|TB)$",
       "type": "string"
     },
@@ -153,7 +153,7 @@
     },
     "freshAfterIdle": {
       "default": null,
-      "description": "How long a shared session sits idle, from the end of its last run, before the next task\nstarts a new session instead of resuming it. Unset, a shared session is always resumed.",
+      "description": "How long a shared session sits idle, from the end of its last run, before the next task\nstarts a new session instead of resuming it. Unset, a shared session is always resumed.\n`session = \"shared\"` only. Set it once every runner has a release that knows it.",
       "pattern": "^0*[1-9][0-9]*[smhd]$",
       "type": "string"
     },
@@ -163,10 +163,10 @@
           "$ref": "#/definitions/Harness"
         }
       ],
-      "description": "The coding agent CLI that runs it."
+      "description": "The coding agent CLI that runs it. `claude-cloud` runs each step in a Claude cloud session."
     },
     "idleCompactAt": {
-      "description": "The context size, in tokens, past which the daemon compacts a shared session left idle\nfor 55 minutes, before its prompt cache expires. Unset, it never compacts an idle session.",
+      "description": "The context size, in tokens, past which the daemon compacts a shared session left idle\nfor 55 minutes, before its prompt cache expires. Unset, it never compacts an idle session.\nClaude Code and `session = \"shared\"` only.",
       "format": "uint64",
       "minimum": 1,
       "type": [
@@ -176,12 +176,12 @@
     },
     "investigator": {
       "default": false,
-      "description": "Makes the agent an investigator: a read-only agent that only answers other agents'\nconsults, one question each, in a fresh run.",
+      "description": "Makes the agent an investigator: a read-only agent that only answers other agents'\nconsults, one question each, in a fresh run. False when unset.",
       "type": "boolean"
     },
     "mcpServers": {
       "default": [],
-      "description": "The MCP servers the run gets, by name.",
+      "description": "The MCP servers the run gets beside `priory`, and no others, by their names in the person's\nown harness config; none when unset.",
       "items": {
         "type": "string"
       },
@@ -206,7 +206,7 @@
           "$ref": "#/definitions/OnChange"
         }
       ],
-      "description": "What a resumed shared session does when the agent changed since it started."
+      "description": "What a resumed shared session gets when the agent changed since it started; `tell` when\nunset. `tell`: a line naming what changed. `fresh`: a new session. `session = \"shared\"`\nonly."
     },
     "permissions": {
       "allOf": [
@@ -217,17 +217,18 @@
       "default": {
         "allow": [],
         "deny": []
-      }
+      },
+      "description": "Claude Code's own `permissions` settings, so rules copy across."
     },
     "runner": {
-      "description": "The runner it runs on, by Tailscale hostname, or `any`.",
+      "description": "Reserved for pinning the agent's runs to one runner, by Tailscale hostname, or `any`.\n`priory check` accepts it and nothing reads it yet: a run starts on the runner whose daemon\nowns its task.",
       "type": [
         "string",
         "null"
       ]
     },
     "secrets": {
-      "description": "The secrets of `factory.toml` the run gets, by name. Set, even empty, the run also loses\nevery other declared secret's `as` variable. Unset, it keeps the daemon's.",
+      "description": "The secrets of `factory.toml` the run gets, by name, each under its `as` variable. Set, even\nempty, the run also loses every other declared secret's `as` variable. Unset, it keeps the\ndaemon's: the person's own credentials. Not on a cloud agent.",
       "items": {
         "type": "string"
       },
@@ -237,10 +238,15 @@
       ]
     },
     "session": {
-      "$ref": "#/definitions/Session"
+      "allOf": [
+        {
+          "$ref": "#/definitions/Session"
+        }
+      ],
+      "description": "`per-task`: one conversation per task, as when unset. `shared`: one conversation across\ntasks, such as a lead."
     },
     "skills": {
-      "description": "The skills the run gets, by name, from the factory or the kit. Unset, it gets every skill;\nempty, none.",
+      "description": "The skills the run gets, by name, from the factory's `skills/` or the kit's. Unset, it gets\nevery skill;\nempty, none.",
       "items": {
         "type": "string"
       },

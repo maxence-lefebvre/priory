@@ -3,58 +3,82 @@
 `factory.toml` names the factory and holds the daemon's settings. Every factory needs one. It can
 be `factory.yaml` or `factory.yml` instead, with the same keys.
 
-Schema: [`config/factory.json`](../schemas/config/factory.json).
+Schema: [`config/factory.json`](../schemas/config/factory.json). The key tables on this page are
+built from it, and the labeled cases tables from their own schemas.
 
 The daemon and `priory serve` follow an edit of this file without a restart. A few keys wait for
 one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 
 ## Top-level keys
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `name` | string | yes | | The factory's name | `"example"` |
-| `bands` | array of strings | no | `["blocker", "now", "today", "later"]` | The bands, highest first. See [runs.md](../daemon/runs.md) | `["urgent", "normal"]` |
-| `handler` | string | no | none: no handler runs | The agent whose model reads a stalled run's screen. It needs `harness = "claude-code"`. See [health.md](../daemon/health.md) | `"reviewer"` |
-| `stalled` | duration | no | `"10m"` | How long a run goes without a hook event or a pane change before it counts as stalled. A stalled run gets a `stall` report on the desk, with or without `handler`. See [health.md](../daemon/health.md#stalls-and-the-handler) | `"15m"` |
-| `ci_timeout` | duration | no | `"1h"` | How long a done gate's checks may stay pending at one head before the daemon ends the gate and asks a person. Three times its value bounds their pending time across all heads. At least `"10m"`. See [waits.md](../daemon/waits.md#checks-that-stay-pending) | `"2h"` |
-| `red_base_timeout` | duration | no | `"4h"` | How long a done gate may wait for its red base branch to turn green before the daemon ends the gate and asks a person. See [waits.md](../daemon/waits.md#a-red-base-branch) | `"8h"` |
-| `command_timeout` | duration | no | `"5m"` | How long one `git`, `gh` or `tmux` command may run before Priory kills it. See [home.md](../daemon/home.md) | `"20m"` |
-| `gate` | string | no | none: no step can name the `gate-passed` proof | The project's check, such as its tests. `priory gate` runs it with `sh -c` in a task's worktree. See Proofs in [tools.md](../daemon/tools.md#proofs) | `"cargo test"` |
-| `critic` | string | no | none: a plan no person reads moves on unread | A [scorer](scorers.md) on `result` that grades a plan no person reads: a `red`, `yellow` or `green` outcome that leads to a model or code step, of a task without `intervention = "plan"`. It can only refuse the plan. See Gates in [score.md](../daemon/score.md#gates) | `"plan-is-sound"` |
-| `pre_review` | string | no | none: an approval ask reaches the desk unreviewed | A judge [scorer](scorers.md) that reads the lessons kept for an approval step before that step asks a person. A result that repeats one goes back to the agent once, with the lessons. It never approves anything. See Pre-review in [score.md](../daemon/score.md#pre-review) | `"repeats-a-lesson"` |
-| `writing` | path | no | none: agents get only their own prompt | A file, relative to the factory folder, whose text Priory appends to the system prompt of every agent it starts. `priory check` refuses a missing file and warns past 4096 bytes. See [writing.md](../daemon/writing.md) | `"WRITING.md"` |
-| `sweep` | table | no | the built-in worktree sweep alone | How the daemon frees room. See [`[sweep]`](#sweep) | |
-| `intake` | table | no | a failing poll reports after 15 minutes | How the intake treats a failing poll. See [`[intake]`](#intake) | |
-| `memory` | table | no | no limit | How long a gated command waits. See [`[memory]`](#memory) | |
-| `search` | table | no | keyword search, no summarizer | How tasks are found. See [`[search]`](#search) | |
-| `log` | table | no | herdr-bus's file on this machine | Where the event log lives. See [`[log]`](#log) | |
-| `telemetry` | table | no | no export | Where trace records go. See [`[telemetry]`](#telemetry) | |
-| `notify` | table | no | no desktop notification | Notifications besides Web Push. See [`[notify]`](#notify) | |
-| `serve` | table | no | nothing listens | The HTTP server over the factory's state. See [`[serve]`](#serve) | |
-| `webhooks` | table | no | no webhook is taken | The signed webhooks the server takes. Needs `[serve]`. See [`[webhooks.github]`](#webhooksgithub), [`[webhooks.linear]`](#webhookslinear), [`[webhooks.sentry]`](#webhookssentry), [`[webhooks.honeycomb]`](#webhookshoneycomb), [`[webhooks.intercom]`](#webhooksintercom), [`[webhooks.cloudwatch]`](#webhookscloudwatch) and [`[webhooks.figma]`](#webhooksfigma) | |
-| `slack` | table | no | no Slack shortcut | The Slack message shortcut. See [`[slack.shortcut]`](#slackshortcut) | |
-| `asks` | table | no | answers are only stored | What happens to the answer of an ask from outside Priory. See [`[asks]`](#asks) | |
-| `runs` | table | no | no command at a run's start | What the daemon runs when a run starts. See [`[runs]`](#runs) | |
-| `keep` | table | no | 2 kept runs, each for 8 hours | How many kept runs a runner holds, and for how long. See [`[keep]`](#keep) | |
-| `auto_answer` | table | no | one eligible ask in 10 goes to a person | How the daemon checks the asks it answers by a task's `auto_answer` level. See [`[auto_answer]`](#auto_answer) | |
-| `autopilot` | table | no | no plan approved, the machine's zone | What `priory autopilot` may approve, and the zone of its end. See [`[autopilot]`](#autopilot) | |
-| `links` | table of strings | no | the built-in `#n` link | Autolinks, each a regex and a URL template. See [`[links]`](#links) | |
-| `request` | table | no | `priory add` needs `--workflow` | The defaults of `priory add` and `POST /api/request`. See [`[request]`](#request) | |
-| `batch` | table | no | `priory batch add` is refused | How `priory batch add` plans batches. See [`[batch]`](#batch) | |
-| `caps` | table | no | no cap | Spend caps in dollars for every task and each lane, and usage caps in percent of the Claude plan. See [`[caps]`](#caps) | |
-| `cloud` | table | no | 4 cloud runs at once, 10 sessions per task | The bounds of cloud runs. See [`[cloud]`](#cloud) | |
-| `decisions` | table | no | no decision model | A decision model for each decision point. See [`[decisions.triage]`](#decisionstriage) | |
-| `consult` | table | no | no agent consults | Who may consult which investigator, and the bounds of one consult. See [`[consult]`](#consult) | |
-| `mcp` | table of tables | no | | A person's statement about each MCP server or connector an investigator names. See [`[mcp.<name>]`](#mcpname) | |
-| `guard` | table | no | the built-in guards alone | Irreversible commands and MCP tools the tool guard denies on top of the built-in ones. See [`[guard]`](#guard) | |
-| `private` | table | no | no term is private | Terms no run may publish to the repositories it lists. See [`[private]`](#private) | |
-| `sandboxes` | table of tables | no | no sandbox | The jails a workflow can start its agents in, by name. See [`[sandboxes.<name>]`](#sandboxesname) | |
-| `secrets` | table of tables | no | no secret | The secrets an agent or a step can get, by name. See [`[secrets.<name>]`](#secretsname) | |
-| `staged` | table | no | staged runs hold their agent's credentials | The secrets a staged task's irreversible run gets in place of its agent's own. See [`[staged]`](#staged) | |
-| `trust_worktrees` | bool | no | `false`: a person trusts each folder by hand | The daemon records Claude Code's, Codex's and direnv's folder trust for each run's worktree and clone, for the repositories the factory names. When the worktree has an `.envrc` that passes the check against the commit the task started from or the default branch, and `direnv` is installed, the run starts in its environment. See [sessions.md](../daemon/sessions.md#trusting-the-worktrees-and-the-clone) | `true` |
-| `patterns` | table | no | a pattern shows on the desk from 2 tasks | When a failure pattern shows on the desk. See [`[patterns]`](#patterns) | |
-| `upgrade` | table | no | nothing is looked up or installed | Which releases the daemon installs by itself. See [`[upgrade]`](#upgrade) | |
-| `repos` | table of tables | no | no recipe runs | The setup, resume and teardown recipes, the cloud opt-in and the cloud setup script of each repository. See [`[repos]`](#repos) | |
+<!-- keys: top -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `asks` | table | no | What happens to the answer of an ask from outside Priory; answers are only stored when unset. |
+| `attention` | table | no | When the daemon tells a person what a trigger's tasks cost them. |
+| `auto_answer` | table | no | How the daemon checks the asks it answers by a task's `auto_answer` level; one eligible ask in 10 goes to a person when unset. |
+| `autopilot` | table | no | What `priory autopilot` may approve, and the zone of its end; no plan is approved, in the machine's zone, when unset. |
+| `bands` | array of strings | no | The bands, highest first; `["blocker", "now", "today", "later"]` when unset. |
+| `batch` | table | no | How `priory batch add` plans batches; `priory batch add` is refused when unset. |
+| `caps` | table | no | Spend caps in dollars for every task and for each lane by its name, and usage caps in percent of the Claude plan; no cap when unset. |
+| `ci_timeout` | duration | no | How long a done gate's checks may stay pending at one head before the daemon ends the gate and asks a person; `"1h"` when unset, and at least `"10m"`. Three times its value bounds their pending time across all heads. |
+| `cloud` | table | no | The bounds of cloud runs; 4 cloud runs at once and 10 sessions per task when unset. |
+| `command_timeout` | duration | no | How long one `git`, `gh` or `tmux` command may run before Priory kills it; `"5m"` when unset. |
+| `consult` | table | no | Who may consult which investigator, and the bounds of one consult; no agent consults when unset. |
+| `critic` | string | no | The scorer on `result` that grades a plan no person reads: a `red`, `yellow` or `green` outcome that leads to a model or code step, of a task without `intervention = "plan"`. It can only refuse the plan. Without it, such a plan moves on unread. |
+| `decisions` | table | no | A decision model for each decision point that names one; no decision model when unset. |
+| `desk` | table | no | How the desk tells a person again about what still waits on them. |
+| `gate` | string | no | The project's check, such as its tests: the command `priory gate` runs with `sh -c` in a task's worktree. Without it, no step can name the `gate-passed` proof. |
+| `guard` | table | no | Irreversible commands and MCP tools the tool guard denies on top of the built-in ones; the built-in guards alone when unset. |
+| `handler` | string | no | The agent whose model reads a stalled run's screen; no handler runs without one. It needs `harness = "claude-code"`. |
+| `intake` | table | no | How the intake treats a failing poll; it reports one after 15 minutes when unset. |
+| `keep` | table | no | How many kept runs a runner holds, and for how long; 2 kept runs, each for 8 hours, when unset. |
+| `kit` | table | no | The kit repository whose skills, instructions and memories every run gets, before the factory's own. |
+| `links` | table | no | Autolinks, in order: each key a regex, each value an `https://` URL template whose `$1` names the regex's first group. An entry with a built-in link's regex replaces it; the built-in `#n` link alone when unset. |
+| `log` | table | no | Where the event log lives; herdr-bus's file on this machine when unset. |
+| `mcp` | table of tables | no | What a person states about each MCP server or connector an investigator names, by its name. |
+| `memories` | table | no | The memories repository whose memories every run gets, after the kit's and before the factory's own. |
+| `memory` | table | no | How long a gated command waits for memory; no limit when unset. |
+| `name` | string | yes | The factory's name. |
+| `notify` | table | no | Notifications besides Web Push; no desktop notification when unset. |
+| `patterns` | table | no | When a failure pattern shows on the desk; from 2 tasks when unset. |
+| `pre_review` | string | no | The judge scorer that reads the lessons kept for an approval step before that step asks a person: a result that repeats one goes back to the agent once, with the lessons. It never approves anything. Without it, an approval ask reaches the desk unreviewed. |
+| `private` | table | no | Terms no run may publish to the repositories it lists; no term is private when unset. |
+| `queue` | table | no | How the queue orders and holds tasks. |
+| `red_base_timeout` | duration | no | How long a done gate may wait for its red base branch to turn green before the daemon ends the gate and asks a person; `"4h"` when unset. |
+| `repos` | table of tables | no | Recipes by repository, each key a GitHub `owner/name`: the commands the daemon runs in a task's worktree of that repository, with its cloud opt-in and cloud setup script; no recipe runs when unset. |
+| `request` | table | no | The defaults of `priory add` and `POST /api/request`; `priory add` needs `--workflow` when unset. |
+| `runs` | table | no | What the daemon runs when a run starts; no command when unset. |
+| `sandboxes` | table of tables | no | Each sandbox, a jail a workflow can turn on with `sandbox` to start its agents in, by its name; no sandbox when unset. |
+| `search` | table | no | How tasks are found; keyword search with no summarizer when unset. |
+| `secrets` | table of tables | no | Each secret an agent or a step can get, by its name. The factory names the variable that holds it, never its value. No secret when unset. |
+| `serve` | table | no | The HTTP server over the factory's state; nothing listens when unset. |
+| `slack` | table | no | The Slack message shortcut; none when unset. |
+| `staged` | table | no | The secrets a staged task's irreversible run gets in place of its agent's own credentials; it holds its agent's credentials when unset. |
+| `stalled` | duration | no | How long a run goes without a hook event or a change on its pane before it counts as stalled; `"10m"` when unset. A stalled run gets a `stall` report on the desk, with or without `handler`. |
+| `sweep` | table | no | How the daemon frees room; the built-in worktree sweep alone when unset. |
+| `telemetry` | table | no | Where trace records go; no export when unset. |
+| `trust_worktrees` | boolean | no | Priory records Claude Code's, Codex's and direnv's folder trust for the worktrees and clones it creates for the repositories the factory names, so no run stops on a trust dialog. When the worktree has an `.envrc` that passes the check against the commit the task started from or the default branch, and `direnv` is installed, the run starts in its environment. False when unset: a person trusts each folder by hand. |
+| `upgrade` | table | no | The daemon installs newer releases by itself; nothing is looked up or installed when unset. |
+| `webhooks` | table | no | The signed webhooks the server takes, which need `[serve]`; no webhook is taken when unset. |
+| `writing` | string | no | A writing guide, as a path relative to the factory folder. Priory appends its text to the system prompt of every agent it starts; agents get only their own prompt when unset. `priory check` refuses a missing file and warns past 4096 bytes. |
+<!-- /keys -->
+
+The sections below give the keys of [`[sweep]`](#sweep), [`[intake]`](#intake), [`[memory]`](#memory), [`[search]`](#search), [`[log]`](#log), [`[telemetry]`](#telemetry), [`[notify]`](#notify), [`[serve]`](#serve), [`[webhooks.github]`](#webhooksgithub), [`[webhooks.linear]`](#webhookslinear), [`[webhooks.sentry]`](#webhookssentry), [`[webhooks.honeycomb]`](#webhookshoneycomb), [`[webhooks.intercom]`](#webhooksintercom), [`[webhooks.cloudwatch]`](#webhookscloudwatch), [`[webhooks.figma]`](#webhooksfigma), [`[slack.shortcut]`](#slackshortcut), [`[asks]`](#asks), [`[runs]`](#runs), [`[keep]`](#keep), [`[auto_answer]`](#auto_answer), [`[autopilot]`](#autopilot), [`[links]`](#links), [`[request]`](#request), [`[batch]`](#batch), [`[caps]`](#caps), [`[cloud]`](#cloud), [`[decisions.triage]`](#decisionstriage), [`[consult]`](#consult), [`[mcp.<name>]`](#mcpname), [`[guard]`](#guard), [`[private]`](#private), [`[sandboxes.<name>]`](#sandboxesname), [`[secrets.<name>]`](#secretsname), [`[staged]`](#staged), [`[patterns]`](#patterns), [`[upgrade]`](#upgrade) and [`[repos]`](#repos).
+
+More on each key:
+
+- `bands`: [runs.md](../daemon/runs.md)
+- `handler`: [health.md](../daemon/health.md)
+- `stalled`: [health.md](../daemon/health.md#stalls-and-the-handler)
+- `ci_timeout`: [waits.md](../daemon/waits.md#checks-that-stay-pending)
+- `red_base_timeout`: [waits.md](../daemon/waits.md#a-red-base-branch)
+- `command_timeout`: [home.md](../daemon/home.md)
+- `gate`: [tools.md](../daemon/tools.md#proofs)
+- `critic`: [scorer](scorers.md), [score.md](../daemon/score.md#gates)
+- `pre_review`: [scorer](scorers.md), [score.md](../daemon/score.md#pre-review)
+- `writing`: [writing.md](../daemon/writing.md)
+- `trust_worktrees`: [sessions.md](../daemon/sessions.md#trusting-the-worktrees-and-the-clone)
 
 A duration is a whole number followed by `s`, `m`, `h` or `d`, such as `"90s"`, `"15m"`, `"2h"` or `"7d"`.
 
@@ -71,103 +95,146 @@ running tasks, and the hours it holds in, live in [`lanes.toml`](lanes.md#lane-k
 picker fills an idle queue from, and the zones that set how each picked task runs, live in
 [`keep-busy.toml`](keep-busy.md).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `overlap` | boolean | no | `true` | Whether a task waits for an earlier active task whose branch changes the same files. A workflow's own [`overlap`](workflows.md) key turns the check off for that workflow's tasks only | `false` |
-| `overlap_ignore` | list of path globs | no | `[]` | Files that never count toward an overlap, such as a lockfile a rebase regenerates. A glob that matches every file, such as `**` or `**/*`, or globs that do so together, such as `*` and `*/**`, are refused: set `overlap = false` instead. `*` matches root files only and is accepted. See [path globs](memories.md#path-globs) | `["pnpm-lock.yaml", "**/Cargo.lock"]` |
-| `preempt` | list of bands | no | `[]` | The bands whose task at the head of the queue, waiting for memory or disk, may stop runs of a lower band at the end of their turn | `["blocker"]` |
-| `age` | duration | no | none: no task moves | How long a task waits in the queue for each band it moves up in start order, up to the highest band not in `preempt` | `"24h"` |
-| `review_limit` | integer, at least 1 | no | no limit | How many pull requests of a lane, or of a batch, may wait for a person before its new tasks wait to start. A lane's own [`review_limit`](lanes.md#lane-keys) replaces it for that lane. A task of the first band never waits | `5` |
-| `review_limit_notice` | duration | no | `"1d"` | How long a lane's or a batch's count stays at its review limit before the desk shows a `review` row. See [runs.md](../daemon/runs.md#a-limit-held-too-long) | `"12h"` |
-| `jam_after` | duration | no | `"30m"` | How long the head of the queue waits for room, for any cause, before the desk shows a `jam` alarm and a push goes out | `"45m"` |
-| `jam_agent` | agent name | no | none: no agent starts | The agent of the built-in `jam` workflow, which a jam starts once to decide what to do | `"unjammer"` |
-| `fair` | `lane` or `trigger` | no | oldest first | What the queue takes turns between inside a band, among the tasks no person ordered. A lane's [`weight`](lanes.md#lane-keys) counts only under `lane` | `"lane"` |
+<!-- keys: Queue -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `age` | duration | no | How long a task waits in the queue for each band it moves up in start order, up to the highest band not in `preempt`; no task moves when unset. |
+| `fair` | `lane` or `trigger` | no | `lane` or `trigger`: what the queue takes turns between inside a band, among the tasks no person ordered; oldest first when unset. A lane's `weight` counts only under `lane`. |
+| `jam_after` | duration | no | How long the head of the queue waits for room, for any cause, before the queue is jammed: the desk shows a `jam` alarm and a push goes out; 30 minutes when unset. |
+| `jam_agent` | string | no | The agent of the built-in `jam` workflow, which a jam starts once to decide what to do; no agent starts without one. |
+| `overlap` | boolean | no | Whether a task waits for an earlier active task whose branch changes the same files; true when unset. A workflow's own `overlap` key turns the check off for that workflow's tasks only. |
+| `overlap_ignore` | array of strings | no | Path globs of files that never count toward an overlap, such as a lockfile a rebase regenerates; none when unset. A glob that matches every file, such as `**` or `**/*`, or globs that do so together, such as `*` and `*/**`, are refused: set `overlap = false` instead. `*` matches root files only and is accepted. |
+| `preempt` | array of strings | no | The bands whose task at the head of the queue, waiting for memory or disk, may stop runs of a lower band at the end of their turn; none when unset. |
+| `review_limit` | integer, at least 1 | no | How many pull requests of a lane, or of a batch, may wait for a person before its new tasks wait to start; no limit when unset. A lane's own `review_limit` replaces it for that lane. A task of the first band never waits. |
+| `review_limit_notice` | duration | no | How long a lane's or a batch's count stays at its review limit before the desk shows a `review` row; one day when unset. |
+<!-- /keys -->
+
+More on each key:
+
+- `overlap`: [`overlap`](workflows.md)
+- `overlap_ignore`: [path globs](memories.md#path-globs)
+- `review_limit`: [`review_limit`](lanes.md#lane-keys)
+- `review_limit_notice`: [runs.md](../daemon/runs.md#a-limit-held-too-long)
+- `fair`: [`weight`](lanes.md#lane-keys)
 
 ## `[patterns]`
 
 See [patterns.md](../daemon/patterns.md) for what a failure pattern is. The daemon records the key
 in the state when it starts and on each reload, so the desk and `priory patterns` read it.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `least` | integer, at least 2 | no | `2` | The fewest tasks an open pattern holds before the desk and `priory patterns` show it. One task is already its own `failed` or `blocked` row, so `priory check` refuses 0 and 1 | `3` |
+<!-- keys: Patterns -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `least` | integer, at least 2 | no | The fewest tasks an open pattern holds before the desk and `priory patterns` show it; 2 when unset. One task is already its own `failed` or `blocked` row, so `priory check` refuses 0 and 1. |
+<!-- /keys -->
 
 ## `[cloud]`
 
 See [cloud.md](../daemon/cloud.md) for what a cloud run is.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `max` | integer, at least 1 | no | `4` | How many cloud runs a runner has at once. Past it, a task waits to start one | `2` |
-| `sessions` | integer, at least 1 | no | `10` | How many cloud sessions one task may start. Past it, the task blocks | `3` |
-| `gateway` | boolean | no | `false` | Whether each cloud run gets a run grant and calls `ask`, `wait` and `result` through the diocese's gateway, and a cloud step may route any outcome. When false, a cloud run reports by its branch push only. The repository's `.mcp.json` declares the server, and the cloud environment holds `PRIORY_CLOUD_KEY`: see [How to run a step in the cloud](../running-a-step-in-the-cloud.md#4-reach-the-gateway) and [cloud.md](../daemon/cloud.md#through-the-gateway) | `true` |
-| `gateway_url` | string | with `gateway = true` | none | The gateway's MCP endpoint, which each cloud session connects to with the cloud key, and the `url` of the repository's `priory` server. `https://`, or `http://` to a loopback host only | `"https://diocese.example/mcp"` |
+<!-- keys: Cloud -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `gateway` | boolean | no | Whether each cloud run gets a run grant and reaches `ask`, `wait` and `result` through the diocese's gateway, and a cloud step may route any outcome. False when unset: a cloud run reports by its branch push only. The repository's `.mcp.json` declares the server, and the cloud environment holds `PRIORY_CLOUD_KEY`. |
+| `gateway_url` | string | no | The gateway's public MCP endpoint, such as `https://diocese.example/mcp`, which each cloud session connects to with the cloud key, and the `url` of the repository's `priory` server: `https://`, or `http://` to a loopback host only. None when unset; `gateway = true` needs it. |
+| `max` | integer, at least 1 | no | How many cloud runs a runner has at once, 4 when unset. Past it, a task waits to start one. |
+| `sessions` | integer, at least 1 | no | How many cloud sessions one task may start, 10 when unset. Past it, the task blocks. |
+<!-- /keys -->
+
+See [How to run a step in the cloud](../running-a-step-in-the-cloud.md#4-reach-the-gateway) and [cloud.md](../daemon/cloud.md#through-the-gateway) for `gateway`.
 
 ## `[intake]`
 
 See [desk.md](../daemon/desk.md#intake-banner) for the report and the banner a failing poll gives.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `alarm_after` | duration | no | `"15m"` | How long a source's polls fail before the intake posts its `intake` report, which the desk ranks as an alarm and Web Push sends. Until then, the desk shows only the banner `the intake on <host> retries <source> ...`. A source that cannot start reports at once | `"5m"` |
-| `github_tokens` | table of strings | no | every call uses `GH_TOKEN` | The environment variable that holds the GitHub token of each repository owner. Every `gh` call the intake makes for a repository of a listed owner runs with `GH_TOKEN` set from that variable, and no other token. On a `GH_HOST` other than github.com or a `*.ghe.com` host, it gets `GH_ENTERPRISE_TOKEN` too, which is the only one `gh` reads there. A variable whose value starts with `@` names a file that holds the token. The intake reads the variable or file at each call. An owner not listed uses `GH_TOKEN`, except in a repository that a review request trigger's `repos` lists, which uses that trigger's entry. An intake with no token of its own reads a public repository of an owner not listed with the first listed owner's token, for reads on github.com only ([why](../intake/github-polling.md#tokens)). A review request search runs with its trigger's entry ([review-requests.md](../intake/review-requests.md#token)). `priory check` refuses a key that is not a GitHub owner, two keys that differ only in case, a value that is not a variable name, and a value that `gh` reads for every call (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN`), and warns when the variable is unset. See [github-polling.md](../intake/github-polling.md#tokens) | `{ acme = "GH_TOKEN_ACME" }` |
-| `host` | string | no | the intake runs on any machine | The host name of the one machine that runs `priory intake`, such as the diocese. On any other machine, `priory intake` refuses to start and `priory check` skips the `github_tokens` warning, since that machine needs no token. `priory check` refuses a value that is not a host name. Set it only once every machine of the factory runs 1.3.26 or later: an older release refuses the unknown key and so the whole factory. See [desk.md](../daemon/desk.md#intake-banner) | `"diocese"` |
-| `linear_blocker_closes` | `closed` or `released` | no | `closed` | When a Linear blocker stops blocking. `closed`: once its issue is completed or canceled. `released`: a canceled issue at once, a completed one only once one of its releases reaches a stage of type `completed`; a completed issue in no release stays open. `released` also polls Linear for releases that complete. Set it only once every machine of the factory runs 1.3.47 or later: an older release refuses the unknown key and so the whole factory. See [linear.md](../intake/linear.md#blockers) | `"released"` |
-| `github_login` | string | no | the login of the intake's own `gh`, from `gh api user` | The GitHub login the runners' `gh` posts as. A comment or review by it is `own`, and one that also holds the agent marker starts no feedback task. When set, the intake never asks `gh` for its login. Set it when the intake reads GitHub as a GitHub App, whose login is its bot. `priory check` refuses a value that is not a GitHub login | `"octocat"` |
-| `pre_scripts` | integer, at least 1 | no | `4` | How many `pre` scripts the intake runs at once, and apart from it the server. One trigger runs one script at a time, in the order of its events. Set it only once every machine of the factory runs 1.3.56 or later: an older release refuses the unknown key and so the whole factory. See [pre.md](../intake/pre.md#scripts-at-once) | `2` |
+<!-- keys: IntakeSettings -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `alarm_after` | duration | no | How long a source's polls fail before the intake posts its `intake` report, which the desk ranks as an alarm and Web Push sends; 15 minutes when unset. Until then, the desk shows only the banner `the intake on <host> retries <source> ...`. A source that cannot start reports at once. |
+| `github_login` | string | no | The GitHub login the runners' `gh` posts as. A comment or review by it is `own`, and one that also holds the agent marker starts no feedback task. When set, the intake never asks `gh` for its login; when unset, it takes the login of its own `gh`, from `gh api user`. Set it when the intake reads GitHub as a GitHub App, whose login is its bot. `priory check` refuses a value that is not a GitHub login. |
+| `github_tokens` | table | no | The environment variable that holds the GitHub token of each repository owner, such as `{ acme = "GH_TOKEN_ACME" }`. Every `gh` call the intake makes for a repository of a listed owner runs with `GH_TOKEN` set from that variable, and no other token. On a `GH_HOST` other than github.com or a `*.ghe.com` host, it gets `GH_ENTERPRISE_TOKEN` too, which is the only one `gh` reads there. A variable whose value starts with `@` names a file that holds the token. The intake reads the variable or file at each call. An owner not listed uses `GH_TOKEN`, except in a repository that a review request trigger's `repos` lists, which uses that trigger's entry. An intake with no token of its own reads a public repository of an owner not listed with the first listed owner's token, for reads on github.com only. A review request search runs with its trigger's entry. `priory check` refuses a key that is not a GitHub owner, two keys that differ only in case, a value that is not a variable name, and a value that `gh` reads for every call (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN`), and warns when the variable is unset. Every call uses `GH_TOKEN` when unset. |
+| `host` | string | no | The host name of the one machine that runs `priory intake`, such as the diocese's. On any other machine, `priory intake` refuses to start and `priory check` skips the `github_tokens` warning, since that machine needs no token. When unset, the intake runs on any machine. `priory check` refuses a value that is not a host name. Set it only once every machine of the factory runs 1.3.26 or later: an older release refuses the unknown key and so the whole factory. |
+| `linear_blocker_closes` | `closed` or `released` | no | When a Linear blocker stops blocking; `closed` when unset. `closed`: once its issue is completed or canceled. `released`: a canceled issue at once, a completed one only once one of its releases reaches a stage of type `completed`; a completed issue in no release stays open. `released` also polls Linear for releases that complete. Set it only once every machine of the factory runs 1.3.47 or later: an older release refuses the unknown key and so the whole factory. |
+| `pre_scripts` | integer, at least 1 | no | How many `pre` scripts the intake, and apart from it the server, run at once; 4 when unset. One trigger runs one script at a time, in the order of its events. Set it only once every machine of the factory runs 1.3.56 or later: an older release refuses the unknown key and so the whole factory. |
+<!-- /keys -->
+
+More on each key:
+
+- `github_tokens`: [github-polling.md](../intake/github-polling.md#tokens), [review-requests.md](../intake/review-requests.md#token)
+- `host`: [desk.md](../daemon/desk.md#intake-banner)
+- `linear_blocker_closes`: [linear.md](../intake/linear.md#blockers)
+- `pre_scripts`: [pre.md](../intake/pre.md#scripts-at-once)
 
 ## `[memory]`
 
 See [room.md](../daemon/room.md#giving-up) for what the command does at the limit.
 A runner file's `memory` table sets the same key for its machine (see [runners.md](runners.md)).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `give_up_after` | duration, below `"1h"` | no | none: it waits until `--timeout` | How long `priory memory acquire` without `--timeout` waits for its grant before it exits 75 and says to run the command on CI. Set it when your repositories' CI runs the gated commands | `"10m"` |
+<!-- keys: MemoryGate -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `give_up_after` | duration | no | How long `priory memory acquire` without `--timeout` waits for its grant before it exits 75 and says to run the command on CI, below 1 hour; it waits until `--timeout` when unset. Set it when your repositories' CI runs the gated commands. |
+<!-- /keys -->
 
 ## `[sweep]`
 
 See [sweep.md](../daemon/sweep.md) for what the sweep removes and when the sweeper starts.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `every` | duration | no | `"10m"` | How often the built-in worktree sweep runs | `"30m"` |
-| `scripts` | array of tables | no | `[]` | Scripts run when the resource they name stalls the queue, on a schedule, or both | see below |
-| `after` | duration | no | `"30m"` | How long the queue stays stalled after its scripts ran before the sweeper starts | `"1h"` |
-| `agent` | string | no | none: no sweeper starts | The agent of the built-in `sweep` workflow | `"implementer"` |
-| `repo` | string | no | `"maxence-lefebvre/priory"` | The repository the sweeper works in and files its issue on, `owner/name` | `"owner/name"` |
-| `reclaim` | size | no | 20 % of the disk, at most 40 GB | The free disk under which the sweep deletes idle tasks' build output. Below the room's disk floor, the floor applies. See [sweep.md](../daemon/sweep.md#reclaiming-build-output) | `"60GB"` |
+<!-- keys: Sweep -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `after` | duration | no | How long the queue stays stalled after its scripts ran before the sweeper starts; 30 minutes when unset. |
+| `agent` | string | no | The agent of the built-in `sweep` workflow; no sweeper starts without one. |
+| `every` | duration | no | How often the built-in worktree sweep runs; every 10 minutes when unset. |
+| `reclaim` | size | no | The free disk under which the sweep deletes idle tasks' build output; 20 % of the disk, at most 40 GB, when unset. Below the room's disk floor, the floor applies. |
+| `repo` | string | no | The repository the sweeper works in and files its issue on, a GitHub `owner/name`; `maxence-lefebvre/priory` when unset. |
+| `scripts` | array of tables | no | Scripts run when the resource they name stalls the queue, on a schedule, or both; none when unset. |
+<!-- /keys -->
+
+See [sweep.md](../daemon/sweep.md#reclaiming-build-output) for `reclaim`.
 
 Each entry of `scripts`:
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `run` | string | yes | | A shell command, run by `sh -c` in `PRIORY_HOME` | `"cargo clean"` |
-| `when` | `memory`, `disk` or `cpu` | no, but `when` or `every` | none: it runs only on its `every` | The resource whose shortage runs it | `"disk"` |
-| `every` | duration | no, but `when` or `every` | none: it runs only when `when` stalls the queue | How often it runs, counted from its last start, a stall's run included. At least `"10s"` and at most `"36500d"` | `"4h"` |
-| `timeout` | duration | no | `"5m"` | How long it may run before Priory kills it | `"1m"` |
+<!-- keys: Script -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `every` | duration | no | How often the script runs, counted from its last start, a stall's run included: at least `"10s"` and at most `"36500d"`. It runs only when `when` stalls the queue when unset. |
+| `run` | string | yes | A shell command, run by `sh -c` in `PRIORY_HOME`. |
+| `timeout` | duration | no | How long it may run before Priory kills it; 5 minutes when unset. |
+| `when` | `memory`, `disk` or `cpu` | no | The resource whose shortage runs the script; it runs only on its `every` when unset. A script needs `when`, `every` or both. |
+<!-- /keys -->
 
 ## `[repos]`
 
 Each key is a GitHub `owner/name`, and its table holds that repository's recipes. Every key is
 optional. See [Recipes](../daemon/runs.md#recipes) for when each runs and what a failure does.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `setup` | recipe | no | none | Runs after the daemon adds a task's new worktree, before its agent starts | `{ argv = ["npm", "ci"] }` |
-| `resume` | recipe | no | none | Runs after the daemon adds back a worktree that a retirement removed, before the agent starts | `{ argv = ["npm", "ci", "--prefer-offline"] }` |
-| `teardown` | recipe | no | none | Runs before the sweep or a retirement removes the worktree | `{ shell = "docker compose down" }` |
-| `build` | array of strings | no | `["target"]` when the worktree has a `Cargo.toml`, else none | The folders, relative to the worktree, that a build regenerates. The sweep deletes them in idle worktrees when disk runs low, except a folder that holds a tracked file, a mount or a git repository. `[]` opts the repository out. `priory check` refuses an empty or absolute path, or one with `.` or `..`. See [sweep.md](../daemon/sweep.md#reclaiming-build-output) | `["target", "out"]` |
-| `cloud` | boolean | no | `false` | Whether a task of the repository may start Claude cloud sessions, which push its branch before a person approves `open-pr`. Without it, the task blocks. See [cloud.md](../daemon/cloud.md#secrets) | `true` |
-| `cloud_setup` | path | no | none | A script in the repository that installs what its checks need in a Claude cloud session. `priory cloud setup-script` copies it, from the default branch of Priory's clone, into the cloud environment's setup script. It holds no secret. See [cloud.md](../daemon/cloud.md#instructions-and-skills) | `"scripts/cloud-setup.sh"` |
+<!-- keys: Repo -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `build` | array of strings | no | The folders, relative to the worktree, that a build regenerates; `["target"]` in a worktree with a `Cargo.toml` when unset, else none. The sweep deletes them in idle worktrees when disk runs low, except a folder that holds a tracked file, a mount or a git repository. `[]` opts the repository out. `priory check` refuses an empty or absolute path, or one with `.` or `..`. |
+| `cloud` | boolean | no | Whether a task of the repository may start Claude cloud sessions, which push its branch to GitHub before a person approves `open-pr`; false when unset. Without it, such a task blocks. |
+| `cloud_setup` | string | no | A script in the repository that installs what its checks need in a Claude cloud session. `priory cloud setup-script` copies it, from the default branch of Priory's clone, into the cloud environment's setup script. It holds no secret: anyone who uses the environment can read it. |
+| `resume` | table | no | Runs after the daemon adds back the worktree a retirement removed, before its agent starts. A failure blocks the task. Nothing runs when unset. |
+| `setup` | table | no | Runs after the daemon adds a task's new worktree, before its agent starts. A failure blocks the task. Nothing runs when unset. |
+| `teardown` | table | no | Runs before the sweep or a retirement removes the worktree. A failure keeps the worktree. Nothing runs when unset. |
+<!-- /keys -->
+
+More on each key:
+
+- `build`: [sweep.md](../daemon/sweep.md#reclaiming-build-output)
+- `cloud`: [cloud.md](../daemon/cloud.md#secrets)
+- `cloud_setup`: [cloud.md](../daemon/cloud.md#instructions-and-skills)
 
 Each recipe, `setup`, `resume` or `teardown`, is a table with exactly one of `argv` and `shell`:
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `argv` | array of strings | one of the two | | The program and its arguments. Priory execs them as they are, with no shell | `["cargo", "fetch"]` |
-| `shell` | string | one of the two | | A shell command, run with `sh -c` | `"make deps && make build"` |
-| `timeout` | duration | no | `command_timeout` | How long it may run before Priory kills it with its process group | `"15m"` |
+<!-- keys: Recipe -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `argv` | array of strings | no | The program and its arguments. Priory execs them as they are, with no shell. A recipe needs one of `argv` and `shell`. |
+| `shell` | string | no | A shell command, run with `sh -c`, in place of `argv`. |
+| `timeout` | duration | no | How long it may run before Priory kills it with its process group; `command_timeout` when unset. |
+<!-- /keys -->
 
 ```toml
 [repos."owner/name"]
@@ -181,15 +248,17 @@ teardown = { shell = "docker compose down --remove-orphans" }
 A kit repository whose skills, instructions and memories every run gets, before the factory's own.
 See [skills.md](../daemon/skills.md#a-kit-repository) for when each runner fetches it.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `repo` | string | yes | | The repository, as `git fetch` takes it: a URL or a path. A relative path starts at the factory folder | `"git@github.com:owner/abbey.git"` |
-| `ref` | string | no | `"HEAD"`: the default branch | The branch, tag or commit to fetch | `"main"` |
-| `skills` | path | no | `"skills"` | The skills folder inside the repository | `"skills"` |
-| `instructions` | path | no | `"instructions.md"` | The instructions file inside the repository | `"claude/CLAUDE.md"` |
-| `memories` | path | no | `"memories"` | The memories folder inside the repository | `"memories"` |
-| `index` | path | no | none: no index is written | Without `[memories]`: the index file of the memories that each `open-memories-pr` pull request writes, for an interactive session to import | `"claude/MEMORY.md"` |
-| `every` | duration | no | `"5m"` | How often each runner fetches the ref again | `"10m"` |
+<!-- keys: Kit -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `every` | duration | no | How often a runner fetches the ref again; every 5 minutes when unset. |
+| `index` | string | no | Without `[memories]`: the index file of the memories that each `open-memories-pr` pull request writes, for an interactive session to import; none when unset. |
+| `instructions` | string | no | The instructions file inside the repository; `instructions.md` when unset. |
+| `memories` | string | no | The memories folder inside the repository; `memories` when unset. |
+| `ref` | string | no | The branch, tag or commit to fetch; the repository's default branch when unset. |
+| `repo` | string | yes | The repository, as `git fetch` takes it: a URL, or a path, which a relative one takes from the factory folder. |
+| `skills` | string | no | The skills folder inside the repository; `skills` when unset. |
+<!-- /keys -->
 
 A missing folder or file gives nothing. Each path is relative and stays inside the repository. A
 runner checks out only the `skills`, `instructions` and `memories` paths. An `index` inside the
@@ -207,13 +276,15 @@ A memories repository whose memories every run gets, after the kit's and before 
 It keeps memories apart from the kit's skills, so their frequent commits stay out of the skills'
 history. See [skills.md](../daemon/skills.md#a-memories-repository).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `repo` | string | yes | | The repository, as `git fetch` takes it: a URL or a path. A relative path starts at the factory folder | `"git@github.com:owner/scriptorium.git"` |
-| `ref` | string | no | `"HEAD"`: the default branch | The branch, tag or commit to fetch | `"main"` |
-| `path` | path | no | `"memories"` | The memories folder inside the repository | `"facts"` |
-| `index` | path | no | none: no index is written | The index file of the memories that each `open-memories-pr` pull request writes, for an interactive session to import | `"MEMORY.md"` |
-| `every` | duration | no | `"5m"` | How often each runner fetches the ref again | `"10m"` |
+<!-- keys: MemoriesRepo -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `every` | duration | no | How often a runner fetches the ref again; every 5 minutes when unset. |
+| `index` | string | no | The index file of the memories that each `open-memories-pr` pull request writes, for an interactive session to import; none when unset. |
+| `path` | string | no | The memories folder inside the repository; `memories` when unset. |
+| `ref` | string | no | The branch, tag or commit to fetch; the repository's default branch when unset. |
+| `repo` | string | yes | The repository, as `git fetch` takes it: a URL, or a path, which a relative one takes from the factory folder. |
+<!-- /keys -->
 
 A missing folder gives nothing. Each path is relative and stays inside the repository. A runner
 checks out only `path`. An `index` inside the memories folder must be named `MEMORY.md`. When `repo`
@@ -227,12 +298,14 @@ repository, on a branch based on `ref`, and opens a pull request onto it, in pla
 
 See [search.md](../daemon/search.md).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `tldr` | string | no | none: no summarizer runs | The agent whose model writes a new task's TL;DR. It needs `harness = "claude-code"` | `"reviewer"` |
-| `embeddings` | boolean | no | `false` | Whether search compares embeddings as well as keywords | `true` |
-| `model` | string | no | `"sentence-transformers/all-MiniLM-L6-v2"` | The embedding model Priory runs in process, a Hugging Face repository | |
-| `command` | string | no | | A command that reads text on stdin and prints a JSON array of floats, instead of `model` | `"./embed.sh"` |
+<!-- keys: Search -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `command` | string | no | A command that reads text on stdin and prints a JSON array of floats, instead of `model`. |
+| `embeddings` | boolean | no | Whether search compares embeddings of TL;DRs as well as keywords; false when unset. |
+| `model` | string | no | The embedding model Priory runs in process, a Hugging Face repository; `sentence-transformers/all-MiniLM-L6-v2` when unset. |
+| `tldr` | string | no | The agent whose model writes a new task's TL;DR; no summarizer runs without one. It needs `harness = "claude-code"`. |
+<!-- /keys -->
 
 ## `[log]`
 
@@ -240,11 +313,15 @@ Where the intake publishes its events and the daemon reads them. See
 [routing.md](../daemon/routing.md) and
 [ADR 0002](../adr/0002-a-factory-chooses-herdr-bus-or-postgres-for-its-event-log.md).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `backend` | `"herdr-bus"` or `"postgres"` | no | `"herdr-bus"` | The store. `"herdr-bus"` is the SQLite file `HERDR_BUS_DB` names. `"postgres"` is a database several machines share, and needs a `priory` built with `--features postgres` | `"postgres"` |
-| `url_env` | string | no | `"PRIORY_LOG_URL"` | The environment variable that holds the Postgres connection string, a libpq URL such as `postgresql://user:password@host/db`. The file never holds the string itself | `"PRIORY_LOG_URL"` |
-| `timeout` | duration | no | `"10s"` | How long one Postgres call waits on the database before the log counts as unreachable. See [runners.md](../daemon/runners.md#a-runner-cut-off-from-the-log) | `"30s"` |
+<!-- keys: EventLog -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `backend` | `herdr-bus` or `postgres` | no | The store; `herdr-bus` when unset. `herdr-bus` is the SQLite file `HERDR_BUS_DB` names. `postgres` is a database several machines share, and needs a `priory` built with `--features postgres`. |
+| `timeout` | duration | no | How long one Postgres call may wait on the database before the log counts as unreachable; 10 seconds when unset. |
+| `url_env` | string | no | The environment variable that holds the Postgres connection string, a libpq URL such as `postgresql://user:password@host/db`; `PRIORY_LOG_URL` when unset. The file never holds the string itself. |
+<!-- /keys -->
+
+See [runners.md](../daemon/runners.md#a-runner-cut-off-from-the-log) for `timeout`.
 
 Priory creates the tables `priory_log_messages` and `priory_log_cursors` on first connect. It uses
 TLS when the server offers it and the machine's root certificates trust it; add `sslmode=require`
@@ -288,74 +365,96 @@ hangs, is given up on.
 The releases the daemon installs by itself, and when. See [upgrades.md](../daemon/upgrades.md) for
 how, and [How to upgrade Priory automatically](../upgrading-automatically.md) to turn it on.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `channel` | `"patch"` or `"minor"` | yes | | `patch` takes releases of the running major and minor version, `minor` those of the running major version. Neither takes a pre-release or an older version | `"patch"` |
-| `every` | duration | no | `"1h"` | How often the daemon looks for a release. At least `"10m"` | `"6h"` |
-| `units` | list of two strings | no | `["priory-daemon.service", "priory-intake.service"]` | The systemd user units of the daemon and the intake, in that order | `["acme-daemon.service", "acme-intake.service"]` |
-| `not_during` | table | no | it may upgrade at any time | When the daemon never upgrades. See below | |
+<!-- keys: Upgrade -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `channel` | `patch` or `minor` | yes | `patch` takes releases of the running major and minor version; `minor` takes releases of the running major version. Neither takes a pre-release or an older version. |
+| `every` | duration | no | How often the daemon looks for a release; every hour when unset, and at least 10 minutes. |
+| `not_during` | table | no | When the daemon never upgrades, such as working hours; it may at any time when unset. |
+| `units` | array of strings | no | The systemd user units of the daemon and the intake, in that order; `["priory-daemon.service", "priory-intake.service"]` when unset. |
+<!-- /keys -->
 
 ### `[upgrade.not_during]`
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `from` | `HH:MM` | yes | | When it starts | `"09:00"` |
-| `until` | `HH:MM` | yes | | When it ends: the next day when it is not after `from` | `"19:00"` |
-| `days` | list of weekdays | no | every day | The days it starts on: `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun` | `["mon", "fri"]` |
-| `timezone` | string | no | the machine's own | The IANA zone of the hours | `"Europe/Paris"` |
+<!-- keys: Quiet -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `days` | array of `mon`, `tue`, `wed`, `thu`, `fri`, `sat` or `sun` values | no | The weekdays it starts on, from `mon` to `sun`; every day when unset. |
+| `from` | `HH:MM` | yes | When it starts, `HH:MM`. |
+| `timezone` | string | no | The IANA zone of the hours, such as `Europe/Paris`; the machine's own when unset. |
+| `until` | `HH:MM` | yes | When it ends, `HH:MM`; the next day when it is not after `from`. |
+<!-- /keys -->
 
 ## `[telemetry]`
 
 See [trace.md](../daemon/trace.md), [metrics.md](../daemon/metrics.md) and, for backends, [How to send traces to an OpenTelemetry backend](../sending-traces-to-opentelemetry.md) and [How to send metrics to an OpenTelemetry backend](../sending-metrics.md).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `otlp` | string | yes | | The OTLP/HTTP base URL. Spans go to its `/v1/traces` | `"http://127.0.0.1:4318"` |
-| `headers_env` | string | no | no headers | The environment variable that holds the headers each request carries, as `key1=value1,key2=value2` with URL-encoded values. The daemon refuses to start when it is unset, empty or malformed. `priory check` refuses a value that is not a variable name. No run, hook, `.envrc` or command the daemon starts gets the variable, even under its standard name. An agent gets it only through a secret it names whose `env` and `as` both name the variable ([secrets.md](../daemon/secrets.md#the-factorys-own-secrets)). Screens hide its value | `"OTEL_EXPORTER_OTLP_HEADERS"` |
-| `metrics` | list of strings | no | `[]`: no metric is sent | The metric groups each process sends to `<otlp>/v1/metrics`. The groups are `process`, `log`, `runs`, `intake`, `work` and `room`, listed in [the metrics reference](metrics.md). `PRIORY_METRICS` replaces it for one process. See [metrics.md](../daemon/metrics.md) | `["process", "log", "runs", "intake", "work", "room"]` |
-| `metrics_every` | duration | no | `"60s"` | How often a process samples its groups and sends one request. At least `"10s"` | `"30s"` |
-| `metrics_cap` | integer | no | `1000` | The data points a process sends per minute at most, over a rolling minute. At least 1 | `500` |
+<!-- keys: Telemetry -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `headers_env` | string | no | The environment variable that holds the headers each request carries, such as an API key, as `key1=value1,key2=value2` with URL-encoded values; no headers when unset. Never the headers themselves. The daemon refuses to start when it is unset, empty or malformed. `priory check` refuses a value that is not a variable name. No run, hook, `.envrc` or command the daemon starts gets the variable, even under its standard name. An agent gets it only through a secret it names whose `env` and `as` both name the variable. Screens hide its value. |
+| `metrics` | array of `process`, `log`, `runs`, `intake`, `work` or `room` values | no | The metric groups each process sends to the endpoint's `/v1/metrics`: `process`, `log`, `runs`, `intake`, `work` and `room`. None when unset: no metric is sent. `PRIORY_METRICS` replaces it for one process. |
+| `metrics_cap` | integer, at least 1 | no | The data points a process sends per minute at most, over a rolling minute, at least 1; 1000 when unset. |
+| `metrics_every` | duration | no | How often a process samples its groups and sends one request, at least 10s; 60s when unset. |
+| `otlp` | string | yes | The OTLP/HTTP base URL, such as `http://127.0.0.1:4318`; spans go to its `/v1/traces`. |
+<!-- /keys -->
+
+See [secrets.md](../daemon/secrets.md#the-factorys-own-secrets) for `headers_env` and [the metrics reference](metrics.md) and [metrics.md](../daemon/metrics.md) for `metrics`.
 
 ## `[notify]`
 
 See [serve.md](../daemon/serve.md#desktop-notifications).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `desktop` | boolean | no | `false` | Whether the daemon runs `notify-send` with the title of each new next item on the desk that is an ask or an alarm | `true` |
+<!-- keys: Notify -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `desktop` | boolean | no | Whether the daemon runs `notify-send` with the title of each new next item on the desk that is an ask or an alarm; false when unset. |
+<!-- /keys -->
 
 ## `[desk]`
 
 See [serve.md](../daemon/serve.md#repeats).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `repeat` | duration | no | `"30m"` | How long an unacknowledged alarm waits before it notifies again, each time, and an unacknowledged ask before its one repeat. At least `"1m"` | `"1h"` |
+<!-- keys: Desk -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `repeat` | duration | no | How long an unacknowledged alarm waits before it notifies again, each time, and an unacknowledged ask before its one repeat; 30 minutes when unset, and at least 1 minute. |
+<!-- /keys -->
 
 ## `[attention]`
 
 See [trace.md](../daemon/trace.md#attention-notices).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `notice` | number above 0, at most 1 | no | none: no notice | The share of the week's person-minutes past which the tasks of one trigger that should have been no-ops post one `attention` report, once per trigger and week | `0.1` |
-| `notice_minutes` | number, 0 or more | no | `60` | The person-minutes the week must total before a notice posts | `120` |
+<!-- keys: Attention -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `notice` | number, 0.0 to 1.0 | no | The share of the week's person-minutes past which the tasks of one trigger that should have been no-ops post one `attention` report, once per trigger and week, such as `0.1`; no report when unset. |
+| `notice_minutes` | number, at least 0.0 | no | The person-minutes the week must total before a notice posts, so a quiet start of the week does not use it up; 60 when unset. |
+<!-- /keys -->
 
 ## `[serve]`
 
 See [serve.md](../daemon/serve.md) for what the server does, and [serve.md](serve.md) for its
 endpoints. With no `[serve]` table, nothing listens.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `listen` | string | no | `"127.0.0.1:7340"` | The IP address and port to listen on. A host name is refused | `"127.0.0.1:8080"` |
-| `token_env` | string | no | `"PRIORY_TOKEN"` | The environment variable that holds the token clients send. Never the token itself | `"PRIORY_WEB_TOKEN"` |
-| `web` | boolean | no | `true` | Serve the web view's files as well as `/api`. `false` serves only `/api` | `false` |
-| `public` | boolean | no | `false` | Allow a `listen` address beyond this machine | `true` |
-| `extension_origins` | array of strings | no | `[]` | The browser extensions whose pages may write, each an exact origin: `chrome-extension://` and the extension's 32-letter id, such as the [GitHub extension](../adapters/github.md)'s. They still send the token. `priory check` refuses any other value | `["chrome-extension://ekngedcpijdeijlmffkeehilmafoikkm"]` |
-| `terminal` | string | no | `"watch"` | What a token holder may do with a run's terminal. `"watch"` serves its screen at [`/api/runs/{id}/screen`](serve.md#run-screen); `"type"` also lets a token holder take its [keyboard](serve-writes.md#keyboard) and type into it, past the tool guard; `"off"` serves none | `"off"` |
-| `redact_env` | array of strings | no | `[]` | More environment variables whose values the screen hides, besides the token and the factory's other secrets. Evidence is also searched for their values ([evidence.md](../daemon/evidence.md#never-secrets)) | `["OPENAI_API_KEY"]` |
-| `url` | string | no | none | The address a person opens the server at, `http://` or `https://` and a host. The Evidence section of a pull request body links each item to the task page under it. Without it, the section holds captions alone. `priory check` refuses another shape with `` `[serve] url` "<url>" is not an address: write it as https://host:port `` | `"https://runner.example.ts.net:7340"` |
+<!-- keys: Serve -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `extension_origins` | array of strings | no | The browser extensions whose pages may write, each an exact origin: `chrome-extension://` and the extension's 32-letter id, such as the GitHub extension's. They still send the token. `priory check` refuses any other value. None when unset. |
+| `listen` | string | no | The IP address and port to listen on, a loopback address unless `public` is set; `127.0.0.1:7340` when unset. A host name is refused. |
+| `public` | boolean | no | Whether `listen` may be an address beyond this machine; false when unset. |
+| `redact_env` | array of strings | no | More environment variables whose values the screen hides, besides the token and the factory's other secrets; none when unset. Evidence is also searched for their values. |
+| `terminal` | `watch`, `off` or `type` | no | What a token holder may do with a run's terminal; `watch` when unset. `watch` serves its screen, with known secrets hidden, at `/api/runs/{id}/screen`; `type` also lets a token holder take its keyboard and type into it, past the tool guard; `off` serves none. |
+| `token_env` | string | no | The environment variable that holds the token clients send, never the token itself; `PRIORY_TOKEN` when unset. |
+| `url` | string | no | The address a person opens the server at, `http://` or `https://` and a host, such as `https://runner.example.ts.net:7340`. The Evidence section of a pull request body links each item to the task page under it; without it, the section holds captions alone. `priory check` refuses another shape with `` `[serve] url` "<url>" is not an address: write it as https://host:port ``. |
+| `web` | boolean | no | Whether to serve the web view's files as well as `/api`; true when unset. `false` serves only `/api`. |
+<!-- /keys -->
+
+More on each key:
+
+- `extension_origins`: [GitHub extension](../adapters/github.md)
+- `terminal`: [`/api/runs/{id}/screen`](serve.md#run-screen), [keyboard](serve-writes.md#keyboard)
+- `redact_env`: [evidence.md](../daemon/evidence.md#never-secrets)
 
 The screen is redacted on a best effort basis: whoever holds the token may read what an agent's
 screen shows. See [serve.md](../daemon/serve.md#a-runs-screen) for what it hides.
@@ -368,9 +467,11 @@ may do that is the factory owner's choice, per machine. The server speaks plain 
 See [webhooks.md](../intake/webhooks.md) for what a delivery publishes, and [serve-writes.md](serve-writes.md#post-hooksgithub)
 for the endpoint. With this table, the server takes GitHub deliveries at `POST /hooks/github`.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `secret_env` | string | no | `"PRIORY_GITHUB_WEBHOOK_SECRET"` | The environment variable that holds the webhook's secret. Never the secret itself | `"GITHUB_WEBHOOK_SECRET"` |
+<!-- keys: GithubWebhook -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `secret_env` | string | no | The environment variable that holds the webhook's secret, never the secret itself; `PRIORY_GITHUB_WEBHOOK_SECRET` when unset. |
+<!-- /keys -->
 
 `priory serve` and `priory daemon` refuse to start while that variable is unset or empty.
 
@@ -380,9 +481,11 @@ See [webhooks.md](../intake/webhooks.md#linear) for what a delivery publishes, a
 [serve-writes.md](serve-writes.md#post-hookslinear) for the endpoint. With this table, the server takes Linear
 deliveries at `POST /hooks/linear`.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `secret_env` | string | no | `"PRIORY_LINEAR_WEBHOOK_SECRET"` | The environment variable that holds the webhook's signing secret. Never the secret itself | `"LINEAR_WEBHOOK_SECRET"` |
+<!-- keys: LinearWebhook -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `secret_env` | string | no | The environment variable that holds the webhook's signing secret, never the secret itself; `PRIORY_LINEAR_WEBHOOK_SECRET` when unset. |
+<!-- /keys -->
 
 `priory serve` and `priory daemon` refuse to start while that variable is unset or empty.
 
@@ -392,9 +495,11 @@ See [sentry.md](../intake/sentry.md) for what a delivery publishes, and
 [serve-writes.md](serve-writes.md#post-hookssentry) for the endpoint. With this table, the server takes Sentry
 deliveries at `POST /hooks/sentry`. A [`sentry` trigger](triggers.md#sentry) needs it.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `secret_env` | string | no | `"SENTRY_CLIENT_SECRET"` | The environment variable that holds the Sentry integration's Client Secret. Never the secret itself | `"PRIORY_SENTRY_SECRET"` |
+<!-- keys: SentryWebhook -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `secret_env` | string | no | The environment variable that holds the Sentry integration's Client Secret, never the secret itself; `SENTRY_CLIENT_SECRET` when unset. |
+<!-- /keys -->
 
 `priory serve` and `priory daemon` refuse to start while that variable is unset or empty.
 
@@ -405,9 +510,11 @@ EventBridge, and [serve-writes.md](serve-writes.md#post-hookscloudwatch) for the
 server takes CloudWatch alarm state changes from an EventBridge API destination at
 `POST /hooks/cloudwatch`. A [`cloudwatch` trigger](triggers.md#cloudwatch) needs it.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `secret_env` | string | no | `"CLOUDWATCH_WEBHOOK_SECRET"` | The environment variable that holds the value of the EventBridge connection's API key, `X-Priory-Webhook-Token`. Never the value itself | `"PRIORY_CLOUDWATCH_SECRET"` |
+<!-- keys: CloudwatchWebhook -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `secret_env` | string | no | The environment variable that holds the value of the EventBridge connection's API key, `X-Priory-Webhook-Token`, never the value itself; `CLOUDWATCH_WEBHOOK_SECRET` when unset. |
+<!-- /keys -->
 
 `priory serve` and `priory daemon` refuse to start while that variable is unset or empty.
 
@@ -418,9 +525,11 @@ and [serve-writes.md](serve-writes.md#post-hookshoneycomb) for the endpoint. Wit
 Honeycomb deliveries at `POST /hooks/honeycomb`. A [`honeycomb` trigger](triggers.md#honeycomb)
 needs it.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `secret_env` | string | no | `"HONEYCOMB_WEBHOOK_SECRET"` | The environment variable that holds the Honeycomb webhook recipient's Shared Secret. Never the secret itself | `"PRIORY_HONEYCOMB_SECRET"` |
+<!-- keys: HoneycombWebhook -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `secret_env` | string | no | The environment variable that holds the Honeycomb webhook recipient's Shared Secret, never the secret itself; `HONEYCOMB_WEBHOOK_SECRET` when unset. |
+<!-- /keys -->
 
 `priory serve` and `priory daemon` refuse to start while that variable is unset or empty.
 
@@ -431,9 +540,11 @@ a delivery publishes, and [serve-writes.md](serve-writes.md#post-hooksfigma) for
 the server takes Figma deliveries at `POST /hooks/figma`. A [`figma` trigger](triggers.md#figma)
 needs it.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `secret_env` | string | no | `"FIGMA_WEBHOOK_PASSCODE"` | The environment variable that holds the passcode the Figma webhook was created with. Never the passcode itself | `"PRIORY_FIGMA_PASSCODE"` |
+<!-- keys: FigmaWebhook -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `secret_env` | string | no | The environment variable that holds the passcode the Figma webhook was created with, never the passcode itself; `FIGMA_WEBHOOK_PASSCODE` when unset. |
+<!-- /keys -->
 
 `priory serve` and `priory daemon` refuse to start while that variable is unset or empty.
 
@@ -444,10 +555,12 @@ See [intercom.md](../intake/intercom.md) for what a notification publishes, and
 notifications at `POST /hooks/intercom` and answers `HEAD` there. An
 [`intercom` trigger](triggers.md#intercom) needs it.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `secret_env` | string | no | `"INTERCOM_CLIENT_SECRET"` | The environment variable that holds the Intercom app's client secret. Never the secret itself | `"PRIORY_INTERCOM_SECRET"` |
-| `workspace` | string | yes | | The workspace id whose notifications Priory takes, a notification's `app_id`. Notifications from other workspaces get `202` and publish nothing | `"a86dr8yl"` |
+<!-- keys: IntercomWebhook -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `secret_env` | string | no | The environment variable that holds the Intercom app's client secret, never the secret itself; `INTERCOM_CLIENT_SECRET` when unset. |
+| `workspace` | string | yes | The workspace id, such as `a86dr8yl`, whose notifications Priory takes: a notification's `app_id`. Intercom sends an app's notifications from every workspace that installed it; notifications from other workspaces get `202` and publish nothing. |
+<!-- /keys -->
 
 `priory serve` and `priory daemon` refuse to start while that variable is unset or empty.
 
@@ -456,10 +569,12 @@ notifications at `POST /hooks/intercom` and answers `HEAD` there. An
 See [slack.md](../intake/slack.md#message-shortcut) for what the shortcut does and how to set up
 its Slack app. With this table, `priory intake` holds a Socket Mode connection to Slack.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `token_env` | string | no | `"SLACK_APP_TOKEN"` | The environment variable that holds the app-level token (`xapp-`). Never the token itself | `"PRIORY_SLACK_APP_TOKEN"` |
-| `users` | array of strings | yes | | The Slack user ids allowed to queue a task. Slack's profile menu shows yours under "Copy member ID" | `["U0123ABCD"]` |
+<!-- keys: SlackShortcut -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `token_env` | string | no | The environment variable that holds the app-level token (`xapp-`), never the token itself; `SLACK_APP_TOKEN` when unset. |
+| `users` | array of strings | yes | The Slack user ids, such as `U0123ABCD`, allowed to queue a task; the shortcut refuses everyone else. Slack's profile menu shows yours under "Copy member ID". |
+<!-- /keys -->
 
 `priory intake` refuses to start while that variable or `SLACK_BOT_TOKEN` is unset or empty.
 
@@ -468,46 +583,56 @@ its Slack app. With this table, `priory intake` holds a Socket Mode connection t
 See [asks.md](../daemon/asks.md) for when the daemon runs the `deliver` command and how it retries,
 and [tools.md](tools.md#commands-an-answer-runs) for the commands an answer runs.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `deliver` | string | no | none: an answer is only stored | The command that delivers an outside ask's answer or dismissal to the session that asked, relative to the factory folder. It gets who decided in `PRIORY_ANSWERED_BY`: `person`, `session:<name>` or `agent:<name>`. `priory check` refuses one that is not an executable file | `"adapters/herdr/deliver"` |
-| `targets` | table of strings | no | none: only `worktree` | The folders, by name, where an answer can run an agent's ask command besides the task's worktree, relative to the factory folder or absolute | `{ ops = "../ops" }` |
+<!-- keys: Asks -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `deliver` | string | no | The command that delivers an outside ask's answer or dismissal to the session that asked, relative to the factory folder. It gets the ask's id, revision, session, `answered` or `dismissed`, and the answer as its arguments, and who decided in `PRIORY_ANSWERED_BY`: `person`, `session:<name>` or `agent:<name>`. Without it, the answer is only stored. `priory check` refuses one that is not an executable file. |
+| `targets` | table | no | The folders, besides the task's worktree, where an answer can run an agent's ask command, by name, relative to the factory folder or absolute, such as `{ ops = "../ops" }`; only `worktree` when unset. |
+<!-- /keys -->
 
 ## `[auto_answer]`
 
 See [waits.md](../daemon/waits.md#the-audit-sample) for what the daemon does with the sample.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `audit` | integer, at least 1 | no | `10` | One ask in this many that the daemon would answer by a task's `auto_answer` level goes to a person instead, with its confidence hidden until they answer | `20` |
+<!-- keys: AutoAnswer -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `audit` | integer, at least 1 | no | One ask in this many that the daemon would answer by a task's `auto_answer` level goes to a person instead, with its confidence hidden until they answer, so the share they answer otherwise measures the level: 10 when unset. |
+<!-- /keys -->
 
 ## `[autopilot]`
 
 See [waits.md](../daemon/waits.md#autopilot) for what `priory autopilot` answers while it is on.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `approve_plans` | array of strings | no | `[]`: no plan | The workflows whose green plans autopilot approves for a task with `intervention = "plan"`. `priory check` refuses a workflow where every green plan leads to a person, to a batch, or to an irreversible step before a person decides again, and any workflow in a factory with no `critic` | `["implement"]` |
-| `timezone` | string | no | the machine's zone | The IANA zone that `--until HH:MM` and the default end, 08:00, are read in | `"Europe/Paris"` |
+<!-- keys: Autopilot -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `approve_plans` | array of strings | no | The workflows whose green plans autopilot approves for a task with `intervention = "plan"`; no plan when unset. `priory check` refuses a workflow where every green plan leads to a person, to a batch, or to an irreversible step before a person decides again, and any workflow in a factory with no `critic`. |
+| `timezone` | string | no | The IANA zone `--until HH:MM` and the default end, 08:00, are read in, such as `Europe/Paris`; the machine's own when unset. |
+<!-- /keys -->
 
 ## `[runs]`
 
 See [sessions.md](../daemon/sessions.md#opening-a-run-when-it-starts) for when the daemon runs the
 `attach` command.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `attach` | string | no | none: no run opens by itself | The command that opens a new run of a step with `attach = true`, relative to the factory folder. It gets the task id and the run id as its arguments. `priory check` refuses one that is not an executable file | `"adapters/herdr/attach"` |
+<!-- keys: Runs -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `attach` | string | no | The command that opens a run where a person can watch it, relative to the factory folder. The daemon runs it once per new run of a step with `attach = true`, with the task id and run id as its arguments. No run opens by itself when unset. `priory check` refuses one that is not an executable file. |
+<!-- /keys -->
 
 ## `[keep]`
 
 A kept run is a run of a step with `keep = true` that ended asleep while its agent process stays.
 See [sessions.md](../daemon/sessions.md#kept-runs).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `max` | integer | no | `2` | The most kept runs a runner holds at once. Past it, the longest idle process stops | `3` |
-| `idle` | string | no | `"8h"` | How long a kept run may stay idle before its process stops | `"4h"` |
+<!-- keys: KeepRuns -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `idle` | duration | no | How long a kept run may stay idle before its process stops, such as `8h`; 8 hours when unset. |
+| `max` | integer, at least 0 | no | The most kept runs a runner holds at once; past it, the longest idle process stops. 2 when unset. |
+<!-- /keys -->
 
 ## `[links]`
 
@@ -544,21 +669,29 @@ a regex with nested repeats, such as `(a+)+`, can stall the page on long text.
 What `priory add` and `POST /api/request` use when a request names no workflow or band. See
 [cli.md](../intake/cli.md#priory-add).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `workflow` | string | yes | | The workflow a request starts when it names none, by file name. It is always [requestable](workflows.md#top-level-keys) | `"groom"` |
-| `band` | string | no | none, as `priory request` without `--band` | The band of a request that names none | `"today"` |
+<!-- keys: RequestDefaults -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `band` | string | no | The band of a request that names none; none when unset, as `priory request` without `--band`. |
+| `workflow` | string | yes | The workflow a request starts when it names none, by file name. It is always requestable. |
+<!-- /keys -->
+
+See [requestable](workflows.md#top-level-keys) for `workflow`.
 
 ## `[batch]`
 
 What `priory batch add` starts: the planning workflow, and the workflow of each entry's task. See
 [batches.md](../daemon/batches.md).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `workflow` | string | yes | | The planning task's workflow, by file name. It needs a human step right after a model step: the go | `"plan-batch"` |
-| `entries` | string | no | `[request] workflow` | The workflow each entry's task runs | `"implement"` |
-| `rollout` | integer, at least 1 | no | no window | How many pull requests a batch may open in a day before its new entries wait to start. See [runs.md](../daemon/runs.md#rollout-window) | `4` |
+<!-- keys: BatchDefaults -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `entries` | string | no | The workflow of each entry's task; the `[request]` workflow when unset. |
+| `rollout` | integer, at least 1 | no | How many pull requests a batch may open in a day before its new entries wait to start; no window when unset. |
+| `workflow` | string | yes | The workflow of a batch's planning task, by file name. It needs a human step right after a model step: the go. |
+<!-- /keys -->
+
+See [runs.md](../daemon/runs.md#rollout-window) for `rollout`.
 
 `priory check` reports:
 
@@ -575,26 +708,34 @@ The tool guard denies an irreversible call that no person approved (see
 irreversible step lets its agent make a guarded call with `guard.allow` (see
 [workflows.md](workflows.md#top-level-keys)).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `commands` | array of tables | no | `[]` | Shell commands, each a guard of its own name | see below |
-| `tools` | array of strings | no | `[]` | MCP tools, each a guard named as written: a full name, or a prefix ending in `*`. `guard.allow` names the pattern, such as `mcp__stripe__*` | `["mcp__stripe__create_refund", "mcp__pagerduty__*"]` |
-| `caps` | table of tables | no | no cap | Write caps by guard name, built-in or from this table. Each counts every call of the guard that a workflow's or step's `guard.allow` grants (see [guard.md](../daemon/guard.md#write-caps)) | see below |
+<!-- keys: Guards -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `caps` | table of tables | no | Write caps by guard name, built-in or from this table. Each counts every call of the guard that the guard lets through, whichever workflow's or step's `guard.allow` grants it. No cap when unset. |
+| `commands` | array of tables | no | Shell commands, each a guard of its own name; none when unset. |
+| `tools` | array of strings | no | MCP tools, each a guard named as written: a full name, such as `mcp__stripe__create_refund`, or a prefix ending in `*`. `guard.allow` names the pattern, such as `mcp__stripe__*`. None when unset. |
+<!-- /keys -->
+
+See [guard.md](../daemon/guard.md#write-caps) for `caps`.
 
 Each entry of `commands`:
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `name` | string | yes | | The guard's name, which no other guard has | `"fly-deploy"` |
-| `run` | array of strings | yes | | The program, then the first words after its options | `["fly", "deploy"]` |
-| `flags` | array of strings | no | `[]` | When set, the command matches only with one of these options | `["--prod"]` |
+<!-- keys: CommandGuard -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `flags` | array of strings | no | When set, the command matches only with one of these options, such as `--prod`. None when unset: any options match. |
+| `name` | string | yes | The guard's name, which no other guard has and a workflow's `guard.allow` names. |
+| `run` | array of strings | yes | The program, then the first words after its options, such as `["fly", "deploy"]`. |
+<!-- /keys -->
 
 Each entry of `caps`, keyed by the guard's name, needs one key or both:
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `max_per_task` | integer, at least 1 | no | no cap | The most calls of the guard in one task, across all its steps, runs and generations | `3` |
-| `max_per_day` | integer, at least 1 | no | no cap | The most calls of the guard since local midnight on the runner, across the tasks that the same trigger requested, in any workflow and step | `10` |
+<!-- keys: GuardCap -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `max_per_day` | integer, at least 1 | no | The most calls of the guard since local midnight on the runner, across every task the same trigger requested, in any workflow and step. No cap when unset. |
+| `max_per_task` | integer, at least 1 | no | The most calls of the guard in one task, across all its steps, runs and generations. No cap when unset. |
+<!-- /keys -->
 
 ```toml
 [guard]
@@ -611,18 +752,24 @@ gh-pr-comment = { max_per_task = 3, max_per_day = 10 }
 Terms, such as ticket ids or other repositories' names, that no run may publish to the listed
 repositories. See [guard.md](../daemon/guard.md#private-terms) for which calls are screened and how.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `repos` | array of strings | no | `[]`: nothing is screened | The GitHub repositories to keep the terms out of, each `owner/name`, in any case | `["acme/widgets"]` |
-| `terms` | array of tables | no | `[]`: nothing is screened | The terms, in labelled groups | see below |
+<!-- keys: Private -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `repos` | array of strings | no | The GitHub repositories to keep the terms out of, each `owner/name`, in any case; nothing is screened when unset. |
+| `terms` | array of tables | no | The terms, in labelled groups; nothing is screened when unset. |
+<!-- /keys -->
 
 Each entry of `terms` needs `text` or `regex`, or both:
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `label` | string | yes | | The name a refusal gives in place of the term. Used once, and holds no term itself | `"ticket-id"` |
-| `text` | array of strings | no | `[]` | Literal strings, matched in any case. An end that is a letter, a digit or `_` matches only at a word's edge, so `acme` does not match `acme_x`: use `regex` for that | `["acme-internal"]` |
-| `regex` | array of strings | no | `[]` | Regexes, in the [regex crate's syntax](https://docs.rs/regex/latest/regex/#syntax), matched one line at a time | `['\bACME-\d+']` |
+<!-- keys: Term -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `label` | string | yes | The name a refusal gives in place of the term. Used once, and holds no term itself. |
+| `regex` | array of strings | no | Regexes, in the regex crate's syntax, such as `'\bACME-\d+'`, matched one line at a time; none when unset. |
+| `text` | array of strings | no | Literal strings, matched in any case. An end that is a letter, a digit or `_` matches only at a word's edge, so `acme` does not match `acme_x`: use `regex` for that. None when unset. |
+<!-- /keys -->
+
+See [regex crate's syntax](https://docs.rs/regex/latest/regex/#syntax) for `regex`.
 
 ```toml
 [private]
@@ -643,13 +790,17 @@ started before the factory had `[private]` is not screened until it restarts.
 
 Spend caps in dollars, priced from `prices.toml`. See [spend.md](../daemon/spend.md).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `task` | number | no | no cap | Dollars one task may spend. Past it, the task is held with an ask to raise the cap or stop | `5.0` |
-| `day` | number | no | no cap | Dollars the factory may spend in a local day. Past it, a running task is held with an ask, and new runs wait | `50.0` |
-| `week` | number | no | no cap | Dollars the factory may spend in a week from Monday 00:00 local time, as `day` | `200.0` |
-| `lanes` | table of tables | no | no lane cap | Each lane's `task`, `day` and `week` caps, by its `<team>/<theme>` name. A lane's `day` or `week` cap only holds new runs | `{ "core/intake" = { day = 10.0 } }` |
-| `usage` | table of tables | no | no usage cap | Usage caps on the Claude plan, by window. See [`[caps.usage.<window>]`](#capsusagewindow) | |
+<!-- keys: Caps -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `day` | number | no | Dollars the factory may spend in a local day; no cap when unset. Past it, a running task is held with an ask, and new runs wait. |
+| `lanes` | table of tables | no | Each lane's `task`, `day` and `week` caps, by its `<team>/<theme>` name, such as `{ "core/intake" = { day = 10.0 } }`; no lane cap when unset. A lane's `day` or `week` cap only holds new runs. |
+| `task` | number | no | Dollars one task may spend; no cap when unset. Past it, the task is held with an ask to raise the cap or stop. |
+| `usage` | table | no | Ceilings on the Claude plan's usage, in percent, by window, which hold new runs; no usage cap when unset. |
+| `week` | number | no | Dollars the factory may spend in a week from Monday 00:00 local time, as `day`; no cap when unset. |
+<!-- /keys -->
+
+The section below gives the keys of [`[caps.usage.<window>]`](#capsusagewindow).
 
 Each dollar cap is a number above zero. A run can overshoot a cap by one turn. A factory with a
 dollar cap needs `prices.toml` beside `factory.toml`, which prices each model the transcripts name (see
@@ -677,14 +828,30 @@ A ceiling on the Claude plan's usage, in percent of one window: `five_hour` or `
 Claude runs wait while the reading is at today's ceiling or above, or stale. See
 [Usage caps](../daemon/spend.md#usage-caps).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `ceiling` | number or table | yes | | The percent of the window at which new runs wait, 1 to 100. A table gives one percent per weekday, keyed `mon` to `sun`. A day the table leaves out takes the nearest earlier day's percent. `priory budget set` overrides it for one budget day | `40`, `{ tue = 20, fri = 80 }` |
-| `day_starts` | string | no | `"00:00"` | When a budget day starts, `HH:MM` in the runner's time zone. It picks the weekday of a `ceiling` table and ends a `priory budget set` | `"06:00"` |
-| `stale` | string | no | `"wait"` | What a missing, unreadable, malformed or stale reading does: `"wait"` holds new runs, `"start"` holds nothing. With `"start"`, a stale reading at the ceiling or above still holds until its window's reset passes. See [spend.md](../daemon/spend.md#when-new-runs-wait) | `"start"` |
-| `source` | table | no | the snapshot file | A JSON file to read instead of `~/.cache/over9k/usage/claude.json`: `file`, absolute or under `~/`; `used`, the field of the used percent; `at`, the field of the reading's time in Unix seconds; and optionally `resets`, the field of the window's reset time. A field is written `.seven_day.used_percentage`. A field holds a number or a string of one. A time above 100000000000 is read as milliseconds. A field that holds anything else is an error that names the file and the field. When the source has no reading, the cap reports the source's error | `{ file = "~/usage.json", used = ".week.pct", at = ".at" }` |
-| `max_age` | duration | no | `"10m"` | How old a reading may be. Past it, the reading is stale. `1m` at least | `"15m"` |
-| `when` | table | no | always | When the cap holds. It takes the `days`, `hours` and `timezone` of a runner filter's [`when`](runners.md), in the runner's own time zone without `timezone`. Outside it, the cap holds nothing | `{ days = ["mon", "tue", "wed", "thu", "fri"], hours = "08:00-18:00" }` |
+<!-- keys: UsageCap -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `ceiling` | number, 1 to 100 or table | yes | The percent of the window at which new runs wait, 1 to 100: one number, or a table of one per weekday keyed `mon` to `sun`, such as `{ tue = 20, fri = 80 }`. A day the table leaves out takes the nearest earlier day's percent. `priory budget set` overrides it for one budget day. |
+| `day_starts` | `HH:MM` | no | When a budget day starts, `HH:MM` in the runner's time zone; `00:00` when unset. It picks the weekday of a `ceiling` table and ends a `priory budget set`. |
+| `max_age` | duration | no | How old a reading may be before it is stale; 10m when unset, 1m at least. |
+| `source` | table | no | A JSON file to read instead of the Claude Code snapshot file, `~/.cache/over9k/usage/claude.json`, which it reads when unset. A field holds a number or a string of one. A time above 100000000000 is read as milliseconds. A field that holds anything else is an error that names the file and the field. When the source has no reading, the cap reports the source's error. |
+| `stale` | `wait` or `start` | no | What a missing, unreadable, malformed or stale reading does: `wait` holds new runs, `start` holds nothing. `wait` when unset. With `start`, a stale reading at the ceiling or above still holds until its window's reset passes. |
+| `when` | table | no | When the cap holds; always when unset. It takes the `days`, `hours` and `timezone` of a runner filter's `when`, in the runner's own time zone without `timezone`, such as `{ days = ["mon", "tue", "wed", "thu", "fri"], hours = "08:00-18:00" }`. Outside it, the cap holds nothing. |
+<!-- /keys -->
+
+See [spend.md](../daemon/spend.md#when-new-runs-wait) for `stale` and [`when`](runners.md) for `when`.
+
+A `source` table names the file and its fields. A field is written as a path of keys, such as
+`.seven_day.used_percentage`.
+
+<!-- keys: Source -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `at` | string | yes | The field of the reading's time in Unix seconds, such as `.at`. |
+| `file` | string | yes | The file, absolute or under `~/`. |
+| `resets` | string | no | The field of the window's reset time in Unix seconds, if the file has one. |
+| `used` | string | yes | The field of the used percent, such as `.seven_day.used_percentage`. |
+<!-- /keys -->
 
 ```toml
 [caps.usage.seven_day]
@@ -712,12 +879,14 @@ Who may consult which investigator, and the bounds of one consult. See
 [tools.md](../daemon/tools.md#consulting-an-investigator) and
 [investigators](agents.md#investigators).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `deadline` | duration | no | `"15m"` | How long from the `consult` call to its report, the wait for room included. Past it, the daemon ends the investigator's task, queued or running | `"10m"` |
-| `cap` | number | no | `0.5` | Dollars one consult may cost. The daemon prices the investigator's tokens each second and ends its run once they cost this much | `0.25` |
-| `per_task` | integer | no | `5` | How many consults one task may make | `3` |
-| `allow` | table of arrays | no | nobody consults | Each asking agent's investigators, by the asking agent's name. An agent with no line gets no `consult` tool | `{ implementer = ["sentry"] }` |
+<!-- keys: Consult -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `allow` | table | no | Each asking agent's investigators, by the asking agent's name, such as `{ implementer = ["sentry"] }`; nobody consults when unset. An agent with no line gets no `consult` tool. |
+| `cap` | number | no | What one consult may cost, in dollars; 0.50 when unset. The daemon prices the investigator's tokens each second and ends its run once they cost this much. |
+| `deadline` | duration | no | How long from the `consult` call to its report, the wait for room included; 15m when unset. Past it, the daemon ends the investigator's task, queued or running. |
+| `per_task` | integer, at least 1 | no | How many consults one task may make; 5 when unset. |
+<!-- /keys -->
 
 ```toml
 [consult]
@@ -737,9 +906,11 @@ in `mcpServers`, or about one claude.ai connector, by Claude Code's server name 
 `[mcp."claude.ai Linear"]` for `connectors = ["Linear"]`. An investigator may name a server or a
 connector only with a `read_only` sentence.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `read_only` | string | no | | Where the service enforces that the server only reads. Priory cannot check it; `priory check --explain` prints it for review | `"The token has the org:read and event:read scopes only."` |
+<!-- keys: McpServer -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `read_only` | string | no | Where the service enforces that the server only reads, such as "The token has the org:read and event:read scopes only." Priory cannot check it; `priory check --explain` prints it for review. |
+<!-- /keys -->
 
 ## `[sandboxes.<name>]`
 
@@ -748,12 +919,14 @@ starts its agent in it, and sees only its worktree, its clone's git folder, its 
 what Priory gives it and the paths below, each at the same path as outside. See
 [sandboxes.md](../daemon/sandboxes.md).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `kind` | string | yes | | `"bwrap"`: a bubblewrap jail. It needs Linux and the `bwrap` program | `"bwrap"` |
-| `read` | array of paths | no | none | Paths bound read-only, each absolute or under `~/`. A missing path is skipped | `["~/.cargo", "~/.rustup"]` |
-| `write` | array of paths | no | none | Paths bound read-write, each absolute or under `~/`. A missing path is skipped | `["~/.cache/sccache"]` |
-| `env` | array of strings | no | none | The daemon's variables the run keeps, by name, beside `PATH`, `LANG`, `TERM`, `HOME`, `XDG_RUNTIME_DIR` and Priory's own | `["RUSTC_WRAPPER", "SCCACHE_DIR"]` |
+<!-- keys: Sandbox -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `env` | array of strings | no | The daemon's variables the run keeps, by name, beside `PATH`, `LANG`, `TERM`, `HOME`, `XDG_RUNTIME_DIR` and Priory's own. |
+| `kind` | `bwrap` | yes | `bwrap`: a bubblewrap jail. It needs Linux and the `bwrap` program. |
+| `read` | array of strings | no | Paths bound read-only, each absolute or under `~/`. A missing path is skipped. None when unset. |
+| `write` | array of strings | no | Paths bound read-write, each absolute or under `~/`. A missing path is skipped. None when unset. |
+<!-- /keys -->
 
 ```toml
 [sandboxes.jail]
@@ -769,11 +942,13 @@ A secret an agent or a step can get. The factory names the variable of the daemo
 that holds it, never its value. An agent names it in [`secrets`](agents.md#frontmatter-keys), a step
 in [`secrets`](workflows.md#step-keys). See [secrets.md](../daemon/secrets.md).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `env` | string | yes | | The variable of the daemon's environment that holds the value. Every run starts without it | `"PRIORY_GH_REVIEW"` |
-| `as` | string | yes | | The variable the run gets the value under. It cannot be one of the daemon's own secret variables, such as `PRIORY_TOKEN` | `"GH_TOKEN"` |
-| `repos` | array of strings | no | every repository | The repositories, each `owner/name` in any case, whose tasks' runs get it. `priory check` warns about an entry that no `[repos]` key, trigger or sweep names | `["owner/name"]` |
+<!-- keys: Secret -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `as` | string | yes | The variable the run gets the value under, such as `GH_TOKEN`. It cannot be one of the daemon's own secret variables, such as `PRIORY_TOKEN`. |
+| `env` | string | yes | The variable of the daemon's environment that holds the value, never the value itself. Every run starts without it. |
+| `repos` | array of strings | no | The repositories, each `owner/name` in any case, whose tasks' runs get it. Unset, every repository's. `priory check` warns about an entry that no `[repos]` key, trigger or sweep names. |
+<!-- /keys -->
 
 ```toml
 [secrets.github-review]
@@ -790,9 +965,13 @@ variables with no `gh` login and no SSH agent. A secret whose `repos` do not ser
 repository is left out, so that run can get no token at all. Without a jail, the run can still read
 other credentials. See [secrets.md](../daemon/secrets.md#a-staged-run).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `secrets` | array of strings | yes | | The declared [secrets](#secretsname) every staged irreversible run gets, and only these. `priory check` refuses a name the factory does not declare, and two names under one `as` | `["github-read"]` |
+<!-- keys: Staged -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `secrets` | array of strings | yes | The declared secrets every staged irreversible run gets, and only these. `priory check` refuses a name the factory does not declare, and two names under one `as`. |
+<!-- /keys -->
+
+See [secrets](#secretsname) for `secrets`.
 
 ```toml
 [secrets.github-read]
@@ -809,27 +988,34 @@ A decision model that sorts a person's feedback on a task's pull request or issu
 feedback wakes the task. Its answers count only after `priory calibrate triage` measured it on a
 person's labeled cases. See [decisions.md](../daemon/decisions.md).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `run` | string | yes | | The command, run with `sh -c` in the factory's folder. It reads the question as JSON on stdin and prints the answer as JSON | `"python3 jev.py"` |
-| `key_env` | string | yes | | The environment variable that holds the model's key. Never the key itself. The command sees it, `PATH` and `HOME`, and no other variable | `"TYPESAFE_API_KEY"` |
-| `evaluation` | string | yes | | The file of labeled cases, relative to the factory's folder. See [Labeled cases](#labeled-triage-cases) | `"triage.eval.toml"` |
-| `agreement` | number | no | `0.9` | The least share of labeled cases the model must sort as the person did, from 0.5 to 1 | `0.9` |
-| `threshold` | number | no | `0.9` | The least probability of an answer that Priory acts on, from 0.5 to 1 | `0.95` |
-| `timeout` | duration | no | `"5s"` | How long one call may run, at most `30s` | `"3s"` |
-| `daily_calls` | integer | no | `200` | The most calls the daemon makes in a local day | `500` |
+<!-- keys: Decision -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `agreement` | number, 0.5 to 1.0 | no | The least share of labeled cases it must decide as the person did, from 0.5 to 1; 0.9 when unset. |
+| `daily_calls` | integer, at least 1 | no | The most calls the daemon makes for this point in a local day, apart from the other points'; 200 when unset. |
+| `evaluation` | string | yes | The file of a person's labeled cases, relative to the factory's folder, named `*.eval.toml`. `priory calibrate` measures the model on it, and its answers count only after that. |
+| `key_env` | string | yes | The environment variable that holds the model's key, never the key itself. The command sees it, `PATH` and `HOME`, and no other variable. |
+| `run` | string | yes | The command, run with `sh -c` in the factory's folder. It reads the question as JSON on stdin and prints the answer as JSON. |
+| `threshold` | number, 0.5 to 1.0 | no | The least probability of an answer that Priory acts on, from 0.5 to 1; 0.9 when unset. |
+| `timeout` | duration | no | How long one call may run; 5s when unset, 30s at most. |
+<!-- /keys -->
+
+Here `evaluation` names the file of [labeled triage cases](#labeled-triage-cases), and `agreement`
+counts the cases the model sorts as the person did.
 
 ### Labeled triage cases
 
 The `evaluation` file holds `[[cases]]`, at least 10, with at least 3 of each class:
 
-| Key | Type | Required | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- |
-| `name` | string | yes | A name, unique in the file | `"thanks"` |
-| `kind` | string | no | The event type; `github.pull_request.comment` when unset | `"github.pull_request_review_comment"` |
-| `body` | string | yes | What the person wrote | `"Thanks, looks good."` |
-| `label` | string | yes | `trivial`, `nothing-to-do` or `persons-call` | `"nothing-to-do"` |
-| `why` | string | no | Why the person gave that class, for a reader | |
+<!-- keys: triage-cases:TriageCase -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `body` | string | yes | What the person wrote. |
+| `kind` | string | no | The event type, such as `github.pull_request_review_comment`; `github.pull_request.comment` when unset. |
+| `label` | `trivial`, `nothing-to-do` or `persons-call` | yes | The class the person gave it. |
+| `name` | string | yes | A name, unique in the file. |
+| `why` | string | no | Why the person gave that class, for a reader. |
+<!-- /keys -->
 
 ## `[decisions.intake]`
 
@@ -838,29 +1024,37 @@ starts a task. Only a trigger with [`decision = "intake"`](triggers.md#keys-ever
 it. Its answers count only after `priory calibrate intake` measured it on a person's labeled
 requests. See [decisions.md](../daemon/decisions.md#intake).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `run` | string | yes | | The command, as triage's `run` | `"python3 jev.py"` |
-| `key_env` | string | yes | | The environment variable that holds the model's key, as triage's `key_env` | `"TYPESAFE_API_KEY"` |
-| `evaluation` | string | yes | | The file of labeled requests, relative to the factory's folder. See [Labeled intake cases](#labeled-intake-cases) | `"intake.eval.toml"` |
-| `agreement` | number | no | `0.9` | The least share of labeled requests the model must decide as the person did, from 0.5 to 1 | `0.9` |
-| `threshold` | number | no | `0.9` | The least probability of a `noise` or `band` answer that Priory acts on, from 0.5 to 1 | `0.95` |
-| `timeout` | duration | no | `"5s"` | How long one call may run, at most `30s` | `"3s"` |
-| `daily_calls` | integer | no | `200` | The most intake calls the daemon makes in a local day, apart from triage's | `500` |
+<!-- keys: Decision -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `agreement` | number, 0.5 to 1.0 | no | The least share of labeled cases it must decide as the person did, from 0.5 to 1; 0.9 when unset. |
+| `daily_calls` | integer, at least 1 | no | The most calls the daemon makes for this point in a local day, apart from the other points'; 200 when unset. |
+| `evaluation` | string | yes | The file of a person's labeled cases, relative to the factory's folder, named `*.eval.toml`. `priory calibrate` measures the model on it, and its answers count only after that. |
+| `key_env` | string | yes | The environment variable that holds the model's key, never the key itself. The command sees it, `PATH` and `HOME`, and no other variable. |
+| `run` | string | yes | The command, run with `sh -c` in the factory's folder. It reads the question as JSON on stdin and prints the answer as JSON. |
+| `threshold` | number, 0.5 to 1.0 | no | The least probability of an answer that Priory acts on, from 0.5 to 1; 0.9 when unset. |
+| `timeout` | duration | no | How long one call may run; 5s when unset, 30s at most. |
+<!-- /keys -->
+
+Here `evaluation` names the file of [labeled requests](#labeled-intake-cases), `agreement` counts
+the requests the model decides as the person did, `threshold` applies to a `noise` or `band`
+answer, and `daily_calls` counts intake calls apart from triage's.
 
 ### Labeled intake cases
 
 The `evaluation` file holds `[[cases]]`, at least 10, with at least 3 noise and 3 not noise:
 
-| Key | Type | Required | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- |
-| `name` | string | yes | A name, unique in the file | `"heartbeat"` |
-| `kind` | string | yes | The source event's type | `"sentry.issue.created"` |
-| `title` | string | yes | The request's title | `"Heartbeat ok"` |
-| `text` | string | no | The request's text | `"The nightly check passed."` |
-| `noise` | boolean | yes | Whether the request should start no task | `true` |
-| `band` | string | when not noise | The band a person gave it, one of the factory's | `"now"` |
-| `why` | string | no | Why the person labeled it so, for a reader | |
+<!-- keys: intake-cases:IntakeCase -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `band` | string | no | The band a person gave a request that is not noise: one of the factory's bands. A case that is not noise needs it. |
+| `kind` | string | yes | The source event's type, such as `sentry.issue.created`. |
+| `name` | string | yes | A name, unique in the file. |
+| `noise` | boolean | yes | Whether the request should start no task. |
+| `text` | string | no | The request's text. |
+| `title` | string | yes | The request's title. |
+| `why` | string | no | Why the person labeled it so, for a reader. |
+<!-- /keys -->
 
 ## `[decisions.asks]`
 
@@ -869,29 +1063,37 @@ answers an ask by its task's [`auto_answer`](triggers.md#auto_answer) level. Its
 after `priory calibrate asks` measured it on a person's labeled asks. See
 [decisions.md](../daemon/decisions.md#asks).
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `run` | string | yes | | The command, as triage's `run` | `"python3 jev.py"` |
-| `key_env` | string | yes | | The environment variable that holds the model's key, as triage's `key_env` | `"TYPESAFE_API_KEY"` |
-| `evaluation` | string | yes | | The file of labeled asks, relative to the factory's folder. See [Labeled asks cases](#labeled-asks-cases) | `"asks.eval.toml"` |
-| `agreement` | number | no | `0.9` | The least share of labeled asks the model must answer as the person picked, from 0.5 to 1 | `0.9` |
-| `threshold` | number | no | `0.9` | The least probability of a `yes` that Priory acts on, from 0.5 to 1 | `0.95` |
-| `timeout` | duration | no | `"5s"` | How long one call may run, at most `30s` | `"3s"` |
-| `daily_calls` | integer | no | `200` | The most asks calls the daemon makes in a local day, apart from the other points' | `500` |
+<!-- keys: Decision -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `agreement` | number, 0.5 to 1.0 | no | The least share of labeled cases it must decide as the person did, from 0.5 to 1; 0.9 when unset. |
+| `daily_calls` | integer, at least 1 | no | The most calls the daemon makes for this point in a local day, apart from the other points'; 200 when unset. |
+| `evaluation` | string | yes | The file of a person's labeled cases, relative to the factory's folder, named `*.eval.toml`. `priory calibrate` measures the model on it, and its answers count only after that. |
+| `key_env` | string | yes | The environment variable that holds the model's key, never the key itself. The command sees it, `PATH` and `HOME`, and no other variable. |
+| `run` | string | yes | The command, run with `sh -c` in the factory's folder. It reads the question as JSON on stdin and prints the answer as JSON. |
+| `threshold` | number, 0.5 to 1.0 | no | The least probability of an answer that Priory acts on, from 0.5 to 1; 0.9 when unset. |
+| `timeout` | duration | no | How long one call may run; 5s when unset, 30s at most. |
+<!-- /keys -->
+
+Here `evaluation` names the file of [labeled asks](#labeled-asks-cases), `agreement` counts the asks
+the model answers as the person picked, `threshold` applies to a `yes`, and `daily_calls` counts
+asks calls apart from the other points'.
 
 ### Labeled asks cases
 
 The `evaluation` file holds `[[cases]]`, at least 10, with at least 3 picked and 3 not picked:
 
-| Key | Type | Required | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- |
-| `name` | string | yes | A name, unique in the file | `"rename-flag"` |
-| `question` | string | yes | The ask's question | `"Rename --fmt to --format?"` |
-| `options` | array of strings | yes | The ask's options | `["yes", "no"]` |
-| `recommendation` | string | yes | The option the agent recommended, one of `options` | `"yes"` |
-| `tradeoff` | string | no | The ask's trade-off | `"Scripts that pass --fmt break"` |
-| `picked` | boolean | yes | Whether the person picked the recommendation | `true` |
-| `why` | string | no | Why the person picked as they did, for a reader | |
+<!-- keys: asks-cases:AsksCase -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `name` | string | yes | A name, unique in the file. |
+| `options` | array of strings | yes | The ask's options. |
+| `picked` | boolean | yes | Whether the person picked the recommendation. |
+| `question` | string | yes | The ask's question. |
+| `recommendation` | string | yes | The option the agent recommended: one of `options`. |
+| `tradeoff` | string | no | The ask's trade-off. |
+| `why` | string | no | Why the person picked as they did, for a reader. |
+<!-- /keys -->
 
 ## Example
 
