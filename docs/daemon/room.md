@@ -39,10 +39,14 @@ wait. The third task that fits waits with the reason `waits behind task <id>, wh
 room`, so a large task never starves behind smaller ones that keep taking its room. The cost is
 idle room while it waits. The count survives a restart and starts again once the head starts, leaves
 the queue or another task becomes the head. A head that waits a while for something else, such as a
-pause or a tmux that gives no answer, keeps its count, and the tasks behind it start freely
-meanwhile. A head gives no such start when a person placed it with `priory
-move`, or when its [urgent wake](#urgent-wakes) stops runs to make its room. A task stopped for a
-head never starts ahead of it. A higher band only starts earlier and never skips the room check.
+pause, keeps its count, and the tasks behind it start freely meanwhile. A wait for one of the
+queue's own probes, such as a fetch the sweep holds, a tmux that gives no answer or a check of an
+agent's connectors, is different: a head that also lacks room stays the head and shows the probe's
+reason, so the tasks behind it still take at most two starts. A probe can end between two tasks of
+one pass, and the task read after it would otherwise start with no count. A head gives no such
+start when a person placed it with `priory move`, or when its [urgent wake](#urgent-wakes) stops
+runs to make its room. A task stopped for a head never starts ahead of it. A higher band only
+starts earlier and never skips the room check.
 Some tasks hold back no one: a task that can never fit, since its agent declares more memory than
 the runner's share or more disk than the disk holds above its floor; a task waiting for a [shared
 session](sessions.md#shared-sessions), a usage cap, a lane or a runner's filter; the sweeper; and a
