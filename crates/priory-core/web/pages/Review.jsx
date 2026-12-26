@@ -27,7 +27,10 @@ import { usePlace } from "./place.js";
 const NO_FILES = [];
 const PLACES = [["diff", "Diff"], ["files", "Files"], ["description", "Description"]];
 const STYLES = [["split", "Split"], ["unified", "Unified"]];
-const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " ", "j", "k"]);
+// How far, in pixels, the scroll may move and still keep the chosen file.
+const KEPT = 4;
+// The keys the page takes from the tree, which handles the others.
+const FROM_TREE = new Set(["/", "Escape", "]", "[", "v", "V"]);
 
 
 const openAsk = (task) => (task?.asks ?? []).find((ask) => ask.state === "open") ?? null;
@@ -59,14 +62,16 @@ const Head = memo(function Head({ task, shown, viewedCount, total, back }) {
 const Source = memo(function Source({ diff }) {
   const fetched = diff.fetched;
   if (!diff.source || !fetched?.at) return null;
-  // The clone's head is not GitHub's: the sentence says which commit.
+  // The clone's head is not GitHub's, or GitHub could not be read: each sentence shows.
   const differs = diff.github?.compared ? (diff.github.differs ?? []) : [];
-  if (differs.length) {
-    return <p className="rvsource warn" role="status"><Icon name="triangle-alert" size="s13" /><span>{`${differs.map((one) => `${one[0].toUpperCase()}${one.slice(1)}.`).join(" ")} Fetched `}<Time iso={fetched.at} text={ago(fetched.at)} />.</span></p>;
-  }
   const from = diff.source === "branch" ? "the branch on GitHub" : "the pull request on GitHub";
-  if (fetched.error) {
-    return <p className="rvsource warn" role="status"><Icon name="triangle-alert" size="s13" /><span>{`GitHub could not be read: ${fetched.error}. This is ${from} as fetched `}<Time iso={fetched.at} text={ago(fetched.at)} />.</span></p>;
+  if (differs.length || fetched.error) {
+    const said = [
+      ...(fetched.error ? [`GitHub could not be read: ${fetched.error}.`] : []),
+      ...differs.map((one) => `${one[0].toUpperCase()}${one.slice(1)}.`),
+    ].join(" ");
+    const tail = differs.length ? " Fetched " : ` This is ${from} as fetched `;
+    return <p className="rvsource warn" role="status"><Icon name="triangle-alert" size="s13" /><span>{`${said}${tail}`}<Time iso={fetched.at} text={ago(fetched.at)} />.</span></p>;
   }
   return <p className="rvsource"><span>{`From ${from}, fetched `}<Time iso={fetched.at} text={ago(fetched.at)} />.</span></p>;
 });
@@ -139,10 +144,90 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   // The file the address names: the one last opened when two read as its path, else the first.
   const [opened, setOpened] = useState(null);
   const named = address.file ? (opened?.path === address.file && entries.includes(opened) ? opened : entries.find((one) => one.path === address.file) ?? null) : null;
-  // The file at the top of the diff, which V, ] and "file N of M" act on once the person scrolls.
-  const [onScreen, setOnScreen] = useState(null);
-  const current = (onScreen && entries.includes(onScreen) ? onScreen : null) ?? named ?? entries[0] ?? null;
+  // The file V, ], the bar, the tree and "Next file" act on (DESIGN.md, Review). A file is chosen by
+  // a click, ], [, the tree or the address. The page aligns to it and keeps the scroll position where
+  // the align ended, also when the end of the diff stops it short. The choice holds while the file
+  // stays within a few pixels of where the align left it on screen. A layout change, such as a file
+  // above that draws, moves the file's place in the content too: the page realigns and keeps the
+  // choice. When only the scroll moved the file, the current file is the one at the top of the diff.
+  const chosen = useRef(null);
+  const arrowed = useRef(false);
+  const [shownKey, setShownKey] = useState(null);
+  const byKey = useMemo(() => new Map([...keyOf].map(([file, key]) => [key, file])), [keyOf]);
+  const live = useRef({});
+  live.current = { root, byKey };
+  const sectionAt = (key) => live.current.root?.querySelector(`[data-file="${CSS.escape(key)}"]`);
+  const offsetOf = (element) => element.getBoundingClientRect().top - live.current.root.getBoundingClientRect().top;
+  // Whether the choice holds, realigning it when the content moved under a kept scroll position.
+  const holds = useCallback(() => {
+    const choice = chosen.current;
+    const scroller = live.current.root;
+    if (!choice || !scroller) return Boolean(choice);
+    const element = sectionAt(choice.key);
+    if (!element) return true;
+    const top = scroller.scrollTop;
+    const off = offsetOf(element);
+    const most = scroller.scrollHeight - scroller.clientHeight;
+    const here = { top, off, at: top + off, most };
+    if (performance.now() < choice.seeking) {
+      // A line the address names is being scrolled to: the choice keeps wherever that ends.
+      choice.target = off;
+      choice.kept = here;
+      return true;
+    }
+    const kept = choice.kept;
+    if (kept) {
+      // The file moved on screen. Unless the content moved under it, the scroll moved it: a file
+      // above drew, or a file below changed height at the end of the diff, which moves the end.
+      const shown = Math.abs(off - kept.off) > KEPT;
+      const ended = (one) => one.top >= one.most - 1;
+      const laidOut = Math.abs(here.at - kept.at) > KEPT || (Math.abs(most - kept.most) > KEPT && (ended(kept) || ended(here)));
+      if (shown && !laidOut) {
+        chosen.current = null;
+        return false;
+      }
+    }
+    choice.target ??= off;
+    const want = Math.min(Math.max(top + off - choice.target, 0), most);
+    // The first align writes the position even where it stands, which ends a wheel's smooth scroll.
+    if (choice.aligned == null || Math.abs(want - top) > 1) scroller.scrollTo({ top: want, behavior: "instant" });
+    const now = scroller.scrollTop;
+    const after = offsetOf(element);
+    choice.kept = { top: now, off: after, at: now + after, most };
+    choice.aligned ??= performance.now();
+    return true;
+  }, []);
+  // The current file's key at this moment: the choice while it holds, else the file at the top.
+  const currentKey = useCallback(() => {
+    if (holds()) return chosen.current.key;
+    const scroller = live.current.root;
+    if (!scroller) return null;
+    const edge = scroller.getBoundingClientRect().top + 1;
+    return [...scroller.querySelectorAll("[data-file]")].find((one) => one.getBoundingClientRect().bottom > edge)?.dataset.file ?? null;
+  }, [holds]);
+  const refresh = useCallback(() => setShownKey(currentKey()), [currentKey]);
+  // A choice aligns at once, and again on each frame for 3 s after its first align.
+  const choose = useCallback((key, { align = true } = {}) => {
+    chosen.current = { key, target: align ? 0 : null, kept: null, aligned: null, seeking: 0 };
+    arrowed.current = false;
+    const choice = chosen.current;
+    const step = () => {
+      if (chosen.current !== choice) return;
+      const held = holds();
+      setShownKey(held ? choice.key : currentKey());
+      if (held && (choice.aligned == null || performance.now() < choice.aligned + 3000)) requestAnimationFrame(step);
+    };
+    step();
+  }, [holds, currentKey]);
+  const fileAt = (key) => (key ? byKey.get(key) : null);
+  const current = (shownKey && fileAt(shownKey) && entries.includes(fileAt(shownKey)) ? fileAt(shownKey) : null) ?? named ?? entries[0] ?? null;
   const currentAt = entries.indexOf(current);
+  // At a press, the current file as it is now, which the bar names after the same reading.
+  const currentNow = () => {
+    const key = currentKey();
+    if (key !== shownKey) setShownKey(key);
+    return fileAt(key) ?? current;
+  };
   const viewedCount = files.filter(viewedOf).length;
 
   // A line the person clicked or moved to: its file stays where it is, and the page seeks no line.
@@ -151,81 +236,54 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     if (!file) return;
     clicked.current = null;
     setOpened(file);
-    setOnScreen(null);
+    choose(keyOf.get(file));
     go(reviewHref(id, { file: file.path }));
-  }, [id]);
+  }, [id, keyOf, choose]);
   const openPath = useCallback((path) => open(entries.find((one) => one.path === path)), [open, entries]);
   const onLine = useCallback((file, line, side) => {
     clicked.current = `${keyOf.get(file)}:${line}:${side}`;
     setOpened(file);
+    choose(keyOf.get(file), { align: false });
     replace(reviewHref(id, { file: file.path, line, side, place: address.place }));
-  }, [id, address.place, keyOf]);
+  }, [id, address.place, keyOf, choose]);
   const toPlace = (next) => replace(reviewHref(id, { file: address.file, line: address.line, side: address.side, place: next }));
-  const step = (by) => open(entries[currentAt < 0 ? 0 : currentAt + by]);
+  const step = (by) => {
+    const at = entries.indexOf(currentNow());
+    open(entries[at < 0 ? 0 : at + by]);
+  };
 
-  // The file on screen follows a scroll the person makes, with the wheel, a finger, a key or the
-  // scrollbar: the first whose bottom is below the top of the diff. The page's own scroll to a file
-  // never moves it, since the last files cannot reach the top and an earlier one would win.
+  // The address chooses its file, at load and on Back, once the file is listed.
+  const namedKey = named ? keyOf.get(named) : null;
+  useEffect(() => {
+    if (!namedKey || !root || chosen.current?.key === namedKey) return;
+    choose(namedKey);
+  }, [namedKey, root, choose]);
+  // The line an address names takes over the scroll while its file seeks it.
+  const onSeek = useCallback(() => {
+    if (chosen.current) chosen.current.seeking = performance.now() + 600;
+  }, []);
+
+  // A scroll and a change of a file's height read the current file again: no event says who moved.
   useEffect(() => {
     if (!root) return undefined;
-    const byKey = new Map([...keyOf].map(([file, key]) => [key, file]));
     let frame = 0;
-    let until = 0;
-    let dragging = false;
-    const seen = () => {
+    const read = () => {
       frame = 0;
-      const top = root.getBoundingClientRect().top + 1;
-      const first = [...root.querySelectorAll("[data-file]")].find((one) => one.getBoundingClientRect().bottom > top);
-      const file = first ? byKey.get(first.dataset.file) : null;
-      if (file) setOnScreen(file);
+      refresh();
     };
     const onScroll = () => {
-      if (dragging || performance.now() < until) frame ||= requestAnimationFrame(seen);
+      arrowed.current = false;
+      frame ||= requestAnimationFrame(read);
     };
-    const moved = () => (until = performance.now() + 800);
-    const onKey = (event) => SCROLL_KEYS.has(event.key) && moved();
-    // A press on the scrollbar, beside the content, drags until the button comes up.
-    const onPress = (event) => {
-      if (event.target === root && event.offsetX >= root.clientWidth) dragging = true;
-    };
-    const onRelease = () => {
-      if (dragging) moved();
-      dragging = false;
-    };
-    const kinds = [["wheel", moved], ["touchmove", moved], ["keydown", onKey], ["pointerdown", onPress], ["scroll", onScroll]];
-    for (const [kind, listener] of kinds) root.addEventListener(kind, listener, { passive: true });
-    addEventListener("pointerup", onRelease);
+    root.addEventListener("scroll", onScroll, { passive: true });
+    const sized = new ResizeObserver(() => (frame ||= requestAnimationFrame(read)));
+    for (const section of root.querySelectorAll("[data-file]")) sized.observe(section);
     return () => {
       cancelAnimationFrame(frame);
-      for (const [kind, listener] of kinds) root.removeEventListener(kind, listener);
-      removeEventListener("pointerup", onRelease);
+      root.removeEventListener("scroll", onScroll);
+      sized.disconnect();
     };
-  }, [root, keyOf]);
-
-  // A file the address names comes into view, and stays there while the files above it draw and
-  // change height, until the person scrolls. A line in it, once it draws, comes in DiffFile.
-  const namedKey = named ? keyOf.get(named) : null;
-  const alignStop = useRef(null);
-  const stopAlign = useCallback(() => alignStop.current?.(), []);
-  useEffect(() => {
-    if (!namedKey || !root || clicked.current?.startsWith(`${namedKey}:`)) return undefined;
-    let frame = 0;
-    const until = performance.now() + 3000;
-    const align = () => {
-      const file = root.querySelector(`[data-file="${CSS.escape(namedKey)}"]`);
-      const off = file ? file.getBoundingClientRect().top - root.getBoundingClientRect().top : 0;
-      if (Math.abs(off) > 1) root.scrollTop += off;
-      if (performance.now() < until) frame = requestAnimationFrame(align);
-    };
-    const stop = () => cancelAnimationFrame(frame);
-    alignStop.current = stop;
-    align();
-    for (const kind of ["wheel", "touchstart", "keydown", "pointerdown"]) root.addEventListener(kind, stop, { passive: true });
-    return () => {
-      stop();
-      for (const kind of ["wheel", "touchstart", "keydown", "pointerdown"]) root.removeEventListener(kind, stop);
-    };
-  }, [namedKey, root]);
+  }, [root, entries, refresh]);
 
   const keys = (event) => {
     const ask = openAsk(task);
@@ -233,8 +291,9 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     if (key === "]") step(1);
     else if (key === "[") step(-1);
     else if (key === "v") {
-      // A held V marks once.
-      if (current && !event.repeat) onViewed(current, !viewedOf(current));
+      // A held V marks once, and marks the file current at the press.
+      const now = currentNow();
+      if (now && !event.repeat) onViewed(now, !viewedOf(now));
     } else if (key === "d") {
       if (wide) setFull(!full);
       else toPlace(place === "description" ? "diff" : "description");
@@ -255,7 +314,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   useEffect(() => {
     const press = (event) => {
       if (document.querySelector("dialog[open]") || !reviewHeld(event, keysOn())) return;
-      if (event.target.closest?.(".ftlist") && event.key !== "/" && event.key !== "Escape") return;
+      // In the tree, its own keys stay its own: V, ] and [ act on the page's current file.
+      if (event.target.closest?.(".ftlist") && !FROM_TREE.has(event.key)) return;
       keysRef.current(event);
     };
     reviewKeys.press = press;
@@ -292,13 +352,13 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
         const key = keyOf.get(file);
         return <DiffFile key={`${at.head}:${key}`} task={id} file={file} fileKey={key} at={at} root={root} style={wide ? style : "unified"} wrap={!wide}
           viewed={viewedOf(file)} onViewed={onViewed} mark={file === named && address.line ? { line: address.line, side: address.side } : null} onLine={onLine}
-          seek={file === named && clicked.current !== `${key}:${address.line}:${address.side}`} onSeek={stopAlign} />;
+          seek={file === named && clicked.current !== `${key}:${address.line}:${address.side}`} onSeek={onSeek} />;
       })}
     </>
   );
-  const treeBox = listed ? <FileTree tree={tree} current={current} folded={marks.folded} isViewed={viewedOf} onOpen={open} onFold={onFold} onViewed={onViewed} filterRef={filter} /> : filesState;
+  const treeBox = listed ? <FileTree tree={tree} current={current} folded={marks.folded} isViewed={viewedOf} onOpen={open} onFold={onFold} onViewed={onViewed} filterRef={filter} arrowed={arrowed} /> : filesState;
   const nextFile = entries[currentAt + 1] ?? null;
-  const nextButton = nextFile ? <button type="button" className="btn primary" aria-keyshortcuts="]" onClick={() => open(nextFile)}><span>{`Next file: ${marked(nextFile.path.split("/").pop()).text}`}</span><kbd>]</kbd></button> : null;
+  const nextButton = nextFile ? <button type="button" className="btn primary" aria-keyshortcuts="]" onClick={() => step(1)}><span>{`Next file: ${marked(nextFile.path.split("/").pop()).text}`}</span><kbd>]</kbd></button> : null;
   const answer = ask ? <a className="btn" href={`/asks/${encodeURIComponent(ask.id)}`} aria-keyshortcuts="A">Answer <kbd>A</kbd></a> : null;
 
   if (wide) {

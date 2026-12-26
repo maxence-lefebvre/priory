@@ -1308,16 +1308,23 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   `--warn-text` with `triangle-alert`, in a `--line` border: "GitHub could not be read: why. This
   is the pull request on GitHub as fetched 14 min ago." When the clone's head is not GitHub's, the
   warning line gives the server's sentence: "Commit 4f2a9c01d3e7 is in the clone and not on GitHub
-  yet: this is the pushed head 9b1e07c2aa44. Fetched 2 min ago." While the first fetch runs, the
+  yet: this is the pushed head 9b1e07c2aa44. Fetched 2 min ago." When both hold, the line gives
+  GitHub's failure first, then the clone's sentence. While the first fetch runs, the
   page says "The diff is being fetched from GitHub" and reads the task again every 2 s.
 - **Keys**: a touch screen shows no key hints: no hint bar, and no `kbd` on a button or the filter.
   `]` and `[` the next and previous file, `↓` `↑` or `J` `K` a file's lines, `V` mark
   viewed, `D` the description, `T` the tree, `/` the filter, `A` the ask's options, `Esc` the Desk.
-  `V`, `]` and the bar's "file N of M" act on the file the person opened, then on the file at the
-  top of the diff once they scroll with the wheel, a finger, a key or the scrollbar. The page's own
-  scroll to a file never changes it. A held `V` marks once. An address with a line scrolls to that
-  line once its file draws, and a click on a line leaves the scroll where it is. The setting that turns single keys off turns these off too, and `G` then a letter stays the
-  place's. A file stays viewed while both its sides and its modes stay the same.
+  `V`, `]`, the bar's "file N of M", the tree's current row and "Next file" all name one current
+  file, read at the moment of the press. A click, `]`, `[`, the tree or the address chooses a file:
+  the page aligns it to the top of the diff, or as near as the end of the diff lets it. The choice
+  holds while the file stays within 4 px of where the align left it. When a file above draws and
+  moves it, the page aligns it again. Once anything else moves it, such as a key, a finger, a
+  screen reader or the focus, the current file is the one at the top of the diff. In the tree, `V`
+  marks that file too, until the arrow keys move the tree's row: then it marks the row. A held `V`
+  marks once. An address with a line scrolls to that line once its file draws, and a click on a
+  line leaves the scroll where it is. A line past the lines read says "Line 2500 is past the lines
+  drawn: read on to reach it." beside "Read on". The setting that turns single keys off turns these
+  off too, and `G` then a letter stays the place's. A file stays viewed while both its sides and its modes stay the same.
   In the tree, `→` unfolds then enters, `←` folds then climbs, `Shift` `←` folds all, `Enter` opens.
   No key on this page answers an ask.
 - **Screen reader**: the tree is a `tree` of `treeitem`s with one tab stop. Each line reads its

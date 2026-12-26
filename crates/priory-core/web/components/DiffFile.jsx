@@ -149,6 +149,7 @@ export const DiffFile = memo(function DiffFile({ task, file, fileKey, at, root, 
       )}
       {ready && read.hasNextPage ? (
         <p className="dfmore"><button type="button" className="ghost" disabled={read.isFetchingNextPage} onClick={() => read.fetchNextPage()}>{read.isFetchingNextPage ? "Reading on" : "Read on: the next 2,000 lines"}</button>
+          {mark?.line && at0 < 0 ? <span role="status">{` Line ${mark.line} is past the lines drawn: read on to reach it.`}</span> : null}
           {read.isFetchNextPageError ? <span className="fail">{` Could not read on: ${unread(read.error)}.`}</span> : null}</p>
       ) : null}
       <p className="visually-hidden" aria-live="polite">{said ? `${said.kind === "add" ? "Added" : said.kind === "delete" ? "Removed" : "Unchanged"}, ${said.side} line ${said.line}: ${marked(said.text).text}` : ""}</p>

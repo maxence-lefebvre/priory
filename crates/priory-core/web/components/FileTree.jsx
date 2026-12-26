@@ -32,9 +32,11 @@ const Row = memo(function Row({ row, on, current, folded, viewed, count, onOpen,
 /**
  * `tree` from filetree.js, `current` the file the diff shows, `marks` the folds and views kept for
  * the pull request, `isViewed(file)`, and the acts: `onOpen(file)`, `onFold(paths, on)`, `onViewed(file, on)`.
+ * `arrowed.current` turns true when the arrow keys move the row, and the page sets it false at a
+ * choice or a scroll: V marks the row only while it is true, and else the page marks its current file.
  * A row is found by its key, of its kind and its file: a folder can have a deleted file's path.
  */
-export const FileTree = memo(function FileTree({ tree, current, folded, isViewed, onOpen, onFold, onViewed, filterRef }) {
+export const FileTree = memo(function FileTree({ tree, current, folded, isViewed, onOpen, onFold, onViewed, filterRef, arrowed = { current: true } }) {
   const [filter, setFilter] = useState("");
   const foldedSet = useMemo(() => new Set(folded), [folded]);
   const rows = useMemo(() => rowsOf(tree, { folded: foldedSet, filter }), [tree, foldedSet, filter]);
@@ -60,6 +62,8 @@ export const FileTree = memo(function FileTree({ tree, current, folded, isViewed
     if (event.target.tagName === "INPUT" && event.target.type === "search") return;
     const done = keyed(rows, stop, event, foldedSet);
     if (event.key === "v" || event.key === "V") {
+      // The page marks its current file, as the bar names it, until the arrows move the row.
+      if (!arrowed.current) return;
       const row = rows[stop];
       // A held V marks once.
       if (row?.kind === "file" && !event.repeat) onViewed(row.node, !isViewed(row.node));
@@ -70,7 +74,10 @@ export const FileTree = memo(function FileTree({ tree, current, folded, isViewed
     if (!done) return;
     event.preventDefault();
     event.stopPropagation();
-    if ("at" in done) setAt(done.at);
+    if ("at" in done) {
+      setAt(done.at);
+      arrowed.current = true;
+    }
     if (done.fold) onFold([done.fold], true);
     if (done.unfold) onFold([done.unfold], false);
     if (done.foldAll) onFold(foldersOf(tree), true);

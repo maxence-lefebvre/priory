@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
-import { tap } from "../.storybook/hands.js";
+import { clickAt, fling, pressKey, tap, wheelOver } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { history as address } from "../router.js";
 import { ReviewPage } from "./Review.jsx";
@@ -496,5 +496,238 @@ export const LineInView = {
     await waitFor(() => expect(address.location.search).toContain("file=a%2Flong.rs"));
     await wait(600);
     await expect(Math.abs(root.scrollTop - before)).toBeLessThan(4);
+  },
+};
+
+// Twelve files of 60 lines: the diff is long enough that a person's scroll moves through it.
+const STEPS = Array.from({ length: 12 }, (_, i) => `src/step_${i + 1}.rs`);
+const MANY = { state: "ready", total: STEPS.length, cut: false, files: STEPS.map((path) => file(path, { added: 60 })) };
+const manyHunks = (request) => {
+  const path = new URLSearchParams(request.path.split("?")[1]).get("path");
+  return { state: "ready", path, cut: false, next: null, binary: false, too_large: false, hunks: [{ old_start: 0, old_lines: 0, new_start: 1, new_lines: 60, header: "", lines: lines(60, 1) }] };
+};
+const manyRoutes = routes({ "GET /api/tasks/1/files": MANY, "GET /api/tasks/1/diff": manyHunks });
+// Forty files of 8 lines: a fling's last slow pixels still cross from one file to the next.
+const SHORTS = Array.from({ length: 40 }, (_, i) => `src/short_${i + 1}.rs`);
+const SHORT = { state: "ready", total: SHORTS.length, cut: false, files: SHORTS.map((path) => file(path, { added: 8 })) };
+const shortHunks = (request) => {
+  const path = new URLSearchParams(request.path.split("?")[1]).get("path");
+  return { state: "ready", path, cut: false, next: null, binary: false, too_large: false, hunks: [{ old_start: 0, old_lines: 0, new_start: 1, new_lines: 8, header: "", lines: lines(8, 1) }] };
+};
+const scrollerOf = (canvas) => canvas.querySelector(".rvfiles, .rvplace:not([hidden])");
+// The file the bar names, or on a phone, which has no bar, the file at the top of the diff.
+const barPath = (canvas) => {
+  const bar = canvas.querySelector(".rvwhere");
+  if (bar) return bar.textContent.split(", file ")[0];
+  const edge = scrollerOf(canvas).getBoundingClientRect().top + 1;
+  return [...canvas.querySelectorAll(".dfile")].find((one) => one.getBoundingClientRect().bottom > edge)?.getAttribute("aria-label");
+};
+const onScreen = (section, root) => {
+  const box = section.getBoundingClientRect();
+  const frame = root.getBoundingClientRect();
+  return box.bottom > frame.top + 1 && box.top < frame.bottom;
+};
+// Waits for every file to be listed and the two on screen to draw their lines.
+const drawnAll = async (canvas) => {
+  await waitFor(() => expect(canvas.querySelectorAll(".dfile")).toHaveLength(STEPS.length));
+  for (const path of STEPS.slice(0, 2)) await waitFor(() => expect(drawnLines(sectionOf(canvas, path))).toBeGreaterThan(0), { timeout: 8000 });
+  return scrollerOf(canvas);
+};
+// Once the scroll settles, the file the bar names is on screen, and V marks or unmarks that file.
+// A busy machine can stall a smooth scroll, so the scroll must hold still over 450 ms, and the bar
+// is read again after the press: V and the bar read the current file at the same moment.
+const agrees = async (canvas, root) => {
+  const seen = [];
+  await waitFor(() => {
+    seen.push(root.scrollTop);
+    expect(seen.length >= 4 && seen.slice(-4).every((one) => one === seen.at(-1))).toBe(true);
+  }, { interval: 150, timeout: 8000 });
+  await wait(100);
+  const named = barPath(canvas);
+  await expect(onScreen(sectionOf(canvas, named), root)).toBe(true);
+  const before = new Set(viewedKeys());
+  await pressKey("v");
+  const changed = () => {
+    const after = new Set(viewedKeys());
+    return [...before, ...after].filter((key) => before.has(key) !== after.has(key)).map((key) => key.split("\u0000")[0]);
+  };
+  await waitFor(() => expect(changed()).toHaveLength(1));
+  await expect(changed()).toEqual([named]);
+  return named;
+};
+
+// A click on a file's header, after a click on its row chose it, puts the focus in the diff.
+const chooseThenHeader = async (canvas, path) => {
+  await userEvent.click(rowOf(canvas, path));
+  await wait(800);
+  await clickAt(sectionOf(canvas, path).querySelector(".dfpath"));
+};
+
+/** PageDown 40 times from a chosen file: after every 10, V marks the file the bar names, on screen. */
+export const PageDownMany = {
+  globals: { viewport: { value: "desktop" } },
+  parameters: { server: manyRoutes },
+  play: async ({ canvasElement }) => {
+    const root = await drawnAll(canvasElement);
+    await chooseThenHeader(canvasElement, STEPS[2]);
+    const seen = [];
+    for (let press = 1; press <= 40; press += 1) {
+      await pressKey("PageDown");
+      if (press % 10 === 0) seen.push(await agrees(canvasElement, root));
+    }
+    // The page moved on from the chosen file and reached the end of the diff.
+    await expect(seen[0]).not.toBe(STEPS[2]);
+    await expect(seen.at(-1)).toBe(barPath(canvasElement));
+  },
+};
+
+/** Space and End from a chosen file each leave it behind, and V follows the bar. */
+export const SpaceAndEnd = {
+  globals: { viewport: { value: "desktop" } },
+  parameters: { server: manyRoutes },
+  play: async ({ canvasElement }) => {
+    const root = await drawnAll(canvasElement);
+    await chooseThenHeader(canvasElement, STEPS[1]);
+    await pressKey(" ");
+    await pressKey(" ");
+    await expect(await agrees(canvasElement, root)).not.toBe(SHORTS[1]);
+    await chooseThenHeader(canvasElement, STEPS[2]);
+    await pressKey("End");
+    const named = await agrees(canvasElement, root);
+    await expect(named).not.toBe(STEPS[2]);
+    await expect(STEPS.indexOf(named)).toBeGreaterThan(7);
+  },
+};
+
+/** Focus that moves into a later file, by Tab or a screen reader's scrollIntoView, moves the current file. */
+export const FocusAndScrollIntoView = {
+  globals: { viewport: { value: "desktop" } },
+  parameters: { server: manyRoutes },
+  play: async ({ canvasElement }) => {
+    const root = await drawnAll(canvasElement);
+    await chooseThenHeader(canvasElement, STEPS[0]);
+    // Tab walks the files' Viewed boxes until the focus reaches the seventh file's.
+    const box = sectionOf(canvasElement, STEPS[6]).querySelector(".dfviewed input");
+    for (let press = 0; press < 40 && document.activeElement !== box; press += 1) await pressKey("Tab");
+    await expect(document.activeElement).toBe(box);
+    await clickAt(sectionOf(canvasElement, barPath(canvasElement) ?? STEPS[6]).querySelector(".dfpath"));
+    await expect(await agrees(canvasElement, root)).not.toBe(STEPS[0]);
+    await chooseThenHeader(canvasElement, STEPS[1]);
+    sectionOf(canvasElement, STEPS[8]).querySelector(".dfpath").scrollIntoView({ block: "start" });
+    await expect(await agrees(canvasElement, root)).toBe(STEPS[8]);
+  },
+};
+
+// How long the page scrolls on after a finger's swipe of `distance` px in `ms` lifts.
+const flingFor = async (root, distance, ms) => {
+  await fling(root, distance, ms);
+  const lifted = performance.now();
+  let last = root.scrollTop;
+  let moved = lifted;
+  while (performance.now() - moved < 400) {
+    await wait(50);
+    if (root.scrollTop !== last) moved = performance.now();
+    last = root.scrollTop;
+  }
+  return moved - lifted;
+};
+
+/**
+ * At 390 px, a finger's fling from a chosen file, which scrolls on after the finger lifts: the
+ * current file follows it.
+ */
+export const FlingOnPhone = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { server: routes({ "GET /api/tasks/1/files": SHORT, "GET /api/tasks/1/diff": shortHunks }) },
+  args: { href: "/review/1?file=src%2Fshort_2.rs" },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll(".dfile")).toHaveLength(SHORTS.length));
+    await waitFor(() => expect(drawnLines(sectionOf(canvasElement, SHORTS[1]))).toBeGreaterThan(0), { timeout: 8000 });
+    const root = scrollerOf(canvasElement);
+    // The address's align has ended, so only the finger moves the diff.
+    await wait(3500);
+    const from = root.scrollTop;
+    // A swipe's momentum varies with the machine's load: the story swipes again, faster, until one
+    // scrolls on for over 1 s. A busy machine may give none, and the swipes still move the diff.
+    let lasted = 0;
+    for (const [distance, ms] of [[600, 100], [400, 80], [700, 100], [600, 80], [800, 120]]) {
+      if (lasted > 1000) break;
+      lasted = await flingFor(root, distance, ms);
+    }
+    await expect(root.scrollTop).toBeGreaterThan(from + 300);
+    await expect(await agrees(canvasElement, root)).not.toBe(SHORTS[1]);
+  },
+};
+
+/** A click on a row, then a wheel away: V and ] in the tree act on the file the bar names. */
+export const TreeThenWheel = {
+  globals: { viewport: { value: "desktop" } },
+  parameters: { server: manyRoutes },
+  play: async ({ canvasElement }) => {
+    const root = await drawnAll(canvasElement);
+    await userEvent.click(rowOf(canvasElement, STEPS[2]));
+    await wait(800);
+    await wheelOver(root, 1600);
+    await expect(document.activeElement.closest(".ftlist")).not.toBeNull();
+    const named = await agrees(canvasElement, root);
+    await expect(named).not.toBe(STEPS[2]);
+    await pressKey("]");
+    await waitFor(() => expect(new URLSearchParams(address.location.search).get("file")).toBe(STEPS[STEPS.indexOf(named) + 1]));
+    // Arrows that move the tree's row make V mark that row.
+    await pressKey("ArrowDown");
+    const row = document.activeElement.dataset.path;
+    const before = new Set(viewedKeys());
+    await pressKey("v");
+    const changed = () => {
+      const after = new Set(viewedKeys());
+      return [...before, ...after].filter((key) => before.has(key) !== after.has(key)).map((key) => key.split("\u0000")[0]);
+    };
+    await waitFor(() => expect(changed()).toEqual([row]));
+  },
+};
+
+/** A wheel, then a click on the last file within 0.5 s: the clicked file is the current one. */
+export const WheelThenLastFile = {
+  globals: { viewport: { value: "desktop" } },
+  parameters: { server: manyRoutes },
+  play: async ({ canvasElement }) => {
+    const root = await drawnAll(canvasElement);
+    // The click lands while the wheel's smooth scroll still moves the diff.
+    const from = root.scrollTop;
+    await wheelOver(root, 2400);
+    await waitFor(() => expect(root.scrollTop).not.toBe(from), { interval: 5 });
+    await userEvent.click(rowOf(canvasElement, STEPS.at(-1)));
+    document.activeElement?.blur?.();
+    await expect(await agrees(canvasElement, root)).toBe(STEPS.at(-1));
+  },
+};
+
+// A file of 3,000 lines that the server sends in pages of 2,000.
+const PAGED = { state: "ready", total: 1, cut: false, files: [file("a/paged.rs", { added: 3000 })] };
+const pagedHunks = (request) => {
+  const query = new URLSearchParams(request.path.split("?")[1]);
+  const second = query.get("from") === "2000";
+  const [from, count] = second ? [2001, 1000] : [1, 2000];
+  return { state: "ready", path: query.get("path"), cut: false, next: second ? null : 2000, binary: false, too_large: false, hunks: [{ old_start: 0, old_lines: 0, new_start: from, new_lines: count, header: "", lines: lines(count, from) }] };
+};
+
+/** The address names a line past the first 2,000: the page says that it is not drawn, until read on. */
+export const LinePastThePage = {
+  args: { href: "/review/1?file=a%2Fpaged.rs&line=2500" },
+  parameters: { server: routes({ "GET /api/tasks/1/files": PAGED, "GET /api/tasks/1/diff": pagedHunks }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/Line 2500 is past the lines drawn: read on to reach it\./, {}, { timeout: 8000 });
+    await userEvent.click(canvas.getByRole("button", { name: "Read on: the next 2,000 lines" }));
+    await waitFor(() => expect(canvas.queryByText(/Line 2500 is past the lines drawn/)).toBeNull());
+  },
+};
+
+/** GitHub could not be read and the clone is ahead: the source line says both. */
+export const CloneAheadAndFailed = {
+  parameters: { server: routes({ "GET /api/tasks/1": { ...TASK, diff: { ...DIFF, fetched: { ...DIFF.fetched, error: "gh timed out after 10 s" }, github: { head: "9b1e07c2", compared: true, differs: ["commit 4f2a9c01d3e7 is in the clone and not on GitHub yet"] } } } }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/GitHub could not be read: gh timed out after 10 s\. Commit 4f2a9c01d3e7 is in the clone and not on GitHub yet\. Fetched/);
   },
 };
