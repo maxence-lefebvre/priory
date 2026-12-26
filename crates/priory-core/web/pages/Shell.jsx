@@ -62,8 +62,8 @@ const Signed = memo(function Signed() {
   const views = useViews().data;
   const desk = useDesk().data;
   useLinks();
-  // A phone opens no ask on arrival: only a wide screen draws the drawer.
-  const place = placeAt(location, desk, size === "wide");
+  // The Desk lands on its first card once, on every screen.
+  const place = placeAt(location, desk);
   const at = useMemo(() => where(place.href), [place.href]);
   const task = useKeptTask(at.task);
   const tasks = useKeptTasks();

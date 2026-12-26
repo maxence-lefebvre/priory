@@ -128,7 +128,9 @@ nothing, and each member [repeats](serve.md#repeats) once as an ask does.
 ## Unrouted events
 
 `priory desk` prints a count line before its rows for each of these, from the last 24 hours. None
-is an alarm, and nothing ranks for them. `priory inbox --unrouted` shows them all.
+is an alarm. `priory inbox --unrouted` shows them all. When any is counted, `ranked` ends with one
+`unrouted` item, the person's turn, whose `what` counts the first three kinds, such as `3 events no trigger
+took`. The web view's Desk shows it as one card with the acts that route them.
 
 - Events about a resource some task owned or subscribed to that reached no task. Events no task
   ever owned are not counted. See [routing.md](routing.md#events-that-reach-no-task).

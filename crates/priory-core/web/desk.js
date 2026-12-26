@@ -127,43 +127,6 @@ export const taskRepo = (tasks, id) => (id == null ? null : (tasks || []).find((
 export const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 /**
- * The line under the Desk's ask count: how long the oldest ask waits, then every other item the
- * Needs me view counts, so the two counts add up. @param {{ oldest: string | null, stopped: number, todos: number, reports: number, other: number }} counts
- */
-export function countWords({ oldest, stopped, todos, reports, other }) {
-  const rest = [
-    stopped && `${stopped} stopped`,
-    todos && plural(todos, "to-do"),
-    reports && plural(reports, "note"),
-    other && `${other} waiting`,
-  ].filter(Boolean);
-  const also = rest.length > 1 ? `Also ${rest.slice(0, -1).join(", ")} and ${rest.at(-1)}.` : rest.length ? `Also ${rest[0]}.` : "";
-  return [oldest && `Oldest waits ${oldest}.`, also].filter(Boolean).join(" ");
-}
-
-/** The Desk's count: the number of open asks and its words, or no number when none is open, since stopped work can still wait. @param {number} n */
-export const countHead = (n) => (n ? { n, words: n === 1 ? "ask needs you" : "asks need you" } : { n: null, words: "No asks need you" });
-
-/** The Answer capsule's words for `n` open asks: offline it leaves the primary look and only opens the asks to read. */
-export function capsuleWords(n, offline) {
-  const asks = plural(n, "ask");
-  return offline ? { text: `Read ${asks}, offline`, icon: "unplug", off: true } : { text: `Answer ${asks}`, icon: "ask", off: false };
-}
-
-/**
- * The ask a wide Desk opens in its drawer as the person arrives, else null. Arrival comes from
- * another page; a redraw, another saved view, or a closed Desk ask leaves the drawer empty.
- * @param {{ from: string | null, list: string, view: string, asks: { id: any }[] }} at
- */
-export function arrivalAsk({ from, list, view, asks }) {
-  if (view !== "needs" || !asks.length) return null;
-  const [first, id] = (from || "").split(/[?#]/)[0].split("/").filter(Boolean);
-  if (from !== null && (!first || first === "index.html")) return null;
-  if (first === "asks" && id && list === "desk") return null;
-  return asks[0].id;
-}
-
-/**
  * The Desk's banners, each the daemon's sentence: the pause, the intake, the build output
  * reclaimed in the last 24 hours, then one per day or week spend cap reached, as `priory desk` prints them, and last
  * the green trust while green labels are trusted from any setter. The pause says when it began in
@@ -218,8 +181,6 @@ export function autopilotView(autopilot, off, offline, times) {
   };
 }
 
-const STOPPED = ["blocked", "failed", "prompt", "command"];
-
 /**
  * The Also waiting list: every other item, with each chain of planned holds as one `planned` line
  * in its oldest member's place, holding the chain's `held` items (docs/daemon/desk.md, Planned holds).
@@ -239,7 +200,7 @@ export function alsoWaiting(rest, chains) {
 
 /**
  * The id of the open ask that ranks first: the desk's first ranked ask, else its oldest, or null
- * with no open ask or no desk read yet. The capsule and the `g n` chord open it.
+ * with no open ask or no desk read yet. The `g n` chord opens it.
  * @param {any} desk the desk listing
  */
 export function firstAsk(desk) {
@@ -248,27 +209,95 @@ export function firstAsk(desk) {
   return ask ? ask.id : null;
 }
 
+/** A desk item's card in an address, such as `ask:3` or `unrouted:events`. @param {any} item */
+export const cardKey = (item) => `${item.kind}:${item.id}`;
+
+/** The address of a card on the Desk. @param {string} key */
+export const cardHref = (key) => `/?card=${encodeURIComponent(key)}`;
+
 /**
- * What the Desk draws from its four listings: the open asks oldest first, as the asks listing holds
- * them, the ask the capsule opens, the stopped work, to-dos, reports and every other item, which
- * `waiting` lists with its planned holds folded, the banners, and the queue's parts.
- * @param {{ desk: any, asks: any[], queue: any, tasks: any[] }} data @param {(iso: string) => string} ago
+ * The deck: every ranked item whose turn is the person's, and every alarm, once each, in the
+ * server's order, which puts the alarms first (docs/design/whose-turn.md, slice 8).
+ * @param {any} desk the desk listing
  */
-export function deskModel({ desk, asks, queue, tasks }, ago) {
-  const byId = new Map(asks.map((ask) => [ask.id, ask]));
-  const listed = desk.items.filter((/** @type {any} */ item) => item.kind !== "queue");
-  // A planned hold waits on no person, so no count holds it.
-  const items = listed.filter((/** @type {any} */ item) => item.planned == null);
-  const open = items.filter((/** @type {any} */ item) => item.kind === "ask").map((/** @type {any} */ item) => byId.get(item.id) || { ...item, question: item.what, options: [] });
-  const of = (/** @type {string[]} */ kinds) => items.filter((/** @type {any} */ item) => kinds.includes(item.kind));
-  // The capsule opens the ask that ranks first, not only the oldest one.
-  const first = firstAsk(desk);
-  return {
-    next: desk.next, open, first: open.find((/** @type {any} */ ask) => ask.id === first),
-    stopped: of(STOPPED), todos: of(["todo"]), reports: of(["report"]),
-    other: items.filter((/** @type {any} */ item) => ![...STOPPED, "ask", "report", "todo"].includes(item.kind)),
-    waiting: alsoWaiting(listed.filter((/** @type {any} */ item) => ![...STOPPED, "ask", "report", "todo"].includes(item.kind)), desk.planned ?? []),
-    asleep: desk.counts.asleep, asleepTasks: (queue.asleep ?? []).map((task) => ({ state: "asleep", ...task })), banners: deskBanners(desk, ago), intake: desk.intake,
-    running: queue.running, queue: queue.waiting, tasks, upNext: queue.up_next, needs: items.length,
-  };
+export function deckOf(desk) {
+  const seen = new Set();
+  return (desk?.ranked ?? []).filter((/** @type {any} */ item) => {
+    const key = cardKey(item);
+    if (seen.has(key) || (item.priority !== "alarm" && item.turn?.party !== "you")) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** What the Desk lists that is not the person's turn: every other item but the queue, planned holds folded. @param {any} desk @param {any[]} deck */
+export function othersOf(desk, deck) {
+  const mine = new Set(deck.map(cardKey));
+  return alsoWaiting(desk.items.filter((/** @type {any} */ item) => item.kind !== "queue" && !mine.has(cardKey(item))), desk.planned ?? []);
+}
+
+/**
+ * The deck's groups in the All view (DESIGN.md, Desk): stopped work, quick asks whose options the
+ * card draws, asks to read first, then everything else, each in the server's order.
+ * @param {any[]} deck @param {(item: any) => boolean} quick whether an ask's card draws its options
+ */
+export function deckGroups(deck, quick) {
+  const groups = [
+    ["Work stopped", (/** @type {any} */ item) => item.priority === "alarm"],
+    ["Quick", (/** @type {any} */ item) => item.kind === "ask" && quick(item)],
+    ["To read", (/** @type {any} */ item) => item.kind === "ask"],
+    ["From abbots and the factory", () => true],
+  ];
+  const placed = new Set();
+  return groups.map(([title, takes]) => {
+    const items = deck.filter((item) => !placed.has(item) && /** @type {any} */ (takes)(item));
+    for (const item of items) placed.add(item);
+    return { title: /** @type {string} */ (title), items };
+  }).filter((group) => group.items.length);
+}
+
+/**
+ * The card the deck shows for `key`: its place in the deck, the turns before it that were not
+ * there when the person came to it, and the turn after it. A key the deck no longer lists is
+ * `gone`: the card stays until the person moves on.
+ * @param {any[]} deck @param {string} key @param {Set<string> | null} known the keys listed when the card was first drawn
+ */
+export function cardIn(deck, key, known) {
+  const at = deck.findIndex((item) => cardKey(item) === key);
+  const before = at < 0 ? [] : deck.slice(0, at);
+  const fresh = known ? before.filter((item) => !known.has(cardKey(item))) : [];
+  const after = at < 0 ? deck[0] ?? null : deck[at + 1] ?? null;
+  return { at, item: deck[at] ?? null, gone: at < 0, fresh, next: after, previous: at > 0 ? deck[at - 1] : null };
+}
+
+/**
+ * The card an answer or an act on `key` moves the deck to: the turn after it in the order the
+ * person saw, else the first turn left, else none.
+ * @param {string[]} order the keys the deck listed @param {string} key
+ */
+export function cardAfter(order, key) {
+  const at = order.indexOf(key);
+  const left = order.filter((other) => other !== key);
+  return order.slice(at + 1).find((other) => other !== key) ?? left[0] ?? null;
+}
+
+/** The card the Desk lands on when a person arrives at it with no card: the first turn, else none. @param {any} desk */
+export const landing = (desk) => {
+  const [first] = deckOf(desk);
+  return first ? cardKey(first) : null;
+};
+
+/**
+ * What a quiet Desk says (DESIGN.md, Desk): how many tasks wait on agents or the world, and
+ * when the person's last answer went out, from the asks listing. Null parts are left out.
+ * @param {any[]} tasks @param {any[]} asks
+ */
+export function quietWords(tasks, asks) {
+  const elsewhere = tasks.filter((task) => ["agent", "world", "room"].includes(task.turn?.party)).length;
+  const last = asks
+    .filter((ask) => ask.state === "answered" && ask.answered_at && ["cli", "serve"].includes(ask.answered_by))
+    .map((ask) => ask.answered_at)
+    .sort()
+    .at(-1) ?? null;
+  return { elsewhere: elsewhere ? `${plural(elsewhere, "task is", "tasks are")} with agents or the world.` : null, last };
 }

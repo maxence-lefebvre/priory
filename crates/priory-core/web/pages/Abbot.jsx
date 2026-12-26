@@ -23,7 +23,7 @@ import { decoded } from "../pages.js";
 import { taskHref, taskLabel } from "../tasks.js";
 import { Projects } from "./AbbotProjects.jsx";
 import { AskRow, CardOptions } from "./Asks.jsx";
-import { ItemRow } from "./Desk.jsx";
+import { ItemRow } from "./DeskActs.jsx";
 import { listClass, usePlace } from "./place.js";
 import { Line1 } from "../components/Lists.jsx";
 

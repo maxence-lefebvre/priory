@@ -11,6 +11,12 @@ const to = (path, set, query, drop, hash) => {
   return `${path}${text ? `?${text}` : ""}${hash}`;
 };
 
+/** The lists Work takes from the Desk (docs/design/whose-turn.md, slice 9): until it lands, each opens today's. */
+export const WORK = { running: "/tasks?view=running", queue: "/queue", asleep: "/tasks", all: "/tasks" };
+
+/** The Desk's lists, by the Asks list's view each took: the person's turns, then the asks by state. */
+export const DECK_LISTS = { open: "yours", snoozed: "snoozed", answered: "answered", all: "asks" };
+
 // The factory menu took these pages: More, Flows, Memories and Settings.
 const MENU = { more: "/menu", workflow: "/menu/workflows", memories: "/menu/memories" };
 
@@ -31,6 +37,12 @@ export function moved(href, owners = null) {
   // Settings drew Appearance for any screen it did not know, so its old links still land there.
   if (first === "settings") return to(`/menu/${id === "notifications" ? "notifications" : "appearance"}`, {}, query, [], hash);
   const view = query.get("view");
+  if ((!first || first === "index.html") && Object.hasOwn(WORK, view ?? "")) {
+    const [path, search] = WORK[view].split("?");
+    return to(path, Object.fromEntries(new URLSearchParams(search)), query, ["view"], hash);
+  }
+  // The deck took the Asks list: its views, facets and older asks are the Desk's lists.
+  if (first === "asks" && !id) return to("/", { list: DECK_LISTS[view] ?? "yours" }, query, ["view"], hash);
   if (first === "tasks" && !id && view === "changed") return to("/history", {}, query, ["view"], hash);
   if (first === "reports") return to("/history", id ? { report: decoded(id) } : { kind: "report" }, query, [], hash);
   if (first === "costs" && !id) return to("/history", { lens: view === "attention" ? "attention" : "costs" }, query, ["view"], hash);

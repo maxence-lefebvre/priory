@@ -8,21 +8,19 @@ test("a search string goes round as its own text, never as JSON", () => {
   }
 });
 
-const ask = (id) => ({ kind: "ask", id, what: "?" });
-
 test("an ask opened from a list remembers the list, and Back to it restores the list", () => {
-  placeAt({ href: "/asks?view=answered", state: {} }, { items: [] }, false);
+  placeAt({ href: "/?list=answered", state: {} }, { items: [] });
   go("/asks/7");
   assert.equal(history.location.href, "/asks/7");
-  assert.deepEqual([history.location.state.list, history.location.state.listUrl], ["asks", "/asks?view=answered"]);
+  assert.deepEqual([history.location.state.list, history.location.state.listUrl], ["desk", "/?list=answered"]);
   const entry = history.location.state;
-  placeAt({ href: "/?view=running", state: {} }, { items: [] }, false);
-  const back = placeAt({ href: "/asks/7", state: entry }, { items: [] }, false);
-  assert.deepEqual([back.trail.list, back.trail.listUrl], ["asks", "/asks?view=answered"]);
+  placeAt({ href: "/queue", state: {} }, { items: [] });
+  const back = placeAt({ href: "/asks/7", state: entry }, { items: [] });
+  assert.deepEqual([back.trail.list, back.trail.listUrl], ["desk", "/?list=answered"]);
 });
 
 test("a task opened from a list remembers it for its back link, and Back and forward move the address", () => {
-  placeAt({ href: "/queue?view=held", state: {} }, { items: [] }, false);
+  placeAt({ href: "/queue?view=held", state: {} }, { items: [] });
   go("/queue?view=held");
   go("/tasks/3");
   assert.equal(history.location.state.from, "/queue?view=held");
@@ -32,20 +30,18 @@ test("a task opened from a list remembers it for its back link, and Back and for
   assert.equal(history.location.href, "/tasks/3");
 });
 
-test("a wide Desk opens its first ask as the person arrives, once", () => {
-  const desk = { items: [ask(7), ask(8)] };
-  const arrived = { href: "/", state: {} };
-  assert.equal(placeAt(arrived, undefined, true).replace, null, "nothing opens before the desk is read");
-  const place = placeAt(arrived, desk, true);
-  assert.deepEqual([place.href, place.replace, place.trail.listUrl], ["/asks/7", "/asks/7", "/"]);
-  assert.equal(placeAt(arrived, { items: [ask(9)] }, true), place, "a redraw opens no other ask");
-  assert.equal(placeAt({ href: "/", state: {} }, desk, true).replace, null, "closing that ask leaves the drawer empty");
-  assert.equal(placeAt({ href: "/?view=running", state: {} }, desk, true).replace, null);
-});
+const turn = (id) => ({ kind: "ask", id, priority: "warning", turn: { party: "you" } });
 
-test("a narrow Desk opens none", () => {
-  placeAt({ href: "/runs", state: {} }, { items: [] }, false);
-  assert.equal(placeAt({ href: "/", state: {} }, { items: [ask(7)] }, false).replace, null);
+test("the Desk lands on its first card as the person arrives, once, and a named card or list stays", () => {
+  const desk = { items: [], ranked: [turn(7), turn(8)] };
+  const arrived = { href: "/", state: {} };
+  assert.equal(placeAt(arrived, undefined).replace, null, "nothing lands before the desk is read");
+  const place = placeAt(arrived, desk);
+  assert.deepEqual([place.href, place.replace, place.trail.listUrl], ["/?card=ask%3A7", "/?card=ask%3A7", "/?card=ask%3A7"]);
+  assert.equal(placeAt(arrived, { items: [], ranked: [turn(9)] }), place, "a new read moves no card");
+  assert.equal(placeAt({ href: "/?card=ask%3A8", state: {} }, desk).replace, null);
+  assert.equal(placeAt({ href: "/?list=yours", state: {} }, desk).replace, null);
+  assert.equal(placeAt({ href: "/", state: {} }, { items: [], ranked: [] }).replace, null, "a quiet Desk lands on no card");
 });
 
 // A click on a link to `href`, from `/tasks/1`.

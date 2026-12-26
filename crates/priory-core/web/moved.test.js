@@ -14,6 +14,17 @@ test("each address History took lands on its filter, with the rest of its query 
   assert.equal(moved("/inbox?view=unrouted#dropped"), "/history?kind=unrouted#dropped");
 });
 
+test("the Asks list lands on the Desk's lists with its facets, and the Desk's old views on today's lists", () => {
+  assert.equal(moved("/asks"), "/?list=yours");
+  assert.equal(moved("/asks?view=snoozed&band=core"), "/?band=core&list=snoozed");
+  assert.equal(moved("/asks?view=answered"), "/?list=answered");
+  assert.equal(moved("/asks?view=all&risk=irreversible#x"), "/?risk=irreversible&list=asks#x");
+  assert.equal(moved("/?view=running"), "/tasks?view=running");
+  assert.equal(moved("/?view=queue&lane=a"), "/queue?lane=a");
+  assert.equal(moved("/index.html?view=asleep"), "/tasks");
+  assert.equal(moved("/?view=needs"), null, "Needs me is the deck");
+});
+
 test("every other address stays", () => {
   for (const href of ["/", "/tasks", "/tasks?view=ended", "/tasks/7", "/asks/3", "/history?kind=report", "/costs/x/y", "/inboxes"]) assert.equal(moved(href), null, href);
 });

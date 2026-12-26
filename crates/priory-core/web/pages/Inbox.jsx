@@ -1,9 +1,10 @@
-// The unrouted events (DESIGN.md, Unrouted events), History's Unrouted filter: the events no task heard
-// or that reached no task, each group with what gets its next event to an agent. It reads
-// `/api/inbox?unrouted=1` alone.
+// The unrouted events (DESIGN.md, Unrouted events): the events no task heard or that reached no task,
+// each group with what gets its next event to an agent, on the Desk's card for them. History's
+// Unrouted filter keeps the record, without the acts. It reads `/api/inbox?unrouted=1` alone.
 import { memo } from "react";
 import { acts, writeTask } from "../acts.js";
 import { refresh } from "../data.js";
+import { cardHref } from "../desk.js";
 import { droppedWhy, eventWords, neverOwned, requestedWorkflow, routeAction, unheardActs } from "../inbox.js";
 import { post, refuse, session } from "../session.js";
 import { store } from "../store.js";
@@ -85,7 +86,7 @@ const RouteButton = memo(function RouteButton({ group, action, revision }) {
   return <button type="button" className="btn secondary" aria-disabled={off ? "true" : undefined} onClick={() => { if (subscribing.get().busy === null) subscribeTask(group.resource, task.id, taskLabel(task.key), revision); }}>{`Subscribe ${taskLabel(task.key)}`}</button>;
 });
 
-const OwnedGroup = memo(function OwnedGroup({ group, revision }) {
+const OwnedGroup = memo(function OwnedGroup({ group, revision, record }) {
   const { notices } = useStore(subscribing);
   const { task } = group;
   const notice = notices.get(group.resource);
@@ -94,8 +95,8 @@ const OwnedGroup = memo(function OwnedGroup({ group, revision }) {
       <p className="l1"><span className="mono">{group.resource}</span><span className="num">{group.events.length}</span></p>
       <p className="meta"><Tile state={task.state} size="sm" /><TaskLink task={task} />{` ${task.state}`}</p>
       <EventRows events={group.events} state="queued" />
-      <div className="routeform"><RouteButton group={group} action={routeAction(task)} revision={revision} /></div>
-      {notice ? <p className="note" role="status">{notice}</p> : null}
+      {record ? null : <div className="routeform"><RouteButton group={group} action={routeAction(task)} revision={revision} /></div>}
+      {notice && !record ? <p className="note" role="status">{notice}</p> : null}
     </section>
   );
 });
@@ -114,7 +115,7 @@ const DroppedGroup = memo(function DroppedGroup({ drop }) {
 });
 
 // One task's unheard events (DESIGN.md, Unrouted events), with what gets them to an agent.
-const UnheardGroup = memo(function UnheardGroup({ group, revision }) {
+const UnheardGroup = memo(function UnheardGroup({ group, revision, record }) {
   const { busy } = useStore(acts);
   const { failed } = useStore(session);
   const { task } = group;
@@ -133,13 +134,13 @@ const UnheardGroup = memo(function UnheardGroup({ group, revision }) {
       <p className="l1"><TaskLink task={task} /><span className="num">{group.events.length}</span></p>
       <p className="meta"><Tile state={task.state} size="sm" />{`${task.state}, ${task.workflow}`}</p>
       <EventRows events={group.events} state="asleep" />
-      <div className="routeform">{act}</div>
+      {record ? null : <div className="routeform">{act}</div>}
     </section>
   );
 });
 
 // The groups, or why there are none. A failed re-read keeps the last groups and says so above them.
-const Rows = memo(function Rows({ data, error, retry }) {
+const Rows = memo(function Rows({ data, error, retry, record }) {
   if (!data) return <PageState what="the unrouted events" error={error} onRetry={retry} />;
   const failed = error ? <p className="empty">{`Could not read the unrouted events: ${error.message}. `}<button type="button" className="btn secondary" onClick={retry}>Try again</button></p> : null;
   const { owned, other, unheard = [], dropped = [] } = data.unrouted;
@@ -147,15 +148,16 @@ const Rows = memo(function Rows({ data, error, retry }) {
   const restLine = rest ? <p className="meta unowned">{rest}</p> : null;
   const heard = unheard.length || dropped.length
     ? <>
-        {unheard.length ? <><div className="sec" id="unheard">Unheard<span>no agent read them</span></div>{unheard.map((group) => <UnheardGroup key={group.task.id} group={group} revision={data.revision} />)}</> : null}
+        {unheard.length ? <><div className="sec" id="unheard">Unheard<span>no agent read them</span></div>{unheard.map((group) => <UnheardGroup key={group.task.id} group={group} revision={data.revision} record={record} />)}</> : null}
         {dropped.length ? <><div className="sec" id="dropped">Dropped<span>a script judged each once</span></div>{dropped.map((drop, at) => <DroppedGroup key={at} drop={drop} />)}</> : null}
         <div className="sec">Unrouted<span>reached no task</span></div>
       </>
     : null;
   return (
     <>
+      {record && (owned.length || unheard.length) ? <p className="note"><a href={cardHref("unrouted:events")}>Route them from the Desk</a>: revive, subscribe, say or request a task there.</p> : null}
       {failed}{heard}
-      {owned.length ? owned.map((group) => <OwnedGroup key={group.resource} group={group} revision={data.revision} />)
+      {owned.length ? owned.map((group) => <OwnedGroup key={group.resource} group={group} revision={data.revision} record={record} />)
         : <p className="empty">{"No event of a task's resource went unrouted. An event about an ended task's pull request or issue shows here."}</p>}
       {restLine}
       <p className="note hfoot">The last 24 hours, as the Desk counts them. <code>priory inbox --unrouted</code> lists every one.</p>
@@ -163,8 +165,8 @@ const Rows = memo(function Rows({ data, error, retry }) {
   );
 });
 
-/** The unrouted events and every act on them, which History lists under its Unrouted filter. */
-export const UnroutedRows = memo(function UnroutedRows() {
+/** The unrouted events and every act on them, on the Desk's card; with `record`, History's list of them, whose acts are the Desk's. */
+export const UnroutedRows = memo(function UnroutedRows({ record = false }) {
   const { data, error, refetch } = useInbox();
-  return <Rows data={data} error={error} retry={() => refetch()} />;
+  return <Rows data={data} error={error} retry={() => refetch()} record={record} />;
 });

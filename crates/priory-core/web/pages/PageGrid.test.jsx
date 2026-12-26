@@ -43,7 +43,8 @@ const TREE = { row: [{ panel: "desk" }, { column: [{ panel: "queue" }, { tabs: [
 // A part not read yet draws its head and, for 300 ms, nothing under it. A drawer with no ask needs no read.
 const loading = (label) => `<div class="list" role="region" aria-label="${label}"><div class="lhead"><h1>${label}</h1></div><div class="scroll"></div></div>`;
 const DESK = '<div class="list" role="region" aria-label="Desk"><div class="lhead"><h1 tabindex="-1">Desk</h1></div></div>';
-const DRAWER = '<aside class="drawer" aria-label="Ask"><p class="empty">Select an ask to read it here.</p></aside>';
+// The Desk's card waits for its reads, in its drawer.
+const DRAWER = '<aside class="drawer" aria-label="Your turn"></aside>';
 const later = (label) => `<div class="list" role="region" aria-label="${label}"><div class="lhead"><h1>${label}</h1></div><p class="empty">The ${label} panel comes in a later version of the web view. Meanwhile run <code></code>.</p></div>`;
 
 test("a panel with only a page says it comes later, the retired ones draw History once, and a list loads beside its drawer", () => {

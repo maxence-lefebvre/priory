@@ -9,11 +9,11 @@ where the drawings show what Priory does not have, break a rule, or lose what a 
 It covers structure, data and order. Colour, type and spacing are still under review and are not
 part of this note. It builds nothing.
 
-Status: designed. Slices 0 to 7, 10, 11a and 11 are built: the look and its shared parts, the turn
+Status: designed. Slices 0 to 8, 10, 11a and 11 are built: the look and its shared parts, the turn
 on every task and desk item, usual step durations and the tail on live runs, the history feed, give
 over HTTP, pending answers on the server for undo, the task as one thread with one-tap answers, the
-turn mark and sentence on every task row, the History page, search over HTTP, and the factory menu
-and the search over every page.
+turn mark and sentence on every task row, the Desk as a deck, the History page, search over HTTP,
+and the factory menu and the search over every page.
 
 ## What exists
 
@@ -391,8 +391,8 @@ entry, so Back does not land on it again.
 | `/?view=needs` | `/` |
 | `/?view=running`, `/?view=queue`, `/?view=asleep` | `/work?group=agents`, `/work?group=room`, `/work?group=world` |
 | `/?view=all` | `/work` |
-| `/asks`, `/asks?view=open` | `/` |
-| `/asks?view=snoozed`, `/asks?view=answered`, `/asks?view=all` | `/history?kind=snoozed`, `/history?kind=answered`, `/history?kind=asks` |
+| `/asks`, `/asks?view=open` | `/?list=yours` |
+| `/asks?view=snoozed`, `/asks?view=answered`, `/asks?view=all` | `/?list=snoozed`, `/?list=answered`, `/?list=asks` |
 | `/asks/{id}` with a task | `/tasks/{task}#ask-{id}` |
 | `/asks/{id}` with no task (an outside ask), `/asks/{runner}:{ask}` | Unchanged: the ask page stays for these |
 | `/tasks` and its `view` (`active`, `running`, `changed`, `blocked`, `ended`) | `/work`, with `changed` to `/history` and `ended` to `/history?kind=ended`; `state`, `lane`, `workflow`, `runner` and `q` carry over |
@@ -417,8 +417,8 @@ What builds an address outside the web view:
 
 | Builder | Address | After |
 | ------- | ------- | ----- |
-| Push notifications (`ask_page`, `task_page` in `crates/priory-core/src/listing.rs:28`; `crates/priory-core/src/push.rs`) | `/asks/{id}`, `/tasks/{id}`, `/queue`, `/` | `ask_page` writes `/tasks/{task}#ask-{id}` for an ask with a task, and `/queue` becomes `/work?group=room`. Old notifications still open through the redirects |
-| The service worker (`crates/priory-core/web/sw.js:67`) | Keeps only the path of a push's `url` | It must keep the hash too, or `#ask-{id}` is lost |
+| Push notifications (`ask_page`, `task_page` in `crates/priory-core/src/listing.rs:28`; `crates/priory-core/src/push.rs`) | `/asks/{id}`, `/tasks/{id}`, `/queue`, `/` | `ask_page` writes the ask's card, `/?card=ask%3A{id}`, for an ask with a task, and `/queue` becomes `/work?group=room`. Old notifications still open through the redirects |
+| The service worker (`crates/priory-core/web/sw.js:67`) | Keeps only the path of a push's `url` | It keeps the query and the hash too, or the card is lost |
 | The pull request body's Evidence section (`crates/priory-core/src/evidence.rs:924`) | `{[serve] url}/tasks/{id}` | Unchanged |
 | The GitHub extension's Open task (`adapters/github/frame.jsx:308`) | `/tasks/{id}` | Unchanged |
 | The Herdr adapter, the Claude Code plugin, the CLI | No web view address | Nothing to do |
@@ -474,7 +474,7 @@ time.
 | 5 | Built: pending answers on the server, for undo | A migration in `state/`, `serve/writes.rs`, `tools/answers.rs`, `autopilot.rs`; `serve.md` Writes, `docs/daemon/waits.md`; `DESIGN.md` Principle 8 and Ask detail | 1, 2, 3, 4 |
 | 6 | Built: the thread: a task as one page, oldest first, the ask as its last entry, one tap with server undo in its dock; `/asks/{id}` with a task redirects | `pages/TaskPage.jsx`, `components/TaskSections.jsx`, `components/Activity.jsx`, `activity.js`, `entries/asks.js`, `router.js`, `listing.rs` `ask_page`, `sw.js`; `DESIGN.md` Task detail | 7 |
 | 7 | Built: the row: the turn mark and the "waits on" sentence in today's Desk, Tasks and Queue lists. The Queue's waiting and running tables became rows, as the drawing has them | `components/TaskRows.jsx`, `queue.js` `waitReason` and `parked`, `pages/Queue.jsx` rows; `DESIGN.md` Task row | 6 |
-| 8 | The Desk as a deck: first decision first, the turn strip, the unrouted item, one tap with server undo | `pages/Desk.jsx`, `desk.js`, `frame.js`, `pages/Asks.jsx` list parts, `entries/desk.js`; `DESIGN.md` Desk | 10 |
+| 8 | Built: the Desk as a deck: first decision first, the turn strip, the unrouted item, one tap with server undo. The asks lists moved into the Desk's lists, not History | `pages/Desk.jsx`, `desk.js`, `frame.js`, `pages/Asks.jsx` list parts, `entries/desk.js`; `DESIGN.md` Desk | 10 |
 | 9 | Work replaces Tasks, Queue, Runs and Terminal, with the queue's drag; quiet too long | New `pages/Work.jsx`, `entries/work.js`; deletes `pages/Tasks.jsx`, `Queue.jsx`, `Runs.jsx`, `Terminal.jsx` and their entries; `routes.jsx` | 10 |
 | 10 | Built: History replaces the Changed view, the Reports list and Inbox; Costs becomes its lens. History keeps the Inbox acts until slice 8 takes them, and the bundle rose 10,263 bytes, as Mark and Turn first enter it | New `pages/History.jsx`, `entries/history.js`; deletes `pages/Reports.jsx` list parts and `pages/Inbox.jsx`; `entries/costs.js` | 8, 9 |
 | 11a | Built: search over HTTP, server only: `GET /api/search` and its `typeahead` index | New `crates/priory-core/src/search/http.rs`, a migration in `state/`, `serve/routes.rs`; `serve.md` Search, `docs/daemon/search.md` | 11 |

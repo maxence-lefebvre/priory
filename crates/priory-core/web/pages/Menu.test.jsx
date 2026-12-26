@@ -33,7 +33,7 @@ const hrefs = (html) => [...html.matchAll(/<a href="([^"]+)">/g)].map(([, href])
 test("the menu lists the factory's own pages, then on a phone the panels past four and the abbots, then the journals no abbot owns and the sign-out", (t) => {
   const html = draw(t);
   assert.match(html, /^<div class="flat"><div class="scroll menu-page"><div class="fhead"><h1 id="menu-title">shop<\/h1><button type="button" class="iconbtn srchbtn" data-action="search-open" aria-label="Search"[^>]*>.*?<\/button><\/div>/);
-  assert.deepEqual(hrefs(html), ["/menu/workflows", "/menu/memories", "/runbooks", "/", "/menu/appearance", "/menu/notifications", "/menu/journals", "/queue", "/abbots/bonjour", "/abbots/lookout", "/abbots/scribe", "/menu/journals/weekly-retro"]);
+  assert.deepEqual(hrefs(html), ["/menu/workflows", "/menu/memories", "/runbooks", "/", "/menu/appearance", "/menu/notifications", "/menu/journals", "/abbots/bonjour", "/abbots/lookout", "/abbots/scribe", "/menu/journals/weekly-retro"], "the Desk holds the asks, so Queue is the fourth tab");
   assert.match(html, /Memories<\/span><span class="mmeta">2 candidates on your Desk<\/span>/);
   assert.match(html, /<a href="\/">.*Autopilot<\/span><span class="mmeta">Off<\/span>/);
   assert.match(html, /Appearance<\/span><span class="mmeta">Slate, follows the system<\/span>/);

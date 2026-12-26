@@ -355,8 +355,8 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
 
-        assert_eq!(read(&db, rows[0])["url"], "/tasks/1#ask-1");
-        assert_eq!(read(&db, rows[1])["url"], "/tasks/1#ask-gate-1-1");
+        assert_eq!(read(&db, rows[0])["url"], "/?card=ask%3A1");
+        assert_eq!(read(&db, rows[1])["url"], "/?card=ask%3Agate-1-1");
         priory_runtime::runtime::remove_sealed(&home);
     }
 
@@ -394,7 +394,7 @@ mod tests {
             read(&db, rows[0])["title"],
             "3 plans wait at approve-plan; task cli:c"
         );
-        assert_eq!(read(&db, rows[0])["url"], "/tasks/3#ask-3");
+        assert_eq!(read(&db, rows[0])["url"], "/?card=ask%3A3");
         priory_runtime::runtime::remove_sealed(&home);
     }
 

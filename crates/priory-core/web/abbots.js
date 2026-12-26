@@ -165,8 +165,8 @@ export function wakeLine(wake) {
 /** The icon of a wake's source. */
 export const sourceIcon = (source) => (source === "schedule" ? "clock" : source === "message" ? "message-text" : "inbox");
 
-/** Whether Enter sends: off a touch screen, without Shift, outside an input method's composition. */
-export const entersSend = (event, fine) => event.key === "Enter" && !event.shiftKey && !event.isComposing && fine;
+/** Whether Enter sends: off a touch screen, without Shift, outside an input method's composition, which only React's `nativeEvent` carries. */
+export const entersSend = (event, fine) => event.key === "Enter" && !event.shiftKey && !(event.nativeEvent ?? event).isComposing && fine;
 
 /**
  * The abbots in the order the person saved: the ids it lists first, in its order, then the

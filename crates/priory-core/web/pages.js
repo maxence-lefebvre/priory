@@ -3,7 +3,7 @@ import { taskLabel } from "./tasks.js";
 
 /** Each panel's label and icon. */
 export const PANELS = {
-  desk: ["Desk", "desk"], asks: ["Asks", "asks"], tasks: ["Tasks", "tasks"], runs: ["Runs", "runs"],
+  desk: ["Desk", "desk"], tasks: ["Tasks", "tasks"], runs: ["Runs", "runs"],
   history: ["History", "history"], queue: ["Queue", "queue"], terminal: ["Terminal", "terminal"], workflow: ["Flows", "workflow"],
 };
 

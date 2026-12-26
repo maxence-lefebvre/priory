@@ -219,6 +219,27 @@ fn routed_to(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// The one ranked item for the `count` events and requests of the last 24 hours that no trigger
+/// took, last, since it has no age of its own. None while `count` is 0.
+fn unrouted_item(db: &Connection, count: usize) -> rusqlite::Result<Option<Value>> {
+    if count == 0 {
+        return Ok(None);
+    }
+    let what = format!(
+        "{count} {} no trigger took",
+        if count == 1 { "event" } else { "events" }
+    );
+    let mut item = [json!({
+        "since": null, "priority": "info", "kind": "unrouted", "id": "events", "task": null,
+        "key": null, "step": null, "lane": null, "what": what, "title": what, "why": WAITS,
+        "generation": null, "snoozed_until": null, "snoozed_at": null, "back_early": null,
+        "acknowledged_by": null, "acknowledged_at": null,
+    })];
+    crate::turn::attach_desk(db, &mut [&mut item[..]])?;
+    let [item] = item;
+    Ok(Some(item))
+}
+
 /// The pause's line, a stalled queue's banner, the intake's banner, the asleep and snoozed counts, what waits on a person, the queue, then
 /// every worktree under `home` that stays and why. The snoozed items show only with `all`. Then
 /// `person`'s last visit and what happened since.
@@ -320,6 +341,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
         .iter()
         .filter(|drop| drop["time"].as_str() >= Some(day.0))
         .count();
+    ranked.extend(unrouted_item(db, unrouted + unheard + dropped)?);
     let outside = [
         crate::link::banner(db)?,
         post::intake_banner(db)?,
@@ -373,6 +395,52 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_request_no_trigger_took_ranks_last_as_one_turn_of_the_person() {
+        let db = state::memory();
+        let home = std::env::temp_dir().join(format!("priory-unrouted-{}", std::process::id()));
+        let now = Timestamp::now();
+        let ranked = |db: &Connection| desk(db, &home, false, now).unwrap()["ranked"].clone();
+        assert_eq!(ranked(&db), json!([]));
+
+        let data =
+            json!({ "key": "github:o/r#1", "trigger": "t", "script": "pre.sh", "reason": "a bot" });
+        db.execute(
+            "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+             VALUES ('m1', ?1, 'o/r#1', ?2, ?3, '[]', 'dropped')",
+            params![
+                priory_intake::pre::DROPPED,
+                now.to_string(),
+                data.to_string()
+            ],
+        )
+        .unwrap();
+        db.execute_batch("INSERT INTO todos (text) VALUES ('call back')")
+            .unwrap();
+
+        let ranked = ranked(&db);
+        let kinds: Vec<_> = ranked
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["kind"].clone())
+            .collect();
+        assert_eq!(kinds, [json!("todo"), json!("unrouted")]);
+        let item = &ranked[1];
+        assert_eq!(item["what"], "1 event no trigger took");
+        assert_eq!(item["id"], "events");
+        assert_eq!(item["turn"]["party"], "you");
+        let items = desk(&db, &home, false, now).unwrap()["items"].clone();
+        assert!(
+            !items
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["kind"] == "unrouted"),
+            "`priory desk` keeps its count lines and prints no row for it"
+        );
+    }
 
     #[test]
     fn an_uncertain_prompt_leaves_the_desk_once_its_run_ended_and_the_task_moved_on() {

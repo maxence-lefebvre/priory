@@ -44,7 +44,7 @@ export const PageGrid = memo(function PageGrid() {
   return (
     <>
       {main.kind ? <Slot {...main} /> : <Tree node={main} list={list} />}
-      {drawer ? <Slot kind="drawer" name="asks" id={ask} panels={shell.panels} /> : null}
+      {drawer ? <Slot kind="drawer" name={here === "desk" && !ask ? "desk" : "asks"} id={ask} panels={shell.panels} /> : null}
     </>
   );
 });

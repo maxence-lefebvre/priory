@@ -39,7 +39,7 @@ test("the page sits in the main landmark at every size, with the top bar and pho
 test("a phone draws the page, then four tabs and the factory menu, with no Runs tab", (t) => {
   const html = frame(t, "/queue", "compact", 0);
   assert.match(html, /^<main class="flat"><p><\/p><\/main><nav class="tabbar" aria-label="Panels">/);
-  assert.deepEqual([...html.matchAll(/href="([^"]+)" aria-current="(\w+)"/g)].map(([, href, current]) => `${href} ${current}`), ["/ false", "/asks false", "/tasks false", "/queue page", "/menu false"]);
+  assert.deepEqual([...html.matchAll(/href="([^"]+)" aria-current="(\w+)"/g)].map(([, href, current]) => `${href} ${current}`), ["/ false", "/tasks false", "/queue page", "/history?kind=unrouted false", "/menu false"], "the Desk holds the asks, so the fifth panel takes its tab");
   assert.ok(!html.includes("badge"));
 });
 
@@ -50,7 +50,7 @@ test("an ask takes the phone's whole screen", (t) => {
 test("before the views and the desk are read, the frame draws the shipped panels with no factory and no count", (t) => {
   const wide = draw(t, <Frame shell={shellOf(where("/history"), { size: "wide", list: "desk", layout: SHIPPED_LAYOUT })} size="wide" layout={SHIPPED_LAYOUT} onRetry={() => {}}><p /></Frame>);
   assert.match(wide, /^<header class="wtop"><button type="button" class="fac" data-action="menu-open" aria-haspopup="dialog"><span>Menu<\/span>/);
-  assert.deepEqual([...wide.matchAll(/<a (?:class="\w+" )?href="([^"]+)" aria-current="(\w+)"/g)].map(([, href, current]) => `${href} ${current}`), ["/ false", "/asks false", "/tasks false", "/history page", "/queue false", "/menu/workflows false", "/runbooks false", "/menu/journals false", "/menu/appearance false"]);
+  assert.deepEqual([...wide.matchAll(/<a (?:class="\w+" )?href="([^"]+)" aria-current="(\w+)"/g)].map(([, href, current]) => `${href} ${current}`), ["/ false", "/tasks false", "/history page", "/queue false", "/menu/workflows false", "/runbooks false", "/menu/journals false", "/menu/appearance false"]);
   assert.ok(!wide.includes("badge"));
   const phone = draw(t, <Frame shell={shellOf(where("/menu/workflows"), { size: "compact", list: "desk", layout: SHIPPED_LAYOUT })} size="compact" layout={SHIPPED_LAYOUT} onRetry={() => {}}><p /></Frame>);
   assert.match(phone, /^<main class="flat"><p><\/p><\/main><nav class="tabbar" aria-label="Panels">.*<a href="\/history" aria-current="false">.*<a href="\/menu" aria-current="page">/);

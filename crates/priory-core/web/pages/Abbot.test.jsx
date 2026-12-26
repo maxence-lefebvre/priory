@@ -170,6 +170,7 @@ test("Enter sends off a touch screen, and Shift+Enter, a composition or a touch 
   assert.equal(entersSend({ key: "Enter", shiftKey: false, isComposing: false }, true), true);
   assert.equal(entersSend({ key: "Enter", shiftKey: true, isComposing: false }, true), false);
   assert.equal(entersSend({ key: "Enter", shiftKey: false, isComposing: true }, true), false);
+  assert.equal(entersSend({ key: "Enter", shiftKey: false, nativeEvent: { isComposing: true } }, true), false, "React's event carries the composition on nativeEvent");
   assert.equal(entersSend({ key: "Enter", shiftKey: false, isComposing: false }, false), false);
   assert.equal(entersSend({ key: "a", shiftKey: false, isComposing: false }, true), false);
 });

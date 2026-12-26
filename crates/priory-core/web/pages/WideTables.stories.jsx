@@ -1,6 +1,4 @@
 import { keyOf } from "../queries.js";
-import { AsksList } from "./Asks.jsx";
-import { DeskList } from "./Desk.jsx";
 import { QueueList } from "./Queue.jsx";
 import { RunsList } from "./Runs.jsx";
 
@@ -61,7 +59,7 @@ const seed = (cache) => {
   cache.setQueryData(keyOf("runs"), RUNS);
 };
 const place = (href, here) => ({ size: "wide", href, at: { here, ask: null }, trail: { list: here, listUrl: href }, entry: {} });
-const PARTS = { desk: DeskList, asks: AsksList, queue: QueueList, runs: RunsList };
+const PARTS = { queue: QueueList, runs: RunsList };
 
 export default {
   title: "WideTables",
@@ -71,14 +69,6 @@ export default {
   },
   parameters: { layout: "fullscreen", seed },
 };
-
-/** The Desk's list beside an open ask at 1280 px: its step goes under its key, and Answer under the question. */
-export const DeskBesideAnAsk = { args: { width: 568, page: "desk" }, parameters: { place: place("/", "desk") } };
-
-/** The Desk alone: every column shows, and a long key and step wrap by whole parts. */
-export const Desk1280 = { args: { width: 1200, page: "desk" }, parameters: { place: place("/", "desk") } };
-
-export const Asks1280 = { args: { width: 1200, page: "asks" }, parameters: { place: place("/asks", "asks") } };
 
 export const Queue1280 = { args: { width: 1200, page: "queue" }, parameters: { place: place("/queue", "queue") } };
 
