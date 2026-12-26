@@ -109,7 +109,7 @@ pub struct Unruled(pub String);
 /// The party a queued task's reason gives, in the order the start checks run, or none when no
 /// rule covers it.
 pub fn queue_party(reason: &str) -> Option<Party> {
-    const RULES: [(&str, Option<&str>, Party); 33] = [
+    const RULES: [(&str, Option<&str>, Party); 35] = [
         ("waits: priory is paused", None, Party::You),
         ("a person holds ", None, Party::You),
         ("waits: spend cap", None, Party::You),
@@ -144,6 +144,8 @@ pub fn queue_party(reason: &str) -> Option<Party> {
         ("waits for ", Some(" to turn green: "), Party::World),
         ("first in the queue", None, Party::Room),
         ("queue position ", None, Party::Room),
+        ("starts when a runner has room", None, Party::Room),
+        ("behind ", None, Party::Room),
         ("waits in the queue", None, Party::Room),
         ("runs its ", None, Party::Agent),
         ("runner ", Some("'s filter "), Party::Room),
@@ -178,6 +180,15 @@ struct Task {
     reason: Option<String>,
     changed: Option<String>,
     lane: Option<String>,
+    band: Option<String>,
+    /// Where the start pass reaches it, read only for a queued task with no reason of its own.
+    start: Option<Start>,
+}
+
+/// A queued task's place in the start pass: first, or behind the task before it, with that task's band.
+enum Start {
+    First,
+    Behind { key: String, band: Option<String> },
 }
 
 struct Ask {
@@ -240,6 +251,17 @@ impl Facts {
     /// Reads the open asks, holds and waits, the live runs, and tasks `ids` with the tasks their
     /// holds and waits name. It reads no `inbox`.
     pub fn read(db: &Connection, ids: &[i64], now: Timestamp) -> rusqlite::Result<Facts> {
+        Facts::read_placed(db, ids, now, true)
+    }
+
+    /// `read`, where `placed` says whether a queued task with no reason may name the task ahead.
+    /// Without it, that task says `waits in the queue`, and no sort of the queue runs.
+    fn read_placed(
+        db: &Connection,
+        ids: &[i64],
+        now: Timestamp,
+        placed: bool,
+    ) -> rusqlite::Result<Facts> {
         let mut facts = Facts {
             now,
             tasks: BTreeMap::new(),
@@ -277,8 +299,16 @@ impl Facts {
         );
         let named: Vec<i64> = targets.collect();
         wanted.extend(named);
-        let ids = json!(wanted.into_iter().collect::<Vec<_>>()).to_string();
-        facts.read_tasks(db, &ids)?;
+        let ids_json = json!(wanted.into_iter().collect::<Vec<_>>()).to_string();
+        facts.read_tasks(db, &ids_json)?;
+        // Only a queued task with no reason of its own names the task ahead of it, and sorting the
+        // queue costs more than every other read here, so it runs only for one.
+        let unplaced = ids.iter().filter_map(|id| facts.tasks.get(id)).any(|task| {
+            task.state == "queued" && task.reason.as_deref().unwrap_or_default().is_empty()
+        });
+        if placed && unplaced {
+            facts.read_starts(db)?;
+        }
         facts.autopilot = db
             .query_row(
                 "SELECT lanes FROM autopilot_windows
@@ -465,7 +495,8 @@ impl Facts {
                  (SELECT max(ended) FROM task_ends WHERE task_ends.task = tasks.id) END,
                CASE WHEN state = 'done' THEN (SELECT resource FROM pull_requests
                  WHERE pull_requests.task = tasks.id AND pull_requests.state = 'merged'
-                 ORDER BY created DESC LIMIT 1) END
+                 ORDER BY created DESC LIMIT 1) END,
+               band
              FROM tasks WHERE id IN (SELECT value FROM json_each(?1))",
         )?;
         let rows = statement.query_map(params![ids], |row| {
@@ -478,6 +509,8 @@ impl Facts {
                     reason: row.get(4)?,
                     changed: row.get(5)?,
                     lane: row.get(6)?,
+                    band: row.get(9)?,
+                    start: None,
                 },
                 row.get::<_, Option<String>>(7)?,
                 row.get::<_, Option<String>>(8)?,
@@ -496,12 +529,45 @@ impl Facts {
         Ok(())
     }
 
-    /// Task `id`'s turn. `position` is its place in the start order, when it has one.
-    pub fn task(&self, id: i64, position: Option<i64>) -> Result<Turn, Unruled> {
-        self.turn(id, position, true)
+    /// Where the start pass reaches each queued task it would consider: in start order, past the
+    /// tasks it skips, as `state::admission` reads them: a breaker's ask's task, a task with an
+    /// unreleased hold, and one whose worktree runs a recipe.
+    fn read_starts(&mut self, db: &Connection) -> rusqlite::Result<()> {
+        // One sort, walked here: a window function in SQLite evaluates the start order once each.
+        let mut statement = db.prepare_cached(&format!(
+            "SELECT id, key, band FROM tasks
+             WHERE state IN ('queued', 'ready') AND source IS NOT '{host}'
+               AND NOT EXISTS (SELECT 1 FROM holds WHERE holds.task = tasks.id
+                 AND holds.released IS NULL)
+               AND NOT EXISTS (SELECT 1 FROM recipes WHERE recipes.task = tasks.id
+                 AND recipes.ended IS NULL
+                 AND (recipes.started IS NOT NULL OR recipes.moment = 'teardown'))
+             ORDER BY {order}",
+            host = crate::abbots::caps::HOST,
+            order = crate::state::START_ORDER
+        ))?;
+        let mut rows = statement.query([])?;
+        let mut before: Option<(String, Option<String>)> = None;
+        while let Some(row) = rows.next()? {
+            let (id, key, band): (i64, String, Option<String>) =
+                (row.get(0)?, row.get(1)?, row.get(2)?);
+            if let Some(task) = self.tasks.get_mut(&id) {
+                task.start = Some(match before.take() {
+                    Some((key, band)) => Start::Behind { key, band },
+                    None => Start::First,
+                });
+            }
+            before = Some((key, band));
+        }
+        Ok(())
     }
 
-    fn turn(&self, id: i64, position: Option<i64>, follow: bool) -> Result<Turn, Unruled> {
+    /// Task `id`'s turn.
+    pub fn task(&self, id: i64) -> Result<Turn, Unruled> {
+        self.turn(id, true)
+    }
+
+    fn turn(&self, id: i64, follow: bool) -> Result<Turn, Unruled> {
         let Some(task) = self.tasks.get(&id) else {
             return Err(Unruled(format!("task {id} is not in the state")));
         };
@@ -516,20 +582,19 @@ impl Facts {
                 return Ok(Turn::new(Party::Nobody, ended, &why, Source::End, None));
             }
             "dropped" => {
-                return Ok(Turn::new(
-                    Party::Nobody,
-                    ended,
-                    "dropped",
-                    Source::End,
-                    None,
-                ));
+                let why = match task.reason.as_deref().map(first_line) {
+                    Some(reason) if reason.starts_with("dropped") => reason.to_owned(),
+                    Some(reason) if !reason.is_empty() => format!("dropped: {reason}"),
+                    _ => "dropped".to_owned(),
+                };
+                return Ok(Turn::new(Party::Nobody, ended, &why, Source::End, None));
             }
             "failed" => {
                 let reason = task.reason.as_deref().map(first_line).unwrap_or("failed");
                 let why = format!("failed at {}: {reason}", task.step);
                 return Ok(Turn::new(Party::You, ended, &why, Source::End, None));
             }
-            "queued" | "ready" => vec![self.queued(task, position)?],
+            "queued" | "ready" => vec![self.queued(task)],
             "running" => vec![match self.runs.get(&id) {
                 Some(run) => {
                     let elapsed = span(&run.started, self.now);
@@ -571,30 +636,36 @@ impl Facts {
             found.push(self.wait(wait, follow)?);
         }
         found.sort_by(|a, b| (a.party, &a.since).cmp(&(b.party, &b.since)));
-        found
-            .into_iter()
-            .next()
-            .ok_or_else(|| Unruled(format!("task {id} is {} on nothing", task.state)))
+        // A task asleep or held on nothing open waits on a person to look at it.
+        Ok(found.into_iter().next().unwrap_or_else(|| {
+            let why = format!("{} with nothing to wake it", task.state);
+            Turn::new(Party::You, since, &why, Source::End, None)
+        }))
     }
 
-    fn queued(&self, task: &Task, position: Option<i64>) -> Result<Turn, Unruled> {
+    fn queued(&self, task: &Task) -> Turn {
         let mut since = task.changed.as_deref();
-        let reason = match (task.reason.as_deref(), task.state.as_str(), position) {
+        let reason = match (task.reason.as_deref(), task.state.as_str(), &task.start) {
             (Some(reason), _, _) if !reason.is_empty() => reason.to_owned(),
             (_, "ready", _) => "woken, waits to run".to_owned(),
-            (_, _, Some(1)) => "first in the queue".to_owned(),
-            (_, _, Some(place)) => format!("queue position {place}"),
-            (_, _, None) => "waits in the queue".to_owned(),
+            (_, _, Some(Start::Behind { key, band })) if *band != task.band => format!(
+                "behind {}, band {}",
+                label(key),
+                band.as_deref().unwrap_or("none")
+            ),
+            (_, _, Some(Start::Behind { key, .. })) => format!("behind {}", label(key)),
+            (_, _, Some(Start::First)) => "starts when a runner has room".to_owned(),
+            _ => "waits in the queue".to_owned(),
         };
         if task.state == "ready" && reason == "woken, waits to run" {
-            return Ok(Turn::new(Party::Room, since, &reason, Source::Queue, None));
+            return Turn::new(Party::Room, since, &reason, Source::Queue, None);
         }
         if reason.starts_with("waits: priory is paused") {
             since = self.pause.as_deref().or(since);
         }
         // A reason no rule covers still waits for the queue to move it.
         let party = queue_party(&reason).unwrap_or(Party::Room);
-        Ok(Turn::new(party, since, &reason, Source::Queue, None))
+        Turn::new(party, since, &reason, Source::Queue, None)
     }
 
     fn ask(&self, ask: &Ask, lane: Option<&str>) -> Turn {
@@ -639,27 +710,37 @@ impl Facts {
         if hold.ask.is_some() {
             return made(Party::You, &format!("held: {}", hold.reason));
         }
+        // A condition hold keeps why a person or a workflow held it beside what it waits for. A
+        // reason that only repeats the kind, as a parked hold's does, says nothing more.
+        let held = |condition: String| match hold.reason.trim() {
+            "" => condition,
+            reason if reason == hold.kind => condition,
+            reason => format!("held: {reason}, {condition}"),
+        };
         if let Some(environment) = &hold.environment {
             return made(
                 Party::World,
-                &format!("waits for its commit to be live in {environment}"),
+                &held(format!("waits for its commit to be live in {environment}")),
             );
         }
         match hold.kind.as_str() {
             "person" => made(Party::You, &format!("held: {}", hold.reason)),
             "time" => made(
                 Party::World,
-                &format!("held until {}", hold.until.as_deref().unwrap_or_default()),
+                &held(format!(
+                    "until {}",
+                    hold.until.as_deref().unwrap_or_default()
+                )),
             ),
-            "merge" => made(Party::World, &format!("waits for {named} to merge")),
+            "merge" => made(Party::World, &held(format!("waits for {named} to merge"))),
             "blockers" => made(
                 Party::World,
-                &format!("waits for {named} to have no open blocker"),
+                &held(format!("waits for {named} to have no open blocker")),
             ),
-            "issue" => made(Party::World, &format!("waits for {named} to be Done")),
+            "issue" => made(Party::World, &held(format!("waits for {named} to be Done"))),
             "parked" => made(
                 Party::World,
-                &format!("parked on {named}: a comment or review wakes it"),
+                &held(format!("parked on {named}: a comment or review wakes it")),
             ),
             "task" | "merged" | "waiting" => {
                 let why = match hold.kind.as_str() {
@@ -667,7 +748,8 @@ impl Facts {
                     "merged" => format!("waits for {}'s pull requests to merge", key(hold.target)),
                     _ => format!("waits for {} to wait on its pull request", key(hold.target)),
                 };
-                let mut turn = Turn::new(Party::World, since, &why, Source::Hold, Some(hold.id));
+                let mut turn =
+                    Turn::new(Party::World, since, &held(why), Source::Hold, Some(hold.id));
                 self.copy(&mut turn, hold.target, follow);
                 Ok(turn)
             }
@@ -713,7 +795,7 @@ impl Facts {
         let Some(target) = target.filter(|_| follow) else {
             return;
         };
-        let Ok(other) = self.turn(target, None, false) else {
+        let Ok(other) = self.turn(target, false) else {
             return;
         };
         if other.on.task.is_none() && other.party != Party::Nobody {
@@ -748,6 +830,20 @@ fn later<'t>(a: Option<&'t str>, b: Option<&'t str>) -> Option<&'t str> {
         (Some(a), Some(b)) => Some(if b > a { b } else { a }),
         (a, b) => a.or(b),
     }
+}
+
+/// A key as a sentence names it: without a tracker's or the CLI's scheme, and a schedule's firing
+/// by its trigger, so `schedule:bonjour@2026-12-25T06:00:00Z` reads `bonjour`.
+fn label(key: &str) -> &str {
+    if let Some(firing) = key.strip_prefix("schedule:") {
+        return firing
+            .split_once('@')
+            .map_or(firing, |(trigger, _)| trigger);
+    }
+    ["linear:", "github:", "slack:", "cli:"]
+        .iter()
+        .find_map(|scheme| key.strip_prefix(scheme))
+        .unwrap_or(key)
 }
 
 /// A resource as a person reads it, without its source: `owner/name#12`, `ENG-7`.
@@ -798,9 +894,9 @@ mod remote;
 pub use desk::attach_desk;
 #[cfg(test)]
 use desk::{Reports, desk_turn};
-pub use remote::attach;
 #[cfg(test)]
 use remote::{Leases, remote};
+pub use remote::{attach, attach_lists, attach_unplaced};
 
 #[cfg(test)]
 mod tests;

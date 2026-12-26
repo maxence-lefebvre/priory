@@ -301,11 +301,15 @@ test("a wide Desk's table breaks a long key into parts that wrap whole, with its
   assert.match(html, /<td class="mono"><span class="part">schedule:<\/span><span class="part">mutation-cleanup@<\/span><span class="part">2026-12-25T<\/span><span class="part">01:00:00Z<\/span><span class="third part">approve-implementation<\/span><\/td><td class="wf">approve-implementation<\/td>/);
 });
 
-test("the Desk writes a step equal to its workflow once", (t) => {
-  const task = { id: 60, key: "schedule:bonjour@2026-12-25T06:00:00Z", workflow: "bonjour", step: "bonjour", state: "queued", since: "2026-11-25T10:00:00Z" };
+test("the Desk's Queue and Asleep views draw the shared task row, with its turn, and a step equal to its workflow once", (t) => {
+  const task = { id: 60, key: "schedule:bonjour@2026-12-25T06:00:00Z", workflow: "bonjour", step: "bonjour", state: "queued", since: "2026-11-25T10:00:00Z", turn: { party: "room", why: "queue position 2" } };
   const html = draw(t, DeskList, { search: "?view=queue", queue: { ...QUEUE, waiting: [task] } });
-  assert.match(html, /<span class="mono">schedule:bonjour@2026-12-25T06:00:00Z<\/span><span>bonjour<\/span><span>queued<\/span>/);
-  assert.equal(html.match(/>bonjour</g).length, 1);
+  assert.ok(html.includes('<div class="row trow" data-href="/tasks/60"><svg class="mk room"'), html);
+  assert.ok(html.includes('<span class="quiet">@2026-12-25T06:00:00Z</span></span></a><span>bonjour</span><span>queued</span></span><p class="turn"><span class="party">Waits for room:</span> queue position 2</p></div>'), html);
+  assert.ok(!html.includes("bonjour, bonjour"));
+  const asleep = { ...task, state: "asleep", turn: { party: "world", why: "waits on CI of acme/shop#12" } };
+  const sleeping = draw(t, DeskList, { search: "?view=asleep", queue: { ...QUEUE, waiting: [], asleep: [asleep] } });
+  assert.ok(sleeping.includes('<p class="turn"><span class="party">Waits on the world:</span> waits on CI of acme/shop#12</p>'), sleeping);
 });
 
 test("a wide Desk lists each report its count names as a row of its table", (t) => {

@@ -126,7 +126,7 @@ pub(super) fn desk_turn(facts: &Facts, reports: &Reports, item: &Value) -> Resul
             "blocked" | "failed" | "held" | "queue" | "batch" | "retired" | "worktree",
             Some(task),
         ) => {
-            return facts.task(task, item["id"].as_i64().filter(|_| kind == "queue"));
+            return facts.task(task);
         }
         ("queue", None) => {
             let what = item["what"].as_str().unwrap_or_default();

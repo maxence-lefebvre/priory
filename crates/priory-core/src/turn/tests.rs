@@ -23,10 +23,7 @@ fn task(state: &str) -> Connection {
 }
 
 fn turn_of(db: &Connection, id: i64) -> Turn {
-    Facts::read(db, &[id], now())
-        .unwrap()
-        .task(id, None)
-        .unwrap()
+    Facts::read(db, &[id], now()).unwrap().task(id).unwrap()
 }
 
 fn said(turn: &Turn) -> (Party, Option<&str>, &str, Source) {
@@ -247,7 +244,7 @@ fn a_re_asked_question_waits_since_its_new_revision() {
 }
 
 #[test]
-fn each_hold_kind_gives_its_party_and_why() {
+fn each_hold_kind_gives_its_party_and_why_with_the_reason_it_was_held_for() {
     let cases = [
         ("person", "", "", Party::You, "held: one deploy a day"),
         (
@@ -255,56 +252,56 @@ fn each_hold_kind_gives_its_party_and_why() {
             ", until",
             ", '2026-12-26T09:00:00Z'",
             Party::World,
-            "held until 2026-12-26T09:00:00Z",
+            "held: one deploy a day, until 2026-12-26T09:00:00Z",
         ),
         (
             "merge",
             ", resource",
             ", 'github:o/r#3'",
             Party::World,
-            "waits for o/r#3 to merge",
+            "held: one deploy a day, waits for o/r#3 to merge",
         ),
         (
             "blockers",
             ", resource",
             ", 'linear:ENG-2'",
             Party::World,
-            "waits for ENG-2 to have no open blocker",
+            "held: one deploy a day, waits for ENG-2 to have no open blocker",
         ),
         (
             "issue",
             ", resource",
             ", 'linear:ENG-1'",
             Party::World,
-            "waits for ENG-1 to be Done",
+            "held: one deploy a day, waits for ENG-1 to be Done",
         ),
         (
             "parked",
             ", resource",
             ", 'github:o/r#4'",
             Party::World,
-            "parked on o/r#4: a comment or review wakes it",
+            "held: one deploy a day, parked on o/r#4: a comment or review wakes it",
         ),
         (
             "task",
             ", target",
             ", 2",
             Party::Agent,
-            "waits for task cli:2 to end",
+            "held: one deploy a day, waits for task cli:2 to end",
         ),
         (
             "merged",
             ", target",
             ", 2",
             Party::Agent,
-            "waits for cli:2's pull requests to merge",
+            "held: one deploy a day, waits for cli:2's pull requests to merge",
         ),
         (
             "waiting",
             ", target",
             ", 2",
             Party::Agent,
-            "waits for cli:2 to wait on its pull request",
+            "held: one deploy a day, waits for cli:2 to wait on its pull request",
         ),
     ];
     for (kind, columns, values, party, why) in cases {
@@ -332,7 +329,7 @@ fn a_deploy_hold_and_a_hold_with_an_open_ask_give_theirs() {
     .unwrap();
     assert_eq!(
         said(&turn_of(&db, 1)).2,
-        "waits for its commit to be live in production"
+        "held: one deploy a day, waits for its commit to be live in production"
     );
     let db = task("held");
     ask(&db, 1, "", "");
@@ -501,11 +498,11 @@ fn a_reason_with_no_rule_waits_for_room_and_a_state_with_none_gives_no_turn() {
         .unwrap();
     assert_eq!(queue_party("waits for a sign"), None);
     let facts = Facts::read(&db, &[1], now()).unwrap();
-    assert_eq!(facts.task(1, None).unwrap().party, Party::Room);
+    assert_eq!(facts.task(1).unwrap().party, Party::Room);
     db.execute_batch("UPDATE tasks SET state = 'pondering'")
         .unwrap();
     let facts = Facts::read(&db, &[1], now()).unwrap();
-    assert!(facts.task(1, None).is_err());
+    assert!(facts.task(1).is_err());
 }
 
 /// Every string literal of `path`, before its tests, that starts with one of `starts`.
@@ -884,9 +881,9 @@ fn a_chain_of_holds_copies_one_step_and_a_cycle_stops() {
     hold(&db, 2, "task", ", target", ", 3");
     hold(&db, 3, "person", "", "");
     let facts = Facts::read(&db, &[1, 2, 3], now()).unwrap();
-    let first = facts.task(1, None).unwrap();
+    let first = facts.task(1).unwrap();
     assert_eq!((first.party, first.on.task), (Party::World, Some(2)));
-    assert_eq!(facts.task(2, None).unwrap().party, Party::You);
+    assert_eq!(facts.task(2).unwrap().party, Party::You);
 
     let db = task("held");
     db.execute_batch(
@@ -897,8 +894,8 @@ fn a_chain_of_holds_copies_one_step_and_a_cycle_stops() {
     hold(&db, 1, "task", ", target", ", 2");
     hold(&db, 2, "merged", ", target", ", 1");
     let facts = Facts::read(&db, &[1, 2], now()).unwrap();
-    assert_eq!(facts.task(1, None).unwrap().party, Party::World);
-    assert_eq!(facts.task(2, None).unwrap().party, Party::World);
+    assert_eq!(facts.task(1).unwrap().party, Party::World);
+    assert_eq!(facts.task(2).unwrap().party, Party::World);
 }
 
 #[test]
@@ -1189,3 +1186,4 @@ fn a_retired_worktree_and_a_claimed_key_take_the_turn_that_acts_on_them() {
         [json!("world"), json!("world"), json!("you"), json!("you")]
     );
 }
+mod queue;

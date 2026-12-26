@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { QUEUE_SECTIONS, closedSections, idleText, keepClosed, laneCap, moveOptions, noneWaitText, queueBands, waitReason } from "./queue.js";
+import { QUEUE_SECTIONS, closedSections, idleText, keepClosed, laneCap, moveOptions, noneWaitText, queueBands } from "./queue.js";
 
 // `/api/queue` as the server sends it: waiting tasks in start order, then the held ones.
 const queue = {
@@ -36,17 +36,6 @@ test("the waiting tasks group by band in the factory's order, each in admission 
   assert.deepEqual(queueBands(queue).map(({ band, tasks }) => [band, tasks.map((task) => task.id)]), [["now", [4]], ["later", [8, 13, 14]]]);
 });
 
-test("each waiting task says why it waits: its reason, room, a band ahead or the task ahead", () => {
-  const why = (id) => waitReason(queue.waiting.find((task) => task.id === id), queueBands(queue));
-  assert.equal(why(4), "Ready: starts when a runner has room.");
-  assert.equal(why(8), "Ready: starts when a runner has room.");
-  assert.equal(why(13), "Waits behind ENG-240 in band later.");
-  assert.equal(why(14), "waits for 2 GB of memory");
-  const alone = { bands: queue.bands, waiting: [{ id: 2, key: "ENG-9", state: "queued", band: "today", band_position: 1 }, { id: 3, key: "ENG-10", state: "queued", band: "later", band_position: 1 }] };
-  assert.equal(waitReason(alone.waiting[1], queueBands(alone)), "Waits behind band today.");
-  assert.equal(waitReason(alone.waiting[0], queueBands(alone)), "Waits for its turn: first in band today.");
-});
-
 test("the move menu offers top, up and down within the band, then every other band of the factory, each at the revision the page drew", () => {
   const bands = queueBands(queue);
   const later = (id) => bands[1].tasks.find((task) => task.id === id);
@@ -80,7 +69,8 @@ test("the factory reads idle only when every runner is heard from and no task ru
   assert.equal(idleText({ ...none, busy: { running: 1, blocked: 0 } }), "No agent runs on this runner now, but the factory is not idle: 1 running at a step with no agent, 0 blocked.");
   assert.equal(idleText({ ...none, view_only: true, busy: { running: 2, blocked: 1 }, asleep: [{}] }), "No agent runs on any runner now, but the factory is not idle: 2 running at a step with no agent, 1 blocked.");
   assert.equal(idleText({ ...none, busy: { running: 0, blocked: 0 } }), idle);
-  assert.equal(idleText({ ...none, asleep: [{}] }), "No task runs on this runner now. 1 task waits for a person or a condition: 1 asleep.");
-  assert.equal(noneWaitText({ ...none, waiting: [{ state: "held" }, { state: "held" }] }), "No task waits for room. 2 tasks wait for a person or a condition: 2 held.");
+  assert.equal(idleText({ ...none, asleep: [{ turn: { party: "world" } }] }), "No task runs on this runner now. 1 held or asleep task waits: 1 on the world.");
+  const held = (party) => ({ state: "held", turn: { party } });
+  assert.equal(noneWaitText({ ...none, waiting: [held("you"), held("world"), held("you")], asleep: [{}] }), "No task waits for room. 4 held or asleep tasks wait: 2 on you, 1 on the world, 1 on a person or a condition.");
   assert.equal(noneWaitText(none), "Nothing waits. A new task starts as soon as a runner has room.");
 });

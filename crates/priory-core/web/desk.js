@@ -268,7 +268,7 @@ export function deskModel({ desk, asks, queue, tasks }, ago) {
     stopped: of(STOPPED), todos: of(["todo"]), reports: of(["report"]),
     other: items.filter((/** @type {any} */ item) => ![...STOPPED, "ask", "report", "todo"].includes(item.kind)),
     waiting: alsoWaiting(listed.filter((/** @type {any} */ item) => ![...STOPPED, "ask", "report", "todo"].includes(item.kind)), desk.planned ?? []),
-    asleep: desk.counts.asleep, asleepTasks: queue.asleep, banners: deskBanners(desk, ago), intake: desk.intake,
+    asleep: desk.counts.asleep, asleepTasks: (queue.asleep ?? []).map((task) => ({ state: "asleep", ...task })), banners: deskBanners(desk, ago), intake: desk.intake,
     running: queue.running, queue: queue.waiting, tasks, upNext: queue.up_next, needs: items.length,
   };
 }
