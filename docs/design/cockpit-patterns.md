@@ -44,6 +44,10 @@ unattended factory does not watch. Line-by-line review stays on GitHub, where th
 reads it. Resume after a restart is already the daemon's. Grouping by stage adds little to a Desk
 that ranks by what waits on a person.
 
+Reopened: a person decided to comment on the lines of a diff and pin notes on screenshots inside
+Priory, with the comments on code copied to GitHub. Line review is no longer left to GitHub alone.
+See open question 3 of [whose-turn.md](whose-turn.md#open-questions).
+
 Changes 1, 2, 4 and 7 are drawn at 390 px, and changes 1, 5, 6 and 7 wide, in light and dark, in the
 [cockpit patterns boards artifact](https://claude.ai/artifact/CNtJps7zKipzrqEBkuJbbh). The
 artifact is private until its owner shares it. Screenshots of the source pages, the owner's
@@ -287,9 +291,10 @@ whole: "Claude, 7-day window, 51%, cap 60%, ahead of pace, resets Monday 09:00."
   environment, a command ask.
 - **Runbooks live on the log.** Every runner and the diocese read the same steps, and a runner that
   starts later reads the history.
-- **An answer from the Desk still arms first.** A command ask keeps Answer… only, since its command
-  needs reading. Since whose-turn slice 6, an answer in a task's thread goes out on one tap with 5 s
-  to undo, held on the server ([whose-turn.md](whose-turn.md#undo)). The Desk follows in slice 8.
+- **An answer from the Desk goes out on one tap, with 5 s to undo.** Since whose-turn slice 8, a
+  Desk card answers as a task's thread does, held on the server
+  ([whose-turn.md](whose-turn.md#undo)). An irreversible, command, review, drop, cancel, give or
+  remote answer still arms first. A command ask keeps Answer… only, since its command needs reading.
 - **The recap reuses the agent's own words.** What a task did is its latest Progress change, and
   what it waits for is its open ask or wait. No summary is generated for the Desk.
 - **Phones keep the tab bar.** The palette, the Needs you column, the usage bars and the next-ask

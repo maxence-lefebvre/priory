@@ -478,6 +478,7 @@ pub(crate) fn task_json(task: &str) -> ExitCode {
             }
         };
         match listing::revised(&db, "task", |db| listing::task(db, id))
+            .and_then(|task| priory_core::diff::attach(&db, &runtime::home(), id, task))
             .map_err(|error| error.to_string())?
         {
             Some(task) => {

@@ -14,6 +14,13 @@ test("each address History took lands on its filter, with the rest of its query 
   assert.equal(moved("/inbox?view=unrouted#dropped"), "/history?kind=unrouted#dropped");
 });
 
+test("the Asks list lands on the Desk's lists with its facets", () => {
+  assert.equal(moved("/asks"), "/?list=yours");
+  assert.equal(moved("/asks?view=snoozed&band=core"), "/?band=core&list=snoozed");
+  assert.equal(moved("/asks?view=answered"), "/?list=answered");
+  assert.equal(moved("/asks?view=all&risk=irreversible#x"), "/?risk=irreversible&list=asks#x");
+});
+
 test("each address Work took lands on its group, with the rest of its query and its hash", () => {
   assert.equal(moved("/tasks"), "/work");
   assert.equal(moved("/tasks?view=active&state=held&lane=web&workflow=build&runner=laptop&q=eng"), "/work?state=held&lane=web&workflow=build&runner=laptop&q=eng");

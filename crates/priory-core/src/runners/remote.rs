@@ -475,7 +475,8 @@ pub(crate) fn remote_desk_items(db: &Connection) -> rusqlite::Result<Vec<Value>>
         });
         items.push(json!({
             "since": ask["since"], "priority": "warning", "kind": "ask", "id": ask["id"], "task": null, "key": key,
-            "step": ask["step"], "lane": ask["lane"], "what": what, "routed_to": ask["routed_to"],
+            "step": ask["step"], "lane": ask["lane"], "what": what, "question": ask["question"],
+            "routed_to": ask["routed_to"],
             "autopilot_left": ask["autopilot_left"], "generation": null,
             "snoozed_until": null, "snoozed_at": null, "back_early": null, "title": title,
             "acknowledged_by": null, "acknowledged_at": null,
