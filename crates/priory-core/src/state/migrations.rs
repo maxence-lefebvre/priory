@@ -615,15 +615,15 @@ fn a_file_at_230_keeps_its_paste_failures_and_gains_the_comment_index_the_head_r
 }
 
 #[test]
-fn a_file_at_242_gains_one_guide_per_head_and_the_release_before_still_opens_it() {
-    let mut db = at(242);
+fn a_file_at_243_gains_one_guide_per_head_and_the_release_before_still_opens_it() {
+    let mut db = at(243);
 
     apply(&mut db, false).unwrap();
 
     assert_eq!(
-        floor_after(242, 230),
+        floor_after(243, 230),
         230,
-        "243 keeps the oldest schema that opens it"
+        "244 keeps the oldest schema that opens it"
     );
     let guide = |head: &str| {
         db.execute(

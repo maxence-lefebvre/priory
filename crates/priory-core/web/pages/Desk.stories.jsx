@@ -74,7 +74,7 @@ export const Busy = { parameters: { seed: seeded(desk([BLOCKED, ...TURNS])) }, a
 /** A stopped task first: its acts are the card's answer. */
 export const Fire = { parameters: { seed: seeded(desk([BLOCKED, ...TURNS])) }, args: { href: "/?card=blocked:7" } };
 
-/** A command ask keeps Answer…, since its command needs reading. */
+/** A command ask: the card shows its command, and its option runs it on the second tap. */
 export const Command = { parameters: { seed: seeded(desk(TURNS)) }, args: { href: "/?card=ask:5" } };
 
 /** Every turn, grouped, then what waits on others. */
