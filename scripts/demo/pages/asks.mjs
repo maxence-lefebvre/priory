@@ -1,4 +1,4 @@
-import { CELLS, LONG_KEY, LONG_STEP, READ } from "../cells.mjs";
+import { CELLS, LONG_KEY, LONG_STEP, READ, opensOnClick } from "../cells.mjs";
 
 // What the page reads once the revision moves, sorted. An ask opened alone keeps the Desk beside it,
 // and its drawer reads its task too.
@@ -155,6 +155,7 @@ export async function check({ open, hooked, evaluate, until, sleep, change, page
   const asks = await evaluate(READ("/api/asks"));
   Object.assign(asks.asks.find((ask) => ask.state === "open"), { key: LONG_KEY, step: LONG_STEP });
   await screen(1280, 800);
+  await hooked("a click on a row of the Asks table opens its ask", "/asks?view=all", 'document.querySelector("#app .list .tbl tbody tr")', {}, () => opensOnClick(evaluate, until, "#app .list .tbl"));
   await hooked("at 1280 px, no key or step of the Asks table is cut, passes its cell or overlaps another part", "/asks", 'document.querySelector("#app .list .tbl tbody tr")', { answers: { "/api/asks": asks } }, async () => {
     await sleep(1000);
     return evaluate(CELLS("#app .list .tbl"));
