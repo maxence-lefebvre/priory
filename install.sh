@@ -68,6 +68,8 @@ main() {
         echo "Skipped the provenance check: gh is not on PATH. The checksum only catches a broken download."
     elif ! gh auth status >/dev/null 2>&1; then
         echo "Skipped the provenance check: gh is not signed in. The checksum only catches a broken download."
+    elif ! gh attestation --help >/dev/null 2>&1; then
+        echo "Skipped the provenance check: this gh has no attestation command, which gh 2.49 added. The checksum only catches a broken download."
     else
         echo "Checking the build provenance of $asset with gh"
         gh attestation verify "$tmp/$asset" --repo maxence-lefebvre/priory \
