@@ -96,6 +96,21 @@ What the log and the pane showed:
 So the main claim holds for tasks: an MCP task wakes a person's idle Claude Code session with the
 answer, in any terminal. For events it holds only as far as discovery and the approval gate.
 
+## Slice 2's proof
+
+The real `claude` 2.1.358 ran against a scratch daemon, with a logging wrapper around
+`priory mcp --outside`. The run showed three things beyond the tests:
+
+1. An interactive session declared the tasks extension on every `tools/call` and `tasks/get`.
+   `claude -p` declared it on `server/discover` and `tools/list`, but not on its `tools/call`.
+   So the server decides per call, and `claude -p` gets today's reply.
+2. The idle session polled every 10 seconds and woke by itself when `priory answer` came:
+   "MCP task ask-2-... (proof/ask) completed. The desk answer to proof.ship (revision 1) is ship."
+3. A server from before slice 1 answered `server/discover` with `-32601`, and Claude Code fell back
+   to `initialize`. The next start, on the new binary at the same path, sent `server/discover`
+   again: no 7-day memory followed that error. The memory comes after a server that exits or
+   takes more than 3 seconds on the probe, as Claude Code's changelog says.
+
 ## Tasks out
 
 ### `ask`
@@ -139,9 +154,13 @@ Claude Code, in any terminal, Codex aside.
 ### When the session ends first
 
 A Priory ask can wait for days and outlive the session. When the session exits, its server exits,
-and Claude Code stops polling. The handle is then dead in practice: the probe did not test whether a
-resumed session polls an old task again, and the docs do not say. Nothing is lost, since the ask is a row on the desk: the answer goes to
-`[asks] deliver` when one is set up, and otherwise waits for `asks`. `ttlMs` should be `null`, the ask's own
+and Claude Code stops polling. The handle lives on, since the daemon keeps it. Slice 2's proof
+showed what a resumed session does with it. A session quit with an open task, a person answered,
+and `claude --resume` started the session again with a new server and the same
+`CLAUDE_CODE_SESSION_ID`. Claude Code sent `tasks/get` for the old task right after `tools/list`,
+got `completed`, and woke the session with the answer. A session that never resumes loses nothing
+either, since the ask is a row on the desk: the answer goes to `[asks] deliver` when one is set
+up, and otherwise waits for `asks`. `ttlMs` should be `null`, the ask's own
 lifetime, since the daemon keeps the ask anyway. A `tasks/get` for an ask that is gone gets
 `-32602`, as the specification asks.
 

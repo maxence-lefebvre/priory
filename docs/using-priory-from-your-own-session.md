@@ -102,9 +102,10 @@ it with the `asks` tool once you answer. A message needs an hc terminal and a fa
 ### If the answer never wakes the session
 
 Claude Code follows a task only from a server it reached on MCP revision `2026-07-28`. It may skip
-asking a local server about that revision for 7 days, for example after a server that predates
-Priory's support for it. The session then gets the reply of an older client, and the footer shows
-no task.
+asking a local server about that revision for 7 days, after a server that exited or answered
+slowly when asked. A Priory server from before 1.3.130 answers the question with an error, which
+Claude Code does not remember. When it skips, the session gets the reply of an older client, and
+the footer shows no task.
 
 1. Quit the session.
 2. Start it once with the variable set:
