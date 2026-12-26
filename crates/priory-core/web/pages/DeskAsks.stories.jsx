@@ -109,6 +109,26 @@ export const AnotherRunnersPlan = {
   },
 };
 
+// An outside ask with a short question and the plan its asker attached: the plan follows what the
+// agent asks, takes comments, and opens the options once read.
+const ATTACHED_ASK = ask({ id: "cache.ship", task: null, key: null, step: null, question: "Ship the cache today?", text: "The plan is ready; the docs follow.", options: ["ship", "wait"], recommendation: "ship", approves_plan: true, plan_file: { ...planFile(SHORT_PLAN, "cache.ship"), step: null, run: null, files: [{ path: "/work/cache/docs/plan.md", text: SHORT_PLAN, truncated: false }] } });
+export const AttachedPlan = {
+  globals: { viewport: { value: "phone" } },
+  args: { href: "/?card=ask:cache.ship" },
+  parameters: { seed: seeded(ATTACHED_ASK) },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await page.findByText("Keep each failed export in the queue with its reason.");
+    await waitFor(() => expect(page.getByRole("button", { name: /^ship/ })).not.toHaveAttribute("aria-disabled", "true"));
+    const why = canvasElement.querySelector(".card #why");
+    const plan = canvasElement.querySelector(".card #plan");
+    await expect(why.compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  },
+};
+
+// The same on a wide screen.
+export const AttachedPlanWide = { globals: { viewport: { value: "wide" } }, args: { href: "/?card=ask:cache.ship" }, parameters: { seed: seeded(ATTACHED_ASK) } };
+
 // A plan that cannot be read says so and offers Retry; the options wait for it.
 export const PlanFailsToLoad = {
   globals: { viewport: { value: "phone" } },

@@ -187,8 +187,10 @@ fn with_attached(db: &Connection, asks: &mut Value) -> rusqlite::Result<()> {
         })?
         .collect::<rusqlite::Result<_>>()?;
     for ask in asks.as_array_mut().into_iter().flatten() {
-        if let Some((id, _)) = attached.iter().find(|(_, listed)| ask["id"] == *listed) {
+        if let Some((id, listed)) = attached.iter().find(|(_, listed)| ask["id"] == *listed) {
             ask["plan_file"] = super::ask_plan(db, *id)?;
+            // The plan names its ask as the listing does, so the view matches the two.
+            ask["plan_file"]["ask"] = listed.clone();
         }
     }
     Ok(())

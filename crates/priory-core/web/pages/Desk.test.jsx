@@ -100,6 +100,7 @@ const COMMAND = { runs: ["run it"], argv: ["./deploy", "staging"], dir: "/srv/sh
 const KINDS = [
   ["a plan approval with no text", { approves_plan: true, question: "Approve the plan?", options: ["approve", "revise"], recommendation: "approve" }, PLAN_TASK, /Stream each invoice to the writer\./],
   ["another runner's plan approval", { approves_plan: true, question: "Approve the plan?", options: ["approve", "revise"], recommendation: "approve", runner: "laptop", submissions: [], plan_file: planFile(3) }, null, /This ask belongs to laptop.*Stream each invoice to the writer\./],
+  ["an outside ask with a short question and an attached plan", { task: null, approves_plan: true, question: "Ship it?", options: ["ship", "wait"], recommendation: "ship", text: "The docs follow.", plan_file: { ...planFile(3), step: null, run: null } }, null, /What the agent asks.*The docs follow\..*id="plan".*Stream each invoice to the writer\./],
   ["a command", { options: ["run it", "skip"], command: COMMAND }, null, /<code>\.\/deploy<\/code>/],
   ["a review ask with pictures", { review: true, text: "Look at the two pictures.\n\n![the card at 390 px](https://example.com/390.png)", options: ["looks right", "change it"], links: [{ title: "Screenshots", url: "https://example.com/shots", kind: "image" }] }, null, /Look at the two pictures\..*Screenshots/],
   ["an ask with five options", { text: "The default cluster refused twice.", options: ["staging-a", "staging-b", "staging-c", "skip the tests", "wait an hour"] }, null, /The default cluster refused twice\./],
@@ -412,4 +413,15 @@ test("a chain of planned holds draws one folded line under what waits on others"
   const html = draw(t, DeskPage, { desk, search: "?list=yours" });
   assert.match(html, /<button type="button" class="row one calm planned" aria-expanded="false"><span class="tile hold " role="img" aria-label="planned">.*?<\/span><span>2 tasks wait on ENG-1<\/span><span class="num">2<\/span>/);
   assert.doesNotMatch(html, /until task 1 ends/, "the folded held rows stay closed");
+});
+
+test("an ask with a short question and an attached plan shows the plan on its card and opens its options once that revision's plan is read", (t) => {
+  const attached = (revision) => ({ ...planFile(3), revision, step: null, run: null, files: [{ path: "/work/cache/plan.md", text: PLAN, truncated: false }] });
+  const one = { ...ASKS[0], task: null, why: undefined, approves_plan: true, question: "Ship it?", options: ["ship", "wait"], recommendation: "ship" };
+  const read = draw(t, DeskPage, { search: "?card=ask:3", asks: [{ ...one, plan_file: attached(2) }] });
+  assert.match(read, /id="plan".*Stream each invoice to the writer\./);
+  assert.match(read, /data-answer="0"/);
+  assert.doesNotMatch(read, /data-answer="0"[^>]*aria-disabled="true"/, "its plan is read with the ask");
+  const stale = draw(t, DeskPage, { search: "?card=ask:3", asks: [{ ...one, plan_file: attached(1) }] });
+  assert.match(stale, /data-answer="0"[^>]*aria-disabled="true"/, "no answer approves a plan of another revision");
 });
