@@ -468,7 +468,8 @@ the agent or asks `ci-fix-exhausted`, and `ci_timeout` asks a person if no other
 Green checks wait for a person's `say`. The gate stays open while a run that a `say` was typed into
 is in a turn, or while a `say` waits to be typed into a run. Once that turn ends, however it ends,
 the daemon judges the gate again within one tick, which marks the task done, ends any live run as
-`done` and kills its session. A merge marks the task done at once; a `say` still unread then stays
+`done` and kills its session. A turn that ends with a new result leaves the old gate unjudged: the
+result's commit has no checks yet, so the result's own gate judges them. A merge marks the task done at once; a `say` still unread then stays
 queued, and the task's reason reads `done with a say no run read: TEXT`.
 
 A close without a merge wakes the agent once. When the agent's next result reaches `done` and the
