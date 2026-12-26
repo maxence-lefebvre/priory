@@ -251,8 +251,8 @@ and the rubric red `--count`.
 - A view file (R8.2) describes the wide layout. On compact screens, each leaf panel becomes a tab
   in the tree's order. The bottom bar shows the first four and a "Menu" tab, the [factory
   menu](#factory-menu), for the rest.
-- The default view puts the desk first, then Work, History and flows. On a phone, flows take
-  the fourth tab, since the Desk holds the asks. A view file's `tasks`, `runs`, `queue` and `terminal` panels draw
+- The default view puts the desk first, then Work, History and flows. On a phone, flows sit
+  under "Menu". A view file's `tasks`, `runs`, `queue` and `terminal` panels draw
   [Work](#work), once in each node. The nav never offers the `inbox` panel: the Desk's Unrouted
   rows open its page, [Unrouted events](#unrouted-events). The Desk's Up next strip links to
   Work's queue.
@@ -271,7 +271,7 @@ and the rubric red `--count`.
   menu, the connection, Search and Add, with no title: its card names the turn.
   It stays sticky below the safe-area inset.
 - **Tab bar**, `--tab-bar` (60 px plus the bottom safe area), on `--bar`: Desk, Work,
-  History, Flows, Abbots in a factory that has one, and Menu, each an icon and a label. Menu stays until
+  History, Abbots in a factory that has one, and Menu, each an icon and a label. Menu stays until
   the Desk has a top of its own that opens the menu. The active tab sits on `--raised` in `--text`, with
   `--radius-md`. The Desk tab carries the open-ask count as an 11 px mono numeral in `--count`,
   with no fill.

@@ -54,7 +54,8 @@ test("before the views and the desk are read, the frame draws the shipped panels
   assert.deepEqual([...wide.matchAll(/<a (?:class="\w+" )?href="([^"]+)" aria-current="(\w+)"/g)].map(([, href, current]) => `${href} ${current}`), ["/ false", "/work false", "/history page", "/menu/workflows false", "/work/runbooks false", "/menu/journals false", "/menu/appearance false"]);
   assert.ok(!wide.includes("badge"));
   const phone = draw(t, <Frame shell={shellOf(where("/menu/workflows"), { size: "compact", list: "desk", layout: SHIPPED_LAYOUT })} size="compact" layout={SHIPPED_LAYOUT} onRetry={() => {}}><p /></Frame>);
-  assert.match(phone, /^<main class="flat"><p><\/p><\/main><nav class="tabbar" aria-label="Panels">.*<a href="\/history" aria-current="false">.*<a href="\/menu\/workflows" aria-current="page">.*<a href="\/menu" aria-current="false">/, "the Desk holds the asks, so Flows takes the fourth tab");
+  assert.match(phone, /^<main class="flat"><p><\/p><\/main><nav class="tabbar" aria-label="Panels">/);
+  assert.deepEqual([...phone.matchAll(/<a href="([^"]+)" aria-current="(\w+)"/g)].map(([, href, current]) => `${href} ${current}`), ["/ false", "/work false", "/history false", "/menu page"], "Flows stays in the menu, so the Menu tab is current");
 });
 
 test("the rail marks Runbooks on /work/runbooks, and Work no more", (t) => {

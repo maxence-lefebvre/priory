@@ -65,11 +65,11 @@ const Tab = memo(function Tab({ panel, current, open, layout }) {
 
 /**
  * The navigation: a rail on a wide screen, else a bar of the first four panels, Abbots in a factory
- * that has one, and the factory menu.
+ * that has one, and the factory menu. On a phone Flows is in the menu, which lists it first.
  */
 export const Nav = memo(function Nav({ layout, current, rail, open, abbots = [], here = null, tab = false }) {
   const panels = navPanels(layout);
-  const shown = rail ? panels : panels.slice(0, 4);
+  const shown = rail ? panels : panels.filter((panel) => panel !== "workflow").slice(0, 4);
   // Runbooks live under Work: on a wide screen their own link is the current one.
   const runbooks = rail && current === "work" && here === "runbooks";
   const tabs = shown.map((panel) => <Tab key={panel} panel={panel} current={runbooks ? null : current} open={open} layout={layout} />);
