@@ -346,9 +346,13 @@ pub(crate) fn admissible<'r>(
     if !planned {
         crate::preempt::withdraw(db)?;
     }
-    if head.is_none() {
-        clear(db, "1", &[])?;
-    }
+    // A head that waits for something else for a while keeps its passes; one that left the queue
+    // ends its wait.
+    clear(
+        db,
+        "head NOT IN (SELECT id FROM tasks WHERE state IN ('queued', 'ready'))",
+        &[],
+    )?;
     crate::stall::record(db, stall.as_ref().map(|(task, short)| (*task, short)))?;
     crate::jam::record(
         db,
