@@ -10,7 +10,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const hidden = () => globalThis.document?.visibilityState === "hidden";
 
 /** Resolves once this frame's tab shows. */
-export function shown() {
+function shown() {
   if (!hidden()) return Promise.resolve();
   return new Promise((resolve) => {
     const on = () => {

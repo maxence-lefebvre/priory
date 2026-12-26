@@ -4,7 +4,7 @@ An Intercom conversation that a customer starts can start a task. This page expl
 Intercom notification becomes an `intercom.conversation.created` message, and what Priory checks
 first. The keys are under [`[webhooks.intercom]`](../reference/factory.md#webhooksintercom), the
 trigger under [`intercom`](../reference/triggers.md#intercom), the endpoint in
-[serve.md](../reference/serve.md#post-hooksintercom) and the message in
+[serve-writes.md](../reference/serve-writes.md#post-hooksintercom) and the message in
 [events.md](../reference/events.md#intercomconversationcreated).
 
 ## Webhook only

@@ -22,7 +22,7 @@ const KeyLink = ({ task, href, query }) => <a href={href} aria-label={taskLabel(
 
 /** `text` with the letters `query` finds in it in bold, underlined. A key `breaks` into parts after
  * each `@`, `:` and date, and each part wraps whole. */
-export const Hit = memo(function Hit({ text, query, breaks }) {
+const Hit = memo(function Hit({ text, query, breaks }) {
   const found = new Set(query && text ? hits(query, text) : null);
   const parts = breaks && text ? text.split(/(?<=@|\D:|\dT)/) : [];
   if (parts.length < 2) return found.size ? marked(text, found) : text;

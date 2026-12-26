@@ -197,7 +197,9 @@ pub(crate) fn act_in_tx(
             // A fixed first line keeps a text starting with `/` from running as a slash command.
             let text = format!("{SAYS}{text}");
             let said = match state.as_str() {
-                "done" => say_reopens(tx, trace, act.task, &text, act.pull_request.as_deref())?,
+                "done" => {
+                    crate::late_says::say(tx, trace, act.task, &text, act.pull_request.as_deref())?
+                }
                 _ => say_or_hold(tx, act.task, &text, &state, &factory.workflows)?,
             };
             Ok((said, None))

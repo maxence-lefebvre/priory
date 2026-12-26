@@ -305,6 +305,11 @@ fn an_agent_in_auto_mode_gets_a_run_in_auto_mode_and_its_rules_join_priorys_own(
         json!({ "auto-mode-setup": "off" }),
         "an unattended run never gets the auto mode setup panel"
     );
+    assert_eq!(
+        settings["env"],
+        json!({ "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1" }),
+        "a prompt's @path mention never reads a file past the tool guard"
+    );
 }
 
 const GUIDE: &str = "Open every ask with the question.";
