@@ -2,7 +2,7 @@
 // twin of its CLI verb, and the rows of what waits but is not the person's turn.
 import { memo, useState } from "react";
 import { cache, refresh } from "../data.js";
-import { askHeading, runnerOf } from "../asks.js";
+import { askHeading, routedMark, runnerOf, sentNote } from "../asks.js";
 import { actionNote, batchParts, commentWords, dueParts, noteView, plural, rowAction, taskRepo } from "../desk.js";
 import { role } from "../icons.js";
 import { post, refuse, session } from "../session.js";
@@ -170,6 +170,9 @@ export function turnTitle(item, ask, tasks) {
  * why a task stopped, why a comment reached no agent, else the daemon's words when the title is not them.
  */
 export function turnLine(item, ask, tasks, title = turnTitle(item, ask, tasks)) {
+  // What this desk sent to another runner's ask, or why that runner refused it, comes first.
+  const sent = sentNote(ask);
+  if (sent) return <span className={sent.refused ? "t-warn" : "t-action"}>{sent.text}</span>;
   if (ask?.command?.argv) return <>Runs <span className="mono">{ask.command.argv.join(" ")}</span></>;
   if (ask?.recommendation) return `The agent recommends ${ask.recommendation}`;
   if (stoppedKind(item)) return taskOf(tasks, item.task)?.reason ?? item.what;
@@ -189,7 +192,7 @@ const repeats = (text, title) => {
 /** A turn's meta line: its task key, step and runner, else what kind of turn it is. */
 export const TurnMeta = ({ item, ask }) => {
   const kind = item.kind === "unrouted" ? "unrouted event" : item.kind === "memories" ? "memory candidates" : item.kind === "report" ? "report" : null;
-  return <span className="meta">{item.key ? <Key value={item.key} /> : null}{item.step ? <span>{item.step}</span> : null}{runnerOf(ask) ?? item.runner ? <span>{runnerOf(ask) ?? item.runner}</span> : null}{ask?.revision > 1 ? <span>{`revision ${ask.revision}`}</span> : null}{kind ? <span>{kind}</span> : null}</span>;
+  return <span className="meta">{item.key ? <Key value={item.key} /> : null}{item.step ? <span>{item.step}</span> : null}{runnerOf(ask) ?? item.runner ? <span>{runnerOf(ask) ?? item.runner}</span> : null}{ask?.revision > 1 ? <span>{`revision ${ask.revision}`}</span> : null}{routedMark(ask) ? <span className="tag routed">{routedMark(ask)}</span> : null}{kind ? <span>{kind}</span> : null}</span>;
 };
 
 /** The acts of an item that is not an ask, or null when it has none. */

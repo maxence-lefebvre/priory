@@ -2,8 +2,8 @@
 // first, and what comes next. Its lists show every turn and the asks by state; a quiet Desk says what
 // runs. A wide screen draws the list beside the card. The deck never moves by itself: only the
 // person's own act or answer moves it, and a new turn above says it is there.
-import { memo, useEffect, useRef, useState } from "react";
-import { answeredBy, askHeading, cardOptions, dismissable, heldOf, runnerOf, snoozeShortcut } from "../asks.js";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { answeredBy, askHeading, cardOptions, dismissable, heldOf, routedNote, runnerOf, sentNote, snoozeShortcut } from "../asks.js";
 import { asked, cache, deskShownAt, refresh } from "../data.js";
 import { autopilotView, batchParts, cardAfter, cardHref, cardIn, cardKey, commentWords, deckOf, deskBanners, noteView, onRoom, plural, quietWords, stoppedView, taskRepo } from "../desk.js";
 import { searchOf, where } from "../frame.js";
@@ -29,7 +29,7 @@ import { useHistory } from "../hooks/useHistory.js";
 import { useKeptFocus } from "../hooks/useKeptFocus.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useMinute } from "../hooks/useScreen.js";
-import { CardOptions, Command, HeldAnswer, SHOWN_MS, answers, dismiss, goKeepingFocus, snooze, useAsksList, useListSearch, writeAnswer } from "./Asks.jsx";
+import { AskNotice, CardOptions, Command, HeldAnswer, SHOWN_MS, SentLine, heldDue, takesTap, answers, dismiss, goKeepingFocus, snooze, useAsksList, useListSearch, writeAnswer } from "./Asks.jsx";
 import { ItemKey, TodoText, askOfItem, itemActs, itemTile, stoppedKind, turnTitle } from "./DeskActs.jsx";
 import { DeskLists, listOf, turnsWords } from "./DeskLists.jsx";
 import { UnroutedRows } from "./Inbox.jsx";
@@ -92,9 +92,12 @@ function useDeskData() {
 }
 
 // What the deck holds beyond the reads: the keys each card first saw above it, the last copy of
-// each card, so one that leaves stays drawn until the person moves on, the ask whose answer it holds
-// in the strip, and each item's last refused Later.
-const deck = store({ held: null, notices: new Map(), said: null });
+// each card, so one that leaves stays drawn until the person moves on, each item's last refused
+// Later, and what the card after a put-off one says about it.
+const deck = store({ notices: new Map(), said: null });
+// The asks this tab sent an answer to from a card, by id, until it stored or their card shows again:
+// one whose answer failed after the person moved on says so above the card they are on.
+const tried = new Map();
 const known = new Map();
 const kept = new Map();
 
@@ -114,7 +117,19 @@ const shownCard = () => cardOf(new URL(hrefOf(history.location), "http://here").
  */
 export function moveOn(key, order) {
   if (shownCard() !== key) return;
+  // The focus was on the card that leaves: the next card's title, or the quiet Desk's, takes it.
+  titleFocus = true;
   go(cardHref(cardAfter(order, key) ?? ""));
+}
+let titleFocus = false;
+
+// The title of the card or quiet Desk the person's own act moved to takes the focus, once.
+function useTitleFocus() {
+  useLayoutEffect(() => {
+    if (!titleFocus) return;
+    titleFocus = false;
+    document.querySelector(".deck #card-q, .deck .dhero")?.focus({ preventScroll: true });
+  }, []);
 }
 
 // The time a draw compares snoozes with; useMinute draws the card again each minute.
@@ -225,6 +240,7 @@ const Quiet = memo(function Quiet({ data, waiting, phone }) {
   const words = quietWords(tasks, listing.asks);
   const running = queue.running ?? [];
   const Heading = phone ? "h1" : "h2";
+  useTitleFocus();
   return (
     <div className="dquiet">
       <Heading className="dhero" tabIndex={-1}>{waiting ? `${plural(waiting.length, "turn waits", "turns wait")} on you now.` : "Nothing waits on you."}</Heading>
@@ -286,6 +302,8 @@ const CardWhy = memo(function CardWhy({ ask, title }) {
   const texts = [ask.question, ask.text].filter((text, at, all) => text && !same(text, title) && all.indexOf(text) === at);
   return (
     <div id="card-why">
+      {sentNote(ask) ? <p className="sentline"><SentLine ask={ask} /></p> : null}
+      {routedNote(ask) ? <p className="routednote"><Icon name="corner-down-right" size="s15" />{routedNote(ask)}</p> : null}
       {texts.map((text) => <Markdown key={text} text={text} repo={ask.repo} />)}
       {ask.tradeoff ? <p className="fact"><Icon name="scale" size="s15" /><span><b>Trade-off.</b>{` ${ask.tradeoff}`}</span></p> : null}
       {ask.what_waits ? <p className="fact"><Icon name="hourglass" size="s15" /><span><b>What waits.</b>{` ${ask.what_waits}`}</span></p> : null}
@@ -318,7 +336,13 @@ const WriteForm = memo(function WriteForm({ ask, onSent }) {
   const submit = (event) => {
     event.preventDefault();
     const text = draft.trim();
-    if (text && !answers.get().pending) writeAnswer(ask, text).then((stored) => stored && onSent());
+    if (!text || answers.get().pending) return;
+    tried.set(String(ask.id), ask);
+    writeAnswer(ask, text).then((stored) => {
+      if (!stored) return;
+      tried.delete(String(ask.id));
+      onSent();
+    });
   };
   return (
     <form className="writeform" onSubmit={submit}><label className="sr" htmlFor="deck-draft">Your answer</label>
@@ -326,6 +350,38 @@ const WriteForm = memo(function WriteForm({ ask, onSent }) {
       <button type="submit" className="btn primary" aria-disabled={pending ? "true" : undefined} aria-busy={pending?.id === ask.id ? "true" : undefined}>{pending?.id === ask.id ? "Sending…" : "Send"}</button></form>
   );
 });
+
+// The card's More: a popover over the page, so no box cuts it off, which Esc and a tap outside
+// close. It opens above its button, at its right edge, and closes as one of its acts is picked.
+const MoreMenu = ({ children }) => {
+  const button = useRef(null);
+  const menu = useRef(null);
+  useEffect(() => {
+    const node = menu.current;
+    if (!node) return undefined;
+    const place = (event) => {
+      if (event.newState !== "open" || !button.current) return;
+      const box = button.current.getBoundingClientRect();
+      node.style.right = `${Math.max(8, innerWidth - box.right)}px`;
+      node.style.bottom = `${innerHeight - box.top + 4}px`;
+    };
+    const picked = (event) => {
+      if (event.target.closest?.("button, a")) node.hidePopover?.();
+    };
+    node.addEventListener("beforetoggle", place);
+    node.addEventListener("click", picked);
+    return () => {
+      node.removeEventListener("beforetoggle", place);
+      node.removeEventListener("click", picked);
+    };
+  }, []);
+  return (
+    <>
+      <button ref={button} type="button" className="ghost iconbtn" aria-label="More" popoverTarget="card-more"><Icon name="more" size="s20" /></button>
+      <div ref={menu} id="card-more" popover="auto" className="cpick">{children}</div>
+    </>
+  );
+};
 
 // The card's second row: write an answer, Later, and the task or ask that holds the rest.
 const CardMore = memo(function CardMore({ item, ask, order, title, writing, setWriting }) {
@@ -343,10 +399,10 @@ const CardMore = memo(function CardMore({ item, ask, order, title, writing, setW
         {ask && ask.state === "open" && !heldOf(ask) && !writing ? ghost("Write an answer", () => setWriting(true)) : null}
         {snoozable ? ghost("Later", () => later(item, ask, order, title), { "data-action": "later", "aria-label": "Later, back in 1 h", "aria-keyshortcuts": "L" }) : null}
         {open}
-        {ask && ask.state === "open" ? <details className="cmenu"><summary className="ghost iconbtn" aria-label="More"><Icon name="more" size="s20" /></summary><div className="pick">
+        {ask && ask.state === "open" ? <MoreMenu>
           {snoozable ? <button type="button" onClick={() => snooze(ask, { tomorrow: 9 }).then((done) => done && putOff(key, order, `Snoozed: ${title} is back tomorrow at 09:00.`))}>Snooze until tomorrow 09:00</button> : null}
           {dismissable(ask) && !runnerOf(ask) ? <button type="button" onClick={() => dismiss(ask).then((done) => done && moveOn(key, order))}>Dismiss</button> : null}
-          <a href={`/asks/${encodeURIComponent(ask.id)}`}>{`Open ask ${ask.id}: its history and a note`}</a></div></details> : null}
+          <a href={`/asks/${encodeURIComponent(ask.id)}`}>{`Open ask ${ask.id}: its history and a note`}</a></MoreMenu> : null}
       </div>
       {notice ? <p className="note acts-note" role="status">{notice}</p> : null}
     </>
@@ -366,33 +422,40 @@ const Card = memo(function Card({ item, ask, data, order, next, gone }) {
   const { desk, tasks } = data;
   const key = cardKey(item);
   const [writing, setWriting] = useState(false);
-  // A new card takes no tap and no key for SHOWN_MS, and shows it.
-  const [fresh, setFresh] = useState(true);
-  useEffect(() => {
-    const timer = setTimeout(setFresh, SHOWN_MS, false);
-    return () => clearTimeout(timer);
-  }, []);
+  // A new card takes no tap and no key for SHOWN_MS: a double tap's second tap, or a key pressed
+  // for the card before, presses nothing in its dock. The deck's keys press by click. The dock takes
+  // the early tap itself, so it moves no focus off the title either.
+  const [shownAt] = useState(now);
+  useTitleFocus();
+  const guard = (event) => {
+    if (takesTap(shownAt, now())) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
   const moved = () => moveOn(key, order);
   const answered = (answeredAsk) => {
-    deck.set({ ...deck.get(), held: answeredAsk.id });
+    tried.delete(String(answeredAsk.id));
     moved();
   };
+  // Words being written stay to copy once the ask is answered elsewhere.
+  const draft = useStore(answers).drafts.get(ask?.id)?.trim();
   const repo = ask?.repo || taskRepo(tasks, item.task);
   const quick = ask && cardOptions(ask);
   const title = turnTitle(item, ask, tasks);
-  const dock = gone ? <p className="gone"><span><GoneWords item={item} ask={ask} tasks={tasks} /></span>{next ? <a className="btn primary" href={cardHref(cardKey(next))}>Next turn</a> : null}</p>
-    : ask ? <>{quick ? <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} hold notice={false} label={`Options for ${askHeading(ask)}`} onAnswered={answered} /> : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer…</a>}
+  const dock = gone ? <><p className="gone"><span><GoneWords item={item} ask={ask} tasks={tasks} /></span>{next ? <a className="btn primary" href={cardHref(cardKey(next))}>Next turn</a> : null}</p>
+    {draft ? <div className="keptdraft"><label htmlFor="deck-kept">Your words were not sent. Copy them from here:</label><textarea id="deck-kept" readOnly rows="3" value={draft} /></div> : null}</>
+    : ask ? <>{quick ? <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} hold notice={false} label={`Options for ${askHeading(ask)}`} onSend={(sent) => tried.set(String(sent.id), sent)} onAnswered={answered} /> : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer…</a>}
       {writing ? <WriteForm ask={ask} onSent={moved} /> : null}</>
       : itemActs(item, desk.revision, "card-", moved);
   return (
-    <article className={`card${fresh ? " fresh" : ""}`} aria-labelledby="card-q">
+    <article className="card" aria-labelledby="card-q">
       <div className="scroll" data-sections>
         <Context item={item} ask={ask} />
         <h2 className="q" id="card-q" tabIndex={-1}>{item.kind === "todo" ? <TodoText item={item} /> : <Linked text={title} repo={repo} />}</h2>
         {ask ? <CardWhy ask={ask} title={title} /> : <ItemBody item={item} tasks={tasks} title={title} />}
         {next && !gone ? <p className="then"><span>Then</span><Tile state={itemTile(next)} size="sm" /><span>{turnTitle(next, null, tasks)}</span></p> : null}
       </div>
-      <div className="tdock">{dock}{ask ? <HeldAnswer ask={ask} /> : null}{gone ? null : <CardMore item={item} ask={ask} order={order} title={title} writing={writing} setWriting={setWriting} />}</div>
+      <div className="tdock" onClickCapture={guard} onMouseDownCapture={guard}>{dock}{ask && !gone ? (quick ? <AskNotice id={ask.id} /> : <HeldAnswer ask={ask} />) : null}{gone ? null : <CardMore item={item} ask={ask} order={order} title={title} writing={writing} setWriting={setWriting} />}</div>
     </article>
   );
 });
@@ -423,10 +486,17 @@ const Deck = memo(function Deck({ data, phone }) {
   const byId = new Map(data.listing.asks.map((ask) => [String(ask.id), ask]));
   const item = shown.item ?? kept.get(key) ?? listedItem(key, byId);
   const askOf = (each) => (each?.kind === "ask" ? byId.get(String(each.id)) ?? askOfItem(each, shown.gone ? "gone" : "open") : null);
-  const { held: heldId, said } = useStore(deck);
-  // The answer this tab holds, else any the listing shows held, as after a reload or in a second tab.
-  const others = data.listing.asks.filter((each) => String(each.id) !== String(item?.id));
-  const heldAsk = others.find((each) => String(each.id) === String(heldId)) ?? others.find((each) => heldOf(each)) ?? null;
+  const { said } = useStore(deck);
+  const { notices } = useStore(answers);
+  // Every answer held on another ask, soonest to send first: this tab's, and any the listing shows
+  // held, as after a reload or in a second tab. Each keeps its own Undo.
+  const shownAsk = item?.kind === "ask" ? String(item.id) : null;
+  const heldAsks = data.listing.asks.filter((each) => String(each.id) !== shownAsk && heldOf(each)).sort((a, b) => heldDue(heldOf(a)) - heldDue(heldOf(b)));
+  // An answer that did not go after the person moved on, with the way back to its card.
+  useEffect(() => {
+    if (shownAsk) tried.delete(shownAsk);
+  }, [shownAsk]);
+  const lost = [...tried.values()].filter((each) => String(each.id) !== shownAsk && notices.get(each.id) && !heldOf(byId.get(String(each.id)) ?? each));
   const order = deckList.map(cardKey);
   const head = useRef(null);
   const failed = useStore(session).failed;
@@ -441,8 +511,10 @@ const Deck = memo(function Deck({ data, phone }) {
   return (
     <div className="deck" ref={head}>
       <Banners desk={data.desk} />
-      {said?.on === key ? <p className="note said" role="status">{said.text}</p> : null}
-      {heldAsk ? <div className="dstrip"><HeldAnswer ask={heldAsk} onUndone={() => goKeepingFocus(cardHref(`ask:${heldAsk.id}`))} /></div> : null}
+      {/* Mounted while empty, so a screen reader hears what the next card says about the last. */}
+      <p className={said?.on === key ? "note said" : "sr"} role="status">{said?.on === key ? said.text : ""}</p>
+      {heldAsks.map((each) => <div key={each.id} className="dstrip"><HeldAnswer ask={each} onUndone={() => goKeepingFocus(cardHref(`ask:${each.id}`))} /></div>)}
+      {lost.map((each) => <p key={each.id} className="note warn lost" role="alert"><Icon name="circle-x" size="s15" /><span>{`Your answer to “${askHeading(each)}” did not go: ${notices.get(each.id)}`}</span><a href={cardHref(`ask:${each.id}`)}>Back to it</a></p>)}
       {quiet ? <Quiet data={data} waiting={deckList.length ? deckList : null} phone={phone} /> : <>
         <Head deckList={deckList} at={shown.at} phone={phone} Heading={Heading} />
         {fresh.length ? <p className="newturn" role="status"><span>{`${plural(fresh.length, "new turn")} before this one: ${turnTitle(fresh[0], askOf(fresh[0]), data.tasks)}`}</span><a href={cardHref(cardKey(fresh[0]))}>Show it</a></p> : null}

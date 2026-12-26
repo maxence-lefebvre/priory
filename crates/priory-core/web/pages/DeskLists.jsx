@@ -1,10 +1,12 @@
 // The Desk's lists (DESIGN.md, Desk): every turn of the person, grouped, then what waits on others,
 // and the asks by state with their facets and older asks, which the Asks list held.
-import { memo } from "react";
+import { memo, useState } from "react";
 import { placePick } from "../facets.js";
 import { askGroups, cardOptions, shownGroups } from "../asks.js";
 import { cardHref, cardKey, deckGroups, othersOf, plural } from "../desk.js";
-import { today } from "../times.js";
+import { refresh } from "../data.js";
+import { post, refuse, writeRefusal } from "../session.js";
+import { clock, date, today } from "../times.js";
 import { Icon } from "../components/Icon.jsx";
 import { Mark } from "../components/Mark.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
@@ -74,6 +76,30 @@ const Yours = memo(function Yours({ deck, desk, asks, tasks, current }) {
   );
 });
 
+// A stopped task or prompt put off with Later, and Bring back, which ends its snooze now.
+const PutOffRow = memo(function PutOffRow({ item, tasks }) {
+  const [state, setState] = useState({ busy: false, notice: null });
+  const title = turnTitle(item, null, tasks);
+  const until = item.snoozed_until;
+  const back = async () => {
+    if (state.busy) return;
+    setState({ busy: true, notice: null });
+    const { status, body } = await post("/api/snooze", { kind: item.kind, id: item.id, clear: true }).catch(() => ({ status: 0, body: {} }));
+    if (status === 401) return refuse();
+    setState({ busy: false, notice: status === 200 ? null : writeRefusal(status, body) });
+    if (status === 200) await refresh();
+  };
+  return (
+    <div className="row trow turnrow putoff">
+      <Mark kind={item.priority === "alarm" ? "stopped" : "you"} />
+      <span className="ti">{title}</span><span className="age"><Time iso={item.snoozed_at ?? item.since} /></span>
+      <TurnMeta item={item} ask={null} /><p className="turn">{`Back ${today(until) ? `at ${clock(until)}` : `on ${date(until)}`}`}</p>
+      <button type="button" className="btn secondary" aria-busy={state.busy ? "true" : undefined} aria-disabled={state.busy ? "true" : undefined} onClick={back}>{state.busy ? "Bringing back…" : "Bring back"}</button>
+      {state.notice ? <p className="note acts-note" role="status">{state.notice}</p> : null}
+    </div>
+  );
+});
+
 // The asks of a list by state, in its facets, as the Asks list drew them.
 const AskLists = memo(function AskLists({ list, listing, selected }) {
   const view = ASK_VIEW[list];
@@ -117,6 +143,7 @@ export const DeskLists = memo(function DeskLists({ list, deck, desk, listing, ta
   return (
     <>
       <SavedViews views={views} base="/" param="list" facets={list === "yours" ? "" : facetQuery(picks)} />
+      {list === "snoozed" && desk.snoozed?.length ? <><GroupHeader title="Work put off" count={desk.snoozed.length} />{desk.snoozed.map((item) => <PutOffRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} />)}</> : null}
       {list === "yours" ? <Yours deck={deck} desk={desk} asks={listing.asks} tasks={tasks} current={current} /> : <AskLists list={list} listing={listing} selected={selected} />}
     </>
   );

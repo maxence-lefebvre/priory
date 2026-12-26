@@ -1036,6 +1036,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .tbar .gap { stroke: var(--bg); stroke-width: 2; }
 .defs { position: absolute; }
 .note.warn .ghost { margin-left: auto; }
+.note.lost > a { margin-left: auto; white-space: nowrap; }
 @media (min-width: 1024px) { .spend { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } .spend > div + div { border-left: 1px solid var(--line); } }
 @media (forced-colors: active) { .stat, .tbar rect, .days rect { forced-color-adjust: none; stroke: CanvasText; } }
 .days { container-type: inline-size; }
@@ -1699,28 +1700,28 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .card .then > span:first-child { font-weight: 600; color: var(--text-2); }
 .card .then > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A new card takes no tap for SHOWN_MS, and its answers come up as that time ends. */
-.card.fresh .tdock .opt { pointer-events: none; }
 .card .tdock > .task-acts { order: 0; }
 .card .tdock > .cmore { order: 4; }
 .card .tdock { animation: rise var(--dur-2) var(--ease-out); }
 /* A written answer: the keyboard takes the tab bar's room, so the question, the field and Send stay in view. */
-:root:has(.card .writeform textarea:focus) .tabbar { display: none; }
+:root:has(.card .writeform:focus-within) .tabbar { display: none; }
 @keyframes rise { from { translate: 0 12px; opacity: 0.6; } }
 /* The card's other acts, one row on a phone: Write an answer, Later, Open task and More. */
 .cmore { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0; margin: 0 -10px; }
 .cmore .ghost { padding: 0 10px; color: var(--text-2); font-weight: 500; white-space: nowrap; }
-.cmore .cmenu > summary.iconbtn { width: var(--control); padding: 0; justify-content: center; }
 .wide .cmore { justify-content: flex-start; gap: 8px; }
-.cmenu { position: relative; }
-.cmenu > summary { list-style: none; cursor: pointer; }
-.cmenu > summary::-webkit-details-marker { display: none; }
-.cmenu .pick { position: absolute; right: 0; bottom: 100%; z-index: 3; min-width: 240px; display: flex; flex-direction: column; padding: 4px; border-radius: var(--radius-card); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px -12px var(--scrim); }
-.cmenu .pick > * { display: flex; align-items: center; min-height: var(--control); padding: 0 12px; border-radius: var(--radius-md); text-align: left; font: 500 var(--type-small) var(--font-ui); color: var(--text); }
+.cmore > .iconbtn { width: var(--control); padding: 0; justify-content: center; }
+/* The card's More, in the top layer: its script sets right and bottom from the button. */
+.cpick { position: fixed; inset: auto; margin: 0; border: 0; min-width: 240px; max-width: calc(100vw - 16px); padding: 4px; border-radius: var(--radius-card); background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px -12px var(--scrim); }
+.cpick:popover-open { display: flex; flex-direction: column; }
+.cpick > :hover { background: var(--action-soft); }
+.cpick > * { display: flex; align-items: center; min-height: var(--control); padding: 0 12px; border-radius: var(--radius-md); text-align: left; font: 500 var(--type-small) var(--font-ui); color: var(--text); }
 .gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .gone b { color: var(--text); font-weight: 600; }
 .lhero { padding: 12px var(--gutter) 4px; font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); }
 .turnrow { color: inherit; text-decoration: none; }
 .turnrow > .meta:empty { display: none; }
+.putoff > .btn, .putoff > .acts-note { grid-column: 2 / -1; justify-self: start; margin-top: 8px; }
 .turnrow > .turn { margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 /* The banners that leave work running: one line each, its act at its end. */
 .blines { flex: none; display: flex; flex-direction: column; }
@@ -1730,7 +1731,7 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .bline > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bline > .ghost { flex: none; padding: 0 0 0 8px; font-size: var(--type-small); }
 .bline > .ghost[aria-disabled="true"] { color: var(--text-3); }
-.bnote, .deck > .said { flex: none; margin: 4px var(--gutter) 8px; }
+.bnote, .deck > .said, .deck > .lost { flex: none; margin: 4px var(--gutter) 8px; }
 /* A stopped task's last lines, as its terminal printed them. */
 .tailfig { margin: 0; display: grid; gap: 4px; }
 .tailfig figcaption { font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }

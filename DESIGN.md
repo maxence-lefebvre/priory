@@ -491,18 +491,32 @@ server's order: work stopped first, then asks, reports and to-dos, then the fact
   memory candidates Review, and the unrouted card the acts of [Unrouted events](#unrouted-events).
 - **Under the dock**, one row of ghost buttons in `--text-2`, on a phone too: Write an answer,
   which opens a field under the options whose draft stays with the ask while offline. While the
-  field has the focus the tab bar gives its room to the keyboard, and the dock keeps the field and
-  Send at its end, under the question. Later, which
+  form has the focus, Send included, the tab bar gives its room to the keyboard, and the dock keeps
+  the field and Send at its end, under the question. When someone else answers the ask first, the
+  words stay under its "Answered" line, in a read-only field to copy. Later, which
   snoozes an ask or a stopped task for 1 h; Open task, or Open ask for an ask with no task; and
   More, an icon button. Later's name is "Later, back in 1 h", and the next card says "Later:
-  Deploy to staging is back in 1 h, at 11:45." More holds Snooze until tomorrow 09:00, Dismiss and
-  Open ask, the ask's page with its history and a note.
-- **A new card takes no tap for 600 ms** (`SHOWN_MS`), so a double tap's second tap or a held key
-  never answers the next card. Options that change under the finger, with a new revision or a new
-  list, take no tap for 600 ms either, on the card and in a task's dock. An answer goes with the card's ask id and revision, and a reply that
-  lands after the person moved on moves nothing.
+  Deploy to staging is back in 1 h, at 11:45." More opens a popover above it, which Esc and a tap
+  outside close: Snooze until tomorrow 09:00, Dismiss and Open ask, the ask's page with its history
+  and a note.
+- **A new card takes no tap for 600 ms** (`SHOWN_MS`) anywhere in its dock, and no key: a double
+  tap's second tap or a key meant for the card before never answers, marks done, reads or puts off
+  the next card. Options that change under the finger, with a new revision or a new list, take no
+  tap for 600 ms either, on the card and in a task's dock. While an answer is sending, every card's
+  options are disabled. An answer goes with the card's ask id and revision, and a reply that lands
+  after the person moved on moves nothing and takes no focus.
+- **After the person's own act**, an answer, Later, Done or Read, the next card's title takes the
+  focus, or the quiet Desk's title once no turn is left. What the next card says about the last one
+  is a live region that stays mounted.
+- **An answer that did not go** after the person moved on says so above the card they are on,
+  "Your answer to “Which cluster?” did not go: <why>.", with Back to it. It goes once that card
+  shows again.
+- **Another runner's ask** says on its card and its row what this desk sent it, "Sent to laptop:
+  split it", or that runner's refusal in `--warn-text`. A routed ask's row names its lead, "with
+  lead", and its card says the lead is answering.
 - **A held answer** stays above the next card as the [held strip](#ask-detail), with Undo and its
-  countdown, after a reload and in a second tab too. Undo brings its card back, with the focus on
+  countdown, after a reload and in a second tab too. Each answer held at once has its own strip,
+  the soonest to send first, and a card shows its own held answer once, in its dock. Undo brings its card back, with the focus on
   the option it withdrew. An Undo too late says "Too late to undo: order id was sent."
 - **A card that left** the deck, as one answered on another device, stays drawn with what became of
   it, "Answered: staging-b. By a person 2 min ago.", and Next turn. A notification opens such a card too.
@@ -553,7 +567,8 @@ factory. Each row is the [task row](#task-row-and-run-row) and opens its card: t
 then the key, step and runner, then one sentence, such as "The agent recommends staging-b", the
 command its answer runs, or why its task stopped. An ask's options never show in a row. Under them, **Waiting on others** lists the rest of the desk
 with its acts: held tasks with Release, going batches, sweeps, memory waits, retired tasks and
-worktrees that stay.
+worktrees that stay. Snoozed opens with **Work put off**: each stopped task or prompt put off with
+Later, when it comes back, and Bring back, which ends its snooze now.
 
 - A chain of [planned holds](docs/daemon/desk.md#planned-holds) is one line in its oldest
   member's place: the `pause` tile in the hold role and the daemon's line, such as "4 tasks wait

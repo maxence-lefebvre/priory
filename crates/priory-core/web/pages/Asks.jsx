@@ -201,11 +201,11 @@ export function goKeepingFocus(href) {
   go(href);
   focusOption = kept;
 }
-// The focus moves only from where the answer left it: the tapped option, its strip, or nowhere. A
-// person who went on to type keeps the focus.
-const focusFree = () => {
+// The focus moves only from where the answer left it: the answered ask's own option or strip, or
+// nowhere. A person who went on to type, or to another card's options, keeps the focus.
+const focusFree = (id) => {
   const at = document.activeElement;
-  return !at || at === document.body || Boolean(at.closest?.("[data-answer], .sent"));
+  return !at || at === document.body || at.closest?.("[data-ask]")?.getAttribute("data-ask") === String(id);
 };
 
 const oneTap = (ask, option) => holdable(ask, option) && !unheld.has(JSON.stringify([ask.id, ask.revision, false, option]));
@@ -475,7 +475,7 @@ const OptionList = memo(function OptionList({ ask, wide, locked, bound }) {
 function useUndoneFocus(ask, group, kept) {
   useLayoutEffect(() => {
     if (kept || focusOption?.[0] !== ask.id) return;
-    if (focusFree()) group.current?.querySelector(`[data-answer="${ask.options.indexOf(focusOption[1])}"]`)?.focus();
+    if (focusFree(ask.id)) group.current?.querySelector(`[data-answer="${ask.options.indexOf(focusOption[1])}"]`)?.focus();
     focusOption = null;
   });
 }
@@ -484,7 +484,7 @@ function useUndoneFocus(ask, group, kept) {
 const OptionGroup = memo(function OptionGroup({ ask, wide, locked, bound }) {
   const group = useRef(null);
   useUndoneFocus(ask, group, false);
-  return <div ref={group} className="opts" role="group" aria-label="Options"><OptionList ask={ask} wide={wide} locked={locked} bound={bound} /></div>;
+  return <div ref={group} className="opts" role="group" aria-label="Options" data-ask={ask.id}><OptionList ask={ask} wide={wide} locked={locked} bound={bound} /></div>;
 });
 
 /** Leaving a card disarms its ask, so opening that ask never finds an option armed by the card. */
@@ -508,8 +508,8 @@ const Held = memo(function Held({ ask, held, named, onUndone }) {
   useEffect(() => {
     if (focusUndo !== held.call) return;
     focusUndo = null;
-    if (focusFree()) button.current?.focus();
-  }, [held.call]);
+    if (focusFree(ask.id)) button.current?.focus();
+  }, [held.call, ask.id]);
   // A hold that ends with the focus on Undo leaves it on the dock, on no option of the next ask.
   useLayoutEffect(() => {
     const node = button.current;
@@ -523,7 +523,7 @@ const Held = memo(function Held({ ask, held, named, onUndone }) {
   }, []);
   const busy = pending?.id === ask.id ? "true" : undefined;
   return (
-    <div className="sent"><span><b>Answered</b>{` ${held.answer}`}{named ? <> to <q>{askHeading(ask)}</q></> : null}{". "}<span aria-hidden="true">{left > 0 ? `Sends in ${left} s.` : "Sending…"}</span></span>
+    <div className="sent" data-ask={ask.id}><span><b>Answered</b>{` ${held.answer}`}{named ? <> to <q>{askHeading(ask)}</q></> : null}{". "}<span aria-hidden="true">{left > 0 ? `Sends in ${left} s.` : "Sending…"}</span></span>
       <button ref={button} type="button" className="btn" aria-disabled={busy} aria-busy={busy} onKeyDown={keyOnce} onClick={() => undo(ask).then((undone) => undone && onUndone?.(ask))}><Countdown at={due - HOLD_MS} ms={HOLD_MS} />Undo</button></div>
   );
 });
@@ -578,7 +578,7 @@ export const AskNotice = memo(function AskNotice({ id }) {
 /** What the options show: another ask, another revision of it, or its held answer's coming or going. */
 export const shownKey = (ask, holding) => `${ask.id} ${ask.revision} ${holding}`;
 
-export const CardOptions = memo(function CardOptions({ ask, label = "Options", hold = false, named = false, notice = true, onAnswered }) {
+export const CardOptions = memo(function CardOptions({ ask, label = "Options", hold = false, named = false, notice = true, onSend, onAnswered }) {
   // Offline disables the options.
   useStore(session);
   const id = ask.id;
@@ -598,15 +598,16 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", h
   if (shown !== last) setShown(shown);
   const tap = (i) => {
     if (hold && !takesTap(shown.at, now())) return;
+    if (!off && !held) onSend?.(ask);
     pressOption(ask, i, off, hold).then((stored) => stored && onAnswered?.(ask, stored));
   };
   return (
     <>
-      <HeldOr ask={ask} named={named}><div ref={group} className="opts card-opts" role="group" aria-label={label}>{ask.options.map((option, i) => {
+      <HeldOr ask={ask} named={named}><div ref={group} className="opts card-opts" role="group" aria-label={label} data-ask={ask.id}>{ask.options.map((option, i) => {
         const on = armed?.text === option;
         const recommended = option === ask.recommendation;
         const note = hold ? [recommended && "Recommended", !oneTap(ask, option) && "Tap twice"].filter(Boolean).join(". ") : undefined;
-        return <AskOption key={i} option={option} index={i} recommended={recommended} note={note} sending={pending?.text === option} armed={on} off={off || Boolean(pending)} label={on ? <ArmedLabel option={option} runs={false} at={armed.at} /> : undefined} onPress={() => tap(i)} />;
+        return <AskOption key={i} option={option} index={i} recommended={recommended} note={note} sending={pending?.text === option} armed={on} off={off || Boolean(held)} label={on ? <ArmedLabel option={option} runs={false} at={armed.at} /> : undefined} onPress={() => tap(i)} />;
       })}</div></HeldOr>
       {off ? <p className="note"><Icon name="unplug" size="s15" /><span>Reconnect to answer.</span></p> : null}
       {notice ? <AskNotice id={ask.id} /> : null}

@@ -65,9 +65,10 @@ test("a phone Desk shows the card its address names: context and the question on
   assert.match(html, /<h2 class="q" id="card-q" tabindex="-1">Which cluster\?<\/h2>/);
   assert.match(html, /<div id="card-why"><\/div>/, "no heading, and no second copy of the question the title already is");
   assert.doesNotMatch(html, /What the agent asks/);
-  assert.match(html, /<div class="opts card-opts" role="group" aria-label="Options for Which cluster\?"><button type="button" class="opt rec-opt[^"]*" data-option="0" data-answer="0"/);
+  assert.match(html, /<div class="opts card-opts" role="group" aria-label="Options for Which cluster\?" data-ask="3"><button type="button" class="opt rec-opt[^"]*" data-option="0" data-answer="0"/);
   assert.match(html, /<span>Then<\/span>.*?<span>Call &lt;the&gt; bank<\/span><\/p>/, "the turn after it, by its title");
-  assert.match(html, /<div class="cmore"><button type="button" class="ghost" aria-disabled="false">Write an answer<\/button><button type="button" class="ghost" aria-disabled="false" data-action="later" aria-label="Later, back in 1 h" aria-keyshortcuts="L">Later<\/button><a class="ghost" data-action="open-task" aria-keyshortcuts="T" href="\/tasks\/3#ask-3">Open task<\/a><details class="cmenu"><summary class="ghost iconbtn" aria-label="More"><svg/);
+  assert.match(html, /<div class="cmore"><button type="button" class="ghost" aria-disabled="false">Write an answer<\/button><button type="button" class="ghost" aria-disabled="false" data-action="later" aria-label="Later, back in 1 h" aria-keyshortcuts="L">Later<\/button><a class="ghost" data-action="open-task" aria-keyshortcuts="T" href="\/tasks\/3#ask-3">Open task<\/a><button type="button" class="ghost iconbtn" aria-label="More" popoverTarget="card-more"><svg/);
+  assert.match(html, /<div id="card-more" popover="auto" class="cpick">/, "More opens a popover, which Esc and a tap outside close");
   assert.match(html, /Snooze until tomorrow 09:00.*?<a href="\/asks\/3">Open ask 3: its history and a note<\/a>/);
   assert.doesNotMatch(html, /Answer with a note…/, "the card's More names its own way to a note");
   assert.match(html, /<div class="top"><button type="button" class="fac" data-action="menu-open" aria-haspopup="dialog">/, "the phone's top opens the factory's menu");
@@ -138,6 +139,27 @@ test("another runner's ask shows its question, never the options its `what` ends
   assert.match(html, /<span class="ti">Split the migration\?<\/span>.*?<span>plan<\/span><span>laptop<\/span>/);
   assert.match(html, /<h2 class="q" id="card-q" tabindex="-1">Split the migration\?<\/h2>/);
   assert.doesNotMatch(html, /split it|\[&quot;/);
+});
+
+test("another runner's ask says on its card and its row what was sent to it or refused, and a routed ask names its lead", (t) => {
+  const remote = { kind: "ask", id: "laptop:3", task: null, key: "ENG-31", step: "plan", runner: "laptop", what: "Split the migration?", question: "Split the migration?", since: "2026-11-25T10:30:00Z", priority: "ask", turn: you };
+  const desk = { ...DESK, items: [remote, DESK.items[0]], ranked: [remote, DESK.items[0]] };
+  const sentTo = { id: "laptop:3", task: null, key: "ENG-31", step: "plan", state: "open", revision: 1, since: remote.since, question: "Split the migration?", options: ["split it", "keep one"], runner: "laptop", submissions: [{ verb: "answer", text: "split it", revision: 1, sent: "2026-11-25T10:31:00Z", outcome: null }] };
+  const routed = { ...ASKS[0], routed_to: "lead" };
+  const draws = (asks) => draw(t, DeskPage, { search: "?list=yours", desk, asks }) + draw(t, DeskPage, { search: "?card=ask:laptop:3", desk, asks }) + draw(t, DeskPage, { search: "?card=ask:3", desk, asks });
+  const html = draws([sentTo, routed]);
+  assert.match(html, /<span class="ti">Split the migration\?<\/span>.*?<p class="turn"><span class="t-action">Sent to laptop: split it<\/span><\/p>/, "the row says it was sent");
+  assert.match(html, /<p class="sentline"><span class="t-action">Sent to laptop: split it<\/span><\/p>/, "and so does the card");
+  assert.match(html, /<span class="tag routed">with lead<\/span>/, "a routed ask's row names its lead");
+  assert.match(html, /<p class="routednote">.*lead is answering\. You can still answer first: the first answer stands\.<\/p>/, "and its card says the lead answers");
+  const refused = { ...sentTo, submissions: [{ ...sentTo.submissions[0], outcome: "refused", why: "the revision moved" }] };
+  assert.match(draws([refused, routed]), /<p class="sentline"><span class="t-warn">laptop refused split it: the revision moved<\/span><\/p>/);
+});
+
+test("a stopped task put off with Later waits in Snoozed with Bring back", (t) => {
+  const putOff = { ...DESK.items[1], snoozed_until: "2026-11-26T09:00:00Z", snoozed_at: "2026-11-25T10:00:00Z" };
+  const html = draw(t, DeskPage, { search: "?list=snoozed", desk: { ...DESK, snoozed: [putOff] } });
+  assert.match(html, /Work put off.*<div class="row trow turnrow putoff">.*<span class="ti">Split the invoice model<\/span>.*Back on Nov 26, \d\d:00<\/p><button type="button" class="btn secondary">Bring back<\/button><\/div>/);
 });
 
 test("a comment that reached no agent shows who wrote it and why once, and its task's acts: Say to and Resume", (t) => {

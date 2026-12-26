@@ -327,6 +327,13 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
         unlisted(folded);
     }
     list.iter_mut().for_each(unlisted);
+    // The stopped tasks and prompts put off now, which `items` leaves out: the web view's Snoozed
+    // list shows them with Bring back. A snoozed ask comes with the asks listing.
+    let put_off: Vec<Value> = list
+        .iter()
+        .filter(|item| !item["snoozed_until"].is_null() && item["kind"] != "ask")
+        .cloned()
+        .collect();
     list.retain(|item| all || item["snoozed_until"].is_null());
     if let Some(folded) = log.get_mut("folded").and_then(Value::as_array_mut) {
         folded.retain(|item| all || item["snoozed_until"].is_null());
@@ -404,6 +411,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
             "dropped": dropped, "outsider": outsider,
         },
         "items": items,
+        "snoozed": put_off,
         "aggregates": aggregates,
         "planned": planned,
         "next": ranked.iter().find(|item| can_be_next(item)),
@@ -486,6 +494,30 @@ mod tests {
                 (json!("Deploy? [\"go\"]"), json!("Deploy?"))
             ]
         );
+    }
+
+    #[test]
+    fn a_stopped_task_put_off_leaves_the_items_for_the_snoozed_list() {
+        let db = state::memory();
+        let home = std::env::temp_dir().join(format!("priory-put-off-{}", std::process::id()));
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source, reason)
+               VALUES ('k', 'w', 'build', 'blocked', 't', 'e', 'the cluster refused');
+             INSERT INTO snoozes (kind, item, task, snoozed, until)
+               VALUES ('task', 1, 1, '2026-01-01T00:00:00Z', '2999-01-01T00:00:00Z');",
+        )
+        .unwrap();
+        let desk = desk(&db, &home, false, Timestamp::now()).unwrap();
+        let blocked = |list: &Value| {
+            list.as_array()
+                .unwrap()
+                .iter()
+                .filter(|item| item["kind"] == "blocked")
+                .count()
+        };
+        assert_eq!(blocked(&desk["items"]), 0);
+        assert_eq!(blocked(&desk["snoozed"]), 1);
+        assert_eq!(desk["snoozed"][0]["snoozed_until"], "2999-01-01T00:00:00Z");
     }
 
     #[test]

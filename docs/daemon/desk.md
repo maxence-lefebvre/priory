@@ -476,6 +476,10 @@ back at once. The daemon refuses a time that is not in the future, an item the d
 and a `--clear` for an item that is not snoozed. A second snooze replaces the first. Snoozing
 changes only what a person sees: the task, its runs, asks and waits stay as they are.
 
+`priory desk --json` lists the snoozed `blocked`, `failed` and `prompt` items in its `snoozed` array,
+with their `snoozed_until`, so a view can show them and bring them back. A snoozed ask is in
+`priory asks --all` instead.
+
 The item comes back by itself at its time, or early when something meaningful changes:
 
 | Item | Comes back early when | Reason |

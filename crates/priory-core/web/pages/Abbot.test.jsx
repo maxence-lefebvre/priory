@@ -88,7 +88,7 @@ test("the conversation is the task's thread: entries on one rail, the open ask l
   assert.match(html, /<li id="ask-4" class="e open"><p class="who"><svg class="mk you"[^>]*aria-label="Yours">.*?<span>Bonjour asks, <a href="\/tasks\/1">task 1<\/a><\/span>/);
   assert.ok(html.indexOf('class="tdock"') > html.indexOf("</ol>"), "the dock follows the thread");
   const dock = html.slice(html.indexOf('<div class="tdock" tabindex="-1">'));
-  assert.match(dock, /role="group" aria-label="Options for Post the summary to the team channel\?">.*Answer with a note….*<form class="writeform say">/, "the dock holds the options, then the message box");
+  assert.match(dock, /role="group" aria-label="Options for Post the summary to the team channel\?" data-ask="[^"]+">.*Answer with a note….*<form class="writeform say">/, "the dock holds the options, then the message box");
   assert.doesNotMatch(html, /class="bubble"|class="thread"/, "no bubble is left");
 });
 

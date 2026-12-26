@@ -310,6 +310,15 @@ test("an open note's Read lines up with Open task", () => {
   assert.ok(rules.findIndex(([selector]) => selector === ".task-acts") < rules.indexOf(last), "it comes after the rule that adds the margin");
 });
 
+// On a phone, a press on Send moves the focus from the field to Send: the tab bar must stay hidden
+// for the whole form, or it comes back under the finger and moves Send before the tap lands.
+test("the tab bar gives its room to the keyboard while the card's answer form has the focus, Send included", () => {
+  const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
+  const rules = [...css.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body.trim()]);
+  const hides = rules.filter(([selector, body]) => selector.endsWith(".tabbar") && selector.includes(".writeform") && body === "display: none;").map(([selector]) => selector);
+  assert.deepEqual(hides, [":root:has(.card .writeform:focus-within) .tabbar"]);
+});
+
 // An inline text, in a report row, a pick note or a criterion, sits in `.mdl`, outside any `.md`.
 test("inline markdown's links and code take the markdown styles", () => {
   const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
