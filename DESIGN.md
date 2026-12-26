@@ -294,7 +294,7 @@ and the rubric red `--count`.
   ask open in the drawer, its row marked; once they close it, the drawer stays empty until they
   leave the Desk. Tasks, Runs, Queue and History have no drawer: the list takes the width.
 - **Page width**: the task, batch and memories pages, and History's unrouted events, are at most 960 px
-  wide, against the rail. The Tasks, Runs and Queue tables keep the full width.
+  wide, against the rail. The Tasks and Runs tables and the Queue keep the full width.
 - **Back link**: its chevron lines up with the context line under it.
 - **Key hint bar** at the bottom of the Desk and Asks lists, 40 px: `J` `K` move, `Enter`
   open, `Esc` close, `N` add, `?` all keys. It sits at `--gutter`, as the list's rows do. "? all
@@ -522,7 +522,7 @@ The desk is the "Needs me" view. It lists, top to bottom:
    an ask's status, such as "Sent to desktop: approved", move under the question in the same
    cell, in `--text-2`, as on the phone row. The Step column folds with it, and the step moves
    under the key in `--text-3`, as the Tasks table puts a step under its workflow. The Desk's and
-   the Asks table's key and step never truncate, nor do the Queue's and Runs': each wraps by
+   the Asks table's key and step never truncate, nor do the Queue rows' and the Runs table's: each wraps by
    whole parts, as on the Tasks table. Then **To-dos**: the person's own items, each with
    the `square` tile in the ask role, its text and due time, and a Done button in `.btn
    secondary` that marks it done (`POST /api/todos/{id}/done`). The next thing card offers Done
@@ -1274,13 +1274,18 @@ open Priory window when there is one.
 - **Phone**: one component, `TaskListRow` in `components/TaskRows.jsx`, draws every task row of
   Tasks, the Queue and the Desk's Queue, Asleep and All views. Its first column is the
   [Turn mark](#turn-marks) of the task's `turn`, centred in a `--tile` column. A `failed` or
-  `blocked` task has the `stopped` mark, and its sentence still says "Waits on you". Line 1 is the
-  title in 600 `--type-body`, with the age at its right end in `--text-3`. Line 2, the meta line in
+  `blocked` task has the `stopped` mark, and its sentence still says "Waits on you". A `dropped`
+  task is nobody's turn but not done: it keeps its muted [tile](#state-tile), and its sentence says
+  "Dropped: ENG-300 replaces it". Line 1 is the title in 600 `--type-body`, or "No title yet" in
+  400 `--text-3`, with the age at the right end of its column in `--text-3`. Line 2, the meta line in
   `--type-caption` and `--text-3`, holds the [Key](#turn-marks), then workflow and step, state, the
   PRs and batch tags, lane, band and the runner. A part with nothing to say is left out. Line 3 is the [Turn sentence](#turn-marks), from
   `turn.party` and `turn.why`. The page works out no turn of its own. A row has no chevron: a tap
-  anywhere on it opens the task. A live run's row is the same, with the `agent` mark, and its meta
-  line holds the key, step, agent and model, band, runner and run id.
+  anywhere on it opens the task, on the Desk as on every list, and its key is a link named by the
+  whole key, so a screen reader hears "ENG-239" in one piece. A live run's row is the same, and its
+  meta line holds the key, step, agent and model, band, runner and run id. Its mark is its task's
+  turn: the `agent` mark while the agent works, or the party that has the turn, such as `you` for
+  an open ask, whose sentence then follows the meta line.
 - **Older server**: a row with no `turn` keeps its state's [tile](#state-tile) in place of the
   mark, and the daemon's reason, when it has one, in place of the sentence. It guesses no party.
 - **The step never truncates.** The meta line names the step once when it equals the workflow's
@@ -1321,8 +1326,8 @@ open Priory window when there is one.
   its task's page at that run, which holds its Activity timeline and the terminal.
 - Tokens add up input, output and cache tokens: "640", "1.5k", "312k", "3.3M". The task page's
   trace and the Costs lens use the same format.
-- Another runner's task row is the same component. Its mark and sentence come from the `turn`
-  that runner published, and "Waits on you" once its lease lapsed. Its hold's word stands in for
+- Another runner's task row is the same component. Its mark and sentence come from the `turn` this
+  server works out from what that runner's claim says, and "Waits on you" once its lease lapsed. Its hold's word stands in for
   the state, and its workflow shows without a step. Its meta line ends with the runner's name, and
   " last seen 1 h ago" in `--warn-text` once that runner is quiet for 10 minutes. The last act sent
   to it keeps its own line under the sentence. Its key links to its page there. See
@@ -1418,8 +1423,8 @@ closed. A `?view=` link (`running`, `waiting`, `up_next`, `held` or `ended`) ope
 scrolls to it.
 
 - **Running** lists each live run, oldest first, as run rows of [Task row](#task-row-and-run-row)
-  at every width: the `agent` mark, the title, how long it has run, then the key, step, agent,
-  band and runner. A row opens its task at its runs. With
+  at every width: its turn mark, the title, how long it has run, then the key, step, agent,
+  band and runner, and the sentence when another party than the agent has the turn. A row opens its task at its runs. With
   no live run it says "No task runs now. The first waiting task starts when a runner has room.", or
   "The factory is idle: no task runs or waits. Add a task, or wait for the next schedule below."
   when nothing waits either. The Lane caps strip ends the section.
@@ -1427,8 +1432,10 @@ scrolls to it.
   factory's band order, leaving out empty bands. With none it says "Nothing waits. A new task
   starts as soon as a runner has room." Each band lists its queued and ready tasks in
   admission order, as task rows at every width, with no table. A row's meta line starts with its
-  place in the band (`#2`), and its sentence is the server's turn: "Waits for room: queue
-  position 3", or "Waits on you: …" for a task with an open ask. When no task waits for room,
+  place in the band (`#2`), and its sentence is the server's turn: "Waits for room: behind
+  ENG-231", naming the task the start pass reaches before it, with its band when that differs:
+  "behind A-1, band now". The first says "starts when a runner has room". A task with an open ask
+  says "Waits on you: …". When no task waits for room,
   the Running and Waiting texts count the held and asleep tasks by whose turn each is: "2 held or
   asleep tasks wait: 1 on you, 1 on the world."
 - **Lane caps**, a strip under the running runs, has one line per lane with a `max_running`: the lane in
@@ -1443,10 +1450,9 @@ scrolls to it.
   it, with the `circle-x` icon in `--warn-text`; a stale revision says to read again.
 - **Up next** is the strip of the next 3 runs, as on the desk.
 - **Held** lists each held task, its sentence the hold's turn, such as "Waits on you: held: until
-  the release". **Last day** lists the tasks that ended in
+  the release". A hold on a condition keeps why it was held beside it: "Waits on the world: held:
+  needs the paged endpoint, waits for task ENG-231 to end". **Last day** lists the tasks that ended in
   the last day. Both use task rows that open the task page.
-- On wide screens Running is a table: state, key, title, band, step, runner and running for. Waiting
-  is a table too: place, state, key, title with why it waits, and the Move menu, grouped by band.
 
 ### Task detail
 

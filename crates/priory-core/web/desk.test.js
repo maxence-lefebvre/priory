@@ -237,7 +237,7 @@ test("the Desk's model sorts its items, and an open ask the asks listing lacks k
   assert.deepEqual([model.stopped, model.todos, model.reports, model.other].map((items) => items.map((item) => item.id)), [[3, 4], [5], [6], [7]]);
   assert.equal(model.needs, 7);
   assert.deepEqual(model.banners, [{ text: "paused 3 min ago", icon: "pause", intake: false }]);
-  assert.deepEqual([model.asleep, model.asleepTasks, model.queue, model.upNext], [2, queue.asleep, queue.waiting, queue.up_next]);
+  assert.deepEqual([model.asleep, model.asleepTasks, model.queue, model.upNext], [2, queue.asleep.map((task) => ({ state: "asleep", ...task })), queue.waiting, queue.up_next]);
 });
 
 test("the ask that ranks first is the desk's first ranked ask, else its oldest, and none with no open ask", async () => {
@@ -336,4 +336,12 @@ test("inline markdown's links and code take the markdown styles", () => {
   const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
   const selectors = [...css.matchAll(/([^{}]+)\{[^}]*\}/g)].map(([, selector]) => selector.trim());
   for (const part of ["a", "code"]) assert.ok(selectors.includes(`:is(.md, .mdl) ${part}`), part);
+});
+
+test("an asleep task from a server before turn keeps its state, so its row draws the asleep tile and word", async () => {
+  const { deskModel } = await import("./desk.js");
+  const desk = { items: [], ranked: [], next: null, counts: { asleep: 1 }, paused: null, intake: null };
+  const asleep = [{ id: 4, key: "ENG-4", workflow: "build", step: "implement" }, { id: 5, key: "ENG-5", state: "held" }];
+  const model = deskModel({ desk, asks: [], queue: { asleep, running: [], waiting: [], up_next: [] }, tasks: [] }, () => "now");
+  assert.deepEqual(model.asleepTasks.map((task) => task.state), ["asleep", "held"]);
 });

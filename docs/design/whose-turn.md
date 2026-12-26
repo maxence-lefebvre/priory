@@ -70,7 +70,7 @@ come from R4.1 (`docs/prd.md:438`) and the code.
 | `asleep` or `held` on nothing open | `you` | `tasks.changed` | `asleep with nothing to wake it`, or `held with nothing to wake it` |
 | `blocked` | `you` | `tasks.changed` | The agent's blocked summary |
 | `failed` | `you` | `task_ends` time | `failed at <step>: <reason>`; revive or drop |
-| `done`, `dropped` | `nobody` | `task_ends` time | `done`, `dropped`, with the merged pull request when there is one |
+| `done`, `dropped` | `nobody` | `task_ends` time | `done`, with the merged pull request when there is one; `dropped: <reason>` |
 
 `tasks.changed` moves on every state change, waking and running included
 (`crates/priory-core/src/state/schema_v1.rs:133`). So a `since` read from it resets each time a
@@ -99,7 +99,7 @@ with a `deploy_holds` row (`crates/priory-core/src/deployed.rs:22`).
 | Hold | Party | Why |
 | ---- | ----- | --- |
 | `person`, and `priory hold --lane` | `you` | `held by <who>: <reason>`; Release |
-| `time` | `world` | `held until <time>` |
+| `time` | `world` | `until <time>` |
 | `task` | The other task's party, one step deep | `waits for task <key> to end` |
 | `merge` | `world` | `waits for <owner/name>#<n> to merge` |
 | `blockers`, `issue` | `world` | `waits for <issue> to have no open blocker`, `to be Done` |
@@ -107,6 +107,10 @@ with a `deploy_holds` row (`crates/priory-core/src/deployed.rs:22`).
 | `parked` | `world` | `parked on <pull request>: a comment or review wakes it` |
 | deploy | `world` | `waits for <commit> to be live in <environment>` |
 | Any hold whose `holds.ask` is open | `you` | The ask's question, as a closed pull request with `if_closed = "ask"` raises |
+
+Every kind but `person` starts with the hold's own reason, `held: <reason>, `, so the turn keeps
+why a person or a workflow held the task: `held: needs the paged endpoint, waits for task ENG-231
+to end`. A reason that only repeats the kind, as a parked hold's `parked` does, is left out.
 
 "One step deep" means the turn names the other task and copies its party. When that task itself
 waits on a task, the turn stops there and says `world`. That way a cycle of holds cannot loop.
@@ -142,7 +146,7 @@ A queued task's reason is the first check that holds it, in the order of
 | Shared agent busy | `agent` | `waits for agent X: its shared session serves task N` (`admission.rs:171`) |
 | Cloud | `room` | the four texts of `cloud.rs:280` |
 | Room, or behind the head | `room` | `waits for room...`, `waits behind task N` (`admission.rs:235`) |
-| None of these | `room` | `behind <key>`, the task before it in start order; `starts when a runner has room` for the first |
+| None of these | `room` | `behind <key>`, the task the start pass reaches before it; `starts when a runner has room` for the first |
 
 The spend cap and the review limit name the person. They are waits for room, but only a person
 can lift them: raise the cap, or review the open pull requests.
@@ -237,8 +241,11 @@ Slice 1 follows the code where it and the tables above disagree:
   and an abbot's breaker that waits for a person's answer are `you`. A red base branch and
   `waits to fetch` are `world`. Waiting for tmux, a connectors check and a worktree that waits to
   be added back are `room`. A queued task with no reason says `behind <key>`, naming the task
-  before it in start order without its scheme, and a schedule's firing by its trigger, or `starts when a runner has room` when it is first.
-  `waits in the queue` is left for a task the start order does not list.
+  the start pass reaches before it, without its scheme, and a schedule's firing by its trigger.
+  The pass skips a breaker's ask's task, a task with an unreleased hold, and one whose worktree
+  runs a recipe, as admission does. When that task's band differs, the band follows:
+  `behind A-1, band now`. The first says `starts when a runner has room`, and `waits in the
+  queue` is left for a task the pass skips. Only such a task makes a listing sort the queue.
 - An ask is autopilot's turn while a window covers its lane and autopilot has not judged its
   revision. The full eligibility needs the factory, which the listings do not read.
 - A running task's holds give no turn: it works now, and they apply after its turn.

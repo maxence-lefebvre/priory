@@ -5,7 +5,7 @@
 import { Fragment, memo } from "react";
 import { runHref } from "../runs.js";
 import { prStack } from "../stack.js";
-import { hits, remoteSent, staleSeen, taskHref } from "../tasks.js";
+import { hits, remoteSent, staleSeen, taskHref, taskLabel } from "../tasks.js";
 import { ago } from "../times.js";
 import { Icon, Tile } from "./Icon.jsx";
 import { Mark, PARTY_MARK } from "./Mark.jsx";
@@ -18,7 +18,8 @@ const PrsTag = ({ stack }) => {
   const { label } = prStack(stack);
   return label ? <span className="tag">{label}</span> : null;
 };
-const KeyLink = ({ task, href, query }) => <a href={href} title={task.id == null ? `task on ${task.runner}` : `task ${task.id}`}><Key value={task.key} query={query} /></a>;
+// The link's name is the whole key, so a screen reader hears "ENG-239", not its parts.
+const KeyLink = ({ task, href, query }) => <a href={href} aria-label={taskLabel(task.key)} title={task.id == null ? `task on ${task.runner}` : `task ${task.id}`}><Key value={task.key} query={query} /></a>;
 
 /** `text` with the letters `query` finds in it in bold, underlined. A key `breaks` into parts after
  * each `@`, `:` and date, and each part wraps whole. */
@@ -62,9 +63,10 @@ const Runner = ({ task }) => {
   return <>{task.runner ?? ""}{seen ? <span className="t-warn">{` ${seen}`}</span> : null}</>;
 };
 
-// What stopped is the person's turn, drawn stopped. A server from before `turn` sends none: the row
-// keeps its state's tile and the daemon's reason.
-const Lead = ({ task, size }) => (task.turn ? <Mark kind={["failed", "blocked"].includes(task.state) ? "stopped" : PARTY_MARK[task.turn.party]} /> : <Tile state={task.id == null ? "elsewhere" : task.state} size={size} />);
+// What stopped is the person's turn, drawn stopped. A dropped task is not done: it keeps its muted
+// tile. A server from before `turn` sends none: the row keeps its state's tile and the daemon's reason.
+const markOf = (turn, state) => (["failed", "blocked"].includes(state) ? "stopped" : PARTY_MARK[turn.party]);
+const Lead = ({ task, size }) => (task.turn && task.state !== "dropped" ? <Mark kind={markOf(task.turn, task.state)} /> : <Tile state={task.id == null ? "elsewhere" : task.state} size={size} />);
 const Why = ({ task }) => (task.turn ? <TurnSentence party={task.turn.party} why={task.turn.why} /> : task.reason ? <p className="turn">{task.reason}</p> : null);
 
 /** A task's row in a list, this runner's or another's. `stack` is its pull requests, from the tasks
@@ -91,22 +93,29 @@ export const TaskTableRow = memo(function TaskTableRow({ task, query, runners })
 });
 
 const agentModel = (run) => [run.agent, run.model].filter(Boolean).join(", ") || "no agent";
-const RunKey = ({ run, task, query }) => <a href={runHref(run)} title={task.id == null ? `task on ${task.runner}, run ${run.run}` : `task ${task.id}, run ${run.run}`}><Key value={task.key} query={query} /></a>;
+const RunKey = ({ run, task, query }) => <a href={runHref(run)} aria-label={taskLabel(task.key)} title={task.id == null ? `task on ${task.runner}, run ${run.run}` : `task ${task.id}, run ${run.run}`}><Key value={task.key} query={query} /></a>;
+
+// A live run's turn: the agent's, unless the server says another party has it, such as an open ask.
+// Its sentence shows only then, as the meta line already names the step.
+const RunMark = ({ turn }) => <Mark kind={turn ? PARTY_MARK[turn.party] : "agent"} />;
+const RunWhy = ({ turn }) => (turn && turn.party !== "agent" ? <TurnSentence party={turn.party} why={turn.why} /> : null);
 
 /** A live run: its task, step, agent and model, band, runner and age. `runners` shows the runner.
- * The queue's and the desk's runs carry their task's key and title themselves. */
+ * The queue's and the desk's runs carry their task's key, title and turn themselves. */
 export const RunningListRow = memo(function RunningListRow({ run, task = { id: run.task, key: run.key, title: run.title, runner: run.runner }, query, runners = true }) {
+  const turn = run.turn ?? task.turn;
   return (
-    <div className="row trow" data-href={runHref(run)}><Mark kind="agent" />
+    <div className="row trow" data-href={runHref(run)}><RunMark turn={turn} />
       <Title task={task} query={query} className="ti" /><span className="age"><Time iso={run.started} /></span>
-      <span className="meta"><RunKey run={run} task={task} query={query} /><span><Hit text={run.step} query={query} /></span><span>{agentModel(run)}</span>{run.band ? <span>{`band ${run.band}`}</span> : null}{runners && task.runner ? <span>{task.runner}</span> : null}<span>{`run ${run.run}`}</span></span></div>
+      <span className="meta"><RunKey run={run} task={task} query={query} /><span><Hit text={run.step} query={query} /></span><span>{agentModel(run)}</span>{run.band ? <span>{`band ${run.band}`}</span> : null}{runners && task.runner ? <span>{task.runner}</span> : null}<span>{`run ${run.run}`}</span></span><RunWhy turn={turn} /></div>
   );
 });
 
 export const RunningTableRow = memo(function RunningTableRow({ run, task, query, runners }) {
+  const turn = run.turn ?? task.turn;
   return (
-    <tr data-href={runHref(run)}><td><span className="sti"><Mark kind="agent" />running</span></td><td className="mono"><RunKey run={run} task={task} query={query} /></td>
-      <td className="q full"><span className="line"><Title task={task} query={query} /></span></td><td className="wf"><Hit text={run.step} query={query} /></td><td>{`${run.agent || "no agent"} `}<span className="t3">{run.model || ""}</span></td>
+    <tr data-href={runHref(run)}><td><span className="sti"><RunMark turn={turn} />running</span></td><td className="mono"><RunKey run={run} task={task} query={query} /></td>
+      <td className="q full"><span className="line"><Title task={task} query={query} /></span><RunWhy turn={turn} /></td><td className="wf"><Hit text={run.step} query={query} /></td><td>{`${run.agent || "no agent"} `}<span className="t3">{run.model || ""}</span></td>
       {runners ? <td>{task.runner ?? ""}</td> : null}<td className="r"><Time iso={run.started} /></td><td className="go"><Icon name="chevron-right" size="s15" /></td></tr>
   );
 });

@@ -11,20 +11,49 @@ pub fn attach(
     field: &str,
     state: Option<&str>,
 ) -> rusqlite::Result<()> {
+    attach_lists(db, &mut [(rows, field, state)])
+}
+
+/// `attach` for a read with a time budget, as a search: a queued task with no reason says
+/// `waits in the queue` instead of naming the task ahead, which would sort the whole queue.
+pub fn attach_unplaced(db: &Connection, rows: &mut [Value], field: &str) -> rusqlite::Result<()> {
     let ids: Vec<i64> = rows.iter().filter_map(|row| row[field].as_i64()).collect();
-    let facts = Facts::read(db, &ids, now())?;
+    let facts = Facts::read_placed(db, &ids, now(), false)?;
     let mut leases = Leases::new(db, facts.now);
-    if rows
-        .iter()
-        .any(|row| row[field].is_null() && row["runner"].is_string())
-    {
-        leases.read_asks()?;
-    }
     for row in rows.iter_mut() {
         row["turn"] = match row[field].as_i64() {
             Some(id) => facts.task(id).map_or_else(unruled, |turn| turn.json()),
-            None => remote(row, state, &mut leases)?.map_or_else(unruled, |turn| turn.json()),
+            None => remote(row, None, &mut leases)?.map_or_else(unruled, |turn| turn.json()),
         };
+    }
+    Ok(())
+}
+
+/// `attach` over several lists at once, as `/api/queue` has, reading the facts once for all.
+pub fn attach_lists(
+    db: &Connection,
+    lists: &mut [(&mut [Value], &str, Option<&str>)],
+) -> rusqlite::Result<()> {
+    let ids: Vec<i64> = lists
+        .iter()
+        .flat_map(|(rows, field, _)| rows.iter().filter_map(|row| row[*field].as_i64()))
+        .collect();
+    let facts = Facts::read(db, &ids, now())?;
+    let mut leases = Leases::new(db, facts.now);
+    let others = |rows: &[Value], field: &str| {
+        rows.iter()
+            .any(|row| row[field].is_null() && row["runner"].is_string())
+    };
+    if lists.iter().any(|(rows, field, _)| others(rows, field)) {
+        leases.read_asks()?;
+    }
+    for (rows, field, state) in lists.iter_mut() {
+        for row in rows.iter_mut() {
+            row["turn"] = match row[*field].as_i64() {
+                Some(id) => facts.task(id).map_or_else(unruled, |turn| turn.json()),
+                None => remote(row, *state, &mut leases)?.map_or_else(unruled, |turn| turn.json()),
+            };
+        }
     }
     Ok(())
 }

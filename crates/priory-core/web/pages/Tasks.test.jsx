@@ -46,7 +46,7 @@ test("Tasks draws its views, facets and table rows as before React", (t) => {
   const html = draw(t, TasksList, { data: { [K("tasks")]: TASKS } });
   assert.match(html, /^<div class="list" role="region" aria-label="Tasks"><div class="lhead"><h1>Tasks<\/h1><\/div><nav class="views" aria-label="Saved views"><a href="\/tasks\?view=active" aria-current="true">Active<span class="num">3<\/span><\/a><a href="\/tasks\?view=running" aria-current="false">Running now<\/a><a href="\/tasks\?view=blocked" aria-current="false">Blocked<span class="num">1<\/span><\/a><a href="\/tasks\?view=ended" aria-current="false">Ended<span class="num">4<\/span><\/a><label class="find"><svg[^>]*>.*?<\/svg><span class="sr">Search tasks<\/span><input type="search" data-search=""[^>]* placeholder="Search key, title, lane or step"[^>]*\/><kbd aria-hidden="true">\/<\/kbd><\/label><\/nav><div class="facets" aria-label="Facets"><details class="facet"><summary aria-label="Filter by state">State<svg/);
   assert.match(html, /<div class="scroll"><table class="tbl tasks"><thead><tr><th>State<\/th><th>Task<\/th><th>Title<\/th><th class="wf">Workflow and step<\/th><th class="runner">Runner<\/th><th class="lane">Lane<\/th><th class="band">Band<\/th><th class="r age" aria-sort="descending">Changed<span aria-hidden="true"> ↓<\/span><\/th><th class="go"><span class="sr">Open<\/span><\/th><\/tr><\/thead><tbody><tr data-href="\/tasks\/1"><td><span class="sti"><svg class="mk agent"/);
-  assert.ok(html.includes(`<td class="mono"><a href="/tasks/1" title="task 1">${key(1)}</a></td><td class="q full"><span class="line"><span>Ship &lt;it&gt;</span><span class="tag">2 PRs</span></span><p class="turn"><span class="party">An agent works:</span> implement, run 12, 3 min</p></td><td class="wf">build <span class="t3 part">implement</span></td><td></td><td>web</td><td>now</td>`), html);
+  assert.ok(html.includes(`<td class="mono"><a href="/tasks/1" aria-label="ENG-1" title="task 1">${key(1)}</a></td><td class="q full"><span class="line"><span>Ship &lt;it&gt;</span><span class="tag">2 PRs</span></span><p class="turn"><span class="party">An agent works:</span> implement, run 12, 3 min</p></td><td class="wf">build <span class="t3 part">implement</span></td><td></td><td>web</td><td>now</td>`), html);
   // A task with no title says so, never its key twice. Its batch tag follows the title, outside the text the ellipsis cuts.
   // A blocked task is stopped, and its sentence says it waits on the person.
   assert.match(html, /<td><span class="sti"><svg class="mk stopped" [^>]*aria-label="Stopped">.*?<\/svg>blocked<\/span><\/td>/);
@@ -55,7 +55,7 @@ test("Tasks draws its views, facets and table rows as before React", (t) => {
   assert.match(html, /<summary aria-label="Filter by runner">Runner/);
   // Another runner's task opens its own page, and names its runner in the Runner column.
   assert.match(html, /<tr class="remote" data-href="\/tasks\/laptop:linear%3AENG-262"><td><span class="sti"><svg class="mk you" [^>]*>.*?<\/svg>kept<\/span>/);
-  assert.ok(html.includes(`<td class="mono"><a href="/tasks/laptop:linear%3AENG-262" title="task on laptop">${key(262)}</a></td>`), html);
+  assert.ok(html.includes(`<td class="mono"><a href="/tasks/laptop:linear%3AENG-262" aria-label="ENG-262" title="task on laptop">${key(262)}</a></td>`), html);
   assert.match(html, /<p class="turn"><span class="party">Waits on you:<\/span> laptop&#x27;s lease lapsed<\/p><p class="turn t-action">Sent to laptop: cancel<\/p><\/td><td class="wf">build<\/td><td>laptop<span class="t-warn"> last seen [^<]+<\/span><\/td>/);
   assert.match(html, /<td class="r"><time [^>]*>[^<]*<\/time><\/td><td class="go"><svg/);
   assert.ok(!html.includes("On runner") && !html.includes("remote-open"));
@@ -70,7 +70,7 @@ test("Running now lists each live run's task, step, agent, runner and age, and o
   const wide = draw(t, TasksList, { href: "/tasks?view=running", data: { [K("tasks")]: local, [LIVE]: runs } });
   assert.match(wide, /<a href="\/tasks\?view=active" aria-current="false">Active<span class="num">3<\/span><\/a><a href="\/tasks\?view=running" aria-current="true">Running now<span class="num">1<\/span><\/a>/);
   assert.match(wide, /<table class="tbl tasks running"><thead><tr><th>State<\/th><th>Task<\/th><th>Title<\/th><th>Step<\/th><th>Agent and model<\/th><th>Runner<\/th><th class="r">Age<\/th>/);
-  assert.match(wide, /<tr data-href="\/tasks\/1#run-12"><td><span class="sti[^"]*">.*?running<\/span><\/td><td class="mono"><a href="\/tasks\/1#run-12" title="task 1, run 12"><span class="key">.*?<\/span><\/a><\/td><td class="q full"><span class="line"><span>Ship &lt;it&gt;<\/span><\/span><\/td><td class="wf">implement<\/td><td>coder <span class="t3">claude-opus-5-5<\/span><\/td><td>desktop<\/td><td class="r"><time/);
+  assert.match(wide, /<tr data-href="\/tasks\/1#run-12"><td><span class="sti[^"]*">.*?running<\/span><\/td><td class="mono"><a href="\/tasks\/1#run-12" aria-label="[^"]*" title="task 1, run 12"><span class="key">.*?<\/span><\/a><\/td><td class="q full"><span class="line"><span>Ship &lt;it&gt;<\/span><\/span><\/td><td class="wf">implement<\/td><td>coder <span class="t3">claude-opus-5-5<\/span><\/td><td>desktop<\/td><td class="r"><time/);
   assert.ok(!wide.includes("#run-9"), "an ended run is not running now");
   const phone = draw(t, TasksPage, { href: "/tasks?view=running&q=zzz", size: "compact", data: { [K("tasks")]: TASKS, [LIVE]: runs } });
   assert.match(phone, /<p class="empty">No task matches “zzz”\.<\/p>/);
@@ -83,7 +83,7 @@ test("Running now lists another runner's live run with its task, linked by key, 
   const runs = { runs: [{ run: 4, task: null, runner: "laptop", key: "linear:ENG-262", step: "implement", agent: "coder", started: SINCE }] };
   const wide = draw(t, TasksList, { href: "/tasks?view=running", data: { [K("tasks")]: TASKS, [LIVE]: runs } });
   assert.match(wide, /Running now<span class="num">1<\/span>/);
-  assert.match(wide, /<tr data-href="\/tasks\/laptop:linear%3AENG-262"><td>.*?<a href="\/tasks\/laptop:linear%3AENG-262" title="task on laptop, run 4"><span class="key">.*?<\/span><\/a><\/td><td class="q full"><span class="line"><span>Remote work<\/span>/);
+  assert.match(wide, /<tr data-href="\/tasks\/laptop:linear%3AENG-262"><td>.*?<a href="\/tasks\/laptop:linear%3AENG-262" aria-label="[^"]*" title="task on laptop, run 4"><span class="key">.*?<\/span><\/a><\/td><td class="q full"><span class="line"><span>Remote work<\/span>/);
   assert.match(wide, /<td>laptop<\/td>/);
   assert.ok(!wide.includes("/tasks/null"));
 });
@@ -101,7 +101,7 @@ test("Tasks on a phone draws rows, a picked facet and its older rows", (t) => {
   assert.match(html, /^<div class="top"><h1>Tasks<\/h1><span class="sp"><\/span><\/div><div class="panel" role="region" aria-label="Tasks"><div class="scroll"><nav class="views"/);
   assert.match(html, /<a href="\/tasks\?view=ended&amp;state=done" aria-current="true">Ended<span class="num">1<\/span><\/a>/);
   assert.match(html, /<a class="facet" aria-current="true" href="\/tasks\?view=ended" aria-label="State: done. Clear">done<svg/);
-  assert.ok(html.includes(`<span class="meta"><a href="/tasks/3" title="task 3">${key(3)}</a><span>build, implement</span><span>done</span><span>web</span><span>now</span></span><p class="turn"><span class="party">Done</span></p></div>`), html);
+  assert.ok(html.includes(`<span class="meta"><a href="/tasks/3" aria-label="ENG-3" title="task 3">${key(3)}</a><span>build, implement</span><span>done</span><span>web</span><span>now</span></span><p class="turn"><span class="party">Done</span></p></div>`), html);
   assert.match(html, /<div class="row trow" data-href="\/tasks\/3"><svg class="mk done" [^>]*aria-label="Done">.*?<\/svg><span class="ti t3">No title yet<\/span><span class="age"><time [^>]*>[^<]+<\/time><\/span>/);
   assert.match(html, /<p class="empty" data-older="tasks">Loading older tasks…<\/p><\/div><\/div>$/);
 });
@@ -162,7 +162,7 @@ test("a search filters each view in its order, counts the loaded tasks only and 
   assert.match(title, /<td class="q full"><span class="line"><span>Remote <b class="hit">w<\/b>o<b class="hit">rk<\/b><\/span><\/span>/);
   const lane = draw(t, TasksPage, { href: "/tasks?q=wb", size: "compact", data: { [K("tasks")]: TASKS } });
   assert.match(lane, /<span><b class="hit">w<\/b>e<b class="hit">b<\/b><\/span><span>now<\/span>/);
-  assert.ok(draw(t, TasksList, { href: "/tasks?q=ENG1", data: { [K("tasks")]: TASKS } }).includes('<a href="/tasks/1" title="task 1"><span class="key"><span class="quiet"><b class="hit">ENG</b>-</span><wbr/><span><b class="hit">1</b></span></span></a>'));
+  assert.ok(draw(t, TasksList, { href: "/tasks?q=ENG1", data: { [K("tasks")]: TASKS } }).includes('<a href="/tasks/1" aria-label="ENG-1" title="task 1"><span class="key"><span class="quiet"><b class="hit">ENG</b>-</span><wbr/><span><b class="hit">1</b></span></span></a>'));
 });
 
 test("a search that finds nothing says so in place of the view's empty text", (t) => {
@@ -193,9 +193,9 @@ test("a schedule task shows its schedule's title, its key in whole parts, and a 
   const tasks = [task(60, "queued", { key, workflow: "mutation-cleanup", step: "mutation-cleanup", title: "Mutation cleanup, 25 Dec 02:00" })];
   const wide = draw(t, TasksList, { data: { [K("tasks")]: { ...TASKS, tasks } } });
   const parts = '<span class="key"><span class="quiet">schedule:</span><wbr/><span>mutation-cleanup</span><wbr/><span class="quiet">@2026-12-25T01:00:00Z</span></span>';
-  assert.ok(wide.includes(`<td class="mono"><a href="/tasks/60" title="task 60">${parts}</a></td><td class="q full"><span class="line"><span>Mutation cleanup, 25 Dec 02:00</span></span></td><td class="wf">mutation-cleanup</td>`), wide);
+  assert.ok(wide.includes(`<td class="mono"><a href="/tasks/60" aria-label="schedule:mutation-cleanup@2026-12-25T01:00:00Z" title="task 60">${parts}</a></td><td class="q full"><span class="line"><span>Mutation cleanup, 25 Dec 02:00</span></span></td><td class="wf">mutation-cleanup</td>`), wide);
   const phone = draw(t, TasksPage, { size: "compact", data: { [K("tasks")]: { ...TASKS, tasks } } });
-  assert.ok(phone.includes(`<a href="/tasks/60" title="task 60">${parts}</a><span>mutation-cleanup</span>`), phone);
+  assert.ok(phone.includes(`<a href="/tasks/60" aria-label="schedule:mutation-cleanup@2026-12-25T01:00:00Z" title="task 60">${parts}</a><span>mutation-cleanup</span>`), phone);
   // A search marks its letters inside each part.
   const found = draw(t, TasksList, { href: "/tasks?q=sched", data: { [K("tasks")]: { ...TASKS, tasks } } });
   assert.ok(found.includes('<span class="quiet"><b class="hit">sched</b>ule:</span><wbr/><span>mutation-cleanup</span>'), found);
@@ -203,7 +203,7 @@ test("a schedule task shows its schedule's title, its key in whole parts, and a 
 
 test("another runner's task with no title says so, never its key twice", (t) => {
   const html = draw(t, TasksList, { data: { [K("tasks")]: { ...TASKS, tasks: [remote("cli:ENG-2110", "desktop")] } } });
-  assert.ok(html.includes(`<td class="mono"><a href="/tasks/desktop:cli%3AENG-2110" title="task on desktop">${key(2110)}</a></td><td class="q full"><span class="line"><span class="t3">No title yet</span></span>`), html);
+  assert.ok(html.includes(`<td class="mono"><a href="/tasks/desktop:cli%3AENG-2110" aria-label="ENG-2110" title="task on desktop">${key(2110)}</a></td><td class="q full"><span class="line"><span class="t3">No title yet</span></span>`), html);
 });
 
 test("the Runner column names each row's runner, and when it was last seen only once that runner is quiet", (t) => {

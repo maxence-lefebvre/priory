@@ -164,7 +164,8 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .trow > :not(.mk, .tile, .age, .move, .sr) { grid-column: 2 / 4; min-width: 0; }
 .trow > .ti, .trow:has(> .move) > :is(.meta, .turn) { grid-column: 2; }
 .trow > .ti { font: 600 var(--type-body) var(--font-ui); overflow-wrap: break-word; }
-.trow > .age { grid-column: 3; grid-row: 1; font: 400 var(--type-caption) var(--font-ui); line-height: 20px; color: var(--text-3); white-space: nowrap; }
+.trow > .ti.t3 { font-weight: 400; color: var(--text-3); }
+.trow > .age { grid-column: 3; grid-row: 1; justify-self: end; font: 400 var(--type-caption) var(--font-ui); line-height: 20px; color: var(--text-3); white-space: nowrap; }
 .trow > .meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 /* Each part moves whole to the next line, and breaks inside only when wider than the line. */
 .trow > .meta > * { flex: none; width: max-content; max-width: 100%; overflow-wrap: break-word; }
@@ -1140,7 +1141,6 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 /* Queue: each waiting row's Move menu under its age (DESIGN.md, Queue panel). */
 .trow > .move { grid-column: 3; grid-row: 2 / span 2; align-self: start; }
 .trow > .note { grid-column: 2 / 4; }
-.row .l3.wrap { white-space: normal; }
 .move { position: relative; }
 .move > summary { list-style: none; height: var(--control-fine); padding: 0 10px; gap: 4px; font-size: 13.5px; cursor: pointer; }
 .move > summary::-webkit-details-marker { display: none; }
@@ -1148,7 +1148,6 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .move .pick button { min-height: var(--chip); padding: 0 10px; display: flex; align-items: center; border-radius: var(--radius-sm); font: 400 14px/1 var(--font-ui); color: var(--text); text-align: left; }
 .move .pick button:hover { background: var(--action-soft); }
 .move .pick button[aria-disabled="true"] { color: var(--text-3); }
-.tbl td.act { overflow: visible; text-align: right; }
 /* Queue: each section's header opens or closes it, with its count. */
 .qhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px var(--gutter) 0; border-bottom: 1px solid var(--line); font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .qhead button { display: flex; align-items: center; gap: 6px; min-height: 44px; font: 600 var(--type-small) var(--font-ui); color: var(--text); }

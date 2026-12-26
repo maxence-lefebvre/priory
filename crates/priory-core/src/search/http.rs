@@ -176,7 +176,8 @@ fn found(db: &Connection, asked: &Asked, names: &Names) -> rusqlite::Result<Valu
         }));
     }
     if !results.is_empty() {
-        crate::turn::attach(db, &mut results, "task", None)?;
+        // A search answers within BUDGET, so its turns name no queue place: that sorts the queue.
+        crate::turn::attach_unplaced(db, &mut results, "task")?;
     }
     results.extend(others(db, asked, names)?);
     Ok(json!({ "results": results }))

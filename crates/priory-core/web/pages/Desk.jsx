@@ -29,7 +29,7 @@ import { useOlder } from "../hooks/useOlder.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { AskRow, AskTableRow, CardOptions, Fold, KeyHints, OlderRow, RunnerTag, SentLine, StepFold, useListSearch } from "./Asks.jsx";
 import { usePlace } from "./place.js";
-import { Line1 } from "../components/Lists.jsx";
+import { Line1, useRowClicks } from "../components/Lists.jsx";
 import { Hit, RunningListRow, TaskListRow } from "../components/TaskRows.jsx";
 
 // What the page holds beyond the reads: the row or to-do whose action is in flight, each one's last
@@ -601,6 +601,8 @@ const DeskPhone = memo(function DeskPhone({ read, preview }) {
   const factory = useViews().data?.factory;
   const { views, banner, rows, current, search, settled } = useDeskBody(read, false);
   const scroll = useKeptScroll(`desk phone ${preview} ${search}`);
+  // A task, run or ask row opens on a click, as on every other list.
+  useRowClicks(scroll);
   const { model } = read;
   return (
     <>
@@ -623,6 +625,7 @@ const DeskListBody = memo(function DeskListBody({ read }) {
   const wide = usePlace().size === "wide";
   const body = useDeskBody(read, wide);
   const scroll = useKeptScroll(`desk list ${body.search}`);
+  useRowClicks(scroll);
   const part = useRef(null);
   useKeptFocus(part);
   const { model } = read;

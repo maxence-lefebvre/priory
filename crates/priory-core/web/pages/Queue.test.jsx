@@ -52,7 +52,7 @@ test("the Queue draws its sections in order, with Up next, lane caps, bands and 
   assert.match(html, new RegExp(`<div class="scroll">${head("running", "Running", 0)}</h2>.*${head("waiting", "Waiting", 2)}</h2>.*${head("up_next", "Up next", 1)}<span>next 3 runs</span></h2>.*${head("held", "Held", 1)}</h2>.*${head("ended", "Last day", 1, false)}</h2><div id="queue-ended-body" hidden=""></div></section></div></div>$`));
   assert.match(html, /<div id="queue-up_next-body"><div class="strip"><ol><li><time [^>]*>now, when a runner has room<\/time><a href="\/tasks\/5" title="task 5"><span class="mono">ENG-5<\/span> first in the queue<\/a><\/li><\/ol><\/div>/);
   assert.match(html, /<div class="sec">Lane caps<span>runs per lane on this runner<\/span><\/div><ul class="strip caps"><li><span class="mono">web<\/span><span class="t-warn">2 of 2 running<\/span><span class="cap">max_running 2<\/span><\/li><\/ul>/);
-  assert.match(html, /<div class="sec">Band now<span>2<\/span><\/div><div class="row trow" data-href="\/tasks\/5"><svg class="mk room" [^>]*aria-label="Waits for room">.*?<\/svg><span class="ti">First<\/span>.*?<span class="meta"><span class="num">#1<\/span><a href="\/tasks\/5" title="task 5">/);
+  assert.match(html, /<div class="sec">Band now<span>2<\/span><\/div><div class="row trow" data-href="\/tasks\/5"><svg class="mk room" [^>]*aria-label="Waits for room">.*?<\/svg><span class="ti">First<\/span>.*?<span class="meta"><span class="num">#1<\/span><a href="\/tasks\/5" aria-label="[^"]*" title="task 5">/);
   assert.match(html, /<span class="ti">Second<\/span>.*?<p class="turn"><span class="party">Waits for room:<\/span> behind ENG-5<\/p><details class="move" data-move="6"><summary id="move-6" class="btn secondary" aria-label="Move ENG-6">Move<svg/);
   assert.match(html, /<div class="pick"><button type="button" id="move-6-0" data-action="move" data-task="6" data-option="0">To the top<\/button><button type="button" id="move-6-1" data-action="move" data-task="6" data-option="1">Up one<\/button><button type="button" id="move-6-2" data-action="move" data-task="6" data-option="2">To band later<\/button><\/div><\/details>/);
 });
@@ -61,7 +61,7 @@ test("Running lists each live run with its title, step, band, runner and age, op
   const queue = { ...QUEUE, running: RUNNING };
   for (const html of [draw(t, QueueList, { href: "/queue", data: { [K("queue")]: queue } }), draw(t, QueuePage, { href: "/queue", size: "compact", data: { [K("queue")]: queue } })]) {
     assert.match(html, new RegExp(`${head("running", "Running", 2)}</h2><div id="queue-running-body"><div class="row trow" data-href="/tasks/3#run-31"><svg class="mk agent" [^>]*>`));
-    assert.match(html, /<span class="ti">Fix the flaky checkout test<\/span><span class="age"><time dateTime="2026-11-25T10:00:00Z"[^>]*>[^<]+<\/time><\/span><span class="meta"><a href="\/tasks\/3#run-31" title="task 3, run 31"><span class="key">.*?<\/span><\/a><span>build<\/span><span>claude<\/span><span>band today<\/span><span>desk<\/span><span>run 31<\/span><\/span><\/div>/);
+    assert.match(html, /<span class="ti">Fix the flaky checkout test<\/span><span class="age"><time dateTime="2026-11-25T10:00:00Z"[^>]*>[^<]+<\/time><\/span><span class="meta"><a href="\/tasks\/3#run-31" aria-label="[^"]*" title="task 3, run 31"><span class="key">.*?<\/span><\/a><span>build<\/span><span>claude<\/span><span>band today<\/span><span>desk<\/span><span>run 31<\/span><\/span><\/div>/);
     assert.match(html, /<span class="ti t3">No title yet<\/span>.*?<span>plan<\/span><span>claude<\/span><span>band later<\/span><span>run 32<\/span>/);
   }
 });
@@ -71,7 +71,7 @@ test("another runner's live run opens its task's page there, and a run id two ru
   const queue = { ...QUEUE, view_only: true, unheard: [], running: [theirs("laptop"), theirs("server")] };
   const html = draw(t, QueueList, { href: "/queue", data: { [K("queue")]: queue } });
   assert.match(html, new RegExp(`${head("running", "Running", 2)}</h2>`));
-  assert.match(html, /<div class="row trow" data-href="\/tasks\/laptop:linear%3AENG-9">.*?<a href="\/tasks\/laptop:linear%3AENG-9" title="task on laptop, run 31">.*?<span>laptop<\/span>/);
+  assert.match(html, /<div class="row trow" data-href="\/tasks\/laptop:linear%3AENG-9">.*?<a href="\/tasks\/laptop:linear%3AENG-9" aria-label="[^"]*" title="task on laptop, run 31">.*?<span>laptop<\/span>/);
   assert.match(html, /title="task on server, run 31">.*?<span>server<\/span><span>run 31<\/span>/);
 });
 
