@@ -14,12 +14,13 @@ export function say(text) {
 
 /**
  * `abbots` sorted by the saved order, read once there are `abbots`. While the order is first read
- * it is none, so nothing jumps.
+ * it is none, so nothing jumps. Once a read failed, its next reads keep the abbots drawn in their own
+ * order: the rail that shows them does not leave and come back with each read.
  */
 export function useOrderedAbbots(abbots) {
   const enabled = usePageReads() && Boolean(abbots?.length);
   const read = useQuery({ ...abbotOrder, enabled });
-  const waiting = enabled && read.isPending && read.fetchStatus === "fetching";
+  const waiting = enabled && read.isPending && read.fetchStatus === "fetching" && read.errorUpdateCount === 0;
   return useMemo(() => (abbots && !waiting ? sortAbbots(abbots, read.data?.order) : undefined), [abbots, waiting, read.data]);
 }
 

@@ -1,0 +1,607 @@
+//! A task's diff as its pull request shows it: from the merge base with the branch it goes into,
+//! read from the task's clone, which holds every commit its worktrees made. Git reads the clone
+//! as a bare repository and never the worktree, honours no replace object or graft, fetches
+//! nothing and runs no program the repository names (`runtime::diff_files`). Two reads run at
+//! once, and a failure is kept for 30 s, so one bad repository cannot hold the server.
+
+use priory_runtime::runtime;
+use rusqlite::{Connection, OptionalExtension};
+use serde_json::{Value, json};
+use std::collections::VecDeque;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+mod parse;
+
+/// The most files the file list returns.
+pub const FILES: usize = 3_000;
+/// The most lines, and bytes of their text, one read of a file's hunks returns.
+pub const LINES: usize = 2_000;
+pub const BYTES: usize = 256 * 1024;
+/// A side of a file over this size is too large to show.
+pub const BLOB: u64 = 8 << 20;
+/// The most bytes git may print for a file list or for one file's patch.
+const LISTED: usize = 32 << 20;
+const PATCHED: usize = 16 << 20;
+/// The reads kept in memory, newest last, at most this many and about this many bytes in all.
+/// A pair of commits always has the same diff.
+const KEPT: usize = 16;
+const KEPT_BYTES: usize = 64 << 20;
+/// How long a failed git read is answered from memory.
+const FAILED_FOR: Duration = Duration::from_secs(30);
+/// The diff reads that run git at once.
+const READERS: usize = 2;
+/// How long the task's detail waits for a reader before it says the diff is busy.
+const DETAIL_WAIT: Duration = Duration::from_secs(2);
+/// How long a read of files or hunks waits for one.
+const READ_WAIT: Duration = Duration::from_secs(10);
+
+/// Where a task's diff is read from, before git runs.
+#[derive(Debug, Clone)]
+pub struct Located {
+    git_dir: PathBuf,
+    branch: String,
+    /// The branch the pull request goes into, when the task has one.
+    onto: Option<String>,
+    /// The head GitHub last showed, as the intake stored it.
+    github: Github,
+}
+
+/// What the intake last read from GitHub. Only the head: a base tip comes only with a conflict,
+/// and would read as a difference once the base moved.
+#[derive(Debug, Clone, Default)]
+struct Github {
+    head: Option<String>,
+}
+
+/// A located diff with its commits read.
+#[derive(Debug, Clone)]
+struct At {
+    git_dir: PathBuf,
+    onto: String,
+    base: String,
+    head: String,
+    github: Github,
+}
+
+/// Why a task has no diff to show: `none` when there is nothing to read, `failed` when git
+/// failed, and `busy` when the other reads hold every reader.
+#[derive(Debug, Clone)]
+pub struct Missing {
+    state: &'static str,
+    reason: String,
+}
+
+fn none(reason: String) -> Missing {
+    Missing {
+        state: "none",
+        reason,
+    }
+}
+
+/// `why` as the page shows it, logged with the rest of what git said.
+fn failed(why: runtime::DiffFailed) -> Missing {
+    eprintln!("priory: a diff read failed: {}", why.detail);
+    Missing {
+        state: "failed",
+        reason: why.short.to_owned(),
+    }
+}
+
+fn unparsed(why: String) -> Missing {
+    eprintln!("priory: git printed a diff that does not parse: {why}");
+    Missing {
+        state: "failed",
+        reason: "git printed a diff Priory cannot read".to_owned(),
+    }
+}
+
+/// Where task `task`'s diff is, or why it has none; `None` when there is no such task.
+pub fn locate(
+    db: &Connection,
+    home: &Path,
+    task: i64,
+) -> rusqlite::Result<Option<Result<Located, Missing>>> {
+    let found: Option<(Option<String>, Option<String>)> = db
+        .query_row(
+            "SELECT repo, branch FROM tasks WHERE id = ?1",
+            [task],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((repo, branch)) = found else {
+        return Ok(None);
+    };
+    let (Some(repo), Some(branch)) = (repo, branch) else {
+        return Ok(Some(Err(none("the task has no branch yet".to_owned()))));
+    };
+    let plain = Path::new(&repo)
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)));
+    let git_dir = home.join("repos").join(&repo).join(".git");
+    if !plain || !git_dir.is_dir() {
+        return Ok(Some(Err(none("the task's clone is gone".to_owned()))));
+    }
+    // The pull request of the task's own branch: a task of a stack owns several. Its base is the
+    // newest the intake read, as the detail's `pull_request.base` shows it.
+    type Pull = (Option<String>, Option<String>, Option<String>);
+    let pull: Option<Pull> = db
+        .query_row(
+            "SELECT pr.base,
+               (SELECT json_extract(data, '$.base_branch') FROM inbox WHERE subject = pr.subject
+                  AND type LIKE 'github.pull_request%'
+                  AND json_extract(data, '$.base_branch') IS NOT NULL ORDER BY seq DESC LIMIT 1),
+               (SELECT json_extract(data, '$.head_sha') FROM inbox WHERE subject = pr.subject
+                  AND type LIKE 'github.pull_request%'
+                  AND json_extract(data, '$.head_sha') IS NOT NULL ORDER BY seq DESC LIMIT 1)
+             FROM (SELECT base, substr(resource, 8) AS subject FROM pull_requests
+                   WHERE task = ?1 AND branch = ?2 ORDER BY rowid DESC LIMIT 1) AS pr",
+            rusqlite::params![task, branch],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let (stored, moved, head) = pull.unwrap_or_default();
+    Ok(Some(Ok(Located {
+        git_dir,
+        branch,
+        onto: moved.or(stored),
+        github: Github { head },
+    })))
+}
+
+/// A permit to run git for a diff, one of `READERS`.
+struct Reader;
+
+static READING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        let (running, freed) = &READING;
+        *running.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+        freed.notify_one();
+    }
+}
+
+fn reader(wait: Duration) -> Result<Reader, Missing> {
+    let (running, freed) = &READING;
+    let deadline = Instant::now() + wait;
+    let mut count = running.lock().unwrap_or_else(PoisonError::into_inner);
+    while *count >= READERS {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(Missing {
+                state: "busy",
+                reason: "other diffs are being read: read it again in a second".to_owned(),
+            });
+        }
+        count = freed
+            .wait_timeout(count, left)
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
+    }
+    *count += 1;
+    Ok(Reader)
+}
+
+/// A repository, what was read of it, and two names.
+type Key = (PathBuf, &'static str, String, String);
+
+/// Reads kept in memory, newest last, each with about the bytes it holds.
+struct Kept<T> {
+    entries: VecDeque<(Key, T, usize)>,
+    bytes: usize,
+}
+
+impl<T: Clone> Kept<T> {
+    const fn new() -> Self {
+        Kept {
+            entries: VecDeque::new(),
+            bytes: 0,
+        }
+    }
+
+    fn get(&self, key: &Key) -> Option<T> {
+        let found = self.entries.iter().find(|(kept, ..)| kept == key);
+        found.map(|(_, value, _)| value.clone())
+    }
+
+    fn put(&mut self, key: Key, value: T, weight: usize) {
+        if weight > KEPT_BYTES || self.entries.iter().any(|(kept, ..)| *kept == key) {
+            return;
+        }
+        while self.entries.len() >= KEPT || self.bytes + weight > KEPT_BYTES {
+            let Some((.., dropped)) = self.entries.pop_front() else {
+                break;
+            };
+            self.bytes -= dropped;
+        }
+        self.bytes += weight;
+        self.entries.push_back((key, value, weight));
+    }
+}
+
+type Listed = Arc<Vec<parse::File>>;
+
+static BASES: Mutex<Kept<Option<String>>> = Mutex::new(Kept::new());
+static LISTS: Mutex<Kept<Listed>> = Mutex::new(Kept::new());
+static FAILURES: Mutex<Kept<(Instant, Missing)>> = Mutex::new(Kept::new());
+
+/// `read` of `key`, from memory when it ran before: a success while it is kept, a failure for
+/// `FAILED_FOR`.
+fn kept<T: Clone>(
+    cache: &Mutex<Kept<T>>,
+    key: Key,
+    weight: impl Fn(&T) -> usize,
+    read: impl FnOnce() -> Result<T, Missing>,
+) -> Result<T, Missing> {
+    let lock = |cache: &'static Mutex<_>| cache.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(found) = cache
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+    {
+        return Ok(found);
+    }
+    let failure: Option<(Instant, Missing)> = lock(&FAILURES).get(&key);
+    if let Some((at, why)) = failure
+        && at.elapsed() < FAILED_FOR
+    {
+        return Err(why);
+    }
+    match read() {
+        Ok(value) => {
+            let size = weight(&value);
+            let mut cache = cache.lock().unwrap_or_else(PoisonError::into_inner);
+            cache.put(key, value.clone(), size);
+            Ok(value)
+        }
+        Err(why) => {
+            if why.state == "failed" {
+                let mut failures = lock(&FAILURES);
+                failures.entries.retain(|(kept, ..)| *kept != key);
+                failures.put(key, (Instant::now(), why.clone()), 256);
+            }
+            Err(why)
+        }
+    }
+}
+
+/// `located`'s commits: its branch's head, the tip it goes into and their merge base.
+fn read_at(located: &Located) -> Result<At, Missing> {
+    let Located {
+        git_dir,
+        branch,
+        onto,
+        github,
+    } = located;
+    let branch_ref = format!("refs/heads/{branch}");
+    let onto_ref = onto
+        .as_ref()
+        .map(|onto| format!("refs/remotes/origin/{onto}"));
+    let mut refs = vec![branch_ref.as_str(), "refs/remotes/origin/HEAD"];
+    refs.extend(onto_ref.as_deref());
+    // Refs move, so they are read each time; only their failure is kept.
+    let key = (git_dir.clone(), "refs", String::new(), String::new());
+    let found = kept(
+        &Mutex::new(Kept::new()),
+        key,
+        |_| 0,
+        || runtime::ref_targets(git_dir, &refs).map_err(failed),
+    )?;
+    let mut found = found.into_iter();
+    let (head, default, named) = (
+        found.next().flatten(),
+        found.next().flatten(),
+        found.next().flatten(),
+    );
+    let Some(head) = head else {
+        return Err(none(format!("branch {branch} is gone from the clone")));
+    };
+    let named = onto.clone().zip(named);
+    let default = default.map(|tip| ("origin/HEAD".to_owned(), tip));
+    let Some((onto, tip)) = named.or(default) else {
+        return Err(none(
+            "the clone has no origin/HEAD to diff against".to_owned(),
+        ));
+    };
+    let key = (git_dir.clone(), "base", tip.clone(), head.clone());
+    let base = kept(
+        &BASES,
+        key,
+        |_| 128,
+        || runtime::merge_base(git_dir, &tip, &head).map_err(failed),
+    )?;
+    let Some(base) = base else {
+        return Err(none(format!(
+            "branch {branch} shares no commit with {onto}"
+        )));
+    };
+    Ok(At {
+        git_dir: git_dir.clone(),
+        onto,
+        base,
+        head,
+        github: github.clone(),
+    })
+}
+
+/// The files `base` to `head` changes in `git_dir`.
+fn listed(git_dir: &Path, base: &str, head: &str) -> Result<Listed, Missing> {
+    let key = (
+        git_dir.to_path_buf(),
+        "files",
+        base.to_owned(),
+        head.to_owned(),
+    );
+    let weight = |files: &Listed| files.iter().map(parse::File::weight).sum();
+    kept(&LISTS, key, weight, || {
+        let output = runtime::diff_files(git_dir, base, head, LISTED)
+            .map_err(failed)?
+            .ok_or_else(|| {
+                let why = format!("git printed over {} MB of file names", LISTED >> 20);
+                Missing {
+                    state: "failed",
+                    reason: why,
+                }
+            })?;
+        Ok(Arc::new(parse::files(&output).map_err(unparsed)?))
+    })
+}
+
+fn missing(missing: Missing) -> Value {
+    json!({ "state": missing.state, "reason": missing.reason })
+}
+
+fn short(sha: &str) -> &str {
+    &sha[..sha.len().min(12)]
+}
+
+/// The head the intake last read from GitHub, whether the clone's head was compared with it, and a
+/// sentence when they differ: an agent can move the clone's refs, which would show another diff.
+fn github(at: &At) -> Value {
+    let mut differs = Vec::new();
+    if let Some(head) = &at.github.head
+        && *head != at.head
+    {
+        differs.push(format!(
+            "the branch's head is {} here, and GitHub last showed {}",
+            short(&at.head),
+            short(head)
+        ));
+    }
+    let compared = at.github.head.is_some();
+    json!({ "head": at.github.head, "compared": compared, "differs": differs })
+}
+
+/// The `diff` of a task's detail: its commits and its totals, without its files, which `files`
+/// lists. `busy` when the other reads hold every reader for 2 s.
+pub fn totals(located: Result<Located, Missing>) -> Value {
+    let shown = located.and_then(|located| {
+        let _reader = reader(DETAIL_WAIT)?;
+        let at = read_at(&located)?;
+        let files = listed(&at.git_dir, &at.base, &at.head)?;
+        Ok((at, files))
+    });
+    let (at, files) = match shown {
+        Ok(shown) => shown,
+        Err(why) => return missing(why),
+    };
+    let counted = files.iter().filter_map(|file| file.counts);
+    let (added, deleted) =
+        counted.fold((0, 0), |(a, d), (added, deleted)| (a + added, d + deleted));
+    json!({
+        "state": "ready",
+        "onto": at.onto,
+        "base": at.base,
+        "head": at.head,
+        "github": github(&at),
+        "files": files.len(),
+        "added": added,
+        "deleted": deleted,
+        "binary": files.iter().filter(|file| file.counts.is_none()).count(),
+    })
+}
+
+/// `task`, task `id`'s detail, with its `diff`, which the endpoint and `priory task --json` both
+/// show. Read after the detail's snapshot, since git reads no state.
+pub fn attach(
+    db: &Connection,
+    home: &Path,
+    id: i64,
+    task: Option<Value>,
+) -> rusqlite::Result<Option<Value>> {
+    let Some(mut task) = task else {
+        return Ok(None);
+    };
+    task["diff"] = match locate(db, home, id)? {
+        Some(located) => totals(located),
+        None => Value::Null,
+    };
+    Ok(Some(task))
+}
+
+/// A read the client asked for that cannot be answered: its status and why.
+pub type Refused = (u16, String);
+
+/// The pair of commits a read names, both or neither, each a full sha that the clone holds.
+fn named_pair(
+    at: &At,
+    base: Option<&str>,
+    head: Option<&str>,
+) -> Result<(String, String), Refused> {
+    match (base, head) {
+        (None, None) => Ok((at.base.clone(), at.head.clone())),
+        (Some(base), Some(head)) => {
+            for (name, sha) in [("base", base), ("head", head)] {
+                let full = (sha.len() == 40 || sha.len() == 64)
+                    && sha
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+                if !full {
+                    return Err((400, format!("{name} is not a full commit sha")));
+                }
+                // The current pair was just read from the refs; another pair is checked.
+                let current = sha == at.base || sha == at.head;
+                if !current && runtime::commit_of(&at.git_dir, sha).as_deref() != Some(sha) {
+                    return Err((404, format!("the clone holds no commit {sha}")));
+                }
+            }
+            Ok((base.to_owned(), head.to_owned()))
+        }
+        _ => Err((400, "name both base and head, or neither".to_owned())),
+    }
+}
+
+fn file_json(file: &parse::File) -> Value {
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    json!({
+        "path": text(&file.path),
+        "old_path": file.old_path.as_deref().map(text),
+        "readable": file.name().is_some(),
+        "status": file.status,
+        "similarity": file.score,
+        "old_mode": file.old_mode,
+        "new_mode": file.new_mode,
+        "old_blob": file.old_blob,
+        "new_blob": file.new_blob,
+        "added": file.counts.map(|(added, _)| added),
+        "deleted": file.counts.map(|(_, deleted)| deleted),
+        "binary": file.counts.is_none(),
+    })
+}
+
+/// A located diff with its commits read, under a reader that `READ_WAIT` waits for.
+fn read_now(located: Result<Located, Missing>) -> Result<(Reader, At), Missing> {
+    let located = located?;
+    let reader = reader(READ_WAIT)?;
+    Ok((reader, read_at(&located)?))
+}
+
+/// `GET /api/tasks/{id}/files`: the first `FILES` files of the diff at its current commits, or at
+/// `base` and `head`.
+pub fn files(
+    located: Result<Located, Missing>,
+    base: Option<&str>,
+    head: Option<&str>,
+) -> Result<Value, Refused> {
+    let (_reader, at) = match read_now(located) {
+        Ok(read) => read,
+        Err(why) => return Ok(missing(why)),
+    };
+    let (base, head) = named_pair(&at, base, head)?;
+    let files = match listed(&at.git_dir, &base, &head) {
+        Ok(files) => files,
+        Err(why) => return Ok(missing(why)),
+    };
+    Ok(json!({
+        "state": "ready",
+        "onto": at.onto,
+        "base": base,
+        "head": head,
+        "github": github(&at),
+        "total": files.len(),
+        "cut": files.len() > FILES,
+        "files": files.iter().take(FILES).map(file_json).collect::<Vec<_>>(),
+    }))
+}
+
+/// What a read of one file's hunks asks for.
+pub struct Asked<'a> {
+    pub path: &'a str,
+    pub base: &'a str,
+    pub head: &'a str,
+    /// The first line to return, counted over the file's hunks from 0.
+    pub from: usize,
+}
+
+/// `GET /api/tasks/{id}/diff`: one file's hunks between `base` and `head`, from line `from`, at
+/// most `LINES` lines and `BYTES` bytes of text. The path must be one the pair's file list names.
+pub fn hunks(located: Result<Located, Missing>, asked: &Asked) -> Result<Value, Refused> {
+    let (_reader, at) = match read_now(located) {
+        Ok(read) => read,
+        Err(why) => return Ok(missing(why)),
+    };
+    let (base, head) = named_pair(&at, Some(asked.base), Some(asked.head))?;
+    let files = listed(&at.git_dir, &base, &head).map_err(|why| (500, why.reason))?;
+    let Some(file) = files.iter().find(|file| file.name() == Some(asked.path)) else {
+        return Err((
+            404,
+            format!("{} is not a file this diff changes", asked.path),
+        ));
+    };
+    let mut shown = file_json(file);
+    shown["state"] = json!("ready");
+    shown["base"] = json!(base);
+    shown["head"] = json!(head);
+    let sizes = [&file.old_blob, &file.new_blob]
+        .into_iter()
+        .filter(|blob| blob.bytes().any(|byte| byte != b'0'))
+        .map(|blob| runtime::blob_size(&at.git_dir, blob).unwrap_or(0));
+    let too_large = sizes.into_iter().any(|size| size > BLOB);
+    let mut paths = vec![file.path.as_slice()];
+    paths.extend(file.old_path.as_deref());
+    // A file git counts as binary has no lines to show.
+    let output = match (too_large, file.counts) {
+        (true, _) => None,
+        (false, None) => Some(Vec::new()),
+        (false, Some(_)) => {
+            // Per file: one file's failure leaves the others of the pair readable.
+            let named = String::from_utf8_lossy(&file.path);
+            let key = (
+                at.git_dir.clone(),
+                "patch",
+                base.clone(),
+                format!("{head}:{named}"),
+            );
+            let read = kept(
+                &Mutex::new(Kept::new()),
+                key,
+                |_| 0,
+                || runtime::diff_patch(&at.git_dir, &base, &head, &paths, PATCHED).map_err(failed),
+            );
+            read.map_err(|why| (500, why.reason))?
+        }
+    };
+    shown["too_large"] = json!(output.is_none());
+    let window = parse::Window {
+        from: asked.from,
+        lines: LINES,
+        bytes: BYTES,
+    };
+    let page = match output {
+        Some(output) => parse::page(&output, &file.sections(), window)
+            .map_err(|why| (500, unparsed(why).reason))?,
+        None => parse::Page::default(),
+    };
+    shown["binary"] = json!(file.counts.is_none() || page.binary);
+    shown["hunks"] = page.hunks.iter().map(hunk_json).collect();
+    shown["cut"] = json!(page.next.is_some());
+    shown["next"] = json!(page.next);
+    Ok(shown)
+}
+
+fn hunk_json(hunk: &parse::Hunk) -> Value {
+    let lines: Vec<Value> = hunk
+        .lines
+        .iter()
+        .map(|line| {
+            json!({
+                "kind": line.kind.name(),
+                "old": line.old,
+                "new": line.new,
+                "text": line.text,
+                "clipped": line.clipped,
+                "no_newline": line.no_newline,
+            })
+        })
+        .collect();
+    json!({
+        "old_start": hunk.old_start,
+        "old_lines": hunk.old_lines,
+        "new_start": hunk.new_start,
+        "new_lines": hunk.new_lines,
+        "header": hunk.header,
+        "lines": lines,
+    })
+}

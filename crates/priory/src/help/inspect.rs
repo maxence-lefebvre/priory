@@ -190,12 +190,21 @@ pub const COMMANDS: &[Command] = &[
         verb: "evidence",
         summary: "Adds or prints a run's evidence",
         usage: &[
-            "priory evidence add FILE --caption TEXT",
+            "priory evidence add FILE --caption TEXT [--viewport WxH] [--scheme light|dark] [--replaces ID]",
             "priory evidence TASK [--json]",
         ],
         about: "add adds an asciicast v2 recording inside the run's worktree to the run's result, once it passes the admission checks. With TASK, prints the task's evidence items, oldest first.",
         flags: &[
             ("--caption TEXT", "what the recording shows"),
+            (
+                "--viewport WxH",
+                "the screen it was made on, such as 390x844",
+            ),
+            ("--scheme light|dark", "the colour scheme it was made in"),
+            (
+                "--replaces ID",
+                "the task's item it replaces, shown as its before",
+            ),
             ("--json", "prints JSON"),
         ],
     },

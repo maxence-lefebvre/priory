@@ -219,6 +219,45 @@ fn routed_to(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// The one ranked item for the `count` events and requests of the last 24 hours that no trigger
+/// took, last, since it has no age of its own. None while `count` is 0.
+fn unrouted_item(db: &Connection, count: usize) -> rusqlite::Result<Option<Value>> {
+    if count == 0 {
+        return Ok(None);
+    }
+    let what = format!(
+        "{count} {} no trigger took",
+        if count == 1 { "event" } else { "events" }
+    );
+    let mut item = [json!({
+        "since": null, "priority": "info", "kind": "unrouted", "id": "events", "task": null,
+        "key": null, "step": null, "lane": null, "what": what, "title": what, "why": WAITS,
+        "generation": null, "snoozed_until": null, "snoozed_at": null, "back_early": null,
+        "acknowledged_by": null, "acknowledged_at": null,
+    })];
+    crate::turn::attach_desk(db, &mut [&mut item[..]])?;
+    let [item] = item;
+    Ok(Some(item))
+}
+
+/// Gives each `ask` item its `question` alone, as `what` ends with the options for the command line.
+fn questions(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
+    let mut read = db.prepare_cached(concat!(
+        "SELECT question FROM asks WHERE ",
+        ask_id!(),
+        " = ?1"
+    ))?;
+    for item in items.iter_mut().filter(|item| item["kind"] == "ask") {
+        let question: Option<String> = match &item["id"] {
+            Value::Number(id) => read.query_row([id.as_i64()], |row| row.get(0)),
+            id => read.query_row([id.as_str()], |row| row.get(0)),
+        }
+        .optional()?;
+        item["question"] = json!(question);
+    }
+    Ok(())
+}
+
 /// The pause's line, a stalled queue's banner, the intake's banner, the asleep and snoozed counts, what waits on a person, the queue, then
 /// every worktree under `home` that stays and why. The snoozed items show only with `all`. Then
 /// `person`'s last visit and what happened since.
@@ -233,6 +272,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
     }
     list.retain(|item| item["kind"] != "batch" || !item["what"].is_null());
     crate::notes::attach(db, list)?;
+    questions(db, list)?;
     let snoozed = list
         .iter()
         .filter(|item| !item["snoozed_until"].is_null())
@@ -287,6 +327,13 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
         unlisted(folded);
     }
     list.iter_mut().for_each(unlisted);
+    // The stopped tasks and prompts put off now, which `items` leaves out: the web view's Snoozed
+    // list shows them with Bring back. A snoozed ask comes with the asks listing.
+    let put_off: Vec<Value> = list
+        .iter()
+        .filter(|item| !item["snoozed_until"].is_null() && item["kind"] != "ask")
+        .cloned()
+        .collect();
     list.retain(|item| all || item["snoozed_until"].is_null());
     if let Some(folded) = log.get_mut("folded").and_then(Value::as_array_mut) {
         folded.retain(|item| all || item["snoozed_until"].is_null());
@@ -320,6 +367,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
         .iter()
         .filter(|drop| drop["time"].as_str() >= Some(day.0))
         .count();
+    ranked.extend(unrouted_item(db, unrouted + unheard + dropped)?);
     let outside = [
         crate::link::banner(db)?,
         post::intake_banner(db)?,
@@ -363,6 +411,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
             "dropped": dropped, "outsider": outsider,
         },
         "items": items,
+        "snoozed": put_off,
         "aggregates": aggregates,
         "planned": planned,
         "next": ranked.iter().find(|item| can_be_next(item)),
@@ -373,6 +422,103 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_request_no_trigger_took_ranks_last_as_one_turn_of_the_person() {
+        let db = state::memory();
+        let home = std::env::temp_dir().join(format!("priory-unrouted-{}", std::process::id()));
+        let now = Timestamp::now();
+        let ranked = |db: &Connection| desk(db, &home, false, now).unwrap()["ranked"].clone();
+        assert_eq!(ranked(&db), json!([]));
+
+        let data =
+            json!({ "key": "github:o/r#1", "trigger": "t", "script": "pre.sh", "reason": "a bot" });
+        db.execute(
+            "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+             VALUES ('m1', ?1, 'o/r#1', ?2, ?3, '[]', 'dropped')",
+            params![
+                priory_intake::pre::DROPPED,
+                now.to_string(),
+                data.to_string()
+            ],
+        )
+        .unwrap();
+        db.execute_batch("INSERT INTO todos (text) VALUES ('call back')")
+            .unwrap();
+
+        let ranked = ranked(&db);
+        let kinds: Vec<_> = ranked
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["kind"].clone())
+            .collect();
+        assert_eq!(kinds, [json!("todo"), json!("unrouted")]);
+        let item = &ranked[1];
+        assert_eq!(item["what"], "1 event no trigger took");
+        assert_eq!(item["id"], "events");
+        assert_eq!(item["turn"]["party"], "you");
+        let items = desk(&db, &home, false, now).unwrap()["items"].clone();
+        assert!(
+            !items
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["kind"] == "unrouted"),
+            "`priory desk` keeps its count lines and prints no row for it"
+        );
+    }
+
+    #[test]
+    fn an_ask_on_the_desk_carries_its_question_without_its_options() {
+        let db = state::memory();
+        let home = std::env::temp_dir().join(format!("priory-question-{}", std::process::id()));
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source)
+               VALUES ('k', 'w', 'build', 'running', 't', 'e');
+             INSERT INTO asks (task, kind, question, options) VALUES (1, 'agent', 'Split it?', '[\"yes\",\"no\"]');
+             INSERT INTO asks (kind, name, question, options) VALUES ('outside', 'deploy', 'Deploy?', '[\"go\"]');",
+        )
+        .unwrap();
+        let items = desk(&db, &home, false, Timestamp::now()).unwrap()["items"].clone();
+        let asks: Vec<_> = items
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| (item["what"].clone(), item["question"].clone()))
+            .collect();
+        assert_eq!(
+            asks,
+            [
+                (json!("Split it? [\"yes\",\"no\"]"), json!("Split it?")),
+                (json!("Deploy? [\"go\"]"), json!("Deploy?"))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_stopped_task_put_off_leaves_the_items_for_the_snoozed_list() {
+        let db = state::memory();
+        let home = std::env::temp_dir().join(format!("priory-put-off-{}", std::process::id()));
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source, reason)
+               VALUES ('k', 'w', 'build', 'blocked', 't', 'e', 'the cluster refused');
+             INSERT INTO snoozes (kind, item, task, snoozed, until)
+               VALUES ('task', 1, 1, '2026-01-01T00:00:00Z', '2999-01-01T00:00:00Z');",
+        )
+        .unwrap();
+        let desk = desk(&db, &home, false, Timestamp::now()).unwrap();
+        let blocked = |list: &Value| {
+            list.as_array()
+                .unwrap()
+                .iter()
+                .filter(|item| item["kind"] == "blocked")
+                .count()
+        };
+        assert_eq!(blocked(&desk["items"]), 0);
+        assert_eq!(blocked(&desk["snoozed"]), 1);
+        assert_eq!(desk["snoozed"][0]["snoozed_until"], "2999-01-01T00:00:00Z");
+    }
 
     #[test]
     fn an_uncertain_prompt_leaves_the_desk_once_its_run_ended_and_the_task_moved_on() {

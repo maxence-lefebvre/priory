@@ -171,11 +171,12 @@ test("a notification sent again with the same id never alerts twice", async () =
   ]);
 });
 
-test("a notification keeps the hash of its link, so it opens at the ask in its task's thread, and never leaves the origin", async () => {
+test("a notification keeps the query and hash of its link, so it opens at the ask's card or entry, and never leaves the origin", async () => {
   const { fire, shown } = worker();
+  await fire("push", push({ title: "ask 3", url: "/?card=ask%3A3" }));
   await fire("push", push({ title: "ask 3", url: "/tasks/1#ask-3" }));
   await fire("push", push({ title: "elsewhere", url: "https://example.com/tasks/1#ask-3" }));
-  assert.deepEqual(shown.map((notice) => notice.data.url), ["/tasks/1#ask-3", "/"]);
+  assert.deepEqual(shown.map((notice) => notice.data.url), ["/?card=ask%3A3", "/tasks/1#ask-3", "/"]);
 });
 
 test("a notification with no id alerts every time", async () => {

@@ -42,8 +42,12 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // Say's rows where the browser has no field-sizing, and the thread's end kept above a growing dock,
 // then 2 KB for Work (slice 9), which replaces Tasks, Queue, Runs and Terminal: a drag across bands
 // that React draws, the queue's held head, Give for this machine, the Move menu's fresh revision,
-// the moves it announces, and the width that picks the board.
-const BUDGET = 1002 * 1024;
+// the moves it announces, and the width that picks the board, then 6 KB for the Desk as a deck
+// (slice 8): a stopped task's last lines and what its act does, a comment's own acts, the command an
+// answer runs, the deck's keys, one count of the turns, a written answer kept in view, one strip
+// per held answer, the line for an answer that did not go, More as a popover, and Snoozed's work
+// put off with Bring back. 1008 KiB is the merged bundle's size, rounded up.
+const BUDGET = 1008 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;

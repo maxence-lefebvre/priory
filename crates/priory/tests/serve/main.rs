@@ -925,6 +925,7 @@ mod asks;
 mod cloudwatch;
 mod desk;
 mod desktop;
+mod diffs;
 mod endpoints;
 mod figma;
 mod github;

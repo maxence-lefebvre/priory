@@ -45,6 +45,26 @@ caption in a file of the same name followed by `.caption`, such as `login.png.ca
 without a caption file is left out. On exit 0, the daemon admits each item and stores the ones that pass; on any other exit, none. The
 result's `record` in [the task's API](../reference/serve.md#task-in-detail) says how it went.
 
+## What an item was made at
+
+An item can carry its shot: the viewport it was made on, `light` or `dark`, and the item it
+replaces, which a page shows beside it as its before. A `record` command declares it in a JSON file
+beside the item, named after it with `.shot`, such as `login.png.shot`:
+
+```json
+{"viewport": {"width": 390, "height": 844}, "scheme": "dark", "replaces": "login-before.png"}
+```
+
+Each key is optional. `replaces` names another file of the same run, or the id of an earlier item
+of the task, and the item it names must be of the same kind. A `.shot` file over 1 KB, one with an
+unknown key, or one with a side outside 1 to 10,000 pixels or another scheme leaves its item out,
+as a missing caption does. A `replaces` that names no stored item of the same kind, or one whose
+own `replaces` leads back to the item, keeps the item without it, and the record's `reason` says
+why. An agent gives the same three with
+`priory evidence add`'s `--viewport WxH`, `--scheme` and `--replaces ID`, which refuse the cast
+when one is wrong. The command still takes only casts, so an image's shot comes from the `record`
+command alone. A shot never changes once stored.
+
 ## A cast the agent adds
 
 An agent adds a terminal recording from its run's pane with
