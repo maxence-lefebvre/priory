@@ -1391,6 +1391,7 @@ mod tests {
             tool: "answer".to_owned(),
             session: Some("desk".to_owned()),
             arguments: json!({ "ask": 1, "revision": 1, "answer": "approved" }),
+            task: None,
         };
         let refused = crate::outside::decide(&mut setup.db, &call, &trace, &|_, _| None)
             .unwrap()

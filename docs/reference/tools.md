@@ -388,7 +388,15 @@ the factory names a `deliver` command, the daemon then delivers the answer or th
 `session`, as [asks.md](../daemon/asks.md) describes.
 
 The `ask` tool of `priory mcp --outside` stores the same ask from a person's own session, with the
-session named the same way.
+session named the same way. A call that declares the MCP tasks extension gets a task that completes
+with the answer ([An ask as an MCP task](../daemon/tools.md#an-ask-as-an-mcp-task)).
+
+### Task methods of `priory mcp --outside`
+
+| Method | Answers | Error |
+| ------ | ------- | ----- |
+| `tasks/get(taskId)` | `working` while the ask is open; `completed` with the answer or the dismissal as its result; `cancelled` after a cancel | `-32602` for an unknown or foreign task, `-32021` without the extension |
+| `tasks/cancel(taskId)` | an empty result: the session stops following the ask, which stays on the desk | the same |
 
 ### Tools of `priory mcp --outside`
 
@@ -400,7 +408,7 @@ server](../daemon/tools.md#the-outside-server) explains how it reaches the daemo
 | `desk()` | lists what waits on the person | `priory desk --json` |
 | `asks(all?)` | lists the open asks, or every ask with `all` true | `priory asks --json` |
 | `task(id)` | one task in detail | `priory task ID --json` |
-| `ask(id, question, options, recommendation, tradeoff, confidence?, rationale?, title?, text?, whatWaits?, nextAction?, links?)` | stores an outside ask under `id`. It takes the run's `ask` arguments but `command` | `priory ask ID JSON` |
+| `ask(id, question, options, recommendation, tradeoff, confidence?, rationale?, title?, text?, whatWaits?, nextAction?, links?)` | stores an outside ask under `id`, as a task when the call declares the tasks extension. It takes the run's `ask` arguments but `command` | `priory ask ID JSON` |
 | `add(text, workflow?, band?, lane?, repo?)` | asks for a task | `priory add` |
 | `claim(key, for?, release?)` | claims `key` for this session, for `for` such as `2h` (4 hours by default, at most 7 days), or releases it with `release` true. The claim names the session as `session:<session>` | `priory claim KEY --for DURATION` |
 | `answer(ask, revision, answer)` | answers an ask a lead could answer, as this session | `priory answer --expected REVISION ASK ANSWER` |

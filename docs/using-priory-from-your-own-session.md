@@ -92,7 +92,34 @@ and nothing when the call fails or takes more than 2 seconds, as it can on a lar
 
 ## Let the model ask you
 
-When the model is blocked on your decision, it uses the `ask` skill on its own. Its reply says
-whether the answer will come back as a message, or whether the model reads it with the `asks` tool
-once you answer on the desk. A message needs an hc terminal and a factory with
+When the model is blocked on your decision, it uses the `ask` skill on its own. In an interactive
+session, Claude Code shows the call as `1 MCP task` in its footer, and the model ends its turn. When
+you answer on the desk or your phone, the idle session wakes with your answer. In any other
+session, the reply says whether the answer will come back as a message, or whether the model reads
+it with the `asks` tool once you answer. A message needs an hc terminal and a factory with
 [`[asks] deliver`](daemon/asks.md).
+
+### If the answer never wakes the session
+
+Claude Code follows a task only from a server it reached on MCP revision `2026-07-28`. It may skip
+asking a local server about that revision for 7 days, after a server that exited or answered
+slowly when asked. A Priory server from before 1.3.130 answers the question with an error, which
+Claude Code does not remember. When it skips, the session gets the reply of an older client, and
+the footer shows no task.
+
+1. Quit the session.
+2. Start it once with the variable set:
+
+   ```sh
+   MCP_PROTOCOL_NEGOTIATION=auto claude --continue
+   ```
+
+3. Ask again. The footer shows `1 MCP task`.
+
+To keep it, set `MCP_PROTOCOL_NEGOTIATION=auto` in your shell's profile.
+
+### If you answer after a week
+
+Claude Code stops following a task after 7 days. The ask stays on the desk, and your answer is
+stored, but the session does not wake. Tell the session that you answered: the model reads your
+answer with the `asks` tool.

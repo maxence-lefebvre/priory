@@ -250,6 +250,22 @@ pub(super) fn take(
         Ok(run) => run,
         Err(refused) => return Ok((refused, None)),
     };
+    // A task's poll is a read that comes every 10 seconds for as long as an ask waits: it stores
+    // no call id, and the one write it may make, a collection, is safe to repeat.
+    if let Ok(Input::Outside(outside)) = serde_json::from_str(&line)
+        && OutsideTool::parse(&outside.outside.tool) == Some(OutsideTool::TaskGet)
+    {
+        let home = runtime::home();
+        let reply = crate::outside::apply(
+            db,
+            &outside.outside,
+            OutsideTool::TaskGet,
+            trace.factory,
+            &home,
+        )?;
+        let reply = serde_json::to_string(&reply).expect("a result serializes");
+        return Ok((reply, None));
+    }
     // A hook tells no one its signal was lost, so the signal commits with its call id.
     if let (Some(call), Ok(Input::Signal(signal))) = (&call, serde_json::from_str(&line)) {
         return replied_once(db, call, |db| {
