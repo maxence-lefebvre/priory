@@ -1,7 +1,7 @@
 //! What a guide's run reads: the diff with its line numbers, the description, and a task's request
 //! and last result, each between markers it cannot close.
 
-use super::format::{CUT, MAX_STEPS, Seen, Shown, marked};
+use super::format::{CUT, MAX_STEPS, Seen, Shown};
 use serde_json::Value;
 
 /// The most of a diff's text a guide's run reads.
@@ -77,9 +77,10 @@ pub(crate) struct Read {
     pub shown: Shown,
 }
 
-/// The key of a readable file, from the file list or a diff read: its path, marked.
+/// The key of a readable file, from the file list or a diff read: its real path. The prompt
+/// shows it by its name in `Shown::names`.
 pub(crate) fn key(file: &Value) -> String {
-    marked(file["path"].as_str().unwrap_or_default()).into_owned()
+    file["path"].as_str().unwrap_or_default().to_owned()
 }
 
 /// What one diff read, from `GET /api/tasks/{id}/diff`, shows of its file: its hunks' first and
@@ -142,6 +143,7 @@ impl Read {
             .as_u64()
             .unwrap_or(0)
             .saturating_sub(listed.len() as u64);
+        read.shown.name_all();
         read
     }
 
@@ -172,12 +174,12 @@ impl Read {
         self.shown.files.insert(key(file), Seen::Unread(why));
     }
 
-    /// Whether the text holds the lines of at least one file.
+    /// Whether the text holds at least one line of a file: a pure rename shows none.
     pub(crate) fn read_any(&self) -> bool {
-        self.shown
-            .files
-            .values()
-            .any(|seen| matches!(seen, Seen::Hunks(_) | Seen::Cut(_)))
+        self.shown.files.values().any(|seen| match seen {
+            Seen::Hunks(hunks) | Seen::Cut(hunks) => !hunks.is_empty(),
+            Seen::Binary | Seen::Unread(_) => false,
+        })
     }
 
     /// Adds one file's hunks, from `GET /api/tasks/{id}/diff`, if they fit.
@@ -189,9 +191,10 @@ impl Read {
             return;
         };
         let hunks = hunks.clone();
+        let name = self.shown.name(&path);
         let mut text = format!(
             "=== {} ({}, +{} -{})\n",
-            inert(&path),
+            inert(&name),
             file["status"].as_str().unwrap_or("modified"),
             file["added"].as_u64().unwrap_or(0),
             file["deleted"].as_u64().unwrap_or(0),
@@ -226,7 +229,7 @@ impl Read {
             }
         }
         if matches!(seen, Seen::Cut(_)) {
-            text.push_str(&format!("=== {}: {CUT}\n", inert(&path)));
+            text.push_str(&format!("=== {}: {CUT}\n", inert(&name)));
         }
         // A file that does not fit is left out, and the next one may still fit.
         if self.text.len() + text.len() > DIFF_BYTES {
@@ -255,8 +258,10 @@ impl Read {
             };
             named += 1;
             if named <= NAMED {
+                // A reason can quote a git error, which names the file as written.
+                let (name, why) = (self.shown.name(path), inert(why));
                 self.text
-                    .push_str(&format!("=== {}: not shown, {why}\n", inert(path)));
+                    .push_str(&format!("=== {}: not shown, {why}\n", inert(&name)));
             }
         }
         let more = named.saturating_sub(NAMED) as u64 + self.shown.unlisted;
@@ -371,5 +376,54 @@ mod tests {
         );
         let data = prompt.split_once("<description id>").unwrap().1;
         assert!(!data.contains("@/") && !data.contains("@~"), "{data}");
+    }
+
+    #[test]
+    fn two_names_that_read_the_same_keep_their_own_files_and_differ_in_the_prompt() {
+        // One name holds the text `\u{200b}`, the other a zero-width space.
+        let (text, zero) = ("zw\\u{200b}.sh", "zw\u{200b}.sh");
+        for (big, small) in [(text, zero), (zero, text)] {
+            let files = json!({ "total": 2, "files": [listed(big, 9_000), listed(small, 1)] });
+            let mut read = Read::of(&files);
+
+            assert!(!read.fits(&files["files"][0]));
+            read.add(&hunks(small, &["echo"], false));
+            read.finish();
+
+            assert_eq!(read.shown.files.len(), 2);
+            assert_eq!(read.shown.files[small], Seen::Hunks(vec![(1, 1)]));
+            assert!(
+                matches!(&read.shown.files[big], Seen::Unread(why) if why.starts_with(PAST_BUDGET))
+            );
+            let (big, small) = (read.shown.name(big), read.shown.name(small));
+            assert_ne!(big, small);
+            assert!(
+                read.text.contains(&format!("=== {small} (modified")),
+                "{}",
+                read.text
+            );
+            assert!(
+                read.text.contains(&format!("=== {big}: not shown")),
+                "{}",
+                read.text
+            );
+        }
+    }
+
+    #[test]
+    fn a_pure_rename_reads_no_line_and_a_reason_is_made_inert() {
+        let files = json!({ "total": 2, "files": [listed("new.txt", 0), listed("gone.txt", 1)] });
+        let mut read = Read::of(&files);
+
+        read.add(&json!({ "path": "new.txt", "status": "renamed", "cut": false, "hunks": [] }));
+        read.failed(&files["files"][1], "failed, cannot read @/etc/hostname");
+        read.finish();
+
+        assert!(!read.read_any());
+        assert!(
+            read.text.contains("cannot read ＠/etc/hostname") && !read.text.contains("@/"),
+            "{}",
+            read.text
+        );
     }
 }

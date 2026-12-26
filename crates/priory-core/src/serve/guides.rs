@@ -250,10 +250,10 @@ fn start(db: &Connection, home: &Path, id: i64) -> Reply {
         // A run that reads no line of the diff could only make a guide up.
         None if !read.read_any() => {
             let first = read.shown.files.iter().find_map(|(file, seen)| match seen {
-                format::Seen::Unread(why) => Some(format!("{file}: {why}")),
+                format::Seen::Unread(why) => Some(format!("{}: {why}", read.shown.name(file))),
                 _ => None,
             });
-            let why = first.unwrap_or_else(|| "it changes no text file".to_owned());
+            let why = first.unwrap_or_else(|| "it changes no line of a text file".to_owned());
             let reason =
                 format!("no run starts: the guide could read no text file of the diff ({why})");
             return Reply::json(
@@ -373,7 +373,10 @@ fn block_shown(at: &At, shown: &format::Shown, block: &str) -> format::Shown {
         at.files["base"].as_str().unwrap_or_default(),
         at.files["head"].as_str().unwrap_or_default(),
     );
-    for name in format::named_files(block) {
+    for written in format::named_files(block) {
+        let Some(name) = shown.resolve(&written, format::Writer::Block) else {
+            continue;
+        };
         let left_out = matches!(
             shown.files.get(&name),
             Some(format::Seen::Unread(why)) if why.starts_with(prompt::PAST_BUDGET)

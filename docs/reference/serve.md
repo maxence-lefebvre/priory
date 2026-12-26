@@ -700,7 +700,7 @@ read never starts a run. It answers, with `200`:
 | `stale` | True after a push: `head` is not `current_head`. Nothing starts until a `POST` |
 | `model`, `asked`, `started`, `ended` | The run's model and its times |
 | `guide` | The checked guide, in the [block's format](../adapters/github.md#the-review-guide-block), or null |
-| `outside` | The diff's files that no step shows, and every file the run did not read |
+| `outside` | The diff's files that no step shows, and every file the run did not read. Each is named as the run read it: its path with hidden characters as `\u{..}`, and ` (2)` after a name another file already reads as |
 | `unread` | Each file the run did not read, as `{"file", "why"}`: its name is not UTF-8, it is over the diff's size limit, it is past the guide's text budget, its diff is cut after 2,000 lines, or its read failed |
 | `unlisted` | How many files the diff's list left out, past its first 3,000. They are outside the guide too |
 | `dropped` | Each step or question dropped, and why, such as `step "X": a.txt:90-95 is not in a hunk of the diff` |

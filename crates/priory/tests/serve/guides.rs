@@ -470,6 +470,44 @@ fn a_diff_the_run_could_read_no_line_of_starts_no_run_and_a_block_is_checked_pas
 }
 
 #[test]
+fn two_names_that_read_the_same_stay_two_files_and_the_unread_one_stays_outside() {
+    // One name holds the text `\u{200b}`, the other a zero-width space. The first is over the
+    // budget, so the run reads only the second.
+    let (text, zero) = ("zw\\u{200b}.sh", "zw\u{200b}.sh");
+    let mut setup = Setup::new("guide-names", SERVE);
+    setup.seed();
+    let repo = Repo::new(&setup);
+    let long: String = (1..=1_900).map(|n| format!("{n:0>99}\n")).collect();
+    let files: [(&str, &[u8]); 2] = [(text, long.as_bytes()), (zero, b"echo\n")];
+    repo.commit(&repo.worktree, &files, "names");
+    repo.push();
+    // The prompt shows the first by its name, and the second with " (2)" after it.
+    answers(
+        &setup,
+        &json!({ "map": ["Adds a script."], "steps": [
+            { "title": "The long one", "file": text, "lines": "1-1900" },
+            { "title": "The script", "file": format!("{text} (2)"), "lines": "1" },
+        ]}),
+    );
+    let address = daemon(&mut setup);
+
+    posted(&address, "/api/tasks/1/guide", "{}");
+    let guide = ready(&address);
+
+    assert_eq!(guide["state"], "ready", "{guide}");
+    let files: Vec<&Value> = guide["guide"]["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| &step["file"])
+        .collect();
+    assert_eq!(files, [&json!(format!("{text} (2)"))], "{guide}");
+    assert_eq!(guide["outside"], json!([text]), "{guide}");
+    assert_eq!(guide["unread"][0]["file"], text, "{guide}");
+    assert_eq!(guide["unread"].as_array().unwrap().len(), 1, "{guide}");
+}
+
+#[test]
 fn a_quiz_answer_is_graded_and_kept_on_this_machine_only() {
     let mut setup = Setup::new("guide-quiz", SERVE);
     setup.seed();

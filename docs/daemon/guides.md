@@ -67,7 +67,13 @@ The daemon reads the files in the diff's order:
 
 The message names each file it did not read, and why. When it would hold no line of any text
 file, no run starts, and the start answers why: a run with no line to read could only make a
-guide up.
+guide up. A diff of only a pure rename holds no line either.
+
+The message names each file by its path, with each hidden character written out as `\u{..}`.
+When two paths would then read the same, such as one with a zero-width space and one with the
+text `\u{200b}`, the second gets ` (2)` after it. A run names a file as the message did, and a
+block by its real path. The daemon keeps each file by its real path, so two names never share
+what was read.
 
 The model and the effort are the `[review] guide` agent's. Without one, the run uses `haiku` with
 the harness's default effort. One guide runs at a time on a machine, for at most 10 minutes. The
@@ -89,7 +95,8 @@ format, with three optional fields: a step's `text` and `more`, and a question's
   must name a file of the diff, and its lines must sit inside one hunk: the new side's lines, or
   the old side's for a deleted file. A binary file takes a range without lines. A run's step on a
   text file with hunks must name lines. A block's may leave them out, as the block's format
-  allows, and its file then stays in `outside`.
+  allows, and its file then stays in `outside`. A run's step on a file it did not read is
+  dropped, with or without lines.
 - A question keeps 2 to 6 options, its right option and the lines that show it, as `path:N-M`. A
   run names the right option by its number, and the daemon stores the block's hash of it. A
   second question with the same id is dropped, since an answer names its question by id.

@@ -55,17 +55,69 @@ pub(crate) enum Writer {
 /// What the run read of the diff, by file, and how many files the diff's list left out.
 #[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Shown {
+    /// Each file by its real path.
     pub files: BTreeMap<String, Seen>,
     pub unlisted: u64,
+    /// The name each file reads by in the prompt and the guide, by its real path: the path with
+    /// its hidden characters marked, made to differ from every other file's (`name_all`).
+    #[serde(default)]
+    pub names: BTreeMap<String, String>,
 }
 
 impl Shown {
-    /// Why `file` at `lines` is not something the diff shows, if it is not.
-    fn refuses(&self, file: &str, lines: Option<(u32, u32)>, writer: Writer) -> Option<String> {
-        let Some(seen) = self.files.get(file) else {
+    /// Names every file: its marked path, with ` (2)`, ` (3)` and so on after a name that two
+    /// paths would read the same by, such as one with a zero-width space and one with the text
+    /// `\u{200b}`.
+    pub(crate) fn name_all(&mut self) {
+        let mut used = BTreeSet::new();
+        self.names.clear();
+        for key in self.files.keys() {
+            let base = marked(key).into_owned();
+            let (mut name, mut next) = (base.clone(), 2);
+            while used.contains(&name) {
+                name = format!("{base} ({next})");
+                next += 1;
+            }
+            used.insert(name.clone());
+            self.names.insert(key.clone(), name);
+        }
+    }
+
+    /// The name the file of real path `key` reads by.
+    pub(crate) fn name(&self, key: &str) -> String {
+        match self.names.get(key) {
+            Some(name) => name.clone(),
+            None => marked(key).into_owned(),
+        }
+    }
+
+    /// The real path of the file a guide names as `written`: a run names it as the prompt
+    /// showed it, and a block by its real path.
+    pub(crate) fn resolve(&self, written: &str, writer: Writer) -> Option<String> {
+        let by_path = self.files.contains_key(written).then(|| written.to_owned());
+        let shown = marked(written);
+        let by_name = self
+            .names
+            .iter()
+            .find(|(_, name)| **name == shown)
+            .map(|(key, _)| key.clone());
+        match writer {
+            Writer::Block => by_path.or(by_name),
+            Writer::Run => by_name.or(by_path),
+        }
+    }
+
+    /// Why the file of real path `key` at `lines` is not something the diff shows, if it is not.
+    fn refuses(&self, key: &str, lines: Option<(u32, u32)>, writer: Writer) -> Option<String> {
+        let file = self.name(key);
+        let Some(seen) = self.files.get(key) else {
             return Some(format!("{file} is not a file of the diff"));
         };
         match (seen, lines) {
+            // A run's step on a file it never read could only be made up.
+            (Seen::Unread(_), _) if writer == Writer::Run => {
+                Some(format!("{file} was not read, so the run cannot show it"))
+            }
             (Seen::Hunks(hunks) | Seen::Cut(hunks), None)
                 if !hunks.is_empty() && writer == Writer::Run =>
             {
@@ -147,23 +199,43 @@ fn lines(value: &str) -> Option<(u32, u32)> {
     (first >= 1 && first <= last).then_some((first, last))
 }
 
-/// A file and its optional lines, or why they are not a range.
+/// A file as written, unmarked, and its optional lines, or why they are not a range.
 fn range(file: &Value, at: &Value) -> Result<(String, Option<(u32, u32)>), String> {
-    let file = path(&text(file).ok_or("a range names no file")?);
+    let name = text(file).ok_or("a range names no file")?;
+    let file = path(file.as_str().unwrap_or_default().trim());
     let at = match at {
         Value::Null => None,
         Value::String(at) => {
-            Some(lines(at).ok_or_else(|| format!("{file}: {} is not N or N-M", marked(at)))?)
+            Some(lines(at).ok_or_else(|| format!("{name}: {} is not N or N-M", marked(at)))?)
         }
-        _ => return Err(format!("{file}: its lines are not N or N-M")),
+        _ => return Err(format!("{name}: its lines are not N or N-M")),
     };
     Ok((file, at))
 }
 
-/// `path:N` or `path:N-M`.
+/// `path:N` or `path:N-M`, with the path as written, unmarked.
 fn cite(value: &str) -> Option<(String, (u32, u32))> {
     let (file, at) = value.rsplit_once(':')?;
-    Some((path(&marked(file.trim())), lines(at)?))
+    Some((path(file.trim()), lines(at)?))
+}
+
+/// The real path of the file a guide names as `written`, and the name it reads by. With no
+/// `shown`, for a guide read back from the state, the name is the written one.
+fn resolved(
+    shown: Option<&Shown>,
+    written: &str,
+    writer: Writer,
+) -> Result<(String, String), String> {
+    let Some(shown) = shown else {
+        return Ok((written.to_owned(), marked(written).into_owned()));
+    };
+    match shown.resolve(written, writer) {
+        Some(key) => {
+            let name = shown.name(&key);
+            Ok((key, name))
+        }
+        None => Err(format!("{} is not a file of the diff", marked(written))),
+    }
 }
 
 /// A path as the diff names it: the run reads each `@` as `＠` (`prompt::inert`).
@@ -214,12 +286,20 @@ pub(crate) fn check(
     for step in given.iter().take(MAX_STEPS) {
         let kept = (|| {
             let title = text(&step["title"]).ok_or("a step has no title")?;
-            let mut ranges = vec![range(&step["file"], &step["lines"])?];
+            let mut written = vec![range(&step["file"], &step["lines"])?];
             for more in step["more"].as_array().into_iter().flatten().take(MAX_MORE) {
-                ranges.push(range(&more["file"], &more["lines"])?);
+                written.push(range(&more["file"], &more["lines"])?);
             }
-            if let Some(why) = ranges.iter().find_map(|(file, at)| refuses(file, *at)) {
-                return Err(format!("step \"{title}\": {why}"));
+            let mut keys = Vec::new();
+            let mut ranges = Vec::new();
+            for (file, at) in written {
+                let (key, name) = resolved(shown, &file, writer)
+                    .map_err(|why| format!("step \"{title}\": {why}"))?;
+                if let Some(why) = refuses(&key, at) {
+                    return Err(format!("step \"{title}\": {why}"));
+                }
+                keys.push((key, at.is_some()));
+                ranges.push((name, at));
             }
             let mut kept = json!({ "title": title, "file": ranges[0].0 });
             if ranges[0].1.is_some() {
@@ -235,7 +315,7 @@ pub(crate) fn check(
                 });
                 kept["more"] = more.collect();
             }
-            named.extend(ranges.into_iter().map(|(file, at)| (file, at.is_some())));
+            named.extend(keys);
             Ok::<_, String>(kept)
         })();
         match kept {
@@ -263,7 +343,7 @@ pub(crate) fn check(
         .map_or(&[][..], Vec::as_slice);
     let mut kept: Vec<Value> = Vec::new();
     for question in questions.iter().take(MAX_QUESTIONS) {
-        match quiz_question(question, pull, shown) {
+        match quiz_question(question, pull, shown, writer) {
             // An answer names its question by id, so a second question of that id is dropped.
             Ok(question) if kept.iter().any(|other| other["id"] == question["id"]) => {
                 dropped.push(format!("question {} repeats an id", question["id"]));
@@ -291,11 +371,12 @@ pub(crate) fn check(
             Seen::Hunks(_) | Seen::Binary => by_lines || by_name,
             Seen::Cut(_) | Seen::Unread(_) => false,
         };
+        let name = shown.map_or_else(|| file.clone(), |shown| shown.name(file));
         if let Some(why) = seen.unread() {
-            unread.push(json!({ "file": file, "why": why }));
+            unread.push(json!({ "file": name, "why": why }));
         }
         if !shows {
-            outside.push(file.clone());
+            outside.push(name);
         }
     }
     Ok(Checked {
@@ -309,7 +390,12 @@ pub(crate) fn check(
 
 /// One question, with its right option as the block's hash: from `answer`, a hash one of its
 /// options matches, or `right`, the option's number counted from 1, which a run writes.
-fn quiz_question(question: &Value, pull: &Pull, shown: Option<&Shown>) -> Result<Value, String> {
+fn quiz_question(
+    question: &Value,
+    pull: &Pull,
+    shown: Option<&Shown>,
+    writer: Writer,
+) -> Result<Value, String> {
     let id = text(&question["id"]).ok_or("a question has no id")?;
     let asked = text(&question["question"]).ok_or_else(|| format!("question {id} has no text"))?;
     let given = question["options"]
@@ -332,10 +418,12 @@ fn quiz_question(question: &Value, pull: &Pull, shown: Option<&Shown>) -> Result
     };
     let answer = answer_hash(pull, &id, &options[right]);
     let cited = question["cite"].as_str().and_then(cite);
-    let Some((file, at)) = cited else {
+    let Some((written, at)) = cited else {
         return Err(format!("question {id} cites no lines as path:N-M"));
     };
-    if let Some(why) = shown.and_then(|shown| shown.refuses(&file, Some(at), Writer::Run)) {
+    let (key, file) =
+        resolved(shown, &written, writer).map_err(|why| format!("question {id}: {why}"))?;
+    if let Some(why) = shown.and_then(|shown| shown.refuses(&key, Some(at), writer)) {
         return Err(format!("question {id}: {why}"));
     }
     let (first, last) = at;
@@ -371,7 +459,10 @@ pub(crate) fn named_files(written: &str) -> BTreeSet<String> {
         let more = step["more"].as_array().into_iter().flatten();
         std::iter::once(&step["file"]).chain(more.map(|more| &more["file"]))
     });
-    let mut files: BTreeSet<String> = ranges.filter_map(|file| Some(path(&text(file)?))).collect();
+    // As written, unmarked: a block names its files by their real paths.
+    let mut files: BTreeSet<String> = ranges
+        .filter_map(|file| Some(path(file.as_str()?.trim())))
+        .collect();
     let questions = guide["quiz"]["questions"].as_array().into_iter().flatten();
     files.extend(questions.filter_map(|question| Some(cite(question["cite"].as_str()?)?.0)));
     files
@@ -397,14 +488,16 @@ mod tests {
     };
 
     fn shown() -> Shown {
-        Shown {
+        let mut shown = Shown {
             files: BTreeMap::from([
                 ("a.txt".to_owned(), Seen::Hunks(vec![(7, 13), (40, 52)])),
                 ("added.txt".to_owned(), Seen::Hunks(vec![(1, 1)])),
                 ("bin.dat".to_owned(), Seen::Binary),
             ]),
-            unlisted: 0,
-        }
+            ..Shown::default()
+        };
+        shown.name_all();
+        shown
     }
 
     fn step(title: &str, file: &str, lines: &str) -> Value {
@@ -543,7 +636,10 @@ mod tests {
 
         assert_eq!(
             checked.dropped,
-            ["step \"The whole file\": added.txt names no lines of a text file"]
+            [
+                "step \"The whole file\": added.txt names no lines of a text file",
+                "step \"The big one\": big.txt was not read, so the run cannot show it",
+            ]
         );
         assert_eq!(
             checked.outside,
@@ -554,6 +650,52 @@ mod tests {
             unread.map(|(file, why)| json!({ "file": file, "why": why }))
         );
         assert_eq!(checked.unlisted, 12);
+    }
+
+    #[test]
+    fn two_names_that_read_the_same_are_two_files_and_the_unread_one_stays_outside() {
+        // One name holds the text `\u{200b}`, the other a zero-width space.
+        let (text, zero) = ("zw\\u{200b}.sh", "zw\u{200b}.sh");
+        for (unread, read) in [(text, zero), (zero, text)] {
+            let mut shown = shown();
+            let why = "past the guide's text budget: +1900 -0 lines do not fit".to_owned();
+            shown.files.insert(unread.to_owned(), Seen::Unread(why));
+            shown
+                .files
+                .insert(read.to_owned(), Seen::Hunks(vec![(1, 1)]));
+            shown.name_all();
+            let (unread_name, read_name) = (shown.name(unread), shown.name(read));
+            assert_ne!(unread_name, read_name);
+
+            // A run names files as the prompt showed them, and a block by their real paths.
+            for (writer, unread_as, read_as) in [
+                (Writer::Run, unread_name.as_str(), read_name.as_str()),
+                (Writer::Block, unread, read),
+            ] {
+                let written = json!({ "steps": [
+                    step("The edit", "a.txt", "8-12"),
+                    step("The script", read_as, "1"),
+                    step("The long one", unread_as, "1"),
+                ]});
+
+                let checked =
+                    check(&written.to_string(), &PULL, "abc1234", Some(&shown), writer).unwrap();
+
+                assert_eq!(checked.guide["steps"][1]["file"], read_name.as_str());
+                assert_eq!(checked.dropped.len(), 1, "{:?}", checked.dropped);
+                assert!(
+                    checked.outside.contains(&unread_name),
+                    "{:?}",
+                    checked.outside
+                );
+                assert!(
+                    !checked.outside.contains(&read_name),
+                    "{:?}",
+                    checked.outside
+                );
+                assert_eq!(checked.unread[0]["file"], unread_name.as_str());
+            }
+        }
     }
 
     #[test]
