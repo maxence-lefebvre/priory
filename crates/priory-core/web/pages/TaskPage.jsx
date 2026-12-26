@@ -79,7 +79,7 @@ const Conflicts = memo(function Conflicts({ task }) {
   const pulls = openPulls(task);
   const say = sayId(task);
   return pulls.filter((pull) => pull.conflict).map((pull) => (
-    <p key={pull.number} className="conflict"><Icon name="triangle-alert" size="s15" /><span>{`${pulls.length > 1 ? `${pullName(pull, task.repo)} c` : "C"}onflicts with ${pull.conflict.base ?? "its base"}`}{pull.conflict.woken ? ". The agent was woken to resolve it." : ""}</span>
+    <p key={pull.url ?? pull.number} className="conflict"><Icon name="triangle-alert" size="s15" /><span>{`${pulls.length > 1 ? `${pullName(pull, task.repo)} conflicts` : "Conflicts"} with ${pull.conflict.base ?? "its base"}`}{pull.conflict.woken ? ". The agent was woken to resolve it." : ""}</span>
       {say == null || pull.conflict.woken ? null : <Rebase id={say} pull={pull} repo={task.repo} named={pulls.length > 1} />}</p>
   ));
 });
@@ -90,7 +90,7 @@ const QuietRebase = memo(function QuietRebase({ task }) {
   const say = sayId(task);
   const quiet = pulls.filter((pull) => !pull.conflict || pull.conflict.woken);
   if (say == null || !quiet.length) return null;
-  return <span className="task-acts">{quiet.map((pull) => <Rebase key={pull.number} id={say} pull={pull} repo={task.repo} named={pulls.length > 1} />)}</span>;
+  return <span className="task-acts">{quiet.map((pull) => <Rebase key={pull.url ?? pull.number} id={say} pull={pull} repo={task.repo} named={pulls.length > 1} />)}</span>;
 });
 
 /** The task's workflow steps as a rail: done, the current one in its turn's colour, and a lock on each irreversible one. */
