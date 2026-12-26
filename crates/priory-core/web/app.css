@@ -1570,10 +1570,13 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .tally b { font: var(--display-weight) var(--type-option) var(--font-display); font-stretch: var(--display-stretch); color: var(--text); }
 .hhead .seg { max-width: 420px; }
 .hmore { margin: 12px var(--gutter); }
+/* A line of words with a link or code in it flows as one sentence, inside the page's margin. */
+.hfoot, .route { display: block; }
 .hfoot { padding: 12px var(--gutter) 24px; color: var(--text-3); }
+.route { padding: 12px var(--gutter) 0; }
 @media (min-width: 600px) { .hhead { grid-template-columns: minmax(0, 1fr) auto; align-items: end; } .tally { display: flex; gap: 24px; } .tally li { padding: 0; background: none; box-shadow: none; } .hhead .seg { grid-column: 1 / -1; } }
 .hgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); align-items: start; }
-.haside { border-left: 1px solid var(--line); min-height: 100%; }
+.haside { border-left: 1px solid var(--line); min-height: 100%; container-type: inline-size; }
 
 /* Work (DESIGN.md, Work): the groups by turn, machine or lane, then on a wide screen the side pane
    and the key bar. Each group of a wide screen scrolls on its own. */
