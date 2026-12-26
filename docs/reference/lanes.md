@@ -1,54 +1,81 @@
 # Lanes
 
 A lane is a `<team>/<theme>` label, such as `core/intake`, that groups tasks in the listings, the
-reports, the spend caps and the queue's turns. The file `lanes.toml`, `.yaml` or `.yml`, beside `factory.toml`, gives a
-lane to each task whose trigger or request names none. Without the file, every such task gets
-`<team>/misc`.
+reports, the spend caps and the queue's turns. The file `lanes.toml`, `.yaml` or `.yml`, beside
+`factory.toml`, gives a lane to each task whose trigger or request names none. Without the file,
+every such task gets `<team>/misc`.
 
-Schema: [`config/lanes.json`](../schemas/config/lanes.json).
+Schema: [`config/lanes.json`](../schemas/config/lanes.json). The three key tables on this page are
+built from it.
 
 ## Top-level keys
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `fallback` | string | no | `"{team}/misc"` | The lane of a task that no rule matches. `{team}` stands for the task's team, or `none` for a task with no team | `"{team}/misc"` |
-| `rules` | array of tables | no | `[]` | The rules, in the order they are tried. The first rule that matches gives the lane | see below |
-| `lane` | table of tables | no | | Each lane's settings, by its `<team>/<theme>` name. See [Lane keys](#lane-keys) | see below |
+<!-- keys: top -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `fallback` | string | no | A lane, in which `{team}` stands for the task's team, or `none` without one. Default `"{team}/misc"`. |
+| `lane` | table of tables | no | Each lane's settings, by its `<team>/<theme>` name. |
+| `rules` | array of tables | no | The rules, tried in order: the first that matches gives the lane. |
+<!-- /keys -->
+
+[Lane keys](#lane-keys) gives the keys of each `lane` table.
 
 ## Rule keys
 
-A rule names at least one of `key`, `team`, `project` and `branch`. A rule that names several
+A `[[rules]]` entry names at least one of `key`, `team`, `project` and `branch`. A rule that names several
 matches only a task that fits all of them.
 
-| Key | Type | Required | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- |
-| `lane` | string | yes | The lane the rule gives, `<team>/<theme>` | `"core/intake"` |
-| `key` | string | no | The task's key, exactly | `"linear:ENG-7"` |
-| `team` | string | no | The team of the task's source event, exactly. Linear events carry one | `"ENG"` |
-| `project` | string | no | The project of the task's source event, exactly | `"Desktop"` |
-| `branch` | string | no | A pattern for the task's branch, in which `*` matches any run of characters | `"*desktop*"` |
+<!-- keys: Rule -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `branch` | string | no | A pattern for the task's branch, in which `*` matches any run of characters. |
+| `key` | string | no | The task's key, exactly. |
+| `lane` | string | yes | The lane the rule gives, `<team>/<theme>`. |
+| `project` | string | no | The project of the task's source event, exactly. |
+| `team` | string | no | The team of the task's source event, exactly. Linear events carry one. |
+<!-- /keys -->
 
 ## Lane keys
 
 A `[lane."<team>/<theme>"]` table sets how the queue treats one lane.
 
-| Key | Type | Required | Default | Meaning | Example |
-| --- | ---- | -------- | ------- | ------- | ------- |
-| `max_running` | integer | no | no cap | The most of the lane's tasks that may have a live run at once, 1 or more. New starts past it wait, in every band: the cap is hard. With `when`, it holds only inside that window. See [runs.md](../daemon/runs.md#at-most-so-many-running) | `2` |
-| `when` | table | no | always | When `max_running` holds. It takes the `days`, `hours` and `timezone` of a runner filter's [`when`](runners.md), in the runner's own time zone without `timezone` | `{ hours = "08:00-18:00" }` |
-| `max_running_outside` | integer | no | no cap | The cap outside `when`, 1 or more | `6` |
-| `review_limit` | integer, at least 1 | no | `[queue] review_limit` | How many of the lane's pull requests may wait for a person before its new tasks wait to start. It replaces the factory's [`[queue] review_limit`](factory.md#queue) for this lane. See [runs.md](../daemon/runs.md#review-limit) | `3` |
-| `weight` | integer | no | `1` | How many turns the lane takes for each turn of a lane of weight 1, from 1 to 10. It counts only under [`[queue] fair = "lane"`](factory.md#queue). See [runs.md](../daemon/runs.md#weights) | `2` |
+<!-- keys: Lane -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `max_running` | integer, at least 1 | no | The most of the lane's tasks that may have a live run at once; new starts past it wait. With `when`, only inside that window. In every band: the cap is hard. |
+| `max_running_outside` | integer, at least 1 | no | The most that may run at once outside `when`; no cap when unset. |
+| `review_limit` | integer, at least 1 | no | How many of the lane's pull requests may wait for a person before its new tasks wait to start; `[queue] review_limit` when unset. It replaces the factory's `[queue] review_limit` for this lane. |
+| `weight` | integer, 1 to 10 | no | How many turns the lane takes under `[queue] fair = "lane"` for each turn of a lane of weight 1: from 1 to 10. Default 1. |
+| `when` | table | no | When `max_running` holds; always when unset. It takes the `days`, `hours` and `timezone` of a runner filter's `when`, in the runner's own time zone without `timezone`. |
+<!-- /keys -->
+
+How the queue applies them: [at most so many running](../daemon/runs.md#at-most-so-many-running),
+[review limit](../daemon/runs.md#review-limit) and [weights](../daemon/runs.md#weights). `when`
+takes the window of a [runner filter](runners.md). `review_limit` and `weight` work with the
+factory's [`[queue]`](factory.md#queue) table.
 
 ## When a lane is set
+
+```mermaid
+flowchart TD
+    accTitle: When a lane is set
+    new["The daemon creates a task"] --> named{"Does the trigger's lane<br>or the request's --lane<br>name a lane?"}
+    named -- yes --> kept["That lane is kept.<br>No rule changes it."]
+    named -- no --> first["Derive the lane from the rules.<br>The task has no branch yet,<br>so a rule with branch cannot match."]
+    first --> run["The task's first run starts"]
+    run --> second["Derive the lane once more,<br>with the run's branch if it has one"]
+    second --> fixed["The lane does not change after that"]
+```
+
+In words:
 
 1. A lane that the trigger's [`lane`](triggers.md#keys-every-trigger-takes) or the request's
    `--lane` names is kept, and no rule changes it.
 2. Otherwise the daemon derives the lane when it creates the task. The task has no branch yet, so
    a rule with `branch` cannot match.
-3. When the task's first run creates its branch, the daemon derives the lane once more, with the
-   branch. The lane does not change after that: a later edit of the file moves no task that has a
-   branch.
+3. When the task's first run starts, the daemon derives the lane once more, with the run's branch
+   if it has one. The lane does not change after that: a later edit of the file moves no task that
+   has run.
 
 ## Example
 
