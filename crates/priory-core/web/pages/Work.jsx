@@ -5,7 +5,7 @@ import { memo, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } 
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { ENDED } from "../acts.js";
-import { stepOf } from "../abbots.js";
+import { nextLabel, stepOf } from "../abbots.js";
 import { askFor, asked, refresh } from "../data.js";
 import { actionNote, onRoom, plural } from "../desk.js";
 import { parts } from "../frame.js";
@@ -16,7 +16,6 @@ import { linkedRun, runHref } from "../runs.js";
 import { post, refuse } from "../session.js";
 import { store } from "../store.js";
 import { remoteId, rowKey, searched, taskFacets, taskHref, taskLabel, filtered } from "../tasks.js";
-import { clock, today } from "../times.js";
 import { GROUPS, byLane, byMachine, byTurn, dropMove, paneId, roomBands, span, stepMove, withParam, workAt, workRows } from "../work.js";
 import { Icon } from "../components/Icon.jsx";
 import { Facets, facetPicks } from "../components/Lists.jsx";
@@ -74,7 +73,7 @@ const MoveMenu = memo(function MoveMenu({ task }) {
     else if (moving.get().open === task.id) change({ open: null });
   };
   return (
-    <details className="move" data-move={task.id} open={open === task.id} onToggle={toggle}><summary id={`move-${task.id}`} className="btn secondary" aria-label={`Move ${taskLabel(task.key)}`} aria-busy={busy === task.id ? "true" : undefined}>Move<Icon name="chevron-down" size="s13" /></summary>
+    <details className="move" data-move={task.id} open={open === task.id} onToggle={toggle}><summary id={`move-${task.id}`} className="btn secondary" aria-label={`Move ${taskLabel(task.key)}`} aria-busy={busy === task.id ? "true" : undefined}><Icon name="more" size="s15" /></summary>
       <div className="pick">{open === task.id ? moveOptions(task, drawn.bands, drawn.factoryBands, drawn.revision).map((option, at) => (
         <button key={option.label} type="button" id={`move-${task.id}-${at}`} data-action="move" aria-disabled={busy === task.id ? "true" : undefined} onClick={() => moveTask(task, option.body, null, true)}>{option.label}</button>
       )) : null}</div></details>
@@ -213,7 +212,7 @@ export function placed(groups, pending) {
 // The next 3 runs, queued or scheduled, and each capped lane's runs against its cap.
 const UpNext = memo(function UpNext({ queue }) {
   const next = (queue.up_next ?? []).slice(0, 3);
-  const when = (run) => (run.kind === "queued" ? (onRoom(run) ? "now, when a runner has room" : "now") : today(run.at) ? clock(run.at) : `${clock(run.at)} ${new Date(run.at).toLocaleDateString("en", { weekday: "short" })}`);
+  const when = (run) => (run.kind === "queued" ? (onRoom(run) ? "now, when a runner has room" : "now") : nextLabel(run.at));
   const what = (run) => <><span className="mono">{run.key ? taskLabel(run.key) : run.trigger}</span>{` ${run.why}`}</>;
   return (
     <>
@@ -239,6 +238,13 @@ const Group = memo(function Group({ id, title, count, wide, keep, children }) {
 });
 
 const rowsOf = (rows, props) => rows.map((row) => <Row key={rowKey(row.task)} {...row} {...props} />);
+// What waits on the person: its first 3 rows, the rest in place on a tap, and the Desk, which lists them all.
+function Yours({ rows, props }) {
+  const [all, setAll] = useState(false);
+  const more = rows.length - 3;
+  const open = all || more < 2 || rows.slice(3).some((row) => row.current);
+  return <>{rowsOf(open ? rows : rows.slice(0, 3), props)}{open ? null : <button type="button" className="wmore" onClick={() => setAll(true)}>{`${more} more wait on you`}</button>}<a className="open" href="/">Open the Desk</a></>;
+}
 const Empty = ({ text }) => <p className="empty">{text}</p>;
 
 // The groups by turn. The runs gone quiet too long lead the agents' group.
@@ -252,8 +258,8 @@ function turnGroups({ rows, every, queue, tasks, wide, props, keep }) {
   const room = groups.room.length ? <Queue rows={byTurn(every, queue?.bands).room} shown={shown} factoryBands={queue?.bands ?? []} revision={tasks.revision} props={props} /> : <Empty text={queue ? noneWaitText(queue) : "Nothing waits for room."} />;
   return [
     <Group key="agents" id="agents" title={GROUPS[0][1]} count={quiet ? `${agents.length}, ${quiet} quiet too long` : agents.length} wide={wide} keep={`${keep} agents`}>{agents.length ? rowsOf(agents, props) : <Empty text={queue ? idleText(queue) : "No agent runs now."} />}</Group>,
-    <Group key="room" id="room" title={GROUPS[1][1]} count={groups.room.length ? `${groups.room.length}, drag or Alt and arrows` : 0} wide={wide} keep={`${keep} room`}>{room}{queue ? <UpNext queue={queue} /> : null}</Group>,
-    <Group key="rest" id="rest" wide={wide} keep={`${keep} rest`}>{GROUPS.slice(2).map(([name, title]) => (groups[name].length ? <Group key={name} id={name} title={title} count={groups[name].length}>{rowsOf(groups[name], props)}</Group> : null))}</Group>,
+    <Group key="room" id="room" title={GROUPS[1][1]} count={groups.room.length} wide={wide} keep={`${keep} room`}>{room}{queue ? <UpNext queue={queue} /> : null}</Group>,
+    <Group key="rest" id="rest" wide={wide} keep={`${keep} rest`}>{GROUPS.slice(2).map(([name, title]) => (groups[name].length ? <Group key={name} id={name} title={title} count={groups[name].length}>{name === "you" ? <Yours rows={groups.you} props={props} /> : rowsOf(groups[name], props)}</Group> : null))}</Group>,
   ];
 }
 
@@ -392,7 +398,7 @@ const Search = memo(function Search({ query }) {
 });
 
 const VIEW_NAMES = [["turn", "By turn"], ["machine", "By machine"], ["lane", "By lane"]];
-const KEYS = [["J K", "move"], ["Enter", "open"], ["Alt ↑ ↓", "reorder the queue"], ["S", "say"], ["M", "by machine"], ["/", "search"]];
+const KEYS = [["J K", "move"], ["Enter", "open"], ["Alt ↑ ↓", "reorder, or drag"], ["S", "say"], ["M", "by machine"], ["/", "search"]];
 const Keys = () => <p className="keybar" aria-label="Keys">{KEYS.map(([keys, what]) => <span key={what}>{keys.split(" ").map((key) => <kbd key={key}>{key}</kbd>)}{what}</span>)}</p>;
 
 function Board() {
@@ -428,6 +434,8 @@ function Board() {
     return () => node.removeEventListener("click", tap);
   }, [wide, drawn, scroll]);
   if (!tasks.data) return <><Head at={at} /><PageState what="tasks" error={tasks.error} /></>;
+  // The meta line names the machine only where there is more than one, and never by machine.
+  const one = at.view === "machine" || new Set(active.map((task) => task.runner)).size < 2 ? " one" : "";
   const props = { query: query || undefined, pane: wide };
   const current = wide ? at.task : null;
   const mark = (list) => (current ? list.map((row) => (paneId(row.task) === current ? { ...row, current: true } : row)) : list);
@@ -439,10 +447,11 @@ function Board() {
   const meta = `${rows.length} active${quiet ? `, ${quiet} quiet too long` : ""}`;
   const ended = queue?.ended?.length ? <a href="/history?kind=ended">{`${plural(queue.ended.length, "task")} ended in the last day`}</a> : null;
   const kept = `${at.group ? `&group=${at.group}` : ""}${query ? `&q=${encodeURIComponent(query)}` : ""}`;
+  // On a phone the filters fold into one button, which says how many are on.
+  const facets = <Facets view={at.view} picks={picks} specs={specs} base="/work" items={active} kept={kept} />;
   const head = (
     <Head at={at} meta={meta} ended={ended}>
-      <div className="views"><Search query={at.q} /></div>
-      <Facets view={at.view} picks={picks} specs={specs} base="/work" items={active} kept={kept} />
+      <div className="views"><Search query={at.q} />{size === "compact" ? <details className="ffold"><summary className="btn secondary">Filters{picks.size ? <span className="num">{picks.size}</span> : null}</summary>{facets}</details> : facets}</div>
     </Head>
   );
   const empty = !rows.length ? <Empty text={query || picks.size ? `No active task matches${query ? ` “${query}”` : " these filters"}.` : "No active task. Add one with +, or run priory add."} /> : null;
@@ -450,14 +459,14 @@ function Board() {
     return (
       <>
         {head}
-        <div className="wboard" ref={board}>{empty ?? groups}</div>
+        <div className={`wboard${one}`} ref={board}>{empty ?? groups}</div>
         <Pane id={at.task} />
         <Keys />
       </>
     );
   }
   return (
-    <div className="scroll" ref={scroll}>
+    <div className={`scroll${one}`} ref={scroll}>
       {head}{empty ?? groups}<RunbookRows />
     </div>
   );

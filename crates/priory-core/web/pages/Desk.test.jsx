@@ -305,7 +305,7 @@ test("the Desk's Queue and Asleep views draw the shared task row, with its turn,
   const task = { id: 60, key: "schedule:bonjour@2026-12-25T06:00:00Z", workflow: "bonjour", step: "bonjour", state: "queued", since: "2026-11-25T10:00:00Z", turn: { party: "room", why: "queue position 2" } };
   const html = draw(t, DeskList, { search: "?view=queue", queue: { ...QUEUE, waiting: [task] } });
   assert.ok(html.includes('<div class="row trow" data-href="/tasks/60"><svg class="mk room"'), html);
-  assert.ok(html.includes('<span class="quiet">@2026-12-25T06:00:00Z</span></span></a><span><span class="w">bonjour</span></span><span>queued</span></span><p class="turn"><span class="party">Waits for room:</span> queue position 2</p></div>'), html);
+  assert.ok(html.includes('<span class="quiet">@2026-12-25T06:00:00Z</span></span></a><span class="ws"><span>bonjour</span></span><span class="xs">queued</span><span class="fit"></span></span><p class="turn"><span class="party">Waits for room:</span> queue position 2</p></div>'), html);
   assert.ok(!html.includes("bonjour, bonjour"));
   const asleep = { ...task, state: "asleep", turn: { party: "world", why: "waits on CI of acme/shop#12" } };
   const sleeping = draw(t, DeskList, { search: "?view=asleep", queue: { ...QUEUE, waiting: [], asleep: [asleep] } });

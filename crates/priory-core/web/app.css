@@ -1119,10 +1119,9 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .ilist li .ico { color: var(--text-3); margin-top: 2px; }
 .ilist .mono { color: var(--text); }
 /* Work: each queued row's Move menu under its age (DESIGN.md, Work). */
-.trow > .move { grid-column: 3; grid-row: 2 / span 2; align-self: start; }
-/* A board's column is narrow, so a queued row's Move sits on its own line under its words. */
-.wide-board .trow:has(> .move) > :is(.meta, .turn) { grid-column: 2 / 4; }
-.wide-board .trow > .move { grid-column: 2 / 4; grid-row: auto; justify-self: start; }
+.trow > .move { grid-column: 3; grid-row: 2 / span 2; align-self: start; justify-self: end; }
+/* Work's Move is an icon under the row's age, 44 px square on touch. */
+.trow > .move > summary { width: var(--control-fine); padding: 0; justify-content: center; }
 .trow > .note { grid-column: 2 / 4; }
 .move { position: relative; }
 .move > summary { list-style: none; height: var(--control-fine); padding: 0 10px; gap: 4px; font-size: 13.5px; cursor: pointer; }
@@ -1131,7 +1130,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .move .pick button { min-height: var(--chip); padding: 0 10px; display: flex; align-items: center; border-radius: var(--radius-sm); font: 400 14px/1 var(--font-ui); color: var(--text); text-align: left; }
 .move .pick button:hover { background: var(--action-soft); }
 .move .pick button[aria-disabled="true"] { color: var(--text-3); }
-@media (pointer: coarse) { .move > summary { height: var(--control); } .move .pick button { min-height: var(--control); } }
+@media (pointer: coarse) { .move > summary { height: var(--control); } .trow > .move > summary { width: 44px; height: 44px; } .move .pick button { min-height: var(--control); } }
 /* An open Move menu on the last rows needs room below them to scroll into view. */
 .scroll:has(.move[open]) { padding-bottom: 280px; }
 
@@ -1545,7 +1544,7 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .gh .count { display: inline; padding: 0; font-weight: 400; color: var(--text-3); font-variant-numeric: tabular-nums; }
 /* Each part of a key moves whole to the next line, and breaks inside only when wider than the line. */
 .key { font: 500 var(--type-mono) var(--font-mono); color: var(--text); }
-.key > span, .meta .w { display: inline-block; max-width: 100%; overflow-wrap: break-word; vertical-align: top; }
+.key > span { display: inline-block; max-width: 100%; overflow-wrap: break-word; vertical-align: top; }
 .key .quiet { font-weight: 400; color: var(--text-3); }
 
 /* History (DESIGN.md, History) */
@@ -1576,9 +1575,15 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .top + .work .whead > h1 { display: none; }
 .whead > .meta { font: 400 var(--type-small) var(--font-ui); color: var(--text-3); }
 .whead > .meta a { color: var(--action-text); }
-.whead > .seg { width: min(100%, 360px); margin-left: auto; }
-.whead > .views { display: flex; flex: 1 1 280px; }
-.whead > .facets { padding: 0; }
+.whead > .seg { width: min(100%, 300px); margin-left: auto; }
+/* The search and the filters share a row: beside the title at 1440 px, under it at 1280. */
+.whead > .views { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 600px; }
+.whead .facets { padding: 0; }
+.whead .views > .find { flex: 1 1 200px; max-width: none; }
+.ffold > summary { list-style: none; gap: 6px; }
+.ffold > summary::-webkit-details-marker { display: none; }
+.ffold[open] { flex-basis: 100%; }
+.ffold > .facets { margin-top: 8px; }
 .work:not(.wide-board) .whead { padding: 10px 0; }
 .work:not(.wide-board) .whead > * { margin: 0 var(--gutter); }
 .work:not(.wide-board) .whead > .seg { width: calc(100% - 2 * var(--gutter)); }
@@ -1593,6 +1598,20 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .keybar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px var(--gutter); border-top: 1px solid var(--line); font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .keybar span { display: inline-flex; align-items: center; gap: 4px; }
 @media (pointer: coarse) { .keybar { display: none; } }
+.wmore { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; border-bottom: 1px solid var(--line); color: var(--action-text); font: 500 var(--type-small) var(--font-ui); }
+/* By turn, a row's sentence leaves out its group's words, which a screen reader still hears, and
+   keeps to two lines: the pane and the task's page hold the rest. */
+:is(#work-agents, #work-room, #work-world, #work-you) .turn .party { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:is(#work-agents, #work-room, #work-world, #work-you) .turn::first-letter { text-transform: uppercase; }
+.work .trow > .turn { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* Work's meta line keeps the key, the step and, where there is more than one machine, the runner:
+   the mark, the sentence and the group say the rest, and the pane holds it. Its batch tag shows only
+   where it fits on the line's end. */
+.work .trow > .meta > :is(.xs, span.tag), .work .ws > :not(:last-child), .work .one .trow > .meta > .rn { display: none; }
+.work .trow > .meta > .rn { order: 1; }
+.work .trow > .meta > .fit { order: 2; flex: 1 0 0; width: auto; margin-left: -10px; container-type: inline-size; }
+.work .fit > .tag { margin-left: 10px; }
+@container (width < 94px) { .fit > .tag { display: none; } }
 .wgroup > .open { display: inline-flex; align-items: center; min-height: 44px; margin: 0 var(--gutter); color: var(--action-text); font: 500 var(--type-small) var(--font-ui); }
 .wgroup .row.one .num { white-space: nowrap; }
 .wtail { font: 400 12.5px/18px var(--font-mono); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

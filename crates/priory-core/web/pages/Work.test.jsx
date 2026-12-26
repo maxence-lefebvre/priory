@@ -67,8 +67,24 @@ test("a run quiet past its step's usual time shows both spans, and its last line
 test("the queue keeps its bands, places and Move menus, and each row drags by pointer and by keys", (t) => {
   const html = draw(t);
   assert.match(html, /<div class="sec">Band now<span>2<\/span><\/div><div role="list" aria-label="Band now"><div role="listitem" class="drag" data-task-id="5" data-band="now" data-index="0" data-below="6" aria-keyshortcuts="Alt\+ArrowUp Alt\+ArrowDown">/);
-  assert.match(html, /<span class="num">#2<\/span>.*?<details class="move" data-move="6"><summary id="move-6" class="btn secondary" aria-label="Move ENG-6">Move/);
-  assert.match(html, /2, drag or Alt and arrows/);
+  assert.match(html, /<span class="num">#2<\/span>.*?<details class="move" data-move="6"><summary id="move-6" class="btn secondary" aria-label="Move ENG-6"><svg/, "Move is an icon named for its task");
+  assert.match(html, /Waiting for room<span class="count">2<\/span><\/h2>/, "its head stays on one line; the key bar says it drags");
+  assert.match(html, /<kbd>↓<\/kbd>reorder, or drag<\/span>/);
+});
+
+test("a row's sentence leaves its group's words to a screen reader, and the meta line has the parts Work's CSS keeps", (t) => {
+  const html = draw(t);
+  assert.match(html, /<p class="turn"><span class="party">Waits for room:<\/span> queue position 2<\/p>/, "the words stay in the markup, for the CSS to hide by turn");
+  assert.match(html, /<span class="meta"><span class="num">#2<\/span><a href="\/tasks\/6"[^>]*>.*?<\/a><span class="ws"><span>build, <\/span><span>implement<\/span><\/span><span class="xs">queued<\/span><span class="fit"><\/span><span class="xs">web<\/span><span class="xs">now<\/span><span class="rn">workstation<\/span><\/span>/);
+  assert.match(html, /<div class="wboard">/, "two machines: the runner shows");
+  assert.match(draw(t, { href: "/work?view=machine" }), /<div class="wboard one">/, "by machine the group names it");
+});
+
+test("what waits on the person shows 3 rows and the count of the rest, and links the Desk", (t) => {
+  const yours = Array.from({ length: 6 }, (_, at) => task(20 + at, "held", { title: `Yours ${at}`, turn: { party: "you", why: "held" } }));
+  const html = draw(t, { data: { ...DATA, [K("tasks")]: { ...TASKS, tasks: [...TASKS.tasks, ...yours] } } });
+  order(html, 'id="work-you"', "Kept back", "Reindex the catalog", "Yours 0", "5 more wait on you", "Open the Desk");
+  assert.doesNotMatch(html, /Yours 1/);
 });
 
 test("a move the server refuses puts the row back and says why under it", async (t) => {

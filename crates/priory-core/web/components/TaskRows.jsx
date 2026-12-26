@@ -34,10 +34,10 @@ export const Hit = memo(function Hit({ text, query, breaks }) {
   });
 });
 
-// A row's workflow and step as `workStep` words them, each marked on its own and wrapping whole.
+// A row's workflow and step as `workStep` words them, each marked on its own, so Work can keep the step alone.
 const WorkStep = memo(function WorkStep({ task, query }) {
   const parts = [task.workflow, task.step !== task.workflow && task.step].filter(Boolean);
-  return parts.flatMap((part, at) => [at ? ", " : null, <span key={part} className="w"><Hit text={part} query={query} /></span>]);
+  return parts.map((part, at) => <span key={part}><Hit text={part} query={query} />{at < parts.length - 1 ? ", " : null}</span>);
 });
 
 const title = (task) => task.title || task.tldr || "";
@@ -70,13 +70,14 @@ const Why = ({ task }) => (task.turn ? <TurnSentence party={task.turn.party} why
 
 /** A task's row in a list, this runner's or another's. `stack` is its pull requests, from the tasks
  * listing; `place` leads its meta line, and `children` follow, as Work's Move. `open` names it for
- * Work's side pane, which a tap opens instead of its page, and `current` marks it picked. */
+ * Work's side pane, which a tap opens instead of its page, and `current` marks it picked. Each part of
+ * the meta line has a class, so Work's CSS keeps the key, the step and the runner alone. */
 export const TaskListRow = memo(function TaskListRow({ task, stack = task.stack, query, place = null, open, current, children }) {
   const href = taskHref(task.id, task.key, task.runner);
   return (
     <div className={`row trow${task.changed ? " changed" : ""}${task.id == null ? " remote" : ""}`} data-href={href} data-pane={open} aria-current={current ? "true" : undefined}><Changed task={task} /><Lead task={task} />
       <Title task={task} query={query} className="ti" /><span className="age"><Time iso={task.since} /></span>
-      <span className="meta">{place}<KeyLink task={task} href={href} query={query} /><span><WorkStep task={task} query={query} /></span><span>{task.state ?? task.hold}</span><PrsTag stack={stack} /><BatchTag task={task} />{task.lane ? <span><Hit text={task.lane} query={query} /></span> : null}{task.band ? <span>{task.band}</span> : null}{task.runner ? <span><Runner task={task} /></span> : null}</span>
+      <span className="meta">{place}<KeyLink task={task} href={href} query={query} /><span className="ws"><WorkStep task={task} query={query} /></span><span className="xs">{task.state ?? task.hold}</span><PrsTag stack={stack} /><span className="fit"><BatchTag task={task} /></span>{task.lane ? <span className="xs"><Hit text={task.lane} query={query} /></span> : null}{task.band ? <span className="xs">{task.band}</span> : null}{task.runner ? <span className="rn"><Runner task={task} /></span> : null}</span>
       <Why task={task} /><Sent task={task} />{children}</div>
   );
 });

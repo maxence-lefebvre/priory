@@ -1363,10 +1363,21 @@ Terminal pages. A view file's `tasks`, `runs`, `queue` and `terminal` panels dra
 node. The rows are task rows of [Task row](#task-row-and-run-row), and each row's sentence is the
 server's `turn`.
 
+- **Row**: a Work row says only what its place on the page does not. Its meta line holds the key,
+  the step and, when the tasks run on more than one machine, the runner. It shows no state word, as
+  the mark and the sentence say it. It shows no band, lane or workflow either: the side pane, the
+  task's page and the filters hold them. By machine the group names the runner. The batch tag shows
+  only where it fits at the line's end. The sentence keeps to two lines; the pane and the task's
+  page hold the rest. By turn it leaves out its group's words: under Waiting for room it reads
+  "Behind ENG-239". A screen reader still hears "Waits for room: behind ENG-239". By machine and by
+  lane the sentence keeps its words.
+
 - **Head**: "Work", then "12 active, 1 quiet too long" in `--text-3`, and "4 tasks ended in the last
   day" as a link to History's Ended. Then a
   segmented control, By turn, By machine and By lane, the search box and the facet chips State,
-  Lane, Workflow and Runner, as the old Tasks list had them. The view lives in the address as
+  Lane, Workflow and Runner, as the old Tasks list had them. The search and the chips share a row:
+  beside the title at 1440 px, under it at 1280 px. On a phone the four chips fold into one
+  Filters button beside the search, which counts the filters on. The view lives in the address as
   `?view=machine` or `?view=lane`. The facets and `?q=` live there too, and a letter typed
   replaces the address, so Back leaves Work. `?group=` scrolls to a group: `agents`, `room`,
   `world`, `you` or `runbooks`.
@@ -1385,12 +1396,15 @@ server's `turn`.
   lifts it, as on the rail's abbots, and Alt+Up and Alt+Down move it past its neighbour. Each move
   sends `POST /api/tasks/{id}/move` with the revision the page drew, as `priory move --expected`
   does. The row shows at its new place at once. A refused move puts it back and says why under it,
-  with the `circle-x` icon in `--warn-text`. The count reads "8, drag or Alt and arrows". Up next,
+  with the `circle-x` icon in `--warn-text`. Move is an icon button under the row's age, named
+  "Move ENG-239", 44 px square on a coarse pointer. The group's head reads "Waiting for room 4" on
+  one line, and the key bar says the rows drag. Up next,
   the strip of the next 3 runs as on the Desk, and the Lane caps strip end the group. With no task
   waiting it says "Nothing waits. A new task starts as soon as a runner has room."
 - **Waiting on the world** and **Waits on you** list the rest. A held task's sentence is its hold's
   turn, which names its reason and its conditions: "Waits on the world: held: needs the paged
-  endpoint, waits for task ENG-231 to end".
+  endpoint, waits for task ENG-231 to end". Waits on you shows its first 3 rows, then "7 more wait
+  on you", which opens the rest in place, and Open the Desk.
 - **By machine**: one group per runner, this machine first, then by name, then "No runner accepts
   it yet". Each header names the machine and what it runs: "here, 2 running", "3 running", or
   "silent since 42 min, may still run" once it was last seen more than 10 minutes ago. A machine
@@ -1410,7 +1424,7 @@ server's `turn`.
 - **Runbooks**: the open runbooks, under the pane on a wide screen and after the groups on a phone,
   link to `/work/runbooks/<id>`. See [Runbooks page](#runbooks-page).
 - **Keys**: `j` and `k` move the pick, `Enter` opens the picked task, Alt+Up and Alt+Down reorder a
-  queued row, `s` focuses Say, `m` switches to By machine and back, and `/` searches. A key bar
+  queued row ("reorder, or drag" in the key bar), `s` focuses Say, `m` switches to By machine and back, and `/` searches. A key bar
   under the board shows them, hidden on a coarse pointer.
 - **Phone**: a tap on a row opens its task's page. The groups stack in one scroll, with no pane and
   no key bar.
