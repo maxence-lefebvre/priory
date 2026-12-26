@@ -21,7 +21,7 @@ For lookup: the messages are in [events.md](../reference/events.md#runbooks), th
 | Slug | Lowercase letters, digits and hyphens, starting with a letter, at most 64 bytes. A slug that starts with a letter can never be taken for a batch id |
 | Who picks it | The person, with `--key`. Otherwise the slug comes from the title, and a taken one gets `-2`, `-3` and so on |
 | URL | `/work/runbooks/invoice-api-review`, beside `/work/runbooks/4` for batch 4 |
-| `issue` | Optional, one issue such as `linear:ENG-412` or `github:acme/shop#90`. The header links it and the palette finds the runbook by it. The issue is never the key: an issue key would collide with task keys on the desk, and two runbooks may work on one issue |
+| `issue` | Optional, one issue such as `linear:ENG-412` or `github:acme/shop#90`. The header shows it in mono. The issue is never the key: an issue key would collide with task keys on the desk, and two runbooks may work on one issue |
 
 Every `priory.runbook.*` message carries exactly one of `batch`, a batch's key, or `runbook`, a
 standalone key. The tables keep the key in their `batch` column, which a later migration may
@@ -280,5 +280,6 @@ own.
   only "to do" or "done", until those slices.
 - A drag handle on a wide screen.
 - The paste does not read a Linear issue's state.
+- The header does not link the issue, and no palette finds a runbook by it yet.
 - `r`, `t`, `R`, `v` and `Ctrl+P` wait on Run…, Talk's key, Refresh, a picked step apart from the
   cursor, and the palette.
