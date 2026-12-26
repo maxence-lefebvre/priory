@@ -1580,6 +1580,7 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .hfoot, .route { display: block; }
 .hfoot { padding: 12px var(--gutter) 24px; color: var(--text-3); }
 .route { padding: 12px var(--gutter) 0; }
+.route a { color: var(--action-text); font-weight: 500; }
 @media (min-width: 600px) { .hhead { grid-template-columns: minmax(0, 1fr) auto; align-items: end; } .tally { display: flex; gap: 24px; } .tally li { padding: 0; background: none; box-shadow: none; } .hhead .seg { grid-column: 1 / -1; } }
 .hgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); align-items: start; }
 .haside { border-left: 1px solid var(--line); min-height: 100%; container-type: inline-size; }
