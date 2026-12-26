@@ -318,23 +318,36 @@ fn answerable(
     // yet. A head event the intake read after that fetch is newer, and so is its head; without a
     // fetch, the intake's head stands in.
     let located = crate::diff::locate_pull(tx, &priory_runtime::runtime::home(), task, &subject)?;
-    let pinned = located
-        .and_then(Result::ok)
-        .and_then(|located| crate::diff::pinned_head(&located));
-    let read_by_intake: Option<(String, Option<i64>)> = tx
+    let located = located.and_then(Result::ok);
+    let pinned = located.as_ref().and_then(crate::diff::pinned_head);
+    let intake: Option<String> = tx
         .query_row(
-            "SELECT json_extract(data, '$.head_sha'), unixepoch(time) FROM inbox
+            "SELECT json_extract(data, '$.head_sha') FROM inbox
              WHERE subject = ?1 AND type LIKE 'github.pull_request%'
                AND json_extract(data, '$.head_sha') IS NOT NULL
              ORDER BY seq DESC LIMIT 1",
             [&subject],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| row.get(0),
         )
         .optional()?;
-    let now = match (pinned, read_by_intake) {
-        (Some((_, fetched)), Some((intake, Some(at)))) if at > fetched => Some(intake),
-        (Some((pinned, _)), _) => Some(pinned),
-        (None, intake) => intake.map(|(head, _)| head),
+    // An event's time says when it was written on GitHub, not when the intake read its head, so
+    // only the fetch's own note orders the two: a fetch that started once the intake knew its head.
+    let now = match (pinned, intake) {
+        (Some((pinned, _)), None) => Some(pinned),
+        (Some((pinned, _)), Some(intake)) if pinned == intake => Some(pinned),
+        (Some((pinned, known)), Some(intake)) if known.as_ref() == Some(&intake) => Some(pinned),
+        (Some(_), Some(intake)) => {
+            if let Some(located) = &located {
+                crate::diff::refetch(located);
+            }
+            return Ok(Some(refused(
+                409,
+                format!(
+                    "the intake read {intake} as the head of {subject} after the page's diff was fetched: read the diff again before this answer"
+                ),
+            )));
+        }
+        (None, intake) => intake,
     };
     Ok(match now {
         None => Some(refused(

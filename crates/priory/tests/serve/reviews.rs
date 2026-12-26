@@ -986,30 +986,43 @@ fn an_irreversible_answer_is_refused_on_a_head_the_intake_read_after_the_fetch()
     eventually("the page to show the head", || {
         api(&address, "/api/tasks/1/review")["head"] == head
     });
-    // The agent pushes, and the intake reads it before any new fetch.
+    // The agent pushes. The intake then polls a comment written 5 s before the page's fetch: its
+    // time is older than the fetch, and its head is the push.
     let pushed = repo.commit(&repo.worktree, &[("a.txt", b"pushed\n")], "push");
     repo.push();
-    std::thread::sleep(Duration::from_secs(1));
     let data = json!({ "repo": "owner/repo", "pull_request": 7, "head_sha": pushed });
     setup
         .db()
         .execute(
             "INSERT INTO inbox (id, type, subject, time, data, links, outcome) VALUES
-               ('pushed', 'github.pull_request.synchronize', 'owner/repo#7',
-                strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+1 seconds'), ?1, '[]', 'ignored')",
+               ('commented', 'github.pull_request_review_comment.created', 'owner/repo#7',
+                strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 seconds'), ?1, '[]', 'ignored')",
             [data.to_string()],
         )
         .unwrap();
+    let answer = json!({ "ask": 1, "revision": 2, "option": "left", "run": true });
 
-    let sent = send(
+    let stale = send(
         &address,
-        json!({ "summary": "Ship it.", "head": head, "call": CALL,
-                "answer": { "ask": 1, "revision": 2, "option": "left", "run": true } }),
+        json!({ "summary": "Ship it.", "head": head, "call": CALL, "answer": answer.clone() }),
+    );
+    let asks = api(&address, "/api/asks");
+    // The refusal fetched again: the page shows the push, and an answer on it goes.
+    eventually("the page to show the push", || {
+        api(&address, "/api/tasks/1/review")["head"] == pushed
+    });
+    let read = send(
+        &address,
+        json!({ "summary": "Ship it.", "head": pushed, "call": OTHER, "answer": answer }),
     );
 
-    assert_eq!(sent.0, 409, "{}", sent.1);
-    assert!(sent.1.contains(&format!("moved to {pushed}")), "{}", sent.1);
-    assert_eq!(api(&address, "/api/asks")["asks"][0]["state"], "open");
+    assert_eq!((stale.0, read.0), (409, 200), "{stale:?} {read:?}");
+    assert!(
+        stale.1.contains(&format!("the intake read {pushed}")),
+        "{}",
+        stale.1
+    );
+    assert_eq!(asks["asks"][0]["state"], "open");
 }
 
 #[test]

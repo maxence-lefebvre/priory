@@ -118,12 +118,17 @@ pub fn locate_pull(
     located(db, home, task, Some(subject))
 }
 
-/// The head the last fetch pinned for `located`, read without fetching.
-/// Its fetch's Unix second comes with it. A record of another pull request is none.
-pub fn pinned_head(located: &Located) -> Option<(String, i64)> {
+/// The head the last fetch pinned for `located`, read without fetching, and the head the intake
+/// had read when that fetch started. A record of another pull request is none.
+pub fn pinned_head(located: &Located) -> Option<(String, Option<String>)> {
     fetched::read(&located.wanted)
         .pinned
-        .map(|pinned| (pinned.head, pinned.at))
+        .map(|pinned| (pinned.head, pinned.known))
+}
+
+/// Starts a fetch of `located` when one is due, without waiting for it.
+pub fn refetch(located: &Located) {
+    fetched::current(&located.wanted, located.hint.as_deref(), Duration::ZERO);
 }
 
 fn located(

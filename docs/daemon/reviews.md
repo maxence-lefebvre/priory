@@ -35,10 +35,13 @@ optional answer to the task's open ask. The daemon applies both or neither:
   the review in one transaction.
 - An answer that cannot be held, such as one that lets an irreversible step or a command run, needs
   a send with no `hold_ms`. It also needs the head the person read. The daemon compares it with
-  the head that the diff's last fetch pinned, which is the head the page shows. When the intake
-  read a head after that fetch, or no fetch ran yet, it compares with the intake's head instead.
-  When the two differ, or neither knows a head, the review is refused with `409`, so no merge goes
-  out on a diff the person never saw.
+  the head that the diff's last fetch pinned, which is the head the page shows. Before any fetch,
+  it compares with the head the intake last read. When the two differ, or neither knows a head,
+  the review is refused with `409`, so no merge goes out on a diff the person never saw.
+- When the intake's newest head differs from the pinned one, the review is refused with `409`
+  and the diff is fetched again. The exception is a fetch that started once the intake already
+  knew that head: its pinned head is the newer one. An event's time cannot order the two, since
+  a polled comment carries the time it was written and the head at the poll.
 - A review is refused with `422` when its body on GitHub, with every comment in it, would pass
   60,000 bytes. That count holds the summary and each comment's file, lines, quote and text, since
   a refused line puts them all in the body, and GitHub takes 65,536 characters there.

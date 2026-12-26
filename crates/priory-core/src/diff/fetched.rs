@@ -66,6 +66,10 @@ pub struct Pinned {
     /// before the number was kept.
     #[serde(default)]
     pub pull: Option<u64>,
+    /// The head the intake had read when the fetch started, if any: a fetch is known to come
+    /// after the intake read that head, and after no other.
+    #[serde(default)]
+    pub known: Option<String>,
 }
 
 /// Why the last fetch pinned nothing: `none` when GitHub has nothing to show, else `failed`.
@@ -216,8 +220,12 @@ fn awaited(
             let started = Running { since, first };
             fetches.running.insert(wanted.mirror.clone(), started);
             let wanted = wanted.clone();
+            let known = hint.map(str::to_owned);
             std::thread::spawn(move || {
                 let (mut record, timed_out) = run(&wanted, limit);
+                if let Some(pinned) = record.pinned.as_mut().filter(|_| record.problem.is_none()) {
+                    pinned.known = known;
+                }
                 let mut fetches = lock.lock().unwrap_or_else(PoisonError::into_inner);
                 match timed_out {
                     Some(limit) => {
@@ -475,6 +483,7 @@ fn pin(wanted: &Wanted, deadline: Instant, limit: Duration) -> Result<Pinned, Un
         head,
         source: source.to_owned(),
         pull: pull_of(&wanted.names),
+        known: None,
     })
 }
 
@@ -531,6 +540,7 @@ mod tests {
                 head: head.to_owned(),
                 source: "pull_request".to_owned(),
                 pull: Some(7),
+                known: None,
             }),
             problem: None,
         }
