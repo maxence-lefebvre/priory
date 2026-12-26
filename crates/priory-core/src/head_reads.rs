@@ -22,20 +22,21 @@ pub(crate) const HEAD_READ: &str = "priory.pull_request.head_read";
 /// poll later they show as running.
 const RERUN_WAIT_SECONDS: i64 = 90;
 
-/// The read of the head of `resource` since its check `seq` at `head`. When there is none, records
-/// a read for the daemon to start, after `RERUN_WAIT_SECONDS` when the check was `cancelled`.
+/// The read of the head of `resource` since its check `seq` at `head`, and after the inbox entry
+/// `after`. When there is none, records a read for the daemon to start, after `RERUN_WAIT_SECONDS`
+/// when the check was `cancelled`.
 pub(crate) fn read(
     tx: &Transaction,
     resource: &str,
-    head: &str,
-    seq: i64,
+    (head, seq, after): (&str, i64, i64),
     cancelled: bool,
 ) -> rusqlite::Result<Option<Value>> {
     let read: Option<String> = tx
         .query_row(
             "SELECT data FROM inbox WHERE subject = ?1 AND type = ?2
-               AND json_extract(data, '$.red_head') = ?3 AND seq > ?4 ORDER BY seq DESC LIMIT 1",
-            params![subject(resource), HEAD_READ, head, seq],
+               AND json_extract(data, '$.red_head') = ?3 AND seq > max(?4, ?5)
+             ORDER BY seq DESC LIMIT 1",
+            params![subject(resource), HEAD_READ, head, seq, after],
             |row| row.get(0),
         )
         .optional()?;
@@ -100,11 +101,9 @@ pub(crate) fn found(
         }
         Err(error) => data["error"] = json!(crate::judge::cut(&error, 500)),
     }
-    let id = uuid::Uuid::new_v5(
-        &uuid::Uuid::NAMESPACE_OID,
-        format!("priory head read {resource} {seq}").as_bytes(),
-    );
-    let message = Message::new(HEAD_READ, data)
+    // Each read is news of its own: a later read at the same check may name another head.
+    let id = uuid::Uuid::new_v4();
+    let message = Message::new(HEAD_READ, data.clone())
         .id(id)
         .subject(subject(resource));
     crate::state::record(&tx, &message, None, "ignored", None)?;
@@ -133,6 +132,13 @@ pub(crate) fn found(
     for gate in gates {
         kill.extend(crate::tools::judge(&tx, gate, trace.factory)?.1);
     }
+    // A read that came after its timeout asked still ends that ask when it names a moved head.
+    kill.extend(crate::tools::timeouts_ended(
+        &tx,
+        trace.factory,
+        resource,
+        Some(&data),
+    )?);
     tx.commit()?;
     Ok(kill)
 }
@@ -167,7 +173,10 @@ mod tests {
             ("github:o/r#8", 2, true),
             ("github:o/r#9", 3, false),
         ] {
-            assert_eq!(read(&tx, resource, "abc", seq, cancelled).unwrap(), None);
+            assert_eq!(
+                read(&tx, resource, ("abc", seq, 0), cancelled).unwrap(),
+                None
+            );
         }
         tx.commit().unwrap();
 
