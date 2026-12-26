@@ -185,9 +185,17 @@ pub fn merge_base(git_dir: &Path, base: &str, head: &str) -> Result<Option<Strin
         Ok(Some(found)) => Ok(Some(String::from_utf8_lossy(&found).trim().to_owned())),
         Ok(None) => Err(failed("git merge-base printed too much".to_owned())),
         // Exit 1 with no output means the two share no commit.
-        Err(why) if why.contains("exit status: 1") => Ok(None),
+        Err(why) if exited_1(&why) => Ok(None),
         Err(why) => Err(failed(why)),
     }
+}
+
+/// Whether `why` is of a git that exited with status 1, and not 128 or any other.
+fn exited_1(why: &str) -> bool {
+    why.split("exit status: ").skip(1).any(|rest| {
+        let code: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        code == "1"
+    })
 }
 
 /// `git diff --raw --numstat -z` of `base` and `head`, or `None` when it passes `cap` bytes.
@@ -294,6 +302,53 @@ pub fn holds_refs(mirror: &Path, prefix: &str) -> bool {
         4096,
     );
     found.ok().flatten().is_some_and(|found| !found.is_empty())
+}
+
+/// Whether `mirror` itself is broken: git cannot open it, or git's `error` names one of its own
+/// objects or packs as corrupt or unreadable. Lines git's server sent never count.
+pub fn mirror_damaged(mirror: &Path, error: &str) -> bool {
+    const LOCAL: [&str; 9] = [
+        "not a git repository",
+        "is corrupt",
+        "object file",
+        "does not match index",
+        "bad packed object CRC",
+        "inflate: data stream error",
+        "cannot be accessed",
+        "index file",
+        "fatal: bad object",
+    ];
+    let opened = read(reading(mirror, None).args(["rev-parse", "--git-dir"]), 4096);
+    let local = error
+        .lines()
+        .filter(|line| !line.starts_with("remote:"))
+        .any(|line| LOCAL.iter().any(|said| line.contains(said)));
+    !matches!(opened, Ok(Some(_))) || local
+}
+
+/// Deletes the `.lock` files of refs that a killed git left in `mirror`: each makes every later
+/// update of its ref fail. Only call it under the mirror's own lock.
+pub fn drop_ref_locks(mirror: &Path) {
+    fn walk(dir: &Path) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => walk(&path),
+                _ if path
+                    .extension()
+                    .is_some_and(|extension| extension == "lock") =>
+                {
+                    let _ = fs::remove_file(&path);
+                }
+                _ => {}
+            }
+        }
+    }
+    walk(&mirror.join("refs"));
+    let _ = fs::remove_file(mirror.join("packed-refs.lock"));
 }
 
 /// Deletes the packs a fetch that was cut short left in `mirror`.

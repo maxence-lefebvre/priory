@@ -79,8 +79,8 @@ A judge on `result` reads the request and the result alone, so it needs no commi
 is one.
 
 It calls the model as `priory eval` runs a turn, with less: a headless `claude -p` of the judge's
-`model`, with no tool, no MCP server, no session kept, in an empty scratch folder so it reads no
-project settings, and with `--max-budget-usd` set to what is left of the budget.
+`model`, with no tool, no MCP server, no session kept, no [file mentions](guard.md#file-mentions),
+in an empty scratch folder so it reads no project settings, and with `--max-budget-usd` set to what is left of the budget.
 
 The request, the result and the diff are untrusted: a person or the agent under review wrote them.
 So they never reach the system prompt, which holds Priory's frame, the scorer's prompt file and the

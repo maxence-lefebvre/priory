@@ -137,7 +137,7 @@ const listedNow = () => {
  */
 export const listedOpen = (desk, asks, picks) => {
   const byId = new Map(asks.map((ask) => [ask.id, ask]));
-  const open = deckOf(desk).filter((item) => item.kind === "ask").map((item) => byId.get(item.id) ?? { ...item, question: item.question ?? item.what, options: [] });
+  const open = deckOf(desk, asks).filter((item) => item.kind === "ask").map((item) => byId.get(item.id) ?? { ...item, question: item.question ?? item.what, options: [] });
   return faceted(open.filter((ask) => !ask.state || ask.state === "open"), picks);
 };
 

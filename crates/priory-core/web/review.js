@@ -3,8 +3,11 @@
 // folder, as page.js (build.mjs), and reading.js holds its model.
 import { chording, inField } from "./shortcuts.js";
 
-/** The pull request the review reads: the one of the task's own branch, as its diff and description. */
-export const ownPull = (task) => task?.own_pull_request ?? task?.pull_request ?? null;
+/**
+ * The pull request the review reads: the one of the task's own branch, as its diff and description.
+ * With none, there is no review: another pull request's title must not sit over this diff.
+ */
+export const ownPull = (task) => task?.own_pull_request ?? null;
 
 /** Whether the review page can open for `task`: its own diff, read, with a pull request. */
 export const reviewable = (task) => task?.id != null && task.diff?.state === "ready" && Boolean(ownPull(task));

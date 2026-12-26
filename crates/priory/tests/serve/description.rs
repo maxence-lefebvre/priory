@@ -2,14 +2,16 @@
 
 use super::*;
 
-/// Task 1 owns pull request owner/repo#43, opened at head `abc`.
+/// Task 1 opened pull request owner/repo#43 from its branch, at head `abc`. Task 2 only owns #44,
+/// which it opened from no branch of its own.
 fn opened(setup: &mut Setup) -> String {
     let db = setup.db();
     db.execute_batch(
-        "INSERT INTO tasks (id, key, workflow, step, state, lane, trigger, source, repo) VALUES
-           (1, 'cli:docs-1', 'implement', 'implement', 'asleep', 'none/misc', 'cli', 'cli-1', 'owner/repo'),
-           (2, 'cli:docs-2', 'implement', 'implement', 'asleep', 'none/misc', 'cli', 'cli-2', 'owner/repo');
-         INSERT INTO owns (task, resource) VALUES (1, 'github:owner/repo#43');",
+        "INSERT INTO tasks (id, key, workflow, step, state, lane, trigger, source, repo, branch) VALUES
+           (1, 'cli:docs-1', 'implement', 'implement', 'asleep', 'none/misc', 'cli', 'cli-1', 'owner/repo', 'priory/1'),
+           (2, 'cli:docs-2', 'implement', 'implement', 'asleep', 'none/misc', 'cli', 'cli-2', 'owner/repo', 'priory/2');
+         INSERT INTO owns (task, resource) VALUES (1, 'github:owner/repo#43'), (2, 'github:owner/repo#44');
+         INSERT INTO pull_requests (task, resource, branch, base) VALUES (1, 'github:owner/repo#43', 'priory/1', 'main');",
     )
     .unwrap();
     let opened = json!({ "repo": "owner/repo", "pull_request": 43, "head_sha": "abc", "title": "Fix the docs" });
@@ -17,6 +19,13 @@ fn opened(setup: &mut Setup) -> String {
         "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
          VALUES ('opened', 'github.pull_request.opened', 'owner/repo#43', '2026-11-17T10:00:00Z', ?1, '[]', 'ignored')",
         [opened.to_string()],
+    )
+    .unwrap();
+    let other = json!({ "repo": "owner/repo", "pull_request": 44, "head_sha": "def", "title": "Not task 2's" });
+    db.execute(
+        "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+         VALUES ('other', 'github.pull_request.opened', 'owner/repo#44', '2026-11-17T10:00:00Z', ?1, '[]', 'ignored')",
+        [other.to_string()],
     )
     .unwrap();
     setup.start(&["serve", &setup.factory()])
@@ -77,7 +86,8 @@ fn an_open_pull_requests_description_comes_from_github_and_is_read_again_after_a
     let none = api(&address, "/api/tasks/2/description");
     assert_eq!(
         none,
-        json!({ "state": "none", "reason": "the task has no pull request" })
+        json!({ "state": "none", "reason": "the task has no pull request" }),
+        "#44 is not of task 2's branch, so its description never sits over task 2's diff"
     );
     let (status, _) = get(&address, "/api/tasks/9/description", Some(TOKEN));
     assert_eq!(status, 404);
