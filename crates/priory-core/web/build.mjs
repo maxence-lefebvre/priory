@@ -46,8 +46,10 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // (slice 8): a stopped task's last lines and what its act does, a comment's own acts, the command an
 // answer runs, the deck's keys, one count of the turns, a written answer kept in view, one strip
 // per held answer, the line for an answer that did not go, More as a popover, and Snoozed's work
-// put off with Bring back. 1008 KiB is the merged bundle's size, rounded up.
-const BUDGET = 1008 * 1024;
+// put off with Bring back, then 1 KB for the faults the docs' pictures showed: a deck in the order its
+// list shows, and a tab strip that keeps its picked tab whole in view. 1009 KiB is the merged
+// bundle's size, rounded up.
+const BUDGET = 1009 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;
