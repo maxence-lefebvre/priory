@@ -88,6 +88,28 @@ impl Abbots {
         Ok(json!({ "abbots": listed }))
     }
 
+    /// How many items of `desk` wait on the person for each abbot, by id, as its panel's `needs`
+    /// counts them: what the rail shows, read with the desk and not with every panel.
+    pub fn waiting(&self, db: &Connection, desk: &Value) -> rusqlite::Result<Value> {
+        let mut owned = db.prepare("SELECT id, json_extract(labels, ?1) FROM tasks WHERE json_extract(labels, ?1) IS NOT NULL")?;
+        let owners: BTreeMap<i64, String> = owned
+            .query_map([format!("$.\"{LABEL}\"")], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut counts: BTreeMap<&str, u64> = self.0.keys().map(|id| (id.as_str(), 0)).collect();
+        for item in desk["items"].as_array().into_iter().flatten() {
+            if !NEEDS.contains(&item["kind"].as_str().unwrap_or_default()) {
+                continue;
+            }
+            let owner = item["task"].as_i64().and_then(|task| owners.get(&task));
+            if let Some(count) = owner.and_then(|id| counts.get_mut(id.as_str())) {
+                *count += 1;
+            }
+        }
+        Ok(json!(counts))
+    }
+
     /// Each abbot as `show` gives it, by id, read against one desk and one ledger.
     pub fn panels(
         &self,

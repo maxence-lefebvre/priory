@@ -2,7 +2,7 @@
 // each abbot, in the person's order. An abbot's page holds its conversation with the person, its
 // work, its journal and what it watches: side by side on a wide screen, a part at a time on a phone.
 import { BackTop, PageTop } from "../components/PhonePage.jsx";
-import { memo, useLayoutEffect, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Face } from "../components/Face.jsx";
 import { Icon, Tile } from "../components/Icon.jsx";
@@ -13,10 +13,10 @@ import { Markdown } from "../components/Md.jsx";
 import { Linked, Time } from "../components/Text.jsx";
 import { useAsks, useDesk, useKeptTasks, usePageReads, useStore } from "../hooks/useData.js";
 import { useAbbotList, useJournalEntries, useJournals } from "../hooks/useJournals.js";
-import { useMinute } from "../hooks/useScreen.js";
+import { useMinute, useShort } from "../hooks/useScreen.js";
 import { age } from "../times.js";
 import { PHONE_TABS, SIDE_TABS, amount, automationLine, conversation, entersSend, fromLine, withoutOptions, meter, nextLabel, sourceIcon, stateLine, tabOf, wakeLine } from "../abbots.js";
-import { askHeading, cardOptions } from "../asks.js";
+import { askHeading, cardOptions, heldOf } from "../asks.js";
 import { chat, draftTo, retry, sendTo } from "../chat.js";
 import { pathOf, searchOf } from "../frame.js";
 import { abbotJournal, ownerOf, summary } from "../journals.js";
@@ -26,7 +26,7 @@ import { replace } from "../router.js";
 import { taskHref, taskLabel } from "../tasks.js";
 import { Projects } from "./AbbotProjects.jsx";
 import { CardOptions } from "./Asks.jsx";
-import { DockFor, dockAsk } from "./TaskPage.jsx";
+import { DockFor, dockAsk, useDocked } from "./TaskPage.jsx";
 import { Entry } from "../components/Thread.jsx";
 import { Mark } from "../components/Mark.jsx";
 import { ItemRow } from "./Desk.jsx";
@@ -82,12 +82,30 @@ const AbbotPage = memo(function AbbotPage({ id, href, size }) {
   const wide = size === "wide";
   const hash = /#.*$/.exec(href)?.[0] ?? "";
   const tab = tabOf(hash, wide);
-  const journal = new URLSearchParams(searchOf(href)).get("journal");
+  const query = new URLSearchParams(searchOf(href));
+  const journal = query.get("journal");
+  // The ask the dock answers sits in the query and the part in the hash, so neither moves the other.
+  const asked = query.get("ask");
+  const target = asked ? `ask-${asked}` : hash.slice(1);
+  const dockTo = (next) => {
+    const to = new URLSearchParams(searchOf(href));
+    to.set("ask", next.id);
+    return `${pathOf(href)}?${to}${hash.startsWith("#ask-") ? "" : hash}`;
+  };
   // A part the person picks replaces the address, so a reload and a second tab open it too.
   const pick = (next) => replace(`${pathOf(href)}${searchOf(href)}#${next}`);
   const panel = read.data;
   // The header's "thinking" needs the exchange, so an awake abbot reads it while another part shows.
   const thread = useThread(id, panel, wide || tab === "talk" || panel?.state === "awake");
+  // While the person types on a short screen, as above a phone's keyboard, the head keeps its name
+  // and the dock folds its options, so the conversation, the box and Send stay in view.
+  const [typing, setTyping] = useState(false);
+  const folded = useShort() && typing;
+  const onFocus = (event) => event.target.id === "abbot-say" && setTyping(true);
+  const onBlur = (event) => event.target.id === "abbot-say" && setTyping(false);
+  const failures = thread.messages.filter((message) => message.mine && message.state === "failed").length;
+  const away = !wide && tab !== "talk";
+  useNotSent(failures, away && panel?.name);
   const top = size === "compact" ? <BackTop href="/abbots" label="Abbots" /> : null;
   if (!panel) {
     return (
@@ -100,22 +118,34 @@ const AbbotPage = memo(function AbbotPage({ id, href, size }) {
   const part = tab === "talk" ? null : (
     <div className="scroll apart" key={tab}>
       {tab === "journal" ? <AbbotJournal panel={panel} journal={journal} hash={hash} />
-        : tab === "watching" ? <Watching panel={panel} /> : <Work panel={panel} wide={wide} onJournal={() => pick("journal")} />}
+        : tab === "watching" ? <Watching panel={panel} /> : <Work panel={panel} wide={wide} />}
     </div>
   );
   return (
-    <div className={listClass(size, `list page abbot${wide ? " two" : ""}`)}>
+    <div className={listClass(size, `list page abbot${wide ? " two" : ""}`)} onFocus={onFocus} onBlur={onBlur}>
       {top}
-      <Header panel={panel} thread={thread.messages} phone={!wide} tab={tab} />
+      <Header panel={panel} thread={thread.messages} phone={!wide} tab={tab} folded={folded} />
       {wide ? (
         <div className="abody">
-          <section className="atalk" aria-label={`Conversation with ${panel.name}`}><Conversation panel={panel} thread={thread} target={hash.slice(1)} /></section>
+          <section className="atalk" aria-label={`Conversation with ${panel.name}`}><Conversation panel={panel} thread={thread} target={target} dockTo={dockTo} folded={folded} /></section>
           <aside className="aparts" aria-label={`About ${panel.name}`}><Segmented className="seg apick" label="Part" options={SIDE_TABS} value={tab} onPick={pick} />{part}</aside>
         </div>
-      ) : <><Segmented className="seg apick" label="Part" options={PHONE_TABS} value={tab} onPick={pick} />{tab === "talk" ? <Conversation panel={panel} thread={thread} target={hash.slice(1)} /> : part}</>}
+      ) : <><Segmented className="seg apick" label="Part" options={failures ? phoneTabs : PHONE_TABS} value={tab} onPick={pick} />{tab === "talk" ? <Conversation panel={panel} thread={thread} target={target} dockTo={dockTo} folded={folded} /> : part}</>}
     </div>
   );
 });
+
+// A failed message says so on the Talk part, and a screen reader hears it while another part shows.
+const phoneTabs = PHONE_TABS.map(([name, text]) => [name, name === "talk" ? <>{text}<span className="t-danger">, not sent</span></> : text]);
+
+/** Announces a new failed send to the abbot named `away`, while its conversation is out of view. */
+function useNotSent(failures, away) {
+  const seen = useRef(failures);
+  useEffect(() => {
+    if (failures > seen.current && away) document.getElementById("announce").textContent = `Your message to ${away} was not sent. Talk keeps it for Retry.`;
+    seen.current = failures;
+  }, [failures, away]);
+}
 
 // The exchange from its journal's `said` and `heard` entries, its open items and this page's sends.
 function useThread(id, panel, wanted) {
@@ -129,8 +159,8 @@ function useThread(id, panel, wanted) {
 }
 
 // The name and purpose, then its state. A phone says the state and today's spend on one line over
-// today's bar, and on Work and Journal cuts the purpose to one line.
-const Header = memo(function Header({ panel, thread, phone, tab }) {
+// today's bar, and on Work and Journal cuts the purpose to one line. `folded` keeps only the name.
+const Header = memo(function Header({ panel, thread, phone, tab, folded }) {
   const line = stateLine(panel, thread);
   const state = line ? <span className={`astate ${line.state}`}><span className="dot" aria-hidden="true" />{line.words}{line.link ? <>{". "}<a href={line.link.href}>{line.link.words}</a></> : null}</span> : null;
   return (
@@ -138,11 +168,11 @@ const Header = memo(function Header({ panel, thread, phone, tab }) {
       <Face name={panel.name} path={panel.avatar} size="l" />
       <div className="aname">
         <h1>{panel.name}</h1>
-        {panel.description ? <p className={`t-muted${phone && tab !== "talk" ? " clamp1" : ""}`}>{panel.description}</p> : null}
-        {phone ? null : state}
-        {panel.from ? <From from={panel.from} /> : null}
+        {panel.description && !folded ? <p className={`t-muted${phone && tab !== "talk" ? " clamp1" : ""}`}>{panel.description}</p> : null}
+        {phone || folded ? null : state}
+        {panel.from && !folded ? <From from={panel.from} /> : null}
       </div>
-      {phone ? <Strip spend={panel.spend} state={state} /> : null}
+      {phone && !folded ? <Strip spend={panel.spend} state={state} /> : null}
     </div>
   );
 });
@@ -193,7 +223,7 @@ const Meter = memo(function Meter({ spend }) {
 const askOf = (asks, item) => (item.kind === "ask" ? asks.find((ask) => String(ask.id) === String(item.id)) : undefined);
 
 // Its asks are the conversation's newest entries; Work holds its other stopped items, with their acts.
-const Work = memo(function Work({ panel, wide, onJournal }) {
+const Work = memo(function Work({ panel, wide }) {
   const tasks = useKeptTasks() ?? [];
   const revision = useDesk().data?.revision;
   const items = panel.needs.filter((item) => item.kind !== "ask");
@@ -208,7 +238,7 @@ const Work = memo(function Work({ panel, wide, onJournal }) {
         <Wakes wakes={panel.wakes ?? []} from={panel.from} rate={rate} />
       </>}
       {panel.spend ? <><h2 className="ah">Caps</h2><Meter spend={panel.spend} /></> : null}
-      <Latest panel={panel} onJournal={onJournal} />
+      <Latest panel={panel} />
       <h2 className="ah">Closed this week{more > 0 ? <span className="t-dim">{`${more} more`}</span> : null}</h2>
       {panel.closed.length ? <div className="rows">{panel.closed.map((task) => (
         <a key={task.id} className="row" href={`/tasks/${task.id}`}>
@@ -222,8 +252,14 @@ const Work = memo(function Work({ panel, wide, onJournal }) {
   );
 });
 
-// Its journal's newest entry, and the way to the whole journal.
-const Latest = memo(function Latest({ panel, onJournal }) {
+// Its journal's newest entry, and a link to the journal it counts. The focus moves to the part switch.
+const Latest = memo(function Latest({ panel }) {
+  const href = abbotJournal(panel.id, panel.journal);
+  const open = (event) => {
+    event.preventDefault();
+    replace(href);
+    globalThis.requestAnimationFrame?.(() => document.querySelector(".apick [aria-checked='true']")?.focus());
+  };
   const read = useJournalEntries(panel.journal, null);
   const entry = read.data?.pages[0]?.entries[0];
   const count = useJournals().data?.journals.find((each) => each.trigger === panel.journal)?.entries;
@@ -231,7 +267,7 @@ const Latest = memo(function Latest({ panel, onJournal }) {
     <>
       <h2 className="ah">Journal, latest</h2>
       {entry ? <p className="alatest"><Time iso={entry.written} />{` ${summary(entry.body)}`}</p> : read.data ? <p className="empty">Its journal holds no entry yet. Each wake writes one.</p> : null}
-      <p className="alatest"><button type="button" className="ghost" onClick={onJournal}>{count ? `Open the journal, ${count} ${count === 1 ? "entry" : "entries"}` : "Open the journal"}</button></p>
+      <p className="alatest"><a href={href} onClick={open}>{count ? `Open the journal, ${count} ${count === 1 ? "entry" : "entries"}` : "Open the journal"}</a></p>
     </>
   );
 });
@@ -313,8 +349,9 @@ const Watch = memo(function Watch({ abbot, automation }) {
 
 // The exchange as the task's thread draws it (DESIGN.md, Task detail): one rail, oldest first, its
 // open asks last, and the dock under the thumb that answers them over the message box.
-const Conversation = memo(function Conversation({ panel, thread, target }) {
-  const asks = useAsks().data?.asks ?? [];
+const Conversation = memo(function Conversation({ panel, thread, target, dockTo, folded }) {
+  const asksRead = useAsks();
+  const asks = asksRead.data?.asks ?? [];
   const { messages, loading } = thread;
   const scroll = useRef(null);
   const atEnd = useRef(true);
@@ -336,6 +373,20 @@ const Conversation = memo(function Conversation({ panel, thread, target }) {
     atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
   };
   const open = messages.flatMap((message) => (message.open ? [askOf(asks, message.item)].filter(Boolean) : []));
+  // As a task's page: it opens at the ask the address names, else with two open, at the one the dock
+  // answers, whose question the end would not show. A tap that docks another ask shows its question.
+  const ready = !loading && messages.length > 0 && Boolean(asksRead.data);
+  const asked = target.startsWith("ask-") ? target : null;
+  const opening = asked ?? (open.length > 1 ? `ask-${dockAsk(open, null).id}` : null);
+  const placed = useRef(false);
+  const shown = useRef(target);
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const at = placed.current ? (shown.current !== asked && asked) : opening;
+    placed.current = true;
+    shown.current = asked;
+    if (at) atEnd.current = showEntry(scroll.current, at);
+  }, [ready, asked, opening]);
   return (
     <>
       <div className="scroll atalk-scroll" ref={scroll} onScroll={onScroll}>
@@ -346,10 +397,17 @@ const Conversation = memo(function Conversation({ panel, thread, target }) {
           </ol>
         ) : <p className="empty">{`${panel.name} has said nothing yet. Write below to start.`}</p>}
       </div>
-      <AbbotDock panel={panel} open={open} target={target} />
+      <AbbotDock panel={panel} open={open} target={target} dockTo={dockTo} folded={folded} />
     </>
   );
 });
+
+/** Scrolls `box` to the entry `id` with 8 px above it, and says whether that left it at its end. */
+function showEntry(box, id) {
+  const entry = box.querySelector(`#${CSS.escape(id)}`);
+  if (entry) box.scrollTop += entry.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+  return box.scrollHeight - box.scrollTop - box.clientHeight < 48;
+}
 
 const TaskLink = ({ task }) => (task ? <>{", "}<a href={`/tasks/${task}`}>{`task ${task}`}</a></> : null);
 
@@ -381,19 +439,32 @@ const Mine = memo(function Mine({ abbot, message }) {
 });
 
 // The open turn, docked as on a task's page: the open ask's options, held 5 s with Undo for a normal
-// answer, then the message box.
-const AbbotDock = memo(function AbbotDock({ panel, open, target }) {
-  const ask = dockAsk(open, target);
-  const named = open.length > 1;
+// answer, then the message box. It names the ask as the task's dock does. `folded` shows the options
+// as one line that names the ask.
+export const AbbotDock = memo(function AbbotDock({ panel, open, target, dockTo, folded }) {
+  const { ask, named } = useDocked(open, target);
+  const dock = useRef(null);
+  const fold = folded && ask && cardOptions(ask) && !heldOf(ask);
   return (
-    <div className="tdock" tabIndex={-1}>
-      {named ? <DockFor ask={ask} open={open} /> : null}
-      {!ask ? null : cardOptions(ask) ? <CardOptions ask={ask} hold named={named} label={`Options for ${askHeading(ask)}`} />
+    <div className="tdock" tabIndex={-1} ref={dock}>
+      {named && !fold ? <DockFor ask={ask} open={open} to={dockTo} /> : null}
+      {!ask ? null : fold ? <Fold ask={ask} dock={dock} /> : cardOptions(ask) ? <CardOptions ask={ask} hold named={named} label={`Options for ${askHeading(ask)}`} />
         : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Answer: ${askHeading(ask)}`}</a>}
       <Composer panel={panel} />
     </div>
   );
 });
+
+// The folded options. A press keeps the focus in the box, so nothing moves under the finger; the tap
+// then closes the keyboard and focuses the first option, which the options' own guard holds off a
+// moment, so the tap that opens them answers nothing.
+const Fold = ({ ask, dock }) => (
+  <button type="button" className="afold" aria-expanded="false" onPointerDown={(event) => event.preventDefault()}
+    onClick={() => {
+      document.activeElement?.blur();
+      globalThis.requestAnimationFrame?.(() => dock.current?.querySelector("[data-answer]")?.focus({ preventScroll: true }));
+    }}><span>Answer <b>{askHeading(ask)}</b></span><Icon name="chevron-down" size="s15" /></button>
+);
 
 // A touch screen reports a coarse pointer; a desktop that reports neither still sends on Enter.
 const fine = () => typeof matchMedia !== "function" || !matchMedia("(pointer: coarse)").matches;

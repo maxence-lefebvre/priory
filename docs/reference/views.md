@@ -131,8 +131,8 @@ leads there. It only reads. See [serve.md's Journals](serve.md#journals) and
 
 The web view's Abbots page is no panel of a view either, and no view file names it. `/abbots` lists
 every abbot with whose turn it is: what waits on the person, what it does, why it waits, or what it
-last did and when it wakes next. It is the last tab on a phone, in place of Menu, and a group on the
-rail under the view's panels. Each [abbot](abbots.md) gets a page at `/abbots/<id>`: its
+last did and when it wakes next. It is a tab on a phone, before Menu, and a group on the rail under the
+view's panels. Each [abbot](abbots.md) gets a page at `/abbots/<id>`: its
 conversation with the person beside its work, its journal and the triggers it watches. The work holds
 its stopped items, its projects, its workers and wakes, its caps, its journal's newest entry and its
 items closed in the last 7 days. A person writes to the abbot from the page; a row opens the ask or

@@ -6,8 +6,8 @@ import { first } from "../registry.js";
 import { go } from "../router.js";
 import { inField, rowsOf, shortcut } from "../shortcuts.js";
 
-// The asks the list draws. A thread's or a dock's link to an ask is no row, so J and K never open it.
-const drawnRows = () => rowsOf([...document.querySelectorAll(".list [href^='/asks/']:not(:is(.th, .tdock) *), .list tr[data-href^='/asks/']")]);
+// The asks the list draws. A thread's, a dock's or an abbot head's link to an ask is no row, so J and K never open it.
+const drawnRows = () => rowsOf([...document.querySelectorAll(".list [href^='/asks/']:not(:is(.th, .tdock, .abhead) *), .list tr[data-href^='/asks/']")]);
 
 // Focuses the list's filter, if the page draws one, else opens the search.
 function find() {

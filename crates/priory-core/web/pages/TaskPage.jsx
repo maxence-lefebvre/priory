@@ -117,25 +117,40 @@ export const openOf = (asks, task) => (task.id == null ? [...new Map([...(task.a
 export const dockAsk = (open, target, now = Date.now()) =>
   open.find((ask) => `ask-${ask.id}` === target) ?? open.find(heldOf) ?? open.find((ask) => !snoozed(ask, now)) ?? open[0];
 
+/**
+ * The ask a dock answers, and whether it names it: when more than one waits, or once its options
+ * took the place of `first`, the ask it answered first, so no bare option goes to an ask the page
+ * does not name.
+ */
+export const docked = (open, target, first) => {
+  const ask = dockAsk(open, target);
+  return { ask, named: open.length > 1 || (ask != null && first != null && ask.id !== first) };
+};
+
+/** `docked` for a dock that stays up: the first ask it answers is kept while the page is. */
+export function useDocked(open, target) {
+  const ask = dockAsk(open, target);
+  const [first, setFirst] = useState(ask?.id);
+  if (first == null && ask) setFirst(ask.id);
+  return docked(open, target, first ?? ask?.id);
+}
+
 // The dock names the ask it answers when more than one waits, or once its options took another
-// ask's place, and leads to the next.
-export const DockFor = memo(function DockFor({ ask, open }) {
+// ask's place, and leads to the next: `to` gives the address that docks it, by default its entry.
+export const DockFor = memo(function DockFor({ ask, open, to = (next) => `#ask-${next.id}` }) {
   const others = open.length - 1;
   const next = open[(open.indexOf(ask) + 1) % open.length];
-  const hash = `#ask-${next.id}`;
+  const href = others ? to(next) : null;
   return (
     <p className="dfor"><span>Answering <b>{askHeading(ask)}</b></span>
-      {others ? <a href={hash} onClick={(event) => { event.preventDefault(); replace(location.pathname + location.search + hash); }}>{`${others} more ${others === 1 ? "waits" : "wait"}: show the next`}</a> : null}</p>
+      {others ? <a href={href} onClick={(event) => { event.preventDefault(); replace(href.startsWith("#") ? location.pathname + location.search + href : href); }}>{`${others} more ${others === 1 ? "waits" : "wait"}: show the next`}</a> : null}</p>
   );
 });
 
 // The open turn, docked under the thumb: the open ask's answer, then Say and the task's actions.
 export const Dock = memo(function Dock({ task, open, target }) {
-  const ask = dockAsk(open, target);
   // Once the dock answered one ask, any other it moves to is named.
-  const [first, setFirst] = useState(ask?.id);
-  if (first == null && ask) setFirst(ask.id);
-  const named = open.length > 1 || (ask != null && first != null && ask.id !== first);
+  const { ask, named } = useDocked(open, target);
   const answer = !ask ? null : cardOptions(ask)
     ? <CardOptions ask={ask} hold named={named} label={`Options for ${askHeading(ask)}`} />
     : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Answer: ${askHeading(ask)}`}</a>;

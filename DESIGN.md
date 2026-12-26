@@ -1618,8 +1618,8 @@ keeps it there while late parts draw, until the person scrolls, touches or types
   open ask, a line in `--type-small` and `--text-2` first names the ask it answers, "Answering
   **Which cluster?**", and leads to the next, "1 more waits: show the next", which puts that ask in
   the address. The line names the ask too once its options took another ask's place, and new
-  options in the dock ignore taps for 0.5 s, so a late tap meant for the ask before answers
-  nothing. A
+  options in the dock, or a new revision of the same ask's, ignore taps for 0.5 s, so a late tap
+  meant for the options before answers nothing. An abbot's dock shares this rule. A
   `--line` hairline sets the answer apart from the task's own say field and acts below it. On a
   phone the say field fills its row, and under it the acts are a quiet row of text buttons in
   `--text-2`, "Cancel task" in `--danger-text`, as in the drawing. On a wide screen the say field,
@@ -2075,7 +2075,10 @@ except an abbot's page on a wide screen, which takes the whole width.
     abbot keeps the focus, unless the person has put it elsewhere since. A release with no move
     opens the abbot, however long the press. A move before the 150 ms scrolls the list, and a drag
     near its top or bottom edge scrolls it under the abbot.
-  - A rail item cuts a long name with an ellipsis on one line, and so does a row's name.
+  - A rail item cuts a long name with an ellipsis on one line, and so does a row's name. The page's
+    head wraps a long name, even one with no space, so the page never scrolls sideways.
+  - The rail's badge counts what waits on the person for each abbot from the Desk's read, which
+    carries the counts, so the rail reads no panel.
   - Alt+Up and Alt+Down move the focused abbot one place. Plain arrow keys keep moving the focus.
     The live region says "NAME moved to position N of M."
   - "Edit order", a ghost button, turns each row into up and down buttons, 44 px each, labelled
@@ -2089,7 +2092,8 @@ except an abbot's page on a wide screen, which takes the whole width.
 - **Header**: the face, the name at `--type-page`, the description in `--text-2`, and the state
   line. On a phone, the state line and today's spend against its day cap share one line, over
   today's bar with no box and no note, so the head takes about 150 px before the parts. On Work and
-  Journal the description cuts to one line.
+  Journal the description cuts to one line. While the person types on a short screen, under 600 px
+  tall as a phone is above its keyboard, the head keeps only the face and the name.
 - **State line**: an 8 px dot, then the state in `--text-2`, with the time it started or ends:
   "Asleep since 04:31" with a `--tile-muted` dot; "Awake since 09:12", or "Awake, thinking about
   your message" while the person's message is the newest, with a `--tile-live` dot; "Paused by
@@ -2100,14 +2104,16 @@ except an abbot's page on a wide screen, which takes the whole width.
   Journal, and Talk comes first. On a wide screen the conversation fills the left, and a column
   of 340 to 440 px on the right holds Work, Journal and Watching, Work first. The pick replaces the
   address's hash (`#talk`, `#work`, `#journal`, `#watching`), so a reload and a second tab open
-  it, and Back leaves the page. `#documents` and `#entry-ID` open the journal. It is a
+  it, and Back leaves the page. Each option is 44 px tall. While a message failed, Talk reads
+  "Talk, not sent" with the last words in `--danger-text`, and a new failure is said in the live
+  region while another part shows. `#documents` and `#entry-ID` open the journal. It is a
   `radiogroup` with one tab stop, the checked option. The arrow keys move the choice and the
   focus, wrapping at the ends, and Home and End go to the first and last option.
 - **Work**: caption heads in `--text-2`. **Needs you** draws the Desk's rows for its stopped items
   that are no ask, with their acts, and is left out when there is none; its asks are the
   conversation's newest messages. Then its project tabs, **Workers**, **Wakes**, **Caps** (the
   meter), **Journal, latest** (the newest entry's time and summary, and "Open the journal, N
-  entries", which picks Journal) and **Closed this week**. On a phone, Watching follows.
+  entries", a link to the abbot's own journal that leaves the focus on the part switch) and **Closed this week**. On a phone, Watching follows.
   **Workers** lists its workers, running first, then those ended in the last 24 hours, with "2
   running" in `--text-3`: the state tile, the key in mono, "implement, running", the cost at the
   right, and the title. **Wakes** lists its last 10 wakes, newest first: the source's icon,
@@ -2156,13 +2162,20 @@ except an abbot's page on a wide screen, which takes the whole width.
   and their text as typed on `--you-soft`, with autolinks. A message this page sent shows at once,
   marked "Sending", then "Sent, waiting for the factory to read it" until its `heard` entry
   arrives. A failed one has a `--danger-text` edge, "Not sent: WHY. Your text is kept.", and
-  Retry. Its stopped items that are no ask stay in Work. The newest entry sits over the dock,
-  however few there are, and stays in view as the dock or an entry grows, unless the person
-  scrolled up.
+  Retry. Its stopped items that are no ask stay in Work. The page opens at the ask the address
+  names, else, with two open asks or more, at the one the dock answers, as a task's page does;
+  else the newest entry sits over the dock, however few there are, and stays in view as the dock
+  or an entry grows, unless the person scrolled up.
 - **Dock**: the task page's dock over the message box. It answers the oldest open ask not snoozed,
-  or the one `#ask-ID` names, with its options: a normal answer goes out on one tap, held 5 s by
-  the server with Undo; an irreversible one, a review or a command keeps its second tap. With two
-  open asks or more it names the ask it answers and leads to the next.
+  or the one `?ask=ID` or `#ask-ID` names, with its options: a normal answer goes out on one tap,
+  held 5 s by the server with Undo; an irreversible one, a review or a command keeps its second
+  tap. It names the ask it answers as the task's dock does: with two open asks or more, and once
+  its options took the place of the ask it answered first. "1 more waits: show the next" puts
+  that ask in the query, so the part keeps the hash, and shows its question; the link is 44 px
+  tall. A held Enter answers once and does not go on to press Undo.
+  While the person types on a short screen, the options fold to one 44 px line, "Answer
+  QUESTION" with `chevron-down`. A tap on it closes the keyboard and focuses the first option,
+  which the options' 500 ms guard holds off, so that tap answers nothing.
 - **Message box**: the dock's foot, above the tab bar on a phone, a textarea of two
   lines and a Send button, each at least 44 px tall. Enter sends and Shift+Enter adds a line,
   except on a touch screen, where Enter adds a line and Send sends. The draft is kept per abbot

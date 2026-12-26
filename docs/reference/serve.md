@@ -522,6 +522,7 @@ conversation that lacks its `id` or `created_at`, gets `400`.
 | `planned` | array | One entry per chain of [planned holds](../daemon/desk.md#planned-holds), in the order of its oldest `held` item: `root`, what the chain waits on (a task's key without its source, a pull request such as `owner/name#12`, an issue such as `ENG-7`, or `time`); `task`, the root's task when it is one of this runner's, else null; `line`, such as `4 tasks wait on cli:42`; `since`, its oldest member's; and `tasks`, the held tasks. Each member stays in `items` with `planned` set, and leaves `ranked` |
 | `next` | object or null | The first item of `ranked` that is an alarm, a warning or a to-do; null when there is none |
 | `ranked` | array | What waits on a person, best first, without the snoozed items: each a desk item with `why`, why it ranks there, and `title`, the line a notification carries. See [desk.md](../daemon/desk.md#the-next-thing) |
+| `abbots` | object | Each abbot's id to how many of these items wait on the person for it: its asks and its stopped tasks, as its panel's `needs` lists them. The web view's rail shows these counts. See [Abbots](#abbots) |
 
 `/api/desk` takes no parameter: one gets `400`.
 

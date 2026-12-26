@@ -327,9 +327,9 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .tdock > :is(.ghost, .sent, a.btn.primary) + * { margin-top: 2px; }
 .tdock:has(> :is(.ghost, .sent, a.btn.primary)) > .say { padding-top: 10px; border-top: 1px solid var(--line); }
 /* With more than one open ask, the dock first names the ask it answers, and leads to the next. */
-.tdock > .dfor { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.tdock > .dfor { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .tdock > .dfor b { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
-.tdock > .dfor a { font-weight: 500; color: var(--text-2); text-decoration: underline; text-decoration-color: var(--control-line); text-underline-offset: 3px; }
+.tdock > .dfor a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; color: var(--text-2); text-decoration: underline; text-decoration-color: var(--control-line); text-underline-offset: 3px; }
 .tdock .acts-note { margin: 0; order: 3; }
 .tdock .say { padding: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
 .tdock .say textarea { min-height: 44px; resize: none; }
@@ -1465,7 +1465,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .face { width: 24px; height: 24px; flex: none; border-radius: var(--radius-md); background: var(--raised); display: inline-flex; align-items: center; justify-content: center; font: 600 13px/1 var(--font-ui); color: var(--text-2); object-fit: cover; }
 .face.l { width: 40px; height: 40px; font-size: 20px; }
 .abhead { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; align-items: start; padding: var(--space-4) var(--gutter); }
-.abhead h1 { margin: 0; font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
+.abhead h1 { margin: 0; overflow-wrap: anywhere; font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
 .aname { display: flex; flex-direction: column; gap: 2px; font: 400 var(--type-small) var(--font-ui); }
 .aname p { margin: 0; }
 /* A phone's head: the name and purpose, then one line of state and spend over today's bar. */
@@ -1528,9 +1528,9 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .tag.yours { flex: none; display: inline-flex; align-items: center; gap: 5px; background: var(--you-soft); border-color: var(--you-line); color: var(--text); }
 .tag.yours::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--you); }
 .acap { margin: 0; padding: 12px var(--gutter); font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
-.apick { flex: none; margin: 0 var(--gutter) 8px; }
+.apick { flex: none; height: 44px; margin: 0 var(--gutter) 8px; }
 .alatest { margin: 0; padding: 0 var(--gutter) 6px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
-.alatest .ghost { margin-left: -12px; color: var(--action-text); }
+.alatest a { display: inline-flex; align-items: center; min-height: 44px; color: var(--action-text); }
 /* A wide screen: the conversation, with its work, journal or watches beside it. */
 .wide .abbot.two { max-width: none; }
 .abody { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 34%, 440px); border-top: 1px solid var(--line); }
@@ -1538,6 +1538,10 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .atalk { border-right: 1px solid var(--line); }
 .aparts .apick { margin: 10px var(--gutter); }
 .apart { flex: 1; min-height: 0; }
+/* The options folded to one line while the person types on a short screen. */
+.afold { flex: 1 1 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--control-line); border-radius: var(--radius-md); background: var(--surface); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); text-align: left; }
+.afold span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.afold b { color: var(--text); font-weight: 600; }
 .apart > .aprojects:first-child .ptabs { margin-top: 4px; }
 /* The newest message sits over the message box, as in a chat, however few there are. */
 .wide .abbot.two .apart > * { max-width: none; }

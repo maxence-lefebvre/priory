@@ -11,7 +11,10 @@ Object.assign(globalThis, {
   addEventListener() {},
   location: { origin: "http://localhost" },
 });
-const { Abbot } = await import("./Abbot.jsx");
+const { Abbot, AbbotDock } = await import("./Abbot.jsx");
+const { docked } = await import("./TaskPage.jsx");
+const { shownKey } = await import("./Asks.jsx");
+const { keyOnce } = await import("../components/AskOption.jsx");
 const { cache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { abbot, abbotList } = await import("../reads/abbots.js");
@@ -229,7 +232,9 @@ test("workers list running first with their cost and task link, and wakes their 
   const workers = [...html.matchAll(/<a class="row" href="\/tasks\/(\d+)">.{0,400}?<span class="aside" aria-hidden="true"><span class="age num">(\$[\d.]+)<\/span><\/span><span class="parts"><span class="mono">[^<]*<\/span><span>(implement|verify), (\w+)<\/span>/g)].map((row) => [row[1], row[4], row[2]]);
   assert.deepEqual(workers, [["21", "running", "$0.62"], ["22", "running", "$0.18"], ["19", "done", "$0.31"]]);
   assert.match(html, /<h2 class="ah">Wakes<\/h2>/);
-  assert.match(html, /<h2 class="ah">Journal, latest<\/h2>.*<button type="button" class="ghost">Open the journal<\/button>/);
+  assert.match(html, /<h2 class="ah">Journal, latest<\/h2>.*<a href="\/abbots\/bonjour#journal">Open the journal<\/a>/);
+  const other = draw(t, BUSY, [], { href: "/abbots/bonjour?journal=abbot-bonjour-nightly#work" });
+  assert.match(other, /<a href="\/abbots\/bonjour#journal">Open the journal<\/a>/, "it opens the journal it counts, not the one picked last");
   assert.match(html, /aria-label="slack".*<span class="aside" aria-hidden="true"><span class="age num">\$0\.21<\/span><\/span><span class="parts"><span>09:12, slack, alerts<\/span><span class="tag">act<\/span><\/span><span class="sr"><span class="age num">\$0\.21<\/span><\/span><\/span><span class="l2 r">API 5xx rate over 2%<\/span>/);
   assert.match(html, /<span>08:55, your message<\/span>/);
   assert.match(html, /<span class="aside" aria-hidden="true"><span class="age num">\$0\.01<\/span><\/span><span class="parts">.{0,200}?<span class="tag">ignore<\/span><\/span><span class="sr"><span class="age num">\$0\.01<\/span><\/span><\/span><span class="l2 r">alerts-977<\/span>/, "a wake with no title shows its key");
@@ -369,4 +374,42 @@ test("a phone's head says its state and today's spend on one line over its bar, 
   assert.match(draw(t, FULL, [], { size: "compact", href: "/abbots/bonjour?journal=nightly#journal" }), /<option value="abbot-bonjour" selected="">/, "an address naming another's journal opens its own");
   cache.setQueryData(journals().queryKey, { journals: [{ trigger: "abbot-bonjour", entries: 1, documents: 0, bytes: 10, limit: 8388608, written: ASK.since, keep: 200, reads: [] }] });
   assert.doesNotMatch(draw(t, FULL, [], { size: "compact", href: "/abbots/bonjour#journal" }), /<span>Journal<\/span><select/, "one journal needs no menu");
+});
+
+test("a dock names the ask it answers once its options took the place of another, so a bare option never answers an ask the page does not name", () => {
+  const first = { ...LISTED, id: 4 };
+  const second = { ...LISTED, id: 5, question: "Post the digest too?" };
+  assert.deepEqual(docked([first, second], "ask-5", 4), { ask: second, named: true });
+  assert.deepEqual(docked([first], null, 4), { ask: first, named: false });
+  assert.deepEqual(docked([second], null, 4), { ask: second, named: true }, "the first was answered on another device");
+});
+
+test("options that change under the finger hold off a tap: another revision of the same ask shows anew", () => {
+  assert.notEqual(shownKey({ id: 4, revision: 1 }, false), shownKey({ id: 4, revision: 2 }, false));
+  assert.notEqual(shownKey({ id: 4, revision: 1 }, false), shownKey({ id: 4, revision: 1 }, true));
+});
+
+test("a held key presses an option once, so Enter held does not go on to press Undo", () => {
+  let stopped = 0;
+  keyOnce({ repeat: true, preventDefault: () => (stopped += 1) });
+  keyOnce({ repeat: false, preventDefault: () => (stopped += 10) });
+  assert.equal(stopped, 1);
+});
+
+test("while the person types on a short screen, the dock folds the options to one line that names the ask, and keeps the box and Send", (t) => {
+  cache.setQueryData(keyOf("asks"), { asks: [LISTED], bands: [], older: { answered: 0, withdrawn: 0 } });
+  t.after(() => cache.clear());
+  const dock = (folded) => renderToStaticMarkup(<QueryClientProvider client={cache}><AbbotDock panel={FULL} open={[LISTED]} target="" dockTo={() => ""} folded={folded} /></QueryClientProvider>);
+  const html = dock(true);
+  assert.doesNotMatch(html, /data-answer/, "no option shows, so none answers");
+  assert.match(html, /<button type="button" class="afold" aria-expanded="false"><span>Answer <b>Post the summary to the team channel\?<\/b><\/span>/);
+  assert.match(html, /<textarea id="abbot-say"[^>]*><\/textarea><button type="submit" class="btn primary"[^>]*>Send<\/button>/);
+  assert.match(dock(false), /data-answer="0"/);
+});
+
+test("a failed send says so on the Talk part while another part shows", (t) => {
+  const failed = { key: "sent-2", text: "Skip Friday.", at: "2026-12-18T07:01:00Z", state: "failed", error: "the server answered 500" };
+  const html = draw(t, FULL, SAID, { heard: HEARD, sent: [failed], size: "compact", href: "/abbots/bonjour#work" });
+  assert.match(html, /role="radio" aria-checked="false" tabindex="-1">Talk<span class="t-danger">, not sent<\/span><\/button>/);
+  assert.doesNotMatch(draw(t, FULL, SAID, { heard: HEARD, size: "compact", href: "/abbots/bonjour#work" }), /not sent/);
 });

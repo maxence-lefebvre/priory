@@ -33,10 +33,10 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // then 18 KB for the factory menu and the search over every page (slice 11): the search's model and
 // dialog, the menu's sheet and rows past what More held, its Autopilot row, the old page names the
 // search finds, and its view: an Enter that waits for the newest reply and a selection that keeps
-// its row, then 9 KB for Abbots as a place (slice 12): its list of whose turn it is, the page's
-// conversation, drawn as the task's thread with its dock, beside its work, journal and watches, and
-// the order the list and the rail share.
-const BUDGET = 995 * 1024;
+// its row, then 11 KB for Abbots as a place (slice 12): its list of whose turn it is, the page's
+// conversation, drawn as the task's thread with its dock, beside its work, journal and watches,
+// the order the list and the rail share, and the dock that folds above a phone's keyboard.
+const BUDGET = 997 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;

@@ -32,12 +32,14 @@ export const Journals = memo(function Journals() {
   const path = href ?? "/journals";
   const { trigger, part } = partsOf(path);
   // An old address waits for what the abbots own, then moves, so nothing opens on it before it does.
-  const owners = useOwners(Boolean(trigger));
-  const moving = trigger && !path.startsWith("/menu") && owners !== null;
+  // The page reads them once and hands them down: a part that read them itself would read a failed
+  // read again as it mounts, and its wait would unmount it again.
+  const owners = useOwners();
+  const moving = trigger && !path.startsWith("/menu") && owners === undefined;
   return (
     <div className={listClass(size, "list page")}>
       {moving ? <div className="scroll"><PageState what={`the journal of ${trigger}`} /></div>
-        : trigger ? <Journal trigger={trigger} part={part} target={entryIn(path)} /> : <List size={size} />}
+        : trigger ? <Journal trigger={trigger} part={part} target={entryIn(path)} owners={owners} /> : <List size={size} owners={owners} />}
     </div>
   );
 });
@@ -57,7 +59,7 @@ const Bar = ({ use }) => (
   <span className={`jbar${use.near ? " near" : ""}`} role="img" aria-label={use.label}><span style={{ width: use.pct }} /></span>
 );
 
-const List = memo(function List({ size }) {
+const List = memo(function List({ size, owners }) {
   const read = useJournals();
   const listed = read.data?.journals ?? [];
   const n = listed.length;
@@ -69,18 +71,17 @@ const List = memo(function List({ size }) {
         <p className="cap jcap">What each automation keeps between its runs. Runs write here; you read.</p>
         <Status read={read} what="the journals" />
         {read.data && !n ? <p className="empty">No journals yet. An automation writes one with <code>journal_append</code> or <code>journal_put</code>, or you move its files in with <code>priory journal import</code>.</p> : null}
-        <ul className="jlist">{listed.map((journal) => <Row key={journal.trigger} journal={journal} />)}</ul>
+        <ul className="jlist">{listed.map((journal) => <Row key={journal.trigger} journal={journal} owners={owners} />)}</ul>
       </div>
     </>
   );
 });
 
-const Row = memo(function Row({ journal }) {
-  const ids = useOwners();
+const Row = memo(function Row({ journal, owners }) {
   const use = usage(journal.bytes, journal.limit);
   const last = journal.summary ?? "No entries yet";
   return (
-    <li><a href={journalHref(journal.trigger, "entries", ids)}>
+    <li><a href={journalHref(journal.trigger, "entries", owners)}>
       <Icon name="journal" size="s20" />
       <span className="jrow">
         <span className="l1"><span className="mono">{journal.trigger}</span><span className="sp" /><Time iso={journal.written} /></span>
@@ -91,22 +92,22 @@ const Row = memo(function Row({ journal }) {
   );
 });
 
-const Journal = memo(function Journal({ trigger, part, target }) {
+const Journal = memo(function Journal({ trigger, part, target, owners }) {
   return (
     <>
       <Back href="/menu/journals" label="Journals" />
       <div className="jhead"><h1 className="mono">{trigger}</h1></div>
-      <div className="scroll" data-journal=""><JournalReader trigger={trigger} documents={part === "documents"} target={target} /></div>
+      <div className="scroll" data-journal=""><JournalReader trigger={trigger} documents={part === "documents"} target={target} owners={owners} /></div>
     </>
   );
 });
 
 /**
  * A journal's usage, its entries and its documents, in the scroll box around it: the menu's page or
- * its abbot's. It arrives at its documents with `documents`, or at the entry `target`.
+ * its abbot's. It arrives at its documents with `documents`, or at the entry `target`. `owners` is
+ * what the abbots own, as its page read it, for the links to the journals it reads.
  */
-export const JournalReader = memo(function JournalReader({ trigger, documents = false, target = null, journals = null }) {
-  const ids = useOwners();
+export const JournalReader = memo(function JournalReader({ trigger, owners, documents = false, target = null, journals = null }) {
   const listed = useJournals();
   const journal = listed.data?.journals.find((each) => each.trigger === trigger);
   const use = journal && usage(journal.bytes, journal.limit);
@@ -119,7 +120,7 @@ export const JournalReader = memo(function JournalReader({ trigger, documents = 
     <>
       {journal ? (
         <section className="jabout" aria-label="About this journal">
-          <p className="jline"><span className={use.near ? "t-warn" : undefined}>{`Journal, ${use.short}`}</span>{keepWords(journal.keep)}{reads.length ? <>{". Also reads "}{reads.map((name, at) => <span key={name}>{at ? ", " : ""}<a className="mono" href={journalHref(name, "entries", ids)}>{name}</a></span>)}</> : null}</p>
+          <p className="jline"><span className={use.near ? "t-warn" : undefined}>{`Journal, ${use.short}`}</span>{keepWords(journal.keep)}{reads.length ? <>{". Also reads "}{reads.map((name, at) => <span key={name}>{at ? ", " : ""}<a className="mono" href={journalHref(name, "entries", owners)}>{name}</a></span>)}</> : null}</p>
           {use.near ? <p className="note warn">{`Writes past ${size(journal.limit)} fail. Lower the trigger's keep, or prune with `}<code>priory journal prune</code>.</p> : null}
         </section>
       ) : null}

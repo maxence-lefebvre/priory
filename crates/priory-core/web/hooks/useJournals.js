@@ -18,8 +18,11 @@ function ownersOf({ abbots }) {
 /** Every abbot's panel, read only while `wanted`. */
 export const useAbbotList = (wanted = true) => useQuery({ ...abbotList, enabled: usePageReads() && wanted });
 
-/** What the abbots own, for `ownerOf` in journals.js, read only while `wanted`: undefined until read, null once the read failed. */
+/**
+ * What the abbots own, for `ownerOf` in journals.js, read only while `wanted`: undefined until
+ * read, null once a read failed, also while it is read again, so a wait on it never comes back.
+ */
 export function useOwners(wanted = true) {
   const read = useQuery({ ...abbotList, enabled: usePageReads() && wanted, select: ownersOf });
-  return read.isError && !read.data ? null : read.data;
+  return read.data ?? (read.errorUpdatedAt ? null : undefined);
 }

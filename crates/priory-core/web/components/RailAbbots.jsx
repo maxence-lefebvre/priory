@@ -9,6 +9,7 @@ import { Accessibility, Feedback, PointerSensor } from "@dnd-kit/dom";
 import { moveById, moveId, movedLine, stepOf, turnOf } from "../abbots.js";
 import { HoldThenMove } from "../hold.js";
 import { say, useSaveOrder } from "../hooks/useAbbotOrder.js";
+import { useDesk } from "../hooks/useData.js";
 import { useAbbotList } from "../hooks/useJournals.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { Face } from "./Face.jsx";
@@ -155,15 +156,21 @@ export function useTurns(wanted = true) {
   return new Map(listed?.map((panel) => [panel.id, { panel, turn: turnOf(panel, now) }]));
 }
 
-/** The rail's group: its head opens the Abbots page, and each abbot shows how many of its items wait on the person. */
+/** What the rail says after an abbot's name: how many of its items wait on the person, if any. */
+export const yoursWord = (count) => (count ? `, ${count} yours` : "");
+
+/**
+ * The rail's group: its head opens the Abbots page, and each abbot shows how many of its items wait
+ * on the person, as the desk it already reads counts them, so the rail reads no panel.
+ */
 export function RailAbbots({ abbots, current, here }) {
-  const turns = useTurns(abbots.length > 0);
+  const counts = useDesk().data?.abbots ?? {};
   if (!abbots.length) return null;
   const open = current === "abbots" ? here ?? "" : null;
   const row = (abbot) => {
-    const turn = turns.get(abbot.id)?.turn;
+    const yours = counts[abbot.id];
     return (<><Face name={abbot.name} path={abbot.avatar} /><span className="name">{abbot.name}</span>
-      {turn?.yours ? <span className="badge num" aria-hidden="true">{turn.yours}</span> : null}{turn ? <span className="sr">{`, ${turn.word}`}</span> : null}</>);
+      {yours ? <span className="badge num" aria-hidden="true">{yours}</span> : null}<span className="sr">{yoursWord(yours)}</span></>);
   };
   return (
     <>

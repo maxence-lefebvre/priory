@@ -297,6 +297,7 @@ pub(super) fn route(
                         held.mark(db, home, candidates)?;
                     }
                 }
+                desk["abbots"] = served.abbots.waiting(db, &desk)?;
                 Ok(Some(desk))
             })
         }
