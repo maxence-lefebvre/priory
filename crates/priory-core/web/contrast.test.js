@@ -16,7 +16,7 @@ function broken(theme, token, value) {
 test("every theme passes every pair in both modes", () => {
   const result = check(CSS);
   assert.deepEqual(result.themes, ["graphite", "indigo", "ink", "parchment", "abbey", "slate"]);
-  assert.equal(result.pairs, 6 * 2 * 49 + 2 * 3 + 2 * 4);
+  assert.equal(result.pairs, 6 * 2 * 49 + 2 * 3 + 2 * 8);
   assert.deepEqual(result.failures.map(brief), []);
   assert.deepEqual(result.missing, []);
 });
@@ -27,6 +27,7 @@ test("a broken token fails its pairs, named with their ratio", () => {
     "slate light: --warn-text on --bg 2.05 < 4.5",
     "slate light: --warn-text on --surface 2.15 < 4.5",
     "slate light: --warn-text on --tile-warn 1.70 < 3",
+    "slate light: --warn-text on --raised 1.96 < 4.5",
   ]);
   const faint = broken("graphite", "on-emph-2", "light-dark(#A3A3A3, #D0D0D0)");
   assert.deepEqual(check(faint).failures.map(brief), ["graphite dark: --on-emph-2 on --emph 1.32 < 4.5"]);

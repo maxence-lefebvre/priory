@@ -35,7 +35,7 @@
 # Claude does, or with FAKE_LAZY_START PostCompact, then SessionStart with source compact at the next
 # turn, as Codex 0.170 does, and no UserPromptSubmit or Stop.
 # With -p, it is a handler call: it appends its stdin to handler.log, ended by ---, and its args to
-# handler-args.log, then prints Claude's --output-format json with the first line of
+# handler-args.log and CLAUDE_CODE_DISABLE_ATTACHMENTS, or unset, to handler-attachments.log, then prints Claude's --output-format json with the first line of
 # FAKE_DIR/handler as its result, which it pops, or a leave answer when none is left. A line that
 # starts with a double quote is a JSON string, decoded, so a result can hold several lines. With
 # FAKE_DIR/handler-fail, it then exits 1. FAKE_DIR/handler-probe, a shell script, runs first.
@@ -197,6 +197,7 @@ fi
 if [[ " $* " == *" -p "* ]]; then
   { cat; echo '---'; } >> "$FAKE_DIR/handler.log"
   printf '%s\n' "$@" >> "$FAKE_DIR/handler-args.log"
+  echo "${CLAUDE_CODE_DISABLE_ATTACHMENTS-unset}" >> "$FAKE_DIR/handler-attachments.log"
   [ -e "$FAKE_DIR/handler-probe" ] && sh "$FAKE_DIR/handler-probe"
   answer='{"action":"leave","why":"no answer queued"}'
   if [ -s "$FAKE_DIR/handler" ]; then

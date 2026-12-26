@@ -42,7 +42,7 @@ export async function api(path, signal) {
 }
 
 /** A kept body at the revision a 304 names: only other rows changed. */
-export const unchanged = (body, revision) => (revision == null ? body : { ...body, revision: Number(revision) });
+const unchanged = (body, revision) => (revision == null ? body : { ...body, revision: Number(revision) });
 
 export async function post(path, body, method = "POST") {
   const response = await fetch(path, {
